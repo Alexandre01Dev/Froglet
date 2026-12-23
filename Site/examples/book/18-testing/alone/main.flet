@@ -1,0 +1,3 @@
+import pond.{arrive};
+
+print(arrive(), arrive(), arrive());

@@ -14,8 +14,8 @@ import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForei
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{readAllText, writeAllText, createFolder, FileText};
 import Host.FileSystem.{combine, getFileName, getDirectoryName, fileExists, separator};
+import Cli.Tools.{runTool};
 include std.cli as cli;
-include std.process as process;
 
 /// The files a crate was made of when it was last compiled, from the file rustc or cargo wrote then
 /// (`library: a.rs b.rs`, the spaces of a name written `\\ `), or null.
@@ -132,7 +132,7 @@ fun checkOwnPackages(cargo: String, settings: List<String>, path: String, lock: 
     for (word in words) {
         started.add(word);
     }
-    if ((if (separator() == "\\") process.run(cargo, words[1:]) else process.run("sh", started)) != 0) {
+    if ((if (separator() == "\\") runTool(cargo, words[1:]) else runTool("sh", started)) != 0) {
         FileText? said = readAllText(heard);
         String text = if (said == null) "" else said.text;
         List<String> named = splitOn(text, "`");

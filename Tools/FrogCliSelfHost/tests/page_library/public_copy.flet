@@ -1,0 +1,14 @@
+// What a public folder gives a site on Windows, where links are not looked for, and on a system without perl.
+include std.cli as cli;
+import Cli.PageBeside.{PublicCopy};
+
+fun given(project: String, windows: Bool) {
+    PublicCopy copy = PublicCopy(project, project + "/public/", project + "/dist", windows);
+    copy.perl = "/nowhere/perl";
+    print(copy.run() ?? "copied");
+    copy.tell(false);
+}
+
+const projects = cli.args();
+given(projects[0], true);
+for (i in 0..projects.length) { given(projects[i], false); }

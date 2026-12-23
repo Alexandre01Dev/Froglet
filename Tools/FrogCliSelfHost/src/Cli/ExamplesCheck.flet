@@ -20,8 +20,8 @@ import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
 import Vm.Runtime.Values.{FletRuntimeError};
 import Vm.StandardLibrary.StandardFletModule.{StandardFletModule, FletTextOutput};
+import Cli.Tools.{runTool, toolOutput};
 include std.cli as cli;
-include std.process as process;
 
 class RunExample {
     var id: String = "";
@@ -505,7 +505,7 @@ fun commandOutcome(example: RunExample, folder: String): ExampleOutcome {
     writeAllText(folder + ".in", example.stdin ?? "");
     List<String> line = ["-c", "cd \"\$0\" && NO_COLOR=1 \"\$@\" < \"\$0.in\" > \"\$0.out\" 2>&1", folder, combine(own as String, "frog")];
     for (word in example.command) { line.add(word); }
-    Int code = process.run("sh", line);
+    Int code = runTool("sh", line);
     String printed = (unixText(folder + ".out") ?? "").replace(folder + "/", "").replace(folder, ".");
     String? mismatch = null;
     for (each in example.codes) {
@@ -598,7 +598,7 @@ fun reportText(outcomes: List<ExampleOutcome>): String {
 
 fun scratchFolder(): String {
     if (isWindowsHost()) { return combine(variableOrNull("TEMP") ?? currentDirectory(), "frog-examples"); }
-    return process.output("sh", ["-c", "mktemp -d \"\${TMPDIR:-/tmp}/frog-examples.XXXXXX\""]).trim();
+    return toolOutput("sh", ["-c", "mktemp -d \"\${TMPDIR:-/tmp}/frog-examples.XXXXXX\""]).trim();
 }
 
 export fun runExamples(args: CliArguments): Int {
@@ -635,7 +635,7 @@ export fun runExamples(args: CliArguments): Int {
         }
     }
     if (index > 0) {
-        if (isWindowsHost()) { process.run("cmd", ["/c", "rmdir", "/s", "/q", scratch]); } else { process.run("rm", ["-rf", scratch]); }
+        if (isWindowsHost()) { runTool("cmd", ["/c", "rmdir", "/s", "/q", scratch]); } else { runTool("rm", ["-rf", scratch]); }
     }
     Bool json = args.hasFlag("json");
     if (args.getValue("output") != null) { writeAllText(getFullPath(args.getValue("output") as String), reportText(outcomes) + "\n"); }

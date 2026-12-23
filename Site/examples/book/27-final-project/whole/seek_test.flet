@@ -1,0 +1,18 @@
+import seek.{Options, read, search, show};
+
+const plain = Options(anyCase: false, numbers: false);
+const both = Options(anyCase: true, numbers: true);
+
+fun testCase() {
+    assert(search("Frog\nfrog", "frog", plain).length == 1);
+    assert(search("Frog\nfrog", "frog", both).length == 2);
+}
+
+fun testNumbers() {
+    const hits = search("rain\nfrog", "frog", both);
+    assert(show(hits[0], both) == "2: frog", "got ${show(hits[0], both)}");
+}
+
+fun testUnknownFlag() {
+    assert(read("-x") == Err("I do not know x"));
+}

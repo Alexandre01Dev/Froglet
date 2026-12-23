@@ -1,0 +1,16 @@
+record Options { anyCase: Bool, numbers: Bool }
+
+fun read(flags: String): Result<Options, String> {
+    for (i in 0..flags.length) {
+        const letter = flags.substring(i, 1);
+        if (!"-in".contains(letter)) { return Err("I do not know ${letter}"); }
+    }
+    return Ok(Options(anyCase: flags.contains("i"), numbers: flags.contains("n")));
+}
+
+for (flags in ["", "-n", "-in", "-x"]) {
+    match (read(flags)) {
+        Ok(options) => print(options),
+        Err(why) => print("seek:", why),
+    }
+}

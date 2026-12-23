@@ -1,0 +1,340 @@
+## The native library of this package, and how Nim's values reach it. Nothing here is for others to use.
+
+import std/[hashes, options, os, sets, tables]
+
+when sizeof(int) != 8:
+  {.error: "@NAME@: Froglet's libraries are for processors of 64 bits".}
+
+const fletFile = currentSourcePath().parentDir / "@NAME@-" & hostOS & "-" & hostCPU & (when defined(windows): ".lib" else: ".a")
+
+when not fileExists(fletFile):
+  {.error: "@NAME@ has no native library for this system: `frog build --lib --for nim` makes it, on this system, and it goes there: " & fletFile.}
+
+{.passL: quoteShell(fletFile).}
+when defined(linux):
+  {.passL: "-lm -lpthread".}
+
+type
+  @ERROR@* = object of CatchableError
+    ## A failure of the library. Its `parent` is the exception of the function given to the library that led there, if one did.
+    code*: string ## Which it is: the code of the library's own Error, or one of Froglet's (`FLET2002`, a division by zero).
+  FletBytes* = object
+    ## A text that the library made, or a value as bytes.
+    utf8: pointer
+    length: csize_t
+
+{.push cdecl, gcsafe, raises: [].}
+proc fletVersion(): int32 {.importc: "@VERSION@".}
+proc fletShared(runtime: ptr pointer): int32 {.importc: "@SHARED@".}
+proc fletDestroy(runtime: pointer) {.importc: "@DESTROY@".}
+proc fletCode(runtime: pointer): cstring {.importc: "@CODE@".}
+proc fletMessage(runtime: pointer): cstring {.importc: "@MESSAGE@".}
+proc fletFree(text: ptr FletBytes) {.importc: "@FREE@".}
+{.pop.}
+
+# ── One thread's use of the library ──
+
+var fletOwn {.threadvar.}: pointer
+  ## Where the calls of this thread leave their error.
+var fletRaised {.threadvar.}: ref Exception
+  ## What a function given to the library raised last, and how that was said to the library.
+var fletSaid {.threadvar.}: tuple[code, message: string]
+
+proc fletStart() =
+  if fletVersion() != @ABI@:
+    quit "@NAME@: its Nim files and its native library were not built together"
+  # The library starts with the first of them. When it does not, each call says why.
+  discard fletShared(addr fletOwn)
+  if fletOwn == nil:
+    raise newException(OutOfMemDefect, "@NAME@: no memory to start the library")
+  when compileOption("threads"):
+    onThreadDestruction(proc () =
+      fletDestroy(fletOwn)
+      fletOwn = nil)
+
+proc fletThread*(): pointer =
+  if fletOwn == nil:
+    fletStart()
+  fletOwn
+
+proc fletRefuse*(code, message: string) {.noinline, noreturn.} =
+  raise (ref @ERROR@)(code: code, msg: message)
+
+proc fletFailure(): ref @ERROR@ =
+  result = (ref @ERROR@)(code: $fletCode(fletOwn), msg: $fletMessage(fletOwn))
+  let raised = fletRaised
+  fletRaised = nil
+  if raised != nil and fletSaid.code == result.code and fletSaid.message == result.msg:
+    result.parent = raised
+
+proc fletFail() {.noinline, noreturn.} =
+  raise fletFailure()
+
+proc fletDone*(status: int32) {.inline.} =
+  if status != 0:
+    fletFail()
+
+# ── Objects ──
+
+type
+  FletRelease* = proc (handle: pointer) {.cdecl, gcsafe, raises: [].}
+  FletHeldObject {.acyclic.} = object
+    handle: pointer
+    release: FletRelease
+  FletHeld* = ref FletHeldObject
+    ## What the library holds for Nim, by a number: never an address.
+  FletObject* = ref object of RootObj
+    ## An object of the library, which lets go of it once nothing uses it any more.
+    fletHeld*: FletHeld
+
+proc fletLetGo(held: FletHeld) {.gcsafe, raises: [].} =
+  if held.handle != nil:
+    held.release(held.handle)
+    held.handle = nil
+
+when defined(gcArc) or defined(gcOrc) or defined(gcAtomicArc):
+  proc `=destroy`(held: FletHeldObject) =
+    if held.handle != nil:
+      held.release(held.handle)
+
+  proc fletHold*(handle: pointer, release: FletRelease): FletHeld =
+    FletHeld(handle: handle, release: release)
+else:
+  proc fletHold*(handle: pointer, release: FletRelease): FletHeld =
+    new(result, fletLetGo)
+    result.handle = handle
+    result.release = release
+
+# Generic, so that nil is asked for before anything is made of the object: C has no such thing as the base of nothing. By
+# `isNil`: `==` compares what two objects are in the library, and is made of these.
+proc fletClose*[T: FletObject](value: T) =
+  if not value.isNil:
+    fletLetGo(value.fletHeld)
+
+func fletHandle*[T: FletObject](value: T): pointer {.inline.} =
+  if value.isNil or value.fletHeld.isNil: nil else: value.fletHeld.handle
+
+# ── What the library made ──
+
+proc fletText*(bytes: var FletBytes): string =
+  result = newString(int(bytes.length))
+  if result.len > 0:
+    copyMem(addr result[0], bytes.utf8, result.len)
+  fletFree(addr bytes)
+
+# ── Values as bytes (Docs/froglet/c-abi.md of Froglet) ──
+
+type
+  FletWriter* = object
+    bytes: seq[byte]
+    depth: int
+  FletReader* = object
+    at, left: int
+
+proc fletAt*(w: var FletWriter): pointer {.inline.} =
+  if w.bytes.len == 0: nil else: addr w.bytes[0]
+
+proc fletCount*(w: FletWriter): csize_t {.inline.} =
+  csize_t(w.bytes.len)
+
+proc fletMany(w: var FletWriter, at: pointer, count: int) {.inline.} =
+  if count > 0:
+    let used = w.bytes.len
+    w.bytes.setLen(used + count)
+    copyMem(addr w.bytes[used], at, count)
+
+proc fletWhole*(w: var FletWriter, value: int64) {.inline.} =
+  var number = value
+  fletMany(w, addr number, 8)
+
+proc fletRead(r: var FletReader, at: pointer, count: int) {.inline.} =
+  doAssert count <= r.left
+  copyMem(at, cast[pointer](r.at), count)
+  r.at += count
+  r.left -= count
+
+proc fletWhole*(r: var FletReader): int64 {.inline.} =
+  fletRead(r, addr result, 8)
+
+proc fletEnter(w: var FletWriter) =
+  # The library says so itself, of more than 200: this only ends what has no end.
+  inc w.depth
+  if w.depth > 300:
+    fletRefuse("FLETC1517", "A value holds itself.")
+
+proc fletWrite*(w: var FletWriter, value: SomeInteger) {.inline.} =
+  # The library refuses the numbers above the greatest Int, which come out below zero here.
+  fletWhole(w, cast[int64](value))
+
+proc fletWrite*(w: var FletWriter, value: SomeFloat) {.inline.} =
+  fletWhole(w, cast[int64](float64(value)))
+
+proc fletWrite*(w: var FletWriter, value: bool) {.inline.} =
+  w.bytes.add(byte(value))
+
+proc fletWrite*[T: enum](w: var FletWriter, value: T) {.inline.} =
+  fletWhole(w, int64(ord(value)))
+
+proc fletWrite*(w: var FletWriter, value: string) =
+  fletWhole(w, value.len)
+  fletMany(w, value.cstring, value.len)
+
+proc fletWrite*[T: FletObject](w: var FletWriter, value: T) =
+  fletWhole(w, cast[int64](fletHandle(value)))
+
+proc fletWrite*[T](w: var FletWriter, value: Option[T]) =
+  mixin fletWrite
+  fletWrite(w, value.isSome)
+  if value.isSome:
+    fletWrite(w, value.get)
+
+proc fletWrite*[T](w: var FletWriter, values: seq[T]) =
+  mixin fletWrite
+  fletWhole(w, values.len)
+  when T is byte or T is int or T is int64 or T is float:
+    if values.len > 0:
+      fletMany(w, addr values[0], values.len * sizeof(T))
+  else:
+    fletEnter(w)
+    for value in values:
+      fletWrite(w, value)
+    dec w.depth
+
+proc fletWrite*[T](w: var FletWriter, values: HashSet[T]) =
+  mixin fletWrite
+  fletWhole(w, values.len)
+  fletEnter(w)
+  for value in values:
+    fletWrite(w, value)
+  dec w.depth
+
+proc fletWrite*[K, V](w: var FletWriter, values: OrderedTable[K, V]) =
+  mixin fletWrite
+  fletWhole(w, values.len)
+  fletEnter(w)
+  for key, value in values.pairs:
+    fletWrite(w, key)
+    fletWrite(w, value)
+  dec w.depth
+
+proc fletWriteOne*[T](w: var FletWriter, value: ref T) =
+  ## A value that may hold one of its own type: it is behind a `ref`.
+  mixin fletWrite
+  if value == nil:
+    fletRefuse("FLETC1517", "A value that may not be null is nil.")
+  fletEnter(w)
+  fletWrite(w, value[])
+  dec w.depth
+
+proc fletWriteMaybeOne*[T](w: var FletWriter, value: ref T) =
+  fletWrite(w, value != nil)
+  if value != nil:
+    fletWriteOne(w, value)
+
+proc fletRead*[T: SomeInteger](r: var FletReader, value: var T) {.inline.} =
+  value = cast[T](fletWhole(r))
+
+proc fletRead*[T: SomeFloat](r: var FletReader, value: var T) {.inline.} =
+  value = T(cast[float64](fletWhole(r)))
+
+proc fletRead*(r: var FletReader, value: var bool) {.inline.} =
+  fletRead(r, addr value, 1)
+
+proc fletRead*[T: enum](r: var FletReader, value: var T) {.inline.} =
+  value = T(fletWhole(r))
+
+proc fletRead*(r: var FletReader, value: var string) =
+  value = newString(int(fletWhole(r)))
+  if value.len > 0:
+    fletRead(r, addr value[0], value.len)
+
+proc fletRead*[T](r: var FletReader, value: var Option[T]) =
+  mixin fletRead
+  var isThere: bool
+  fletRead(r, isThere)
+  if isThere:
+    var held: T
+    fletRead(r, held)
+    value = some(held)
+  else:
+    value = none(T)
+
+proc fletRead*[T](r: var FletReader, values: var seq[T]) =
+  mixin fletRead
+  let count = int(fletWhole(r))
+  values = newSeq[T](count)
+  when T is byte or T is int or T is int64 or T is float:
+    if count > 0:
+      fletRead(r, addr values[0], count * sizeof(T))
+  else:
+    for value in values.mitems:
+      fletRead(r, value)
+
+proc fletRead*[T](r: var FletReader, values: var HashSet[T]) =
+  mixin fletRead
+  let count = int(fletWhole(r))
+  values = initHashSet[T](max(count, 2))
+  for _ in 1 .. count:
+    var value: T
+    fletRead(r, value)
+    values.incl(value)
+
+proc fletRead*[K, V](r: var FletReader, values: var OrderedTable[K, V]) =
+  mixin fletRead
+  let count = int(fletWhole(r))
+  values = initOrderedTable[K, V](max(count, 2))
+  for _ in 1 .. count:
+    var key: K
+    fletRead(r, key)
+    var value: V
+    fletRead(r, value)
+    values[key] = value
+
+proc fletReadOne*[T](r: var FletReader, value: var ref T) =
+  mixin fletRead
+  new(value)
+  fletRead(r, value[])
+
+proc fletReadMaybeOne*[T](r: var FletReader, value: var ref T) =
+  var isThere: bool
+  fletRead(r, isThere)
+  if isThere:
+    fletReadOne(r, value)
+
+proc fletTake*[T](bytes: var FletBytes, value: var T) =
+  ## The value whose bytes the library made, which are freed.
+  mixin fletRead
+  var r = FletReader(at: cast[int](bytes.utf8), left: int(bytes.length))
+  try:
+    fletRead(r, value)
+  finally:
+    fletFree(addr bytes)
+
+proc fletSome*[T](value: T): Option[T] =
+  some(value)
+
+proc fletChars*(text: string): pointer {.inline.} =
+  if text.len == 0: nil else: addr text[0]
+
+proc fletLength*(text: string): csize_t {.inline.} =
+  csize_t(text.len)
+
+proc fletCase*[T: enum](value: T): int32 {.inline.} =
+  int32(ord(value))
+
+proc fletBox*[T](value: T): ref T =
+  new(result)
+  result[] = value
+
+func fletSame*[T](a, b: ref T): bool =
+  mixin `==`
+  if a == nil or b == nil: a == b else: a[] == b[]
+
+func fletHash*[T](value: ref T): Hash =
+  mixin hash
+  if value == nil: Hash(0) else: hash(value[])
+
+func fletHashes*(parts: varargs[Hash]): Hash =
+  for part in parts:
+    result = result !& part
+  result = !$result

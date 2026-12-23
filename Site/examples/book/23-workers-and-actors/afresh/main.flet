@@ -1,0 +1,18 @@
+import std.actors.{Supervisor, Strategy, spawn, send};
+
+enum Wish { Eat(Int) }
+
+async fun keep(flies: Int, wish: Wish): Int {
+    const left = match (wish) { .Eat(count) => flies - count };
+    if (left < 0) { throw Error("JAR", "not enough flies"); }
+    print("in the jar:", left);
+    return left;
+}
+
+fun afternoon() {
+    const lily = Supervisor("Lily", Strategy.OneForOne);
+    const moss = spawn(name: "Moss", initial: 10, handle: keep, supervisor: lily);
+    for (count in [4, 50, 1]) { await send(moss, Wish.Eat(count)); }
+}
+
+afternoon().detach();

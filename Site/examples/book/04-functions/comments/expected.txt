@@ -1,3 +1,1 @@
-one
-3
-// inside a string, this is text, not a comment
+6

@@ -1,4 +1,6 @@
 // A Python package by its name, and a .py file of the project that uses it.
+using interop.python;
+
 import python "tiny_words" as tiny
 import tools.{greet}
 

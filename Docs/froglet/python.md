@@ -2,8 +2,8 @@
 
 Two directions:
 
-- **Python from Froglet**: a `.py` file beside a program is a module, and so is any module of the Python installed on the
-  machine. Nothing to declare, no line in `project.pad`. The first part of this page.
+- **Python from Froglet**: a `.py` file beside a program is a module, once the program says `using interop.python;`
+  ([why](interop.md#saying-which-language)), and so is any module of the Python installed on the machine. The first part of this page.
 - **Froglet from Python** (`frog build --lib --for python`): a Froglet file becomes a typed Python package, which pip
   installs. The second part.
 
@@ -26,6 +26,8 @@ def mean(values: list[float]) -> float:
 `main.flet`:
 
 ```froglet
+using interop.python;
+
 import tools.{greet, mean}
 
 print(greet("Ada"));              // hello Ada
@@ -145,6 +147,8 @@ def day(year, month, day):
 ```
 
 ```froglet
+using interop.python;
+
 import loose.{day}
 
 Any date = day(2026, 12, 22);
@@ -267,7 +271,7 @@ understand is `FLET1875`, on that line. `Examples/FrogletPython` uses three such
 
 ### Older programs
 
-The lines `interop python`, in `project.pad` and at the top of a file, are still accepted, and no longer needed.
+The lines `interop python`, in `project.pad` and at the top of a file, are those of the frog in C#: they mean `using interop.python`, and are still read.
 
 `include froglet.python;` gives `PyObject`, any object of Python, with methods that do what an expression of Python does with it (`attr`,
 `call`, `callMethod`, `item`, `at`, `items`, `toInt`, `toFloat`, `toBool`, `toStr`, their `...OrNull` and `...List` forms, `isNone`, `truthy`,

@@ -1,0 +1,23 @@
+// Documents read on workers, each in its own memory.
+include std.json as json;
+
+fun total(text: String): Int {
+    Int sum = 0;
+    for (item in json.parse(text).items()) { sum += item.int; }
+    return sum;
+}
+
+fun again(text: String): String {
+    return json.encode<Json>(json.parse(text).items()[1]);
+}
+
+async fun main(): Void {
+    List<Worker<Int>> counting = [];
+    for (i in 0..8) { counting.add(Worker.spawn(total, "[1, 2, ${i}]")); }
+    Int all = 0;
+    for (worker in counting) { all += await worker.join(); }
+    print(await Worker.spawn(again, "[0, {\"frog\": [\"green\", 4]}]").join());
+    print(all);
+}
+
+main().detach();

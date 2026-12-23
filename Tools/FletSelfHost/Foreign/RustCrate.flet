@@ -416,6 +416,7 @@ export class RustCrate {
             }
         }
         for (module in this.all) {
+            file.prints = file.prints || module.file.prints;
             for (written in module.file.traits) {
                 // "Display Regex", the names that this module gives them.
                 List<String> words = splitOn(written, " ");

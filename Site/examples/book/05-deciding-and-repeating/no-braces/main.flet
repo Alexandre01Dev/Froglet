@@ -1,2 +1,2 @@
-var lives = 3
-if (lives > 0) print("still playing")
+const flies = 3;
+if (flies > 0) print("lunch");

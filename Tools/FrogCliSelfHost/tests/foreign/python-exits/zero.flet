@@ -1,3 +1,4 @@
+using interop.python;
 import snake.{leave_zero}
 print("before");
 leave_zero();

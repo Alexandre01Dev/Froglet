@@ -1,0 +1,7 @@
+{
+    "id": "book/08-classes/try-eat",
+    "exercise": {
+        "add": "const lunch = Jar(); lunch.put(2); lunch.eat(); const left = lunch.count(); lunch.eat(); lunch.eat(); print(left, lunch.count());",
+        "prints": "1 0"
+    }
+}

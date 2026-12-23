@@ -1,0 +1,9 @@
+fun shortWay() {
+    print("the flat stone");
+    print("the old branch");
+    print("the big leaf");
+}
+
+shortWay();
+print("a little rest");
+shortWay();

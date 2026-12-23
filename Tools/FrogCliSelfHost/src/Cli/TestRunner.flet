@@ -22,14 +22,16 @@ import Bytecode.FletFunction.{FletFunction};
 import Bytecode.Instruction.{Instruction};
 import Cli.CliArgs.{CliArguments};
 import Cli.Contracts.{runCaptured, CapturedRun};
+import Cli.Diagnostics.{printDiagnostics};
 import Cli.Install.{installIfNeeded};
 import Cli.NativeModule.{nativeModuleOf};
+import Cli.NativeNames.{missingFromRuntime};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, ownProcessId};
 import Cli.ProjectManifest.{findProjectRoot, warnOldManifest};
 import Diagnostics.FixTable.{splitOn};
 import ProjectSystem.FletDependencyLock.{FletPathDependencies};
+import Cli.Tools.{runTool, toolOutput};
 include std.cli as cli;
-include std.process as process;
 
 /// How long one test may last, in seconds, unless --max-seconds says otherwise: enough for real work, short enough that a
 /// loop that never ends fails instead of hanging the run.
@@ -67,7 +69,7 @@ fun linksUnder(folder: String): Set<String> {
             arguments.add(word);
         }
         List<UInt8> end = [0];
-        for (path in splitOn(process.output("sh", arguments), fromUtf8(end))) {
+        for (path in splitOn(toolOutput("sh", arguments), fromUtf8(end))) {
             if (path.length > 0) {
                 links.add(getFullPath(path));
             }
@@ -82,7 +84,7 @@ fun linksUnder(folder: String): Set<String> {
 /// removed its own).
 fun removeEndedRuns(workDir: String) {
     if (!isWindowsHost()) {
-        process.run("sh", ["-c", "for run in \"\$1\"/run-*; do id=\${run##*/run-}; case \$id in *[!0-9]*) continue ;; esac; " +
+        runTool("sh", ["-c", "for run in \"\$1\"/run-*; do id=\${run##*/run-}; case \$id in *[!0-9]*) continue ;; esac; " +
             "kill -0 \"\$id\" 2> /dev/null || rm -rf \"\$run\"; done", "sh", workDir]);
     }
 }
@@ -185,7 +187,7 @@ fun shownLines(text: String): List<String> {
 /// Removes the folder of this frog's own program and outputs. On Windows it stays for the next run, which writes over it.
 fun removeOwn(folder: String) {
     if (!isWindowsHost()) {
-        process.run("rm", ["-rf", folder]);
+        runTool("rm", ["-rf", folder]);
     }
 }
 
@@ -349,6 +351,7 @@ export fun runTests(args: CliArguments, host: FletHost, compile: fun(String): By
         for (test in declared) {
             entries.add("${test.index}");
         }
+        printDiagnostics(missingFromRuntime(compiled, host, null), true);
         var built = false;
         try {
             built = buildNativeFromModule(tc, nativeModuleOf(compiled, host), null, program, "#" + entries.join(","), true, 128, workDir, args.hasFlag("verbose"));

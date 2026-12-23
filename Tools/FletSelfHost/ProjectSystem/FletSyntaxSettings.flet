@@ -723,7 +723,7 @@ export class FletSyntaxSettings {
                 continue;
             }
             List<ManifestWord> value = [];
-            index = FletSyntaxSettings.readWords(tokens, nameEnd, value);
+            index = FletSyntaxSettings.readSetting(tokens, nameEnd, value);
             if (value.length == 1 && value[0].quoted) {
                 files[platform] = value[0].text;
             }
@@ -743,7 +743,7 @@ export class FletSyntaxSettings {
             }
             String name = FletSyntaxSettings.joined(tokens, index, nameEnd);
             List<ManifestWord> value = [];
-            index = FletSyntaxSettings.readWords(tokens, nameEnd, value);
+            index = FletSyntaxSettings.readSetting(tokens, nameEnd, value);
             if (name == key && value.length == 1 && value[0].quoted) {
                 return value[0].text;
             }
@@ -848,6 +848,14 @@ export class FletSyntaxSettings {
             index = FletSyntaxSettings.readWord(tokens, index, words);
         }
         return index;
+    }
+
+    /// What `key = "value"` gives in a block, where another entry may follow on the same line after a comma. Else as readWords.
+    static fun readSetting(tokens: List<SyntaxToken>, start: Int, words: List<ManifestWord>): Int {
+        if (start + 1 < tokens.length && tokens[start].kind == SyntaxKind.EqualsToken && tokens[start + 1].kind == SyntaxKind.StringToken) {
+            return FletSyntaxSettings.readWord(tokens, start + 1, words);
+        }
+        return FletSyntaxSettings.readWords(tokens, start, words);
     }
 
     /// One word at `index`: a string (quoted) or a name joined from adjacent tokens; returns the index after it.

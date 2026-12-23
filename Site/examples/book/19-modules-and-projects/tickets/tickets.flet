@@ -1,0 +1,8 @@
+var last = 0;
+
+export fun take(name: String): String {
+    last += 1;
+    return "${name} has number ${last}";
+}
+
+export fun taken(): Int { return last; }

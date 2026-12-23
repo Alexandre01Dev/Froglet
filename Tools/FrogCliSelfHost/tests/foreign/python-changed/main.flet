@@ -1,4 +1,5 @@
 // Python calls the program while the program gives it something.
+using interop.python;
 import watched.{on_point, total, by_name, Point, Line}
 import feed.{open_feed, read_all, skip}
 

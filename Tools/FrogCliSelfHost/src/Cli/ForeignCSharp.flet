@@ -9,7 +9,7 @@ import Foreign.CSharpPlan.{CSharpAssembly, csharpAssembly};
 import Foreign.CSharpReader.{csharpSymbols};
 import Foreign.ForeignModel.{foreignCSharp};
 import Host.Files.{readAllText, FileText, writeAllText, createFolder, environmentVariable, listDir};
-import Host.FileSystem.{combine, fileExists, getFileName, isDirectory, separator};
+import Host.FileSystem.{combine, fileExists, getFileName, isDirectory, isPathRooted, separator};
 import Diagnostics.FixTable.{splitOn};
 include std.platform as platform;
 
@@ -107,7 +107,7 @@ export fun dotnetFolders(): List<String> {
         folders.add(asked);
     }
     for (folder in splitOn(environmentVariable("PATH") ?? "", if (windows) ";" else ":")) {
-        if (folder != "" && fileExists(combine(folder, if (windows) "dotnet.exe" else "dotnet"))) {
+        if (isPathRooted(folder) && fileExists(combine(folder, if (windows) "dotnet.exe" else "dotnet"))) {
             folders.add(folder);
             folders.add(combine(folder, "../libexec"));
         }

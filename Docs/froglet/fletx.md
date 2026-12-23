@@ -176,6 +176,33 @@ compiler; without it the include reports FLET1280).
 - The build writes the CSS (`app.css` for `app.moss`) beside the page, in three cascade layers (base, variants,
   combinations): a variant always wins over the base and a combination over a variant.
 
+### The class names
+
+A class is named by what it declares, not by its style: `card` gives `lf-` and twelve digits for each of its declarations, and
+nothing in the page is called `card`. So two `.moss` files may each have a `card`, and a declaration written twice is one
+class. The frames of an animation keep its name and end with a hash of them: `rise` is `lf-kf-rise-d83fc2`.
+
+**The names change when the style changes: never write one in a script, a style sheet or a test.** A frog built from this
+repository before 23 December 2026 wrote `.moss-card`; what looked for it finds nothing now, and nothing at build time says so.
+Give the part a name of its own instead:
+
+```fletx
+export fun App(): Node {
+    return <section class={s.card} data-part="card"><h1>Tea</h1></section>;
+}
+```
+
+| Before | Now |
+| --- | --- |
+| `document.querySelector(".moss-card")` | `document.querySelector("[data-part=card]")` |
+| `.moss-card { … }` in a style sheet of yours | `[data-part=card] { … }` |
+| `page.locator(".moss-card")` in a test | `page.locator("[data-part=card]")` |
+| `element.classList.add("moss-card-active")` | `element.className = className(s.card(active: true))` |
+| `event.animationName == "rise"` | the element the event is on (`event.target`): the name has a hash |
+
+`Examples/Froglet/moss-names` is this example, whole. A sheet of your own that has no layer wins over the classes of a `.moss`
+file, whatever its selector: they are in layers.
+
 MOSS itself is LilyFrame's `docs/moss.md`.
 
 ## Modules

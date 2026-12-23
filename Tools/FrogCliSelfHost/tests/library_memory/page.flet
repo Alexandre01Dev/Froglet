@@ -1,0 +1,51 @@
+// A library as a page's logic is: it keeps much, and is called again and again. Each call leaves cycles, and lets go of
+// something from which all that is kept is reached.
+export class Thing {
+    var name: Int;
+    var other: Thing? = null;
+
+    init(name: Int) {
+        this.name = name;
+    }
+}
+
+class Kept {
+    var things: List<Thing> = [];
+    var calls: Int = 0;
+
+    init() { }
+}
+
+const kept = Kept();
+
+fun ring(length: Int, name: Int) {
+    const first = Thing(name);
+    var last = first;
+    for (i in 1..length) {
+        const next = Thing(name + i);
+        next.other = last;
+        last = next;
+    }
+    first.other = last;
+}
+
+/// Keeps `count` things more, each holding the one before it.
+export fun keep(count: Int) {
+    for (i in 0..count) {
+        const thing = Thing(i);
+        if (kept.things.length > 0) {
+            thing.other = kept.things[kept.things.length - 1];
+        }
+        kept.things.add(thing);
+    }
+}
+
+/// What a picture or a click does: `rings` cycles of `length` things made and left.
+export fun call(rings: Int, length: Int): Int {
+    const all = kept;
+    all.calls += 1;
+    for (i in 0..rings) {
+        ring(length, i);
+    }
+    return all.calls;
+}

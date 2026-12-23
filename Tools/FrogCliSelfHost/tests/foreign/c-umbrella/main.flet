@@ -1,4 +1,6 @@
 // A header of the project that only sets how an installed one is read: its functions are the module's.
+using interop.c;
+
 import regex.{pcre2_config_8, PCRE2_CONFIG_UNICODE, PCRE2_MAJOR}
 
 print(PCRE2_MAJOR);

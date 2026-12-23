@@ -17,7 +17,7 @@ import Foreign.RustCrate.{RustCrate, cargoFeatures, splitPath};
 import Foreign.PythonPlan.{loadPythonUnit, loadPythonModule, loadPythonBridge};
 import Foreign.CSharpPlan.{loadCSharpUnit};
 import Host.Files.{readAllText, FileText, listDir, filesNamed};
-import Host.FileSystem.{getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, combine, fileExists, isDirectory};
+import Host.FileSystem.{getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, combine, fileExists, isDirectory, separator};
 import Host.System.{hostSystem};
 
 /// The unit of the file at `path`, of `language`, the module `name`; null when this frog does not call that language yet.
@@ -155,10 +155,16 @@ export fun foreignLibraryOf(header: String, path: String, natives: List<String>)
                         found = ForeignLibrary(name, file);
                     }
                 }
+                // A library of macOS is no file on the disk: its SDK has a list of what it holds, to link with.
+                String stub = combine(combine(prefix, place), "lib${name}.tbd");
+                if (found.file == null && found.stub == null && fileExists(stub)) {
+                    found = ForeignLibrary(name);
+                    found.stub = stub;
+                }
             }
         }
     }
-    return if (found.file == null && natives.length == 1) ForeignLibrary(natives[0]) else found;
+    return if (found.file == null && found.stub == null && natives.length == 1) ForeignLibrary(natives[0]) else found;
 }
 
 /// Whether no file of the project that was read declares a function or a type.
@@ -270,7 +276,7 @@ fun loadCUnit(path: String, name: String, platform: CPlatform, installed: Foreig
             // Not the program's to repair: what needs it is left out.
             break;
         }
-        module.problems.add(ForeignProblem("FLET1390", "`${missing.text}` is not in the project, nor a header of a library that is installed: what it declares is unknown here.",
+        module.problems.add(ForeignProblem("FLET1397", "`${missing.text}` is not in the project, nor a header of a library that is installed: what it declares is unknown here.",
             ForeignPlace(tokens.files[missing.file], missing.line, 1, 0)));
     }
     for (error in tokens.errors) {
@@ -443,17 +449,23 @@ fun rustHome(prefix: String): String {
     return "m" + prefix.substring(5);
 }
 
+/// A path between the quotes of a text of Rust: a folder may have a quote in its name.
+fun rustText(path: String): String {
+    String plain = if (separator() == "\\") path.replace("\\", "/") else path.replace("\\", "\\\\");
+    return plain.replace("\"", "\\\"").replace("\n", "\\n");
+}
+
 /// The crate of a program's Rust files: the support of the runtime's folder, then each file, a module of it or a crate it
 /// depends on, and its shim.
 export fun rustCrate(prefixes: List<String>, paths: List<String>, shims: List<String>, runtimeFolder: String): String {
     List<String> out = ["// Written by frog: the Rust files of a Froglet program, and their calls from it.", "#![allow(warnings)]",
-        "#[path = \"${combine(runtimeFolder, "fletllvm-foreign.rs").replace("\\", "/")}\"] mod flet;"];
+        "#[path = \"${rustText(combine(runtimeFolder, "fletllvm-foreign.rs"))}\"] mod flet;"];
     for (k in 0..prefixes.length) {
         RustPackage? package = rustPackageOf(paths[k]);
         // The shim of a crate that the project uses names it itself (loadRustCrate).
         if (!shims[k].startsWith("pub use ::")) {
             out.add(if (package != null) "pub extern crate ${package.crate} as ${rustHome(prefixes[k])};"
-                else "#[path = \"${paths[k].replace("\\", "/")}\"] pub mod ${rustHome(prefixes[k])};");
+                else "#[path = \"${rustText(paths[k])}\"] pub mod ${rustHome(prefixes[k])};");
         }
         out.add(shims[k]);
     }
@@ -484,7 +496,8 @@ export fun cInputsOf(path: String, platform: CPlatform, natives: List<String>): 
             if (!inputs.folders.contains(folder)) {
                 inputs.folders.add(folder);
             }
-            String? library = foreignLibraryOf(file.substring(folder.length + 1), file, natives).file;
+            ForeignLibrary given = foreignLibraryOf(file.substring(folder.length + 1), file, natives);
+            String? library = given.file ?? given.stub;
             if (library != null && !inputs.libraries.contains(library)) {
                 inputs.libraries.add(library);
             }

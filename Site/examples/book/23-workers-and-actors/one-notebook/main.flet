@@ -1,0 +1,14 @@
+var seen = 0;
+
+fun look(corner: Int): Int {
+    seen += corner * 10;
+    return seen;
+}
+
+fun evening() {
+    const kero = Worker.spawn(look, 1);
+    const lily = Worker.spawn(look, 2);
+    print(await kero.join() + await lily.join());
+}
+
+evening().detach();

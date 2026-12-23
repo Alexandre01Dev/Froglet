@@ -1,3 +1,5 @@
+using interop.csharp;
+
 import Machine.*
 
 fun parts(): Void {

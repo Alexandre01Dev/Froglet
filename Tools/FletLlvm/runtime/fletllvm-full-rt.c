@@ -79,7 +79,11 @@ enum {
     X(std_json_Json_float, "std.json.$Json.float") X(std_json_Json_bool, "std.json.$Json.bool") \
     X(std_json_Json_isNull, "std.json.$Json.isNull") X(std_json_Json_isString, "std.json.$Json.isString") \
     X(std_json_Json_isNumber, "std.json.$Json.isNumber") X(std_json_Json_isArray, "std.json.$Json.isArray") \
-    X(std_json_Json_isObject, "std.json.$Json.isObject")
+    X(std_json_Json_isObject, "std.json.$Json.isObject") \
+    X(trace_mark, "std.trace.mark") \
+    X(trace_measure, "std.trace.measure") X(trace_measureBegin, "std.trace.__measureBegin") \
+    X(trace_measureEnd, "std.trace.__measureEnd") X(trace_plot, "std.trace.plot") X(trace_frame, "std.trace.frame") \
+    X(trace_report, "std.trace.report")
 
 enum {
     FLETLLVM_N_OTHER = 0,
@@ -1977,6 +1981,12 @@ static const char *fletllvm_shown_type(const char *name, char *to, size_t size) 
     return to;
 }
 
+#ifdef FLETLLVM_PAGE
+/* A library with a page (fletllvm-dom.h): what the type of a page value is called, and whether it is of a type. */
+static const char *fletllvm_page_type_name(const FrogletValue *value);
+static bool fletllvm_page_is(const FrogletValue *value, const char *bare);
+#endif
+
 static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *val, const char *type_name) {
     if (type_name == NULL || type_name[0] == '\0')
         return true;
@@ -2007,6 +2017,10 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
 
     if (strcmp(bare, "Any") == 0)
         return true;
+#ifdef FLETLLVM_PAGE
+    if (val->kind == FROGLET_HANDLE)
+        return fletllvm_page_is(val, bare);
+#endif
     if (strncmp(bare, "Result", 6) == 0 && (bare[6] == '\0' || bare[6] == '<') && val->kind == FROGLET_ENUM &&
         fletllvm_result_defs != NULL) {
         const FrogletRecordDef *definition = froglet_as_record(*val)->header.definition;
@@ -2285,6 +2299,9 @@ static const char *fletllvm_runtime_type_name(FletLlvmModule *mod, const Froglet
             tn = e != NULL ? e->name : definition->name;
             break;
         }
+#ifdef FLETLLVM_PAGE
+        case FROGLET_HANDLE: tn = fletllvm_page_type_name(value); break;
+#endif
         default:
             if (fletllvm_collection_name(value->kind) != NULL)
                 tn = fletllvm_collection_name(value->kind);
@@ -4072,6 +4089,10 @@ int64_t fletllvm_int_of_real(double d, FrogletStatus *status) {
     return 0;
 }
 
+#ifdef FLETLLVM_PAGE
+#include "fletllvm-dom.h"
+#endif
+
 void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
     if (native_idx < 0 || native_idx >= mod->native_count) {
@@ -4080,7 +4101,11 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     }
     const char *name = mod->natives[native_idx];
     uint8_t id = mod->native_ids != NULL ? mod->native_ids[native_idx] : fletllvm_native_number(name);
-    if (id >= FLETLLVM_N_std_json_decode && fletllvm_json_call(id, false, args, argc, out, status))
+#ifdef FLETLLVM_PAGE
+    if (fletllvm_page_call(mod, native_idx, id, args, argc, out, status))
+        return;
+#endif
+    if (id >= FLETLLVM_N_std_json_decode && id <= FLETLLVM_N_std_json_Json_isObject && fletllvm_json_call(id, false, args, argc, out, status))
         return;
     if (id == FLETLLVM_N_std_print) {
         for (int32_t i = 0; i < argc; i++) {
@@ -4541,8 +4566,26 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
 #endif
         return;
     }
-    fprintf(stderr, "[fletllvm] unsupported native function: %s (argc=%d)\n", name, argc);
-    froglet_fail(status, "FLET3001", "Unsupported native function in FletLlvm runtime.");
+    /* std.trace: a native program has no one to tell (FROGLET_SPEC.md §13.6). */
+    if (id == FLETLLVM_N_trace_measure) {
+        froglet_fail(status, "FLET3307", "std.trace.measure is called directly, not as a function value.");
+        return;
+    }
+    if (id >= FLETLLVM_N_trace_mark && id <= FLETLLVM_N_trace_report) {
+        froglet_move(out, id == FLETLLVM_N_trace_report ? froglet_from_bool(false) : froglet_null());
+        return;
+    }
+    /* (The compiler said so when it built the program: Cli/NativeNames.flet.) */
+    size_t room = strlen(name) + 64;
+    char *message = (char *)malloc(room);
+    if (message != NULL) {
+        size_t length = (size_t)snprintf(message, room, "A native program has no ");
+        for (const char *from = name; *from != '\0'; from++)
+            if (*from != '$')
+                message[length++] = *from;
+        memcpy(message + length, ".", 2);
+    }
+    fletllvm_fail_with(status, "FLET3001", message);
 }
 
 /* FLET3004, a property or a method the value has not, as the virtual machine words it. */
@@ -6284,7 +6327,8 @@ int main(int argc, char **argv) {
 #endif
     froglet_cli_set_args(argc, argv);
     froglet_cli_sync_pwd();
-    FletLlvmModule mod;
+    /* Not in this frame: what another language calls when the process ends (atexit) may be a function of the program. */
+    static FletLlvmModule mod;
     FrogletStatus status = FROGLET_OK;
     fletllvm_init_module(&mod, &status);
     fletllvm_bind_results(&mod);

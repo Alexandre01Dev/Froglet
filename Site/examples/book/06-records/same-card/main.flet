@@ -1,0 +1,9 @@
+record Frog { name: String, jump: Int }
+
+const mine = Frog(name: "Kero", jump: 5);
+const yours = Frog(name: "Kero", jump: 5);
+print(mine == yours);
+
+var wins = Map<Frog, Int>();
+wins[mine] = 2;
+print(wins[yours]);

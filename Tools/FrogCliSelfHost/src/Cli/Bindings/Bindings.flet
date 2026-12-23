@@ -8,6 +8,7 @@ import Cli.Bindings.Go.{goPackage};
 import Cli.Bindings.Java.{javaPackage};
 import Cli.Bindings.JavaScript.{javascriptPackage};
 import Cli.Bindings.Lua.{luaPackage};
+import Cli.Bindings.Nim.{nimPackage};
 import Cli.Bindings.Php.{phpPackage};
 import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Ruby.{rubyPackage};
@@ -45,6 +46,7 @@ fun bindingLanguages(): List<BindingLanguage> {
         BindingLanguage("java", "Java and Kotlin", true, javaPackage),
         BindingLanguage("javascript", "JavaScript and TypeScript", false, javascriptPackage),
         BindingLanguage("lua", "Lua and LuaJIT", false, luaPackage),
+        BindingLanguage("nim", "Nim", true, nimPackage),
         BindingLanguage("php", "PHP", false, phpPackage),
         BindingLanguage("python", "Python", false, pythonPackage),
         BindingLanguage("ruby", "Ruby", false, rubyPackage),

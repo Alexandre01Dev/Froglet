@@ -1,3 +1,4 @@
+using interop.python;
 import snake.{leave}
 leave(3);
 print("after");

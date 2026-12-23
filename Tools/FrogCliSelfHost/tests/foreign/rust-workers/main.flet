@@ -1,4 +1,6 @@
 // Rust called from several workers at once, and a panic in one of them.
+using interop.rust;
+
 include std.parallel as parallel;
 import work.{squares, fails}
 

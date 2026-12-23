@@ -1,0 +1,7 @@
+const team = ["Kero", "Lily"];
+const same = team;
+const copy = team[:];
+
+same.add("Moss");
+print(team);
+print(copy);

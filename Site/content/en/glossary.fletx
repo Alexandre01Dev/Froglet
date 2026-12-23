@@ -23,6 +23,7 @@ export fun App(): Node {
         <section id="alias">
             <h3>{"alias"}</h3>
             <p>{"A second name for one thing: "}<code>{"ref var"}</code>{" for a variable, "}<code>{"include … as m"}</code>{" for a module."}</p>
+            <p>Explained in <Xref page="book/15-ref">{"ref: changing in place"}</Xref>.</p>
         </section>
         <section id="annotation">
             <h3>{"annotation"}</h3>
@@ -32,6 +33,7 @@ export fun App(): Node {
         <section id="argument">
             <h3>{"argument"}</h3>
             <p>{"A value given to a function when it is called, received by one of its parameters."}</p>
+            <p>Explained in <Xref page="book/04-functions">{"Functions"}</Xref>.</p>
         </section>
         <section id="assignment">
             <h3>{"assignment"}</h3>
@@ -91,12 +93,11 @@ export fun App(): Node {
         <section id="capability">
             <h3>{"capability"}</h3>
             <p>{"A permission that a project writes in project.pad before its code may use something outside it, such as files or other programs."}</p>
-            <p>Explained in <Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>; also used in <Xref page="book/26-capabilities">{"Capabilities: what a program may do"}</Xref>, <Xref page="tools/frog/packages">{"frog add, remove, install, update, list, search"}</Xref>.</p>
+            <p>Explained in <Xref page="book/26-capabilities">{"Capabilities: handing out the keys"}</Xref>; also used in <Xref page="tools/frog/packages">{"frog add, remove, install, update, list, search"}</Xref>.</p>
         </section>
         <section id="capture-cell">
             <h3>{"capture cell"}</h3>
             <p>{"The shared storage a captured variable lives in, so that the enclosing function and its closures read and write one variable."}</p>
-            <p>Explained in <Xref page="book/12-lambdas">{"Lambdas: s -> s * 2"}</Xref>.</p>
         </section>
         <section id="ccmel">
             <h3>{"CCMEL"}</h3>
@@ -109,7 +110,7 @@ export fun App(): Node {
         <section id="class">
             <h3>{"class"}</h3>
             <p>{"A type whose values are objects with an identity and fields that can change; variables share an object rather than copy it."}</p>
-            <p>Explained in <Xref page="reference/items/classes">{"Classes"}</Xref>.</p>
+            <p>Explained in <Xref page="book/08-classes">{"Classes and objects"}</Xref>; also used in <Xref page="reference/items/classes">{"Classes"}</Xref>.</p>
         </section>
         <section id="clone">
             <h3>{"clone"}</h3>
@@ -133,6 +134,7 @@ export fun App(): Node {
         <section id="comment">
             <h3>{"comment"}</h3>
             <p>{"A note for people in a program, starting with "}<code>{"//"}</code>{", which the computer skips."}</p>
+            <p>Explained in <Xref page="book/04-functions">{"Functions"}</Xref>.</p>
         </section>
         <section id="compile-error">
             <h3>{"compile error"}</h3>
@@ -145,6 +147,7 @@ export fun App(): Node {
         <section id="component">
             <h3>{"component"}</h3>
             <p>{"In a .fletx file, a function that returns a Node, written as a tag whose name starts with a capital letter, such as "}<code>{"<Badge label=\"new\"/>"}</code>{"."}</p>
+            <p>Explained in <Xref page="book/24-web-and-compute">{"Froglet in a web page"}</Xref>.</p>
         </section>
         <section id="condition">
             <h3>{"condition"}</h3>
@@ -193,7 +196,6 @@ export fun App(): Node {
         <section id="diagnostic">
             <h3>{"diagnostic"}</h3>
             <p>{"A message from the compiler or from a running program, with a stable code such as FLET1202 and an explanation. One from the compiler also says where in the source."}</p>
-            <p>Explained in <Xref page="book/01-hello">{"Installing Froglet and saying hello"}</Xref>.</p>
         </section>
         <section id="diagnostic-code">
             <h3>{"diagnostic code"}</h3>
@@ -203,7 +205,7 @@ export fun App(): Node {
         <section id="edition">
             <h3>{"edition"}</h3>
             <p>{"The year whose rules a project follows, written "}<code>{"edition = 2026"}</code>{" in project.pad. A form of the language changes only from one edition to the next: a project keeps its own until "}<code>{"frog migrate"}</code>{" moves it, and one that is too old is refused."}</p>
-            <p>Explained in <Xref page="book/22-async">{"async and await"}</Xref>; also used in <Xref page="book/appendix-e-versions">{"Appendix E: versions and editions"}</Xref>, <Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>.</p>
+            <p>Explained in <Xref page="book/appendix-e-versions">{"Appendix E: versions and editions"}</Xref>; also used in <Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>.</p>
         </section>
         <section id="effect">
             <h3>{"effect"}</h3>
@@ -216,7 +218,7 @@ export fun App(): Node {
         <section id="enum">
             <h3>{"enum"}</h3>
             <p>{"A type whose values are one of a closed list of named cases, its variants, declared with "}<code>{"enum"}</code>{"."}</p>
-            <p>Explained in <Xref page="book/09-enums-and-match">{"Enums and match"}</Xref>; also used in <Xref page="notes/build-cli-tool">{"Build a command-line tool, end to end"}</Xref>.</p>
+            <p>Explained in <Xref page="notes/build-cli-tool">{"Build a command-line tool, end to end"}</Xref>.</p>
         </section>
         <section id="environment-variable">
             <h3>{"environment variable"}</h3>
@@ -234,12 +236,11 @@ export fun App(): Node {
         <section id="event">
             <h3>{"event"}</h3>
             <p>{"A typed signal declared with "}<code>{"event"}</code>{", sent with "}<code>{"emit"}</code>{", and received by every "}<code>{"on"}</code>{" handler for it. In a page, what a click or a key sends to the program."}</p>
-            <p>Explained in <Xref page="book/12-lambdas">{"Lambdas: s -> s * 2"}</Xref>; also used in <Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>, <Xref page="notes/build-cli-tool">{"Build a command-line tool, end to end"}</Xref>.</p>
+            <p>Explained in <Xref page="book/12-lambdas">{"Lambdas: s -> s * 2"}</Xref>.</p>
         </section>
         <section id="exhaustive">
             <h3>{"exhaustive"}</h3>
             <p>{"Said of a match that has an arm for every value its subject can have, which the compiler checks."}</p>
-            <p>Explained in <Xref page="book/09-enums-and-match">{"Enums and match"}</Xref>.</p>
         </section>
         <section id="exit-code">
             <h3>{"exit code"}</h3>
@@ -255,6 +256,7 @@ export fun App(): Node {
         <section id="field">
             <h3>{"field"}</h3>
             <p>{"One named value inside a record, a class or a struct, such as the "}<code>{"name"}</code>{" of a "}<code>{"Pet"}</code>{"."}</p>
+            <p>Explained in <Xref page="book/08-classes">{"Classes and objects"}</Xref>.</p>
         </section>
         <section id="fletvm">
             <h3>{"FletVm"}</h3>
@@ -283,6 +285,7 @@ export fun App(): Node {
         <section id="function">
             <h3>{"function"}</h3>
             <p>{"A piece of work that has a name, run by calling it."}</p>
+            <p>Explained in <Xref page="book/01-hello">{"Saying hello"}</Xref>; also used in <Xref page="book/02-guessing-game">{"A guessing game"}</Xref>.</p>
         </section>
         <section id="future">
             <h3>{"future"}</h3>
@@ -301,7 +304,7 @@ export fun App(): Node {
         <section id="gradual-typing">
             <h3>{"gradual typing"}</h3>
             <p>{"A type system in which a variable or parameter may be declared with a type, checked at compile time, or without one, its value then checked at run time where it is used."}</p>
-            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/02-guessing-game">{"A guessing game"}</Xref>, <Xref page="book/03-values">{"Values, var and const"}</Xref>, <Xref page="reference/types/overview">{"The type system"}</Xref>, <Xref page="reference/types/any">{"Any and dynamic values"}</Xref>.</p>
+            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/03-values">{"Values, var and const"}</Xref>, <Xref page="reference/types/overview">{"The type system"}</Xref>, <Xref page="reference/types/any">{"Any and dynamic values"}</Xref>.</p>
         </section>
         <section id="grammar">
             <h3>{"grammar"}</h3>
@@ -337,7 +340,7 @@ export fun App(): Node {
         <section id="interface">
             <h3>{"interface"}</h3>
             <p>{"A named set of method signatures without bodies, which classes and structs declare that they implement."}</p>
-            <p>Explained in <Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>; also used in <Xref page="reference/items/interfaces">{"Interfaces"}</Xref>.</p>
+            <p>Explained in <Xref page="book/08-classes">{"Classes and objects"}</Xref>; also used in <Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>, <Xref page="reference/items/interfaces">{"Interfaces"}</Xref>.</p>
         </section>
         <section id="interpolation">
             <h3>{"interpolation"}</h3>
@@ -374,6 +377,7 @@ export fun App(): Node {
         <section id="list">
             <h3>{"list"}</h3>
             <p>{"A value holding other values in order, written "}<code>{"[1, 2, 3]"}</code>{"."}</p>
+            <p>Explained in <Xref page="book/11-collections">{"Lists, maps and sets"}</Xref>.</p>
         </section>
         <section id="literal">
             <h3>{"literal"}</h3>
@@ -387,7 +391,7 @@ export fun App(): Node {
         <section id="lock-file">
             <h3>{"lock file"}</h3>
             <p>{"The file "}<code>{"frog.lock"}</code>{": the exact version, the checksum and the accepted permissions of every package a project uses, kept with its sources."}</p>
-            <p>Explained in <Xref page="book/21-frog-and-frogpkg">{"frog and frogpkg"}</Xref>; also used in <Xref page="notes/build-library">{"Build and publish a library"}</Xref>, <Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>.</p>
+            <p>Explained in <Xref page="book/21-frog-and-frogpkg">{"Borrowing code: frog and frogpkg"}</Xref>; also used in <Xref page="notes/build-library">{"Build and publish a library"}</Xref>, <Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>.</p>
         </section>
         <section id="loop">
             <h3>{"loop"}</h3>
@@ -397,11 +401,12 @@ export fun App(): Node {
         <section id="manifest">
             <h3>{"manifest"}</h3>
             <p>{"The file "}<code>{"project.pad"}</code>{" at the root of a project, which names the project, its version, the modules it includes and its settings."}</p>
-            <p>Explained in <Xref page="book/01-hello">{"Installing Froglet and saying hello"}</Xref>; also used in <Xref page="notes/build-library">{"Build and publish a library"}</Xref>, <Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>.</p>
+            <p>Explained in <Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>; also used in <Xref page="notes/build-library">{"Build and publish a library"}</Xref>, <Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>.</p>
         </section>
         <section id="map">
             <h3>{"map"}</h3>
             <p>{"A value holding key and value pairs, which finds a value by its key."}</p>
+            <p>Explained in <Xref page="book/11-collections">{"Lists, maps and sets"}</Xref>.</p>
         </section>
         <section id="markup">
             <h3>{"markup"}</h3>
@@ -414,6 +419,7 @@ export fun App(): Node {
         <section id="method">
             <h3>{"method"}</h3>
             <p>{"A function that belongs to a value and is called after it and a dot, such as "}<code>{"list.add(3)"}</code>{"."}</p>
+            <p>Explained in <Xref page="book/07-structs">{"Structs: small values that copy"}</Xref>; also used in <Xref page="book/08-classes">{"Classes and objects"}</Xref>.</p>
         </section>
         <section id="module">
             <h3>{"module"}</h3>
@@ -440,7 +446,6 @@ export fun App(): Node {
         <section id="named-constructor">
             <h3>{"named constructor"}</h3>
             <p>{"A constructor with its own name, declared "}<code>{"init name(...)"}</code>{" and called as "}<code>{"Type.name(...)"}</code>{"."}</p>
-            <p>Explained in <Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>.</p>
         </section>
         <section id="narrowing">
             <h3>{"narrowing"}</h3>
@@ -458,7 +463,7 @@ export fun App(): Node {
         <section id="nullable">
             <h3>{"nullable"}</h3>
             <p>{"Said of a type written with "}<code>{"?"}</code>{", such as "}<code>{"String?"}</code>{", whose variables may hold "}<code>{"null"}</code>{" as well as a value of the type."}</p>
-            <p>Explained in <Xref page="reference/types/nullable">{"Nullable types"}</Xref>.</p>
+            <p>Explained in <Xref page="book/10-null-and-optional">{"Null: when there is nothing there"}</Xref>; also used in <Xref page="reference/types/nullable">{"Nullable types"}</Xref>.</p>
         </section>
         <h2 id="letter-O">O</h2>
         <section id="ordinal">
@@ -482,7 +487,7 @@ export fun App(): Node {
         <section id="package">
             <h3>{"package"}</h3>
             <p>{"A project published to a registry under a name and a version, which other projects can depend on and import."}</p>
-            <p>Explained in <Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>; also used in <Xref page="tools/packages/overview">{"Packages"}</Xref>.</p>
+            <p>Explained in <Xref page="book/21-frog-and-frogpkg">{"Borrowing code: frog and frogpkg"}</Xref>; also used in <Xref page="tools/packages/overview">{"Packages"}</Xref>.</p>
         </section>
         <section id="page">
             <h3>{"page"}</h3>
@@ -495,6 +500,7 @@ export fun App(): Node {
         <section id="parameter">
             <h3>{"parameter"}</h3>
             <p>{"A name in a function's declaration that receives an argument when the function is called."}</p>
+            <p>Explained in <Xref page="book/04-functions">{"Functions"}</Xref>.</p>
         </section>
         <section id="pass">
             <h3>{"pass"}</h3>
@@ -507,7 +513,6 @@ export fun App(): Node {
         <section id="pattern">
             <h3>{"pattern"}</h3>
             <p>{"The left side of a match arm: a shape a value is tested against, which can bind parts of the value to names."}</p>
-            <p>Explained in <Xref page="book/09-enums-and-match">{"Enums and match"}</Xref>.</p>
         </section>
         <section id="piece">
             <h3>{"piece"}</h3>
@@ -524,6 +529,7 @@ export fun App(): Node {
         <section id="pool">
             <h3>{"pool"}</h3>
             <p>{"A group of workers made once and used again, which share out the turns of a loop."}</p>
+            <p>Explained in <Xref page="book/23-workers-and-actors">{"Workers and actors"}</Xref>.</p>
         </section>
         <section id="program">
             <h3>{"program"}</h3>
@@ -556,7 +562,7 @@ export fun App(): Node {
         <section id="registry">
             <h3>{"registry"}</h3>
             <p>{"A place where packages are published and downloaded: a frogpkg server reached over HTTP, or a folder."}</p>
-            <p>Explained in <Xref page="notes/build-library">{"Build and publish a library"}</Xref>; also used in <Xref page="tools/packages/overview">{"Packages"}</Xref>, <Xref page="tools/frogpkg/overview">{"frogpkg"}</Xref>.</p>
+            <p>Explained in <Xref page="book/21-frog-and-frogpkg">{"Borrowing code: frog and frogpkg"}</Xref>; also used in <Xref page="notes/build-library">{"Build and publish a library"}</Xref>, <Xref page="tools/packages/overview">{"Packages"}</Xref>, <Xref page="tools/frogpkg/overview">{"frogpkg"}</Xref>.</p>
         </section>
         <section id="runtime-error">
             <h3>{"runtime error"}</h3>
@@ -608,6 +614,7 @@ export fun App(): Node {
         <section id="state">
             <h3>{"state"}</h3>
             <p>{"A value that a screen follows, declared with "}<code>{"state"}</code>{": when it changes, the parts of the screen that read it are written again."}</p>
+            <p>Explained in <Xref page="book/24-web-and-compute">{"Froglet in a web page"}</Xref>.</p>
         </section>
         <section id="store">
             <h3>{"store"}</h3>
@@ -638,6 +645,7 @@ export fun App(): Node {
         <section id="terminal">
             <h3>{"terminal"}</h3>
             <p>{"A window where you type commands instead of clicking."}</p>
+            <p>Explained in <Xref page="book/01-hello">{"Saying hello"}</Xref>.</p>
         </section>
         <section id="test">
             <h3>{"test"}</h3>
@@ -651,7 +659,7 @@ export fun App(): Node {
         <section id="tier">
             <h3>{"tier"}</h3>
             <p>{"Another word for backend: one of the ways a Froglet program can run, each with its own limits."}</p>
-            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/01-hello">{"Installing Froglet and saying hello"}</Xref>, <Xref page="book/14-shared-or-copied">{"Shared or copied?"}</Xref>, <Xref page="tools/frog/run">{"frog run"}</Xref>.</p>
+            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="tools/frog/run">{"frog run"}</Xref>.</p>
         </section>
         <section id="token">
             <h3>{"token"}</h3>
@@ -666,6 +674,7 @@ export fun App(): Node {
         <section id="type">
             <h3>{"type"}</h3>
             <p>{"The kind of a value, such as "}<code>{"Int"}</code>{", "}<code>{"String"}</code>{" or "}<code>{"Bool"}</code>{", which decides what can be done with it."}</p>
+            <p>Explained in <Xref page="book/03-values">{"Values, var and const"}</Xref>.</p>
         </section>
         <section id="type-parameter">
             <h3>{"type parameter"}</h3>
@@ -689,7 +698,7 @@ export fun App(): Node {
         <section id="variant">
             <h3>{"variant"}</h3>
             <p>{"One of the named cases of an enum, such as "}<code>{"Direction.North"}</code>{", possibly carrying a payload of values."}</p>
-            <p>Explained in <Xref page="book/09-enums-and-match">{"Enums and match"}</Xref>.</p>
+            <p>Explained in <Xref page="book/09-enums-and-match">{"Enums and match: one value among several cases"}</Xref>.</p>
         </section>
         <section id="vary">
             <h3>{"vary"}</h3>
@@ -717,7 +726,7 @@ export fun App(): Node {
         <section id="yank">
             <h3>{"yank"}</h3>
             <p>{"To withdraw a published version of a package: version ranges no longer pick it, but a project whose lock file holds it still installs it. Nothing is deleted."}</p>
-            <p>Explained in <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>; also used in <Xref page="tools/frogpkg/rules">{"Names, reservations, look-alikes, yanks and cooldown"}</Xref>.</p>
+            <p>Explained in <Xref page="book/21-frog-and-frogpkg">{"Borrowing code: frog and frogpkg"}</Xref>; also used in <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>, <Xref page="tools/frogpkg/rules">{"Names, reservations, look-alikes, yanks and cooldown"}</Xref>.</p>
         </section>
     </Page>;
 }

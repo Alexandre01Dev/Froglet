@@ -1,0 +1,9 @@
+import contest.{best};
+
+fun testThreeJumps() {
+    assert(best([180, 215, 190]) == 215);
+}
+
+fun testNoJump() {
+    assert(best([]) == 0);
+}

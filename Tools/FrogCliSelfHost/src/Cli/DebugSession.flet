@@ -6,7 +6,7 @@
 // heard while the program runs. A stopped program is a call that has not returned: `stopped` answers the editor until
 // the person says how to go on.
 import Host.FileSystem.{getFileName, currentDirectory, getFullPath};
-import Cli.Framing.{readMessage, writeMessage};
+import Cli.Framing.{readMessage, writeMessage, isNamed};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.LspJson.{member, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField};
 import Cli.LspAnalysis.{millisSince};
@@ -24,7 +24,7 @@ import Vm.Debugging.Debugger.{Debugger, DebugClient, DebugStop, DebugFrame, Debu
 import Vm.Debugging.ValueView.{ValueView, DebugVariable};
 include std.cli as cli;
 
-/// The worker's whole work: the editor's messages, one by one, until its input ends.
+/// The worker's whole work: the editor's messages, one by one, until it disconnects or its input ends.
 fun readEditor(channel: WorkerChannel<String>): Int {
     while (true) {
         String? message = readMessage();
@@ -33,6 +33,9 @@ fun readEditor(channel: WorkerChannel<String>): Int {
             return 0;
         }
         channel.sendBlocking(message as String);
+        if (isNamed(message as String, "command", "disconnect")) {
+            return 0;
+        }
     }
     return 0;
 }

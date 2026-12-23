@@ -1,0 +1,9 @@
+  2 dependencies installed
+error FLET1734: Module 'lily.battery' comes from package 'lily.battery', which this project does not depend on directly; add it with 'frog add lily.battery'.
+  --> main.flet:2:1
+  |
+2 | import lily.battery.charge;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,5 @@
+// The language of this import is another one.
+import calc.{twice} using interop.rust;
+import plain.{half} using interop.c;
+import calc2.{thrice} using interop.go;
+print(1);

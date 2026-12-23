@@ -50,7 +50,8 @@ time.
   object as a counted value — with the same data structures as the virtual machine, so iteration order, display, the
   `FLET2504` version rules and `SlotMap` handles are the same. It refuses, with `FLETC1513`, a bare gradual collection,
   an element type it has no layout for, sorted and persistent keys other than `Int` or `String`, and a persistent
-  collection whose type can lead back to itself (its shared nodes are invisible to the cycle collector).
+  collection whose type can lead back to itself (its shared nodes are invisible to the cycle collector). The native
+  programs of the frog written in Froglet have all of them, and read a `PersistentMap` in the same order.
 
 ## Why there is no linked list
 

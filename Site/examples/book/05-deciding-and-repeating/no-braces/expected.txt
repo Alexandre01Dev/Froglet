@@ -1,7 +1,7 @@
 error FLET1110: An if expression requires an 'else' branch.
-  --> main.flet:2:38
+  --> main.flet:2:30
   |
-2 | if (lives > 0) print("still playing")
-  |                                      ^
-error: Compilation failed: 1 error
-  → frog explain FLET1110 shows why, with an example and its fix.
+2 | if (flies > 0) print("lunch");
+  |                              ^
+
+error: Compilation failed: 1 error(s)
