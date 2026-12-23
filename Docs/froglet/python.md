@@ -210,7 +210,8 @@ try {
 }
 ```
 
-When nothing catches it, the program says where Python raised it, under the message: `at mean (/project/tools.py:8)`.
+When nothing catches it, the program says where Python raised it, under the message: `at mean (/project/tools.py:8)`. `sys.exit(3)`, whose Error is
+`SystemExit`, then ends the program with the status 3, as Python does, without a message.
 
 An Error thrown by a function of the program goes through Python as an exception, and comes out as itself, of its own class and
 with its fields. Python code can catch it, with `except Exception` or by name: `from froglet import FrogletError`, whose

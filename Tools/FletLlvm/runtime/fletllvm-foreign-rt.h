@@ -97,6 +97,31 @@ void flet_say_where(FletCall *call, const char *where) {
     snprintf(flet_where_message, sizeof flet_where_message, "%s", status->message != NULL ? status->message : "");
 }
 
+/* The exit that the last SystemExit asked for, and its text. */
+static FROGLET_RT_TLS bool flet_asks_exit;
+static FROGLET_RT_TLS int32_t flet_exit;
+static FROGLET_RT_TLS char flet_exit_text[1024];
+
+void flet_say_exit(FletCall *call, int32_t exit, const char *text) {
+    char none[] = "";
+    flet_say_where(call, none);
+    flet_asks_exit = true;
+    flet_exit = exit;
+    snprintf(flet_exit_text, sizeof flet_exit_text, "%s", text != NULL ? text : "");
+}
+
+/* Whether the Error that ends the program is that one: says its text, and gives its status in `*exit`. */
+static bool flet_exits(const FrogletStatus *status, int *exit) {
+    const char *message = status->message != NULL ? status->message : "";
+    if (!flet_asks_exit || strcmp(status->code, "SystemExit") != 0 || strncmp(message, flet_where_message, sizeof flet_where_message - 1) != 0)
+        return false;
+    fflush(stdout);
+    if (flet_exit_text[0] != '\0')
+        fprintf(stderr, "%s\n", flet_exit_text);
+    *exit = (int)((uint32_t)flet_exit & 0xFF);
+    return true;
+}
+
 static void flet_show_where(const FrogletStatus *status) {
     const char *message = status->message != NULL ? status->message : "";
     if (flet_where[0] != '\0' && strncmp(message, flet_where_message, sizeof flet_where_message - 1) == 0)

@@ -1,0 +1,4 @@
+import snake.{leave_zero}
+print("before");
+leave_zero();
+print("after");

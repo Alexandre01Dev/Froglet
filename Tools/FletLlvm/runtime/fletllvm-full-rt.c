@@ -6301,12 +6301,13 @@ int main(int argc, char **argv) {
         froglet_futures_settle(&status);
     if (status.code != NULL && fletllvm_uncaught_handlers != NULL)
         fletllvm_uncaught_handlers(&mod, &status);
-    if (status.code != NULL) {
+    /* sys.exit() of a Python file: its status, without the message of an Error. */
+    if (status.code != NULL && !flet_exits(&status, &exit_code)) {
         fflush(stdout);
         fprintf(stderr, "%s%s: %s\n", fletllvm_failure_mark, status.code, status.message != NULL ? status.message : "");
         flet_show_where(&status);
         exit_code = 2;
-    } else if (fletllvm_failure_mark[0] != 0) {
+    } else if (status.code == NULL && fletllvm_failure_mark[0] != 0) {
         fflush(stdout);
         fputs(fletllvm_failure_mark, stderr);
     }

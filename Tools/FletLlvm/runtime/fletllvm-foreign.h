@@ -43,6 +43,9 @@ void flet_fail(FletCall *call, const char *code, const char *message);
 void flet_fail_count(FletCall *call, size_t count, const char *type);
 /* Where the failure of the call comes from on the other side: a line shown after the Error when nothing catches it. */
 void flet_say_where(FletCall *call, const char *where);
+/* The failure of the call asks to end the program with `exit`, Python's SystemExit for one: when nothing catches it, that is its status
+ * and `text` what it says, or NULL. */
+void flet_say_exit(FletCall *call, int32_t exit, const char *text);
 /* Memory of the call: zeros, freed when it ends. */
 void *flet_room(FletCall *call, size_t size);
 

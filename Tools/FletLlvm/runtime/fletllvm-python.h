@@ -592,6 +592,17 @@ static void flet_py_say_where(FletCall *call, PyObject *raised) {
     py.PyErr_Clear();
 }
 
+/* sys.exit(3) ends the program with 3, sys.exit() with 0, and sys.exit("why") with 1 after its text, when nothing catches it. */
+static void flet_py_say_exit(FletCall *call, PyObject *raised, const char *text) {
+    PyObject *asked = py.PyObject_GetAttrString(raised, "code");
+    int over = 0;
+    long long number = asked == NULL || asked == py_known.none ? 0 : py.PyLong_AsLongLongAndOverflow(asked, &over);
+    bool is_text = py.PyErr_Occurred() != NULL && asked != NULL;
+    flet_say_exit(call, is_text ? 1 : over != 0 ? -1 : (int32_t)number, is_text ? text : NULL);
+    py.Py_DecRef(asked);
+    py.PyErr_Clear();
+}
+
 /* The exception now raised is the call's failure: an Error whose code is the name of its class. */
 static void flet_py_fail_raised(FletCall *call) {
     FletValue own;
@@ -606,7 +617,10 @@ static void flet_py_fail_raised(FletCall *call) {
         char *code = flet_py_type_name(raised);
         char *message = flet_py_text_of(raised, NULL);
         flet_fail(call, code != NULL ? code : "PythonError", message != NULL ? message : "");
-        flet_py_say_where(call, raised);
+        if (code != NULL && strcmp(code, "SystemExit") == 0)
+            flet_py_say_exit(call, raised, message);
+        else
+            flet_py_say_where(call, raised);
         free(code);
         free(message);
     }
