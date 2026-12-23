@@ -100,9 +100,9 @@ typedef struct FrogletWorldConfig {
     uint64_t slowdown_percent;
     /* A device profile's name ("phone-low", "phone", "desktop"), or NULL. */
     const char *profile;
-    /* When the cycles left by a call are collected as it returns (an entry point, a library's exported call): all of
-     * them (0, the default), or for at most this many nanoseconds, the rest waiting for the next return or for the
-     * host's froglet_gc_step (a frame's end). */
+    /* When the cycles left by a call are collected as it returns (an entry point; a library's exported call when it is
+     * worth it, froglet_gc_after_call): all of them (0, the default), or for at most this many nanoseconds, the rest
+     * waiting for the next return or for the host's froglet_gc_step (a frame's end). */
     uint64_t gc_budget_ns;
     /* Not at all when a call returns (1): only when the buffer reaches the threshold, and when the host collects
      * while the program is idle (froglet_gc_step, <lib>_memory_collect). */
@@ -190,9 +190,12 @@ FROGLET_RT_API void froglet_mem_free(void *block);
  * Returns the cells it freed.
  */
 FROGLET_RT_API uint64_t froglet_gc_collect(void);
-/* What an entry point and a library's exported call do as they return: the world's policy (gc_budget_ns,
- * gc_idle_only) applied to the cycles the call left. */
+/* What an entry point does as it returns: the world's policy (gc_budget_ns, gc_idle_only) applied to the cycles the
+ * call left. */
 FROGLET_RT_API void froglet_gc_at_return(void);
+/* The same after a library's exported call, when it is worth the walk: a world that keeps much waits for enough
+ * candidates, or until it grew by a quarter. */
+FROGLET_RT_API void froglet_gc_after_call(void);
 /*
  * Collects for at most about `budget_ns` nanoseconds: the buffered candidates are taken a slice at a time, and what
  * the time did not reach waits for the next call. For an idle moment or the end of a frame. Returns the candidates
