@@ -373,7 +373,11 @@ def verdict(case, cs, new):
 
 
 def same_text(a, b):
-    strip = lambda t: "\n".join(l.rstrip() for l in (t or "").strip().split("\n"))
+    # An answer keeps the first 20,000 characters of an output.
+    a, b = ((t or "").strip() for t in (a, b))
+    if max(len(a), len(b)) > 19900:
+        a, b = a[:19900], b[:19900]
+    strip = lambda t: "\n".join(l.rstrip() for l in t.split("\n"))
     return strip(a) == strip(b)
 
 

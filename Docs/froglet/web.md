@@ -243,11 +243,14 @@ the program's bytecode and runs it in the page (`Tools/FrogCliSelfHost/web/frogl
 | | C# frog | Frog written in Froglet |
 | --- | --- | --- |
 | `async`, `await`, `sleep`, Futures | refused (FLETJS002) | run; a failure nobody awaits is FLET2032 |
-| `Set`, `Deque`, `PriorityQueue`, `SlotMap`, sorted and persistent collections | refused (FLETJS002) | run |
+| `Set`, `Deque`, `PriorityQueue`, `SlotMap`, sorted and persistent collections | refused (FLETJS002) | run; a `PersistentMap` is read in the virtual machine's order |
 | `try` and `catch`, structs, `equals`, `hashCode`, `toString` | refused (FLETJS002) | run, as on the virtual machine |
 | `Int8` to `UInt64`, `Float32` | refused (FLETJS003) | run, each kept in its range (FLET2005) |
 | a Float, a record, an enum value or a struct as a Map's key | stops when it runs (FLETJS005) | keys by their value |
 | workers, files, processes, `std.http`, `extern` | refused | a warning when it is built, FLET3301 if the page gets there; `extern` is refused |
+
+A page's calls, and the values within values that `==` compares, go some thousands deep, where a native program has the
+room for more: past that the program stops with FLET2027.
 
 What follows, but for the refusals of the first table, holds for both.
 
