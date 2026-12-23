@@ -1,0 +1,74 @@
+// Persistent collections and cycles: one that leads back to itself through an object is given back; nodes that several
+// versions share are freed once, whichever version goes first, and what they still hold stays right.
+class Scope {
+    var names: PersistentMap<String, Any>?;
+    var steps: PersistentList<Any>?;
+    var up: Scope?;
+    init() { }
+    fun allNames(): PersistentMap<String, Any> { return this.names ?? PersistentMap<String, Any>(); }
+    fun allSteps(): PersistentList<Any> { return this.steps ?? PersistentList<Any>(); }
+}
+enum Term { number(Int), sum(PersistentList<Term>), let(PersistentMap<String, Term>, String) }
+
+fun total(all: PersistentList<Term>): Int {
+    var s = 0;
+    for (x in all) { s += value(x); }
+    return s;
+}
+fun value(t: Term): Int {
+    return match (t) {
+        Term.number(n) => n,
+        Term.sum(all) => total(all),
+        Term.let(names, name) => value(names[name])
+    };
+}
+fun terms(k: Int): Int {
+    var all = PersistentList<Term>();
+    for (i in 0..40) { all = all.add(Term.number(i + k % 3)); }
+    Term whole = Term.sum(all);
+    var names = PersistentMap<String, Term>();
+    names = names.set("whole", whole).set("one", Term.number(1));
+    PersistentMap<String, Term> old = names;
+    names = names.set("one", Term.sum(all.add(whole)));
+    return value(Term.let(names, "one")) - value(Term.let(old, "one"));
+}
+fun scopes(k: Int): Int {
+    Scope a = Scope();
+    a.names = a.allNames().set("self", a).set("k", k % 5);
+    for (i in 0..k % 70) { a.steps = a.allSteps().add([i, a]); }
+    Scope b = Scope();
+    b.up = a;
+    b.names = a.allNames().set("b", b).remove("k");
+    b.steps = a.steps;
+    if (b.allSteps().length > 0) { b.steps = b.allSteps().set(b.allSteps().length / 2, b); }
+    PersistentMap<String, Any> kept = b.allNames();
+    PersistentList<Any> tail = b.allSteps();
+    var n = kept.length + tail.length;
+    if (tail.length > 40) { Any at = tail[3]; n += (at as List<Any>).length; }
+    return n;
+}
+// Versions of one list, each held by an object that holds the next: only the last is let go of at first.
+fun versions(k: Int): Int {
+    var all = PersistentList<Any>();
+    var many = PersistentMap<Int, Any>();
+    List<Scope> held = [];
+    for (i in 0..k % 90) {
+        Scope s = Scope();
+        all = all.add(s);
+        many = many.set(i * 37, s);
+        s.steps = all;
+        held.add(s);
+    }
+    var n = 0;
+    for (s in held) { n += s.allSteps().length; }
+    for (i in 0..k % 90) { if (i % 3 == 0) { many = many.remove(i * 37); } }
+    while (all.length > 5) { all = all.removeLast(); }
+    return n + all.length + many.length;
+}
+fun rounds(n: Int): Int {
+    var sum = 0;
+    for (k in 0..n) { sum = (sum * 31 + terms(k) + scopes(k) * 7 + versions(k)) % 1000003; }
+    return sum;
+}
+print(terms(1), scopes(69), versions(89));
+print(rounds(90));

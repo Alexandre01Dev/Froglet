@@ -19,7 +19,7 @@
 //   large self-hosted programs.
 import Bytecode.Module.{Module, isFloatName, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef};
 import Bytecode.ByteSource.{hexDigit};
-import Ir.Kinds.{Facts, afterDot, enumVariantArity, opPops, opPushes, originsOf, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals};
+import Ir.Kinds.{Facts, afterDot, enumVariantArity, opPops, opPushes, originsOf, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals, marksPersistent};
 import Ir.Frames.{factsOf};
 
 class StringPool {
@@ -1432,6 +1432,12 @@ class FullWriter {
             return 32768;
         }
         return if ((facts as Facts).orders[type] % 33554432 >= 16777216) 0 else 32768;
+    }
+
+    /// Whether a persistent collection of values of any kind is marked as one that can be on a cycle.
+    fun persistentCycles(): Bool {
+        Facts? facts = this.facts;
+        return facts != null && marksPersistent(facts as Facts);
     }
 
     /// The tag of every value of variant `v` of enum `e`: its kind, whether it can be on a cycle, its variant.
@@ -5045,7 +5051,7 @@ class FullWriter {
             Bool back = this.givenBack(ip, c);
             String made = this.op("call i64 @fletllvm_vector_${call}i64 ${last.bits}, i64 ${last.tag}, i1 ${back}, ptr %status)");
             this.checkStatus(false);
-            this.finish(argc + 1, this.entry(5, kind, made, "35"));
+            this.finish(argc + 1, this.entry(5, kind, made, if (c.type == 0 && this.persistentCycles()) "32803" else "35"));
             return true;
         }
         if (base == 23) {
@@ -5099,7 +5105,7 @@ class FullWriter {
             Bool back = this.givenBack(ip, c);
             String made = this.op("call i64 @fletllvm_champ_${name}(${keyed}, ${if (sets) "i64 ${last.bits}, i64 ${last.tag}, " else ""}i1 ${back}, ptr %status)");
             this.checkStatus(false);
-            this.finish(argc + 1, this.entry(5, kind, made, "36"));
+            this.finish(argc + 1, this.entry(5, kind, made, if (c.type < 8 && this.persistentCycles()) "32804" else "36"));
             return true;
         }
         if (name == "set" && argc == 2 || name == "add" && argc == 1) {
@@ -8157,6 +8163,8 @@ export class FullUnits {
                 String b = if (second != "" && op2 >= 0) "${second}${table.slotOf(second, op2)}" else "${op2}";
                 if ((op == 24 || op == 25) && this.ownEquals) {
                     code.add("${op} equals");
+                } else if (op == 34 && marksPersistent(this.facts)) {
+                    code.add("${op} ${a} ${b} marked");
                 } else if (op == 67) {
                     Int arity = enumVariantArity(this.module, op1, op2);
                     code.add("${op} ${a} ${b} a${arity}" + (if (arity == 0) " v${table.slotOf("v", firstVariant(this.module, op1))}" else ""));

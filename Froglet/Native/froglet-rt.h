@@ -785,6 +785,9 @@ typedef struct FrogletList {
 
 /* A capture cell is never a value, so it has no FrogletKind; the collector names it with this instead. */
 #define FROGLET_CAPTURE_CELL 0xF0u
+/* The same of the nodes a persistent list or map shares with others. */
+#define FROGLET_VECTOR_NODE 0xF1u
+#define FROGLET_CHAMP_NODE 0xF2u
 
 typedef struct FrogletClassDef FrogletClassDef;
 
@@ -953,6 +956,9 @@ FROGLET_RT_API void froglet_collect_cycles(void);
 FROGLET_RT_API void froglet_release_dead(FrogletValue value);
 FROGLET_RT_API void froglet_cell_dead(FrogletCell *cell);
 FROGLET_RT_DATA FROGLET_RT_TLS size_t froglet_cycle_root_count;
+/* Whether a persistent collection of the program can be on a cycle, set before the program runs: those that hold values of
+ * any kind are then marked, and their nodes remembered like any other cell. False where the types say that none can. */
+FROGLET_RT_DATA bool froglet_persistent_cycles;
 
 /* std.now(): seconds of a monotonic clock since this runtime first read it, as the virtual machine's FletClock.System
  * counts from its first use. Defined in froglet-rt.c. */
@@ -3232,14 +3238,16 @@ static inline FROGLET_ALWAYS_INLINE size_t froglet_collector_offset(uint8_t type
         case FROGLET_SORTED_SET:
         case FROGLET_SORTED_MAP:
             return offsetof(FrogletSortedTree, collector);
-        /* Never on a cycle — the backend refuses a persistent collection whose type could be — but a cell all the
-         * same, with a colour byte of its own. */
         case FROGLET_SLOT_MAP:
             return offsetof(FrogletSlotMap, collector);
         case FROGLET_PERSISTENT_LIST:
             return offsetof(FrogletPersistentList, collector);
         case FROGLET_PERSISTENT_MAP:
             return offsetof(FrogletPersistentMap, collector);
+        case FROGLET_VECTOR_NODE:
+            return offsetof(FrogletVectorNode, collector);
+        case FROGLET_CHAMP_NODE:
+            return offsetof(FrogletChampNode, collector);
         default:
             return offsetof(FrogletCell, collector);
     }

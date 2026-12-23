@@ -266,8 +266,19 @@ class Cell {
     init() { this.value = 0; }
 }
 
-// Two cycles of four and three cells.
+class Held {
+    var again: PersistentList<Held>?;
+    var named: PersistentMap<String, Held>?;
+    init() { }
+}
+
+// Cycles of four and three cells, and one through the nodes of persistent collections.
 fun knot(): Int {
+    Held h = Held();
+    PersistentList<Held> none = PersistentList<Held>();
+    PersistentMap<String, Held> unnamed = PersistentMap<String, Held>();
+    h.again = none.add(h);
+    h.named = unnamed.set("itself", h);
     List<Shape> all = [Shape.dot];
     all.add(Shape.named("s", Shape.many(all)));
     Cell c = Cell();

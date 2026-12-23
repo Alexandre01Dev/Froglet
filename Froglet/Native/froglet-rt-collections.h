@@ -1297,9 +1297,11 @@ static inline uint64_t froglet_element_hash(const FrogletListDef *definition, co
  * list it was made from, and a node is freed, with what it holds, when the last list using it goes.
  *
  * A persistent list is a value: it compares and hashes by its elements, in order. Its version never moves.
- * A node is not a cell the cycle collector knows, and one node's count of an element stands for every list that
- * shares the node, so trial deletion could not count those edges; the backend therefore refuses a persistent
- * collection whose type can be on a cycle, and every one it emits is released the ordinary way.
+ * One node's count of an element stands for every list that shares the node. In a program where a persistent collection
+ * can be on a cycle (froglet_persistent_cycles), a node that holds values of any kind, or leads to one that does, is
+ * therefore a cell of its own for the cycle collector: each list and each node above holds a count of it. A node whose
+ * count drops without reaching zero is remembered, as any cell is: the list that let go of it may have been what kept a
+ * cycle through it alive.
  * ------------------------------------------------------------------------------------------------------ */
 
 #define FROGLET_VECTOR_BITS 5
@@ -1313,7 +1315,10 @@ struct FrogletVectorNode {
     int32_t references;
     /* A leaf's elements in use; a branch keeps NULL in the children it does not have. */
     int16_t count;
-    int16_t leaf;
+    /* 0 a branch, 1 a leaf, 2 one whose elements are values of any kind. */
+    uint8_t leaf;
+    /* The cycle collector's state. */
+    uint8_t collector;
 };
 
 typedef struct FrogletPersistentList {
@@ -1351,7 +1356,7 @@ static inline FrogletVectorNode *froglet_vector_node_new(const FrogletListDef *d
     }
     FROGLET_ON_ALLOCATE(size);
     node->references = 1;
-    node->leaf = leaf ? 1 : 0;
+    node->leaf = !leaf ? 0 : definition->holds_references ? 2 : 1;
     return node;
 }
 
@@ -1363,8 +1368,13 @@ static inline FrogletVectorNode *froglet_vector_node_retain(FrogletVectorNode *n
 
 /* Lets go of a node; the last list using it frees it, and what it holds. */
 FROGLET_MAYBE_UNUSED static void froglet_vector_node_release(FrogletVectorNode *node, const FrogletListDef *definition) {
-    if (node == NULL || --node->references > 0)
+    if (node == NULL)
         return;
+    if (--node->references > 0) {
+        if (definition->holds_references && froglet_persistent_cycles)
+            froglet_cycle_note(node, FROGLET_VECTOR_NODE);
+        return;
+    }
     if (node->leaf) {
         if (definition->holds_references) {
             for (int16_t index = 0; index < node->count; index++)
@@ -1373,6 +1383,11 @@ FROGLET_MAYBE_UNUSED static void froglet_vector_node_release(FrogletVectorNode *
     } else {
         for (int index = 0; index < FROGLET_VECTOR_WIDTH; index++)
             froglet_vector_node_release(froglet_vector_children(node)[index], definition);
+    }
+    /* One the collector still lists is freed by it. */
+    if (node->collector & FROGLET_BUFFERED) {
+        node->collector = FROGLET_BUFFERED | FROGLET_BLACK;
+        return;
     }
     froglet_mem_free(node);
 }
@@ -1418,7 +1433,7 @@ static inline FrogletValue froglet_vector_cell(const FrogletListDef *definition,
     list->root = root;
     list->tail = tail;
     list->collector = 0;
-    return froglet_collection_value(list, FROGLET_PERSISTENT_LIST);
+    return froglet_collection_marked(list, FROGLET_PERSISTENT_LIST, definition->holds_references && froglet_persistent_cycles);
 }
 
 static inline FrogletValue froglet_vector_new(const FrogletListDef *definition, FrogletStatus *status) {
@@ -1596,8 +1611,9 @@ static inline FrogletVectorNode *froglet_vector_node_own(FrogletVectorNode **slo
     FrogletVectorNode *copy = froglet_vector_node_copy(node, definition, status);
     if (copy == NULL)
         return NULL;
-    froglet_vector_node_release(node, definition);
+    /* First, so that the collector, which the release may start, finds the list whole. */
     *slot = copy;
+    froglet_vector_node_release(node, definition);
     return copy;
 }
 
@@ -1804,10 +1820,11 @@ FROGLET_MAYBE_UNUSED static bool froglet_vector_contains(const FrogletPersistent
 }
 
 FROGLET_MAYBE_UNUSED static void froglet_release_vector(FrogletPersistentList *list) {
-    froglet_vector_node_release(list->root, list->definition);
-    froglet_vector_node_release(list->tail, list->definition);
+    FrogletVectorNode *root = list->root, *tail = list->tail;
     list->root = NULL;
     list->tail = NULL;
+    froglet_vector_node_release(root, list->definition);
+    froglet_vector_node_release(tail, list->definition);
     if (list->collector & FROGLET_BUFFERED) {
         list->collector = FROGLET_BUFFERED | FROGLET_BLACK;
         return;
@@ -1857,6 +1874,10 @@ struct FrogletChampNode {
     /* The shared hash of a collision node's keys; a bitmap node's is unused. */
     uint32_t hash;
     uint8_t collision;
+    /* The cycle collector's state, and how an entry lies, for it alone: its size and the place of its value, both in words
+     * of 8 bytes, 8 times the second, then 64 when the key is counted, and 128 when the value is. */
+    uint8_t collector;
+    uint8_t shape;
 };
 
 typedef struct FrogletPersistentMap {
@@ -1971,6 +1992,9 @@ FROGLET_MAYBE_UNUSED static FrogletChampNode *froglet_champ_node_new(const Frogl
     }
     FROGLET_ON_ALLOCATE(size);
     node->references = 1;
+    if (froglet_persistent_cycles)
+        node->shape = (uint8_t)(definition->entry_size / 8u | definition->value_offset / 8u << 3 |
+            (froglet_champ_counted_keys(definition) ? 64u : 0u) | (froglet_champ_counted_values(definition) ? 128u : 0u));
     node->data_count = (int16_t)data_count;
     node->node_count = (int16_t)node_count;
     return node;
@@ -2031,13 +2055,27 @@ static inline void froglet_champ_keep_key(const FrogletChampDef *definition, con
     froglet_release_child(given);
 }
 
+/* Whether a map of this layout can hold what leads back to it: a value of any kind. */
+static inline bool froglet_champ_cyclic(const FrogletChampDef *definition) {
+    return froglet_persistent_cycles && (definition->key_kind == FROGLET_MAP_ANY || definition->value_kind == FROGLET_MAP_ANY);
+}
+
 FROGLET_MAYBE_UNUSED static void froglet_champ_node_release(FrogletChampNode *node, const FrogletChampDef *definition) {
-    if (node == NULL || --node->references > 0)
+    if (node == NULL)
         return;
+    if (--node->references > 0) {
+        if (froglet_champ_cyclic(definition))
+            froglet_cycle_note(node, FROGLET_CHAMP_NODE);
+        return;
+    }
     for (int32_t index = 0; index < node->data_count; index++)
         froglet_champ_entry_release(definition, froglet_champ_entry(node, definition, index));
     for (int32_t index = 0; index < node->node_count; index++)
         froglet_champ_node_release(froglet_champ_nodes(node)[index], definition);
+    if (node->collector & FROGLET_BUFFERED) {
+        node->collector = FROGLET_BUFFERED | FROGLET_BLACK;
+        return;
+    }
     froglet_mem_free(node);
 }
 
@@ -2229,7 +2267,7 @@ static inline FrogletValue froglet_champ_cell(const FrogletChampDef *definition,
     map->root = root;
     map->flattened = NULL;
     map->collector = 0;
-    return froglet_collection_value(map, FROGLET_PERSISTENT_MAP);
+    return froglet_collection_marked(map, FROGLET_PERSISTENT_MAP, froglet_champ_cyclic(definition));
 }
 
 static inline FrogletValue froglet_champ_new(const FrogletChampDef *definition, FrogletStatus *status) {
@@ -2287,8 +2325,8 @@ FROGLET_MAYBE_UNUSED static FrogletChampNode *froglet_champ_set_in_place(const F
             if (replaced == NULL)
                 return NULL;
             if (replaced != child) {
-                froglet_champ_node_release(child, definition);
                 froglet_champ_nodes(node)[index] = replaced;
+                froglet_champ_node_release(child, definition);
             }
             return node;
         }
@@ -2314,8 +2352,9 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_champ_set_reuse(FrogletValue va
     if (root == NULL)
         return froglet_null();
     if (root != map->root) {
-        froglet_champ_node_release(map->root, definition);
+        FrogletChampNode *old = map->root;
         map->root = root;
+        froglet_champ_node_release(old, definition);
     }
     if (added)
         map->count++;
@@ -2394,7 +2433,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_champ_remove(FrogletPersistentM
         FrogletStatus *status) {
     if (map->root == NULL) {
         map->references++;
-        return froglet_collection_value(map, FROGLET_PERSISTENT_MAP);
+        return froglet_collection_marked(map, FROGLET_PERSISTENT_MAP, froglet_champ_cyclic(definition));
     }
     bool removed = false;
     FrogletChampNode *root = froglet_champ_remove_below(definition, map->root, key,
@@ -2404,7 +2443,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_champ_remove(FrogletPersistentM
     if (!removed) {
         froglet_champ_node_release(root, definition);
         map->references++;
-        return froglet_collection_value(map, FROGLET_PERSISTENT_MAP);
+        return froglet_collection_marked(map, FROGLET_PERSISTENT_MAP, froglet_champ_cyclic(definition));
     }
     if (map->count == 1) {
         froglet_champ_node_release(root, definition);
@@ -2451,8 +2490,8 @@ FROGLET_MAYBE_UNUSED static FrogletChampNode *froglet_champ_remove_in_place(cons
             if (replaced == NULL)
                 return NULL;
             if (replaced != child) {
-                froglet_champ_node_release(child, definition);
                 froglet_champ_nodes(node)[index] = replaced;
+                froglet_champ_node_release(child, definition);
             }
             if (*removed && froglet_champ_single(replaced)) {
                 /* The canonical form, as in froglet_champ_remove_below: the child's one entry moves up. */
@@ -2488,13 +2527,14 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_champ_remove_reuse(FrogletValue
     if (root == NULL)
         return froglet_null();
     if (root != map->root) {
-        froglet_champ_node_release(map->root, definition);
+        FrogletChampNode *old = map->root;
         map->root = root;
+        froglet_champ_node_release(old, definition);
     }
     if (removed) {
         if (--map->count == 0) {
-            froglet_champ_node_release(map->root, definition);
             map->root = NULL;
+            froglet_champ_node_release(root, definition);
         }
         /* The order read by position is the old map's. */
         froglet_mem_free(map->flattened);
@@ -2552,8 +2592,9 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_champ_from_map(FrogletMap *sour
 }
 
 FROGLET_MAYBE_UNUSED static void froglet_release_champ(FrogletPersistentMap *map) {
-    froglet_champ_node_release(map->root, map->definition);
+    FrogletChampNode *root = map->root;
     map->root = NULL;
+    froglet_champ_node_release(root, map->definition);
     froglet_mem_free(map->flattened);
     map->flattened = NULL;
     if (map->collector & FROGLET_BUFFERED) {

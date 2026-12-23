@@ -1737,6 +1737,55 @@ static void froglet_visit_children(
                 froglet_visit_sorted(tree->root, tree->definition, cyclic_only, visit, context);
             return;
         }
+        /* A persistent collection leads to its nodes, and each node to what it holds. An unmarked one is never visited. */
+        case FROGLET_PERSISTENT_LIST: {
+            FrogletPersistentList *list = (FrogletPersistentList *)cell;
+            if (!cyclic_only || !list->definition->holds_references)
+                return;
+            if (list->root != NULL)
+                visit(context, list->root, FROGLET_VECTOR_NODE);
+            if (list->tail != NULL)
+                visit(context, list->tail, FROGLET_VECTOR_NODE);
+            return;
+        }
+        case FROGLET_VECTOR_NODE: {
+            FrogletVectorNode *node = (FrogletVectorNode *)cell;
+            if (node->leaf == 2) {
+                for (int16_t index = 0; index < node->count; index++)
+                    froglet_visit_value(((FrogletValue *)(void *)froglet_vector_elements(node))[index], cyclic_only, visit, context);
+            } else if (node->leaf == 0 && cyclic_only) {
+                for (int index = 0; index < FROGLET_VECTOR_WIDTH; index++) {
+                    if (froglet_vector_children(node)[index] != NULL)
+                        visit(context, froglet_vector_children(node)[index], FROGLET_VECTOR_NODE);
+                }
+            }
+            return;
+        }
+        case FROGLET_PERSISTENT_MAP: {
+            FrogletPersistentMap *map = (FrogletPersistentMap *)cell;
+            if (cyclic_only && map->root != NULL && froglet_champ_cyclic(map->definition))
+                visit(context, map->root, FROGLET_CHAMP_NODE);
+            return;
+        }
+        case FROGLET_CHAMP_NODE: {
+            FrogletChampNode *node = (FrogletChampNode *)cell;
+            size_t size = (size_t)(node->shape & 7u) * 8u, value = (size_t)(node->shape >> 3 & 7u) * 8u;
+            const char *entry = (const char *)(froglet_champ_nodes(node) + node->node_count);
+            for (int16_t index = 0; index < node->data_count; index++, entry += size) {
+                FrogletValue part;
+                if (node->shape & 64u) {
+                    memcpy(&part, entry, sizeof part);
+                    froglet_visit_value(part, cyclic_only, visit, context);
+                }
+                if (node->shape & 128u) {
+                    memcpy(&part, entry + value, sizeof part);
+                    froglet_visit_value(part, cyclic_only, visit, context);
+                }
+            }
+            for (int16_t index = 0; cyclic_only && index < node->node_count; index++)
+                visit(context, froglet_champ_nodes(node)[index], FROGLET_CHAMP_NODE);
+            return;
+        }
         case FROGLET_SET: /* a set is a map cell without values: its keys are visited below */
         case FROGLET_MAP: {
             /* A live entry's key and value, when the layout counts them: Strings and values of any kind. */
@@ -1845,7 +1894,11 @@ static void froglet_free_cell(void *cell, uint8_t type) {
             froglet_slots_free_storage((FrogletSlotMap *)cell);
             froglet_cell_give_back(cell, sizeof(FrogletSlotMap));
             return;
-        /* A persistent collection only ever reaches here having died while listed: its nodes are gone already. */
+        /* A persistent collection's nodes are cells of their own. */
+        case FROGLET_VECTOR_NODE:
+        case FROGLET_CHAMP_NODE:
+            froglet_mem_free(cell);
+            return;
         case FROGLET_PERSISTENT_LIST:
             froglet_cell_give_back(cell, sizeof(FrogletPersistentList));
             return;
@@ -1877,6 +1930,7 @@ FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_cycle_collections = 0;
 #endif
 
 FROGLET_RT_API FROGLET_RT_TLS size_t froglet_cycle_root_count = 0;
+FROGLET_RT_API bool froglet_persistent_cycles = false;
 
 static void froglet_release_slot(FrogletValue *slot) {
     FrogletValue value = *slot;
@@ -2067,6 +2121,17 @@ static bool froglet_holds_cyclic(const void *cell, uint8_t type) {
         for (int32_t index = 0; index < record->header.field_count; index++) {
             FrogletValue field = record->fields[index];
             if ((field.auxiliary & FROGLET_AUX_CYCLIC) && froglet_is_reference(field))
+                return true;
+        }
+        return false;
+    }
+    if (type == FROGLET_VECTOR_NODE) {
+        FrogletVectorNode *node = (FrogletVectorNode *)(uintptr_t)cell;
+        if (node->leaf == 0)
+            return true;
+        for (int16_t index = 0; index < node->count; index++) {
+            FrogletValue item = ((const FrogletValue *)(const void *)froglet_vector_elements(node))[index];
+            if ((item.auxiliary & FROGLET_AUX_CYCLIC) && froglet_is_reference(item))
                 return true;
         }
         return false;

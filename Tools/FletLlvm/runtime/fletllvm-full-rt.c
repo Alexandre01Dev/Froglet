@@ -1010,6 +1010,8 @@ void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatu
             mod->enums[i].variant_defs[v].cyclic = (*orders & 16777216) == 0;
         }
     }
+    /* After the types: whether a persistent collection can be part of a cycle (Kinds.markPlain). */
+    froglet_persistent_cycles = *orders != 0;
 }
 
 /* ── Value lifecycle & globals/constants ─────────────────────────────────────────────────────────────────── */

@@ -67,6 +67,12 @@ fun holds(base: Int): Bool {
 fun keyed(base: Int): Bool {
     return base == 7 || base == 20 || base == 22;
 }
+/// Whether the program's persistent collections of values of any kind are marked for the cycle collector: what Kinds.markPlain
+/// adds after the types' numbers (Facts.orders).
+export fun marksPersistent(facts: Facts): Bool {
+    return facts.orders.length > 0 && facts.orders[facts.orders.length - 1] == 1;
+}
+
 /// Whether a value of fact `fact` is a number, a Bool, a String or null.
 fun plain(fact: Int): Bool {
     Int base = fact % 32;
@@ -270,9 +276,9 @@ export class Kinds {
     var cyclic: List<Int> = [];
     var cyclePath: List<Int> = [];
     var cycleCount: Int = 0;
-    // The place each node after the types' stands for, and the nodes that lead straight to themselves.
+    // The place each node after the types' stands for, and for each node those it leads to by what can change.
     var nodeCells: List<Int> = [];
-    var loops: Map<Int, Bool> = {};
+    var changing: Map<Int, List<Int>> = {};
     var methodsByName: Map<String, List<Int>> = {};
     var typeFacts: List<Int> = [];
     var typesByName: Map<String, Int> = {};
@@ -594,6 +600,7 @@ export class Kinds {
         for (t in 0..types) {
             this.newNode();
         }
+        var persistent = false;
         for (t in 0..types) {
             if ((t >= module.classes.length || this.first[t] >= 0) && this.inNoCycle(t)) {
                 if (t < module.classes.length) {
@@ -605,7 +612,10 @@ export class Kinds {
         }
         for (ip in 0..module.ops.length) {
             Int op = module.ops[ip];
-            if ((op == 41 || op == 42) && this.kinds[ip] > 0) {
+            if (op == 75 && (module.operands[ip] == 20 || module.operands[ip] == 21) && this.kinds[ip] > 0) {
+                Int? known = this.siteCells.get(ip);
+                persistent = persistent || known == null || !this.heldInNoCycle(module.operands[ip] - 1 + 64 * (this.find(known as Int) + 1));
+            } else if ((op == 41 || op == 42) && this.kinds[ip] > 0) {
                 Int? known = this.siteCells.get(ip);
                 if (known != null) {
                     Int place = known as Int;
@@ -618,6 +628,26 @@ export class Kinds {
                 }
             }
         }
+        for (cell in 0..this.cellFact.length) {
+            Int fact = this.cellFact[cell];
+            if (!persistent && (fact % 32 == 19 || fact % 32 == 20) && this.find(cell) == cell) {
+                persistent = !this.heldInNoCycle(fact);
+            }
+        }
+        this.orders.add(if (persistent) 1 else 0);
+    }
+
+    /// Whether nothing a collection of fact `fact` holds is part of a cycle.
+    fun heldInNoCycle(fact: Int): Bool {
+        if (fact < 64) {
+            return false;
+        }
+        Int place = fact / 64 - 1;
+        if (!this.inNoCycle(this.placeNode(place))) {
+            return false;
+        }
+        Int values = this.cellValues[this.find(place)];
+        return !keyed(fact % 32) || (values >= 0 && this.inNoCycle(this.placeNode(values)));
     }
 
     fun newNode(): Int {
@@ -675,17 +705,21 @@ export class Kinds {
         if (this.cycleLow[node] != this.cycleSeen[node]) {
             return;
         }
-        // The nodes from `bottom` lead to each other. One alone that leads to itself is only told from one that does not by
-        // what it holds (loops).
+        // The nodes from `bottom` lead to each other: a cycle when one does by what can change (changing). Those before
+        // them on the way are not among what they lead to.
         var any = false;
         var changes = false;
         for (at in bottom..this.cyclePath.length) {
             Int member = this.cyclePath[at];
             any = any || this.cycleAny[member];
-            changes = changes || member < records || member >= places;
+            List<Int>? changing = this.changing.get(member);
+            if (changing != null) {
+                for (to in changing as List<Int>) {
+                    changes = changes || this.cyclic[to] == 0;
+                }
+            }
         }
-        Bool alone = this.cyclePath.length == bottom + 1;
-        Bool cycle = any || (changes && (!alone || this.loops.containsKey(node)));
+        Bool cycle = any || changes;
         while (this.cyclePath.length > bottom) {
             Int member = this.cyclePath[this.cyclePath.length - 1];
             this.cyclePath.removeAt(this.cyclePath.length - 1);
@@ -694,7 +728,8 @@ export class Kinds {
         }
     }
 
-    /// `node` holds a value of fact `fact`.
+    /// `node` holds a value of fact `fact`. An object's fields can change, and what a collection holds, but for a persistent
+    /// one, and a captured variable.
     fun follow(node: Int, fact: Int) {
         Int base = fact % 32;
         Int extra = fact / 64;
@@ -705,36 +740,63 @@ export class Kinds {
             // A value of any kind can lead anywhere.
             this.cycleAny[node] = true;
         } else if (base == 4) {
-            this.leads(node, this.module.classes.length + extra - 1);
+            this.leadsByValue(node, this.module.classes.length + extra - 1);
         } else if (base == 8) {
-            this.leads(node, this.module.classes.length + this.module.records.length + extra - 1);
+            this.leadsByValue(node, this.module.classes.length + this.module.records.length + extra - 1);
         } else if (base == 9) {
             for (at in this.first[extra - 1]..this.last[extra - 1] + 1) {
-                this.leads(node, this.numbered[at]);
+                this.leadsByValue(node, this.numbered[at]);
             }
         } else if (base == 24) {
             for (f in this.groups[this.groupOf(extra - 1)]) {
                 for (cell in this.upvalueCells[f]) {
-                    this.leads(node, this.placeNode(cell));
+                    this.leadsChanging(node, this.placeNode(cell));
                 }
             }
         } else {
-            this.leads(node, this.placeNode(extra - 1));
+            Bool persistent = base == 19 || base == 20;
+            Int place = this.placeNode(extra - 1);
+            if (persistent) {
+                this.leadsByValue(node, place);
+            } else {
+                this.leadsChanging(node, place);
+            }
             if (keyed(base)) {
                 Int values = this.cellValues[this.find(extra - 1)];
                 if (values < 0) {
                     this.cycleAny[node] = true;
+                } else if (persistent) {
+                    this.leadsByValue(node, this.placeNode(values));
                 } else {
-                    this.leads(node, this.placeNode(values));
+                    this.leadsChanging(node, this.placeNode(values));
                 }
             }
         }
     }
 
+    /// `node` leads to node `to` by a value it holds: by its fields when it is a class.
+    fun leadsByValue(node: Int, to: Int) {
+        if (node < this.module.classes.length) {
+            this.leadsChanging(node, to);
+        } else {
+            this.leads(node, to);
+        }
+    }
+
+    /// The same by what can change.
+    fun leadsChanging(node: Int, to: Int) {
+        List<Int>? known = this.changing.get(node);
+        if (known == null) {
+            List<Int> first = [to];
+            this.changing[node] = first;
+        } else {
+            (known as List<Int>).add(to);
+        }
+        this.leads(node, to);
+    }
+
     fun leads(node: Int, to: Int) {
-        if (to == node) {
-            this.loops[node] = true;
-        } else if (this.cycleSeen[to] == 0) {
+        if (this.cycleSeen[to] == 0) {
             this.walkNode(to);
         }
         if (this.cyclic[to] == 0) {
