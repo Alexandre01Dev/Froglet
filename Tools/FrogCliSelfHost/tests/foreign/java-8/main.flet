@@ -1,0 +1,17 @@
+import Old.{version, add, lengths, each, next, first, fails, down, Frog, Season};
+import java "java.time.LocalDate";
+
+print("${add(40, 2)} ${lengths(["pond", "étang 🐸"])["étang 🐸"]} ${each(["a", "b"], fun(word) => word + "!")}");
+print("${next(Season.SPRING)} ${first(["one"])} ${first([]) == null} ${LocalDate.of(2024, 2, 28).plusDays(2)}");
+Frog ana = Frog("ana");
+print("${ana} ${ana.jump(3)} ${ana.greeting()}");
+ana.dispose();
+try { fails("cold"); } catch (e) { print("${e.code}: ${e.message}"); }
+try { each(["a"], fun(word) { throw Error("POND", "no ${word}"); }); } catch (e) { print("${e.code}: ${e.message}"); }
+// A method that calls itself for ever is an Error on every Java, on the first thread of the process too.
+try { down(0); } catch (e) { print(e.code); }
+
+var sum = 0;
+for (k in 0..100000) { sum = add(sum, k); }
+print("${sum} ${each(["again"], fun(word) => word)}");
+print("on Java 8: ${version() == "1.8"}");
