@@ -15,7 +15,7 @@ import Dew.DewLanguage.{dewExtension};
 import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf};
 import Foreign.ForeignNames.{bareName};
 import Compilation.InteropLines.{InteropLine, interopLine};
-import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.Json.{JsonValue};
 import Cli.LspJson.{member, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};

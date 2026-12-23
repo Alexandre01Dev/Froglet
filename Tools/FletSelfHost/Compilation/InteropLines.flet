@@ -1,8 +1,10 @@
 // Where a file announces that it imports files of another language (`using interop.c;`, SourceModuleGraph.checkAnnounced): what frog fix
 // and the editor write for one that does not.
 import Syntax.SyntaxTree.{SyntaxTree};
-import Syntax.SyntaxNodes.{InteropDirectiveSyntax, StatementSyntax};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, InteropDirectiveSyntax, StatementSyntax};
 import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
 
 /// A line of a file, from 1, and the two lines that take its place.
 export class InteropLine {
