@@ -41,6 +41,10 @@ $ frog add rust regex
 This project takes no packages from crates.io yet. Add crates.io to project.pad, then regex? [y/N]
 ```
 
+`-y` (or `--yes`) answers yes before it is asked: `frog add rust regex -y` adds crates.io, then regex, and stops for nothing, which is what a script needs.
+One thing it never accepts: a package that must run its own code to be installed. That one is named, `--allow-build regex`, with or without `-y`. In a
+script without `-y`, a question is an error that says what to add to the command.
+
 ## When a library is missing
 
 ```text
