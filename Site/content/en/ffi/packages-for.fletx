@@ -20,6 +20,7 @@ export fun App(): Node {
             <li><strong>C++:</strong> a header and a static library, with RAII objects and exceptions.</li>
             <li><strong>JavaScript and TypeScript:</strong> an npm package with its types, for Node and Deno, whose functions have a second form that gives a promise.</li>
             <li><strong>Go:</strong> a module, with error values and <code>Close</code>.</li>
+            <li><strong>Swift:</strong> a package for macOS and Linux, whose functions throw.</li>
             <li><strong>Java and Kotlin:</strong> a jar, two ways: <code>--for java</code> keeps the library compiled for the machine, and <code>frog build --lib --target jvm scoring.flet</code> makes plain classes that run on every system. Both know Java 8.</li>
             <li><strong>Any other language</strong> that calls C: the library and its header, which <Xref page="ffi/c-library">a C library from Froglet</Xref> describes.</li>
         </ul>
