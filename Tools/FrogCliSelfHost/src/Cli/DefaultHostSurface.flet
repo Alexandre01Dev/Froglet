@@ -1788,6 +1788,15 @@ fun surfaceChunk21(out: List<String>) {
     out.add("functionName\tstd.codec.contentType\t285");
     out.add("functionName\tstd.codec.fromBytes\t286");
     out.add("functionName\tstd.codec.toBytes\t287");
+    out.add("functionName\tfory.decode\t279");
+    out.add("functionName\tfory.encode\t280");
+    out.add("functionName\tfory.headerStyle\t281");
+    out.add("functionName\tfory.register\t282");
+    out.add("functionName\tfory.registerId\t283");
+    out.add("functionName\tfory.schemaHash\t284");
+    out.add("functionName\tcodec.contentType\t285");
+    out.add("functionName\tcodec.fromBytes\t286");
+    out.add("functionName\tcodec.toBytes\t287");
     out.add("module\tstd.fory\tstd.fory\t\\N\twindows, macos, linux, android, ios\t479");
     out.add("module\tstd.codec\tstd.codec\t\\N\twindows, macos, linux, android, ios\t479");
     out.add("moduleAlias\tfory\tstd.fory");

@@ -625,6 +625,15 @@ functionName	std.fory.schemaHash	@32
 functionName	std.codec.contentType	@33
 functionName	std.codec.fromBytes	@34
 functionName	std.codec.toBytes	@35
+functionName	fory.decode	@27
+functionName	fory.encode	@28
+functionName	fory.headerStyle	@29
+functionName	fory.register	@30
+functionName	fory.registerId	@31
+functionName	fory.schemaHash	@32
+functionName	codec.contentType	@33
+functionName	codec.fromBytes	@34
+functionName	codec.toBytes	@35
 module	std.fory	std.fory	\N	windows, macos, linux, android, ios	479
 module	std.codec	std.codec	\N	windows, macos, linux, android, ios	479
 moduleAlias	fory	std.fory
