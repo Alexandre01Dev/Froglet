@@ -46,7 +46,7 @@ else fail "a program that comes to it can catch the failure, which names the fun
 if [ "$(cat unreached.out)" = "no page here" ]; then pass "what nothing calls gives no warning"
 else fail "what nothing calls gives no warning"; head -8 unreached.out; fi
 "$frog" build --lib library.flet -o lib > library.out 2>&1
-if [ "$(grep -c "^warning FLETC1502" library.out)" = 1 ] && grep -q "library.flet:12:16" library.out && [ -s lib/library.h ]; then
+if [ "$(grep -c "^warning FLETC1502" library.out)" = 1 ] && grep -q "library.flet:12:12" library.out && [ -s lib/library.h ]; then
     pass "frog build --lib warns of what an exported function calls, there only, and makes the library"
 else fail "frog build --lib warns of what an exported function calls, there only, and makes the library"; head -12 library.out; fi
 

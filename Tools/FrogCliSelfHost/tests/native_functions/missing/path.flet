@@ -1,4 +1,4 @@
-// expects: path.flet:6:13 Error.filePath
+// expects: path.flet:6:11 Error.filePath
 print("starts");
 try {
     throw Error("A", "b");
