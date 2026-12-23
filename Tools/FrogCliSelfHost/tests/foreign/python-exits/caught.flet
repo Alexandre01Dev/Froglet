@@ -1,0 +1,4 @@
+using interop.python;
+import snake.{leave}
+try { leave(3); } catch (e: Error) { print("${e.code}: ${e.message}"); }
+throw Error("OWN", "3");
