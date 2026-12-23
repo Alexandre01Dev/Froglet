@@ -1,0 +1,12 @@
+/// The library made of tools.c, beside this file.
+extern "bag" fun bag_weight(swords: Int, potions: Int): Int;
+extern "app" fun limit(): Int;
+
+store var last: Int = 0;
+
+export fun weight(swords: Int, potions: Int): Int {
+    last = bag_weight(swords, potions);
+    print("weighed", last);
+    return last;
+}
+export fun fits(swords: Int): Bool { return bag_weight(swords, 0) <= limit(); }

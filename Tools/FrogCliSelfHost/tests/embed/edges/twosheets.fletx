@@ -1,0 +1,5 @@
+include std.dom;
+include "shared/look.moss" as look;
+include "card.moss" as card;
+
+export fun App(): Node { return <p class={look.panel}><b class={card.card}>two tokens of one name</b></p>; }

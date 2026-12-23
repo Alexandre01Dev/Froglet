@@ -1,0 +1,56 @@
+include std.dom;
+include "../../shared/look.moss" as s;
+include "../../shared/kinds.flet" as k;
+
+export record Pair { left: Int, right: k.Rank? }
+export record Node2 { value: Int, next: Node2? }
+
+store {
+    /// On or off.
+    lit: Bool = true
+    count: Int = 0
+    ratio: Float = 1.0
+    title: String = "Hello"
+    maybeBool: Bool? = null
+    maybeInt: Int? = 3
+    maybeFloat: Float? = null
+    maybeText: String? = null
+    rank: k.Rank = k.Rank.rare
+    maybeRank: k.Rank? = null
+    item: k.Item = k.Item(name: "Sword", count: 1, rank: k.Rank.epic, tags: ["sharp"], price: 2.5)
+    chest: k.Chest = k.Chest(items: Map<String, List<k.Item>>(), best: null, locked: true)
+    chests: Map<String, List<k.Chest>> = {}
+    pairs: List<Pair?> = []
+    maps: List<Map<String, Map<String, Int?>>> = []
+    maybeList: List<Int>? = null
+    chain: Node2? = null
+    empty: List<String> = []
+}
+
+extern "app" fun open(chest: k.Chest, how: k.Rank?): k.Chest?;
+extern "app" fun sort(items: List<k.Item>, then: fun(List<k.Item>));
+
+export fun swap(pair: Pair?): Pair? { return if (pair == null) null else Pair(left: pair.left + 1, right: k.Rank.rare); }
+export fun put(name: String, items: List<k.Item>): Int {
+    Map<String, List<k.Item>> held = {};
+    held[name] = items;
+    setChest(k.Chest(items: held, best: if (items.length > 0) items[0] else null, locked: false));
+    return items.length;
+}
+export fun opened(): Bool { return open(chest(), null) != null; }
+export fun sorted() { sort([item()], fun(items: List<k.Item>) { setCount(items.length); }); }
+export fun table(): Map<String, Map<String, k.Item?>> {
+    Map<String, k.Item?> inner = {};
+    inner["b"] = item();
+    inner["c"] = null;
+    return { "a": inner };
+}
+
+export fun App(): Node {
+    return <section class={s.panel}>
+        <h1 class={s.title}>{title()}</h1>
+        <p id="count">{count()}</p>
+        <ul>{for (name in chest().items) key(name) <li>{name}: {chest().items[name].length}</li>}</ul>
+        <button id="b" onClick={fun(e: Event) { setCount(count() + 1); }}>more</button>
+    </section>;
+}

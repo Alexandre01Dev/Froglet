@@ -1,0 +1,10 @@
+tokens {
+    ink: #222222;
+    color.accent: #e5484d;
+    space: 8px;
+    edge: 1px solid color.accent;
+    fade: 0.5;
+}
+tokens @dark { ink: #eeeeee; }
+style panel { color: ink; padding: space (space * 2); border: edge; opacity: fade; }
+style title { color: color.accent; font-size: 20px; }

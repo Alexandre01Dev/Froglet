@@ -1,0 +1,3 @@
+store var total: Int = 0;
+export fun add(n: Int): Int { total += n; return total; }
+export fun main() { print("main ran"); }

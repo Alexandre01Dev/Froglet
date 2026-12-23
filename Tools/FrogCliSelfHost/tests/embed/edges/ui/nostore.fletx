@@ -1,0 +1,2 @@
+include std.dom;
+export fun App(): Node { return <p>nothing to bind</p>; }

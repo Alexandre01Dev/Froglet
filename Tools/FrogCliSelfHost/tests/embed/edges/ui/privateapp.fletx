@@ -1,0 +1,3 @@
+include std.dom;
+store { n: Int = 1 }
+fun App(): Node { return <p>{n()}</p>; }
