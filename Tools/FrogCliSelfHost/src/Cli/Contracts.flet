@@ -30,10 +30,10 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.CliArgs.{CliArguments};
 import Diagnostics.FixTable.{splitOn};
 import Cli.Diagnostics.{printDiagnostics};
-import Cli.NativeToolchain.{workFolder, ToolchainPaths, resolveToolchain, buildNativeFromModule, isWindowsHost};
+import Cli.NativeToolchain.{workFolder, ToolchainPaths, resolveToolchain, buildNativeFromModule, isWindowsHost, findOnPath};
 import Cli.NativeModule.{nativeModuleOf, entryRefusal};
+import Cli.Tools.{runTool};
 include std.cli as cli;
-include std.process as process;
 
 /// The prefix of every name the driver adds to the file's own.
 fun prefix(): String { return "frogContracts_"; }
@@ -465,7 +465,7 @@ export fun runCaptured(program: String, arguments: List<String>, environment: Li
                 line = line + " \"${argument}\"";
             }
             line = line + " > \"${outPath}\" 2> \"${errPath}\"";
-            run.status = process.run("cmd", ["/d", "/s", "/c", "\"${line}\""]);
+            run.status = runTool("cmd", ["/d", "/s", "/c", "\"${line}\""]);
         } else {
             // The paths, the settings (up to a `--`) and the arguments reach sh as its own arguments, never inside the
             // script's text. sh sets the variables: `env` takes a program whose path holds a `=` for one more of them.
@@ -480,7 +480,7 @@ export fun runCaptured(program: String, arguments: List<String>, environment: Li
             for (argument in arguments) {
                 all.add(argument);
             }
-            run.status = process.run("sh", all);
+            run.status = runTool("sh", all);
         }
     } catch (e: Error) {
         run.error = e.message;
@@ -624,19 +624,8 @@ fun findFletVm(args: CliArguments): String? {
     if (given != null && (given as String).length > 0) {
         return if (fileExists(given as String)) getFullPath(given as String) else null;
     }
-    String? path = environmentVariable("PATH");
-    if (path == null) {
-        return null;
-    }
-    String separator = if (isWindowsHost()) ";" else ":";
     String name = if (isWindowsHost()) "fletvm.exe" else "fletvm";
-    for (folder in splitOn(path as String, separator)) {
-        String one = folder;
-        if (one.length > 0 && fileExists(combine(one, name))) {
-            return combine(one, name);
-        }
-    }
-    return null;
+    return findOnPath(name);
 }
 
 /// `lines` without a last empty line (a program's output ends with a line break).

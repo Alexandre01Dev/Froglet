@@ -13,9 +13,10 @@ import Jvm.FullPlan.{JvmTarget, JavaMethodPlan, JavaTypePlan};
 import Jvm.FullBody.{descriptorLetters};
 import Cli.ForeignTools.{javaHome, noJdk, programFile};
 import Cli.Jar.{JarWriter};
+import Cli.Sha256.{sha256Hex};
 import Host.Files.{readAllBytes, createFolder, listDir};
 import Host.FileSystem.{combine, getDirectoryName, getFileName, isDirectory, separator};
-include std.process as process;
+import Cli.Tools.{runTool};
 
 /// `Shapes$Point` for `Shapes$Point` and for `com/acme/Shapes$Point`; `Point` when `isInner`.
 fun simpleName(jvm: String): String {
@@ -298,6 +299,7 @@ export fun addJavaClasses(module: BytecodeModule, release: Int, jar: JarWriter, 
     List<String> sources = [];
     List<String> roots = [];
     List<String> jars = [];
+    Map<String, String> hashes = {};
     for (unit in module.foreignUnits) {
         if (unit.module.language != foreignJava) {
             continue;
@@ -315,8 +317,23 @@ export fun addJavaClasses(module: BytecodeModule, release: Int, jar: JarWriter, 
             // `jar <SHA-256> <path>`
             if (need.startsWith("jar ") && !jars.contains(need.substring(69))) {
                 jars.add(need.substring(69));
+                hashes[need.substring(69)] = need.substring(4, 64);
             }
         }
+    }
+    // Before javac reads them.
+    List<ZipFile> libraries = [];
+    for (path in jars) {
+        List<UInt8>? bytes = readAllBytes(path);
+        ZipFile? library = if (bytes == null) null else ZipFile(bytes);
+        if (bytes == null || library == null || !library.isArchive()) {
+            throw Error("FLET1398", "the Java library ${path} cannot be read: run 'frog install'.");
+        }
+        String found = sha256Hex(bytes);
+        if (found != hashes[path]) {
+            throw Error("FLET1396", "${path} is not the file frog.lock names: its SHA-256 is ${found}, and ${hashes[path]} was expected. Delete it, then `frog install` downloads it again.");
+        }
+        libraries.add(library);
     }
     if (sources.length > 0) {
         String home = javaHome();
@@ -326,23 +343,19 @@ export fun addJavaClasses(module: BytecodeModule, release: Int, jar: JarWriter, 
         createFolder(folder);
         String between = if (separator() == "\\") ";" else ":";
         List<String> words = if (javaVersionOf(home) < 9) ["-source", "8", "-target", "8"] else ["--release", str(release)];
-        for (word in ["-Xlint:-options", "-g:source,lines", "-encoding", "UTF-8", "-d", folder, "-sourcepath", roots.join(between), "-classpath", jars.join(between)]) {
+        // `-proc:none`: until Java 23, javac runs the annotation processors that it finds in the libraries.
+        for (word in ["-proc:none", "-Xlint:-options", "-g:source,lines", "-encoding", "UTF-8", "-d", folder, "-sourcepath", roots.join(between), "-classpath", jars.join(between)]) {
             words.add(word);
         }
         for (source in sources) {
             words.add(source);
         }
-        if (process.run(combine(combine(home, "bin"), programFile("javac")), words) != 0) {
+        if (runTool(combine(combine(home, "bin"), programFile("javac")), words) != 0) {
             throw Error("FLET1398", "javac refuses the project's Java files: its messages are above.");
         }
         addFolder(jar, folder, "");
     }
-    for (path in jars) {
-        List<UInt8>? bytes = readAllBytes(path);
-        ZipFile? library = if (bytes == null) null else ZipFile(bytes);
-        if (library == null || !library.isArchive()) {
-            throw Error("FLET1398", "the Java library ${path} cannot be read: run 'frog install'.");
-        }
+    for (library in libraries) {
         List<ZipEntry> entries = [];
         library.entriesEnding("", fun(entry: ZipEntry): Void { entries.add(entry); });
         for (entry in entries) {

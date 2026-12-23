@@ -1,0 +1,64 @@
+== frog add says which crates have code that runs when a program is built, however it is written
+$ frog add rust built
+  built has a build script, which runs with your rights when a program is built.
+$ frog add rust script-named
+Added rust:script-named 1.0.0
+  project.pad  "rust:script-named" = "1.0" (this file is new)
+  script-named has a build script, which runs with your rights when a program is built.
+  To use it: import rust "script-named" as script_named, or `use script_named::...;` in a .rs file of the project.
+  What it offers: frog doc rust:script-named
+$ frog add rust script-tight
+Added rust:script-tight 1.0.0
+  project.pad  "rust:script-tight" = "1.0" (this file is new)
+  script-tight has a build script, which runs with your rights when a program is built.
+  To use it: import rust "script-tight" as script_tight, or `use script_tight::...;` in a .rs file of the project.
+  What it offers: frog doc rust:script-tight
+$ frog add rust macro-usual
+  macro-usual is a macro, whose code runs with your rights when a program is built.
+$ frog add rust macro-tight
+  macro-tight is a macro, whose code runs with your rights when a program is built.
+$ frog add rust macro-typed
+  macro-typed is a macro, whose code runs with your rights when a program is built.
+$ frog add rust without
+== a Cargo package of the project that asks for a crate from elsewhere
+-- git
+$ frog install
+error: Not installed
+  shapes asks for far from git+<registry>/elsewhere/x.git (<dir>/project/app/shapes/Cargo.toml): frog.lock pins crates of crates.io only, and nothing was asked of that address.
+  → Take a version of crates.io, or put the crate in a folder: { path = "../folder" }.
+exit 1
+that address was not asked
+-- git, for one system, in a table of its own
+$ frog install
+error: Not installed
+  shapes asks for far from git+<registry>/elsewhere/x.git (<dir>/project/app/shapes/Cargo.toml): frog.lock pins crates of crates.io only, and nothing was asked of that address.
+  → Take a version of crates.io, or put the crate in a folder: { path = "../folder" }.
+exit 1
+that address was not asked
+-- another registry
+$ frog install
+error: Not installed
+  shapes asks for far from sparse+<registry>/elsewhere/index/ (<dir>/project/app/shapes/Cargo.toml): frog.lock pins crates of crates.io only, and nothing was asked of that address.
+  → Take a version of crates.io, or put the crate in a folder: { path = "../folder" }.
+exit 1
+that address was not asked
+-- by the workspace above
+$ frog install
+error: Not installed
+  shapes asks for far from git+<registry>/elsewhere/x.git (<dir>/project/app/shapes/Cargo.toml): frog.lock pins crates of crates.io only, and nothing was asked of that address.
+  → Take a version of crates.io, or put the crate in a folder: { path = "../folder" }.
+exit 1
+that address was not asked
+-- by a package it takes from a folder
+$ frog install
+error: Not installed
+  deeper asks for far from git+<registry>/elsewhere/x.git (<dir>/project/deeper/Cargo.toml): frog.lock pins crates of crates.io only, and nothing was asked of that address.
+  → Take a version of crates.io, or put the crate in a folder: { path = "../folder" }.
+exit 1
+that address was not asked
+-- from crates.io
+$ frog install
+Installed
+  + rust:small-numbers 0.3.1
+  1 package
+that address was not asked

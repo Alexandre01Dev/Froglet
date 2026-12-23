@@ -7,9 +7,9 @@ import Host.Files.{readAllText, listDir, FileText};
 import Host.FileSystem.{combine, combineAll, fileExists, isDirectory};
 import Host.Numbers.{tryParseInt};
 import Host.Ordinal.{compareOrdinal};
+import Cli.Tools.{toolOutput};
 include std.cli as cli;
 include std.platform as platform;
-include std.process as process;
 
 class TraceReport {
     var path: String = "";
@@ -67,7 +67,7 @@ fun reportIn(folder: String, name: String): TraceReport {
     report.sequence = 0;
     report.app = name;
     if (platform.name() != "windows") {
-        try { report.time = process.output("date", ["-r", report.path, "+%Y%m%d%H%M%S"]).trim(); } catch (error: Error) { report.sequence = 0; }
+        try { report.time = toolOutput("date", ["-r", report.path, "+%Y%m%d%H%M%S"]).trim(); } catch (error: Error) { report.sequence = 0; }
     }
     return report;
 }

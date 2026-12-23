@@ -11,7 +11,7 @@ import Foreign.ForeignModel.{foreignCSharp};
 import Foreign.ForeignPackages.{nugetPlace, nugetHash, missingNuget};
 import Host.Files.{readAllText, FileText, writeAllText, createFolder};
 import Host.FileSystem.{combine, separator};
-include std.process as process;
+import Cli.Tools.{runTool};
 
 /// The project that asks NuGet for `asked`: `Humanizer.Core` to its versions.
 fun nugetProject(asked: Map<String, String>, major: Int): String {
@@ -45,7 +45,7 @@ fun restore(job: PackageJob, sdk: DotnetSdk, asked: Map<String, String>): JsonVa
     // The user's own sources, unless frog was told another one.
     writeAllText(combine(job.folder, "nuget.config"), if (source == "") "<configuration />\n"
         else "<configuration><packageSources><clear /><add key=\"frog\" value=\"${source}\"${if (isOfThisMachine(source)) " allowInsecureConnections=\"true\"" else ""} /></packageSources></configuration>\n");
-    process.run("rm", ["-f", lock]);
+    runTool("rm", ["-f", lock]);
     List<String> settings = ["DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1", "DOTNET_ROOT=${sdk.root}", "DOTNET_CLI_UI_LANGUAGE=en"];
     for (word in words) {
         settings.add(word);
@@ -118,7 +118,7 @@ export fun installCSharp(job: PackageJob) {
             for (package in absent) {
                 // What this command brought and frog.lock does not know is not left for other projects.
                 if (nugetHash(package) != package.hash) {
-                    process.run("rm", ["-rf", nugetPlace(package)]);
+                    runTool("rm", ["-rf", nugetPlace(package)]);
                 }
             }
             return;
