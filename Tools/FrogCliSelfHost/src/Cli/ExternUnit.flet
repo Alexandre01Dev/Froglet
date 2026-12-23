@@ -73,7 +73,7 @@ export fun cText(text: String): String {
 }
 
 /// `c` and `m`: the C library every program is linked with.
-fun isCLibrary(name: String): Bool {
+export fun isCLibrary(name: String): Bool {
     return name == "c" || name == "m";
 }
 

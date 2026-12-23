@@ -22,7 +22,8 @@ import Llvm.Bytecode.Module.{Module, Function, Parameter, ClassDef, EnumDef, Enu
 import Llvm.Ir.FullEmitter.{emitFullModule};
 import Cli.NativeNames.{LibraryNeeds, libraryNeeds};
 import Cli.PageBeside.{PagePlace, exportsApplication, startOf, writePageBeside};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch};
+import Cli.NativeModule.{nativeModuleOf};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, externText, isWindowsHost, runBuildBatch};
 import Cli.Diagnostics.{printDiagnostics};
 import Cli.LibExports.{LibExports, LibExport, LibProblem, readExports, readableIdentifier, sourceName};
 include std.cli as cli;
@@ -1475,7 +1476,8 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
 export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: FletHost, exports: LibExports, called: String?, name: String, file: String, outDir: String, wantStatic: Bool, wantShared: Bool, devMode: Bool, quiet: Bool): Bool {
     LibraryNeeds needs = libraryNeeds(program, host, called);
     printDiagnostics(needs.warnings, true);
-    Module mod = readModule(writeBytecode(program, host));
+    // (A bytecode file has no place for the functions of native libraries.)
+    Module mod = if (program.externs.length > 0) nativeModuleOf(program, host) else readModule(writeBytecode(program, host));
     String? memoryTypes = memoryTypesOf(tc);
     if (memoryTypes == null) {
         cli.eprint("error: cannot read the runtime's froglet-rt-mem.h in ${tc.nativeRtDir}.");
@@ -1524,14 +1526,30 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     String profile = if (compact) "z" else if (devMode) "dev" else "rel";
     String runtimeFileName = if (needs.page) "fletllvm-lib-${profile}-page.o" else "fletllvm-lib-${profile}.o";
     String pageFlag = if (needs.page) " -DFLETLLVM_PAGE=1" else "";
-    String libRtObj = combine(tc.cacheDir, runtimeFileName);
+    var libRtObj = combine(tc.cacheDir, runtimeFileName);
     String modObj = combine(workDir, "${name}.o");
     String bridgeObj = combine(workDir, "${name}_lib.o");
     String allObj = combine(workDir, "${name}_all.o");
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
-    String libRtCmd = "${quoted(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${pageFlag} -I${quoted(tc.nativeRtDir)} -I${quoted(tc.llvmRtDir)} -c ${quoted(combine(tc.llvmRtDir, "fletllvm-lib.c"))} -o ${quoted(libRtObj)}";
-    if (!cache.scheduleRuntime(libRtObj, libRtCmd, librarySources(tc), cmds)) {
+    var libRtSource = combine(tc.llvmRtDir, "fletllvm-lib.c");
+    String? sources = librarySources(tc);
+    String? externs = externText(tc, mod, cache, workDir);
+    if (externs == null) {
+        return false;
+    }
+    if (externs != "") {
+        // A library's runtime is private to its unit: what calls the program's native libraries is compiled in it.
+        libRtSource = combine(workDir, "${name}_rt.c");
+        libRtObj = combine(workDir, "${name}_rt.o");
+        if (!writeAllText(libRtSource, "#include \"fletllvm-lib.c\"\n" + (externs as String))) {
+            cli.eprint("error: cannot write ${libRtSource}");
+            return false;
+        }
+        if (sources != null) { sources = (sources as String) + "\n" + (externs as String); }
+    }
+    String libRtCmd = "${quoted(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${pageFlag} -I${quoted(tc.nativeRtDir)} -I${quoted(tc.llvmRtDir)} -c ${quoted(libRtSource)} -o ${quoted(libRtObj)}";
+    if (!cache.scheduleRuntime(libRtObj, libRtCmd, sources, cmds)) {
         return false;
     }
     if (!cache.schedule(tc, optFlag + pic, llPath, modObj, emitFullModule(mod, null, true), cmds)) {

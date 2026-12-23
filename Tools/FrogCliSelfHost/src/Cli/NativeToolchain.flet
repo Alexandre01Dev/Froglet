@@ -1892,17 +1892,39 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, flags: String, sour
 }
 
 /// The machine a program is built for, as a manifest's `native` entry names it (osx-arm64, linux-x64); "" for another.
-fun nativePlatform(tc: ToolchainPaths): String {
+export fun nativePlatform(tc: ToolchainPaths): String {
     String version = clangVersion(tc);
     String system = if (version.contains("-apple-darwin")) "osx" else if (version.contains("-linux")) "linux" else "";
     String machine = if (version.contains("Target: arm64-") || version.contains("Target: aarch64-")) "arm64" else if (version.contains("Target: x86_64-")) "x64" else "";
     return if (system == "" || machine == "") "" else "${system}-${machine}";
 }
 
-/// The object that calls the program's native libraries (Cli/ExternUnit.flet), scheduled in `cmds`; "" for a program
-/// without externs. Null after an error: a library that is not where its manifest says, or one without a symbol the
-/// program names, is told here, before the program is linked.
-fun externObject(tc: ToolchainPaths, mod: Module, cache: IrObjectCache, flags: String, sources: String?, workDir: String, cmds: List<String>): String? {
+/// What is wrong with a native library a program calls; `symbol` is "" when it is the library itself.
+export record ExternProblem { code: String, message: String, library: String, symbol: String }
+
+/// The problems of native libraries while a command wants them for itself (holdExternProblems), else null: printed.
+var heldProblems: List<ExternProblem>? = null;
+
+/// Keeps the problems found from now on instead of printing them, or gives those kept and prints the next ones.
+export fun holdExternProblems(held: Bool): List<ExternProblem> {
+    List<ExternProblem> none = [];
+    List<ExternProblem> kept = heldProblems ?? none;
+    heldProblems = if (held) none else null;
+    return kept;
+}
+
+fun externProblem(code: String, message: String, library: String, symbol: String) {
+    if (heldProblems == null) {
+        cli.eprint("error ${code}: ${message}");
+        return;
+    }
+    (heldProblems as List<ExternProblem>).add(ExternProblem(code: code, message: message, library: library, symbol: symbol));
+}
+
+/// The C that calls the program's native libraries (Cli/ExternUnit.flet); "" for a program without externs. Null after
+/// an error: a library that is not where its manifest says, or one without a symbol the program names, is told here,
+/// before the program is linked.
+export fun externText(tc: ToolchainPaths, mod: Module, cache: IrObjectCache, workDir: String): String? {
     ExternUnit? known = mod.externs;
     if (known == null || (known as ExternUnit).count == 0) {
         return "";
@@ -1927,7 +1949,7 @@ fun externObject(tc: ToolchainPaths, mod: Module, cache: IrObjectCache, flags: S
                 places.add(file);
             }
         } catch (e: Error) {
-            cli.eprint("error ${e.code}: ${e.message}");
+            externProblem(e.code, e.message, library.name, "");
             return null;
         }
     }
@@ -1941,7 +1963,16 @@ fun externObject(tc: ToolchainPaths, mod: Module, cache: IrObjectCache, flags: S
             return null;
         }
     }
-    String text = externSource(externs, files);
+    return externSource(externs, files);
+}
+
+/// The object of `externText`, scheduled in `cmds`; "" for a program without externs, null after an error.
+fun externObject(tc: ToolchainPaths, mod: Module, cache: IrObjectCache, flags: String, sources: String?, workDir: String, cmds: List<String>): String? {
+    String? written = externText(tc, mod, cache, workDir);
+    if (written == null || written == "") {
+        return written;
+    }
+    String text = written as String;
     String source = combine(workDir, "extern.c");
     String object = combine(workDir, "extern.o");
     if (!writeAllText(source, text)) {
@@ -1986,11 +2017,11 @@ fun externSymbolsThere(tc: ToolchainPaths, library: ExternLibrary, file: String,
     String where = if (file == "") "the C library" else "native library '${library.name}' ('${file}')";
     List<String> missing = missingSymbols(library, said);
     if (missing.length == library.symbols.length && said.contains("ignoring file") || missing.length == 0) {
-        cli.eprint("error FLET3102: ${where} cannot be linked with a program for this machine:\n${said.trim()}");
+        externProblem("FLET3102", "${where} cannot be linked with a program for this machine:\n${said.trim()}", library.name, "");
         return false;
     }
     for (symbol in missing) {
-        cli.eprint("error FLET3103: ${where} has no symbol '${symbol}', which an extern function names.");
+        externProblem("FLET3103", "${where} has no symbol '${symbol}', which an extern function names.", library.name, symbol);
     }
     return false;
 }
