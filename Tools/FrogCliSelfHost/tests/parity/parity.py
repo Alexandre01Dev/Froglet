@@ -3,6 +3,7 @@
 
   parity.py run   --frog cs|new|node [--set site,examples,conformance,evals] [--match TEXT] [--jobs 2] [--seconds 55] [--again]
   parity.py table [--write]      # the counts and the differences by cause; --write: Docs/design/frog-parity.{md,tsv}
+  parity.py table --before NAME  # keeps the counts in before.tsv: `table` shows them beside the new ones
   parity.py show  <case id>      # both answers of one case
   parity.py import <report>...   # the C# frog's answers for `site`, `evals` and `tests`, from `frog examples check <folder> --json --output`
 
@@ -446,6 +447,9 @@ def cause_of(case, new, detail):
     return f"not sorted: {code or detail}"
 
 
+STATES = ("same", "beyond", "differs", "waiting", "not run")
+
+
 def table(args):
     native = 0
     wrong_pages = []
@@ -477,6 +481,18 @@ def table(args):
     lines += ["", "| Cause | Programs | For example |", "|---|---:|---|"]
     for cause, ids in sorted(by_cause.items(), key=lambda x: (-len(x[1]), x[0])):
         lines.append(f"| {cause} | {len(ids)} | `{'`, `'.join(ids[:3])}` |")
+    before = HERE + "/before.tsv"
+    counts = {g: [by_group[g][k] for k in STATES] for g in GROUPS} | {"all": [total[k] for k in STATES]}
+    if args.before:
+        with open(before, "w", encoding="utf-8") as f:
+            f.write(f"# {args.before}\n" + "".join("\t".join([g] + [str(x) for x in n]) + "\n" for g, n in counts.items()))
+    elif os.path.exists(before):
+        said = read(before).splitlines()
+        lines += ["", f"Before, with {said[0][2:]}:", "", "| Programs | Same before | Same now | Different before | Different now | Waiting before | Waiting now |", "|---|---:|---:|---:|---:|---:|---:|"]
+        for row in said[1:]:
+            g, *old = row.split("\t")
+            old, new = dict(zip(STATES, old)), dict(zip(STATES, counts.get(g, [0] * len(STATES))))
+            lines.append(f"| {g} | " + " | ".join(f"{old[k]} | {new[k]}" for k in ("same", "differs", "waiting")) + " |")
     print("\n".join(lines))
     if args.write:
         base = ROOT + "/Docs/design/frog-parity"
@@ -529,6 +545,7 @@ def main():
     r.add_argument("--checks", action="store_true", help="only the site's programs that must not compile")
     t = s.add_parser("table")
     t.add_argument("--write", action="store_true")
+    t.add_argument("--before", default="", metavar="NAME")
     w = s.add_parser("show")
     w.add_argument("id")
     m = s.add_parser("import")
