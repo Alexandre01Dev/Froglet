@@ -75,7 +75,7 @@ export fun App(): Node {
             add up to the image one thread draws. The program <code>move.flet</code> moves a List of 100 numbers
             to a worker, and explains in comments the errors <Diag code="FLET1987"/> and <Diag code="FLET1988"/>.
         </p>
-        <Code text={"frog run Examples/Froglet/workers/move.flet\nsum of 1..100 computed by a worker: 5050"}/>
+        <Code text={"frog run move.flet\nsum of 1..100 computed by a worker: 5050"}/>
         <p>
             Their rules are taken one at a time on the page <Xref page="notes/workers">Workers</Xref>.
         </p>

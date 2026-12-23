@@ -1,12 +1,9 @@
 // covers: examples.fletx.examples
 include std.dom;
-import site.{Page, Example, Diag, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Example, Diag, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/dom"]}>
-        <Upcoming branch="feat/fletx-moss">
-            <code>.fletx</code> files, <code>state</code>, <code>derived</code>, <code>effect</code> and <code>store</code> are on that branch; the release builds pages from HTML and <Xref page="notes/dom">std.dom</Xref> only.
-        </Upcoming>
         <p>
             A <code>.fletx</code> file holds components: functions that return markup, written in the file like
             HTML. An application made of them has no HTML file: <code>frog build --target web</code> writes the

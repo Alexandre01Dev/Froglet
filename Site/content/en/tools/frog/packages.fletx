@@ -10,9 +10,18 @@ export fun App(): Node {
             Six commands manage a project's
             dependencies: <code>add</code>, <code>remove</code>, <code>install</code>, <code>update</code>, <code>list</code> and <code>search</code>. They
             edit <code>project.pad</code>, write <code>frog.lock</code> and unpack packages
-            into <code>.frog/packages</code>. <Xref page="tools/packages/overview">Packages</Xref> explains the
+            into <code>.frog/packages</code>. This page describes them in the frog written in
+            C#. <Xref page="tools/packages/overview">Packages</Xref> explains the
             model; <Xref page="book/21-frog-and-frogpkg">the book's chapter</Xref> walks through it.
         </p>
+        <Warning>
+            Do not run <code>frog install</code> with the frog written in Froglet on a project that already has
+            a <code>frog.lock</code>. It downloads nothing, and it writes an empty lock over yours: every version, every
+            checksum and every capability you granted is lost, with exit code 0. If it happened, take the file back from
+            Git: <code>git checkout frog.lock</code>. That frog does not read the <code>dependencies</code> block
+            yet, <code>frog list</code> answers <code>(no dependencies)</code>, and the other four commands do not exist
+            there.
+        </Warning>
 
         <h2>Synopsis</h2>
         <Code text={"frog add <package>[@range]… | git+https://host/user/repo@<tag> | github:user/repo@<tag>\n         [--allow-new] [--allow-capability <c>]… [--allow-signer-change] [native options]\nfrog remove <package>…                     (alias rm)\nfrog install [--frozen] [--allow-capability <c>]… [--allow-new] [native options]   (alias i)\nfrog update [package[@version]…] [--allow-capability <c>]… [--allow-new] [native options]   (alias up)\nfrog list                                  (alias ls)\nfrog search <text> [--all]"}/>
@@ -77,6 +86,10 @@ export fun App(): Node {
 
         <h2>frog install</h2>
         <p>
+            Only with the frog written in C#: the other one empties <code>frog.lock</code>, as said at the top of this
+            page.
+        </p>
+        <p>
             Installs exactly the versions <code>frog.lock</code> pins. When the manifest changed, it completes the
             lock, keeping each pinned version that still fits its range: below, <code>util</code> was added by hand to
             the manifest, and <code>text</code> stays at 0.1.0 although 0.1.1 is published.
@@ -96,9 +109,9 @@ export fun App(): Node {
             the same way, and take the same options.
         </p>
         <Warning>
-            Installing runs no package code: there are no install scripts. The only programs started are git for Git
-            sources, the C or C++ compiler for packages that ship C or C++ sources, and cargo for a Rust crate of a
-            package you added by name.
+            A package has no install script. Installing starts three kinds of program only: git for Git sources, the C or
+            C++ compiler for packages that ship C or C++ sources, and cargo for a Rust crate of a package you added by
+            name. Cargo runs the crate's <code>build.rs</code>, which is code of the package.
         </Warning>
 
         <h2>frog update</h2>
@@ -154,7 +167,7 @@ export fun App(): Node {
             why.
         </p>
         <p>
-            On main, the manifest's <code>forbid</code> lines (<code>forbid net</code>, <code>forbid module
+            The manifest's <code>forbid</code> lines (<code>forbid net</code>, <code>forbid module
             std.process</code>, <code>forbid package left_pad</code>) refuse a package before anything is downloaded,
             direct or transitive, and say how it comes in. No option lifts a <code>forbid</code>. An update keeps the
             newest version that respects it, and <code>search</code> hides what the project could not add,
@@ -162,9 +175,8 @@ export fun App(): Node {
         </p>
         <Code text={"frog add text\nAdded text ^0.1.0\n  text 0.2.0 needs 'net', which this project forbids: started from 0.1.0.\n  + text 0.1.0\n  1 package in 112 ms\n  text stays at 0.1.0: 0.1.1 declares 'net' (network access: servers, sockets, HTTP), which the project forbids (line 10 of project.pad ('forbid net'))."}/>
         <p>
-            The frog built from <code>feat/fletx-moss</code> does not know <code>forbid</code>, and refuses the
-            manifest rather than let in what it forbids: <code>'forbid' is not enforced by this version of
-            Froglet</code>.
+            The frog written in Froglet does not read <code>forbid</code>, and lets through what it forbids
+            (<Xref page="book/26-capabilities">capabilities</Xref>).
         </p>
 
         <h2>Native options</h2>

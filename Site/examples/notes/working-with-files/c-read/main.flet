@@ -1,4 +1,4 @@
-// The release has no file module: the C library's stdio reads a file today.
+// The same file, read through the C library's stdio.
 extern "c" {
     handle File close fclose
     fun fopen(path: String, mode: String): File?

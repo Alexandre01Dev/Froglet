@@ -1,75 +1,70 @@
 // covers: packages.packs packages.packs~f
 include std.dom;
-import site.{Page, Code, Note, Upcoming, Planned, Xref};
+import site.{Page, Code, Note, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/manifest/dependencies", "tools/packages/names"]}>
         <p>
-            A pack is a package that brings other packages: adding it adds all of them, each with the range the pack
-            gives. Packs do not exist yet. Today, a library that wants to bring others depends on them in
-            its <code>dependencies</code> block, and a project that uses it still adds each one it imports
-            (<Xref page="tools/packages/overview">imports through packages</Xref>).
+            Only the frog written in C# has packs. A pack is a package without code that brings others: one line in a
+            project instead of five, versions that are known to work together, and one place to read what they may reach.
         </p>
-        <Planned>
-            <p>
-                Packs are designed and not built: one package that brings many, written in <code>project.pad</code>,
-                its members imported under their own names.
-            </p>
-        </Planned>
 
-        <Upcoming branch="feat/packs">
-            <p>
-                The design waits for answers to its open questions before any code. Everything below is its proposed
-                default, and every name is in the <code>owner.name</code> form of the
-                coming <Xref page="tools/packages/names">owner names</Xref>.
-            </p>
-            <h2>The manifest of a pack</h2>
-            <Code text={"pack frogengine.gamekit {\n    version      = \"1.0.0\"\n    froglet      = \"0.1\"\n    description  = \"Everything a small 2D game starts with\"\n    capabilities ffi                 // the union of the members'\n    packages {\n        frogengine.gpu       = \"^0.3.0\"\n        frogengine.ecs       = \"^0.2.0\"\n        frogengine.paged_map = \"^0.1.0\"\n    }\n}"}/>
-            <ul>
-                <li>The header word is <code>pack</code> instead of <code>project</code>. The members go
-                    in <code>packages</code>, written like <code>dependencies</code>, each with its full owner and
-                    name; an old name kept as an alias is refused.</li>
-                <li>A pack carries no code: its archive holds the manifest, a README and <code>docs/</code> pages. <code>.flet</code> files, <code>native</code>, <code>include</code>, <code>startup</code>, <code>upstream</code>,
-                    a <code>dependencies</code> block and Git members are refused.</li>
-                <li>Members may belong to any owner; each stays published, owned and signed by its own. Owning a pack
-                    gives no right over its members.</li>
-                <li>A pack may bring packs, 4 levels deep at most, and 64 members each.</li>
-                <li>A name is a pack or a library for all its versions.</li>
-            </ul>
+        <h2>The manifest of a pack</h2>
+        <Code text={"pack frogengine.gamekit {\n    version      = \"0.3.0\"\n    froglet      = \"0.1\"\n    description  = \"Window, input, audio and physics, chosen to work together\"\n    license      = \"MIT\"\n    capabilities ffi                 // a bound on everything it brings\n\n    packages {\n        frogengine.gpu     = \"^0.3.0\"\n        frogengine.audio   = \"^1.2.0\"\n        ada.physics2d      = \"^2.0.0\"\n    }\n}"}/>
+        <p>
+            <code>frog new kit --kind pack</code> writes one. Its <code>{"packages { }"}</code> is empty,
+            and <code>frog add</code> fills it.
+        </p>
+        <ul>
+            <li>The header word is <code>pack</code> instead of <code>project</code>. The packages it brings go
+                in <code>packages</code>, written like <code>dependencies</code>, each with its owner and its name. An old
+                name without an owner is refused, and so is a Git source.</li>
+            <li>A pack has no code: no <code>.flet</code> file, no native library, and none
+                of <code>include</code>, <code>startup</code>, <code>native</code>, <code>upstream</code>, <code>features</code>, <code>forbid</code> or <code>dependencies</code> in
+                its manifest (<code>FLET1749</code>). A README and <code>docs/</code> pages are welcome.</li>
+            <li>It may bring packages of any owner. Each stays published, owned and signed by its own.</li>
+            <li>It brings 64 packages at most, and may bring other packs, four deep.</li>
+            <li>What was first published as a pack stays a pack in every version, and a library stays a library.</li>
+        </ul>
 
-            <h2>Using one</h2>
-            <p>
-                Members are imported by their own names, exactly as if the project had added each of them, so
-                replacing a pack by a few direct dependencies changes no import:
-            </p>
-            <Code text={"import frogengine.gpu.{Device};\nimport frogengine.paged_map.{PagedMap};"}/>
-            <ul>
-                <li>A module sees its own dependencies and the members of every pack among them, through nested
-                    packs. A package a member itself depends on stays invisible, as today.</li>
-                <li>Importing the pack itself gets its own code, <code>FLET1748</code>: the pack has no code, and the
-                    message lists its members.</li>
-                <li><code>frog add</code> shows every member with its version, owner, capabilities and signer, then
-                    the grants. <code>frog remove</code> removes the pack and the members nothing else needs.</li>
-            </ul>
+        <h2>Using one</h2>
+        <p>
+            <code>frog add frogengine.gamekit</code> writes one line in the project. The code imports the packages by their
+            own names, as if each had been added, so replacing the pack by a few direct dependencies changes no import:
+        </p>
+        <Code text={"import frogengine.gpu.{Window};\nimport ada.physics2d.{World};"}/>
+        <ul>
+            <li>Importing the pack itself is <code>FLET1748</code>, which names the packages to import.</li>
+            <li>What those packages depend on in turn is installed with them, and only they can import it
+                (<Diag code="FLET1734"/>).</li>
+            <li><code>frog add</code> shows each package with its version, its owner, its capabilities and its signer, then
+                what they may use together. <code>frog list</code> marks the packs, with their packages below
+                them.</li>
+        </ul>
 
-            <h2>Resolution, the lock and capabilities</h2>
-            <ul>
-                <li>To the resolver a pack is a package whose dependencies are its members. Each member is locked on
-                    its own: version, integrity, signer, grants. The pack's entry adds an optional <code>kind:
-                    "pack"</code>, and the lock stays format 1.</li>
-                <li>A member is one package of the graph: the pack's range and every other range on it must hold
-                    together. There is no override; the conflict message names the pack.</li>
-                <li>A pack's <code>capabilities</code> line is the union of its members', checked
-                    by <code>frog publish</code>. At install, a member may not reach more than its pack declares.</li>
-                <li><code>forbid</code> applies to each member, and <code>forbid package</code> of a member refuses
-                    every pack that brings it. A pack installs whole or not at all.</li>
-                <li>The registry accepts a pack as the kind <code>froglet-pack</code> after the same checks,
-                    and <code>frog publish</code> suggests the version bump from the change of members.</li>
-            </ul>
-        </Upcoming>
+        <h2>Versions, the lock and capabilities</h2>
+        <ul>
+            <li>A pack's packages are its dependencies, each locked on its own in <code>frog.lock</code>. The entry of the
+                pack carries <code>"kind": "pack"</code>.</li>
+            <li>The pack's range and every other range on a package must hold together. There is no override: the
+                conflict names the pack, and says to update it or to remove the project's own line.</li>
+            <li>The <code>capabilities</code> line of the pack bounds everything it brings. A package that asks for more is
+                refused when it is installed, with the chain that brings it.</li>
+            <li><code>forbid</code> applies through a pack: one that brings a forbidden package, or needs a forbidden
+                capability, is refused.</li>
+        </ul>
+
+        <h2>Publishing one</h2>
+        <p>
+            <code>frog publish</code> and the registry check that every package of the pack exists, with a version that its
+            range takes, and that they resolve together. They refuse a pack that brings nothing, or whose capabilities do
+            not cover what it brings. <code>frog publish</code> also warns when the version bumps less than the change
+            asks: a package removed, or moved to another line of versions, is a major change; a package added, a minor
+            one.
+        </p>
         <Note>
-            The <Xref page="tools/frogpkg/api">registry API</Xref> already has a <code>kind</code> for every package;
-            packs would add one more.
+            On frogpkg a pack has a page of its own, and the <Xref page="tools/frogpkg/api">registry API</Xref> gives its
+            kind, <code>froglet-pack</code>.
         </Note>
     </Page>;
 }

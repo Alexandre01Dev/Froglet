@@ -1,0 +1,2 @@
+fun show(clone n: Int) { print(n); }
+show(3);

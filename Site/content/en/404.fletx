@@ -1,0 +1,20 @@
+// covers:
+include std.dom;
+import site.{Page, SearchHere, Words, Xref};
+
+// What a host shows for an address that leads nowhere. The end of the address is the first question of the search
+// (shell/web/site.js). Its words are texts of the interface (Site/locales/): the page is the same in every language.
+export fun App(): Node {
+    return <Page>
+        <p><Words id="notfound.text"/> <Words id="notfound.search"/></p>
+        <SearchHere/>
+        <p><Words id="notfound.start"/></p>
+        <ul>
+            <li><Xref page="index"><Words id="home.link"/></Xref></li>
+            <li><Xref page="book/index"><Words id="course.name"/></Xref></li>
+            <li><Xref page="notes/index"><Words id="part/notes"/></Xref></li>
+            <li><Xref page="reference/index"><Words id="part/reference"/></Xref></li>
+            <li><Xref page="reference/diagnostics/index"><Words id="part/diagnostics"/></Xref></li>
+        </ul>
+    </Page>;
+}

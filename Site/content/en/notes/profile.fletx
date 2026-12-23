@@ -9,9 +9,9 @@ export fun App(): Node {
             three layers of measurement: <code>std.trace</code> for named phases, counters and frames; <code>frog
             diagnose</code> and Tracy for full native CPU and allocation profiles; and the engine's black box
             with <code>frog trace</code> for post-mortem slow frames and crashes. Full references are
-            in <Xref page="perf/profiling">profiling with Tracy</Xref>, <Xref page="perf/black-box">the black
-            box</Xref>, <Xref page="std/trace">std.trace</Xref> and <Xref page="tools/frog/trace">frog trace and frog
-            diagnose</Xref>.
+            in <Xref page="perf/profiling">Profiling a program</Xref>, <Xref page="std/trace">std.trace</Xref> and <Xref page="tools/frog/trace">frog
+            trace and frog diagnose</Xref>. The reports of the black box belong to LilyFrame, whose host writes
+            them: see <a href="https://lilyframe.dev/">lilyframe.dev</a>.
         </p>
 
         <h2>Name phases, counters and frames with std.trace</h2>
@@ -61,8 +61,8 @@ export fun App(): Node {
             <code>std.memory</code> lets a program inspect its current memory usage (<code>memory.bytes()</code>),
             check whether it crossed its world's pressure mark (<code>memory.underPressure()</code>), and spend a
             bounded slice of microseconds collecting reference cycles at the end of a frame
-            (<code>memory.collectFor(500)</code>). On the native backend, combine this with <Xref page="perf/allocators">allocators</Xref> and <Xref page="perf/native">fast
-            native code</Xref> to keep frame pauses predictable.
+            (<code>memory.collectFor(500)</code>). On the native backend, see also <Xref page="perf/memory">Memory in
+            practice</Xref> and <Xref page="perf/native">Fast native code</Xref> to keep frame pauses predictable.
         </p>
 
         <h2>Inspect black-box reports after a hitch or crash</h2>

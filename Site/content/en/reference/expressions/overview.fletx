@@ -90,8 +90,8 @@ export fun App(): Node {
             them. Evaluation order is the same on every tier.
         </p>
         <Note>
-            Markup expressions exist only in <code>.fletx</code> files, and their full form is on the
-            branch <code>feat/fletx-moss</code> (<Xref page="reference/expressions/markup">Markup expressions</Xref>).
+            Markup expressions exist only in <code>.fletx</code> files
+            (<Xref page="reference/expressions/markup">Markup expressions</Xref>).
         </Note>
     </Page>;
 }

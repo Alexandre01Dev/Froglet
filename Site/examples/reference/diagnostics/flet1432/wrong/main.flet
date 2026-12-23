@@ -1,0 +1,1 @@
+override fun area(): Float { return 0.0; }

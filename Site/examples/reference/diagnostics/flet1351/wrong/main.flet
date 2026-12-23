@@ -1,0 +1,2 @@
+List<String> words = ["fly", "dragonfly"];
+print(words.filter(w -> w.length > 3).sum());

@@ -1,13 +1,173 @@
 // covers:
 include std.dom;
-import site.{Cover};
+import site.{Home, href};
 
-// The home page: the Book's cover, its first example and its contents.
+// The home page. Its text is here; its drawings, its small editors and what they do are the scripts of Site/home, which find
+// their places by the ids.
 export fun App(): Node {
-    return <Cover title="Dynamic without magic." accent="Concise without ambiguity." example="index/pond">
-        <p>
-            A language for games, tools and apps, read the way you read a book: one chapter after another, each one
-            building on the last. Every example on these pages runs.
-        </p>
-    </Cover>;
+    return <Home>
+        <section class="tete" id="tete">
+          <svg id="eau" aria-hidden="true"></svg>
+          <div class="large">
+            <h1>It is time to reinvent the wheel.</h1>
+            <p class="chapeau">Froglet is a general-purpose language, compiled and typed. It is open to other languages, to AIs and to a syntax of your own, and it writes a game as well as a website or a tool.</p>
+            <p class="gestes"><a class="plein" href={href("book/index")}>Learn Froglet</a><a class="lien" href={href("reference/index")}>Open the reference</a></p>
+            <div class="falaise">
+              <div class="route"><svg id="decor" aria-hidden="true"></svg><svg id="route" role="img" aria-label="The frog of Froglet pushes a wheel: you choose how many sides it has"></svg></div>
+              <div class="ribbit" id="hero">
+                <div class="deux-volets tetes"><div class="onglets"><span class="puce">main.fletx</span><button type="button" class="ouvre-ribbit etroit">Open in Ribbit</button></div><div class="onglets"><span class="puce autre" id="nomRoue">wheel.flet</span><button type="button" class="ouvre-ribbit" id="ribbit">Open in Ribbit</button></div></div>
+                <div class="deux-volets">
+                  <div class="volet" data-langue="froglet" data-modifiable="" id="ecran"></div>
+                  <div class="volet" data-langue="froglet" data-modifiable="" id="roueflet"></div>
+                </div>
+                <div class="etat"><span class="ok">No problems</span><span id="verdict" aria-live="polite"></span></div>
+              </div>
+            </div>
+          </div>
+          <svg id="devant" aria-hidden="true"></svg>
+        </section>
+        <section class="bloc" id="tadpole">
+          <div class="danse-tete">
+            <div>
+              <h2>Make it dance, in code or with nodes.</h2>
+              <p>Pick the steps in the nodes, or pull a wire to change their order: the code writes itself beside them. Change the code, and the nodes follow. It is one program, and the tool is called Tadpole.</p>
+              <p class="gestes"><button class="plein" type="button" id="lance">Play</button></p>
+            </div>
+            <svg id="piste" role="img" aria-label="The frog, headphones on, dances on a record"></svg>
+          </div>
+          <div class="danse">
+            <div class="ribbit">
+              <div class="onglets"><span class="puce">main.flet</span></div>
+              <div class="volet" data-langue="froglet" data-modifiable="" id="danse"></div>
+              <div class="etat"><span class="ok" id="danseEtat" aria-live="polite">No problems</span></div>
+            </div>
+            <div>
+              <div class="toile" id="toile"></div>
+              <p class="ajoute"><span>Add</span><button type="button" data-ajoute="dance">dance</button><button type="button" data-ajoute="drink">drink</button></p>
+            </div>
+          </div>
+        </section>
+        <section class="bloc" id="autres">
+          <div class="danse-tete envers2">
+            <svg id="cirque" role="img" aria-label="The frog keeps its balance on a wheel that rolls one turn"></svg>
+            <div>
+              <h2>Keep your Java, your Rust and your Python.</h2>
+              <p>Put your file beside the program and import it: Froglet takes its types and its documentation. The other way round, your other programs call your Froglet like a library of their own.</p>
+              <div class="sens" role="group" aria-label="Which way"><button type="button" data-sens="in">Their code in Froglet</button><button type="button" data-sens="out">Froglet in their code</button></div>
+              <div class="pastilles" id="langages" role="tablist" aria-label="Language"></div>
+            </div>
+          </div>
+          <div class="fenetres" id="fenetres">
+            <div class="ribbit">
+              <div class="onglets"><span class="puce" id="nomEtranger"></span><small id="noteEtranger"></small></div>
+              <div class="volet" id="etranger"></div>
+            </div>
+            <div class="ribbit">
+              <div class="onglets"><span class="puce" id="nomPropre">main.flet</span><button class="geste doux" type="button" id="trompe">Get it wrong on purpose</button></div>
+              <div class="volet" id="importe"></div>
+              <p class="fiche" id="fiche"></p>
+              <pre class="sortie" id="sortie" aria-live="polite"></pre>
+            </div>
+          </div>
+        </section>
+        <section class="bloc" id="syntaxe">
+          <div class="danse-tete">
+            <div>
+              <h2>Invent your own syntax.</h2>
+              <p>One sentence for each side of the die, and you decide how it is written. Froglet reads that file, checks it and compiles it with the rest of the program.</p>
+              <p>Change a sentence, then throw the die again.</p>
+              <p class="gestes"><button class="plein" type="button" id="lancer">Throw the die</button></p>
+            </div>
+            <svg id="coffre" role="img" aria-label="The frog waits on a chest, a die in its hand"></svg>
+          </div>
+          <div class="ribbit syntaxe">
+            <div class="colonne">
+              <div class="onglets"><span class="puce">chest.prizes</span><small>your syntax</small></div>
+              <div class="volet" data-modifiable="" id="regles"></div>
+              <div class="onglets milieu"><span class="puce">main.flet</span><small>the program that uses it</small></div>
+              <div class="volet" data-langue="froglet" data-modifiable="" id="progDe"></div>
+              <pre class="sortie" id="tirage">a crown</pre>
+            </div>
+            <div class="colonne">
+              <div class="onglets"><span class="puce">prizes.fgram</span><small>the rules of this syntax</small></div>
+              <div class="volet" data-langue="fgram" data-modifiable="" id="gram"></div>
+            </div>
+            <div class="etat"><span class="ok" id="regleEtat" aria-live="polite">No problems</span></div>
+          </div>
+        </section>
+        <section class="bloc" id="ia">
+          <div class="danse-tete envers2 large2">
+            <svg id="robot" role="img" aria-label="A robot types code while the frog drinks its chocolate in a deck chair"></svg>
+            <div>
+              <h2>Your AI already writes it.</h2>
+              <p><code>frog new</code> puts the rules of the language in the project, beside the code. When your AI hesitates, it asks <code>frog</code>, which reads the code again, explains and repairs.</p>
+              <div class="pastilles commandes"><button type="button" data-commande="frog new shop">frog new shop</button><button type="button" data-commande="frog check main.flet">frog check main.flet</button><button type="button" data-commande="frog run main.flet">frog run main.flet</button><button type="button" data-commande="frog explain FLET1204">frog explain FLET1204</button><button type="button" data-commande="frog doc std.json">frog doc std.json</button></div>
+            </div>
+          </div>
+          <div class="ribbit term"><div class="onglets"><span class="puce">Terminal</span></div><div class="terminal2" id="terminal"></div></div>
+        </section>
+        <section class="bloc" id="reflexes">
+          <h2>Old habits? frog takes care of them.</h2>
+          <p>Do you come from another language? Write the way you are used to. <code>frog check</code> puts the words of Froglet in their place and shows you every line it changed.</p>
+          <div class="pastilles" id="origines" role="tablist" aria-label="The language you come from"></div>
+          <div class="reflexe">
+            <div class="ribbit">
+              <div class="onglets"><span class="puce">main.flet</span><button class="geste" type="button" id="corrige">frog check</button></div>
+              <div class="volet" data-modifiable="" id="reflexe"></div>
+              <div class="etat"><span id="corrigeEtat" aria-live="polite"></span></div>
+            </div>
+            <svg id="filet" role="img" aria-label="The frog catches the old words with a net and keeps them in a jar"></svg>
+          </div>
+        </section>
+        <section class="bloc" id="sorties">
+          <div class="danse-tete">
+            <div>
+              <h2>A program, a page or a library.</h2>
+              <p>One file is enough. frog makes it an application, a web page, or a library that C and Python call like one of theirs.</p>
+              <div class="pastilles" id="cibles" role="tablist" aria-label="What you want to get"></div>
+            </div>
+            <svg id="magie" role="img" aria-label="The frog, a magician tonight, pulls a program out of its hat"></svg>
+          </div>
+          <div class="fenetres" id="fenetres2">
+            <div class="ribbit">
+              <div class="onglets"><span class="puce">wheel.flet</span><small>your file</small></div>
+              <div class="volet" data-langue="froglet" id="roueFlet"></div>
+            </div>
+            <div class="ribbit">
+              <div class="onglets"><span class="puce" id="nomUsage"></span><small>the one that uses it</small></div>
+              <div class="volet" id="usage"></div>
+              <pre class="sortie" id="faire" aria-live="polite"></pre>
+              <div class="sortie page-livre" id="pageSortie" hidden=""></div>
+            </div>
+          </div>
+        </section>
+        <section class="bloc" id="bibliotheque">
+          <h2>A whole library, one hop away.</h2>
+          <p>It comes with frog. Take a book and change its example: it runs right here. The rest is on <a href={href("tools/frogpkg/overview")}>frogpkg</a>.</p>
+          <div class="etagere"><div class="rayon" id="rayon"></div></div>
+          <div class="ribbit livre-ouvert">
+            <div class="onglets"><span class="puce" id="nomLivre"></span><small id="dit"></small></div>
+            <div class="volet" data-langue="froglet" data-modifiable="" id="exemple"></div>
+            <pre class="sortie" id="resultat" aria-live="polite"></pre>
+            <div class="sortie page-livre" id="pageLivre" hidden=""></div>
+          </div>
+        </section>
+        <section class="bloc apprendre">
+          <div class="intro">
+            <h2>From tadpole to frog.</h2>
+            <p>Twenty-seven chapters, from the first <code>print</code> to a whole project. You can change the examples and run them in the page.</p>
+          </div>
+          <ol class="etapes">
+            <li><b>First hops</b><span>install, run, write small programs</span></li>
+            <li><b>Shapes of data</b><span>records, structs, classes, enums</span></li>
+            <li><b>Many things at once</b><span>lists, maps, lambdas</span></li>
+            <li><b>Sharing and changing</b><span>who holds a value, who may change it</span></li>
+            <li><b>When things go wrong</b><span>errors you can see coming, tests</span></li>
+            <li><b>Bigger programs</b><span>modules, projects, packages</span></li>
+            <li><b>At the same time</b><span>waiting without blocking, working in parallel</span></li>
+            <li><b>Out of the pond</b><span>the web, C, the final project</span></li>
+          </ol>
+          <p class="gestes"><a class="plein" href={href("book/01-hello")}>Start</a><a href={href("compare/index")}>Compare with your language</a></p>
+        </section>
+    </Home>;
 }

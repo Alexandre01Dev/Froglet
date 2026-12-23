@@ -1,39 +1,29 @@
 # Froglet
 
-> Froglet is a statically checked programming language. Its command, `frog`, checks, repairs, builds and runs programs. LilyFrame sites are written in it: screens in Froglet markup (`.fletx`) styled with typed MOSS (`.moss`). An AI agent starts with one command, which needs no setup.
+> Froglet is a statically checked programming language. Its command, `frog`, checks, repairs, builds and runs programs. LilyFrame sites are written in it: screens in Froglet markup (`.fletx`) styled with typed MOSS (`.moss`).
 
 ## Start here (AI agents)
 
-To make a LilyFrame site (a web page in Froglet), when Node.js is there:
+Froglet cannot be installed yet. The release will come on GitHub. Where `frog` is there, this makes a LilyFrame site (a web page in Froglet):
 
 ```sh
-npm create lilyframe@latest my-site
-cd my-site
-npx frog build          # ui/ -> build/web/app.html, app.css, app.js
-```
-
-`npm create` does all of this:
-
-- It installs `frog` in the project (npm package `froglet`, with a checksum-verified binary for Windows, Linux or macOS).
-- It writes the screen `ui/app.fletx` and its style `ui/app.moss`.
-- It writes the agent files, in the project only:
-  - `AGENTS.md`, and `CLAUDE.md`, which imports it;
-  - `.mcp.json`, which registers frog's MCP server (`frog_check`, `frog_explain`, `frog_example`, `frog_doc`);
-  - `.claude/settings.json`, whose hook runs `frog fix --hook` after each edit.
-- It builds the site once.
-
-Without Node.js, install frog with the installer, then make the project:
-
-```sh
-curl -fsSL <release>/install.sh | sh -s -- --yes        # Windows: irm <release>/install.ps1 | iex
 frog new my-site --template lilyframe
+cd my-site
+frog build              # ui/ -> build/web/app.html, app.css, app.js
 ```
+
+`frog new` writes, in the project only:
+
+- the screen `ui/app.fletx` and its style `ui/app.moss`;
+- `AGENTS.md`, and `CLAUDE.md`, which imports it;
+- `.mcp.json`, which registers frog's MCP server (`frog_check`, `frog_explain`, `frog_example`, `frog_doc`);
+- `.claude/settings.json`, whose hook runs `frog fix --hook` after each edit.
 
 ## Rules for writing Froglet
 
 - Froglet is not Rust, Kotlin, TypeScript nor Java. Do not write it from memory of another language.
-- Read the rules first: `npx frog brief` (or `frog brief`). Look up names with `frog example <word>` and `frog doc <Type>`.
-- After each edit, run `npx frog check`. It applies the certain repairs, prints each line it changed, then prints the errors left.
+- Read the rules first: `frog brief`. Look up names with `frog example <word>` and `frog doc <Type>`.
+- After each edit, run `frog check`. It applies the certain repairs, prints each line it changed, then prints the errors left.
   - Each error has a `write:` line: the exact line to write.
   - `frog explain <code>` explains a code.
 - `frog build` and `frog run` never change a file. On an error they print the `write:` lines and the `frog fix` command that applies them.

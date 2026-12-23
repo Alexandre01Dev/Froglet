@@ -1,12 +1,12 @@
 // covers: packages.git-sources packages.git-sources~d
 include std.dom;
-import site.{Page, Code, Note, Warning, Upcoming, Xref, Diag};
+import site.{Page, Code, Warning, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/manifest/dependencies"]}>
         <p>
-            A package does not have to be on a registry: a project may take it from its Git repository, at a tag or
-            a commit. frog checks the tree out, packs it exactly as <code>frog publish</code> would, and pins it
+            Only the frog written in C# installs packages. A package does not have to be on a registry: a project may
+            take it from its Git repository, at a tag or a commit. frog checks the tree out, packs it exactly as <code>frog publish</code> would, and pins it
             in <code>frog.lock</code> by commit and SHA-256. The
             page <Xref page="tools/manifest/dependencies">dependencies</Xref> gives the other rules of
             the <code>dependencies</code> block.
@@ -27,6 +27,9 @@ export fun App(): Node {
             <li>The address is <code>https://</code>, <code>file://</code> for a repository on this machine,
                 or <code>http://</code> to the local machine only; without credentials, a query or a
                 fragment. <code>github:user/repo</code> stands for <code>git+https://github.com/user/repo</code>.</li>
+            <li>A private repository is reached with <code>git+ssh://</code>, such
+                as <code>git+ssh://git@forge.example.com/team/colors.git@v1.2.0</code>, and the keys that your ssh already
+                uses. frog never asks: a missing key, or a host that your ssh does not know, is an error.</li>
             <li>After <code>@</code> comes a tag or a full commit of 40 hexadecimal digits. A branch, or a range,
                 would let the lock float, and is refused.</li>
             <li>The checkout is shallow, asks for nothing, fetches no LFS file and no submodule, and runs no hook of
@@ -56,13 +59,16 @@ export fun App(): Node {
             you trust. Its capabilities are still granted in the lock and checked by the compiler, like any package's.
         </Warning>
 
-        <Upcoming branch="feat/private-deps">
-            <p>
-                Folder dependencies: <code>{"mylib { path = \"../mylib\" }"}</code> in <code>dependencies</code>,
-                written by <code>frog add ../mylib</code>. The folder is read in place, without a hash, and the lock
-                records its path. A registry package may depend neither on a Git package nor on a folder
-                (<Xref page="tools/frogpkg/private">private registries</Xref>).
-            </p>
-        </Upcoming>
+        <h2>A folder on your machine</h2>
+        <p>
+            Two projects that move together need neither a registry nor Git. <code>frog add ../mylib</code> takes the
+            package from its folder:
+        </p>
+        <Code text={"// project.pad\ndependencies { mylib { path = \"../mylib\" } }"}/>
+        <p>
+            The folder is read in place, so a change there is seen at the next build. <code>frog.lock</code> records its
+            path, and no checksum. A package on a registry may depend neither on a Git package nor on a folder
+            (<Xref page="tools/frogpkg/private">private registries</Xref>).
+        </p>
     </Page>;
 }

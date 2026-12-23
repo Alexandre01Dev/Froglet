@@ -99,8 +99,8 @@ export fun App(): Node {
 
         <h2>Status</h2>
         <Note>
-            The Reference describes the compiler of the current release (<code>frog 0.1.0</code>) and says when a form is
-            only on a branch (Upcoming) or only decided (Planned). Where <code>FROGLET_SPEC.md</code> says otherwise, the
+            The Reference describes the compiler written in Froglet. A page says when only the frog written in C# has
+            something, and when a form is decided and not made yet (Planned). Where <code>FROGLET_SPEC.md</code> says otherwise, the
             pages follow the compiler and the difference is listed
             in <Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>.
         </Note>

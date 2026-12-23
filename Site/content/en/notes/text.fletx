@@ -28,8 +28,8 @@ export fun App(): Node {
             cases differ, which covers accented letters too; an apostrophe is kept inside words. A Map keeps its keys
             in the order they were first added, and <code>get(word, 0)</code> gives 0 for a word not seen yet. To
             take the most frequent words, the loop picks the largest count and removes it, three times: the first
-            word met wins a tie, since <code>{">"}</code> does not replace an equal count. On the
-            branch <code>feat/fletx-moss</code>, <code>List.sort</code> with a comparator does this in one call
+            word met wins a tie, since <code>{">"}</code> does not replace an equal count. <code>List.sort</code>, with a
+            function that compares two counts, puts them all in order in one call
             (<Xref page="std/collections">collections</Xref>).
         </p>
 

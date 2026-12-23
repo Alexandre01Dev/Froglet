@@ -1,0 +1,3 @@
+include "app.css" as app;
+include "print.css" as paper;
+print(app.card, paper.card);

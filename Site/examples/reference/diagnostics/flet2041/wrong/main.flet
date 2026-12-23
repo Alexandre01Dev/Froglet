@@ -1,0 +1,6 @@
+fun work(n: Int): Int { throw Error("WORK", "no job number ${n}"); }
+fun main() {
+    const worker = Worker.spawn(work, 3);
+    print("started");
+}
+main();

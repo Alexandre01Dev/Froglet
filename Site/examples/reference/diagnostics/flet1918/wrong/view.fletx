@@ -1,0 +1,4 @@
+include std.dom;
+export fun Box(): Node {
+    return <p onEvent(ready, fun(e: Event) { })>Wait</p>;
+}

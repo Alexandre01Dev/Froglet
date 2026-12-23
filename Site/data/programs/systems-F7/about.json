@@ -1,0 +1,27 @@
+{
+ "id": "systems-F7",
+ "about": "An index one past the end of a list.",
+ "files": [
+  {
+   "file": "index.flet",
+   "language": "froglet",
+   "command": "frog run index.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "FLET2501: List index must be an Int within bounds.",
+   "exit": 2
+  },
+  {
+   "file": "index.c",
+   "language": "c",
+   "command": "zig cc -std=c23 -Wall -Wextra -O0 -fno-sanitize=all index.c -o program && ./program",
+   "version": "clang 22.1.8",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "2",
+   "exit": 0,
+   "shows": "It compiles without a word. The number has nothing to do with the list."
+  }
+ ]
+}

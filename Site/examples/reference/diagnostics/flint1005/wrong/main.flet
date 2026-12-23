@@ -1,0 +1,4 @@
+fun show(names: List<String>?): Void {
+    for (name in names?) { print(name); }
+}
+show(null);

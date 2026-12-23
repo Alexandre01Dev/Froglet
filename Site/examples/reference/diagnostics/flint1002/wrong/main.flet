@@ -1,0 +1,2 @@
+fun show(value: Any) { print(value); }
+show(1);

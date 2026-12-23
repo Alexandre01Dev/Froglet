@@ -1,32 +1,7 @@
 // covers: lang.functions.declarations lang.functions.disjoint-overloads lang.functions.local-functions
 // covers: language.disjoint-overloads language.grammar.function-decl
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Term, Xref, href};
-
-// A diagnostic code, linked to its entry in the generated diagnostics pages.
-fun diag(code: String): Node {
-    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
-}
-
-fun family(code: String): String {
-    if (code.startsWith("FLETC")) { return "native" }
-    if (code.startsWith("FLETIL")) { return "il" }
-    if (code.startsWith("FLETJS")) { return "web" }
-    var two = code.substring(4, 2);
-    if (two == "10" || two == "11") { return "lexical" }
-    if (two == "12") { return "names-types" }
-    if (two == "13") { return "modules" }
-    if (two == "14") { return "declarations" }
-    if (two == "15") { return "project" }
-    if (two == "16") { return "control" }
-    if (two == "17") { return "classes" }
-    if (two == "18") { return "generics" }
-    if (two == "19") { return "markup" }
-    if (two == "40" || two == "41" || two == "42") { return "platforms" }
-    if (two == "50" || two == "90") { return "packages" }
-    if (two == "60") { return "mods" }
-    return "runtime";
-}
+import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/notation"]}>
@@ -46,7 +21,7 @@ export fun App(): Node {
             <li>The body is a block. A named function has no <code>=&gt;</code> body; that form belongs to lambdas
                 (<Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>).</li>
             <li>A function is private to its file unless it is declared <code>export fun</code> (see <Xref page="reference/items/visibility">Visibility and export</Xref>).</li>
-            <li>Two declarations with one name and the same parameter types are {diag("FLET1207")}; with different
+            <li>Two declarations with one name and the same parameter types are <Diag code="FLET1207"/>; with different
                 types they are overloads (below).</li>
         </ul>
         <Example id="reference/items/functions/declare"/>
@@ -57,13 +32,13 @@ export fun App(): Node {
             <li>A parameter with a type is checked at each call when the program compiles, and again when a dynamic
                 value reaches it. A parameter without a type accepts any value; what the body does with it is checked
                 when the line runs.</li>
-            <li>Two parameters with one name are {diag("FLET1209")}.</li>
+            <li>Two parameters with one name are <Diag code="FLET1209"/>.</li>
             <li>A default value makes a parameter optional. It must be a constant: a literal, <code>null</code>, or a
-                list or map of literals ({diag("FLET1295")}). Every parameter after one with a default must have one
-                too ({diag("FLET1296")}).</li>
+                list or map of literals (<Diag code="FLET1295"/>). Every parameter after one with a default must have one
+                too (<Diag code="FLET1296"/>).</li>
             <li>A <code>ref</code> parameter receives a variable, not a value: the call writes <code>ref</code> before
                 the argument, and the function's assignments change the caller's variable. It cannot have a default
-                ({diag("FLET1298")}), and a call that omits <code>ref</code> is {diag("FLET1233")}. What a ref may
+                (<Diag code="FLET1298"/>), and a call that omits <code>ref</code> is <Diag code="FLET1233"/>. What a ref may
                 target and where it may not escape is in <Xref page="reference/memory/safety">Reference safety</Xref>.</li>
         </ul>
         <Example id="reference/items/functions/parameters"/>
@@ -77,11 +52,11 @@ export fun App(): Node {
         <ul>
             <li>Arguments are matched to parameters by position, then by name: <code>name: value</code>. Named
                 arguments may come in any order, but a positional argument cannot follow a named
-                one ({diag("FLET1292")}).</li>
-            <li>An unknown name is {diag("FLET1290")}, a parameter given twice {diag("FLET1291")}, a required
-                parameter left out {diag("FLET1293")}, and too many arguments {diag("FLET1205")}.</li>
+                one (<Diag code="FLET1292"/>).</li>
+            <li>An unknown name is <Diag code="FLET1290"/>, a parameter given twice <Diag code="FLET1291"/>, a required
+                parameter left out <Diag code="FLET1293"/>, and too many arguments <Diag code="FLET1205"/>.</li>
             <li>Names and defaults belong to the declaration: a call through a function value takes positional
-                arguments only, all of them ({diag("FLET1294")}).</li>
+                arguments only, all of them (<Diag code="FLET1294"/>).</li>
         </ul>
         <p>
             Every rule of calls, including the order of evaluation, is
@@ -96,14 +71,14 @@ export fun App(): Node {
                 the end of the body, ends it with <code>null</code>.</li>
             <li>Without a result type, the result type is taken from the returned values, <code>null</code> left
                 out: when they all have one type, a path that returns <code>null</code> or reaches the end stops the
-                program with {diag("FLET2006")}; when they have several types, the result is not checked. With a
-                result type, each returned expression is checked against it ({diag("FLET1217")});
+                program with <Diag code="FLET2006"/>; when they have several types, the result is not checked. With a
+                result type, each returned expression is checked against it (<Diag code="FLET1217"/>);
                 <code>Void</code> accepts no value.</li>
         </ul>
         <Example id="reference/items/functions/return-void"/>
         <Warning>
             The compiler does not check that every path of a function with a result type returns. A path that
-            reaches the end returns <code>null</code>, and the program stops there with {diag("FLET2006")} when the
+            reaches the end returns <code>null</code>, and the program stops there with <Diag code="FLET2006"/> when the
             type is not nullable.
         </Warning>
         <Example id="reference/items/functions/missing-return"/>
@@ -113,7 +88,7 @@ export fun App(): Node {
             Type parameters after the name make a generic function. The type arguments are inferred from the
             arguments and the expected type, or written explicitly: <code>{"first<Float>([1.5])"}</code>. Type
             parameters have no constraints and are erased when the program runs. A generic function cannot be
-            overloaded ({diag("FLET1445")}). The rules are in <Xref page="reference/types/generics">Generics and constraints</Xref>.
+            overloaded (<Diag code="FLET1445"/>). The rules are in <Xref page="reference/types/generics">Generics and constraints</Xref>.
         </p>
         <Example id="reference/items/functions/generic"/>
 
@@ -121,7 +96,7 @@ export fun App(): Node {
         <p>
             <code>async fun</code> declares a function that runs until its first <code>await</code> and returns
             a <code>Future</code> at once. A function that awaits is async even without the word. A Future that nothing
-            awaits, detaches or keeps is the warning {diag("FLET1961")}. See <Xref page="reference/concurrency/async">async functions and futures</Xref>.
+            awaits, detaches or keeps is the warning <Diag code="FLET1961"/>. See <Xref page="reference/concurrency/async">async functions and futures</Xref>.
         </p>
         <Example id="reference/items/functions/async"/>
 
@@ -130,7 +105,7 @@ export fun App(): Node {
             Several functions may share a name, as <Term id="overload">overloads</Term>, when no call can fit two of
             them: their parameter lists are disjoint. The same holds for methods, static methods, unnamed constructors
             and named constructors of one class. Defaults and named arguments count: two declarations overlap when
-            one call, with any choice of optional arguments, could bind to both ({diag("FLET1442")}, naming both).
+            one call, with any choice of optional arguments, could bind to both (<Diag code="FLET1442"/>, naming both).
         </p>
         <table>
             <thead><tr><th>Overlap (cannot be overloaded on)</th><th>Disjoint (can)</th></tr></thead>
@@ -144,12 +119,12 @@ export fun App(): Node {
             </tbody>
         </table>
         <ul>
-            <li>A call drops the overloads it cannot bind to. None left is {diag("FLET1441")}, listing the
+            <li>A call drops the overloads it cannot bind to. None left is <Diag code="FLET1441"/>, listing the
                 signatures. When several are left only because an argument is dynamic, the choice is made when the
                 line runs, by the value's type, the same way on every tier.</li>
-            <li>A generic function cannot be overloaded ({diag("FLET1445")}), nor can the value hooks <code>toString</code>, <code>equals</code>, <code>hashCode</code> and <code>dispose</code> ({diag("FLET1444")}).</li>
+            <li>A generic function cannot be overloaded (<Diag code="FLET1445"/>), nor can the value hooks <code>toString</code>, <code>equals</code>, <code>hashCode</code> and <code>dispose</code> (<Diag code="FLET1444"/>).</li>
             <li>A reference to an overloaded name without a call needs an expected function type to pick one, such as a
-                typed variable or parameter ({diag("FLET1443")}).</li>
+                typed variable or parameter (<Diag code="FLET1443"/>).</li>
             <li>A method with the parameter types of an inherited one overrides it instead of overloading it
                 (<Xref page="reference/items/classes">Classes</Xref>).</li>
             <li>Extern declarations may overload one Froglet name over different C symbols
@@ -172,7 +147,7 @@ export fun App(): Node {
                 it, by reference.</li>
             <li>It is visible after its declaration and in its own body, so it may call itself.</li>
             <li>It cannot be called before its declaration, so two local functions cannot call each other
-                ({diag("FLET1204")}).</li>
+                (<Diag code="FLET1204"/>).</li>
             <li>Its name is a local variable holding a function value: unless it is given a function type, its
                 arity and parameter types are checked when it is called.</li>
         </ul>
@@ -192,7 +167,7 @@ export fun App(): Node {
         <h2>Tiers</h2>
         <ul>
             <li>VM and IL run every form on this page. Typed IL runs an async function through the VM
-                ({diag("FLETIL1407")}), and a function whose parameter or result type has no IL mapping as well.</li>
+                (<Diag code="FLETIL1407"/>), and a function whose parameter or result type has no IL mapping as well.</li>
             <li>native C: generic functions and async functions are refused with a <code>FLETC15xx</code> reason
                 (<Xref page="reference/diagnostics/native">FLETC</Xref>); every function is a C function named <code>flet_&lt;name&gt;_&lt;id&gt;</code>.</li>
             <li>web: top-level functions, overloads and function values compile; <code>async</code> is refused

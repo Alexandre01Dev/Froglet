@@ -1,0 +1,412 @@
+{
+ "about": "Phrases the site may not use, each with its reason and what to say instead. They come from the \"Never write\" lists of the check of 2026-12-22 (README.md, beside this file). check.mjs looks for them in the pages.",
+ "levels": {
+  "refuse": "The build stops: the phrase is false, or promises more than Froglet does.",
+  "look": "The phrase is wrong about Froglet and right about something else: a person decides."
+ },
+ "rules": [
+  {
+   "id": "memory-safe",
+   "level": "refuse",
+   "phrases": [
+    "memory safe"
+   ],
+   "pattern": "\\bmemory[- ]saf(e|ety)\\b",
+   "fr": "\\bs[ûu]re?s? (en|pour la) m[ée]moire\\b|\\bs[ûu]ret[ée] (de la )?m[ée]moire\\b|\\bsans danger pour la m[ée]moire\\b",
+   "unless": "\\b(not|never|cannot be called) (yet )?(called )?[\"“]?memory[- ]saf",
+   "why": "Froglet's native runtime is tested, not proved. Programs built by some development versions of December 2026 could read freed memory, and one kind of cycle is never freed.",
+   "instead": "Froglet's native runtime is tested, not proved. The compiler refuses a reference into a list that the same function empties.",
+   "from": [
+    "applications",
+    "systems",
+    "scripting"
+   ]
+  },
+  {
+   "id": "never-leaks",
+   "level": "refuse",
+   "phrases": [
+    "never leaks"
+   ],
+   "pattern": "\\bnever leaks?\\b|\\bno (memory )?leaks?\\b|\\b(frees|reclaims|collects) (every|all) cycles?\\b",
+   "fr": "\\bjamais de fuites?\\b|\\baucune fuite\\b",
+   "why": "A cycle that goes through a PersistentList or a PersistentMap is never freed.",
+   "instead": "Froglet counts references and a collector frees the cycles, except one that goes through a persistent collection.",
+   "from": [
+    "systems"
+   ],
+   "unless": "\\bleaks? into\\b"
+  },
+  {
+   "id": "null-safe",
+   "level": "refuse",
+   "phrases": [
+    "null-safe"
+   ],
+   "pattern": "\\bnull[- ]saf(e|ety)\\b",
+   "fr": "\\bs[ûu]re?s? (face|contre) (au|le) null\\b|\\bs[ûu]ret[ée] (du|des) null\\b",
+   "unless": "\\bnull[- ]safe (member|call|access|operator|index|navigation)",
+   "why": "A null still reaches a type without `?` in four ways that the compiler accepts today.",
+   "instead": "Froglet refuses a null where a value is needed. Four gaps remain, and the page on null names them.",
+   "from": [
+    "applications",
+    "systems",
+    "scripting"
+   ]
+  },
+  {
+   "id": "no-null-gets-through",
+   "level": "refuse",
+   "phrases": [
+    "no null can get through"
+   ],
+   "pattern": "\\bno nulls? (can|could|will|ever|gets?|slips?)\\b|\\bnulls? (can never|cannot|can't|never) (get|gets|reach|reaches|pass|passes|enter|enters|slip|slips)\\b|\\bnever (holds?|contains?) (a )?null\\b|\\btype T never holds it\\b",
+   "fr": "\\baucun null ne (peut|passe)\\b|\\ble null ne passe (jamais|pas)\\b|\\bne contient jamais (de )?null\\b",
+   "why": "A null still reaches a type without `?` in four ways that the compiler accepts today.",
+   "instead": "Froglet refuses a null where a value is needed. Four gaps remain, and the page on null names them.",
+   "from": [
+    "systems"
+   ],
+   "unless": "\\b(Dart|Swift|Rust|Gleam|Roc) (guarantees|promises)\\b"
+  },
+  {
+   "id": "one-null-gap",
+   "level": "refuse",
+   "phrases": [
+    "only one hole is left"
+   ],
+   "pattern": "\\b(only|just|has) one (null )?(hole|gap)\\b|\\bone (hole|gap) (is|was) left\\b",
+   "why": "There are four: a function that can end without its result, a variable tested then emptied before its use, a variable read before its line, a field read before `init` sets it.",
+   "instead": "Four gaps remain, and the page on null names them.",
+   "from": [
+    "applications"
+   ]
+  },
+  {
+   "id": "sound-types",
+   "level": "refuse",
+   "phrases": [
+    "sound types"
+   ],
+   "pattern": "\\bsound (types?|typing|type system)\\b|\\btype system is sound\\b|\\bfully sound\\b",
+   "why": "A text typed `Any` can enter an `Int` parameter or a `List<Int>` without an error.",
+   "instead": "Froglet checks types when it compiles, and some of them again when the program runs.",
+   "from": [
+    "applications"
+   ]
+  },
+  {
+   "id": "sandbox",
+   "level": "look",
+   "phrases": [
+    "sandbox"
+   ],
+   "pattern": "\\bsandbox(es|ed|ing)?\\b",
+   "fr": "\\bbac [àa] sable\\b",
+   "unless": "\\b(not|no|without|never) (a |an |the |any )?sandbox|not a sandbox's|\\bsandbox \\{|sandboxed frame|sandboxes the frame|sandboxes and confinement",
+   "why": "The compiler checks what a project declares. It is not a cage: a file outside a project is held to nothing, and a native program does not hold the folders that were granted to it.",
+   "instead": "In a project, the compiler refuses a module such as `std.fs` until `project.pad` grants it.",
+   "from": [
+    "applications",
+    "scripting"
+   ]
+  },
+  {
+   "id": "contracts-only-here",
+   "level": "refuse",
+   "phrases": [
+    "contracts, which C# does not have",
+    "contracts, which Python does not have"
+   ],
+   "pattern": "\\bcontracts?,? (which|that) (C#|Python|\\.NET)[^.]{0,30}\\b(does not|doesn't|do not|lacks?)\\b|(C#|Python|\\.NET) (has no|have no|does not have|lacks|lack) contracts?\\b",
+   "why": "Packages give contracts to Python and to C#, and .NET's own library does part of the work in one line.",
+   "instead": "Contracts come with Froglet: a broken promise stops the program and shows its values.",
+   "from": [
+    "applications",
+    "scripting"
+   ]
+  },
+  {
+   "id": "only-a-sleep",
+   "level": "refuse",
+   "phrases": [
+    "in Froglet only a sleep can be cancelled"
+   ],
+   "pattern": "\\bonly (a |the |pending )?sleeps? (can|could|may) be cancell?ed\\b|\\bsleep is the only [^.]{0,30}\\b(cancell?ed|stopped)\\b",
+   "why": "A `std.parallel` call and a stream can be cancelled too.",
+   "instead": "A `sleep`, a parallel call and a stream can be cancelled; an async function and a worker cannot.",
+   "from": [
+    "applications"
+   ]
+  },
+  {
+   "id": "times-slower-than-javascript",
+   "level": "refuse",
+   "phrases": [
+    "55 to 81 times slower than JavaScript",
+    "about 40 times",
+    "41 to 45 times slower than JavaScript"
+   ],
+   "pattern": "\\b(55 to 81|41 to 45) times\\b|\\b(about|around|some|roughly) (40|forty) times\\b",
+   "fr": "\\b(environ|quelque) (40|quarante) fois plus (lente?|longue?)\\b",
+   "why": "The runs of 22 December 2026 go from 21 to 154 times, from one small function to the next.",
+   "instead": "For pure computing in a page, Froglet is tens of times slower than JavaScript, and about 150 times on one simple loop.",
+   "from": [
+    "applications",
+    "scripting"
+   ]
+  },
+  {
+   "id": "easier-for-ai",
+   "level": "refuse",
+   "phrases": [
+    "ahead of Java or TypeScript for AI agents",
+    "easier for an AI than Gleam or Roc"
+   ],
+   "pattern": "\\b(easier|simpler|better) for (an |the )?(AI|AIs|AI agents?|agents?|models?)\\b[^.]{0,20}\\bthan\\b|\\bahead of [^.]{1,60} for (AI|agents?|models?)\\b",
+   "fr": "\\bplus (facile|simple) pour (une |les )?IA que\\b",
+   "why": "Models write Python, Java, TypeScript or Rust with no help, and no Froglet at all without a text.",
+   "instead": "With frog's sheets, three Claude models wrote 318 of 360 small programs right at the first answer; without them, none.",
+   "from": [
+    "applications",
+    "scripting"
+   ]
+  },
+  {
+   "id": "licence-as-open",
+   "level": "refuse",
+   "phrases": [
+    "a licence as open as Swift's, Kotlin's or C#'s"
+   ],
+   "pattern": "\\blicen[cs]es? (is |are )?as (open|free|permissive|liberal) as\\b",
+   "why": "Froglet's tools are under MPL 2.0, which asks for more than Apache 2.0, MIT or BSD: whoever distributes a changed version must offer the source of the changed files.",
+   "instead": "Any company may use Froglet for free. What ends up in a program is under MIT or Apache 2.0, and the tools under MPL 2.0.",
+   "from": [
+    "applications"
+   ]
+  },
+  {
+   "id": "kotlin-unused-results",
+   "level": "refuse",
+   "phrases": [
+    "Kotlin reports every result that nobody uses"
+   ],
+   "pattern": "\\bKotlin (reports|warns about|refuses|catches) (every|all|any) (unused |ignored )?results?\\b",
+   "why": "Kotlin warns for most functions of its standard library; for yours, only when the file or the project asks.",
+   "instead": "Since 2.5, Kotlin warns when the result of most functions of its standard library is ignored.",
+   "from": [
+    "applications"
+   ]
+  },
+  {
+   "id": "csharp-accepts-null",
+   "level": "refuse",
+   "phrases": [
+    "C# accepts null"
+   ],
+   "pattern": "\\bC# accepts? (a )?nulls?\\b",
+   "why": "It warns, and one line of the project makes it refuse.",
+   "instead": "C# only warns when a null goes where a value is needed, unless the project asks for an error.",
+   "from": [
+    "applications"
+   ]
+  },
+  {
+   "id": "repairs-your-language",
+   "level": "refuse",
+   "phrases": [
+    "repairs your Kotlin, Java, C#, Dart, Swift or TypeScript",
+    "repairs your Python or your JavaScript",
+    "repairs 766 forms",
+    "write Rust or JavaScript, frog turns it into Froglet"
+   ],
+   "pattern": "\\b(repairs?|fix(es)?|corrects?|translates?|converts?|ports?) your (Kotlin|Java|C#|Dart|Swift|TypeScript|JavaScript|Python|Rust|Go|C\\+\\+|C)(?![\\w#+])|\\b766 forms\\b|\\bturns? (it|them|your \\w+|Rust|JavaScript|Python)( code| programs?)? into Froglet\\b",
+   "fr": "\\b(r[ée]pare|corrige|traduit|convertit) votre (Kotlin|Java|C#|Dart|Swift|TypeScript|JavaScript|Python|Rust|Go|C\\+\\+|C)(?![\\w#+])",
+   "why": "`frog check` repairs habits, not programs. Of six ordinary programs of 6 to 10 lines in Rust, Go, Zig and C, none compiled after its repairs.",
+   "instead": "`frog check` rewrites by itself some lines written out of habit from another language, and shows each change.",
+   "from": [
+    "applications",
+    "systems",
+    "scripting"
+   ]
+  },
+  {
+   "id": "figures-of-the-csharp-frog",
+   "level": "refuse",
+   "phrases": [
+    "0.32 of C#'s time",
+    "as fast to check as dotnet build"
+   ],
+   "pattern": "\\b0[.,]3[12] (of|times|fois|du) |\\bas fast to check as\\b|\\b(20|twenty) ?% less time than C\\b",
+   "unless": "\\b(frozen|C# frog)\\b",
+   "why": "These figures belong to the frozen frog written in C#. Nobody has them for the frog people will use.",
+   "instead": "Say \"with the frozen C# frog\" in the same sentence, or give no figure.",
+   "from": [
+    "applications"
+   ]
+  },
+  {
+   "id": "nobody-has-timed",
+   "level": "refuse",
+   "phrases": [
+    "nobody has timed them"
+   ],
+   "pattern": "\\b(nobody|no one) has (ever |yet )?(timed|measured)\\b",
+   "why": "We cannot know what others did. We know what we did.",
+   "instead": "We have not timed them.",
+   "from": [
+    "applications"
+   ]
+  },
+  {
+   "id": "reference-never-compiles",
+   "level": "refuse",
+   "phrases": [
+    "a reference into an emptied list never compiles"
+   ],
+   "pattern": "\\b(references?|refs?|alias(es)?)\\b[^.]{0,60}\\b(emptied|cleared|resized|freed)\\b[^.]{0,40}\\bnever compiles?\\b|\\bnever compiles?\\b[^.]{0,40}\\b(emptied|cleared|resized|freed)\\b",
+   "why": "The compiler looks inside one function and follows one name. When another function empties the list, the program compiles.",
+   "instead": "Empty a list, then use a reference into it in the same function: the program does not compile. Elsewhere, using the place that is gone stops the program.",
+   "from": [
+    "systems"
+   ]
+  },
+  {
+   "id": "every-number-stops",
+   "level": "refuse",
+   "phrases": [
+    "a number that is too big always stops the program"
+   ],
+   "pattern": "\\b(numbers?|integers?|sums?) that (is|are|gets?|grows?|becomes?) too (big|large)[^.]{0,30}\\b(always )?(stops?|ends?|halts?)\\b|\\b(every|any|all) (number|integer|numeric)s?( types?)? (is|are) checked for overflow\\b",
+   "unless": "\\bInt\\b",
+   "why": "It is true of `Int`. The small types are not always held to their range, and never in a web page.",
+   "instead": "An `Int` that gets too big stops the program.",
+   "from": [
+    "systems"
+   ]
+  },
+  {
+   "id": "c-compilers-say-nothing",
+   "level": "refuse",
+   "phrases": [
+    "C and C++ compilers say nothing"
+   ],
+   "pattern": "\\b(C|C\\+\\+|clang|GCC)( and (C\\+\\+|clang|GCC))?('s)? (compilers? )?(says?|reports?|gives?) (nothing|no (warning|message|corrected line))\\b",
+   "why": "GCC warns with `-Wall`, `clang --analyze` finds two of our mistakes, and clang draws the correction of many others.",
+   "instead": "Name the compiler, its version, its options and the mistake: clang 22, with `-Wall -Wextra`, compiled this program without a word.",
+   "from": [
+    "systems"
+   ]
+  },
+  {
+   "id": "better-messages",
+   "level": "refuse",
+   "phrases": [
+    "better error messages than Nim, Zig, C or C++"
+   ],
+   "pattern": "\\b(better|clearer|friendlier) (error |compiler )?messages? than\\b",
+   "why": "No trial compares Froglet's messages with another compiler's.",
+   "instead": "In the terminal, Froglet shows the faulty line with the place underlined, a reason, and for some mistakes the corrected line.",
+   "from": [
+    "systems"
+   ]
+  },
+  {
+   "id": "lighter-page",
+   "level": "refuse",
+   "phrases": [
+    "lighter than Go in the browser"
+   ],
+   "pattern": "\\b(lighter|smaller) (page |pages )?than (the )?(standard )?(Go|Preact|Vue|Svelte|React)\\b",
+   "fr": "\\bplus l[ée]g(er|ers|[èe]re|[èe]res) que (Go|Preact|Vue|Svelte|React)\\b",
+   "unless": "\\bTinyGo\\b",
+   "why": "TinyGo makes programs of about 10 to 20 KB, and today's Froglet page has about twice Preact's JavaScript.",
+   "instead": "A counter page weighs 36 KB in Froglet, 11 KB with Brotli, everything included.",
+   "from": [
+    "systems",
+    "applications"
+   ]
+  },
+  {
+   "id": "only-community-tools",
+   "level": "refuse",
+   "phrases": [
+    "Rust and C have only community tools for AI agents"
+   ],
+   "pattern": "\\bonly (has |have )?community (tools?|servers?)\\b",
+   "why": "RustRover and CLion have servers for AI agents, Claude Code has plugins for Rust and for clangd, and Visual Studio gives tools to Copilot's agent.",
+   "instead": "Froglet's own tool prepares a new project for AI agents.",
+   "from": [
+    "systems"
+   ]
+  },
+  {
+   "id": "mpl-publish-changes",
+   "level": "refuse",
+   "phrases": [
+    "whoever changes the tools must publish the changes"
+   ],
+   "pattern": "\\b(whoever|anyone who|if you|you) (changes?|changed?|modif(y|ies)) [^.]{0,40}\\bmust (publish|share|release)\\b",
+   "unless": "\\bdistribut",
+   "why": "Only whoever distributes a changed version owes the source of the changed files. Changes kept inside a company oblige to nothing.",
+   "instead": "Whoever distributes a changed version of the tools must offer the source of the changed files.",
+   "from": [
+    "systems"
+   ]
+  },
+  {
+   "id": "install-runs-no-code",
+   "level": "refuse",
+   "phrases": [
+    "installing never runs any code of a package"
+   ],
+   "pattern": "\\b(installing|install|installation|frog add|frog install)\\b[^.]{0,60}\\b(never|no) (runs?|executes?|code|scripts?)\\b|\\b(never|no) (runs?|executes?) [^.]{0,30}\\binstall scripts?\\b|\\b(runs|executes) no (install scripts?|code of (a|the) packages?|package code)\\b",
+   "why": "Froglet's own guide names a case where a package's code runs at install: `build.rs`, through cargo.",
+   "instead": "Nothing, until today's frog installs packages.",
+   "from": [
+    "systems",
+    "scripting"
+   ]
+  },
+  {
+   "id": "python-needs-webassembly",
+   "level": "refuse",
+   "phrases": [
+    "Python needs WebAssembly to run in a page"
+   ],
+   "pattern": "\\bPython needs (CPython|WebAssembly|wasm)\\b|\\bPython (cannot|can't) run in a (page|browser)\\b",
+   "why": "Brython runs Python in a page with JavaScript alone, and Transcrypt translates it to JavaScript.",
+   "instead": "One tool compiles the screen, its style and its logic into a page.",
+   "from": [
+    "scripting"
+   ]
+  },
+  {
+   "id": "as-fast-as-c",
+   "level": "refuse",
+   "phrases": [
+    "as fast as C"
+   ],
+   "pattern": "\\bas fast as (native |hand-written )?(C|C\\+\\+|Rust|Go|Java)(?![\\w#+])|\\bfaster than (native |hand-written )?(C|C\\+\\+|Rust|Go|Java|JavaScript)(?![\\w#+])|\\bat the speed of C(?![\\w#+])|\\bC-like speed\\b",
+   "fr": "\\b(aussi|plus) rapides? que (du |le |la )?(C|C\\+\\+|Rust|Go|Java|JavaScript)(?![\\w#+])",
+   "why": "The good figures are the frozen C# frog's, and a quick test of today's frog is still far from C on objects, maps, enums and closures.",
+   "instead": "Nothing, until the benchmark page has figures for today's frog.",
+   "from": [
+    "plan"
+   ]
+  },
+  {
+   "id": "pip-install-froglet",
+   "level": "refuse",
+   "phrases": [
+    "pip install froglet"
+   ],
+   "pattern": "\\bpip install froglet\\b|\\buv add froglet\\b",
+   "why": "On PyPI, `froglet` is another project.",
+   "instead": "Froglet is not published yet.",
+   "from": [
+    "scripting"
+   ]
+  }
+ ]
+}

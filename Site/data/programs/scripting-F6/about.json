@@ -1,0 +1,27 @@
+{
+ "id": "scripting-F6",
+ "about": "Threads that add to one variable.",
+ "files": [
+  {
+   "file": "count.flet",
+   "language": "froglet",
+   "command": "frog check count.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "list",
+   "prints": "error FLET1983: The worker's function 'bump' reads 'count', a variable of the program's statics. A worker has statics of its own and sees none of its parent's mutable ones, so it would read a copy, or write one nobody else sees. Pass the value as an argument, send results back on a WorkerChannel or as the worker's result, or make it a const.\n  --> count.flet:6:30\n  |\n6 | Worker<Int> a = Worker.spawn(bump, 200000);\n  |                              ^^^^\n\nerror FLET1983: The worker's function 'bump' reads 'count', a variable of the program's statics. A worker has statics of its own and sees none of its parent's mutable ones, so it would read a copy, or write one nobody else sees. Pass the value as an argument, send results back on a WorkerChannel or as the worker's result, or make it a const.\n  --> count.flet:7:30\n  |\n7 | Worker<Int> b = Worker.spawn(bump, 200000);\n  |                              ^^^^\n\nerror: Compilation failed: 2 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "count.py",
+   "language": "python",
+   "command": "python3 count.py",
+   "version": "3.15.3",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "800000 of 800000",
+   "exit": 0,
+   "shows": "No message. This run lost nothing: here Python's global lock was on."
+  }
+ ]
+}

@@ -1,0 +1,2 @@
+fun maker(): Int { return 3; }
+print(maker()());

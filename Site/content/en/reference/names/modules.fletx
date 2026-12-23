@@ -1,6 +1,6 @@
 // covers: lang.modules.import-include-export language.modules.exclude language.modules.import language.modules.include language.modules.include-path-providers language.modules.module-variables
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref, Diag};
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["reference/names/scopes", "reference/items/visibility"]}>
@@ -95,15 +95,13 @@ export fun App(): Node {
         </ul>
         <Example id="reference/names/modules/statements"/>
         <Example id="reference/names/modules/export-variable"/>
-        <Upcoming branch="feat/fletx-moss">
-            <p>
-                An imported module may declare variables, such as <code>var count = 0</code>. They are never
-                exported; the module's functions read and write them. They are set before the entry file runs,
-                each module after the modules it imports, and <Diag code="FLET1307"/> then refuses only
-                statements.
-            </p>
-            <Example id="reference/names/modules/module-variables"/>
-        </Upcoming>
+        <p>
+            An imported module may declare variables, such as <code>var count = 0</code>. They are never exported: the
+            module's functions read and write them. They are set before the entry file runs, each module after the
+            modules it imports. A constant can be exported, with its value written
+            out: <code>export const LIMIT: Int = 10</code>, an Int, a Float, a String or a Bool.
+        </p>
+        <Example id="reference/names/modules/module-variables"/>
 
         <h2>include with a path</h2>
         <ul>

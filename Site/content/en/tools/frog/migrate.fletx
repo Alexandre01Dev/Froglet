@@ -1,14 +1,19 @@
 // covers: toolchain-cli.migrate toolchain-cli.frog-migrate
 include std.dom;
-import site.{Page, Code, Note, Upcoming, Xref, Diag};
+import site.{Page, Code, Note, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
         <p>
-            <code>frog migrate</code> rewrites a project's manifest from the old line format, and from the old file
-            name <code>froglet.fletproj</code>, into the project block of <code>project.pad</code>. The line format is
-            still read, until 2027-03-31, with a warning each time; <Xref page="tools/manifest/legacy">the old
-            manifest</Xref> describes it.
+            Two commands have this name. In the frog written in Froglet, <code>frog migrate</code> moves a project to
+            another <Xref page="reference/editions">edition</Xref> of the language. There is one edition today, 2026, so
+            it has nothing to change yet.
+        </p>
+        <p>
+            This page describes the one of the frog written in C#. It rewrites a project's manifest from the old line
+            format, and from the old file name <code>froglet.fletproj</code>, into the project block
+            of <code>project.pad</code>. The line format is still read, until 2027-03-31, with a warning each
+            time; <Xref page="tools/manifest/legacy">the old manifest</Xref> describes it.
         </p>
 
         <h2>Synopsis</h2>
@@ -80,20 +85,18 @@ export fun App(): Node {
             </tbody>
         </table>
 
-        <Upcoming branch="feat/owner-names">
-            <p>
-                <code>frog migrate [folder] [--recursive] [--check] [--owner owner] [--offline]
-                [--no-install]</code> also moves a project from the package names used before owners
-                to <code>owner.name</code> (<code>paged_map</code> becomes <code>frogengine.paged_map</code>): the
-                manifest's dependencies, and the first part of every <code>import</code> and <code>include</code> in
-                its <code>.flet</code> files and in the Froglet code blocks of its Markdown. What moved comes from the
-                aliases of <code>frog.lock</code> and from the registry; <code>--offline</code> asks
-                only <code>frog.lock</code>. <code>--owner</code> also renames the project's own package when its name
-                has no owner yet. The command then installs, so that <code>frog.lock</code> records the new names,
-                unless <code>--no-install</code>. <code>--check</code> also fails when a name is old. The same
-                commands are on <code>feat/ai-skills</code> and <code>feat/tool-commands</code>.
-            </p>
-        </Upcoming>
+        <h2>Package names with an owner</h2>
+        <p>
+            <code>frog migrate [folder] [--recursive] [--check] [--owner owner] [--offline] [--no-install]</code> also
+            moves a project from the package names used before owners
+            to <code>owner.name</code> (<code>paged_map</code> becomes <code>frogengine.paged_map</code>): the manifest's
+            dependencies, and the first part of every <code>import</code> and <code>include</code> in
+            its <code>.flet</code> files and in the Froglet code blocks of its Markdown. What moved comes from the
+            aliases of <code>frog.lock</code> and from the registry; <code>--offline</code> asks
+            only <code>frog.lock</code>. <code>--owner</code> also renames the project's own package when its name has no
+            owner yet. The command then installs, so that <code>frog.lock</code> records the new names,
+            unless <code>--no-install</code>. <code>--check</code> also fails when a name is old.
+        </p>
         <Note>
             <Xref page="tools/manifest/project-pad">project.pad</Xref> describes the block format.
         </Note>

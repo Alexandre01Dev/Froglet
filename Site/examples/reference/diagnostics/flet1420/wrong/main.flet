@@ -1,0 +1,2 @@
+class Egg extends Frog { }
+class Frog extends Egg { }

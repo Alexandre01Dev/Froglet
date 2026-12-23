@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Diag, Upcoming, Xref};
+import site.{Page, Example, Diag, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/records", "notes/nullability"]}>
@@ -9,6 +9,10 @@ export fun App(): Node {
             maps. Every program here starts with <code>include std.json as json</code>. Inside a Froglet string, a
             quote of the JSON text is written <code>\"</code>.
         </p>
+        <Note>
+            Today these programs run in a page, or with the frog written in C#. A native program stops at its first call
+            to <code>std.json</code>, with <Diag code="FLET3001"/>.
+        </Note>
 
         <h2>Walking safely</h2>
         <Example id="notes/json/safe-walk"/>
@@ -56,30 +60,28 @@ export fun App(): Node {
         <h2>Writing JSON by hand</h2>
         <Example id="notes/json/build-by-hand"/>
         <p>
-            On the 0.1.0 release, <code>quote</code> is the only function that writes JSON: it escapes each string,
-            and the program joins the parts.
+            The function <code>quote</code> escapes a string and puts it between quotes, and the program joins the
+            parts. For a whole value, use <code>encode</code>.
         </p>
 
         <h2>encode</h2>
-        <Upcoming branch="feat/fletx-moss">
-            <Example id="notes/json/encode-round-trip"/>
-            <p>
-                The function <code>{"json.encode<T>"}</code> writes compact JSON that <code>decode</code> reads
-                back: the second encoding is the same text. A null field is written <code>null</code>.
-            </p>
-            <Example id="notes/json/encode-escapes"/>
-            <p>
-                A map keeps its order, a Float with no fraction is written as an integer, and strings are escaped
-                as in JavaScript's <code>JSON.stringify</code>.
-            </p>
-        </Upcoming>
+        <Example id="notes/json/encode-round-trip"/>
+        <p>
+            The function <code>{"json.encode<T>"}</code> writes compact JSON that <code>decode</code> reads
+            back: the second encoding is the same text. A null field is written <code>null</code>.
+        </p>
+        <Example id="notes/json/encode-escapes"/>
+        <p>
+            A map keeps its order, a Float with no fraction is written as an integer, and strings are escaped
+            as in JavaScript's <code>JSON.stringify</code>.
+        </p>
 
         <p>
             Every member of <code>Json</code>, the bounds of <code>parse</code> and the types <code>decode</code> accepts are
             in <Xref page="std/json">std.json</Xref>, with typed decoding and encoding.
         </p>
         <p>
-            More: <Xref page="std/json">std.json</Xref>; <Xref page="notes/json-tasks">Parse and produce JSON</Xref> in the Cookbook; <Xref page="reference/types/nullable">Nullable types</Xref> and <Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref> in the Reference.
+            More: <Xref page="std/json">std.json</Xref>; <Xref page="notes/json-tasks">JSON tasks</Xref>; <Xref page="reference/types/nullable">Nullable types</Xref> and <Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref> in the Reference.
         </p>
     </Page>;
 }

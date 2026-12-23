@@ -1,0 +1,5 @@
+class Node { var next: Node? = null; }
+Node first = Node();
+first.next = first;
+Node copy = first.deepClone();
+print("copied");

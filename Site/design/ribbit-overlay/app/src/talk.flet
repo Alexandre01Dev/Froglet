@@ -1,0 +1,33 @@
+/// The words between the workbench and the page: one JSON object a message, sent on the channel "ribbit" to frame.js.
+include std.dom;
+include std.json as json;
+
+/// One message: its `op`, then its members as `member` writes them.
+export fun tell(op: String, members: String) { send("ribbit", "{\"op\":" + json.quote(op) + members + "}"); }
+
+export fun member(name: String, text: String): String { return "," + json.quote(name) + ":" + json.quote(text); }
+
+export fun textOf(o: Json, name: String): String {
+    const v = o.get(name);
+    if (v == null || !v.isString) { return ""; }
+    return v.text;
+}
+
+export fun numberOf(o: Json, name: String): Int {
+    const v = o.get(name);
+    if (v == null || !v.isNumber) { return 0; }
+    return v.int;
+}
+
+export fun flagOf(o: Json, name: String): Bool {
+    const v = o.get(name);
+    if (v == null || v.isString || v.isNumber || v.isArray || v.isObject || v.isNull) { return false; }
+    return v.bool;
+}
+
+export fun itemsOf(o: Json, name: String): List<Json> {
+    const v = o.get(name);
+    var none: List<Json> = [];
+    if (v == null || !v.isArray) { return none; }
+    return v.items();
+}

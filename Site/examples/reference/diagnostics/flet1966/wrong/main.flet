@@ -1,0 +1,5 @@
+class Page {
+    var text: String = "";
+    init() { this.text = await load(); }
+}
+async fun load(): String { return "hello"; }
