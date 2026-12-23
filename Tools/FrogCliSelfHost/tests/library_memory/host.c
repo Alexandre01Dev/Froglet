@@ -42,14 +42,14 @@ int main(void) {
         return 1;
     many("small", 1000, 3, 2);
     page_keep(runtime, 200000);
-    many("large", 10000, 3, 2);
+    many("large", 10000, 20, 2);
     many("click", 1, 1, 5000);
     FrogletWorldConfig config;
     memset(&config, 0, sizeof config);
     config.size = sizeof config;
     config.quota_bytes = now().bytes + 400000;
     page_memory_configure(runtime, &config);
-    many("quota", 10000, 3, 2);
+    many("quota", 10000, 20, 2);
     page_runtime_destroy(runtime);
     return 0;
 }

@@ -2412,10 +2412,9 @@ FROGLET_RT_API void froglet_gc_at_return(void) {
 /*
  * A library is called again and again (a page's clicks, timers and pictures), and one candidate a call leaves may reach
  * everything the library keeps: collecting at each return walked the whole of it each time. So a world whose last
- * collection walked much waits, until the candidates are a sixteenth of the cells walked (16 cells walked for each
- * candidate at most) or until it grew by a quarter and FROGLET_GC_CALL_GROWTH, which bounds the garbage that waits: in a
- * world with a quota, by half of the room left at most. What is left when the calls stop is for the host's
- * <lib>_memory_collect.
+ * collection walked much waits for the threshold of froglet_cycle_candidate, at least a candidate for every two cells
+ * walked, or until it grew by a quarter and FROGLET_GC_CALL_GROWTH, which bounds the garbage that waits: in a world with
+ * a quota, by half of the room left at most. What is left when the calls stop is for the host's <lib>_memory_collect.
  */
 FROGLET_RT_API void froglet_gc_after_call(void) {
     FrogletWorld *world = froglet_world_now;
@@ -2426,7 +2425,7 @@ FROGLET_RT_API void froglet_gc_after_call(void) {
     uint64_t may_grow = kept / 4u + FROGLET_GC_CALL_GROWTH;
     if (world->quota != 0 && (kept >= world->quota || (world->quota - kept) / 2u < may_grow))
         may_grow = kept >= world->quota ? 0 : (world->quota - kept) / 2u;
-    if (world->gc_last_walked <= FROGLET_GC_CALL_WALK || world->roots.count >= world->gc_last_walked / 16u || grown >= may_grow)
+    if (world->gc_last_walked <= FROGLET_GC_CALL_WALK || grown >= may_grow)
         froglet_gc_at_return();
 }
 

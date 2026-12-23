@@ -193,8 +193,8 @@ FROGLET_RT_API uint64_t froglet_gc_collect(void);
 /* What an entry point does as it returns: the world's policy (gc_budget_ns, gc_idle_only) applied to the cycles the
  * call left. */
 FROGLET_RT_API void froglet_gc_at_return(void);
-/* The same after a library's exported call, when it is worth the walk: a world that keeps much waits for enough
- * candidates, or until it grew by a quarter. */
+/* The same after a library's exported call, when it is worth the walk: a world that keeps much waits until it grew by a
+ * quarter. */
 FROGLET_RT_API void froglet_gc_after_call(void);
 /*
  * Collects for at most about `budget_ns` nanoseconds: the buffered candidates are taken a slice at a time, and what

@@ -35,11 +35,11 @@ fi
 "$work/host" > "$work/said.txt" 2>&1 || { cat "$work/said.txt"; echo "FAIL  the host runs"; exit 1; }
 
 check "a library that keeps little is collected as each of 1,000 calls returns" "collections == 1000 && most - before < 1024" small
-check "one that keeps 200,000 things is not walked for each of 10,000 calls" "collections >= 1 && collections <= 20" large
+check "one that keeps 200,000 things is not walked for each of 10,000 calls" "collections >= 1 && collections <= 10" large
 check "it holds a quarter and 1 MiB at most beside what it keeps" "most <= before * 1.25 + 1048576 + 65536" large
-check "every cycle of the 10,000 calls is freed in the end" "freed == 60000 && rested - before < 65536" large
+check "every cycle of the 10,000 calls is freed in the end" "freed == 400000 && rested - before < 65536" large
 check "a click that leaves a cycle of 5,000 things is not walked for" "collections == 0 && most > before" click
 check "and gives it back when the host collects at rest" "freed == 5000 && rested <= before + 1024" click
-check "with a quota, what waits takes half of the room left at most" "most <= before + 200000 + 1024 && freed == 60000" quota
+check "with a quota, what waits takes half of the room left at most" "most <= before + 200000 + 1024 && freed == 400000" quota
 echo "$((all - bad)) of $all checks passed"
 [ "$bad" -eq 0 ]

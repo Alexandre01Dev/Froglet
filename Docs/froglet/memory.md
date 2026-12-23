@@ -175,8 +175,8 @@ zero, of a type that can be on a cycle, is a *candidate*. Candidates are collect
 - when an entry point returns (`froglet_gc_at_return`): all of them, or for `gc_budget_ns` at most, or not at all with
   `gc_idle_only`;
 - after an exported call of a library, by the same settings, when it is worth the walk (`froglet_gc_after_call`): the
-  last collection walked at most 4096 cells, or the candidates are a sixteenth of the cells it walked, or the world grew
-  since by a quarter and 1 MiB (or by half of the room left to its quota);
+  last collection walked at most 4096 cells, or the world grew since by a quarter and 1 MiB (or by half of the room left
+  to its quota);
 - when the program asks (`memory.collect()`, `memory.collectFor(us)`) or the host does (`froglet_gc_collect`,
   `froglet_gc_step(budget_ns)`, `<lib>_memory_collect(runtime, budget_ns)`) — an idle moment, a frame's end;
 - under pressure (below), before the handler runs.
@@ -188,17 +188,18 @@ is freed with it.
 **A library driven by events** (`frog build --lib`, LilyFrame's `scalpel.dll`): its top-level code returns from
 `create`, and every event is an exported call (`<lib>_dom_dispatch`, `_dom_message`, a handle's release). While the
 library keeps little, the collector runs as each event returns, not only at 4096 candidates. A page whose live graph is
-large and whose events each leave a candidate in it would pay a walk of that graph per event, so there it waits: at most
-16 cells are walked for each candidate, and the garbage that waits is at most a quarter of what the world holds and
-1 MiB (with a quota, at most half of the room left). What the last events left goes back when the host calls
-`<lib>_memory_collect(runtime, 0)` once the page rests.
-Froglet has no finalizer and frees no native handle, so nothing but memory waits. `gc_budget_ns` bounds the time of one
-collection, and `gc_idle_only` moves them all out of the events.
+large and whose events each leave a candidate in it would pay a walk of that graph per event, so there it waits for the
+threshold as inside a call (two cells walked for each candidate at most), and the garbage that waits is at most a
+quarter of what the world holds and 1 MiB (with a quota, half of the room left). What the last events left goes back
+when the host calls `<lib>_memory_collect(runtime, 0)` once the page rests. Froglet has no finalizer and frees no native
+handle, so nothing but memory waits. `gc_budget_ns` bounds the time of one collection, and `gc_idle_only` moves them all
+out of the events.
 
-Measured on 23 December 2026 (Apple M1 Pro, macOS 27.0, `Tools/FrogCliSelfHost/tests/LibraryMemory.sh`): a library that
-keeps 200,000 things, called 11,001 times, each call leaving three cycles of two things or one of 5,000. Before: 10,001
-collections for these calls, 784.9 thousand million instructions, 70 s. Now: 4 collections, 1.0 thousand million
-instructions, 0.08 s. It held 13.8 MB before the calls and 14.4 MB at most.
+Measured on 23 December 2026 (Apple M1 Pro, macOS 27.0, the host of `Tools/FrogCliSelfHost/tests/LibraryMemory.sh`): a
+library that keeps 200,000 things is called 20,001 times, and each call leaves twenty cycles of two things, or one of
+5,000. Before: 20,001 collections, 1,569 thousand million instructions, 102 s. Now: 94 collections, 9.0 thousand
+million instructions, 0.55 s. It held 13.8 MB before the calls and 18.3 MB at most; with a quota that left it 0.4 MB,
+14.0 MB at most.
 
 **It never stops the process.** Its root buffer (and a spare), marking stack, garbage list and dying queue are
 reserved when the world opens (1024, 1024, 256, 256 entries of 16 bytes: 40 KiB — `-DFROGLET_GC_RESERVE_ENTRIES`), on
