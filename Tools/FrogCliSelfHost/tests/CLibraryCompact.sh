@@ -44,12 +44,14 @@ no_dead_strip() { if grep -Fq -- '-Wl,-dead_strip' "$CC_LOG"; then return 1; fi;
 build
 cold 2 rel
 no_dead_strip
+grep -F -- '/tiny.ll ' "$CC_LOG" | grep -Fq -- ' -mno-outline '
 cp "$work/exports" "$work/default.exports"
 cp "$out/tiny.h" "$work/default.h"
 
 export FROG_LIB_OPT=z
 build
 cold z z
+if grep -Fq -- '-mno-outline' "$CC_LOG"; then echo "the compact build keeps the outliner" >&2; exit 1; fi
 cmp "$work/exports" "$work/default.exports"
 cmp "$out/tiny.h" "$work/default.h"
 if [ "$(uname)" = Darwin ]; then

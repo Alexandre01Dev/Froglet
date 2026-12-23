@@ -1516,7 +1516,9 @@ export fun buildLibraryOf(tc: ToolchainPaths, program: BytecodeModule, host: Fle
     }
     String optFlag = if (compact) "-Oz" else if (devMode) "-O1" else "-O2";
     String includes = "-I${quoted(tc.nativeRtDir)} -I${quoted(tc.llvmRtDir)} -I${quoted(srcDir)}";
-    String pic = if (windows) "" else " -fPIC";
+    // (-mno-outline: Apple's clang calls out of the loops for the pieces they share with other code even at -O2, which
+    // made FletVm's library take 2.8 times as long, for an eighth less size. Size is what FROG_LIB_OPT=z asks for.)
+    String pic = if (windows) "" else if (compact || devMode) " -fPIC" else " -fPIC -mno-outline";
     // The runtime has a separate cache entry per profile. The module's stamp includes the full clang command.
     // A page library's has the page part too (fletllvm-dom.h).
     String profile = if (compact) "z" else if (devMode) "dev" else "rel";
