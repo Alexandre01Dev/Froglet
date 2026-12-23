@@ -1,0 +1,10 @@
+var calls = 100;
+print("right starts");
+
+export fun count(): Int { calls += 1; return calls; }
+
+export class Item {
+    readonly name: String;
+    init(name: String) { this.name = name; }
+    fun shown(): String { return "right ${this.name}"; }
+}

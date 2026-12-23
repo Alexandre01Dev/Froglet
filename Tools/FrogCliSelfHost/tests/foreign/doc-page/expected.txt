@@ -1,0 +1,34 @@
+// physics.h, a C file: 6 names for Froglet.
+// In a program beside it: import physics.{Vec2, World}
+
+/// The pull of the Earth.
+const GRAVITY: Float = 9.81
+
+/// A point of the plane.
+record Vec2(x: Float, y: Float)
+
+/// A world: only its functions know what it holds.
+class World {
+    /// Lets it go, with `world_free`. Nothing else does: C does not say who keeps what a function gives.
+    fun dispose()
+}
+
+/// Where a falling thing is.
+/// `at`: where it was
+/// Returns where it is `dt` seconds later
+fun step(at: Vec2, ref speed: Vec2, dt: Float): Vec2
+
+fun world_new(): World?
+
+fun world_free(world: World)
+
+// 1 name that Froglet cannot use:
+//   log_all (physics.h:17): it takes `...`: write a C function with the parameters you need, and call that.
+// shapes.rs, a Rust file: 3 names for Froglet.
+// In a program beside it: import shapes.{Square, sides}
+//
+// Shapes.
+
+/// How many sides a shape of this name has.
+fun sides(name: String): Int?
+'nowhere.h' is not in the folder you are in, nor a header of a library that is installed.

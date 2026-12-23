@@ -1,0 +1,50 @@
+  'Zoé' 0
+  '' 1
+each: 0  
+  12
+  released 1
+two of them: 0  
+  16
+  released 2
+one without a release: 0  
+  released 1
+the text between them is wrong: 3 FLETC1517 Parameter 'text' of 'chain' is not UTF-8 (or is NULL with a length).
+  released 2
+the first is NULL: 3 FLETC1517 Parameter 'first' of 'chain' is NULL, or calls nothing.
+  released 1
+the second calls nothing: 3 FLETC1517 Parameter 'second' of 'chain' is NULL, or calls nothing.
+  released 2
+a runtime that is none: 3 FLETC1517 Parameter 'second' of 'chain' is NULL, or calls nothing.
+  released 2
+names that are none: 3 FLETC1517 Parameter 'names' of 'each' is not a live calls_List_String handle of this runtime.
+  released 1
+it refuses: 2 MINE I would rather not.
+  released 2
+a text: 0 it gave 'yes'
+an error of its own: 0 it failed: 'MINE' 'I would rather not.'
+an error it does not say: 0 it failed: '' 'A function given by another language failed, and did not say why.'
+no answer: 0 it failed: 'FLETC1517' 'What a function given by another language answers is not the bytes of its type: they end too early.'
+an answer too long: 0 it failed: 'FLETC1517' 'What a function given by another language answers is not the bytes of its type: some are left at the end.'
+a text that is not UTF-8: 0 it failed: 'FLETC1517' 'What a function given by another language answers is not the bytes of its type: a text is not UTF-8.'
+  released 6
+50 calls one inside the other: 0  
+  it gave 'up'
+  released 99
+  35 bytes, 3 of them
+  let go: 3
+an object in and out: 0  
+  42
+  released 1
+  released 0
+kept, and called by 4 threads: 20005 calls, 0 wrong
+  released 1
+  released while it runs: 0
+it forgets itself: 0  
+  5
+  released 1
+  released 1
+another thread lets go meanwhile: 0  
+  8, and both are gone: 3 3
+  released 4
+100000 calls
+  released 200000

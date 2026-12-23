@@ -1,0 +1,4 @@
+// What no code of the program reaches is not refused.
+extern "m" fun cbrt(x: Float): Float
+fun never(): Float { return cbrt(8.0); }
+print("nothing calls it");

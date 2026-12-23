@@ -1,0 +1,340 @@
+// The C# files a program is compiled with: the one an import names, and those of its folder that it uses, as one project of
+// C#. The others are read to know which: a file is of the project when one that is names a type it declares, or a method it
+// adds to a type.
+import Foreign.CSharpReader.{CSharpFile, CSharpDeclaration, CSharpForm, CSharpMember, CSharpMemberKind, CSharpToken, CSharpTokenKind, CSharpType, CSharpValue, readCSharp};
+import Foreign.CSharpText.{csharpWhole};
+import Foreign.ForeignModel.{ForeignPlace};
+import Host.Chars.{codeUnitsOf};
+import Host.Files.{readAllText, FileText, filesNamed};
+import Host.FileSystem.{getDirectoryName, getFileName, combine};
+
+export class CSharpProject {
+    /// The files of the project, the one asked for first.
+    var files: List<CSharpFile> = [];
+    /// Every C# file of its folder.
+    var beside: List<CSharpFile> = [];
+    /// The types whose fields are being read: one that holds itself is an object.
+    var building: List<String> = [];
+
+    /// The files at hand, one for each type of .NET that the program names.
+    init of(files: List<CSharpFile>) {
+        this.files = files;
+    }
+
+    init(path: String) {
+        this.files.add(readFile(path));
+        String folder = getDirectoryName(path) ?? "";
+        for (name in filesNamed(folder, [".cs"])) {
+            if (name != getFileName(path)) {
+                this.beside.add(readFile(combine(folder, name)));
+            }
+        }
+        var grows = true;
+        while (grows) {
+            grows = false;
+            for (other in this.beside) {
+                if (!this.files.contains(other) && this.uses(other)) {
+                    this.files.add(other);
+                    grows = true;
+                }
+            }
+        }
+    }
+
+    fun uses(other: CSharpFile): Bool {
+        if (other.isGlobal) {
+            return true;
+        }
+        for (file in this.files) {
+            for (declared in other.declarations) {
+                if (file.names.contains(declared.name)) {
+                    return true;
+                }
+            }
+            for (method in other.extensions) {
+                if (file.names.contains(method)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// `Name@1.2.3` of each `#:package` line.
+    fun packages(): List<String> {
+        List<String> all = [];
+        for (file in this.files) {
+            for (package in file.packages) {
+                if (!all.contains(package)) {
+                    all.add(package);
+                }
+            }
+        }
+        return all;
+    }
+
+    // ── Types ──
+
+    /// The part of a type written in several that stands for it: in the file with the shortest name.
+    fun ownerOf(declared: CSharpDeclaration): CSharpDeclaration {
+        if (!declared.isPartial) {
+            return declared;
+        }
+        var owner = declared;
+        String name = declared.fullName();
+        for (file in this.files) {
+            for (other in file.declarations) {
+                if (other.fullName() == name && other.isGeneric == declared.isGeneric && (other.place.file.length < owner.place.file.length || (other.place.file == owner.place.file && other.place.line < owner.place.line))) {
+                    owner = other;
+                }
+            }
+        }
+        return owner;
+    }
+
+    /// C# may have a `Result` and a `Result<T>`, which are two types: `isGeneric` says which is meant.
+    fun named(fullName: String, isGeneric: Bool = false): CSharpDeclaration? {
+        for (file in this.files) {
+            for (declared in file.declarations) {
+                if (declared.isGeneric == isGeneric && declared.fullName() == fullName) {
+                    return this.ownerOf(declared);
+                }
+            }
+        }
+        return null;
+    }
+
+    /// The type that `name` is in `home`, in `file`: one of what holds it, then one of the namespaces that are open, then the
+    /// only one of that name.
+    fun find(name: String, home: String, file: CSharpFile, isGeneric: Bool = false): CSharpDeclaration? {
+        var place = home;
+        while (true) {
+            CSharpDeclaration? found = this.named(if (place == "") name else "${place}.${name}", isGeneric);
+            if (found != null || place == "") {
+                if (found != null) {
+                    return found;
+                }
+                break;
+            }
+            var cut = 0;
+            for (k in 0..place.length) {
+                if (place.substring(k, 1) == ".") {
+                    cut = k;
+                }
+            }
+            place = place.substring(0, cut);
+        }
+        for (space in file.usings) {
+            CSharpDeclaration? found = this.named("${space}.${name}", isGeneric);
+            if (found != null) {
+                return found;
+            }
+        }
+        CSharpDeclaration? only = null;
+        for (other in this.files) {
+            for (declared in other.declarations) {
+                if (declared.isGeneric == isGeneric && declared.fullName().endsWith("." + name)) {
+                    if (only != null && only.fullName() != declared.fullName()) {
+                        return null;
+                    }
+                    only = this.ownerOf(declared);
+                }
+            }
+        }
+        return only;
+    }
+
+    /// The type that `using Money = ...;` calls `name` in `file`, or in every file; null when none does.
+    fun meaningOf(name: String, file: CSharpFile): CSharpType? {
+        var meant = file.aliases.get(name);
+        for (other in this.files) {
+            meant = meant ?? other.globals.get(name);
+        }
+        return meant;
+    }
+
+    /// The members of a type, of all its parts, and those of a base that Froglet does not see.
+    fun membersOf(declared: CSharpDeclaration): List<CSharpMember> {
+        List<CSharpMember> members = this.ownMembers(declared);
+        CSharpDeclaration? base = this.baseOf(declared);
+        if (base == null || base.isOffered()) {
+            return members;
+        }
+        for (member in this.membersOf(base)) {
+            var known = member.kind == CSharpMemberKind.Constructor;
+            for (own in members) {
+                known = known || (own.name == member.name && own.parameters.length == member.parameters.length);
+            }
+            if (!known) {
+                members.add(member);
+            }
+        }
+        return members;
+    }
+
+    fun ownMembers(declared: CSharpDeclaration): List<CSharpMember> {
+        List<CSharpMember> members = [];
+        if (declared.isRecord) {
+            // What it is made of are its first properties.
+            for (member in declared.data()) {
+                var written = false;
+                for (other in declared.members) {
+                    written = written || other.name == member.name;
+                }
+                if (!written) {
+                    member.isInit = true;
+                    member.isRead = true;
+                    member.isPublic = true;
+                    members.add(member);
+                }
+            }
+        }
+        String name = declared.fullName();
+        for (file in this.files) {
+            for (part in file.declarations) {
+                if (part == declared || (declared.isPartial && part.isGeneric == declared.isGeneric && part.fullName() == name)) {
+                    for (member in part.members) {
+                        members.add(member);
+                    }
+                }
+            }
+        }
+        return members;
+    }
+
+    /// The interfaces of the project that a type has by itself, or through a base that Froglet does not see.
+    fun interfacesOf(declared: CSharpDeclaration): List<CSharpDeclaration> {
+        List<CSharpDeclaration> all = [];
+        for (base in declared.bases) {
+            CSharpDeclaration? found = if (base.parts.length > 0) null else this.find(base.name, declared.home, this.fileOf(declared));
+            if (found == null || found == declared) {
+                continue;
+            }
+            if (found.form == CSharpForm.Interface && found.isOffered()) {
+                all.add(found);
+            } else if (!found.isOffered()) {
+                for (one in this.interfacesOf(found)) {
+                    all.add(one);
+                }
+            }
+        }
+        return all;
+    }
+
+    /// The class of the project that this one is made from, or null.
+    fun baseOf(declared: CSharpDeclaration): CSharpDeclaration? {
+        for (base in declared.bases) {
+            CSharpDeclaration? found = this.find(base.name, declared.home, this.fileOf(declared));
+            if (found != null && found.form == CSharpForm.Class && base.parts.length == 0 && found != declared) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /// Whether a class of the folder is made from this one: its module may be asked for too.
+    fun isBase(declared: CSharpDeclaration): Bool {
+        for (files in [this.files, this.beside]) {
+            for (file in files) {
+                for (other in file.declarations) {
+                    for (base in other.bases) {
+                        if (base.name == declared.name || base.name.endsWith("." + declared.name)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    fun fileOf(declared: CSharpDeclaration): CSharpFile {
+        for (file in this.files) {
+            if (file.path == declared.place.file) {
+                return file;
+            }
+        }
+        return this.files[0];
+    }
+
+    /// Whether a type is only its public data: a record, or a struct whose fields and properties anyone reads. One that has a
+    /// base or an interface of the project, or is a base, is an object.
+    fun isData(declared: CSharpDeclaration): Bool {
+        if (!(declared.isRecord || declared.form == CSharpForm.Struct) || declared.isAbstract || declared.isStatic || this.baseOf(declared) != null || this.interfacesOf(declared).length > 0) {
+            return false;
+        }
+        for (other in this.fileOf(declared).declarations) {
+            if (other != declared && this.baseOf(other) == declared) {
+                return false;
+            }
+        }
+        for (member in declared.members) {
+            Bool data = member.kind == CSharpMemberKind.Field || (member.kind == CSharpMemberKind.Property && member.isStored);
+            if (member.kind == CSharpMemberKind.Event || (data && !member.isStatic && (!member.isPublic || !member.isRead))) {
+                return false;
+            }
+        }
+        return declared.data().length > 0;
+    }
+
+    /// The numbers of an enum's values, those that can be worked out.
+    fun valuesOf(declared: CSharpDeclaration): Map<String, Int> {
+        Map<String, Int> known = {};
+        var next = 0;
+        for (value in declared.values) {
+            Int? number = if (value.value.length == 0) next else csharpWhole(value.value, fun(name: String): Int? => known.get(name));
+            if (number != null) {
+                known[value.name] = number;
+                next = number + 1;
+            }
+        }
+        return known;
+    }
+
+    /// The value of the constant `name` for the members of `home`: `Limit`, `Settings.Limit`.
+    fun constantIn(home: String, name: String): List<CSharpToken>? {
+        var type = home;
+        var member = name;
+        Int dot = name.indexOf(".");
+        if (dot > 0) {
+            CSharpDeclaration? other = this.find(name.substring(0, dot), home, this.files[0]);
+            if (other == null) {
+                return null;
+            }
+            type = other.fullName();
+            member = name.substring(dot + 1);
+        }
+        CSharpDeclaration? declared = this.named(type);
+        if (declared != null && declared.form == CSharpForm.Enum) {
+            Int? number = this.valuesOf(declared).get(member);
+            return if (number == null || number < 0) null else [CSharpToken(CSharpTokenKind.Number, str(number), 0, 0)];
+        }
+        if (declared != null) {
+            for (known in this.membersOf(declared)) {
+                if (known.kind == CSharpMemberKind.Constant && known.name == member) {
+                    return known.value;
+                }
+            }
+        }
+        return null;
+    }
+}
+
+fun readFile(path: String): CSharpFile {
+    FileText? text = readAllText(path);
+    return readCSharp(if (text == null) "" else text.text, path);
+}
+
+/// Six digits that tell the files of one name in several folders apart.
+export fun pathTag(path: String): String {
+    var value = 7;
+    for (code in codeUnitsOf(path)) {
+        value = (value * 131 + code) % 16777213;
+    }
+    var text = "";
+    for (k in 0..6) {
+        text = "0123456789abcdef".substring(value % 16, 1) + text;
+        value = value / 16;
+    }
+    return text;
+}

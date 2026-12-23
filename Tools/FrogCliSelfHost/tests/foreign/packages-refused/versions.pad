@@ -1,0 +1,11 @@
+project versions {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    dependencies {
+        "rust:regex" = "1.0; touch pwned"
+        "python:numpy" = "git+https://example.org/evil"
+        "java:com.google.guava:guava" = "[1.0,2.0)"
+        "csharp:Humanizer.Core" = "$(id)"
+    }
+}

@@ -1,0 +1,123 @@
+warning FLETJ1001: The exported variable 'level' (line 103) is left out of the Java classes: a global crosses only through a function. Export one that returns it.
+warning FLETJ1001: The exported struct 'Pixel' (line 104) is left out of the Java classes: a struct is copied on every assignment, which a handle cannot be. Export a class, or a record of scalars, instead.
+warning FLETJ1001: the function 'first' (line 99) is left out of the Java classes: it is generic, and a Java method has one signature.
+warning FLETJ1001: the function 'anything' (line 102) is left out of the Java classes: its parameter 'value' is of type Any, which has no Java type here.
+Built the Java library: <dir>/out/scoring.jar (class com.acme.games.Scoring, Java 17 or later)
+64
+ana 🐸 é: 64 | bob: 3 (late)
+9 null
+0.25
+Point(1.5, 2) 1.5 Point(1.5, 9) true true
+Bullseye worth 50 true
+ring 3 worth 30
+edge 1 left true
+9 9 ana Counter ana at 9 mine
+40 Counter x at 0 4
+0 {a=2, b=1}
+1.5 200
+Err: EMPTY: nothing to read
+throw: ODD: 3 is odd
+overflow: FLET2003: Integer arithmetic overflow.
+null String: java.lang.NullPointerException: name is null
+null in a List: java.lang.NullPointerException: all holds a null
+null Point: java.lang.NullPointerException: a is null
+Integer in a List<Long>: java.lang.ClassCastException: java.lang.Integer where a java.lang.Long is needed
+String in a List<Counter>: java.lang.ClassCastException: java.lang.String where a com.acme.games.Counter is needed
+300 as UInt8: FLET2005: Expected a value of type 'UInt8', found 'Int'.
+another variant: FLET2001: Enum payload access does not match the selected variant.
+no name: java.lang.NullPointerException: name is null
+42 [frog, newt]
+[0, 1, 2, 3] 15 6
+Hello ana! Hi bob! Yo eve!Yo eve!
+42
+async failure: LATE: too late
+never: FLET3112: The function waits for a Future that nothing is left to complete.
+a lambda that throws: java.lang.IllegalStateException: mine
+caught IllegalArgumentException: bad 1; caught NullPointerException: the result of f holds a null; caught ArithmeticException: / by zero
+a lambda that gives null: java.lang.NullPointerException: the result of f holds a null
+null function: java.lang.NullPointerException: f is null
+null to a Froglet function: java.lang.NullPointerException: argument 1 holds a null
+[199990008, 200010008, 200030008, 200050008, 200070008, 200090008, 200110008, 200130008]
+200000 6
+5000250000
+// The signatures of what scoring.flet offers to Java, for an editor to show: the code is in the jar beside this one.
+package com.acme.games;
+
+/**
+ * Counts.
+ */
+public class Counter {
+    public long getCount() {
+        throw new AssertionError("compiled from Froglet");
+    }
+
+    public void setCount(long value) {
+        throw new AssertionError("compiled from Froglet");
+    }
+
+    public String getName() {
+        throw new AssertionError("compiled from Froglet");
+    }
+
+    public Counter(long start, String name) {
+        throw new AssertionError("compiled from Froglet");
+    }
+
+    public static Counter named(String name) {
+        throw new AssertionError("compiled from Froglet");
+    }
+
+    /**
+     * Adds `by` &amp; gives the new count: &lt;never&gt; less than 0.
+     */
+    public long bump(long by) {
+        throw new AssertionError("compiled from Froglet");
+    }
+
+    public void wait_() {
+        throw new AssertionError("compiled from Froglet");
+    }
+
+    public String kinds() {
+        throw new AssertionError("compiled from Froglet");
+    }
+
+    public static Counter zero() {
+        throw new AssertionError("compiled from Froglet");
+    }
+}
+-- the sources compile
+-- Scoring: 27 members, the same in its source
+-- Point: 5 members, the same in its source
+-- Hit: 9 members, the same in its source
+-- Counter: 9 members, the same in its source
+warning FLETJ1001: the method 'Label.field(index: Int)' (line 14) is left out of the Java classes: it returns Any, which has no Java type here.
+Built the Java library: <dir>/build/price_rules.jar (class price_rules.PriceRulesLib, Java 17 or later)
+[b, a]
+{1=x, -1=x}
+in Froglet: [1, -2] [0.5, 0.10000000149011612] [255, 0]
+[0.5, 0.1] Float
+60
+done
+nothing true
+in Froglet: [Net, null, Gross(1.2)] Rate(base, [5])
+[Rate(base, [5]), Rate(more, [1, 2])]
+in Froglet: [] null
+[]
+true 1 <PriceRules #1>
+[[1.5, null], []] 4 null
+Rate(copied, [1]) false
+<Label #2> text of a true false text of a! none true shown 1 v
+<Label #2> text of a text of a! none 3
+started
+in Froglet: later
+waited
+FLET2002
+  at deep (price_rules.flet:63)
+  at deep (price_rules.flet:63)
+  at deep (price_rules.flet:63)
+  at deep (price_rules.flet:63)
+  at deep (PriceRulesLib.java:-1)
+  at main (Types.java:33)
+warning FLETJ1001: the method 'Label.field(index: Int)' (line 14) is left out of the Java classes: it returns Any, which has no Java type here.
+-- the same jar twice

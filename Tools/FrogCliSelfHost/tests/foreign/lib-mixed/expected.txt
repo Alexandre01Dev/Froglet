@@ -1,0 +1,10 @@
+started: 0 0
+tide: 0 3
+words: 0 3
+distance: 0 7
+boats: 0 2
+after the lake: 0 1
+static: sea_distance sea_tide sea_wordsOf
+shared: sea_distance sea_tide sea_wordsOf
+3 3 7
+a panic of its own: true

@@ -306,6 +306,8 @@ export class ExternDef {
     var takes: List<ExternParameter> = [];
     /// The record it gives, or -1.
     var record: Int;
+    /// For the jvm target, the Java method it is: `static java/lang/Math max (JJ)J`; "" for a function of a native library.
+    var jvm: String = "";
 
     init(handle: String, name: String, library: String, symbol: String, returns: String, parameters: String) {
         this.record = -1;
@@ -330,6 +332,12 @@ export class ShimDef {
     var text: String;
     var language: String;
     var path: String;
+    /// What makes the calls of one function, by the symbol the program calls: compiled after `text` when it does.
+    var partNames: List<String> = [];
+    var partTexts: List<String> = [];
+    /// A second file, in C++ (ForeignUnit.beside), and what each part adds to it.
+    var beside: String = "";
+    var partsBeside: List<String> = [];
     /// The project's files its text depends on.
     var files: List<String> = [];
     /// What its build takes besides (ForeignUnit.needs).
@@ -367,6 +375,9 @@ export class Module {
     var hasSourceText: Bool = false;
     /// Kept for compatibility with earlier callers.
     var skippedSections: List<Int> = [];
+    /// What the program may reach of the files and the environment when it runs, as fletllvm_program_grants reads it; null
+    /// for everything. Not in a bytecode file: whoever builds the program says it.
+    var grants: String? = null;
 }
 
 fun hasBit(flags: Int, bit: Int): Bool {

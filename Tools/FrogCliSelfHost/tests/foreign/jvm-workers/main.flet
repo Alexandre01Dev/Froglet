@@ -1,0 +1,37 @@
+// Workers are Java threads: what crosses, what comes back, how a failure is told.
+include std.parallel as parallel;
+
+fun total(numbers: List<Int>): Int { var sum = 0; for (n in numbers) { sum += n; }; return sum; }
+fun filled(n: Int): List<Int> { List<Int> out = []; for (k in 0..n) { out.add(k); }; return out; }
+fun broken(n: Int): Int { if (n > 1) { throw Error("TOOBIG", "${n} is too big"); }; return n; }
+fun relay(input: WorkerChannel<Int>, output: WorkerChannel<String>): Int {
+    var seen = 0;
+    try {
+        while (true) { output.sendBlocking("item ${input.receiveBlocking()}"); seen += 1; }
+    } catch (e: Error) { output.close(); }
+    return seen;
+}
+
+async fun run(): Void {
+    List<Int> numbers = filled(1000)[:];
+    Worker<Int> summed = Worker.spawn(total, move numbers);
+    print("moved there:", await summed.join());
+    Worker<List<Int>> made = Worker.spawn(filled, 5);
+    List<Int> back = await made.join();
+    back.add(9);
+    print("handed back:", back);
+    try { print(await Worker.spawn(broken, 5).join()); } catch (e: Error) { print("failed there:", e.code, e.message); }
+
+    WorkerChannel<Int> input = WorkerChannel<Int>(capacity: 2);
+    WorkerChannel<String> output = WorkerChannel<String>();
+    Worker<Int> relaying = Worker.spawn(relay, input, output);
+    for (k in 0..5) { await input.send(k); }
+    input.close();
+    for await (line in output) { print(line); }
+    print("relayed", await relaying.join());
+    try { await input.send(1); } catch (e: Error) { print(e.code, e.message); }
+
+    var squares = await parallel.map(filled(2000), fun(n: Int): Int { return n * n; });
+    print("a pool:", squares.length, squares[1999]);
+}
+run().detach();

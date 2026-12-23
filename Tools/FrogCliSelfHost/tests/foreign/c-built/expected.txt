@@ -1,0 +1,9 @@
+OK main.flet
+the pond: 16
+the pond: 160
+the pond: 1600
+Built native executable: <dir>/out/app, with libpond.dylib beside it
+Built native executable: <dir>/again/app, with libpond.dylib beside it
+the pond: 1600
+the pond: 1600
+FLET3102: Extern function 'pond_name': Native library 'pond' could not be loaded: tried '/

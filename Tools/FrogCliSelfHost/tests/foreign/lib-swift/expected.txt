@@ -1,0 +1,54 @@
+9.0 10.0 9.5
+hello you | hello hello Zoé 🐸! (ça va) | hello you (x)
+Table(from: Club.Spot(row: 2, seat: 2), open: true, size: 3.0)
+beginner master nil 4 nil
+KIM master 1000 nil ["Zoé", "Lou", "the club"] [(key: "a", value: 2), (key: "b", value: 3), (key: "promoted", value: 1)]
+2 1000 true [1, 2] 2
+[Club.Ending.draw, Club.Ending.win("Zoé"), Club.Ending.score(3, 0.5), Club.Ending.match([Club.Ending.draw, Club.Ending.win("Kim")]), Club.Ending.after(Club.Ending.draw, Optional(Club.Level.club))]
+["a draw", "Zoé won", "3 points, 0.5", "2 games: a draw; Kim won", "a draw, then Club"]
+score 3 0.5
+2 games: a draw; x won, then nothing
+a/ 2 a true true
+a true 2
+[0, 2, 1] [] 12 4
+["Game", "Timed"] 1.5 timed t1
+["timed t1: -", "game blitz 5: fast"]
+true g0
+4 50 2
+clock 2 timed clock timed clock true
+a move back: ClubError: NO_WAY_BACK: A move is not taken back.
+3 ["a 0", "Zoé 🐸 1"]
+["t1", "t3"]
+2
+5 -1
+it went well | Wrong: name("no") | EMPTY: There is no number.
+wrong: Kim
+an error of a code: MINE "a zero\0in it"
+then a call as usual: ClubError: EMPTY: There is no number.
+[1, 2] kept with the bell
+gone with it: true
+100000
+4
+no number: ClubError: EMPTY: There is no number.
+a UInt64 above the greatest Int: ClubError: FLETC1517: Parameter 'd' of 'widths' is above 9223372036854775807, the greatest number that Froglet holds.
+an object of this program: ClubError: FLETC1517: Parameter 'named' of 'labelOf' is not a live club_Named handle of this runtime.
+its code: EMPTY
+true 1000000 true -4611686018427387904
+64 tasks: 0 wrong answers
+Score(points: 2, userId: "9", userId_: 3)
+42 text n5 Empty()
+self__ self_ 5
+a! b! [Words.Cell(row: 5, column: 0)] true true Cell(row: 7, column: 0)
+1
+abcdé-2310 1.0 2.0 2.5 3.0 xyz
+String(string: "xx", int: 1, bytes: nil, lines: nil); String(string: "", int: 0, bytes: Optional([]), lines: Optional([])); String(string: "", int: 0, bytes: Optional([97, 98]), lines: Optional(["", "l"])); 
+1 true
+file a; what the library keeps to itself 99; a socket b 3; 2
+106 1
+CLOSED: It is closed already. | File(CLOSED: It has no text.) | the string a a true
+6 made s
+4 given
+100000 games, 1000 bells, 500 threads, left: 0
+360 points for Kim gold
+the best first: ["Kim", "Lou"]
+FOUL: A frog does not jump backwards.

@@ -1,0 +1,60 @@
+import odd.*
+
+fun attempt(name: String, action: fun(): Any): Void {
+    try { print("${name}: ${action()}"); } catch (e: Error) { print("${name}: ${e.code}: ${e.message}"); }
+}
+attempt("lies", fun(): Any => lies());
+attempt("lies_inside", fun(): Any => lies_inside());
+attempt("lies_in_dict", fun(): Any => lies_in_dict());
+attempt("one_text", fun(): Any => one_text());
+attempt("nothing_there", fun(): Any => nothing_there());
+attempt("big", fun(): Any => big());
+attempt("small", fun(): Any => small());
+attempt("pair", fun(): Any => pair());
+attempt("fails_while_listing", fun(): Any => fails_while_listing());
+attempt("endless", fun(): Any => endless(1));
+List<Any> own = [];
+own.add(own);
+attempt("a List in itself", fun(): Any => deep(own));
+
+String long = "é🐸".repeat(100000);
+print("${size(long)} ${echo(long) == long} ${echo("")} ${size("")}");
+print("${echo(with_nul()).length} ${size(with_nul())}");
+print(surrogate());
+print("${maybe()} ${maybe(3)} ${maybe(null)}");
+List<Int> many = [];
+for (k in 0..200000) { many.add(k); }
+print(deep(many));
+
+print(catches(fun(x: Int): Int => x + 41));
+print(catches(fun(x: Int): Int { throw Error("OWN", "message 🐸"); }));
+print(catches(fun(x: Int): Int => lies()));
+attempt("wrong_count", fun(): Any => wrong_count(fun(x: Int): Int => x));
+attempt("wrong_type", fun(): Any => wrong_type(fun(x: Int): Int => x));
+attempt("by_name", fun(): Any => by_name(fun(x: Int): Int => x));
+print(in_thread(fun(x: Int): Int => x));
+
+// A function that Python keeps is kept for it.
+var sum = 0;
+keep(fun(x: Int): Int { sum += x; return sum; });
+call_kept(2);
+print("${call_kept(3)} ${sum}");
+attempt("leave", fun(): Any { leave(); return 0; });
+
+class Mistake extends Error {
+    var place: Int = 0;
+    init(place: Int) { this.code = "MISTAKE"; this.message = "at ${place}"; this.place = place; }
+}
+try {
+    wrong_count(fun(x: Int): Int => x);
+} catch (e: Error) { print(e.code); }
+try {
+    keep(fun(x: Int): Int { throw Mistake(x * 2); });
+    call_kept(21);
+} catch (e: Mistake) { print("a Mistake, ${e.message}, its place is ${e.place}"); }
+
+print(placed());
+print(placed(7, 8, 9, [10, 11]));
+print(computed());
+print(computed(c: 0));
+attempt("a gap", fun(): Any => computed(null, 5));

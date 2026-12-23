@@ -76,6 +76,8 @@ export function validateManifest(value, where = "manifest") {
   for (const filename of filenames) if (!FILENAME.test(filename)) fail(`filename '${filename}' is not a plain name (letters, digits, . _ + -)`);
   for (const pattern of patterns) if (!PATTERN.test(pattern)) fail(`pattern '${pattern}' needs exactly one * and no folder`);
   if (extensions.length + filenames.length + patterns.length === 0) fail("match recognises no file");
+  const namedFiles = value.namedFiles ?? [];
+  for (const extension of namedFiles) if (!EXTENSION.test(extension)) fail(`named file '${extension}' is not .name`);
 
   const editorIdentity = value.editorIdentity
     ?? (value.kind === "variant" && extensions.length === 0 && filenames.length === 0 ? "base" : "own");
@@ -109,6 +111,7 @@ export function validateManifest(value, where = "manifest") {
   return {
     ...value,
     match: { extensions, filenames, patterns },
+    namedFiles,
     editorIdentity,
     options,
     semanticTokenTypes: value.semanticTokenTypes ?? [],
@@ -155,7 +158,9 @@ export function createRegistry(entries) {
     editorLanguages: () => sorted.filter((entry) => entry.editorIdentity === "own"),
     /** Whether froglet-lsp serves the entry's files (an analyzer other than none). */
     isServed: (entry) => analyzerOf(entry) !== "none",
-    tokenTypes: () => sorted.flatMap((entry) => entry.semanticTokenTypes)
+    tokenTypes: () => sorted.flatMap((entry) => entry.semanticTokenTypes),
+    /** The extensions of the files of other languages that a program can name, in order. */
+    namedFiles: () => [...new Set(sorted.flatMap((entry) => entry.namedFiles))].sort()
   };
 }
 
@@ -310,6 +315,8 @@ export function vscodeClientRegistry(registry) {
     knownLanguages: registry.editorLanguages().map((entry) => entry.id),
     servedLanguages: served.map((entry) => entry.id),
     documentSelector: served.map((entry) => ({ scheme: "file", language: entry.id })),
+    // Files of other languages that a program names (physics.h, words.rs, page.html): watched on the disk.
+    namedFiles: registry.namedFiles(),
     tokenTypes: registry.tokenTypes().map((type) => ({ id: type.id, superType: type.superType }))
   };
 }
@@ -491,6 +498,8 @@ return {
   lsp_filetypes = { ${filetypes.map(luaString).join(", ")} },
   -- Every filetype the plugin knows; a language froglet/languages reports outside it is one a package brought.
   known_filetypes = { ${known.map(luaString).join(", ")} },
+  -- The files of other languages that a program can name (physics.h, words.rs, page.html).
+  named_files = { ${registry.namedFiles().map((extension) => luaString(extension.slice(1))).join(", ")} },
   token_types = {
 ${tokenTypes}
   },

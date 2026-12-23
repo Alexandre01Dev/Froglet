@@ -1,0 +1,10 @@
+OK main.flet
+FLET3110: 'here' is Python, and FROG_PYTHON names /nowhere/python, where there is no Python 3.9 or later with its library.
+error FLET1392: 'json' is a module of Python, and FROG_PYTHON names /nowhere/python, where there is no Python 3.9 or later with its library.
+  --> <dir>/installed.flet:1:15
+  |
+1 | import python "json" as pyjson
+  |               ^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

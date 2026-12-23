@@ -1,0 +1,7 @@
+// The library of pcre2.h is not called pcre2: this line says its name.
+project regexes {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    native pcre2-8
+}

@@ -48,11 +48,28 @@ export class JavaTools {
         this.host = combine(this.folder, "host.jar");
     }
 
-    /// The command that runs its class `name`.
-    fun command(name: String): String {
+    fun java(): String {
+        return combine(combine(this.home, "bin"), programFile("java"));
+    }
+
+    /// What java is given to run its class `name`; `option`: one more for a machine of Java 23 or later, which knows it.
+    fun words(name: String, option: String = ""): List<String> {
         // Java 8 has its compiler in a jar of its own.
         String compiler = if (this.version < 9) (if (separator() == "\\") ";" else ":") + combine(this.home, "lib/tools.jar") else "";
-        return "${jdkProgram(this.home, "java")} -XX:TieredStopAtLevel=1 -Xshare:auto -cp ${quotedPath(this.folder + compiler)} dev.froglet.host.${name}";
+        List<String> words = if (this.version < 23 || option == "") List<String>() else [option];
+        for (word in ["-XX:TieredStopAtLevel=1", "-Xshare:auto", "-cp", this.folder + compiler, "dev.froglet.host.${name}"]) {
+            words.add(word);
+        }
+        return words;
+    }
+
+    /// The command of a build that runs its class `name`.
+    fun command(name: String): String {
+        List<String> written = [quotedPath(this.java())];
+        for (word in this.words(name)) {
+            written.add(if (word.startsWith(this.folder)) quotedPath(word) else word);
+        }
+        return written.join(" ");
     }
 
     /// The command that compiles them when nothing did: the same text whether it is done already.

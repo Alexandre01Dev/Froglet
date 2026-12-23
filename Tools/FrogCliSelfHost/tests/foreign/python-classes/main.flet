@@ -1,0 +1,44 @@
+import shapes.*
+Loud loud = Loud("a");
+print("${loud.twice()} ${loud.shout()} ${loud.name()}");
+Both both = Both("b");
+print("${both.add()} ${both.add(4)} ${both.all()} ${both.count()} ${both.name()} ${both is Loud}");
+print(loudest(loud, both));
+
+for (shape in shapes()) {
+    print("${shape.describe()} ${shape is Square}");
+}
+print(total([Square(1.0), Square(side: 2.0)]));
+try {
+    Shape();
+} catch (error: Error) {
+    print(error.code);
+}
+
+Box box = Box("in it");
+print("${box.get()} ${Box([1, 2]).get()}");
+
+Config config = Config(kwargs: {"b": 1, "a": 2});
+print("${config.names()} ${config}");
+// What frog does not know of an object is reached through an Any.
+Any open = config;
+open.update({"c": 3});
+print("${open.pop("a")} ${open["c"]} ${config.names()}");
+
+Outer outer = Outer();
+print("${outer.left()} ${outer.right()} ${outer.top()} ${outer.bottom()}");
+print("${outer.dispose_()} ${outer.equals_(4)} ${outer.toString_()} ${outer == outer}");
+Any whole = outer;
+print("${whole(1)} ${whole[2]} ${outer.inner().hi()}");
+outer.dispose();
+try {
+    outer.left();
+} catch (error: Error) {
+    print(error.code);
+}
+
+Settings settings = Settings(host: "here");
+print("${settings.host()} ${settings.port()} ${Settings(host: "there", port: 81).port()}");
+
+Base base = More(a: 7);
+print("${base.a()} ${base.b()} ${base} ${(base as More).c()} ${More()}");

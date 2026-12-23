@@ -1,0 +1,5 @@
+run --target jvm main.flet
+build --target jvm --quiet main.flet
+$ java -jar build/main.jar
+build --lib --target jvm --quiet scoring.flet
+$ javac -cp build/scoring.jar Main.java && java -cp build/scoring.jar:. Main

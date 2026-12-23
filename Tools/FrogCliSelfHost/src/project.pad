@@ -8,4 +8,6 @@ project frog_selfhost {
     // What the CLI's own code reaches (files, the environment, the toolchain it starts): checked when compiling.
     capabilities fs env process
     capability process "Invoke clang/linker and run compiled programs"
+    // The native frog runs with the rights of whoever starts it: any file and any variable (Cli/RuntimeGrants.flet).
+    capability froglet-native "Read and write the projects it is given, wherever they are"
 }

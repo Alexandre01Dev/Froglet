@@ -173,10 +173,11 @@ async function startClient(context, output) {
     },
     outputChannel: output,
     synchronize: {
-      // Scenes and the manifest change outside the buffers: the server must know, so entity and asset completion
-      // stays right.
-      fileEvents: vscode.workspace.createFileSystemWatcher(
-        "**/*.{frogproj,frogscene,frogview,pad,fletproj,fleti}"),
+      // Scenes, manifests, and the files a program names (physics.h, page.html) change outside the buffers: the server
+      // must know, so that what it says of a program stays right. The text of those open in an editor is asked for by
+      // `frog lsp` itself, for the kinds of files it reads (client/registerCapability): they keep their own language
+      // servers, and Froglet's providers are not asked about them.
+      fileEvents: vscode.workspace.createFileSystemWatcher(languages.watchedFiles()),
     },
   };
 

@@ -1,0 +1,8 @@
+error FLET1393: This header is C++: it includes <string>. Froglet calls C++ through a header in C, which declares the functions you need; frog compiles the .cpp beside it.
+  --> <dir>/frog.h:1:1
+  |
+1 | #include <string>
+  | ^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

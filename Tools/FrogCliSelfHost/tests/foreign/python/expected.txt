@@ -1,0 +1,39 @@
+4 1 cm 0
+Point(1, 2)
+null
+MinMaxResult(-1, 8.5)
+{la: 2, grenouille: 2, voit: 1, 🐸: 1}
+2 true
+[0, 1, 2, 3]
+GREEN
+Movie(Ran, 1984)
+Movie(Ran, -2)
+12 Size(4, 5)
+[255, 2, 1]
+mode r mode w
+1 a 2.5 true [1, b, [2]] {k: [1, 2]}
+NoneType int float str list dict bool Color Point
+20
+0
+localhost:8080 None False
+::1:8080 2.5 True
+[] 4
+[1, 2] 5
+Shape round
+round
+ROUND RED [a, b, c]
+soft
+  0: a
+  1: b
+1
+ShapeError: soft has no area
+Square square: 4.00
+Square square: 4
+square 2 GREEN 2 Shape unit 3
+true
+false
+a Square of side 3
+Point(1, 2) GREEN 1267650600228229401496703205376 Size(1, 2)
+Square square
+STOP: at a
+FLET3107 'name' was given a 'Shape' that holds nothing: it was disposed, or never filled.

@@ -1,0 +1,96 @@
+/// What club.flet has not: functions of three parameters and four, defaults of every kind, a class that says when two of it are
+/// the same, an abstract class, objects of classes that stay inside, a record without fields, an instance that is given away
+/// before it is made, what the library prints.
+
+export record Nothing { }
+
+/// What has an area.
+export interface Shape {
+    fun area(): Float;
+    fun scaled(by: Float = 2.0): Shape;
+}
+export interface Solid : Shape {
+    fun volume(): Float;
+}
+class Square : Shape {
+    var side: Float = 1.0;
+    init(side: Float) { this.side = side; }
+    fun area(): Float { return this.side * this.side; }
+    fun scaled(by: Float): Shape { return Square(this.side * by); }
+}
+export class Cube : Solid {
+    readonly side: Float = 1.0;
+    init(side: Float) { this.side = side; }
+    fun area(): Float { return this.side * this.side * 6.0; }
+    fun scaled(by: Float = 3.0): Shape { return Cube(this.side * by); }
+    fun volume(): Float { return this.side * this.side * this.side; }
+}
+export fun shapes(): List<Shape> {
+    List<Shape> made = [Square(2.0), Cube(1.0)];
+    return made;
+}
+export fun areas(shapes: List<Shape>): Float {
+    var sum = 0.0;
+    for (shape in shapes) { sum += shape.area(); }
+    return sum;
+}
+
+export abstract class Animal {
+    readonly name: String = "";
+    init(name: String) { this.name = name; }
+    fun sound(): String { return "nothing"; }
+}
+class Dog extends Animal {
+    init() { super("Rex"); }
+    fun sound(): String { return "woof"; }
+}
+export class Cat extends Animal {
+    init(name: String = "Tom") { super(name); }
+    fun sound(): String { return "meow"; }
+}
+export fun pets(): List<Animal> {
+    List<Animal> made = [Dog(), Cat()];
+    return made;
+}
+
+/// Two of them are equal when they are worth the same.
+export class Money {
+    readonly cents: Int = 0;
+    init(cents: Int) { this.cents = cents; }
+    fun equals(other: Money): Bool { return this.cents == other.cents; }
+    fun hashCode(): Int { return this.cents; }
+    fun toString(): String { return "${this.cents / 100}.${this.cents % 100}"; }
+}
+
+/// Tells whom it is made.
+export class Shown {
+    var times: Int = 0;
+    init(told: fun(Shown): Void) {
+        told(this);
+        this.times += 1;
+    }
+}
+
+export fun fold(numbers: List<Int>, step: fun(Int, Int, Int): Int): Int {
+    var made = 0;
+    for (k in 0..numbers.length) { made = step(made, numbers[k], k); }
+    return made;
+}
+export fun tour(seen: fun(Int, String, Bool, Float): Void) {
+    seen(1, "one", true, 1.5);
+    seen(2, "two", false, 2.5);
+}
+export fun tags(words: List<String> = ["a", "b"], more: Map<String, Int> = {"x": -1}, lists: List<List<Int>> = [[1], [2, 3]]): String {
+    return "${words} ${more} ${lists}";
+}
+export fun given(a: Int = -5, b: Float = -1.5, c: Float32 = 2.5, d: Int32 = 7, e: Bool = true, f: Int? = 3, g: Float? = 0.25, h: String? = "h", i: Bool? = null, j: Int8 = -128): String {
+    return "${a} ${b} ${c} ${d} ${e} ${f} ${g} ${h} ${i} ${j}";
+}
+export fun same(nothing: Nothing): Nothing { return nothing; }
+export fun all(nothing: List<Nothing?>): Int { return nothing.length; }
+
+/// What the library prints comes between what Java prints.
+export fun say(text: String): Void { print("said: ${text}"); }
+
+/// Its parameter has its own name, and a word of Java's.
+export fun name(name: String, class_: Int, default: Bool): String { return "${name} ${class_} ${default}"; }

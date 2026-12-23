@@ -17,7 +17,7 @@ export fun foreignSteps(shims: List<ShimDef>, clang: String, runtime: String, fo
     String path = combine(folder, "shims.c");
     String object = combine(folder, "shims.o");
     steps.add(ForeignStep(path, object, shimTables(shims), "${quotedPath(clang)} -O2 -ffreestanding -c ${quotedPath(path)} -o ${quotedPath(object)}"));
-    for (made in [cSteps(shims, clang, runtime, folder), rustSteps(shims, runtime, folder), pythonSteps(shims, clang, runtime, folder),
+    for (made in [cSteps(shims, clang, runtime, folder), rustSteps(shims, clang, runtime, folder), pythonSteps(shims, clang, runtime, folder),
             javaSteps(shims, clang, runtime, folder), csharpSteps(shims, clang, runtime, folder)]) {
         for (step in made) {
             steps.add(step);

@@ -70,7 +70,7 @@ error FLET1306: Module 'Empty' does not export 'nothing'.
 3 | import Empty.{nothing};
   | ^^^^^^^^^^^^^^^^^^^^^^
 
-error FLET1302: 'java.lang.Maths' is not in the JDK (<jdk>). A class is written with its package, `java.util.UUID`; one of a library needs its line in project.pad, `dependency maven:group:artifact 1.2.3`.
+error FLET1302: 'java.lang.Maths' is not in the JDK (<jdk>). A class is written with its package, `java.util.UUID`; one of a library needs the library: `frog add java <group>:<artifact>`.
   --> <dir>/names.flet:1:13
   |
 1 | import java "java.lang.Maths" as math;
@@ -108,4 +108,4 @@ help: Froglet's rules in one page: frog brief
 1 error
 error: a compiler of this program failed with exit code 1: what it says is above.
 error FLET1392: building a program that calls Java takes a JDK, and JAVA_HOME is <dir>/no-jdk, which holds no JDK: correct it, or unset it.
-OK main.flet (25 functions, 117 instructions)
+OK main.flet

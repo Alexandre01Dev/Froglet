@@ -1,0 +1,8 @@
+error FLET1395: `work.h` is a C file: a web page runs no C. Leave this module out of the web program, with 'when platform' or a file for each platform.
+  --> <dir>/main.flet:1:1
+  |
+1 | import work.{squares}
+  | ^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

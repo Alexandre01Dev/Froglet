@@ -1,0 +1,13 @@
+build --lib --for java "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+build --lib --target jvm --java-release 8 "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out/club.jar --quiet
+$ javac -Xlint:all,-options --release 8 -cp out/java/club.jar -d classes Main.java Native.java && javac -d same SameApi.java
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; java_run out/java/club.jar Main -Xcheck:jni 2>&1 | tee native.txt; java_run out/club.jar Main > pure.txt 2>&1; diff native.txt pure.txt && echo "-- the jar of Java's classes prints the same"
+$ java -cp same SameApi out/java/club.jar out/club.jar
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; java_run out/java/club.jar Native -Xcheck:jni
+build --lib --for java odds.flet -o out --quiet
+build --lib --target jvm --java-release 8 odds.flet -o out/odds.jar --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; javac --release 8 -Xlint:-options -cp out/java/odds.jar -d classes Strange.java && java_run out/java/odds.jar Strange 2>&1 | tee native.txt; java_run out/odds.jar Strange > pure.txt 2>&1; diff native.txt pure.txt && echo "-- the jar of Java's classes prints the same"
+$ java -cp same SameApi out/java/odds.jar out/odds.jar
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; javac --release 8 -Xlint:-options -cp out/java/club.jar:out/odds.jar -d classes Both.java && java_run out/odds.jar:out/java/club.jar Both
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; mkdir other && cd other && jar xf ../out/java/club.jar && rm -r club/native && jar cfM ../other.jar . && cd .. && java_run other.jar Main 2>&1 | grep -v '^	at' | sed -E 's/(macos|linux|windows)-(arm64|x86_64)/<this machine>/g'
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; rm -r other && jar xf out/java/club.jar club/native && jar uf other.jar club/native && java_run other.jar Main 2>&1 | tail -1

@@ -1,7 +1,7 @@
 // The Froglet module that stands for a file of another language: ordinary source, which the compiler checks as any other and
 // the language server reads as any other. Each of its functions is an `extern "foreign"` whose name after `as` is a function
 // of the shim. `places` says where each name of it is written in the foreign file.
-import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignPlace, foreignLanguageNamed, ForeignLanguage, parameterText};
+import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignPlace, foreignLanguageNamed, ForeignLanguage, isPlainName, parameterText};
 import Host.FileSystem.{getFileName};
 import Diagnostics.FixTable.{splitOn};
 
@@ -102,6 +102,21 @@ class ForeignTextWriter {
         this.put(" as \"${function.glue}\"\n");
     }
 
+    /// Leaves out what a file that is being typed names in another way than Froglet can.
+    fun keepNamed() {
+        this.module.constants = this.module.constants.filter(fun(each: ForeignConstant): Bool => isPlainName(each.name));
+        this.module.functions = this.module.functions.filter(fun(each: ForeignFunction): Bool => isPlainName(each.name));
+        this.module.records = this.module.records.filter(fun(each: ForeignRecord): Bool => isPlainName(each.name) && each.fields.all(fun(field: ForeignField): Bool => isPlainName(field.name)));
+        this.module.enums = this.module.enums.filter(fun(each: ForeignEnum): Bool => isPlainName(each.name) && each.variants.all(fun(variant: ForeignVariant): Bool => isPlainName(variant.name)));
+        this.module.classes = this.module.classes.filter(fun(each: ForeignClass): Bool => isPlainName(each.name));
+        for (each in this.module.classes) {
+            each.methods = each.methods.filter(fun(method: ForeignFunction): Bool => isPlainName(method.name));
+            each.statics = each.statics.filter(fun(method: ForeignFunction): Bool => isPlainName(method.name));
+            each.readers = each.readers.filter(fun(method: ForeignFunction): Bool => isPlainName(method.name));
+            each.writers = each.writers.filter(fun(method: ForeignFunction): Bool => isPlainName(method.name));
+        }
+    }
+
     /// A function with type parameters: the shim's takes and gives Any in their place.
     fun putGeneric(function: ForeignFunction) {
         String hidden = "foreign_${function.glue}";
@@ -122,10 +137,11 @@ class ForeignTextWriter {
     }
 
     fun writeText(): ForeignText {
+        this.keepNamed();
         ForeignLanguage? language = foreignLanguageNamed(this.module.language);
         this.put("// What ${getFileName(this.module.path)}, a ${if (language == null) "" else language.shown} file, offers to Froglet. Written by frog.\n");
         for (other in this.module.imports) {
-            this.put("import ${other.language} \"${other.name.replace("\\", "/")}\" as ${other.alias};\n");
+            this.put("${other.line()}\n");
         }
         for (constant in this.module.constants) {
             this.put("\n");
@@ -190,7 +206,7 @@ class ForeignTextWriter {
             return;
         }
         String hidden = "foreign${held.name}";
-        // A class made from another has its dispose(), unless letting go of it takes more.
+        // One that extends another has its base's dispose(), unless it has more to do.
         Bool disposes = !held.isStatic && (held.base == "" || held.disposal != "");
         if (disposes) {
             this.put("\nextern \"${foreignLibrary}\" fun ${hidden}Dispose(held: ${held.name}) as \"${if (held.disposal == "") "flet_foreign_dispose" else held.disposal}\"\n");
@@ -202,7 +218,7 @@ class ForeignTextWriter {
                 String name = "${hidden}${number}";
                 number += 1;
                 names[function.glue] = name;
-                Bool instance = function.glue != "" && !held.makers.contains(function) && !held.statics.contains(function);
+                Bool instance = function.glue != "" && (held.fills || !held.makers.contains(function)) && !held.statics.contains(function);
                 this.putExtern(function, name, false, if (instance) held.name else "");
             }
         }
@@ -238,11 +254,13 @@ class ForeignTextWriter {
             }
             this.put("(");
             this.putParameters(maker.parameters);
-            String made = "${names[maker.glue]}(${givenNames(maker)})";
-            this.put(") {\n        ${if (held.base == "") "this.held = ${made}" else "super.foreign(${made})"};\n    }\n");
+            String given = givenNames(maker);
+            String made = "${names[maker.glue]}(${given})";
+            this.put(") {\n        ${if (held.fills) "${names[maker.glue]}(this${if (given == "") "" else ", " + given})" else if (held.base == "") "this.held = ${made}" else "super.foreign(${made})"};\n    }\n");
         }
         if (held.makers.length == 0 && !held.isStatic) {
-            this.put("\n    init() {\n        throw Error(\"FLET3107\", \"'${held.name}' has no constructor that a program may call: a function gives one.\");\n    }\n");
+            this.put(if (held.startsEmpty) "\n    init() {\n    }\n" else
+                "\n    init() {\n        throw Error(\"FLET3107\", \"'${held.name}' has no constructor that a program may call: a function gives one.\");\n    }\n");
         }
         for (method in held.methods) {
             this.putMember(method, names[method.glue], false);
@@ -257,7 +275,8 @@ class ForeignTextWriter {
             this.putMember(writer, names[writer.glue], false);
         }
         if (disposes) {
-            this.put("\n    /// ${if (held.disposal == "") "Lets it go now" else "Closes it and lets it go now"}. Without this call it goes when its last use does.\n");
+            Bool closes = held.disposal != "";
+            this.put("\n    /// ${if (held.disposeDoc != "") held.disposeDoc else "${if (closes) "Closes it and lets it go" else "Lets it go now"}. Without this call it goes when its last use does${if (closes) ", and is not closed" else ""}."}\n");
             this.put("    ${if (held.base == "") "" else "override "}fun dispose() {\n        ${hidden}Dispose(this);\n    }\n");
         }
         this.put("}\n");

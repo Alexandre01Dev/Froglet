@@ -1,0 +1,64 @@
+error FLET1391: `fetch` (tools.py:5) cannot be used from Froglet: it is async: write a function that runs it, with asyncio.run.
+  --> <dir>/main.flet:1:1
+  |
+1 | import tools.{known, fetch, Wrong, _own, absent}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1391: `Wrong` (tools.py:1) cannot be used from Froglet: it is an exception: an Error whose code is "Wrong" when it is raised.
+  --> <dir>/main.flet:1:1
+  |
+1 | import tools.{known, fetch, Wrong, _own, absent}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1391: `_own` (tools.py:9) cannot be used from Froglet: its name starts with `_`: it is the file's own.
+  --> <dir>/main.flet:1:1
+  |
+1 | import tools.{known, fetch, Wrong, _own, absent}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1306: Module 'tools' does not export 'absent'.
+  --> <dir>/main.flet:1:1
+  |
+1 | import tools.{known, fetch, Wrong, _own, absent}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1302: Python has no module 'no.such_module' for this program: it is not in the standard library of <its python>, nor in <its packages>. `frog add python <package>` installs a package for this project, and FROG_PYTHON names another Python.
+  --> <dir>/main.flet:2:15
+  |
+2 | import python "no.such_module" as missing
+  |               ^^^^^^^^^^^^^^^^
+
+error FLET1875: 'Table' is not a type a Python module gives or takes: Int, Float, Bool, String, Any, PyObject, a List, a Set or a Map of them, each possibly `?`; Void and Result<T, Error> as a result.
+  --> <dir>/python/statistics.fleti:5:1
+  |
+5 | native fun median(values: Table): Float;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1875: 'values' is not a parameter: 'name: Type'.
+  --> <dir>/python/statistics.fleti:6:1
+  |
+6 | native fun mode(values);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1875: 'mean' is declared twice.
+  --> <dir>/python/statistics.fleti:7:1
+  |
+7 | native fun mean(values: List<Int>): Int;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1875: A line of python/statistics.fleti is 'module statistics;', a '///' comment, 'native fun f(a: T): R;' or 'native let name: T;'.
+  --> <dir>/python/statistics.fleti:8:1
+  |
+8 | what is this
+  | ^^^^^^^^^^^^
+
+error: Compilation failed: 9 error(s)
+help: Froglet's rules in one page: frog brief
+error FLET1395: `tools.py` is Python: a web page runs no Python. Leave this module out of the web program, with 'when platform' or a file for each platform.
+  --> <dir>/page.flet:1:1
+  |
+1 | import tools.{known}
+  | ^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

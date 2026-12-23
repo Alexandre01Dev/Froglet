@@ -1,0 +1,60 @@
+// Written by `frog build --lib --for swift` from @SOURCE@: change that file and build again.
+import @CMODULE@
+
+/// A function given to the library, which calls it until it lets go of it.
+private final class FletGiven {
+    let function: (inout FletReader, inout FletWriter) throws -> Any?
+    /// What it answered last: the library reads the objects in it after the function returned.
+    var answer: Any?
+
+    init(_ function: @escaping (inout FletReader, inout FletWriter) throws -> Any?) { self.function = function }
+}
+
+/// What a function given to the library threw, and how the library was told.
+private final class FletRaised {
+    let error: any Swift.Error
+    let said: @ERROR@
+
+    init(_ error: any Swift.Error) {
+        self.error = error
+        let own = error as? @ERROR@
+        // The library's texts of an error end at a zero.
+        said = @ERROR@(code: own?.code ?? "\(Swift.type(of: error))", message: Swift.String((own?.message ?? "\(error)").prefix { $0 != "\0" }))
+    }
+}
+
+extension Flet {
+    /// `function` as the library takes one. Only a call may be given it: the library lets go of it, even when the call fails.
+    static func given(_ function: @escaping (inout FletReader, inout FletWriter) throws -> Any?) -> swift_@NAME@_function {
+        .init(call: fletCall, context: Swift.Unmanaged.passRetained(FletGiven(function)).toOpaque(), release: { Swift.Unmanaged<FletGiven>.fromOpaque($0!).release() })
+    }
+
+    /// The error of a call. A function given to the library that failed comes out as itself.
+    static func raised(_ own: Swift.UnsafeMutablePointer<swift_@NAME@_thread>, _ said: @ERROR@) -> any Swift.Error {
+        guard let last = own.pointee.raised else { return said }
+        own.pointee.raised = nil
+        let raised = Swift.Unmanaged<FletRaised>.fromOpaque(last).takeRetainedValue()
+        return raised.said == said ? raised.error : said
+    }
+}
+
+private let fletCall: @convention(c) (Swift.UnsafeMutableRawPointer?, Swift.UnsafePointer<Swift.CChar>?, Swift.Int, Swift.UnsafeMutablePointer<swift_@NAME@_text>?) -> Swift.Int32 = { context, arguments, length, result in
+    let given = Swift.Unmanaged<FletGiven>.fromOpaque(context!).takeUnretainedValue()
+    var reader = FletReader(bytes: Swift.UnsafeRawBufferPointer(start: arguments, count: length))
+    var writer = FletWriter()
+    var status: Swift.Int32 = 0
+    do {
+        given.answer = try given.function(&reader, &writer)
+    } catch {
+        let raised = FletRaised(error)
+        let own = swift_@NAME@_own()!
+        if let last = own.pointee.raised { own.pointee.drop(last) }
+        own.pointee.raised = Swift.Unmanaged.passRetained(raised).toOpaque()
+        own.pointee.drop = { Swift.Unmanaged<FletRaised>.fromOpaque($0!).release() }
+        writer = FletWriter()
+        writer.text(raised.said.code)
+        writer.text(raised.said.message)
+        status = 1
+    }
+    return @SET@(result, writer.bytes, writer.bytes.count) != 0 ? 1 : status
+}

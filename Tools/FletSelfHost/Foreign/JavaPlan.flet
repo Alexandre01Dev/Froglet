@@ -641,11 +641,7 @@ class JavaPlanner {
         }
         ForeignUnit owner = this.ownerOf(name) as ForeignUnit;
         String alias = "java${this.earlier.indexOf(owner)}";
-        var isImported = false;
-        for (other in this.module.imports) {
-            isImported = isImported || other.alias == alias;
-        }
-        if (!isImported) {
+        if (this.module.imports.all(fun(each: ForeignImport): Bool => each.alias != alias)) {
             this.module.imports.add(ForeignImport(foreignJava, owner.asked, alias));
         }
         this.names[name] = "${alias}.${owner.declares[name]}";
@@ -1124,7 +1120,7 @@ class JavaPlanner {
             }
         }
         Bool inInterface = found.owner.form == JavaForm.Interface;
-        made.jvm = "${if (isMaker) "special" else if (method.isStatic) "static" else if (inInterface) "interface" else "virtual"} ${found.through} ${method.name} ${method.descriptor}";
+        made.jvm = "${if (isMaker) "special" else if (method.isStatic) (if (inInterface) "istatic" else "static") else if (inInterface) "interface" else "virtual"} ${found.through} ${method.name} ${method.descriptor}";
         JavaOffer offer = JavaOffer(made, method.name, how, found.through, method.name, method.descriptor, takes.join(""), answer.code, shown);
         offer.key = found.key;
         for (code in takes) {
@@ -1520,6 +1516,7 @@ class JavaPlanner {
         JavaLine line = this.lineOf(made.name);
         Bool isInterface = this.forms[made.name] == "interface";
         ForeignClass held = ForeignClass(name, made.writtenName(), made.place);
+        held.startsEmpty = false;
         held.jvm = made.name;
         held.doc = made.doc;
         held.base = if (line.base == "") "" else this.nameOf(line.base);

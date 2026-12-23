@@ -62,6 +62,30 @@ end
 check(link_of('@lsp.type.styleName') == '@lsp.type.class', 'styleName shows as a class')
 check(link_of('@lsp.type.designToken') == '@lsp.type.variable', 'designToken shows as a variable')
 
+-- The files of other languages that a program can name are followed under the client's root, and no others.
+do
+  local folder = vim.fs.normalize(vim.fn.tempname())
+  vim.fn.mkdir(folder .. '/native', 'p')
+  -- Neovim names a buffer by its real path, which a Mac's temporary folder is not.
+  folder = vim.fs.normalize((vim.uv or vim.loop).fs_realpath(folder))
+  vim.fn.writefile({ 'int one(void);' }, folder .. '/native/one.h')
+  vim.fn.writefile({ 'int two(void);' }, folder .. '/two.txt')
+  local attached = {}
+  local attach, is_attached = vim.lsp.buf_attach_client, vim.lsp.buf_is_attached
+  vim.lsp.buf_attach_client = function(bufnr, id)
+    attached[vim.fn.fnamemodify(vim.api.nvim_buf_get_name(bufnr), ':t')] = id
+    return true
+  end
+  vim.lsp.buf_is_attached = function() return false end
+  require('froglet.languages').follow({ id = 77, root_dir = folder, is_stopped = function() return false end })
+  vim.cmd('edit ' .. folder .. '/native/one.h')
+  check(vim.bo.filetype ~= 'froglet', 'one.h keeps its own filetype')
+  vim.cmd('edit ' .. folder .. '/two.txt')
+  check(attached['one.h'] == 77, 'an open one.h under the root is sent to the server')
+  check(attached['two.txt'] == nil, 'two.txt is not')
+  vim.lsp.buf_attach_client, vim.lsp.buf_is_attached = attach, is_attached
+end
+
 -- A package the plugin does not know, as froglet-lsp reports it.
 local toy = read_json(root .. '/Editors/VSCode/test/fixtures/languages/.froglet/languages/toy/language.json')
 local languages = require('froglet.languages')

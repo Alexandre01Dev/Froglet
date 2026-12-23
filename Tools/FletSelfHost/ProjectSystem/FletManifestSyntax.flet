@@ -57,10 +57,10 @@ export class FletManifestEntry {
     }
 }
 
-enum FletManifestValueKind { String, Number, Boolean, Name, List }
+export enum FletManifestValueKind { String, Number, Boolean, Name, List }
 
 /// A literal of the project block.
-class FletManifestValue {
+export class FletManifestValue {
     var kind: FletManifestValueKind;
     var text: String;
     var span: TextSpan;
@@ -79,18 +79,23 @@ class FletManifestValue {
 
 /// One entry of the project block or of a nested block: `key = value` (property), `key [labels] { entries }` (block), or
 /// `key argument, argument` (statement).
-class FletManifestEntrySyntax {
+export class FletManifestEntrySyntax {
     var key: FletManifestValue;
     var shape: String;
     var arguments: List<FletManifestValue> = [];
     var value: FletManifestValue? = null;
     var entries: List<FletManifestEntrySyntax> = [];
     var span: TextSpan;
+    /// A block: where its braces are; an empty `close` when it is not closed.
+    var open: TextSpan;
+    var close: TextSpan;
 
     init(key: FletManifestValue, shape: String, span: TextSpan) {
         this.key = key;
         this.shape = shape;
         this.span = span;
+        this.open = TextSpan(0, 0);
+        this.close = TextSpan(0, 0);
     }
 
     fun isProperty(): Bool { return this.shape == "property"; }
@@ -99,15 +104,18 @@ class FletManifestEntrySyntax {
 }
 
 /// A parsed `project … { … }` or `pack … { … }` block.
-class FletManifestDocument {
+export class FletManifestDocument {
     var keyword: TextSpan;
     var isPack: Bool;
     var name: FletManifestValue? = null;
     var entries: List<FletManifestEntrySyntax> = [];
+    /// Where its last brace is; empty when it is not closed.
+    var close: TextSpan;
 
     init(keyword: TextSpan, isPack: Bool) {
         this.keyword = keyword;
         this.isPack = isPack;
+        this.close = TextSpan(0, 0);
     }
 }
 
@@ -169,6 +177,11 @@ export class FletManifestSyntax {
             }
         }
         return index;
+    }
+
+    /// The project block `source` as it is written, for what edits it (Cli/ManifestEdit.flet); its errors go to `diagnostics`.
+    static fun parse(source: SourceText, diagnostics: DiagnosticBag): FletManifestDocument? {
+        return FletManifestParser(source, diagnostics).parseDocument();
     }
 
     /// The entries of the project block `source`, in order; its errors go to `diagnostics`.
@@ -306,6 +319,7 @@ class FletManifestParser {
         }
         TextSpan open = this.next().span();
         Bool closed = this.parseEntries(1, open, document.entries);
+        document.close = if (closed) this.tokens[this.position - 1].span() else document.close;
         this.skipNewLines();
         if (closed && !this.at(SyntaxKind.EndOfFileToken)) {
             this.report(this.current().span(), "Only comments may follow the project's closing '}'.");
@@ -444,7 +458,9 @@ class FletManifestParser {
         }
         FletManifestEntrySyntax block = FletManifestEntrySyntax(key, "block", key.span);
         block.arguments = labels;
-        this.parseEntries(depth + 1, open, block.entries);
+        Bool closed = this.parseEntries(depth + 1, open, block.entries);
+        block.open = open;
+        block.close = if (closed) this.tokens[this.position - 1].span() else block.close;
         Int end = if (this.position > 0) this.tokens[this.position - 1].span().end() else open.end();
         block.span = TextSpan.fromBounds(key.span.start, max(end, open.end()));
         return block;
@@ -706,7 +722,13 @@ class FletManifestLowering {
             return;
         }
         if (key == "keywords") {
-            this.requireStringList(entry, "keywords = [\"weather\", \"game\"]");
+            List<FletManifestWord> words = [this.keyWord(entry)];
+            for (word in this.requireStringList(entry, "keywords = [\"weather\", \"game\"]")) {
+                words.add(word.toWord());
+            }
+            if (words.length > 1) {
+                this.add(words, (entry.value as FletManifestValue).span);
+            }
             return;
         }
         if (key == "include") {
@@ -983,8 +1005,8 @@ class FletManifestLowering {
         var valid = true;
         for (option in child.entries) {
             String key = option.key.text;
-            if (!option.isProperty() || (key != "version" && key != "registry" && key != "path")) {
-                this.report(option.key.span, "A dependency block takes version = …, registry = …, path = …: '${key}' is none of them.");
+            if (!option.isProperty() || (key != "version" && key != "registry" && key != "path" && key != "features")) {
+                this.report(option.key.span, "A dependency block takes version = …, registry = …, path = …, features = …: '${key}' is none of them.");
                 valid = false;
                 continue;
             }
@@ -1022,6 +1044,12 @@ class FletManifestLowering {
         }
         FletManifestWord? range = this.requireString(version, "a version range");
         if (range == null) {
+            return;
+        }
+        FletManifestValue? features = options.get("features");
+        if (features != null) {
+            // Of a crate or a Python package: `"rust:serde" { version = "1", features = [derive] }`.
+            this.add(this.withSpread([dependency, name, range, FletManifestWord("features", child.key.span, false)], features), version.span);
             return;
         }
         if (registry == null) {

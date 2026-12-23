@@ -2,12 +2,280 @@
 
 Two directions:
 
+- **Python from Froglet**: a `.py` file beside a program is a module, and so is any module of the Python installed on the
+  machine. Nothing to declare, no line in `project.pad`. The first part of this page.
 - **Froglet from Python** (`frog build --python`): a Froglet library becomes a typed Python package, installed with
-  pip from a wheel, run by FletVm embedded in the Python process, reloaded while it runs.
-- **Python from Froglet** (`import python "numpy"`): a Froglet program calls Python modules through CPython embedded
-  in it, only in files that say so and only when the project turns it on.
+  pip from a wheel. The second part.
 
-`Examples/FrogletPython` runs both, with the commands in its README.
+## Python from Froglet
+
+### A file of your project
+
+`tools.py`, beside `main.flet`:
+
+```python
+def greet(name: str, times: int = 1) -> str:
+    """Says hello, several times when asked."""
+    return ", ".join(["hello " + name] * times)
+
+
+def mean(values: list[float]) -> float:
+    return sum(values) / len(values)
+```
+
+`main.flet`:
+
+```froglet
+import tools.{greet, mean}
+
+print(greet("Ada"));              // hello Ada
+print(greet("Ada", times: 3));    // hello Ada, hello Ada, hello Ada
+print(mean([1.0, 2.0, 6.0]));     // 3
+```
+
+`frog run main.flet` runs it. frog reads the annotations, the defaults and the docstrings of the file; it never runs the
+file to know what is in it. `frog check` refuses `greet(3)` before anything runs. The example is in `Examples/Interop/python`.
+
+A folder with an `__init__.py` is a package, as in Python: `import app.models.{User}` reads `app/models.py`, and
+`import app.{x}` its `__init__.py`. A file may import the project's other files, with the types they declare: when `app` says
+`from .models import User`, the `User` of `app` and that of `app.models` are one type.
+
+### A module of Python, or a package you installed
+
+```froglet
+import python "statistics" as stats
+import python "json" as pyjson
+
+print(stats.mean([1, 2, 6]));                                             // 3
+print(pyjson.dumps({"name": "Ada", "list": [1, true]}, sort_keys: true)); // {"list": [1, true], "name": "Ada"}
+```
+
+frog looks for the module where Python would, packages installed from the folder where they are written included (`pip install -e`),
+and for a Python in this order:
+
+1. what `FROG_PYTHON` names: a `python`, a virtual environment's folder or an installation's. When it is set, no other is taken;
+2. the project's virtual environment: `.venv` or `venv`, beside the program, or above it up to the folder of `project.pad`;
+3. the environment that `VIRTUAL_ENV` names;
+4. the newest one installed by Homebrew, python.org, uv or pyenv, or in `/usr` and `/usr/local`.
+
+Python 3.9 or later, with its library (`libpython`). It was run with 3.12, 3.14 and 3.15 on a Mac. On Linux, the library is
+sometimes a package of its own (`libpython3.13` on Debian). It does not run on Windows yet.
+
+### What crosses
+
+| Python | Froglet | |
+|---|---|---|
+| `int`, `float`, `bool`, `str` | `Int`, `Float`, `Bool`, `String` | an `int` of more than 64 bits is an Error, `FLET2003` |
+| `bytes` | `List<UInt8>` | |
+| `T \| None`, `Optional[T]` | `T?` | |
+| `list[T]`, `Sequence[T]`, `Iterable[T]` | `List<T>` | an iterator or a generator is read to its end: an endless one never returns |
+| `set[T]`, `dict[K, V]` | `Set<T>`, `Map<K, V>` | |
+| `tuple[A, B]` a function gives | a record named after it: `MinMaxResult` for `min_max` | its fields are `first`, `second`... |
+| `tuple[T, ...]`, `tuple` elsewhere | `List<T>` | |
+| a dataclass, a `NamedTuple`, a `TypedDict` | a record | a dataclass with methods is a class |
+| an `Enum` | an enum with the same names | |
+| a class | a class that holds the object | see below; one of an installed package that has operators, `[]` or `for` is an `Any` |
+| `Callable[[A], R]` | `fun(A): R` | |
+| `Literal["r", "w"]` | the type of its values | |
+| `int \| float` | `Float` | |
+| `Any`, a class frog does not know, no annotation | `Any` | a parameter takes `Any?`, null included |
+
+Values are copied. What a function says it gives is checked when it comes back: one that says `-> int` and returns `"three"`
+is an Error, `FLET2005: 'lies' says it gives 'int', and gave 'str'`.
+
+- **Defaults and names** keep their meaning. A default that is not a plain value (`size=len(x)`) shows as `null`, which stands for
+  it: Python computes it. Parameters that must be given come first, so a keyword-only one is best given by its name.
+- `*args` is a List and `**kwargs` a Map: `total([1, 2, 3], named: {"a": 4})`.
+- A name in capitals with a plain value (`SIDES = 4`) is a constant. Any other variable of a module is read as it is now: `math.pi`,
+  `sys.platform` under the module's alias, or by a call when it is imported by its name: `import tools.{made}`, then `made()`.
+- Overloads that take different things in one place, as numpy's `arange(stop)` and `arange(start, stop)`, show `arg1`, `arg2`... for what
+  is given by its place, then every name: `np.arange(6)`, `np.arange(1, 6)`, `np.arange(1, 6, step: 2)`.
+- A type may come from a `.pyi` beside the file, or in the package: it is read instead of the `.py`.
+
+### Classes
+
+```python
+class Stack:
+    """A pile of numbers."""
+
+    def __init__(self, first: int = 0):
+        self.items: list[int] = [first]
+
+    def push(self, item: int) -> int:
+        self.items.append(item)
+        return len(self.items)
+
+    @property
+    def top(self) -> int:
+        return self.items[-1]
+```
+
+```froglet
+Stack stack = Stack(first: 5);
+stack.push(7);
+print("${stack.top()} ${stack.items()}");    // 7 [5, 7]
+```
+
+An attribute, or a property, is read by the function of its name and changed by `set_<name>`: `stack.set_items([1])`. The
+attributes are those `__init__` gives to `self`, and those the class's body annotates. A static method, a class method and a
+constant of the class are called on the class. The fields of a dataclass, or of a pydantic model, are the parameters that make
+one: `User(name: "Ada", age: 36)`. A name that every class of Froglet has already gets a `_`: `equals_`, `toString_`,
+`dispose_`. As everywhere in Froglet, a file imports the classes whose methods it uses:
+`import tools.{make, Stack}`. A class has the members of all its bases, and extends the first one, so a `Square` goes where a
+`Shape` is asked for.
+`print` shows Python's `str`, and `==` is Python's `==`. What Froglet's classes do not have (`stack + other`, `stack[0]`, a method of a
+base that frog does not know, as `dict`) is asked of the same object held by an `Any`: `Any open = stack;`.
+
+### Without annotations
+
+A parameter without an annotation takes any value, and a result without one is an `Any`: a number, a text, a List, a Map or a
+Set when Python gave one, else the object itself. In a file that imports Python, a method, an attribute, an index, a call and
+a `for` on an `Any` reach the object by name when the program runs, with named arguments too:
+
+```python
+import datetime
+
+
+def day(year, month, day):
+    return datetime.date(year, month, day)
+```
+
+```froglet
+import loose.{day}
+
+Any date = day(2026, 12, 22);
+print("${date.year} ${date.isoformat()} ${date.replace(year: 2027)}");   // 2026 2026-12-22 2027-12-22
+```
+
+Operators (`+ - * / %`, the comparisons) and slices are Python's too, as soon as one side is such an object. Nothing of it is
+checked before the program runs: a wrong name is Python's own `AttributeError` then. A `str` that Python gave is a Froglet String,
+with a String's methods.
+
+That is how the objects of most packages are used, those of numpy for one. `frog add python numpy` puts it in the project's
+environment and pins it ([packages of other languages](foreign-packages.md)):
+
+```froglet
+import python "numpy" as np
+
+Any a = np.array([1, 2, 3]);
+print("${a.sum()} ${a.shape} ${a * 2} ${a[0:2]}");     // 6 [3] [2 4 6] [1 2]
+Any m = np.arange(6).reshape(2, 3);
+print("${m[1]} ${np.zeros([2, 2], dtype: "int8")[0]}");  // [3 4 5] [0 0]
+```
+
+pandas' tables, Pillow's pictures and lxml's trees are used in the same way.
+
+A module written in C has no annotations: what its library says of its functions is read, and they take and give an `Any`. frog
+knows the types of those of `math`, `os`, `time`, `zlib` and a few others.
+A name that no text of an installed module says is reached with `pyCall`, `pyAttr` and `pyModule`, which every one of them has. They give
+a `PyObject`, whose methods `froglet.python` brings:
+
+```froglet
+import python "os" as os
+include froglet.python;
+
+print(os.pyCall("getpid").toInt() > 0);    // true
+```
+
+### Functions
+
+```python
+from typing import Callable
+
+
+def apply(f: Callable[[int], int], times: int) -> list[int]:
+    return [f(k) for k in range(times)]
+```
+
+```froglet
+print(apply(fun(k: Int): Int => k * k, 4));    // [0, 1, 4, 9]
+```
+
+Python may keep the function: it lives as long as Python holds it. It must be called on the thread that gave it: from another one,
+Python gets a `RuntimeError`.
+
+### Errors
+
+An exception is an `Error`: its code is the name of its class, its message Python's text.
+
+```froglet
+try {
+    mean(List<Float>());
+} catch (error: Error) {
+    print("${error.code}: ${error.message}");    // ZeroDivisionError: division by zero
+}
+```
+
+When nothing catches it, the program says where Python raised it, under the message: `at mean (/project/tools.py:8)`.
+
+An Error thrown by a function of the program goes through Python as an exception, and comes out as itself, of its own class and
+with its fields. Python code can catch it, with `except Exception` or by name: `from froglet import FrogletError`, whose
+`code` and `message` are the Error's.
+
+### Printing
+
+What Python prints and what Froglet prints come out in the order of the calls, on a terminal, in a file and in a pipe.
+
+### Memory and threads
+
+- An object of Python is let go when the last use of its Froglet instance is gone, at that moment; `dispose()`, or `using`, does it
+  sooner. Using it afterwards is `FLET3107`.
+- Python starts at the first call that needs it. It ends with the program: its `atexit` functions run, its files are closed, its
+  threads that are not daemons are waited for.
+- Python runs one thread at a time. Any worker of the program may call it; one that waits in Python (`time.sleep`, a read) lets the
+  others in, and a program that waits in Froglet does not hold it.
+- Ctrl-C and the other signals are the program's: Python does not take them, and Ctrl-C ends the program at once, without a
+  `KeyboardInterrupt`. Python code that writes to a connection the other side has closed gets its `BrokenPipeError`, as it expects.
+- A call that does nothing takes about 0.13 µs, one that adds two numbers 0.23 µs, one that takes and gives a short text 0.4 µs
+  (processor time, Apple M2).
+
+### What a built program holds
+
+`frog build --native main.flet` puts the project's own `.py` files in the program, those that `tools.py` imports too: it runs when its
+folder has moved, and a traceback still names the real files, their lines and what is written there. Packages that are installed
+stay where they are, and so does Python: the program uses the one its build found, and looks for another, in the order above, when
+that one is gone. Without any it fails with `FLET3110`, which says where it looked. A file that Python opens by itself, or a module it
+imports under a name computed at run time, is not in the program.
+
+### Types for a module that has none
+
+`python/<module>.fleti`, in the project, gives types to a module. They win over what is read in it:
+
+```froglet
+module math;
+
+/// The square root of x; ValueError for a negative x.
+native fun sqrt(x: Float): Float;
+
+/// The square root of x, or the ValueError as an Err.
+/// @python sqrt
+native fun checkedSqrt(x: Float): Result<Float, Error>;
+
+/// pi, read as an attribute: math.pi().
+native let pi: Float;
+```
+
+The types are `Int`, `Float`, `Bool`, `String`, `Any`, `PyObject`, a `List`, a `Set` or a `Map` of them, each possibly `?`; `Void` and
+`Result<T, Error>` as a result. `/// @python name` calls a Python function under another Froglet name. A line frog does not
+understand is `FLET1875`, on that line. `Examples/FrogletPython` uses three such files.
+
+### Older programs
+
+The lines `interop python`, in `project.pad` and at the top of a file, are still accepted, and no longer needed.
+
+`include froglet.python;` gives `PyObject`, any object of Python, with methods that do what an expression of Python does with it (`attr`,
+`call`, `callMethod`, `item`, `at`, `items`, `toInt`, `toFloat`, `toBool`, `toStr`, their `...OrNull` and `...List` forms, `isNone`, `truthy`,
+`value`), and `pyImport`, `pyBuiltin`, `pyEval`, `pyExec`, `pyInt`, `pyFloat`, `pyBool`, `pyStr`, `pyList`, `pyDict`, `pyNone`. `pyCall`, `pyAttr` and
+`pyModule` give a `PyObject`.
+
+### Limits
+
+- An `async def` is left out: write a function that runs it, with `asyncio.run`. So are a name that starts with `_`, an exception
+  class (raise it: its name is the Error's code) and a `Protocol`. The error of the line that uses one says why.
+- A Froglet class cannot extend a Python one.
+- An object made on one worker cannot be sent to another.
+- A web page runs no Python (`FLET1395`), and a bytecode file cannot carry it.
+- Opening a folder in an editor, or `frog check`, starts no Python and loads no library: only a program that runs does.
 
 ## Froglet from Python
 
@@ -97,103 +365,5 @@ fails keeps the old code (`reload` raises; `watch` writes it to stderr).
 `Tools/FrogPython/scripts/test.sh` builds the native library, both wheels and the sample (the Java sample's library),
 installs them in a fresh virtual environment with `uv` (offline) and compares `sample/main.py`'s output with
 `sample/expected.txt`. The generator's own tests are `Tests/Froglet.Tests/PythonExportTests.cs`.
-`Tools/FrogPython/scripts/test-import.sh` runs `Examples/FrogletPython` on the VM and natively against its
-`expected.txt`; the compiler's side is `Tests/Froglet.Tests/PythonImportTests.cs`.
-
-## Python from Froglet
-
-```text
-project.pad          project app { ... interop python }      the project embeds CPython (off without the line)
-main.flet            interop python                           this file may use Python (its first line)
-                     import python "math"                     typed by python/math.fleti when it exists
-                     import python "statistics" as stats
-                     include froglet.python                   PyObject, pyInt, pyList, pyEval... (to name them)
-```
-
-```froglet
-interop python
-
-import python "math"
-import python "json" as pyjson
-include froglet.python
-
-print(math.sqrt(2.0))                       // 1.4142135623730951
-try {
-    math.sqrt(-1.0)
-} catch (error) {
-    print("${error.code}: ${error.message}")  // ValueError: expected a nonnegative input, got -1.0
-}
-PyObject text = pyjson.pyCall("dumps", [pyList([pyInt(1), pyNone()])])
-print(text.toStr())                         // [1, null]
-```
-
-```bash
-frog run main.flet          # from the project's folder: project.pad says 'interop python'
-FROGLET_PYTHON=.venv/Scripts/python.exe frog run main.flet   # the packages of that environment (numpy...)
-```
-
-### Where Python is allowed
-
-- **project.pad**: `interop python` embeds CPython in the project's programs. Without it, an `import python` is
-  `FLET1872`, so a project that never asked for Python never loads it.
-- **the file**: `interop python` heads every file that imports from Python or includes `froglet.python`
-  (`FLET1871` otherwise; `FLET1873` when the line is not at the top). Code shared between targets keeps Python out of
-  its common files: an `expect` declaration in common code, its `actual` in a file headed `interop python`.
-- `import python "m"` names a Python module by its dotted name (`FLET1874` for anything else) and binds it under its
-  last segment, or the name after `as`. `FLET1870` is a language Froglet does not import from.
-
-### Types: `python/<module>.fleti`
-
-A module is typed by the project's `python/<module>.fleti`, in the format of Froglet's other interface files:
-
-```froglet
-module math;
-
-/// The square root of x; ValueError for a negative x.
-native fun sqrt(x: Float): Float;
-
-/// The square root of x, or the ValueError as an Err.
-/// @python sqrt
-native fun checkedSqrt(x: Float): Result<Float, Error>;
-
-/// pi, read as an attribute: math.pi().
-native let pi: Float;
-```
-
-| Froglet | Python | |
-|---|---|---|
-| `Int`, `Float`, `Bool`, `String` | `int`, `float`, `bool`, `str` | a result of another type is a `TypeError`; an `int` past 64 bits an `OverflowError` |
-| `T?` | `None` is `null` | |
-| `List<Int>` ... `List<String>` | a `list`; any iterable as a result | |
-| `PyObject` | any object | `PyObject?`: `None` is `null` |
-| `Void` | the result is dropped | |
-| `Result<T, Error>` | an exception is the `Err` | otherwise it is thrown |
-
-`frog python stubs <module>` writes `python/<module>.fleti` for you: from the module's `.pyi` stub when it ships one,
-else from the signatures Python reads (`PyObject` where it finds no type; arguments with a default are left out, Python
-fills them). Edit it after: `Float` reads better than `PyObject`.
-
-```powershell
-frog python stubs statistics        # python/statistics.fleti; --force writes over it, -o elsewhere
-```
-
-`/// @python name` calls a Python function under another Froglet name. A line the reader does not understand is
-`FLET1875`, on that line. Without a `.fleti` the module has its dynamic API only, which a typed one has too:
-`pyModule()` (the module object), `pyAttr(name)` and `pyCall(name, arguments)`.
-
-### Values, errors, the GIL
-
-- `froglet.python` is the bridge, Froglet source over CPython's stable C ABI (`python3.dll`, `libpython3.x.so`):
-  `PyObject` (`attr`, `call`, `callMethod`, `item`, `at`, `items`, `str`, `repr`, `toInt`, `toFloat`, `toBool`,
-  `toStr`, the `...OrNull` and `...List` variants, `isNone`, `truthy`), and `pyImport`, `pyBuiltin`, `pyEval`,
-  `pyExec`, `pyInt`, `pyFloat`, `pyBool`, `pyStr`, `pyList`, `pyDict`, `pyNone`.
-- A `PyObject` holds one reference: `dispose()` (or `using`) gives it back; the generated functions dispose of
-  every value they convert.
-- A Python exception is a thrown `Error`: its code is the exception's class (`ValueError`, `json.decoder.JSONDecodeError`
-  outside the builtins), its message `str(exception)`.
-- Every operation takes the GIL (`PyGILState_Ensure`) and gives it back, so any Froglet thread may call Python;
-  Python code runs one thread at a time, as in Python. The interpreter starts on first use, or is the one already
-  running when the Froglet program is itself called from Python.
-- frog finds the interpreter (`FROGLET_PYTHON`, else `py -3` on Windows, `python3` elsewhere), loads its library
-  and gives its `sys.path` to the embedded interpreter (`FROGLET_PYTHON_PATH`), so a virtual environment's packages
-  import. The bridge's `extern "python3"` needs no `native` line: `interop python` authorizes it, for the bridge only.
+The tests of the first part of this page are the folders `python*` of `Tools/FrogCliSelfHost/tests/foreign/`, which
+`Tools/FrogCliSelfHost/tests/Foreign.sh` runs; one of them runs `Examples/FrogletPython` against its `expected.txt`.

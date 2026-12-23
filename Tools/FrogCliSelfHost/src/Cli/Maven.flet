@@ -1,94 +1,98 @@
-// The Java libraries of a project, `dependency maven:group:artifact 1.2.3`: `frog install` puts their jars in frog's cache and
-// writes each one's SHA-256 in frog.lock. Downloading them, and reading what each one needs, is done by a Java program
-// (Maven in Tools/FletLlvm/runtime/fletllvm-jvm.java), since a project that uses Java has a JDK, whose network code knows the
-// machine's proxies and certificates. Nothing is downloaded by any other command.
-import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency};
-import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletLockedJar, mavenJar};
+// The Java libraries of a project, `"java:com.google.code.gson:gson" = "2.11.0"` (`maven:` is read as `java:`): a Java program of frog's
+// (Maven in Tools/FletLlvm/runtime/fletllvm-jvm.java) has coursier find what each library needs, downloads the jars and gives their
+// SHA-256, since a project that uses Java has a JDK, whose network code knows the machine's proxies and certificates. The jars are kept
+// in a folder laid out as a Maven repository, ~/.frog/maven. coursier itself comes from Maven Central the first time, held to the hash
+// that is written in frog; FROG_COURSIER names a copy of it.
+import Cli.PackageJob.{PackageJob, runApart, toolFailed};
+import Cli.Registries.{registryAddress, isOfThisMachine};
 import Cli.ForeignJava.{JavaTools};
-import Cli.ForeignStep.{quotedPath};
 import Cli.ForeignTools.{javaHome, noJdk, mavenFolder};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, runBuildBatch, toolchainCacheDir};
+import Foreign.ForeignPackages.{missingJar};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignNameRefusal, isForeignVersion};
+import Foreign.ForeignModel.{foreignJava};
 import Diagnostics.FixTable.{splitOn};
-import Host.Files.{readAllText, FileText, createFolder};
-import Host.FileSystem.{combine, fileExists};
-include std.env as env;
+import Host.Files.{readAllText, FileText, createFolder, writeAllText, environmentVariable};
+import Host.FileSystem.{combine, getFullPath};
 
-/// What an install of the Java libraries gave: the pins to write, or why not.
-export class MavenOutcome {
-    var jars: List<FletLockedJar> = [];
-    var error: String? = null;
+/// The repository that jars come from; "" when nothing may be downloaded.
+fun mavenRepository(isOffline: Bool): String {
+    String central = "https://repo1.maven.org/maven2";
+    String address = registryAddress("FROG_MAVEN_URL", central);
+    return if (isOffline) "" else if (address.startsWith("https://") || address.startsWith("file://") || isOfThisMachine(address)) address else central;
 }
 
-/// Whether `lock` pins what `manifest` asks for, and the cache holds it.
-fun mavenIsCurrent(manifest: FletProjectManifest, lock: FletDependencyLock?): Bool {
-    List<FletProjectDependency> asked = manifest.package.maven;
-    if (lock == null) {
-        return asked.length == 0;
+/// Finds what the libraries asked for need, when versions may be chosen, and downloads the jars.
+export fun installJava(job: PackageJob) {
+    if (job.asked.length == 0) {
+        return;
     }
-    var current = lock.jars.length == asked.length;
-    for (one in asked) {
-        FletLockedJar? pinned = lock.jar(one.name);
-        current = current && pinned != null && pinned.version == one.range && fileExists(mavenJar(mavenFolder(), one.name, one.range));
+    if (!job.mayChoose && missingJar(mavenFolder(), job.pinned) == null) {
+        job.found = job.pinned;
+        return;
     }
-    return current;
-}
-
-/// Fetches what `manifest` asks for and the cache does not hold, and gives the pins of all of it. A jar that `before` pinned
-/// with another content is refused.
-export fun installMaven(manifest: FletProjectManifest, before: FletDependencyLock?): MavenOutcome {
-    MavenOutcome outcome = MavenOutcome();
-    List<FletProjectDependency> asked = manifest.package.maven;
-    if (asked.length == 0) {
-        return outcome;
-    }
-    if (mavenIsCurrent(manifest, before)) {
-        outcome.jars = if (before == null) outcome.jars else before.jars;
-        return outcome;
-    }
+    String shown = job.asked[0].key();
     String home = javaHome();
     if (home == "") {
-        outcome.error = "'maven:${asked[0].name}' is a Java library: installing it takes a JDK, and ${noJdk()}";
-        return outcome;
+        job.refuse("${shown} is a Java library: installing it takes a JDK, and ${noJdk()}");
+        return;
     }
     ToolchainPaths paths = resolveToolchain(null, null);
     if (paths.llvmRtDir == "") {
-        outcome.error = paths.error ?? "The Froglet runtime is missing from this install.";
-        return outcome;
+        job.refuse(paths.error ?? "The Froglet runtime is missing from this install.");
+        return;
     }
     String cache = toolchainCacheDir();
     createFolder(cache);
     createFolder(mavenFolder());
     List<String> wanted = [];
-    for (one in asked) {
-        wanted.add(quotedPath("${one.name}:${one.range}"));
+    if (job.mayChoose) {
+        for (dependency in job.asked) {
+            wanted.add("${dependency.name}:${dependency.range}");
+        }
+    } else {
+        for (package in job.pinned) {
+            wanted.add("${package.name}:${package.version}:${package.hash.replace("sha256:", "")}");
+            if (missingJar(mavenFolder(), [package]) != null) {
+                job.placed.add(package.key());
+            }
+        }
     }
     JavaTools tools = JavaTools(home, paths.llvmRtDir, cache);
-    String answer = combine(cache, "maven.answer");
-    // A mirror, or a repository of the company's.
-    String repository = env.get("FROG_MAVEN_REPOSITORY") ?? "https://repo1.maven.org/maven2";
-    String command = "${tools.prepare()} && ${tools.command("Maven")} ${quotedPath(mavenFolder())} ${quotedPath(repository)} ${quotedPath(answer)} ${wanted.join(" ")}";
-    if (runBuildBatch(paths, [command], cache) != 0) {
-        // What stopped it is printed already.
-        outcome.error = "";
-        return outcome;
+    String answer = combine(job.folder, "answer.txt");
+    writeAllText(answer, "");
+    String resolver = environmentVariable("FROG_COURSIER") ?? "";
+    // What names a library goes to java as arguments, and never through a shell's line.
+    List<String> words = tools.words("Maven", "--sun-misc-unsafe-memory-access=allow");
+    for (word in [mavenFolder(), mavenRepository(job.isOffline), answer, if (resolver == "") "" else getFullPath(resolver), if (job.mayChoose) "choose" else "place"]) {
+        words.add(word);
+    }
+    for (word in wanted) {
+        words.add(word);
+    }
+    if (runBuildBatch(paths, [tools.prepare()], cache) != 0 || runApart(job.folder, tools.java(), words) != 0) {
+        job.refuse(toolFailed("coursier", shown), if (job.isOffline) "Without --offline, frog install downloads what is missing." else null);
+        return;
+    }
+    if (!job.mayChoose) {
+        job.found = job.pinned;
+        return;
     }
     FileText? lines = readAllText(answer);
     for (line in splitOn(if (lines == null) "" else lines.text, "\n")) {
         List<String> words = splitOn(line.trim(), " ");
-        if (words.length != 3) {
+        if (words.length < 3) {
             continue;
         }
-        FletLockedJar jar = FletLockedJar(words[0], words[1], words[2]);
-        FletLockedJar? pinned = if (before == null) null else before.jar(jar.name);
-        if (pinned != null && pinned.version == jar.version && pinned.hash != jar.hash) {
-            outcome.error = "maven:${jar.name} ${jar.version} is not the file ${FletDependencyLock.fileName} pins: its SHA-256 is ${jar.hash}, and ${pinned.hash} was " +
-                "expected. A published version never changes: delete ${mavenJar(mavenFolder(), jar.name, jar.version)} and install again, and if it stays so, do not use it.";
-            return outcome;
+        if (foreignNameRefusal(foreignJava, words[0]) != null || !isForeignVersion(words[1]) || words[2].length != 64) {
+            job.refuse("the repository gives a library that frog cannot pin: '${words[0]} ${words[1]}'.");
+            return;
         }
-        outcome.jars.add(jar);
+        FletLockedForeign package = FletLockedForeign(foreignJava, words[0], words[1]);
+        package.hash = "sha256:${words[2]}";
+        for (need in words[3:]) {
+            package.needs.add(need.replace("@", " "));
+        }
+        job.found.add(package);
     }
-    if (outcome.jars.length != asked.length) {
-        outcome.error = "The Java libraries were not all installed.";
-    }
-    return outcome;
 }

@@ -145,9 +145,52 @@ function M.apply(result, client)
   return extras
 end
 
+--- Has a client follow the open files of other languages that a program can name (physics.h, words.rs, page.html), under
+--- its root: the server then reads what the buffer holds, saved or not. They keep their filetype and their own servers;
+--- `frog lsp` answers nothing about them.
+--- @param client vim.lsp.Client
+function M.follow(client)
+  local root = client.root_dir or (client.config or {}).root_dir
+  if not root or #(registry.named_files or {}) == 0 then
+    return
+  end
+  root = vim.fs.normalize(root)
+
+  local function attach(bufnr)
+    local path = vim.fs.normalize(vim.api.nvim_buf_get_name(bufnr))
+    if vim.bo[bufnr].buftype == "" and path:sub(1, #root + 1) == root .. "/" and not vim.lsp.buf_is_attached(bufnr, client.id) then
+      vim.lsp.buf_attach_client(bufnr, client.id)
+    end
+  end
+
+  local patterns = vim.tbl_map(function(extension)
+    return "*." .. extension
+  end, registry.named_files)
+  vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
+    group = vim.api.nvim_create_augroup("FrogletNamedFiles_" .. client.id, { clear = true }),
+    pattern = patterns,
+    callback = function(event)
+      if call(client, "is_stopped") then
+        -- Removes this autocommand.
+        return true
+      end
+      attach(event.buf)
+    end,
+  })
+  for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+    local extension = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(bufnr), ":e")
+    if vim.api.nvim_buf_is_loaded(bufnr) and vim.tbl_contains(registry.named_files, extension) then
+      attach(bufnr)
+    end
+  end
+end
+
 --- Asks a started client for its languages and applies the answer (on_init of the LSP configurations).
 --- @param client vim.lsp.Client
 function M.adopt(client)
+  vim.schedule(function()
+    M.follow(client)
+  end)
   local experimental = ((client.server_capabilities or {}).experimental or {})
   if not experimental.frogletLanguages then
     return

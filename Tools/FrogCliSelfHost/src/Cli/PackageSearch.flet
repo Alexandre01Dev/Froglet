@@ -1,0 +1,372 @@
+// `frog search [<language>] <words>`: the packages of other languages, from each one's own registry, with the version `frog add` would
+// take, how much each is used where the registry says it, and a line of what it is. Only the words go out (Fetch.flet), and what comes back is
+// shown, never trusted: a name that its registry could not have given is not shown.
+//
+// PyPI lets no program search it: the package of that very name and of its usual variants are looked up. C has no registry: the names are
+// those of Homebrew, or of Debian's packages, which say what a library is called there.
+import Cli.CliArgs.{CliArguments};
+import Cli.Fetch.{Answer, fetchAll, urlWord, shownText};
+import Cli.Registries.{registryAddress, isOfThisMachine};
+import Cli.Json.{JsonValue, parseJsonMember};
+import ProjectSystem.FletForeignPackages.{foreignNameRefusal, foreignLanguageIn, isForeignVersion, plainForeignName, packageLanguages};
+import ProjectSystem.FletVersions.{splitBlanks};
+import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp};
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{readAllText, FileText, environmentVariable};
+import Host.FileSystem.{combine, fileExists, isDirectory};
+include std.cli as cli;
+include std.process as process;
+include std.platform as platform;
+
+class FoundPackage {
+    var name: String;
+    var version: String;
+    /// How much it is used, or what else tells it from another: "1.6 billion downloads", "44 versions".
+    var uses: String = "";
+    var summary: String = "";
+
+    init(name: String, version: String) {
+        this.name = name;
+        this.version = version;
+    }
+}
+
+/// The search of one language: the addresses it asks, and what they answered.
+class LanguageSearch {
+    var language: String;
+    /// The registry, as it is named to a person.
+    var place: String = "";
+    var urls: List<String> = [];
+    var found: List<FoundPackage> = [];
+    var problem: String = "";
+    /// What to know about this search.
+    var note: String = "";
+    var most: Int;
+
+    init(language: String, words: List<String>, most: Int) {
+        this.language = language;
+        this.most = most;
+        String query = urlWord(words.join(" "));
+        if (language == foreignRust) {
+            this.place = "crates.io";
+            this.urls = ["${searchAddress("FROG_CRATES_URL", "https://crates.io")}/api/v1/crates?per_page=${most}&q=${query}"];
+        } else if (language == foreignPython) {
+            this.place = "PyPI";
+            String base = searchAddress("FROG_PYPI_URL", "https://pypi.org");
+            for (name in pythonNames(words)) {
+                this.urls.add("${base}/pypi/${urlWord(name)}/json");
+            }
+            this.note = "PyPI lets no program search it: these are the packages of that name and of its usual variants. https://pypi.org/search/?q=${query} finds the others.";
+        } else if (language == foreignJava) {
+            this.place = "Maven Central";
+            // `group:artifact`, as a dependency is written.
+            List<String> parts = splitOn(words.join(" "), ":");
+            String asked = if (parts.length == 2) urlWord("g:${parts[0]} AND a:${parts[1]}") else query;
+            this.urls = ["${searchAddress("FROG_MAVEN_SEARCH", "https://search.maven.org")}/solrsearch/select?rows=${most}&wt=json&q=${asked}"];
+        } else if (language == foreignCSharp) {
+            this.place = "NuGet";
+            this.urls = ["${searchAddress("FROG_NUGET_SEARCH", "https://azuresearch-usnc.nuget.org")}/query?take=${most}&prerelease=false&semVerLevel=2.0.0&q=${query}"];
+        } else {
+            this.findLibraries(words);
+        }
+    }
+
+    // ── C ──
+
+    fun findLibraries(words: List<String>) {
+        String prefix = homebrewFolder();
+        if (platform.name() == "linux" && prefix == "") {
+            this.place = "apt";
+            this.findDebian(words);
+            return;
+        }
+        this.place = "Homebrew";
+        String base = searchAddress("FROG_BREW_URL", "https://formulae.brew.sh");
+        for (name in homebrewNames(words, this.most)) {
+            this.urls.add("${base}/api/formula/${urlWord(name)}.json");
+        }
+    }
+
+    /// The -dev packages of Debian and its like whose name has the words: they bring the headers.
+    fun findDebian(words: List<String>) {
+        try {
+            List<String> arguments = ["search", "--names-only"];
+            for (word in words) {
+                arguments.add(word);
+            }
+            for (line in splitOn(process.output("apt-cache", arguments), "\n")) {
+                Int dash = line.indexOf(" - ");
+                if (dash > 0 && line.substring(0, dash).endsWith("-dev") && this.found.length < this.most) {
+                    FoundPackage library = FoundPackage(line.substring(0, dash), "");
+                    library.summary = line.substring(dash + 3);
+                    this.keep(library);
+                }
+            }
+        } catch (error: Error) {
+            this.problem = "apt-cache, which knows the libraries of this system, did not answer";
+        }
+    }
+
+    // ── What was answered ──
+
+    fun keep(package: FoundPackage) {
+        for (known in this.found) {
+            if (plainForeignName(this.language, known.name) == plainForeignName(this.language, package.name)) {
+                return;
+            }
+        }
+        if (foreignNameRefusal(this.language, package.name) == null && (package.version == "" || isForeignVersion(package.version)) && this.found.length < this.most) {
+            this.found.add(package);
+        }
+    }
+
+    fun read(answers: List<Answer>) {
+        for (answer in answers) {
+            if (answer.problem != "") {
+                // One name of several that no package has.
+                if (answer.status != 404) {
+                    this.problem = answer.problem;
+                }
+                continue;
+            }
+            if (this.language == foreignRust) {
+                this.readList(answer, "crates", fun(one: JsonValue) { this.keep(crateOf(one)); });
+            } else if (this.language == foreignCSharp) {
+                this.readList(answer, "data", fun(one: JsonValue) { this.keep(nugetOf(one)); });
+            } else if (this.language == foreignJava) {
+                JsonValue? documents = parseJsonMember(answer.text, "response")?.get("docs");
+                for (one in if (documents == null) List<JsonValue>() else documents.items) {
+                    this.keep(mavenOf(one));
+                }
+            } else if (this.language == foreignPython) {
+                JsonValue? info = parseJsonMember(answer.text, "info");
+                if (info != null) {
+                    FoundPackage package = FoundPackage(textOf(info, "name"), textOf(info, "version"));
+                    package.summary = textOf(info, "summary");
+                    this.keep(package);
+                }
+            } else {
+                String name = parseJsonMember(answer.text, "name")?.text ?? "";
+                JsonValue? versions = parseJsonMember(answer.text, "versions");
+                FoundPackage library = FoundPackage(name, if (versions == null) "" else textOf(versions, "stable"));
+                library.summary = parseJsonMember(answer.text, "desc")?.text ?? "";
+                library.uses = if (name != "" && isDirectory(combine(combine(homebrewFolder(), "opt"), name))) "installed" else "";
+                this.keep(library);
+            }
+        }
+    }
+
+    fun readList(answer: Answer, key: String, take: fun(JsonValue): Void) {
+        JsonValue? list = parseJsonMember(answer.text, key);
+        if (list == null) {
+            this.problem = "its answer is not the one frog knows";
+            return;
+        }
+        for (one in list.items) {
+            take(one);
+        }
+    }
+
+    // ── What is shown ──
+
+    fun show() {
+        ForeignLanguage? known = foreignLanguageNamed(this.language);
+        print("${if (known == null) this.language else known.shown}, from ${this.place}");
+        if (this.found.length == 0) {
+            print("  ${if (this.problem != "") "${this.place} was asked: ${this.problem}." else "nothing of that name."}");
+        }
+        var names = 0;
+        var versions = 0;
+        var uses = 0;
+        for (package in this.found) {
+            names = longer(names, package.name);
+            versions = longer(versions, package.version);
+            uses = longer(uses, package.uses);
+        }
+        for (package in this.found) {
+            var line = "${package.name.padEnd(names)}  ${package.version.padEnd(versions)}  ";
+            line = if (uses == 0) line else "${line}${package.uses.padEnd(uses)}  ";
+            line += shownText(package.summary, if (line.length > 90) 40 else 130 - line.length);
+            print("  ${line.trim()}");
+        }
+        if (this.note != "") {
+            print("  ${this.note}");
+        }
+    }
+}
+
+fun searchAddress(variable: String, usual: String): String {
+    String address = registryAddress(variable, usual);
+    return if (address.startsWith("https://") || isOfThisMachine(address)) address else usual;
+}
+
+fun textOf(value: JsonValue, key: String): String {
+    JsonValue? found = value.get(key);
+    return if (found == null || found.kind != 3) "" else found.text;
+}
+
+fun crateOf(one: JsonValue): FoundPackage {
+    String stable = textOf(one, "max_stable_version");
+    FoundPackage package = FoundPackage(textOf(one, "name"), if (stable == "") textOf(one, "max_version") else stable);
+    package.uses = downloadsOf(one.get("downloads"));
+    package.summary = textOf(one, "description");
+    return package;
+}
+
+fun nugetOf(one: JsonValue): FoundPackage {
+    FoundPackage package = FoundPackage(textOf(one, "id"), textOf(one, "version"));
+    package.uses = downloadsOf(one.get("totalDownloads"));
+    package.summary = textOf(one, "description");
+    return package;
+}
+
+fun mavenOf(one: JsonValue): FoundPackage {
+    FoundPackage package = FoundPackage("${textOf(one, "g")}:${textOf(one, "a")}", textOf(one, "latestVersion"));
+    String count = one.get("versionCount")?.text ?? "";
+    package.uses = if (count == "" || count.length > 6) "" else "${count} version${if (count == "1") "" else "s"}";
+    return package;
+}
+
+/// "1.6 billion downloads", "54 million downloads", "12,345 downloads"; "" for what is no number.
+fun downloadsOf(count: JsonValue?): String {
+    String digits = if (count == null || count.kind != 2) "" else count.text;
+    if (digits == "" || digits.length > 15 || digits.contains(".") || digits.contains("e") || digits.contains("-")) {
+        return "";
+    }
+    var shown = digits;
+    if (digits.length > 6) {
+        Int unit = if (digits.length > 9) 9 else 6;
+        String whole = digits.substring(0, digits.length - unit);
+        String part = digits.substring(digits.length - unit, 1);
+        shown = "${whole}${if (whole.length == 1 && part != "0") "." + part else ""} ${if (unit == 9) "billion" else "million"}";
+    } else if (digits.length > 3) {
+        shown = "${digits.substring(0, digits.length - 3)},${digits.substring(digits.length - 3)}";
+    }
+    return "${shown} download${if (digits == "1") "" else "s"}";
+}
+
+fun longer(width: Int, text: String): Int {
+    return if (text.length > width) (if (text.length > 48) 48 else text.length) else width;
+}
+
+/// The names that a Python package about `words` most often has.
+fun pythonNames(words: List<String>): List<String> {
+    String joined = words.join("-");
+    List<String> names = [];
+    for (name in [joined, "py${joined}", "python-${joined}", "${joined}-python"]) {
+        if (foreignNameRefusal(foreignPython, name) == null) {
+            names.add(name);
+        }
+    }
+    return names;
+}
+
+/// Where Homebrew is, or "".
+export fun homebrewFolder(): String {
+    for (folder in ["/opt/homebrew", "/usr/local/Homebrew", "/home/linuxbrew/.linuxbrew"]) {
+        if (isDirectory(folder)) {
+            return if (folder.endsWith("/Homebrew")) "/usr/local" else folder;
+        }
+    }
+    return "";
+}
+
+/// The names of formulae that have all of `words`, the nearest first: from the list that brew keeps on this machine, else the words
+/// themselves as one name.
+export fun homebrewNames(words: List<String>, most: Int): List<String> {
+    String joined = words.join("-").toLower();
+    List<String> names = [];
+    if (foreignNameRefusal(foreignC, joined) == null) {
+        names.add(joined);
+    }
+    String home = environmentVariable("HOME") ?? "";
+    String cache = environmentVariable("HOMEBREW_CACHE") ?? combine(home, if (platform.name() == "macos") "Library/Caches/Homebrew" else ".cache/Homebrew");
+    String list = combine(cache, "api/formula_names.txt");
+    FileText? all = if (fileExists(list)) readAllText(list) else null;
+    List<String> starts = [];
+    List<String> others = [];
+    var isListed = false;
+    for (line in if (all == null) List<String>() else splitOn(all.text, "\n")) {
+        String name = line.trim();
+        var has = name != "";
+        for (word in words) {
+            has = has && name.contains(word.toLower());
+        }
+        if (!has) {
+            continue;
+        }
+        if (name == joined) {
+            isListed = true;
+        } else if (name.startsWith(words[0].toLower())) {
+            starts.add(name);
+        } else {
+            others.add(name);
+        }
+    }
+    if (all != null && !isListed && names.length > 0) {
+        names.removeAt(0);
+    }
+    for (more in [starts, others]) {
+        for (name in more) {
+            if (names.length < most) {
+                names.add(name);
+            }
+        }
+    }
+    return names;
+}
+
+/// `frog search [<language>] <words>`.
+export fun runSearch(args: CliArguments): Int {
+    List<String> words = [];
+    for (given in args.positionals) {
+        for (word in splitBlanks(given)) {
+            words.add(word);
+        }
+    }
+    ForeignLanguage? named = if (words.length == 0) null else foreignLanguageNamed(words[0]);
+    List<String> languages = [];
+    if (named != null) {
+        languages.add(named.name);
+        words = words[1:];
+    } else {
+        for (language in packageLanguages()) {
+            languages.add(language);
+        }
+        languages.add(foreignC);
+    }
+    if (words.length == 0) {
+        cli.eprint("usage: frog search [${packageLanguages().join("|")}|c] <words>   (without a language: a few of each)");
+        return 2;
+    }
+    List<LanguageSearch> searches = [];
+    List<String> urls = [];
+    for (language in languages) {
+        LanguageSearch search = LanguageSearch(language, words, if (languages.length == 1) 10 else 3);
+        searches.add(search);
+        for (url in search.urls) {
+            urls.add(url);
+        }
+    }
+    List<Answer> answers = fetchAll(urls);
+    var from = 0;
+    var failed = 0;
+    var example = "";
+    for (k in 0..searches.length) {
+        LanguageSearch search = searches[k];
+        search.read(answers[from:from + search.urls.length]);
+        from += search.urls.length;
+        if (k > 0) {
+            print("");
+        }
+        search.show();
+        failed += if (search.found.length == 0 && search.problem != "") 1 else 0;
+        if (example == "" && search.found.length > 0) {
+            example = "frog add ${search.language} ${search.found[0].name}";
+        }
+    }
+    if (example != "") {
+        print("\nTo add one to a project: ${example}");
+    }
+    return if (failed == searches.length) 1 else 0;
+}

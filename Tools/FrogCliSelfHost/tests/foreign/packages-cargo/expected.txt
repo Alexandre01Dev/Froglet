@@ -1,0 +1,62 @@
+$ frog run main.flet
+error FLET1733: text's Cargo.toml asks for tiny-words, which is not on this machine: `frog install` pins and downloads what it needs.
+exit 1
+$ frog install
+Installed
+  + rust:small-numbers 0.3.1
+  + rust:tiny-words 1.2.0
+  2 packages
+{
+  "formatVersion": 1,
+  "requires": {},
+  "packages": {},
+  "foreign": {
+    "requires": {},
+    "packages": {
+      "rust:small-numbers 0.3.1": {
+        "hash": "sha256:<hash>"
+      },
+      "rust:tiny-words 1.2.0": {
+        "hash": "sha256:<hash>",
+        "needs": [
+          "small-numbers 0.3.1"
+        ]
+      }
+    }
+  }
+}
+$ frog list
+app 0.1.0
+asked for by a Cargo.toml of the project:
+└── rust:tiny-words 1.2.0
+    └── small-numbers 0.3.1
+1 direct dependency, 1 indirect
+$ frog run main.flet
+HELLO!
+== its Cargo.toml asks for more than frog.lock pins
+$ frog run main.flet
+error FLET1733: text's Cargo.toml asks for built, which is not on this machine: `frog install` pins and downloads what it needs.
+exit 1
+$ frog install
+Installed
+  + rust:built 1.0.0
+  3 packages
+  built has a build script, which runs with your rights when a program is built.
+$ frog run main.flet
+HELLO!
+== another machine
+$ frog run main.flet
+error FLET1733: text's Cargo.toml asks for built, which is not on this machine: `frog install` pins and downloads what it needs.
+exit 1
+$ frog install
+Installed
+  rust:built 1.0.0, as frog.lock pins it
+  rust:small-numbers 0.3.1, as frog.lock pins it
+  rust:tiny-words 1.2.0, as frog.lock pins it
+  3 packages
+$ frog run main.flet
+HELLO!
+== a Cargo.toml that cargo refuses
+$ frog run main.flet
+error FLET1393: cargo refuses text's Cargo.toml: what it says is above.
+exit 1

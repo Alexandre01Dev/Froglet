@@ -1,0 +1,3 @@
+$ bash pack.sh
+$ NUGET_PACKAGES="$dir/packages" "$frog" run main.flet
+$ NUGET_PACKAGES="$dir/packages" "$frog" run absent.flet

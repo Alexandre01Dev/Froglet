@@ -1,0 +1,265 @@
+// A header declares thousands of names, of which a program uses ten, and one class of the JDK leads to a hundred others with
+// thousands of methods. A server that checks a program at every edit compiles, of the modules of foreign files, what the program
+// names and what that needs, the members of a class one by one: the rest was written by frog, and no error of the program is in it.
+import Compilation.SourceModuleGraph.{SourceModule, SourceModuleGraph, ResolvedModuleImport};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignPiece};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, ConstructorDeclarationSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// With fewer declarations than this in all, the modules are compiled whole: it takes a few milliseconds, and an error about a
+/// name that does not exist lists the ones near it.
+const longModule = 400;
+
+/// Leaves in the modules of foreign files only what the program names, when they are long.
+export fun keepUsedForeign(graph: SourceModuleGraph): Void {
+    var declarations = 0;
+    for (module in graph.modules) {
+        declarations += if (module.foreign == null) 0 else module.syntaxTree.root.statements.length;
+    }
+    if (declarations < longModule) {
+        return;
+    }
+    ForeignUse used = ForeignUse();
+    for (module in graph.modules) {
+        ForeignUnit? unit = module.foreign;
+        if (unit != null) {
+            used.add(unit, module.syntaxTree);
+        }
+    }
+    for (module in modulesReaching(graph)) {
+        used.want(wordsOf(module.syntaxTree.text, TextSpan(0, module.syntaxTree.text.length())));
+    }
+    used.follow();
+    for (module in graph.modules) {
+        ForeignUnit? unit = module.foreign;
+        if (unit != null) {
+            module.syntaxTree = used.partOf(unit, module.syntaxTree);
+        }
+    }
+    for (user in graph.modules) {
+        List<ResolvedModuleImport> imports = [];
+        for (imported in user.imports) {
+            ForeignUnit? unit = imported.sourceModule?.foreign;
+            if (unit == null || used.keepsName(unit, imported.sourceSymbolName ?? "")) {
+                imports.add(imported);
+            }
+        }
+        user.imports = imports;
+    }
+}
+
+/// The modules of the program that import a foreign file, themselves or through others: what they write may be a member of what
+/// another one gave them.
+fun modulesReaching(graph: SourceModuleGraph): List<SourceModule> {
+    Set<Int> reaching = Set<Int>();
+    var before = -1;
+    while (reaching.length != before) {
+        before = reaching.length;
+        for (module in graph.modules) {
+            for (imported in module.imports) {
+                SourceModule? source = imported.sourceModule;
+                if (source != null && (source.foreign != null || reaching.contains(source.sourceIndex))) {
+                    reaching.add(module.sourceIndex);
+                }
+            }
+        }
+    }
+    List<SourceModule> found = [];
+    for (module in graph.modules) {
+        if (module.foreign == null && reaching.contains(module.sourceIndex)) {
+            found.add(module);
+        }
+    }
+    return found;
+}
+
+/// What a program uses of its foreign modules: a word that it writes keeps what has that name, whose own words keep others. A
+/// name is kept in every class that has it, or in none, so that a class still has what its interfaces ask for.
+class ForeignUse {
+    var units: List<ForeignUnit> = [];
+    var texts: List<SourceText> = [];
+    var kept: Set<ForeignPiece>;
+    var wanted: Set<String>;
+    var pending: List<String> = [];
+
+    init() {
+        this.kept = Set<ForeignPiece>();
+        this.wanted = Set<String>();
+    }
+
+    fun add(unit: ForeignUnit, tree: SyntaxTree) {
+        if (unit.pieces.length == 0) {
+            for (statement in tree.root.statements) {
+                ForeignPiece piece = pieceOf(statement);
+                unit.pieces.add(piece);
+                this.nameIn(unit, piece);
+                for (member in piece.members) {
+                    this.nameIn(unit, member);
+                }
+            }
+        }
+        this.units.add(unit);
+        this.texts.add(tree.text);
+        for (piece in unit.pieces) {
+            if (piece.name == "") {
+                this.keep(piece, tree.text);
+            }
+        }
+    }
+
+    fun nameIn(unit: ForeignUnit, piece: ForeignPiece) {
+        List<ForeignPiece> same = unit.pieceNamed.get(piece.name) ?? List<ForeignPiece>();
+        same.add(piece);
+        unit.pieceNamed[piece.name] = same;
+    }
+
+    fun want(words: Set<String>) {
+        for (word in words) {
+            if (this.wanted.add(word)) {
+                this.pending.add(word);
+            }
+        }
+    }
+
+    fun follow() {
+        while (this.pending.length > 0) {
+            String word = this.pending.pop();
+            for (k in 0..this.units.length) {
+                for (piece in this.units[k].pieceNamed.get(word) ?? List<ForeignPiece>()) {
+                    ForeignPiece? holder = piece.holder;
+                    if (holder == null || this.kept.contains(holder)) {
+                        this.keep(piece, this.texts[k]);
+                    }
+                }
+            }
+        }
+    }
+
+    fun keep(piece: ForeignPiece, text: SourceText) {
+        if (!this.kept.add(piece)) {
+            return;
+        }
+        Set<String> words = piece.words ?? wordsOf(text, piece.span);
+        piece.words = words;
+        this.want(words);
+        for (member in piece.members) {
+            if (member.name == "" || this.wanted.contains(member.name)) {
+                this.keep(member, text);
+            }
+        }
+    }
+
+    fun keepsName(unit: ForeignUnit, name: String): Bool {
+        for (piece in unit.pieceNamed.get(name) ?? List<ForeignPiece>()) {
+            if (piece.holder == null && this.kept.contains(piece)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    fun partOf(unit: ForeignUnit, whole: SyntaxTree): SyntaxTree {
+        List<StatementSyntax> statements = [];
+        for (k in 0..whole.root.statements.length) {
+            if (this.kept.contains(unit.pieces[k])) {
+                statements.add(this.partOfStatement(whole.root.statements[k], unit.pieces[k]));
+            }
+        }
+        return SyntaxTree(whole.text, CompilationUnitSyntax(statements, whole.root.endOfFileToken), whole.diagnostics);
+    }
+
+    fun partOfStatement(statement: StatementSyntax, piece: ForeignPiece): StatementSyntax {
+        if (statement is ExportDeclarationSyntax published) {
+            StatementSyntax part = this.partOfStatement(published.declaration, piece);
+            return if (part == published.declaration) statement else ExportDeclarationSyntax(published.exportKeyword, part);
+        }
+        List<StatementSyntax> all = membersOf(statement);
+        List<StatementSyntax> members = [];
+        for (k in 0..all.length) {
+            if (this.kept.contains(piece.members[k])) {
+                members.add(all[k]);
+            }
+        }
+        if (members.length == all.length) {
+            return statement;
+        }
+        if (statement is ClassDeclarationSyntax held) {
+            return ClassDeclarationSyntax(held.abstractKeyword, held.classKeyword, held.identifier, held.extendsKeyword, held.baseType, held.interfaceColonToken, held.interfaceTypes,
+                held.interfaceCommaTokens, held.openBraceToken, members, held.closeBraceToken);
+        }
+        InterfaceDeclarationSyntax contract = statement as InterfaceDeclarationSyntax;
+        return InterfaceDeclarationSyntax(contract.interfaceKeyword, contract.identifier, contract.interfaceColonToken, contract.baseInterfaces, contract.interfaceCommaTokens,
+            contract.openBraceToken, members, contract.closeBraceToken);
+    }
+}
+
+/// The members of a class or of an interface; none for any other statement.
+fun membersOf(statement: StatementSyntax): List<StatementSyntax> {
+    if (statement is ClassDeclarationSyntax held) {
+        return held.members;
+    }
+    return if (statement is InterfaceDeclarationSyntax contract) contract.members else List<StatementSyntax>();
+}
+
+fun pieceOf(statement: StatementSyntax): ForeignPiece {
+    StatementSyntax declared = if (statement is ExportDeclarationSyntax published) published.declaration else statement;
+    TextSpan span = declared.span();
+    if (declared is ClassDeclarationSyntax held) {
+        span = TextSpan.fromBounds(span.start, held.openBraceToken.span().start);
+    } else if (declared is InterfaceDeclarationSyntax contract) {
+        span = TextSpan.fromBounds(span.start, contract.openBraceToken.span().start);
+    }
+    ForeignPiece piece = ForeignPiece(declaredName(declared), span);
+    for (member in membersOf(declared)) {
+        String name = declaredName(member);
+        // What the language calls by itself.
+        ForeignPiece made = ForeignPiece(if (["toString", "equals", "hashCode", "dispose"].contains(name)) "" else name, member.span());
+        made.holder = piece;
+        piece.members.add(made);
+    }
+    return piece;
+}
+
+/// The name a statement of a generated module declares, or a member of a class of it; "" for one that declares none, which stays.
+fun declaredName(declared: StatementSyntax): String {
+    if (declared is FunctionDeclarationSyntax function) {
+        return function.identifier.text;
+    }
+    if (declared is ClassDeclarationSyntax held) {
+        return held.identifier.text;
+    }
+    if (declared is InterfaceDeclarationSyntax contract) {
+        return contract.identifier.text;
+    }
+    if (declared is RecordDeclarationSyntax record) {
+        return record.identifier.text;
+    }
+    if (declared is EnumDeclarationSyntax enumeration) {
+        return enumeration.identifier.text;
+    }
+    if (declared is ConstructorDeclarationSyntax maker) {
+        return maker.nameToken?.text ?? "";
+    }
+    return if (declared is VariableDeclarationSyntax constant) constant.identifier.text else "";
+}
+
+/// The words written in `span`.
+fun wordsOf(source: SourceText, span: TextSpan): Set<String> {
+    Set<String> words = Set<String>();
+    List<Int> codes = source.codeUnits();
+    var start = -1;
+    for (k in span.start..span.end() + 1) {
+        Int c = if (k < span.end()) codes[k] else 32;
+        Bool inWord = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c > 127;
+        if (inWord && start < 0) {
+            start = k;
+        } else if (!inWord && start >= 0) {
+            words.add(source.getText(TextSpan(start, k - start)));
+            start = -1;
+        }
+    }
+    return words;
+}

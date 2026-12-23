@@ -13,14 +13,14 @@ my-game/
 ```
 
 ```froglet
-import physics.{step, Vec2, World}      // or: include physics;   or: include physics as p;
+import physics.{step, Vec2, World}      // or: include physics as p;   or: include "physics.h" as p;
 
 Vec2 at = step(Vec2(x: 0.0, y: 10.0), Vec2(x: 1.0, y: 0.0), 0.5);
 ```
 
 That is all: no declaration, no line in `project.pad`, no header in the file. A module name finds `physics.flet`, else
-`physics.dew`, else the file of another language with that name. This is the rule `.dew` files already follow, so there is no
-new syntax.
+`physics.dew`, else the file of another language with that name. This is the rule `.dew` files already follow, and naming the
+file by its path is what `include "counter.html" as page;` already does: there is no new syntax.
 
 What is not a file beside the program is named in its own language's words, by the form that exists for Python and Java:
 
@@ -31,8 +31,13 @@ import c "sqlite3.h" as sqlite
 import c "physics.h" as raw             // the same form settles which of two files named physics is meant
 ```
 
-A dependency is one line of `project.pad`, under the name its registry knows it by; `frog.lock` pins its version and its
-SHA-256: `dependency maven:com.google.code.gson:gson 2.11.0` (then `pypi:`, `nuget:`, `crates:`).
+A Java or a C# class is named by its whole name and becomes that class here; a Python module, a crate or a header is a module, and
+takes an alias.
+
+A package of another language is one line of `project.pad`, under the language and the name its registry gives it, `"rust:regex" = "1.13"`,
+which `frog add rust regex` writes. `frog.lock` pins every package that comes with it, each with its hash, in one form for all languages.
+The language's own tool (cargo, pip, coursier, NuGet) chooses and downloads; `frog search`, `add`, `update` and `install` are the only
+commands that reach the network. A library compiled elsewhere, by Go or Zig, needs no more than its header beside it.
 
 ## 2. What frog works out alone
 
@@ -85,7 +90,13 @@ come last in the list, with their reason.
 - Values are copied: nobody shares or frees anything.
 - An object of the other side is held by an instance of a Froglet class. It is let go when the last use of that instance is
   gone, at that moment, since Froglet counts references; `dispose()` does it sooner. Using it afterwards is `FLET3107`, never a
-  dangling pointer. A Rust object keeps Rust's rule when the program runs: changed by one call, it cannot be read inside it.
+  dangling pointer, and nothing lets it go inside a call that uses it. A Rust object keeps Rust's rule when the program runs: changed
+  by one call, it cannot be read inside it.
+- **C is the exception**: frog lets go of nothing on its own. C does not say who keeps a pointer, and common libraries keep or take the
+  ones they are given (cJSON's `AddItemToObject`, SDL's renderer and its window, libcurl's lists): a guess that is wrong frees memory in use. The
+  program says it, with `using`, `dispose()` or the library's own function; or the header does, with
+  `__attribute__((malloc(world_free, 1)))`. A leak is what C programmers expect, a crash is not.
+- A text that C returns is copied, and freed only when the header or the body of the function shows that it is the caller's.
 - A foreign failure is a Froglet `Error` whose code is its type's name (`ValueError`, `IllegalArgumentException`, `Panic`). None
   crosses C: that would end the process in .NET and Java.
 - A Froglet function given to the other side is known there by a number. One called after it was let go, or from another
@@ -93,11 +104,14 @@ come last in the list, with their reason.
 
 ## 5. The other direction
 
-`frog build --lib` already makes a C library and its header. It will also write the description of what it offers, in the
-same model as step 2, as one JSON file. A small writer per language turns it into the library that language expects: types, objects
-that let go by themselves, errors as that language raises them, documentation, and the layout its package manager reads. C, C++, C#,
-Python, Rust, Java and Kotlin first, then JavaScript and TypeScript, Go, Swift, Zig, Nim, Dart, Ruby, PHP and Lua. Any other language
-that calls C uses the header.
+`frog build --lib` makes a C library and its header, and the description of what it offers, `<name>.api.json`. A small writer per
+language (`Tools/FrogCliSelfHost/src/Cli/Bindings/`) turns that description, and nothing else, into the library that language expects: types,
+objects that let go by themselves, errors as that language raises them, documentation, and the layout its package manager reads. C++, C#,
+Python and Rust first, then JavaScript and TypeScript, Go, Swift, Java, Kotlin, Zig, Nim, Dart, Ruby, PHP and Lua. Any other language that
+calls C uses the header. A call takes three roads only: a number as it is, a text or a struct by a pointer, everything else as bytes in one simple
+form, which each writer reads in thirty lines.
+
+A file that exports nothing is a program, and `frog build --for python` packages the program itself, for `pip install`.
 
 Java works in two modes, on Java 8 and later: from a native program through JNI, and compiled to classes in a jar
 (`--target jvm`), where a call is a plain `invokestatic`.
@@ -120,20 +134,29 @@ Two ways to read C were measured. Clang's JSON tree weighs 54 times the text, ha
 it) and starts a process. Our own reader needs none of that; the risk, reading a type wrongly, is closed by the assertions:
 without them 11 planted misreadings out of 18 passed in silence.
 
+The way to name the file was compared too. Kotlin finds the `.java` files of its project and imports their classes; D's `import
+hello;` finds `hello.c`; Carbon writes `import Cpp library "circle.h";`; Bun, Go, Nim and V have the developer declare each function again, in a
+call, a comment or a pragma. The first two are the shortest because an import says what it wants, not how it is made: that is the
+form chosen here, with the file's own name as the other way.
+
 ## 7. For the author to decide
 
-1. **Consent.** Today `interop python` is needed in `project.pad` and at the top of each file. Proposed: a file *of the project*
-   needs no line, since its author put it there; `forbid` and `capabilities` still refuse it; an installed package still
-   declares `capabilities ffi`, which the project grants. The old lines stay accepted.
-2. **New words in `import <language> "..."`**: `c`, `rust`, `csharp`, beside `python` and `java`. No other syntax is proposed.
-3. **Maven.** Its rules differ between Maven 3.9, Maven 4 and coursier. Proposed: run a real resolver inside the JVM frog needs
-   anyway, once, and write the result in `frog.lock`, rather than rewrite Maven in Froglet.
-4. **ABI 3 of `--lib`.** Letting go of an object from another thread, which .NET, Java, Go and Ruby do, is a data race today. The
-   repair changes the library, not its header.
+Built as proposed here, on a branch; each can still be decided otherwise.
+
+1. **Consent.** `interop python` was needed in `project.pad` and at the top of each file. Now a file *of the project* needs no line, since
+   its author put it there; `forbid` and `capabilities` still refuse it; an installed package still declares `capabilities ffi`, which the
+   project grants. The old lines stay accepted.
+2. **New words in `import <language> "..."`**: `c`, `rust`, `csharp`, beside `python` and `java`; and `include "physics.h" as p;`, as for a page.
+   No other syntax.
+3. **C frees nothing by itself.** Safer, and as C is; the cost is a leak when a program forgets `using` or `dispose()`.
+4. **Packages.** One command for five registries, each language's own tool underneath, and coursier for Maven, whose rules differ from one
+   version to the next, rather than Maven rewritten in Froglet.
+5. **The library's runtime.** Any thread may call and let go of an object; the library does one thing at a time. The C header only gained.
 
 ## 8. Limits
 
-- C: `...`, unions and macros with parameters are left out. C++ goes through a C header, as today.
+- C: `...`, unions and macros with parameters are left out. C++ goes through a C header; the `.cpp` beside it is compiled, and its
+  exceptions are Froglet's errors.
 - Rust: generic, `async` and `unsafe` functions are left out, and so is what a macro writes. One file is a module of the shim's
   crate: `crate::` paths need a Cargo project.
 - One Python, one JVM and one .NET per process. Python runs one thread at a time.

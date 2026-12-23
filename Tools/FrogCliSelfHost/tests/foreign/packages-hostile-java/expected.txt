@@ -1,0 +1,31 @@
+== corrupt
+$ frog add java org.example:tiny-words
+error: Not installed
+  coursier did not install java:org.example:tiny-words: what it says is above.
+  project.pad and frog.lock are as they were.
+exit 1
+no project.pad, no frog.lock: 
+== error
+$ frog add java org.example:tiny-words
+error: Not installed
+  coursier did not install java:org.example:tiny-words: what it says is above.
+  project.pad and frog.lock are as they were.
+exit 1
+no project.pad, no frog.lock: 
+== locked here, then installed on another machine from a registry that gives other archives
+$ frog install
+error: Not installed
+  coursier did not install java:org.example:tiny-words: what it says is above.
+exit 1
+== and from the honest one
+$ frog install
+  downloaded <registry>/good/maven/org/example/small-numbers/0.3.1/small-numbers-0.3.1.jar
+  downloaded <registry>/good/maven/org/example/tiny-words/1.2.0/tiny-words-1.2.0.jar
+Installed
+  java:org.example:small-numbers 0.3.1, as frog.lock pins it
+  java:org.example:tiny-words 1.2.0, as frog.lock pins it
+  2 packages
+$ frog install --offline --frozen
+Already up to date
+  2 packages, all up to date
+no program of the clone was run

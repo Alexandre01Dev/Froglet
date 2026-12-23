@@ -99,9 +99,40 @@ EOF
 diff "$work/want.txt" "$work/out.txt" > "$work/kinds.diff" 2>&1 && [ "$code" = 0 ]
 check "the test… functions of the file run, in order, each with a fresh state; no other function does" $? "exit $code: $(cat "$work/kinds.diff") $err"
 
-programs=$(find "$work/home" -path '*all_test*' -name 'all_test*' -type f \( -perm -u+x -o -name '*.exe' \) | wc -l | tr -d ' ')
-[ "$programs" = 1 ]
-check "one program is built for the file's five tests" $? "$programs programs"
+frog_test "$work/kinds" --verbose all_test.flet
+links=$(grep -c '^  linked ' "$work/out.txt")
+[ "$links" = 1 ] && says "$out" "5 tests passed"
+check "one program is built for the file's five tests" $? "$links links: $out"
+
+# As the C# machine's Execute: what the top-level code left to the scheduler and to its workers ends first.
+cat > "$work/kinds/setup_test.flet" <<'EOF'
+include std.workers;
+
+var ready = false;
+async fun setup() { await sleep(20ms); ready = true; }
+setup();
+
+fun answer(outbox: WorkerChannel<Int>) { outbox.sendBlocking(42); }
+var answered = WorkerChannel<Int>(1);
+var worker = Worker.spawn(answer, answered);
+
+fun testReady() { assert(ready, "the top-level code has not finished"); }
+
+fun testWorkerOfTheTopLevel() {
+    assert(!worker.isRunning(), "the worker of the top-level code still runs");
+    assert(answered.receiveBlocking() == 42);
+    var again = Worker.spawn(answer, answered);
+    assert(answered.receiveBlocking() == 42);
+    again.joinBlocking();
+}
+EOF
+frog_test "$work/kinds" setup_test.flet
+[ "$code" = 0 ] && says "$out" "2 tests passed"
+check "a test starts once the asynchronous work and the workers of the top-level code have ended" $? "exit $code: $out $err"
+printf 'async fun late() { await sleep(1ms); throw "the setup fails"; }\nlate();\nfun testX() { }\n' > "$work/kinds/sub/late_test.flet"
+frog_test "$work/kinds" sub/late_test.flet
+[ "$code" = 1 ] && says "$out" "FAIL  sub/late_test.flet › testX" && says "$err" "the setup fails"
+check "a file whose asynchronous work fails fails its tests" $? "exit $code: $out $err"
 
 # ── failures ──
 cat > "$work/kinds/sub/fails_test.flet" <<'EOF'
@@ -200,6 +231,52 @@ frog_test "$work/kinds" sub/broken_test.flet
 [ "$code" = 1 ] && says "$out" "FAIL  sub/broken_test.flet does not compile" && says "$err" "FLET1215" && says "$err" "error: 1 test file does not compile or build"
 check "a file that does not compile is a failure, with its diagnostics" $? "exit $code: $out $err"
 
+# ── the name of a file is only a name ──
+if [ "$windows" = 0 ]; then
+    # `env` took a program whose path holds a `=` for one more variable, and ended with 0; sh ran a `$(...)` of a path.
+    mkdir -p "$work/names" "$work/home=x"
+    named=0
+    for name in 'size=2' '$(touch RAN)a' '`touch RAN`b' 'c"d' "e'f" 'g\h' ' i j ' $'k\nl' 'é…' '-m'; do
+        named=$((named + 1))
+        printf 'fun testFails() { assert(1 == 2, "one is not two"); }\n' > "$work/names/${name}_test.flet"
+    done
+    frog_test "$work" names
+    [ "$code" = 1 ] && [ "$(grep -c 'error FLET2011: one is not two' "$work/err.txt")" = "$named" ] && says "$err" "error: $named of $named tests failed" &&
+        ! grep -q '^ok' "$work/out.txt" && [ -z "$(find "$work/names" "$work/home" -name RAN)" ]
+    check "a failing test fails whatever the name of its file holds, and nothing in the name is run" $? "exit $code: $out $err"
+    USERPROFILE="$work/home=x" frog_test "$work" "names/size=2_test.flet"
+    [ "$code" = 1 ] && says "$err" "one is not two"
+    check "so does one built under a folder whose name holds a =" $? "exit $code: $out $err"
+    # The commands of a library are written by another file (LibEmitter.flet). CLibrary.sh tests what it exports.
+    mkdir -p "$work/library"
+    printf 'export fun area(width: Float, height: Float): Float { return width * height; }\n' > "$work/library/geo.flet"
+    made="$work/library/\$(touch RAN)'\`touch RAN\`"
+    (cd "$work/library" && "$frog" build --lib --shared geo.flet -o "$made" > "$work/library.log" 2>&1)
+    [ $? = 0 ] && [ -n "$(find "$made" -name 'libgeo.*')" ] && [ -z "$(find "$work/library" "$work/home" -name RAN)" ]
+    check "a C library is written into a folder of such a name" $? "$(cat "$work/library.log")"
+fi
+
+# Several frogs at once on one file: each runs the program of the text it read, to the end. The first one's slow test
+# gives the others, which read the tests in another order, the time to build theirs before it goes on.
+printf 'async fun testSlow() { await sleep(3s); }\n\nfun testTotal() { assert(1 == 2, "the total is wrong"); }\n\nfun testOther() { }\n' > "$work/kinds/race_test.flet"
+printf 'async fun testSlow() { await sleep(3s); }\n\nfun testOther() { }\n\nfun testTotal() { assert(1 == 2, "the total is wrong"); }\n' > "$work/swapped"
+for n in 1 2 3; do
+    (cd "$work/kinds" && "$frog" test race_test.flet > "$work/race$n.out" 2>&1; echo "exit $?" >> "$work/race$n.out") &
+    sleep 0.7
+    [ "$n" != 1 ] || cp "$work/swapped" "$work/kinds/race_test.flet"
+done
+wait
+raced=0
+for n in 1 2 3; do
+    grep -q '^FAIL  race_test.flet › testTotal' "$work/race$n.out" && grep -q '^ok    race_test.flet › testOther' "$work/race$n.out" &&
+        grep -q '^ok    race_test.flet › testSlow' "$work/race$n.out" && grep -q '^exit 1$' "$work/race$n.out" || raced=1
+done
+check "frog tests at once on one file, changed between them, each give the right answer" $raced "$(cat "$work"/race?.out)"
+if [ "$windows" = 0 ]; then
+    left=$(find "$work/home" -name 'run-*' | wc -l | tr -d ' ')
+    check "and leave no program behind" "$left" "$left folders"
+fi
+
 # ── discovery and the filter ──
 mkdir -p "$work/found/a/.frog" "$work/found/bin"
 [ "$windows" = 1 ] || ln -sfn .. "$work/found/a/loop"
@@ -209,6 +286,17 @@ done
 frog_test "$work" found
 [ "$code" = 0 ] && [ "$(grep -c '^ok' "$work/out.txt")" = 4 ] && says "$out" "ok    found/a/one_test.flet › testIn (T)" && says "$out" "4 tests passed"
 check "frog test <folder> finds the *_test.flet files, but in hidden folders and build output, and follows no link" $? "exit $code: $out $err"
+if [ "$windows" = 0 ]; then
+    # The folder may itself be a link, given or stood in: with a second link that leads back, the search did not end.
+    ln -sfn .. "$work/found/a/again"
+    ln -sfn found "$work/linked"
+    frog_test "$work" linked
+    [ "$code" = 0 ] && [ "$(grep -c '^ok' "$work/out.txt")" = 4 ] && says "$out" "4 tests passed"
+    check "a folder given through a link is searched the same" $? "exit $code: $out $err"
+    frog_test "$work/linked"
+    [ "$code" = 0 ] && says "$out" "4 tests passed"
+    check "so is the current one" $? "exit $code: $out $err"
+fi
 frog_test "$work" found --filter Other
 [ "$code" = 0 ] && [ "$(grep -c '^ok' "$work/out.txt")" = 2 ] && says "$out" "› testOther (T)" && says "$out" "2 tests passed"
 check "--filter keeps the tests whose name has it" $? "exit $code: $out $err"
@@ -245,6 +333,20 @@ EOF
 frog_test "$work" project
 [ "$code" = 0 ] && says "$out" "ok    project/tests/shop_test.flet › testReadsBesideTheManifest (T)" && says "$out" "2 tests passed"
 check "a project's test imports its modules by the project's name and runs in the project's folder" $? "exit $code: $out $err"
+mkdir -p "$work/limits"
+printf 'project acme.limits {\n    include std\n    capability fs "."\n}\n' > "$work/limits/project.pad"
+printf 'granted\n' > "$work/limits/data.txt"
+cat > "$work/limits/limits_test.flet" <<'EOF'
+include std.fs as fs;
+
+fun testReadsOutside() { print(fs.readText("../kinds/helper.flet")); }
+
+fun testReadsInside() { assert(fs.exists("data.txt")); }
+EOF
+frog_test "$work" limits
+[ "$code" = 1 ] && says "$out" "FAIL  limits/limits_test.flet › testReadsOutside" && says "$out" "ok    limits/limits_test.flet › testReadsInside" &&
+    says "$err" "error FLET3006: '../kinds/helper.flet' is outside the folders granted to read (" && ! says "$out$err" "testHelper"
+check "a test reaches the files its project.pad grants, and no other" $? "exit $code: $out $err"
 
 echo "$passed of $total checks pass"
 [ "$passed" = "$total" ]

@@ -1,0 +1,7 @@
+// The file by its path, under a name of the program's choice. `include "physics.h";` alone brings the names as they are.
+include "physics.h" as p;
+
+p.Vec2 at = p.Vec2(x: 0.0, y: 100.0);
+p.Vec2 speed = p.Vec2(x: 3.0, y: 0.0);
+at = p.step(at, ref speed, 1.0);
+print("${at} ${p.mean([1.0, 3.0])} ${p.GRAVITY}");

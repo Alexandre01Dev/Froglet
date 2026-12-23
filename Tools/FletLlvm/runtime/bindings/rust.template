@@ -1,0 +1,362 @@
+//! The native library of this crate, and how Rust's values reach it. Every `unsafe` of the crate is here and in the
+//! declarations at the end.
+
+// What one library does not need, another does.
+#![allow(dead_code)]
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::{CStr, c_char, c_void};
+use std::hash::Hash;
+use std::ptr;
+
+/// A failure of the library: an Error of its own code, or one of Froglet's (`FLET2002`, a division by zero).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Error {
+    code: String,
+    message: String,
+}
+
+impl Error {
+    /// Which failure it is.
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.code.is_empty() { f.write_str(&self.message) } else { write!(f, "{}: {}", self.code, self.message) }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// What the library allocated: a text, or a value as bytes.
+#[repr(C)]
+pub(crate) struct Text {
+    utf8: *mut u8,
+    length: usize,
+}
+
+impl Text {
+    pub(crate) fn empty() -> Self {
+        Text { utf8: ptr::null_mut(), length: 0 }
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8] {
+        // Safety: the library wrote both, and frees them only when this is dropped.
+        if self.utf8.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(self.utf8, self.length) } }
+    }
+
+    pub(crate) fn take(self) -> String {
+        String::from_utf8_lossy(self.bytes()).into_owned()
+    }
+
+    pub(crate) fn read<T: Value>(self) -> T {
+        T::read(&mut Reader { bytes: self.bytes() })
+    }
+}
+
+impl Drop for Text {
+    fn drop(&mut self) {
+        unsafe { @FREE@(self) }
+    }
+}
+
+/// One thread's use of the library: where its calls leave their error.
+struct Runtime(*mut c_void);
+
+impl Runtime {
+    fn start() -> Result<Self, Error> {
+        assert_eq!(unsafe { @VERSION@() }, @ABI@, "@NAME@: the crate and its native library were not built together");
+        let mut raw = ptr::null_mut();
+        let status = unsafe { @SHARED@(&mut raw) };
+        let own = Runtime(raw);
+        if status == 0 { Ok(own) } else { Err(own.error()) }
+    }
+
+    fn error(&self) -> Error {
+        // Safety: two texts of this runtime, which last until its next call.
+        let text = |at: *const c_char| unsafe { CStr::from_ptr(at) }.to_string_lossy().into_owned();
+        unsafe { Error { code: text(@CODE@(self.0)), message: text(@MESSAGE@(self.0)) } }
+    }
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        unsafe { @DESTROY@(self.0) }
+    }
+}
+
+thread_local! {
+    static OWN: Result<Runtime, Error> = Runtime::start();
+}
+
+/// Calls the library with this thread's runtime, and reads its error at once.
+pub(crate) fn call(function: impl FnOnce(*mut c_void) -> i32) -> Result<(), Error> {
+    OWN.with(|own| match own {
+        Ok(own) if function(own.0) == 0 => Ok(()),
+        Ok(own) => Err(own.error()),
+        Err(error) => Err(error.clone()),
+    })
+}
+
+/// Something the library holds for this crate. Any thread may use it and let go of it: the library sees to that.
+#[derive(Debug)]
+pub(crate) struct Object {
+    pub(crate) number: *mut c_void,
+    kind: &'static Kind,
+}
+
+/// The two functions of a class that count its owners.
+#[derive(Debug)]
+pub(crate) struct Kind {
+    pub(crate) retain: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    pub(crate) release: unsafe extern "C" fn(*mut c_void),
+}
+
+unsafe impl Send for Object {}
+unsafe impl Sync for Object {}
+
+impl Object {
+    pub(crate) fn new(number: *mut c_void, kind: &'static Kind) -> Self {
+        Object { number, kind }
+    }
+}
+
+impl Clone for Object {
+    fn clone(&self) -> Self {
+        Object { number: unsafe { (self.kind.retain)(self.number) }, kind: self.kind }
+    }
+}
+
+impl Drop for Object {
+    fn drop(&mut self) {
+        unsafe { (self.kind.release)(self.number) }
+    }
+}
+
+// ── Values as bytes (Docs/froglet/c-abi.md) ──
+
+pub(crate) struct Reader<'a> {
+    bytes: &'a [u8],
+}
+
+impl Reader<'_> {
+    fn take(&mut self, count: usize) -> &[u8] {
+        let (taken, rest) = self.bytes.split_at(count);
+        self.bytes = rest;
+        taken
+    }
+
+    pub(crate) fn whole(&mut self) -> i64 {
+        i64::from_le_bytes(self.take(8).try_into().expect("eight bytes"))
+    }
+}
+
+/// What crosses as bytes.
+pub(crate) trait Value: Sized {
+    fn write(&self, out: &mut Vec<u8>);
+    fn read(from: &mut Reader) -> Self;
+
+    fn write_all(values: &[Self], out: &mut Vec<u8>) {
+        for value in values {
+            value.write(out);
+        }
+    }
+
+    fn read_all(count: usize, from: &mut Reader) -> Vec<Self> {
+        (0..count).map(|_| Self::read(from)).collect()
+    }
+
+    /// What may be nothing says so in a byte; an object, by its number.
+    fn write_option(value: Option<&Self>, out: &mut Vec<u8>) {
+        write_maybe(value, out, Self::write);
+    }
+
+    fn read_option(from: &mut Reader) -> Option<Self> {
+        bool::read(from).then(|| Self::read(from))
+    }
+}
+
+/// The bytes of one argument.
+pub(crate) fn bytes(write: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+    let mut out = Vec::new();
+    write(&mut out);
+    out
+}
+
+pub(crate) fn write_slice<T: Value>(values: &[T], out: &mut Vec<u8>) {
+    (values.len() as i64).write(out);
+    T::write_all(values, out);
+}
+
+pub(crate) fn write_text(text: &str, out: &mut Vec<u8>) {
+    write_slice(text.as_bytes(), out);
+}
+
+/// An argument that may be nothing: a byte says so.
+pub(crate) fn write_maybe<T: ?Sized>(value: Option<&T>, out: &mut Vec<u8>, write: impl FnOnce(&T, &mut Vec<u8>)) {
+    value.is_some().write(out);
+    if let Some(value) = value {
+        write(value, out);
+    }
+}
+
+macro_rules! whole {
+    ($($kind:ty)*) => { $(
+        impl Value for $kind {
+            fn write(&self, out: &mut Vec<u8>) {
+                out.extend_from_slice(&(*self as i64).to_le_bytes());
+            }
+
+            fn read(from: &mut Reader) -> Self {
+                from.whole() as $kind
+            }
+        }
+    )* };
+}
+
+whole!(i8 i16 i32 i64 u16 u32 u64);
+
+impl Value for u8 {
+    fn write(&self, out: &mut Vec<u8>) {
+        i64::from(*self).write(out);
+    }
+
+    fn read(from: &mut Reader) -> Self {
+        from.whole() as u8
+    }
+
+    // Many of them are bytes already.
+    fn write_all(values: &[Self], out: &mut Vec<u8>) {
+        out.extend_from_slice(values);
+    }
+
+    fn read_all(count: usize, from: &mut Reader) -> Vec<Self> {
+        from.take(count).to_vec()
+    }
+}
+
+impl Value for f64 {
+    fn write(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.to_le_bytes());
+    }
+
+    fn read(from: &mut Reader) -> Self {
+        f64::from_bits(from.whole() as u64)
+    }
+}
+
+impl Value for f32 {
+    fn write(&self, out: &mut Vec<u8>) {
+        f64::from(*self).write(out);
+    }
+
+    fn read(from: &mut Reader) -> Self {
+        f64::read(from) as f32
+    }
+}
+
+impl Value for bool {
+    fn write(&self, out: &mut Vec<u8>) {
+        out.push(u8::from(*self));
+    }
+
+    fn read(from: &mut Reader) -> Self {
+        from.take(1)[0] != 0
+    }
+}
+
+impl Value for String {
+    fn write(&self, out: &mut Vec<u8>) {
+        write_text(self, out);
+    }
+
+    fn read(from: &mut Reader) -> Self {
+        let count = from.whole() as usize;
+        String::from_utf8_lossy(from.take(count)).into_owned()
+    }
+}
+
+impl<T: Value> Value for Vec<T> {
+    fn write(&self, out: &mut Vec<u8>) {
+        write_slice(self, out);
+    }
+
+    fn read(from: &mut Reader) -> Self {
+        let count = from.whole() as usize;
+        T::read_all(count, from)
+    }
+}
+
+impl<T: Value> Value for Option<T> {
+    fn write(&self, out: &mut Vec<u8>) {
+        T::write_option(self.as_ref(), out);
+    }
+
+    fn read(from: &mut Reader) -> Self {
+        T::read_option(from)
+    }
+}
+
+impl<T: Value> Value for Box<T> {
+    fn write(&self, out: &mut Vec<u8>) {
+        T::write(self, out);
+    }
+
+    fn read(from: &mut Reader) -> Self {
+        Box::new(T::read(from))
+    }
+}
+
+impl<K: Value, V: Value> Value for (K, V) {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.0.write(out);
+        self.1.write(out);
+    }
+
+    fn read(from: &mut Reader) -> Self {
+        (K::read(from), V::read(from))
+    }
+}
+
+impl<T: Value + Eq + Hash> Value for HashSet<T> {
+    fn write(&self, out: &mut Vec<u8>) {
+        (self.len() as i64).write(out);
+        self.iter().for_each(|value| value.write(out));
+    }
+
+    fn read(from: &mut Reader) -> Self {
+        let count = from.whole() as usize;
+        T::read_all(count, from).into_iter().collect()
+    }
+}
+
+impl<K: Value + Eq + Hash, V: Value> Value for HashMap<K, V> {
+    fn write(&self, out: &mut Vec<u8>) {
+        (self.len() as i64).write(out);
+        for (key, value) in self {
+            key.write(out);
+            value.write(out);
+        }
+    }
+
+    fn read(from: &mut Reader) -> Self {
+        let count = from.whole() as usize;
+        <(K, V)>::read_all(count, from).into_iter().collect()
+    }
+}
+
+unsafe extern "C" {
+    fn @SHARED@(runtime: *mut *mut c_void) -> i32;
+    fn @DESTROY@(runtime: *mut c_void);
+    fn @CODE@(runtime: *const c_void) -> *const c_char;
+    fn @MESSAGE@(runtime: *const c_void) -> *const c_char;
+    fn @FREE@(text: *mut Text);
+    fn @VERSION@() -> i32;
+}

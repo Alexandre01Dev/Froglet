@@ -161,7 +161,7 @@ export class ConstantPool {
         return 0;
     }
 
-    fun add(key: String, slots: Int): Int {
+    fun newEntry(key: String, slots: Int): Int {
         Int index = this.next;
         this.keys[key] = index;
         this.next += slots;
@@ -181,7 +181,7 @@ export class ConstantPool {
         if (encoded.length > 65535) {
             throw jvmError("FLETJVM1003", "a String of more than 65535 bytes in the constant pool.");
         }
-        Int index = this.add(key, 1);
+        Int index = this.newEntry(key, 1);
         this.bytes.u1(1);
         this.bytes.u2(encoded.length);
         this.bytes.appendInts(encoded);
@@ -195,7 +195,7 @@ export class ConstantPool {
             return found;
         }
         Int nameIndex = this.utf8(name);
-        Int index = this.add(key, 1);
+        Int index = this.newEntry(key, 1);
         this.bytes.u1(7);
         this.bytes.u2(nameIndex);
         return index;
@@ -208,9 +208,22 @@ export class ConstantPool {
             return found;
         }
         Int textIndex = this.utf8(text);
-        Int index = this.add(key, 1);
+        Int index = this.newEntry(key, 1);
         this.bytes.u1(8);
         this.bytes.u2(textIndex);
+        return index;
+    }
+
+    /// An int, a value of 32 bits from 0 up.
+    fun integer(value: Int): Int {
+        String key = "I${value}";
+        Int found = this.known(key);
+        if (found > 0) {
+            return found;
+        }
+        Int index = this.newEntry(key, 1);
+        this.bytes.u1(3);
+        this.bytes.u4(value);
         return index;
     }
 
@@ -220,7 +233,7 @@ export class ConstantPool {
         if (found > 0) {
             return found;
         }
-        Int index = this.add(key, 2);
+        Int index = this.newEntry(key, 2);
         this.bytes.u1(5);
         this.bytes.appendInts(longBytes(value));
         return index;
@@ -233,7 +246,7 @@ export class ConstantPool {
         if (found > 0) {
             return found;
         }
-        Int index = this.add(key, 2);
+        Int index = this.newEntry(key, 2);
         this.bytes.u1(6);
         this.bytes.appendInts(doubleBytesOfHex(hex));
         return index;
@@ -247,7 +260,7 @@ export class ConstantPool {
         }
         Int nameIndex = this.utf8(name);
         Int descriptorIndex = this.utf8(descriptor);
-        Int index = this.add(key, 1);
+        Int index = this.newEntry(key, 1);
         this.bytes.u1(12);
         this.bytes.u2(nameIndex);
         this.bytes.u2(descriptorIndex);
@@ -263,7 +276,7 @@ export class ConstantPool {
         }
         Int ownerIndex = this.classRef(owner);
         Int typeIndex = this.nameAndType(name, descriptor);
-        Int index = this.add(key, 1);
+        Int index = this.newEntry(key, 1);
         this.bytes.u1(tag);
         this.bytes.u2(ownerIndex);
         this.bytes.u2(typeIndex);
@@ -277,6 +290,49 @@ export class ConstantPool {
     fun method(owner: String, name: String, descriptor: String): Int {
         return this.member(10, owner, name, descriptor);
     }
+
+    /// A method that an interface declares: the JVM tells the two apart.
+    fun interfaceMethod(owner: String, name: String, descriptor: String): Int {
+        return this.member(11, owner, name, descriptor);
+    }
+}
+
+/// Whether null is a value of a type in a method's signature.
+export class NullMark {
+    /// The parameter, from 0, or -1 for the result, and the places of the type arguments on the way to the type inside it.
+    var of: Int;
+    var path: List<Int>;
+    var isNullable: Bool;
+
+    init(of: Int, path: List<Int>, isNullable: Bool) {
+        this.of = of;
+        this.path = path;
+        this.isNullable = isNullable;
+    }
+
+    /// The annotation that says it. Kotlin, and the editors, know these two by their name: no jar has to hold them.
+    fun annotation(): String {
+        return if (this.isNullable) "Lorg/jetbrains/annotations/Nullable;" else "Lorg/jetbrains/annotations/NotNull;";
+    }
+}
+
+/// What a method has besides its code: its generic signature, the names of its parameters and what null means there, all optional.
+export class MethodDetails {
+    var signature: String = "";
+    var parameterNames: List<String> = [];
+    var nullMarks: List<NullMark> = [];
+}
+
+fun sameInts(a: List<Int>, b: List<Int>): Bool {
+    if (a.length != b.length) {
+        return false;
+    }
+    for (k in 0..a.length) {
+        if (a[k] != b[k]) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// One class: by default a public final class extending java.lang.Object. Classes of one module are nestmates (JVMS
@@ -293,6 +349,10 @@ export class ClassWriter {
     var fieldCount: Int = 0;
     var methods: Bytes;
     var methodCount: Int = 0;
+    var interfaces: List<String> = [];
+    /// The file the lines of the methods are of, or "", and the class's generic signature, or "".
+    var sourceFile: String = "";
+    var signature: String = "";
     /// One line per method, for FLETJVM_DUMP.
     var listing: List<String> = [];
 
@@ -311,18 +371,45 @@ export class ClassWriter {
         this.fieldCount += 1;
     }
 
+    /// A method without code: an interface's, or an abstract one.
+    fun addAbstractMethod(access: Int, name: String, descriptor: String) {
+        this.methods.u2(access);
+        this.methods.u2(this.pool.utf8(name));
+        this.methods.u2(this.pool.utf8(descriptor));
+        this.methods.u2(0);
+        this.methodCount += 1;
+    }
+
     fun addMethod(access: Int, name: String, descriptor: String, code: Code) {
+        this.addMethodWith(access, name, descriptor, code, MethodDetails());
+    }
+
+    fun addMethodWith(access: Int, name: String, descriptor: String, code: Code, details: MethodDetails) {
         code.finish();
         Bytes frames = Bytes();
         frames.u2(code.frameOffsets.length);
         var previous = -1;
         for (k in 0..code.frameOffsets.length) {
-            // A full_frame (255) every time: the simplest form, and the verifier reads each one alike.
             Int offset = code.frameOffsets[k];
-            frames.u1(255);
-            frames.u2(offset - previous - 1);
+            Int step = offset - previous - 1;
             previous = offset;
             List<Int> locals = code.frameLocals[k];
+            // The locals of the frame before, and at most one value on the stack: the short forms (JVMS 4.7.4).
+            if (k > 0 && code.frameStacks[k].length < 2 && sameInts(locals, code.frameLocals[k - 1])) {
+                Int one = code.frameStacks[k].length;
+                if (step < 64) {
+                    frames.u1(step + 64 * one);
+                } else {
+                    frames.u1(if (one == 1) 247 else 251);
+                    frames.u2(step);
+                }
+                if (one == 1) {
+                    writeVerificationType(frames, code.frameStacks[k][0]);
+                }
+                continue;
+            }
+            frames.u1(255);
+            frames.u2(step);
             frames.u2(locals.length);
             for (v in locals) {
                 writeVerificationType(frames, v);
@@ -345,23 +432,114 @@ export class ClassWriter {
             attribute.u2(code.labelOffsets[code.tryHandler[k]]);
             attribute.u2(code.tryType[k]);
         }
+        attribute.u2((if (code.frameOffsets.length > 0) 1 else 0) + (if (code.lineOffsets.length > 0) 1 else 0));
         if (code.frameOffsets.length > 0) {
-            attribute.u2(1);
             attribute.u2(this.pool.utf8("StackMapTable"));
             attribute.u4(frames.data.length);
             attribute.append(frames.data);
-        } else {
-            attribute.u2(0);
+        }
+        if (code.lineOffsets.length > 0) {
+            attribute.u2(this.pool.utf8("LineNumberTable"));
+            attribute.u4(2 + 4 * code.lineOffsets.length);
+            attribute.u2(code.lineOffsets.length);
+            for (k in 0..code.lineOffsets.length) {
+                attribute.u2(code.lineOffsets[k]);
+                attribute.u2(code.lineNumbers[k]);
+            }
         }
         this.methods.u2(access);
         this.methods.u2(this.pool.utf8(name));
         this.methods.u2(this.pool.utf8(descriptor));
-        this.methods.u2(1);
+        List<Bytes> marks = [];
+        List<String> markNames = [];
+        this.nullAttributes(details, markNames, marks);
+        this.methods.u2(1 + (if (details.signature.length > 0) 1 else 0) + (if (details.parameterNames.length > 0) 1 else 0) + marks.length);
         this.methods.u2(this.pool.utf8("Code"));
         this.methods.u4(attribute.data.length);
         this.methods.append(attribute.data);
+        if (details.signature.length > 0) {
+            this.methods.u2(this.pool.utf8("Signature"));
+            this.methods.u4(2);
+            this.methods.u2(this.pool.utf8(details.signature));
+        }
+        if (details.parameterNames.length > 0) {
+            this.methods.u2(this.pool.utf8("MethodParameters"));
+            this.methods.u4(1 + 4 * details.parameterNames.length);
+            this.methods.u1(details.parameterNames.length);
+            for (parameter in details.parameterNames) {
+                this.methods.u2(this.pool.utf8(parameter));
+                this.methods.u2(0);
+            }
+        }
+        for (k in 0..marks.length) {
+            this.methods.u2(this.pool.utf8(markNames[k]));
+            this.methods.u4(marks[k].data.length);
+            this.methods.append(marks[k].data);
+        }
         this.methodCount += 1;
         this.listing.add("method ${name}${descriptor}: ${code.bytes.length} bytes, max_stack ${code.maxStack}, max_locals ${code.maxLocals}, ${code.frameOffsets.length} frames");
+    }
+
+    /// The annotations of a method's result, of its parameters, and of the types inside them (JVMS 4.7.17, 4.7.19, 4.7.21).
+    fun nullAttributes(details: MethodDetails, names: List<String>, attributes: List<Bytes>) {
+        if (details.nullMarks.length == 0) {
+            return;
+        }
+        Bytes inside = Bytes();
+        var insideCount = 0;
+        List<NullMark?> outer = [null];
+        for (parameter in details.parameterNames) {
+            outer.add(null);
+        }
+        for (mark in details.nullMarks) {
+            if (mark.path.length == 0) {
+                outer[mark.of + 1] = mark;
+                continue;
+            }
+            insideCount += 1;
+            // 20 is a method's result, 22 one of its parameters.
+            inside.u1(if (mark.of < 0) 20 else 22);
+            if (mark.of >= 0) {
+                inside.u1(mark.of);
+            }
+            inside.u1(mark.path.length);
+            for (place in mark.path) {
+                inside.u1(3);
+                inside.u1(place);
+            }
+            inside.u2(this.pool.utf8(mark.annotation()));
+            inside.u2(0);
+        }
+        Bytes parameters = Bytes();
+        parameters.u1(details.parameterNames.length);
+        var hasParameters = false;
+        for (k in 0..outer.length) {
+            NullMark? mark = outer[k];
+            Bytes one = Bytes();
+            one.u2(if (mark == null) 0 else 1);
+            if (mark != null) {
+                one.u2(this.pool.utf8((mark as NullMark).annotation()));
+                one.u2(0);
+            }
+            if (k > 0) {
+                parameters.append(one.data);
+                hasParameters = hasParameters || mark != null;
+            } else if (mark != null) {
+                names.add("RuntimeInvisibleAnnotations");
+                attributes.add(one);
+            }
+        }
+        if (hasParameters) {
+            names.add("RuntimeInvisibleParameterAnnotations");
+            attributes.add(parameters);
+        }
+        if (insideCount > 0) {
+            Bytes counted = Bytes();
+            counted.u2(insideCount);
+            counted.append(inside.data);
+            names.add("RuntimeInvisibleTypeAnnotations");
+            attributes.add(counted);
+        }
     }
 
     fun constantCount(): Int {
@@ -388,6 +566,22 @@ export class ClassWriter {
             }
             attributeCount += 1;
         }
+        if (this.sourceFile.length > 0) {
+            attributes.u2(this.pool.utf8("SourceFile"));
+            attributes.u4(2);
+            attributes.u2(this.pool.utf8(this.sourceFile));
+            attributeCount += 1;
+        }
+        if (this.signature.length > 0) {
+            attributes.u2(this.pool.utf8("Signature"));
+            attributes.u4(2);
+            attributes.u2(this.pool.utf8(this.signature));
+            attributeCount += 1;
+        }
+        List<Int> implemented = [];
+        for (one in this.interfaces) {
+            implemented.add(this.pool.classRef(one));
+        }
         Bytes out = Bytes();
         out.u4(3405691582);
         out.u2(0);
@@ -397,7 +591,10 @@ export class ClassWriter {
         out.u2(this.access);
         out.u2(thisClass);
         out.u2(superClass);
-        out.u2(0);
+        out.u2(implemented.length);
+        for (one in implemented) {
+            out.u2(one);
+        }
         out.u2(this.fieldCount);
         out.append(this.fields.data);
         out.u2(this.methodCount);

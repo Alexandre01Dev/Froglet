@@ -1,0 +1,4 @@
+import late.{elsewhere}
+print("before");
+elsewhere(fun(n: Int) => print(n));
+print("never");

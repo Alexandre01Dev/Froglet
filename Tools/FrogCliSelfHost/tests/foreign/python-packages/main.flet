@@ -1,0 +1,12 @@
+// The types of a package are those of its files: a User of one is a User of the other.
+import app.{User, Level, Person, hello, made, shout, VERSION}
+import app.orders.{find}
+import app.tools.{join}
+include app.models as models;
+
+User ada = User("ada", level: Level.HIGH);
+Person bob = made("bob");
+print("${hello(ada)}, ${hello(bob)}, ${VERSION} ${ada.level() == bob.level()} ${shout(ada)}");
+print("${find(bob)[0].total} ${find(bob)[0].owner == bob} ${ada.orders().length} ${join(["a", "b"])}");
+models.User eve = models.make("eve");
+print("${hello(eve)} ${eve is Person}");

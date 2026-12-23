@@ -1,0 +1,296 @@
+// `frog doc physics.h`: what a file of another language offers to Froglet, as a program sees it, and what was left out with
+// the reason. `frog doc rust:regex`: the same of what a language finds by its name, a crate, a module of Python, a class of Java or
+// a type of .NET. Read as the compiler and the editor read it (Tools/FletSelfHost/Foreign): no process starts.
+import Cli.AnalysisSession.{defaultHost};
+import Cli.ForeignAsked.{ForeignAnswer, foreignAsked};
+import Cli.ForeignCSharp.{dotnetReferences, dotnetLibraries};
+import Cli.ForeignTools.{foreignMachine, mavenFolder};
+import Cli.Install.{plural};
+import Cli.ProjectManifest.{findProjectRoot};
+import Cli.LspSymbols.{Declaration, DeclarationKind, declarationsOf, declarationText, documentationAt};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.FixTable.{splitOn};
+import Foreign.CPreprocessor.{CPlatform};
+import Foreign.ForeignFiles.{loadForeignUnit, foreignHeader, missingHeader};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, ForeignPlace, ForeignProblem, ForeignSkipped, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
+import Foreign.CSharpMetadata.{DotnetTypes};
+import Foreign.JavaPath.{classesOfJar};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, mavenJar};
+import ProjectSystem.FletForeignPackages.{FletLockedForeign, isSameForeign};
+import Foreign.ForeignModuleText.{ForeignText};
+import Foreign.ForeignUnit.{ForeignUnit};
+import Host.FileSystem.{currentDirectory, fileExists, getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, isPathRooted, lastIndexOf};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// Past this many names, the comments are shown when they are asked for, with --all or a word.
+const shortPage = 40;
+
+export class ForeignPage {
+    var text: String;
+    var code: Int;
+
+    init(text: String, code: Int) {
+        this.text = text;
+        this.code = code;
+    }
+}
+
+/// The page of `query`, `physics.h` or `sqlite3.h open` (the names that hold a word), or null when it names no such file.
+/// `all`: with the comments, however long.
+export fun foreignPage(query: String, all: Bool): ForeignPage? {
+    List<String> words = splitOn(query.trim(), " ");
+    Int colon = words[0].indexOf(":");
+    ForeignLanguage? named = if (colon > 0) foreignLanguageNamed(words[0].substring(0, colon)) else null;
+    if (named != null && named.name != foreignC) {
+        return namedPage(named, words[0].substring(colon + 1), words[1:], all);
+    }
+    ForeignLanguage? language = foreignLanguageOf(words[0]);
+    if (language == null) {
+        return null;
+    }
+    CPlatform machine = foreignMachine();
+    String? path = if (fileExists(getFullPath(words[0]))) getFullPath(words[0])
+        else if (language.name == foreignC && !isPathRooted(words[0])) foreignHeader(words[0], machine) else null;
+    if (path == null) {
+        return ForeignPage(if (language.name == foreignC) missingHeader(words[0]).replace("beside this file", "in the folder you are in") else "'${words[0]}' is not in the folder you are in.", 1);
+    }
+    String module = getFileNameWithoutExtension(path);
+    // A Java file is read with the project's other files, its libraries and the JDK.
+    ForeignAnswer answer = if (language.name == foreignJava) foreignAsked(language.name, getFileName(path), getDirectoryName(path) ?? "", defaultHost()) else ForeignAnswer();
+    ForeignUnit? unit = if (language.name == foreignJava) answer.unit else loadForeignUnit(language.name, path, module, machine, null);
+    if (unit == null) {
+        return ForeignPage(whyNone(answer, "${getFileName(path)} is a ${language.shown} file, which this frog does not call yet."), 1);
+    }
+    String file = getFileName(unit.module.path);
+    PageTitle title = PageTitle("${file}, a ${language.shown} file", if (path == getFullPath(words[0])) "In a program beside it: import ${module}.{%}" else "In a program: import ${language.name} \"${file}\" as ${module};", file);
+    return ForeignPage(pageOf(unit, title, words[1:], all), 0);
+}
+
+/// What a page says of the module before its names.
+class PageTitle {
+    var shown: String;
+    /// How a program imports it; `%`: two of its names.
+    var importing: String;
+    /// What `frog doc` is given for it.
+    var query: String;
+
+    init(shown: String, importing: String, query: String) {
+        this.shown = shown;
+        this.importing = importing;
+        this.query = query;
+    }
+}
+
+/// The page of what `language` finds by `name`, read as a program of the folder you are in would import it.
+fun namedPage(language: ForeignLanguage, name: String, wanted: List<String>, all: Bool): ForeignPage {
+    for (sign in ["\"", "\\", "\$", " ", "\n"]) {
+        if (name == "" || name.contains(sign)) {
+            return ForeignPage("usage: frog doc ${language.name}:<name> [word]   (what `import ${language.name} \"<name>\" as x` offers)", 2);
+        }
+    }
+    ForeignPage? whole = packagePage(language, name, wanted);
+    if (whole != null) {
+        return whole;
+    }
+    ForeignAnswer answer = foreignAsked(language.name, name, currentDirectory(), defaultHost());
+    ForeignUnit? unit = answer.unit;
+    if (unit == null) {
+        return ForeignPage(whyNone(answer, "'${name}' offers nothing to Froglet."), 1);
+    }
+    String kind = if (language.name == foreignRust) "crate" else if (language.name == foreignPython) "module" else "type";
+    String alias = symbolText(name.substring(lastIndexOf(name, if (language.name == foreignRust) ":" else ".") + 1));
+    String importing = if (unit.module.single != "") "In a program: import ${language.name} \"${name}\";" else "In a program: import ${language.name} \"${name}\" as ${alias};";
+    return ForeignPage(pageOf(unit, PageTitle("${name}, a ${language.shown} ${kind}", importing, "${language.name}:${name}"), wanted, all), 0);
+}
+
+fun whyNone(answer: ForeignAnswer, otherwise: String): String {
+    List<String> lines = [];
+    for (problem in answer.problems) {
+        lines.add("${problem.code}: ${problem.message}");
+    }
+    return if (lines.length == 0) otherwise else lines.join("\n");
+}
+
+/// The page of a package of the project whose name is not what a program imports: the classes of a Java library, the types of a NuGet
+/// package. Null for any other name.
+fun packagePage(language: ForeignLanguage, name: String, wanted: List<String>): ForeignPage? {
+    String root = findProjectRoot(currentDirectory()) ?? currentDirectory();
+    FletDependencyLock? lock = if (language.name == foreignJava || language.name == foreignCSharp) FletDependencyLock.of(root) else null;
+    FletLockedForeign? package = null;
+    for (pinned in if (lock == null) List<FletLockedForeign>() else lock.pinnedOf(language.name)) {
+        package = if (isSameForeign(language.name, pinned.name, name)) pinned else package;
+    }
+    if (package == null) {
+        return null;
+    }
+    var names: List<String> = [];
+    if (language.name == foreignJava) {
+        names = classesOfJar(mavenJar(mavenFolder(), package.name, package.version));
+    } else {
+        // Its own libraries, without those it needs.
+        String place = "/${package.name.toLower()}/";
+        List<String> own = dotnetLibraries(["${package.name}@${package.version}"]).filter(fun(path: String): Bool => path.replace("\\", "/").toLower().contains(place));
+        names = DotnetTypes(dotnetReferences(), own).packageTypes();
+    }
+    if (names.length == 0) {
+        return ForeignPage("${package.key()} is not on this machine: `frog install` puts it there.", 1);
+    }
+    String kind = if (language.name == foreignJava) "class" else "type";
+    List<String> lines = ["// ${package.name} ${package.version}, a package of ${language.shown}: ${plural(names.length, "public ${kind}", if (kind == "class") "public classes" else "public types")}.",
+        "// In a program: import ${language.name} \"${names[0]}\";", "// What one of them offers: frog doc ${language.name}:${names[0]}"];
+    var space = "";
+    List<String> row = [];
+    for (each in names) {
+        if (!isWanted(each, wanted)) {
+            continue;
+        }
+        Int dot = lastIndexOf(each, ".");
+        String own = if (dot < 0) "" else each.substring(0, dot);
+        if (own != space || row.length == 0) {
+            addNames(lines, space, row);
+            row = List<String>();
+            space = own;
+        }
+        row.add(each.substring(dot + 1));
+    }
+    addNames(lines, space, row);
+    return ForeignPage(lines.join("\n"), 0);
+}
+
+/// `space`, then the names in it, a hundred characters a line.
+fun addNames(lines: List<String>, space: String, names: List<String>) {
+    if (names.length == 0) {
+        return;
+    }
+    lines.add("");
+    lines.add(space);
+    var line = "   ";
+    for (k in 0..names.length) {
+        String next = " ${names[k]}${if (k < names.length - 1) "," else ""}";
+        if (line.length + next.length > 100) {
+            lines.add(line);
+            line = "   ";
+        }
+        line += next;
+    }
+    lines.add(line);
+}
+
+fun isWanted(name: String, wanted: List<String>): Bool {
+    for (word in wanted) {
+        if (name.toLower().contains(word.toLower())) {
+            return true;
+        }
+    }
+    return wanted.length == 0;
+}
+
+fun pageOf(unit: ForeignUnit, title: PageTitle, wanted: List<String>, all: Bool): String {
+    SourceText source = SourceText.from(unit.text.text, "<${title.query}>");
+    List<Declaration> offered = [];
+    // Two names and a word, for the examples the page gives.
+    List<String> some = [];
+    var word = "";
+    var count = 0;
+    for (d in declarationsOf(SyntaxTree.parse(source).root)) {
+        if (d.isExported) {
+            count += 1;
+            if (isWanted(d.name, wanted) || membersWanted(d, wanted).length > 0) {
+                offered.add(d);
+            }
+            if (some.length < 2 && d.kind != DeclarationKind.Constant) {
+                some.add(d.name);
+            }
+            if (word == "" && d.kind == DeclarationKind.Method) {
+                word = d.name.substring(lastIndexOf(d.name, "_") + 1).toLower();
+            }
+        }
+    }
+    Bool withComments = all || wanted.length > 0 || count <= shortPage;
+    List<String> lines = ["// ${title.shown}: ${plural(count, "name", "names")} for Froglet."];
+    if (count > 0) {
+        lines.add("// ${title.importing.replace("%", some.join(", "))}");
+    }
+    if (withComments && unit.module.doc != "") {
+        lines.add("//");
+        for (row in splitOn(unit.module.doc, "\n")) {
+            lines.add("// ${row}");
+        }
+    }
+    for (d in offered) {
+        if (withComments) {
+            lines.add("");
+        }
+        // A class whose own name was not asked for shows the members that were.
+        addDeclaration(lines, d, source, withComments, if (isWanted(d.name, wanted)) d.children else membersWanted(d, wanted));
+    }
+    List<String> left = [];
+    for (skipped in unit.module.skipped) {
+        if (isWanted(skipped.name, wanted)) {
+            ForeignPlace? at = skipped.place;
+            left.add("//   ${skipped.name}${if (at == null) "" else " (${getFileName(at.file)}:${at.line})"}: ${skipped.reason}.");
+        }
+    }
+    if (left.length > 0) {
+        lines.add("");
+        lines.add("// ${plural(left.length, "name", "names")} that Froglet cannot use:");
+        for (one in left) {
+            lines.add(one);
+        }
+    }
+    for (problem in unit.module.problems) {
+        ForeignPlace? at = problem.place;
+        lines.add("");
+        lines.add("// ${problem.code}${if (at == null) "" else " (${getFileName(at.file)}:${at.line})"}: ${problem.message}");
+    }
+    if (!withComments) {
+        lines.add("");
+        lines.add("// With their comments: frog doc ${title.query} --all, or those that hold a word: frog doc ${title.query} ${if (word == "") "open" else word}");
+    }
+    return lines.join("\n");
+}
+
+fun addComment(lines: List<String>, d: Declaration, source: SourceText, indent: String) {
+    for (row in splitOn(documentationAt(source, d.fullSpan.start), "\n")) {
+        if (row != "") {
+            lines.add("${indent}/// ${row}");
+        }
+    }
+}
+
+/// The members of a class or of an enum that hold a word.
+fun membersWanted(d: Declaration, wanted: List<String>): List<Declaration> {
+    Bool hasMembers = d.kind == DeclarationKind.Class || d.kind == DeclarationKind.Enum;
+    return if (hasMembers) d.children.filter(fun(child: Declaration): Bool => !child.isPrivate && isWanted(child.name, wanted)) else List<Declaration>();
+}
+
+fun addDeclaration(lines: List<String>, d: Declaration, source: SourceText, withComments: Bool, members: List<Declaration>) {
+    if (withComments) {
+        addComment(lines, d, source, "");
+    }
+    if (d.kind != DeclarationKind.Class && d.kind != DeclarationKind.Enum) {
+        lines.add(declarationText(d, d.detail));
+        return;
+    }
+    lines.add("${declarationText(d, d.detail)} {");
+    for (child in members) {
+        if (child.kind == DeclarationKind.EnumMember) {
+            addMember(lines, child, source, withComments, child.name + (child.detail ?? ""));
+        } else if (child.kind == DeclarationKind.Constructor && child.parameters.length > 0) {
+            addMember(lines, child, source, withComments, "init${if (child.name == "init") "" else " " + child.name}${child.detail ?? "()"}");
+        } else if (child.kind != DeclarationKind.Constructor && !child.isPrivate) {
+            addMember(lines, child, source, withComments, declarationText(child, child.detail));
+        }
+    }
+    lines.add("}");
+}
+
+fun addMember(lines: List<String>, d: Declaration, source: SourceText, withComments: Bool, text: String) {
+    if (withComments) {
+        addComment(lines, d, source, "    ");
+    }
+    lines.add("    " + text);
+}

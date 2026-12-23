@@ -1,0 +1,11 @@
+[Reading(pond, 14.5), Reading(bank, 19)] {bank: 19}
+Java Ok(8)
+Size(2, 3) 6
+Size(4, 5) 20
+main.jar: class files of version 52
+tools.jar: class files of version 52
+invokedynamic and attributes newer than Java 8: 0
+what the program's own classes call of Java:
+Method java/lang/Double.valueOf:(D)Ljava/lang/Double;
+Method java/lang/Long.valueOf:(J)Ljava/lang/Long;
+Method java/lang/Object."<init>":()V

@@ -1,0 +1,55 @@
+// The text of a struct in a native program: its name and its fields, wherever it is held, unless it has a toString.
+struct Size {
+    var width: Int;
+    var height: Float;
+    init(width: Int, height: Float) { this.width = width; this.height = height; }
+}
+
+struct Empty { }
+
+struct Room {
+    var name: String;
+    var size: Size;
+    var tags: List<Any>;
+    var note: String? = null;
+    init(name: String, size: Size) { this.name = name; this.size = size; this.tags = []; }
+}
+
+struct Price {
+    var cents: Int;
+    init(cents: Int) { this.cents = cents; }
+    fun toString(): String { return "${this.cents / 100} EUR"; }
+}
+
+record Offer { size: Size, price: Price }
+enum Shape { Dot, Sized(Size) }
+
+Size size = Size(3, 2.0);
+print(size, "${size}", str(size), str(size).length);
+Any any = size;
+print(any, [size, Size(1, 0.5)], [any, 1, "a"], Empty());
+Room room = Room("hall", size);
+room.tags.add(Size(4, 4.25));
+room.tags.add("wide");
+room.size.width = 9;
+print(room, size);
+print(Price(1250), [Price(300)], Offer(size: size, price: Price(100)), Shape.Sized(size), Shape.Dot);
+Map<Any, Any> held = {};
+held[size] = room;
+Set<Any> seen = Set<Any>();
+seen.add(size);
+seen.add(Size(3, 2.0));
+print(held, seen, seen.length);
+PersistentMap<Size, Int> areas = PersistentMap<Size, Int>().set(size, 6);
+print(areas, PersistentList<Any>([size, null]));
+// A struct in its own list, and in a map of its own.
+room.tags.add(room.tags);
+print(room);
+Room other = Room("yard", size);
+other.tags.add(other);
+print(other);
+try {
+    throw Error("E1", "of ${size}");
+} catch (e: Error) {
+    print(e.message);
+}

@@ -1,0 +1,70 @@
+// The members of String, List, Map, Int, Float, Error and Json, and the functions of std and std.math that do not ask
+// the machine: each once at least, with what it refuses. (repeat, padStart and padEnd, which the C# frog has not:
+// Tools/FletSelfHost/tests/shortcuts.sh.)
+include std.json as json;
+include std.math as math;
+
+fun show(label: String, v: Any?) { print("${label}: ${v}"); }
+fun fails(label: String, work: fun(): Any?) {
+    try { show(label, work()); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+
+String s = "  Héllo → 😀 ";
+print(s.length, s.utf8Length, "".utf8Length, "a".utf8Length, "é".utf8Length, "→".utf8Length, "😀".utf8Length, "😀".substring(0, 1).utf8Length);
+print(s.isEmpty, "".isEmpty, s.contains("llo"), s.contains("x"), s.trim().startsWith("Hé"), s.trim().endsWith("😀"), s.indexOf("→"), s.indexOf("x"));
+print("[${s.trim()}]", s.trim().substring(1, 4), s.trim().substring(3), "a-b-c".replace("-", "+"), s.trim().toUpper(), s.trim().toLower());
+fails("substring", fun(): Any? => "abc".substring(5));
+
+List<Int> list = [3, 1, 2];
+list.add(5);
+print(list, list.length, list.last, list.contains(1), list.indexOf(2), list.indexOf(9), list.removeAt(0), list.pop(), list);
+list.sort();
+List<String> words = ["a", "b"];
+print(list, words.join("-"), words.join(), words[1:].join("-"));
+fails("join of Ints", fun(): Any? => list.join("-"));
+list.resize(5, 7);
+print(list, list.length);
+list.resize(3, 0);
+list.resize(3, 9);
+print(list);
+list.truncate(1);
+print(list);
+list.clear();
+print(list, list.length);
+fails("resize below zero", fun(): Any? { list.resize(-1, 0); return list; });
+fails("resize while it is read", fun(): Any? { List<Int> l = [1, 2]; for (x in l) { l.resize(4, x); }
+    return l; });
+fails("resize to its length while it is read", fun(): Any? { List<Int> l = [1, 2]; for (x in l) { l.resize(2, x); }
+    return l; });
+fails("pop", fun(): Any? => list.pop());
+fails("last", fun(): Any? => list.last);
+
+Map<String, Int> map = {"a": 1, "b": 2};
+map.set("c", 3);
+print(map, map.length, map.containsKey("a"), map.containsKey("z"), map.get("z", 9), map.remove("a"), map.remove("a"), map);
+show("get", map.get("z"));
+map.clear();
+print(map.length, map);
+
+print(1.5.toFixed(2), 2.toFixed(1), Int(2.9), Float(2), min(1, 2), max(1.5, 1), clamp(5, 1, 3), len("abc"), len([1]), range(0, 3), typeOf(1.5), str(2));
+Error error = Error("CODE", "message");
+print(error.code, error.message);
+
+List<UInt8> marked = [239, 187, 191, 97];
+String text = fromUtf8(marked);
+print(text.length, text.utf8Length, toUtf8(text), text == "a", text.substring(1));
+List<UInt8> marks = [239, 187, 191, 239, 187, 191];
+print(fromUtf8(marks).length, toUtf8("é→😀"), fromUtf8(toUtf8("é→😀")), toUtf8(""));
+List<UInt8> broken = [97, 255, 226, 130, 98];
+print(toUtf8(fromUtf8(broken)), toUtf8("😀".substring(1, 1)));
+
+fun of(from: Json, key: String): Json { return from.get(key) as Json; }
+Json value = json.parse("{\"n\": 1.5, \"l\": [1, \"two\", null, true], \"o\": {\"k\": \"\\u00e9\"}}");
+print(value.length, value.has("n"), value.has("z"), value.keys(), of(value, "n").float, of(value, "n").int, of(of(value, "o"), "k").text);
+Json items = of(value, "l");
+fun nth(i: Int): Json { return items.at(i) as Json; }
+print(items.length, items.items().length, nth(0).int, nth(1).text, nth(2).isNull, nth(3).bool, items.at(9) == null);
+print(items.isArray, value.isObject, nth(1).isString, nth(0).isNumber, value.isString, json.quote("a\"b\n"), json.tryParse("{") == null);
+
+print(math.sqrt(16.0), math.abs(-1.5), math.floor(-1.5), math.ceil(-1.5), math.round(-2.5), math.round(2.4), math.pow(2.0, 10.0), math.hypot(3.0, 4.0));
+print(math.exp(0.0), math.log(1.0), math.log10(1000.0), math.sin(0.0), math.cos(0.0), math.tan(0.0), math.atan2(0.0, 1.0), math.isNaN(0.5), math.isFinite(0.5));

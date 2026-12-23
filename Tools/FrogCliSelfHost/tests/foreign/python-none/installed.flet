@@ -1,0 +1,2 @@
+import python "json" as pyjson
+print(pyjson.dumps(1));

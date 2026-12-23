@@ -1,0 +1,34 @@
+constants 1000 0.5 1500000000 0.0125 true a "quoted" ${text}
+9223372036854775807 built
+fields {Ada: 36} 3 5
+counter 8
+numbers -127 254 65535 4294967295 5 -9223372036854775807 0.3333333432674408 21.989 42
+texts b false été 🐸 日本 2 true a�b 3
+a long text true
+nothing null X null 3 [a, null, null]
+lists [1, 2, 3] [] 3.5 [255, 2, 1] [a, b] [[1, 2, 3], [2, 4, 6], [3, 6, 9]] [2, 3, 1] [x, y]
+a copy was sorted [3, 1, 2]
+maps [0, 2] 2 Set{2, 3}
+records Place(4, 4, null) 5 false Range(0, 3) Mark(z, [1, 0])
+past other bodies Range(2, 4) 10 9
+enums Cloudy Rain 3 7
+all at once Rain 🐸 Range(0, 9) [1, 2, 3, 4]
+tuples OldestPeople(Alan, 41) one
+times 2027-01-01T00:00:30 2026-12-31T23:00:01.5Z 2026-12-22 true a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11 example.org
+out true 42 false 0
+ref b a
+options xxRain1! XendClear2.5? XXRain1!
+overloads text x, int 1, double 1.5, bool True, numbers 2, place 3, both a1, more 1a,b
+too large: FLET2003 'Huge' gave a number above Int64.MaxValue, which an Int cannot hold.
+null for a text: FLET3111 'Lies' gave null, and its type says it never does: write a `?` after the type in the C# file.
+null in a list: FLET3111 'Lying' gave null, and its type says it never does: write a `?` after the type in the C# file.
+a value without a name: FLET2006 'Unknown' gave 99, which has no name.
+two letters: FLET2005 'Next' takes a text of one character, and was given "ab".
+a frog: FLET2005 'Next' takes a text of one character, and was given "🐸".
+not a time: FLET2005 'Later' takes a date such as 2026-12-22T18:00:00, and was given "yesterday".
+not a GUID: FLET2005 'Same' takes a GUID, and was given "12".
+a constructor that throws: ArgumentOutOfRangeException it goes backward (Parameter 'from')
+an empty list: InvalidOperationException Queue empty.
+a number too wide: FLET2005 'Byte' expects 'UInt8', but received 300, outside its range.
+a list of others: FLET2005 'Sorted' was given a 'List<Int32>' whose element 1 is two, outside its C type.
+and it goes on int 2

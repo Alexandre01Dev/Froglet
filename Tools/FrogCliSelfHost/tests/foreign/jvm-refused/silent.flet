@@ -1,0 +1,3 @@
+// Nothing here is exported.
+fun own(): Int { return 1; }
+print(own());

@@ -1,0 +1,34 @@
+// What only a page answers: its DOM types, and the modules that ask a machine it does not have. The expected text is not
+// the virtual machine's.
+include std.dom;
+include std.platform as platform;
+include std.memory as memory;
+include std.trace as trace;
+include std.system as system;
+include std.unbound as unbound;
+
+fun fails(label: String, work: fun(): Any?) {
+    try { print(label, "${work()}"); } catch (e: Error) { print(label, e.code, e.message); }
+}
+
+Any body = document().body;
+Any text = document().createTextNode("said");
+Any page = document();
+print(body is Element, body is Node, body is Text, body is Document, body is String);
+print(text is Element, text is Node, text is Text, text is Event, text is DocumentFragment);
+print(page is Document, page is Node, page is Element, 1 is Node, "s" is Element, [1] is Event);
+fails("a Text for an Element", fun(): Any? { Element e = text; return e.tagName; });
+fails("a cast", fun(): Any? => body as Text);
+print(typeOf(body), typeOf(text), typeOf(page));
+print(platform.name(), platform.target(), platform.form(), platform.isWeb());
+print(memory.collect(), memory.collectFor(10), memory.bytes(), memory.underPressure());
+print(system.available(), unbound.available(), cpuCount() > 0);
+fails("std.system", fun(): Any? => system.processes().length);
+trace.mark("begin");
+trace.mark("loaded", "twelve");
+trace.plot("size", 1.5);
+trace.frame();
+var measured = 0;
+trace.measure("phase", fun() { measured = 3; });
+fails("a measure that fails", fun(): Any? { trace.measure("phase", fun() { throw Error("BROKEN", "inside"); }); return 0; });
+print(measured, trace.report("why"));

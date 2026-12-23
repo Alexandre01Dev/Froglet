@@ -1,0 +1,8 @@
+java starts
+left starts
+right starts
+1 101 2 102
+left a, right b
+SETTING: the setting is missing
+SETTING: the setting is missing
+a program's own exception

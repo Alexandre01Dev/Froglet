@@ -1,0 +1,48 @@
+/// Scores for a frog-jumping contest.
+///
+/// `frog build --lib --for all scoring.flet` makes it a library of each language, in build/python, build/csharp...
+/// The folders beside this file each hold a program that uses it.
+
+/// One jump, in centimetres.
+export record Jump { distance: Int, height: Int, clean: Bool }
+
+/// What a player wins.
+export enum Medal { Gold, Silver, Bronze }
+
+/// The points of a jump: twice as many when the frog lands well.
+export fun score(jump: Jump): Int {
+    if (jump.distance < 0) {
+        throw Error("FOUL", "A frog does not jump backwards.");
+    }
+    Int points = jump.distance + 2 * jump.height;
+    return if (jump.clean) points * 2 else points;
+}
+
+/// What a player did.
+export class Card {
+    readonly player: String = "";
+    var points: Int = 0;
+
+    init(player: String) {
+        this.player = player;
+    }
+
+    /// Adds a jump, and gives its points.
+    fun add(jump: Jump): Int {
+        Int points = score(jump);
+        this.points += points;
+        return points;
+    }
+
+    /// The medal of these points, or null.
+    fun medal(): Medal? {
+        return if (this.points >= 300) Medal.Gold else if (this.points >= 200) Medal.Silver else if (this.points >= 100) Medal.Bronze else null;
+    }
+}
+
+/// The players, the best first.
+export fun podium(cards: List<Card>): List<String> {
+    List<Card> ordered = cards[:];
+    ordered.sort(fun(a: Card, b: Card): Int => b.points - a.points);
+    return ordered.map(fun(card: Card): String => card.player);
+}
