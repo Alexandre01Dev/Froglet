@@ -1,0 +1,151 @@
+// from: abd31881
+include std.dom;
+import site.{Page, Lead, Example, Code, Warning, Recap, Exercise, Diag, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["book/21-frog-and-frogpkg"]}>
+        <Lead>
+            Vous partez une semaine, et un voisin vient arroser le jardin. Vous lui donnez la clé du portail, et vous
+            gardez celle de la maison. On peut confier des clés de la même façon à un programme, et aux paquets qu’il
+            emprunte : celui-ci peut lire des fichiers, celui-là peut aller sur le réseau, et les autres n’ont rien.
+        </Lead>
+
+        <h2>Demander une clé</h2>
+        <p>
+            Moss tient un journal, dans un dossier nommé <code>diary</code>. Son programme lit et écrit des fichiers, et
+            personne n’a dit qu’il en avait le droit.
+        </p>
+        <Example id="book/26-capabilities/no-key"/>
+        <p>
+            Une telle clé s’appelle une <Term id="capability">capacité</Term>. Un projet la demande
+            dans <code>project.pad</code>. Après <code>include std</code>, ajoutez la ligne que donne le message, avec
+            le nom du dossier :
+        </p>
+        <Code text={"capability fs \"diary\""}/>
+        <p>
+            Relancez, et Moss a son journal. Sur cette page, les fichiers restent dans la mémoire de la page : rien
+            n’est écrit sur votre disque.
+        </p>
+        <p>
+            Le mot <code>fs</code> désigne les fichiers. <code>env</code>, ce sont les variables du
+            système, <code>process</code> le lancement d’autres programmes et <code>net</code> le réseau. Afficher et
+            calculer ne demandent aucune clé.
+        </p>
+
+        <h2>Ce que la clé ne fait pas encore</h2>
+        <p>
+            Voici le journal avec sa ligne. Elle dit <code>"diary"</code> : on s’attend donc à ce que le programme ne
+            puisse pas sortir de ce dossier.
+        </p>
+        <Example id="book/26-capabilities/diary"/>
+        <Warning>
+            Il peut en sortir. Remplacez les chemins par <code>"elsewhere"</code>, et le programme marche encore. Le
+            frog d’aujourd’hui ne regarde cette ligne qu’à la compilation. Une fois lancé, un programme peut ouvrir tous
+            les fichiers que vous pouvez ouvrir vous-même. Un <code>project.pad</code> modeste n’est donc pas une raison
+            de lancer un programme en qui vous n’avez pas confiance.
+        </Warning>
+        <p>
+            L’ancien frog, écrit en C#, arrête bien un programme qui sort du dossier, avec <Diag code="FLET3006"/>. Et
+            la ligne sert déjà à quelque chose aujourd’hui : elle dit à qui lit le projet ce que le programme veut
+            toucher, et frog la compare au code.
+        </p>
+
+        <h2>Demander à quelqu’un</h2>
+        <p>
+            Un appareil photo appartient à quelqu’un. Le projet dit pourquoi il le veut, dans une phrase que cette
+            personne peut lire. Le programme pose ensuite la question, et reçoit la réponse.
+        </p>
+        <Example id="book/26-capabilities/permissions"/>
+        <p>
+            Sur un téléphone, <code>request</code> est prévu pour ouvrir la fenêtre que vous connaissez, avec votre
+            phrase dedans, et la réponse peut être <code>"denied"</code>, c’est-à-dire non. Cette partie n’est pas
+            encore écrite. Pour l’instant, on ne demande rien à personne, et la réponse est
+            toujours <code>"granted"</code>, accordé. Écrivez quand même votre programme pour le jour où ce sera non.
+        </p>
+        <p>
+            Enlevez la ligne <code>capability</code>, et le frog de cette page refuse le programme
+            (<Diag code="FLET4205"/>). Celui de la branche main de Froglet ne le vérifie pas encore. Il y a une ligne
+            pour le micro, la position, les photos et d’autres choses, toutes dans
+            la <Xref page="security/capabilities">liste des capacités</Xref>.
+        </p>
+
+        <h2>Le réveil qui lit votre journal</h2>
+        <p>
+            Lily emprunte un réveil à Moss. Il doit dire « ding », et rien d’autre. Son programme à elle a le droit de
+            se servir des fichiers du dossier <code>diary</code>. Regardez ce que le réveil en fait.
+        </p>
+        <Example id="book/26-capabilities/borrowed"/>
+        <p>
+            La clé de Lily est pour Lily. Un paquet doit dire dans son propre <code>project.pad</code> ce que son code
+            atteint, avec <code>capabilities</code>, au pluriel. Le réveil ne dit rien et ouvre un fichier : il est
+            refusé, et le message donne le fichier et la ligne.
+        </p>
+        <p>
+            Froglet peut en être sûr, parce que tout ce qu’un programme atteint est écrit dans son code. Il n’y a pas
+            de <code>eval</code>, qui exécute un texte comme un programme, et on ne peut pas charger un module dont le
+            nom serait inventé en cours de route. Un paquet qui appelle du <Xref page="book/25-calling-c">C</Xref> a
+            besoin de la clé <code>ffi</code>. Méfiez-vous de celle-là : le code C n’est pas vérifié, et il peut faire
+            tout ce que les autres clés surveillent.
+        </p>
+
+        <h2>C’est vous qui donnez la clé</h2>
+        <p>
+            Supposons que le réveil soit honnête, et que son <code>project.pad</code> dise <code>capabilities fs</code>.
+            C’est une demande, et Lily n’a pas encore dit oui.
+        </p>
+        <Code text={"frog install\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • moss.clock 0.2.0 (not granted anything in frog.lock yet) wants fs (reading and writing files)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability fs."}/>
+        <p>
+            Pourquoi un réveil voudrait-il des fichiers ? Posez-vous la question avant de taper la commande suivante.
+        </p>
+        <Code text={"frog install --allow-capability fs\nInstalled\n  + moss.clock 0.2.0\n  1 package\n  granted: moss.clock 0.2.0 may use fs (reading and writing files)"}/>
+        <p>
+            Son oui est écrit dans <code>frog.lock</code>, à côté du nom du paquet. Comme ce fichier est gardé avec les
+            sources, ceux qui travaillent avec elle sur le projet le voient aussi.
+        </p>
+
+        <h2>Un paquet qui en veut plus</h2>
+        <p>
+            Le piège habituel consiste à voler le compte de quelqu’un qui écrit un paquet connu, et à publier une
+            nouvelle version où quelque chose est caché. Cette réponse vient du frog écrit en C#, celui qui parle aux
+            registres.
+        </p>
+        <Code text={"frog update pinger\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • pinger 0.1.0 → 0.1.1 now wants process (starting programs)\n  frog never grants a capability silently. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability process."}/>
+        <p>
+            Hier, <code>pinger</code> avait besoin du réseau. Aujourd’hui, il veut lancer des programmes. La mise à jour
+            s’arrête, et votre projet garde la version qu’il avait. Lisez aussi la dernière ligne de ce
+            qu’affiche <code>frog add</code>, car cette commande donne à un nouveau paquet toutes les clés qu’il
+            demande.
+        </p>
+
+        <h2>Dire jamais</h2>
+        <p>
+            Un projet peut aussi refuser une clé pour de bon, à lui-même et à tout ce qu’il emprunte. Celui-ci veut une
+            soirée tranquille, sans réseau.
+        </p>
+        <Example id="book/26-capabilities/offline"/>
+        <p>
+            Enlevez l’<code>include</code>, et la soirée est tranquille. Pour permettre de nouveau le réseau, il faut
+            modifier la ligne <code>forbid</code>, et cela se voit. On peut aussi interdire un seul module, ou un paquet
+            par son nom (<Xref page="security/forbid">forbid</Xref>).
+        </p>
+        <Warning>
+            Ne comptez pas encore sur <code>forbid</code>. Le frog de cette page et celui qui est écrit en C# le
+            respectent. Celui de la branche main de Froglet ne fait rien de cette ligne, et ne vous le dit pas : chez
+            lui, ce programme compile et tourne.
+        </Warning>
+
+        <Recap>
+            <ul>
+                <li>Un projet demande ce qu’il atteint avec <code>capability</code>, et frog compare le code à cette demande.</li>
+                <li>Un paquet dit ce qu’il atteint avec <code>capabilities</code>. Vous dites oui une fois, et <code>frog.lock</code> s’en souvient.</li>
+                <li>Une version qui en demande plus doit vous reposer la question.</li>
+                <li>Tout cela est vérifié à la compilation. Une fois lancé, un programme natif n’est encore retenu par rien.</li>
+                <li><code>forbid</code> dit jamais, mais le frog de la branche main ne le lit pas encore.</li>
+            </ul>
+        </Recap>
+        <Exercise id="book/26-capabilities/try-ear">
+            Ce programme regarde qui saute dans la mare, et il voudrait entendre qui chante. Donnez-lui le droit
+            d’utiliser le micro, <code>microphone</code>, avec une raison que quelqu’un puisse lire.
+        </Exercise>
+    </Page>;
+}

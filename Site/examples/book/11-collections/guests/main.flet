@@ -1,0 +1,7 @@
+var guests = ["Kero", "Lily"];
+guests.add("Moss");
+
+print(guests);
+print(guests[0], "came first");
+print(guests[-1], "came last");
+print(guests.length, "guests");

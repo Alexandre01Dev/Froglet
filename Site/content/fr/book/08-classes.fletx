@@ -1,0 +1,167 @@
+// from: 1247fd5a
+include std.dom;
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["book/07-structs"]}>
+        <Lead>
+            Kero saute, et le compte de ses sauts augmente. Le tableau des scores l’affiche, le juge le lit, et tous les deux
+            doivent voir le même nombre. Il n’y a qu’un Kero, qui change, et tout le monde regarde la même
+            grenouille. Dans un programme, c’est un objet. Une classe dit ce qu’il sait et ce qu’il sait faire.
+        </Lead>
+
+        <h2>Décrire une grenouille</h2>
+        <p>
+            On écrit <Term id="class"><code>class</code></Term> et un nom. Entre les accolades viennent
+            les <Term id="field">champs</Term>, c’est-à-dire ce qu’une grenouille sait, puis
+            les <Term id="method">méthodes</Term>, les fonctions qui disent ce qu’elle peut faire. La
+            fonction <code>init</code> s’exécute quand on crée une grenouille, comme celle
+            d’un <Xref page="book/07-structs">struct</Xref>.
+        </p>
+        <Example id="book/08-classes/frog"/>
+        <p>
+            <code>Frog("Kero")</code> en crée une. Créez-en une deuxième en dessous, faites-la sauter et affichez ses sauts :
+            chaque grenouille a son propre compte.
+        </p>
+        <p>
+            Un champ <code>var</code> peut changer, un champ <code>readonly</code> est pour ce qui reste pareil. Un champ commence
+            avec la valeur écrite après son <code>=</code>, ou avec celle que lui donne <code>init</code>. Un nombre qui ne reçoit ni
+            l’une ni l’autre commence à 0, mais un texte n’a pas de valeur de départ : oubliez le nom
+            dans <code>init</code>, et frog refuse la classe (<Diag code="FLET1433"/>).
+        </p>
+        <Margin kind="js">
+            Il n’y a pas de <code>new</code> en Froglet : on appelle la classe comme une fonction. Le constructeur
+            s’appelle <code>init</code>.
+        </Margin>
+
+        <h2>Cette grenouille-là, et pas une autre</h2>
+        <p>
+            Toutes les grenouilles partagent le code de <code>jump</code>. À l’intérieur, <code>this</code> est celle à qui on a
+            demandé de sauter. Ce programme oublie de le dire.
+        </p>
+        <Example id="book/08-classes/forgot-this"/>
+        <p>
+            Écrivez <code>this.jumps += 1;</code> et le programme affiche 1. Un champ ou une méthode de la classe a toujours
+            besoin de <code>this.</code> devant. Un nom seul est une variable, et il n’y a pas ici de variable qui
+            s’appelle <code>jumps</code>.
+        </p>
+        <Margin kind="python">
+            <code>this</code> est votre <code>self</code>, et il ne s’écrit pas parmi les paramètres.
+        </Margin>
+
+        <h2>Deux noms pour une seule grenouille</h2>
+        <p>
+            Kero gagne la course, alors le programme l’appelle aussi le champion. Cela ne fait pas une deuxième grenouille.
+        </p>
+        <Example id="book/08-classes/two-names"/>
+        <p>
+            Le champion a sauté, et le compte de Kero a augmenté. C’est pareil quand vous donnez une grenouille à une fonction ou
+            que vous la mettez dans une liste : rien n’est copié. Entre deux objets, <code>==</code> demande si c’est le même.
+            Lily a sauté une fois, elle aussi, et elle reste une autre grenouille.
+        </p>
+        <p>
+            Avec <code>const</code>, le nom reste sur la même grenouille, et elle peut encore changer. Pour une chose qui ne
+            change jamais, et qu’on veut comparer par son contenu, prenez un <Xref page="book/06-records">record</Xref>. Le
+            chapitre sur <Xref page="book/14-shared-or-copied">ce qui est partagé et ce qui est copié</Xref> en dit plus.
+        </p>
+
+        <h2>Un couvercle sur le bocal</h2>
+        <p>
+            Moss garde des mouches dans un bocal, et leur nombre ne doit jamais passer sous zéro. Avec <code>private</code>, seule
+            la classe peut toucher au champ. Tous les autres passent par ses méthodes.
+        </p>
+        <Example id="book/08-classes/jar"/>
+        <p>
+            Ajoutez <code>jar.flies = 100;</code> à la fin. Le programme est refusé avant de démarrer
+            (<Diag code="FLET1411"/>), et <code>print(jar.flies);</code> l’est aussi.
+        </p>
+        <Margin kind="careful">
+            Aujourd’hui, seuls les champs peuvent être privés, pas les méthodes. Et un champ <code>readonly</code> est fermé au
+            reste du programme, mais n’importe quelle méthode de la classe peut encore l’écrire.
+        </Margin>
+
+        <h2>Une autre façon d’en créer</h2>
+        <p>
+            L’eau est à 18,5 degrés Celsius. Une visiteuse américaine compte en Fahrenheit. Un <code>init</code> qui porte
+            un nom donne à la classe une deuxième entrée.
+        </p>
+        <Example id="book/08-classes/temperature"/>
+        <p>
+            On l’appelle en passant par la classe : <code>Temperature.fahrenheit(68.0)</code>. La
+            méthode <code>toString</code> choisit ce que <code>print</code> affiche. Donnez-en une à chaque classe que vous voulez
+            afficher.
+        </p>
+
+        <h2>Une grenouille, à un détail près</h2>
+        <p>
+            Une rainette est une grenouille. Elle a un nom et elle sait saluer, mais elle ne chante pas pareil.
+            Avec <code>extends</code>, la nouvelle classe a les champs et les méthodes de la première, et vous n’écrivez que ce
+            qui change.
+        </p>
+        <Example id="book/08-classes/tree-frog"/>
+        <p>
+            <code>super(name)</code> exécute le <code>init</code> de <code>Frog</code>. La liste contient des grenouilles, et
+            chacune chante à sa manière : <code>greet</code> n’est écrite qu’une fois, et elle trouve le
+            bon <code>sound</code>.
+        </p>
+        <p>
+            Le mot <code>override</code> dit que vous remplacez une méthode exprès. Il est facultatif, mais il attrape les fautes
+            de frappe : changez <code>sound</code> en <code>sond</code> sur cette ligne, et frog vous dit qu’il n’y a rien à
+            remplacer (<Diag code="FLET1430"/>).
+        </p>
+
+        <h2>Un animal qui n’est qu’une idée</h2>
+        <p>
+            Chaque animal de la mare a un nom et fait un bruit. Mais quel bruit fait un animal, si l’on ne dit pas lequel ? Il
+            n’y a pas de réponse, et c’est ce que dit <code>abstract</code>.
+        </p>
+        <Example id="book/08-classes/only-an-idea"/>
+        <p>
+            <code>abstract fun sound()</code> n’a pas de corps : chaque classe qui part de <code>Animal</code> doit écrire le
+            sien. Oubliez-le dans <code>Duck</code>, et frog refuse le programme (<Diag code="FLET1426"/>). Le reste,
+            ici <code>name</code> et <code>greet</code>, n’est écrit qu’une fois pour toutes.
+        </p>
+        <p>
+            Essayez <code>Animal("Moss")</code> : c’est refusé aussi (<Diag code="FLET1428"/>). Une classe abstraite ne crée pas
+            d’objet. Elle sert de point de départ à d’autres.
+        </p>
+
+        <h2>Tous ceux qui savent nager</h2>
+        <p>
+            Pour traverser la mare, il faut savoir nager. Grenouille ou canard, peu importe.
+            Une <Term id="interface">interface</Term> donne la liste des méthodes qu’il faut, sans leur code, et une classe qui
+            les a le dit après un deux-points.
+        </p>
+        <Example id="book/08-classes/swimmers"/>
+        <p>
+            Enlevez <code>: Swimmer</code> après <code>Duck</code>. Le canard nage toujours, mais <code>cross</code> n’en veut
+            plus : une classe doit dire qu’elle sait nager. Si elle le dit et n’a pas de <code>swim</code>, c’est refusé aussi
+            (<Diag code="FLET1426"/>).
+        </p>
+        <p>
+            Classe abstraite ou interface ? La première donne ses champs et ses méthodes déjà écrites aux classes qui partent
+            d’elle, et une classe ne part que d’une seule autre. Une interface ne donne rien, elle demande : une classe peut donc
+            en avoir plusieurs, séparées par des virgules.
+        </p>
+        <p>
+            Le reste est dans la page de la référence sur <Xref page="reference/items/classes">les classes</Xref> : ce qui
+            appartient à la classe elle-même, avec <code>static</code>, et comment choisir ce que compare <code>==</code>, avec une
+            méthode <code>equals</code>.
+        </p>
+
+        <Recap>
+            <ul>
+                <li>Une classe décrit des objets : leurs champs, leurs méthodes, et <code>init</code> pour les créer.</li>
+                <li>Dans la classe, tout ce qui est à elle passe par <code>this.</code>.</li>
+                <li>Un objet est partagé : deux noms peuvent mener au même.</li>
+                <li><code>private</code> ferme un champ au reste du programme.</li>
+                <li><code>extends</code> part d’une autre classe. Une classe <code>abstract</code> ne sert qu’à cela.</li>
+                <li>Une interface dit ce qu’une chose sait faire.</li>
+            </ul>
+        </Recap>
+        <Exercise id="book/08-classes/try-eat">
+            Moss a faim. Ajoutez à la classe <code>Jar</code> une méthode <code>eat</code>. Elle retire une mouche du bocal, et ne
+            fait rien quand il est vide.
+        </Exercise>
+    </Page>;
+}

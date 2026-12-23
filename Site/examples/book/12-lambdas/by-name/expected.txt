@@ -1,0 +1,8 @@
+error FLET1403: Class 'Frog' has no field 'jump'.
+  --> main.flet:15:17
+   |
+15 | threeTimes(kero.jump);
+   |                 ^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

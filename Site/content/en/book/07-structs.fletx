@@ -1,132 +1,119 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
-import site.{Diag, Xref};
+import site.{Page, Lead, Example, Code, Margin, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/06-records"]}>
         <Lead>
-            A position on screen is two numbers that change sixty times a second. A record would make you build a new
-            one each time; an object would let anyone who holds it move it under you. A struct is the third way: a
-            small value with fields you can change, copied wherever it goes, as a number is.
+            Lily notes where she is on the pond: three to the right, two ahead. Kero copies her note. When Lily hops, she
+            corrects her own, and Kero’s still tells the old place. A struct is such a note: a few values that you can
+            correct, and that are copied when they go to somebody else.
         </Lead>
 
-        <h2>A value with methods</h2>
+        <h2>A value that you can correct</h2>
         <p>
-            A struct body is written like a class body: <code>var</code> fields, <code>init</code> constructors,
-            methods and static members. Fields are reached through <code>this.</code>, and a method may change them.
+            Write <code>struct</code>, a name, and the fields between braces. Each one is a <code>var</code>, with its type
+            and the value it starts with.
         </p>
-        <Example id="book/07-structs/declare"/>
+        <Example id="book/07-structs/spot"/>
         <p>
-            Notice <code>v.scale(2.0)</code> and <code>v.x += 1.0</code>: unlike a record, a struct changes where it
-            lives. <code>Vec2.zero()</code> is a static function, called through the type's name.
+            <code>Spot()</code> makes a new one, with every field at its first value. A field of
+            a <Xref page="book/06-records">record</Xref> cannot be assigned. These can: change <code>lily.x</code> to
+            another number.
         </p>
 
-        <h2>Fields are not constructor parameters</h2>
+        <h2>Everybody has a copy</h2>
         <p>
-            Fields with a default value make the struct buildable with no argument, <code>Vec2()</code>. Without an <code>init</code>, that
-            is its only constructor: the fields are not constructor parameters, unlike a record's.
-        </p>
-        <Example id="book/07-structs/no-field-arguments"/>
-
-        <h2>Every holder has its own copy</h2>
-        <p>
-            A struct is copied when it is assigned to a variable, passed as an argument, returned, or stored in a
-            field or a collection. Each holder then has its own value, and changing one never changes another:
+            A struct is copied when you put it in another variable, give it to a function, return it, or store it in a list.
         </p>
         <Example id="book/07-structs/copies"/>
-        <Margin kind="cpp">
-            In C++ a class and a struct are the same thing. In Froglet they differ: a struct is held by value, copied
-            at every assignment, argument and return, while a class instance is always reached through a reference,
-            like a <code>std::shared_ptr</code>.
-        </Margin>
         <p>
-            The last line shows the one exception that matters in practice: <code>list[0].x = 9.0</code> changes the
-            element stored in the list, not a temporary copy of it. So does a field path such as <code>player.position.x += 1.0</code> on
-            an object's struct field, and a method called on an element, such as <code>list[0].scale(2.0)</code>.
+            Kero moves, and Lily stays where she was. <code>ahead</code> moves its own copy, and gives it back
+            with <code>return</code>. The spot of the caller is the same as before. To keep the new one,
+            write <code>lily = ahead(lily);</code>.
         </p>
+
+        <h2>Say where it starts</h2>
         <p>
-            <code>const</code> fixes the variable, not the struct's fields: the compiler accepts a field assignment on
-            a struct held by a <code>const</code>.
+            After the chapter on records, one would write this. It is refused.
+        </p>
+        <Example id="book/07-structs/no-init"/>
+        <p>
+            A struct does not take its fields as arguments by itself. It takes what its <code>init</code> says. Add these
+            lines after the two fields, and the program prints <code>Spot(3, 2)</code>:
+        </p>
+        <Code text={"init(x: Int, y: Int) {\n    this.x = x;\n    this.y = y;\n}"}/>
+        <p>
+            <code>this</code> is the struct that is being made, so <code>this.x</code> is its field, and <code>x</code> alone is
+            the value that came in. From then on, <code>Spot()</code> with nothing between the parentheses is
+            refused (<Diag code="FLET1205"/>).
+        </p>
+
+        <h2>Functions of its own</h2>
+        <p>
+            A function written inside a struct is called a <Term id="method">method</Term>. You call it with a dot, on the
+            struct that it should work with.
+        </p>
+        <Example id="book/07-structs/methods"/>
+        <p>
+            In a method, <code>this</code> is the struct before the dot. <code>hop</code> changes it, <code>isHome</code> only
+            looks at it. Send Lily back with <code>lily.hop(-3, -2);</code> and ask again.
+        </p>
+
+        <h2>In a list, and in a loop</h2>
+        <p>
+            You can correct a struct where it is, in a list. In a <code>for</code>, there is a trap.
+        </p>
+        <Example id="book/07-structs/in-a-list"/>
+        <p>
+            <code>frogs[0].x = 9</code> changes the frog in the list. The first loop changes nothing there, because each
+            turn gives you a copy of the frog, and the copy is thrown away. The second loop goes through the numbers, and
+            corrects each frog in its place.
+        </p>
+
+        <h2>Correct somebody else’s</h2>
+        <p>
+            Sometimes a function should change the struct of its caller. Write <code>ref</code> before the parameter, and again
+            in the call.
+        </p>
+        <Example id="book/07-structs/ref"/>
+        <p>
+            The word stands in the call as well, so whoever reads it knows that <code>moss</code> may change. Without it, the
+            call is refused (<Diag code="FLET1233"/>). There is a <Xref page="book/15-ref">whole chapter on ref</Xref>.
         </p>
         <Margin kind="careful">
-            Do not rely on <code>const</code> to protect a struct. Declare struct variables with <code>var</code> when
-            you mean to change them, and use a record when nothing should change.
+            <code>const</code> does not protect a struct. You cannot give the constant another spot, but <code>moss.x = 9</code> is
+            accepted. When nothing should change, use a record.
         </Margin>
 
-        <h2>Changing the caller's struct</h2>
+        <h2>Struct, record or class</h2>
         <p>
-            Since an argument is a copy, a function that should change the caller's struct takes it as <code>ref</code>. The
-            call repeats the word, so the change is visible where it happens.
+            A struct suits a few numbers that change often: a place, a speed, a color. A record suits facts that stay as they
+            are. Two structs are equal when their fields are, as two records are, and a struct can be the key of a map too.
+            When everybody must see the same thing change, take a <Xref page="book/08-classes">class</Xref>.
         </p>
-        <Example id="book/07-structs/ref-param"/>
         <p>
-            The rules of <Xref page="book/14-shared-or-copied">values and references</Xref> apply: a ref is never
-            kept, and two refs of one call never alias.
+            A struct with many fields costs a copy each time it goes somewhere. Pass it with <code>ref</code>, or make it a
+            class. A struct cannot be built on top of another one (<Diag code="FLET1436"/>), but it can
+            follow an <Xref page="reference/items/interfaces">interface</Xref>. The page
+            on <Xref page="reference/items/structs">structs</Xref> has all the rules.
         </p>
-        <Margin kind="csharp">
-            Structs and <code>ref</code> work as in C#: copied at every boundary, compared by fields, and <code>ref</code> written
-            at the parameter and at the call. There is no <code>out</code> and no <code>in</code>.
+        <Margin kind="cpp">
+            In C++ a struct and a class are nearly the same thing. In Froglet a struct is copied, and an object of a class is
+            shared.
         </Margin>
-
-        <h2>Equal when the fields are equal</h2>
-        <p>
-            Two structs are equal when they are of the same struct type and their fields are equal. They hash by their
-            fields too, so a struct works as a key of a <code>Map</code> or an element of a <code>Set</code>.
-        </p>
-        <Example id="book/07-structs/equality"/>
-        <p>
-            A struct used as a map key is copied into the map, so changing the variable afterwards does not disturb
-            the entry, unlike a class key whose fields change. A struct may declare <code>equals</code>, <code>hashCode</code> and <code>toString</code> with
-            the signatures classes use, to compare or show itself differently.
-        </p>
-
-        <h2>Interfaces, not inheritance</h2>
-        <p>
-            A struct can implement interfaces, and a value of an interface type can then hold it. Here a list of <code>Shape</code> holds
-            a square and a circle:
-        </p>
-        <Example id="book/07-structs/interface"/>
-        <p>
-            A struct cannot extend another struct or a class, and it cannot be <code>abstract</code>:
-        </p>
-        <Example id="book/07-structs/no-extends"/>
-
-        <h2>When a struct is the right choice</h2>
-        <p>
-            Use a struct for a small group of numbers changed often, where copying a few words is cheaper than sharing
-            an object: positions, velocities, colours, cells, ranges.
-        </p>
-        <p>
-            Use a <Xref page="book/06-records">record</Xref> when the value never changes after it is built, or when
-            it needs type parameters or record patterns in a <code>match</code>. Use a <Xref page="book/08-classes">class</Xref> when
-            the thing has an identity, when several parts of the program must see the same changing state, or when it
-            needs inheritance.
-        </p>
-        <p>
-            A large struct costs a copy at every assignment and call: pass it by <code>ref</code>, or make it a class.
-        </p>
-
-        <h2>What structs cannot do yet</h2>
-        <p>
-            Structs cannot take type parameters yet. A class field cannot have a struct as its default value
-            (<code>FLET1405</code>: defaults are literals or empty collections); assign it in the constructor. The
-            standard library has no square root yet, so the first example stops at <code>lengthSquared</code>.
-        </p>
-        <p>
-            The virtual machine, typed IL and native tiers run structs. The web build refuses them
-            (<code>FLETJS002</code>); a page uses records. The reference has <Xref page="reference/items/structs">Structs</Xref> and <Xref page="reference/memory/value-semantics">Value semantics</Xref>.
-        </p>
 
         <Recap>
             <ul>
-                <li>A struct has <code>var</code> fields, constructors and methods, like a class.</li>
-                <li>It is copied at every assignment, argument, return and store, so each holder has its own.</li>
-                <li><code>list[i].field = value</code> changes the stored element, not a copy.</li>
-                <li>A <code>ref</code> parameter lets a function change the caller's struct, and the call says so.</li>
-                <li>Structs compare and hash by their fields, and implement interfaces but never inherit.</li>
+                <li>A <code>struct</code> has fields that change, and methods that can change them.</li>
+                <li>It is copied each time it goes to a variable, a function, a list or a turn of a loop.</li>
+                <li><code>init</code> says what it takes when it is made.</li>
+                <li>With <code>ref</code>, a function works on the struct of its caller.</li>
             </ul>
-            <Try>Write a struct <code>Color</code> with a method that darkens it in place, and show that a copy keeps the old colour.</Try>
         </Recap>
+        <Exercise id="book/07-structs/try-home">
+            Evening comes, and the frogs go home. Give <code>Spot</code> a method <code>home</code> that puts both of its fields
+            back to 0.
+        </Exercise>
     </Page>;
 }

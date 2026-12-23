@@ -22,7 +22,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Correct the spelling, or create the file. A module of the standard library is written with its first word: "}<code>{"std.math"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1302/wrong"/>
             <Example id="reference/diagnostics/flet1302/fixed"/>
-            <p>{"See "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{", "}<Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>{"."}</p>
         </section>
         <section id="FLET1303">
             <h3><code>{"FLET1303"}</code></h3>
@@ -30,7 +30,7 @@ export fun App(): Node {
             <p>{"Two files import each other, directly or through others, so neither can be read first."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Move what both of them use into a third file, and import that one from both."}</p>
             <Example id="reference/diagnostics/flet1303/wrong"/>
-            <p>{"See "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{", "}<Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>{"."}</p>
         </section>
         <section id="FLET1306">
             <h3><code>{"FLET1306"}</code></h3>
@@ -47,7 +47,7 @@ export fun App(): Node {
             <p>{"Two imports bring the same name, or an import brings a name that this file declares."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Include one of the two modules under a name of its own: "}<code>{"include two as two;"}</code>{", then "}<code>{"two.size()"}</code>{"."}</p>
             <Example id="reference/names/modules/conflict"/>
-            <p>{"See "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{", "}<Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{"."}</p>
         </section>
         <section id="FLET1309">
             <h3><code>{"FLET1309"}</code></h3>

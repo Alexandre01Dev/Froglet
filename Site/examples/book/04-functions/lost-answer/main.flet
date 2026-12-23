@@ -1,0 +1,5 @@
+fun flies(frogs: Int, days: Int): Int {
+    print(frogs * days * 3);
+}
+
+print(flies(3, 7) + 10);

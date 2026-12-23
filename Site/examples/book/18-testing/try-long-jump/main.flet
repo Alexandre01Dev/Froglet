@@ -1,0 +1,15 @@
+fun isLong(cm: Int): Bool {
+    return cm > 200;
+}
+
+fun testLong() {
+    assert(isLong(250));
+}
+
+fun testShort() {
+    assert(!isLong(120));
+}
+
+testLong();
+testShort();
+print("2 tests pass");

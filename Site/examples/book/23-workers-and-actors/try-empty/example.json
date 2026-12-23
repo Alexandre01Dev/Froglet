@@ -1,0 +1,7 @@
+{
+    "id": "book/23-workers-and-actors/try-empty",
+    "exercise": {
+        "add": "keep(12, Wish.Empty).detach();",
+        "prints": "in the jar: 0"
+    }
+}

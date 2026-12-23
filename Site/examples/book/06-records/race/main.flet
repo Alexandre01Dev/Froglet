@@ -1,0 +1,12 @@
+record Frog { name: String, jump: Int }
+record Race { winner: String, lead: Int }
+
+fun race(a: Frog, b: Frog): Race {
+    if (a.jump > b.jump) {
+        return Race(winner: a.name, lead: a.jump - b.jump);
+    }
+    return Race(winner: b.name, lead: b.jump - a.jump);
+}
+
+const today = race(Frog(name: "Lily", jump: 3), Frog(name: "Kero", jump: 5));
+print(today.winner, "wins by", today.lead, "m");

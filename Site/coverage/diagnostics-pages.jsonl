@@ -30,7 +30,7 @@
 {"page":"modules","group":"Style sheets in CSS","codes":["FLET1340","FLET1341","FLET1342","FLET1343","FLET1344","FLET1345"]}
 {"page":"shaders","intro":["A shader is a small program that the graphics card runs. In Froglet it is written in a `.dew` file, in the language DEW, and a program imports it like any module. These codes say what is wrong in the `.dew` file. When a fault shows only once several pieces are put together, the message ends with their chain: `(World > Mask > Terrain)`."]}
 {"page":"shaders","group":"Writing a shader","codes":["FLET1380","FLET1381","FLET1382","FLET1383","FLET1385","FLET1386"]}
-{"page":"shaders","group":"Stages, effects and limits","codes":["FLET1384","FLET1387","FLET1388","FLET1389"]}
+{"page":"shaders","group":"Stages, effects and limits","codes":["FLET1384","FLET1387","FLET1388","FLET1389","FLET1390"]}
 {"page":"declarations","intro":["These codes are about what a file declares: classes, structs, interfaces, functions. The last ones are about casts and about the names of a `for`."]}
 {"page":"declarations","group":"Classes and what they hold","codes":["FLET1401","FLET1402","FLET1403","FLET1404","FLET1405","FLET1407","FLET1408","FLET1411","FLET1412","FLET1413","FLET1433","FLET1438","FLET1446"]}
 {"page":"declarations","group":"Parents and interfaces","codes":["FLET1414","FLET1415","FLET1416","FLET1418","FLET1419","FLET1420","FLET1421","FLET1422","FLET1423","FLET1424","FLET1425","FLET1426","FLET1427","FLET1428","FLET1430","FLET1431","FLET1432","FLET1434","FLET1436","FLET1437"]}

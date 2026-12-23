@@ -1,0 +1,7 @@
+struct Spot {
+    var x: Int = 0;
+    var y: Int = 0;
+}
+
+var kero = Spot(x: 3, y: 2);
+print(kero);

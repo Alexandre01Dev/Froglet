@@ -1,0 +1,25 @@
+abstract class Animal {
+    readonly name: String;
+
+    init(name: String) { this.name = name; }
+
+    abstract fun sound(): String;
+    fun greet(): String { return "${this.name} says ${this.sound()}"; }
+}
+
+class Frog extends Animal {
+    init(name: String) { super(name); }
+
+    override fun sound(): String { return "ribbit"; }
+}
+
+class Duck extends Animal {
+    init(name: String) { super(name); }
+
+    override fun sound(): String { return "quack"; }
+}
+
+List<Animal> pond = [Frog("Kero"), Duck("Zoe")];
+for (animal in pond) {
+    print(animal.greet());
+}

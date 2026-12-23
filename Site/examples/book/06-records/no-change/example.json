@@ -1,0 +1,7 @@
+{
+    "id": "book/06-records/no-change",
+    "expectCodes": [
+        "FLET1274"
+    ],
+    "expectExit": 1
+}

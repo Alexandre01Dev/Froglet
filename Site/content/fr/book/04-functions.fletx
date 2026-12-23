@@ -1,0 +1,140 @@
+// from: 16da6c1c
+include std.dom;
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["book/03-values"]}>
+        <Lead>
+            Quand Kero dit « par le raccourci », toute la mare sait de quels trois sauts il parle. Personne ne les réexplique.
+            Dans un programme, c’est ce que fait une fonction : elle donne un nom à quelques lignes, et ensuite le nom suffit.
+        </Lead>
+
+        <h2>Donner un nom à quelques lignes</h2>
+        <p>
+            On écrit <code>fun</code>, un nom, une paire de parenthèses, puis les lignes entre accolades. Pour les exécuter, on
+            écrit le nom avec ses parenthèses. C’est un appel.
+        </p>
+        <Example id="book/04-functions/short-way"/>
+        <p>
+            Enlevez les deux appels : le programme n’affiche plus que <code>a little rest</code>, « une petite pause ». Les
+            lignes d’une fonction attendent qu’on l’appelle. L’appel peut même se trouver plus haut dans le fichier que la
+            fonction.
+        </p>
+
+        <h2>Lui dire avec quoi travailler</h2>
+        <p>
+            Kero saute loin, Moss beaucoup moins. Ce qui change d’un appel à l’autre se met entre les parenthèses, avec son
+            type.
+        </p>
+        <Example id="book/04-functions/jump"/>
+        <p>
+            <code>name</code> et <code>meters</code> sont les <Term id="parameter">paramètres</Term> de la fonction. Les valeurs
+            de l’appel, ses <Term id="argument">arguments</Term>, les remplissent dans l’ordre où elles sont écrites.
+            Avec <code>jump(1, "Moss")</code>, le programme est refusé avant de démarrer, parce que <code>1</code> n’est pas
+            un <code>String</code> (<Diag code="FLET1216"/>). Vous pouvez vous passer du type, comme pour une variable. Le
+            paramètre accepte alors n’importe quelle valeur.
+        </p>
+
+        <h2>Obtenir une réponse</h2>
+        <p>
+            Chaque grenouille mange trois mouches par jour. Combien en mangent trois grenouilles en une semaine ? Une fonction
+            peut le calculer et vous donner la réponse. Après les parenthèses, mettez deux-points et le type de la réponse, et
+            la réponse elle-même après <code>return</code>.
+        </p>
+        <Example id="book/04-functions/flies"/>
+        <p>
+            L’appel vaut sa réponse : vous pouvez la garder dans une constante, l’afficher ou lui ajouter
+            dix. <code>return</code> termine aussi la fonction, et une ligne écrite après lui ne s’exécute pas. Une réponse d’un
+            autre type est refusée (<Diag code="FLET1217"/>).
+        </p>
+
+        <h2>Quand la réponse se perd</h2>
+        <p>
+            Cette fonction montre sa réponse à l’écran et oublie de la rendre, exprès.
+        </p>
+        <Example id="book/04-functions/lost-answer"/>
+        <p>
+            Vous lisez bien <code>63</code>, mais le programme n’a rien à quoi ajouter dix. Une fonction qui se termine
+            sans <code>return</code> donne <code>null</code>, qui veut dire « pas de valeur ».
+            Écrivez <code>return frogs * days * 3;</code> à la place du <code>print</code> qui est dans la fonction, et le
+            programme affiche <code>73</code>.
+        </p>
+        <Margin kind="careful">
+            Avec le <code>if</code> du prochain chapitre, une fonction peut se terminer à plusieurs endroits. Mettez
+            un <code>return</code> à chacun. Si vous en oubliez un, frog ne le dit pas, et l’appel donne
+            alors <code>null</code>.
+        </Margin>
+
+        <h2>Des valeurs facultatives</h2>
+        <p>
+            La plupart des grenouilles sautent deux mètres, une fois. Écrivez cette valeur habituelle après le type du
+            paramètre : l’appel n’est plus obligé de la donner.
+        </p>
+        <Example id="book/04-functions/left-out"/>
+        <p>
+            Moss garde les deux mètres habituels et dit seulement combien de fois. Les arguments qui ont leur nom se mettent
+            dans l’ordre qu’on veut, mais après ceux qui n’en ont pas. La valeur habituelle s’appelle la valeur par défaut. C’est
+            une valeur toute simple, comme un nombre ou un texte : un appel y est refusé (<Diag code="FLET1295"/>). Les
+            paramètres qui en ont une viennent en dernier (<Diag code="FLET1296"/>).
+        </p>
+        <Margin kind="python">
+            Comme en Python, avec deux-points : <code>times: 3</code>. Une liste par défaut est une nouvelle liste à chaque
+            appel. Il n’y a ni <code>*args</code> ni <code>**kwargs</code>.
+        </Margin>
+
+        <h2>Ce qui est dedans reste dedans</h2>
+        <p>
+            Une fonction voit les variables du haut du fichier, et peut les changer. Ce qu’elle déclare elle-même n’est qu’à
+            elle.
+        </p>
+        <Example id="book/04-functions/inside"/>
+        <p>
+            <code>eaten</code> garde son nombre d’un appel à l’autre. <code>flies</code> et <code>full</code> sont refaits à
+            chaque fois. Ajoutez <code>print(full);</code> à la fin, et frog répond qu’il ne connaît pas ce
+            nom (<Diag code="FLET1202"/>). Pour vous servir d’une telle valeur dehors, rendez-la avec <code>return</code>.
+        </p>
+
+        <h2>Confier une fonction à une autre</h2>
+        <p>
+            Sans ses parenthèses, le nom d’une fonction est une valeur comme les autres. Vous pouvez la donner à une autre
+            fonction, qui l’appelle quand elle veut.
+        </p>
+        <Example id="book/04-functions/hand-over"/>
+        <p>
+            <code>fun(Int): Int</code> est le type d’une fonction qui prend un <code>Int</code> et qui en rend un. À la dernière
+            ligne, la flèche écrit sur place une petite fonction sans nom. Changez <code>10</code> pour un autre nombre. Le
+            chapitre sur les <Xref page="book/12-lambdas">lambdas</Xref> en montre d’autres.
+        </p>
+
+        <h2>Des notes pour ceux qui liront</h2>
+        <p>
+            frog saute ce qui suit <code>//</code> jusqu’au bout de la ligne, et tout ce qui est
+            entre <code>/*</code> et <code>*/</code>. Ce sont des <Term id="comment">commentaires</Term>, écrits pour les humains.
+        </p>
+        <Example id="book/04-functions/comments"/>
+        <p>
+            Trois barres juste au-dessus d’une fonction la décrivent. Votre éditeur peut montrer ce texte là où la fonction
+            sert, et <code>frog doc</code> le met dans la <Xref page="tools/packages/docs">documentation d’une
+            bibliothèque</Xref>. Un commentaire qui commence par <code>/*</code> s’arrête au premier <code>*/</code> : on ne peut
+            donc pas en mettre un dans un autre (<Xref page="reference/lexical/comments">Commentaires</Xref>).
+        </p>
+        <p>
+            La référence dit le reste : plusieurs <Xref page="reference/items/functions">fonctions du même nom</Xref>, et
+            un <Xref page="reference/expressions/calls">bloc d’enfants</Xref> après un appel.
+        </p>
+
+        <Recap>
+            <ul>
+                <li><code>fun</code> donne un nom à quelques lignes. Le nom avec ses parenthèses les exécute.</li>
+                <li>Les paramètres font entrer des valeurs, <code>return</code> en fait sortir une.</li>
+                <li>Sans <code>return</code>, un appel donne <code>null</code>.</li>
+                <li>Un paramètre qui a une valeur par défaut est facultatif, et un argument peut porter son nom.</li>
+            </ul>
+        </Recap>
+        <Exercise id="book/04-functions/try-each">
+            Certaines grenouilles ont plus d’appétit que d’autres. Ajoutez à <code>flies</code> un troisième
+            paramètre, <code>each</code>, pour le nombre de mouches qu’une grenouille mange par jour. Il
+            vaut <code>3</code> quand l’appel ne le donne pas.
+        </Exercise>
+    </Page>;
+}

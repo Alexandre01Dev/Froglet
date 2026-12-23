@@ -1,0 +1,2 @@
+Frog(Lily, blue, 3)
+Frog(Lily, blue, 4)

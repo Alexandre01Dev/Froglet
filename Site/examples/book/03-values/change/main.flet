@@ -1,0 +1,5 @@
+const name = "Kero";
+var jumps = 3;
+
+jumps = jumps + 1;
+print(name, jumps);

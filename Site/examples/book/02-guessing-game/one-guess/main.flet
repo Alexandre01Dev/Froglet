@@ -1,0 +1,10 @@
+const secret = 42;
+const guess = 50;
+
+if (guess < secret) {
+    print("higher");
+} else if (guess > secret) {
+    print("lower");
+} else {
+    print("found");
+}

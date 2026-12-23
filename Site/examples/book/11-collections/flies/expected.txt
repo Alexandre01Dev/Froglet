@@ -1,0 +1,3 @@
+12
+{Kero: 12, Lily: 7, Moss: 1}
+2 frogs have eaten

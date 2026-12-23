@@ -1,0 +1,9 @@
+// The flies are 3 coins each.
+export fun price(flies: Int): Int {
+    return flies * 3 - discount(flies);
+}
+
+// Ten flies or more: 5 coins less.
+fun discount(flies: Int): Int {
+    return if (flies >= 10) 5 else 0;
+}

@@ -1,0 +1,7 @@
+{
+    "id": "book/18-testing/try-long-jump",
+    "exercise": {
+        "add": "testExactly();\nassert(isLong(200));\nprint(\"200 cm is long\");",
+        "prints": "200 cm is long"
+    }
+}

@@ -1,0 +1,6 @@
+const pond = ["Kero", "Lily"];
+pond.add("Moss");
+print(pond);
+
+pond = ["Zoe"];
+print(pond);

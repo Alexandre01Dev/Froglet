@@ -1,0 +1,7 @@
+{
+    "id": "book/19-modules-and-projects/try-swimmers",
+    "exercise": {
+        "add": "print(swimmers(), \"frogs in the water\");",
+        "prints": "3 frogs in the water"
+    }
+}

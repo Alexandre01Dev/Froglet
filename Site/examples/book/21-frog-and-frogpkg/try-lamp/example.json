@@ -1,0 +1,7 @@
+{
+    "id": "book/21-frog-and-frogpkg/try-lamp",
+    "exercise": {
+        "add": "print(shine());",
+        "prints": "the lamp shines"
+    }
+}

@@ -1,0 +1,10 @@
+fun double(n: Int): Int {
+    return n * 2;
+}
+
+fun twice(step: fun(Int): Int, n: Int): Int {
+    return step(step(n));
+}
+
+print(twice(double, 3));
+print(twice(n -> n + 10, 3));

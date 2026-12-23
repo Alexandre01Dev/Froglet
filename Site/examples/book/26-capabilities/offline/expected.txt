@@ -1,0 +1,8 @@
+error FLET1739: This project reaches module 'std.http', which needs the 'net' capability (network access: servers, sockets, HTTP), but the project forbids it (line 3 of project.pad ('forbid net')): remove that code, or lift the ban by editing that line. No command-line option overrides a 'forbid'.
+  --> main.flet:1:1
+  |
+1 | include std.http;
+  | ^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
