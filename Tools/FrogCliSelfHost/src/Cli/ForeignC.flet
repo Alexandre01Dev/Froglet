@@ -99,7 +99,7 @@ export fun cSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: 
             installed = installed || shim.path.startsWith(packages + "/");
         }
         // What a header says of its old functions, and how one that is not the user's is written, is not about the program.
-        ForeignStep calls = cStep(shim.path, shim.text, shim.name, " -I${quotedPath(runtime)} ${if (installed) "-w" else "-Wno-deprecated-declarations"}", shim.needs, !installed, false, clang, folder, machine);
+        ForeignStep calls = cStep(shim.path, shim.text, shim.name, " -I${quotedPath(runtime)} ${if (installed) "-w" else "-Wno-deprecated-declarations -Wno-nullability-completeness"}", shim.needs, !installed, false, clang, folder, machine);
         steps.add(calls);
         if (shim.beside != "") {
             steps.add(cStep(shim.path, shim.beside, shim.name + "_guard", " -I${quotedPath(runtime)}", shim.needs, true, true, clang, folder, machine));

@@ -143,8 +143,15 @@ need, and call that.
   ```
 
   `world.dispose()` and `world_free(world)` do it too. Afterwards the instance holds nothing, and using it is an error
-  (`FLET3107`), as is freeing it inside a call that uses it (`FLET3109`). When the header says who frees it, with
-  `__attribute__((malloc(world_free, 1)))`, frog does it after the last use.
+  (`FLET3107`), as is freeing it inside a call that uses it (`FLET3109`). When the header says who frees it, frog does it after the last use. Clang
+  knows this attribute since its version 21, and Apple's 17 refuses it, so show it to frog only:
+
+  ```c
+  #ifdef __FROGLET__
+  __attribute__((malloc(world_free, 1)))
+  #endif
+  World *world_new(void);
+  ```
 - **A `char *` that a function gives** is copied. It is freed too when the header says it is yours (`__attribute__((malloc))`) or when
   the source shows it, a block from `malloc` or `strdup` that is returned and kept nowhere else. Otherwise it is not: a function that gives you
   memory without saying it leaks, as it does from C. frog does not see all the ways to keep one: a function that also keeps the block through a
