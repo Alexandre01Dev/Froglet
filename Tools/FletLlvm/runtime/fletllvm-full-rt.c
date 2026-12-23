@@ -6062,6 +6062,44 @@ int64_t fletllvm_chosen_entry(int64_t count) {
     return (int64_t)entry;
 }
 
+/* Runs the program's `on runtime.error` handlers (the IR's @fletllvm_program_failed); NULL: it has none. */
+static void (*fletllvm_uncaught_handlers)(FletLlvmModule *mod, FrogletStatus *status) = NULL;
+
+void fletllvm_on_uncaught(void (*handlers)(FletLlvmModule *mod, FrogletStatus *status)) {
+    fletllvm_uncaught_handlers = handlers;
+}
+
+/* What ended the program, kept while its `runtime.error` handlers run: they may make errors of their own. */
+static froglet_error_value fletllvm_uncaught_error;
+
+/* The program still ends on its first failure, whatever its handlers did. */
+void fletllvm_uncaught_end(FrogletStatus *status, FrogletValue *error) {
+    froglet_release(error);
+    status->code = fletllvm_uncaught_error.code;
+    status->message = fletllvm_uncaught_error.message;
+}
+
+/* The error a program ends on, for its handlers, and a clean status; 0 when no handler is told. FLET9032 and FLET9033 are
+ * this runtime's own stops, which the virtual machine never reaches. */
+int32_t fletllvm_uncaught(FrogletStatus *status, FrogletValue *out) {
+    if (strcmp(status->code, "FLET9032") == 0 || strcmp(status->code, "FLET9033") == 0)
+        return 0;
+    fletllvm_uncaught_error = froglet_catch(status);
+    froglet_error_value *error = &fletllvm_uncaught_error;
+    char *code = strdup(error->code), *message = error->message != NULL ? strdup(error->message) : NULL;
+    if (code != NULL)
+        error->code = code;
+    if (message != NULL)
+        error->message = message;
+    froglet_move(out, froglet_error_box(*error, status));
+    while (fletllvm_caught_count > 0)
+        fletllvm_leave_catch();
+    if (!froglet_failed(status))
+        return 1;
+    fletllvm_uncaught_end(status, out);
+    return 0;
+}
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     char **utf8 = fletllvm_utf8_arguments(argc);
@@ -6085,6 +6123,8 @@ int main(int argc, char **argv) {
     /* As the virtual machine's drain: run what the timers and completed futures still hold. */
     if (status.code == NULL)
         froglet_futures_settle(&status);
+    if (status.code != NULL && fletllvm_uncaught_handlers != NULL)
+        fletllvm_uncaught_handlers(&mod, &status);
     if (status.code != NULL) {
         fflush(stdout);
         fprintf(stderr, "%s%s: %s\n", fletllvm_failure_mark, status.code, status.message != NULL ? status.message : "");

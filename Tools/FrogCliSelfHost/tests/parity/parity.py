@@ -9,6 +9,7 @@
   CSFROG  the C# frog (the reference)      NEWFROG  the frog written in Froglet
   NODEFROG  the folder node/build.sh made: the frog written in Froglet, run by Node
   PARITY  the work folder (answers, caches; default ~/build/frog-parity)
+  FROG_REPO_ROOT  the tree whose runtimes NEWFROG builds with (default this one: another while this one changes)
 
 `run` keeps each answer under $PARITY/answers/<frog>/, keyed by the frog and the case's files, and stops starting cases
 after --seconds: run it again until it says 0 left. A case past its time limit is kept as `timeout` and tried again,
@@ -18,7 +19,7 @@ alone, by the next run with --again: a slow machine is not a difference.
 for the web, and Node runs it. The table takes a case's native answer when there is one, else Node's; a program that a page
 cannot run (native code, files, threads) is only checked there, and waits for a native answer.
 
-Cases: `site`, Site/examples/** with what example.json and expected.txt say; `examples`, each program of Examples/;
+Cases: `programs`, those a difference was once found on, kept beside this script; `site`, Site/examples/** with what example.json and expected.txt say; `examples`, each program of Examples/;
 `conformance`, Tests/Froglet.Conformance; `platforms`, its platform cases, held to the diagnostics they write; `evals`, the solutions of the suites Parity.sh compares; `tests`, the programs
 written in the C# tests. A case is the same when
 the exit code, the first diagnostic code and, for a program that ends well, the output are the C# frog's. `causes.tsv`
@@ -164,7 +165,13 @@ def tests():
             yield Case("tests", f"tests/{name}/{n:03}", folder, "main.flet")
 
 
-GROUPS = {"site": site, "examples": examples, "conformance": conformance, "platforms": platforms, "evals": evals, "tests": tests}
+def programs():
+    """What a difference was once found on: each folder of programs/ beside this script."""
+    for entry in sorted(glob.glob(HERE + "/programs/*/main.flet")):
+        yield Case("programs", "programs/" + os.path.basename(os.path.dirname(entry)), os.path.dirname(entry), "main.flet")
+
+
+GROUPS = {"programs": programs, "site": site, "examples": examples, "conformance": conformance, "platforms": platforms, "evals": evals, "tests": tests}
 
 
 def cases(names, match=""):
@@ -188,11 +195,13 @@ def clean(text, folder):
 def codes_in(out, err, code):
     said = (err + "\n" + out) if code != 0 else err
     errors = [m.group(1) for m in re.finditer(r"(?m)^(?:error|runtime error|panic)?\s*(?:error )?((?:FLET|FLW|CCMEL|FLETSH|FLETJS|LF)[A-Z]*[0-9]+)", said)]
+    if code != 0:  # the program's own codes: `throw Error("E9", "...")`
+        errors += [m.group(1) for m in re.finditer(r"(?m)^error ([A-Za-z_]\w*):", said) if m.group(1) not in errors]
     return list(dict.fromkeys(errors or (CODE.findall(said) if code != 0 else [])))[:8]
 
 
 def answer(case, which, path, limit):
-    env = dict(os.environ, NO_COLOR="1", FROG_REPO_ROOT=ROOT)
+    env = dict(os.environ, NO_COLOR="1", FROG_REPO_ROOT=os.environ.get("FROG_REPO_ROOT", ROOT))
     if which == "new":
         env["USERPROFILE"] = WORK + "/home"
         # A program that must not compile needs no machine code: the check says the same.

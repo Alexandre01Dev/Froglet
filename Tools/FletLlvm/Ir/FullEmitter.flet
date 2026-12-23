@@ -17,7 +17,7 @@
 //   on status->code != null without setjmp/longjmp.
 // - Supports both single-file output (emitFullModule) and multi-unit chunked output (emitFullModuleUnits) for
 //   large self-hosted programs.
-import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, ExternDef};
+import Bytecode.Module.{Module, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef};
 import Bytecode.ByteSource.{hexDigit};
 import Ir.Kinds.{Facts, factsOf, afterDot};
 
@@ -4812,9 +4812,59 @@ fun programMainDeclarations(module: Module, name: String?, out: List<String>) {
     if (module.grants != null) {
         out.add("declare void @fletllvm_program_grants(ptr, i64, ptr)");
     }
+    if (errorHandlers(module).length > 0) {
+        out.add("declare void @fletllvm_on_uncaught(ptr)");
+        out.add("declare i32 @fletllvm_uncaught(ptr, ptr)");
+        out.add("declare void @fletllvm_uncaught_end(ptr, ptr)");
+    }
 }
 
-/// The program's entry, @fletllvm_program_main; gives the indexes of the entry functions it may call.
+/// The functions of the program's `on runtime.error` handlers, in order.
+fun errorHandlers(module: Module): List<Int> {
+    List<Int> handlers = [];
+    for (handler in module.events) {
+        if (handler.name == "runtime.error" && handler.parameterCount == 1) {
+            handlers.add(handler.functionId);
+        }
+    }
+    return handlers;
+}
+
+/// @fletllvm_program_failed, called when the program ends on a failure: each handler of `runtime.error` is told of it, in
+/// order, until one fails itself (the virtual machine's DispatchUnhandledError).
+fun emitProgramFailed(handlers: List<Int>, out: List<String>, symbols: List<String>?) {
+    out.add("define void @fletllvm_program_failed(ptr %mod, ptr %status) {");
+    out.add("entry:");
+    out.add("  %error = alloca %FrogletValue");
+    out.add("  %ret = alloca %FrogletValue");
+    out.add("  call void @llvm.memset.p0.i64(ptr %error, i8 0, i64 16, i1 false)");
+    out.add("  %told = call i32 @fletllvm_uncaught(ptr %status, ptr %error)");
+    out.add("  %none = icmp eq i32 %told, 0");
+    out.add("  br i1 %none, label %silent, label %handler0");
+    out.add("silent:");
+    out.add("  ret void");
+    for (k in 0..handlers.length) {
+        out.add("handler${k}:");
+        out.add("  call void @llvm.memset.p0.i64(ptr %ret, i8 0, i64 16, i1 false)");
+        out.add("  call void @${symbolOf(symbols, handlers[k])}(ptr %mod, ptr null, ptr %error, i32 1, ptr %ret, ptr %status)");
+        out.add("  call void @fletllvm_val_release(ptr %ret)");
+        if (k + 1 < handlers.length) {
+            out.add("  %c${k} = load ptr, ptr %status");
+            out.add("  %f${k} = icmp ne ptr %c${k}, null");
+            out.add("  br i1 %f${k}, label %over, label %handler${k + 1}");
+        } else {
+            out.add("  br label %over");
+        }
+    }
+    out.add("over:");
+    out.add("  call void @fletllvm_uncaught_end(ptr %status, ptr %error)");
+    out.add("  ret void");
+    out.add("}");
+    out.add("");
+}
+
+/// The program's entry, @fletllvm_program_main, and @fletllvm_program_failed for its `runtime.error` handlers; gives the
+/// indexes of the functions they may call.
 fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, symbols: List<String>? = null): List<Int> {
     // Program entry: run top-level @flet_top and what it left to the scheduler (as the virtual machine's Execute does),
     // then entry function (if named and 0-arg), returning Int exit code if Int.
@@ -4828,6 +4878,10 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
     out.add("define i32 @fletllvm_program_main(ptr %mod, ptr %status) {");
     out.add("entry:");
     out.add("  %ret = alloca %FrogletValue");
+    List<Int> handlers = errorHandlers(module);
+    if (handlers.length > 0) {
+        out.add("  call void @fletllvm_on_uncaught(ptr @fletllvm_program_failed)");
+    }
     if (chosen) {
         out.add("  %chosen = call i64 @fletllvm_chosen_entry(i64 ${entries.length})");
     }
@@ -4883,6 +4937,12 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
     out.add("  ret i32 0");
     out.add("}");
     out.add("");
+    if (handlers.length > 0) {
+        emitProgramFailed(handlers, out, symbols);
+    }
+    for (handler in handlers) {
+        entries.add(handler);
+    }
     return entries;
 }
 

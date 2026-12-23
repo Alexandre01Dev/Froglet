@@ -2509,7 +2509,7 @@ export class BytecodeCompiler {
         }
         // The third line: a native handle that may be absent (std.dom's Element?, from getElementById) is kept, so that
         // a variable declared from it reaches its members.
-        Bool isKnownReferenceType = this.currentModule.classes.containsKey(inferredExpressionType) || this.tryResolveRecord(inferredExpressionType) != null || this.tryResolveEnum(inferredExpressionType) != null || this.isTypeParameterInScope(inferredExpressionType) || this.tryResolveNewtype(inferredExpressionType) != null ||
+        Bool isKnownReferenceType = this.currentModule.classes.containsKey(inferredExpressionType) || this.tryResolveRecord(FletTypeFacts.getNonNullableTypeName(inferredExpressionType)) != null || this.tryResolveEnum(inferredExpressionType) != null || this.isTypeParameterInScope(inferredExpressionType) || this.tryResolveNewtype(inferredExpressionType) != null ||
             (this.host.isKnownType(inferredExpressionType) && !FletTypeFacts.isBuiltIn(inferredExpressionType)) ||
             (FletTypeFacts.isNullableType(inferredExpressionType) && this.host.isKnownType(FletTypeFacts.getNonNullableTypeName(inferredExpressionType)) && !FletTypeFacts.isBuiltIn(FletTypeFacts.getNonNullableTypeName(inferredExpressionType))) ||
             inferredExpressionType == FletTypeFacts.string || FletTypeFacts.isFunctionType(inferredExpressionType) || FletTypeFacts.isListType(inferredExpressionType) || FletTypeFacts.isMapType(inferredExpressionType) || FletTypeFacts.isElementCollectionType(inferredExpressionType) ||
@@ -11149,7 +11149,7 @@ export class BytecodeCompiler {
 
             String defaultType = this.inferExpressionType(defaultValue);
             String parameterType = this.resolveVisibleTypeName(this.currentModule, parameterTypeSyntax.name());
-            if (!this.isTypeAssignableTo(defaultType, parameterType)) {
+            if (!this.isTypeAssignableTo(defaultType, parameterType) && !this.isCollectionLiteralAssignableTo(defaultValue, parameterType)) {
                 this.report("FLET1216", "Default value for parameter '${parameter.identifier.text}' expects '${parameterTypeSyntax.name()}', " +
                     "but received '${defaultType}'.", defaultValue.span());
             }
