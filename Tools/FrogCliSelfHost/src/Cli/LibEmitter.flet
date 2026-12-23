@@ -20,6 +20,7 @@ import Bytecode.BytecodeModule.{BytecodeModule};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Llvm.Bytecode.Module.{Module, Function, Parameter, ClassDef, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, readModule};
 import Llvm.Ir.FullEmitter.{emitFullModule};
+import Cli.NativeNames.{missingFromRuntime};
 import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch};
 import Cli.Diagnostics.{printDiagnostics};
 import Cli.LibExports.{LibExports, LibExport, LibProblem, readExports, readableIdentifier, sourceName};
@@ -1381,6 +1382,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         cli.eprint("error: Compilation failed: ${if (errors > 0) errors else 1} error(s)");
         return false;
     }
+    printDiagnostics(missingFromRuntime(compiled.module as BytecodeModule, host, null, true), true);
     Module mod = readModule(writeBytecode(compiled.module as BytecodeModule, host));
     String? memoryTypes = memoryTypesOf(tc);
     if (memoryTypes == null) {

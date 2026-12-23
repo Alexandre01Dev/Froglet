@@ -459,6 +459,19 @@ be one C symbol (a function `runtime_create`, a method `release`, say), a wrong 
 cross is FLETC1518, a warning ([above](#what-is-left-out-fletc1518)). A function the C backend itself cannot compile is refused with
 the backend's own FLETC15xx, the same `frog run --native` reports. `frog explain FLETC1515` describes each.
 
+**The frog written in Froglet** warns with FLETC1502 of what its runtime does not have, in a library as in a program:
+
+```text
+warning FLETC1502: A native program has no std.http.escapeHtml: it stops when it comes to this.
+  --> library.flet:12:12
+```
+
+A warning, because the program runs as long as it does not come to it. The build looks at what can run: the top-level code and what that reaches, and for a library what its exported functions
+reach. A function nobody calls may name a page's functions. Its runtime has `std`, `std.math`, `std.json`, `std.fs`,
+`std.process`, `std.env`, `std.cli`, `std.memory`, `std.platform`, workers, and `std.trace`, which does nothing;
+`std.system`, `std.project` and `std.unbound` answer that no host is there. It has no `std.dom`, `std.webgl` or
+`std.http`, no `PersistentMap` and no `SlotMap`.
+
 ## Calling from other languages
 
 **C++**: the header has `extern "C"` and compiles as C++ (a test compiles it with `-Werror`).

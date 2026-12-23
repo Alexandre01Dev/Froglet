@@ -3792,8 +3792,17 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
         fletllvm_json_call(id, args, out, status);
         return;
     }
-    fprintf(stderr, "[fletllvm] unsupported native function: %s (argc=%d)\n", name, argc);
-    froglet_fail(status, "FLET3001", "Unsupported native function in FletLlvm runtime.");
+    /* (The compiler said so when it built the program: Cli/NativeNames.flet.) */
+    size_t room = strlen(name) + 64;
+    char *message = (char *)malloc(room);
+    if (message != NULL) {
+        size_t length = (size_t)snprintf(message, room, "A native program has no ");
+        for (const char *from = name; *from != '\0'; from++)
+            if (*from != '$')
+                message[length++] = *from;
+        memcpy(message + length, ".", 2);
+    }
+    fletllvm_fail_with(status, "FLET3001", message);
 }
 
 void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,

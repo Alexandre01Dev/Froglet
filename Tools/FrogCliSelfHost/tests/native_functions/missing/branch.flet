@@ -1,0 +1,12 @@
+// expects: branch.flet:7:45 std.http.escapeHtml
+include std.http as http;
+include std.cli as cli;
+
+// It ran before the warning, and runs with it: it never comes to the first call, and catches the second.
+print("starts");
+if (cli.args().length > 5) { print("a", http.escapeHtml("<a>")); }
+try {
+    print(http.escapeHtml("<a>"));
+} catch (e: Error) {
+    print(e.code, e.message);
+}

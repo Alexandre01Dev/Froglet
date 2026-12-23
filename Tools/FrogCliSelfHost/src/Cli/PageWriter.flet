@@ -25,7 +25,7 @@ import Cli.PageRuntime.{pageRuntimeScript};
 import Cli.PageShake.{PageUsage, cutRuntime, addExistingUsage};
 
 /// The text after the last dot: `OpCode.LoadConstant` is LoadConstant (str of an enum value).
-fun lastName(text: String): String {
+export fun lastName(text: String): String {
     var rest = text;
     var at = rest.indexOf(".");
     while (at >= 0) {
@@ -191,7 +191,7 @@ fun namesMember(op: String): Bool {
 /// that name), and every method of a class whose object is created (CreateObject). A function reached only through a
 /// name computed at run time does not exist in Froglet: a member's name is always a constant of the instruction.
 /// `all`: every function (`--keep-all`). The answer: for each function, whether it is kept.
-fun reachedFunctions(mod: BytecodeModule, opNames: List<String>, firstEntry: Int, ends: List<Int>, roots: List<Int>, all: Bool): List<Bool> {
+export fun reachedFunctions(mod: BytecodeModule, opNames: List<String>, firstEntry: Int, ends: List<Int>, roots: List<Int>, all: Bool): List<Bool> {
     List<Bool> reached = [];
     for (f in mod.functions) { reached.add(all); }
     if (all) { return reached; }
