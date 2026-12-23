@@ -120,7 +120,9 @@ nm -g --defined-only "$work/ref/scoring/libscoring.a" 2>/dev/null | awk 'NF == 3
 nm -g --defined-only "$work/new/scoring/libscoring.a" 2>/dev/null | awk 'NF == 3 { print $3 }' | sort > "$work/new/symbols"
 check "the static library's global symbols are the reference's ($(wc -l < "$work/ref/symbols") of them)" \
     "$(cmp -s "$work/ref/symbols" "$work/new/symbols" && echo 1)" "diff $work/ref/symbols $work/new/symbols"
-nm -D --defined-only "$work/new/scoring/libscoring.$so" 2>/dev/null | awk 'NF == 3 { print $3 }' | sort > "$work/new/dynamic"
+exported="-D --defined-only"
+[ "$(uname)" = Darwin ] && exported="-gU"   # A Mac's nm has no -D: what a .dylib keeps global is what it exports.
+nm $exported "$work/new/scoring/libscoring.$so" 2>/dev/null | awk 'NF == 3 { print $3 }' | sort > "$work/new/dynamic"
 check "the shared library exports the header's functions and nothing else" \
     "$(cmp -s "$work/new/symbols" "$work/new/dynamic" && echo 1)" "diff $work/new/symbols $work/new/dynamic"
 
