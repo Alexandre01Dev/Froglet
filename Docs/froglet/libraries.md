@@ -507,6 +507,116 @@ It was tried with Lua 5.5 and with LuaJIT 2.1, whose functions are those of Lua 
 The other way round, Ruby, PHP and Lua make no library that Froglet could load. Run the script as a program instead:
 `process.output("ruby", ["words.rb", "ada"])`, of [std.process](../../Bundled/std.process/README.md), gives what it prints.
 
+### Zig
+
+`build/zig/scoring/` is a Zig package, with the library inside. From the folder of your own project:
+
+```bash
+zig fetch --save /path/to/build/zig/scoring
+```
+
+and in its `build.zig`, for the program `exe`:
+
+```zig
+const scoring = b.dependency("scoring", .{ .target = target, .optimize = optimize });
+exe.root_module.addImport("scoring", scoring.module("scoring"));
+```
+
+```zig
+const scoring = @import("scoring");
+
+const kim = try scoring.Card.init("Kim");
+defer kim.deinit();
+const points = try kim.add(.{ .distance = 120, .height = 30, .clean = true });   // 360
+
+const podium = try scoring.podium(gpa, &.{ lou, kim });
+defer podium.deinit();
+for (podium.value) |name| std.debug.print("{s}\n", .{name});
+
+if (kim.add(.{ .distance = -5, .height = 0, .clean = false })) |_| {} else |_| {
+    const foul = scoring.lastError();
+    std.debug.print("{s}: {s}\n", .{ foul.code, foul.message });                  // FOUL: A frog does not jump backwards.
+}
+```
+
+It was tried with Zig 0.17, on macOS. Its `build.zig.zon` asks for 0.15.1 or later: it uses nothing that is known to be newer, but was not
+run with 0.15 or 0.16.
+
+| Froglet | Zig |
+|---|---|
+| `Int`, `Float`, `Float32`, `Int8`... | `i64`, `f64`, `f32`, `i8`... |
+| `String`, `List<UInt8>` | `[]const u8` |
+| `T?`, `List<T>` | `?T`, `[]const T` |
+| `Map<K, V>`, `Set<T>` | `club.Map(K, V)`, `club.Set(T)`: the maps of Zig's library that keep their order (`std.array_hash_map`). A list of `KeyValue(K, V)` where Zig's maps do not take such a key, a `Float` for instance |
+| a record | a struct; a field that may be null is so when it is left out |
+| an enum, one that holds something | an enum; a `union(enum)`, for `switch` |
+| a class | a struct: `Card.init`, methods, `points()` and `try setPoints(3)` for its fields |
+| a class that extends another, an interface | what it has from there too, and `timed.asGame()`, `game.asTimed()`, `game.asNamed()` |
+| `fun(A): B`, as a parameter | a context and a function that takes it first: `each(names, &sum, Sum.add)`, `{}` for none |
+| an `Error` thrown, an `Err` | `error.ScoringError`; `scoring.lastError()` has its code and its message until the next call of the thread |
+
+- **What needs memory asks for an allocator.** A text or a list of numbers is yours to free. Anything larger comes as `Owned`: its `value`, and
+  a `deinit` that frees all of it.
+- **An object has one `deinit` for each time a function gave it.** `retain` gives you one more: for an object of a list that you `deinit`,
+  or one that a function of yours was given and keeps. An object used after its `deinit` is an error, never a crash; its properties, which
+  have no error to give, stop the program with a message.
+- **A function given to the library** may fail with any error, which comes out as itself: `error.NoName` stays that. `fail("CODE", "why")`
+  gives one with a code and a message. What it is given is there until it returns; an object that it returns is the library's.
+- **Any thread may call.** The library frees what it holds for a thread when that thread ends.
+- **Default values** are not Zig's: the comment of the function says them.
+- **To publish it**, commit the folder to a repository or put it in an archive, for `zig fetch --save <url>`. For other systems, build there and
+  put each library beside this one: `lib/aarch64-macos/`, `lib/x86_64-linux/`.
+
+### Nim
+
+`build/nim/scoring/` is a nimble package, with the library inside: `nimble install build/nim/scoring`, or without installing it:
+
+```bash
+nim c -r --path:build/nim/scoring/src main.nim
+```
+
+```nim
+import scoring
+
+let
+  kim = newCard("Kim")
+  lou = newCard("Lou")
+echo kim.add(Jump(distance: 120, height: 30, clean: true)), " points for ", kim.player   # 360 points for Kim
+echo "the best first: ", podium(@[lou, kim])
+try:
+  lou.add(Jump(distance: -5))
+except ScoringError as foul:
+  echo foul.code, ": ", foul.msg                                                         # FOUL: A frog does not jump backwards.
+```
+
+It asks for Nim 2.0 or later, and was tried with 2.4, with `--mm:orc` and `--mm:refc`. As every Nim program, it needs a C compiler.
+
+| Froglet | Nim |
+|---|---|
+| `Int`, `Float`, `Float32`, `Int8`... | `int`, `float`, `float32`, `int8`... |
+| `T?` | `Option[T]`; an object is nil |
+| `List<T>`, `List<UInt8>` | `seq[T]`, `seq[byte]` |
+| `Map<K, V>`, `Set<T>` | `OrderedTable[K, V]`, which keeps the order of the entries as Froglet does; `HashSet[T]` |
+| a record | an `object`, compared by what it holds |
+| an enum | an enum: `Medal.gold` |
+| an enum that holds something | an object with a `kind`, for `case`: `Ending.win("Kim")` has `winValue` |
+| a class, one that extends another | a `ref object`, one of it: `game of Timed` |
+| an interface | a `ref object` too, which a class that has it becomes by itself; `named.asTimed` is nil when it is none |
+| `fun(A): B`, as a parameter | a `proc (a: A): B`, a closure too |
+| an `Error` thrown, an `Err` | a `ScoringError`, with its `code` and its `msg` |
+
+- **Overloads, default values and the names of arguments** are Nim's own: `greeting(times = 3)`.
+- **An object is let go of** once nothing uses it; `kim.close()` does it at once (`letGo`, for a class with a `close` of its own). One object of
+  the library is one of Nim's: `==`, `in` and sets find it again.
+- **What a method answers may be left**, without `discard`.
+- **Any thread may call**, but a function belongs to the thread that gave it: called from another, through an object that kept it, it is the
+  error `FLET3108`, for closures are not safe elsewhere.
+- **What a function of yours raises** comes out as itself from the call that was given it. From another call, `bell.press()` for a bell that
+  keeps the function, it is a `ClubError` whose `parent` is what was raised.
+- **With `--mm:refc`**, Nim lets go of the objects when its collector runs, and of none when a thread ends: `close` them there.
+- **To publish it**, fill in `author` and `license` in `scoring.nimble`, which stays when you build again, and commit the folder. For other systems, build
+  there and put each `scoring-<system>-<processor>.a` beside this one, in `src/scoring/private/`.
+
 ### C, and every other language
 
 `build/scoring.h` is a C header, and every language that calls C can use it: [c-abi.md](c-abi.md).
@@ -594,6 +704,8 @@ each, built there. So far the packages were tried on macOS only.
 | JavaScript | `prebuilds/<system>-<processor>/`: `darwin-arm64`, `linux-x64`, `win32-x64` |
 | Rust | `native/<target>/`: `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` |
 | Go | beside the sources: `libscoring_darwin_arm64.a`, `libscoring_linux_amd64.a` |
+| Zig | `lib/<processor>-<system>/`: `aarch64-macos`, `x86_64-linux` |
+| Nim | `src/scoring/private/`: `scoring-macosx-arm64.a`, `scoring-linux-amd64.a` |
 | Swift | `ScoringNative.xcframework/` for macOS, `ScoringNative.artifactbundle/` for Linux |
 | Python, Ruby | one package for each system: its folder holds one library |
 | PHP | in `src/Native_/`, side by side: `libscoring.dylib`, `libscoring.so`, `scoring.dll` |
