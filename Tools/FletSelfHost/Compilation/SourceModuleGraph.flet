@@ -35,6 +35,7 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
+import Compilation.InteropLines.{InteropLine, interopLine};
 import Foreign.ForeignModel.{foreignReader, ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
@@ -4529,6 +4530,10 @@ export class SourceModuleGraphBuilder {
         }
         this.report("FLET1399", "`${getFileName(path)}` is a ${language.shown} file: say so above the imports of this file, `using interop.${language.name};`, " +
             "or in project.pad for the whole project.", module, span);
+        InteropLine? line = interopLine(module.syntaxTree, language.name);
+        if (line != null) {
+            this.diagnostics.items[this.diagnostics.items.length - 1].help = "line ${line.line}: ${line.write.replace("\n", " ")}";
+        }
         // Said once a file and language: one line repairs them all.
         this.interopOf(module).add(language.name);
         return true;
