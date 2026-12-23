@@ -404,6 +404,8 @@ export class DewLimits {
     var textures: Int;
     var varyings: Int;
     var uniformRows: Int;
+    /// The targets the project names; empty when it names none, and then a shader has to fit in every one.
+    var named: List<DewTarget> = [];
     /// What the engine of the project wants, when it names one.
     var engine: DewEngine? = null;
 

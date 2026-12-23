@@ -12,6 +12,7 @@ import Text.SourceText.{SourceText};
 import Dew.DewSyntax.{DewGlslDef, DewFile, DewDef, DewDefKind, DewItem, DewItemKind, DewSlotBody, DewStatement, DewStatementKind, DewExpr, DewExprKind, DewVariable, DewVariableKind, DewParameter};
 import Dew.DewChecker.{DewCompilation};
 import Dew.DewInPlace.{dewInPlace};
+import Dew.DewUnit.{dewUnitOnce};
 import Dew.DewProgram.{IrRole, IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrGlsl, IrStage, IrUniform, IrTexture, IrVarying, IrProgram, IrWord, irNumber, irWhole, irVariable, irCall, irMake, irBinary, irPart, irInvoke, numberedName};
 
 /// Names the shading languages keep: a DEW name that is one of them gets a `_` at its end in the program.
@@ -119,12 +120,14 @@ export fun dewMerge(all: DewCompilation, def: DewDef, limits: DewLimits): List<I
             merge.pass = pass;
             programs.add(merge.runNamed(if (count == 1) def.name else "${def.name}_${pass + 1}"));
             dewInPlace(merge.program, merge.taken);
+            dewUnitOnce(merge.program, merge.unitOfPixels);
         }
         return programs;
     }
     Merge merge = Merge(all, def, limits);
     programs.add(merge.runNamed(def.name));
     dewInPlace(merge.program, merge.taken);
+    dewUnitOnce(merge.program, merge.unitOfPixels);
     return programs;
 }
 
@@ -281,6 +284,8 @@ class Merge {
     var empty: Set<Int>;
     var values: Map<Int, IrFunction> = {};
     var helpers: Map<String, IrFunction> = {};
+    /// dewUnit3 of the pixel stage, when a piece asks for it (DewUnit.flet).
+    var unitOfPixels: IrFunction? = null;
     var constants: Map<Int, IrVariable> = {};
     var textures: Map<Int, IrVariable> = {};
     var attributes: Map<String, IrVariable> = {};
@@ -664,6 +669,9 @@ class Merge {
         made.body.add(back);
         this.helpers["unit${size}"] = made;
         this.stage.functions.add(made);
+        if (size == 3 && this.stage.stage == DewStage.Pixel) {
+            this.unitOfPixels = made;
+        }
         return made;
     }
 
@@ -1696,6 +1704,13 @@ class Frame {
         made.text = statement.text;
         made.file = this.file.shortName();
         made.line = this.file.line(statement.textAt);
+        made.source = this.file.source;
+        made.span = statement.span;
+        for (def in this.file.defs) {
+            if (def.glslBlocks.contains(statement)) {
+                made.piece = def.name;
+            }
+        }
         for (word, name in this.merge.fileGlsl(this.file)) {
             if (word != name) {
                 made.words.add(IrWord(word, IrExpr(IrOp.Given, dewNone(), name, [])));

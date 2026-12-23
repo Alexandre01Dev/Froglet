@@ -221,10 +221,10 @@ fun explainDewDiagnostic(c: String): String? {
         return "FLET1387: Reading or changing the finished picture in the wrong kind of shader.\nA `shader` colors a surface; an `effect` changes a picture already drawn, and only an effect has picture().\n\n    export effect Dim() {\n        pixel { color = picture(uv) * 0.5 }\n    }";
     }
     if (c == "FLET1388") {
-        return "FLET1388: More than a target gives.\nThe message counts who uses what. Every WebGL2 browser gives 16 textures, 15 varyings and 224 rows of numbers. A project that leaves the web out has more: `dew { targets = [vulkan, metal, d3d12] }` in project.pad.";
+        return "FLET1388: More than a target gives.\nThe message counts who uses what. Every WebGL2 browser gives 16 textures, 15 varyings and 224 rows of numbers. A project that leaves the web out has more: `dew { targets = [vulkan, metal, d3d12] }` in project.pad. A `glsl` block is read by WebGL2 and OpenGL only: the other targets read SPIR-V.";
     }
     if (c == "FLET1389") {
-        return "FLET1389: A warning: something is written and never seen.\nThe shader still works. Use the value, or remove what computes it.";
+        return "FLET1389: A warning: something is written and never seen, or a glsl block keeps a shader from Vulkan, Metal and Direct3D.\nThe shader still works. Use the value, or remove what computes it. Write the block in DEW, or say `dew { targets = [web, opengl] }` in project.pad.";
     }
     return null;
 }
