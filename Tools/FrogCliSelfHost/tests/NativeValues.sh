@@ -8,6 +8,8 @@
 #   names     an Int of the top-level code that a Float takes, and names of types and cases that are not ASCII
 #   memory    persistent maps, slot maps and sorted maps made and dropped again and again: the program holds no more
 #   knots     cycles of three cells and more made and dropped: the program holds no more for a longer run
+#   field-places, persistent-cycles   the programs of those names in Tools/FletLlvm/probes: fields of every width, read
+#             by all that goes through a cell, and cycles through persistent collections
 # The members of each collection: Tools/FletLlvm/probes (persistent-maps, slot-maps, ordered-members, wrong-kinds).
 #
 #   Tools/FrogCliSelfHost/tests/NativeValues.sh <frog> <work folder>
@@ -299,5 +301,10 @@ print(many < few * 2);
 if (many >= few * 2) { print("at most", few, "then", many); }
 END
 check knots "what the program holds while it makes cycles and never asks for them to be collected" "true"
+
+for probe in field-places persistent-cycles; do
+    cp "$root/Tools/FletLlvm/probes/$probe.flet" "$work/$probe.flet"
+    check "$probe" "Tools/FletLlvm/probes/$probe.flet" "$(cat "$root/Tools/FletLlvm/probes/$probe.expected")"
+done
 
 exit "$failed"

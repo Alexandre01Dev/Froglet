@@ -1,0 +1,16 @@
+108 225 true no note true true
+3 true true blue -0 -2 false 1 4 true
+42 (line 2 0.5, dot 1) 2.5 0 - 2.5 12 copy dot 9 1 true
+true true true 2.5 1 true true
+- base! -1
+168 51 8 59
+Mixed(true, 4000012, 0.5714285714285714, t4, blue, Point(4, -4), pair(line(2, 0.5), dot(1)), [4, 2], {a: 4})
+Mixed(true, 2000006, 0.2857142857142857, t2, blue, Point(2, -2), line(2, 0.5), [2, 2], {a: 2})
+Loose(null, null, null, null, null, null, null, null, x3)
+Loose(4, 0, false, , red, Point(0, 0), none, [], 4)
+Spot(0, 0, -, none) true Small(3, true) pair(line(23, 5.75), dot(15))
+BROKEN broken at 11 11 Point(11, -11)
+BROKEN broken at 22 22 Point(22, -22)
+PLAIN plain
+80 ((line 2 0.5, dot 1), named t4 blue)
+152458

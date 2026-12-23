@@ -1966,7 +1966,7 @@ FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_mix(FrogletValue value) {
                 return froglet_hash_members(definition, (const char *)cell + sizeof(FrogletRecordHeader));
             uint64_t hash = (uint64_t)(uintptr_t)definition;
             for (int32_t field = 0; field < cell->header.field_count; field++) {
-                hash = (hash ^ froglet_hash_mix(cell->fields[field])) * 0x9E3779B97F4A7C15ull;
+                hash = (hash ^ froglet_hash_mix(froglet_record_part(cell, field))) * 0x9E3779B97F4A7C15ull;
                 hash ^= hash >> 29;
             }
             return hash;
@@ -2756,7 +2756,7 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
                     break;
                 if (field > 0)
                     froglet_display_append(display, ", ", 2);
-                froglet_display_value(display, cell->fields[field], depth + 1);
+                froglet_display_value(display, froglet_record_part(cell, field), depth + 1);
             }
             if (!display->limited)
                 froglet_display_append(display, ")", 1);
@@ -2836,9 +2836,11 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             if (object->klass->to_string == NULL && object->klass->boxed_fields) {
                 froglet_display_word(display, object->klass->name);
                 froglet_display_append(display, "(", 1);
-                for (uint16_t field = 0; field < object->klass->reference_count && !display->limited; field++) {
-                    FrogletValue held;
-                    memcpy(&held, (const char *)object + object->klass->reference_offsets[field], sizeof held);
+                const FrogletPlace *places = object->klass->places;
+                uint16_t fields = places == NULL ? object->klass->reference_count : object->klass->place_count;
+                for (uint16_t field = 0; field < fields && !display->limited; field++) {
+                    FrogletValue held = places == NULL ? froglet_reference_part(object, field)
+                        : froglet_place_read((const char *)object + places[field].offset, places[field].tag);
                     if (field > 0)
                         froglet_display_append(display, ", ", 2);
                     if (!display->limited)

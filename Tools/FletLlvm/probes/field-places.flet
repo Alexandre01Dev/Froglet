@@ -1,0 +1,200 @@
+// Fields and the values an enum holds, of every kind, alone or beside others of another size: what is written is what is
+// read, whatever a place holds for sure, null included, by the program's code and by what the runtime does with a whole
+// value (a copy, ==, a map's key, its text, another thread, the cycle collector).
+include std.parallel as parallel
+
+enum Color { red, green, blue }
+enum Shape { none, dot(Int), line(Int, Float), named(String, Color), pair(Shape, Shape), many(List<Int>), maybe(Int?) }
+record Point { x: Int, y: Int }
+record Mixed { lit: Bool, n: Int, f: Float, t: String, c: Color, p: Point, s: Shape, l: List<Int>, m: Map<String, Int> }
+record Loose { n: Int?, f: Float?, b: Bool?, t: String?, c: Color?, p: Point?, s: Shape?, l: List<Int>?, a: Any }
+struct Spot { var x: Float = 0.0; var y: Int = 0; var tag: String = "-"; var shape: Shape; init() { this.shape = Shape.none; } }
+struct Small { var a: Int; var b: Bool; init(a: Int, b: Bool) { this.a = a; this.b = b; } }
+
+fun same(n: Int): Int { return n; }
+
+class Base {
+    var id: Int = 0;
+    var weight: Float = 0.5;
+    var lit: Bool = true;
+    var name: String = "base";
+    var color: Color;
+    var next: Base?;
+    var note: String?;
+    var count: Int?;
+    var spot: Spot;
+    var small: Small;
+    var all: List<Base> = [];
+    var by: Map<String, Base> = {};
+    var any: Any = 1;
+    var run: fun(Int): Int;
+    var shape: Shape?;
+    init(id: Int) {
+        this.id = id;
+        this.color = Color.green;
+        this.spot = Spot();
+        this.small = Small(1, false);
+        this.run = same;
+    }
+    fun sum(): Int { return this.id + (if (this.lit) 1 else 0) + this.name.length + (this.count ?? 100); }
+}
+class Wide extends Base {
+    var more: Int = 7;
+    var last: Base?;
+    init(id: Int) { super(id); this.last = this; }
+    override fun sum(): Int { return super.sum() * 2 + this.more; }
+}
+class Broken extends Error {
+    var place: Int = 0;
+    var spot: Point;
+    init(place: Int) { this.code = "BROKEN"; this.message = "broken at ${place}"; this.place = place; this.spot = Point(x: place, y: -place); }
+}
+
+fun text(s: Shape?): String {
+    if (s == null) { return "nothing"; }
+    return match (s) {
+        Shape.none => "none",
+        Shape.dot(n) => "dot ${n}",
+        Shape.line(n, f) => "line ${n} ${f}",
+        Shape.named(t, c) => "named ${t} ${c}",
+        Shape.pair(a, b) => "(${text(a)}, ${text(b)})",
+        Shape.many(l) => "many ${l.length}",
+        Shape.maybe(n) => "maybe ${n ?? -1}"
+    };
+}
+fun shapeOf(k: Int): Shape {
+    return match (k % 7) {
+        0 => Shape.none,
+        1 => Shape.dot(k),
+        2 => Shape.line(k, k * 0.25),
+        3 => Shape.named("n${k}", if (k % 2 == 0) Color.red else Color.blue),
+        4 => Shape.pair(shapeOf(k / 2), shapeOf(k / 3)),
+        5 => Shape.many([k, k + 1]),
+        _ => Shape.maybe(if (k % 4 == 0) null else k)
+    };
+}
+fun mixed(k: Int): Mixed {
+    return Mixed(lit: k % 2 == 0, n: k * 1000003, f: k / 7.0, t: "t${k % 5}", c: if (k % 3 == 0) Color.red else Color.blue,
+        p: Point(x: k, y: -k), s: shapeOf(k), l: [k, 2], m: {"a": k});
+}
+fun loose(k: Int): Loose {
+    Bool full = k % 2 == 0;
+    List<Int> empty = [];
+    Any other = k;
+    if (!full) { other = "x${k}"; }
+    return Loose(n: if (full) k else null, f: if (full) 0.0 else null, b: if (full) false else null, t: if (full) "" else null,
+        c: if (full) Color.red else null, p: if (full) Point(x: 0, y: 0) else null, s: if (full) Shape.none else null,
+        l: if (full) empty else null, a: other);
+}
+fun step(at: Int): fun(Int): Int { return (n: Int) => n + at; }
+
+fun objects() {
+    Base a = Base(3);
+    Wide b = Wide(4);
+    print(a.sum(), b.sum(), a.next == null, a.note ?? "no note", a.shape == null, b.last == b);
+    a.next = b;
+    b.next = a;
+    a.note = "";
+    a.count = 0;
+    a.color = Color.blue;
+    a.weight = -0.0;
+    a.name += "!";
+    a.id -= 5;
+    a.lit = !a.lit;
+    a.all.add(b);
+    a.by["b"] = b;
+    a.any = a;
+    a.run = step(4);
+    a.shape = shapeOf(4);
+    a.spot.x = 2.5;
+    a.spot.shape = Shape.dot(9);
+    Spot copy = a.spot;
+    copy.y = 12;
+    copy.tag = "copy";
+    a.small.b = true;
+    print(a.sum(), a.note == "", a.count == 0, a.color, a.weight, a.id, a.lit, a.all.length, a.by["b"].id, a.any == a);
+    print(a.run(38), text(a.shape), a.spot.x, a.spot.y, a.spot.tag, copy.x, copy.y, copy.tag, text(copy.shape), a.small.a, a.small.b);
+    a.shape = null;
+    a.count = null;
+    a.note = null;
+    a.any = 2.5;
+    a.run = same;
+    a.next = null;
+    print(a.shape == null, a.count == null, a.note == null, a.any, a.run(1), a.next == null, b.next == a);
+    Base? none = null;
+    print(none?.name ?? "-", b.next?.name ?? "-", b.next?.next?.id ?? -1);
+}
+
+fun values() {
+    Map<Mixed, Int> byMixed = {};
+    Map<Shape, Int> byShape = {};
+    var same = 0;
+    for (k in 0..60) {
+        Mixed m = mixed(k);
+        same += if (m.p == mixed(k).p && m.s == shapeOf(k) && m.f == mixed(k).f && m.t == "t${k % 5}") 1 else 0;
+        byShape[m.s] = k;
+        Loose l = loose(k);
+        same += if (l == loose(k) || k % 2 == 0) 1 else 0;
+        same += if ((l.n == null) == (k % 2 == 1) && (l.c == null) == (l.b == null) && (l.p == null) == (l.f == null)) 1 else 0;
+    }
+    print(same, byShape.length, byShape[Shape.dot(8)], byShape[shapeOf(59)]);
+    print(mixed(4));
+    print(mixed(2));
+    print(loose(3));
+    print(loose(4));
+    Spot s = Spot();
+    print(s, s == Spot(), Small(3, true), shapeOf(46));
+}
+
+fun errors() {
+    for (k in 1..4) {
+        try {
+            if (k == 3) { throw Error("PLAIN", "plain"); }
+            throw Broken(k * 11);
+        } catch (e) {
+            if (e is Broken) {
+                Broken b = e;
+                print(b.code, b.message, b.place, b.spot);
+            } else {
+                print(e.code, e.message);
+            }
+        }
+    }
+}
+
+fun across(m: Mixed): Shape { return Shape.pair(m.s, Shape.named(m.t, m.c)); }
+fun away(l: Loose): Loose { return l; }
+
+fun threads() {
+    List<Mixed> all = [];
+    List<Loose> some = [];
+    for (k in 0..40) { all.add(mixed(k)); some.add(loose(k)); }
+    List<Shape> back = parallel.mapBlocking(all, across);
+    List<Loose> again = parallel.mapBlocking(some, away);
+    var good = 0;
+    for (k in 0..40) {
+        good += if (back[k] == across(all[k])) 1 else 0;
+        good += if (text(again[k].s) == text(some[k].s) && again[k].t == some[k].t && again[k].n == some[k].n) 1 else 0;
+    }
+    print(good, text(back[4]));
+}
+
+// Rings through every field that can close one, let go of at once.
+fun rings(k: Int): Int {
+    Base a = Base(k);
+    Wide b = Wide(k + 1);
+    a.next = b;
+    b.any = a;
+    a.all.add(b);
+    b.by["a"] = a;
+    a.run = (n: Int) => n + b.id;
+    return a.id + b.sum();
+}
+
+objects();
+values();
+errors();
+threads();
+var total = 0;
+for (k in 0..3000) { total = (total + rings(k)) % 1000003; }
+print(total);

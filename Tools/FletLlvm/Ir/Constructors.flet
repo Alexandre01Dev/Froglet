@@ -1,0 +1,316 @@
+// Which fields of a new object can be read before their constructor gave them a value. An object starts with null in each
+// field that is declared without a default (CreateObject), and the compiler makes sure its constructor sets it on every
+// path; what can still see that null is a constructor that reads the field first, or that hands `this` to other code
+// before. Where neither happens, the field never holds null for the program (Kinds.fieldCells): the code that reads it
+// does not test for it, and its cell takes 8 bytes for a number (Kinds.placeTag).
+import Bytecode.Module.{Module, ClassDef, ClassConstructor, ClassField, Constant, Function};
+import Ir.StackEffects.{opPops, opPushes};
+
+/// What is known where an instruction starts: whether each entry of the operand stack is `this`, the fields that have their
+/// value for sure, and those that may have it, a bit each.
+class Built {
+    var stack: List<Bool>;
+    var sure: Int;
+    var maybe: Int;
+    init(stack: List<Bool>, sure: Int, maybe: Int) {
+        this.stack = stack;
+        this.sure = sure;
+        this.maybe = maybe;
+    }
+}
+
+/// A constructor that was looked at.
+class Maker {
+    /// The class it is of.
+    var owner: Int = 0;
+    /// Whether other code may have the object before it ends.
+    var leaks: Bool = false;
+    /// The fields that something may read before they are set, and those set for sure when it ends.
+    var seen: Int = 0;
+    var sets: Int;
+    init() { this.sets = -1; }
+}
+
+export class Constructors {
+    var module: Module;
+    var ends: List<Int>;
+    /// Of each class: the fields whose first null may be read, a bit each; -1 every one.
+    var unset: List<Int> = [];
+    /// Of each instruction that sets a field of `this` in a constructor: 1 when it may be the first to, 2 when it is.
+    var first: Map<Int, Int> = {};
+    var makers: Map<Int, Maker> = {};
+    var owners: Map<Int, Int> = {};
+    /// The constructor being looked at.
+    var maker: Maker;
+
+    init(module: Module, ends: List<Int>) {
+        this.module = module;
+        this.ends = ends;
+        this.maker = Maker();
+        List<Bool> made = [];
+        for (k in 0..module.classes.length) {
+            made.add(false);
+            this.unset.add(0);
+            ClassDef c = module.classes[k];
+            for (constructor in c.constructors) {
+                this.owners[constructor.functionId] = k;
+            }
+            if (c.unnamedConstructor != null) {
+                this.owners[(c.unnamedConstructor as ClassConstructor).functionId] = k;
+            }
+        }
+        for (ip in 0..module.ops.length) {
+            Int k = module.operands[ip];
+            if (module.ops[ip] == 36 && k >= 0 && k < made.length) {
+                // A copy made field by field (clone) is an object no constructor sets.
+                if (module.classes[k].id != k || (ip + 1 < module.ops.length && module.ops[ip + 1] == 16)) {
+                    this.unset[k] = -1;
+                }
+                made[k] = true;
+            }
+        }
+        for (f in this.owners) {
+            Maker maker = this.look(f);
+            this.unset[maker.owner] = both(this.unset[maker.owner], maker.seen);
+        }
+        for (k in 0..made.length) {
+            ClassDef c = module.classes[k];
+            if (made[k] && c.constructors.length == 0 && c.unnamedConstructor == null) {
+                this.unset[k] = -1;
+            }
+        }
+    }
+
+    /// Whether the null field `i` of a new object of class `k` starts with can be read.
+    fun startsNull(k: Int, i: Int): Bool {
+        return i > 61 || this.unset[k] < 0 || has(this.unset[k], i);
+    }
+
+    fun look(f: Int): Maker {
+        Maker? known = this.makers.get(f);
+        if (known != null) {
+            return known as Maker;
+        }
+        Module module = this.module;
+        Maker maker = Maker();
+        maker.owner = this.owners.get(f) ?? 0;
+        // One that leads to itself: nothing is taken for granted of it there.
+        Maker unknown = Maker();
+        unknown.owner = maker.owner;
+        unknown.leaks = true;
+        unknown.seen = -1;
+        unknown.sets = 0;
+        this.makers[f] = unknown;
+        ClassDef c = module.classes[maker.owner];
+        if (f < 0 || f >= module.functions.length || c.fields.length > 61 || module.functions[f].capturedLocals.contains(0)) {
+            return unknown;
+        }
+        Maker before = this.maker;
+        this.maker = maker;
+        this.walk(f, c);
+        this.maker = before;
+        this.makers[f] = maker;
+        return maker;
+    }
+
+    fun walk(f: Int, c: ClassDef) {
+        Module module = this.module;
+        var given = 0;
+        for (i in 0..c.fields.length) {
+            if (c.fields[i].defaultKind != 0 || c.fields[i].defaultConstant.kind != 0) {
+                given += power(i);
+            }
+        }
+        Int all = power(c.fields.length) - 1;
+        Int start = module.functions[f].entryPoint;
+        Int end = this.ends[f];
+        Map<Int, Built> known = {};
+        for (ip in start..end) {
+            Int op = module.ops[ip];
+            if ((op == 31 || op == 32 || op == 50) && module.operands[ip] >= start && module.operands[ip] < end) {
+                known[module.operands[ip]] = Built([], -1, 0);
+            }
+        }
+        List<Int> todo = [start];
+        List<Bool> none = [];
+        known[start] = Built(none, given, given);
+        var next = 0;
+        while (next < todo.length) {
+            var ip = todo[next];
+            next += 1;
+            Built from = known[ip];
+            Built now = Built(from.stack[:], from.sure, from.maybe);
+            var goes = true;
+            while (goes && ip < end) {
+                Int op = module.ops[ip];
+                Int a = module.operands[ip];
+                if (op == 31 || op == 32 || op == 50) {
+                    if (op == 32) {
+                        this.take(now, 1, all);
+                    }
+                    // A handler starts with the error on the stack, after any part of what it is around.
+                    Built there = Built(now.stack[:], now.sure, if (op == 50) all else now.maybe);
+                    if (op == 50) {
+                        there.stack.add(false);
+                    }
+                    if (a >= start && a < end && this.merged(known[a], there)) {
+                        todo.add(a);
+                    }
+                    goes = op != 31;
+                } else if (op == 56) {
+                    this.maker.seen = both(this.maker.seen, all - common(now.sure, all));
+                    this.maker.sets = common(this.maker.sets, now.sure);
+                    goes = false;
+                } else if (op == 53 || op == 58) {
+                    // An object whose constructor fails is nobody's.
+                    this.take(now, opPops(module, op, a, module.operands2[ip]), all);
+                    goes = false;
+                } else {
+                    this.step(ip, op, a, module.operands2[ip], now, all);
+                }
+                ip += 1;
+                if (goes && ip < end && known.containsKey(ip)) {
+                    if (this.merged(known[ip], now)) {
+                        todo.add(ip);
+                    }
+                    goes = false;
+                }
+            }
+            if (goes) {
+                // The end of the code: it returns.
+                this.maker.seen = both(this.maker.seen, all - common(now.sure, all));
+                this.maker.sets = common(this.maker.sets, now.sure);
+            }
+        }
+        if (this.maker.sets < 0) {
+            // It never ends.
+            this.maker.sets = all;
+        }
+    }
+
+    /// An instruction known to start with `into` can also be reached with what `now` is: whether that says less.
+    fun merged(into: Built, now: Built): Bool {
+        if (into.sure < 0) {
+            into.sure = now.sure;
+            into.maybe = now.maybe;
+            into.stack = now.stack[:];
+            return true;
+        }
+        if (into.stack != now.stack) {
+            // What is `this` on one way only.
+            this.maker.leaks = true;
+            this.maker.seen = -1;
+        }
+        Int sure = common(into.sure, now.sure);
+        Int maybe = both(into.maybe, now.maybe);
+        Bool less = sure != into.sure || maybe != into.maybe;
+        into.sure = sure;
+        into.maybe = maybe;
+        return less;
+    }
+
+    /// The `count` entries on top go to code that may keep them.
+    fun take(now: Built, count: Int, all: Int) {
+        for (k in 0..count) {
+            if (now.stack[now.stack.length - 1]) {
+                this.maker.leaks = true;
+                this.maker.seen = both(this.maker.seen, all - common(now.sure, all));
+                now.maybe = all;
+            }
+            now.stack.removeAt(now.stack.length - 1);
+        }
+    }
+
+    fun step(ip: Int, op: Int, a: Int, b: Int, now: Built, all: Int) {
+        List<Bool> stack = now.stack;
+        Int depth = stack.length;
+        if (op == 3) {
+            // LoadLocal
+            stack.add(a == 0);
+            return;
+        }
+        if (op == 16) {
+            // Duplicate
+            stack.add(stack[depth - 1]);
+            return;
+        }
+        if (op == 57) {
+            stack.removeAt(depth - 1);
+            return;
+        }
+        if (op == 38 && stack[depth - 1]) {
+            // GetObjectField
+            if (!has(now.sure, a)) {
+                this.maker.seen = both(this.maker.seen, power(a));
+            }
+            stack[depth - 1] = false;
+            return;
+        }
+        if ((op == 39 || op == 40) && stack[depth - 2]) {
+            // SetObjectField, InitializeObjectField
+            this.take(now, 1, all);
+            this.first[ip] = if (!has(now.maybe, a)) 2 else if (!has(now.sure, a)) 1 else 0;
+            now.sure = both(now.sure, power(a));
+            now.maybe = both(now.maybe, power(a));
+            stack[depth - 2] = false;
+            return;
+        }
+        if (op == 33 && b >= 1 && stack[depth - b] && this.owners.containsKey(a)) {
+            // The constructor of the class this one extends.
+            this.take(now, b - 1, all);
+            stack.removeAt(stack.length - 1);
+            Maker base = this.look(a);
+            Int own = power(this.module.classes[base.owner].fields.length) - 1;
+            if (base.leaks || own > all) {
+                this.maker.leaks = true;
+                this.maker.seen = both(this.maker.seen, all - common(now.sure, all));
+                now.maybe = all;
+            }
+            now.maybe = both(now.maybe, common(own, all));
+            now.sure = both(now.sure, common(base.sets, all));
+            stack.add(true);
+            return;
+        }
+        this.take(now, opPops(this.module, op, a, b), all);
+        for (k in 0..opPushes(op)) {
+            stack.add(false);
+        }
+    }
+}
+
+// Sets of fields, a bit each; -1 every one. The language has no operator on bits.
+fun power(i: Int): Int {
+    var value = 1;
+    for (k in 0..i) {
+        value *= 2;
+    }
+    return value;
+}
+
+fun has(set: Int, i: Int): Bool {
+    return set < 0 || set / power(i) % 2 == 1;
+}
+
+fun both(a: Int, b: Int): Int {
+    if (a < 0 || b < 0) {
+        return -1;
+    }
+    var found = 0;
+    var bit = 1;
+    var x = a;
+    var y = b;
+    while (x > 0 || y > 0) {
+        found += if (x % 2 == 1 || y % 2 == 1) bit else 0;
+        x /= 2;
+        y /= 2;
+        bit *= 2;
+    }
+    return found;
+}
+
+fun common(a: Int, b: Int): Int {
+    if (a < 0) {
+        return b;
+    }
+    return if (b < 0) a else a + b - both(a, b);
+}

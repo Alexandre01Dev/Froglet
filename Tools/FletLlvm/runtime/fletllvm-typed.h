@@ -53,7 +53,7 @@ static FrogletValue fletllvm_record_of_row(const FrogletRecordDef *row, const ch
         const FrogletFieldSlot *slot = &desc->slots[i];
         const char *part = at + (slot->offset - sizeof(FrogletRecordHeader));
         FrogletValue field = slot->kind == FROGLET_RECORD ? fletllvm_record_of_row(slot->record, part, status) : froglet_slot_read_at(part, slot);
-        froglet_move(&cell->fields[i], field);
+        froglet_record_set_part(cell, i, field);
     }
     return made;
 }
@@ -68,10 +68,11 @@ static bool fletllvm_row_of_record(const FrogletRecordDef *row, char *at, Frogle
         const FrogletFieldSlot *slot = &desc->slots[i];
         char *part = at + (slot->offset - sizeof(FrogletRecordHeader));
         if (slot->kind == FROGLET_RECORD) {
-            if (!fletllvm_row_of_record(slot->record, part, cell->fields[i]))
+            if (!fletllvm_row_of_record(slot->record, part, froglet_record_part(cell, i)))
                 return false;
         } else {
-            memcpy(part, &cell->fields[i].payload.bits, 8);
+            FrogletValue field = froglet_record_part(cell, i);
+            memcpy(part, &field.payload.bits, 8);
         }
     }
     return true;
@@ -221,7 +222,7 @@ void fletllvm_open_enum(uint64_t cell, uint64_t tag, FrogletValue *out, int32_t 
     const FrogletRecord *record = (const FrogletRecord *)(uintptr_t)cell;
     int32_t count = (uint8_t)tag == FROGLET_NULL ? 0 : record->header.field_count;
     for (int32_t i = 0; i < width; i++)
-        out[i] = i < count ? record->fields[i] : froglet_null();
+        out[i] = i < count ? froglet_record_part(record, i) : froglet_null();
 }
 
 void fletllvm_fail_part(FrogletStatus *status, int32_t kind) {

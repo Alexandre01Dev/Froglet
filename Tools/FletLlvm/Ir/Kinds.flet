@@ -24,6 +24,8 @@
 // Where the code keeps a value follows from the facts (Facts, typed): what a list holds, a record or an enum value by its
 // parts, a function value whose functions are all known, a reference that is an address.
 import Bytecode.Module.{Module, isFloatName, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, Parameter};
+import Ir.Constructors.{Constructors};
+import Ir.StackEffects.{enumVariantArity, opPops, opPushes};
 
 // 0: nothing (no value reaches this place), or null alone with 32.
 fun BOOL(): Int { return 1; }
@@ -163,12 +165,14 @@ export class CodeRegion {
 
 export class Kinds {
     var module: Module;
+    var constructors: Constructors;
     /// For each instruction: 0 when it never runs; else 64 plus what it pushes, or stores (StoreLocal, StoreGlobal,
     /// StoreUpvalue, Return): a base, and 32 when it may be null.
     var kinds: List<Int> = [];
     /// For each instruction, what the emitter may take for granted, 0 for nothing:
     /// GetObjectField, SetObjectField, InitializeObjectField, CreateObjectFieldReference, CallObjectMethod: 1 the
-    /// receiver is of the instruction's class, 2 it is that or null; CallObjectMethod only when it has one target;
+    /// receiver is of the instruction's class, 2 it is that or null; CallObjectMethod only when it has one target; and of
+    /// a field set in a constructor, 4 more when it may still have the null it started with, 8 when it does (Constructors);
     /// GetIndex, SetIndex, CreateIndexReference, the iterations, a List's property or method: 1 the list holds whole
     /// values (not bytes); CreateList: 1 it is never part of a cycle; CreateMap: 1 it is never part of a cycle; IsEnumVariant: 1 a value of that enum, whose tag tells its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
     var flags: List<Int> = [];
@@ -336,6 +340,7 @@ export class Kinds {
 
     init(module: Module, ends: List<Int>, given: List<Bool>) {
         this.module = module;
+        this.constructors = Constructors(module, ends);
         this.ends = ends;
         this.region = CodeRegion();
         this.current = -1;
@@ -871,6 +876,70 @@ export class Kinds {
             return kind + 64 * (if (base == 16 || base == 21) this.keysHeldAs(extra - 1) else this.heldAs(extra - 1, false));
         }
         return kind;
+    }
+
+    fun layouts(): List<Layout> {
+        List<Layout> all = [];
+        for (cells in this.fieldCells) {
+            all.add(this.layoutOf(cells));
+        }
+        for (t in 0..this.module.records.length) {
+            all.add(this.layoutFrom(this.recordCells[t], this.module.records[t].fields.length));
+        }
+        for (t in 0..this.module.enums.length) {
+            all.add(this.layoutFrom(this.enumCells[t], this.enumWidth[t]));
+        }
+        return all;
+    }
+
+    fun layoutFrom(first: Int, count: Int): Layout {
+        List<Int> cells = [];
+        for (i in 0..count) {
+            cells.add(first + i);
+        }
+        return this.layoutOf(cells);
+    }
+
+    fun layoutOf(cells: List<Int>): Layout {
+        List<Int> tags = [];
+        for (cell in cells) {
+            tags.add(this.placeTag(cell));
+        }
+        return layoutWith(tags);
+    }
+
+    /// The tag of every value but null that place `cell` can hold, when it is always the same (Layout.tags); -1 when it is
+    /// not. One that says it can be on a cycle does no harm to a value that cannot.
+    fun placeTag(cell: Int): Int {
+        Int fact = this.cellFact[this.find(cell)];
+        Int base = fact % 32;
+        Int type = fact / 64 - 1;
+        Int classes = this.module.classes.length;
+        if (base >= 1 && base <= 3) {
+            return if (fact % 64 >= 32) -1 else base;
+        }
+        if (base == 6) {
+            return 6;
+        }
+        if (base == 4) {
+            return if (type >= 0 && this.orders[classes + type] % 33554432 >= 16777216) 4 else 32772;
+        }
+        if (base == 8) {
+            return if (type >= 0 && this.module.enums[type].variants.length < 128) packedEnum() + 8 else -1;
+        }
+        if (base == 9) {
+            var plain = type >= 0 && this.first[type] >= 0;
+            if (plain) {
+                for (at in this.first[type]..this.last[type] + 1) {
+                    plain = plain && this.module.classes[this.numbered[at]].plain;
+                }
+            }
+            return if (plain) 9 else 32777;
+        }
+        if (holds(base)) {
+            return (if (base < 16) base else base + 16) + (if (this.heldInNoCycle(fact)) 0 else 32768);
+        }
+        return -1;
     }
 
     fun typedPlace(cell: Int): Int {
@@ -1516,7 +1585,9 @@ export class Kinds {
                     }
                     fact = base + 64 * (elements + 1);
                 }
-                if (this.cellFact[cell] != 47) {
+                // Null it is declared with, which nothing reads before a constructor sets it.
+                Bool unseen = field.defaultKind == 0 && fact == 32 && !this.constructors.startsNull(k, i);
+                if (this.cellFact[cell] != 47 && !unseen) {
                     this.joinCell(cell, fact);
                 }
             }
@@ -2425,7 +2496,7 @@ export class Kinds {
             if (b >= 0 && b < this.shared.length && (b != this.making || this.from[depth - 2] != 0)) {
                 this.shared[b] = false;
             }
-            this.flags[ip] = this.isOf(object, b);
+            this.flags[ip] = this.isOf(object, b) + 4 * (this.constructors.first.get(ip) ?? 0);
             this.usedAs(1, b);
             Int value = this.drop();
             this.drop();
@@ -3992,8 +4063,32 @@ export class Kinds {
     }
 }
 
+/// How the cells of a class, of a record or of an enum are laid out (FrogletPlace in froglet-rt.h): for each of its parts, an
+/// inherited field first, where it is, and what is there: -1 a whole value of 16 bytes; else the 8 bytes of a value whose tag
+/// always is `tags`, no bytes at all being null for a reference. An enum value's tag has its variant, and whether it can be
+/// on a cycle, which stand in its 8 bytes: `tags` is then packedEnum() and the enum's kind.
+export class Layout {
+    var tags: List<Int> = [];
+    var offsets: List<Int> = [];
+    var size: Int = 16;
+}
+
+export fun packedEnum(): Int { return 2147483648; }
+
+export fun layoutWith(tags: List<Int>): Layout {
+    Layout layout = Layout();
+    layout.tags = tags;
+    for (tag in tags) {
+        layout.offsets.add(layout.size);
+        layout.size += if (tag < 0) 16 else 8;
+    }
+    return layout;
+}
+
 /// What the emitter takes from Kinds, for a program that is entered by its entry function only.
 export class Facts {
+    /// Of each class, then each record, then each enum (one for all its variants): Kinds.layoutOf.
+    var layouts: List<Layout> = [];
     /// For each instruction: 0 when it never runs, else 64 plus the fact, without its index, of what it pushes or
     /// stores (Kinds.kinds).
     var kinds: List<Int> = [];
@@ -4070,6 +4165,7 @@ export fun factsFrom(kinds: Kinds): Facts {
     facts.targets = kinds.targets;
     facts.reached = kinds.reached;
     facts.orders = kinds.orders;
+    facts.layouts = kinds.layouts();
     Int records = module.records.length;
     for (t in 0..records + module.enums.length) {
         kinds.flatten(t);
@@ -4490,57 +4586,6 @@ export fun originsOf(module: Module, fresh: Map<Int, Bool>): List<List<Int>> {
         }
     }
     return origins;
-}
-
-/// How many parts variant `variantIdx` of enum `enumId` holds.
-export fun enumVariantArity(module: Module, enumId: Int, variantIdx: Int): Int {
-    if (enumId >= 0 && enumId < module.enums.length) {
-        EnumDef en = module.enums[enumId];
-        if (variantIdx >= 0 && variantIdx < en.variants.length) {
-            EnumVariantDef v = en.variants[variantIdx];
-            return v.payloadTypes.length;
-        }
-    }
-    return 0;
-}
-
-/// How many operands an instruction takes, and how many values it leaves.
-export fun opPops(module: Module, op: Int, operand: Int, operand2: Int): Int {
-    return match (op) {
-        0 => 0, 1 => 0, 2 => 1, 3 => 0, 4 => 1,
-        5 => 0, 6 => 0, 7 => 1, 8 => 1, 9 => 2,
-        10 => 1, 11 => 2, 12 => 2,
-        13 => 1, 14 => 1, 15 => 1, 16 => 1,
-        17 => 2, 18 => 2, 19 => 2, 20 => 2, 21 => 2, 22 => 1, 23 => 1,
-        24 => 2, 25 => 2, 26 => 2, 27 => 2, 28 => 2, 29 => 2, 30 => 1,
-        31 => 0, 32 => 1,
-        33 => operand2, 34 => operand2 + 1, 35 => operand2,
-        36 => 0, 37 => operand, 38 => 1, 39 => 2, 40 => 2,
-        41 => operand, 42 => operand * 2,
-        43 => 2, 44 => 3, 45 => 4,
-        46 => 1, 47 => 2, 48 => 3, 49 => 1,
-        50 => 0, 51 => 0, 52 => 0, 53 => if (operand == 0) 1 else 0,
-        54 => 1, 55 => operand2 + 1, 56 => 1, 57 => 1, 58 => 0, 59 => 2,
-        60 => 0, 61 => 0, 62 => 1, 63 => 0, 64 => operand2 + 1,
-        65 => 0, 66 => 0,
-        67 => enumVariantArity(module, operand, operand2),
-        68 => 1, 69 => 1,
-        70 => operand2, 71 => 1, 72 => 1, 73 => 2,
-        74 => operand2, 75 => operand2,
-        76 => 0, 77 => 2, 78 => 1, 79 => 2,
-        80 => 1, 81 => 3,
-        _ => 0
-    };
-}
-
-export fun opPushes(op: Int): Int {
-    return match (op) {
-        2 => 0, 4 => 0, 12 => 0, 31 => 0, 32 => 0,
-        50 => 0, 51 => 0, 52 => 0, 53 => 0, 56 => 0, 57 => 0, 58 => 0, 59 => 0,
-        62 => 0, 65 => 0, 66 => 0, 77 => 0, 79 => 0,
-        16 => 2,
-        _ => 1
-    };
 }
 
 /// What a C scalar is once it has crossed, by its letter (ExternDef.returns): a Pointer is its address, an Int.

@@ -647,6 +647,22 @@ typedef struct FrogletFieldSlot {
     const struct FrogletRecordDef *record;
 } FrogletFieldSlot;
 
+/*
+ * Where one part of a cell the Froglet-written back end lays out is, and how it is held. Most fields only ever hold values
+ * of one kind, as that back end finds (Kinds.flet): such a part is the value's 8 bytes alone, and `tag` what those of its
+ * kind have beside them (kind, auxiliary, variant), no bytes at all being null for a reference. A part that can hold
+ * anything is a whole FrogletValue (FROGLET_PLACE_WIDE).
+ */
+typedef struct FrogletPlace {
+    uint32_t tag;
+    uint16_t offset;
+} FrogletPlace;
+
+#define FROGLET_PLACE_WIDE 0xFFFFFFFFu
+/* An enum value's variant and whether it can be on a cycle stand in the byte below the highest of its address, which is
+ * 0 in every address of a program (the highest is not on every system). */
+#define FROGLET_PLACE_ENUM 0x80000000u
+
 struct FrogletRecordDef {
     const char *name;
     int32_t field_count;
@@ -666,6 +682,8 @@ struct FrogletRecordDef {
     /* Whether a value of it can be on a cycle: the runtime then marks the ones it makes (FROGLET_AUX_CYCLIC). The C
      * backend, which marks them itself, leaves it false. */
     bool cyclic;
+    /* Where each field is, when some take less than a FrogletValue; `cell_size` is then the cell's. NULL: see `slots`. */
+    const FrogletPlace *places;
 };
 
 /*
@@ -829,6 +847,11 @@ struct FrogletClassDef {
     /* A struct whose cell holds every field as a FrogletValue (the Froglet-written back end's), at `reference_offsets`:
      * displayed by them, as one with a `value_layout`. */
     bool boxed_fields;
+    /* Where each of its `place_count` fields is, when some take less than a FrogletValue (FrogletRecordDef.places), and the
+     * tags of those at `reference_offsets`, which are then the counted ones only. NULL: each is a FrogletValue. */
+    const FrogletPlace *places;
+    const uint32_t *reference_tags;
+    uint16_t place_count;
 };
 
 /* The `order` of a class whose instances are the virtual machine's native objects (a Json): they never cross to another
@@ -1117,6 +1140,97 @@ FROGLET_RT_API const char *froglet_runtime_version(void);
 /* Hands every pooled cell back to the system. For a host shutting a runtime down, or measuring. */
 FROGLET_RT_API void froglet_pool_drain(void);
 
+/* A value was to be put in a place that never holds one of its kind: the program was compiled wrong, and stops. */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noreturn, cold))
+#endif
+FROGLET_RT_API void froglet_place_broken(void);
+
+/* Whether a place can hold what has a count. */
+static inline bool froglet_place_counted(uint32_t tag) {
+    return (tag & 0xFFu) >= (uint32_t)FROGLET_RECORD;
+}
+
+/* The value in a place of tag `tag`, at `at`: borrowed. */
+static inline FrogletValue froglet_place_read(const void *at, uint32_t tag) {
+    FrogletValue value;
+    if (tag == FROGLET_PLACE_WIDE) {
+        memcpy(&value, at, sizeof value);
+        return value;
+    }
+    uint64_t bits;
+    memcpy(&bits, at, sizeof bits);
+    if (bits == 0 && froglet_place_counted(tag)) {
+        tag = 0;
+    } else if (tag & FROGLET_PLACE_ENUM) {
+        uint32_t beside = (uint32_t)(bits >> 48) & 0xFFu;
+        tag = (tag & 0xFFu) | (beside & 0x80u) << 8 | (beside & 0x7Fu) << 16;
+        bits &= ~((uint64_t)0xFFu << 48);
+    }
+    memset(&value, 0, sizeof value);
+    value.payload.bits = bits;
+    value.kind = (uint8_t)tag;
+    value.auxiliary = (uint8_t)(tag >> 8);
+    value.variant = (uint16_t)(tag >> 16);
+    return value;
+}
+
+/* Puts `value` in such a place, with no regard for the counts of what was there or of `value`. */
+static inline void froglet_place_write(void *at, uint32_t tag, FrogletValue value) {
+    if (tag == FROGLET_PLACE_WIDE) {
+        memcpy(at, &value, sizeof value);
+        return;
+    }
+    uint64_t bits = value.payload.bits;
+    if (value.kind == FROGLET_NULL && froglet_place_counted(tag))
+        bits = 0;
+    else if (value.kind != (tag & 0xFFu) || ((tag & FROGLET_PLACE_ENUM) && value.variant > 0x7Fu))
+        froglet_place_broken();
+    else if (tag & FROGLET_PLACE_ENUM)
+        bits |= (uint64_t)(value.variant | (value.auxiliary & 0x80u)) << 48;
+    memcpy(at, &bits, sizeof bits);
+}
+
+/* Null in a place that can hold a reference. */
+static inline void froglet_place_clear(void *at, uint32_t tag) {
+    memset(at, 0, tag == FROGLET_PLACE_WIDE ? sizeof(FrogletValue) : sizeof(uint64_t));
+}
+
+/* Field `index` of a record or an enum value that has no `slots`: borrowed, and put there (froglet_place_write). */
+static inline FrogletValue froglet_record_part(const FrogletRecord *record, int32_t index) {
+    const FrogletPlace *places = record->header.definition->places;
+    return places == NULL ? record->fields[index]
+        : froglet_place_read((const char *)record + places[index].offset, places[index].tag);
+}
+
+static inline void froglet_record_set_part(FrogletRecord *record, int32_t index, FrogletValue value) {
+    const FrogletPlace *places = record->header.definition->places;
+    if (places == NULL)
+        record->fields[index] = value;
+    else
+        froglet_place_write((char *)record + places[index].offset, places[index].tag, value);
+}
+
+/* The `index`th counted field of an object (FrogletClassDef.reference_offsets): the same, and emptied. */
+static inline uint32_t froglet_reference_tag(const FrogletClassDef *klass, uint16_t index) {
+    return klass->reference_tags == NULL ? FROGLET_PLACE_WIDE : klass->reference_tags[index];
+}
+
+static inline FrogletValue froglet_reference_part(const FrogletObject *object, uint16_t index) {
+    const FrogletClassDef *klass = object->klass;
+    return froglet_place_read((const char *)object + klass->reference_offsets[index], froglet_reference_tag(klass, index));
+}
+
+static inline void froglet_reference_set(FrogletObject *object, uint16_t index, FrogletValue value) {
+    const FrogletClassDef *klass = object->klass;
+    froglet_place_write((char *)object + klass->reference_offsets[index], froglet_reference_tag(klass, index), value);
+}
+
+static inline void froglet_reference_clear(FrogletObject *object, uint16_t index) {
+    const FrogletClassDef *klass = object->klass;
+    froglet_place_clear((char *)object + klass->reference_offsets[index], froglet_reference_tag(klass, index));
+}
+
 static inline FrogletValue froglet_null(void) {
     FrogletValue value;
     value.payload.bits = 0;
@@ -1298,9 +1412,19 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
          * fast path from the slow one made the two mutually recursive, and clang will not inline a
          * function caught in a cycle — so every release in every generated function was a real call. */
         if (definition->slots == NULL) {
+            const FrogletPlace *places = definition->places;
             for (int32_t index = 0; index < field_count; index++) {
-                FrogletValue field = record->fields[index];
-                record->fields[index] = froglet_null();
+                FrogletValue field;
+                if (places == NULL) {
+                    field = record->fields[index];
+                    record->fields[index] = froglet_null();
+                } else {
+                    if (!froglet_place_counted(places[index].tag))
+                        continue;
+                    char *at = (char *)record + places[index].offset;
+                    field = froglet_place_read(at, places[index].tag);
+                    froglet_place_clear(at, places[index].tag);
+                }
                 /* native-objects: anything but a record — a list, an object, a function — is released by
                  * the general child path, which also remembers a cyclic count that did not reach zero. */
                 if (field.kind != FROGLET_RECORD) {
@@ -1319,7 +1443,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
                     froglet_release_dead(field);
             }
             /* A size of its own and no slots: a boxed Error. */
-            if (definition->cell_size != 0)
+            if (definition->cell_size != 0 && places == NULL)
                 froglet_error_cell_end(record);
         }
 
@@ -1905,7 +2029,7 @@ static inline bool froglet_record_init_field(
         return true;
     }
 
-    cell->fields[index] = froglet_retain(value);
+    froglet_record_set_part(cell, index, froglet_retain(value));
     return true;
 }
 
@@ -1916,7 +2040,7 @@ static inline FrogletValue froglet_record_field(FrogletValue record, int32_t ind
     /* A typed field is a scalar, so there is no count to take. */
     return definition->slots != NULL
         ? froglet_slot_read(cell, &definition->slots[index])
-        : froglet_retain(cell->fields[index]);
+        : froglet_retain(froglet_record_part(cell, index));
 }
 
 /*
@@ -1932,7 +2056,7 @@ static inline FrogletValue froglet_record_field_borrowed(FrogletValue record, in
     const FrogletRecordDef *definition = cell->header.definition;
     return definition->slots != NULL
         ? froglet_slot_read(cell, &definition->slots[index])
-        : cell->fields[index];
+        : froglet_record_part(cell, index);
 }
 
 /* A second record over the same fields, which is what the virtual machine's record copy produces. */
@@ -1954,7 +2078,7 @@ static inline FrogletValue froglet_record_copy(FrogletValue source, FrogletStatu
     }
 
     for (int32_t index = 0; index < from->header.field_count; index++)
-        to->fields[index] = froglet_retain(from->fields[index]);
+        froglet_record_set_part(to, index, froglet_retain(froglet_record_part(from, index)));
     return copy;
 }
 
@@ -1983,7 +2107,7 @@ static inline FrogletValue froglet_record_with(
     }
 
     for (int32_t field = 0; field < from->header.field_count; field++) {
-        to->fields[field] = froglet_retain(field == index ? value : from->fields[field]);
+        froglet_record_set_part(to, field, froglet_retain(field == index ? value : froglet_record_part(from, field)));
     }
     return updated;
 }
@@ -2149,13 +2273,13 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
                 (const char *)a + sizeof(FrogletRecordHeader), (const char *)b + sizeof(FrogletRecordHeader));
 
         for (int32_t index = 1; index < a->header.field_count; index++) {
-            if (!froglet_equals(a->fields[index], b->fields[index]))
+            if (!froglet_equals(froglet_record_part(a, index), froglet_record_part(b, index)))
                 return false;
         }
         if (a->header.field_count == 0)
             return true;
-        left = a->fields[0];
-        right = b->fields[0];
+        left = froglet_record_part(a, 0);
+        right = froglet_record_part(b, 0);
     }
 }
 
@@ -2446,10 +2570,8 @@ static inline FrogletValue froglet_object_new(const FrogletClassDef *klass, Frog
     object->hooks = 0;
     object->reserved = 0;
     object->klass = klass;
-    for (uint16_t index = 0; index < klass->reference_count; index++) {
-        FrogletValue empty = froglet_null();
-        memcpy((char *)object + klass->reference_offsets[index], &empty, sizeof empty);
-    }
+    for (uint16_t index = 0; index < klass->reference_count; index++)
+        froglet_reference_clear(object, index);
 
     FrogletValue value = froglet_null();
     value.payload.reference = object;
@@ -2713,7 +2835,7 @@ FROGLET_MAYBE_UNUSED static bool froglet_equals_hooked(FrogletValue left, Frogle
     if (a->header.definition->slots != NULL)
         return froglet_equals(left, right);
     for (int32_t index = 0; index < a->header.field_count; index++) {
-        if (!froglet_equals_hooked(a->fields[index], b->fields[index], status))
+        if (!froglet_equals_hooked(froglet_record_part(a, index), froglet_record_part(b, index), status))
             return false;
         if (froglet_failed(status))
             return false;
@@ -2980,7 +3102,7 @@ static inline int32_t froglet_variant_index(FrogletValue value, const FrogletRec
 
 /* A payload of a boxed enum, borrowed: valid while the cell is. Only after a payload count check. */
 static inline FrogletValue froglet_enum_payload(FrogletValue value, int32_t index) {
-    return froglet_as_record(value)->fields[index];
+    return froglet_record_part(froglet_as_record(value), index);
 }
 
 static inline bool froglet_enum_has_payload(FrogletValue value, int32_t index) {
@@ -3593,9 +3715,12 @@ static inline FrogletValue froglet_extern_nullable_pointer_result(void *pointer)
 static inline FrogletValue froglet_error_object_field(FrogletValue value, bool code) {
     const FrogletObject *object = (const FrogletObject *)value.payload.reference;
     uint16_t offset = code ? object->klass->error_code : object->klass->error_message;
-    FrogletValue field;
-    memcpy(&field, (const char *)object + offset, sizeof field);
-    return field;
+    uint32_t tag = FROGLET_PLACE_WIDE;
+    for (uint16_t index = 0; object->klass->places != NULL && index < object->klass->place_count; index++) {
+        if (object->klass->places[index].offset == offset)
+            tag = object->klass->places[index].tag;
+    }
+    return froglet_place_read((const char *)object + offset, tag);
 }
 
 /*

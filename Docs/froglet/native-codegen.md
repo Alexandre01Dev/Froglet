@@ -136,6 +136,15 @@ does not know (a callback of the runtime, an extern function, another thread) ma
 - A list of Ints, Floats, Bools or records of these holds them one after the other without their kinds, and a Map, a
   Set, a Deque, a PriorityQueue, a sorted, persistent or slot map holds its keys and values the same way. The form is a
   number (`Kinds.typed`), the same in the emitter and in `runtime/fletllvm-collections.h`.
+- A field of an object, and a part of a record or an enum value in a cell, takes 8 bytes when all the program puts in it has
+  one kind, a Bool one byte, and 16 bytes with its tag otherwise (`Kinds.layouts`). What may be absent is then a null
+  address, so an Int or a Float that may be null keeps its tag. An enum value keeps its variant in the byte of its address
+  that no system uses. The module gives the runtime the same table (`fletllvm_mod_places`, `FrogletPlace` in
+  `Froglet/Native/froglet-rt.h`), for what goes through every cell: the counts, the cycle collector, equality, hashing,
+  printing and parcels between threads. Writing a value of another kind there, which only a mistake of the analysis could
+  do, ends the program with a message.
+- `Ir/Constructors.flet` finds the fields that every constructor sets before anything can read them: their first null is
+  not a value of the program, and they take 8 bytes without being called absent.
 - A method call whose receiver can only be of a few classes compares its class and calls each method directly.
 - An Int that is never below 0 (`Kinds.isNatural`) needs no path for an index counted from the end.
 - A list moves its version only where a loop or a sort looks at it (`Kinds.cellWatched`).

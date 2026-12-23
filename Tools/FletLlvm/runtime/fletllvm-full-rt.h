@@ -264,6 +264,7 @@ void fletllvm_future_then(FletLlvmModule *mod, const FrogletValue *future, const
 /* Last: the numbers of the module's classes, records and enums, in that order (NULL: none), and the cells of the enum
  * values that hold nothing. */
 void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatus *status);
+void fletllvm_mod_places(FletLlvmModule *mod, const uint32_t *tags, int32_t total, FrogletStatus *status);
 void fletllvm_init_module(FletLlvmModule *mod, FrogletStatus *status);
 int32_t fletllvm_program_main(FletLlvmModule *mod, FrogletStatus *status);
 void fletllvm_on_uncaught(void (*handlers)(FletLlvmModule *mod, FrogletStatus *status));
