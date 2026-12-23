@@ -26,6 +26,8 @@ const FR = {
  "theirFile": "votre fichier, tel quel",
  "yourFroglet": "votre Froglet, tel quel",
  "wrong": "Se tromper exprès",
+ "soon": "bientôt",
+ "soonIn": "Bientôt dans frog.",
  "putBack": "Remettre un nombre",
  "habit": "Du {name}, pas encore du Froglet",
  "reads": "frog relit…",

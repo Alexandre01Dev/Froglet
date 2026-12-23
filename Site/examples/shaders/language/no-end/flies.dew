@@ -1,0 +1,5 @@
+export shader Flies(count: Int) {
+    pixel {
+        for i in 0..count { color.r += 0.1 }
+    }
+}

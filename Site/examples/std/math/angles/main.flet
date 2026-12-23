@@ -1,0 +1,5 @@
+include std.math as math;
+
+const angle = math.atan2(3, 4);
+print(angle * 180 / math.PI);
+print(math.sin(30 * math.PI / 180));

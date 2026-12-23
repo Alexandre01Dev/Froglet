@@ -1,7 +1,2 @@
 3
-error FLET2029: Function expects 2 argument(s), but received 1.
-  --> main.flet:3:7
-  |
-3 | print(add(1))
-  |       ^^^^^^
-error: Runtime error
+FLET2005: Wrong number of arguments in function call.

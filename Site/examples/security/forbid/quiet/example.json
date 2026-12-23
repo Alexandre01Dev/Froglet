@@ -1,0 +1,7 @@
+{
+    "id": "security/forbid/quiet",
+    "expectCodes": [
+        "FLET1739"
+    ],
+    "expectExit": 1
+}

@@ -1,0 +1,128 @@
+// from: f36b9a80
+include std.dom;
+import site.{Page, Example, Code, Warning, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/index"]}>
+        <p>
+            Vous avez une page HTML, et l’un de ses boutons doit faire quelque chose. Écrivez cette partie en Froglet, dans
+            un fichier à côté de la page, et donnez le nom de ce fichier dans une balise :
+        </p>
+        <Code text={"<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>
+        <p>
+            Dans ce petit site, un script ouvre le menu et l’autre répond au formulaire. Un visiteur qui écrit Kero dans le
+            formulaire lit « Kero, your lily pad is waiting. » La commande ci-dessous, lancée dans le dossier du site,
+            fabrique la page.
+        </p>
+        <Code text={"frog build --target web . -o out"}/>
+        <Example id="web/page-logic/menu-and-form"/>
+        <p>
+            Dans <code>out</code>, la page nomme <code>menu.js</code> et <code>main.js</code> à la place des deux sources,
+            et <code>froglet-vm.js</code> est à côté d’eux. La page <Xref page="web/build">Construire pour le web</Xref> dit
+            comment regarder le résultat.
+        </p>
+        <Warning>
+            Sauf les sources, tout ce qui se trouve dans le dossier est copié tel quel : les feuilles de style, les images,
+            les autres pages, mais aussi les fichiers cachés, comme <code>.env</code> ou tout le dossier <code>.git</code>.
+            Gardez le site dans un dossier qui ne contient rien d’autre, et regardez ce qu’il y a
+            dans <code>out</code> avant de le publier.
+        </Warning>
+
+        <h2>La balise</h2>
+        <ul>
+            <li><code>src</code> donne le nom d’un fichier <code>.flet</code> ou <code>.fletx</code>, à côté de la page ou dans un dossier plus bas. Un chemin qui remonte est refusé (<Diag code="FLETJS011"/>). Le programme ne s’écrit pas à l’intérieur de la balise.</li>
+            <li>Une page peut avoir plusieurs de ces balises. Elles s’exécutent de haut en bas.</li>
+            <li>Une page au moins, tout en haut du dossier, doit avoir cette balise, sinon frog réclame un <code>main.flet</code>. Les pages des dossiers plus bas sont construites aussi.</li>
+            <li>Dans la page construite, une nouvelle balise prend la place de la vôtre, sans l’<code>id</code> ni les attributs <code>data-</code> que vous y aviez mis.</li>
+            <li>La page est lue avant que les scripts s’exécutent : les éléments sont déjà là, où que vous mettiez la balise.</li>
+        </ul>
+
+        <h2>Ce qui s’exécute, et quand</h2>
+        <p>
+            D’abord les lignes en haut du fichier, puis la fonction <code>start</code>, si elle est exportée. Cherchez les
+            éléments dans <code>start</code>, et dites-y ce que fait chacun.
+        </p>
+        <p>
+            Sans <code>start</code>, un fichier <code>.fletx</code> qui exporte <code>App</code> montre son écran à la fin
+            de la page. S’il a les deux, seule <code>start</code> s’exécute. Une erreur en haut du fichier arrête ce script,
+            et le suivant s’exécute quand même.
+        </p>
+        <p>
+            <code>start</code> est appelée pour ces balises et pour les écrans. Dans un programme construit à partir
+            de <code>main.flet</code>, par exemple avec <Xref page="web/include-html">une page incluse</Xref>, personne ne
+            l’appelle.
+        </p>
+
+        <h2>Mettre un morceau d’écran dans la page</h2>
+        <p>
+            Dans un script <code>.fletx</code>, les balises sont des valeurs, et <code>append</code> les met où vous voulez.
+            Chacun des deux boutons garde son propre <Xref page="web/state">état</Xref>.
+        </p>
+        <Example id="web/page-logic/who-jumps"/>
+        <p>
+            Il n’y a pas de page autour du bloc, et les grenouilles vont donc dans <code>document.body</code>. Dans votre
+            page, choisissez l’endroit : <code>{"document.getElementById(\"pond\").append(<Frog name=\"Kero\"/>);"}</code>.
+        </p>
+        <p>
+            Le HTML de vos balises est gardé dans la page elle-même, dans des éléments <code>{"<template>"}</code> placés
+            entre deux commentaires, <code>{"<!--fletx-templates-->"}</code> et <code>{"<!--/fletx-templates-->"}</code>. La
+            construction pour le web les y écrit. Si vous chargez le bytecode dans une page à vous, c’est à vous de les
+            copier : <code>frog build --bytecode</code> les laisse dans un fichier à côté du
+            programme, <code>main.templates.html</code> pour <code>main.fletbc</code>. Sans eux, montrer un écran
+            donne <Diag code="FLET3307"/>.
+        </p>
+
+        <h2>Parler avec le JavaScript de la page</h2>
+        <p>
+            Dans une page, Froglet n’a pas de <code>fetch</code>. Le JavaScript de la page en a un, et les deux peuvent se
+            parler. Dans l’exemple, un bouton demande la météo, le JavaScript interroge un serveur, et la réponse revient à
+            Froglet. Ce site se construit avec une option de plus :
+        </p>
+        <Code text={"frog build --target web --keep-all . -o out"}/>
+        <Example id="web/page-logic/ask-the-weather"/>
+        <table>
+            <thead><tr><th>Sens</th><th>En Froglet</th><th>En JavaScript</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td>de Froglet vers la page</td>
+                    <td><code>{"send(\"weather\", \"the big leaf\");"}</code></td>
+                    <td><code>{"globalThis.froglet = { send(channel, payload) { … } };"}</code></td>
+                </tr>
+                <tr>
+                    <td>de la page vers Froglet</td>
+                    <td><code>{"export fun weather(news: String) { … }"}</code></td>
+                    <td><code>{"import { call } from \"./main.js\";"}</code> puis <code>{"call(\"weather\", \"Rain by noon.\");"}</code></td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            Ici, trois choses échouent sans message d’erreur :
+        </p>
+        <ul>
+            <li>Sans <code>--keep-all</code>, frog laisse de côté les fonctions que seul JavaScript appelle, et <code>call</code> rend <code>undefined</code>.</li>
+            <li>Un <code>send</code> écrit directement dans <code>start</code> est perdu, car le script de la page s’exécute après. Faites-le au moment d’un clic, ou un instant plus tard : <code>{"setTimeout(fun() { send(\"weather\", \"the bank\"); }, 0);"}</code></li>
+            <li><code>onMessage</code> n’entend rien dans un navigateur. Prenez une fonction exportée et <code>call</code>.</li>
+        </ul>
+        <p>
+            Les deux arguments de <code>send</code> sont des textes. <code>call</code> prend et rend d’autres types :
+        </p>
+        <table>
+            <thead><tr><th>Type en Froglet</th><th>Ce que voit JavaScript</th></tr></thead>
+            <tbody>
+                <tr><td><code>String</code>, <code>Bool</code></td><td>un texte, un booléen</td></tr>
+                <tr><td><code>Int</code></td><td>un nombre, et un BigInt au-delà de 2<sup>53</sup></td></tr>
+                <tr><td><code>{"List<String>"}</code></td><td>un tableau, dans les deux sens</td></tr>
+                <tr><td><code>null</code></td><td><code>null</code></td></tr>
+                <tr><td><code>Float</code></td><td>un objet, <code>{"{ f: 1.5 }"}</code></td></tr>
+                <tr><td>un record, un dictionnaire</td><td>un objet interne, inutilisable en JavaScript. Rendez un texte, par exemple du <Xref page="std/json">JSON</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Si vous donnez à <code>call</code> un texte là où il faut un nombre, il lance une erreur. Mais un nombre comme
+            1.5 passe pour un <code>Int</code> : vérifiez-le vous-même.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="std/dom">std.dom</Xref>, pour tout ce qu’un script peut faire de la page.
+        </p>
+    </Page>;
+}

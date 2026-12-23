@@ -1,0 +1,69 @@
+// from: 8111aff1
+include std.dom;
+import site.{Page, Example, Code, Diag, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/24-web-and-compute"]}>
+        <p>
+            Le même programme peut tourner sous Windows, macOS et Linux, et dans une page. Ce qui change de l’un à
+            l’autre, vous l’écrivez dans le code en plusieurs versions, et le compilateur garde celle qu’il lui faut. Il
+            vérifie aussi les versions pour Android et iOS, même si frog ne construit encore rien pour un téléphone.
+        </p>
+        <Example id="platforms/index/pond"/>
+        <p>
+            La ligne <code>platforms</code> de <code>project.pad</code> dit où le programme doit marcher. Le compilateur
+            le vérifie pour toutes les plateformes de la ligne, puis le fabrique pour une seule. Si vous
+            enlevez <code>{"web => \"a browser\""}</code>, le programme ne se compile donc plus, même pour un Mac
+            (<Diag code="FLET4140"/>).
+        </p>
+
+        <h2>Trois questions</h2>
+        <table>
+            <thead><tr><th>Question</th><th>Réponses</th><th>Quand on le sait</th><th>Comment demander</th></tr></thead>
+            <tbody>
+                <tr><td>quel système ?</td><td><code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code>, <code>web</code></td><td>à la compilation</td><td><code>when platform</code></td></tr>
+                <tr><td>un programme natif ou une page ?</td><td><code>native</code>, <code>web</code></td><td>à la compilation</td><td><code>when target</code></td></tr>
+                <tr><td>quelle forme d’appareil ?</td><td><code>mobile</code>, <code>tablet</code>, <code>desktop</code></td><td>quand le programme tourne</td><td><code>platform.form()</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Quand le programme tourne, <code>platform.name()</code> donne aussi le système. Mais on ne peut pas s’en
+            servir pour laisser du code de côté : les deux branches d’un <code>if</code> doivent se compiler. Les noms
+            et leurs familles sont dans <Xref page="platforms/support">Ce qui marche sur chaque plateforme</Xref>.
+        </p>
+
+        <h2>Trois façons d’écrire la différence</h2>
+        <table>
+            <thead><tr><th>Ce qui diffère</th><th>Ce qu’il faut écrire</th></tr></thead>
+            <tbody>
+                <tr><td>une valeur, quelques lignes</td><td><Xref page="platforms/when-platform">when platform</Xref>, avec un cas pour chaque plateforme</td></tr>
+                <tr><td>une fonction, une fonction C</td><td><Xref page="platforms/expect-actual"><code>@platform(ios)</code></Xref> devant chaque version</td></tr>
+                <tr><td>un fichier entier</td><td><code>nest.web.flet</code> à côté de <code>nest.flet</code>, sur la même page</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les mêmes trois façons servent à distinguer une page d’un programme
+            natif : <code>{"when target { native => 3, web => 1 }"}</code>, <code>@target(web)</code>, et les
+            fichiers <code>name.native.flet</code> et <code>name.web.flet</code>. Les versions qui ne sont pas pour
+            cette plateforme ne sont pas dans le programme que vous construisez.
+        </p>
+
+        <h2>Des réglages pour les systèmes</h2>
+        <p>
+            Une application a aussi un identifiant, une icône, une raison de vouloir l’appareil photo. Ce
+            sont <Xref page="platforms/manifest">des lignes de <code>project.pad</code></Xref>.
+        </p>
+        <Planned>
+            <p>
+                L’appareil photo, la position, les notifications, le choix d’un fichier, le partage et la biométrie
+                deviendraient des composants, qu’une page appelle par leur nom. Chacun apporterait sa
+                ligne <code>capability</code>, et chaque plateforme viendrait dans un paquet.
+            </p>
+            <Code text={"<Camera facing=\"back\" onPhoto={save}/>"}/>
+        </Planned>
+        <p>
+            Commencez par <Xref page="platforms/when-platform">when platform</Xref>, celui que vous écrirez le plus
+            souvent.
+        </p>
+    </Page>;
+}

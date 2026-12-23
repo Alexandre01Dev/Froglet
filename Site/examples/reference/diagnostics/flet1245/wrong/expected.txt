@@ -3,5 +3,5 @@ error FLET1245: Optional receiver 'String?' requires '?.' or a non-null check.
   |
 2 | print(name.length);
   |           ^
-error: Compilation failed: 1 error
-  → frog explain FLET1245 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

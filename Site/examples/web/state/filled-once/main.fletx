@@ -1,0 +1,17 @@
+include std.dom;
+import main.{Jar};
+
+const jar = Jar();
+
+export fun App(): Node {
+    state count = 0;
+    fun add() {
+        jar.add("Zip");
+        count = jar.count();
+    }
+    return <main>
+        <p>Filled once: {jar.count()}</p>
+        <p>Follows the state: {count}</p>
+        <button onClick={add}>Put a fly in the jar</button>
+    </main>;
+}

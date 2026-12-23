@@ -1,0 +1,7 @@
+{
+    "id": "shaders/targets/too-many",
+    "expectCodes": [
+        "FLET1388"
+    ],
+    "expectExit": 1
+}

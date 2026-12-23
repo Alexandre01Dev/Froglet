@@ -73,7 +73,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <h2>{"Never printed"}</h2>
-        <p>{"Two codes are notes that the compiler keeps for itself: no command of frog prints them today."}</p>
+        <p>{"Two codes are notes that the compiler keeps for itself: no command of frog prints them."}</p>
         <table>
             <thead><tr><th>Code</th><th>What it says</th><th>What to do</th></tr></thead>
             <tbody>

@@ -1,7 +1,2 @@
 hello Kat
-error FLET2005: Parameter 'name' expects 'String', but received 'Null'.
-  --> main.flet:7:7
-  |
-7 | print(greet(row[1]))
-  |       ^^^^^^^^^^^^^
-error: Runtime error
+FLET2005: Expected a value of type 'String', found 'Null'.

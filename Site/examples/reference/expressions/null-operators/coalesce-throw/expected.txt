@@ -1,7 +1,2 @@
 7
-error SCORE: a score is required
-  --> main.flet:2:23
-  |
-2 |     return s ?? throw Error("SCORE", "a score is required")
-  |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Runtime error
+SCORE: a score is required

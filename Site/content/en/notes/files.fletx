@@ -15,8 +15,8 @@ export fun App(): Node {
         <p>
             The line <code>capability fs "saves"</code> asks for the folder <code>saves</code> and what is below it. The
             function <code>writeText</code> replaces the whole file, in UTF-8; <code>readText</code> reads it
-            whole; <code>list</code> gives the names in a folder, sorted. A relative path starts in the folder where
-            the program was started.
+            whole; <code>list</code> gives the names in a folder, sorted. A relative path starts in the folder
+            of <code>project.pad</code>.
         </p>
 
         <h2>A file that is not there</h2>
@@ -35,8 +35,7 @@ export fun App(): Node {
         <Example id="notes/files/json-config"/>
         <p>
             The line <code>capability fs-read "config"</code> asks for reading only. The text goes straight
-            to <code>json.decode</code>. Today this program needs the frog written in C#: natively <code>std.json</code> does
-            not answer yet, and the program stops there with <Diag code="FLET3001"/>.
+            to <code>json.decode</code>.
         </p>
 
         <h2>What the lines hold back</h2>
@@ -44,25 +43,22 @@ export fun App(): Node {
             A program that includes <code>std.fs</code> without its line in <code>project.pad</code> does not compile:
         </p>
         <Example id="notes/files/no-grant-oops"/>
-        <Warning>
-            That is all the frog written in Froglet checks today. Once compiled, a native program reads and writes
-            every file that the person who runs it can, whatever the folders of the line. A file that belongs to no
-            project is not checked at all.
-        </Warning>
         <p>
-            The frog written in C# holds a program to its lines while it runs. Here it lets the program read the folder,
-            and stops it when it writes there. The message names the line that would allow it. Built with the frog
-            written in Froglet, the same program changes the file without a word.
+            A program is held to its lines while it runs, too. This one may read the folder, and stops when it writes
+            there. The message names the line that would allow it.
         </p>
         <Example id="notes/files/read-only-oops"/>
+        <Warning>
+            A file that belongs to no project is not checked at all: it reads and writes every file that the person who
+            runs it can.
+        </Warning>
 
         <h2>Environment variables</h2>
         <Example id="notes/files/env"/>
         <Code text={"FROG_COLOR=green frog run main.flet\ngreen"}/>
         <p>
             The line <code>capability env "FROG_*"</code> asks for the variables whose names start
-            with <code>FROG_</code>. The frog written in C# refuses any other name with <Diag code="FLET3006"/>, set or
-            not. A native program can read them all.
+            with <code>FROG_</code>. Any other name is refused with <Diag code="FLET3006"/>, set or not.
         </p>
 
         <p>

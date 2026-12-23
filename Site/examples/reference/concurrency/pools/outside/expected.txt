@@ -1,0 +1,7 @@
+error FLET1982: The function given to parameter 'f' captures 'sum', a variable the spawning code can still change: the worker would run on a copy that silently diverges. Copy it into a const first ('const sumNow = sum;'), or pass it as an argument.
+  --> main.flet:5:51
+  |
+5 |     pool for (cm in jumps) { sum += cm; }
+  |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

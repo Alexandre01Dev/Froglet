@@ -1,6 +1,6 @@
 // covers: lang.strings.display types.string-semantics
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["reference/types/overview", "reference/lexical/strings"]}>
@@ -20,6 +20,9 @@ export fun App(): Node {
             <li>It never changes. <code>+</code> and the members that seem to edit it return a new String.
                 Its <code>length</code> cannot be assigned.</li>
             <li><code>length</code> counts UTF-16 code units: <code>"é".length</code> is 1, an emoji's is 2.</li>
+            <li><code>text[i]</code> gives the code unit at <code>i</code> as a String, and
+                stops with <Diag code="FLET2501"/> past the end. <code>frog build --bytecode</code> refuses it
+                (<Diag code="FLET2503"/>); <code>text.substring(i, 1)</code> works everywhere.</li>
             <li><code>+</code> joins two Strings and nothing else: a String and a number
                 is <Diag code="FLET1224"/> (<Xref page="reference/types/conversions">Conversions</Xref>).</li>
             <li>A String has no default value: a <code>String</code> declared without an initializer
@@ -38,23 +41,22 @@ export fun App(): Node {
 
         <h2>What a String does not do</h2>
         <ul>
-            <li><strong>Indexing.</strong> <code>text[i]</code> compiles and stops the program
-                with <Diag code="FLET2503"/>; an indexed assignment too.</li>
+            <li><strong>Slices.</strong> <code>text[a:b]</code> is <Diag code="FLET2503"/>, and so is a character that is
+                assigned, <code>text[i] = "x"</code>. Write <code>text.substring(start, count)</code>.</li>
             <li><strong>Iteration.</strong> <code>for (c in text)</code> is <Diag code="FLET1219"/>.</li>
             <li><strong>Ordering.</strong> <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code> and <code>&gt;=</code> on
                 Strings are <Diag code="FLET1224"/>, and there is no <code>compareTo</code>. A <code>SortedSet</code> or
                 a <code>SortedMap</code> orders String keys by UTF-16 code unit
-                (<Xref page="reference/types/collections">Collections</Xref>).</li>
-            <li><strong>Splitting and parsing.</strong> There is no <code>split</code> and no function that reads a
-                number; loop with <code>indexOf</code> and <code>substring</code>.</li>
+                (<Xref page="reference/types/collections">Collections</Xref>). Two Strings held in <code>Any</code> variables
+                compare in that order.</li>
+            <li><strong>Splitting and parsing.</strong> There is no <code>split</code>: loop with <code>indexOf</code> and <code>substring</code>.
+                Neither <code>Int(text)</code> nor <code>Float(text)</code> reads a number; <code>{"json.decode<Int>(text)"}</code> does
+                (<Xref page="reference/types/conversions">Conversions</Xref>).</li>
         </ul>
         <Example id="reference/types/text/no-index"/>
         <Example id="reference/types/text/no-iteration"/>
         <Example id="reference/types/text/no-ordering"/>
         <Example id="reference/types/text/ordering"/>
-        <Planned>
-            Indexing a String is planned; how it counts (code units or characters) is not decided.
-        </Planned>
 
         <h2>Display</h2>
         <p>
@@ -66,11 +68,11 @@ export fun App(): Node {
                 <tr><td><code>null</code></td><td><code>null</code> (in interpolation; <code>print</code> and <code>str</code> refuse a nullable argument, <Diag code="FLET1216"/>)</td></tr>
                 <tr><td>a String</td><td>itself, without quotes</td></tr>
                 <tr><td>an Int</td><td>its digits</td></tr>
-                <tr><td>a Float</td><td>the shortest text that reads back as the same value, in the invariant culture: <code>2</code>, <code>0.30000000000000004</code>, <code>1E+17</code>, <code>1E-05</code>, <code>-0</code>, <code>NaN</code>, <code>Infinity</code></td></tr>
+                <tr><td>a Float</td><td>the shortest text that reads back as the same value, written the same in every country: <code>2</code>, <code>0.30000000000000004</code>, <code>1E+17</code>, <code>1E-05</code>, <code>-0</code>, <code>NaN</code>, <code>Infinity</code></td></tr>
                 <tr><td>a Bool</td><td><code>true</code>, <code>false</code></td></tr>
                 <tr><td>a record</td><td><code>Point(1, 2)</code>: the name and the field values in order</td></tr>
                 <tr><td>an enum value</td><td><code>Off</code>, <code>Level(3)</code>: the variant without the enum's name</td></tr>
-                <tr><td>an object</td><td>its <code>toString()</code>, else <code>&lt;Name #id&gt;</code></td></tr>
+                <tr><td>an object</td><td>its <code>toString()</code>; without one, a native program stops with <Diag code="FLET9032"/> and a page writes <code>&lt;Name #1&gt;</code></td></tr>
                 <tr><td>a List, a Map</td><td><code>[1, 2]</code>, <code>{"{k: v}"}</code>; the other collections with their name, <code>{"Set{1}"}</code>, <code>{"Deque[1]"}</code></td></tr>
                 <tr><td>a Duration, an Angle</td><td>the seconds or radians, as a Float</td></tr>
                 <tr><td>a Length</td><td>its number and unit: <code>32px</code>, <code>50%</code></td></tr>
@@ -83,18 +85,10 @@ export fun App(): Node {
         </p>
         <Example id="reference/types/text/display"/>
         <Warning>
-            The display of a String is cut after 16 370 code units, and <code>&lt;output-limit&gt;</code> is
+            In a page, the display of a String is cut after 16 370 code units, and <code>&lt;output-limit&gt;</code> is
             appended. This applies to <code>str</code> and to interpolation too, so <code>{"\"\${text}\""}</code> of a longer String
             is not the same String. Join long Strings with <code>+</code>.
         </Warning>
         <Example id="reference/types/text/output-limit"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM and typed IL: a String is a .NET string; every example above gives the same output on both.</li>
-            <li>native C: a String is UTF-16 code units, stored one byte per unit while every unit fits in one; the
-                lengths and the display are the VM's.</li>
-            <li>web: a String is a JavaScript string, also UTF-16, so lengths agree.</li>
-        </ul>
     </Page>;
 }

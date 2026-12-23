@@ -1,0 +1,5 @@
+project pond {
+    include std
+    capability fs "diary"
+    forbid fs
+}

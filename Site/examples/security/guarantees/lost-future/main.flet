@@ -1,0 +1,6 @@
+async fun fetchFlies(): Int {
+    throw Error("POND1", "the pond is frozen");
+}
+
+fetchFlies();
+print("dinner is served");

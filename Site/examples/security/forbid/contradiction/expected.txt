@@ -1,0 +1,8 @@
+error FLET1526: The manifest forbids 'fs' and line 3 grants it ('capability fs'): remove one of the two.
+  --> project.pad:4:1
+  |
+4 |     forbid fs
+  | ^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

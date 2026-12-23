@@ -3,4 +3,6 @@ include std.json as json;
 record Item { name: String, price: Float }
 record Order { id: Int, items: List<Item> }
 
-var order = json.decode<Order>("{\"id\": 1, \"items\": [{\"name\": \"fly\", \"price\": \"two\"}]}")
+const text = "{\"id\": 1, \"items\": [" +
+    "{\"name\": \"fly\", \"price\": \"two\"}]}";
+var order = json.decode<Order>(text);

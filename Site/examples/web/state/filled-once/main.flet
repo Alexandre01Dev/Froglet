@@ -1,0 +1,6 @@
+// A jar that keeps its flies to itself. The screen is in main.fletx.
+export class Jar {
+    var flies: List<String> = [];
+    fun add(fly: String) { this.flies.add(fly); }
+    fun count(): Int { return this.flies.length; }
+}

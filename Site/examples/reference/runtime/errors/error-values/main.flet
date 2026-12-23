@@ -3,4 +3,3 @@ var coded = Error("IO", "disk full")
 print(short.code, "/", short.message)
 print(coded.code, "/", coded.message)
 print(coded)
-print(coded.filePath.endsWith("main.flet"))       // the file where it was made

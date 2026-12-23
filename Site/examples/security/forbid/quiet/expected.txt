@@ -1,0 +1,14 @@
+error FLET1739: This project reaches module 'std.process', but the project forbids it (line 6 of project.pad ('forbid module std.process')): remove that code, or lift the ban by editing that line. No command-line option overrides a 'forbid'.
+  --> main.flet:1:1
+  |
+1 | include std.process as process;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1739: This project declares native code (extern "c" fun abs), but the project forbids it (line 5 of project.pad ('forbid ffi')): remove that code, or lift the ban by editing that line. No command-line option overrides a 'forbid'.
+  --> main.flet:3:1
+  |
+3 | extern "c" fun abs(value: Int32): Int32;
+  | ^^^^^^^^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

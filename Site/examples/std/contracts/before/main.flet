@@ -1,0 +1,12 @@
+import std.contracts.* with syntax;
+
+fun arrive(pond: List<String>, name: String): Void
+    ensures pond.length == before(pond.length) + 1
+{
+    if (!pond.contains(name)) { pond.add(name); }
+}
+
+const pond = ["Moss"];
+arrive(pond, "Lily");
+print(pond);
+arrive(pond, "Moss");

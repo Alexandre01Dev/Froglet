@@ -15,5 +15,6 @@ error FLET1218: Type 'UserId<Int>' has no property 'value'.
   |
 3 | print(id.value)
   |          ^^^^^
-error: Compilation failed: 3 errors
-  → frog explain FLET1215 shows why, with an example and its fix.
+
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief

@@ -15,11 +15,11 @@ export fun App(): Node {
 
         <h2>Module paths</h2>
         <ul>
-            <li>For a source module, the segments of the path name a <code>.flet</code> file relative to the entry
+            <li>For your own modules, the segments of the path name a <code>.flet</code> or <code>.fletx</code> file relative to the entry
                 file's folder: <code>game.math</code> is <code>game/math.flet</code>. In
                 an <code>import</code>, the last segment is the name imported, so <code>import game.math.isOdd</code> reads <code>game/math.flet</code>.</li>
-            <li>A path that is the name of a native module, such as <code>std</code> or <code>std.json</code>, resolves
-                against the modules the host registers (<Xref page="std/index">std</Xref>).</li>
+            <li>A path such as <code>std</code> or <code>std.json</code> names a module that comes with
+                frog (<Xref page="std/index">std</Xref>).</li>
             <li>An import of a single segment is <Diag code="FLET1301"/>; a file that cannot be read
                 is <Diag code="FLET1302"/>; a cycle in the graph is <Diag code="FLET1303"/>.</li>
             <li>Imports, includes, exclusions and <code>use</code> are written at module scope only
@@ -32,7 +32,7 @@ export fun App(): Node {
         <ul>
             <li><code>import m.name</code> brings one exported name into the file; <code>{"import m.{a, b}"}</code> brings
                 several; <code>import m.*</code> brings every exported function, event contract, class, struct,
-                interface, record, enum and newtype.</li>
+                interface, record, enum, newtype, extern and constant.</li>
             <li>A name that is not exported, or not declared, is <Diag code="FLET1306"/>. Source declarations are
                 private unless marked <code>export</code>.</li>
             <li>A name imported twice, or the name of a declaration of the file, is <Diag code="FLET1308"/>, a
@@ -48,7 +48,7 @@ export fun App(): Node {
         <h2>include</h2>
         <ul>
             <li><code>include m as alias</code> makes the module's exports reachable through the
-                alias: <code>alias.f()</code>, <code>alias.Type</code>, <code>alias.Enum.Variant</code>. The names are
+                alias: <code>alias.f()</code>, <code>alias.LIMIT</code>, <code>alias.Type</code>, <code>alias.Enum.Variant</code>. The names are
                 not added to the file's own scope. Qualified names are described
                 in <Xref page="reference/names/qualified">Qualified names</Xref>.</li>
             <li><code>include m</code> without an alias adds every export to the file's scope, as <code>import m.*</code> does.</li>
@@ -61,17 +61,17 @@ export fun App(): Node {
         <Example id="reference/names/modules/include-plain"/>
         <Example id="reference/names/modules/same-type-name"/>
 
-        <h2>Native modules</h2>
+        <h2>Modules that come with frog</h2>
         <p>
-            The same forms take a native module: <code>include std.json as json</code>, <code>import std.json.quote</code>,
-            and <code>{"import std.{print, str}"}</code>. A native module exports functions only; its types are
-            not imported.
+            The same forms take them: <code>include std.json as json</code>, <code>import std.json.quote</code>,
+            and <code>{"import std.{print, str}"}</code>. The types that every program knows, such as <code>List</code>, <code>Error</code> or <code>Duration</code>,
+            belong to no module and are not imported.
         </p>
         <Example id="reference/names/modules/native"/>
 
         <h2>Auto-includes and exclude</h2>
         <ul>
-            <li>Every source file of a project sees the functions of the native modules its manifest auto-includes,
+            <li>Every source file of a project sees the functions of the modules its manifest auto-includes,
                 as if it began with <code>import m.*</code> for each. Without a manifest the list is <code>std</code>. The
                 manifest's <code>include</code> line is described
                 in <Xref page="tools/manifest/directives">Manifest directives</Xref>.</li>
@@ -85,16 +85,13 @@ export fun App(): Node {
         <h2>What a module may hold</h2>
         <ul>
             <li>A module reached by <code>import</code> or <code>include</code> holds declarations: imports, includes,
-                exclusions, functions, event contracts, classes, structs, interfaces, records, enums and newtypes.
-                It may also declare variables of its own (below).</li>
+                exclusions, functions, event contracts, classes, structs, interfaces, records, enums, newtypes and
+                externs. It may also declare variables of its own (below).</li>
             <li>Statements that run, and event handlers, belong to the entry file: elsewhere they
                 are <Diag code="FLET1307"/>.</li>
-            <li>Only the entry file may export a variable, for a C# host to read
-                (<Xref page="ffi/dotnet">Froglet and .NET</Xref>); in another module it
-                is <Diag code="FLET1305"/>.</li>
+            <li>Only the entry file may export a variable; in another module it is <Diag code="FLET1305"/>.</li>
         </ul>
         <Example id="reference/names/modules/statements"/>
-        <Example id="reference/names/modules/export-variable"/>
         <p>
             An imported module may declare variables, such as <code>var count = 0</code>. They are never exported: the
             module's functions read and write them. They are set before the entry file runs, each module after the
@@ -107,11 +104,9 @@ export fun App(): Node {
         <ul>
             <li><code>include "path" as alias</code> names a file by its path relative to the including file. A <code>.flet</code> file
                 is a source module like any other.</li>
-            <li>Other extensions are read by a source module provider the host registers: <code>frog</code> has one
-                for <code>.moss</code> style sheets (MOSS) and one
-                for <code>.dlg</code> dialogue files. Such a module is a set of constants, or Froglet source the
-                provider generates, read through its alias. An extension no provider claims
-                is <Diag code="FLET1280"/>; a provider's module needs an alias (<Diag code="FLET1281"/>).</li>
+            <li>frog also reads style sheets, <code>.moss</code> and <code>.css</code>, and <code>.html</code> files.
+                Such a file becomes a set of constants, read through its alias, which it needs
+                (<Diag code="FLET1281"/>). An extension that nothing reads is <Diag code="FLET1280"/>.</li>
             <li>An empty path, or one that is not relative, is <Diag code="FLET1190"/>.</li>
         </ul>
         <Example id="reference/names/modules/path-include"/>
@@ -123,18 +118,10 @@ export fun App(): Node {
             <li><code>export</code> on each kind of declaration, and privacy by default: <Xref page="reference/items/visibility">Visibility</Xref>.</li>
             <li>Enums exported and imported, plain, with payloads or generic: <Xref page="reference/items/enums">Enums</Xref>.</li>
             <li><code>use vendor.feature</code> activates a language extension installed for the project: <Xref page="workbench/extension-packages">Extension packages</Xref>.</li>
-            <li>Modules a host serves or generates (<code>std.sync</code>, a <code>routes</code> module), and
-                providers for other file kinds, in <Xref page="ffi/embedding">Embedding Froglet</Xref>.</li>
             <li>The manifest's list of auto-included modules: <Xref page="tools/manifest/directives">Manifest directives</Xref>.</li>
-            <li><code>.fletx</code> files, and files kept for one build target (<code>name.web.fletx</code>): FletX.</li>
-            <li>Style sheets included with <code>{"include \"x.moss\" as s"}</code>: MOSS.</li>
+            <li>Screens, the <code>.fletx</code> files: <Xref page="web/index">The web</Xref>.</li>
+            <li>Files kept for one platform (<code>name.web.flet</code>): <Xref page="reference/platforms">Platforms</Xref>.</li>
+            <li>Style sheets included with <code>{"include \"x.moss\" as s"}</code>: <Xref page="web/moss">Styles with MOSS</Xref>, <Xref page="web/include-css">Including a style sheet</Xref>.</li>
         </ul>
-
-        <h2>Tiers</h2>
-        <p>
-            Modules are linked before any tier sees the program, so the VM, typed IL, native C and web all
-            run one linked module. The examples above give the same output on the VM and on typed IL, and compile
-            for the web.
-        </p>
     </Page>;
 }

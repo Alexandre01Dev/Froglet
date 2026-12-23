@@ -1,0 +1,6 @@
+fun tryIt(work: worker fun(Int): Int): Int {
+    return work(20);
+}
+
+const later = fun(cm: Int): Int { return cm + 5; };
+print(tryIt(later));

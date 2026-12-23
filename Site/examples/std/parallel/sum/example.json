@@ -1,0 +1,5 @@
+{
+  "id": "std/parallel/sum",
+  "run": false,
+  "reason": "uses several cores, which a page cannot do; the output shown is a run of frog run"
+}

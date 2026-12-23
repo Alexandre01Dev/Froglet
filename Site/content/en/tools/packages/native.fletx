@@ -2,18 +2,16 @@
 // covers: packages.native-cargo packages.native-index packages.native-libraries packages.native-prebuilt
 // covers: packages.native-source-builds packages.native-sources
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+import site.{Page, Example, Code, Note, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/packages/overview"]}>
         <p>
             A package may wrap a library written in C, C++ or Rust: its Froglet modules
             declare <code>extern</code> functions, and its manifest says where the library comes from on each
-            platform. frog then brings that library onto the installing machine, for that machine's platform only:
-            from the archive, by a download checked against its SHA-256, or by building it from sources. This page
-            gives the <code>native</code> and <code>upstream</code> entries, what <code>frog install</code> does with
-            each form, and what a registry asks of such a package. How the Froglet side calls C is
-            in <Xref page="ffi/native-libraries">native libraries</Xref>.
+            platform. This page gives the <code>native</code> and <code>upstream</code> entries, what <code>frog
+            install</code> does with each form, and what a registry asks of such a package. How the Froglet side calls C
+            is in <Xref page="ffi/native-libraries">native libraries</Xref>.
         </p>
 
         <h2>Authorizing a library</h2>
@@ -26,12 +24,16 @@ export fun App(): Node {
         <Example id="tools/packages/native/authorized"/>
         <p>
             Every <code>native</code> block authorizes its own library as well. A package that also calls a system
-            library directly lists it with the short form: the package <code>file_storage</code> has <code>native
-            c</code> beside its block. In a package, the project's consent to native code is the <code>ffi</code> capability,
+            library directly lists it with the short form, <code>native c</code> for example, beside its block. In a
+            package, the project's consent to native code is the <code>ffi</code> capability,
             granted in <code>frog.lock</code>; the project does not repeat the package's <code>native</code> entries.
         </p>
 
         <h2>The four forms of a library</h2>
+        <Note>
+            Bringing a library with <code>frog install</code> is not in <code>frog</code> yet. Put the library beside your
+            program, under the name that the system expects: <code>libfnv.dylib</code>, <code>libfnv.so</code> or <code>fnv.dll</code> for <code>native fnv</code>.
+        </Note>
         <Code text={"native mylib {\n    osx-arm64 = \"native/libmylib.dylib\"                                  // a file the archive ships\n    win-x64 { url = \"https://example.org/v1/mylib.dll\", sha256 = \"<hex>\" }  // a file frog downloads\n}\nnative fnv { source = \"csrc\", files = [\"fnv1a.c\"], defines = [\"FNV_UNROLL=4\"] }   // C or C++ that frog builds\nnative rfnv { cargo = \"crate\" }                                         // a Rust crate built with cargo"}/>
         <table>
             <thead><tr><th>Form</th><th>What frog install does on the installing machine</th></tr></thead>
@@ -43,7 +45,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <ul>
-            <li>Platforms are .NET runtime identifiers: <code>osx-arm64</code>, <code>osx-x64</code>, <code>linux-x64</code>, <code>linux-arm64</code>, <code>win-x64</code>, <code>win-arm64</code>, <code>browser-wasm</code>.</li>
+            <li>The platforms are <code>osx-arm64</code>, <code>osx-x64</code>, <code>linux-x64</code>, <code>linux-arm64</code>, <code>win-x64</code>, <code>win-arm64</code>, <code>browser-wasm</code>.</li>
             <li>Paths and folders are relative to the package root and cannot leave it.</li>
             <li>One entry per library and platform for files; at most one <code>source</code> or <code>cargo</code> per
                 library. <code>files</code> and <code>defines</code> are optional and go
@@ -57,11 +59,8 @@ export fun App(): Node {
                 fails with <Diag code="FLET3102"/> only if it calls it.</li>
         </ul>
         <p>
-            A malformed entry is <Diag code="FLET1512"/>:
-        </p>
-        <Example id="tools/packages/native/bad-define"/>
-        <p>
-            The compiler reads only the names; nothing is loaded or built while compiling.
+            A malformed entry is <Diag code="FLET1512"/>. The compiler reads only the names; nothing is loaded or built
+            while compiling.
         </p>
 
         <h2>Downloaded files</h2>
@@ -103,8 +102,7 @@ export fun App(): Node {
                 from <code>~/.frog/cache/native-builds/stamp/</code>.</li>
         </ul>
         <p>
-            C++ exceptions never cross into Froglet: the VM, the IL tier and native C cannot be unwound through. A
-            boundary function is <code>FROGLET_EXPORT … noexcept</code> and runs its body
+            C++ exceptions never cross into Froglet. A boundary function is <code>FROGLET_EXPORT … noexcept</code> and runs its body
             in <code>froglet::guard(body, fallback)</code>, which catches every exception, records a code for the
             thread (<code>invalid_argument</code> 2, <code>out_of_range</code> 3, <code>out_of_memory</code> 4, any
             other <code>std::exception</code> 1, anything else 5, a library's own from 100
@@ -138,26 +136,20 @@ export fun App(): Node {
             Downloaded and built libraries are put in <code>.frog/native/package/library/</code>,
             and <code>.frog/native/index.json</code> maps each logical name to its file for this platform: the
             project's own libraries first, then each package's; a name given twice goes to the first. <code>frog
-            run</code> maps those names for <code>extern</code> on every tier, and checks cheaply, without running any
-            tool, whether a library is missing or its sources changed, in which case it installs first. The install
-            report says where each library came from: in the archive, downloaded, from the download cache, compiled
-            now, built with cargo, already in place, or from the build cache.
+            run</code> finds the libraries by those names, and installs first when one is missing or its sources
+            changed.
         </p>
         <p>
             The project's own <code>native</code> sources, crates and downloads are handled the same way, under the
             owner <code>_project</code> (no package name starts with <code>_</code>), so an author runs and tests a
-            package before publishing it. Another host asks for the same map:
+            package before publishing it.
         </p>
-        <Code text={"FletInstalledPackageSet? installed = FletInstalledPackageSet.Load(project.Manifest, diagnostics);\nforeach (FletNativeLibrary library in FrogNativeInstaller.LoadableLibraries(project, installed))\n    options.Map(library.Name, library.Path);      // inside FletHostBuilder.AllowNativeLibraries(options => …)"}/>
 
         <h2>upstream and publishing</h2>
         <Code text={"upstream { url = \"https://sqlite.org/2024/sqlite-amalgamation-3460000.zip\", version = \"3.46.0\" }"}/>
         <p>
             <code>upstream</code> says where repackaged code comes from: an <code>http(s)</code>, <code>git</code> or <code>ssh</code> URL
-            and the upstream version, without blanks. It may be repeated, one per origin, and
-            is <Diag code="FLET1520"/> when malformed or repeated. <code>frog add</code> and <code>frog list</code> print
-            each native package's licence, upstream and the kind of native code it carries. To be published, a
-            native package declares:
+            and the upstream version, without blanks. It may be repeated, one per origin. To be published, a native package declares:
         </p>
         <ul>
             <li><code>capabilities ffi</code>, so whoever adds it sees that it runs native code;</li>
@@ -182,11 +174,7 @@ export fun App(): Node {
                 declare <code>capabilities ffi</code>.</li>
         </ol>
         <p>
-            The repository's examples wrap SQLite, zlib, curl, a C++ library and a Rust crate this way; <Xref page="notes/call-c">calling C</Xref> runs the C, C++ and prebuilt cases end to end, and every install option is in <Xref page="tools/frog/packages">frog install</Xref>.
+            <Xref page="notes/call-c">Calling C</Xref> shows the declarations at work.
         </p>
-        <Note>
-            This machine has no C compiler, so the builds on this page are described from the sources; its examples use the
-            system's C maths library, which needs no build.
-        </Note>
     </Page>;
 }

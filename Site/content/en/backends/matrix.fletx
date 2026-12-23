@@ -1,0 +1,59 @@
+// covers: backends.tier-support-matrix backends.matrix.probes
+include std.dom;
+import site.{Page, Example, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["backends/index"]}>
+        <p>
+            Find what your program uses, then read along the line. Where a thing does not work, the table says no, or gives the
+            code of the error. FletVm is the machine behind <Xref page="tools/frog/debug"><code>frog debug</code></Xref>: its
+            column says what you can follow in the debugger.
+        </p>
+        <table>
+            <thead><tr><th>Your program uses</th><th><Xref page="backends/native">Native</Xref></th><th><Xref page="backends/js">Page</Xref></th><th><Xref page="backends/vm">FletVm</Xref></th></tr></thead>
+            <tbody>
+                <tr><td>Numbers, text, records, enums, classes, interfaces, generics, <code>try</code>, <code>async</code>, <code>std.math</code></td><td>yes</td><td>yes</td><td>yes</td></tr>
+                <tr><td><code>List</code>, <code>Map</code>, <code>Set</code>, <code>Deque</code>, <code>PriorityQueue</code>, <code>SlotMap</code>, sorted and persistent collections</td><td>yes</td><td>yes</td><td>yes</td></tr>
+                <tr><td>Printing an object whose class has no <code>toString</code></td><td><Diag code="FLET9032"/></td><td>yes</td><td>yes</td></tr>
+                <tr><td>A function that calls itself 10,000 times deep</td><td>yes</td><td><Diag code="FLET2027"/></td><td>yes</td></tr>
+                <tr><td>Workers, <code>std.parallel</code></td><td>yes</td><td><Diag code="FLET3301"/></td><td>no</td></tr>
+                <tr><td><code>std.json</code>, <code>std.trace</code>, <code>std.memory</code></td><td>yes</td><td>yes</td><td>no</td></tr>
+                <tr><td>Files, variables of the system, other programs</td><td>yes</td><td>refused when built, <Diag code="FLET1725"/></td><td>yes</td></tr>
+                <tr><td><code>std.http</code></td><td>a warning when built, <Diag code="FLETC1502"/>, then stops there</td><td><Diag code="FLET3301"/></td><td>no</td></tr>
+                <tr><td>Screens and drawings: <code>std.dom</code>, <code>std.ui</code>, <code>std.webgl</code></td><td>the same warning, then stops there</td><td>yes</td><td>no</td></tr>
+                <tr><td>Shaders in <code>.dew</code> files, <code>graphic.shader</code></td><td>yes</td><td>yes, without <Term id="spir-v">SPIR-V</Term></td><td>yes</td></tr>
+                <tr><td>C libraries, with <code>extern</code></td><td>on macOS and Linux</td><td>refused when built, <Diag code="CCMEL04"/>. In a screen, it stops at the call, <Diag code="FLET3301"/></td><td>no</td></tr>
+                <tr><td><strong>Of 244 small programs, those that give the expected answer</strong></td><td>240</td><td>235</td><td>239</td></tr>
+            </tbody>
+        </table>
+
+        <h2>The last line of the table</h2>
+        <p>
+            Froglet has 244 small programs that each try one thing. This one adds to a list while a loop goes through it:
+        </p>
+        <Example id="backends/matrix/probe"/>
+        <p>
+            Each has a known answer, and a backend gets a point when it prints the same. These are the points that are missing.
+        </p>
+        <ul>
+            <li>FletVm, 5: these programs use workers.</li>
+            <li>
+                Native, 4. One prints an object without <code>toString</code>. The three others take one letter of a text, as
+                in <code>text[5]</code>, or give a function without its types. The answer that was written down is a refusal,
+                because FletVm <Xref page="backends/vm#compare-it-with-a-native-program">on its own</Xref> is stricter than the
+                debugger. A native program can do both.
+            </li>
+            <li>
+                Page, 9: the same three, the five with workers, and one where a function calls itself 10,000 times deep.
+            </li>
+        </ul>
+        <p>
+            The page was measured on 23 December 2026 on a Mac, with Node in place of a browser. The two others were measured on
+            17 December 2026 on Linux.
+        </p>
+        <p>
+            Next: <Xref page="backends/index">choosing a backend</Xref>, or <Xref page="web/build">building for the web</Xref>, with
+            what to do about each thing that a page lacks.
+        </p>
+    </Page>;
+}

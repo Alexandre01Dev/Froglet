@@ -58,13 +58,12 @@ export fun App(): Node {
             seconds since 1970-01-01 UTC; Windows exports it as <code>_time64</code>, so the program declares both
             names and <code>when platform</code> calls the one the system has (an extern that is never called never
             loads). The <code>platforms desktop</code> line of <code>project.pad</code> says which systems the
-            project targets: without it, the arm for macOS and Linux is warned about
-            (<Diag code="FLET4110"/>). <code>dateOf</code> turns seconds into a calendar date in UTC with integer
+            project targets: without it, the project targets the system that compiles it, and <code>frog check
+            --warnings</code> says that the other arm is not compiled (<Diag code="FLET4110"/>). <code>dateOf</code> turns seconds into a calendar date in UTC with integer
             arithmetic only; the program prints fixed dates, then checks today's.
         </p>
         <p>
-            This program needs the frog written in C#: the one written in Froglet cannot build a program that calls
-            an <code>extern</code> yet (<code>CCMEL04</code>). <code>std.system</code> has a <code>clock()</code> too,
+            <code>std.system</code> has a <code>clock()</code> too,
             with the milliseconds since 1970 and the local offset from UTC, but only a library that LilyFrame's host has
             loaded gets an answer. In a program of <code>frog run</code> the call fails
             with <Diag code="FLET3006"/> (<Xref page="std/system">std.system</Xref>).

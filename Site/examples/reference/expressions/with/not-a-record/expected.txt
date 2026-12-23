@@ -21,5 +21,6 @@ error FLET1216: Argument for native parameter 'values' expects 'Any', but receiv
   |
 8 | print(q with { y: 9 })
   |       ^^^^^^^^^^^^^^^
-error: Compilation failed: 4 errors
-  → frog explain FLET1216 shows why, with an example and its fix.
+
+error: Compilation failed: 4 error(s)
+help: Froglet's rules in one page: frog brief

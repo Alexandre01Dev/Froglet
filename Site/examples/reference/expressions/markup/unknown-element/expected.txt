@@ -3,5 +3,6 @@ error FLET1913: <blink> is not an HTML element. A component's name starts with a
   |
 3 |     return <blink>hello</blink>;
   |             ^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

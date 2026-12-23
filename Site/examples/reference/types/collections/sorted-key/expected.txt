@@ -3,5 +3,6 @@ error FLET1249: A SortedSet keeps its keys in order, so its key type must be a n
   |
 1 | SortedSet<Bool> flags = SortedSet()
   |           ^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

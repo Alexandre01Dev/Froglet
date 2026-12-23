@@ -1,0 +1,7 @@
+{
+    "id": "shaders/composing/forgotten",
+    "expectCodes": [
+        "FLET1383"
+    ],
+    "expectExit": 1
+}

@@ -155,7 +155,7 @@ style topbarInner {
     height: 58px
     padding: 0 24px
     gap: 26px
-    @xs { gap: 10px; padding: 0 18px }
+    @xs { gap: 5px; padding: 0 14px 0 18px }
 }
 
 // The name, drawn: web/site.css puts the drawing there, the one of the theme.
@@ -165,6 +165,28 @@ style brand {
     width: 76px
     height: 33px
     margin-top: -3px
+}
+
+// The badge beside the name: which Froglet this is, and that it still changes. Calm on purpose, yellow is for a warning.
+// LilyFrame's site has the same one.
+style experimental {
+    flex: none
+    margin-left: -12px
+    padding: 6px 10px
+    radius: 8px
+    background: softDeep
+    color: words
+    font-size: 13px
+    font-weight: 600
+    line-height: 1
+    white-space: nowrap
+    @xs { margin-left: 5px; padding: 5px 8px; font-size: 12px }
+}
+
+style versionNumber {
+    margin-right: 5px
+    color: ink
+    font-weight: 800
 }
 
 style doors {
@@ -212,7 +234,7 @@ style search {
     text-decoration: none
     min-width: 210px
     :hover { border-color: ruleStrong; color: words }
-    @xs { min-width: 0 }
+    @xs { flex: none; min-width: 0; padding: 0 8px; border: 1px solid transparent; background: transparent }
 }
 
 style searchMark {

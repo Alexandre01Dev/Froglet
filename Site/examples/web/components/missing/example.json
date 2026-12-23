@@ -1,0 +1,10 @@
+{
+    "id": "web/components/missing",
+    "expectCodes": [
+        "FLET1293",
+        "FLET1290"
+    ],
+    "expectExit": 1,
+    "run": false,
+    "reason": "the mistake is in main.fletx, and frog run takes main.flet"
+}

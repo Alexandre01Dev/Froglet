@@ -1,0 +1,4 @@
+error: Failed
+  Package 'moss.clock' needs the 'fs' capability (reading and writing files), which this project forbids (line 3 of project.pad ('forbid fs')).
+    How it comes in: your project → moss.clock 0.2.0
+  → Only editing line 3 of project.pad lifts the ban; no option does.

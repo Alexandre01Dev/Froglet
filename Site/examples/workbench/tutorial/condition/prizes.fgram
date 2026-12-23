@@ -1,0 +1,32 @@
+language prizes {
+    forms = module
+    start = Chest
+}
+
+tokens {
+    skip space = /[ \t\r\n]+/
+    keywords "wins" "anything else wins" "if"
+    token NUMBER = /[0-9]+/
+    token WORD = /[a-zA-Z'’]+/
+    token OPEN = "{" push froglet.expression until "}"
+    token CLOSE = "}"
+}
+
+rules {
+    Chest = faces:Face+ "anything else wins" other:Prize EOF
+    Face  = number:NUMBER "wins" prize:Prize condition:Condition?
+    Prize = words:WORD+
+    Condition = "if" OPEN test:froglet.expression CLOSE
+}
+
+lower {
+    Chest = """
+        export fun open(dice: Int, gold: Int): String {
+            {each faces sep "\n"}
+            return "{other}";
+        }
+        """
+    Face  = "if (dice == {number}{each condition}) { return \"{prize}\"; }"
+    Prize = "{each words sep \" \"}"
+    Condition = " && {test: Bool}"
+}

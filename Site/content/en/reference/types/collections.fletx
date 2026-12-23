@@ -34,8 +34,8 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            There is no Stack, Queue or linked list type (<Diag code="FLET1214"/>): a List is the stack, a Deque the queue,
-            and a linked list would leak in cycles under reference counting and recurse when a long chain is freed.
+            There is no Stack, Queue or linked list type (<Diag code="FLET1214"/>): a List is the stack, a Deque the
+            queue.
         </p>
         <Example id="reference/types/collections/no-stack"/>
 
@@ -58,7 +58,7 @@ export fun App(): Node {
                 assignment.</li>
             <li>When the program runs, a collection is checked for its kind only: a <code>{"List<Int>"}</code> parameter
                 accepts any List, and an element that came in through <code>Any</code> is not checked when it is added.
-                It is checked where it is read into a typed place (<Diag code="FLET2005"/>).</li>
+                It is checked where it is read into a typed variable (<Diag code="FLET2005"/>).</li>
             <li>Members that return an element return <code>T</code>; <code>map.get(key)</code> returns <code>V?</code>.</li>
         </ul>
         <Example id="reference/types/collections/element-check"/>
@@ -109,10 +109,11 @@ export fun App(): Node {
         <h2>Iteration</h2>
         <ul>
             <li><code>for (x in c)</code> walks a List, a Set, a Deque, a sorted or persistent collection, a SlotMap or a view;
-                over a Map it gives the keys. A PriorityQueue cannot be walked (<Diag code="FLET1219"/>).</li>
+                over a Map it gives the keys, and with two names, <code>for (k, v in map)</code>, each key with its
+                value. A PriorityQueue cannot be walked (<Diag code="FLET1219"/>).</li>
             <li>A collection that changes while a loop walks it stops the program at the next step
                 (<Diag code="FLET2504"/>). Adding a value a Set already holds is not a change.</li>
-            <li>The orders are the table's, the same on every tier.</li>
+            <li>The orders are the table's.</li>
         </ul>
         <Example id="reference/types/collections/iteration"/>
         <Example id="reference/types/collections/mutate-while-iterating"/>
@@ -129,7 +130,7 @@ export fun App(): Node {
                 <tr><td>a sorted collection whose key type is not a number type or String</td><td><Diag code="FLET1249"/></td></tr>
                 <tr><td>a NaN key, or numbers and Strings mixed, in a sorted collection</td><td><Diag code="FLET2508"/></td></tr>
                 <tr><td>a SlotMap handle that was removed or never issued, read with <code>s[h]</code></td><td><Diag code="FLET2509"/>; <code>get</code> gives <code>null</code></td></tr>
-                <tr><td>a priority that is not a number, or NaN; a List length outside 0 to 2147483591</td><td><Diag code="FLET3002"/></td></tr>
+                <tr><td>a NaN priority; an index out of range given to <code>removeAt</code>; a negative length given to <code>resize</code> or <code>truncate</code></td><td><Diag code="FLET3002"/></td></tr>
             </tbody>
         </table>
         <Example id="reference/types/collections/empty-read"/>
@@ -151,7 +152,9 @@ export fun App(): Node {
             <li><strong>SortedSet, SortedMap.</strong> Keys are all numbers, compared exactly (an Int and a Float by
                 value), or all Strings, compared by UTF-16 code unit. <code>floor</code> and <code>ceiling</code> give the
                 nearest key at or below, at or above, or <code>null</code>; <code>range(from, to)</code> gives the keys
-                from <code>from</code> included to <code>to</code> excluded, as a PersistentList.</li>
+                from <code>from</code> included to <code>to</code> excluded, as a PersistentList. In a native
+                program, the first key gives the kind of the others: a Float after the
+                Int <code>2</code> is <Diag code="FLET2005"/>. Write <code>2.0</code>.</li>
             <li><strong>SlotMap.</strong> <code>insert</code> returns a handle, an Int that is never 0. Removing a value
                 makes its handle stale for good: <code>contains</code> is false, <code>get</code> is <code>null</code>. The
                 values stay dense: removal moves the last value into the hole, so the order is the insertion order only
@@ -166,18 +169,5 @@ export fun App(): Node {
             and its type arguments are inferred at each call (<Xref page="reference/types/generics">Generics</Xref>).
         </p>
         <Example id="reference/types/collections/generic-functions"/>
-
-        <h2>Real time and tiers</h2>
-        <ul>
-            <li>In a real-time callback, members that read, <code>pop</code>, <code>last</code>, the Deque's pops and indexed
-                writes are allowed; members that may grow a collection (<code>add</code>, <code>set</code>, <code>push</code>, <code>insert</code>, <code>clear</code>, slices) are
-                refused (<Diag code="FLET5004"/>; <Xref page="reference/runtime/realtime">Real-time rules</Xref>).</li>
-            <li>VM and typed IL: the same behaviour and codes for every example on this page. Typed IL handles views
-                as dynamic collections.</li>
-            <li>native C: every collection, with the VM's orders, versions, handles and ties. Refused
-                with <Diag code="FLETC1513"/>: the gradual forms, an element without a C layout, sorted and persistent keys other
-                than Int or String. A map of records inside a record is <Diag code="FLETC1509"/>.</li>
-            <li>web: List and Map only; the others are refused (<Xref page="reference/diagnostics/web">FLETJS002</Xref>).</li>
-        </ul>
     </Page>;
 }

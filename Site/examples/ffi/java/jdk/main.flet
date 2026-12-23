@@ -1,0 +1,20 @@
+import java "java.lang.Math" as math;
+import java "java.time.LocalDate";
+import java "java.math.BigInteger";
+import java "java.util.concurrent.atomic.AtomicLong";
+
+print("${math.max(3, 4)} ${math.maxFloat(2.5, 1.0)}");
+print("${math.PI} ${math.sqrt(2.0)}");
+print("${BigInteger("2").pow(100)} ${BigInteger("97").isProbablePrime(20)}");
+try {
+    math.toIntExact(5000000000);
+} catch (e) {
+    print("${e.code}: ${e.message}");
+}
+
+LocalDate leap = LocalDate.of(2024, 2, 28);
+print(leap.plusDays(2));
+
+AtomicLong seen = AtomicLong();
+for (k in 0..10) { seen.addAndGet(k); }
+print("${seen.get()} ${seen}");

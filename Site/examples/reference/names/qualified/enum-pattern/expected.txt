@@ -28,22 +28,5 @@ error FLET1102: Expected an expression, found ','.
 5 |     math.Dir.North => "up",
   |                           ^
 
-error FLET1101: Expected ';' or a line break between statements.
-  --> main.flet:6:7
-  |
-6 |     _ => "other"
-  |       ^^
-
-error FLET1102: Expected an expression, found '=>'.
-  --> main.flet:6:7
-  |
-6 |     _ => "other"
-  |       ^^
-
-error FLET1101: Expected ';' or a line break between statements.
-  --> main.flet:6:10
-  |
-6 |     _ => "other"
-  |          ^^^^^^^
-error: Compilation failed: 8 errors
-  → frog explain FLET1101 shows why, with an example and its fix.
+error: Compilation failed: 5 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,7 @@
+error FLET1709: Syntax 'requires' of 'std.contracts' is declined in this file by 'without syntax' on line 1. Remove 'without syntax' to write it here.
+  --> main.flet:3:35
+  |
+3 | fun jump(from: Int, by: Int): Int requires by > 0 {
+  |                                   ^^^^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -1,2 +1,2 @@
-Any value = "42"
+Any value = "forty-two"
 print(Int(value))

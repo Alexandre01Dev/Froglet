@@ -1,8 +1,3 @@
 start
 observed: broken save file
-error FLET4000: broken save file
-  --> main.flet:6:7
-  |
-6 | throw Error("broken save file")
-  |       ^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Runtime error
+FLET4000: broken save file

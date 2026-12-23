@@ -1,0 +1,4 @@
+// The words on the leaf. The screen is in main.fletx, its styles in pond.moss.
+export fun words(wet: Bool): String {
+    return if (wet) "Kero is under the leaf." else "Kero sits on the leaf.";
+}

@@ -1,0 +1,8 @@
+/// The pond, seen from above. Moss has just jumped into the middle.
+export shader Water(time: Float) {
+    pixel {
+        const far = distance(uv, vec2(0.5, 0.5))
+        const wave = sin(far * 90.0 - time * 4.0)
+        color = mix(#0f5c63, #7fd6c2, wave * 0.5 + 0.5)
+    }
+}

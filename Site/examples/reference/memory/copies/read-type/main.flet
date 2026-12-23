@@ -1,0 +1,14 @@
+class Frog {
+    var name: String;
+    init(name: String) { this.name = name; }
+}
+
+class Visitor {
+    var seen: Read<Frog>;
+    init(seen: Read<Frog>) { this.seen = seen; }
+}
+
+const lily = Frog("Lily");
+const visitor = Visitor(lily);
+lily.name = "Lily the curious";
+print(visitor.seen.name);

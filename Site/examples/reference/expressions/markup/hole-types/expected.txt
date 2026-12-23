@@ -9,5 +9,6 @@ error FLET1922: A 'Bool' cannot be a child: markup shows a String, an Int, a Flo
   |
 4 |     return <p>{ready} {n}</p>;       // a Bool is never shown; n's type is not known
   |                ^^^^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

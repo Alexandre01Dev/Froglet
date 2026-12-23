@@ -1,0 +1,6 @@
+include std.toml as toml;
+
+const pond = toml.parse("owner = \"Moss\"\n[water]\ndepth = 1.5 # m");
+print(pond.get("owner")?.text ?? "nobody");
+print(pond.get("water")?.get("depth")?.float ?? 0.0);
+print(toml.stringify(pond));

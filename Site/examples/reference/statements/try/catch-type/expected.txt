@@ -3,5 +3,6 @@ error FLET1238: A catch parameter must have type Error or an Error subclass.
   |
 3 | } catch (e: String) {
   |             ^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

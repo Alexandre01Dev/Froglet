@@ -27,14 +27,15 @@ export fun App(): Node {
         <Example id="notes/testing/table-cases"/>
         <p>
             A list of records holds the cases, and one loop checks them all. The message names the case that
-            failed, with what it gave and what was expected.        </p>
+            failed, with what it gave and what was expected.
+        </p>
 
         <h2>Each test starts afresh</h2>
         <Example id="notes/testing/fresh-machine"/>
         <Code text={"frog test\nok    counter_test.flet › testFirst (20 ms)\nok    counter_test.flet › testAlsoFirst (1 ms)\nok    counter_test.flet › testLater (111 ms)\n3 tests passed\n  1 file · 453 ms"}/>
         <p>
             In one run of the program the counter goes on counting. Under <code>frog test</code>, each test runs
-            on a fresh virtual machine, after the top-level code of its file, so every test sees the counter at 0
+            in a process of its own, after the top-level code of its file, so every test sees the counter at 0
             and their order does not matter. A test may be async: <code>frog test</code> waits for it.
         </p>
         <p>
@@ -44,11 +45,11 @@ export fun App(): Node {
 
         <h2>What is not a test, and what never ends</h2>
         <Example id="notes/testing/not-run"/>
-        <Code text={"frog test --max-instructions 1000000\nFAIL  counter_test.flet › testForever\n      error FLET5001: Instruction budget of 1000000 was exceeded.\n         --> counter_test.flet:10:12\n         |\n      10 |     while (true) {}\n         |            ^^^^\n\n  warning: testWith takes parameters: a test takes none, so it was not run.\nok    setup_test.flet › (top-level code) (3 ms)\nerror: 1 of 2 tests failed"}/>
+        <Code text={"frog test --max-seconds 2\n  warning: testWith takes parameters: a test takes none, so it was not run.\nFAIL  counter_test.flet › testForever\n      error FLET5001: The time limit was exceeded: the program was stopped before it ended.\nok    setup_test.flet › (top-level code) (3 ms)\nerror: 1 of 2 tests failed"}/>
         <ul>
             <li>A function named <code>test…</code> that takes parameters is not run, with a warning.</li>
-            <li>A loop that never ends stops on the budget, <Diag code="FLET5001"/>, and fails its test; the
-                others go on. The budget is one billion instructions per test unless the option says
+            <li>A test that never ends is stopped when its time is over, and fails
+                with <Diag code="FLET5001"/>; the others go on. A test has 120 seconds unless the option says
                 otherwise.</li>
             <li>A test file with no test function is one test, <code>(top-level code)</code>, which passes when
                 its top-level code runs to the end. What it prints is shown only when it fails.</li>

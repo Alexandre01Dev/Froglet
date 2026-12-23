@@ -27,5 +27,6 @@ error FLET1248: Record pattern 'Person' cannot match a subject of type 'Load'.
   |
 7 | print(match (load) { Person { name } => 1, _ => 0 })
   |                      ^^^^^^^^^^^^^^^
-error: Compilation failed: 5 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 5 error(s)
+help: Froglet's rules in one page: frog brief

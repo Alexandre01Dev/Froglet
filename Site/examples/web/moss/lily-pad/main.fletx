@@ -1,0 +1,11 @@
+include std.dom;
+include "pond.moss" as s;
+import main.{words};
+
+export fun App(): Node {
+    state wet = false;
+    return <main>
+        <p class={s.pad(wet: wet)}>{words(wet)}</p>
+        <button onClick={fun() { wet = !wet; }}>Change the weather</button>
+    </main>;
+}

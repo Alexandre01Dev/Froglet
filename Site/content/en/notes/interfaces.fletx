@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Xref};
+import site.{Page, Example, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/classes"]}>
@@ -24,8 +24,9 @@ export fun App(): Node {
         </p>
         <Example id="notes/interfaces/literal-argument-oops"/>
         <p>
-            Given directly as an argument, the same literal is a list of Pebble, and a List of Pebble is not a
-            List of Measured: lists are invariant. Declare the list first.
+            Without the type, the variable holds a list of Pebble, and a List of Pebble is not a
+            List of Measured: lists are invariant (<Diag code="FLET1216"/>). Give the variable its type, as above, or
+            write the literal in the call, where it takes the type of the parameter.
         </p>
 
         <h2>A base class and several interfaces</h2>

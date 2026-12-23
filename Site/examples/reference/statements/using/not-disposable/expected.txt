@@ -3,5 +3,6 @@ error FLET1243: A using resource must implement Disposable; 'File' does not.
   |
 4 | using File f = File() { print("reading") }
   |       ^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

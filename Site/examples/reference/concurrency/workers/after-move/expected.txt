@@ -9,5 +9,6 @@ error FLET1989: 'batch' may already have been moved, on line 8: a value moves on
   |
 8 |         var w = Worker.spawn(total, move batch)      // moved again on the next turn
   |                                     ^^^^^^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1988 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

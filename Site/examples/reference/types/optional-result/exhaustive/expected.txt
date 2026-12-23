@@ -2,6 +2,7 @@ error FLET1254: Match on 'Result<Int, String>' is not exhaustive; missing: Err.
   --> main.flet:2:1
   |
 2 | match (parsed) {
-  | ^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

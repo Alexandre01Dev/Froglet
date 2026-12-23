@@ -1,9 +1,0 @@
-fun half(n: Int): Result<Int, String> {
-    if (n % 2 == 1) { return Err("odd") }
-    return Ok(n / 2)
-}
-fun twice(n: Int): Result<Int, String> {
-    var h = half(n)?
-    return Ok(h * 2)
-}
-print(twice(8), twice(3))

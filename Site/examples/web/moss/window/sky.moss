@@ -1,0 +1,14 @@
+page { }
+
+tokens { color.sky: #bfe3ff; color.ink: #123047 }
+tokens @dark { color.sky: #123047; color.ink: #bfe3ff }
+
+style sky {
+    background: color.sky;
+    color: color.ink;
+    padding: 8px;
+    font-size: 14px;
+
+    @medium { padding: 24px; font-size: 20px }
+    @wide { padding: 48px; font-size: 28px }
+}

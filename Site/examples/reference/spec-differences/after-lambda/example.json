@@ -1,0 +1,7 @@
+{
+  "id": "reference/spec-differences/after-lambda",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET3004"
+  ]
+}

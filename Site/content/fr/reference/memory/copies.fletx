@@ -1,0 +1,148 @@
+// from: a7ce2592
+// covers: language.copies.clone language.copies.deep-clone language.copies.clone-parameter language.copies.readonly
+include std.dom;
+import site.{Page, Example, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/memory/value-semantics"]}>
+        <p>
+            Deux noms peuvent désigner la même grenouille. Changez-la par l’un, et vous le voyez par l’autre. Pour en
+            avoir une deuxième, demandez une copie. Pour prêter la vôtre à une fonction qui ne doit pas la changer,
+            écrivez <code>readonly</code>.
+        </p>
+        <Example id="reference/memory/copies/same-frog"/>
+        <p>
+            <code>other</code>, c’est Kero sous un autre nom, et <code>twin</code> est une grenouille à part. Un
+            objet, une liste ou un dictionnaire n’est jamais copié si vous ne le demandez pas.
+        </p>
+
+        <h2>Copier un peu, ou tout copier</h2>
+        <p>
+            <code>clone()</code> copie l’objet, et rien de ce qu’il contient : les deux grenouilles partagent encore
+            une seule liste de sauts. <code>deepClone()</code> copie aussi ce qu’il contient, jusqu’au fond.
+        </p>
+        <Example id="reference/memory/copies/clone-or-deep"/>
+        <table>
+            <thead><tr><th>Pour</th><th><code>clone()</code> donne</th><th><code>deepClone()</code> donne</th></tr></thead>
+            <tbody>
+                <tr><td>un objet</td><td>un nouvel objet de la même classe, avec les mêmes valeurs dans ses champs. <code>init</code> ne s’exécute pas.</td><td>un nouvel objet, avec des copies dans ses champs</td></tr>
+                <tr><td>une <code>List</code>, une <code>Map</code></td><td>une nouvelle, avec les mêmes choses dedans</td><td>une nouvelle, avec des copies dedans</td></tr>
+                <tr><td>un struct</td><td>une copie, comme le fait <code>=</code></td><td>une copie, avec des copies dans ses champs</td></tr>
+                <tr><td>un record</td><td>lui-même, puisqu’il ne peut pas changer</td><td>lui-même, ou un nouveau s’il contient un objet ou une liste</td></tr>
+                <tr><td>une valeur qui peut être null</td><td>une copie, ou <code>null</code></td><td>la même chose</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les autres collections n’ont ni l’un ni l’autre, et un objet qui en contient une n’a pas
+            de <code>deepClone()</code>.
+        </p>
+        <Example id="reference/memory/copies/no-clone"/>
+        <p>
+            Écrivez plutôt <code>guests.toSet()</code>, qui fait un nouvel ensemble.
+        </p>
+        <p>
+            Quand deux champs contiennent la même liste, chacun a la sienne après <code>deepClone()</code>. Si Kero
+            est son propre ami, la copie ne finirait jamais, et le programme s’arrête après 1 000 niveaux.
+        </p>
+        <Example id="reference/memory/copies/cycle"/>
+        <p>
+            Une classe peut avoir son propre <code>clone()</code>, et c’est lui que <code>kero.clone()</code> appelle
+            alors. <code>deepClone()</code> et le mot <code>clone</code>, plus bas, ne l’appellent pas. Dans une
+            boucle, <code>deepClone()</code> reçoit l’avertissement <Diag code="FLET1625"/>, parce qu’il recopie tout
+            à chaque tour.
+        </p>
+
+        <h2>Un paramètre qui est une copie</h2>
+        <p>
+            Écrivez <code>clone</code> devant un paramètre, et la fonction travaille sur sa propre copie. Celui qui
+            l’appelle n’a rien de spécial à écrire.
+        </p>
+        <Example id="reference/memory/copies/clone-parameter"/>
+        <p>
+            Sans ce mot, <code>longest</code> trierait la liste de celui qui l’appelle. La copie est celle que
+            fait <code>clone()</code>, pour un objet, une liste ou un dictionnaire. Sur un nombre, un texte, un record
+            ou un struct, le mot ne ferait rien. Il est donc refusé :
+        </p>
+        <Example id="reference/memory/copies/clone-number"/>
+
+        <h2>Un paramètre en lecture seule</h2>
+        <p>
+            Avec <code>readonly</code>, la fonction reçoit votre objet lui-même, et ne peut que le lire. Chaque ligne
+            qui le changerait, lui ou ce qu’il contient, est refusée avant que le programme démarre. Pendant qu’il
+            tourne, le mot ne coûte rien.
+        </p>
+        <Example id="reference/memory/copies/readonly"/>
+        <p>
+            Effacez la ligne avec <code>add</code>, et le programme tourne. On peut appeler une méthode si elle ne
+            fait que lire. Pour le savoir, le compilateur regarde dedans :
+        </p>
+        <Example id="reference/memory/copies/reading-method"/>
+        <p>
+            Il est trop prudent dans un cas : une méthode qui dit <code>this.name.toUpper()</code> passe pour une
+            méthode qui change la grenouille. Mettez d’abord le champ dans un <code>const</code>, puis
+            appelez <code>toUpper()</code> dessus.
+        </p>
+        <p>
+            Si la fonction a besoin de changer quelque chose, qu’elle fasse sa propre copie
+            avec <code>deepClone()</code>. <code>clone()</code> est refusé, car il partagerait ce que la grenouille
+            contient (<Diag code="FLET1627"/>).
+        </p>
+        <Example id="reference/memory/copies/own-copy"/>
+
+        <h2>Le type <code>Read</code></h2>
+        <p>
+            <code>readonly frog: Frog</code> est la forme courte de <code>frog: Read&lt;Frog&gt;</code>. La forme
+            longue sert aussi pour une variable, un champ ou un résultat.
+        </p>
+        <Example id="reference/memory/copies/read-type"/>
+        <p>
+            C’est une promesse sur un seul nom. Celui qui a la grenouille elle-même peut toujours la changer, et le
+            visiteur voit le changement. Un <code>Frog</code> peut aller là où l’on demande
+            un <code>Read&lt;Frog&gt;</code>. L’inverse est refusé (<Diag code="FLET1215"/>, <Diag code="FLET1216"/>).
+        </p>
+        <table>
+            <thead><tr><th>Ce que vous lisez à travers lui</th><th>Ce que vous obtenez</th></tr></thead>
+            <tbody>
+                <tr><td>un champ qui contient un objet</td><td>un <code>Read</code> de cet objet</td></tr>
+                <tr><td>une liste, un dictionnaire</td><td>une <code>ReadList</code>, une <code>ReadMap</code></td></tr>
+                <tr><td>un nombre, un texte, un record sans liste ni objet dedans</td><td>la valeur elle-même</td></tr>
+                <tr><td>un <code>Set</code>, une <code>Deque</code></td><td>quelque chose qu’on peut afficher, sans méthode ni <code>for</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Pour regarder dans un ensemble, donnez à la classe une méthode qui le fait, et appelez-la : une méthode
+            peut lire tous les champs de son propre objet.
+        </p>
+        <Warning>
+            <code>readonly</code> protège d’une erreur. Il n’arrête pas un code qui veut changer votre objet : il y a
+            trois façons de le contourner. Un test avec <code>is</code>, ou un <code>as</code>, rend la grenouille
+            avec tous les droits, comme ci-dessous. Un paramètre sans type aussi. Et une liste qui passe
+            par <code>Any</code> en ressort comme une liste qu’on peut changer.
+        </Warning>
+        <Example id="reference/memory/copies/hole"/>
+
+        <h2>Un seul mot à la fois</h2>
+        <p>
+            Un paramètre prend un seul de ces
+            mots : <code>ref</code>, <code>clone</code> ou <code>readonly</code> (<Diag code="FLET1622"/>).
+        </p>
+        <table>
+            <thead><tr><th>Mot</th><th>À écrire quand la fonction</th></tr></thead>
+            <tbody>
+                <tr><td>aucun</td><td>peut changer l’objet, et que tout le monde doit le voir</td></tr>
+                <tr><td><code>readonly</code></td><td>ne fait que regarder</td></tr>
+                <tr><td><code>clone</code></td><td>a besoin de le changer pour elle-même</td></tr>
+                <tr><td><code>ref</code></td><td>met une autre valeur dans la variable de celui qui appelle (<Xref page="reference/memory/safety">Sûreté des références</Xref>)</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            <code>readonly</code> est fait pour un objet, une liste ou un dictionnaire. Sur un nombre, il est accepté
+            et ne change rien.
+        </Note>
+        <p>
+            À lire ensuite : <Xref page="reference/memory/safety">Sûreté des références</Xref>, pour <code>ref</code>,
+            et <Xref page="reference/memory/reference-counting">Comptage de références</Xref>, pour savoir quand un
+            objet disparaît.
+        </p>
+    </Page>;
+}

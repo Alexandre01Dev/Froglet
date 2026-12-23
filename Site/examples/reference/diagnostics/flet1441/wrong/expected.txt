@@ -3,5 +3,5 @@ error FLET1441: No overload of 'show' accepts (Bool). The overloads are: show(va
   |
 7 | print(show(true));
   |       ^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1441 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,7 @@
+error FLET1370: A requires clause must be a Bool, but 'frogs' is 'Int'.
+  --> main.flet:3:49
+  |
+3 | fun share(flies: Int, frogs: Int): Int requires frogs {
+  |                                                 ^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,6 @@
+Moss
+1.5
+owner = "Moss"
+[water]
+depth = 1.5
+

@@ -3,5 +3,6 @@ error FLET1912: <script> is refused in markup: a component holds no script, styl
   |
 3 |     return <div><script>alert(1)</script></div>;
   |                  ^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

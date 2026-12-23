@@ -1,0 +1,6 @@
+// What Moss thinks of the rain. The screen itself is in main.fletx.
+export fun sky(drops: Int): String {
+    if (drops == 0) { return "Not a cloud."; }
+    if (drops < 3) { return "It drizzles."; }
+    return "It pours, Moss goes under a leaf.";
+}

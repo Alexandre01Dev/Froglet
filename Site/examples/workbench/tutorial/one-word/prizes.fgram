@@ -1,0 +1,28 @@
+language prizes {
+    forms = module
+    start = Chest
+}
+
+tokens {
+    skip space = /[ \t\r\n]+/
+    keywords "wins"
+    token NUMBER = /[0-9]+/
+    token WORD = /[a-z]+/
+}
+
+rules {
+    Chest = faces:Face+ EOF
+    Face  = number:NUMBER "wins" prize:WORD
+}
+
+lower {
+    Chest = """
+        export fun open(dice: Int): String {
+            return match (dice) {
+                {each faces sep "\n"}
+                _ => "nothing"
+            }
+        }
+        """
+    Face  = "{number} => \"{prize}\""
+}

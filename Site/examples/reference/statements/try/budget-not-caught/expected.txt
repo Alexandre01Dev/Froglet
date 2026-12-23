@@ -1,7 +1,0 @@
-error FLET5001: Instruction budget of 100000 was exceeded.
-  --> main.flet:3:20
-  |
-3 |     while (true) { n += 1 }
-  |                    ^^^^^^
-error: The instruction budget ran out
-  → Raise --max-instructions, or drop it: frog run has no cap by default.

@@ -1,0 +1,7 @@
+{
+  "id": "reference/library-syntax/no-shortcuts",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1759"
+  ]
+}

@@ -14,10 +14,10 @@ export fun App(): Node {
             guarantees.
         </p>
         <Note>
-            The programs below need the packages installed from a registry, which a page cannot do; each was run
-            with <code>frog run</code> after <code>frog install</code>, with the <code>project.pad</code> shown. They
-            use <code>MemoryStorage</code>, which needs no capability; <code>FileStorage</code>, the same storage on
-            real files, is at the end.
+            <code>frog install</code> does not take packages from a registry yet
+            (<Xref page="tools/frog/packages">packages</Xref>). The programs below were run with a copy of theirs in
+            folders. They use <code>MemoryStorage</code>, which needs no capability; <code>FileStorage</code>, the same
+            storage on real files, is at the end.
         </Note>
 
         <h2>A rolling history under two ceilings</h2>

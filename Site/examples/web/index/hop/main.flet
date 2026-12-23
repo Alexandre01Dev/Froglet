@@ -1,0 +1,4 @@
+// How far Kero is, two meters a jump. The screen itself is in main.fletx.
+export fun far(jumps: Int): String {
+    return "${jumps * 2} meters";
+}

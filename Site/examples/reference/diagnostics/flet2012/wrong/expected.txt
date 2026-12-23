@@ -1,6 +1,1 @@
-error FLET2012: Cannot cast a 'Player' to 'Enemy'.
-  --> main.flet:4:13
-  |
-4 | var enemy = thing as Enemy;
-  |             ^^^^^^^^^^^^^^
-error: Runtime error
+FLET2012: Cannot cast a 'Player' to 'Enemy'.

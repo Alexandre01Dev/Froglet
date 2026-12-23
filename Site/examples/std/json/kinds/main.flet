@@ -1,8 +1,9 @@
 include std.json as json;
 
-var values = json.parse("[\"text\", 2.5, true, null, [1], {\"a\": 1}]")
-for (v in values.items()) {
-    print(v.isString, v.isNumber, v.isNull, v.isArray, v.isObject, "text=[${v.text}]", v.length)
+const text = "[\"text\", 2.5, true, null, [1], {\"a\": 1}]";
+for (v in json.parse(text).items()) {
+    print(v.isString, v.isNumber, v.isNull, v.isArray, v.isObject,
+        "text=[${v.text}]", v.length);
 }
-var repeated = json.parse("{\"name\": \"first\", \"name\": \"last\"}")
-print(repeated.get("name").text, repeated.keys(), repeated.length)
+const twice = json.parse("{\"name\": \"first\", \"name\": \"last\"}");
+print(twice.get("name").text, twice.keys(), twice.length);

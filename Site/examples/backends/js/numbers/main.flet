@@ -1,0 +1,11 @@
+include std.math;
+
+print(9007199254740992 + 1);       // JavaScript's numbers would say ...992
+print(typeOf(3), typeOf(3.0));     // both are 3 in JavaScript
+print(7 / 2, 7.0 / 2.0);
+print(round(-2.5));                // JavaScript says -2
+try {
+    print(9223372036854775807 + 1);
+} catch (e: Error) {
+    print(e.code);
+}

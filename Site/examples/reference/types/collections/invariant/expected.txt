@@ -3,5 +3,6 @@ error FLET1216: Argument for parameter 'values' expects 'List<Number>', but rece
   |
 8 | print(total(scores))
   |             ^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1216 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,57 @@
+// from: 10f03f20
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/index"]}>
+        <p>
+            <code>when platform</code> donne une valeur, ou exécute un bloc, selon la plateforme. Chaque ligne avec une
+            flèche est un cas (arm dans les messages de frog), et le compilateur garde le cas de la plateforme pour
+            laquelle il compile.
+        </p>
+        <Example id="platforms/when-platform/key"/>
+        <p>
+            Vous lisez ceci dans un navigateur, et c’est le cas <code>_</code> qui répond. Il vaut pour toutes les
+            plateformes qui n’ont pas le leur. Ajoutez <code>{"web => \"Ctrl or Command\""}</code> au-dessus, et
+            relancez. Dans la seconde forme, les cas sont des blocs, et ne donnent pas de valeur.
+        </p>
+
+        <h2>N’oublier personne</h2>
+        <p>
+            Il faut un cas pour chaque plateforme de la ligne <code>platforms</code>. Sinon, le programme ne se compile
+            pas, même quand vous construisez pour une autre :
+        </p>
+        <Example id="platforms/when-platform/forgotten"/>
+        <p>
+            Donnez-leur un cas, ou enlevez-les de la ligne si le programme n’y va jamais. Un cas <code>_</code> répare
+            aussi l’erreur, mais il se taira le jour où vous ajouterez une plateforme au projet.
+        </p>
+        <p>
+            Deux cas ne peuvent pas couvrir la même plateforme : <code>apple</code> et <code>macos</code> ensemble
+            donnent <Diag code="FLET4141"/>. Leur ordre n’a donc aucune importance.
+        </p>
+
+        <h2>Les autres cas sont vérifiés aussi</h2>
+        <p>
+            Seule une page prendrait le cas <code>web</code> de ce programme. Il est quand même refusé quand vous
+            construisez pour un ordinateur, et le message dit pour quelle plateforme :
+        </p>
+        <Example id="platforms/when-platform/only-here"/>
+        <p>
+            Tous les cas d’une valeur ont le même type. Un cas pour une plateforme que le projet ne nomme pas est laissé
+            de côté, avec un avertissement que montre <code>frog check --warnings</code> (<Diag code="FLET4110"/>). Sans
+            ligne <code>platforms</code>, le projet n’a qu’une plateforme, celle pour laquelle on le compile.
+        </p>
+
+        <h2>Vérifier pour un autre système</h2>
+        <Code text={"frog check --target linux"}/>
+        <p>
+            <code>frog run</code> compile pour la machine où vous êtes, et <code>frog build --target web</code> pour une
+            page. Compiler pour une plateforme qui n’est pas dans la ligne donne <Diag code="FLET4103"/>.
+        </p>
+        <p>
+            Toutes les règles sont dans <Xref page="reference/platforms">Conditions de plateforme</Xref>. Quand ce sont
+            des fonctions entières qui diffèrent, prenez <Xref page="platforms/expect-actual">@platform</Xref>.
+        </p>
+    </Page>;
+}

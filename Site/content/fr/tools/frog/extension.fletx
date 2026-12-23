@@ -1,0 +1,48 @@
+// from: 5d78204d
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/new"]}>
+        <p>
+            Une extension ajoute quelque chose à frog lui-même : de nouvelles sortes de projets pour <code>frog new</code>, des
+            exemples tout prêts, des réglages pour <code>frog config</code>. Un kit de création de jeux peut apporter ainsi son
+            « jeu d’arcade ». Pour une bibliothèque que votre programme importe, voyez
+            les <Xref page="tools/packages/overview">paquets</Xref>.
+        </p>
+        <Note>Pas encore dans <code>frog</code>.</Note>
+        <Code text={"frog extension install gamekit.frogpkg\nfrog new snake --template ext:gamekit/arcade"}/>
+        <p>
+            Avant d’installer, frog montre qui publie l’extension, son empreinte et ce qu’elle ajoute, puis demande si vous lui
+            faites confiance.
+        </p>
+        <table>
+            <thead><tr><th>Commande</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog extension list</code></td><td>les extensions installées, actives ou non</td></tr>
+                <tr><td><code>frog extension search game</code></td><td>en cherche dans le registre</td></tr>
+                <tr><td><code>frog extension inspect x</code></td><td>montre ce qu’une extension contient, sans l’installer</td></tr>
+                <tr><td><code>frog extension install x</code></td><td>installe un fichier <code>.frogpkg</code>, ou un paquet du registre</td></tr>
+                <tr><td><code>frog extension update [id]</code></td><td>prend la nouvelle version de l’une, ou de toutes</td></tr>
+                <tr><td><code>frog extension disable id</code></td><td>cesse de l’utiliser sans la supprimer. <code>enable</code> la remet en service</td></tr>
+                <tr><td><code>frog extension remove id</code></td><td>la supprime. Les projets créés avec elle restent comme ils sont</td></tr>
+                <tr><td><code>frog extension pack folder</code></td><td>fabrique le fichier <code>.frogpkg</code> de votre propre extension</td></tr>
+            </tbody>
+        </table>
+
+        <h2>En faire une</h2>
+        <p>
+            Une extension est un dossier avec un <code>project.pad</code>, les fichiers qu’elle apporte, et
+            un <code>frog-extension.json</code> qui les nomme. Celle-ci ajoute une sorte de projet et une question :
+        </p>
+        <Code text={"{\n  \"format\": 1,\n  \"id\": \"gamekit\",\n  \"name\": \"Game Kit\",\n  \"publisher\": \"frogengine\",\n  \"version\": \"0.1.0\",\n  \"templates\": [\n    { \"id\": \"arcade\", \"name\": \"Arcade game\", \"kind\": \"game\", \"files\": \"templates/arcade\" }\n  ],\n  \"fields\": [\n    {\n      \"id\": \"players\",\n      \"label\": \"Players\",\n      \"type\": \"text\",\n      \"default\": \"1\",\n      \"stored\": true,\n      \"ask\": [\"ext:gamekit/arcade\"]\n    }\n  ]\n}"}/>
+        <p>
+            La réponse est gardée dans le <code>project.pad</code> du nouveau projet, dans un bloc que le compilateur ne lit pas :
+        </p>
+        <Code text={"project snake {\n    include std\n    ext.gamekit {\n        players = \"2\"\n    }\n}"}/>
+        <Warning>
+            Une extension peut aussi nommer un <code>generator</code>, un programme Froglet qui tourne sur votre ordinateur chaque
+            fois qu’elle sert à créer un projet. frog le dit à l’installation, et redemande avant le premier lancement.
+        </Warning>
+    </Page>;
+}

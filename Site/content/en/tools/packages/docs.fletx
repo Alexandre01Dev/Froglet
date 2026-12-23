@@ -4,7 +4,7 @@
 // covers: docs-tooling.frogdoc.package docs-tooling.frogdoc.tested-code docs-tooling.runnable-fences
 // covers: packages.doc-conventions packages.doc-examples packages.documentation-package toolchain-cli.doc
 include std.dom;
-import site.{Page, Code, Note, Warning, Xref};
+import site.{Page, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/packages/overview"]}>
@@ -12,9 +12,12 @@ export fun App(): Node {
             A package carries its documentation: its README, pages written in Markdown, and an API reference read
             from its <code>///</code> comments. <code>frog publish</code> puts them under <code>docs/</code> in the
             archive, as a documentation package, and the registry shows them with its own theme
-            (<Xref page="tools/frogpkg/using">frogpkg's pages</Xref>). <code>frog doc</code> writes the same files
-            without publishing, so an author sees what readers will get.
+            (<Xref page="tools/frogpkg/using">frogpkg's pages</Xref>).
         </p>
+        <Note>
+            <code>frog publish</code> is not in <code>frog</code> yet. <code>frog doc --json</code> is: it prints the API
+            reference of a library.
+        </Note>
 
         <h2>What an author writes</h2>
         <Code text={"pond/\n  project.pad\n  pond.flet              /// comments on every public declaration\n  README.md              the first page\n  docs/\n    guide.md             more pages, in any sub-folder\n    examples/\n      two_ponds.flet     examples, shown as text\n    frogdoc.json         optional: the order of the pages"}/>
@@ -35,78 +38,18 @@ export fun App(): Node {
                 plain <code>froglet</code> fence is only shown.</li>
         </ul>
 
-        <h2>frog doc</h2>
+        <h2>frog doc --json</h2>
         <p>
-            In a library's folder, <code>frog doc</code> builds the documentation package
-            into <code>.frog/doc</code> (or <code>--output path</code>) after the registry's own checks, and prints
-            what it holds. Nothing is compiled or run: the symbols are read by the parser. With <code>--json</code> it
-            prints <code>api.json</code> alone. The flags are in <Xref page="tools/frog/publish">frog publish and
-            frog doc</Xref>.
+            In a library's folder, <code>frog doc --json</code> prints <code>api.json</code>, in the
+            model <code>frog-docs-model/1</code>: the package, its modules, and a flat list of items, each with
+            an id such as <code>froglet:pond.total</code>, its kind, signature, summary, parameters, return type,
+            children and source line. Nothing is compiled or run: the symbols are read by the
+            parser. <Xref page="tools/frog-docs">frog-docs</Xref> shows the output of this library, and takes it as it is.
         </p>
-        <Code text={"frog doc\nDocumentation package of pond 0.1.0\n  in …/pond/.frog/doc\n  2 pages · 1 module · 5 symbols · 1 example\n    index.md  pond\n    guide.md  A guide to ponds\n  frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/."}/>
-        <p>
-            A package without a README and without pages gets the warning <code>No page: add a README.md or
-            docs/*.md</code>. <code>frog publish --dry-run</code> lists the files the archive will hold,
-            the <code>docs/</code> ones included.
-        </p>
-
-        <h2>The format frog writes</h2>
-        <Code text={"// docs/frogdoc.json\n{\n  \"format\": \"frogdoc/0\",\n  \"package\": {\n    \"name\": \"pond\",\n    \"version\": \"0.1.0\"\n  },\n  \"pages\": [\n    {\n      \"path\": \"index.md\",\n      \"title\": \"pond\"\n    },\n    {\n      \"path\": \"guide.md\",\n      \"title\": \"A guide to ponds\"\n    }\n  ],\n  \"api\": \"api.json\",\n  \"examples\": [\n    {\n      \"path\": \"examples/two_ponds.flet\",\n      \"title\": \"two_ponds\"\n    }\n  ]\n}"}/>
-        <ul>
-            <li><code>pages</code> is the navigation order; a package that writes its
-                own <code>docs/frogdoc.json</code> chooses it, and lists its examples itself.</li>
-            <li><code>api.json</code> is always generated again from the sources, in the
-                model <code>frog-docs-model/1</code>: the package, its modules, and a flat list of items, each with
-                an id such as <code>froglet:pond.total</code>, its kind, signature, summary, parameters, return type,
-                children and source line.</li>
-            <li>Images are png, jpg, gif or webp, never SVG, which can carry script.</li>
-        </ul>
-        <table>
-            <thead><tr><th>Limit</th><th>Value</th></tr></thead>
-            <tbody>
-                <tr><td>pages</td><td>500, of 512 KiB each</td></tr>
-                <tr><td><code>frogdoc.json</code></td><td>256 KiB</td></tr>
-                <tr><td><code>api.json</code></td><td>8 MiB, 20,000 symbols</td></tr>
-                <tr><td>examples</td><td>200, of 64 KiB each</td></tr>
-                <tr><td>images</td><td>200, of 2 MiB each</td></tr>
-                <tr><td>all of <code>docs/</code></td><td>24 MiB</td></tr>
-                <tr><td>a title</td><td>1 to 200 characters, no control character</td></tr>
-                <tr><td>a path</td><td>at most 8 segments of letters, digits, <code>.</code>, <code>_</code> and <code>-</code>; 300 characters</td></tr>
-            </tbody>
-        </table>
-        <p>
-            Text must be UTF-8. An invalid documentation package is refused whole, by <code>frog doc</code>,
-            by <code>frog publish</code> and by the registry, with one of these codes:
-        </p>
-        <table>
-            <thead><tr><th>Code</th><th>When</th></tr></thead>
-            <tbody>
-                <tr><td><code>FD001</code></td><td>no <code>docs/frogdoc.json</code></td></tr>
-                <tr><td><code>FD002</code></td><td>malformed JSON, a wrong shape, a bad title, text that is not UTF-8</td></tr>
-                <tr><td><code>FD003</code></td><td>an unknown format</td></tr>
-                <tr><td><code>FD004</code></td><td>an invalid path</td></tr>
-                <tr><td><code>FD005</code></td><td>a limit exceeded</td></tr>
-                <tr><td><code>FD006</code></td><td>a listed file missing</td></tr>
-                <tr><td><code>FD007</code></td><td>a page listed twice</td></tr>
-                <tr><td><code>FD008</code></td><td>an invalid <code>api.json</code>: its schema, an unknown symbol, a module of another package</td></tr>
-                <tr><td><code>FD009</code></td><td>the documentation of another package or version</td></tr>
-            </tbody>
-        </table>
-        <Code text={"frog doc\nerror: Failed\n  The documentation package is invalid (FD006): the page 'docs/faq.md' is listed but missing.\n  → Run 'frog doc' to see what frog publishes, and fix docs/."}/>
-        <Warning>
-            These are the codes frog checks today, for <code>frogdoc/0</code>. The
-            catalogue of <Xref page="reference/diagnostics/docs">documentation diagnostics</Xref> gives the codes
-            of <code>frogdoc/1</code>, the format of the frog-docs tool, where the same numbers mean other things:
-            there, <code>FD002</code> is a wrong format. A <code>docs/frogdoc.json</code> written
-            as <code>frogdoc/1</code> is refused by frog today: <code>The documentation package is invalid (FD003):
-            unknown format 'frogdoc/1' (this registry reads frogdoc/0).</code>
-        </Warning>
-
         <h2>The frogdoc/1 format</h2>
         <p>
-            <Xref page="tools/frog-docs">frog-docs</Xref>, the documentation tool for C, Rust, C# and Froglet
-            libraries, writes version 1 of the format, dated 2026-12-03; an incompatible change will
-            be <code>frogdoc/2</code>. It travels under <code>docs/</code> in a package archive, or alone in
+            A documentation package follows <code>frogdoc/1</code>, which <Xref page="tools/frog-docs">frog-docs</Xref>, the
+            documentation tool for C, Rust, C# and Froglet libraries, writes. It travels under <code>docs/</code> in a package archive, or alone in
             a <code>.frogdoc</code> archive.
         </p>
         <Code text={"frogdoc.json             the manifest (required)\nindex.md, guide/*.md …   the pages\napi.json                 the API reference (optional), frog-docs-model/1\n_assets/….png            the pages' images (optional)"}/>
@@ -190,12 +133,12 @@ export fun App(): Node {
                 avif, at most 1 MiB, with alternative text; never SVG and never an outside address.</li>
         </ul>
         <p>
-            Errors refuse the package and warnings let it in: FDW01 raw HTML, FDW02 a removed or broken link, FDW03
+            Errors refuse the package (<Xref page="reference/diagnostics/docs">documentation diagnostics</Xref> gives their
+            codes) and warnings let it in: FDW01 raw HTML, FDW02 a removed or broken link, FDW03
             an unknown symbol, FDW04 an ignored file, FDW05 an image without alternative text. <code>frog-docs
             validate</code> checks a folder or an archive; its conformance corpus holds valid and invalid packages
             and archives (a path that escapes, a byte order mark, two paths equal up to case, an SVG image, an
-            unknown field, a future format…), each invalid one with the code a reader must give. The tests of the
-            documentation tooling are in <Xref page="internals/18-testing">testing</Xref>.
+            unknown field, a future format…), each invalid one with the code a reader must give.
         </p>
 
         <h2>Runnable fences</h2>

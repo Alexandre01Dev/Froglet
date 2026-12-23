@@ -1,0 +1,4 @@
+project pond {
+    include std
+    platforms desktop, mobile, web
+}

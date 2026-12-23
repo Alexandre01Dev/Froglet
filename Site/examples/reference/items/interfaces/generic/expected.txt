@@ -101,10 +101,5 @@ error FLET1101: Expected ';' or a line break between interface members.
 4 | 
   | ^
 
-error FLET1103: Expected CloseBraceToken, found EndOfFileToken.
-  --> main.flet:4:1
-  |
-4 | 
-  | ^
-error: Compilation failed: 18 errors
-  → frog explain FLET1103 shows why, with an example and its fix.
+error: Compilation failed: 17 error(s)
+help: Froglet's rules in one page: frog brief

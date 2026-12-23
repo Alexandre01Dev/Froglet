@@ -1,4 +1,0 @@
-// A global whose value changes type has no IL type: frog run --il stops and offers the VM.
-var x = 1
-x = "a"
-print(x)

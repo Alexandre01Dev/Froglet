@@ -1,3 +1,1 @@
-error FLET2032: A Future failed and nothing awaited it: StreamError: A stream holds at least one item.
-   --> <generated:std.streams>:95:15
-error: Runtime error
+FLET2032: A Future failed and nothing awaited it: StreamError: A stream holds at least one item.

@@ -3,5 +3,5 @@ error FLET1983: The worker's function 'work' reads 'calls', a variable of the pr
   |
 6 | fun main() { print(await Worker.spawn(work, 21).join()); }
   |                                       ^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1983 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

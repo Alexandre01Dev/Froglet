@@ -1,0 +1,4 @@
+export shader Reeds() {
+    vertex { position.y += color.r * 0.1 }
+    pixel { color = #6fae3f }
+}

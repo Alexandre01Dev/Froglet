@@ -16,10 +16,5 @@ error FLET1470: This cast can never succeed: an 'Id' is never an 'Int'. Read its
 7 |     print(id as Int)                             // a newtype is not its underlying type
   |           ^^^^^^^^^
 
-warning FLET1471: This cast is redundant: the value is already a 'String'.
-  --> main.flet:8:13
-  |
-8 |     print(s as String)                           // redundant: a warning
-  |             ^^^^^^^^^
-error: Compilation failed: 3 errors
-  → frog explain FLET1470 shows why, with an example and its fix.
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief

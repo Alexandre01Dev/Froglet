@@ -1,0 +1,8 @@
+error FLET1736: Package 'moss.clock' 0.2.1 reaches module 'std.env', which needs the 'env' capability (reading environment variables), but the package does not declare it, so it cannot be compiled into this project. Its project.pad must list it ('capabilities env'); if you did not write 'moss.clock', remove it or report it to its author.
+  --> clock/clock.flet:1:1
+  |
+1 | include std.env as env;
+  | ^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

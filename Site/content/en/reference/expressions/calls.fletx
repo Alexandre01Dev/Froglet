@@ -19,10 +19,10 @@ export fun App(): Node {
             <tbody>
                 <tr><td>a top-level or local function</td><td>positional and named, defaults</td></tr>
                 <tr><td>a method, a static method, <code>super.method</code></td><td>positional and named, defaults</td></tr>
-                <tr><td>a class's constructor, named constructors</td><td>positional and named, defaults</td></tr>
-                <tr><td>a record or a struct, built from its fields</td><td>its fields by name (<Xref page="reference/items/records">Records</Xref>)</td></tr>
+                <tr><td>a constructor of a class or a struct, named or not</td><td>positional and named, defaults</td></tr>
+                <tr><td>a record, built from its fields</td><td>its fields by name (<Xref page="reference/items/records">Records</Xref>)</td></tr>
                 <tr><td>a function value, a lambda</td><td>positional only, all of them</td></tr>
-                <tr><td>a native function or method, <code>Error(…)</code></td><td>positional only</td></tr>
+                <tr><td>a function or a method built into Froglet, <code>Error(…)</code></td><td>positional only</td></tr>
             </tbody>
         </table>
         <p>
@@ -33,7 +33,7 @@ export fun App(): Node {
         <h2>Binding arguments</h2>
         <p>
             For a statically resolved Froglet function, method or constructor, the compiler binds every argument
-            when the program compiles and rewrites the call as a positional one, so no tier ever sees a name.
+            when the program compiles: a named argument costs nothing when the program runs.
         </p>
         <ul>
             <li>Positional arguments come first and fill the parameters in order. A positional argument after a named
@@ -54,8 +54,8 @@ export fun App(): Node {
         <Example id="reference/expressions/calls/binding"/>
         <Example id="reference/expressions/calls/named-errors"/>
         <p>
-            Native functions and methods, <code>Error(…)</code> and the implicit constructors of Error classes take
-            positional arguments only (<Diag code="FLET1294"/>). A named argument anywhere else that cannot bind names, a
+            The functions and methods built into Froglet, <code>Error(…)</code> and the implicit constructors of Error
+            classes take positional arguments only (<Diag code="FLET1294"/>). A named argument anywhere else that cannot bind names, a
             collection method or an <code>emit</code>, is <Diag code="FLET1297"/>.
         </p>
         <Example id="reference/expressions/calls/named-native"/>
@@ -64,9 +64,11 @@ export fun App(): Node {
         <p>
             A function value forgets the names and defaults of the function it was made from: a call through it
             passes every argument by position. A named argument there is <Diag code="FLET1294"/>. With a function type,
-            the arity and the argument types are checked when the program compiles; through an untyped value they
-            are checked when the call runs: a wrong count is <Diag code="FLET2029"/>, and calling a value that is not a
-            function is <Diag code="FLET2028"/>.
+            the arity and the argument types are checked when the program compiles. Through an untyped value, they are
+            checked when the call runs. A wrong count, or a call to a value that is not a function, stops the program:
+            with <Diag code="FLET2005"/> in a native program, with <Diag code="FLET2029"/> or <Diag code="FLET2028"/> in
+            a page. An argument of the wrong type stops a page (<Diag code="FLET2005"/>); a native program goes on with
+            it.
         </p>
         <Example id="reference/expressions/calls/indirect"/>
         <Example id="reference/expressions/calls/indirect-runtime"/>
@@ -75,8 +77,8 @@ export fun App(): Node {
         <h2>Trailing child blocks</h2>
         <p>
             A block written right after the <code>)</code> of a call is passed as the named
-            argument <code>children</code>, a List. It is how a UI is built as a tree of calls
-            (fletx).
+            argument <code>children</code>, a List. A screen can be built so, as a tree of calls
+            (<Xref page="web/components">Components</Xref>).
         </p>
         <ul>
             <li>The parentheses are required, and the <code>{"{"}</code> must be on the same line as
@@ -98,15 +100,5 @@ export fun App(): Node {
         <Example id="reference/expressions/calls/child-block-statement"/>
         <Example id="reference/expressions/calls/child-block-next-line"/>
         <Example id="reference/expressions/calls/child-block-cycle"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>Named arguments and defaults are gone before any backend runs: every tier sees positional calls.</li>
-            <li>Child blocks run on the VM and on typed IL through its dynamic operations. The web build refuses them
-                (<Diag code="FLETJS002"/>), and the native C backend has no operation for
-                them.</li>
-            <li>A call through a function value that passes a <code>ref</code> argument runs on the VM under typed IL
-                (<Diag code="FLETIL1405"/>).</li>
-        </ul>
     </Page>;
 }

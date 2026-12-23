@@ -3,5 +3,5 @@ error FLET1417: Function 'double' requires a body.
   |
 1 | fun double(n: Int): Int
   | ^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1417 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

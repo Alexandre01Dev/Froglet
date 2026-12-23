@@ -1,7 +1,2 @@
 3
-error FLET2501: List index must be an Int within bounds.
-  --> main.flet:5:12
-  |
-5 |     return steps[frog.speed]
-  |            ^^^^^^^^^^^^^^^^^
-error: Runtime error
+FLET2501: List index must be an Int within bounds.

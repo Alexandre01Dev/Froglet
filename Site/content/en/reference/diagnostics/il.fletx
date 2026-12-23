@@ -1,10 +1,9 @@
-// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.jsonl or diagnostics-pages.jsonl, never this page.
 // covers: backends.typed-il-support-matrix toolchain-cli.diagnostics.il
 include std.dom;
 import site.{Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"FLETIL codes came from a compiler to .NET that only the frog written in C# has. Its work stopped, and today's frog has no such output: it makes native programs, web pages and compiled files. "}<Xref page="backends/index">{"Backends"}</Xref>{" says what each of them is for."}</p>
+        <p>{"frog reports no code of this family. "}<Xref page="reference/diagnostics/index">{"All codes"}</Xref>{" lists those that it reports."}</p>
     </Page>;
 }

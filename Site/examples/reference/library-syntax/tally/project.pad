@@ -1,0 +1,5 @@
+project pond {
+    include std
+    extensions = ["acme-tally"]
+    syntax = [acme.tally]
+}

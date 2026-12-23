@@ -7,23 +7,23 @@ export fun App(): Node {
     return <Page needs={["reference/expressions/overview", "std/dom"]}>
         <p>
             In a <code>.fletx</code> file an expression may be markup: HTML elements, components and values, written
-            as in JSX. A markup expression builds a <code>Node</code> of <code>std.dom</code>. Components, state
-            and styles are in fletx: components in markup; this page gives the form and
-            the rules of the markup itself. This site is written so.
+            as in JSX. A markup expression builds a <code>Node</code> of <code>std.dom</code>. How to write a screen with it
+            is in <Xref page="web/components">Components</Xref>, <Xref page="web/state">State</Xref> and <Xref page="web/moss">Styles with MOSS</Xref>; this page gives the form and the rules of the markup itself. This
+            site is written so.
         </p>
         <Code text={"markup    = element ;                                   (* one root *)\nelement   = \"<\" TAG { attribute } ( \"/>\" | \">\" { child } \"</\" TAG \">\" )\n          | \"<\" COMPONENT { argument } ( \"/>\" | \">\" { child } \"</\" COMPONENT \">\" ) ;\nattribute = ATTRNAME [ \"=\" ( STRING | \"{\" expression \"}\" ) ]\n          | 'onEvent' \"(\" STRING \",\" expression \")\" ;\nargument  = IDENT [ \"=\" ( STRING | \"{\" expression \"}\" ) ] ;\nchild     = TEXT | element\n          | \"{\" expression \"}\"\n          | \"{\" \"if\" \"(\" expression \")\" child [ \"else\" child ] \"}\"\n          | \"{\" \"for\" \"(\" IDENT \"in\" expression \")\" [ 'key' \"(\" expression \")\" ] child \"}\"\n          | \"{\" COMMENT \"}\" ;\n(* TAG: an HTML name in lower case, or an SVG name inside <svg>; COMPONENT: a name starting with an upper-case letter, or holding a dot *)"}/>
 
         <h2>Where markup starts</h2>
         <ul>
             <li>Only in a <code>.fletx</code> file. The file name decides, nothing else.</li>
-            <li>A <code>&lt;</code> followed by a letter starts a tag where an expression may start: after <code>return</code>, <code>=</code>, <code>(</code>, <code>,</code>, <code>=&gt;</code> or a keyword.
+            <li>A <code>&lt;</code> followed by a letter starts a tag where an expression may start: after <code>return</code>, <code>=</code>, <code>(</code>, <code>,</code>, <code>-&gt;</code> or a keyword.
                 After a value, <code>&lt;</code> compares or opens type arguments, as in any
                 file: <code>n &lt;limit</code> and <code>{"List<Node>"}</code> are not markup. Write comparisons with
                 spaces around <code>&lt;</code>.</li>
-            <li>A markup expression has exactly one root element. A fragment <code>{"<>…</>"}</code> is refused for
-                now (<Diag code="FLET1910"/>): wrap the elements in one, or return a <code>{"List<Node>"}</code>.</li>
+            <li>A markup expression has exactly one root element. A fragment <code>{"<>…</>"}</code> is refused
+                (<Diag code="FLET1910"/>): wrap the elements in one, or return a <code>{"List<Node>"}</code>.</li>
             <li>The lexer turns markup into ordinary Froglet, calls to <code>std.ui</code> over <code>std.dom</code>,
-                so the parser and the backends never see it. Each <code>{"{expression}"}</code> keeps its own place in
+                so the parser never sees it. Each <code>{"{expression}"}</code> keeps its own place in
                 the source, and its diagnostics point there.</li>
         </ul>
         <Example id="reference/expressions/markup/comparison"/>
@@ -41,7 +41,7 @@ export fun App(): Node {
                 a component: a call of the function of that name, its attributes the named arguments (one without a
                 value is <code>true</code>) and its content the <code>children</code>. Below, the Badge tag
                 calls <code>Badge(label: "new", strong: true, children: …)</code>. <code>{"<Div/>"}</code> is therefore a component, not an element.
-                Components and functions passed as attributes are in fletx.</li>
+                A component can also take functions as attributes (<Xref page="web/components">Components</Xref>).</li>
         </ul>
         <Code text={"<svg viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>\n<Badge label=\"new\" strong>\n    <b>!</b>\n</Badge>"}/>
         <Example id="reference/expressions/markup/unknown-element"/>
@@ -71,7 +71,8 @@ export fun App(): Node {
             <li><code>{"style={…}"}</code> takes a <code>{"Map<String, String>"}</code> of CSS properties, set one
                 by one; their names are not checked yet. <code>{"value={…}"}</code> sets the control's value, not the
                 attribute.</li>
-            <li>A literal <code>javascript:</code>, <code>vbscript:</code> or <code>data:text/html</code> address is <Diag code="FLET1921"/>. What a program puts there when it runs is checked by the host.</li>
+            <li>A literal <code>javascript:</code>, <code>vbscript:</code> or <code>data:text/html</code> address is <Diag code="FLET1921"/>. What a program puts there when it runs is checked too, and refused
+                with <Diag code="FLET3305"/> (<Xref page="std/dom">std.dom</Xref>).</li>
         </ul>
         <Code text={"<section class=\"card\" aria-busy={busy} title={note} style={{\"width\": \"10em\"}}>\n<li hidden={t.done}>{t.text}</li>\n<input value={title} disabled={busy}/>"}/>
         <Example id="reference/expressions/markup/attribute-twice"/>
@@ -87,7 +88,6 @@ export fun App(): Node {
                 listener it is <Diag code="FLET1918"/>.</li>
             <li>An event takes a function. A string, or a lower-case <code>onclick</code>,
                 is <Diag code="FLET1919"/>. There are no modifiers: call <code>e.preventDefault()</code> in the listener.</li>
-            <li>Natively each element with a listener has its own; no delegation yet.</li>
         </ul>
         <Code text={"<button onClick={fun(e: Event) { e.preventDefault(); }} onEvent(\"my-event\", fun(e: Event) { })>Go</button>"}/>
         <Example id="reference/expressions/markup/event-string"/>
@@ -115,22 +115,20 @@ export fun App(): Node {
                 optional, and without it the key is the position. Over a state, a keyed <code>for</code> keeps each
                 item's nodes: new items are rendered, an item whose value changed (its <code>str</code>) is rendered
                 again, removed ones are removed, and only those out of order move
-                (Signals and stores).</li>
+                (<Xref page="web/state">State: what a screen remembers</Xref>).</li>
             <li>These are the only control forms inside markup. Outside it, any Froglet runs.</li>
         </ul>
         <Code text={"{if (count == 0) <p>Empty</p> else <p>Not empty</p>}\n{if (busy) <p>Busy</p>}\n<ul>{for (t in todos) key(t.id) <li hidden={t.done}>{t.text}</li>}</ul>"}/>
         <Note>
             The snippets on this page come from one component compiled with <code>frog build --target web</code>. A
             markup expression needs a page to run in, such as a browser, so only the programs that fail to
-            compile run here: <code>frog run</code> stops a component that builds nodes with <Diag code="FLET3301"/>.
+            compile run here: <code>frog run</code> stops a component that builds nodes with <Diag code="FLET3001"/>.
         </Note>
 
-        <h2>Tiers</h2>
+        <h2>What the page does with it</h2>
         <p>
-            Markup becomes calls to <code>std.ui</code> before the parser runs. Those calls build nodes
-            through <code>std.dom</code>, which exists in a page: the web build (<code>frog build --target web</code>)
-            and a native library (<code>frog build --lib</code>). The fixed part of each root element is a <code>{"<template>"}</code> cloned once per use, then only the holes are filled
-            (fletx).
+            The fixed part of each root element is a <code>{"<template>"}</code> cloned once per use, then only the holes
+            are filled. A page is made by <code>frog build --target web</code> (<Xref page="web/build">Building for the web</Xref>).
         </p>
     </Page>;
 }

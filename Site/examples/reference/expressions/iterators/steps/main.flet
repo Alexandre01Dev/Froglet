@@ -1,0 +1,9 @@
+const jumps = [50, 30, 80, 10, 90];
+print(jumps.take(2), jumps.skip(2));
+print(jumps.takeWhile(cm -> cm != 80));
+print(jumps.skipWhile(cm -> cm != 80));
+print(jumps.take(2).flatMap(cm -> [cm, cm + 1]).toList());
+
+const names = ["Kero", "Lily"];
+print(names.enumerate().map((place, name) -> "${place} ${name}").toList());
+print(names.zip(jumps).map((name, cm) -> "${name} ${cm}").toList());

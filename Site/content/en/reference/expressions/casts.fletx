@@ -62,7 +62,7 @@ export fun App(): Node {
 
         <h2>Numbers</h2>
         <p>
-            An Int is also a Float when the program runs: <code>3 is Float</code> is true, and <code>three as Float</code> leaves the Int as it is on every tier. <code>2.5 is Int</code> is false.
+            An Int is also a Float when the program runs: <code>3 is Float</code> is true, and <code>three as Float</code> leaves the Int as it is. <code>2.5 is Int</code> is false.
         </p>
         <Example id="reference/expressions/casts/numbers"/>
 
@@ -119,16 +119,10 @@ export fun App(): Node {
         <Example id="reference/expressions/casts/narrowing-field"/>
         <Example id="reference/expressions/casts/narrowing-bind"/>
         <Note>
-            A top-level variable is narrowed inside a function, which the specification forbids, and is not narrowed
-            on the right of <code>&amp;&amp;</code> at the top level of a file
-            (<Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>).
-            Put such code in a function.
+            A top-level variable is narrowed only by <code>x != null</code> alone, in the branch or the loop body that
+            it opens. It is not narrowed by <code>is</code>, nor on the right of <code>&amp;&amp;</code>, nor in
+            an <code>else</code>, nor after a branch that leaves. Bind a name with <code>is T name</code>, or copy the
+            variable into a local one.
         </Note>
-
-        <h2>Tiers</h2>
-        <p>
-            <code>as</code> compiles to a guard that fails with <Diag code="FLET2012"/>, then the ordinary type check; <code>as?</code> and <code>is</code> to a type test. The VM, typed IL and native C give the same results
-            and codes; the native message names only the target type. The web build compiles casts, <code>is</code> and type patterns.
-        </p>
     </Page>;
 }

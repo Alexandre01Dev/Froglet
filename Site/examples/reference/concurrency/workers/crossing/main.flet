@@ -6,7 +6,7 @@ class Tally {
 fun work(job: Job, scale: Float, samples: List<Int>, tally: Tally): List<Int> {
     for (s in samples) { tally.bump() }
     samples.add(job.weight)
-    return samples                   // handed back without a copy
+    return samples                   // handed back: no move needed
 }
 fun main() {
     List<Int> samples = [1, 2, 3]

@@ -14,8 +14,8 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Signature</th><th>Returns</th><th>Fails with FLET3005</th></tr></thead>
             <tbody>
-                <tr><td><code>{"run(program: String, arguments: List<String> = []): Int"}</code></td><td>the program's exit code, once it has ended</td><td>when it cannot start or passes a bound</td></tr>
-                <tr><td><code>{"output(program: String, arguments: List<String> = []): String"}</code></td><td>what it wrote on its standard output</td><td>also when its exit code is not 0</td></tr>
+                <tr><td><code>{"run(program: String, arguments: List<String> = []): Int"}</code></td><td>the program's exit code, once it has ended</td><td>on Windows, when it cannot start</td></tr>
+                <tr><td><code>{"output(program: String, arguments: List<String> = []): String"}</code></td><td>what it wrote on its standard output</td><td>when it cannot start, when its exit code is not 0, past 64 MiB</td></tr>
             </tbody>
         </table>
         <p>
@@ -32,22 +32,25 @@ export fun App(): Node {
         </p>
         <Example id="std/process/output"/>
 
-        <h2>Bounds and failures</h2>
+        <h2>Failures</h2>
         <p>
-            A program may run 30 seconds and write 1 MiB on its standard output, and 1 MiB on its standard error.
-            Past either bound it is stopped with every process it started, and the call fails
-            with <code>FLET3005</code>. The same code reports a program that cannot be started, and,
-            for <code>output</code>, an exit code other than 0 (the message quotes its standard error). A host changes the
-            bounds and the starting folder through <code>FletProcessOptions</code> (<code>Timeout</code>, <code>MaxOutputBytes</code>, <code>WorkingDirectory</code>); without a folder, programs start in the
-            host's current folder.
+            On macOS and Linux, <code>run</code> answers 127 for a program that does not exist, as a shell does, and 128 plus
+            the signal's number for one stopped by a signal. On Windows a program that cannot start is <code>FLET3005</code>.
+        </p>
+        <p>
+            <code>output</code> fails with <code>FLET3005</code> for any exit code other than 0. What the program wrote on
+            its standard error is lost: to see it, use <code>run</code>, which leaves both in the terminal.
         </p>
         <Example id="std/process/failures"/>
+        <p>
+            Neither function has a time limit: the call waits until the program ends. It starts in the current folder.
+        </p>
 
         <h2>The process capability</h2>
         <p>
             The module stands for the capability <code>process</code>. An application requests it with a line of its
             manifest; <code>include std.process</code> without that line is <code>FLET4202</code>, which says what to
-            write. A package whose code reaches the module declares the capability in its <code>capabilities</code> line, and the application grants it in <code>frog.lock</code> (<code>FLET1736</code> otherwise).
+            write. A file that belongs to no project needs no line. A package whose code reaches the module declares the capability in its <code>capabilities</code> line, and the application grants it in <code>frog.lock</code> (<code>FLET1736</code> otherwise).
             See <Xref page="security/capabilities">capabilities</Xref>.
         </p>
         <Code text={"project tools {\n    include std\n    capability process \"Runs git to read the repository's state.\"\n}"}/>
@@ -55,11 +58,8 @@ export fun App(): Node {
 
         <h2>Where it runs</h2>
         <p>
-            On Windows, macOS, Linux and Android. iOS and the web start no other program, and the module is not
-            there. It runs on the virtual machine and typed IL; the native C backend has no implementation of it
-            (<code>frog build --lib</code> refuses a call with <code>FLETC1502</code>). A host offers the module by
-            registering it: <code>std</code> does not bring it, and <code>frog</code> registers it. To choose the
-            command per system, use <code>when platform</code> (<Xref page="platforms/when-platform">when platform</Xref>):
+            In a native program, on Windows, macOS and Linux. A page starts no other program, and the web build refuses
+            the module with <code>FLET1725</code>. To choose the command per system, use <code>when platform</code> (<Xref page="platforms/when-platform">when platform</Xref>):
         </p>
         <Code text={"include std.process as process;\n\nvar system = when platform {\n    windows => process.output(\"cmd\", [\"/c\", \"ver\"])\n    macos, linux => process.output(\"uname\", [\"-s\"])\n}\nprint(system.trim())"}/>
     </Page>;

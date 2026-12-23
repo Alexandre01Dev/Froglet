@@ -1,1 +1,1 @@
-{ "id": "notes/working-with-files/save", "run": false, "reason": "std.json stops a native program today (FLET3001); the output shown is a run of the frog written in C#, the first one" }
+{ "id": "notes/working-with-files/save", "run": false, "reason": "it writes a file, which a page cannot do; the output shown is a run of frog run, the first one" }

@@ -6,41 +6,40 @@ export fun App(): Node {
     return <Page>
         <p>
             The Reference describes the Froglet language as the compiler accepts it: every form, the rules that make a
-            program correct, the diagnostic each broken rule reports, and the limits of each tier. It is precise and
-            terse, and it assumes you can read code; to learn the language, start with
-            the <Xref page="book/index">Book</Xref>.
+            program correct, and the diagnostic each broken rule reports. It is precise and terse, and it assumes you
+            can read code; to learn the language, start with the <Xref page="book/index">Book</Xref>.
         </p>
         <p>
             Beside the language, the Reference holds the standard library (<Xref page="std/index">std</Xref>), the
-            toolchain (<Xref page="tools/index">frog, frogpkg, project.pad and the editors</Xref>), calling C and .NET
-            (<Xref page="ffi/index">FFI</Xref>), and the <Xref page="glossary">Glossary</Xref>.
+            toolchain (<Xref page="tools/index">frog, frogpkg, project.pad and the editors</Xref>), calling C and other
+            languages (<Xref page="ffi/index">FFI</Xref>), and the <Xref page="glossary">Glossary</Xref>.
         </p>
         <p>
             Each page gives the grammar of its forms in the notation of <Xref page="reference/notation">Notation</Xref>,
             then the rules, with a short program for each form and a wrong program for each rule that can be broken.
-            The programs run when the site is built, so their output is the compiler's. Where the specification and the
+            Under a program is what frog prints for it. Where the specification and the
             compiler disagree, the page says what the compiler does, and the difference is listed
             in <Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>.
         </p>
         <p>
-            The core of the language is complete on the VM and IL: Bool, integer, float, String, null and dynamic
-            values; name-first and type-first declarations with <code>var</code> and <code>const</code>; assignment and
+            The core of the language is the same in a native program and in a web page: Bool, integer, float, String,
+            null and dynamic values; name-first and type-first declarations with <code>var</code> and <code>const</code>; assignment and
             compound assignment; arithmetic, comparison, equality, logical, coalescing, indexing, slicing and member
             expressions; <code>if</code>, <code>while</code> and <code>for</code>, and <code>if</code> as a value;
             functions with typed, optional, named and <code>ref</code> parameters, forward calls and recursion; string
             interpolation and unit literals. The sections below give each its rules.
         </p>
         <Note>
-            A tier is one way to run a program: the VM (<code>frog run</code>), IL (<code>frog run --il</code>, compiled to
-            .NET), native C (<code>frog run --native</code>, <code>frog build --lib</code>), the web build
-            (<code>frog build --target web</code>, JavaScript), and WebAssembly, the native C output compiled to wasm32. Each page ends with what differs per tier;
-            all of it is gathered in <Xref page="reference/tiers">Behaviour per tier</Xref>.
+            A tier is one way to run a program: as a native program (<code>frog run</code>, <code>frog build</code>), a
+            library (<code>frog build --lib</code>), a web page (<code>frog build --target web</code>) or bytecode
+            (<code>frog build --bytecode</code>). What differs from one to another is gathered in <Xref page="reference/tiers">Behaviour per tier</Xref>.
         </Note>
 
         <h2>Notation and grammar</h2>
         <ul>
                 <li><Xref page="reference/notation">Notation</Xref></li>
                 <li><Xref page="reference/grammar">Grammar</Xref></li>
+                <li><Xref page="reference/library-syntax">Turning syntax on and off</Xref></li>
         </ul>
 
         <h2>Lexical structure</h2>
@@ -76,6 +75,7 @@ export fun App(): Node {
                 <li><Xref page="reference/expressions/lambdas">Lambdas and closures</Xref></li>
                 <li><Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref></li>
                 <li><Xref page="reference/expressions/collections">Collection literals and indexing</Xref></li>
+                <li><Xref page="reference/expressions/iterators">Iterator chains</Xref></li>
                 <li><Xref page="reference/expressions/with">with expressions</Xref></li>
                 <li><Xref page="reference/expressions/casts">Casts and is</Xref></li>
                 <li><Xref page="reference/expressions/await">await</Xref></li>
@@ -124,6 +124,7 @@ export fun App(): Node {
                 <li><Xref page="reference/memory/model">The memory model</Xref></li>
                 <li><Xref page="reference/memory/reference-counting">Reference counting and cycles</Xref></li>
                 <li><Xref page="reference/memory/value-semantics">Value and reference semantics</Xref></li>
+                <li><Xref page="reference/memory/copies">Copies and read-only views</Xref></li>
                 <li><Xref page="reference/memory/safety">Reference safety</Xref></li>
         </ul>
 
@@ -131,6 +132,7 @@ export fun App(): Node {
         <ul>
                 <li><Xref page="reference/concurrency/async">async functions and futures</Xref></li>
                 <li><Xref page="reference/concurrency/workers">Workers</Xref></li>
+                <li><Xref page="reference/concurrency/pools">pool: parallel loops</Xref></li>
                 <li><Xref page="reference/concurrency/actors">Actors and messages</Xref></li>
                 <li><Xref page="reference/concurrency/sync">Synchronisation</Xref></li>
         </ul>
@@ -139,19 +141,18 @@ export fun App(): Node {
         <ul>
                 <li><Xref page="reference/runtime/startup">Program startup and the entry point</Xref></li>
                 <li><Xref page="reference/runtime/errors">Runtime errors and panics</Xref></li>
-                <li><Xref page="reference/runtime/budgets">Instruction and memory budgets</Xref></li>
-                <li><Xref page="reference/runtime/realtime">Real-time rules</Xref></li>
+                <li><Xref page="reference/runtime/budgets">Time and memory limits</Xref></li>
         </ul>
 
-        <h2>Platforms and the GPU</h2>
+        <h2>Platforms</h2>
         <ul>
                 <li><Xref page="reference/platforms">Platform conditions: expect, actual, when platform</Xref></li>
-                <li><Xref page="reference/gpu">@gpu functions</Xref></li>
         </ul>
 
-        <h2>Tiers and the specification</h2>
+        <h2>Tiers, editions and the specification</h2>
         <ul>
                 <li><Xref page="reference/tiers">Behaviour per tier</Xref></li>
+                <li><Xref page="reference/editions">Editions</Xref></li>
                 <li><Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref></li>
         </ul>
 
@@ -166,21 +167,23 @@ export fun App(): Node {
                 <li><Xref page="reference/diagnostics/lexical">FLET10xx-11xx: characters, strings and syntax</Xref></li>
                 <li><Xref page="reference/diagnostics/names-types">FLET12xx: names and types</Xref></li>
                 <li><Xref page="reference/diagnostics/modules">FLET13xx: modules, imports and exports</Xref></li>
+                <li><Xref page="reference/diagnostics/shaders">FLET1380-1389: DEW shaders</Xref></li>
                 <li><Xref page="reference/diagnostics/declarations">FLET14xx: functions, classes and members</Xref></li>
                 <li><Xref page="reference/diagnostics/project">FLET15xx: the project manifest</Xref></li>
-                <li><Xref page="reference/diagnostics/control">FLET16xx: language features</Xref></li>
+                <li><Xref page="reference/diagnostics/control">FLET16xx, 135x and 137x: language features, copies, chains and contracts</Xref></li>
                 <li><Xref page="reference/diagnostics/classes">FLET17xx: packages and language extensions</Xref></li>
                 <li><Xref page="reference/diagnostics/generics">FLET18xx: extern functions and strict mode</Xref></li>
-                <li><Xref page="reference/diagnostics/markup">FLET19xx: project analysis, GPU kernels, workers and markup</Xref></li>
-                <li><Xref page="reference/diagnostics/runtime">FLET20xx-33xx: calls, objects, collections, analyzers and the standard library</Xref></li>
+                <li><Xref page="reference/diagnostics/markup">FLET19xx: project analysis, workers and markup</Xref></li>
+                <li><Xref page="reference/diagnostics/runtime">FLET20xx-33xx: calls, objects, collections and the standard library</Xref></li>
                 <li><Xref page="reference/diagnostics/platforms">FLET40xx-42xx: program errors, platforms and capabilities</Xref></li>
-                <li><Xref page="reference/diagnostics/packages">FLET50xx and FLET90xx: budgets, real time and VM consistency</Xref></li>
-                <li><Xref page="reference/diagnostics/mods">FLET60xx: mods</Xref></li>
-                <li><Xref page="reference/diagnostics/native">FLETC: native C</Xref></li>
-                <li><Xref page="reference/diagnostics/il">FLETIL: IL tier</Xref></li>
-                <li><Xref page="reference/diagnostics/web">FLETJS: web build</Xref></li>
+                <li><Xref page="reference/diagnostics/packages">FLET50xx and FLET90xx: memory, time and faults of Froglet</Xref></li>
+                <li><Xref page="reference/diagnostics/native">FLETC: native programs and libraries for C</Xref></li>
+                <li><Xref page="reference/diagnostics/web">FLETJS: web pages</Xref></li>
+                <li><Xref page="reference/diagnostics/engines">FLETVM, FLETJ, FLETJVM, FLETLLVM: the other machines</Xref></li>
+                <li><Xref page="reference/diagnostics/moss">LF: MOSS style sheets</Xref></li>
+                <li><Xref page="reference/diagnostics/flint">FLINT: rules a project turns on</Xref></li>
                 <li><Xref page="reference/diagnostics/workbench">FLW: language workbench</Xref></li>
-                <li><Xref page="reference/diagnostics/docs">FD and FROGGEN: docs and generators</Xref></li>
+                <li><Xref page="reference/diagnostics/docs">FD: the documentation of a package</Xref></li>
         </ul>
     </Page>;
 }

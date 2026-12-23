@@ -1,0 +1,5 @@
+include "chest.prizes" as chest;
+
+const dice = 6;
+
+print("You rolled ${dice}: ${chest.open(dice)}.");

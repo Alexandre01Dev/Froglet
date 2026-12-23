@@ -1,0 +1,10 @@
+{
+    "schemaVersion": 1,
+    "id": "pond.rules",
+    "version": "0.1.0",
+    "features": [{
+        "name": "pond.rules",
+        "validationRules": ["no-any"],
+        "forbiddenSyntax": ["class", "fat-arrow-lambda"]
+    }]
+}

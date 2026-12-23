@@ -3,5 +3,6 @@ error FLET1216: Argument for parameter 'f' expects 'fun(Int): Int', but received
   |
 2 | print(apply(fun(x: Float): Int => 1, 2))
   |             ^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1216 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

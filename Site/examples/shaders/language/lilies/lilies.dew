@@ -1,0 +1,30 @@
+const PADS = 3
+const LEAF = #6fae3f
+
+struct Pad {
+    at: Vec2
+    wide: Float
+}
+
+/// 1 on the pad, 0 beside it. The notch of the pad turns with `angle`.
+fun covered(pad: Pad, p: Vec2, angle: Float): Float {
+    const way = p - pad.at
+    const notch = abs(mod(atan(way.y, way.x) + angle, 2.0 * PI) - PI)
+    if notch < 0.25 { return 0.0 }
+    return 1.0 - smoothstep(pad.wide - 0.01, pad.wide, length(way))
+}
+
+export shader Lilies(time: Float) {
+    pixel {
+        const pads: Pad[PADS] = [
+            Pad(vec2(0.5, 0.5), 0.3),
+            Pad(vec2(1.2, 0.35), 0.2),
+            Pad(vec2(1.8, 0.6), 0.28)
+        ]
+        const p = uv * vec2(size.x / size.y, 1.0)
+        color = #0f5c63
+        for i in 0..PADS {
+            color = mix(color, LEAF, covered(pads[i], p, time * 0.4 + i))
+        }
+    }
+}

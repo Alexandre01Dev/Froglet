@@ -1,0 +1,8 @@
+error FLET4204: 'capability camera' needs the reason macos, ios shows when it asks the user: capability camera "<why your app uses the cameras>". An app that asks without one is terminated.
+  --> project.pad:4:16
+  |
+4 |     capability camera
+  |                ^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

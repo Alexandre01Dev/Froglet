@@ -15,5 +15,6 @@ error FLET1297: Named argument 'value' cannot be used here: only calls to Frogle
   |
 3 | xs.add(value: 2)                      // a collection method cannot bind names
   |        ^^^^^^^^
-error: Compilation failed: 3 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief

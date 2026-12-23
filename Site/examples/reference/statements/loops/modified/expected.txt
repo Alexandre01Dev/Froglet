@@ -1,6 +1,1 @@
-error FLET2504: A collection cannot be modified while it is being iterated.
-  --> main.flet:2:11
-  |
-2 | for (x in items) {
-  |           ^^^^^
-error: Runtime error
+FLET2504: A collection cannot be modified while it is being iterated.

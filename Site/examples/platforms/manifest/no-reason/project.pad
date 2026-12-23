@@ -1,0 +1,5 @@
+project frogcam {
+    include std
+    platforms desktop, mobile, web
+    capability camera
+}

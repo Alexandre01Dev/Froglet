@@ -1,0 +1,101 @@
+// covers: workbench.modular.languages workbench.modular.deny-words workbench.modular.rename workbench.modular.replace workbench.modular.disable workbench.modular.profile
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["workbench/index"]}>
+        <p>
+            A few lines in <code>project.pad</code> change how a project writes Froglet: the spelling of a word, the
+            module that answers to a name, the words that are forbidden. The program below is written with French words:
+        </p>
+        <Example id="workbench/modular/french"/>
+        <p>
+            Each line of <code>rename</code> gives a new spelling to a word of Froglet. The old one still works: write
+            one <code>else</code> among the <code>sinon</code>, and the program runs. Texts between quotes, comments and
+            the names after a dot are left alone. Only the words of the language can be
+            renamed. <code>afficher = print</code> is refused (<Diag code="FLET1763"/>), because <code>print</code> is a
+            function. For that, write a function called <code>afficher</code>.
+        </p>
+
+        <h2>Put another module in its place</h2>
+        <p>
+            A program that asks for the time is hard to test: the answer changes.
+            Here <code>main.flet</code> imports <code>clock</code>, and the project answers with <code>testclock</code>:
+        </p>
+        <Example id="workbench/modular/clock"/>
+        <p>
+            Delete the line <code>replace</code> and the program prints 86400, the time of the real
+            clock. <code>main.flet</code> is the same in both cases.
+        </p>
+        <p>
+            The replacement must offer the same functions, with the same parameters, down to their names and default values,
+            and the same results. Otherwise the program is refused with <Diag code="FLET1764"/>, which names the function that
+            is missing or different.
+        </p>
+        <table>
+            <thead><tr><th>Where</th><th>What to write</th></tr></thead>
+            <tbody>
+                <tr><td>in the whole project</td><td><code>{"replace { clock = testclock }"}</code> in <code>project.pad</code></td></tr>
+                <tr><td>in one file</td><td><code>use clock testclock</code> at the top</td></tr>
+                <tr><td>for one name</td><td><code>{"import clock.{now} from testclock;"}</code></td></tr>
+                <tr><td>in one block</td><td><code>{"with clock(testclock) { … }"}</code></td></tr>
+            </tbody>
+        </table>
+        <p>The last one, on its own:</p>
+        <Example id="workbench/modular/blocks"/>
+        <p>
+            Only the calls written <code>clock.now()</code> inside the block change.
+        </p>
+
+        <h2>Forbid a word</h2>
+        <p>
+            <code>disable</code> at the top of a file turns a word off in this file. Here is a file that has
+            no <code>while</code>:
+        </p>
+        <Example id="workbench/modular/no-while"/>
+        <p>
+            To repair it, write the loop another way: <code>{"for (left in [3, 2, 1]) { print(left); }"}</code>. Or
+            delete the first line, if the word was not the problem.
+        </p>
+        <ul>
+            <li><code>{"with disable(while) { … }"}</code> forbids it in one block.</li>
+            <li><code>syntax.deny = [while]</code> in <code>project.pad</code> forbids it in the whole project, whatever
+                spelling <code>rename</code> gave it. More in <Xref page="reference/library-syntax">the words of a
+                library</Xref>.</li>
+            <li>What the project forbids, a file cannot allow again. The same goes for a file and its blocks.</li>
+            <li>Only your files are concerned. The libraries you use may write <code>while</code>.</li>
+        </ul>
+
+        <h2>Forbid memory</h2>
+        <p>
+            Code that runs for every pixel, or every sound sample, must not ask for memory.
+            With <code>profile = shader</code>, frog checks it:
+        </p>
+        <Example id="workbench/modular/light"/>
+        <p>
+            <code>brightness</code> is accepted. <code>label</code> makes a list, and a list needs memory. Return
+            one <code>Float</code> from it, or move it to another project.
+        </p>
+        <p>
+            A <code>String</code> is refused too. So is a function that ends up calling
+            itself (<Diag code="FLET1766"/>). To forbid only one of the two,
+            write <code>syntax.deny = [allocation]</code> or <code>syntax.deny = [recursion]</code>.
+        </p>
+        <p>
+            frog must be able to follow every call. It cannot look inside <code>print</code>, nor inside the functions
+            of <Xref page="std/math">std.math</Xref>, so it refuses them with the words <code>cannot prove</code>. The
+            profile only checks. To make code for a graphics card, see <Xref page="shaders/index">shaders</Xref>.
+        </p>
+
+        <h2>A kind of file of your own</h2>
+        <p>
+            <code>languages</code> gives a grammar to the files that end a certain way:
+        </p>
+        <Code text={"project chest {\n    include std\n    languages { prizes = \"prizes.fgram\" }\n}"}/>
+        <p>
+            On the left, the ending without its dot. On the right, a file of the project.
+            Then <code>{"include \"chest.prizes\" as chest;"}</code> works as for a <code>.flet</code> file.
+            The <Xref page="workbench/tutorial">tutorial</Xref> writes such a grammar.
+        </p>
+    </Page>;
+}

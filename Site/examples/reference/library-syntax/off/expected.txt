@@ -1,0 +1,7 @@
+error FLET1709: Syntax 'requires' is provided by the library 'std.contracts' and is not enabled here (it is optional). Enable it with 'syntax = [contracts]' in project.pad (the whole project), or 'import std.contracts.* with syntax' (this file).
+  --> main.flet:1:35
+  |
+1 | fun jump(from: Int, by: Int): Int requires by > 0 {
+  |                                   ^^^^^^^^
+
+error: Compilation failed: 1 error(s)

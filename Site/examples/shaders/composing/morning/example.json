@@ -1,0 +1,5 @@
+{
+    "id": "shaders/composing/morning",
+    "run": false,
+    "reason": "a page: it draws with the browser's WebGL2"
+}

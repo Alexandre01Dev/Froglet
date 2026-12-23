@@ -2,16 +2,14 @@
 // covers: toolchain-cli.version toolchain-cli.output-modes toolchain-cli.interactive-questions toolchain-cli.showcase
 // covers: toolchain-cli.frogletcli-alias tools.frogletcli
 include std.dom;
-import site.{Page, Code, Note, Warning, Term, Xref};
+import site.{Page, Code, Note, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/01-hello"]}>
         <p>
             <code>frog</code> is Froglet's one command-line tool. The same program creates projects, runs and checks
-            code, builds libraries and web pages, manages packages, talks to registries, serves the compiler to
-            editors and AI agents, and installs what goes around it. There is no second tool to
-            learn: like <code>cargo</code> or <code>go</code>, it is named after its ecosystem, whose mascot, engine and
-            language are frogs.
+            code, builds programs, libraries and web pages, reads your packages, and serves the compiler to
+            editors and AI agents. There is no second tool to learn.
         </p>
 
         <h2>Synopsis</h2>
@@ -26,55 +24,43 @@ export fun App(): Node {
             <thead><tr><th>Command</th><th>What it does</th><th>Page</th></tr></thead>
             <tbody>
                 <tr><td><code>new</code>, <code>init</code></td><td>create a project, or make one of a folder</td><td><Xref page="tools/frog/new">frog new</Xref></td></tr>
-                <tr><td><code>migrate</code></td><td>rewrite an old manifest as a project block</td><td><Xref page="tools/frog/migrate">frog migrate</Xref></td></tr>
-                <tr><td><code>run</code></td><td>run a file or the project, on the VM, IL or native tier</td><td><Xref page="tools/frog/run">frog run</Xref></td></tr>
-                <tr><td><code>build</code></td><td>a C library, a web build, or a platform's files</td><td><Xref page="tools/frog/build">frog build</Xref></td></tr>
+                <tr><td><code>config</code></td><td>read and change the settings of <code>project.pad</code></td><td><Xref page="tools/frog/config">frog config</Xref></td></tr>
+                <tr><td><code>migrate</code></td><td>move a project to another edition of the language</td><td><Xref page="tools/frog/migrate">frog migrate</Xref></td></tr>
+                <tr><td><code>run</code></td><td>compile and run a file or the project</td><td><Xref page="tools/frog/run">frog run</Xref></td></tr>
+                <tr><td><code>build</code></td><td>a program, a C library, a web page or a bytecode file</td><td><Xref page="tools/frog/build">frog build</Xref></td></tr>
                 <tr><td><code>check</code></td><td>compile without running, show every problem</td><td><Xref page="tools/frog/check">frog check</Xref></td></tr>
+                <tr><td><code>fix</code></td><td>make the repairs that are certain</td><td><Xref page="tools/frog/fix">frog fix</Xref></td></tr>
                 <tr><td><code>test</code></td><td>run the <code>*_test.flet</code> files</td><td><Xref page="tools/frog/test">frog test</Xref></td></tr>
-                <tr><td><code>fmt</code> (<code>format</code>)</td><td>reserved: Froglet has no formatter yet</td><td><Xref page="tools/frog/fmt">frog fmt</Xref></td></tr>
                 <tr><td><code>explain</code></td><td>what a diagnostic code means, with an example</td><td><Xref page="tools/frog/explain">frog explain</Xref></td></tr>
-                <tr><td><code>lower</code></td><td>the Froglet a workbench language's file becomes</td><td><Xref page="tools/frog/lower">frog lower</Xref></td></tr>
+                <tr><td><code>brief</code>, <code>example</code>, <code>doc</code></td><td>the rules in one page, an example, the members of a type</td><td><Xref page="tools/frog/lookup">looking things up</Xref></td></tr>
+                <tr><td><code>audit</code></td><td>what a project trusts without checking</td><td><Xref page="tools/frog/audit">frog audit</Xref></td></tr>
+                <tr><td><code>dew</code></td><td>the GLSL that a DEW shader becomes</td><td><Xref page="tools/frog/dew">frog dew</Xref></td></tr>
+                <tr><td><code>lower</code></td><td>the Froglet that a file of another language becomes</td><td><Xref page="tools/frog/lower">frog lower</Xref></td></tr>
+                <tr><td><code>lsp</code></td><td>the language server, for editors</td><td><Xref page="tools/editors/lsp">the language server</Xref></td></tr>
                 <tr><td><code>debug</code></td><td>the debug adapter an editor starts</td><td><Xref page="tools/frog/debug">frog debug</Xref></td></tr>
-                <tr><td><code>trace</code>, <code>diagnose</code></td><td>black box reports, and a run under the Tracy profiler</td><td><Xref page="tools/frog/trace">frog trace</Xref></td></tr>
-                <tr><td><code>add</code>, <code>remove</code> (<code>rm</code>), <code>install</code> (<code>i</code>), <code>update</code> (<code>up</code>), <code>list</code> (<code>ls</code>), <code>search</code></td><td>dependencies</td><td><Xref page="tools/frog/packages">package commands</Xref></td></tr>
-                <tr><td><code>publish</code>, <code>yank</code>, <code>key</code>, <code>doc</code></td><td>publishing a library</td><td><Xref page="tools/frog/publish">frog publish</Xref></td></tr>
-                <tr><td><code>registry</code></td><td>host a registry, manage its tokens</td><td><Xref page="tools/frog/registry">frog registry</Xref></td></tr>
-                <tr><td><code>mcp</code>, <code>ai skills</code></td><td>the compiler's tools for AI agents</td><td><Xref page="tools/frog/mcp">frog mcp</Xref></td></tr>
-                <tr><td><code>doctor</code>, <code>setup</code>, <code>update --self</code></td><td>what is installed around frog</td><td><Xref page="tools/frog/setup">frog setup</Xref></td></tr>
+                <tr><td><code>trace</code></td><td>the newest black box report</td><td><Xref page="tools/frog/trace">frog trace</Xref></td></tr>
+                <tr><td><code>install</code> (<code>i</code>), <code>list</code> (<code>ls</code>)</td><td>dependencies</td><td><Xref page="tools/frog/packages">package commands</Xref></td></tr>
+                <tr><td><code>bundled</code></td><td>the packages that come with Froglet</td><td><Xref page="tools/packages/bundled">bundled packages</Xref></td></tr>
+                <tr><td><code>mcp</code>, <code>ai</code></td><td>the compiler's tools for AI agents</td><td><Xref page="tools/frog/mcp">frog mcp</Xref></td></tr>
+                <tr><td><code>doctor</code></td><td>check the C compiler and the runtime</td><td><Xref page="tools/frog/setup">frog doctor</Xref></td></tr>
                 <tr><td><code>help</code></td><td>the help of frog or of one command</td><td>below</td></tr>
             </tbody>
         </table>
         <p>
-            The words in parentheses are aliases: <code>frog rm json</code> is <code>frog remove json</code>. A
-            misspelt command is a usage error, with the closest command when one is two letters away or less:
+            Two more are for tools. <code>frog facts</code> counts what a compiled file declares, and <code>frog examples
+            check [path…]</code> runs the runnable examples of folders and Markdown pages, and fails when one prints
+            something else.
+        </p>
+        <Note>
+            <code>publish</code>, <code>yank</code>, <code>key</code>, <code>login</code>, <code>logout</code>, <code>registry</code>, <code>setup</code>, <code>tool</code>, <code>x</code>, <code>bind</code>, <code>extension</code> and <code>fmt</code> are
+            not in <code>frog</code> yet. Neither are <code>add</code>, <code>remove</code>, <code>update</code> and <code>search</code> for a package
+            written in Froglet: they serve <Xref page="ffi/foreign-files#packages-of-other-languages">packages of other languages</Xref>.
+        </Note>
+        <p>
+            The words in parentheses are aliases: <code>frog ls</code> is <code>frog list</code>. A
+            misspelt command is a usage error, with the closest command when there is one:
         </p>
         <Code text={"frog hepl\nerror: Invalid command\n  unknown command 'hepl'. Did you mean 'frog help'?\n  → Help: frog help"}/>
-        <p>
-            One command is hidden from the help: <code>frog showcase</code> draws the tool's pictures (the banner,
-            the happy and the sad frog, the progress animation) so that their look can be checked by
-            eye; <code>--showcase-frames</code> prints the frames one after the other instead of animating them. It
-            is for the people who work on <code>frog</code> itself.
-        </p>
-        <p>
-            The frog written in C# has these too. The one written in Froglet knows none of them,
-            except <code>facts</code>, which prints eight counts of the compiled module there:
-        </p>
-        <ul>
-            <li><code>frog bind</code> turns C and C++ headers into a package
-                skeleton (<Xref page="tools/frog/bind">frog bind</Xref>).</li>
-            <li><code>frog tool</code> and <code>frog x</code> install and run the commands that packages
-                provide (<Xref page="tools/frog/tool">frog tool</Xref>).</li>
-            <li><code>frog config</code>, or <code>frog project</code>, reads and changes a project's
-                settings (<Xref page="tools/frog/new">frog new</Xref>).</li>
-            <li><code>frog examples check [path…] [--tiers vm,il,native] [--json] [--output report.json]</code> runs
-                runnable examples as a documentation page runs them, and fails when one prints something else.</li>
-            <li><code>frog facts [file.flet…] [--json] [--no-packages] [--syntax-only]</code> lists what a project's files
-                declare, include and use, as the compiler resolves it, for tools that draw how a project is linked.</li>
-            <li><code>frog login [url]</code> and <code>frog logout [url]</code> store and remove your token for one
-                registry (<Xref page="tools/frog/registry">frog registry</Xref>).</li>
-            <li><code>frog bundled list [--json]</code> lists the packages that ship with Froglet
-                (<code>std.*</code>, <code>froglet.*</code>); <code>frog add std.x</code> explains one instead of adding it.</li>
-        </ul>
 
         <h2>Options and arguments</h2>
         <p>
@@ -83,19 +69,14 @@ export fun App(): Node {
             same. A flag takes no value; <code>--plain=yes</code> is an error.
         </p>
         <ul>
-            <li>Options that take a value: <code>--registry</code>, <code>--token</code>, <code>--root</code>, <code>--port</code>, <code>--host</code>, <code>--max-instructions</code>, <code>--entry</code>, <code>--server-command</code>, <code>--template</code>, <code>--output</code>, <code>--name</code>, <code>--cc</code>, <code>--cxx</code>, <code>--cargo</code>, <code>--target</code>, <code>--extension</code>, <code>--stack-depth</code>, <code>--seconds</code>, <code>--malloc</code>, <code>--key</code>, <code>--label</code>, <code>--from</code>, <code>--only</code>.</li>
-            <li>Options that may be repeated, kept in the order given: <code>--invoke</code>, <code>--arg</code>, <code>--allow-capability</code>.</li>
-            <li>Flags: <code>--plain</code>, <code>--no-color</code>, <code>--help</code>, <code>--version</code>, <code>--frozen</code>, <code>--dry-run</code>, <code>--lib</code>, <code>--vm</code>, <code>--il</code>, <code>--native</code>, <code>--tracy</code>, <code>--tracy-wait</code>, <code>--force</code>, <code>--json</code>, <code>--all</code>, <code>--allow-new</code>, <code>--allow-native</code>, <code>--static</code>, <code>--shared</code>, <code>--from-source</code>, <code>--prebuilt</code>, <code>--allow-network-build</code>, <code>--list</code>, <code>--no-sign</code>, <code>--undo</code>, <code>--allow-signer-change</code>, <code>--print-native-files</code>, <code>--yes</code>, <code>--self</code>, <code>--recursive</code>, <code>--check</code>, <code>--map</code>.</li>
-            <li>Short forms: <code>-h</code> is <code>--help</code>, <code>-y</code> is <code>--yes</code>, <code>-v</code> and <code>-V</code> are <code>--version</code>, <code>-o folder</code> is <code>--output folder</code>.</li>
-            <li><code>--</code> ends the options: every word after it is passed through
-                untouched (<code>frog diagnose</code> hands them to the program it runs).</li>
-            <li>A word that starts with <code>-</code> and a digit is an argument, not an option, and <code>--arg</code> takes
-                the next word whatever it is: <code>frog run game.flet --invoke tick --arg -1</code>.</li>
+            <li>Short forms: <code>-h</code> is <code>--help</code>, <code>-y</code> is <code>--yes</code>, <code>-q</code> is <code>--quiet</code>, <code>-v</code> and <code>-V</code> are <code>--version</code>, <code>-o folder</code> is <code>--output folder</code>.</li>
+            <li><code>--</code> ends the options: every word after it goes to the program
+                untouched (<code>frog run game.flet -- --level 3</code>).</li>
+            <li>A word that starts with <code>-</code> and a digit is an argument, not an option.</li>
         </ul>
         <p>
-            Each command reads only the options its own page lists. An option another command takes is accepted
-            and has no effect: <code>frog run game.flet --target android</code> runs the program for the machine
-            frog runs on.
+            Each command reads only the options its own page lists. An option another command takes may be accepted
+            and have no effect.
         </p>
         <p>
             A wrong command line is a usage error: <code>frog</code> says what is wrong on standard error and ends
@@ -104,121 +85,34 @@ export fun App(): Node {
         </p>
         <Code text={"frog run game.flet --bogus\nfrog: unknown option '--bogus'.\nHelp: frog help\n\nfrog run game.flet --entry\nfrog: option --entry needs a value.\nHelp: frog help"}/>
         <p>
-            A command that understands its options but not their values says so in the same shape as any other
-            failure, and points at its own help:
-        </p>
-        <Code text={"frog run game.flet --vm --il\nerror: Invalid command\n  choose a single execution tier: --vm, --il or --native.\n  → Help: frog help run"}/>
-        <p>
             Every code <code>frog</code> exits with is on <Xref page="tools/frog/exit-codes">the exit codes page</Xref>.
         </p>
 
         <h2>Help and version</h2>
         <p>
-            <code>frog</code> alone, <code>frog help</code>, <code>frog -h</code> and <code>frog --help</code> print the
-            list of commands in sections (Start, Develop, Dependencies, Registry, AI agents, Toolchain, Options),
-            ending with the order in which a registry is chosen. <code>frog help run</code>, <code>frog run
+            <code>frog help</code>, <code>frog -h</code> and <code>frog --help</code> print the
+            list of commands. <code>frog help run</code>, <code>frog run
             --help</code> and <code>frog run -h</code> print the detailed help of one command: its usage line and
-            what each option does. A topic that is not a command prints the general help. Help always exits with 0.
-        </p>
-        <Code text={"frog help check\nfrog check [file.flet…]\n\n  Compiles without running anything and prints every error and warning with the\n  line it points at. Without a file: the project's entry points — the file frog run\n  starts, the library module <name>.flet and every test file — and all they import.\n  Exits with 1 when something does not compile."}/>
-        <p>
-            <code>frog --version</code> (or <code>-v</code>, <code>-V</code>) prints the version of the tool and of the
-            language it compiles, then the code name of the native runtime:
-        </p>
-        <Code text={"frog --version\nfrog 0.1.0 · Froglet 0.1\nnative runtime: CCMEL (CCMEL's Chocolate Milk Execution Layer)"}/>
-        <p>
-            CCMEL is the C runtime that <code>frog run --native</code> and <code>frog build --lib</code> compile in. The
-            options and the documentation keep calling it native; <code>--ccmel</code> is a hidden alias
-            of <code>--native</code>. <code>frog --version --plain</code> is what <code>frog update --self</code> runs to
-            check a downloaded <code>frog</code> before it replaces the current one.
+            what each option does. A topic that is not a command prints the general help. Help always exits with
+            0. <code>frog --version</code> (or <code>-v</code>, <code>-V</code>) prints the version.
         </p>
 
-        <h2>Interactive and plain output</h2>
+        <h2>Output</h2>
         <p>
-            <code>frog</code> writes for a person when it can, and for a program otherwise. The output is
-            interactive only when all of these hold:
+            <code>frog</code> writes plain text, in UTF-8, the same on a terminal and in a file. Errors go to standard
+            error, so that a program's own output can be piped. No command asks a question: when something needs your
+            word, the command stops and names the option that gives it.
         </p>
-        <ul>
-            <li>standard output is a terminal (not a file or a pipe);</li>
-            <li>neither <code>--plain</code> nor <code>--no-color</code> was given;</li>
-            <li>the <Term id="environment-variable">environment variable</Term> <code>NO_COLOR</code> is unset or empty;</li>
-            <li>none of <code>CI</code>, <code>GITHUB_ACTIONS</code>, <code>GITLAB_CI</code>, <code>TF_BUILD</code>, <code>BUILDKITE</code> is
-                set to something other than empty, <code>false</code> or <code>0</code>;</li>
-            <li><code>TERM</code> is not <code>dumb</code>.</li>
-        </ul>
-        <p>
-            Interactive output has colours, a happy frog beside a success, a sad frog beside a failure with the
-            reason and an arrow before what to try next, and a small animation while packages resolve, download and
-            install (a frog hops from log to log across a river), shown only when the work lasts more than a moment.
-        </p>
-        <p>
-            Plain output is stable text, one fact per line, with no colour and no drawing: what scripts and
-            continuous integration read, and what this documentation shows. A failure goes to standard error
-            as <code>error: title</code>, its details indented by two spaces, and a last line <code>→ hint</code>;
-            a warning is a line <code>warning: …</code>; progress lines (<code>· Resolving dependencies…</code>) go
-            to standard error too. The width is the console's, 80 columns when the output is redirected. The text
-            is UTF-8 without a byte order mark.
-        </p>
-        <Code text={"frog list --plain | cat\nNO_COLOR=1 frog test"}/>
-
-        <h2>Questions frog asks</h2>
-        <p>
-            <code>frog</code> asks a question only when both standard input and standard output are a terminal, and
-            the output is not plain. Elsewhere it never waits: it takes the safe answer and says which option
-            gives the other one.
-        </p>
-        <table>
-            <thead><tr><th>Question</th><th>Default</th><th>Without a terminal</th></tr></thead>
-            <tbody>
-                <tr><td>grant a package a capability <code>frog.lock</code> does not grant it</td><td>no</td><td>fails; <code>--allow-capability c</code> grants it</td></tr>
-                <tr><td>add a version published less than 24 hours ago</td><td>no</td><td>fails; name the version, or <code>--allow-new</code></td></tr>
-                <tr><td>let a Rust crate's build download crates</td><td>no</td><td>refused; <code>--allow-network-build</code></td></tr>
-                <tr><td>run on the VM a program another tier refuses</td><td>yes</td><td>prints the <code>--vm</code> command, exits with 1</td></tr>
-                <tr><td>install or update each part (<code>frog setup</code>, <code>frog update --self</code>)</td><td>yes</td><td>skipped; <code>--yes</code> accepts</td></tr>
-            </tbody>
-        </table>
+        <Code text={"frog run scores.flet > scores.txt"}/>
 
         <h2>Which project a command works on</h2>
         <p>
-            A command that needs a project looks for its manifest, <code>project.pad</code> (or the
-            older <code>froglet.fletproj</code>), in the current folder and then in each folder above it. The
+            A command that needs a project looks for its manifest, <code>project.pad</code>, in the current folder and then in each folder above it. The
             commands <code>frog run file.flet</code> and <code>frog check file.flet</code> take the project that holds the file, wherever
             they are started from; a file outside any project runs with the standard library alone. The
             page <Xref page="tools/manifest/project-pad">project.pad</Xref> describes the manifest.
         </p>
 
-        <h2>Options many commands share</h2>
-        <table>
-            <thead><tr><th>Option</th><th>Meaning</th></tr></thead>
-            <tbody>
-                <tr><td><code>--registry url|folder</code></td><td>the registry to use (<Xref page="tools/frog/registry">which registry</Xref>)</td></tr>
-                <tr><td><code>--token token</code></td><td>the token for a registry that needs one (or <code>FROG_TOKEN</code>)</td></tr>
-                <tr><td><code>--allow-capability c</code></td><td>let packages gain capability <code>c</code> (<code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code>, <code>ffi</code>…)</td></tr>
-                <tr><td><code>--allow-new</code></td><td>accept versions published less than a day ago</td></tr>
-                <tr><td><code>--allow-signer-change</code></td><td>accept a package whose signing key changed</td></tr>
-                <tr><td><code>--plain</code>, <code>--no-color</code></td><td>plain output, no animation</td></tr>
-                <tr><td><code>-h</code>, <code>--help</code></td><td>the help of the command</td></tr>
-            </tbody>
-        </table>
-        <p>
-            Every command that may install dependencies first (<code>run</code>, <code>check</code>, <code>test</code>, <code>build</code>, <code>add</code>, <code>install</code>, <code>update</code>)
-            also takes the native-library options
-            of <Xref page="tools/frog/packages">frog install</Xref>.
-        </p>
-
-        <h2>The old froglet command</h2>
-        <p>
-            Before <code>frog</code>, programs ran with a tool called <code>FrogletCli</code>, or <code>froglet</code>. It
-            still exists and forwards every command line to <code>frog</code>: <code>froglet debug</code> becomes
-            the command <code>frog debug</code> silently (an editor's debugger needs a clean output), the
-            option <code>--help</code> becomes <code>frog help run</code>, and anything else prints a warning on standard error and runs <code>frog run</code> with
-            the same options:
-        </p>
-        <Code text={"FrogletCli is deprecated: use frog run <file.flet>, which takes the same options."}/>
-        <Warning>
-            Some older guides still write <code>froglet debug</code> or <code>froglet run</code>. Write <code>frog
-            debug</code> and <code>frog run</code>: the old name only forwards.
-        </Warning>
         <Note>
             <Xref page="tools/frog/env">Environment variables</Xref> lists every variable <code>frog</code> reads,
             and <Xref page="tools/frog/files">Files and folders</Xref> every file it reads and writes.

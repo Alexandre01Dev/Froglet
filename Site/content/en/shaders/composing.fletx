@@ -1,0 +1,144 @@
+// covers: dew.compose.pieces dew.compose.slots dew.compose.opacity-blend-mask dew.compose.if-for dew.compose.constants-textures dew.compose.merged-text
+include std.dom;
+import site.{Page, Example, Live, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index"]}>
+        <p>
+            Write the water once, a drop of rain once, and use them in every shader that needs them. A shader used inside
+            another is called a <Term id="piece">piece</Term>. frog merges the pieces into one program for the card.
+        </p>
+        <Live example="shaders/composing/rain-live"/>
+        <Example id="shaders/composing/rain"/>
+        <p>
+            Open <code>rain.dew</code>. <code>Water()</code> paints the whole picture. Each <code>Drop</code> then
+            reads <code>color</code>, which is what the piece before it left, and adds its ring. Add a third drop, or
+            move <code>Water()</code> to the last line: it covers the rain.
+        </p>
+        <ul>
+            <li>A piece stands in the body of a shader, outside <code>{"vertex { }"}</code> and <code>{"pixel { }"}</code>. Its
+                parentheses are always written, even empty.</li>
+            <li>Its arguments go in order, by name, or both, and one that has a default can be left out. A missing value or a
+                name that does not exist is <Diag code="FLET1383"/>.</li>
+            <li>A piece that moves the points is seen by the next one too.</li>
+            <li>A shader with a type after its parameters, like <code>Noise</code>, is used in a value and never as a piece. For
+                the others it is the reverse (<Diag code="FLET1387"/>).</li>
+            <li>A shader cannot use itself, even through another: <code>A uses itself: A &gt; B &gt; A.</code> (<Diag code="FLET1386"/>)</li>
+            <li>At most 32 levels of pieces inside pieces, and 1,024 pieces in all (<Diag code="FLET1388"/>).</li>
+        </ul>
+
+        <h2>Half a piece</h2>
+        <p>
+            Three words, written beside the piece's own arguments, say how much of it is kept.
+        </p>
+        <Live example="shaders/composing/morning-live"/>
+        <Example id="shaders/composing/morning"/>
+        <p>
+            In <code>morning.dew</code>, the mist is laid where the noise is high (<code>mask</code>), never
+            fully (<code>opacity</code>), and the sun adds its light (<code>blend: screen</code>). Change the 0.9, or take
+            the <code>mask</code> away.
+        </p>
+        <table>
+            <thead><tr><th>Word</th><th>Takes</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>opacity</code></td><td>a Float</td><td>0 keeps nothing of the piece, 1 all of it</td></tr>
+                <tr><td><code>mask</code></td><td>a Float</td><td>the same, usually different at each pixel. With both, they are multiplied</td></tr>
+                <tr><td><code>blend</code></td><td>one of the four words below</td><td>how the two colors meet</td></tr>
+            </tbody>
+        </table>
+        <p>
+            In the next table, <code>a</code> is the color before the piece, <code>b</code> the color after it,
+            and <code>k</code> is <code>opacity</code> times <code>mask</code>.
+        </p>
+        <table>
+            <thead><tr><th>blend</th><th>The color</th><th>Good for</th></tr></thead>
+            <tbody>
+                <tr><td><code>normal</code>, if you write none</td><td><code>mix(a, b, k)</code>, the alpha too</td><td>mist, paint</td></tr>
+                <tr><td><code>add</code></td><td><code>a + b * k</code></td><td>fire, sparks</td></tr>
+                <tr><td><code>multiply</code></td><td><code>a * mix(1, b, k)</code></td><td>shadow, stained glass</td></tr>
+                <tr><td><code>screen</code></td><td><code>a + b * k * (1 - a)</code></td><td>light that never burns out</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Whatever the blend, the other values that the piece gives to the pixels, such as <code>normal</code> or <code>glow</code>,
+            are mixed by <code>k</code>. The points are moved fully: <code>opacity</code> does not count for them.
+            An <Xref page="shaders/effects">effect</Xref> takes none of the three words.
+        </p>
+
+        <h2>Leave a place to fill</h2>
+        <p>
+            A parameter of type <code>shader</code> is a <Term id="slot">slot</Term>: whoever uses the shader puts pieces in
+            it, between braces. <code>Shore</code> knows how to put two looks side by side, and knows neither water nor sand.
+        </p>
+        <Live example="shaders/composing/shore-live"/>
+        <Example id="shaders/composing/shore"/>
+        <p>
+            In <code>shore.dew</code>, exchange <code>Water()</code> and <code>Sand()</code>. There are two ways to use what is
+            in a slot:
+        </p>
+        <table>
+            <thead><tr><th>Write</th><th>What happens</th></tr></thead>
+            <tbody>
+                <tr><td><code>left.color</code></td><td>The slot runs on a copy of the surface, and you read one part of the result. What one slot does, the other does not see</td></tr>
+                <tr><td><code>left()</code></td><td>The slot runs here, like any piece, and changes the shader's own surface</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Every slot is filled, once. <code>{"left { }"}</code> fills it with nothing. Forget one, and frog names it:
+        </p>
+        <Example id="shaders/composing/forgotten"/>
+        <ul>
+            <li>With a single slot, its name can be left out: <code>{"Frame(width: 2.0) { Water() }"}</code>.</li>
+            <li>In the vertex stage you can read <code>position</code>, <code>normal</code>, <code>uv</code> and <code>pointSize</code> of
+                a slot, in the pixel stage <code>color</code>, <code>alpha</code>, <code>normal</code>, <code>uv</code>, <code>roughness</code>, <code>metalness</code> and <code>glow</code>.</li>
+            <li>If a slot moves the points and the shader never reads its <code>position</code>, the movement is lost. frog
+                warns about it (<Diag code="FLET1389"/>).</li>
+            <li><code>opacity</code>, <code>blend</code> and <code>mask</code> are not written on a slot. Put them on the pieces in it.</li>
+            <li>A shader that has a slot is not a whole program, and Froglet does not see it. Export a shader that fills it.</li>
+        </ul>
+
+        <h2>Several times, or only sometimes</h2>
+        <p>
+            <code>for</code> repeats a piece and <code>if</code> chooses one. Here five rings follow each other:
+        </p>
+        <Live example="shaders/composing/rings-live"/>
+        <Example id="shaders/composing/rings"/>
+        <p>
+            Give <code>RINGS</code> another value in <code>rings.dew</code>. frog writes the turns out one after the other, so it
+            must know both ends of the <code>for</code>, and it makes at most 64 turns (<Diag code="FLET1385"/>).
+        </p>
+        <p>
+            An <code>if</code> that the constants of the file decide, such as <code>if RINGS &gt; 3</code>, leaves only one side
+            in the program. When a parameter decides, both sides are in it and the card chooses.
+        </p>
+
+        <h2>A value for several pieces</h2>
+        <p>
+            <code>const</code> in the body names a value, as <code>tide</code> does in the shore above. It is worked out at its
+            own line, from the surface as the pieces above left it.
+        </p>
+        <p>
+            <code>texture</code> names a picture file. frog does not open it. It hands the name, the place and the path to the
+            program that draws, which loads the file:
+        </p>
+        <Example id="shaders/composing/texture"/>
+
+        <h2>What the card receives</h2>
+        <p>
+            Here are two drops on the water, and the text of their pixel stage:
+        </p>
+        <Example id="shaders/composing/text"/>
+        <ul>
+            <li>Your names are kept, and a comment gives the file and line of each piece.</li>
+            <li>A piece used once is written in its place. One used twice becomes a function, and so does one with
+                a <code>return</code> or a <code>glsl</code> block.</li>
+            <li>A value may get a number, such as <code>far_2</code>, so that two pieces never mix theirs. If GLSL keeps its name
+                for itself, it gets an underscore: <code>half_</code>.</li>
+            <li>A constant, a function or a parameter that nothing reads is left out.</li>
+        </ul>
+        <p>
+            <code>frog dew drops.dew Drops</code> prints both stages (<Xref page="tools/frog/dew">frog dew</Xref>). To change this
+            text, change the <code>.dew</code> file.
+        </p>
+    </Page>;
+}

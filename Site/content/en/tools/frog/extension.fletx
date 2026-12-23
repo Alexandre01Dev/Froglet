@@ -1,0 +1,47 @@
+// covers: toolchain-cli.extension
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/new"]}>
+        <p>
+            An extension adds to frog itself: new kinds of projects for <code>frog new</code>, ready-made examples, and
+            settings for <code>frog config</code>. A kit for making games can bring its "arcade game" this way. For a library
+            that your program imports, see <Xref page="tools/packages/overview">packages</Xref>.
+        </p>
+        <Note>Not in <code>frog</code> yet.</Note>
+        <Code text={"frog extension install gamekit.frogpkg\nfrog new snake --template ext:gamekit/arcade"}/>
+        <p>
+            Before it installs, frog shows who publishes the extension, its fingerprint and what it adds, and asks whether
+            you trust it.
+        </p>
+        <table>
+            <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog extension list</code></td><td>the installed extensions, on or off</td></tr>
+                <tr><td><code>frog extension search game</code></td><td>looks for some in the registry</td></tr>
+                <tr><td><code>frog extension inspect x</code></td><td>shows what an extension holds, without installing it</td></tr>
+                <tr><td><code>frog extension install x</code></td><td>installs a <code>.frogpkg</code> file, or a package of the registry</td></tr>
+                <tr><td><code>frog extension update [id]</code></td><td>takes the new version of one, or of all</td></tr>
+                <tr><td><code>frog extension disable id</code></td><td>stops using it without deleting it. <code>enable</code> turns it on again</td></tr>
+                <tr><td><code>frog extension remove id</code></td><td>deletes it. The projects made with it stay as they are</td></tr>
+                <tr><td><code>frog extension pack folder</code></td><td>makes the <code>.frogpkg</code> file of your own extension</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Make one</h2>
+        <p>
+            An extension is a folder with a <code>project.pad</code>, the files it brings, and
+            a <code>frog-extension.json</code> that names them. This one adds a kind of project and a question:
+        </p>
+        <Code text={"{\n  \"format\": 1,\n  \"id\": \"gamekit\",\n  \"name\": \"Game Kit\",\n  \"publisher\": \"frogengine\",\n  \"version\": \"0.1.0\",\n  \"templates\": [\n    { \"id\": \"arcade\", \"name\": \"Arcade game\", \"kind\": \"game\", \"files\": \"templates/arcade\" }\n  ],\n  \"fields\": [\n    {\n      \"id\": \"players\",\n      \"label\": \"Players\",\n      \"type\": \"text\",\n      \"default\": \"1\",\n      \"stored\": true,\n      \"ask\": [\"ext:gamekit/arcade\"]\n    }\n  ]\n}"}/>
+        <p>
+            The answer is kept in the <code>project.pad</code> of the new project, in a block that the compiler does not read:
+        </p>
+        <Code text={"project snake {\n    include std\n    ext.gamekit {\n        players = \"2\"\n    }\n}"}/>
+        <Warning>
+            An extension may also name a <code>generator</code>, a Froglet program that runs on your computer each time a
+            project is made from it. frog says so when you install it, and asks once more before the first run.
+        </Warning>
+    </Page>;
+}

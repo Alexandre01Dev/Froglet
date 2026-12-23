@@ -1,0 +1,28 @@
+// from: d48bfa9a
+include std.dom;
+import site.{Page, Note, Warning, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["security/sandboxes"]}>
+        <p>
+            Un mod est du code écrit par quelqu’un d’autre, qu’un jeu charge pendant qu’il tourne : un joueur ajoute une
+            nuit à la mare sans avoir les sources du jeu.
+        </p>
+        <Note>Pas encore dans <code>frog</code>.</Note>
+        <p>
+            D’ici là, laissez vos joueurs ajouter des données. Un niveau, une carte ou un dialogue dans un fichier JSON
+            n’exécute rien, et votre jeu décide de ce qu’il en fait (<Xref page="std/json">std.json</Xref>).
+        </p>
+        <Warning>
+            Ne chargez pas le code d’un inconnu sous la forme d’une bibliothèque faite
+            avec <code>frog build --lib</code>. Elle tourne à l’intérieur de votre jeu avec tous vos droits, et rien ne
+            la retient (<Xref page="security/sandboxes">bacs à sable</Xref>).
+        </Warning>
+        <Planned>
+            <p>
+                Un mod arriverait en un seul fichier, <code>.fletmod</code>, vérifié avant de tourner. Il n’atteindrait
+                que ce que le jeu lui prête, et jamais un fichier ni le réseau par lui-même.
+            </p>
+        </Planned>
+    </Page>;
+}

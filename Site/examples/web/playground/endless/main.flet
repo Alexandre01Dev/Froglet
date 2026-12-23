@@ -1,0 +1,4 @@
+Int jumps = 0;
+while (true) {
+    jumps += 1;
+}

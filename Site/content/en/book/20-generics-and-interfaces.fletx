@@ -67,7 +67,7 @@ export fun App(): Node {
         <p>
             An enum can take a <code>T</code> too. You have already used one,
             the <code>{"Result<Int, String>"}</code> of the <Xref page="book/17-errors">chapter on errors</Xref>. Classes and
-            their methods cannot, today. The page on <Xref page="reference/types/generics">generics</Xref> has all the rules.
+            their methods cannot. The page on <Xref page="reference/types/generics">generics</Xref> has all the rules.
         </p>
 
         <h2>Frogs and ducks in one race</h2>
@@ -83,7 +83,7 @@ export fun App(): Node {
         </p>
         <Margin kind="careful">
             A <Xref page="book/07-structs">struct</Xref> can be a <code>Swimmer</code> too. But when it is handed over as
-            a <code>Swimmer</code>, it is not copied today: a method that changes it changes yours. Hand over a copy if you want
+            a <code>Swimmer</code>, it is not copied: a method that changes it changes yours. Hand over a copy if you want
             to keep it as it is.
         </Margin>
 
@@ -131,7 +131,7 @@ export fun App(): Node {
             told apart.
         </p>
         <Margin kind="careful">
-            When frog does not know the type of a value, the choice is made while the program runs. Today a value that fits none
+            When frog does not know the type of a value, the choice is made while the program runs. A value that fits none
             of the functions goes to one of them all the same, without an error: with <code>Any x = true;</code>, <code>tell(x)</code> answers <code>a frog called true</code>.
         </Margin>
 

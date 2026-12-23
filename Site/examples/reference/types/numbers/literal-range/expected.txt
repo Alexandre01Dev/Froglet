@@ -3,5 +3,6 @@ error FLET1234: Numeric literal '40000' is outside the range of variable 'temper
   |
 1 | Int16 temperature = 40000
   |                     ^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

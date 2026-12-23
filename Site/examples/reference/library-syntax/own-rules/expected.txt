@@ -1,0 +1,13 @@
+error FLINT1005: Syntax 'class' is forbidden by this profile.
+  --> main.flet:1:1
+  |
+1 | class Frog { }
+  | ^^^^^^^^^^^^^^
+
+error FLINT1005: Write the lambda arrow as '->': the '=>' alias is forbidden by this profile.
+  --> main.flet:4:19
+  |
+4 | print(jumps.map(j => j * 2));
+  |                   ^^
+
+error: Compilation failed: 2 error(s)

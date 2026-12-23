@@ -1,0 +1,4 @@
+{
+    "id": "security/forbid/package",
+    "expectExit": 1
+}

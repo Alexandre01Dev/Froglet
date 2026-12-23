@@ -1,0 +1,10 @@
+include std.parallel as parallel;
+
+fun distance(push: Int): Int {
+    var cm = 0;
+    for (step in 0..push) { cm += step % 7; }
+    return cm;
+}
+
+const pushes = [4000, 2500, 3100];
+print(parallel.mapBlocking(pushes, distance, sequential: false));

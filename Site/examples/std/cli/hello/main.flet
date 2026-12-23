@@ -1,0 +1,5 @@
+include std.cli as cli;
+
+print("Who is there?");
+const name = cli.readLine() ?? "nobody";
+print("Hello, ${name}!");

@@ -1,0 +1,30 @@
+error FLET1215: Cannot assign a value of type 'String' to variable 'flies' of type 'Int'.
+  --> main.flet:1:13
+  |
+1 | Int flies = "three";
+  |             ^^^^^^^
+
+error FLET1215: Cannot assign a value of type 'String?' to variable 'name' of type 'String'.
+  --> main.flet:3:15
+  |
+3 | String name = friend;
+  |               ^^^^^^
+
+error FLET1218: Type 'String' has no method 'size'.
+  --> main.flet:4:12
+  |
+4 | print(name.size());
+  |            ^^^^
+  = help: String has no method 'size'; Froglet's is 'length'.
+  = write: print(name.length);
+
+error FLET2002: Division by zero: Division by the literal 0 fails whenever the program runs, for an Int and a Float alike.
+  --> main.flet:5:15
+  |
+5 | print(flies / 0);
+  |               ^
+  = help: Divide by a value that is not 0; when the divisor comes from data, test it first: if (d != 0) { ... }.
+
+error: Compilation failed: 4 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

@@ -33,11 +33,5 @@ export fun App(): Node {
         <Note>
             A struct is copied at every assignment and its fields can be written, so it needs no <code>with</code> (<Xref page="reference/items/structs">Structs</Xref>).
         </Note>
-
-        <h2>Tiers</h2>
-        <p>
-            The VM and typed IL run <code>with</code> alike (typed IL as a dynamic record operation with the VM's type
-            check). The web build compiles it, and the native C backend compiles records with their copies.
-        </p>
     </Page>;
 }

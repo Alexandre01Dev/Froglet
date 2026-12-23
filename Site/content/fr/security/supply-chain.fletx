@@ -1,0 +1,81 @@
+// from: 200f0cdb
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/packages", "security/capabilities"]}>
+        <p>
+            Quelqu’un vole le compte d’une personne qui écrit un paquet que vous utilisez, et publie une nouvelle
+            version où quelque chose est caché. Cette page suit cette version, et dit ce qui l’arrête en chemin vers
+            votre machine.
+        </p>
+
+        <h2>Le compilateur</h2>
+        <p>
+            Ce réveil n’a qu’une chose à dire, « ding ». Depuis sa dernière version, il cherche un mot de passe dans les
+            variables du système :
+        </p>
+        <Example id="security/supply-chain/curious-package"/>
+        <p>
+            Un paquet ne peut pas non plus inclure un fichier du projet qui l’entoure. Mais frog regarde le chemin tel
+            qu’il est écrit, et un lien symbolique dans le dossier du paquet mène bel et bien dehors. Cherchez s’il y en
+            a un avant de vous fier à un dossier.
+        </p>
+        <Example id="security/supply-chain/leaves-its-folder"/>
+
+        <h2>Votre oui</h2>
+        <p>
+            Le voleur écrit <code>capabilities env</code> dans le paquet, et son code se compile. frog s’arrête alors
+            avant d’installer la nouvelle version, et laisse <code>frog.lock</code> comme il était :
+        </p>
+        <Code text={"frog install\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • moss.clock 0.2.0 → 0.2.1 now wants env (reading environment variables)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability env."}/>
+        <p>
+            Pourquoi un réveil lirait-il des variables ? Demandez-le à son auteur, par un autre chemin que le paquet
+            lui-même. Pour refuser une fois pour toutes,
+            écrivez <Xref page="security/forbid"><code>forbid env</code></Xref>.
+        </p>
+
+        <h2>Pendant que le programme tourne</h2>
+        <p>
+            Supposons que vous ayez dit oui sans lire. Le programme reste tenu
+            aux <Xref page="security/grants">lignes <code>capability</code></Xref> de votre propre projet. Ici, il ne
+            demande aucune variable, et s’arrête quand le réveil en veut une :
+        </p>
+        <Code text={"frog run\nFLET3006: the environment (REGISTRY_TOKEN) is not granted: add 'capability env REGISTRY_TOKEN' to project.pad."}/>
+
+        <h2>L’installation</h2>
+        <p>
+            Un paquet ne peut pas demander qu’une commande soit lancée quand on l’installe. frog lit ses fichiers, et
+            n’en exécute aucun.
+        </p>
+
+        <h2>Avec un registre</h2>
+        <Note>Pas encore dans <code>frog</code>. Aujourd’hui, les paquets viennent de dossiers de votre machine.</Note>
+        <table>
+            <thead><tr><th>Ce que tente le voleur</th><th>Ce qui l’arrête</th></tr></thead>
+            <tbody>
+                <tr><td>une version publiée il y a une heure</td><td>avec un intervalle comme <code>^1.2.0</code>, frog attend 24 heures avant de la prendre, le temps que quelqu’un remarque une mauvaise version. Il n’attend pas pour une version que vous nommez exactement, ni avec <code>--allow-new</code></td></tr>
+                <tr><td>une archive modifiée en route, ou dans le registre</td><td>son empreinte (SHA-256) doit être celle de <code>frog.lock</code></td></tr>
+                <tr><td>un mot de passe volé</td><td>une fois que <code>frog.lock</code> connaît la clé de l’auteur, une version signée avec une autre clé, ou pas signée, est refusée (<Xref page="tools/frogpkg/signing">signatures et clés</Xref>)</td></tr>
+                <tr><td>un nom à une lettre près, <code>js0n</code> pour <code>json</code></td><td>le registre refuse de le publier (<Xref page="tools/frogpkg/rules">les règles sur les noms</Xref>). Il laisse passer le sosie d’un mot court, comme <code>path</code> et <code>math</code></td></tr>
+                <tr><td>une petite archive qui remplit le disque, ou qui écrit ailleurs</td><td>50 Mio compressée, 200 Mio une fois ouverte, 10 000 fichiers, et aucun nom qui sorte du dossier du paquet</td></tr>
+                <tr><td>du nouveau code C dans un paquet qui avait déjà <code>ffi</code></td><td>rien. <code>frog update</code> nomme les fonctions C que la version précédente n’appelait pas, et continue</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>frog add</code> accordera à un nouveau paquet tout ce qu’il demande, et l’affichera : c’est la ligne à
+            lire. Une seule sorte de paquet exécute son propre code quand on l’installe, une crate Rust qui a
+            un <code>build.rs</code>. frog ne la construira que si vous avez ajouté ce paquet par son nom.
+        </p>
+
+        <h2>Ce que personne ne vérifie</h2>
+        <ul>
+            <li>La première version d’un paquet peut déjà être mauvaise. frog compare ce qu’elle demande à ce que vous
+                avez accepté, et rien de plus.</li>
+            <li>Un paquet qui a <code>ffi</code> peut faire tout ce que vous pouvez faire.</li>
+            <li>Ni frog ni un registre ne lisent le code d’un paquet pour dire s’il est honnête.
+                Lancez <Xref page="tools/frog/audit">frog audit</Xref> dans le dossier du paquet : il vous montre où
+                regarder.</li>
+        </ul>
+    </Page>;
+}

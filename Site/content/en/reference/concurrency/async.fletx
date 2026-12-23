@@ -12,7 +12,7 @@ export fun App(): Node {
             workers (<Xref page="reference/concurrency/workers">Workers</Xref>); the <code>await</code> expression
             itself is in <Xref page="reference/expressions/await">await</Xref>.
         </p>
-        <Code text={"functionDecl      = [ 'async' ] \"fun\" IDENT [ typeParameters ] \"(\" [ parameters ] \")\" [ \":\" typeRef ] block ;\nanonymousFunction = [ 'async' ] \"fun\" \"(\" [ parameters ] \")\" [ \":\" typeRef ] ( block | \"=>\" expression ) ;\neventHandler      = \"on\" IDENT { \".\" IDENT } \"(\" [ parameters ] \")\" [ 'async' ] block ;\nawaitExpr         = 'await' ( awaitExpr | postfixNoTry ) { \"?\" | call | \".\" IDENT | \"[\" expression \"]\" } ;\nforAwait          = \"for\" 'await' \"(\" IDENT \"in\" expression \")\" block ;"}/>
+        <Code text={"functionDecl      = [ 'async' ] \"fun\" IDENT [ typeParameters ] \"(\" [ parameters ] \")\" [ \":\" typeRef ] block ;\nanonymousFunction = [ 'async' ] \"fun\" \"(\" [ parameters ] \")\" [ \":\" typeRef ] ( block | lambdaBody ) ;\neventHandler      = \"on\" IDENT { \".\" IDENT } \"(\" [ parameters ] \")\" [ 'async' ] block ;\nawaitExpr         = 'await' ( awaitExpr | postfixNoTry ) { \"?\" | call | \".\" IDENT | \"[\" expression \"]\" } ;\nforAwait          = \"for\" 'await' ( \"(\" IDENT \"in\" expression \")\" | IDENT \"in\" expression ) block ;"}/>
         <p>
             <code>async</code> and <code>await</code> are contextual: they are words only in these places, and names
             elsewhere.
@@ -62,9 +62,8 @@ export fun App(): Node {
                 returns <code>{"Future<Any>"}</code>.</li>
             <li>The code before the first <code>await</code> runs at once, in the caller. The rest runs later, on the
                 scheduler; a <code>return</code> completes the Future, an error that leaves the function fails it.</li>
-            <li>An event handler that awaits is declared <code>on name(…) async</code> (<Diag code="FLET1965"/> otherwise);
-                <code>emit</code> starts it and goes on. A handler of a real-time event cannot be async
-                (<Diag code="FLET1967"/>, <Xref page="reference/runtime/realtime">Real-time rules</Xref>).</li>
+            <li>An event handler that awaits is declared <code>on name(…) async</code> (<Diag code="FLET1965"/> otherwise):
+                an <code>emit</code> starts it and goes on.</li>
             <li>Top-level code, field initializers, constructors and trailing child blocks cannot await (<Diag code="FLET1962"/>, <Diag code="FLET1966"/>, <Diag code="FLET1963"/>).
                 The table and examples are in <Xref page="reference/expressions/await">await</Xref>.</li>
             <li>An expression statement or a <code>defer</code> whose value is a Future, left alone,
@@ -80,26 +79,20 @@ export fun App(): Node {
             <li>Continuations never run synchronously: a <code>then</code> callback and the code after
                 an <code>await</code> are always posted to the scheduler, even when the Future is already complete. A
                 program sees one order whether a value happened to be ready or not.</li>
-            <li>Under <code>frog run</code>, and in any host that has not given its own scheduler, the VM keeps a
-                queue. Each entry point (the top-level code, an entry function, an event dispatch, a host's call) runs
-                it to the end before returning, under what is left of its instruction budget, and waits for its
-                timers: a program whose only pending work is <code>sleep(10min)</code> takes ten minutes.</li>
-            <li>A host that drains its own loop installs it with <code>FletHostBuilder.UseScheduler</code>; continuations
-                then run where it drains them, whichever thread completed the Future, and the host collects their
-                failures with <code>FletVirtualMachine.TakeAsyncFailures()</code>. Under a test clock, sleeps take no
-                time and fire in order (<Xref page="std/clock">std.clock</Xref>).</li>
+            <li>The scheduler is a queue. A program that has reached the end of its top-level code runs the queue
+                until it is empty, and waits for its timers: a program whose only pending work
+                is <code>sleep(10min)</code> takes ten minutes.</li>
             <li>A failing callback fails the run with its error. A Future that failed while nothing observed it fails
                 the run with <Diag code="FLET2032"/> (<Xref page="reference/runtime/errors">Runtime errors</Xref>).</li>
-            <li>Timers belong to the VM that made them and fire by deadline, then by creation: two sleeps due at the
-                same instant complete in the order they were started.</li>
+            <li>Timers fire by deadline, then by creation: two sleeps due at the same instant complete in the order
+                they were started.</li>
         </ul>
         <Example id="reference/concurrency/async/always-posted"/>
         <Example id="reference/concurrency/async/sleep-cancel"/>
 
         <h2>Across an await</h2>
         <p>
-            The compiler rewrites each async body into continuation-passing style before it makes bytecode, so every
-            construct keeps its meaning across an <code>await</code>: operands are evaluated in order, <code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, <code>if</code> and <code>match</code> await
+            Every construct keeps its meaning across an <code>await</code>: operands are evaluated in order, <code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, <code>if</code> and <code>match</code> await
             only in the branch they take, <code>while</code> and <code>for</code> become loops that do not grow the stack, a <code>for … in</code> still
             refuses a collection changed while it is walked, <code>try</code>, <code>catch</code> and <code>finally</code> catch an
             error raised after an await, and <code>defer</code> and <code>using</code> run after the awaits of their
@@ -119,20 +112,8 @@ export fun App(): Node {
         <Planned>
             Scheduling syntax that never blocks a thread: <code>task loadLevel() {"{"} … {"}"}</code>, compiled to a state
             machine, <code>after 3s {"{"} … {"}"}</code> and <code>every 500ms {"{"} … {"}"}</code>, with frame time, fixed
-            simulation time, scaled game time and unscaled time told apart. The words are not keywords yet
-            (<Xref page="reference/runtime/realtime">Real-time rules</Xref>); only <code>async</code> and <code>await</code> exist.
+            simulation time, scaled game time and unscaled time told apart. These words are ordinary names
+            (<Xref page="reference/lexical/tokens">Tokens</Xref>); only <code>async</code> and <code>await</code> exist.
         </Planned>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: everything on this page.</li>
-            <li>typed IL: everything on this page, under the VM's rules: a continuation is always queued, a double
-                completion is <code>FLET2031</code>, a failure nobody awaited is <code>FLET2032</code>. A module that spawns a worker,
-                or awaits a worker's <code>join()</code> or a channel's <code>send</code>, <code>receive</code> or <code>next</code>, stays on the
-                VM (<Diag code="FLETIL1407"/>).</li>
-            <li>native C: refused (<Diag code="FLETC1502"/>, <Diag code="FLETC1503"/>).</li>
-            <li>web: refused, through the same typed lowering (<Diag code="FLETJS010"/>).</li>
-        </ul>
-        <Example id="reference/concurrency/async/il-refused"/>
     </Page>;
 }

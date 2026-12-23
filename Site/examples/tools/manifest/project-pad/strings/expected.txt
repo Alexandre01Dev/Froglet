@@ -1,3 +1,7 @@
-error: Failed
-  The project.pad manifest is invalid:
-    project.pad:2 Write versions and paths as strings: "1.2.0".
+error FLET1524: Write versions and paths as strings: "1.2.0".
+  --> project.pad:2:15
+  |
+2 |     version = 1.2.0
+  |               ^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -10,26 +10,25 @@ export fun App(): Node {
             the only thing it writes is the program's own settings.
         </p>
         <p>
-            It answers one kind of program only: a library that LilyFrame's page host has loaded, with a grant of its
-            own. The frog written in Froglet cannot build such a library yet. In any other program every call fails
+            It answers one kind of program only: one that LilyFrame opens, with a grant of its own. <code>frog</code> does
+            not build such a program yet. In any other, <code>available()</code> is false and every other call fails
             with <code>FLET3006</code>.
         </p>
         <Code text={"include std.system as system;"}/>
 
         <h2>Who answers</h2>
         <p>
-            The module runs only where its host grants it. Natively, a library built with <code>frog build --lib</code> asks the page host it is attached to (operation 190). On the
-            virtual machine and typed IL, the <code>IFletSystemHost</code> the host installs answers; <code>std</code> registers one that refuses, and <code>frog run</code> installs no other. A web build has nothing to ask.
-            Where nothing answers, every call fails with <code>FLET3006</code>: <code>available()</code> says so
-            beforehand. How the grant is given is in <Xref page="security/grants">run-time grants</Xref>.
+            LilyFrame answers, for a program that was given the grant; how it is given is
+            in <Xref page="security/grants">run-time grants</Xref>. A program started by <code>frog run</code> and a page
+            have nobody to ask, so test <code>available()</code> first.
         </p>
         <Example id="std/system/unavailable"/>
         <p>
             The module stands for the capability <code>system</code>: an application requests it
             with <code>{"capability system \"why\""}</code> (<code>FLET4202</code> without the line), a package whose code
             reaches it declares it and is granted it in <code>frog.lock</code> (<code>FLET1736</code>). Code at the top
-            level of a page's logic runs before the host grants <code>system</code>: call the module
-            from <code>start</code> or a handler.
+            level of the file runs before <code>system</code> is granted: call the module
+            from <code>start</code> or a listener.
         </p>
 
         <h2>Functions</h2>
@@ -40,7 +39,7 @@ export fun App(): Node {
             <thead><tr><th>Function</th><th>Returns</th></tr></thead>
             <tbody>
                 <tr><td><code>available(): Bool</code></td><td>whether this program may read the machine</td></tr>
-                <tr><td><code>pid(): Int</code></td><td>this program's process id (natively, its host's)</td></tr>
+                <tr><td><code>pid(): Int</code></td><td>this program's process id</td></tr>
                 <tr><td><code>{"processes(): List<Process>"}</code></td><td>every process the system shows</td></tr>
                 <tr><td><code>{"environments(pids: List<Int>): List<Variable>"}</code></td><td>of each environment, only <code>UNBOUND_ELECTRON_HEAP_STATS</code> and <code>FROGLIGHT_STATS</code></td></tr>
                 <tr><td><code>{"footprints(pids: List<Int>): List<Footprint>"}</code></td><td>what each holds, by category; a process gone is left out</td></tr>
@@ -58,8 +57,7 @@ export fun App(): Node {
         <p>
             A setting's name is 1 to 32 characters of <code>a-z</code>, <code>0-9</code> and <code>-</code>, not a
             Windows device name (<code>con</code>, <code>nul</code>, <code>com1</code>…); a setting holds 64 KiB, a
-            program 64 of them, kept by library and by site. The host's bounds: 4,096 pids a call, an answer of
-            16 MiB.
+            program 64 of them. A call takes at most 4,096 pids, and an answer at most 16 MiB.
         </p>
 
         <h2>Records</h2>
@@ -67,8 +65,7 @@ export fun App(): Node {
         <p>
             <code>started</code> is in ms since 1970; <code>privateBytes</code> is named so
             because <code>private</code> is a keyword, and is the commit charge on Windows; <code>privateWorkingSet</code> and <code>Memory.resident</code> are the private pages in RAM now (Task Manager's Memory column), given on
-            Windows only. The answers travel as JSON and are read with <Xref page="std/json">json.decode</Xref>, the
-            same on every backend.
+            Windows only. The answers travel as JSON and are read with <Xref page="std/json">json.decode</Xref>.
         </p>
         <Code text={"include std.system as system;\n\nexport fun start() {\n    if (!system.available()) {\n        return\n    }\n    var me = system.pid()\n    for (p in system.processes()) {\n        if (p.pid == me) {\n            print(\"\${p.name}: \${p.threads} threads, \${p.rss} bytes resident\")\n        }\n    }\n    var machine = system.machine()\n    print(\"\${machine.cores} cores, GPUs: \${machine.gpus}\")\n    system.keep(\"last-run\", \"\${system.clock().epochMs}\")\n}"}/>
     </Page>;

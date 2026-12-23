@@ -1,1 +1,1 @@
-{ "id": "notes/files/json-config", "run": false, "reason": "std.json stops a native program today (FLET3001); the output shown is a run of the frog written in C#" }
+{ "id": "notes/files/json-config", "caps": ["fs"] }

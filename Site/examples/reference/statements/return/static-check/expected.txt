@@ -9,5 +9,6 @@ error FLET1217: Function 'total' returns 'Int', but this expression is 'Null'.
   |
 5 |     return                                   // a return without a value gives null
   |     ^^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1217 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

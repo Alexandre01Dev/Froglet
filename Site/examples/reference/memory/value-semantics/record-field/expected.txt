@@ -3,5 +3,6 @@ error FLET1274: Record field 'name' is immutable; use 'with' to copy-update it.
   |
 3 | team.name = "toads"
   |      ^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

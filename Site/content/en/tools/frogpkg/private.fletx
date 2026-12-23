@@ -1,11 +1,11 @@
 // covers: packages.private-deps
 include std.dom;
-import site.{Page, Code, Note, Warning, Xref};
+import site.{Page, Code, Note, Warning, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/manifest/dependencies", "tools/frogpkg/server"]}>
         <p>
-            Only the frog written in C# has what this page describes. A library that is not for everyone, a company's
+            A library that is not for everyone, a company's
             or a team's, can come from four places, each kept apart from the others:
         </p>
         <table>
@@ -17,6 +17,9 @@ export fun App(): Node {
                 <tr><td>a folder of sources</td><td><code>{"mylib { path = \"../mylib\" }"}</code></td><td>nothing: it is on this machine</td><td><code>"path": "../mylib"</code>, no hash</td></tr>
             </tbody>
         </table>
+        <Note>
+            Only the last one, a folder of sources, is in <code>frog</code>. The others are not there yet.
+        </Note>
         <Code text={"project game {\n    registry   = \"https://frogpkg.example.org\"        // every other package\n    registries {\n        work = \"https://pkg.example.com\"               // the company's registry, private\n        team = \"../shared/frog-registry\"               // a folder registry, relative to this file\n    }\n    dependencies {\n        json   = \"^1.2.0\"                              // from the project's registry\n        secret { version = \"^1.0.0\", registry = work } // from work, and from work only\n        mylib  { path = \"../mylib\" }                   // read in place\n    }\n}"}/>
 
         <h2>Serve a private registry with frog</h2>
@@ -34,11 +37,7 @@ export fun App(): Node {
             <strong>Check it before you rely on it.</strong> The server says at the start whether reading is closed, and
             a request without a token must be refused:
         </p>
-        <Code text={"Froglet registry running on http://localhost:4873/\n  Storage     …/packages · 0 packages\n  Publishing  token required · 1 owner in tokens.json\n  Reading     token required (read or publish scope)\n\ncurl -i \"http://localhost:4873/v1/search?q=\"\nHTTP/1.1 401 Unauthorized"}/>
-        <Warning>
-            Do not use <code>--private</code> here. The help of <code>frog registry</code> names it, and the command
-            refuses it: <code>unknown option '--private'</code>, exit code 64.
-        </Warning>
+        <Code text={"curl -i \"http://localhost:4873/v1/search?q=\"\nHTTP/1.1 401 Unauthorized"}/>
 
         <h2>Serve one with frogpkg</h2>
         <Code text={"frogpkg serve --private true --allow-remote --public-url https://pkg.example.com\n\nfrogpkg admin user add ci\nfrogpkg admin token add ci --scopes read --packages 'acme.*'\nfrogpkg admin user add alice\nfrogpkg admin token add alice --scopes publish,yank,keys"}/>
@@ -70,9 +69,8 @@ export fun App(): Node {
             A package comes from the place its requirement names, and from nowhere else: a name is never looked
             up in a second registry when the first lacks it. A public package called <code>secret</code> cannot
             replace the company's: if <code>work</code> has none, the install fails. Two requirements that name
-            different places for one package are a conflict, never a choice:
+            different places for one package are a conflict, never a choice.
         </p>
-        <Code text={"'secret' is asked for from more than one source, and frog takes a name from one source only, so that a package\nelsewhere with the same name never stands in for it:\n  • secret ^1.0.0 from the registry 'work' (https://pkg.example.com)   ← required by game\n  • secret ^1.0.0 from the default registry   ← required by pub 1.0.0\n→ Make every requirement on 'secret' name the same source, in project.pad and in the packages that require it."}/>
         <ul>
             <li>A registry package's dependencies come from its own registry, unless its index names another one
                 by address; that one must be declared by the project, under any name, or be the project's own
@@ -83,8 +81,8 @@ export fun App(): Node {
 
         <h2>Folder dependencies</h2>
         <p>
-            <code>frog add ../mylib</code> reads the folder's <code>project.pad</code>, which must declare a
-            package with the same name and a version; a folder without a manifest, another package's, or the
+            <code>{"mylib { path = \"../mylib\" }"}</code> takes the package from its folder, whose <code>project.pad</code> must
+            declare the same name. A folder without a manifest, another package's, or the
             project itself is refused. The package is compiled from the folder as it stands at each build:
             nothing is copied, and the lock holds no hash, since it is work in progress. It is for developing a
             library and its user together: <code>frog publish</code> refuses a package with a folder dependency,
@@ -92,9 +90,8 @@ export fun App(): Node {
         </p>
 
         <h2>Tokens</h2>
-        <Code text={"error: https://pkg.example.com needs a token to read its packages: This registry is private: reading it needs a token.\n→ Store your token for it once: frog login https://pkg.example.com"}/>
         <p>
-            <code>frog login address</code> reads the token from standard input, typed without echo or piped,
+            A private registry refuses a reader who has no token. <code>frog login address</code> reads the token from standard input, typed without echo or piped,
             never as an argument, and stores it in <code>~/.frog/credentials.json</code> for that exact address. The
             command <code>frog logout</code> removes it.
         </p>
@@ -115,9 +112,9 @@ export fun App(): Node {
                 message.</li>
         </ul>
         <p>
-            The lock moves to format 2 only when it needs the new fields (<code>registries</code>, <code>registry</code>, <code>path</code>);
-            manifest errors reuse <code>FLET1516</code>, <code>FLET1518</code> and <code>FLET1524</code>, and an
-            out-of-date install <code>FLET1732</code> and <code>FLET1733</code>.
+            The errors of these lines are <Diag code="FLET1516"/>, <Diag code="FLET1518"/> and <Diag code="FLET1524"/> in
+            the manifest; an install that is out of date
+            is <Diag code="FLET1732"/> or <Diag code="FLET1733"/>.
         </p>
         <Note>
             Next: <Xref page="notes/private-package">share a library with your team</Xref>, step by step,

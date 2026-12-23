@@ -1,0 +1,14 @@
+error FLW1002: unexpected 'leeds'; expected 'leads to'
+  --> swamp.pads:4:9
+  |
+4 | pad mud leeds to reed
+  |         ^^^^^
+
+error FLW1101: no pad is named 'hom'; did you mean 'home'?
+  --> swamp.pads:3:19
+  |
+3 | pad reed leads to hom
+  |                   ^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

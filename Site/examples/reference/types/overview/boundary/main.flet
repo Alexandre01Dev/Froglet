@@ -3,6 +3,7 @@ fun half(n: Int): Int {
 }
 
 Any input = 10
-print(half(input))
+Int number = input
+print(half(number))
 input = "ten"
-print(half(input))
+number = input

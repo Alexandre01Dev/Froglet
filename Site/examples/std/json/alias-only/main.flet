@@ -1,4 +1,4 @@
 include std.json;
 
-var doc = parse("[1, 2]")
-print(doc.length, quote("hi"))
+var doc = parse("[1, 2]");
+print(doc.length, quote("hi"));

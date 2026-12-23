@@ -1,0 +1,9 @@
+fun leave() {
+    print("close the gate");
+    print("wave");
+}
+fun visit() {
+    defer leave();
+    print("feed Lily");
+}
+visit();

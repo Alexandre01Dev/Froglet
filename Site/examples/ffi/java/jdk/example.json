@@ -1,0 +1,1 @@
+{"id":"ffi/java/jdk","run":false,"reason":"it calls Java, which a page cannot do; what it prints comes from a run with frog"}

@@ -1,0 +1,7 @@
+{
+  "id": "reference/spec-differences/null-arm",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1255"
+  ]
+}

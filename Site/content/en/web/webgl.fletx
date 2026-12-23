@@ -1,0 +1,116 @@
+// covers: web.webgl.first-shader web.webgl.weight
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["web/components", "shaders/index"]}>
+        <p>
+            With WebGL2, a page draws on the graphics card. That is what you want for water that moves, a scene in three
+            dimensions, or thousands of points at once. A Froglet page uses it through <code>std.webgl</code>. The smallest
+            drawing is a canvas filled with one color. Press <strong>Run</strong> to see it.
+        </p>
+        <Example id="web/webgl/color"/>
+        <p>
+            <code>webgl2(canvas)</code> gives what you draw with, or <code>null</code> when the browser has no WebGL2. The page
+            then shows a sentence in place of the drawing. The two calls in <code>main.flet</code> are named as in any book
+            about WebGL, because <code>std.webgl</code> renames nothing. Change the first three numbers of the color.
+        </p>
+
+        <h2>Water</h2>
+        <p>
+            To draw more than a color, you write a <Term id="shader">shader</Term>: a small program that the graphics card runs
+            once for each point of the picture. In Froglet, it is written in <Term id="dew">DEW</Term>, in a file of its own.
+        </p>
+        <Example id="web/webgl/water"/>
+        <p>
+            Open <code>water.dew</code>. <code>uv</code> is the place of the point, from 0 to 1, starting at the top left.
+            Write 0.12 for <code>height</code> and the waves are higher. Write 30 in place of 14 and they are closer together.
+            The two colors are the sky and the water.
+        </p>
+
+        <h2>From the shader to the card</h2>
+        <p>
+            In <code>main.flet</code>, the shader has become a class, <code>Water</code>, and its parameter <code>time</code> a
+            field. For each picture, the program changes that field, sends the shader's numbers to the card, and draws.
+        </p>
+        <p>
+            Froglet has no ready-made code for the sending. Here it is in <code>card.flet</code>, 65 lines that you can copy. They
+            serve any shader that reads no picture.
+        </p>
+        <table>
+            <thead><tr><th>In card.flet</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>load</code></td><td>Asks the shader for its two texts, with <code>program.vertex(Target.Web)</code> and <code>program.pixel(Target.Web)</code>, and has the card compile them</td></tr>
+                <tr><td><code>corners</code></td><td>Sends the four corners of a rectangle as large as the canvas. For each, its position and its <code>uv</code></td></tr>
+                <tr><td><code>Numbers</code></td><td>Receives the shader's parameters, each with its place in bytes, and keeps them in an array</td></tr>
+                <tr><td><code>place</code></td><td>Makes room on the card for that array</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Two of the numbers are not yours. <code>dewModel</code> and <code>dewCamera</code> are matrices that say where
+            the object is and where it is seen from. For a flat picture they must change nothing, so <code>Numbers</code> writes
+            ones on their diagonal. Without them, every corner falls on the same point and the canvas stays empty.
+        </p>
+
+        <h2>The size, and when to stop</h2>
+        <p>
+            A canvas has its own number of pixels, whatever its size on the page. For a sharp picture, give it as many as the
+            screen has at that place:
+        </p>
+        <Code text={"onPixels(canvas, fun(width: Int, height: Int) {\n    canvas.setAttribute(\"width\", \"\${width}\");\n    canvas.setAttribute(\"height\", \"\${height}\");\n    gl.viewport(0, 0, width, height);\n});"}/>
+        <table>
+            <thead><tr><th>Function</th><th>What it is for</th></tr></thead>
+            <tbody>
+                <tr><td><code>requestAnimationFrame(callback)</code></td><td>Calls back once, before the next picture, with the time in milliseconds. Ask again each time</td></tr>
+                <tr><td><code>onPixels(element, changed)</code></td><td>Calls <code>changed</code> with the size in pixels of the screen, now and at each change</td></tr>
+                <tr><td><code>onScreen(element, changed)</code></td><td>Says when the element comes into view and when it leaves. Stop drawing when it is out of sight</td></tr>
+                <tr><td><code>lessMotion()</code></td><td>True when the reader asked the system for less movement. The water then draws one picture and stays still</td></tr>
+            </tbody>
+        </table>
+        <p>
+            To see the page through a drawing, turn blending on with these two lines. The colors that a DEW shader gives are
+            already multiplied by their opacity, hence the <code>GL.ONE</code>.
+        </p>
+        <Code text={"gl.enable(GL.BLEND);\ngl.blendFunc(GL.ONE, GL.ONE_MINUS_SRC_ALPHA);"}/>
+
+        <h2>When nothing shows</h2>
+        <ul>
+            <li>
+                "Undefined native method 'vertex'" (<Diag code="FLET1213"/>): the file uses a <code>Program</code> and does not
+                import it. Add <code>Program</code> to the names of <code>import graphic.shader</code>. The same goes
+                for <code>Attribute</code> and <code>Uniform</code>.
+            </li>
+            <li>
+                "The card refuses this shader": the message that follows comes from the graphics driver. It speaks of GLSL,
+                the language that DEW is turned into.
+            </li>
+            <li>
+                An empty canvas and no message: look at the two matrices first, then at <code>gl.getError()</code>, which
+                gives 0 when all is well.
+            </li>
+            <li>
+                A native program has no <code>std.webgl</code>: it stops at the first call. Build the drawing as a page.
+            </li>
+        </ul>
+
+        <h2>What the page weighs</h2>
+        <p>
+            A page takes with it only what it uses: without <code>std.webgl</code>, it carries none of it. These pages were
+            built on a Mac on 23 December 2026. The last column is what travels once compressed with gzip.
+        </p>
+        <table>
+            <thead><tr><th>Page</th><th>Its scripts</th><th>Compressed</th></tr></thead>
+            <tbody>
+                <tr><td><code>print("Kero");</code></td><td>19.2 KB</td><td>7.8 KB</td></tr>
+                <tr><td>The button of <Xref page="web/playground">the playground</Xref></td><td>42.7 KB</td><td>14.5 KB</td></tr>
+                <tr><td>The water of this page</td><td>56.7 KB</td><td>18.4 KB</td></tr>
+                <tr><td>The same water, built with <code>--keep-all</code></td><td>139.2 KB</td><td>39.2 KB</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Next: <Xref page="shaders/index">writing shaders</Xref>, then <Xref page="std/webgl">every function
+            of <code>std.webgl</code></Xref>. You can also give the card GLSL written by hand:
+            see <Xref page="std/graphic-shader">graphic.shader</Xref>.
+        </p>
+    </Page>;
+}

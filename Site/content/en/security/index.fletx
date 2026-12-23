@@ -1,0 +1,51 @@
+// covers: security.bounded-input security.known-limits security.today-not-held
+include std.dom;
+import site.{Page, Example, Warning, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/26-capabilities"]}>
+        <p>
+            A program can read your files, start another program or call C code. These pages say what Froglet checks, when it
+            does, and what is left for you to look at.
+        </p>
+        <p>This program reads a file, and its project does not say so:</p>
+        <Example id="security/index/unasked"/>
+        <p>
+            Add <code>capability fs-read "songs"</code> to <code>project.pad</code>, and the program compiles. It then
+            stops with <Diag code="FLET3005"/>, because there is no song to read.
+        </p>
+
+        <h2>What is checked, and when</h2>
+        <table>
+            <thead><tr><th>What</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td>most mistakes about types and <code>null</code>, and some that always fail: <Xref page="security/guarantees">guarantees</Xref></td><td>when the program compiles</td></tr>
+                <tr><td>that the project, and each of its packages, asked for what its code reaches: <Xref page="security/capabilities">capabilities</Xref></td><td>when it compiles</td></tr>
+                <tr><td>that you accepted what a package asks for: <Xref page="security/supply-chain">the supply chain</Xref></td><td>when the package is installed</td></tr>
+                <tr><td>that nobody reaches what the project refuses: <Xref page="security/forbid">forbid</Xref></td><td>when a package is installed, and when the program compiles</td></tr>
+                <tr><td>which files and which variables of the system a native program opens: <Xref page="security/grants">grants</Xref></td><td>while it runs</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Opening the folder of a project in an editor does not start its program
+            (<Xref page="security/untrusted-folders">code you did not write</Xref>).
+        </p>
+
+        <h2>What is not checked</h2>
+        <ul>
+            <li>The person who writes a program also writes its <code>project.pad</code>. They can ask there for the whole
+                disk, for C code or for the right to start other programs.</li>
+            <li>C code, and the programs that a program starts, reach everything that you can reach.</li>
+            <li>A program that is one file, without a project, can reach everything too.</li>
+            <li>Nobody tells you whether a program or a package is honest.</li>
+        </ul>
+        <Warning>
+            Do not run a program because its <code>project.pad</code> looks modest. If you do not trust it, run it in a
+            virtual machine or a container (<Xref page="security/sandboxes">sandboxes</Xref>), or not at all.
+        </Warning>
+        <p>
+            <Xref page="tools/frog/audit">frog audit</Xref> lists the places where a project trusts something that nobody
+            checks. Begin there when you read somebody else's code.
+        </p>
+    </Page>;
+}

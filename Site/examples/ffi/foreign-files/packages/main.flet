@@ -1,0 +1,13 @@
+// `frog add rust regex` put this crate in project.pad.
+import rust "regex" as regex
+
+const letter = "write to ann@example.org or bob@example.org";
+
+match (regex.Regex.new("[a-z]+@[a-z]+\\.org")) {
+    Ok(pattern) => {
+        for (found in pattern.find_iter(letter)) {
+            print("${found.as_str} from ${found.start} to ${found.end}");
+        }
+    },
+    Err(error) => print("wrong pattern: ${error}")
+}

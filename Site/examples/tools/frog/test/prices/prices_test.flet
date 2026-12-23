@@ -1,27 +1,21 @@
 // Run with: frog test
 import prices.{total, discount};
 
-// std has no assert yet: a test fails by throwing.
-fun expect(actual: Any, expected: Any) {
-    if (actual != expected) {
-        throw "expected ${expected}, got ${actual}"
-    }
-}
-
 fun testTotal() {
-    expect(total([3, 4, 5]), 12)
+    assert(total([3, 4, 5]) == 12)
 }
 
 fun testEmptyTotal() {
     var none: List<Int> = []
-    expect(total(none), 0)
+    assert(total(none) == 0)
 }
 
 fun test_discount() {
     print("checking 10% off 200")
-    expect(discount(200, 10), 180)
+    const price = discount(200, 10)
+    assert(price == 180, "expected 180, got ${price}")
 }
 
 fun testWithParameter(n: Int) {
-    expect(n, n)
+    assert(n == n)
 }

@@ -1,4 +1,0 @@
-project pond {
-    include std
-    startup { file = "main.flet", event = ready }
-}

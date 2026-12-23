@@ -5,11 +5,14 @@ import site.{Page, Code, Note, Xref};
 export fun App(): Node {
     return <Page needs={["tools/frog/packages"]}>
         <p>
-            Only the frog written in C# has these commands. They let a package ship commands of its own, such as a
+            With <code>frog tool</code> and <code>frog x</code>, a package can ship commands of its own, such as a
             formatter or a code generator, that you install for your whole account or that a project runs at the version
             its lock pins. <Xref page="security/tool-commands">Tool commands and security</Xref> explains why the design
             is as it is.
         </p>
+        <Note>
+            Not in <code>frog</code> yet.
+        </Note>
 
         <h2>Synopsis</h2>
         <Code text={"frog tool install <package>[@range] [--as <command>=<name>]… [--allow-capability <c>]…\n                  [--allow-native-tool <package>] [--registry <address>]\nfrog tool update [package…] [--frozen]\nfrog tool uninstall <package> [--shim <name>]\nfrog tool list [--json]\nfrog tool relink [--prune]\nfrog tool which <name>\nfrog x [owner.name:]<command> [arguments…]\nfrog x --list"}/>
@@ -80,8 +83,7 @@ export fun App(): Node {
                 hold <code>--json</code>.</li>
         </ul>
         <p>
-            Tool commands run on the VM or the IL tier, inside Froglet's sandbox, with only the capabilities shown
-            and accepted.
+            Tool commands run with only the capabilities shown and accepted.
         </p>
 
         <h2>Exit codes</h2>
@@ -90,8 +92,5 @@ export fun App(): Node {
             0 when done, 1 when an install is refused (a capability not accepted, <code>process</code>, a name
             taken) or fails, and 64 for a wrong command line.
         </p>
-        <Note>
-            The frog written in Froglet answers <code>unknown command 'tool'.</code> with exit code 2.
-        </Note>
     </Page>;
 }

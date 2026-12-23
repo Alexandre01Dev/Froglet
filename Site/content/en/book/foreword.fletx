@@ -21,11 +21,9 @@ export fun App(): Node {
             explanation one command away.
         </p>
         <p>
-            The same program runs in several ways. A bytecode virtual machine runs everything and is what you use by
-            default; a typed IL tier hands hot functions to the .NET JIT; a C backend turns a program into native code
-            or a module into a C library; a web build turns pages and modules into plain JavaScript. The language
-            does not change between them, and where a tier cannot take a construct yet, it says so with a code instead
-            of guessing.
+            The same program can become several things: a native program, which is what you use every day; a library
+            that C, Rust or Python can call; a page for a browser. The language does not change between them, and where
+            one of them cannot take a construct yet, frog says so with a code instead of guessing.
         </p>
         <p>
             Froglet is also written for two kinds of reader. One is the professional developer who wants a compiler
@@ -36,8 +34,8 @@ export fun App(): Node {
         </p>
         <p>
             This book is the long way through that language. It assumes you can already program in some language,
-            and it tries never to hide a rule or a limit: where a feature works on one tier and not yet on another, or
-            where the compiler behaves differently from what the specification says, the page tells you.
+            and it tries never to hide a rule or a limit: where a feature works in a native program and not yet in a page,
+            or where the compiler behaves differently from what the specification says, the page tells you.
         </p>
             </Page>;
 }

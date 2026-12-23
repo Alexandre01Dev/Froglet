@@ -1,0 +1,12 @@
+import graphic.shader.{Program, Uniform};
+import water.{Water};
+
+const water = Water(time: 0.0);
+const program = water.program();
+for (one in program.uniforms) {
+    print("${one.name}: ${one.type} at ${one.place}");
+}
+
+water.time = 1.5;
+water.rings = 20.0;
+print("the same program: ${water.program() == program}");

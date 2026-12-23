@@ -2,6 +2,7 @@ error FLET1433: Constructor 'Account.init' must initialize field 'owner' on ever
   --> main.flet:4:19
   |
 4 |     init(id: Int) {
-  |                   ^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

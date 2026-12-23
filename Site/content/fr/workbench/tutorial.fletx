@@ -1,0 +1,96 @@
+// from: 10a63f58
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["workbench/index"]}>
+        <p>
+            Dans un jeu, un coffre au trésor donne un lot qui dépend d’un dé. La personne qui choisit les lots ne programme pas.
+            En trois étapes, cette page fabrique un petit langage pour elle.
+        </p>
+
+        <h2>Une ligne à la fois</h2>
+        <p>On veut écrire <code>6 wins gold</code>, et rien autour :</p>
+        <Example id="workbench/tutorial/one-word"/>
+        <p>
+            <code>project.pad</code> dit que les fichiers qui finissent par <code>.prizes</code> se lisent
+            avec <code>prizes.fgram</code>. Ce fichier a trois parties :
+        </p>
+        <ul>
+            <li><code>tokens</code> découpe le texte en mots. Il y en a trois sortes ici : le mot fixe <code>wins</code>,
+                un <code>NUMBER</code>, et n’importe quel autre mot, <code>WORD</code>. Les espaces et les fins de ligne sont
+                sautés.</li>
+            <li><code>rules</code> dit dans quel ordre ils viennent. Une <code>Face</code>, c’est un nombre, <code>wins</code>,
+                et un mot. Un <code>Chest</code>, c’est une <code>Face</code> ou plusieurs, jusqu’à la fin du fichier. Les noms
+                avant un deux-points, <code>number:</code> et <code>prize:</code>, sont des étiquettes.</li>
+            <li><code>lower</code> écrit le Froglet. Dans <code>Face</code>, chaque étiquette entre accolades est remplacée par ce
+                qui a été lu. <code>Chest</code> met toutes les faces dans une fonction.</li>
+        </ul>
+        <p>Voici ce que deviennent les deux lignes, comme l’affiche <code>frog lower chest.prizes</code> :</p>
+        <Code text={"export fun open(dice: Int): String {\n    return match (dice) {\n        6 => \"gold\"\n5 => \"silver\"\n        _ => \"nothing\"\n    }\n}"}/>
+        <p>
+            Ajoutez <code>4 wins a frog</code> dans <code>chest.prizes</code>. frog le refuse : après <code>wins</code>, la
+            grammaire n’accepte qu’un mot.
+        </p>
+
+        <h2>Plusieurs mots, et tous les autres nombres</h2>
+        <p>
+            Un lot a maintenant sa propre règle, <code>words:WORD+</code>, un mot ou plus. Une dernière ligne dit ce que gagnent
+            les autres nombres :
+        </p>
+        <Example id="workbench/tutorial/sentences"/>
+        <p>Les lignes à regarder dans la grammaire :</p>
+        <Code text={"Chest = faces:Face+ \"anything else wins\" other:Prize EOF\nFace  = number:NUMBER \"wins\" prize:Prize\nPrize = words:WORD+\n\nPrize = \"{each words sep \\\" \\\"}\""}/>
+        <p>
+            La dernière est dans <code>lower</code> : elle réécrit tous les mots, avec un espace entre deux.
+            Dans <code>keywords</code>, <code>"anything else wins"</code> est un seul mot fixe, avec des espaces dedans. Il est plus
+            long que le mot <code>anything</code>, et c’est le plus long qui gagne.
+        </p>
+        <p>
+            Faites des fautes. Oubliez la dernière ligne, ou écrivez <code>six wins a crown</code>. À chaque fois, le message
+            montre l’endroit dans <code>chest.prizes</code>, et ce qui pouvait s’y trouver.
+        </p>
+
+        <h2>Une condition</h2>
+        <p>
+            Certains lots sont réservés aux grenouilles riches. Froglet sait déjà lire <code>{"gold >= 10"}</code> : la grammaire
+            lui confie ce morceau.
+        </p>
+        <Example id="workbench/tutorial/condition"/>
+        <Code text={"token OPEN = \"{\" push froglet.expression until \"}\"\n\nCondition = \"if\" OPEN test:froglet.expression CLOSE\n\nCondition = \" && {test: Bool}\""}/>
+        <ul>
+            <li>La première ligne, dans <code>tokens</code> : après une accolade ouvrante, laisser lire Froglet, jusqu’à celle qui ferme.</li>
+            <li>La deuxième, dans <code>rules</code> : une condition, c’est <code>if</code> et ce morceau de Froglet.</li>
+            <li>La troisième, dans <code>lower</code> : l’écrire après le test du dé. Ce doit être un <code>Bool</code>, vrai ou faux.</li>
+        </ul>
+        <p>
+            <code>open</code> a un second paramètre, <code>gold</code>, et c’est le nom que la condition utilise. Les faces sont
+            essayées de haut en bas : une grenouille pauvre qui fait 6 reçoit donc le chapeau.
+            Écrivez <code>{"{gold + 10}"}</code>, ou <code>{"{golds >= 10}"}</code> : Froglet trouve la faute, et la montre
+            dans <code>chest.prizes</code>.
+        </p>
+
+        <h2>Un plus grand : un dialogue</h2>
+        <p>
+            Froglet est livré avec un langage pour les dialogues d’un jeu. Une scène a des répliques et des choix, et un choix peut
+            mener à une autre scène :
+        </p>
+        <Example id="workbench/tutorial/tavern"/>
+        <p>
+            Changez le 7 en 2 dans <code>main.flet</code> : Ada ne peut pas payer à boire, et ce choix ne lui est pas proposé.
+            Écrivez ensuite après une flèche une scène qui n’existe pas, comme <code>{"-> bat"}</code>.
+        </p>
+        <p>
+            Sa grammaire a une centaine de lignes, et se sert de trois choses dont les lots n’avaient pas besoin :
+        </p>
+        <ul>
+            <li>des noms qui doivent exister, pour les scènes (<Xref page="workbench/grammars">les grammaires</Xref>) ;</li>
+            <li>une seconde liste de mots pour ce qui est entre guillemets, avec du Froglet entre accolades à l’intérieur ;</li>
+            <li>des fonctions écrites en Froglet, dans <code>runtime/dialogue.flet</code>. Ce que la grammaire écrit les appelle.
+                Elle reste courte, et le code qui joue un dialogue est du code ordinaire.</li>
+        </ul>
+        <p>
+            Tout ce qu’un fichier <code>.fgram</code> peut dire est dans <Xref page="workbench/grammars">les grammaires</Xref>.
+        </p>
+    </Page>;
+}

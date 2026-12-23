@@ -1,0 +1,3 @@
+export shader Moss(picture: Texture, light: Vec3) {
+    pixel { color = texture(picture, uv) * max(dot(normal, light), 0.0) }
+}

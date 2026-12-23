@@ -1,0 +1,139 @@
+// covers: language.iterators.sources language.iterators.steps language.iterators.ends language.iterators.in-place
+include std.dom;
+import site.{Page, Example, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["std/collections"]}>
+        <p>
+            You have a list of jumps, in centimeters. You want the good ones, in millimeters, added up. An iterator
+            chain says it in one line, from left to right, one word for each thing you do.
+        </p>
+        <Example id="reference/expressions/iterators/first"/>
+        <p>
+            Change 30, or write <code>count()</code> in the place of <code>sum()</code>. The
+            list <code>jumps</code> itself never changes.
+        </p>
+
+        <h2>One value at a time</h2>
+        <p>
+            A chain has a source, then steps, then an end. Each value goes through all the steps before the next one
+            starts, and the chain stops as soon as the end has what it needs.
+        </p>
+        <Example id="reference/expressions/iterators/order"/>
+        <p>
+            The jumps 35 and 60 were never looked at. The compiler turns the whole chain into one loop, so no list is
+            built between two steps.
+        </p>
+
+        <h2>Where the values come from</h2>
+        <Example id="reference/expressions/iterators/sources"/>
+        <p>
+            Every <Xref page="std/collections">collection</Xref> that a <code>for</code> can walk through is a source,
+            and so is <code>range(from, to)</code>, which builds no list here. A <code>Map</code>,
+            a <code>SortedMap</code> and a <code>PersistentMap</code> give two values at each step, the key and what
+            it holds, so their functions take two names.
+        </p>
+        <p>
+            A text is not a source (<Diag code="FLET1213"/>). For a list that may be null (<Diag code="FLET1245"/>),
+            test it first.
+        </p>
+
+        <h2>Steps</h2>
+        <Example id="reference/expressions/iterators/steps"/>
+        <table>
+            <thead><tr><th>Step</th><th>What goes on to the next one</th></tr></thead>
+            <tbody>
+                <tr><td><code>map(f)</code></td><td>what <code>f</code> gives for each value</td></tr>
+                <tr><td><code>filter(f)</code></td><td>the values for which <code>f</code> is true</td></tr>
+                <tr><td><code>take(n)</code>, <code>skip(n)</code></td><td>the first <code>n</code>, or all but the first <code>n</code>. Below zero counts as zero.</td></tr>
+                <tr><td><code>takeWhile(f)</code></td><td>the values up to the first for which <code>f</code> is false</td></tr>
+                <tr><td><code>skipWhile(f)</code></td><td>the first value for which <code>f</code> is false, and all the rest</td></tr>
+                <tr><td><code>flatMap(f)</code></td><td>one by one, the values of the list that <code>f</code> gives</td></tr>
+                <tr><td><code>enumerate()</code></td><td>two values: the place, from 0, and the value</td></tr>
+                <tr><td><code>zip(others)</code></td><td>two values, one of each list, until the shorter one ends</td></tr>
+            </tbody>
+        </table>
+        <p>
+            After <code>enumerate</code> or <code>zip</code>, there are two values at each step, as with a map. An end
+            that takes only one is refused:
+        </p>
+        <Example id="reference/expressions/iterators/pairs"/>
+        <p>
+            Make one value of the two first, with <code>map</code>:
+        </p>
+        <Example id="reference/expressions/iterators/pairs-fixed"/>
+
+        <h2>Ends</h2>
+        <Example id="reference/expressions/iterators/ends"/>
+        <table>
+            <thead><tr><th>End</th><th>What it gives</th><th>With no value</th></tr></thead>
+            <tbody>
+                <tr><td>none, or <code>collect()</code></td><td>a new list, or a map when there are two values at each step</td><td>an empty one</td></tr>
+                <tr><td><code>toList()</code>, <code>toSet()</code></td><td>a list, a set</td><td>an empty one</td></tr>
+                <tr><td><code>sum()</code></td><td>the total of numbers</td><td><code>0</code></td></tr>
+                <tr><td><code>count()</code></td><td>how many</td><td><code>0</code></td></tr>
+                <tr><td><code>min()</code>, <code>max()</code></td><td>the smallest or largest number. For texts, the first or last in the alphabet, capitals before small letters.</td><td><code>null</code></td></tr>
+                <tr><td><code>any(f)</code></td><td>true if <code>f</code> is true once</td><td><code>false</code></td></tr>
+                <tr><td><code>all(f)</code></td><td>true if <code>f</code> is true each time</td><td><code>true</code></td></tr>
+                <tr><td><code>find(f)</code></td><td>the first value for which <code>f</code> is true</td><td><code>null</code></td></tr>
+                <tr><td><code>fold(start, f)</code></td><td>what <code>f</code> makes of the result so far and each value</td><td><code>start</code></td></tr>
+                <tr><td><code>reduce(f)</code></td><td>the same, starting from the first value</td><td><code>null</code></td></tr>
+                <tr><td><code>forEach(f)</code></td><td>nothing: it calls <code>f</code> for each value</td><td></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Four of them can give <code>null</code>, so <code>print(jumps.max())</code> is refused. Say
+            with <code>??</code> what you want when there is nothing.
+        </p>
+        <Example id="reference/expressions/iterators/empty"/>
+        <p>
+            <code>sum</code> takes numbers only (<Diag code="FLET1351"/>), <code>min</code> and <code>max</code> take
+            numbers or texts (<Diag code="FLET1249"/>). To find the frog that jumps farthest,
+            use <code>{"reduce((a, b) -> if (a.cm > b.cm) a else b)"}</code>.
+        </p>
+        <p>
+            <code>forEach</code> can change a variable outside, and a <code>for</code> can read a chain:
+        </p>
+        <Example id="reference/expressions/iterators/foreach"/>
+        <Note>
+            <code>sum()</code> on Floats is faster than your own loop, because it adds them in eight groups, then adds
+            the groups. The last digits can therefore differ from your loop. They are the same on every computer.
+        </Note>
+        <Example id="reference/expressions/iterators/floats"/>
+
+        <h2>Change the list itself</h2>
+        <p>
+            Three words change a <code>List</code> without building another. <code>retain</code> keeps the values you
+            want, <code>replaceAll</code> puts another in the place of each,
+            and <code>forEach</code> with <code>ref</code> lets you change each one.
+        </p>
+        <Example id="reference/expressions/iterators/in-place"/>
+        <p>
+            Do not forget <code>ref</code> for a <Xref page="reference/items/structs">struct</Xref>. Without it, the
+            function changes a copy that nobody sees:
+        </p>
+        <Example id="reference/expressions/iterators/forgot-ref"/>
+        <p>
+            Before a <code>ref</code>, only the steps that pick values are
+            allowed: <code>filter</code>, <code>take</code>, <code>skip</code>, <code>takeWhile</code> and <code>skipWhile</code>.
+            What comes out of <code>map</code> is no longer an element of the list.
+        </p>
+        <Example id="reference/expressions/iterators/ref-after-map"/>
+        <Warning>
+            Do not add to a list, or take from it, inside its own chain. The program stops.
+        </Warning>
+        <Example id="reference/expressions/iterators/changes-source"/>
+
+        <h2>How to write one</h2>
+        <ul>
+            <li>A chain stays on one line: a line cannot begin or end with its dot. When it gets long, put the first half in a <code>const</code>, which is then a list.</li>
+            <li><code>sort()</code> sorts a list in place and gives nothing back. Keep the chain in a <code>const</code>, then sort that.</li>
+            <li>The function of a step can be a block: <code>{"cm -> { const m = cm / 100.0; m > 0.3 }"}</code>. Its last expression is its value.</li>
+            <li>A chain that ends with a number or a Bool allocates nothing, so a <Xref page="reference/runtime/realtime">handler that a game calls at each frame</Xref> may use it. One that builds a list is refused there (<Diag code="FLET5004"/>).</li>
+        </ul>
+        <p>
+            Next: <Xref page="reference/expressions/lambdas">lambdas</Xref>, the small functions you give to a chain,
+            and <Xref page="std/collections">the collections</Xref>.
+        </p>
+    </Page>;
+}

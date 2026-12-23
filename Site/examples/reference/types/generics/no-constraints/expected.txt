@@ -57,5 +57,6 @@ error FLET1101: Expected ';' or a line break between statements.
   |
 1 | fun largest<T: Number>(a: T, b: T): T {
   |                                       ^
-error: Compilation failed: 10 errors
-  → frog explain FLET1103 shows why, with an example and its fix.
+
+error: Compilation failed: 10 error(s)
+help: Froglet's rules in one page: frog brief

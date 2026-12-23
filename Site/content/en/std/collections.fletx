@@ -26,8 +26,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            Every one runs on the virtual machine, typed IL, native C and the web build, with the same order of
-            iteration. A collection may not change while a <code>for</code> walks it (<code>FLET2504</code>). Hashing
+            All ten work in a native program and in a page, with the same order of iteration. A collection may not change while a <code>for</code> walks it (<code>FLET2504</code>). Hashing
             is deterministic: a value hashes the same in every process, so even a hash-ordered PersistentMap iterates
             the same way on every run. Members that can grow a collection allocate, and a real-time callback cannot
             call them (<code>FLET5004</code>); reads, <code>pop</code> and <code>last</code> are real-time safe.
@@ -121,8 +120,7 @@ export fun App(): Node {
         <p>
             Immutable values: every change returns a new collection that shares most of its structure with the old
             one, which stays as it was. They compare and hash by content, so they can be record fields and Map
-            keys. <code>PersistentList</code> has <code>add(value)</code>, <code>set(index, value)</code> (a negative index
-            counts from the end), <code>removeLast()</code>, <code>last</code>, <code>contains</code> and <code>length</code>. <code>PersistentMap</code> has <code>set(key, value)</code>, <code>remove(key)</code>, <code>get(key, fallback?)</code>, <code>containsKey</code> and <code>length</code>. An indexed write, or a
+            keys. <code>PersistentList</code> has <code>add(value)</code>, <code>set(index, value)</code>, <code>removeLast()</code>, <code>last</code>, <code>contains</code> and <code>length</code>. <code>PersistentMap</code> has <code>set(key, value)</code>, <code>remove(key)</code>, <code>get(key, fallback?)</code>, <code>containsKey</code> and <code>length</code>. An indexed write, or a
             call whose new collection is dropped, is <code>FLET1259</code>.
         </p>
         <Example id="std/collections/persistent-list"/>
@@ -149,7 +147,7 @@ export fun App(): Node {
             value until <code>remove(handle)</code>; after that it is stale, even when the slot is used again, because
             the handle carries a generation. <code>get(handle)</code> answers null for a stale
             handle, <code>set(handle, value)</code> false, <code>contains(handle)</code> whether it is live; indexing with a
-            stale handle is <code>FLET2509</code>. Insert, get, set and remove take constant time. Iteration is dense,
+            stale handle is <code>FLET2509</code>, and a page has only <code>get</code>, no indexing. Insert, get, set and remove take constant time. Iteration is dense,
             and <code>handleAt(index)</code> gives the handle at a position of it. <code>clear()</code> makes every
             handle stale.
         </p>
