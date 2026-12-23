@@ -1292,6 +1292,8 @@ export class SourceModuleGraphBuilder {
             if (manifest != null && manifest.sourcesFolder != null) {
                 String? projectFolder = getDirectoryName(getFullPath(manifest.filePath));
                 this.sourceRoot = getFullPath(combine(projectFolder ?? ".", manifest.sourcesFolder as String));
+            } else if (host.importRoot != null) {
+                this.sourceRoot = host.importRoot;
             }
         }
 

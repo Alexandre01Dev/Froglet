@@ -11,6 +11,8 @@ import Host.Numbers.{tryParseFloat};
 /// The languages, by the word an import names them with.
 export const foreignC = "c";
 export const foreignRust = "rust";
+/// The constructor of a generated class that only the classes made from it call: `super.foreign(held)`.
+export const foreignMaker = "foreign";
 export const foreignPython = "python";
 export const foreignJava = "java";
 export const foreignCSharp = "csharp";

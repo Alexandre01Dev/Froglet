@@ -12,8 +12,9 @@ import Host.FileSystem.{getDirectoryName, getFullPath, combine, endsWithIgnoreCa
 import Host.Files.{listDir, readTextAlone};
 import Diagnostics.FixTable.{splitOn, isWordChar};
 import Dew.DewLanguage.{dewExtension};
-import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf};
+import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf, foreignMaker, foreignRust};
 import Foreign.ForeignNames.{bareName};
+import Foreign.RustPackage.{RustPackage, rustPackageIn};
 import Compilation.InteropLines.{InteropLine, interopLine};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
@@ -21,8 +22,9 @@ import Cli.Json.{JsonValue};
 import Cli.LspJson.{member, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{rangeJson, offsetIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, flatten, inScopeAt, pathTo, identifierAt};
-import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, projectRootOf, builtInTypes};
-import Cli.LspModules.{moduleNamed, modulesNamedBy, modulesSeenBy};
+import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, builtInTypes};
+import Cli.LspModules.{importFoldersOf, moduleNamed, modulesNamedBy, modulesSeenBy};
+import Cli.LspOverloads.{overloadFor, parameterName};
 import Cli.LspTypes.{Receiver, MemberItem, classBehind, receiverBeforeDot, membersOfReceiver, membersOfModule, membersOfType, typeOfExpression, detailOf, documentationOf, completionKindOf, declarationItem};
 import Cli.LspNames.{NameTarget, calleeOf};
 
@@ -701,24 +703,15 @@ fun isSecond(path: String, language: ForeignLanguage, files: List<String>): Bool
 /// After `include` or `import`: the project's modules, whatever language each is written in, then the library's. `typed`:
 /// what is written of the name.
 fun moduleNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, typed: String) {
-    String root = projectRootOf(file.path);
-    String folder = getDirectoryName(file.path) ?? root;
     List<String> files = workspace.moduleFilesOf(file.path);
     for (path in files) {
         ForeignLanguage? language = foreignLanguageOf(path);
         if (path == file.path || (language != null && isSecond(path, language, files))) {
             continue;
         }
-        // Named from the file's own folder, else from the root of the project.
-        for (start in [folder, root]) {
-            if (path.startsWith(start + separator())) {
-                String relative = path.substring(start.length + 1);
-                String name = relative.substring(0, lastIndexOf(relative, ".")).replace(separator(), ".");
-                if (!name.contains("-") && !name.contains(" ")) {
-                    found.moduleName(name, typed, if (language == null) (if (path.endsWith(".flet")) null else getFileName(path)) else "${getFileName(path)}, ${language.shown}", null, "1");
-                }
-                break;
-            }
+        String? name = moduleNameFor(file, path);
+        if (name != null) {
+            found.moduleName(name, typed, if (language == null) (if (path.endsWith(".flet")) null else getFileName(path)) else "${getFileName(path)}, ${language.shown}", null, "1");
         }
     }
     for (name in workspace.functionsByModule) {
@@ -855,13 +848,6 @@ fun signatureJson(label: String, parameters: List<String>, documentation: String
     return jsonObject(fields);
 }
 
-/// `ref speed: Vec2` is `speed`.
-fun parameterName(shown: String): String {
-    String name = if (shown.startsWith("ref ")) shown.substring(4) else shown;
-    Int end = name.indexOf(":");
-    return (if (end < 0) name else name.substring(0, end)).replace("?", "").trim();
-}
-
 fun parameterAbout(shown: String, documentation: String): String {
     String start = "`${parameterName(shown)}`: ";
     for (line in splitOn(documentation, "\n")) {
@@ -893,7 +879,7 @@ fun signaturesOf(target: NameTarget, file: ParsedFile, workspace: LspWorkspace, 
     }
     if (isTypeKind(d.kind)) {
         for (child in d.children) {
-            if (child.kind == DeclarationKind.Constructor) {
+            if (child.kind == DeclarationKind.Constructor && !(child.name == foreignMaker && holder.foreign != null)) {
                 called.add(child);
             }
         }
@@ -925,12 +911,13 @@ export fun signatureHelpJson(file: ParsedFile, offset: Int, workspace: LspWorksp
     }
     Int from = call.openParenthesisToken.span().end();
     Int active = argumentIndex(file.text, from, offset);
+    Int chosen = overloadFor(parameters, call, if (call.arguments.length > active) call.arguments.length else active + (if (call.arguments.length == 0) 0 else 1), file, workspace);
     // An argument given by its name is that parameter, wherever it is written.
     for (argument in call.arguments) {
         if (argument is NamedArgumentSyntax named) {
             if (named.nameToken.span().start <= offset && argumentIndex(file.text, from, named.nameToken.span().start) == active) {
-                for (k in 0..parameters[0].length) {
-                    if (parameterName(parameters[0][k]) == named.nameToken.text) {
+                for (k in 0..parameters[chosen].length) {
+                    if (parameterName(parameters[chosen][k]) == named.nameToken.text) {
                         active = k;
                         break;
                     }
@@ -939,7 +926,7 @@ export fun signatureHelpJson(file: ParsedFile, offset: Int, workspace: LspWorksp
             }
         }
     }
-    return jsonObject([jsonField("signatures", jsonArray(signatures)), intField("activeSignature", 0), intField("activeParameter", active)]);
+    return jsonObject([jsonField("signatures", jsonArray(signatures)), intField("activeSignature", chosen), intField("activeParameter", active)]);
 }
 
 // ---- quick fixes ----
@@ -1005,24 +992,49 @@ fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? 
     return actionJson(if (certain) "Write `" + shown + "`" else "Write `" + shown + "` (to check)", diagnostic, uri, edits, certain);
 }
 
-/// The module name another project file has for `file`: its path from the file's folder, dots for separators, when
-/// it lies under that folder (AutoImportHelper.ComputeModuleName). The file may be of another language: physics.h is physics.
+/// The name `file` imports `target` by: its path from the folder that imports start from, dots for separators
+/// (AutoImportHelper.ComputeModuleName). A file of another language has one too, `physics.h` is `physics`, and a folder that is a
+/// package has its own: `app/__init__.py` is `app`, `shapes/src/lib.rs` is `shapes` when that folder holds the Cargo.toml. Null for
+/// what no import can name, as the other files of such a package.
 fun moduleNameFor(file: ParsedFile, target: String): String? {
-    String? folder = getDirectoryName(getFullPath(file.path));
-    if (folder == null || !(endsWithIgnoreCase(target, ".flet") || endsWithIgnoreCase(target, dewExtension) || foreignLanguageOf(target) != null)) {
+    ForeignLanguage? language = foreignLanguageOf(target);
+    if (language == null && !(endsWithIgnoreCase(target, ".flet") || endsWithIgnoreCase(target, ".fletx") || endsWithIgnoreCase(target, dewExtension))) {
         return null;
     }
-    String root = folder as String;
     String full = getFullPath(target);
-    if (full.length <= root.length + 1 || full.substring(0, root.length).toLower() != root.toLower()) {
-        return null;
+    for (root in importFoldersOf(file)) {
+        if (full.length <= root.length + 1 || full.substring(0, root.length + 1).toLower() != (root + separator()).toLower()) {
+            continue;
+        }
+        String? named = if (language == null) full else foreignModulePath(full, root, language);
+        if (named == null) {
+            return null;
+        }
+        String rest = named.substring(root.length + 1);
+        String name = (if (named == full) rest.substring(0, lastIndexOf(rest, ".")) else rest).replace("\\", ".").replace("/", ".");
+        return if (name.length == 0 || name.startsWith(".") || name.contains("..") || name.contains("-") || name.contains(" ")) null else name;
     }
-    String rest = full.substring(root.length + 1, lastIndexOf(full, ".") - root.length - 1);
-    String name = rest.replace("\\", ".").replace("/", ".");
-    if (name.length == 0 || name.startsWith(".") || name.contains("..")) {
-        return null;
+    return null;
+}
+
+/// The path that names a file of another language under `root`: its own, or its folder's when that is the package it is the root of.
+fun foreignModulePath(full: String, root: String, language: ForeignLanguage): String? {
+    String folder = getDirectoryName(full) ?? root;
+    if (getFileName(full) == "__init__.py") {
+        return if (folder.length > root.length) folder else null;
     }
-    return name;
+    if (language.name != foreignRust) {
+        return full;
+    }
+    String above = folder;
+    while (above.length > root.length) {
+        RustPackage? package = rustPackageIn(above);
+        if (package != null) {
+            return if (getFullPath(package.root) == full) above else null;
+        }
+        above = getDirectoryName(above) ?? "";
+    }
+    return full;
 }
 
 /// The edit that imports `name` from `moduleName` (AutoImportHelper.CreateImportEdit): into the module's grouped
