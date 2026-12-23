@@ -126,6 +126,7 @@ export fun App(): Node {
             <p>{"The function "}<code>{"App"}</code>{" of the screen is not exported, so the build would write no page."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"export fun App(): Node"}</code>{". "}<code>{"frog fix"}</code>{" does it."}</p>
             <Example id="reference/diagnostics/flet1936/wrong"/>
+            <p>{"See "}<Xref page="book/24-web-and-compute">{"Froglet in a web page"}</Xref>{"."}</p>
         </section>
         <section id="FLET1937">
             <h3><code>{"FLET1937"}</code></h3>
@@ -186,7 +187,7 @@ export fun App(): Node {
             <p>{"An "}<code>{"async"}</code>{" function is called and nobody waits for it: its result is lost, and if it fails, the program ends with "}<Diag code="FLET2032"/>{". A warning, or an error in a strict file. "}<code>{"frog check"}</code>{" shows warnings with "}<code>{"--warnings"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"await save();"}</code>{". To go on without waiting, "}<code>{"save().detach();"}</code>{"."}</p>
             <Example id="reference/expressions/await/ignored"/>
-            <p>{"See "}<Xref page="reference/expressions/await">{"await"}</Xref>{", "}<Xref page="book/22-async">{"async and await"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/await">{"await"}</Xref>{", "}<Xref page="book/appendix-e-versions">{"Appendix E: versions and editions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1962">
             <h3><code>{"FLET1962"}</code></h3>
@@ -210,7 +211,7 @@ export fun App(): Node {
             <p>{"A handler waits for something, and does not say so."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"on ready() async { … }"}</code>{"."}</p>
             <Example id="book/12-lambdas/async-missing"/>
-            <p>{"See "}<Xref page="book/12-lambdas">{"Lambdas: s -> s * 2"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/concurrency/async">{"async functions and futures"}</Xref>{", "}<Xref page="reference/expressions/await">{"await"}</Xref>{"."}</p>
         </section>
         <section id="FLET1966">
             <h3><code>{"FLET1966"}</code></h3>

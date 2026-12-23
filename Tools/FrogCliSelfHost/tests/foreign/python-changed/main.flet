@@ -1,0 +1,33 @@
+// Python calls the program while the program gives it something.
+using interop.python;
+import watched.{on_point, total, by_name, Point, Line}
+import feed.{open_feed, read_all, skip}
+
+fun attempt(name: String, what: fun(): Any?): Void {
+    try { print("${name}: ${what()}"); } catch (e: Error) { print("${name}: ${e.code}: ${e.message}"); }
+}
+
+// A constructor that calls the program, which changes the list being given.
+List<Line> lines = [];
+Map<String, Line> named_lines = {};
+fun fill() {
+    for (k in 0..3) {
+        lines.add(Line(name: "line ${k}", start: Point(x: k), note: "note ${k}"));
+        named_lines["${k}"] = Line(name: "line ${k}", start: Point(x: k), note: "note ${k}");
+    }
+}
+fill();
+print(total(lines));
+on_point(fun(x: Int) { lines.clear(); named_lines.clear(); });
+attempt("a list cleared while it is given", fun(): Any? => total(lines));
+fill();
+attempt("a map cleared while it is given", fun(): Any? => by_name(named_lines));
+
+// A function that Python lets go of while it runs.
+var turn = 0;
+open_feed(fun(): String {
+    turn += 1;
+    if (turn == 2) { print("skipped: ${skip()}"); }
+    return if (turn >= 3) "" else "text ${turn}";
+});
+print(read_all());

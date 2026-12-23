@@ -1,170 +1,161 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
-import site.{Diag, Xref};
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
-    return <Page needs={["book/06-records"]}>
+    return <Page needs={["book/07-structs"]}>
         <Lead>
-            A player's score changes, and every part of the game that holds the player must see the new score. That is
-            an object: one thing with an identity, a state that changes, and methods that act on it. A class describes
-            such objects, much as it does in C#, Java, Kotlin or TypeScript.
+            Kero jumps, and the count of jumps goes up. The scoreboard shows it, the judge reads it, and both must see the same
+            number. There is one Kero, who changes, and everybody looks at the same frog. In a program, that is an object. A
+            class says what it knows and what it can do.
         </Lead>
 
-        <h2>Fields, a constructor, methods</h2>
+        <h2>Describe a frog</h2>
         <p>
-            A class lists its fields, its constructor, <code>init</code>, and its methods. You make an object by
-            calling the class like a function.
+            Write <Term id="class"><code>class</code></Term> and a name. Between the braces come
+            its <Term id="field">fields</Term>, which are what a frog knows, and its <Term id="method">methods</Term>,
+            the functions that say what it can do. The function <code>init</code> runs when a frog is made, like the one
+            of a <Xref page="book/07-structs">struct</Xref>.
         </p>
-        <Example id="book/08-classes/declare"/>
+        <Example id="book/08-classes/frog"/>
         <p>
-            A field is declared <code>var name: Type</code> (assignable) or <code>readonly name: Type</code> (written
-            only by the class's own code), with an optional initial value. The parameters of <code>init</code> take
-            defaults and named arguments like a function's, which is why <code>Counter("clicks")</code> and <code>Counter(name: "laps", start: 10)</code> both
-            work.
+            <code>Frog("Kero")</code> makes one. Make a second frog under it, let it jump, and print its jumps: each frog has
+            its own count.
         </p>
         <p>
-            There is no <code>new</code>, and writing one is a syntax error:
+            A <code>var</code> field can change, a <code>readonly</code> field is for what stays the same. A field starts
+            with the value after its <code>=</code>, or with the one that <code>init</code> gives it. A number that
+            gets neither starts at 0, but a text has no such start: forget the name in <code>init</code>, and frog refuses the
+            class (<Diag code="FLET1433"/>).
         </p>
-        <Example id="book/08-classes/no-new"/>
-        <Margin kind="csharp">
-            The constructor is <code>init</code>, and <code>: base(4)</code> is <code>super(4)</code>, the first line
-            of its body. There are no properties: a field is read and written directly, and a method computes.
+        <Margin kind="js">
+            There is no <code>new</code> in Froglet: you call the class like a function. The constructor is <code>init</code>.
         </Margin>
 
-        <h2>Every member through this.</h2>
+        <h2>This frog, and no other</h2>
         <p>
-            Inside the class, a field or a method is always reached through <code>this.</code>. A bare name is a local
-            variable, a parameter or a global, never a member, so forgetting <code>this.</code> reads as an undefined
-            name:
+            All frogs share the code of <code>jump</code>. Inside it, <code>this</code> is the frog that was asked to jump. This
+            program forgets to say so.
         </p>
-        <Example id="book/08-classes/missing-this"/>
+        <Example id="book/08-classes/forgot-this"/>
+        <p>
+            Write <code>this.jumps += 1;</code> and the program prints 1. A field or a method of the class always
+            needs <code>this.</code> in front, for a name alone is a variable, and there is no variable
+            called <code>jumps</code> here.
+        </p>
         <Margin kind="python">
-            <code>self</code> is <code>this</code>, and it is not a parameter. <code>__str__</code> is <code>toString()</code>; <code>__eq__</code> and <code>__hash__</code> are <code>equals</code> and <code>hashCode</code>.
+            <code>this</code> is your <code>self</code>, and you do not write it among the parameters.
         </Margin>
 
-        <h2>What a field starts with</h2>
+        <h2>Two names for one frog</h2>
         <p>
-            The constructor must give every field without a default a value, on every path. A field of type <code>Int</code>, <code>Float</code> or <code>Bool</code> that
-            it leaves alone starts at <code>0</code>, <code>0.0</code> or <code>false</code>, and a <code>List</code> or
-            a <code>Map</code> starts empty. A <code>String</code> or an object has no default and must be assigned:
+            Kero wins the race, so the program also calls him the champion. That does not make a second frog.
         </p>
-        <Example id="book/08-classes/uninitialized"/>
-
-        <h2>Two names, one object</h2>
+        <Example id="book/08-classes/two-names"/>
         <p>
-            Assigning an object, passing it or storing it in a list shares it; nothing is copied. <code>==</code> on
-            two objects asks whether they are the same object (<Xref page="book/14-shared-or-copied">Values and references</Xref>).
+            The champion jumped, and Kero's count went up. The same happens when you give a frog to a function or put it in a
+            list: nothing is copied. Between two objects, <code>==</code> asks whether they are the same one. Lily has jumped
+            once too, and she is still another frog.
         </p>
-        <Example id="book/08-classes/identity"/>
         <p>
-            Notice that <code>b.add()</code> changed <code>a.count</code>, and that <code>c</code>, counting the same,
-            is still another object.
+            <code>const</code> keeps the name on the same frog, and the frog can still change. For a thing that never changes,
+            and where equal contents are enough, take a <Xref page="book/06-records">record</Xref>. More about this in the
+            chapter on <Xref page="book/14-shared-or-copied">what is shared and what is copied</Xref>.
         </p>
 
-        <h2>Equality you define</h2>
+        <h2>A lid on the jar</h2>
         <p>
-            A class can define its own equality with two methods declared together, <code>equals(other: Self): Bool</code> and <code>hashCode(): Int</code>, with
-            exactly these signatures. Equality, list searches and map keys then use them.
+            Moss keeps flies in a jar, and the count must never go below zero. With <code>private</code>, only the class can
+            touch the field. Everybody else goes through its methods.
         </p>
-        <Example id="book/08-classes/equals"/>
+        <Example id="book/08-classes/jar"/>
         <p>
-            <code>toString(): String</code> changes how <code>print</code> and interpolation show the object, as the
-            next example does.
+            Add <code>jar.flies = 100;</code> at the end. The program is refused before it starts
+            (<Diag code="FLET1411"/>), and so is <code>print(jar.flies);</code>.
         </p>
         <Margin kind="careful">
-            Changing a field that <code>equals</code> or <code>hashCode</code> reads while the object is a map key
-            loses the entry, as in Java or C#. Build such keys from <code>readonly</code> fields, or use a record.
+            Only fields can be private today, methods cannot. And a <code>readonly</code> field is closed to the rest of the
+            program, but any method of the class can still write it.
         </Margin>
 
-        <h2>Members of the class itself</h2>
+        <h2>Another way to make one</h2>
         <p>
-            <code>static var</code> and <code>static fun</code> belong to the class, not to an instance, and are
-            reached through its name (<code>Temperature.created</code>), inside the class too. A named constructor, <code>init name(...)</code>, is
-            a second way to build an object, called as <code>Type.name(...)</code>; a class may have any number of
-            them.
+            The water is at 18.5 degrees Celsius. A visitor from America thinks in Fahrenheit. An <code>init</code> with a name
+            of its own gives the class a second way in.
         </p>
-        <Example id="book/08-classes/statics-and-named-init"/>
+        <Example id="book/08-classes/temperature"/>
         <p>
-            Constructors and methods can also be overloaded when their parameter types are disjoint; the chapter on <Xref page="book/20-generics-and-interfaces">overloads and named constructors</Xref> covers
-            it.
+            It is called through the class: <code>Temperature.fahrenheit(68.0)</code>. The
+            method <code>toString</code> chooses what <code>print</code> shows. Give one to each class that you want to print.
         </p>
 
-        <h2>One base class</h2>
+        <h2>A frog, with a difference</h2>
         <p>
-            <code>class B extends A</code> makes <code>B</code> a subclass of one class <code>A</code>. The subclass
-            inherits fields and methods, its constructor starts with <code>super(...)</code> to run the base's, and <code>super.method()</code> calls
-            the base version of a method.
+            A tree frog is a frog. It has a name and it can greet, but it sings another song. With <code>extends</code>, the
+            new class has the fields and the methods of the first one, and you write what differs.
         </p>
-        <Example id="book/08-classes/inheritance"/>
+        <Example id="book/08-classes/tree-frog"/>
         <p>
-            A method with the same name and parameter types as an inherited one overrides it, and calls through the
-            base type reach the override: the loop calls <code>describe</code> on a <code>Shape</code> and gets the
-            square's. <code>is</code> tests the class of an object at run time.
+            <code>super(name)</code> runs the <code>init</code> of <code>Frog</code>. The list holds frogs, and each one sings
+            in its own way: <code>greet</code> was written once, and it finds the right <code>sound</code>.
         </p>
         <p>
-            An <code>abstract class</code> cannot be instantiated and may declare <code>abstract fun</code> methods
-            without a body, which every concrete subclass defines:
-        </p>
-        <Example id="book/08-classes/abstract-instance"/>
-        <p>
-            The <code>override</code> keyword is optional but checked: written on a method that overrides nothing, it
-            is an error, and an override must keep the inherited signature.
-        </p>
-        <Example id="book/08-classes/bad-override"/>
-
-        <h2>Interfaces for the rest</h2>
-        <p>
-            A class extends one class only; to belong to several families, it implements interfaces. An <code>interface</code> lists
-            methods without bodies, and <code>{"class Frog : Named"}</code> declares that Frog implements Named.
-        </p>
-        <Example id="book/08-classes/interfaces"/>
-        <p>
-            The checker verifies that every method is there with the right signature. A parameter typed with an
-            interface accepts any class that implements it, and structs can implement interfaces too. Types are
-            nominal: a class has an interface's type only if it declares it, even when it has every method.
-        </p>
-        <p>
-            A class lists all its interfaces after the colon, separated by commas, after its base class if it has one
-            (<code>class C extends Base : A, B</code>). The chapter on <Xref page="book/20-generics-and-interfaces">interfaces</Xref> goes
-            further: an interface can extend another one, but cannot take type parameters yet.
+            The word <code>override</code> says that you mean to replace a method. You may leave it out, but it catches slips:
+            change <code>sound</code> to <code>sond</code> on that line, and frog tells you that there is nothing to replace
+            (<Diag code="FLET1430"/>).
         </p>
 
-        <h2>Who may touch a field</h2>
+        <h2>An animal that is only an idea</h2>
         <p>
-            A <code>readonly</code> field is written only by the class's own code, and <code>private</code> hides a
-            field from code outside the class. Both are checked when the program is compiled:
+            Every animal of the pond has a name and makes a sound. But which sound does an animal make, if you do not say
+            which animal? There is no answer, and <code>abstract</code> says so.
         </p>
-        <Example id="book/08-classes/readonly-assign"/>
-        <Example id="book/08-classes/private-member"/>
+        <Example id="book/08-classes/only-an-idea"/>
         <p>
-            Methods cannot be private yet, and there is no <code>protected</code> and no <code>public</code> keyword:
-            members are public by default. The compiler lets any method of the class write a <code>readonly</code> field,
-            not only a constructor; treat such fields as set once all the same, since narrowing and a future compiler
-            rely on it.
+            <code>abstract fun sound()</code> has no body: each class that extends <code>Animal</code> must write its own.
+            Forget it in <code>Duck</code>, and frog refuses the program (<Diag code="FLET1426"/>). The rest,
+            here <code>name</code> and <code>greet</code>, is written once for all of them.
+        </p>
+        <p>
+            Try <code>Animal("Moss")</code>: that is refused too (<Diag code="FLET1428"/>). An abstract class makes no
+            object. It is there to be extended.
         </p>
 
-        <h2>What classes cannot do yet</h2>
+        <h2>Anyone who can swim</h2>
         <p>
-            Classes and interfaces cannot take type parameters yet; use a generic record, or a class per element type.
-            Creating an object allocates, so it is refused in a game's real-time callbacks; existing objects can be
-            used there.
+            To cross the pond, one has to swim. Frog or duck, it does not matter. An <Term id="interface">interface</Term> lists
+            the methods that are needed, without their code, and a class that has them says so after a colon.
+        </p>
+        <Example id="book/08-classes/swimmers"/>
+        <p>
+            Remove <code>: Swimmer</code> after <code>Duck</code>. The duck still paddles, but <code>cross</code> does not take
+            it any more: a class has to say that it is a swimmer. If it says so and has no <code>swim</code>, that is refused
+            too (<Diag code="FLET1426"/>).
         </p>
         <p>
-            The virtual machine, typed IL and native tiers run classes. The web build does not translate them yet and
-            refuses the program (<code>FLETJS002</code>); a page uses records and functions. The reference has <Xref page="reference/items/classes">Classes</Xref> and <Xref page="reference/items/interfaces">Interfaces</Xref>, and
-            the tour of collections, objects and errors starts with <Xref page="book/11-collections">Lists</Xref>.
+            Abstract class or interface? The first gives its fields and its finished methods to the classes that extend it,
+            and a class extends only one. An interface gives nothing, it only asks, so a class can have several, separated by
+            commas.
+        </p>
+        <p>
+            The reference has the rest of <Xref page="reference/items/classes">classes</Xref>: what belongs to the class
+            itself with <code>static</code>, and how to choose what <code>==</code> compares, with a
+            method <code>equals</code>.
         </p>
 
         <Recap>
             <ul>
-                <li>A class has <code>var</code> and <code>readonly</code> fields, an <code>init</code>, methods and static members.</li>
-                <li>Members are reached through <code>this.</code>, and objects are built without <code>new</code>.</li>
-                <li>Objects are shared and compared by identity, unless the class declares <code>equals</code> and <code>hashCode</code>.</li>
-                <li>A class extends one base class and implements any number of interfaces.</li>
-                <li><code>abstract</code>, <code>override</code>, <code>readonly</code> and <code>private</code> are checked before the program runs.</li>
+                <li>A class describes objects: their fields, their methods, and <code>init</code> to make them.</li>
+                <li>Inside the class, everything of its own goes through <code>this.</code>.</li>
+                <li>An object is shared: two names can lead to the same one.</li>
+                <li><code>private</code> closes a field to the rest of the program.</li>
+                <li><code>extends</code> starts from another class. An <code>abstract</code> class is only there for that.</li>
+                <li>An interface says what a thing can do.</li>
             </ul>
-            <Try>Write a class <code>Account</code> with a private balance, a deposit method, and a named constructor <code>init empty()</code>.</Try>
         </Recap>
+        <Exercise id="book/08-classes/try-eat">
+            Moss is hungry. Add a method <code>eat</code> to the class <code>Jar</code>. It takes one fly out, and does nothing
+            when the jar is empty.
+        </Exercise>
     </Page>;
 }

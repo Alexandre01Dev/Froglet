@@ -1,13 +1,7 @@
-struct Enemy {
-    var hp: Int = 30
-}
+List<Int> jumps = [12, 31, 40, 28];
 
-List<Int> scores = [3, 8, 1, 9, 4, 7];
-scores.retain(s -> s > 3);
-print(scores);
-scores.replaceAll(s -> s * 2);
-print(scores);
+jumps.retain(jump -> jump > 20);
+print(jumps);
 
-List<Enemy> enemies = [Enemy(), Enemy(), Enemy()];
-enemies.forEach(ref e -> e.hp -= 10);
-print(enemies.map(e -> e.hp));
+jumps.replaceAll(jump -> jump * 10);
+print(jumps);

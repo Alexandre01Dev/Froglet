@@ -1,0 +1,7 @@
+{
+    "id": "book/21-frog-and-frogpkg/battery",
+    "expectCodes": [
+        "FLET1734"
+    ],
+    "expectExit": 1
+}

@@ -1,0 +1,7 @@
+error FLET1224: Operator '>' requires numeric operands, but found 'T' and 'T'.
+  --> main.flet:4:13
+  |
+4 |         if (thing > winner) { winner = thing; }
+  |             ^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

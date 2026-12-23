@@ -1,4 +1,7 @@
-async fun ready(): Int { return 1 }
+fun makeTea(): String {
+    await sleep(1s);
+    return "mint tea";
+}
 
-Int n = await ready()
-print(n)
+const tea = await makeTea();
+print("Moss drinks his ${tea}");

@@ -73,9 +73,11 @@ gzip -9 / brotli 11 of everything the page loads, with the native frog of `feat/
 | `project.webmanifest` | 197 / 151 / 109 | same | same |
 | total | 274,598 / 51,439 / 42,043 | 321,482 / 61,178 / 49,988 | 252,989 / 48,197 / 37,922 |
 
-The CSS is larger raw than the C#'s and smaller compressed. The C# writes one class per declaration (`.lf-<hash>`),
-shared by every style that uses it. This frog writes one class per style (`.moss-card`), which repeats declarations
-that compress well. Before the theme fix this frog's CSS was 19,646 raw: it had no dark theme. The three views
+At this measure the CSS was larger raw than the C#'s and smaller compressed. The C# writes one class per declaration
+(`.lf-<hash>`), shared by every style that uses it. This frog wrote one class per style (`.moss-card`), which repeats
+declarations that compress well, and which two sheets of a page could both have. Since then it writes the C#'s classes:
+the same sheet is 25,859 raw and 4,913 brotli (gzip and brotli of the file alone, the rest of the table not measured
+again). Before the theme fix this frog's CSS was 19,646 raw: it had no dark theme. The three views
 compared below now match the C#'s in both schemes.
 
 Opened in headless Chromium with the network blocked, the C#'s build and this frog's show the same visible text. Each

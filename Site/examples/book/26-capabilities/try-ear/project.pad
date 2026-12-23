@@ -1,0 +1,4 @@
+project pond.watch {
+    include std
+    capability camera "To see who jumps."
+}

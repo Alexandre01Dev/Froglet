@@ -1,0 +1,7 @@
+record Frog { name: String, jump: Int }
+
+fun train(frog: Frog): Frog {
+    return frog;
+}
+
+print(train(Frog(name: "Lily", jump: 3)));

@@ -1,0 +1,174 @@
+// from: 169be383
+include std.dom;
+import site.{Page, Lead, Example, Nodes, Margin, Recap, Exercise, Diag, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["book/02-guessing-game"]}>
+        <Lead>
+            C’est jour de concours de saut à la mare, et Lily note tout : qui saute, jusqu’où, combien il y a de mouches à
+            partager, qui est tombé à l’eau. Un programme garde lui aussi ce genre de choses. Il donne un nom à chacune, pour
+            la retrouver.
+        </Lead>
+
+        <h2>var peut changer, const non</h2>
+        <p>
+            Kero garde son nom toute la journée : c’est un <code>const</code>. Le nombre de ses sauts, <code>jumps</code>,
+            augmente : c’est un <code>var</code>.
+        </p>
+        <Example id="book/03-values/change"/>
+        <p>
+            Dans un programme, <code>=</code> veut dire « mets cette valeur sous ce nom ». Donc <code>jumps = jumps +
+            1</code> prend le 3, ajoute un, et met 4 à la place. On écrit <code>var</code> ou <code>const</code> une
+            seule fois, au début, et ensuite le nom tout seul. Un nom qui peut changer de valeur est une variable,
+            l’autre est une constante.
+        </p>
+        <p>
+            Essayez <code>name = "Lily"</code> : c’est refusé (<Diag code="FLET1206"/>). Un nom mal tapé,
+            comme <code>jumsp = 5</code>, est refusé aussi (<Diag code="FLET1202"/>), et frog vous montre le nom le plus proche
+            qu’il connaît.
+        </p>
+
+        <h2>Quatre sortes de valeurs</h2>
+        <p>
+            Un nom, un nombre de mouches, une distance, un oui ou un non : presque tout ce que Lily note est de l’une de ces
+            quatre sortes.
+        </p>
+        <Nodes id="book/03-values/kinds"/>
+        <p>
+            En Froglet, la sorte d’une valeur s’appelle son <Term id="type">type</Term>. Un texte est
+            un <code>String</code>. Un nombre entier est un <code>Int</code>, et un nombre à virgule
+            un <code>Float</code> ; la virgule s’écrit avec un point, <code>2.5</code>. <code>true</code> et <code>false</code>,
+            pour oui et non, sont des <code>Bool</code>. Vous verrez ces quatre noms dans les messages de frog. Changez les
+            valeurs, dans le code ou dans les nœuds.
+        </p>
+
+        <h2>Sept mouches pour deux</h2>
+        <p>
+            Kero et Lily se partagent sept mouches. Chacun en a trois, et il en reste une.
+        </p>
+        <Example id="book/03-values/share"/>
+        <p>
+            Entre deux nombres entiers, <code>/</code> donne un nombre entier et laisse tomber le reste. <code>%</code> donne ce
+            reste. Si l’un des deux nombres a un point, la division continue après la virgule. Essayez avec huit mouches.
+        </p>
+        <p>
+            Diviser par zéro arrête le programme (<Diag code="FLET2002"/>). Un calcul dont le résultat est trop grand pour
+            un <code>Int</code> aussi (<Diag code="FLET2003"/>), mais il y a de la marge : un <code>Int</code> dépasse les neuf
+            milliards de milliards.
+        </p>
+        <Margin kind="python">
+            Ici, <code>7 / 2</code> vaut 3, alors que Python donne 3.5. Et <code>-7 / 2</code> vaut -3, alors que
+            le <code>-7 // 2</code> de Python donne -4.
+        </Margin>
+
+        <h2>Quelle distance, en moyenne</h2>
+        <p>
+            Trois sauts, de 2,5 m, 3,25 m et 1,9 m. Quelle est la moyenne ?
+        </p>
+        <Example id="book/03-values/distance"/>
+        <p>
+            La deuxième ligne n’en finit pas. Un ordinateur garde les nombres à virgule en binaire, et la plupart doivent
+            y être arrondis, d’un tout petit rien. Pour des lecteurs humains, écrivez <code>toFixed(2)</code>, qui donne un
+            texte avec deux chiffres après la virgule.
+        </p>
+        <p>
+            <code>Int(average)</code> coupe tout ce qui suit la virgule. Il faut le
+            demander : <code>Int meters = 2.5</code> est refusé, parce qu’un demi-mètre se perdrait sans un mot. Dans l’autre
+            sens, il n’y a rien à écrire : un <code>Float</code> accepte un nombre entier.
+        </p>
+
+        <h2>Un texte se colle à un texte</h2>
+        <p>
+            <code>+</code> additionne deux nombres, et colle aussi deux textes. Ici, quelqu’un veut coller un nombre à
+            un texte, et frog refuse.
+        </p>
+        <Example id="book/03-values/text-and-numbers"/>
+        <p>
+            Mettez le nombre dans le texte, avec un dollar et des
+            accolades : <code>{"print(\"Kero jumped \${meters} meters\");"}</code>. Entre ces accolades, on peut aussi écrire un
+            calcul, comme <code>{"\${meters * 2}"}</code>.
+        </p>
+        <p>
+            Un texte peut aussi contenir un guillemet, qui s’écrit <code>{"\\\""}</code>, et un retour à la ligne, qui
+            s’écrit <code>{"\\n"}</code>.
+        </p>
+
+        <h2>Ce qu’on peut demander à un texte</h2>
+        <p>
+            Écrivez un point après un nom, puis ce que vous voulez savoir ou obtenir.
+        </p>
+        <Example id="book/03-values/ask-a-text"/>
+        <p>
+            À la dernière ligne, Moss s’appelle toujours <code>Moss</code>. Un texte ne change
+            jamais. <code>toUpper</code> et <code>replace</code> en donnent un nouveau, que vous pouvez garder sous un nom.
+        </p>
+        <p>
+            <code>substring(0, 2)</code> part de la position 0, celle de la première lettre, et prend deux lettres. Le second
+            nombre dit combien de lettres prendre, et non où s’arrêter. En demander plus qu’il n’y en a arrête le
+            programme (<Diag code="FLET3002"/>). La liste complète est dans la page <Xref page="std/core">core</Xref>.
+        </p>
+
+        <h2>Un type est une promesse</h2>
+        <p>
+            Vous pouvez écrire le type devant le nom. Froglet surveille alors ce nom pour vous.
+        </p>
+        <Example id="book/03-values/promise"/>
+        <p>
+            <code>jumps</code> ne contiendra jamais que des nombres entiers. Ajoutez <code>jumps = "four";</code> et le
+            programme ne démarre pas. <code>anything</code>, « n’importe quoi », n’a pas de type : il accepte toutes les
+            valeurs, et personne ne vous prévient quand un texte arrive là où vous attendiez un nombre.
+        </p>
+        <p>
+            Vous choisissez, nom par nom : c’est le <Term id="gradual-typing">typage graduel</Term>. Écrivez
+            maintenant <code>jumps = anything;</code> à la dernière ligne. frog ne peut pas savoir ce que
+            contient <code>anything</code> : le programme démarre, et s’arrête quand le texte arrive
+            dans <code>jumps</code> (<Diag code="FLET2005"/>). Le type peut aussi s’écrire après le
+            nom : <code>var jumps: Int = 3</code> dit la même chose.
+        </p>
+        <p>
+            Avec les fonctions, il y a un trou. Quand frog ne peut pas savoir ce que contient <code>anything</code>, une
+            fonction qui prend un <code>Int</code> laisse entrer le texte sans rien dire. Le programme s’arrête plus loin, ou
+            pas du tout.
+        </p>
+        <Margin kind="csharp">
+            <code>var jumps = 3</code> ne fait pas de <code>jumps</code> un <code>Int</code> pour de bon. Pour cela,
+            écrivez <code>Int jumps = 3</code>.
+        </Margin>
+
+        <h2>Un nom vit dans son bloc</h2>
+        <p>
+            Ce qui se trouve entre deux accolades est un bloc. Un nom créé dans un bloc disparaît après l’accolade qui le
+            ferme.
+        </p>
+        <Example id="book/03-values/block"/>
+        <p>
+            Kero a gagné une mouche, et à la fin elle est perdue. Le second <code>var</code> a créé un
+            autre <code>prize</code>, qui cache le premier jusqu’à l’accolade. Enlevez ce <code>var</code>, et la ligne change le
+            premier <code>prize</code> : Kero garde sa mouche.
+        </p>
+
+        <h2>Pour plus tard</h2>
+        <p>
+            Froglet sait aussi écrire <Xref page="reference/types/units">des durées et des longueurs</Xref>,
+            comme <code>250ms</code> et <code>12px</code>. Il a <Xref page="reference/types/numbers">des nombres d’une taille
+            exacte</Xref>, pour les fichiers et pour le C. Un nom qui peut ne rien contenir a
+            son <Xref page="book/10-null-and-optional">chapitre</Xref>, et <Xref page="book/11-collections">les listes</Xref> ont
+            le leur. Une surprise à connaître avant d’y arriver : une liste sous un <code>const</code> peut encore grandir. Le
+            nom garde la même liste, mais <Xref page="reference/items/variables">son contenu peut changer</Xref>.
+        </p>
+
+        <Recap>
+            <ul>
+                <li><code>const</code> pour ce qui reste, <code>var</code> pour ce qui change.</li>
+                <li><code>String</code>, <code>Int</code>, <code>Float</code> et <code>Bool</code> sont les types de tous les jours.</li>
+                <li>Deux nombres entiers, divisés, donnent un nombre entier. Avec un point dans l’un des deux, on a aussi ce qui suit la virgule.</li>
+                <li><code>{"\"\${meters} meters\""}</code> met une valeur dans un texte.</li>
+                <li>Un type devant un nom est une promesse, et frog la vérifie.</li>
+            </ul>
+        </Recap>
+        <Exercise id="book/03-values/try-sentence">
+            Chaque grenouille saute deux fois. Faites en sorte que <code>result</code> rende une phrase
+            comme <code>Lily jumped 3.75 meters</code>, avec le nom de la grenouille et la somme de ses deux sauts.
+        </Exercise>
+    </Page>;
+}

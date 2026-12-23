@@ -1,0 +1,2 @@
+Frog(Kero, green, 5)
+Lily jumps 3 m

@@ -1,0 +1,19 @@
+class Frog {
+    readonly name: String;
+
+    init(name: String) { this.name = name; }
+
+    fun sound(): String { return "ribbit"; }
+    fun greet(): String { return "${this.name} says ${this.sound()}"; }
+}
+
+class TreeFrog extends Frog {
+    init(name: String) { super(name); }
+
+    override fun sound(): String { return "crick"; }
+}
+
+List<Frog> pond = [Frog("Kero"), TreeFrog("Lily")];
+for (frog in pond) {
+    print(frog.greet());
+}

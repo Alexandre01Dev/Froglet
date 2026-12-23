@@ -1,0 +1,9 @@
+fun trade(ref one: Int, ref other: Int) {
+    const kept = one;
+    one = other;
+    other = kept;
+}
+
+const flies = [12, 31, 4];
+trade(ref flies[0], ref flies[2]);
+print(flies);

@@ -1,0 +1,7 @@
+{
+    "id": "book/26-capabilities/no-key",
+    "expectCodes": [
+        "FLET4202"
+    ],
+    "expectExit": 1
+}

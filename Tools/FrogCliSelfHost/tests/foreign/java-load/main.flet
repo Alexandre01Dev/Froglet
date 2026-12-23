@@ -1,4 +1,7 @@
 // A hundred thousand calls hold no more memory than ten thousand, values as long as one likes cross, and every thread calls.
+using interop.java;
+using interop.c;
+
 import Load.*
 import memory.{resident};
 include std.parallel as parallel;

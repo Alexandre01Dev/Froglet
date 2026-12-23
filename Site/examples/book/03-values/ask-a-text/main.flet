@@ -1,0 +1,8 @@
+const name = "Moss";
+
+print(name.length);
+print(name.toUpper());
+print(name.contains("os"));
+print(name.replace("M", "B"));
+print(name.substring(0, 2));
+print(name);

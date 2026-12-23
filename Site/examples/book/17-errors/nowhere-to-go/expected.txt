@@ -1,0 +1,7 @@
+error FLET1268: Postfix '?' requires an enclosing function with an explicit Result<T, E> return type.
+  --> main.flet:9:23
+  |
+9 |     return half(flies)? + 1;
+  |                       ^
+
+error: Compilation failed: 1 error(s)

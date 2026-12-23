@@ -1,0 +1,9 @@
+const degrees = 12;
+
+if (degrees < 5) {
+    print("Moss sleeps on");
+} else if (degrees < 15) {
+    print("Lily takes a scarf");
+} else {
+    print("everybody in the water");
+}

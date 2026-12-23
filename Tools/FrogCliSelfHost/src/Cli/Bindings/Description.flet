@@ -174,6 +174,32 @@ export class BoundLibrary {
         return false;
     }
 
+    /// Whether a value of `type` holds one of `owner` with nothing between, neither a list nor a map: a language whose values
+    /// have a size needs a pointer there.
+    fun holdsWithin(type: LibType, owner: String): Bool {
+        List<String> seen = [];
+        return this.holdsWithinSeen(type, owner, seen);
+    }
+
+    fun holdsWithinSeen(type: LibType, owner: String, seen: List<String>): Bool {
+        if (type.name == owner) { return true; }
+        if (type.name == "List" || type.name == "Map" || type.name == "Set" || seen.contains(type.name)) { return false; }
+        seen.add(type.name);
+        List<BoundValue> fields = [];
+        BoundRecord? record = this.boundRecord(type.name);
+        BoundEnum? one = this.boundEnum(type.name);
+        if (record != null) { fields = record.fields; }
+        if (one != null) {
+            for (case in one.cases) {
+                for (field in case.fields) { fields.add(field); }
+            }
+        }
+        for (field in fields) {
+            if (this.holdsWithinSeen(field.type, owner, seen)) { return true; }
+        }
+        return false;
+    }
+
     /// The names of its types: a writer keeps its own out of their way.
     fun typeNames(): List<String> {
         List<String> names = [];

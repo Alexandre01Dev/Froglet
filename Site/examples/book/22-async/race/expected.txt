@@ -1,0 +1,7 @@
+Moss jumps in
+Kero jumps in
+Lily jumps in
+Kero is there
+Lily is there
+Moss is there
+all there: [Moss, Kero, Lily]

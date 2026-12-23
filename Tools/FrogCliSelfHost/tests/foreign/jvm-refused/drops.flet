@@ -1,4 +1,6 @@
 // A C file is a module here too, and what a jar cannot call is said where the program calls it.
+using interop.c;
+
 import drop.{fall}
 fun shown(height: Float): String { return "${fall(height)} s"; }
 print(shown(10.0));

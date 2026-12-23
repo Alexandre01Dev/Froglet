@@ -1,99 +1,108 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
-import site.{Diag, Xref};
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/14-shared-or-copied"]}>
         <Lead>
-            A function gets copies of the numbers and structs you hand it. Most of the time that is what you want: the
-            function cannot change your variables behind your back. Sometimes it is exactly what you want it to do.
-            Then you say so twice, once in the function and once where you call it, with the word <code>ref</code>.
+            Tell Lily your score, and she can add ten to it in her head. The scoreboard still shows the old number. To change
+            the board, she needs the chalk. A function is told your numbers in the same way, and <code>ref</code> hands it
+            the chalk.
         </Lead>
 
-        <h2>Signature and call</h2>
+        <h2>Lend a variable</h2>
         <p>
-            Put <code>ref</code> before a parameter, and the function receives your variable itself rather than a
-            copy of its value. The call writes <code>ref</code> again, so whoever reads the call sees that the
-            variable may change:
+            Write <code>ref</code> before the parameter, and <code>ref</code> again before the variable that you lend. What the
+            function does to <code>points</code> now happens to <code>score</code>.
         </p>
-        <Example id="book/15-ref/signature"/>
+        <Example id="book/15-ref/bonus"/>
+        <p>
+            Take away the two <code>ref</code>, and it prints 5. The function then adds ten to a number of its own, which is
+            gone when it ends.
+        </p>
+
+        <h2>Why it is written twice</h2>
+        <p>
+            Somebody who reads the last lines of a program does not always look up what each function does.
+            With <code>ref</code> in the call, they see that <code>score</code> may change there. Here it was forgotten.
+        </p>
+        <Example id="book/15-ref/forgotten"/>
+        <p>
+            Write <code>addBonus(ref score)</code> and the program runs. You can only lend something that can change. A <code>const</code> number
+            is refused, and so is a plain <code>5</code> (<Diag code="FLET1231"/>). The type must also be exactly the same: a
+            variable written <code>var score: Int</code> cannot be lent to a function that wants
+            a <code>Float</code> (<Diag code="FLET1230"/>).
+        </p>
         <Margin kind="csharp">
-            The same rule as C#'s <code>ref</code>: written in the signature and at the call. Froglet has no <code>out</code>; a function that gives back several values returns a record.
+            This is the <code>ref</code> of C#, with no <code>out</code> beside it. A function that has several values to give
+            back returns a record.
         </Margin>
+
+        <h2>Lend the whole list</h2>
         <p>
-            <code>addTenToACopy</code> changes its own copy, which is thrown away when it returns. <code>addTen</code> changes <code>score</code>. Without <code>ref</code> at the call, the
-            compiler refuses it: a call that can change your variable always says so.
+            A <Xref page="book/07-structs">struct</Xref> is copied like a number: to change yours, a function borrows it
+            with <code>ref</code>. A list is <Xref page="book/14-shared-or-copied">shared</Xref> already, and a function
+            can add a fly to it without the word. It needs the word to put another list in the place of yours.
+        </p>
+        <Example id="book/15-ref/whole-list"/>
+        <p>
+            Take both <code>ref</code> away: <code>swap</code> now moves only its own name tag, and the last line still
+            shows <code>[fly, gnat]</code>. It is the same for a map, and for an object made from a class.
         </p>
 
-        <h2>Changing a struct where it lives</h2>
+        <h2>Lend one place in a list</h2>
         <p>
-            Structs are copied at every boundary (chapter 14). <code>ref</code> is how a function changes the
-            caller's struct instead of a copy of it. Objects and lists need no <code>ref</code> for that: the
-            function already shares them. It would need <code>ref</code> only to replace the whole object with
-            another one.
+            You can lend one item of a list, one entry of a map or one field of an object. Kero and Moss trade their flies here,
+            and Lily, in the middle, keeps hers.
         </p>
-        <Example id="book/15-ref/struct"/>
-
-        <h2>An alias: ref var</h2>
+        <Example id="book/15-ref/trade"/>
         <p>
-            Inside a function, <code>ref var name = target</code> gives a second name to a variable, a field or an
-            element of a list. Writing through the alias writes the target:
-        </p>
-        <Example id="book/15-ref/alias"/>
-        <p>
-            An alias lives only inside a function or an event. At the top of a module it is refused
-            (<Diag code="FLET1228"/>).
+            Change the <code>2</code> to a <code>1</code>, and Kero trades with Lily. Change it to a <code>0</code>, and frog
+            refuses: one call cannot borrow the same place twice (<Diag code="FLET1232"/>). It also
+            refuses <code>ref flies[i]</code> with <code>ref flies[j]</code>, because <code>i</code> and <code>j</code> could
+            be the same number.
         </p>
 
-        <h2>Never kept</h2>
+        <h2>A short name for a long path</h2>
         <p>
-            Froglet has no garbage collector and no lifetimes to write, and <code>ref</code> stays safe with one
-            rule: a reference never outlives the call that lent it. It is never stored, never returned, never
-            captured. Reading a ref gives its value, so <code>var copy = alias</code> copies. Writing <code>ref</code> where the reference itself would be kept is <Diag code="FLET1211"/>:
+            Inside a function, <code>ref var</code> gives a second name to a place. What you do to the name happens to the
+            place. Such a name is called an <Term id="alias">alias</Term>.
         </p>
-        <Example id="book/15-ref/returned"/>
+        <Example id="book/15-ref/short-name"/>
+        <p>
+            With <code>var</code> alone, <code>flies</code> would be a copy, and the first frog would keep its 4 flies. An alias
+            lives inside a function, never at the top of a file (<Diag code="FLET1228"/>).
+        </p>
+        <Margin kind="careful">
+            When you add to a list, its items may move in memory. An alias into that list cannot be used
+            afterwards (<Diag code="FLET1241"/>). Finish with the alias first, or declare it again.
+        </Margin>
+
+        <h2>The loan ends with the call</h2>
+        <p>
+            A function cannot keep what you lent it. It cannot return the <code>ref</code>, or put it in a field or a
+            list (<Diag code="FLET1211"/>). A small function written inside cannot use it either, since it might run
+            later (<Diag code="FLET1287"/>). What it can always do is copy the value: <code>const now = points</code>.
+        </p>
+        <p>
+            The page on <Xref page="reference/memory/safety">reference safety</Xref> has every case, with the message of each.
+        </p>
         <Margin kind="rust">
-            The borrow checker's guarantees, with no lifetime to write: a <code>ref</code> cannot escape, so it
-            cannot dangle. What a call site cannot show is checked at run time instead.
-        </Margin>
-        <p>A closure cannot capture a ref either (<Diag code="FLET1287"/>):</p>
-        <Example id="book/15-ref/captured"/>
-
-        <h2>Two references to one thing</h2>
-        <p>
-            One call never receives two references that may point at the same storage. Passing the same variable
-            twice is <Diag code="FLET1232"/>; two elements of one list are accepted only when their indices are
-            different constants, such as <code>ref list[0]</code> and <code>ref list[2]</code>.
-        </p>
-        <Example id="book/15-ref/twice"/>
-        <p>
-            A reference into a list, passed together with the list itself, is <Diag code="FLET1239"/>: the
-            function could replace the list and leave the reference pointing at storage that is gone.
-        </p>
-        <Example id="book/15-ref/container"/>
-
-        <h2>An alias after its list changed</h2>
-        <p>
-            Adding to a list may move its elements. Once the list an alias points into is resized or replaced, the
-            alias may not be used again: <Diag code="FLET1241"/>. Use the alias before the change, or declare it
-            again after.
-        </p>
-        <Example id="book/15-ref/stale"/>
-        <Margin kind="hood">
-            A ref to a local is the local's slot, with no allocation. A ref to a list element is a handle (list and
-            index) checked on every access, so an index past the end is an error, never a stray write.
+            There is no lifetime to write, because a <code>ref</code> never leaves the call. What the call does not show, such as
+            the same list reached through a global, is checked while the program runs.
         </Margin>
 
         <Recap>
             <ul>
-                <li><code>ref</code> is written twice: in the signature and at the call.</li>
-                <li>Use it for numbers and structs you want changed; objects and lists are already shared.</li>
-                <li><code>ref var</code> names a variable, a field or an element, inside a function only.</li>
-                <li>A ref is never stored, returned or captured: <code>FLET1211</code>, <code>FLET1287</code>.</li>
-                <li>No two refs to one thing in a call: <code>FLET1232</code>, <code>FLET1239</code>; no alias after its list changed: <code>FLET1241</code>.</li>
+                <li>A function gets a copy of a number or a struct. With <code>ref</code>, it gets yours.</li>
+                <li><code>ref</code> is written at the parameter and in the call.</li>
+                <li>A list, a map or an object is shared already.</li>
+                <li>A <code>ref</code> is given back when the call ends. Nobody keeps it.</li>
             </ul>
-            <Try>Write <code>swap(ref a: Int, ref b: Int)</code> and use it to put two numbers of a list in order.</Try>
         </Recap>
+        <Exercise id="book/15-ref/try-share">
+            Kero has 12 flies and gives four of them to Lily, who has 3. The program still prints <code>12 3</code>. Repair it, so
+            that it prints <code>8 7</code>.
+        </Exercise>
     </Page>;
 }

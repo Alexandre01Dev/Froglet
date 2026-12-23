@@ -4,7 +4,7 @@ import Llvm.Bytecode.Module.{ShimDef};
 import Cli.ForeignStep.{ForeignStep, quotedPath};
 import Cli.ForeignTools.{findRustc, noRustc};
 import Cli.BuildCache.{textTag, copyFile};
-import Cli.PackagesRust.{findCargo, rustManifest, rustLock, rustRoots, cargoSettings, CargoPins};
+import Cli.PackagesRust.{holdCrates, findCargo, rustManifest, rustLock, rustRoots, cargoSettings, CargoPins};
 import Foreign.ForeignPackages.{missingCrate};
 import Foreign.ForeignFiles.{rustCrate};
 import Foreign.ForeignModel.{foreignRust};
@@ -14,8 +14,8 @@ import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForei
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{readAllText, writeAllText, createFolder, FileText};
 import Host.FileSystem.{combine, getFileName, getDirectoryName, fileExists, separator};
+import Cli.Tools.{runTool};
 include std.cli as cli;
-include std.process as process;
 
 /// The files a crate was made of when it was last compiled, from the file rustc or cargo wrote then
 /// (`library: a.rs b.rs`, the spaces of a name written `\\ `), or null.
@@ -84,7 +84,9 @@ fun cargoStep(rustc: String, clang: String, root: String, crate: String, uses: R
     if (missing != null) {
         throw Error("FLET1733", "${missing.key()} is in frog.lock and not on this machine: `frog install` downloads it.");
     }
-    String place = combine(folder, "cargo");
+    holdCrates(uses.pinned);
+    // Named as no program is: the program is beside it.
+    String place = combine(folder, "crate.files");
     // The crates are compiled once for all the programs of a project, each of which is a library of its own name.
     String shared = if (uses.project == "") place else combine(getDirectoryName(folder) ?? folder, "cargo-${textTag(uses.project)}");
     String name = "frog_${textTag(folder)}";
@@ -132,7 +134,7 @@ fun checkOwnPackages(cargo: String, settings: List<String>, path: String, lock: 
     for (word in words) {
         started.add(word);
     }
-    if ((if (separator() == "\\") process.run(cargo, words[1:]) else process.run("sh", started)) != 0) {
+    if ((if (separator() == "\\") runTool(cargo, words[1:]) else runTool("sh", started)) != 0) {
         FileText? said = readAllText(heard);
         String text = if (said == null) "" else said.text;
         List<String> named = splitOn(text, "`");
@@ -194,8 +196,10 @@ export fun rustSteps(shims: List<ShimDef>, clang: String, runtime: String, folde
     }
     String library = combine(folder, "libfroglet_foreign.a");
     String known = combine(folder, "foreign.d");
+    // rustc writes the pieces of the library in its output folder, which is the current one when nothing names it: two programs built at once
+    // would take each other's.
     ForeignStep step = ForeignStep(root, library, crate,
-        "${quotedPath(rustc)} --edition 2021 --crate-type staticlib --crate-name froglet_foreign -O --emit link=${quotedPath(library)},dep-info=${quotedPath(known)} ${quotedPath(root)}");
+        "${quotedPath(rustc)} --edition 2021 --crate-type staticlib --crate-name froglet_foreign -O --out-dir ${quotedPath(folder)} --emit link=${quotedPath(library)},dep-info=${quotedPath(known)} ${quotedPath(root)}");
     List<String> none = [];
     List<String>? inputs = rustInputs(known, root);
     step.knowsInputs = inputs != null;

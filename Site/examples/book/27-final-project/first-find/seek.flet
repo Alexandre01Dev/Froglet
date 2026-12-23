@@ -1,0 +1,23 @@
+export record Hit { number: Int, text: String }
+
+export fun lines(text: String): List<String> {
+    List<String> found = [];
+    var rest = text;
+    while (rest.contains("\n")) {
+        const end = rest.indexOf("\n");
+        found.add(rest.substring(0, end));
+        rest = rest.substring(end + 1);
+    }
+    found.add(rest);
+    return found;
+}
+
+export fun search(text: String, word: String): List<Hit> {
+    List<Hit> hits = [];
+    var number = 0;
+    for (line in lines(text)) {
+        number += 1;
+        if (line.contains(word)) { hits.add(Hit(number: number, text: line)); }
+    }
+    return hits;
+}

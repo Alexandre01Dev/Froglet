@@ -1,4 +1,6 @@
 // Its reader goes away: the program ends then, whoever prints.
+using interop.python;
+
 import ending.{pipe, talk}
 include std.cli as cli;
 pipe();

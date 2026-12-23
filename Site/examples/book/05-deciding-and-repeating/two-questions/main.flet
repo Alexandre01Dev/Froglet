@@ -1,0 +1,12 @@
+const raining = false;
+const hungry = true;
+const flies = 4;
+
+if (hungry && !raining) {
+    print("Lily goes out");
+}
+if (raining || flies == 0) {
+    print("nobody hunts");
+} else {
+    print("flies left:", flies);
+}

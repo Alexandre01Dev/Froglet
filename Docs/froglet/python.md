@@ -2,8 +2,8 @@
 
 Two directions:
 
-- **Python from Froglet**: a `.py` file beside a program is a module, and so is any module of the Python installed on the
-  machine. Nothing to declare, no line in `project.pad`. The first part of this page.
+- **Python from Froglet**: a `.py` file beside a program is a module, once the program says `using interop.python;`
+  ([why](interop.md#saying-which-language)), and so is any module of the Python installed on the machine. The first part of this page.
 - **Froglet from Python** (`frog build --lib --for python`): a Froglet file becomes a typed Python package, which pip
   installs. The second part.
 
@@ -26,6 +26,8 @@ def mean(values: list[float]) -> float:
 `main.flet`:
 
 ```froglet
+using interop.python;
+
 import tools.{greet, mean}
 
 print(greet("Ada"));              // hello Ada
@@ -94,6 +96,7 @@ is an Error, `FLET2005: 'lies' says it gives 'int', and gave 'str'`.
 - Overloads that take different things in one place, as numpy's `arange(stop)` and `arange(start, stop)`, show `arg1`, `arg2`... for what
   is given by its place, then every name: `np.arange(6)`, `np.arange(1, 6)`, `np.arange(1, 6, step: 2)`.
 - A type may come from a `.pyi` beside the file, or in the package: it is read instead of the `.py`.
+- A `str` that is no text, a file name of other bytes as `os.listdir` gives it, is an Error, `FLET2005`: `os.fsencode` gives its bytes.
 
 ### Classes
 
@@ -144,6 +147,8 @@ def day(year, month, day):
 ```
 
 ```froglet
+using interop.python;
+
 import loose.{day}
 
 Any date = day(2026, 12, 22);
@@ -210,7 +215,8 @@ try {
 }
 ```
 
-When nothing catches it, the program says where Python raised it, under the message: `at mean (/project/tools.py:8)`.
+When nothing catches it, the program says where Python raised it, under the message: `at mean (/project/tools.py:8)`. `sys.exit(3)`, whose Error is
+`SystemExit`, then ends the program with the status 3, as Python does, without a message.
 
 An Error thrown by a function of the program goes through Python as an exception, and comes out as itself, of its own class and
 with its fields. Python code can catch it, with `except Exception` or by name: `from froglet import FrogletError`, whose
@@ -265,7 +271,7 @@ understand is `FLET1875`, on that line. `Examples/FrogletPython` uses three such
 
 ### Older programs
 
-The lines `interop python`, in `project.pad` and at the top of a file, are still accepted, and no longer needed.
+The lines `interop python`, in `project.pad` and at the top of a file, are those of the frog in C#: they mean `using interop.python`, and are still read.
 
 `include froglet.python;` gives `PyObject`, any object of Python, with methods that do what an expression of Python does with it (`attr`,
 `call`, `callMethod`, `item`, `at`, `items`, `toInt`, `toFloat`, `toBool`, `toStr`, their `...OrNull` and `...List` forms, `isNone`, `truthy`,

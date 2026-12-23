@@ -1,6 +1,6 @@
 // A jar, written without a JDK: a zip of entries stored as they are, or deflated already. The same entries give the same
 // bytes: a zip's times are left at its first day.
-import Cli.Sha256.{crc32};
+import Host.Sha256.{crc32};
 import Jvm.ClassFile.{ClassWriter, ConstantPool};
 import Jvm.RuntimeClasses.{RuntimeClass, runtimeClasses};
 

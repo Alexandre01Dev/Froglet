@@ -1,0 +1,164 @@
+// from: 42557800
+include std.dom;
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["book/10-null-and-optional"]}>
+        <Lead>
+            Il y a un concours à la mare. Vous voulez les grenouilles dans l’ordre où elles arrivent. Vous voulez retrouver, par
+            son nom, combien de mouches une grenouille a mangées. Et vous voulez savoir qui est venu, même si quelqu’un est entré
+            deux fois. Une liste, un dictionnaire et un ensemble répondent à ces trois questions.
+        </Lead>
+
+        <h2>Dans l’ordre d’arrivée</h2>
+        <p>
+            Une <Term id="list">liste</Term> s’écrit entre crochets. <code>add</code> ajoute une chose à la fin, et un nombre entre
+            crochets en désigne une.
+        </p>
+        <Example id="book/11-collections/guests"/>
+        <p>
+            On compte à partir de 0 : le premier invité est donc <code>guests[0]</code>. Depuis la fin, on compte
+            avec <code>-1</code>, <code>-2</code> et ainsi de suite. Demandez <code>guests[3]</code> : il n’y a que trois invités,
+            et le programme s’arrête là (<Diag code="FLET2501"/>).
+        </p>
+
+        <h2>Une liste de quoi ?</h2>
+        <p>
+            Une liste sait ce qu’elle contient. Quand les noms y sont déjà, Froglet le voit tout seul. Une liste vide n’a rien à
+            montrer : on écrit donc le type devant son nom.
+        </p>
+        <Example id="book/11-collections/empty"/>
+        <p>
+            Essayez <code>jumps.add("far");</code>. Un texte n’a pas sa place dans une liste de nombres entiers, et frog le refuse
+            avant que le programme démarre (<Diag code="FLET1226"/>). Pour savoir si une liste est vide, comparez
+            sa <code>length</code>, sa longueur, avec 0.
+        </p>
+
+        <h2>L’un après l’autre</h2>
+        <p>
+            Un <code>for</code> parcourt une liste du premier au dernier. Celui-ci devrait jeter les sauts de moins de 100
+            centimètres, et le programme s’arrête dès qu’il en enlève un.
+        </p>
+        <Example id="book/11-collections/short-jumps"/>
+        <p>
+            Enlevez quelque chose d’une liste, et tout ce qui suit avance d’une place. La boucle ne saurait plus où elle en est,
+            alors Froglet interdit de changer une liste pendant qu’un <code>for</code> la
+            parcourt (<Diag code="FLET2504"/>). Mettez plutôt ce que vous gardez dans une nouvelle liste.
+        </p>
+        <Example id="book/11-collections/long-jumps"/>
+        <p>
+            Cela peut s’écrire plus court : voyez le chapitre sur <Xref page="book/13-iterators">les itérateurs</Xref>.
+        </p>
+
+        <h2>Les deux meilleurs</h2>
+        <p>
+            <code>sort()</code> tout seul range les nombres du plus petit au plus grand. Il range les textes par ordre
+            alphabétique, mais les majuscules passent avant les minuscules, et les lettres accentuées après elles. Pour
+            tout le reste, donnez-lui une fonction qui compare deux éléments. Celle-ci est écrite sur place, sans nom.
+            Une réponse négative place <code>a</code> en premier, une réponse positive place <code>b</code> en premier.
+        </p>
+        <Example id="book/11-collections/podium"/>
+        <p>
+            Écrivez <code>a.length - b.length</code>, et c’est le saut le plus court qui gagne. <code>contest[:2]</code> est une
+            nouvelle liste avec les deux premiers. De la même façon, <code>contest[1:]</code> laisse le premier de côté,
+            et <code>contest[-2:]</code> contient les deux derniers.
+        </p>
+        <Margin kind="python">
+            Ce sont les tranches que vous connaissez, jusqu’à <code>[::-1]</code>, qui retourne une liste. La fonction donnée
+            à <code>sort</code> compare deux éléments, alors que la <code>key</code> de Python en regarde un seul.
+        </Margin>
+
+        <h2>Garder une copie</h2>
+        <p>
+            Lily veut se rappeler qui était dans l’équipe à midi. Avec <code>const atNoon = team;</code>, elle n’aurait
+            qu’un deuxième nom pour la même liste, car une liste est un objet, comme les grenouilles
+            du <Xref page="book/08-classes">chapitre sur les classes</Xref>. <code>team[:]</code> en fait une copie.
+        </p>
+        <Example id="book/11-collections/at-noon"/>
+        <p>
+            Moss est arrivé après midi, il n’est pas dans la copie. Enlevez <code>[:]</code>, et il apparaît sur les
+            deux lignes. Le <Xref page="book/14-shared-or-copied">chapitre 14</Xref> dit tout ce qui se partage et ce
+            qui se copie.
+        </p>
+        <p>
+            Une fonction à qui vous donnez une liste peut la changer. Si elle doit seulement la lire,
+            écrivez <code>{"ReadList<String>"}</code> comme type du paramètre, et frog y refuse tout changement
+            (<Diag code="FLET1289"/>).
+        </p>
+
+        <h2>Retrouver par le nom</h2>
+        <p>
+            Pour savoir ce que Kero a mangé, vous n’avez pas envie de passer tout le monde en revue.
+            Un <Term id="map">dictionnaire</Term>, <code>Map</code> en Froglet, va droit d’une clé à sa valeur : ici, d’un nom à un
+            nombre de mouches.
+        </p>
+        <Example id="book/11-collections/flies"/>
+        <p>
+            <code>{"Map<String, Int>"}</code> donne le type des clés, puis celui des valeurs. La
+            ligne <code>flies["Moss"] = 1;</code> ajoute une clé, ou lui donne une nouvelle valeur si elle y est déjà. Entre les
+            accolades, <code>Kero</code> se passe de guillemets. Une clé peut aussi être un nombre, un cas d’un enum ou
+            un <Xref page="book/06-records">record</Xref>.
+        </p>
+
+        <h2>Un nom qui n’y est pas</h2>
+        <p>
+            Moss n’a pas mangé, il n’est donc pas dans le dictionnaire. <code>flies["Moss"]</code> arrêterait le programme
+            (<Diag code="FLET2502"/>). Quand vous n’êtes pas sûr, demandez avec <code>get</code>.
+        </p>
+        <Example id="book/11-collections/missing"/>
+        <p>
+            Avec une deuxième valeur, <code>get</code> répond celle-là quand la clé manque. Sans elle, il
+            répond <code>null</code>, et vous savez depuis le <Xref page="book/10-null-and-optional">chapitre précédent</Xref> ce
+            que frog va vous demander.
+        </p>
+        <Margin kind="js">
+            Il n’y a pas de <code>undefined</code>. Un indice ou une clé qui manque arrête le programme.
+        </Margin>
+
+        <h2>Compter les visites</h2>
+        <p>
+            Combien de fois chaque grenouille est-elle entrée ? Pour chaque nom de la liste, on prend le compte qu’on a déjà, ou 0
+            la première fois, et on ajoute un.
+        </p>
+        <Example id="book/11-collections/visits"/>
+        <p>
+            Un <code>for</code> avec deux noms parcourt un dictionnaire, clé et valeur. Il suit l’ordre dans lequel les clés sont
+            entrées. Comme pour une liste, rien ne doit changer dans le dictionnaire pendant la boucle, pas même une valeur.
+        </p>
+
+        <h2>Une seule fois chacun</h2>
+        <p>
+            Pour le livre d’or, il suffit de savoir qui est venu. Un ensemble, <code>Set</code>, contient chaque chose une seule
+            fois, même si vous l’ajoutez dix fois.
+        </p>
+        <Example id="book/11-collections/came"/>
+        <p>
+            <code>add</code> répond <code>false</code> la deuxième fois : Kero y était déjà. Un ensemble n’a ni crochets ni
+            accolades à lui. Il commence vide, avec <code>{"Set<String>()"}</code>, et on y ajoute ce qu’on veut.
+        </p>
+
+        <h2>Pour des besoins plus rares</h2>
+        <p>
+            Froglet a quelques autres collections. Un <code>Deque</code> est ouvert aux deux bouts, et fait une bonne file d’attente.
+            Une <code>PriorityQueue</code> donne toujours le plus urgent d’abord. <code>SortedSet</code> et <code>SortedMap</code> gardent
+            leurs clés dans l’ordre. Un <code>SlotMap</code> vous donne un numéro pour chaque chose que vous y mettez, et sait
+            quand elle n’est plus là. Une <code>PersistentList</code> ou une <code>PersistentMap</code> ne change jamais : chaque
+            modification en fait une nouvelle, et l’ancienne reste comme elle était. La page
+            sur <Xref page="std/collections">les collections</Xref> les montre toutes, avec un programme pour chacune.
+        </p>
+
+        <Recap>
+            <ul>
+                <li>Une liste garde les choses dans l’ordre, et compte à partir de 0.</li>
+                <li>Un dictionnaire trouve une valeur par sa clé. <code>get</code> sert quand la clé peut manquer.</li>
+                <li>Un ensemble contient chaque chose une seule fois.</li>
+                <li>Pendant qu’un <code>for</code> les parcourt, on n’y change rien.</li>
+                <li>Ils se partagent. <code>list[:]</code> fait une copie d’une liste.</li>
+            </ul>
+        </Recap>
+        <Exercise id="book/11-collections/try-total">
+            Kero a pris un petit déjeuner et un dîner. Faites en sorte que <code>total</code> additionne les mouches de chaque
+            grenouille, sur tous ses repas.
+        </Exercise>
+    </Page>;
+}

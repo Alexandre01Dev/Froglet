@@ -1,3 +1,5 @@
+using interop.java;
+
 import Old.{version, add, lengths, each, next, first, fails, down, Frog, Season};
 import java "java.time.LocalDate";
 

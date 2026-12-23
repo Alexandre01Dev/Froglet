@@ -1,168 +1,138 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
-import site.{Diag, Xref};
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/04-functions"]}>
         <Lead>
-            A program that runs every line, top to bottom, does the same thing each time. To react, it has to choose
-            (print this only if the player has lives left) and to repeat (ask again until the answer is right).
-            Froglet has a small set of words for both, and they always look the same.
+            In the morning Lily looks at the sky. If it rains, she stays under her leaf. If not, she hops from pad to pad
+            until she is hungry. A program decides and repeats in the same way, with a few short words.
         </Lead>
 
-        <h2>Choosing a block</h2>
+        <h2>If it is cold</h2>
         <p>
-            <code>if</code>, a condition in parentheses, and a block in braces that runs only when the condition
-            holds. <code>else</code> adds a block for the other case, and <code>else if</code> asks the next question.
+            Write <code>if</code>, a question in parentheses, and lines between braces. The lines run when the answer is
+            yes. <code>else if</code> asks another question, and <code>else</code> takes all the rest.
         </p>
-        <Example id="book/05-deciding-and-repeating/if-else"/>
-        <Margin kind="new">
-            The lines between braces form a block. They are indented by four spaces so that the eye sees what belongs
-            to the <code>if</code>; Froglet does not need the spaces, but people do.
-        </Margin>
+        <Example id="book/05-deciding-and-repeating/morning"/>
         <p>
-            The conditions are tried from the top, and only the block of the first one that holds runs. So the order
-            matters: with 20 degrees, <code>temperature &lt; 15</code> is false and <code>temperature &lt; 25</code> is
-            true, and the program never asks the last question.
+            Change <code>degrees</code> to <code>3</code>, then to <code>20</code>. The questions are asked from the top, and
+            only the first block that fits runs. Three degrees is also less than fifteen, but Lily’s line is not printed.
         </p>
-        <p>
-            The last line uses the same word as an expression, from the <Xref page="book/04-functions">previous chapter</Xref>: <code>if (c) a else b</code> needs
-            its <code>else</code> and takes no braces.
-        </p>
+
         <Margin kind="python">
-            <code>elif</code> is <code>else if</code>, and <code>and</code>, <code>or</code>, <code>not</code> are <code>&amp;&amp;</code>, <code>||</code>, <code>!</code>. Indentation
-            means nothing to the compiler: the braces do the work.
+            <code>elif</code> is <code>else if</code>. The braces say what belongs to the <code>if</code>: the spaces at the
+            start of a line are there for people, and frog does not look at them.
         </Margin>
 
-        <h2>Parentheses and braces, always</h2>
+        <h2>The braces must be there</h2>
         <p>
-            A statement <code>if</code> needs both: parentheses around the condition and braces around the body, even
-            a body of one line. Leave out either and the program is refused.
-        </p>
-        <Example id="book/05-deciding-and-repeating/no-parentheses"/>
-        <p>
-            The messages name pieces of the program by their technical names: <code>OpenParenthesisToken</code> is the
-            opening parenthesis, <code>IdentifierToken</code> a name, <code>OpenBraceToken</code> an opening brace.
-            Both messages come from the same missing pair.
+            Many languages let you drop the braces around a single line. Froglet does not. Here is what happens when
+            they are missing.
         </p>
         <Example id="book/05-deciding-and-repeating/no-braces"/>
         <p>
-            Without braces, the compiler reads an <code>if</code> expression, which must have an <code>else</code>: hence <Diag code="FLET1110"/>.
+            Without them, frog takes this for the other <code>if</code>, the one of the next section, and asks for
+            its <code>else</code>. Write <code>{"if (flies > 0) { print(\"lunch\"); }"}</code> and it works.
+        </p>
+        <p>
+            You may leave out the parentheses: <code>{"if flies > 0 { … }"}</code> works, and it is the same
+            for <code>while</code> and <code>for</code> below. This course keeps them.
         </p>
 
-        <h2>What counts as true</h2>
+        <h2>Choose between two values</h2>
         <p>
-            The condition may be any value. In ordinary code it is tested for truthiness: <code>false</code>, <code>null</code>, zero,
-            and empty strings, lists and maps are false. The strict edition requires a <code>Bool</code> in <code>if</code> expressions
-            (<Xref page="book/03-values">Data types</Xref>).
+            Often the two sides differ by one value only. An <code>if</code> can give that value itself.
+        </p>
+        <Example id="book/05-deciding-and-repeating/two-values"/>
+        <p>
+            This form has no braces. It needs its parentheses and its <code>else</code>, since there must be a value in both
+            cases. The two values are of the same type, or of types that go together, like <code>Int</code> and <code>Float</code>.
+            A number on one side and a text on the other are refused (<Diag code="FLET1299"/>).
+        </p>
+        <Margin kind="js">
+            This takes the place of <code>a ? b : c</code>, which Froglet does not have.
+        </Margin>
+
+        <h2>Two questions at once</h2>
+        <p>
+            <code>&amp;&amp;</code> means “and”, <code>||</code> means “or”, and <code>!</code> turns an answer around.
+        </p>
+        <Example id="book/05-deciding-and-repeating/two-questions"/>
+        <p>
+            Make it rain, and see who stays at home. <code>==</code> asks whether two values are equal, <code>!=</code> whether
+            they differ. A single <code>=</code> puts a value in a variable, even inside
+            an <code>if</code>: <code>if (flies = 0)</code> sets <code>flies</code> to zero, and frog does not warn you.
         </p>
         <p>
-            Inside the branch where <code>x != null</code> or <code>x is T</code> holds, the variable is narrowed to
-            the tested type; the chapter on <Xref page="book/10-null-and-optional">nullability</Xref> shows how.
+            A value can also stand alone as a question. Zero, an empty text and <code>null</code> then
+            count as no (<Xref page="reference/types/bool">the whole list</Xref>). <code>{"flies > 0"}</code> is
+            easier to read.
         </p>
 
-        <h2>Repeating while it holds</h2>
+        <h2>Repeat while it is true</h2>
         <p>
-            <code>while</code> looks like <code>if</code>: a condition and a block. After the block it goes back and
-            asks again, until the answer is no. It is the loop for when you do not know how many turns it will take.
+            The pond is ten meters wide, and Lily jumps three. How many jumps does she need? <code>while</code> runs its block,
+            asks its question again, and stops when the answer is no.
         </p>
-        <Example id="book/05-deciding-and-repeating/while"/>
+        <Example id="book/05-deciding-and-repeating/crossing"/>
         <p>
-            Something in the block must change the answer, here <code>n</code>. If nothing does, the loop never ends
-            and the program seems frozen; Ctrl and C together stop it in the terminal.
-        </p>
-        <p>
-            There is no <code>do … while</code>: write <code>while (true)</code> with a <code>break</code> at the end
-            of the body.
+            <code>left -= 3</code> is short for <code>left = left - 3</code>. Something in the block must change the answer.
+            Without that line the loop never ends. This page stops such a program by itself, in less than a second. In a
+            terminal, press Ctrl and C together.
         </p>
 
         <h2>Counting with for</h2>
         <p>
-            <code>for (name in source)</code> visits a range of integers, the elements of a list, a set or a deque, or
-            the keys of a map. Over a map, <code>for (key, value in map)</code> names a second variable that takes
-            each key's value.
+            <code>for</code> takes things one after the other, and gives each of them a name for one turn.
         </p>
-        <Example id="book/05-deciding-and-repeating/for"/>
-        <Margin kind="new">
-            A range leaves out its end: <code>0..3</code> counts 0, 1 and 2, three numbers. To count from 1 to 10,
-            write <code>1..11</code>. It fits lists, whose first index is 0.
-        </Margin>
+        <Example id="book/05-deciding-and-repeating/counting"/>
         <p>
-            A range <code>start..end</code> includes its start and excludes its end; <code>step n</code> sets the
-            increment, which may be negative and may not be zero. The bounds and the step are evaluated once, before
-            the first iteration, which is why the <code>once</code> loop stops at 1. A range loop allocates nothing.
+            <code>1..4</code> counts 1, 2, 3. The end is left out, which suits lists: their first element has the
+            number 0. <code>step</code> says how far to go each time, and a step below zero counts down. A step of zero is
+            refused (<Diag code="FLET1221"/>).
         </p>
-        <Example id="book/05-deciding-and-repeating/zero-step"/>
         <p>
-            A range exists only in a <code>for</code> header; where the numbers are needed as a list, the function <code>range(start, end, step)</code> builds
-            one. Strings are not iterable.
-        </p>
-        <Margin kind="js">
-            There is no three-part loop: <code>for (var i = 0; i {"<"} 3; i += 1)</code> does not parse, and a range
-            does that job. There is no <code>++</code> either: write <code>i += 1</code>.
-        </Margin>
-
-        <h2>A collection stays still while you walk it</h2>
-        <p>
-            A collection cannot change while a <code>for</code> walks it: adding, removing or replacing elements stops
-            the program with <Diag code="FLET2504"/>.
-        </p>
-        <Example id="book/05-deciding-and-repeating/change-while-iterating"/>
-        <p>
-            Collect the changes in another list, and apply them after the loop.
+            <code>for</code> goes through maps too, which come in <Xref page="book/11-collections">chapter 11</Xref>,
+            with <code>for (key, value in map)</code>. It does not go through the letters of a text
+            (<Diag code="FLET1219"/>). The page on <Xref page="reference/statements/loops">loops</Xref> has the whole
+            list.
         </p>
 
-        <h2>Leaving early, skipping ahead</h2>
+        <h2>Skip one, or stop</h2>
         <p>
-            <code>break</code> leaves the innermost loop at once. <code>continue</code> ends only the current turn and
-            goes on with the next: the condition of a <code>while</code>, the next value of a <code>for</code>.
+            <code>continue</code> goes straight to the next turn. <code>break</code> leaves the loop.
         </p>
-        <Example id="book/05-deciding-and-repeating/break-continue"/>
+        <Example id="book/05-deciding-and-repeating/heron"/>
         <p>
-            Both usually sit inside an <code>if</code>. Loops have no labels, so to leave two loops at once, put them
-            in a function and <code>return</code>.
+            Send the heron to pad 1, or let Lily go as far as 7. Both words act on the closest loop around them. To leave two
+            loops at once, put them in a function and use <code>return</code>.
         </p>
 
-        <h2>Matching a value against cases</h2>
+        <h2>One value, many cases</h2>
         <p>
-            When one value decides between many cases, <code>{"match (value) { pattern => result, … }"}</code> reads
-            better than a chain of <code>else if</code>. It compares the value with each pattern in order and takes
-            the first arm that fits.
+            When the same value is compared again and again, <code>match</code> reads better than a row of <code>else if</code>.
+            It takes the first line that fits, and <code>_</code> takes all the rest.
         </p>
-        <Example id="book/05-deciding-and-repeating/match"/>
+        <Example id="book/05-deciding-and-repeating/prizes"/>
         <p>
-            Here the patterns are literals (numbers, strings, <code>true</code>, <code>false</code>, <code>null</code>) and <code>_</code>, which
-            fits anything. A match is an expression whose arms are expressions, or a statement whose arms may be
-            blocks; arms are separated by commas or line breaks. Each arm has one pattern: <code>1, 2 =&gt; …</code> is
-            not allowed.
-        </p>
-        <p>
-            A match must cover every possible value. On numbers and strings that means a <code>_</code> arm; a subject
-            typed <code>Bool</code> is covered by <code>true</code> and <code>false</code>, but an untyped one still
-            needs <code>_</code>.
-        </p>
-        <Example id="book/05-deciding-and-repeating/match-no-wildcard"/>
-        <p>
-            Matching does far more on enums, records, types and <code>Result</code> values: payloads bound to names,
-            nested patterns, exhaustiveness checked against the declared variants. That is the subject of <Xref page="book/09-enums-and-match">pattern matching with match</Xref>.
-        </p>
-        <p>
-            Two more statements change where control goes. <code>return</code> leaves a function, and <code>defer</code> runs
-            a statement when the current block ends, however it ends; <code>throw</code>, <code>try</code> and <code>catch</code> handle
-            errors. They are covered in the chapter on <Xref page="book/17-errors">errors, try and catch</Xref>. The
-            reference has <Xref page="reference/statements/if">if</Xref>, <Xref page="reference/statements/loops">loops</Xref> and <Xref page="reference/statements/match">match</Xref>.
+            Take the <code>_</code> line away, and the program is refused (<Diag code="FLET1250"/>), for it has no answer for
+            the other numbers. <code>match</code> does more in the chapter
+            on <Xref page="book/09-enums-and-match">enums</Xref>.
         </p>
 
         <Recap>
             <ul>
-                <li>Conditions go in parentheses and bodies in braces, always.</li>
-                <li>Only the first condition that holds runs its block, so the order of an <code>else if</code> chain matters.</li>
-                <li>A <code>while</code> repeats until its condition fails; something in the body must change it.</li>
-                <li>A <code>for</code> walks a range (end left out), a list or a map, which cannot change during the walk.</li>
-                <li>A <code>match</code> on literals needs <code>_</code> unless its subject is a typed <code>Bool</code>.</li>
+                <li><code>if</code> runs the first block that fits. The braces are always there.</li>
+                <li><code>if (a) b else c</code> gives a value.</li>
+                <li><code>while</code> repeats until the answer is no, so its block must change something.</li>
+                <li><code>for</code> goes through numbers or a list, and <code>1..4</code> stops at 3.</li>
+                <li><code>match</code> compares one value with many, and <code>_</code> takes the rest.</li>
             </ul>
-            <Try>Print the multiplication table of 7, from 7 x 1 to 7 x 10, with a loop of three lines.</Try>
         </Recap>
+        <Exercise id="book/05-deciding-and-repeating/try-rain">
+            Lily eats one fly on the first day, two on the second, and so on. On day 3 it rains, and she eats nothing. Leave
+            that day out of the total.
+        </Exercise>
     </Page>;
 }

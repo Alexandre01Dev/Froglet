@@ -110,7 +110,7 @@
         "documentation": { "$ref": "#/$defs/text" },
         "validationRules": {
           "type": "array", "maxItems": 64, "uniqueItems": true,
-          "items": { "enum": ["explicit-types", "no-any", "explicit-mutability", "no-ref", "unused-imports", "must-use-result", "no-implicit-numeric-conversions"] }
+          "items": { "enum": ["explicit-types", "no-any", "explicit-mutability", "no-ref", "unused-imports", "must-use-result", "no-implicit-numeric-conversions", "explicit-interop"] }
         },
         "forbiddenSyntax": {
           "type": "array", "maxItems": 64, "uniqueItems": true,

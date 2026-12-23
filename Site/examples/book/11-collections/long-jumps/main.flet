@@ -1,0 +1,9 @@
+const jumps = [180, 40, 210, 35];
+
+List<Int> long = [];
+for (jump in jumps) {
+    if (jump >= 100) {
+        long.add(jump);
+    }
+}
+print(long);

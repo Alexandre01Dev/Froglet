@@ -1,0 +1,13 @@
+class Frog {
+    var flies: Int = 4;
+}
+
+fun goodDay(pond: List<Frog>) {
+    ref var flies = pond[0].flies;
+    flies += 2;
+    flies *= 3;
+}
+
+const pond = [Frog(), Frog()];
+goodDay(pond);
+print(pond[0].flies, pond[1].flies);

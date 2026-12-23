@@ -155,7 +155,9 @@ export class FletInstalledPackageSet {
         FletPackageMetadata own = manifest.package;
         Int count = own.dependencies.length + own.foreign.length;
         TextSpan firstDependency = if (count == 0) anchor else FletProjectManifestLoader.spanOfLine(manifestSource, if (own.dependencies.length > 0) own.dependencies[0].line else own.foreign[0].line);
-        if (!fileExists(lockPath)) {
+        // `frog check` has one in memory when the folder has none, or an old one (Cli/Install.flet).
+        FileText? file = readAllText(lockPath);
+        if (file == null && !fileExists(lockPath)) {
             if (count == 0) {
                 return FletInstalledPackageSet.empty();
             }
@@ -164,7 +166,6 @@ export class FletInstalledPackageSet {
             return null;
         }
 
-        FileText? file = readAllText(lockPath);
         SourceText lockSource = if (file == null) SourceText.from("", lockPath) else SourceText.fromCodes(file.text, file.codes, lockPath);
         if (file == null) {
             diagnostics.report("FLET1731", "Unable to read ${lockName}: it cannot be read as text.", lockSource, anchor);
@@ -234,6 +235,7 @@ export class FletInstalledPackageSet {
     static fun loadPackage(project: FletProjectManifest, projectSource: SourceText, projectDirectory: String, lock: FletDependencyLock, locked: FletLockedLibrary, lockSource: SourceText, diagnostics: DiagnosticBag): FletInstalledPackage? {
         TextSpan anchor = TextSpan(0, 0);
         String lockName = FletDependencyLock.fileName;
+        String manifestName = FletProjectManifest.defaultFileName;
         String root = FletDependencyLock.packageRoot(projectDirectory, locked);
         String? path = FletProjectManifest.findIn(root);
         if (path == null) {
@@ -255,6 +257,13 @@ export class FletInstalledPackageSet {
         if (metadata.name != locked.name || installedVersion != locked.version) {
             diagnostics.report("FLET1733", "The installed '${locked.name}' is ${metadata.name ?? "?"} ${metadata.version ?? "?"}, but " +
                 "${lockName} pins ${locked.version}; run 'frog install'.", lockSource, anchor);
+            return null;
+        }
+        if (locked.path != null && metadata.ownLibraries.length > 0) {
+            // As frog install refuses it: the project says which file each library of the package is.
+            String library = metadata.ownLibraries[0];
+            diagnostics.report("FLET1516", "Package '${locked.name}' is read from a folder, and a folder package may not ship native code: write " +
+                "'native ${library}' in its ${manifestName}, and the file in this project's.", lockSource, anchor);
             return null;
         }
         List<String> required = metadata.requiredCapabilities();

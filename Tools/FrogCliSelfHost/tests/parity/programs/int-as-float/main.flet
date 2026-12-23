@@ -1,0 +1,67 @@
+// An Int given where a Float is declared is that Float: half of 3 is 1.5 wherever the 3 went through.
+class Pond {
+    var depth: Float = 3;
+    var wide: Float? = null;
+    var narrow: Float32 = 3;
+    init(depth: Float) { this.depth = depth; }
+    fun half(by: Float): Float { return by / 2; }
+    fun set(depth: Float) { this.depth = depth; }
+    static fun third(x: Float): Float { return x / 2; }
+}
+class Plain { var depth: Float = 3; var maybe: Float? = 5; }
+record Spot { x: Float, y: Float? }
+enum Shape { Dot, Circle(Float) }
+fun half(x: Float): Float { return x / 2; }
+fun maybe(x: Float?): Float { return if (x == null) 0.0 else x / 2; }
+fun other(x: Float = 3): Float { return x / 2; }
+fun result(n: Int): Float { return n; }
+fun early(n: Int): Float { if (n > 2) { return n; }; return 0.5; }
+fun single(x: Float32): Float32 { return x / 2; }
+fun kept(x: Float): Float { var y = x; y = y / 2; return y; }
+fun stored(x: Float): Float { x = x / 2; return x; }
+fun shown(x: Float) { print("shown", x / 2); }
+fun anything(value: Any) { print("any", half(value)); }
+fun made(x: Float): fun(): Float { return fun(): Float { return x / 2; }; }
+async fun later(x: Float): Float { return x / 2; }
+fun many(a: Float, b: Float, c: Int): Float { return (a + b) / c; }
+
+Float top = 3;
+print("top", top / 2);
+print("argument", half(3), maybe(3), other(), other(5), kept(3), stored(3), single(3), many(3, 4, 2));
+print("result", result(3) / 2, early(3) / 2, early(1));
+shown(3);
+anything(3);
+print("closure", made(3)());
+fun(Float): Float act = half;
+print("value", act(3), (fun(x: Float): Float => x / 2)(3));
+Pond pond = Pond(3);
+print("object", pond.depth / 2, pond.half(3), Pond.third(3), pond.narrow / 2);
+pond.depth = 5;
+pond.wide = 7;
+print("field", pond.depth / 2, (pond.wide ?? 0.0) / 2);
+pond.set(9);
+print("method", pond.depth / 2);
+Plain plain = Plain();
+print("default", plain.depth / 2, (plain.maybe ?? 0.0) / 2);
+Spot spot = Spot(x: 3, y: 5);
+print("record", spot.x / 2, (spot.y ?? 0.0) / 2, spot);
+Shape shape = Shape.Circle(3);
+print("enum", match (shape) { .Circle(r) => r / 2, .Dot => 0.0 }, shape);
+List<Float> list = [3, 5];
+list.add(7);
+list[0] = 9;
+print("list", list[0] / 2, list[1] / 2, list[2] / 2);
+Map<String, Float> map = {a: 3};
+map["b"] = 5;
+print("map", map["a"] / 2, map["b"] / 2);
+fun inside() {
+    Float local = 3;
+    var free = 1.0;
+    free = 3;
+    print("local", local / 2, free / 2);
+    Int n = 7;
+    print("variable", half(n), half(n + 1), result(n) / 2);
+}
+inside();
+later(3).then(fun(x: Result<Float, Error>) { print("future", x); });
+print("math", max(3, 2.5) / 2, 7 / 2, 7.0 / 2);

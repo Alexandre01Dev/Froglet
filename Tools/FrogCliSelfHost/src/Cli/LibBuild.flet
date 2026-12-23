@@ -31,6 +31,8 @@ import Cli.LibDescription.{describeLibrary};
 import Cli.LibHeader.{renderHeader};
 import Cli.LibWrappers.{renderSource};
 import Cli.NativeModule.{nativeModuleOf};
+import Cli.NativeNames.{LibraryNeeds, libraryNeeds};
+import Cli.PageBeside.{PagePlace, exportsApplication, startOf, writePageBeside};
 import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, clangVersion, scheduleShims, shellWord, shimsOfText};
 include std.cli as cli;
 include std.fs as fs;
@@ -183,8 +185,9 @@ fun holdsRust(mod: Module): Bool {
 
 /// Builds `entryPath` as a C library in `outDir` (c-abi.md, "The command"). `givenName` is --name; `baseName` the
 /// project's or the file's name the library is named after without it. `forLanguages`: what --for names, "" for nothing but C;
-/// `version`: the packages'; `asked`: the options that one language has (BindingTarget.asked).
-export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, givenName: String?, baseName: String, outDir: String, wantStatic: Bool, wantShared: Bool, forLanguages: String, version: String, asked: Map<String, String>, devMode: Bool, quiet: Bool): Bool {
+/// `version`: the packages'; `asked`: the options that one language has (BindingTarget.asked). `place`: the page of the
+/// entry's application, written beside the library; null when it has none.
+export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, givenName: String?, baseName: String, outDir: String, wantStatic: Bool, wantShared: Bool, forLanguages: String, version: String, asked: Map<String, String>, devMode: Bool, quiet: Bool, place: PagePlace? = null): Bool {
     String file = getFileName(entryPath);
     List<BindingLanguage> languages = [];
     try {
@@ -211,7 +214,14 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     }
     FileText text = read as FileText;
     SourceText source = SourceText.fromCodes(text.text, text.codes, entryPath);
-    LibExports exports = readExports(SyntaxTree.parse(source));
+    SyntaxTree tree = SyntaxTree.parse(source);
+    Bool application = exportsApplication(tree);
+    String start = startOf(tree);
+    if (start != "") {
+        source = source.append(start);
+        tree = SyntaxTree.parse(source);
+    }
+    LibExports exports = readExports(tree, false, application);
     // The module with its glue: one function per member of an exported class (Cli/LibExports.flet).
     SourceText withGlue = if (exports.glue.length > 0) source.append("\n" + exports.glue) else source;
     CompiledSource compiled = compileSource(withGlue, host);
@@ -223,13 +233,15 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     for (other in (compiled.module as BytecodeModule).sources) {
         if (other.filePath != entryPath && other.filePath.endsWith(".flet")) { readTypeComments(SyntaxTree.parse(other), exports); }
     }
+    LibraryNeeds needs = libraryNeeds(compiled.module as BytecodeModule, host);
+    printDiagnostics(needs.warnings, true);
     Module mod = nativeModuleOf(compiled.module as BytecodeModule, host);
     String? memoryTypes = memoryTypesOf(tc);
     if (memoryTypes == null) {
         cli.eprint("error: cannot read the runtime's froglet-rt-mem.h in ${tc.nativeRtDir}.");
         return false;
     }
-    LibWriter writer = LibWriter(mod, exports, name, file, memoryTypes ?? "");
+    LibWriter writer = LibWriter(mod, exports, name, file, memoryTypes ?? "", needs.page);
     if (!writer.map()) {
         printProblems(file, writer.diagnostics, true);
         return false;
@@ -279,14 +291,14 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     // The runtime has a separate cache entry per profile. The module's stamp includes the full clang command.
     Bool workers = startsWorkers(mod);
     String profile = if (compact) "z" else if (devMode) "dev" else "rel";
-    String libRtObj = combine(tc.cacheDir, "fletllvm-lib${if (workers) "-workers" else ""}-${profile}.o");
+    String libRtObj = combine(tc.cacheDir, "fletllvm-lib${if (workers) "-workers" else ""}${if (needs.page) "-page" else ""}-${profile}.o");
     String modObj = combine(workDir, "${name}.o");
     String bridgeObj = combine(workDir, "${name}_lib.o");
     String allObj = combine(workDir, "${name}_all.o");
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
     String? sources = librarySources(tc);
-    String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))} -o ${shellWord(libRtObj)}";
+    String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${if (needs.page) " -DFLETLLVM_PAGE=1" else ""} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))} -o ${shellWord(libRtObj)}";
     if (!cache.scheduleRuntime(libRtObj, libRtCmd, sources, cmds)) {
         return false;
     }
@@ -360,6 +372,13 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         String noun = if (symbols.length == 1) "function" else "functions";
         print("  ${symbols.length} ${noun} exported: ${symbols.join(", ")}");
     }
+    if (place != null) {
+        String? failure = writePageBeside(place, compiled.module as BytecodeModule, quiet);
+        if (failure != null) {
+            cli.eprint("error: ${failure}");
+            return false;
+        }
+    }
     if (languages.length == 0) {
         return true;
     }
@@ -428,7 +447,7 @@ fun scheduleForeign(tc: ToolchainPaths, cache: IrObjectCache, mod: Module, calle
     for (definition in mod.externs) {
         if (definition.place != null) {
             // It would be looked for where the project was when the library was built.
-            cli.eprint("error CCMEL04: a C library does not carry '${definition.library}', a file of this project (native ${definition.library} in project.pad): '${definition.name}' is a function that only a native program calls (frog build, frog run).");
+            cli.eprint("error CCMEL04: a C library does not carry '${definition.library}', a file of this project (native ${definition.library} in project.pad): '${definition.name}' is an extern function, which only a native program calls (frog build, frog run).");
             return false;
         }
     }

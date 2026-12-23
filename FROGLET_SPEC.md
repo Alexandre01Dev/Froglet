@@ -3116,8 +3116,9 @@ sources with `froglet_boundary.hpp` on the include path, whose `froglet::guard` 
 code the package's Froglet wrapper turns into a Froglet `Error`; boundary functions are `noexcept`, so a missed guard
 terminates instead of unwinding through Froglet.
 
-**The frog written in Froglet** builds externs in native programs, with every type above. A page, a bytecode file and a C
-library refuse them (`CCMEL04`), with one reason, whatever `project.pad` says.
+**The frog written in Froglet** builds externs in native programs and in C libraries, with every type above. A page and a
+bytecode file refuse them (`CCMEL04`), with one reason, whatever `project.pad` says; a C library refuses those of a
+library that is a file of the project (below), which it would look for where the project was.
 
 **Which file a library is.** Where the project's manifest gives a file for the platform (`native x { osx-arm64 =
 "native/libx.dylib" }`), for its own externs or for a package's, the library is that file and no other. The file stays

@@ -1,0 +1,7 @@
+{
+    "id": "book/04-functions/try-each",
+    "exercise": {
+        "add": "print(flies(2, 5, each: 4));",
+        "prints": "40"
+    }
+}

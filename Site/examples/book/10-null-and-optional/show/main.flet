@@ -1,0 +1,4 @@
+String? nickname = null;
+print("nickname: ${nickname}");
+print(nickname ?? "(no nickname)");
+print(nickname == null);

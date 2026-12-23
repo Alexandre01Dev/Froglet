@@ -1,0 +1,15 @@
+// The warmest day of the week.
+fun warmest(days: List<Int>): Int {
+    var warm = 0;
+    for (day in days) {
+        if (day > warm) { warm = day; }
+    }
+    return warm;
+}
+
+const summer = warmest([24, 29, 27]);
+assert(summer == 29, "summer: ${summer} degrees");
+
+const winter = warmest([-8, -3, -5]);
+assert(winter == -3, "winter: ${winter} degrees");
+print("both weeks are right");

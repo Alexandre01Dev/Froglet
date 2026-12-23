@@ -460,6 +460,11 @@ static void fletllvm_lib_reset_caught(int32_t count) {
 static void fletllvm_lib_release_globals(void) {
     FletLlvmModule *mod = fletllvm_lib.module;
     fletllvm_lib_reset_caught(0);
+#ifdef FLETLLVM_PAGE
+    froglet_dom_release();
+#endif
+    if (mod == NULL)
+        return;
     for (int32_t i = 0; i < mod->global_count; i++)
         froglet_release(&mod->globals[i]);
     for (int32_t i = 0; i < mod->const_count; i++)
@@ -886,6 +891,12 @@ static void fletllvm_lib_run(void *with) {
     FletLibView *view = fletllvm_lib_view(call->magic, call->runtime);
     if (!fletllvm_lib_is_live(view))
         return;
+#ifdef FLETLLVM_PAGE
+    /* A call of this runtime is waiting for the host's answer. */
+    if (fletllvm_page_asking)
+        return;
+    froglet_dom_document_id = 0;
+#endif
     froglet_lib_clear(&view->base);
     int32_t caught = fletllvm_caught_count;
     view->calls++;
@@ -1979,3 +1990,89 @@ void fletllvm_lib_payload_of(FletLlvmModule *mod, int32_t enumeration, int32_t v
     else if (own >= 0)
         froglet_assign(ret, froglet_as_record(args[0])->fields[at]);
 }
+
+#ifdef FLETLLVM_PAGE
+/* ── The four functions a page's host calls. Everything they are given is checked: it may be wrong ── */
+
+typedef struct FletLibPageCall {
+    FrogletDomHostFn host;
+    void *context;
+    int64_t listener;
+    int64_t event;
+    const char *channel;
+    size_t channel_length;
+    const char *payload;
+    size_t payload_length;
+} FletLibPageCall;
+
+static int32_t fletllvm_lib_page_attached(void *view, FletLlvmModule *mod, void *with) {
+    const FletLibPageCall *asked = (const FletLibPageCall *)with;
+    (void)view;
+    (void)mod;
+    froglet_dom_host = asked->host;
+    froglet_dom_context = asked->host != NULL ? asked->context : NULL;
+    return FROGLET_LIB_OK;
+}
+
+int32_t fletllvm_lib_dom_attach(uint32_t magic, void *runtime, FrogletDomHostFn host, void *context) {
+    FletLibPageCall asked = { .host = host, .context = context };
+    return fletllvm_lib_call(magic, runtime, fletllvm_lib_page_attached, &asked);
+}
+
+static int32_t fletllvm_lib_no_listener(void *view) {
+    return fletllvm_lib_misuse(view, "The listener is not one this runtime handed the host.");
+}
+
+static int32_t fletllvm_lib_page_dispatched(void *view, FletLlvmModule *mod, void *with) {
+    const FletLibPageCall *asked = (const FletLibPageCall *)with;
+    FrogletStatus status = FROGLET_OK;
+    if (!froglet_dom_listener_held(asked->listener))
+        return fletllvm_lib_no_listener(view);
+    FrogletValue argument = froglet_dom_handle(asked->event, 3);
+    fletllvm_page_run(mod, asked->listener, &argument, asked->event != 0 ? 1 : 0, &status);
+    return status.code != NULL ? fletllvm_lib_failed(view, &status) : FROGLET_LIB_OK;
+}
+
+int32_t fletllvm_lib_dom_dispatch(uint32_t magic, void *runtime, int64_t listener, int64_t event) {
+    FletLibPageCall asked = { .listener = listener, .event = event };
+    return fletllvm_lib_call(magic, runtime, fletllvm_lib_page_dispatched, &asked);
+}
+
+static int32_t fletllvm_lib_page_told(void *view, FletLlvmModule *mod, void *with) {
+    const FletLibPageCall *asked = (const FletLibPageCall *)with;
+    FrogletStatus status = FROGLET_OK;
+    FrogletValue given[2] = { froglet_null(), froglet_null() };
+    if (!froglet_dom_listener_held(asked->listener))
+        return fletllvm_lib_no_listener(view);
+    int32_t outcome = fletllvm_lib_text_in(view, asked->channel, asked->channel_length, &given[0],
+        "The channel is not UTF-8 (or is NULL with a length).");
+    if (outcome == FROGLET_LIB_OK)
+        outcome = fletllvm_lib_text_in(view, asked->payload, asked->payload_length, &given[1],
+            "The payload is not UTF-8 (or is NULL with a length).");
+    if (outcome == FROGLET_LIB_OK) {
+        fletllvm_page_run(mod, asked->listener, given, 2, &status);
+        if (status.code != NULL)
+            outcome = fletllvm_lib_failed(view, &status);
+    }
+    froglet_release(&given[0]);
+    froglet_release(&given[1]);
+    return outcome;
+}
+
+int32_t fletllvm_lib_dom_message(uint32_t magic, void *runtime, int64_t listener, const char *channel,
+        size_t channel_length, const char *payload, size_t payload_length) {
+    FletLibPageCall asked = { .listener = listener, .channel = channel, .channel_length = channel_length, .payload = payload,
+        .payload_length = payload_length };
+    return fletllvm_lib_call(magic, runtime, fletllvm_lib_page_told, &asked);
+}
+
+static int32_t fletllvm_lib_page_forgot(void *view, FletLlvmModule *mod, void *with) {
+    (void)mod;
+    return froglet_dom_forget_listener(((const FletLibPageCall *)with)->listener) ? FROGLET_LIB_OK : fletllvm_lib_no_listener(view);
+}
+
+int32_t fletllvm_lib_dom_forget(uint32_t magic, void *runtime, int64_t listener) {
+    FletLibPageCall asked = { .listener = listener };
+    return fletllvm_lib_call(magic, runtime, fletllvm_lib_page_forgot, &asked);
+}
+#endif

@@ -1,3 +1,5 @@
+using interop.csharp;
+
 import Calls.*
 
 print("map ${Map([1, 2, 3], fun(x: Int): Int => x * 10)}");

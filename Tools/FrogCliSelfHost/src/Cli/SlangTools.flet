@@ -2,7 +2,6 @@
 // looked for in $VULKAN_SDK/bin, then in the folders of PATH, and nowhere else. Each is started without a shell and with
 // an empty environment, for twenty seconds at the most; what it writes stays in the cache of builds, under a hash of all
 // that made it.
-include std.process as process;
 import Host.Files.{FileText, readAllBytes, readAllText, writeAllText, createFolder, environmentVariable};
 import Host.FileSystem.{fileExists, isPathRooted, combine};
 import Diagnostics.FixTable.{splitOn};
@@ -10,6 +9,7 @@ import Dew.DewLanguage.{DewTarget};
 import Dew.DewSlangFile.{DewSlangJob, DewSlangMade, DewSlangTools};
 import Cli.NativeToolchain.{isWindowsHost, pathFolders, toolchainCacheDir};
 import Cli.Sha256.{sha256Hex, sha256OfTexts};
+import Cli.Tools.{toolOutput};
 
 /// Froglet has no time limit nor an empty environment for a program it starts: this one, fixed, gives both. It says
 /// "ok", "late" or "wrong", then the start of what the command wrote; a file over 8 MB is wrong too.
@@ -33,7 +33,7 @@ fun both(first: List<String>, second: List<String>): List<String> {
 
 fun perl(program: String, arguments: List<String>): String {
     try {
-        return process.output("/usr/bin/env", both(["-i", "/usr/bin/perl", "-MCwd=abs_path", "-e", program, "--"], arguments));
+        return toolOutput("/usr/bin/env", both(["-i", "/usr/bin/perl", "-MCwd=abs_path", "-e", program, "--"], arguments));
     } catch (e: Error) {
         return "wrong\n${e.message}";
     }

@@ -1,0 +1,61 @@
+// The functions of a library in the C that PHP and Lua load: one array, `functions`, whose places PHP and Lua know them by. Each
+// is written as the addon of JavaScript has it.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundClass};
+import Cli.Bindings.JavaScriptAddon.{ScriptAddon};
+
+/// A function of a library, or of one of its classes, with an object when it is a method.
+export class NativeCall {
+    var function: BoundFunction;
+    var owner: BoundClass?;
+    var hasSelf: Bool;
+
+    init(function: BoundFunction, owner: BoundClass?, hasSelf: Bool) {
+        this.function = function;
+        this.owner = owner;
+        this.hasSelf = hasSelf;
+    }
+}
+
+/// Every function of `library`, in the order of the array.
+export fun nativeCallsOf(library: BoundLibrary): List<NativeCall> {
+    List<NativeCall> calls = [];
+    for (klass in library.classes) {
+        for (member in klass.members) { calls.add(NativeCall(member, klass, member.role != "new" && !member.isStatic)); }
+    }
+    for (function in library.functions) { calls.add(NativeCall(function, null, false)); }
+    return calls;
+}
+
+export class NativeCalls extends ScriptAddon {
+    init(library: BoundLibrary) {
+        super(library);
+    }
+
+    /// The structs, a `run` for each function, what lets go of an object, and the array: `row` says a function's, given its
+    /// place, the letters of what it takes and the letter of what it gives.
+    fun functionsCode(row: fun(NativeCall, Int, String, String): String): String {
+        this.out = List<String>();
+        this.writeStructs();
+        List<String> rows = [];
+        for (call in nativeCallsOf(this.library)) {
+            this.writeRunCode(call.function, call.hasSelf, rows.length);
+            rows.add(row(call, rows.length, this.lettersTaken(call.function, call.hasSelf), this.letterGiven(call.function)));
+        }
+        this.out.add("static const Function functions[] = {");
+        for (one in rows) { this.out.add("    ${one},"); }
+        this.out.add("};");
+        this.out.add("");
+        this.writeObjectCode();
+        return this.out.join("\n");
+    }
+
+    /// How many parts the function that takes the most has.
+    fun mostParts(): Int {
+        var most = 1;
+        for (call in nativeCallsOf(this.library)) {
+            Int count = call.function.params.length + (if (call.hasSelf) 1 else 0);
+            if (count > most) { most = count; }
+        }
+        return most;
+    }
+}

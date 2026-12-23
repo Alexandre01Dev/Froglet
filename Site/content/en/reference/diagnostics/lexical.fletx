@@ -30,7 +30,7 @@ export fun App(): Node {
             <p>{"In a string, the backslash is followed by something that has no meaning there. Froglet has "}<code>{"\\n"}</code>{", "}<code>{"\\t"}</code>{", "}<code>{"\\r"}</code>{", "}<code>{"\\\""}</code>{", "}<code>{"\\\\"}</code>{" and "}<code>{"\\\$"}</code>{". The code is also a warning, about another habit: "}<code>{"\"Hello \$name\""}</code>{" prints "}<code>{"\$name"}</code>{" as it is, because only braces put a value in a string."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Double a backslash that is meant as one: "}<code>{"\"C:\\\\files\""}</code>{". For a value write "}<code>{"\"Hello \${name}\""}</code>{", and "}<code>{"\\\$name"}</code>{" for a dollar sign in front of a word."}</p>
             <Example id="reference/lexical/strings/unknown-escape"/>
-            <p>{"See "}<Xref page="reference/lexical/strings">{"String literals and interpolation"}</Xref>{", "}<Xref page="book/03-values">{"Values, var and const"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/lexical/strings">{"String literals and interpolation"}</Xref>{"."}</p>
         </section>
         <section id="FLET1004">
             <h3><code>{"FLET1004"}</code></h3>
@@ -48,7 +48,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"*/"}</code>{" where it ends, or start each of its lines with "}<code>{"//"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1005/wrong"/>
             <Example id="reference/diagnostics/flet1005/fixed"/>
-            <p>{"See "}<Xref page="reference/lexical/comments">{"Comments"}</Xref>{", "}<Xref page="book/04-functions">{"Functions"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/lexical/comments">{"Comments"}</Xref>{"."}</p>
         </section>
         <section id="FLET1006">
             <h3><code>{"FLET1006"}</code></h3>
@@ -142,7 +142,7 @@ export fun App(): Node {
             <p>{"A "}<code>{"try"}</code>{" with neither "}<code>{"catch"}</code>{" nor "}<code>{"finally"}</code>{" changes nothing, so it is refused. So is a type with two question marks."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add "}<code>{"catch (e: Error) { … }"}</code>{" or "}<code>{"finally { … }"}</code>{". Write "}<code>{"String?"}</code>{" with one question mark."}</p>
             <Example id="reference/statements/try/try-alone"/>
-            <p>{"See "}<Xref page="reference/statements/try">{"try, catch, finally and throw"}</Xref>{", "}<Xref page="book/17-errors">{"Errors, Result and ?"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/statements/try">{"try, catch, finally and throw"}</Xref>{"."}</p>
         </section>
         <section id="FLET1111">
             <h3><code>{"FLET1111"}</code></h3>

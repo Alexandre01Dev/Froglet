@@ -1,0 +1,15 @@
+event landed(fly: String);
+
+on landed(fly) {
+    print("Lily jumps at the", fly);
+}
+
+on landed(fly) {
+    if (fly == "dragonfly") {
+        print("Moss opens one eye");
+    }
+}
+
+emit landed("mosquito");
+emit landed("dragonfly");
+print("the pond is quiet");

@@ -1,0 +1,14 @@
+class Frog {
+    var name: String = "Kero";
+    var jump: Int = 31;
+
+    init() { print("a frog is born"); }
+}
+
+const kero = Frog();
+const twin = kero.clone();
+
+twin.name = "Koro";
+twin.jump = 4;
+print(kero.name, kero.jump);
+print(twin.name, twin.jump);

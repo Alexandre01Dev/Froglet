@@ -176,6 +176,7 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/shaders") + "#FLET1387"}><code>FLET1387</code></a></td><td><code>{"An effect has no slot: it is a row of passes over a finished picture. Give the slot to a shader it uses."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/shaders") + "#FLET1388"}><code>FLET1388</code></a></td><td><code>{"… is … levels deep: at most …."}</code></td><td>{"compiling"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/shaders") + "#FLET1389"}><code>FLET1389</code></a></td><td><code>{"… does not use …: what '…' does to the points is lost."}</code></td><td>{"compiling, warning"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/shaders") + "#FLET1390"}><code>FLET1390</code></a></td><td><code>{"… is not imported: …."}</code></td><td>{"compiling, not reported yet"}</td></tr>
             </tbody>
         </table>
         <h2>{"FLET14xx: functions, classes and members"}</h2>
@@ -473,8 +474,8 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3005"}><code>FLET3005</code></a></td><td><code>{"Path cannot be converted."}</code></td><td>{"compiling, running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3006"}><code>FLET3006</code></a></td><td><code>{"The environment variable is not granted."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3007"}><code>FLET3007</code></a></td><td><code>{"The input cannot be read."}</code></td><td>{"running"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3102"}><code>FLET3102</code></a></td><td><code>{"Native library '…' could not be loaded: tried …."}</code></td><td>{"running, not reported yet"}</td></tr>
-                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3103"}><code>FLET3103</code></a></td><td><code>{"Native library '…' does not export a symbol named '…'."}</code></td><td>{"running, not reported yet"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3102"}><code>FLET3102</code></a></td><td><code>{"Native library '…' could not be loaded: tried …."}</code></td><td>{"compiling, running, not reported yet"}</td></tr>
+                <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3103"}><code>FLET3103</code></a></td><td><code>{"Native library '…' does not export a symbol named '…'."}</code></td><td>{"compiling, running, not reported yet"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3105"}><code>FLET3105</code></a></td><td><code>{"A native function returned NULL where its declaration promises a String."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3107"}><code>FLET3107</code></a></td><td><code>{"This … was used after dispose(), which released it."}</code></td><td>{"running"}</td></tr>
                 <tr><td><a href={href("reference/diagnostics/runtime") + "#FLET3301"}><code>FLET3301</code></a></td><td><code>{"… is not in the page written by this frog yet."}</code></td><td>{"in a web page"}</td></tr>

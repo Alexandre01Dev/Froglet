@@ -1,0 +1,6 @@
+fun label(flies: Int): String {
+    return "${flies} flies";
+}
+
+print(label(0));
+print(label(3));

@@ -25,6 +25,7 @@ never redefine the language's own keywords (see [Extension packages](#extension-
 |---|---|---|---|---|---|---|
 | Language server (`froglet-lsp`) | `.flet`, `.fleti`, `project.pad`, `froglet-package.json`, `frog.lock`, `.frog/packages`, `.frogproj`, scenes | rendered contracts only (below) | no: it compiles, never executes | no | no | no |
 | Language server of the frog written in Froglet (`frog lsp`) | `.flet`, `.fletx`, `project.pad`, `frog.lock`, `.frog/packages`; the pages, style sheets, shaders and files of C, Rust and other languages that a program names, with the headers they include, those of the machine's libraries among them | nothing | no | no | no | no |
+| `frog check`, `frog doc`, `frog audit`, `frog list` | the same | of the project, only the certain repairs that `frog check` makes in its `.flet` files and prints (`--no-fix`, or `fix { auto = off }`, turns them off); frog's own cache in `~/.frog` | no | no | no | no |
 | Compiler (`FletCompilation`, the project system) | the same | no | no | no | no | no |
 | MCP server (`frog mcp`): `frog_check`, `frog_explain`, `frog_definition`, `frog_references`, `frog_hover` | the same | no | no | no | no | no |
 | MCP `frog_fix` | the same | the fixes, only with `apply: true` | no | no | no | no |
@@ -36,7 +37,7 @@ never redefine the language's own keywords (see [Extension packages](#extension-
 | Browser playground | the code in the page | no | yes, in WebAssembly, in the page | no | no | no |
 | `frog install`, `frog add`, `frog update` | manifests, `frog.lock`, the registry | `.frog/packages`, `frog.lock` | never: packages have no install scripts | no | no | the registry you configured |
 | The same for [packages of other languages](foreign-packages.md), `frog remove` and `frog search` | the same, and the `Cargo.toml` files of the project | `project.pad`, `frog.lock`, `.venv`, the caches of cargo, pip, NuGet and `~/.frog` | no: the tools start outside the folder, and never the Python of a `.venv` that it brings; a Python package without a wheel is built, which runs its author's code, only with `--allow-build <name>` | cargo, pip, dotnet or java, each with a fixed list of arguments | no | crates.io, PyPI, Maven Central, NuGet, or the mirror you configured |
-| `frog run`, `frog test`, `frog debug` | the project | build caches | yes: you asked to run it | the C compiler for `--native` | the `native` libraries the project declares | only what the program does |
+| `frog run`, `frog test`, `frog debug` | the project | build caches, and in `~/.frog/held` the hashes of the packages it was built from | yes: you asked to run it | the compilers of what the project is written in: the C compiler, `rustc`, cargo without the network, `javac`, the .NET SDK's; never a program that your `PATH` finds in the current folder | the `native` libraries the project declares | only what the program does |
 
 ### The language server
 

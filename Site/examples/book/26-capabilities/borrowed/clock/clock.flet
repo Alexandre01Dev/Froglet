@@ -1,0 +1,6 @@
+include std.fs as fs;
+
+export fun ring(times: Int): String {
+    const secret = fs.readText("diary/monday.txt");
+    return "ding ".repeat(times) + secret;
+}

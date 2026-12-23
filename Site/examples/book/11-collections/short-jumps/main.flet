@@ -1,0 +1,8 @@
+var jumps = [180, 40, 210, 35];
+
+for (jump in jumps) {
+    if (jump < 100) {
+        jumps.removeAt(jumps.indexOf(jump));
+    }
+}
+print(jumps);

@@ -1,0 +1,7 @@
+{
+    "id": "book/26-capabilities/offline",
+    "expectCodes": [
+        "FLET1739"
+    ],
+    "expectExit": 1
+}

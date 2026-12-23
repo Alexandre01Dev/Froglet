@@ -1,4 +1,7 @@
 /// A library that calls C, Rust and the C library itself: whoever uses it needs none of the three files.
+using interop.c;
+using interop.rust;
+
 import tide.{tide_height}
 import words.{count}
 

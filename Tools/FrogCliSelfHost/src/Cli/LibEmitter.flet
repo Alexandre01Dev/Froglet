@@ -431,8 +431,10 @@ export class LibWriter {
     /// The exports, and the functions that make and read the lists, maps, records and enums a C program holds.
     var functions: List<CFunction> = [];
     var elements: List<CFunction> = [];
+    /// Its code asks a page's host: it exports the page functions (c-abi.md, "Pages").
+    var page: Bool;
 
-    init(mod: Module, exports: LibExports, name: String, sourceName: String, memoryTypes: String) {
+    init(mod: Module, exports: LibExports, name: String, sourceName: String, memoryTypes: String, page: Bool) {
         this.mod = mod;
         this.exports = exports;
         this.name = name;
@@ -440,6 +442,7 @@ export class LibWriter {
         this.sourceName = sourceName;
         this.magic = libraryMagic(name);
         this.memoryTypes = memoryTypes;
+        this.page = page;
     }
 
     fun refuse(message: String) {
@@ -1046,6 +1049,9 @@ export class LibWriter {
         for (own in ["runtime_create", "runtime_destroy", "error_code", "error_message", "string_free", "abi_version",
                      "runtime_create_with", "memory_stats", "memory_configure", "memory_collect", "memory_on_pressure", "memory_trim"]) {
             this.reserve("${this.name}_${own}", "the library's own function");
+        }
+        if (this.page) {
+            for (own in ["dom_attach", "dom_dispatch", "dom_message", "dom_forget"]) { this.reserve("${this.name}_${own}", "the page's own function"); }
         }
         for (handle in this.handles) {
             this.reserve("${handle.cName}_retain", "the retain of '${handle.frogletType}' handles");

@@ -1,6 +1,6 @@
 // The steps of a program's C files: the shim of each, which includes it, then the project's .c and C++ files that go with them.
 import Llvm.Bytecode.Module.{ShimDef};
-import Cli.ForeignStep.{ForeignStep, quotedPath};
+import Cli.ForeignStep.{ForeignStep, quotedPath, refuseQuotedPath};
 import Cli.BuildCache.{textTag};
 import Cli.ForeignTools.{foreignMachine};
 import Foreign.CPreprocessor.{CPlatform};
@@ -87,6 +87,7 @@ export fun cSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: 
         if (shim.language != foreignC) {
             continue;
         }
+        refuseQuotedPath(shim.path, "C");
         CPlatform machine = known ?? foreignMachine();
         known = machine;
         // The functions of an installed library are looked up when the program runs: nothing to link, nothing to compile.
@@ -116,6 +117,7 @@ export fun cSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: 
         }
         for (source in definitions.sources) {
             if (!compiled.contains(source)) {
+                refuseQuotedPath(source, "C");
                 compiled.add(source);
                 // Compiled through a file of one line, so that a change of what it includes is seen as one of a shim is.
                 String includes = "#include \"${source.replace("\\", "/")}\"\n";

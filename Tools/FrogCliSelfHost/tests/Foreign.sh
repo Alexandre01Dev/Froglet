@@ -43,6 +43,8 @@ has() { # <program>: on PATH, or where its installer puts it. On a Mac, /usr/bin
     local found; found=$(command -v "$1" 2> /dev/null)
     if [ -n "$found" ] && { [ "$found" != "/usr/bin/$1" ] || [ "$(uname -s)" != Darwin ]; }; then return 0; fi
     case "$1" in
+        # The one of macOS is real.
+        ruby) [ -x /usr/bin/ruby ] ;;
         rustc) ls "$RUSTUP_HOME"/toolchains/*/bin/rustc > /dev/null 2>&1 || [ -x "$CARGO_HOME/bin/rustc" ] ;;
         javac) ls /opt/homebrew/opt/ 2> /dev/null | grep -q '^openjdk' || ls /usr/lib/jvm/*/bin/javac > /dev/null 2>&1 ;;
         libpython) ls /opt/homebrew/opt/python@3.*/Frameworks/Python.framework/Versions/3.*/Python /usr/local/opt/python@3.*/Frameworks/Python.framework/Versions/3.*/Python \
