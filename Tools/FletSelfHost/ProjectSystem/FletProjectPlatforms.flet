@@ -1,0 +1,442 @@
+// Port of the platform lines of project.pad (FROGLET_SPEC.md §15.4.2, §15.4.8, §15.4.9): Froglet/ProjectSystem/
+// FletProjectPlatforms.cs's reader, FletAppSettingsSchema.cs and the options of FletDeviceCapabilities.cs. The lines are
+// kept while the manifest is read and checked together: a `capability` line may come before the `platforms` line that
+// decides whether its reason is needed.
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.Chars.{codeUnitsOf};
+import Hosting.FletPlatforms.{platformNames, slotsOf, slotSet, joinedSlots, commonSlots, slotsIn, slotsText, nearestName, unknownNameMessage};
+import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletManifestSyntax.{FletManifestWord};
+import ProjectSystem.FletProjectManifest.{FletCapabilityRequest};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+
+/// A key of the `app` lines or of a platform's: the words it takes, among `choices` or of the form `form` names
+/// (matchesForm), at most `most` of them.
+class SettingKey {
+    var owner: String;
+    var key: String;
+    var choices: List<String>;
+    var form: String;
+    var most: Int;
+    var repeatable: Bool;
+
+    init(owner: String, key: String, choices: List<String>, form: String, most: Int, repeatable: Bool) {
+        this.owner = owner;
+        this.key = key;
+        this.choices = choices;
+        this.form = form;
+        this.most = most;
+        this.repeatable = repeatable;
+    }
+}
+
+fun form(owner: String, key: String, name: String, most: Int = 1, repeatable: Bool = false): SettingKey {
+    List<String> none = [];
+    return SettingKey(owner, key, none, name, most, repeatable);
+}
+
+fun oneOf(owner: String, key: String, choices: List<String>, most: Int = 1): SettingKey {
+    return SettingKey(owner, key, choices, "", most, false);
+}
+
+/// FletAppSettingsSchema.All, in the order of the spec's tables.
+fun settingKeys(): List<SettingKey> {
+    return [
+        form("app", "id", "id"), form("app", "title", "text"), form("app", "build", "count"), form("app", "icon", "picture"),
+        oneOf("app", "orientation", ["portrait", "landscape"], 2), form("app", "scheme", "scheme", 1, true),
+        form("app", "link", "https", 1, true), form("app", "theme-color", "color"), form("app", "theme-color-dark", "color"),
+        form("app", "window-radius", "radius"), form("app", "window-border", "color"), form("app", "window-border-dark", "color"),
+        form("app", "window-border-inactive", "color"), form("app", "window-border-inactive-dark", "color"),
+        form("ios", "min-os", "version"), form("ios", "team", "team"), oneOf("ios", "devices", ["phone", "tablet"], 2),
+        oneOf("ios", "status-bar", ["default", "light", "dark", "hidden"]), oneOf("ios", "encryption", ["exempt", "non-exempt"]),
+        form("android", "min-os", "api"), form("android", "target-sdk", "api"),
+        oneOf("android", "abis", ["arm64-v8a", "x86_64", "armeabi-v7a", "x86"], 4), oneOf("android", "backup", ["on", "off"]),
+        form("macos", "min-os", "version"), form("macos", "team", "team"), form("macos", "category", "apple-category"),
+        oneOf("macos", "sandbox", ["on", "off"]),
+        oneOf("windows", "package", ["exe", "msix"]), form("windows", "min-os", "version"), form("windows", "publisher", "publisher"),
+        oneOf("windows", "dpi", ["per-monitor-v2", "system", "unaware"]), oneOf("windows", "long-paths", ["on", "off"]),
+        oneOf("windows", "utf8", ["on", "off"]),
+        oneOf("linux", "package", ["flatpak", "deb", "appimage", "tar"]), form("linux", "categories", "category", 8),
+        form("linux", "runtime", "runtime", 2)
+    ];
+}
+
+fun isDigit(code: Int): Bool { return code >= 48 && code <= 57; }
+fun isAsciiLetter(code: Int): Bool { return (code >= 65 && code <= 90) || (code >= 97 && code <= 122); }
+fun isHex(code: Int): Bool { return isDigit(code) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102); }
+fun isLower(code: Int): Bool { return code >= 97 && code <= 122; }
+
+/// Whether every code from `from` on is a letter, a digit or one of `others`.
+fun onlyWord(codes: List<Int>, from: Int, others: List<Int>): Bool {
+    for (i in from..codes.length) {
+        if (!isDigit(codes[i]) && !isAsciiLetter(codes[i]) && !others.contains(codes[i])) { return false; }
+    }
+    return true;
+}
+
+/// `com.example.notes`: a letter first, then at least two parts of letters, digits, `_` and `-`.
+fun isReverseDns(word: String): Bool {
+    List<Int> codes = codeUnitsOf(word);
+    if (codes.length == 0 || !isAsciiLetter(codes[0]) || !onlyWord(codes, 0, [45, 46, 95])) { return false; }
+    return word.contains(".") && !word.contains("..") && !word.endsWith(".");
+}
+
+fun digitsOnly(word: String, most: Int): Bool {
+    List<Int> codes = codeUnitsOf(word);
+    if (codes.length == 0 || codes.length > most) { return false; }
+    for (code in codes) {
+        if (!isDigit(code)) { return false; }
+    }
+    return true;
+}
+
+/// The parts of `word` between its dots.
+fun dotted(word: String): List<String> {
+    List<String> parts = [];
+    var rest = word;
+    while (true) {
+        Int dot = rest.indexOf(".");
+        if (dot < 0) { break; }
+        parts.add(rest.substring(0, dot));
+        rest = rest.substring(dot + 1);
+    }
+    parts.add(rest);
+    return parts;
+}
+
+fun matchesForm(name: String, word: String): Bool {
+    List<Int> codes = codeUnitsOf(word);
+    if (codes.length == 0) { return false; }
+    if (name == "id") { return isReverseDns(word); }
+    if (name == "text") { return !word.contains("\n"); }
+    if (name == "count") { return digitsOnly(word, 10) && codes[0] != 48; }
+    if (name == "api") { return digitsOnly(word, 2) && codes[0] != 48; }
+    if (name == "version") {
+        List<String> parts = dotted(word);
+        if (parts.length > 4 || !digitsOnly(parts[0], 3)) { return false; }
+        for (part in parts) {
+            if (!digitsOnly(part, 5)) { return false; }
+        }
+        return true;
+    }
+    if (name == "team") {
+        for (code in codes) {
+            if (!isDigit(code) && !(code >= 65 && code <= 90)) { return false; }
+        }
+        return codes.length == 10;
+    }
+    if (name == "scheme") {
+        for (code in codes) {
+            if (!isLower(code) && !isDigit(code) && ![43, 45, 46].contains(code)) { return false; }
+        }
+        return isLower(codes[0]);
+    }
+    if (name == "https") {
+        if (!word.startsWith("https://") || word.length == 8 || word.contains(" ") || word.contains("\t")) { return false; }
+        String rest = word.substring(8);
+        Int slash = rest.indexOf("/");
+        String host = if (slash < 0) rest else rest.substring(0, slash);
+        return host.length > 0 && !host.contains("?") && !host.contains("#");
+    }
+    if (name == "apple-category") {
+        if (!word.startsWith("public.app-category.") || word.length == 20) { return false; }
+        for (i in 20..codes.length) {
+            if (!isLower(codes[i]) && codes[i] != 45) { return false; }
+        }
+        return true;
+    }
+    if (name == "publisher") { return word.startsWith("CN=") && word.length > 3; }
+    if (name == "category") { return isAsciiLetter(codes[0]) && onlyWord(codes, 0, [45]); }
+    if (name == "runtime") { return (isAsciiLetter(codes[0]) || isDigit(codes[0])) && onlyWord(codes, 0, [45, 46, 95]); }
+    if (name == "color") {
+        for (i in 1..codes.length) {
+            if (!isHex(codes[i])) { return false; }
+        }
+        return codes[0] == 35 && [4, 5, 7, 9].contains(codes.length);
+    }
+    if (name == "picture") {
+        return word.length > 4 && (word.endsWith(".png") || word.endsWith(".svg")) && !word.contains(":") && !word.contains(" ") && !word.contains("\t");
+    }
+    if (name == "radius") {
+        if (word == "0") { return true; }
+        if (!word.endsWith("px")) { return false; }
+        List<String> parts = dotted(word.substring(0, word.length - 2));
+        return parts.length <= 2 && digitsOnly(parts[0], 3) && (parts.length == 1 || digitsOnly(parts[1], 2));
+    }
+    return false;
+}
+
+/// FirstWrongWord: the index of the first word the key does not take, -1 when it takes them all.
+fun firstWrongWord(key: SettingKey, words: List<FletManifestWord>): Int {
+    if (words.length == 0) { return 0; }
+    List<String> seen = [];
+    for (i in 0..words.length) {
+        if (i >= key.most) { return i; }
+        String word = words[i].text;
+        Bool valid = if (key.choices.length > 0) key.choices.contains(word) && !seen.contains(word) else matchesForm(key.form, word);
+        if (!valid) { return i; }
+        seen.add(word);
+    }
+    return -1;
+}
+
+fun valueMessage(key: SettingKey, word: String?): String {
+    String expected = if (key.choices.length > 0) (if (key.most > 1) "some of " else "one of ") + key.choices.join(", ") else
+        if (key.key == "id") "a reverse-DNS identifier such as com.example.notes" else
+        if (key.key == "build") "a positive whole number" else
+        if (key.key == "min-os" && key.owner == "android") "an API level such as 30" else
+        if (key.key == "target-sdk") "an API level such as 36" else
+        if (key.key == "min-os") "a version such as 26.0" else
+        if (key.key == "team") "Apple's ten-character team id" else
+        if (key.key == "scheme") "a URL scheme such as notes" else
+        if (key.key == "link") "an https:// address" else
+        if (key.key == "category") "an Apple category such as public.app-category.productivity" else
+        if (key.key == "publisher") "\"CN=…\"" else
+        if (key.key == "icon") "the path of a square PNG or an SVG" else
+        "a value of the table in FROGLET_SPEC.md §15.4.9";
+    return if (word == null) "'${key.owner} ${key.key}' needs a value: ${expected}." else
+        "'${word as String}' is not a value of '${key.owner} ${key.key}', which takes ${expected}.";
+}
+
+/// The options a device capability takes: its words, or the form of free ones; the systems that show its reason; whether
+/// a module of Froglet stands for it (FLET4203), and whether a Flatpak manifest cannot declare it.
+export class DeviceRules {
+    var options: List<String> = [];
+    var free: String = "";
+    var reasonOn: Int = 0;
+    var hasModules: Bool = true;
+    var noFlatpak: Bool = false;
+}
+
+export fun deviceRules(name: String): DeviceRules {
+    DeviceRules rules = DeviceRules();
+    if (name == "location" || name == "location-background") { rules.options = ["approximate"]; }
+    if (name == "push") { rules.options = ["development"]; }
+    if (name == "background-tasks") { rules.free = "task"; }
+    if (name == "local-network") { rules.free = "service"; }
+    if (["camera", "microphone", "location", "location-background", "photos", "bluetooth", "contacts", "local-network"].contains(name)) {
+        rules.reasonOn = joinedSlots(slotSet("ios"), slotsOf("macos", false));
+    }
+    if (name == "photos-add") { rules.reasonOn = slotSet("ios"); }
+    rules.hasModules = !["push", "background-audio", "background-tasks", "local-network"].contains(name);
+    rules.noFlatpak = name == "push" || name == "contacts";
+    return rules;
+}
+
+/// `_ipp._tcp`: a Bonjour service type.
+fun isServiceType(word: String): Bool {
+    if (!word.startsWith("_") || !(word.endsWith("._tcp") || word.endsWith("._udp"))) { return false; }
+    String name = word.substring(1, word.length - 6);
+    return name.length >= 1 && name.length <= 15 && onlyWord(codeUnitsOf(name), 0, [45]);
+}
+
+export class FletPlatformLines {
+    var source: SourceText;
+    var platforms: List<List<FletManifestWord>> = [];
+    var capabilities: List<List<FletManifestWord>> = [];
+    var settings: List<List<FletManifestWord>> = [];
+    /// What `finish` found: the slots the project targets (null without a `platforms` line), the capabilities asked
+    /// for, and FLET4110, FLET4111 and FLET4207, which are warnings.
+    var targeted: Int? = null;
+    var requests: List<FletCapabilityRequest> = [];
+    var warnings: List<Diagnostic> = [];
+    var errors: DiagnosticBag;
+    var isFlatpak: Bool = false;
+
+    init(source: SourceText) {
+        this.source = source;
+        this.errors = DiagnosticBag();
+    }
+
+    /// Takes the words of a line; false when it is not a platform line.
+    fun add(words: List<FletManifestWord>): Bool {
+        String first = words[0].text;
+        if (first == "platforms") {
+            this.platforms.add(words);
+        } else if (first == "capability") {
+            this.capabilities.add(words);
+        } else if (["app", "windows", "macos", "linux", "android", "ios"].contains(first)) {
+            this.settings.add(words);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    fun finish(errors: DiagnosticBag) {
+        this.errors = errors;
+        this.readPlatforms();
+        this.readSettings();
+        this.readCapabilities();
+    }
+
+    fun error(code: String, message: String, span: TextSpan) {
+        this.errors.report(code, message, this.source, span);
+    }
+
+    fun warn(code: String, message: String, span: TextSpan) {
+        Diagnostic warning = Diagnostic(code, message, this.source.filePath, span, this.source.getPosition(span.start));
+        warning.severity = FletDiagnosticSeverity.Warning;
+        this.warnings.add(warning);
+    }
+
+    fun readPlatforms() {
+        if (this.platforms.length == 0) { return; }
+        for (i in 1..this.platforms.length) {
+            this.error("FLET4102", "A project has one 'platforms' line: list every platform on the first one.", this.platforms[i][0].span);
+        }
+        List<FletManifestWord> words = this.platforms[0];
+        var set = 0;
+        if (words.length == 1) {
+            this.error("FLET4102", "'platforms' lists the platforms the project ships on: platforms windows macos linux android ios web, " +
+                "or families (pc, phone) and native.", words[0].span);
+        }
+        for (i in 1..words.length) {
+            if (!platformNames().contains(words[i].text)) { this.error("FLET4101", unknownNameMessage(words[i].text, false), words[i].span); }
+        }
+        // A name another one of the line covers is redundant; of two that stand for the same platforms, the later one.
+        for (i in 1..words.length) {
+            Int own = slotsOf(words[i].text, false);
+            if (own == 0) { continue; }
+            set = joinedSlots(set, own);
+            for (j in 1..words.length) {
+                Int other = slotsOf(words[j].text, false);
+                if (j == i || other == 0 || commonSlots(other, own) != own || (other == own && j > i)) { continue; }
+                this.warn("FLET4111", "'${words[i].text}' is already covered by '${words[j].text}' on this line.", words[i].span);
+                break;
+            }
+        }
+        this.targeted = set;
+    }
+
+    /// Whether the project ships on `platform`: what no `platforms` line says is not known.
+    fun leavesOut(platform: String): Bool {
+        Int? set = this.targeted;
+        return set != null && commonSlots(set as Int, slotSet(platform)) == 0;
+    }
+
+    fun readSettings() {
+        List<SettingKey> keys = settingKeys();
+        List<String> seen = [];
+        for (words in this.settings) {
+            FletManifestWord owner = words[0];
+            List<String> own = [];
+            List<String> owners = [];
+            SettingKey? found = null;
+            for (key in keys) {
+                if (key.owner == owner.text) { own.add(key.key); }
+                if (words.length > 1 && key.key == words[1].text) {
+                    owners.add(key.owner);
+                    if (key.owner == owner.text) { found = key; }
+                }
+            }
+            if (words.length < 2) {
+                this.error("FLET4210", "Expected '${owner.text} <key> <value>': its keys are ${own.join(", ")}.", owner.span);
+                continue;
+            }
+            FletManifestWord key = words[1];
+            if (owner.text != "app" && this.leavesOut(owner.text)) {
+                this.warn("FLET4110", "The project does not target ${owner.text} ('platforms' line): this line is not checked and not used.", owner.span);
+                continue;
+            }
+            if (found == null) {
+                String? nearest = nearestName(key.text, own, max(2, key.text.length / 3));
+                this.error("FLET4210", if (owners.length > 0) "'${key.text}' is not a key of ${owner.text}: it is a key of ${owners.join(" and ")}." else
+                    if (nearest == null) "'${key.text}' is not a key of ${owner.text}: its keys are ${own.join(", ")}." else
+                    "'${key.text}' is not a key of ${owner.text}; did you mean '${nearest as String}'?", key.span);
+                continue;
+            }
+            SettingKey schema = found as SettingKey;
+            List<FletManifestWord> values = words[2:];
+            Int wrong = firstWrongWord(schema, values);
+            if (wrong >= 0) {
+                this.error("FLET4211", valueMessage(schema, if (values.length == 0) null else values[wrong].text), if (values.length == 0) key.span else values[wrong].span);
+                continue;
+            }
+            String name = "${owner.text} ${key.text}";
+            if (!schema.repeatable && seen.contains(name)) {
+                this.error("FLET4212", "'${name}' is already set by an earlier line.", key.span);
+                continue;
+            }
+            seen.add(name);
+            if (name == "linux package") { this.isFlatpak = values[0].text == "flatpak"; }
+        }
+    }
+
+    fun readCapabilities() {
+        for (words in this.capabilities) {
+            if (words.length < 2) {
+                this.error("FLET4206", "Expected 'capability <name> [\"<why the application uses it>\"] [options]'.", words[0].span);
+                continue;
+            }
+            FletManifestWord name = words[1];
+            if (words.length == 3 && words[2].text == "off" && !words[2].quoted) {
+                List<FletCapabilityRequest> kept = [];
+                for (request in this.requests) {
+                    if (request.name != name.text) { kept.add(request); }
+                }
+                this.requests = kept;
+                continue;
+            }
+            var known = false;
+            for (request in this.requests) {
+                if (request.name == name.text) { known = true; }
+            }
+            if (known) {
+                this.error("FLET4206", "'capability ${name.text}' is already requested by an earlier line; withdraw it with " +
+                    "'capability ${name.text} off' or keep one line.", name.span);
+                continue;
+            }
+            List<String> rest = [];
+            for (i in 2..words.length) { rest.add(words[i].text); }
+            // The words of a host capability are the host's alone, and an unknown name is said against it (FLET4201).
+            if (FletCapabilities.deviceNames().contains(name.text) && !this.readDevice(words)) { continue; }
+            this.requests.add(FletCapabilityRequest(name.text, rest, this.source.getPosition(name.span.start).line, name.span));
+        }
+    }
+
+    /// The reason and the options of a device capability; false after an error.
+    fun readDevice(words: List<FletManifestWord>): Bool {
+        FletManifestWord name = words[1];
+        DeviceRules rules = deviceRules(name.text);
+        var hasReason = false;
+        List<String> options = [];
+        for (i in 2..words.length) {
+            FletManifestWord word = words[i];
+            if (word.quoted) {
+                String refusal = if (i != 2) "The reason comes right after the name: capability ${name.text} \"<why>\" [options]." else
+                    if (word.text.trim().length == 0) "A reason says why the application uses the capability; it cannot be empty." else
+                    if (word.text.length > 1000) "A reason is at most 1000 characters: the system shows it in one dialog." else "";
+                if (refusal.length > 0) {
+                    this.error("FLET4206", refusal, word.span);
+                    return false;
+                }
+                hasReason = true;
+                continue;
+            }
+            Bool taken = if (rules.free == "task") isReverseDns(word.text) else if (rules.free == "service") isServiceType(word.text) else
+                rules.options.contains(word.text) && !options.contains(word.text);
+            if (!taken) {
+                String allowed = if (rules.free == "service") "Bonjour service types such as _ipp._tcp" else
+                    if (rules.free == "task") "task identifiers such as com.example.refresh" else
+                    if (rules.options.length == 0) "no option" else "the options " + rules.options.join(", ");
+                this.error("FLET4206", "'${word.text}' is not an option of 'capability ${name.text}', which takes ${allowed}.", word.span);
+                return false;
+            }
+            options.add(word.text);
+        }
+        Int shown = commonSlots(this.targeted ?? 0, rules.reasonOn);
+        if (!hasReason && shown != 0) {
+            this.error("FLET4204", "'capability ${name.text}' needs the reason ${slotsText(shown)} shows when it asks the user: " +
+                "capability ${name.text} \"<why your app uses ${FletCapabilities.deviceSummary(name.text)}>\". An app that asks without one is terminated.", name.span);
+            return false;
+        }
+        if (rules.noFlatpak && this.isFlatpak && this.targeted != null && !this.leavesOut("linux")) {
+            this.warn("FLET4207", "A Flatpak manifest has no way to declare '${name.text}': ask for it through a fragment in platforms/linux/flatpak.yml.", name.span);
+        }
+        return true;
+    }
+}

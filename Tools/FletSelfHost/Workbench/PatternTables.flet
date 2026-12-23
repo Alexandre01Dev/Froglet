@@ -1,0 +1,339 @@
+// The tables of the token patterns' engine (Workbench/Pattern.flet): what .NET's regular expressions know of Unicode
+// (.NET 10, Unicode 16.0). Not a port of a C# file. Each table was read out of the C# engine by lexing every UTF-16
+// code unit with it, and is kept as text, decoded on first use.
+
+/// The general category of each UTF-16 code unit, the named blocks and the case pairs of .NET's patterns.
+export class PatternTables {
+    static var runStarts: List<Int> = [];
+    static var runCategories: List<Int> = [];
+    static var caseGroups: Map<Int, List<Int>> = {};
+    static var caseGroupsKnown: Bool = false;
+
+    /// The two-letter categories, by the number `categoryOf` answers.
+    static fun categoryNames(): List<String> {
+        return ["Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po", "Sm", "Sc", "Sk", "So", "Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co", "Cn"];
+    }
+
+    /// The first code unit of each run of code units of one category.
+    static fun categoryStarts(): List<Int> {
+        if (PatternTables.runStarts.length == 0) {
+            PatternTables.decodeRuns();
+        }
+        return PatternTables.runStarts;
+    }
+
+    /// char.GetUnicodeCategory of one UTF-16 code unit, as an index of categoryNames().
+    static fun categoryOf(code: Int): Int {
+        if (PatternTables.runStarts.length == 0) {
+            PatternTables.decodeRuns();
+        }
+        List<Int> starts = PatternTables.runStarts;
+        var low = 0;
+        var high = starts.length - 1;
+        while (low < high) {
+            Int middle = (low + high + 1) / 2;
+            if (starts[middle] <= code) {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        return PatternTables.runCategories[low];
+    }
+
+    /// A run is its length (nothing for 1) and its category as a letter: A for the first name, a for the 27th.
+    static fun decodeRuns() {
+        List<Int> starts = [];
+        List<Int> categories = [];
+        var start = 0;
+        var length = 0;
+        for (code in PatternTables.asciiCodes(PatternTables.categoryRuns().join())) {
+            if (code <= 57) {
+                length = length * 10 + code - 48;
+            } else {
+                starts.add(start);
+                categories.add(if (code >= 97) code - 97 + 26 else code - 65);
+                start += if (length == 0) 1 else length;
+                length = 0;
+            }
+        }
+        PatternTables.runCategories = categories;
+        PatternTables.runStarts = starts;
+    }
+
+    static fun asciiCodes(text: String): List<Int> {
+        return toUtf8(text) as List<Int>;
+    }
+
+    /// The first and last code unit of each range of a named block or set (`IsGreek`, `_xmlI`); null for an unknown name.
+    static fun blockRanges(name: String): List<Int>? {
+        if (name.startsWith("_xml")) {
+            List<String>? deltas = PatternTables.xmlSet(name);
+            if (deltas == null) {
+                return null;
+            }
+            List<Int> ranges = [];
+            var last = 0;
+            for (delta in PatternTables.numbersOf(deltas.join())) {
+                last += delta;
+                ranges.add(last);
+            }
+            return ranges;
+        }
+        if (!name.startsWith("Is") || name.contains(" ")) {
+            return null;
+        }
+        String table = " " + PatternTables.blocks().join() + " ";
+        String key = " " + name.substring(2, name.length - 2) + " ";
+        Int at = table.indexOf(key);
+        // "Is880" would find a number of the table.
+        if (key.length == 2 || at < 0 || "0123456789".contains(key.substring(1, 1))) {
+            return null;
+        }
+        String rest = table.substring(at + key.length, table.length - at - key.length);
+        return PatternTables.numbersOf(rest.substring(0, if (rest.length < 12) rest.length else 12))[0:2];
+    }
+
+    /// The numbers written at the start of `text`, one space between two.
+    static fun numbersOf(text: String): List<Int> {
+        List<Int> numbers = [];
+        var number = 0;
+        for (code in PatternTables.asciiCodes(text + " ")) {
+            if (code == 32) {
+                numbers.add(number);
+                number = 0;
+            } else if (code >= 48 && code <= 57) {
+                number = number * 10 + code - 48;
+            } else {
+                break;
+            }
+        }
+        return numbers;
+    }
+
+    /// The other code units that `(?i)` takes for `code` under the invariant culture: those with the same lower case.
+    static fun caseVariants(code: Int): List<Int> {
+        if (code < 128) {
+            Bool upper = code >= 65 && code <= 90;
+            if (!upper && !(code >= 97 && code <= 122)) {
+                List<Int> none = [];
+                return none;
+            }
+            Int other = if (upper) code + 32 else code - 32;
+            // K and the Kelvin sign.
+            return if (code == 75 || code == 107) [other, 8490] else [other];
+        }
+        if (!PatternTables.caseGroupsKnown) {
+            PatternTables.decodeCases();
+        }
+        List<Int> variants = [];
+        List<Int>? group = PatternTables.caseGroups.get(code);
+        if (group != null) {
+            for (member in group) {
+                if (member != code) {
+                    variants.add(member);
+                }
+            }
+        }
+        return variants;
+    }
+
+    static fun decodeCases() {
+        List<Int> rows = PatternTables.lowerCaseRows();
+        Map<Int, List<Int>> groups = {};
+        var row = 0;
+        while (row < rows.length) {
+            var code = rows[row];
+            while (code <= rows[row + 1]) {
+                Int lower = code + rows[row + 3];
+                List<Int>? group = groups.get(lower);
+                List<Int> members = [];
+                if (group != null) {
+                    members = group;
+                } else {
+                    members.add(lower);
+                    groups[lower] = members;
+                }
+                members.add(code);
+                groups[code] = members;
+                code += if (rows[row + 2] == 0) 1 else rows[row + 2];
+            }
+            row += 4;
+        }
+        PatternTables.caseGroups = groups;
+        PatternTables.caseGroupsKnown = true;
+    }
+
+    /// First code unit, last one, step, and what to add to have the lower case.
+    static fun lowerCaseRows(): List<Int> {
+        return [
+            192, 214, 1, 32, 216, 222, 1, 32, 256, 302, 2, 1, 306, 310, 2, 1, 313, 327, 2, 1,
+            330, 374, 2, 1, 376, 376, 0, -121, 377, 381, 2, 1, 385, 385, 0, 210, 386, 388, 2, 1,
+            390, 390, 0, 206, 391, 391, 0, 1, 393, 394, 1, 205, 395, 395, 0, 1, 398, 398, 0, 79,
+            399, 399, 0, 202, 400, 400, 0, 203, 401, 401, 0, 1, 403, 403, 0, 205, 404, 404, 0, 207,
+            406, 406, 0, 211, 407, 407, 0, 209, 408, 408, 0, 1, 412, 412, 0, 211, 413, 413, 0, 213,
+            415, 415, 0, 214, 416, 420, 2, 1, 422, 422, 0, 218, 423, 423, 0, 1, 425, 425, 0, 218,
+            428, 428, 0, 1, 430, 430, 0, 218, 431, 431, 0, 1, 433, 434, 1, 217, 435, 437, 2, 1,
+            439, 439, 0, 219, 440, 440, 0, 1, 444, 444, 0, 1, 452, 452, 0, 2, 453, 453, 0, 1,
+            455, 455, 0, 2, 456, 456, 0, 1, 458, 458, 0, 2, 459, 475, 2, 1, 478, 494, 2, 1,
+            497, 497, 0, 2, 498, 500, 2, 1, 502, 502, 0, -97, 503, 503, 0, -56, 504, 542, 2, 1,
+            544, 544, 0, -130, 546, 562, 2, 1, 570, 570, 0, 10795, 571, 571, 0, 1, 573, 573, 0, -163,
+            574, 574, 0, 10792, 577, 577, 0, 1, 579, 579, 0, -195, 580, 580, 0, 69, 581, 581, 0, 71,
+            582, 590, 2, 1, 880, 882, 2, 1, 886, 886, 0, 1, 895, 895, 0, 116, 902, 902, 0, 38,
+            904, 906, 1, 37, 908, 908, 0, 64, 910, 911, 1, 63, 913, 929, 1, 32, 931, 939, 1, 32,
+            975, 975, 0, 8, 984, 1006, 2, 1, 1012, 1012, 0, -60, 1015, 1015, 0, 1, 1017, 1017, 0, -7,
+            1018, 1018, 0, 1, 1021, 1023, 1, -130, 1024, 1039, 1, 80, 1040, 1071, 1, 32, 1120, 1152, 2, 1,
+            1162, 1214, 2, 1, 1216, 1216, 0, 15, 1217, 1229, 2, 1, 1232, 1326, 2, 1, 1329, 1366, 1, 48,
+            4256, 4293, 1, 7264, 4295, 4295, 0, 7264, 4301, 4301, 0, 7264, 5024, 5103, 1, 38864, 5104, 5109, 1, 8,
+            7305, 7305, 0, 1, 7312, 7354, 1, -3008, 7357, 7359, 1, -3008, 7680, 7828, 2, 1, 7838, 7838, 0, -7615,
+            7840, 7934, 2, 1, 7944, 7951, 1, -8, 7960, 7965, 1, -8, 7976, 7983, 1, -8, 7992, 7999, 1, -8,
+            8008, 8013, 1, -8, 8025, 8031, 2, -8, 8040, 8047, 1, -8, 8072, 8079, 1, -8, 8088, 8095, 1, -8,
+            8104, 8111, 1, -8, 8120, 8121, 1, -8, 8122, 8123, 1, -74, 8124, 8124, 0, -9, 8136, 8139, 1, -86,
+            8140, 8140, 0, -9, 8152, 8153, 1, -8, 8154, 8155, 1, -100, 8168, 8169, 1, -8, 8170, 8171, 1, -112,
+            8172, 8172, 0, -7, 8184, 8185, 1, -128, 8186, 8187, 1, -126, 8188, 8188, 0, -9, 8486, 8486, 0, -7517,
+            8490, 8490, 0, -8383, 8491, 8491, 0, -8262, 8498, 8498, 0, 28, 8544, 8559, 1, 16, 8579, 8579, 0, 1,
+            9398, 9423, 1, 26, 11264, 11311, 1, 48, 11360, 11360, 0, 1, 11362, 11362, 0, -10743, 11363, 11363, 0, -3814,
+            11364, 11364, 0, -10727, 11367, 11371, 2, 1, 11373, 11373, 0, -10780, 11374, 11374, 0, -10749, 11375, 11375, 0, -10783,
+            11376, 11376, 0, -10782, 11378, 11378, 0, 1, 11381, 11381, 0, 1, 11390, 11391, 1, -10815, 11392, 11490, 2, 1,
+            11499, 11501, 2, 1, 11506, 11506, 0, 1, 42560, 42604, 2, 1, 42624, 42650, 2, 1, 42786, 42798, 2, 1,
+            42802, 42862, 2, 1, 42873, 42875, 2, 1, 42877, 42877, 0, -35332, 42878, 42886, 2, 1, 42891, 42891, 0, 1,
+            42893, 42893, 0, -42280, 42896, 42898, 2, 1, 42902, 42920, 2, 1, 42922, 42922, 0, -42308, 42923, 42923, 0, -42319,
+            42924, 42924, 0, -42315, 42925, 42925, 0, -42305, 42926, 42926, 0, -42308, 42928, 42928, 0, -42258, 42929, 42929, 0, -42282,
+            42930, 42930, 0, -42261, 42931, 42931, 0, 928, 42932, 42946, 2, 1, 42948, 42948, 0, -48, 42949, 42949, 0, -42307,
+            42950, 42950, 0, -35384, 42951, 42953, 2, 1, 42955, 42955, 0, -42343, 42956, 42956, 0, 1, 42960, 42960, 0, 1,
+            42966, 42970, 2, 1, 42972, 42972, 0, -42561, 42997, 42997, 0, 1, 65313, 65338, 1, 32];
+    }
+
+    /// The named blocks without their `Is`: name, first code unit, last one.
+    static fun blocks(): List<String> {
+        return [
+        "AlphabeticPresentationForms 64256 64335 Arabic 1536 1791 ArabicPresentationForms-A 64336 65023 ArabicPresentat",
+        "ionForms-B 65136 65279 Armenian 1328 1423 Arrows 8592 8703 BasicLatin 0 127 Bengali 2432 2559 BlockElements 96",
+        "00 9631 Bopomofo 12544 12591 BopomofoExtended 12704 12735 BoxDrawing 9472 9599 BraillePatterns 10240 10495 Buh",
+        "id 5952 5983 CJKCompatibility 13056 13311 CJKCompatibilityForms 65072 65103 CJKCompatibilityIdeographs 63744 6",
+        "4255 CJKRadicalsSupplement 11904 12031 CJKSymbolsandPunctuation 12288 12351 CJKUnifiedIdeographs 19968 40959 C",
+        "JKUnifiedIdeographsExtensionA 13312 19903 Cherokee 5024 5119 CombiningDiacriticalMarks 768 879 CombiningDiacri",
+        "ticalMarksforSymbols 8400 8447 CombiningHalfMarks 65056 65071 CombiningMarksforSymbols 8400 8447 ControlPictur",
+        "es 9216 9279 CurrencySymbols 8352 8399 Cyrillic 1024 1279 CyrillicSupplement 1280 1327 Devanagari 2304 2431 Di",
+        "ngbats 9984 10175 EnclosedAlphanumerics 9312 9471 EnclosedCJKLettersandMonths 12800 13055 Ethiopic 4608 4991 G",
+        "eneralPunctuation 8192 8303 GeometricShapes 9632 9727 Georgian 4256 4351 Greek 880 1023 GreekExtended 7936 819",
+        "1 GreekandCoptic 880 1023 Gujarati 2688 2815 Gurmukhi 2560 2687 HalfwidthandFullwidthForms 65280 65519 HangulC",
+        "ompatibilityJamo 12592 12687 HangulJamo 4352 4607 HangulSyllables 44032 55215 Hanunoo 5920 5951 Hebrew 1424 15",
+        "35 HighPrivateUseSurrogates 56192 56319 HighSurrogates 55296 56191 Hiragana 12352 12447 IPAExtensions 592 687 ",
+        "IdeographicDescriptionCharacters 12272 12287 Kanbun 12688 12703 KangxiRadicals 12032 12255 Kannada 3200 3327 K",
+        "atakana 12448 12543 KatakanaPhoneticExtensions 12784 12799 Khmer 6016 6143 KhmerSymbols 6624 6655 Lao 3712 383",
+        "9 Latin-1Supplement 128 255 LatinExtended-A 256 383 LatinExtended-B 384 591 LatinExtendedAdditional 7680 7935 ",
+        "LetterlikeSymbols 8448 8527 Limbu 6400 6479 LowSurrogates 56320 57343 Malayalam 3328 3455 MathematicalOperator",
+        "s 8704 8959 MiscellaneousMathematicalSymbols-A 10176 10223 MiscellaneousMathematicalSymbols-B 10624 10751 Misc",
+        "ellaneousSymbols 9728 9983 MiscellaneousSymbolsandArrows 11008 11263 MiscellaneousTechnical 8960 9215 Mongolia",
+        "n 6144 6319 Myanmar 4096 4255 NumberForms 8528 8591 Ogham 5760 5791 OpticalCharacterRecognition 9280 9311 Oriy",
+        "a 2816 2943 PhoneticExtensions 7424 7551 PrivateUse 57344 63743 PrivateUseArea 57344 63743 Runic 5792 5887 Sin",
+        "hala 3456 3583 SmallFormVariants 65104 65135 SpacingModifierLetters 688 767 Specials 65520 65535 Superscriptsa",
+        "ndSubscripts 8304 8351 SupplementalArrows-A 10224 10239 SupplementalArrows-B 10496 10623 SupplementalMathemati",
+        "calOperators 10752 11007 Syriac 1792 1871 Tagalog 5888 5919 Tagbanwa 5984 6015 TaiLe 6480 6527 Tamil 2944 3071",
+        " Telugu 3072 3199 Thaana 1920 1983 Thai 3584 3711 Tibetan 3840 4095 UnifiedCanadianAboriginalSyllabics 5120 57",
+        "59 VariationSelectors 65024 65039 YiRadicals 42128 42191 YiSyllables 40960 42127 YijingHexagramSymbols 19904 1",
+        "9967"];
+    }
+
+    /// XML's NameChar, digits, NameStartChar and word characters, as distances: to a range's first, to its last.
+    static fun xmlSet(name: String): List<String>? {
+        if (name == "_xmlC") {
+            return [
+            "45 1 2 10 7 25 5 0 2 25 61 0 9 22 2 30 2 57 3 10 3 7 2 52 2 67 10 35 4 1 5 29 57 88 19 6 15 1 47 69 27 1 37 4 ",
+            "2 0 2 19 2 43 2 6 4 0 2 0 2 0 2 0 2 17 14 11 2 65 2 11 2 35 2 3 10 52 3 1 3 1 4 27 3 7 3 1 56 37 3 0 8 37 11 1",
+            "6 2 22 2 2 2 0 2 1 2 0 12 26 6 2 47 25 6 18 14 9 7 71 3 4 2 14 2 3 2 19 2 3 3 9 520 2 2 52 3 17 4 3 4 11 3 9 1",
+            "8 2 2 7 3 1 3 21 2 6 2 0 4 3 3 0 2 6 3 1 3 2 10 0 5 1 2 4 3 11 17 0 3 5 5 1 3 21 2 6 2 1 2 1 2 1 3 0 2 4 5 1 3",
+            " 2 12 3 2 0 8 14 13 2 2 6 2 0 2 2 2 21 2 6 2 1 2 4 3 9 2 2 2 2 19 0 6 9 18 2 2 7 3 1 3 21 2 6 2 1 3 3 3 7 4 1 ",
+            "3 2 9 1 5 1 2 2 5 9 19 1 2 5 4 2 2 3 4 1 2 0 2 1 4 1 4 2 4 7 2 2 5 4 4 2 2 3 10 0 16 8 18 2 2 7 2 2 2 22 2 9 2",
+            " 4 5 6 2 2 2 3 8 1 10 1 5 9 19 1 2 7 2 2 2 22 2 9 2 4 5 6 2 2 2 3 8 1 8 0 2 1 5 9 19 1 2 7 2 2 2 22 2 15 5 5 3",
+            " 2 2 3 10 0 9 1 5 9 146 45 2 10 6 14 2 9 40 1 2 0 3 1 2 0 3 0 7 3 2 6 2 2 2 0 2 0 3 1 2 1 2 9 2 2 3 4 2 0 2 5 ",
+            "3 9 63 1 7 9 12 0 2 0 2 0 5 9 2 32 8 19 2 5 5 5 2 0 2 20 4 6 2 0 231 37 11 38 10 0 2 1 2 2 2 0 2 1 2 4 42 0 2 ",
+            "0 2 0 12 0 2 0 2 0 4 1 4 0 6 2 2 0 2 0 2 0 2 0 4 1 4 1 2 0 41 0 10 0 3 0 3 1 8 1 2 0 2 6 41 0 5 0 9 0 3079 155",
+            " 5 89 7 21 3 5 3 37 3 5 3 7 2 0 2 0 2 0 2 30 3 52 2 6 2 0 4 2 2 6 4 3 3 5 5 12 6 2 2 6 212 12 5 0 69 0 4 1 3 0",
+            " 82 2 3715 0 2 0 26 14 2 4 12 83 5 1 3 1 3 89 2 2 7 39 7380 20901 3163 11171"];
+        }
+        if (name == "_xmlD") {
+            return [
+            "48 9 1575 9 135 9 621 9 119 9 119 9 119 9 119 9 120 8 119 9 119 9 119 9 225 9 119 9 71 9 279 9 800 8 1135 9 39",
+            " 9 59127 9"];
+        }
+        if (name == "_xmlI") {
+            return [
+            "58 0 7 25 5 0 2 25 70 22 2 30 2 57 3 10 3 7 2 52 2 67 10 35 4 1 5 29 57 88 19 6 197 0 2 2 2 0 2 19 2 43 2 6 4 ",
+            "0 2 0 2 0 2 0 2 17 14 11 2 65 2 11 2 35 15 52 3 1 3 1 4 27 3 7 3 1 56 37 3 0 8 37 74 26 6 2 47 25 7 9 39 70 3 ",
+            "4 2 14 2 3 2 0 16 1 543 52 4 0 27 9 36 7 3 1 3 21 2 6 2 0 4 3 35 1 2 2 15 1 20 5 5 1 3 21 2 6 2 1 2 1 2 1 32 3",
+            " 2 0 20 2 17 6 2 0 2 2 2 21 2 6 2 1 2 4 4 0 35 0 37 7 3 1 3 21 2 6 2 1 3 3 4 0 31 1 2 2 36 5 4 2 2 3 4 1 2 0 2",
+            " 1 4 1 4 2 4 7 2 2 76 7 2 2 2 22 2 9 2 4 39 1 36 7 2 2 2 22 2 9 2 4 37 0 2 1 36 7 2 2 2 22 2 15 39 1 160 45 2 ",
+            "0 2 1 13 5 60 1 2 0 3 1 2 0 3 0 7 3 2 6 2 2 2 0 2 0 3 1 2 1 2 0 2 1 10 0 3 4 124 7 2 32 311 37 11 38 10 0 2 1 ",
+            "2 2 2 0 2 1 2 4 42 0 2 0 2 0 12 0 2 0 2 0 4 1 4 0 6 2 2 0 2 0 2 0 2 0 4 1 4 1 2 0 41 0 10 0 3 0 3 1 8 1 2 0 2 ",
+            "6 41 0 5 0 9 0 3079 155 5 89 7 21 3 5 3 37 3 5 3 7 2 0 2 0 2 0 2 30 3 52 2 6 2 0 4 2 2 6 4 3 3 5 5 12 6 2 2 6 ",
+            "298 0 4 1 3 0 82 2 3717 0 26 8 24 83 13 89 11 39 7380 20901 3163 11171"];
+        }
+        if (name == "_xmlW") {
+            return [
+            "36 0 7 0 5 9 3 2 3 25 4 0 2 26 2 0 2 0 36 8 2 0 2 8 2 2 2 2 2 352 2 17 29 93 3 62 18 79 17 15 5 1 5 0 10 2 2 2",
+            " 2 0 2 19 2 43 2 38 10 134 2 70 2 37 3 1 7 15 34 37 3 0 8 38 10 16 2 22 2 2 2 0 2 1 2 0 12 26 6 2 47 25 6 21 1",
+            "1 9 5 101 2 7 2 15 3 14 18 28 4 26 54 49 336 2 2 52 3 17 3 4 4 11 3 9 18 2 2 7 3 1 3 21 2 6 2 0 4 3 3 0 2 6 3 ",
+            "1 3 2 10 0 5 1 2 4 3 20 8 0 3 5 5 1 3 21 2 6 2 1 2 1 2 1 3 0 2 4 5 1 3 2 12 3 2 0 8 14 13 2 2 6 2 0 2 2 2 21 2",
+            " 6 2 1 2 4 3 9 2 2 2 2 3 0 16 0 6 9 18 2 2 7 3 1 3 21 2 6 2 1 3 3 3 7 4 1 3 2 9 1 5 1 2 2 5 10 18 1 2 5 4 2 2 ",
+            "3 4 1 2 0 2 1 4 1 4 2 4 7 2 2 5 4 4 2 2 3 10 0 16 11 15 2 2 7 2 2 2 22 2 9 2 4 5 6 2 2 2 3 8 1 10 1 5 9 19 1 2",
+            " 7 2 2 2 22 2 9 2 4 5 6 2 2 2 3 8 1 8 0 2 1 5 9 19 1 2 7 2 2 2 22 2 15 5 5 3 2 2 3 10 0 9 1 5 9 19 1 2 17 4 23",
+            " 2 8 2 0 3 6 4 0 5 5 2 0 2 7 19 1 14 57 5 15 2 9 40 1 2 0 3 1 2 0 3 0 7 3 2 6 2 2 2 0 2 0 3 1 2 12 2 2 3 4 2 0",
+            " 2 5 3 9 3 1 35 3 16 38 5 9 2 33 7 19 2 5 5 7 2 35 2 14 3 0 49 33 2 4 2 1 2 6 4 3 7 9 7 9 71 37 11 40 8 89 6 6",
+            "7 6 81 7 6 2 62 2 0 2 3 3 6 2 0 2 3 3 38 2 0 2 3 3 30 2 0 2 3 3 6 2 0 2 3 3 6 2 6 2 22 2 30 2 0 2 3 3 6 2 38 2",
+            " 18 15 19 36 84 13 619 3 7 11 25 6 74 4 2 16 12 2 6 12 20 12 19 13 12 2 2 2 1 13 83 4 0 4 1 4 9 34 2 3 9 7 87 ",
+            "9 41 1367 155 5 89 7 21 3 5 3 37 3 5 3 7 2 0 2 0 2 0 2 30 3 52 2 14 2 13 3 5 2 18 3 2 2 8 70 0 14 0 30 1 3 8 3",
+            " 13 20 17 31 26 22 58 3 14 8 48 13 408 3 136 4 23 50 38 26 10 22 158 2 275 3 1 2 100 3 9 120 3 2 3 3 27 2 34 2",
+            " 0 2 3 4 0 2 6 3 6 15 30 4 23 2 13 18 21 11 402 23 62 5 31 3 257 897 25 2 88 13 213 27 11 9 3 11 1 13 15 2 11 ",
+            "2 1 2 85 3 6 2 89 2 3 6 39 5 93 2 39 57 44 4 35 14 42 4 76 5 46 2 118 5 98 3 30 2 6581 75 20901 91 1164 4 54 1",
+            "850 11171 8541 301 3 58 150 6 13 4 6 25 2 4 2 0 2 1 2 1 2 107 34 362 19 63 3 53 41 12 4 15 17 3 63 0 2 2 3 0 7",
+            " 4 2 134 8 0 7 0 5 9 3 2 3 25 4 0 2 26 2 0 2 0 8 88 4 5 3 5 3 5 3 2 4 6 2 6 14 1"];
+        }
+        return null;
+    }
+
+    static fun categoryRuns(): List<String> {
+        return [
+        "32ZW3RT3RNORSRM2R10I2R3S2R26ANROULU26BNSOS33ZWR4TVRUVEPSaVUVS2KUB2RUKEQ3KR23AS7A24BS8BABABABABABABABABABABABAB",
+        "ABABABABABABABABABABABABABABABA2BABABABABABABABA2BABABABABABABABABABABABABABABABABABABABABABABAB2ABABA3B2ABAB2",
+        "AB3A2B4AB2AB3A3B2AB2ABABAB2ABA2BAB2AB3ABAB2A2BEA3B4EACBACBACBABABABABABABABA2BABABABABABABABABA2BACBAB3ABABABA",
+        "BABABABABABABABABABABABABABABABABABABABABABABABABABA7B2AB2A2BAB4ABABABABA69BE27B18D4U12D14U5D7UDUD17U112FABABD",
+        "UAB2dD3BRA4d2UAR3AdAd2AB17Ad9A35BA2B3A3BABABABABABABABABABABABA5BABSAB2A2B51A48BABABABABABABABABABABABABABABAB",
+        "ABABV5F2HABABABABABABABABABABABABABABABABABABABABABABABABABABAB2ABABABABABABA2BABABABABABABABABABABABABABABABA",
+        "BABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABd38A2dD6R41BRM2d2VTd45FMFR2FR2FRF8d27E4d4E2R1",
+        "1d6a3S2RT2R2V11FRa3R32ED10E21F10I4R2EF99ERE7FaV6F2D2FV4F2E10I3E2VE14RdaEF30E27F2d89E11FE14d10I33E9F2DV3RD2dF2T",
+        "22E4FD9FD3FD5F2d15Rd25E3F2dRd11E5d24EU6Ed2a5d9F41ED24Fa32FG54EFGFE3G8F4GF2GE7F10E2F2R10IRD15EF2Gd8E2d2E2d22Ed7",
+        "EdE3d4E2dFE3G4F2d2G2d2GFE8dG4d2Ed3E2F2d10I2E2T6KVTERF2d2FGd6E4d2E2d22Ed7Ed2Ed2Ed2E2dFd3G2F4d2F2d3F3dF7d4EdE7d1",
+        "0I2F3EFR10d2FGd9Ed3Ed22Ed7Ed2Ed5E2dFE3G5Fd2FGd2GF2dE15d2E2F2d10IRT7dE6FdF2Gd8E2d2E2d22Ed7Ed2Ed5E2dFEGFG4F2d2G2",
+        "d2GF7d2FG4d2Ed3E2F2d10IVE6K10dFEd6E3d3Ed4E3d2EdEd2E3d2E3d3E3d12E4d2GF2G3d3Gd3GF2dE6dG14d10I3K6VTV5dF3GF8Ed3Ed2",
+        "3Ed16E2dFE3F4Gd3Fd4F7d2Fd3E2dE2d2E2F2d10I7dR7KVEF2GR8Ed3Ed23Ed10Ed5E2dFEGF5GdF2Gd2G2F7d2G6d2Ed2E2F2d10Id2EG12d",
+        "2F2G9Ed3Ed41E2FE3G4Fd3Gd3GFEV4d3EG7K3E2F2d10I9KV6EdF2Gd18E3d24Ed9EdE2d7E3dF4d3G3FdFd8G6d10I2d2GR12d48EF2E7F4dT",
+        "6ED8FR10I2R37d2EdEd5Ed24EdEd10EF2E9FE2d5EdDd7Fd10I2d4E32dE3V15RVR3V2F6V10I10KVFVFVFNONO2G8Ed36E4d14FG5FR2F5E11",
+        "Fd36Fd8VF6Vd2V5R4V2R37d43E2G4FG6FG2F2G2FE10I6R6E2G2F4E3FE3G2E7G3E4F13EF2G2F6GFEG10I3GF2V38AdA5dA2d43BRD3B329Ed",
+        "4E2d7EdEd4E2d41Ed4E2d33Ed4E2d7EdEd4E2d15Ed57Ed4E2d67E2d3F9R20K3d16E10V6d86A2d6B2dM620EVR17EW26ENO3d75E3R3J8E7d",
+        "18E3FG9d19E2FG2R9d18E2F12d13Ed3Ed2F12d52E2FG7F8GF2G11F3RD3RTEF2d10I6d10K6d6RM4R3FaF10I6d35ED53E7d5E2F34EFE5d70",
+        "E10d31Ed3F4G2F3G4d2GF6G3F4dV3d2R10I30E2d5E11d44E4d26E6d10IK3d34V23E2F2GF2d2R53EGFG7FdFGF2G8F6G10F2dF10I6d10I6d",
+        "7RD6R2d14FH16F49d4FG47EFG5FGF5GF2G8Ed2R10I7R10V9F9V3R2FG30EG4F2G2FG3F2E10I44EFG2F3GFG3F2G8d4R36E8G8F2G2F3d5R10",
+        "I3d3E10I30E6D2R9BAB5d43A2d3A8R8d3FR13FG7F4EF6EF2EG2FE5d44B63D13BD34B37D64FABABABABABABABABABABABABABABABABABAB",
+        "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+        "ABA9BABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABA9B8A6B2d",
+        "6A2d8B8A8B8A6B2d6A2d8BdAdAdAdA8B8A14B2d8B8C8B8C8B8C5Bd2B4ACUB3U3Bd2B4AC3U4B2d2B4Ad3U8B5A3U2d3Bd2B4AC2Ud11W5a6M",
+        "2RPQN2PQNP8RXY5aW9RPQ4R2L3RSNO11RSRL10RW5ad10aKD2d6K3SNOD10K3SNOd13D3d33T15d13F4HF3H12F15d2VA4VA2VB3A2B3ABVA2V",
+        "S5A6VAVAVAV4AVB4AB4EB2V2B2A5SA4BVS2VBV16K35JAB4JK2V4d5S5V2S4VS2VS2VS7VS31V2S2VSVS31V268S8VNONO20V2S7VNO81VS30V",
+        "25S40V6S72V22d11V21d60K78V22K183VS9VS54V8S111VS248VNONONONONONONO30K44V5SNO31SNONONONONO16S256V131SNONONONONON",
+        "ONONONONONO63SNONO32SNO258S48V21S2V6S39V2d32Vd105V48A48BAB3A2BABABAB4ABA2BA6B2D3ABABABABABABABABABABABABABABAB",
+        "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABA2B6VABAB3FAB5d4RK2R38BdB5dB2d56E7dDR14dF2",
+        "3E9d7Ed7Ed7Ed7Ed7Ed7Ed7Ed7Ed32F2RPQPQ3RPQRPQ9RM2RMRPQ2RPQNONONONO5RD10R2M4RMRN13R2V3RNONONONOM34d26Vd89V12d214",
+        "V26d16VW3RVDEJNONONONONO2VNONONONOMN2OV9J4F2GM5D2V3JDER2Vd86E2d2F2U2DEM90ER3DE5d43Ed94Ed2V4K10V32E38V9dV16E31V",
+        "d10K30V8KV15K32V10K39V15K320V6592E64V21013ED1143E3d55V9d40E6D2R268ED3R16E10I2E20dABABABABABABABABABABABABABABA",
+        "BABABABABABABABABEF3HR10FRDABABABABABABABABABABABABABAB2D2F70E10J2F6R8d23U9D2UABABABABABABA3BABABABABABABABABA",
+        "BABABABABABABABABABABABABABABABABABABABABABABD8BABAB2ABABABABABD2UABABEABA3BABABABABABABABABABAB5AB5ABABABABAB",
+        "ABABAB4ABAB2AB2dABdBdBABABABA21d3DABE2DB7EF3EF4EF23E2G2FG4VF3d6K2VTV6d52E4R8d2G50E16G2F8d2R10I6d18F6E3RER2EF10",
+        "I28E8F2R23E11F2G11dR29E3d3FG47EF2G4F2G2F3G13RdD10I4d2R5EFD9E10I5Ed41E6F2G2F2G2F9d3EF8EFG2d10I2d4R16ED6E3VEGFG5",
+        "0EFE3F2E2F5E2FEFE24d2ED2R11EG2F2G2RE2DGF10d6E2d6E2d6E9d7Ed7Ed43BU4D9BD2U4d80B35E2GF2GF2GRGF2d10I6d11172E12d23E",
+        "4d49E4d2048b6400c366E2d106E38d7B12d5B5dEF10ES13Ed5EdEd2Ed2Ed108E17U16d363EON16V64E2d54E7dV32d12ET3V16F7RNOR6d1",
+        "6FR2M2LNONONONONONONONO2RNO4R3L3Rd4RMNONONO3RSM3SdRT2R4d5Ed135E2dad3RT3RNORSRM2R10I2R3S2R26ANROULU26BNSOSNORNO",
+        "2R10ED45E2D31E3d6E2d6E2d6E2d3E3d2TSUV2TdV4S2V10d3a2V2d"];
+    }
+}

@@ -1,0 +1,131 @@
+{"r":{"@a":1,"@b":"x y","c":[5,6],"d":"t"}}
+{"r":5}
+FLET3309: Invalid xml input.
+{"r":""}
+{"r":{"a":" "}}
+FLET3309: Invalid xml input.
+{"r":{"@a":1,"#text":2}}
+{"r":"a & AB<b>"}
+FLET3309: Invalid xml input.
+FLET3309: Invalid xml input.
+FLET3309: Invalid xml input.
+FLET3309: Invalid xml input.
+FLET3309: Invalid xml input.
+FLET3309: Invalid xml input.
+FLET3309: Invalid xml input.
+{"{u}r":{"@{http://www.w3.org/2000/xmlns/}a":"u","#text":""}}
+{"{u}r":{"@xmlns":"u","{u}b":""}}
+{"r":{"@{http://www.w3.org/2000/xmlns/}p":"u","@{u}a":1,"#text":""}}
+FLET3309: Invalid xml input.
+{"r":{"a":[1,3],"b":2}}
+{"r":{"a":1}}
+{"r":"\n 5\n"}
+FLET3309: Invalid xml input.
+{"r":"ab"}
+{"r":1}
+{"r":{"@a":"x y","#text":""}}
+{"r":{"@a":"<\"","#text":""}}
+{"r":"  "}
+FLET3309: Invalid xml input.
+FLET3309: Invalid xml input.
+{"r":{"a":[{"@b":1,"#text":""},2]}}
+{"r":{"a":"007","b":1.5,"c":true}}
+<a>1</a>|
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+<a>
+  <b>
+    <c>1</c>
+  </b>
+  <b>
+    <c>2</c>
+    <d>
+      <e>1</e>
+    </d>
+  </b>
+</a>|
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+<r a="1">x</r>|
+<r a="&lt;&amp;&quot;&gt;'">
+  <c>1</c>
+  <b>&lt;&amp;&gt;"'</b>
+</r>|
+<r>x<c>1</c></r>|
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+<r>
+  <a />
+  <c>1</c>
+  <c>
+    <d>2</d>
+  </c>
+</r>|
+<r></r>|
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+<r>a
+b</r>|
+<r a="x&#xA;y&#x9;z" />|
+<r>
+  <a>
+    <b>
+      <c>1</c>
+    </b>
+  </a>
+</r>|
+<r>
+  <a>x
+y</a>
+</r>|
+<r>
+  <a>t</a>
+</r>|
+<r a="1" />|
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+<r xmlns="u">
+  <b></b>
+</r>|
+FLET3309: Cannot write xml.
+<r xmlns:p="u" p:a="1" />|
+<r xmlns="u">x</r>|
+FLET3309: Cannot write xml.
+<r>a
+b	c é😀</r>|
+<r a="&#xD;&#xA;&#x9;&lt;&gt;&amp;'&quot;" />|
+FLET3309: Cannot write xml.
+<r>
+  <a></a>
+  <b> </b>
+</r>|
+<r></r>|
+<r a="1"></r>|
+<r />|
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+<r>true</r>|
+FLET3309: Cannot write xml.
+<r>
+  <c>1</c>x</r>|
+<r a="1" A="2">
+  <b c="3" />
+</r>|
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+<é>1</é>|
+FLET3309: Cannot write xml.
+<r-1.x>1</r-1.x>|
+FLET3309: Cannot write xml.
+FLET3309: Cannot write xml.
+<r a="1">x<c><d>y</d></c></r>|
+<r>
+  <a>x<c>1</c></a>
+  <b>2</b>
+</r>|

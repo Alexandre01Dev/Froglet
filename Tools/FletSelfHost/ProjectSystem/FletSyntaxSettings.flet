@@ -1,9 +1,9 @@
 // Port of Froglet/ProjectSystem/FletSyntaxSettings.cs (FROGLET_SPEC.md §15.1, "Library syntax"), with the part of
 // the C# manifest reader (FletProjectManifestLoader.Discover, FletManifestLowering) that finds a project's `syntax`
-// and `syntax.deny` entries. This compiler reads no other key of a manifest (ProjectSystem/FletProjectManifest.flet's
-// header), so the two keys are read from the manifest's tokens: in the block format, a property whose list may span
-// lines (`syntax.deny = [a, b]`) or a statement (`syntax.deny a, b`), at the top level of the `project` block; in the
-// line format, a line (`syntax.deny a b`).
+// and `syntax.deny` entries. The rest of a manifest is ProjectSystem/FletProjectManifestLoader.flet's, which leaves these
+// two keys and those below to this file. They are read from the manifest's tokens: in the block format, a property whose
+// list may span lines (`syntax.deny = [a, b]`) or a statement (`syntax.deny a, b`), at the top level of the `project`
+// block; in the line format, a line (`syntax.deny a b`).
 //
 // - The C# record FletSyntaxSetting becomes a class; Origin is a method.
 // - `declaresExtensions`: whether the manifest installs extension packages (an `extensions` key), whose syntax this
@@ -24,6 +24,7 @@ import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
 import Lexing.Lexer.{Lexer};
+import ProjectSystem.FletModularity.{FletModularity};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
@@ -66,21 +67,6 @@ export class FletSyntaxSetting {
     }
 }
 
-/// A package a manifest reads from a folder of this machine: `dependencies { mylib { path = "../mylib" } }`.
-export class FletDependencySetting {
-    var name: String;
-    /// The folder as written, relative to the manifest's.
-    var folder: String;
-    /// The name's span in the manifest.
-    var span: TextSpan;
-
-    init(name: String, folder: String, span: TextSpan) {
-        this.name = name;
-        this.folder = folder;
-        this.span = span;
-    }
-}
-
 /// One word of an entry: its text (a string's value when quoted), its span, whether it was quoted.
 class ManifestWord {
     var text: String;
@@ -113,6 +99,8 @@ export class FletSyntaxSettings {
     var source: SourceText?;
     /// The manifest's folder, a full path: the project's own files are the ones under it.
     var projectDirectory: String? = null;
+    /// The project's `languages`, `datasets`, `rename`, `replace` and `profile` (Extensions/FletModulePolicy.flet).
+    var modularity: FletModularity;
     /// Whether the manifest installs extension packages (`extensions = [...]`), whose syntax this compiler cannot read.
     var declaresExtensions: Bool = false;
     /// The project-relative paths of `extensions = ["flint/froglet-package.json"]`, as written.
@@ -144,26 +132,19 @@ export class FletSyntaxSettings {
     /// `capability <name> ...` lines, a later `capability <name> off` withdrawing one (FROGLET_SPEC.md §15.4.8).
     var capabilities: List<String> = [];
     /// Whether the manifest has a `capabilities` line, which holds the project's code to what it declares, as a
-    /// package is held (FROGLET_SPEC.md §15.1.2), and the names it declares.
+    /// package is held (FROGLET_SPEC.md §15.1.2).
     var declaresCapabilities: Bool = false;
-    var declaredCapabilities: List<String> = [];
     /// The name after `project` in a block manifest, or null.
     var projectName: String? = null;
-    /// `version = "1.2.0"`, or "" for a manifest without one.
-    var version: String = "";
-    /// The packages of `dependencies` read from a folder of this machine, block format only. The others, of a registry or
-    /// a Git repository, are not read: this compiler loads none of them (ProjectSystem/FletFolderPackages.flet).
-    var folderDependencies: List<FletDependencySetting> = [];
-    /// The native libraries the manifest names (`native x`, `native c, m`, `native x { ... }`), which its code may bind
-    /// with extern, and the file each gives for a platform (`osx-arm64 = "native/libx.dylib"`), by library: a library
-    /// whose block gives no file of the project (one to download or to build) has an empty map.
-    var nativeLibraries: List<String> = [];
+    /// The file each native library the manifest describes gives for a platform (`native x { osx-arm64 =
+    /// "native/libx.dylib" }`), by library: empty for one to download or to build.
     var nativeFiles: Map<String, Map<String, String>> = {};
 
     init(entries: List<FletSyntaxSetting>, source: SourceText?) {
         this.entries = entries;
         this.source = source;
         this.editionSpan = TextSpan(0, 0);
+        this.modularity = FletModularity();
     }
 
     /// The edition the project's files are compiled in: `frog migrate`'s target while it runs, else the one project.pad
@@ -434,14 +415,34 @@ export class FletSyntaxSettings {
                 }
                 continue;
             }
+            if (!blockFormat && (key == "package" || key == "feature")) {
+                // The line format: `package shapes`, `feature test.shapes lowering-code`.
+                Int row = source.getPosition(token.position).line - 1;
+                Int lineEnd = max(source.getLineEnd(row), token.span().end());
+                List<String> words = FletSyntaxSettings.blankSeparated(source.getText(TextSpan.fromBounds(token.span().end(), lineEnd)));
+                if (key == "package" && words.length > 0) {
+                    settings.declaresExtensions = true;
+                    settings.packagePaths.add(words.join(" "));
+                } else if (key == "feature" && words.length > 0) {
+                    var permissions = 1;
+                    for (word in words[1:]) {
+                        Int flag = FletSyntaxSettings.permissionFlag(word);
+                        if (flag > 0 && (permissions / flag) % 2 == 0) {
+                            permissions += flag;
+                        }
+                    }
+                    settings.authorizedFeatures.add(FletProjectFeatureAuthorization(words[0], permissions, source, TextSpan.fromBounds(tokens[keyEnd].position, tokens[keyEnd].position + words[0].length)));
+                }
+                while (index < tokens.length && tokens[index].position < lineEnd && tokens[index].kind != SyntaxKind.NewLineToken) {
+                    index += 1;
+                }
+                continue;
+            }
             if (key == "capability" || key == "capabilities") {
                 List<ManifestWord> granted = [];
                 index = FletSyntaxSettings.readWords(tokens, keyEnd, granted);
                 if (key == "capabilities") {
                     settings.declaresCapabilities = true;
-                    for (word in granted) {
-                        settings.declaredCapabilities.add(word.text);
-                    }
                 } else if (granted.length > 0) {
                     String name = granted[0].text;
                     if (granted.length >= 2 && !granted[1].quoted && granted[1].text == "off") {
@@ -458,6 +459,17 @@ export class FletSyntaxSettings {
                 }
                 continue;
             }
+            if (["languages", "datasets", "rename", "replace"].contains(key) && blockFormat) {
+                index = FletSyntaxSettings.readModular(key, tokens, keyEnd, source, settings.modularity, diagnostics);
+                continue;
+            }
+            if (key == "profile") {
+                List<ManifestWord> profile = [];
+                index = FletSyntaxSettings.readWords(tokens, keyEnd, profile);
+                String value = if (profile.length == 1) profile[0].text else "";
+                settings.modularity.readSetting(key, "", value, source, token.span(), diagnostics);
+                continue;
+            }
             if (key == "features" && blockFormat) {
                 index = FletSyntaxSettings.readFeatures(tokens, keyEnd, source, settings.authorizedFeatures);
                 continue;
@@ -466,18 +478,8 @@ export class FletSyntaxSettings {
                 index = FletSyntaxSettings.readContracts(tokens, keyEnd, source, settings, diagnostics);
                 continue;
             }
-            if (key == "dependencies" && blockFormat) {
-                index = FletSyntaxSettings.readDependencies(tokens, keyEnd, settings);
-                continue;
-            }
             if (key == "native") {
                 index = FletSyntaxSettings.readNative(tokens, keyEnd, blockFormat, settings);
-                continue;
-            }
-            if (key == "version") {
-                List<ManifestWord> versionWords = [];
-                index = FletSyntaxSettings.readWords(tokens, keyEnd, versionWords);
-                settings.version = if (versionWords.length > 0) versionWords[0].text else "";
                 continue;
             }
             if (key == "dew" && blockFormat) {
@@ -501,6 +503,59 @@ export class FletSyntaxSettings {
             FletSyntaxSettings.read(key, words, line, source, fileName, entries, diagnostics);
         }
         return settings;
+    }
+
+    /// The words of a line of the line format, its comment and its final `;` left out.
+    static fun blankSeparated(line: String): List<String> {
+        List<String> words = [];
+        Int comment = line.indexOf("#");
+        var rest = (if (comment < 0) line else line.substring(0, comment)).replace("\t", " ").replace("\r", " ").replace(";", " ").trim();
+        while (rest.length > 0) {
+            Int end = rest.indexOf(" ");
+            words.add(if (end < 0) rest else rest.substring(0, end));
+            rest = if (end < 0) "" else rest.substring(end + 1).trim();
+        }
+        return words;
+    }
+
+    /// `languages { monc = "minic.fgram" }`, and the other blocks of ProjectSystem/FletModularity.flet: each `key = value`
+    /// of the block. Returns the index of the first token after it.
+    static fun readModular(kind: String, tokens: List<SyntaxToken>, start: Int, source: SourceText, modularity: FletModularity, diagnostics: DiagnosticBag): Int {
+        var index = start;
+        if (index >= tokens.length || tokens[index].kind != SyntaxKind.OpenBraceToken) {
+            return index;
+        }
+        index += 1;
+        while (index < tokens.length && tokens[index].kind != SyntaxKind.CloseBraceToken) {
+            SyntaxKind next = tokens[index].kind;
+            if (next == SyntaxKind.NewLineToken || next == SyntaxKind.CommaToken || next == SyntaxKind.SemicolonToken) {
+                index += 1;
+                continue;
+            }
+            TextSpan at = tokens[index].span();
+            Int keyEnd = FletSyntaxSettings.nameEnd(tokens, index);
+            if (keyEnd == index) {
+                index += 1;
+                continue;
+            }
+            String key = FletSyntaxSettings.joined(tokens, index, keyEnd);
+            var value = "";
+            index = keyEnd;
+            if (index + 1 < tokens.length && tokens[index].kind == SyntaxKind.EqualsToken) {
+                index += 1;
+                Any? quoted = tokens[index].value;
+                if (tokens[index].kind == SyntaxKind.StringToken) {
+                    if (quoted is String text) { value = text; }
+                    index += 1;
+                } else {
+                    Int valueEnd = FletSyntaxSettings.nameEnd(tokens, index);
+                    value = FletSyntaxSettings.joined(tokens, index, valueEnd);
+                    index = if (valueEnd == index) index + 1 else valueEnd;
+                }
+            }
+            modularity.readSetting(kind, key, value, source, at, diagnostics);
+        }
+        return if (index < tokens.length) index + 1 else index;
     }
 
     /// `features { flint.strict = [declarative], acme.twice = [] }`: each property of the block whose value is a list,
@@ -639,47 +694,11 @@ export class FletSyntaxSettings {
         return tokens.length;
     }
 
-    /// `dependencies { json = "^1.2.0"  mylib { path = "../mylib" } }`: the packages read from a folder. Returns the index of
-    /// the first token after the block.
-    static fun readDependencies(tokens: List<SyntaxToken>, start: Int, settings: FletSyntaxSettings): Int {
-        if (start >= tokens.length || tokens[start].kind != SyntaxKind.OpenBraceToken) {
-            return start;
-        }
-        Int end = FletSyntaxSettings.blockEnd(tokens, start);
-        var index = start + 1;
-        while (index < end) {
-            Int nameEnd = FletSyntaxSettings.nameEnd(tokens, index);
-            if (nameEnd == index) {
-                index += 1;
-                continue;
-            }
-            String name = FletSyntaxSettings.joined(tokens, index, nameEnd);
-            TextSpan span = TextSpan.fromBounds(tokens[index].position, tokens[nameEnd - 1].position + tokens[nameEnd - 1].text.length);
-            if (nameEnd < end && tokens[nameEnd].kind == SyntaxKind.OpenBraceToken) {
-                Int close = FletSyntaxSettings.blockEnd(tokens, nameEnd);
-                String? folder = FletSyntaxSettings.quotedIn(tokens, nameEnd + 1, close, "path");
-                if (folder != null) {
-                    settings.folderDependencies.add(FletDependencySetting(name, folder as String, span));
-                }
-                index = close;
-                continue;
-            }
-            List<ManifestWord> value = [];
-            index = FletSyntaxSettings.readWords(tokens, nameEnd, value);
-        }
-        return end;
-    }
-
     /// `native c, m`, `native x` or `native x { osx-arm64 = "native/libx.dylib" }`; in the line format only the name is read.
     /// Returns the index of the first token after it.
     static fun readNative(tokens: List<SyntaxToken>, start: Int, blockFormat: Bool, settings: FletSyntaxSettings): Int {
         List<ManifestWord> names = [];
         Int end = FletSyntaxSettings.readWords(tokens, start, names);
-        for (i in 0..names.length) {
-            if ((blockFormat || i == 0) && !settings.nativeLibraries.contains(names[i].text)) {
-                settings.nativeLibraries.add(names[i].text);
-            }
-        }
         Map<String, String> noFiles = {};
         if (!blockFormat && names.length > 1) {
             settings.nativeFiles[names[0].text] = noFiles;

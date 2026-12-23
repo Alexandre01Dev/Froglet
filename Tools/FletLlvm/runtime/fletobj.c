@@ -459,6 +459,7 @@ static void known(Sym *y) {
         {"fletllvm_keep", BIT(M_COUNT), true},
         {"fletllvm_val_release", RESULT | BIT(M_COUNT) | BIT(M_FREED), false},
         {"fletllvm_same_text", 0, false},
+        {"fletllvm_truth", 0, false},
         {"fletllvm_math_", 0, false},
         {"fletllvm_text_has", 0, false},
         {"fletllvm_text_has_start", 0, false},
@@ -897,6 +898,9 @@ static Val call(const char **p, int scope) {
         (*p)++;
         int n;
         const char *s = ident(p, &n);
+        /* The IEEE minimum and maximum, which no instruction of SSE2 gives: the runtime's. */
+        if (n == 16 && !memcmp(s, "llvm.minimum.f64", 16)) s = "fletllvm_math_min", n = 17;
+        else if (n == 16 && !memcmp(s, "llvm.maximum.f64", 16)) s = "fletllvm_math_max", n = 17;
         if (n > 5 && !memcmp(s, "llvm.", 5)) {
             need(p, "(");
             if (!memcmp(s, "llvm.assume", 11)) { /* what is so, for another compiler */

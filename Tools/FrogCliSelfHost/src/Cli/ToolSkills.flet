@@ -8,15 +8,18 @@
 // native tool's MCP entry is written only when its native-code consent is already recorded for this person
 // (~/.frog/tools/native-consent.json); this frog never records one: it prints the command that asks.
 import Host.Files.{readAllBytes, readAllText, writeAllText, createFolder, environmentVariable, FileText};
-import Host.FileSystem.{fileExists, isDirectory, combine, getDirectoryName};
+import Host.FileSystem.{fileExists, isDirectory, combine, getDirectoryName, getFileName};
+import Cli.NativeToolchain.{isWindowsHost};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Host.Chars.{stringFromUtf8, codeUnitsOf};
 import Cli.Json.{JsonValue, parseJson, jsonQuote};
 import Cli.Sha256.{sha256Hex, sha256OfText};
 import Cli.AgentFiles.{userHome};
 import Diagnostics.FixTable.{splitOn};
+include std.process as process;
 
 /// The export formats, in the C# frog's order.
-fun allFormats(): List<String> {
+export fun allFormats(): List<String> {
     return ["agents", "claude", "agents-md", "cursor", "copilot"];
 }
 
@@ -68,7 +71,7 @@ fun jsonText(value: JsonValue?, key: String): String {
     return if (v.kind == 3) v.text else "";
 }
 
-fun readJson(path: String): JsonValue? {
+export fun readJson(path: String): JsonValue? {
     FileText? read = readAllText(path);
     if (read == null) {
         return null;
@@ -77,7 +80,7 @@ fun readJson(path: String): JsonValue? {
 }
 
 /// A package of the lock whose skills may be exported: a dependency, or the own package of a declared tool.
-class LockedPackage {
+export class LockedPackage {
     var name: String = "";
     var version: String = "";
     var integrity: String = "";
@@ -123,7 +126,8 @@ fun holdsFfi(lock: JsonValue?): Bool {
 }
 
 /// The dependencies with accepted skills, then the project's tools (each tool's own package), as the lock says.
-fun lockedPackages(dir: String, lock: JsonValue): List<LockedPackage> {
+/// `all`: the packages with no accepted skill too.
+export fun lockedPackages(dir: String, lock: JsonValue, all: Bool = false): List<LockedPackage> {
     List<LockedPackage> out = [];
     JsonValue? packages = jsonAt(lock, "packages");
     if (packages != null && (packages as JsonValue).kind == 5) {
@@ -136,7 +140,7 @@ fun lockedPackages(dir: String, lock: JsonValue): List<LockedPackage> {
             String path = jsonText(p.items[i], "path");
             pkg.folder = if (path.length > 0) combine(dir, path) else combine(combine(combine(dir, ".frog"), "packages"), pkg.name);
             acceptedOf(p.items[i], pkg);
-            if (pkg.names.length > 0) {
+            if (all || pkg.names.length > 0) {
                 out.add(pkg);
             }
         }
@@ -459,7 +463,7 @@ fun writeText(dir: String, relative: String, text: String): Bool {
 
 /// Replaces (or adds, or removes when `section` is empty) the part of AGENTS.md between two markers. Returns
 /// "changed", "same" or a warning.
-fun updateSection(dir: String, begin: String, end: String, section: String): String {
+fun updateSection(dir: String, begin: String, end: String, section: String, check: Bool = false): String {
     String path = combine(dir, "AGENTS.md");
     FileText? read = readAllText(path);
     String existing = if (read != null) (read as FileText).text else "";
@@ -490,15 +494,41 @@ fun updateSection(dir: String, begin: String, end: String, section: String): Str
     if (read == null && section.length == 0) {
         return "same";
     }
-    writeAllText(path, updated);
+    // A file that held nothing but frog's section goes with it.
+    if (!check && updated.trim().length == 0) { deleteExported(dir, "AGENTS.md"); }
+    else if (!check) { writeAllText(path, updated); }
     return "changed";
+}
+
+/// What an export wrote, removed (`removed` for frog ai export and disable alone) and left as it was.
+export class SkillExport {
+    var written: List<String> = [];
+    var removed: List<String> = [];
+    var unchanged: List<String> = [];
+    var failed: List<String> = [];
+    var warnings: List<String> = [];
+    var formats: List<String> = [];
 }
 
 /// Exports the skills frog.lock accepted. Lines say what was written, kept or refused.
 fun exportSkills(dir: String, packages: List<LockedPackage>, lines: List<String>) {
+    SkillExport done = exportAccepted(dir, packages, null, false, false);
+    for (path in done.written) { lines.add(if (path == "AGENTS.md") "wrote AGENTS.md (the package skills' section)" else "wrote ${path}"); }
+    for (path in done.failed) { lines.add("error: could not write ${path}"); }
+    if (done.removed.length > 0) { lines.add("removed the package skills' section of AGENTS.md"); }
+    var kept = done.unchanged.length;
+    if (done.unchanged.contains("AGENTS.md")) { kept -= 1; }
+    if (kept > 0) { lines.add("kept ${kept} exported skill files (up to date)"); }
+    for (warning in done.warnings) { lines.add("warning: ${warning}"); }
+}
+
+/// `asked`: the formats of --to; null: the ones of the last export, else the ones the project's folders call for. `check`
+/// writes nothing. `cleans`: files no longer exported are deleted, unless they were edited by hand.
+export fun exportAccepted(dir: String, packages: List<LockedPackage>, asked: List<String>?, check: Bool, cleans: Bool): SkillExport {
+    SkillExport done = SkillExport();
     ExportRecord previous = readRecord(dir);
     List<String> formats = [];
-    List<String> chosen = if (previous.formats.length > 0) previous.formats else detectFormats(dir);
+    List<String> chosen = asked ?? (if (previous.formats.length > 0) previous.formats else detectFormats(dir));
     if (chosen.indexOf("agents-md") >= 0 && chosen.indexOf("agents") < 0) {
         chosen.add("agents");
     }
@@ -507,7 +537,8 @@ fun exportSkills(dir: String, packages: List<LockedPackage>, lines: List<String>
             formats.add(f);
         }
     }
-    List<String> warnings = [];
+    done.formats = formats;
+    List<String> warnings = done.warnings;
     Map<String, String> wantedText = {};
     Map<String, Exported> wantedRecord = {};
     List<String> wantedPaths = [];
@@ -573,13 +604,12 @@ fun exportSkills(dir: String, packages: List<LockedPackage>, lines: List<String>
     }
     wantedPaths.sort();
     List<Exported> records = [];
-    var unchanged = 0;
     for (path in wantedPaths) {
         String text = wantedText[path];
         Exported record = wantedRecord[path];
         FileText? existing = readAllText(combine(dir, path));
         if (existing != null && (existing as FileText).text == text) {
-            unchanged += 1;
+            done.unchanged.add(path);
             records.add(record);
             continue;
         }
@@ -591,17 +621,26 @@ fun exportSkills(dir: String, packages: List<LockedPackage>, lines: List<String>
         if (existing != null && sha256OfText((existing as FileText).text) != (before as Exported).sha) {
             warnings.add("${path} was edited by hand: replaced by the accepted text (only the text frog.lock accepted is exported).");
         }
-        if (writeText(dir, path, text)) {
-            lines.add("wrote ${path}");
+        if (check || writeText(dir, path, text)) {
+            done.written.add(path);
             records.add(record);
         } else {
-            lines.add("error: could not write ${path}");
+            done.failed.add(path);
         }
     }
     for (path in previous.paths) {
-        if (path != "AGENTS.md" && wantedText.get(path) == null && fileExists(combine(dir, path))) {
-            warnings.add("${path} is no longer exported: delete it (frog ai export of the released frog removes it).");
+        if (path == "AGENTS.md" || wantedText.get(path) != null || !fileExists(combine(dir, path))) { continue; }
+        if (!cleans) {
+            warnings.add("${path} is no longer exported: frog ai export removes it.");
+            continue;
         }
+        FileText? left = readAllText(combine(dir, path));
+        if (left == null || sha256OfText((left as FileText).text) != (previous.files.get(path) as Exported).sha) {
+            warnings.add("${path} is no longer exported but was edited by hand: left in place; delete it yourself.");
+            continue;
+        }
+        done.removed.add(path);
+        if (!check) { deleteExported(dir, path); }
     }
     Bool agentsBefore = previous.files.get("AGENTS.md") != null;
     if (formats.indexOf("agents-md") >= 0 || agentsBefore) {
@@ -616,11 +655,13 @@ fun exportSkills(dir: String, packages: List<LockedPackage>, lines: List<String>
             s.add(agentsEnd());
             section = s.join("\n") + "\n";
         }
-        String said = updateSection(dir, agentsBegin(), agentsEnd(), section);
+        String said = updateSection(dir, agentsBegin(), agentsEnd(), section, check);
         if (said == "changed") {
-            lines.add(if (section.length > 0) "wrote AGENTS.md (the package skills' section)" else "removed the package skills' section of AGENTS.md");
+            if (section.length > 0) { done.written.add("AGENTS.md"); } else { done.removed.add("AGENTS.md"); }
         } else if (said != "same") {
             warnings.add(said);
+        } else if (section.length > 0) {
+            done.unchanged.add("AGENTS.md");
         }
         if (section.length > 0) {
             Exported e = Exported();
@@ -629,12 +670,7 @@ fun exportSkills(dir: String, packages: List<LockedPackage>, lines: List<String>
             records.add(e);
         }
     }
-    if (unchanged > 0) {
-        lines.add("kept ${unchanged} exported skill files (up to date)");
-    }
-    for (w in warnings) {
-        lines.add("warning: ${w}");
-    }
+    if (check) { return done; }
     List<Exported> sorted = [];
     List<String> recordPaths = [];
     for (r in records) {
@@ -649,13 +685,30 @@ fun exportSkills(dir: String, packages: List<LockedPackage>, lines: List<String>
         }
     }
     String recordPath = combine(combine(dir, ".frog"), "ai-export.json");
-    if (sorted.length == 0 && !fileExists(recordPath)) {
-        return;
+    if (!cleans && sorted.length == 0 && !fileExists(recordPath)) {
+        return done;
     }
     String text = recordText(formats, sorted);
     FileText? old = readAllText(recordPath);
     if (old == null || (old as FileText).text != text) {
         writeText(dir, ".frog/ai-export.json", text);
+    }
+    return done;
+}
+
+/// Deletes an exported file, and its folder when frog made it and nothing else is in it.
+fun deleteExported(dir: String, path: String) {
+    String full = combine(dir, path);
+    String folder = getDirectoryName(full) ?? dir;
+    try {
+        if (isWindowsHost()) {
+            process.run("cmd", ["/c", "del", "/q", full.replace("/", "\\")]);
+        } else {
+            process.run("rm", ["-f", full]);
+            if (getFileName(folder).startsWith("frogpkg-")) { process.run("sh", ["-c", "rmdir \"\$0\" 2>/dev/null || true", folder]); }
+        }
+    } catch (error: Error) {
+        return;
     }
 }
 
@@ -707,7 +760,7 @@ fun plainLine(text: String): Bool {
 /// The command names a package's manifest declares in `commands { ... }`.
 fun packageCommands(folder: String): List<String> {
     List<String> names = [];
-    FileText? read = readAllText(combine(folder, "project.pad"));
+    FileText? read = readAllText(FletProjectManifest.pathIn(folder));
     if (read == null) {
         return names;
     }

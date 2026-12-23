@@ -1,0 +1,32 @@
+// WorkerChannel<T> over a type of the program: a value is checked against the channel, not against the name of its T.
+record Delivery { id: Int }
+enum Level { Low, High }
+
+class Holder {
+    var channel: WorkerChannel<Delivery>;
+    init(channel: WorkerChannel<Delivery>) { this.channel = channel; }
+}
+
+record Box { channel: WorkerChannel<Delivery>, levels: WorkerChannel<Level>? }
+
+fun attempt(label: String, act: fun(): String): Void {
+    try {
+        print(label, act());
+    } catch (error: Error) {
+        print(label, error.code, error.message);
+    }
+}
+
+fun first(channel: WorkerChannel<Delivery>): WorkerChannel<Delivery> { return channel; }
+
+Any channel = WorkerChannel<Delivery>(capacity: 4);
+Any levels = WorkerChannel<Level>(capacity: 4);
+Any one = Delivery(id: 6);
+attempt("a channel", fun(): String { WorkerChannel<Delivery> held = channel as WorkerChannel<Delivery>; return "held"; });
+attempt("a channel of an enum", fun(): String { WorkerChannel<Level> held = levels as WorkerChannel<Level>; return "held"; });
+attempt("a delivery is not a channel of them", fun(): String { WorkerChannel<Delivery> held = one as WorkerChannel<Delivery>; return "held"; });
+attempt("a channel is not a delivery", fun(): String { Delivery held = channel as Delivery; return "held"; });
+Holder holder = Holder(first(WorkerChannel<Delivery>(capacity: 2)));
+Box box = Box(channel: holder.channel, levels: null);
+print("a field, a parameter, a result and a record's field take their channel", box.levels == null);
+print(channel is WorkerChannel<Delivery>, one is WorkerChannel<Delivery>, channel is Delivery);

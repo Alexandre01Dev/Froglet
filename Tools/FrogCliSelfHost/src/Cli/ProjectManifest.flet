@@ -1,6 +1,12 @@
-// project.pad manifest & frog.lock reader/writer for the pure Froglet CLI.
-import Host.Files.{readAllText, writeAllText, FileText};
-import Host.FileSystem.{fileExists, getDirectoryName, combine, getFullPath};
+// project.pad as the pure Froglet CLI's commands read it: the lines they show or start from, never what the compiler or
+// the installer trusts (ProjectSystem/FletProjectManifestLoader.flet, Cli/Install.flet).
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectStartup};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax};
+import Text.SourceText.{SourceText};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{getDirectoryName, getFileName, getFullPath};
+include std.cli as cli;
 
 export class ProjectDependency {
     var name: String;
@@ -221,14 +227,13 @@ export fun parseProjectManifest(text: String, filePath: String, rootDir: String)
     return m;
 }
 
-/// Walks upward from `startDir` looking for `project.pad`.
+/// Walks upward from `startDir` looking for a manifest: `project.pad`, or the name it had before (FletProjectManifest.findIn).
 export fun findProjectRoot(startDir: String): String? {
     var dir: String? = getFullPath(startDir);
     var guard = 0;
     while (dir != null && guard < 64) {
         String current = dir as String;
-        String candidate = combine(current, "project.pad");
-        if (fileExists(candidate)) {
+        if (FletProjectManifest.findIn(current) != null) {
             return current;
         }
         String? parent = getDirectoryName(current);
@@ -242,55 +247,58 @@ export fun findProjectRoot(startDir: String): String? {
 }
 
 export fun loadProjectManifest(rootDir: String): ProjectManifest? {
-    String path = combine(rootDir, "project.pad");
+    String path = FletProjectManifest.pathIn(rootDir);
     FileText? ft = readAllText(path);
     if (ft == null) {
         return null;
     }
-    return parseProjectManifest(ft.text, path, rootDir);
+    ProjectManifest shown = parseProjectManifest(ft.text, path, rootDir);
+    // The startup in each of its forms (`startup { file = "main.flet", function = main }`).
+    FletProjectManifest? manifest = FletProjectManifestLoader.read(path, true).manifest;
+    FletProjectStartup? startup = if (manifest == null) null else manifest.startup;
+    if (startup != null) {
+        shown.startupFile = startup.filePath;
+        shown.startupFunction = if (startup.kind == "function") startup.target else null;
+    }
+    // The line format writes `name weather`.
+    if (shown.name.length == 0 && manifest != null) {
+        shown.name = manifest.package.name ?? "";
+    }
+    return shown;
 }
 
-/// Reads frog.lock package names/versions (lightweight JSON line scan).
-export fun readLockfilePackages(rootDir: String): List<ProjectDependency> {
-    List<ProjectDependency> out = [];
-    String path = combine(rootDir, "frog.lock");
-    FileText? ft = readAllText(path);
-    if (ft == null) {
-        return out;
+/// Why the manifest at `path` is of the old kind, written in the line format, or named froglet.fletproj, or both (FLET1523,
+/// FletManifestMigration.LegacyWarning); null for a project block in project.pad. This frog's `frog migrate` moves a
+/// project between editions and converts no manifest.
+fun oldManifest(path: String): String? {
+    FileText? file = readAllText(path);
+    if (file == null) {
+        return null;
     }
-    List<String> lines = splitLines(ft.text);
-    var curName: String? = null;
-    for (raw in lines) {
-        String line = raw.trim();
-        if (line.startsWith("\"name\"")) {
-            Int colon = line.indexOf(":");
-            if (colon >= 0) {
-                curName = stripQuotes(line.substring(colon + 1).replace(",", ""));
-            }
-        } else if (line.startsWith("\"version\"") && curName != null) {
-            Int colon = line.indexOf(":");
-            if (colon >= 0) {
-                String ver = stripQuotes(line.substring(colon + 1).replace(",", ""));
-                out.add(ProjectDependency(curName as String, ver));
-                curName = null;
-            }
-        }
+    SourceText source = SourceText.fromCodes(file.text, file.codes, path);
+    Bool lines = !FletManifestSyntax.isEmpty(source) && !FletManifestSyntax.isBlock(source);
+    String name = getFileName(path);
+    Bool oldName = name == FletProjectManifest.legacyFileName;
+    if (!lines && !oldName) {
+        return null;
     }
-    return out;
+    String what = if (lines && oldName) "is the old manifest: its name and its line format are read until 2027-03-31. Write it as a project block in "
+        else if (lines) "is written in the line format, which is read until 2027-03-31. Write it as a project block in "
+        else "is the manifest's old name, read until 2027-03-31. Rename it ";
+    return "${name} ${what}${FletProjectManifest.defaultFileName} (Docs/MANIFEST.md).";
 }
 
-export fun writeLockfile(rootDir: String, manifest: ProjectManifest): Bool {
-    List<String> lines = [];
-    lines.add("{");
-    lines.add("  \"version\": 1,");
-    lines.add("  \"package\": \"${manifest.name}\",");
-    lines.add("  \"packages\": [");
-    for (i in 0..manifest.dependencies.length) {
-        ProjectDependency dep = manifest.dependencies[i];
-        String comma = if (i + 1 < manifest.dependencies.length) "," else "";
-        lines.add("    { \"name\": \"${dep.name}\", \"version\": \"${dep.spec}\" }${comma}");
+Set<String> warnedManifests = Set<String>();
+
+/// Says once that the manifest of the project whose root is `root` is of the old kind.
+export fun warnOldManifest(root: String) {
+    String path = FletProjectManifest.pathIn(root);
+    if (warnedManifests.contains(path)) {
+        return;
     }
-    lines.add("  ]");
-    lines.add("}");
-    return writeAllText(combine(rootDir, "frog.lock"), lines.join("\n") + "\n");
+    warnedManifests.add(path);
+    String? old = oldManifest(path);
+    if (old != null) {
+        cli.eprint("warning FLET1523: ${old}");
+    }
 }

@@ -9,10 +9,10 @@
 import Bytecode.Module.{Module, Function, Capture, ClassDef, ClassField, ClassMethod, Parameter, Constant};
 import Ir.Kinds.{Kinds, CodeRegion, Facts, analysed, factsFrom, opPops, opPushes};
 
-/// The facts of a whole program: `module`, whose functions' codes end at `ends`, entered by function `entry` (-1: its
-/// top-level code only).
-export fun factsOf(module: Module, ends: List<Int>, entry: Int): Facts {
-    Kinds kinds = analysed(module, ends, entry);
+/// The facts of a whole program: `module`, whose functions' codes end at `ends`, entered by its top-level code, then
+/// one of the functions `entries`.
+export fun factsOf(module: Module, ends: List<Int>, entries: List<Int>): Facts {
+    Kinds kinds = analysed(module, ends, entries);
     kinds.settle();
     Frames frames = Frames(module, kinds, ends);
     frames.find();

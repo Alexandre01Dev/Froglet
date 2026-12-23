@@ -1,0 +1,7 @@
+// A priority that is no number is refused by push itself.
+var queue = PriorityQueue<String>();
+Any word = "high";
+for (priority in [1, 2.5, word]) {
+    try { queue.push("a", priority); print("pushed"); } catch (error: Error) { print(error.code, error.message); }
+}
+print(queue.length, queue.peek());

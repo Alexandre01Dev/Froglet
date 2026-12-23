@@ -1,0 +1,14 @@
+# <regular expression over "id <tab> difference <tab> first error <tab> stderr">	<cause>: the first line that matches
+std/fory|std\.fory|std\.codec|'fory'|'codec'	std.fory and std.codec (Apache Fory): .NET modules, which the C# frog's own native programs do not have either
+Embeds no Python|embeds no Python|FrogletPython	Python inside a Froglet program: `interop python`, which the frog written in Froglet reaches another way
+std\.plugins|std/plugins|plugins/	std.plugins: a program that loads Froglet code when it runs needs a bytecode machine inside it
+canon/|canon\.sys	The canon packages come from a registry that does not exist yet (canon.sys is built by cargo)
+exit 0 for 1.*|bare-condition|05-deciding-and-repeating/no-parentheses	The new frog accepts more, by decision: `if c {`, `s * n`, slices, a list literal typed by its parameter
+FLET(1224|1213|1211|2002) for FLET2|FLET2002: Division by zero|late-failures	The new frog refuses when compiling what the C# one stops at run time (late failures, by decision)
+FLET1759 for	A form the new frog has and the project denies, which the C# one cannot read at all
+contracts	Contracts and the library syntax: only the new frog has them
+Froglet/memory\.flet|notes/memory/	std.memory answers for the native runtime, where the C# frog ran its virtual machine, as the example says
+FLET5001	A budget of instructions: the C# virtual machine's, no native program has one
+a web page cannot|for web: add one|FLET2027: The page|is not in the page|createElement is not a function	A page has no machine, no window here and a shorter stack: the answer of the native program counts
+process-capability-missing	FLET4202 at the start of the line, where the C# frog names the module
+tests/(ExternBlockTests|FrogBuildLibTests|CLibraryTests|JsonEncodeTests|TraceModuleTests|ForeignBindingsTests|UnboundModuleTests)	The program the C# test held was compiled by a host of the test's own, with other modules or another platform

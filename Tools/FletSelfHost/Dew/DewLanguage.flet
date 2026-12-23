@@ -2,6 +2,8 @@
 // problems. The other files of this folder read them here, so that a word or a limit is written once.
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
+import Syntax.SyntaxFacts.{SyntaxFacts};
+import Syntax.SyntaxKind.{SyntaxKind};
 
 /// The one place that names the language and its files.
 export const dewName = "DEW";
@@ -436,6 +438,18 @@ export fun dewReservedWords(): List<String> {
 
 export fun dewWordsForLater(): List<String> {
     return ["compute", "storage", "workgroup", "geometry", "tessellation", "switch", "while"];
+}
+
+/// Whether Froglet can have a name written `word`: letters, digits and `_`, and none of its own words.
+export fun dewIsFrogletName(word: String): Bool {
+    String letters = "_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    for (i in 0..word.length) {
+        String c = word.substring(i, 1);
+        if (!letters.contains(c) && (i == 0 || !"0123456789".contains(c))) {
+            return false;
+        }
+    }
+    return word.length > 0 && SyntaxFacts.getKeywordKind(word) == SyntaxKind.IdentifierToken;
 }
 
 /// What a use of a piece may say beside the piece's own parameters.

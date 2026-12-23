@@ -1,0 +1,82 @@
+// A local that holds a value without a cell (a number, a Bool) at one time and one with a cell (a List, a Map, an object,
+// a record, a text) at another: what it held is released as what it was.
+class Node {
+    var name: String;
+    init(name: String) { this.name = name; }
+}
+record Pair { left: Any, right: Any }
+
+fun nest(names: List<String>, value: Any?): Any? {
+    Any? made = value;
+    Int k = names.length - 1;
+    while (k >= 0) {
+        Map<String, Any?> map = {};
+        map[names[k]] = made;
+        made = map;
+        k -= 1;
+    }
+    return made;
+}
+
+fun lists(count: Int): Any {
+    Any held = count;
+    for (i in 0..count) {
+        held = [held];
+    }
+    return held;
+}
+
+fun turns(count: Int): List<Any?> {
+    List<Any?> seen = [];
+    Any? held = 0.5;
+    for (i in 0..count) {
+        seen.add(held);
+        Int turn = i % 7;
+        if (turn == 0) {
+            held = [i];
+        } else if (turn == 1) {
+            held = i;
+        } else if (turn == 2) {
+            held = Pair(left: i, right: "r");
+        } else if (turn == 3) {
+            held = null;
+        } else if (turn == 4) {
+            held = "text ${i}";
+        } else if (turn == 5) {
+            held = i > 5;
+        } else {
+            held = i / 2.0;
+        }
+    }
+    return seen;
+}
+
+fun object(name: String): Int {
+    Any? held = 3;
+    var sum = 0;
+    for (i in 0..4) {
+        if (held is Node) {
+            sum += 10;
+            held = i;
+        } else {
+            sum += 1;
+            held = Node(name);
+        }
+    }
+    return sum;
+}
+
+fun flag(start: Bool): Any {
+    Any held = start;
+    if (start) {
+        Map<Int, Int> map = {};
+        map[1] = 2;
+        held = map;
+    }
+    return held;
+}
+
+print(nest(["a", "b"], 0) ?? "none", nest([], 0) ?? "none");
+print(lists(4), lists(0));
+print(turns(15));
+print(object("n"), flag(true), flag(false));

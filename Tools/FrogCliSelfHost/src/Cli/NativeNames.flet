@@ -22,7 +22,7 @@ fun runtimeFunctions(): Map<String, List<String>> {
         "std": ["print", "String", "str", "len", "abs", "min", "max", "fromCharCode", "Int", "Float", "Bool", "assert",
             "panic", "Error", "typeOf", "clamp", "range", "cpuCount", "Worker", "WorkerChannel", "Set", "sleep", "now",
             "toUtf8", "fromUtf8"],
-        "std.json": ["parse", "tryParse", "quote", "\$Json.get", "\$Json.at", "\$Json.has", "\$Json.keys", "\$Json.items",
+        "std.json": ["decode", "encode", "parse", "tryParse", "quote", "\$Json.get", "\$Json.at", "\$Json.has", "\$Json.keys", "\$Json.items",
             "\$Json.length", "\$Json.text", "\$Json.int", "\$Json.float", "\$Json.bool", "\$Json.isNull", "\$Json.isString",
             "\$Json.isNumber", "\$Json.isArray", "\$Json.isObject"],
         "std.trace": ["mark", "measure", "__measureBegin", "__measureEnd", "plot", "frame", "report"],
@@ -52,21 +52,6 @@ class Missing {
     }
 }
 
-/// A field of a class or of one of its bases that starts as a collection the runtime does not have.
-fun missingField(mod: BytecodeModule, start: Int): String? {
-    var id = start;
-    var guard = 0;
-    while (id >= 0 && id < mod.classes.length && guard < 64) {
-        FletClass owner = mod.classes[id];
-        for (field in owner.fields) {
-            if (field.defaultValue.kind == FletValueKind.PersistentMap) { return "PersistentMap (the field '${field.name}' of '${owner.name}')"; }
-        }
-        id = owner.baseClassId ?? -1;
-        guard += 1;
-    }
-    return null;
-}
-
 /// Whether the program declares a field of this name: a read of it by name may then be of that field.
 fun declaresField(mod: BytecodeModule, name: String): Bool {
     for (owner in mod.classes) {
@@ -92,9 +77,8 @@ fun missingIn(mod: BytecodeModule, host: FletHost, page: Bool): List<Missing> {
     for (name in modules) {
         for (function in modules[name]) { has["${name}.${function}"] = true; }
     }
-    // What each native function or class is called when the runtime lacks it, "" when it does not: asked once.
+    // What each native function is called when the runtime lacks it, "" when it does not: asked once.
     Map<Int, String> functions = {};
-    Map<Int, String> classes = {};
     List<Missing> missing = [];
     for (i in 0..mod.instructions.length) {
         Instruction instruction = mod.instructions[i];
@@ -106,9 +90,6 @@ fun missingIn(mod: BytecodeModule, host: FletHost, page: Bool): List<Missing> {
                 functions[operand] = if (has.containsKey(name) || (page && isPageFunction(name))) "" else name.replace("\$", "").replace("=", "");
             }
             what = functions[operand];
-        } else if (instruction.opCode == OpCode.CreateObject) {
-            if (!classes.containsKey(operand)) { classes[operand] = missingField(mod, operand) ?? ""; }
-            what = classes[operand];
         } else if (instruction.opCode == OpCode.GetNativeProperty && operand >= 0 && operand < mod.constants.length) {
             if (mod.constants[operand].stringValue == "filePath" && !declaresField(mod, "filePath")) { what = "Error.filePath"; }
         }

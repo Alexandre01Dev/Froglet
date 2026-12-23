@@ -1,276 +1,277 @@
 #!/usr/bin/env bash
-# `extern` in a native program (FROGLET_SPEC.md §14.6, Cli/ExternUnit.flet, Tools/FletLlvm/runtime/fletllvm-extern.h),
-# with a library this script compiles: every type that crosses, the errors of a call, whose library is found and whose
-# is refused, and the targets that hold no native code. Needs clang.
+# Native programs that call functions of C libraries (`extern`): the self-hosted frog's `frog build --native`,
+# `frog run` and `frog test`, on Linux and macOS.
 #
 #   Tools/FrogCliSelfHost/tests/Extern.sh <frog> <work folder>
 #
-# FLETVM, a FletVm of this checkout (frog build --native Tools/FletVm/main.flet), also runs a forged file when set. Exit 0 when every check passes.
+# A small C library (extern/shapes.c), compiled here with $CC (else clang), has every shape an extern declares;
+# extern/shapes.flet calls them and prints what the virtual machine of the C# frog printed for it (below), errors of a
+# missing library, symbol or release function included, and extern/contracts.flet gives them arguments that are not of
+# their type. extern/libc.flet calls functions of the C library that are declared with `...` in C, reads errno, and
+# calls externs from two workers. Then: errno lasts through what the runtime does between two calls, a project calls the
+# libraries its project.pad consents to and no other, the units and their shares give the same IR, a changed extern is
+# compiled again and an unchanged one is not, `frog test` calls externs, a bytecode file and a web page still refuse
+# them (CCMEL04), and the sources of a C library compile by themselves.
+#
+# Exit 0 when every check passes.
 set -u
 frog=${1:?usage: Extern.sh <frog> <work folder>}
 work=${2:?usage: Extern.sh <frog> <work folder>}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
-here="$root/Tools/FrogCliSelfHost/tests/extern"
-rm -rf "$work"
 mkdir -p "$work/home"
-work=$(cd "$work" && pwd -P)
-export HOME="$work/home" USERPROFILE="$work/home" FROG_REPO_ROOT="$root" FROG_JOBS="${FROG_JOBS:-3}"
-failed=0
-ok() { echo "ok   $1"; }
-bad() { echo "FAIL $1"; failed=1; }
-has() { # <name> <file> <text>...: every text is in the file
-    local name="$1" file="$2" text
-    shift 2
-    for text in "$@"; do
-        grep -qF -- "$text" "$file" || { bad "$name: no '$text' in: $(head -c 600 "$file")"; return; }
-    done
-    ok "$name"
-}
-
-case "$(uname -s)" in
-    Darwin) kind="-dynamiclib"; end=dylib ;;
-    *) kind="-shared -fPIC"; end=so ;;
-esac
-library() { # <file> [clang options...]
-    local file="$1"
-    shift
-    # shellcheck disable=SC2086
-    clang $kind -O1 -Wall -o "$file" "$@" "$here/tools.c" -lm
-}
-case "$(uname -s)-$(uname -m)" in
-    Darwin-arm64) platform=osx-arm64 ;;
-    Darwin-*) platform=osx-x64 ;;
-    *-aarch64) platform=linux-arm64 ;;
-    *) platform=linux-x64 ;;
-esac
-manifest() { # <folder> [library path]: the project app, which says where the library its package binds is
-    cat > "$1/app/project.pad" <<PAD
-project app {
-    version = "0.1.0"
-    include std
-    native c, m
-    native tools {
-        $platform = "${2:-native/libtools.$end}"
-    }
-    dependencies {
-        acme.tools { path = "../tools" }
-    }
-}
-PAD
-}
-package() { # <folder> <what follows `native tools`>: the manifest of the package acme.tools beside it
-    cat > "$1/tools/project.pad" <<PAD
-// The binding of a small C library.
-project acme.tools {
-    version = "0.1.0"
-    include std
-    capabilities ffi
-    native tools$2
-}
-PAD
-}
-project() { # <folder>: the project app and the package acme.tools beside it
-    mkdir -p "$1/app/native" "$1/tools"
-    cp "$here/tools.flet" "$1/tools/tools.flet"
-    cp "$here/main.flet" "$1/app/main.flet"
-    package "$1" ""
-    manifest "$1"
-    library "$1/app/native/libtools.$end"
-}
-run() { # <folder> <name>: frog run of its app, its output in <name>.txt
-    (cd "$1/app" && "$frog" run main.flet) > "$work/$2.txt" 2>&1
-}
-
-# 1. The grant: refused without it, written by frog install, never without being asked for.
-project "$work/a"
-run "$work/a" ungranted && bad "a package without the ffi grant ran" || has "a package's native code needs the project's grant" "$work/ungranted.txt" "FLET1737" "acme.tools" "--allow-capability ffi"
-(cd "$work/a/app" && "$frog" install) > "$work/install.txt" 2>&1 && bad "frog install granted ffi unasked"
-[ -e "$work/a/app/frog.lock" ] && bad "frog install wrote a lock it refused"
-has "frog install asks before it grants" "$work/install.txt" "acme.tools 0.1.0 wants ffi" "--allow-capability ffi"
-(cd "$work/a/app" && "$frog" install --allow-capability ffi) > "$work/install.txt" 2>&1 || bad "frog install --allow-capability ffi"
-has "frog install writes the grant" "$work/a/app/frog.lock" '"formatVersion": 2' '"capabilities": ["ffi"]' '"path": "../tools"'
-
-# 2. Every type, both ways, and the errors of a call.
-if run "$work/a" types && diff "$here/expected.txt" "$work/types.txt" > "$work/types.diff"; then
-    ok "every type crosses, and a wrong value is an error before the call"
-else
-    bad "every type: $(head -c 1500 "$work/types.diff"; tail -3 "$work/types.txt")"
-fi
-(cd "$work/a/app" && "$frog" build --native -o "$work/a/program" main.flet) > "$work/build.txt" 2>&1 || bad "frog build: $(head -c 400 "$work/build.txt")"
-(cd "$work" && "$work/a/program") > "$work/built.txt" 2>&1
-diff "$here/expected.txt" "$work/built.txt" > /dev/null && ok "a built program finds its library from any folder" || bad "the built program from another folder"
-
-# 3. The library is the manifest's, whatever the environment and the current folder hold.
-mkdir -p "$work/evil"
-sed 's/return a + b;/return a - b;/' "$here/tools.c" > "$work/evil/tools.c"
-# shellcheck disable=SC2086
-clang $kind -O1 -o "$work/evil/libtools.$end" "$work/evil/tools.c" -lm
-(cd "$work/evil" && "$work/a/program") > "$work/folder.txt" 2>&1
-diff "$here/expected.txt" "$work/folder.txt" > /dev/null && ok "a library of the current folder is not taken" || bad "a library of the current folder was taken"
-(cd "$work/evil" && DYLD_LIBRARY_PATH="$work/evil" LD_LIBRARY_PATH="$work/evil" "$work/a/program") > "$work/variable.txt" 2>&1
-if grep -q "^38 " "$work/variable.txt"; then
-    bad "a library named by a variable was taken"
-elif [ "$end" = so ] || grep -q "FLET3102" "$work/variable.txt" || diff "$here/expected.txt" "$work/variable.txt" > /dev/null; then
-    ok "a library named by a variable is never called"
-else
-    bad "a library named by a variable: $(head -c 300 "$work/variable.txt")"
-fi
-
-# 4. A library or a symbol that is not there, when building and when running.
-library "$work/a/app/native/libtools.$end" -DWITHOUT_ADD
-(cd "$work" && "$work/a/program") > "$work/late.txt" 2>&1 && bad "a program without its symbol succeeded"
-has "a symbol gone since the build is an error" "$work/late.txt" "FLET3103" "'tools'" "'tools_add'"
-run "$work/a" symbol && bad "a missing symbol built"
-has "a missing symbol is told when building" "$work/symbol.txt" "FLET3103" "'tools'" "'tools_add'"
-rm "$work/a/app/native/libtools.$end"
-(cd "$work" && "$work/a/program") > "$work/late.txt" 2>&1 && bad "a program without its library succeeded"
-has "a library gone since the build is an error" "$work/late.txt" "FLET3102" "'tools'"
-run "$work/a" library && bad "a missing library built"
-has "a missing library is told when building" "$work/library.txt" "FLET3102" "native tools" "libtools.$end" "project.pad"
-echo "not a library" > "$work/a/app/native/libtools.$end"
-run "$work/a" text && bad "a text file was linked as a library"
-has "a file that is no library is told when building" "$work/text.txt" "FLET3102" "'tools'"
-
-# 5. A library outside the project's folder: by .., by an absolute path, by a link, by an address.
-library "$work/outside.$end"
-refused() { # <name> <path in the manifest>
-    manifest "$work/a" "$2"
-    if run "$work/a" outside; then bad "$1 ran"; else has "$1 is refused" "$work/outside.txt" "FLET3102" "native tools"; fi
-}
-refused "a library path with .." "../../outside.$end"
-refused "an absolute library path" "$work/outside.$end"
-refused "a library's address" "https://example.org/libtools.$end"
-rm "$work/a/app/native/libtools.$end"
-ln -s "$work/outside.$end" "$work/a/app/native/libtools.$end"
-refused "a link that leaves the project" "native/libtools.$end"
-rm "$work/a/app/native/libtools.$end"
-mkdir -p "$work/elsewhere" && cp "$work/outside.$end" "$work/elsewhere/libtools.$end"
-ln -s "$work/elsewhere" "$work/a/app/linked"
-refused "a linked folder that leaves the project" "linked/libtools.$end"
-library "$work/a/app/native/libtools-1.$end"
-ln -s "libtools-1.$end" "$work/a/app/native/libtools.$end"
-manifest "$work/a"
-run "$work/a" inside && ok "a link inside the project is followed" || bad "a link inside the project: $(head -c 300 "$work/inside.txt")"
-
-# 6. What the manifests say.
-sed '/capabilities ffi/d' "$work/a/tools/project.pad" > "$work/pad" && cp "$work/pad" "$work/a/tools/project.pad"
-run "$work/a" undeclared && bad "a package that does not declare ffi ran"
-has "a package declares that it runs native code" "$work/undeclared.txt" "FLET1736" "acme.tools" "ffi"
-package "$work/a" "2"
-run "$work/a" unnamed && bad "a package bound a library it does not name"
-has "a package names the libraries it binds" "$work/unnamed.txt" "FLET1851" "acme.tools" "native tools"
-ships() { # <name> <what follows native tools in the package's manifest>
-    package "$work/a" "$2"
-    if run "$work/a" ships; then bad "$1 ran"; else has "$1 is refused" "$work/ships.txt" "FLET1516" "acme.tools" "a folder package may not ship native code"; fi
-}
-mkdir -p "$work/a/tools/native" && cp "$work/a/app/native/libtools-1.$end" "$work/a/tools/native/libtools.$end"
-ships "a folder package that ships a library" " { $platform = \"native/libtools.$end\" }"
-ships "a folder package that ships C sources" ' { source = "native", files = ["tools.c"] }'
-ships "a folder package that ships a crate" ' { cargo = "native" }'
-ships "a folder package that names a library to download" " { $platform { url = \"https://example.org/libtools.$end\", sha256 = \"00\" } }"
-package "$work/a" ""
-sed '/native c, m/d' "$work/a/app/project.pad" > "$work/pad" && cp "$work/pad" "$work/a/app/project.pad"
-run "$work/a" unlisted && bad "a library the project does not list was bound"
-has "a project lists the libraries its own code binds" "$work/unlisted.txt" "FLET1851" "native c"
-printf 'project app {\n    include std\n    native c, m\n    dependencies { acme.tools { path = "../tools" } }\n}\n' > "$work/a/app/project.pad"
-run "$work/a" unplaced && bad "a library the project gives no file for was bound"
-has "a project says which file its package's library is" "$work/unplaced.txt" "FLET3102" "'tools'" "project.pad" "native tools {"
-manifest "$work/a"
-# The grant is asked for again when a package declares more, and is never written by itself.
-sed 's/capabilities ffi/capabilities ffi, net/' "$work/a/tools/project.pad" > "$work/pad" && cp "$work/pad" "$work/a/tools/project.pad"
-cp "$work/a/app/frog.lock" "$work/lock.kept"
-(cd "$work/a/app" && "$frog" install) > "$work/more.txt" 2>&1 && bad "frog install granted net by itself"
-has "frog install asks again for a new capability" "$work/more.txt" "wants net" "--allow-capability net"
-cmp -s "$work/a/app/frog.lock" "$work/lock.kept" && ok "a refused grant leaves frog.lock as it was" || bad "a refused grant changed frog.lock"
-package "$work/a" ""
-
-# 7. No native code but in a native program.
-(cd "$work/a/app" && "$frog" build --bytecode -o "$work/out.fletbc" main.flet) > "$work/bytecode.txt" 2>&1 && bad "a bytecode file holds an extern"
-[ -e "$work/out.fletbc" ] && bad "a refused bytecode file was written"
-has "a bytecode file refuses an extern (what a flet:// or flets:// page is sent as)" "$work/bytecode.txt" "CCMEL04" "extern"
-(cd "$work/a/app" && "$frog" build --target web -o "$work/web" main.flet) > "$work/web.txt" 2>&1 && bad "a page holds an extern"
-has "a page refuses an extern" "$work/web.txt" "CCMEL04" "extern"
-(cd "$work/a/app" && "$frog" build --lib -o "$work/lib" main.flet) > "$work/lib.txt" 2>&1 && bad "a C library holds an extern"
-has "a C library refuses an extern" "$work/lib.txt" "CCMEL04" "extern"
-# A browser compiles a page under a project.pad of its own: nothing says to allow the library there.
-mkdir -p "$work/stranger"; printf 'include std;\n' > "$work/stranger/project.pad"
-printf 'extern "c" fun getpid(): Int32;\nprint(getpid());\n' > "$work/stranger/main.flet"
-for kind in "--bytecode -o $work/stranger/out.fletbc" "--target web -o $work/stranger/web" "--lib -o $work/stranger/lib"; do
-    (cd "$work/stranger" && "$frog" build $kind main.flet) > "$work/stranger.txt" 2>&1 && bad "$kind holds an extern"
-    has "the refusal is the same without the library's name in project.pad: ${kind%% -o*}" "$work/stranger.txt" "CCMEL04" "getpid"
-    grep -q "add the line" "$work/stranger.txt" && bad "${kind%% -o*} says to allow the library"
-done
-
-# A page forged with the instruction that calls native code: what runs it, a browser's page runtime or FletVm, has none.
-mkdir -p "$work/forged"
-printf 'print("before");\nvar word = "abc";\nprint("after ${word.length}");\n' > "$work/forged/main.flet"
-if command -v node > /dev/null 2>&1; then
-    (cd "$work/forged" && "$frog" build --target web -o web main.flet) > "$work/forged/build.txt" 2>&1
-    sed 's/"GetNativeProperty"/"CallExtern"/' "$work/forged/web/main.js" > "$work/forged/web/forged.js"
-    node "$root/Tools/FletSelfHost/tests/shortcuts_web.mjs" "$work/forged/web/main.js" > "$work/forged/good.txt" 2>&1
-    node "$root/Tools/FletSelfHost/tests/shortcuts_web.mjs" "$work/forged/web/forged.js" > "$work/forged/web.txt" 2>&1
-    if grep -q "after 3" "$work/forged/good.txt" && ! grep -q "after" "$work/forged/web.txt"; then
-        has "a forged page: the page runtime has no native call" "$work/forged/web.txt" "FLET3301" "CallExtern"
+work=$(cd "$work" && pwd)
+frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
+export HOME="$work/home" USERPROFILE="$work/home" FROG_REPO_ROOT="$root" FROG_JOBS="${FROG_JOBS:-2}"
+unset FROG_NO_CACHE NO_SUCH_VARIABLE_HERE
+cc=${CC:-clang}
+case "$(uname -s)" in Darwin) library=.dylib ;; *) library=.so ;; esac
+total=0
+passed=0
+check() { # <label> <expected text> <actual text>
+    total=$((total + 1))
+    if [ "$2" = "$3" ]; then
+        passed=$((passed + 1))
+        echo "ok   $1"
     else
-        bad "a forged page: $(head -c 300 "$work/forged/web.txt")"
+        echo "FAIL $1"
+        diff <(printf '%s\n' "$2") <(printf '%s\n' "$3") | head -12
     fi
-else
-    echo "--   a forged page in the page runtime: no node here"
-fi
-if [ -n "${FLETVM:-}" ]; then
-    (cd "$work/forged" && "$frog" build --bytecode -o main.fletbc main.flet) > "$work/forged/build.txt" 2>&1
-    # GetNativeProperty is 54 in the file, CallExtern 74; every byte 54 is tried, since the code's place is not known here.
-    cat > "$work/forged/forge.py" <<'PY'
-import os, subprocess, sys
-vm, path = sys.argv[1:3]
-data = open(path, "rb").read()
-def run(name):
-    done = subprocess.run([vm], env=dict(os.environ, FLETVM_FILE=name, FLETVM_TIER="off"), capture_output=True, text=True, timeout=60)
-    return done.stdout + done.stderr
-print("as built:", "after 3" in run(path))
-for at in [i for i, byte in enumerate(data) if byte == 54]:
-    forged = path + ".forged"
-    open(forged, "wb").write(data[:at] + bytes([74]) + data[at + 1:])
-    said = run(forged)
-    if "CallExtern" in said:
-        print("forged:", said.replace("\n", " "))
-PY
-    python3 "$work/forged/forge.py" "$FLETVM" "$work/forged/main.fletbc" > "$work/forged/vm.txt" 2>&1
-    has "a forged page in FletVm: it has no native call" "$work/forged/vm.txt" "as built: True" "FLETVM01" "CallExtern"
-else
-    echo "--   a forged page in FletVm: FLETVM is not set"
-fi
-
-# 8. A package reached through the network: none is loaded, whatever its manifest or a copy on the disk says.
-mkdir -p "$work/net/app/.frog/packages" "$work/net/app/native"
-cp "$work/a/app/main.flet" "$work/net/app/"
-library "$work/net/app/native/libtools.$end"
-cp -R "$work/a/tools" "$work/net/app/.frog/packages/acme.tools"
-network() { # <name> <the line of dependencies>
-    printf 'project app {\n    include std\n    native c, m\n    native tools { %s = "native/libtools.%s" }\n    dependencies {\n        %s\n    }\n}\n' "$platform" "$end" "$2" > "$work/net/app/project.pad"
-    printf '{ "formatVersion": 2, "packages": { "acme.tools": { "capabilities": ["ffi"], "version": "0.1.0" } } }\n' > "$work/net/app/frog.lock"
-    if run "$work/net" net; then bad "$1 ran native code"; elif grep -q "FLET1302\|FLET1516\|FLET1737" "$work/net.txt"; then ok "$1 is not loaded"; else bad "$1: $(head -c 300 "$work/net.txt")"; fi
 }
-network "a registry's package" 'acme.tools = "^0.1.0"'
-network "a private registry's package" 'acme.tools { version = "^0.1.0", registry = work }'
-network "a Git package" 'acme.tools = "git+https://example.org/acme/tools@v0.1.0"'
-network "a package at an address" 'acme.tools { path = "https://example.org/tools" }'
-network "a downloaded copy named as a folder" 'acme.tools { path = ".frog/packages/acme.tools" }'
-
-# 9. The types this frog does not carry: refused by name when building.
-mkdir -p "$work/kinds"
-kind_refused() { # <declaration> <what the message names>
-    printf 'extern "c" fun odd(%s\nprint("never");\nif (false) { %s }\n' "$1" "$3" > "$work/kinds/main.flet"
-    if (cd "$work/kinds" && "$frog" run main.flet) > "$work/kind.txt" 2>&1; then bad "odd($1 ran"; else has "odd($1 is refused" "$work/kind.txt" "CCMEL04" "$2"; fi
+says() { # <label> <text its output must hold> <actual text>
+    case "$3" in
+        *"$2"*) check "$1" same same ;;
+        *) check "$1" "...$2..." "$3" ;;
+    esac
 }
-kind_refused 'x: Int8): Int as "abs"' "'x'" 'odd(1);'
-kind_refused 'x: List<UInt8>): Int as "abs"' "'x'" 'odd([]);'
-kind_refused 'x: Pointer?): Int as "abs"' "'x'" 'odd(null);'
 
-# 10. The example a user reads (Examples/Froglet/extern_package).
-cp -R "$root/Examples/Froglet/extern_package" "$work/example"
-sh "$work/example/app/build-native.sh" > "$work/example.txt" 2>&1 || bad "the example's library: $(head -c 300 "$work/example.txt")"
-(cd "$work/example/app" && "$frog" install --allow-capability ffi) > "$work/example.txt" 2>&1
-run "$work/example" example
-diff "$root/Examples/Froglet/extern_package/expected.txt" "$work/example.txt" > "$work/example.diff" && ok "the example" || bad "the example: $(head -c 400 "$work/example.diff")"
-exit $failed
+cp "$root"/Tools/FrogCliSelfHost/tests/extern/*.flet "$work/"
+"$cc" -O1 -fPIC -shared -o "$work/libshapes$library" "$root/Tools/FrogCliSelfHost/tests/extern/shapes.c" || {
+    echo "Extern.sh: $cc cannot compile the test's library" >&2
+    exit 1
+}
+cd "$work" || exit 1
+
+if [ "$library" = .dylib ]; then
+    tried="'$work/libnolibrary.dylib', '$work/nolibrary.dylib', '$work/libnolibrary.so', 'libnolibrary.dylib', 'nolibrary.dylib', 'libnolibrary.so'"
+else
+    tried="'$work/libnolibrary.so', '$work/nolibrary.so', 'libnolibrary.so', 'nolibrary.so'"
+fi
+range="a value outside the supported range: A UInt64 result above Int64.MaxValue cannot be held by a dynamic value."
+bad=$(printf 'bad \357\277\275 byte')
+expected="-120 -32000 -2000000005 -9000000001
+250 65000 4000000005 9000000001
+-56 44 -5536 54464
+2.5 2.75 false true false
+65787
+1120120
+299999 0 3.75
+[2, -4, 600] [false, true, false] [250, 250, 250, 250, 1, 1] 251
+255 -1
+count: FLET2005 Extern function 'short_count' was given a 'List<UInt8>' of 256 elements, more than its count, a 'uint8_t', can hold.
+big list: FLET2003 Extern function 'big_list' returned $range
+[90, 75, 89, 89] [42, 2, 3, 46] [1, 3, 6, 10]
+-5000000000 6000000001 5000000000
+1 2 4096 8390656 -5000000000 6000000000
+-2 1 true 255 3 0.2 -1 -1
+big ref: FLET2003 Extern function 'big_u64' wrote $range
+big result: FLET2003 Extern function 'give_u64' returned $range
+5
+1 -2 [9, 9, 3]
+42 -1
+null pointer: FLET3105 Extern function 'open_box' returned NULL where it promises a Pointer; declare 'Pointer?' if the library may return none.
+1 true 7
+1 true
+héllo none $bad
+5 0 -1
+xxxxx none 0 0
+zero: FLET2005 Extern function 'text_size' was given a String containing U+0000, which a C string cannot hold; pass the bytes as a List<UInt8> instead.
+null text: FLET3105 Extern function 'getenv' returned NULL where it promises a String; declare 'String?' if the library may return none.
+-2 1 Small(-2, 1)
+2 5 -6
+127 3.5 1 false 1
+Door(7, false) closed Gate(1.5, 1.5, 1.5, false) 0
+Door(7, true) open Gate(1.5, 1.5, 1.5, true) 1
+Door(7, true) open Gate(1.5, 1.5, 1.5, true) 1
+Door(7, true) open Gate(1.5, 1.5, 1.5, true) 1
+Door(7, true) open Gate(1.5, 1.5, 1.5, true) 1
+symbol: FLET3103 Extern function 'missing': Native library 'shapes' does not export a symbol named 'missing'.
+library: FLET3102 Extern function 'absent': Native library 'nolibrary' could not be loaded: tried $tried.
+release: FLET3103 Extern function 'strdup' releases its result with 'no_such_free': Native library 'c' does not export a symbol named 'no_such_free'.
+-1 33"
+check "every shape of extern, frog run" "$expected" "$("$frog" run shapes.flet 2>&1)"
+# FROG_CHECK_KINDS: each value is checked against what the emitter takes it for, an extern's result among them.
+FROG_CHECK_KINDS=1 "$frog" build --native --chunks 2 -o "$work/shapes-units" shapes.flet > units.log 2>&1 || cat units.log
+check "every shape of extern, in many units, every kind checked" "$expected" "$("$work/shapes-units" 2>&1)"
+
+not_a() { # <type> <the given value's> <parameter>
+    echo "FLET2005 Parameter '$3' expects '$1', but received '$2'."
+}
+single="FLET2005 Expected a value of type 'Float32', found 'Float'."
+expected="Int8 200: $(not_a Int8 Int a)
+Int32 10000000000: $(not_a Int32 Int b)
+UInt16 -1: $(not_a UInt16 Int a)
+UInt64 -1: $(not_a UInt64 Int b)
+Float32 1e200: $(not_a Float32 Float a)
+Float32 infinite: Infinity
+Float 1e200: true
+before the library: $(not_a Byte Int x)
+a library: FLET3102 Extern function 'absent': Native library 'nolibrary' could not be loaded: tried $tried.
+port for a UInt16: $(not_a UInt16 String a)
+size for a UInt16: $(not_a UInt16 Int a)
+ratio for a UInt16: $(not_a UInt16 Float a)
+one for a UInt16: $(not_a UInt16 One a)
+on for a UInt16: $(not_a UInt16 Bool a)
+names for a UInt16: $(not_a UInt16 List a)
+room for a UInt16: $(not_a UInt16 Room a)
+more for a UInt16: $(not_a UInt16 Map a)
+call for a UInt16: $(not_a UInt16 Function a)
+a number for a Bool: $(not_a Bool Int a)
+a number for a String: $(not_a String Int text)
+a number for a String?: $(not_a 'String?' Int text)
+a String for a Pointer?: $(not_a 'Pointer?' String at)
+a Map for a List: $(not_a 'List<Int32>' Map items)
+Strings in a List of numbers: FLET2005 Extern function 'sum_i32' was given a 'List<Int32>' whose element 0 is a, outside its C type.
+a record of one field for three: $(not_a Vector One v)
+a record: Vector(2, 4, 6)
+an Int for a Float: 35000
+no ref: FLET2007 Parameter 'a' requires a ref argument.
+a Float32 field: $single
+a Float32 field, with: $single
+a Float32 field that fits: Single(0.5, 3)
+a Float32: $single
+a Float32, infinite: Infinity
+a Float32 by its test: false true true
+a Float32 by its cast: FLET2012 Cannot cast a 'Float' to 'Float32'.
+own 1 true
+NULL left in a ref: FLET3105 Extern function 'two_out' left NULL in a 'ref Pointer'; declare it 'ref Pointer?' if the library may write none.
+own 1
+NULL returned: FLET3105 Extern function 'none_out' returned NULL where it promises a String; declare 'String?' if the library may return none."
+check "an argument that is not of its parameter's type is refused" "$expected" "$("$frog" run contracts.flet 2>&1)"
+
+expected="opened true mode 416
+missing -1 true
+flags true
+closed twice -1 true
+pipe 0 5
+ioctl 0 5
+read 5 hello...........
+snprintf 20 -7 2.50 héé -8 0.5
+FROM A WORKER and FROM ANOTHER 5"
+check "the C library: variadic functions, errno, workers" "$expected" "$("$frog" run libc.flet 2>&1)"
+says "the units give the same IR as their shares" "units give the same IR as their shares" \
+    "$(FROG_CHECK_NATIVE_MODULE=1 FROG_NO_CACHE=1 "$frog" build --native --chunks 2 -o "$work/libc-units" libc.flet 2>&1)"
+
+if [ "$library" = .dylib ]; then
+    # Two that macOS alone declares, or is asked for by its file.
+    cat > macos.flet <<'END'
+extern "c" fun snprintf_l(ref text: List<UInt8>, size: UInt64, place: Pointer?, format: String, a: Int32, b: Float): Int32
+extern "/usr/lib/libSystem.B.dylib" fun sprintf(ref text: List<UInt8>, format: String, a: Int32, b: Float): Int32
+
+List<UInt8> text = [];
+text.resize(64, 0);
+Int32 size = snprintf_l(ref text, 64, null, "%d %.2f", 41, 2.5);
+print(fromUtf8(text[:size]));
+size = sprintf(ref text, "%d %.1f", -7, 0.5);
+print(fromUtf8(text[:size]));
+END
+    check "macOS's own variadic functions" "41 2.50
+-7 0.5" "$("$frog" run macos.flet 2>&1)"
+fi
+
+# A library looked for in vain, then another found, between close and the extern that reads the errno it left.
+cat > errno.flet <<'END'
+extern "c" fun close(fd: Int32): Int32
+extern "nolibrary" fun absent(): Int32
+extern "shapes" fun my_errno(): Pointer
+extern "shapes" fun int_at(at: Pointer): Int32
+
+Int32 closed = close(-1);
+var code = "";
+try { absent(); } catch (e: Error) { code = e.code; }
+Int32 left = int_at(my_errno());
+print(closed, code, left);
+END
+check "errno lasts through what the runtime does" "-1 FLET3102 9" "$("$frog" run errno.flet 2>&1)"
+
+# Native code is the project's to allow (FROGLET_SPEC.md §14.6.4).
+project() { # <folder> <lines of its project.pad>
+    mkdir -p "$1"
+    printf 'project %s {\n    include std\n%b}\n' "$1" "$2" > "$1/project.pad"
+    printf 'extern "c" fun getpid(): Int32\nextern "c" {\n    fun abs(x: Int32): Int32\n}\nprint("native code ran:", getpid() > 0, abs(-3));\n' > "$1/main.flet"
+}
+refused() { # <label> <folder> <the error>
+    says "$1: refused by run" "$3" "$("$frog" run "$2/main.flet" 2>&1)"
+    says "$1: refused by check" "$3" "$("$frog" check --no-fix "$2/main.flet" 2>&1)"
+}
+project unlisted ""
+refused "a library project.pad does not list" unlisted "error FLET1851: Native library 'c' is not authorized by project.pad; add the line 'native c' to allow it."
+project other "    native m, sqlite3\n    // native c\n"
+refused "a library beside those it lists" other "error FLET1851: Native library 'c' is not authorized by project.pad"
+project banned "    native c\n    forbid net, ffi\n"
+refused "a project that forbids native code" banned "error FLET1739: This project declares native code (extern \"c\" fun getpid), but the project forbids it (line 4 of project.pad ('forbid net, ffi'))"
+project undeclared "    native c\n    capabilities fs\n"
+refused "a project whose capabilities leave it out" undeclared "error FLET1736: Package 'undeclared' reaches native code (extern \"c\" fun getpid), which needs the 'ffi' capability"
+project listed "    native m, c\n    native sqlite3 {\n        win-x64 = \"libs/sqlite3.dll\"\n    }\n    capabilities fs, \"ffi?\"\n    forbid net\n"
+check "a project that lists the library" "native code ran: true 3" "$("$frog" run listed/main.flet 2>&1)"
+mkdir -p lines
+printf 'include std\nnative c   # the C library\nnative sqlite3 win-x64 libs/sqlite3.dll\nforbid net   # not ffi\n' > lines/project.pad
+cp listed/main.flet lines/main.flet
+check "a project.pad in the line format" "warning FLET1523
+native code ran: true 3" "$("$frog" run lines/main.flet 2>&1 | sed 's/^\(warning FLET1523\): .*/\1/')"
+
+# A program is linked and starts without the library of a function it does not call; an error nobody catches ends it.
+cat > lazy.flet <<'END'
+extern "nolibrary" fun absent(x: Int32): Int32
+extern "c" fun abs(x: Int32): Int32
+
+print(abs(-4));
+absent(1);
+END
+out=$("$frog" run lazy.flet 2>&1)
+code=$?
+check "an error of an extern that nobody catches: exit 2" "4
+FLET3102: Extern function 'absent': Native library 'nolibrary' could not be loaded: tried $tried.
+2" "$out
+$code"
+
+# The object of the externs' C file follows the externs, and nothing else.
+program() { # <C symbol> <added to its result>
+    printf 'extern "shapes" fun op(a: Int32, b: Int32): Int32 as "%s"\nextern "shapes" fun add_i64(a: Int, b: Int): Int\nprint(op(40, 2) + %s, add_i64(1, 2));\n' "$1" "$2" > changed.flet
+    "$frog" build --native --verbose -o "$work/changed" changed.flet > changed.log 2>&1 || cat changed.log
+    printf '%s %s' "$("$work/changed" 2>&1)" "$(grep -o '[0-9]* files compiled by clang' changed.log)"
+}
+check "a first build compiles the unit and the externs" "42 3 2 files compiled by clang" "$(program add_i32 0)"
+check "a change of the program compiles the unit only" "43 3 1 files compiled by clang" "$(program add_i32 1)"
+check "another symbol compiles both again" "39 3 2 files compiled by clang" "$(program sub_i32 1)"
+
+cat > calls_test.flet <<'END'
+extern "shapes" fun add_i32(a: Int32, b: Int32): Int32
+
+assert(add_i32(40, 2) == 42);
+END
+says "frog test calls externs" "1 test passed" "$("$frog" test calls_test.flet 2>&1)"
+
+cat > session.flet <<'END'
+class Session {
+    var names: PersistentMap<String, Int>
+}
+Session s = Session();
+print(s.names);
+END
+check "a field that starts as an empty PersistentMap" "PersistentMap{}" "$("$frog" run session.flet 2>&1)"
+
+says "a bytecode file refuses externs" "CCMEL04" "$("$frog" build --bytecode -o "$work/lazy.fletbc" lazy.flet 2>&1)"
+says "a web page refuses externs" "CCMEL04" "$("$frog" build --target web -o "$work/web" lazy.flet 2>&1)"
+
+# frog build --lib leaves the library's sources, to build it on another system (Docs/froglet/c-abi.md).
+printf 'export fun twice(a: Int): Int {\n    return a * 2;\n}\n' > twice.flet
+"$frog" build --lib --shared -o "$work/lib" twice.flet > lib.log 2>&1 || cat lib.log
+compiled=""
+for source in fletllvm-lib.c twice_lib.c; do
+    (cd lib/src && "$cc" -std=c11 -O0 -DFROGLET_STANDALONE=1 -I. -c "$source" -o "$work/again.o") 2> again.log &&
+        compiled="$compiled $source"
+done
+check "the sources of a C library compile by themselves" " fletllvm-lib.c twice_lib.c" "$compiled"
+
+echo "$passed of $total checks pass"
+[ "$passed" = "$total" ]

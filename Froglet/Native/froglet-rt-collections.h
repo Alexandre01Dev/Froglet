@@ -1825,20 +1825,24 @@ FROGLET_MAYBE_UNUSED static void froglet_release_vector(FrogletPersistentList *l
  * the order they arrived. The hash is the virtual machine's to the bit: FletValue.GetHashCode — an Int hashes
  * as .NET hashes its double, a String by FNV-1a over its UTF-16 code units — through MurmurHash3's finaliser.
  *
- * Keys are Ints or Strings, values a map's. Nodes are shared between maps and counted like a persistent list's.
+ * Keys are Ints or Strings, or values of any kind whose definition says how they hash and which are equal; values are
+ * a map's. Nodes are shared between maps and counted like a persistent list's.
  * Reading by position, which a `for` loop does, goes through the map's entries flattened in iteration order once,
  * on the first such read: the map never changes, so the flattening never goes stale.
  * ------------------------------------------------------------------------------------------------------ */
 
 typedef struct FrogletChampDef {
     const char *name;
-    /* FROGLET_INTEGER or FROGLET_STRING. */
+    /* FROGLET_INTEGER, FROGLET_STRING or FROGLET_MAP_ANY. */
     uint8_t key_kind;
     /* A map's value kinds. */
     uint8_t value_kind;
     uint16_t entry_size;
     uint16_t key_offset;
     uint16_t value_offset;
+    /* For FROGLET_MAP_ANY keys, FletValue.GetHashCode and FletValue.Equals; NULL for the other kinds. */
+    uint32_t (*hash)(FrogletValue key);
+    bool (*equals)(FrogletValue left, FrogletValue right);
 } FrogletChampDef;
 
 typedef struct FrogletChampNode FrogletChampNode;
@@ -1880,7 +1884,7 @@ static inline char *froglet_champ_entry(FrogletChampNode *node, const FrogletCha
 }
 
 static inline bool froglet_champ_counted_keys(const FrogletChampDef *definition) {
-    return definition->key_kind == FROGLET_STRING;
+    return definition->key_kind == FROGLET_STRING || definition->key_kind == FROGLET_MAP_ANY;
 }
 
 static inline bool froglet_champ_counted_values(const FrogletChampDef *definition) {
@@ -1908,14 +1912,18 @@ static inline uint32_t froglet_dotnet_text_hash(const FrogletString *text) {
     return froglet_murmur_finalize(hash);
 }
 
-/* FletValue.GetHashCode of an Int: .NET's double.GetHashCode of its value as a double. */
-static inline uint32_t froglet_dotnet_integer_hash(int64_t value) {
-    double number = (double)value;
+/* .NET's double.GetHashCode: the two zeros have one hash, and every NaN. */
+static inline uint32_t froglet_dotnet_float_hash(double number) {
     uint64_t bits;
     memcpy(&bits, &number, sizeof bits);
-    if (number == 0)
+    if (number == 0 || number != number)
         bits &= 0x7FF0000000000000ull;
     return (uint32_t)bits ^ (uint32_t)(bits >> 32);
+}
+
+/* FletValue.GetHashCode of an Int: that of its value as a double. */
+static inline uint32_t froglet_dotnet_integer_hash(int64_t value) {
+    return froglet_dotnet_float_hash((double)value);
 }
 
 /* FletPersistentMap.Hash of the key where it lies. */
@@ -1925,9 +1933,10 @@ static inline uint32_t froglet_champ_hash(const FrogletChampDef *definition, con
         memcpy(&integer, key, sizeof integer);
         return froglet_murmur_finalize(froglet_dotnet_integer_hash(integer));
     }
-    FrogletValue text;
-    memcpy(&text, key, sizeof text);
-    return froglet_murmur_finalize(froglet_dotnet_text_hash(froglet_as_text(text)));
+    FrogletValue boxed;
+    memcpy(&boxed, key, sizeof boxed);
+    return froglet_murmur_finalize(definition->hash != NULL ? definition->hash(boxed)
+        : froglet_dotnet_text_hash(froglet_as_text(boxed)));
 }
 
 static inline bool froglet_champ_keys_equal(const FrogletChampDef *definition, const void *a, const void *b) {
@@ -1942,7 +1951,7 @@ static inline bool froglet_champ_keys_equal(const FrogletChampDef *definition, c
     FrogletValue y;
     memcpy(&x, a, sizeof x);
     memcpy(&y, b, sizeof y);
-    return froglet_text_equal(x, y);
+    return definition->equals != NULL ? definition->equals(x, y) : froglet_text_equal(x, y);
 }
 
 static inline uint32_t froglet_champ_fragment(uint32_t hash, int32_t shift) { return (hash >> shift) & 31u; }
@@ -2006,6 +2015,20 @@ static inline void froglet_champ_entry_release(const FrogletChampDef *definition
         memcpy(entry + definition->value_offset, &empty, sizeof empty);
         froglet_release_child(part);
     }
+}
+
+/* `set` of a key already there replaces its value alone: 1 stays 1 when 1.0 is set. `entry` takes the key it finds, with
+ * a count of its own. Two equal Ints or Strings are the same key. */
+static inline void froglet_champ_keep_key(const FrogletChampDef *definition, const char *existing, char *entry) {
+    if (definition->equals == NULL)
+        return;
+    FrogletValue kept;
+    FrogletValue given;
+    memcpy(&kept, existing + definition->key_offset, sizeof kept);
+    memcpy(&given, entry + definition->key_offset, sizeof given);
+    (void)froglet_retain(kept);
+    memcpy(entry + definition->key_offset, &kept, sizeof kept);
+    froglet_release_child(given);
 }
 
 FROGLET_MAYBE_UNUSED static void froglet_champ_node_release(FrogletChampNode *node, const FrogletChampDef *definition) {
@@ -2145,8 +2168,9 @@ FROGLET_MAYBE_UNUSED static FrogletChampNode *froglet_champ_set_below(const Frog
     const char *key = entry + definition->key_offset;
     if (node->collision) {
         for (int32_t index = 0; index < node->data_count; index++) {
-            if (froglet_champ_keys_equal(definition, froglet_champ_entry(node, definition, index) + definition->key_offset,
-                    key)) {
+            const char *existing = froglet_champ_entry(node, definition, index);
+            if (froglet_champ_keys_equal(definition, existing + definition->key_offset, key)) {
+                froglet_champ_keep_key(definition, existing, (char *)(uintptr_t)entry);
                 return froglet_champ_rebuild(definition, node, 0, 0, index, index, entry, -1, -1, NULL, status);
             }
         }
@@ -2157,9 +2181,11 @@ FROGLET_MAYBE_UNUSED static FrogletChampNode *froglet_champ_set_below(const Frog
     if (node->data_map & bit) {
         int32_t index = froglet_champ_index(node->data_map, bit);
         const char *existing = froglet_champ_entry(node, definition, index);
-        if (froglet_champ_keys_equal(definition, existing + definition->key_offset, key))
+        if (froglet_champ_keys_equal(definition, existing + definition->key_offset, key)) {
+            froglet_champ_keep_key(definition, existing, (char *)(uintptr_t)entry);
             return froglet_champ_rebuild(definition, node, node->data_map, node->node_map, index, index, entry, -1, -1,
                 NULL, status);
+        }
         /* Two keys on one fragment: both move down into a new child. */
         *added = true;
         froglet_champ_entry_retain(definition, existing);
@@ -2270,6 +2296,7 @@ FROGLET_MAYBE_UNUSED static FrogletChampNode *froglet_champ_set_in_place(const F
     if (found < 0)
         return froglet_champ_set_below(definition, node, entry, hash, shift, added, status);
     char *at = froglet_champ_entry(node, definition, found);
+    froglet_champ_keep_key(definition, at, (char *)(uintptr_t)entry);
     froglet_champ_entry_release(definition, at);
     memcpy(at, entry, definition->entry_size);
     return node;

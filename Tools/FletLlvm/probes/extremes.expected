@@ -1,0 +1,39 @@
+3 Int 4 Int 1 Float 3 Float
+-0 -0 0 0
+NaN NaN NaN NaN
+-2 Int 9 Int -0.25 Float 8 Float
+1 Int 3 Int 0.75 Float 2.5 Float 5 Int 7 Int
+NaN NaN
+mixed 1.5 Float
+mixed 7 Float
+zeros -0 Float
+zeros 0 Float
+a text inside FLET3002 min expects a collection of numbers, but it holds a 'String'.
+a text inside FLET3002 max expects a collection of numbers, but it holds a 'String'.
+a text FLET3002 min with one argument expects a List, Set or Deque of numbers, but received 'String'.
+a text FLET3002 max with one argument expects a List, Set or Deque of numbers, but received 'String'.
+a sorted set FLET3002 min with one argument expects a List, Set or Deque of numbers, but received 'SortedSet'.
+a sorted set FLET3002 max with one argument expects a List, Set or Deque of numbers, but received 'SortedSet'.
+no item FLET2507 min() requires a non-empty collection.
+no item FLET2507 max() requires a non-empty collection.
+an empty set FLET2507 min() requires a non-empty collection.
+an empty set FLET2507 max() requires a non-empty collection.
+1 Float 2.5 Float
+-0 Float 0 Float
+FLET3002 min expects two numbers or one List, Set or Deque of numbers, but received 'String' and 'Int'.
+3
+0
+3
+FLET3002 clamp requires minimum <= maximum, neither of them NaN, but received 5 and 2.
+0.5
+0
+NaN
+0
+-0
+FLET3002 clamp requires minimum <= maximum, neither of them NaN, but received 5.5 and 2.
+FLET3002 clamp requires minimum <= maximum, neither of them NaN, but received NaN and 2.
+FLET3002 clamp requires minimum <= maximum, neither of them NaN, but received 0 and NaN.
+1 Float
+3 Int
+FLET3002 clamp requires minimum <= maximum, neither of them NaN, but received 3 and 0.
+FLET3002 clamp expects three numbers, but received 'String', 'Int' and 'Int'.

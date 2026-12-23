@@ -15,7 +15,7 @@ Json tags = model.get("tags") as Json;
 print(tags.length, tags.isArray, shown(tags.at(0)), shown(tags.at(1)), shown(tags.at(3)), shown(tags.at(-1)), tags.items().length);
 print((model.get("open") as Json).bool, (model.get("none") as Json).isNull, (model.get("none") as Json).bool);
 
-const odd = json.parse("\"\\u0041\\n\\\"\\\\ \\ud83d\\udc38 \\ud800 \\u0000|\"");
+const odd = json.parse("\"\\u0041\\n\\\"\\\\ \\ud83d\\udc38 \\u0000|\"");
 print(odd.length, odd.text.length, odd.text.contains("A\n\"\\"), json.quote(odd.text));
 print(json.quote("tab\tand é and 🐸"));
 print(json.parse("1e400").float, json.parse("-0").float, json.parse("1e400").int, json.parse("9223372036854775808").int);

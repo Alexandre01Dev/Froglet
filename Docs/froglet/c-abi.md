@@ -470,7 +470,8 @@ A warning, because the program runs as long as it does not come to it. The build
 reach. A function nobody calls may name a page's functions. Its runtime has `std`, `std.math`, `std.json`, `std.fs`,
 `std.process`, `std.env`, `std.cli`, `std.memory`, `std.platform`, workers, and `std.trace`, which does nothing;
 `std.system`, `std.project` and `std.unbound` answer that no host is there. It has no `std.dom`, `std.webgl` or
-`std.http`. A library whose code asks a page has `std.dom` too, and the four above ask its host: see the next section.
+`std.http`. A library whose code asks a page has `std.dom` too, and the four above
+ask its host: see the next section.
 
 ## A page as a library, with the frog written in Froglet
 

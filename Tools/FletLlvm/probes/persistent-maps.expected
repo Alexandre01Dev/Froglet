@@ -1,0 +1,59 @@
+PersistentMap{} 0 PersistentMap PersistentMap{}
+PersistentMap{three: 3, two: 2, one: 1} 3 true false 0
+get: 2
+get a missing key: null
+get with a fallback: 9
+get with a fallback of a key it has: 1
+3
+PersistentMap{three: 3, two: 2} 2 3 true PersistentMap{}
+PersistentMap{three: 3, two: 2, one: 10} PersistentMap{three: 3, two: 2, one: 1}
+key three
+key two
+key one
+pair three 3
+pair two 2
+pair one 1
+PersistentMap{x: 1, y: 2} 2 true
+a missing key: FLET2502 PersistentMap does not contain key 'none'.
+a missing Int: FLET2502 PersistentMap does not contain key '5'.
+made of a List: FLET2503 A PersistentMap cannot be built from a value of type 'List'.
+31 31
+ 1 19 12 22 5 30 20 17 0 16 25 4 23 26 3 28 2 14 7 29 10 6 13 9 8 27 21 18 11 15 24
+PersistentMap{2.5: 1, -9223372036854775807: 19, Dot: 12, PersistentList[]: 22, Hearts: 10, false: 5, Named(n, PersistentMap{t: 1}): 30, 12345678.25: 20, 0.3333333333333333: 17, 1: 0, Point(2, 1): 16, 1fr: 25, true: 4, 2px: 23, PersistentMap{k: 1}: 26, 0: 3, Size(1, 2): 28, -3: 2, Box(2, b): 14, a: 7, : 6, Circle(1): 13, →: 9, é: 8, PersistentMap{}: 27, PersistentList[1, 2]: 21, 9007199254740993: 18, Spades: 11, Point(1, 2): 15, 2em: 24}
+31 false false false false
+1 and 1.0: 0
+0 and -0.0: 3
+equals: 29
+a struct: 28
+a list: 21
+a map: 26
+15  3 1 19 7 29 5 17 11 25 23 15 13 9 27 21
+7 PersistentMap{3: three, 2: two, 1: v0, 4503601720328192: v1, 4503606015295489: v2, 4503610310262786: v3, 4503614605230083: v4}
+a middle one: v3
+one more of them: null
+5 PersistentMap{3: three, 2: two, 4503601720328192: v1, 4503606015295489: again, 4503610310262786: v3}
+true PersistentMap{3: three, 2: two, 4503610310262786: v3, 4503601720328192: v1, 4503606015295489: again}
+PersistentMap{3: three, 4503610310262786: v3, 2: two} PersistentMap{3: three, 2: two}
+2000 802043018 1000 867000680
+true false 2000
+49 1089 1156 900 961 144 729 16 1 169 2116 1444 289 1600 529 1225 1849 25 3364 1024 100 1764 36 2304 64 1521 2704 784 2601 400 3136 2916 1369 9 3481 2025 441 0 2209 676 1296 576 225 81 3025 484 361 2809 625 3249 196 2401 841 256 4 1681 121 1936 2500 324 
+false true true true
+true false true true 2
+1 {PersistentMap{a: 1, b: 2}: ba}
+true
+false
+true false
+true -1
+true true false false false
+false false
+1 PersistentMap
+cast of a List: FLET2012 Cannot cast a 'PersistentList' to 'PersistentMap<String, Int>'.
+cast to a Map: FLET2012 Cannot cast a 'PersistentMap' to 'Map<String, Int>'.
+false true
+PersistentMap{} 0 PersistentMap{}
+PersistentMap{a: 1} PersistentMap{1: PersistentMap{a: 1}} PersistentMap{}
+PersistentMap{h: 2, g: 1}
+PersistentMap{p: 0, q: 1}
+1 2 9 8
+PersistentMap{list: [PersistentMap{...}]}
+PersistentMap{in: PersistentMap{1: [1, 2]}}

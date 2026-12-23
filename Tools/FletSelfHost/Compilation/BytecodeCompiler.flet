@@ -2,6 +2,7 @@
 // Froglet has no partial classes and no import cycles (GAPS.md §13). Each C# file is a section marked
 // `// ==== Froglet/<path> ====`; the types C# nests in BytecodeCompiler follow the class.
 // Written one part per C# file and assembled once; this file is now the one to edit (COMPARISON.md, Porting rule).
+import Compilation.FletReflectionSynthesis.{typeInfoEntry};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletClass.{FletClass, FletConstructor, FletFieldDefaultKind, FletField, FletMethod, FletStaticField};
 import Bytecode.FletDebugInfo.{FletDebugInfo, FletLocalVariableInfo, FletSequencePoint, FletValuePointKind, FletValuePoint};
@@ -2510,9 +2511,10 @@ export class BytecodeCompiler {
         if (typeName == FletTypeFacts.list && FletTypeFacts.isListType(inferredExpressionType)) {
             typeName = inferredExpressionType;
         }
+        // A record that may be absent keeps its type in a `var`, as in the C# frog; in a `const`, isLenient below says how.
         // The third line: a native handle that may be absent (std.dom's Element?, from getElementById) is kept, so that
         // a variable declared from it reaches its members.
-        Bool isKnownReferenceType = this.currentModule.classes.containsKey(inferredExpressionType) || this.tryResolveRecord(inferredExpressionType) != null || this.tryResolveEnum(inferredExpressionType) != null || this.isTypeParameterInScope(inferredExpressionType) || this.tryResolveNewtype(inferredExpressionType) != null ||
+        Bool isKnownReferenceType = this.currentModule.classes.containsKey(inferredExpressionType) || this.tryResolveRecord(if (isReadOnly) inferredExpressionType else FletTypeFacts.getNonNullableTypeName(inferredExpressionType)) != null || this.tryResolveEnum(inferredExpressionType) != null || this.isTypeParameterInScope(inferredExpressionType) || this.tryResolveNewtype(inferredExpressionType) != null ||
             (this.host.isKnownType(inferredExpressionType) && !FletTypeFacts.isBuiltIn(inferredExpressionType)) ||
             (FletTypeFacts.isNullableType(inferredExpressionType) && this.host.isKnownType(FletTypeFacts.getNonNullableTypeName(inferredExpressionType)) && !FletTypeFacts.isBuiltIn(FletTypeFacts.getNonNullableTypeName(inferredExpressionType))) ||
             inferredExpressionType == FletTypeFacts.string || FletTypeFacts.isFunctionType(inferredExpressionType) || FletTypeFacts.isListType(inferredExpressionType) || FletTypeFacts.isMapType(inferredExpressionType) || FletTypeFacts.isElementCollectionType(inferredExpressionType) ||
@@ -11179,7 +11181,7 @@ export class BytecodeCompiler {
 
             String defaultType = this.inferExpressionType(defaultValue);
             String parameterType = this.resolveVisibleTypeName(this.currentModule, parameterTypeSyntax.name());
-            if (!this.isTypeAssignableTo(defaultType, parameterType)) {
+            if (!this.isTypeAssignableTo(defaultType, parameterType) && !this.isCollectionLiteralAssignableTo(defaultValue, parameterType)) {
                 this.report("FLET1216", "Default value for parameter '${parameter.identifier.text}' expects '${parameterTypeSyntax.name()}', " +
                     "but received '${defaultType}'.", defaultValue.span());
             }
@@ -15451,18 +15453,15 @@ export class BytecodeCompiler {
         // it the ffi capability (frog.lock, checked with the other capabilities). The project's own code is
         // authorized by the project's manifest.
         FletInstalledPackage? package = this.currentModule.source.package;
-        String? governing = null;
-        List<String> authorized = [];
-        FletSyntaxSettings? own = this.sourceGraph.projectSettings.ownManifest;
+        FletProjectManifest? governing = null;
         if (package != null) {
-            governing = package.manifest.filePath;
-            authorized = package.manifest.nativeLibraries;
-        } else if (own != null && own.source != null) {
-            governing = (own.source as SourceText).filePath;
-            authorized = own.nativeLibraries;
+            governing = package.manifest;
         }
-        if (this.host.takesExtern && library != null && governing != null && !foreign && !authorized.contains(library)) {
-            String fileName = BytecodeCompiler.pathGetFileName(governing as String);
+        if (governing == null) {
+            governing = this.sourceGraph.projectSettings.manifest;
+        }
+        if (this.host.takesExtern && library != null && governing != null && !foreign && !governing.nativeLibraries.contains(library)) {
+            String fileName = BytecodeCompiler.pathGetFileName(governing.filePath);
             String authorizationMessage = if (package != null) "Package '${package.name}' binds native library '${library}' without declaring it; its " +
                 "${fileName} needs the line 'native ${library}'." else "Native library '${library}' is not authorized by ${fileName}; " +
                 "add the line 'native ${library}' to allow it.";
@@ -15640,13 +15639,15 @@ export class BytecodeCompiler {
             parameterNames.add(parameter.identifier.text);
         }
         declaration.parameterNames = parameterNames;
-        if (own != null && own.source != null) {
+        FletSyntaxSettings? own = this.sourceGraph.projectSettings.ownManifest;
+        if (own != null && own.source != null && library != null) {
             // The file is the project's to give, for its own externs and for a package's.
             Map<String, String> noFiles = {};
             declaration.libraryFolder = own.projectDirectory ?? "";
             declaration.libraryManifest = own.manifestFileName();
-            declaration.libraryFiles = own.nativeFiles.get(library as String) ?? noFiles;
+            declaration.libraryFiles = own.nativeFiles.get(library) ?? noFiles;
         }
+        declaration.fromPackage = package != null;
         return declaration;
     }
 
@@ -16923,6 +16924,9 @@ export class BytecodeCompiler {
             this.compileFletFunctionCall(call, foundFunction, type.baseName(), BytecodeCompiler.createExplicitTypeArguments(parameters, type.typeArguments));
             return true;
         }
+        if (type.baseName() == "typeOf") {
+            return this.compileTypeDescriptor(construction, call);
+        }
         if (this.tryCompileJsonDecode(construction)) {
             return true;
         }
@@ -16930,6 +16934,36 @@ export class BytecodeCompiler {
             return true;
         }
         return this.tryCompileReifiedNativeConstruction(construction);
+    }
+
+    /// `typeOf<T>()`: a call of the descriptor the compiler wrote for T (Compilation/FletReflectionSynthesis.flet).
+    fun compileTypeDescriptor(construction: GenericConstructionExpressionSyntax, call: CallExpressionSyntax): Bool {
+        TypeReferenceSyntax type = construction.type;
+        if (type.typeArguments.length != 1 || construction.arguments.length != 0) {
+            this.report("FLET3310", "Use typeOf<T>() for a descriptor or typeOf(value) for a runtime name.", construction.span());
+        } else {
+            TypeReferenceSyntax target = type.typeArguments[0];
+            this.validateTypeReference(target);
+            var erased = false;
+            for (node in target.descendantsAndSelf()) {
+                if (node is TypeReferenceSyntax part) {
+                    if (this.isTypeParameterInScope(part.baseName())) { erased = true; }
+                }
+            }
+            String entry = typeInfoEntry(target.name());
+            FunctionBuilder? factory = if (erased) null else this.tryResolveFunction(entry);
+            if (erased) {
+                this.report("FLET3310", "An erased type parameter has no runtime descriptor. Pass typeOf<Concrete>() from the caller.", target.span());
+            } else if (factory != null) {
+                Map<String, String> noTypes = {};
+                this.compileFletFunctionCall(call, factory as FunctionBuilder, entry, noTypes);
+                return true;
+            } else {
+                this.report("FLET3310", "Cannot generate the descriptor for '${target.name()}'.", target.span());
+            }
+        }
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), construction.span());
+        return true;
     }
 
     fun validateExplicitFunctionTypeArguments(type: TypeReferenceSyntax, parameters: List<String>) {
@@ -16960,6 +16994,9 @@ export class BytecodeCompiler {
                 return FletTypeFacts.any;
             }
             return GenericTypeNames.substitute(this.resolveVisibleTypeName(foundFunction.module, (returnType as TypeReferenceSyntax).name()), BytecodeCompiler.createExplicitTypeArguments(this.functionTypeParameters[foundFunction.id] as List<String>, type.typeArguments));
+        }
+        if (type.baseName() == "typeOf") {
+            return "TypeInfo";
         }
         return this.tryInferReifiedNativeConstructionType(construction);
     }
@@ -17426,14 +17463,16 @@ export class BytecodeCompiler {
             FletEnumVariantDefinition armVariant = variant as FletEnumVariantDefinition;
             this.validateNestedPatterns(variantPattern, armEnum, armVariant, subjectType);
             String patternKey = BytecodeCompiler.getPatternKey(armEnum, variantPattern);
-            if (!seenPatternKeys.add(patternKey) || coveredVariants.contains(variantIndex)) {
+            // An open subject may be matched by several enums: a variant is covered in its own (C# goes by its rank alone).
+            Int coverage = armEnum.id * 65536 + variantIndex;
+            if (!seenPatternKeys.add(patternKey) || coveredVariants.contains(coverage)) {
                 this.report("FLET1255", "Enum variant '${armEnum.name}.${armVariant.name}' is matched more than once or " + "is unreachable after a covering arm.", arm.span());
             }
             if (variantPattern.payloadPatterns.length != armVariant.payloadTypes.length) {
                 this.report("FLET1256", "Pattern '${armVariant.name}' expects ${armVariant.payloadTypes.length} payload pattern(s), " + "but received ${variantPattern.payloadPatterns.length}.", arm.span());
             }
             if (this.patternCoversWholeVariant(variantPattern, armEnum, armVariant, subjectType)) {
-                coveredVariants.add(variantIndex);
+                coveredVariants.add(coverage);
             }
         }
 
@@ -17455,7 +17494,7 @@ export class BytecodeCompiler {
                 List<String> missing = [];
                 EnumBuilder missingEnum = subjectEnumBuilder as EnumBuilder;
                 for (index in 0..missingEnum.variants.length) {
-                    if (!coveredVariants.contains(index)) {
+                    if (!coveredVariants.contains(missingEnum.id * 65536 + index)) {
                         missing.add(missingEnum.variants[index].name);
                     }
                 }
@@ -17596,12 +17635,9 @@ export class BytecodeCompiler {
                     EnumBuilder? bindingEnum = bindingFound.enumBuilder;
                     FletEnumVariantDefinition? bindingVariant = bindingFound.variant;
                     if (bindingEnum != null && bindingVariant != null) {
+                        // C# tests an open subject's pattern here once more, with jumps it never patches: the value has just
+                        // passed the same tests, and a native program has no place for such a jump.
                         bound = true;
-                        if (!unconditional && !hasEnum) {
-                            List<MatchPathStep> testPath = [];
-                            List<Int> discardedFailures = [];
-                            this.compileEnumPatternTests(bindingPattern, bindingEnum as EnumBuilder, subjectType, testPath, discardedFailures, arm.span());
-                        }
                         List<MatchPathStep> bindPath = [];
                         this.bindEnumPattern(bindingPattern, bindingEnum as EnumBuilder, bindingVariant as FletEnumVariantDefinition, subjectType, bindPath, arm.span());
                     }

@@ -4,7 +4,8 @@
 // read from the editor when it is open (Host/Files.flet). What the C# server answers is the reference: the same
 // declarations, details and ranges (Tools/FrogletLanguageServer, Language/ and Handlers/).
 import Host.Files.{readAllText, listDir, FileText};
-import Host.FileSystem.{fileExists, isDirectory, getDirectoryName, combine, endsWithIgnoreCase, lastIndexOf};
+import Host.FileSystem.{isDirectory, getDirectoryName, combine, endsWithIgnoreCase, lastIndexOf};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
@@ -214,7 +215,7 @@ export fun projectRootOf(path: String): String {
     String? folder = start;
     while (folder != null) {
         String here = folder as String;
-        if (fileExists(combine(here, "project.pad"))) {
+        if (FletProjectManifest.findIn(here) != null) {
             return here;
         }
         List<String>? names = listDir(here);

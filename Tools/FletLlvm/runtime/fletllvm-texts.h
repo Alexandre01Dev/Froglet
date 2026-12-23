@@ -15,18 +15,8 @@ static const char fletllvm_pairs[201] =
     "40414243444546474849505152535455565758596061626364656667686970717273747576777879"
     "8081828384858687888990919293949596979899";
 
-uint64_t fletllvm_text_shown_any(uint64_t text, FrogletStatus *status);
 uint64_t fletllvm_text_join_int_any(uint64_t a, int64_t value, FrogletTextBuffer *into, FrogletStatus *status);
 uint64_t fletllvm_text_append_int_any(uint64_t a, int64_t value, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status);
-
-/* `str` of a String, with a count of its own: the String itself, unless it is longer than a display string can be. */
-uint64_t fletllvm_text_shown(uint64_t text, FrogletStatus *status) {
-    FrogletString *shown = fletllvm_text_cell(text);
-    if (!FROGLET_LIKELY(shown->length <= FROGLET_DISPLAY_LIMIT))
-        return fletllvm_text_shown_any(text, status);
-    shown->references++;
-    return text;
-}
 
 /* A String and an Int's digits, for the count the caller has of the String, which it keeps when this fails: they go after its
  * units where they are when no one else has it and there is room. */

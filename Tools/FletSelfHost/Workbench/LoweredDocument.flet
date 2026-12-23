@@ -1,0 +1,65 @@
+// Port of the records of Froglet.Workbench/LoweredDocument.cs and of its GeneratedPathFor; the engine itself is in
+// Workbench/Engine.flet. Left out: what only an editor reads (the terminals tried at each token, each node's scope).
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchDiagnostic};
+import Workbench.WorkbenchParser.{CstNode};
+import Workbench.WorkbenchBinder.{WorkbenchDefinition, WorkbenchReference};
+import Workbench.PathDigest.{pathDigest};
+import Hosting.FletConstantModule.{FletConstantExport};
+import Text.SourceText.{SourceText};
+import Text.FletSourceMap.{FletSourceMap};
+import Host.FileSystem.{combineAll, getFileName, getFullPath};
+
+/// Everything the module graph needs from one source file: tokens, syntax tree, bindings, the generated Froglet and
+/// its source map, the diagnostics of every stage in source coordinates.
+export class LoweredDocument {
+    var language: LanguageDeclaration;
+    var source: SourceText;
+    var tokens: List<WorkbenchToken> = [];
+    /// Skipped tokens that have a semantic type (comments).
+    var trivia: List<WorkbenchToken> = [];
+    /// Null when the text does not match the grammar beyond recovery.
+    var root: CstNode? = null;
+    var definitions: List<WorkbenchDefinition> = [];
+    var references: List<WorkbenchReference> = [];
+    /// The generated Froglet: null when the file could not be parsed or the lowering failed.
+    var froglet: String? = null;
+    var map: FletSourceMap? = null;
+    /// Structured constant exports alongside the plain source exports of a data module.
+    var dataObjects: List<FletConstantExport> = [];
+    /// The path the generated module is compiled under: beside the language's runtime, under `.lowered`.
+    var generatedPath: String = "";
+    var diagnostics: List<WorkbenchDiagnostic> = [];
+
+    init(language: LanguageDeclaration, source: SourceText) {
+        this.language = language;
+        this.source = source;
+        this.generatedPath = generatedPathFor(language, source.filePath);
+    }
+
+    /// True when no stage reported anything: the generated module is the whole truth about the file.
+    fun isClean(): Bool {
+        return this.diagnostics.length == 0 && this.froglet != null;
+    }
+}
+
+/// `<text>` without its angle brackets, as a path read from memory is written.
+export fun withoutBrackets(path: String): String {
+    var start = 0;
+    var end = path.length;
+    while (start < end && (path.substring(start, 1) == "<" || path.substring(start, 1) == ">")) {
+        start += 1;
+    }
+    while (end > start && (path.substring(end - 1, 1) == "<" || path.substring(end - 1, 1) == ">")) {
+        end -= 1;
+    }
+    return path.substring(start, end - start);
+}
+
+/// `<language folder>/.lowered/<file name>.<hash of its full path>.flet`: beside the runtime, so that the generated
+/// module includes it by a relative path; the hash keeps two files of one name apart. Nothing is written there: the
+/// path only names the module.
+export fun generatedPathFor(language: LanguageDeclaration, sourcePath: String): String {
+    String full = if (sourcePath.startsWith("<")) sourcePath else getFullPath(sourcePath);
+    return combineAll([language.folder, ".lowered", getFileName(withoutBrackets(sourcePath)) + "." + pathDigest(full) + ".flet"]);
+}

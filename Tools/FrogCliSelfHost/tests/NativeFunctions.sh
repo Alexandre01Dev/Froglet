@@ -26,9 +26,16 @@ done
 "$frog" build --native json.flet -o json.bin > build.txt 2>&1 && ./json.bin > json.out 2>&1
 if diff json.txt json.out > json.diff; then pass "and built, not only run"; else fail "and built, not only run"; head -5 build.txt json.diff; fi
 
-# What the runtime lacks: a warning when the program is built, which goes on to run until it comes to it.
+# What the runtime lacks: a warning when the program is built, which goes on to run until it comes to it. A file that
+# expects nothing gives no warning and prints `starts`, then what its first line says.
 for file in missing/*.flet; do
     name=$(basename "$file" .flet)
+    if grep -q '^// no warning: ' "$file"; then
+        "$frog" run "$file" > "$name.out" 2>&1
+        if [ "$(cat "$name.out")" = "$(printf 'starts\n%s' "$(sed -n '1s,^// no warning: ,,p' "$file")")" ]; then pass "$name.flet: no warning, and it runs"
+        else fail "$name.flet: no warning, and it runs"; head -8 "$name.out"; fi
+        continue
+    fi
     expected=$(sed -n '1s,^// expects: ,,p' "$file")
     place=${expected%% *} what=${expected#* }
     "$frog" run "$file" > "$name.out" 2> "$name.err"

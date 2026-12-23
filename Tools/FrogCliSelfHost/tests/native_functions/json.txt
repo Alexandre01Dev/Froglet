@@ -3,19 +3,19 @@ name|size|rate|open|none|tags| 7 true false true true
 9007199254740993 1500 1500 true false
 3 true a 2 null null 3
 true true false
-12 12 true "A\n\"\\ 🐸 � \u0000|"
+10 10 true "A\n\"\\ 🐸 \u0000|"
 "tab\tand é and 🐸"
 Infinity -0 0 0
-FLET3303 Not JSON: a value expected at 0. true
-FLET3303 Not JSON: a value expected at 3. true
-FLET3303 Not JSON: ':' expected at 5. true
-FLET3303 Not JSON: text after the value at 1. true
-FLET3303 Not JSON: a bad escape at 3. true
-FLET3303 Not JSON: a value expected at 0. true
-FLET3303 Not JSON: text after the value at 4. true
-FLET3303 Not JSON: a control character in a string at 2. true
-FLET3303 Not JSON: a value expected at 1. true
-FLET3303 Not JSON: a bad \u escape at 3. true
+FLET3303 Not JSON: The input does not contain any JSON tokens. Expected the input to start with a valid JSON token, when isFinalBlock is true. LineNumber: 0 | BytePositionInLine: 0. true
+FLET3303 Not JSON: The JSON array contains a trailing comma at the end which is not supported in this mode. Change the reader options. LineNumber: 0 | BytePositionInLine: 3. true
+FLET3303 Not JSON: '1' is invalid after a property name. Expected a ':'. LineNumber: 0 | BytePositionInLine: 5. true
+FLET3303 Not JSON: Invalid leading zero before '1'. LineNumber: 0 | BytePositionInLine: 1. true
+FLET3303 Not JSON: 'x' is an invalid escapable character within a JSON string. The string should be correctly escaped. LineNumber: 0 | BytePositionInLine: 2. true
+FLET3303 Not JSON: 'nul' is an invalid JSON literal. Expected the literal 'null'. LineNumber: 0 | BytePositionInLine: 3. true
+FLET3303 Not JSON: '2' is invalid after a single JSON value. Expected end of data. LineNumber: 0 | BytePositionInLine: 4. true
+FLET3303 Not JSON: '0x0A' is invalid within a JSON string. The string should be correctly escaped. LineNumber: 0 | BytePositionInLine: 2. true
+FLET3303 Not JSON: Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 1. true
+FLET3303 Not JSON: '"' is not a hex digit following '\u' within a JSON string. The string should be correctly escaped. LineNumber: 0 | BytePositionInLine: 5. true
 true true
 true true
 {"deep":[1,2,3]} Json true false

@@ -1,0 +1,164 @@
+// Port of Froglet/Text/FletSourceMap.cs.
+//
+// - The record struct FletSourceMapSegment becomes a class with a positional constructor (GAPS.md §4).
+// - A `TryX(..., out T value)` answers `T?`, null where C# answers false (GAPS.md §15).
+// - `remap` copies a diagnostic as C#'s `with` does, but for the port's own fields (`write`, the receiver's place...):
+//   they hold a line or offsets of the generated module, which `frog fix` must never write into the source file.
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Text.SourceText.{SourceText};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticFix, FletDiagnosticEdit, FletDiagnosticSeverity, FletDiagnosticOrigin};
+
+/// One piece of generated Froglet and the source text it comes from. `verbatim` is true when the generated text is
+/// the source text itself (offsets map one to one), false for glue, whose every offset maps to `source`.
+export class FletSourceMapSegment {
+    var generated: TextSpan;
+    var source: TextSpan;
+    var verbatim: Bool = false;
+
+    init(generated: TextSpan, source: TextSpan, verbatim: Bool) {
+        this.generated = generated;
+        this.source = source;
+        this.verbatim = verbatim;
+    }
+}
+
+/// Where each part of a generated Froglet module comes from, so that a diagnostic found in the generated text is
+/// reported in the file the user wrote.
+export class FletSourceMap {
+    /// The file path the generated module is compiled under.
+    var generatedPath: String = "";
+    /// The file the user wrote.
+    var source: SourceText;
+    /// The segments, ordered by their generated start.
+    var segments: List<FletSourceMapSegment> = [];
+    var verbatimStarts: Map<Int, Int> = {};
+    var verbatimStartsKnown: Bool = false;
+
+    /// `segments` must not overlap in the generated text.
+    init(generatedPath: String, source: SourceText, segments: List<FletSourceMapSegment>) {
+        this.generatedPath = generatedPath;
+        this.source = source;
+        this.segments = FletSourceMap.orderedByStart(segments);
+    }
+
+    /// OrderBy(segment => segment.Generated.Start): stable, and a plain copy of segments already in order, as every
+    /// lowering writes them.
+    static fun orderedByStart(segments: List<FletSourceMapSegment>): List<FletSourceMapSegment> {
+        List<FletSourceMapSegment> ordered = segments[:];
+        var sorted = true;
+        for (i in 1..ordered.length) {
+            if (ordered[i].generated.start < ordered[i - 1].generated.start) {
+                sorted = false;
+                break;
+            }
+        }
+        if (!sorted) {
+            ordered.sort(fun(a: FletSourceMapSegment, b: FletSourceMapSegment): Int => a.generated.start - b.generated.start);
+        }
+        return ordered;
+    }
+
+    /// The source span a generated span stands for; null when no segment covers its start.
+    fun tryMapToSource(generated: TextSpan): TextSpan? {
+        TextSpan? first = this.tryMapOffset(generated.start);
+        if (first == null) {
+            return null;
+        }
+        Int lastOffset = if (generated.length == 0) generated.start else generated.end() - 1;
+        TextSpan last = this.tryMapOffset(lastOffset) ?? first;
+        Int start = if (first.start < last.start) first.start else last.start;
+        Int end = if (first.end() > last.end()) first.end() else last.end();
+        return TextSpan.fromBounds(start, if (end < start) start else end);
+    }
+
+    /// The generated offset of a source offset inside verbatim text (a Froglet hole); null elsewhere, where the source
+    /// has no Froglet of its own.
+    fun tryMapToGenerated(sourceOffset: Int): Int? {
+        if (!this.verbatimStartsKnown) {
+            for (segment in this.segments) {
+                if (segment.verbatim && !this.verbatimStarts.containsKey(segment.source.start)) {
+                    this.verbatimStarts[segment.source.start] = segment.generated.start;
+                }
+            }
+            this.verbatimStartsKnown = true;
+        }
+        if (this.verbatimStarts.containsKey(sourceOffset)) {
+            return this.verbatimStarts[sourceOffset];
+        }
+        FletSourceMapSegment? found = this.verbatimAt(sourceOffset);
+        if (found == null) {
+            return null;
+        }
+        return found.generated.start + (sourceOffset - found.source.start);
+    }
+
+    /// The verbatim segment that holds `sourceOffset`, if any: one whose span contains it, else one that ends there
+    /// (the cursor after the last character of a hole). Two segments side by side are not confused.
+    fun verbatimAt(sourceOffset: Int): FletSourceMapSegment? {
+        FletSourceMapSegment? endingHere = null;
+        for (segment in this.segments) {
+            if (!segment.verbatim) {
+                continue;
+            }
+            if (sourceOffset >= segment.source.start && sourceOffset < segment.source.end()) {
+                return segment;
+            }
+            if (endingHere == null && sourceOffset == segment.source.end()) {
+                endingHere = segment;
+            }
+        }
+        return endingHere;
+    }
+
+    /// A diagnostic in the generated module, moved to the source file; any other diagnostic is returned unchanged.
+    fun remap(diagnostic: Diagnostic): Diagnostic {
+        if (diagnostic.filePath != this.generatedPath) {
+            return diagnostic;
+        }
+        TextSpan span = this.tryMapToSource(diagnostic.span) ?? TextSpan(0, 0);
+        Int length = this.source.length();
+        Int at = if (span.start < 0) 0 else if (span.start > length) length else span.start;
+        Diagnostic moved = Diagnostic(diagnostic.code, diagnostic.message, this.source.filePath, span, this.source.getPosition(at));
+        moved.severity = diagnostic.severity;
+        moved.origin = diagnostic.origin;
+        moved.help = diagnostic.help;
+        moved.notes = diagnostic.notes;
+        moved.fixes = diagnostic.fixes;
+        moved.platforms = diagnostic.platforms;
+        return moved;
+    }
+
+    /// Every diagnostic of `diagnostics` moved through the map its file has, if any; `maps` is keyed by generated path.
+    static fun remapAll(diagnostics: List<Diagnostic>, maps: Map<String, FletSourceMap>): List<Diagnostic> {
+        if (maps.length == 0) {
+            return diagnostics;
+        }
+        List<Diagnostic> moved = [];
+        for (diagnostic in diagnostics) {
+            FletSourceMap? map = maps.get(diagnostic.filePath);
+            moved.add(if (map != null) map.remap(diagnostic) else diagnostic);
+        }
+        return moved;
+    }
+
+    fun tryMapOffset(offset: Int): TextSpan? {
+        var low = 0;
+        var high = this.segments.length - 1;
+        while (low <= high) {
+            Int middle = (low + high) / 2;
+            FletSourceMapSegment segment = this.segments[middle];
+            if (offset < segment.generated.start) {
+                high = middle - 1;
+            } else if (offset >= segment.generated.end() && !(segment.generated.length == 0 && offset == segment.generated.start)) {
+                low = middle + 1;
+            } else {
+                if (segment.verbatim) {
+                    return TextSpan(segment.source.start + (offset - segment.generated.start), 1);
+                }
+                return segment.source;
+            }
+        }
+        return null;
+    }
+}

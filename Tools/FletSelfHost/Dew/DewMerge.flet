@@ -138,12 +138,13 @@ export fun dewConstantOf(all: DewCompilation, file: DewFile, value: DewExpr): Ir
     return Frame(merge, IrFunction(""), null, null).expr(value);
 }
 
-/// The functions `defs` need, themselves too, none of which reads a surface, a texture or a value of the target.
-export fun dewFunctions(all: DewCompilation, file: DewFile, defs: List<DewDef>): IrStage {
+/// The functions `defs` need, themselves too, none of which reads a surface, a texture or a value of the target. `names`
+/// takes the name each of `defs` has there: `half` is `half_`.
+export fun dewFunctions(all: DewCompilation, file: DewFile, defs: List<DewDef>, names: List<String>): IrStage {
     DewDef none = DewDef(DewDefKind.Surface, "", TextSpan(0, 0), file);
     Merge merge = Merge(all, none, DewLimits(0, 0, 0));
     for (def in defs) {
-        merge.value(def);
+        names.add(merge.value(def).name);
     }
     return merge.stage;
 }

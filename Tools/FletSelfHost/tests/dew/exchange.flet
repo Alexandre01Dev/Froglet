@@ -1,0 +1,44 @@
+import graphic.shader.{Color, Mat3, Mat4, Mat4Of, Vec2, Vec3};
+import numbers.{Deep, One, Point, Row, Turned, asFloat, both, cell, chosen, colors, corner, deep, first, flags, half, kept, logOf, matrices, moved, one, right, row, small, through, turned, unit, usual};
+
+fun shown(values: List<Float>): String {
+    List<String> out = [];
+    for (value in values) { out.add(value.toFixed(4)); }
+    return out.join(" ");
+}
+
+const v = unit(Vec3(0.3, 0.4, 0.0));
+print(shown([v.x, v.y, v.z, logOf(0.5), small(), small(1.0)]));
+
+const usualOnes = Turned();
+print(shown(usualOnes.turn.values));
+print("${shown(usualOnes.row.w)} ${(usualOnes.row.k * 10000000.0).toFixed(4)} ${usualOnes.row.n} ${usualOnes.row.on1}");
+print("${shown([usualOnes.places[0].y, usualOnes.places[1].x])} ${shown(usualOnes.corner.values)}");
+print(shown([usual(10.0), usual(10.0, places: [Vec2(0.0, 0.0), Vec2(5.0, 6.0)])]));
+
+const p = both(Vec2(1.0, 2.0));
+print(shown([first([Vec2(1.0, 2.0), Vec2(3.0, 4.0)]), Float(p.length), p[0].x, p[1].x, p[1].y]));
+const r = row(3.0);
+print("${shown(r.w)} ${r.k.toFixed(4)} ${r.n} ${r.on1} ${one(1.0).x.toFixed(4)}");
+const m = matrices(1.0);
+print(shown(m[1].values));
+const c = colors([Color(1.0, 0.5, 0.25), Color(0.125, 0.0, 1.0)], m);
+const t = turned(m, 1);
+print(shown([c[0].r, c[0].b, c[1].g, t.x, t.y, t.z]));
+print(shown(corner(Mat4Of([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0])).values));
+print(shown([asFloat(true), asFloat(false)]));
+
+const points = [Point(Vec2(1.0, 0.0), 1), Point(Vec2(3.0, 0.5), 2), Point(Vec2(2.0, 0.0), 3)];
+print("${right(points, 0).id} ${right(points, 1).id} ${right(points, 0).at.y.toFixed(4)}");
+const after = moved(points);
+print("${shown([after[0].at.x, after[1].at.y, after[2].at.x, points[0].at.x])} ${after[0].id} ${after[2].id} ${points[1].id}");
+
+const start = Deep([Row([1.0, 2.0], 3.0, 4, true), Row([10.0, 20.0], 30.0, 40, true)], m[1], One(0.5));
+const d = deep(start, 6);
+print("${shown(d.rows[0].w)} ${d.rows[0].k.toFixed(4)} ${d.rows[0].n} ${d.rows[0].on1} ${shown(d.rows[1].w)} ${d.rows[1].n}");
+print("${shown(d.turn.values)} ${d.one.x.toFixed(4)} ${shown(start.rows[0].w)} ${shown(start.rows[1].w)}");
+const mine = [true, false, false];
+print("${flags(mine)[0]} ${flags(mine)[2]} ${mine[2]} ${kept(1.0).toFixed(4)} ${through(1.5).toFixed(4)}");
+print(shown([chosen(false, p, both(Vec2(5.0, 6.0)))[1].x, chosen(true, p, p)[0].y]));
+print(shown(cell(1, 2).values));
+print(half(3.0).toFixed(4));

@@ -15,6 +15,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "froglet-rt.h"
+#include "fletllvm-extern.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -77,6 +78,7 @@ void fletllvm_mod_set_enum(FletLlvmModule *mod, int32_t index, int32_t id, const
 void fletllvm_mod_set_enum_variant(FletLlvmModule *mod, int32_t enum_index, int32_t variant_index, const char *name);
 
 void fletllvm_mod_set_record(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t field_count);
+void fletllvm_mod_set_record_key(FletLlvmModule *mod, int32_t index, const char *key);
 void fletllvm_mod_set_record_field(FletLlvmModule *mod, int32_t record_index, int32_t field_index,
     const char *name, const char *type_name);
 
@@ -108,6 +110,7 @@ void fletllvm_op_rem(const FrogletValue *a, const FrogletValue *b, FrogletValue 
 void fletllvm_op_neg(const FrogletValue *a, FrogletValue *out, FrogletStatus *status);
 void fletllvm_op_not(const FrogletValue *a, FrogletValue *out);
 bool fletllvm_same(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag_a, uint64_t payload_b, uint64_t tag_b);
+bool fletllvm_same_or_fail(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag_a, uint64_t payload_b, uint64_t tag_b, FrogletStatus *status);
 void fletllvm_op_eq(FletLlvmModule *mod, const FrogletValue *a, const FrogletValue *b, FrogletValue *out);
 void fletllvm_op_ne(FletLlvmModule *mod, const FrogletValue *a, const FrogletValue *b, FrogletValue *out);
 void fletllvm_op_lt(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status);
@@ -116,6 +119,7 @@ void fletllvm_op_gt(const FrogletValue *a, const FrogletValue *b, FrogletValue *
 void fletllvm_op_ge(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status);
 void fletllvm_op_to_bool(const FrogletValue *a, FrogletValue *out);
 bool fletllvm_is_truthy(const FrogletValue *a);
+bool fletllvm_truth(uint64_t payload, uint64_t tag);
 
 /* ── Type checks, casts, throw/catch ─────────────────────────────────────────────────────────────────────── */
 
@@ -205,6 +209,9 @@ void fletllvm_check_range_step(const FrogletValue *step, FrogletStatus *status);
 
 void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status);
+/* A function of a native library, by its descriptor in the program's extern file. */
+void fletllvm_call_extern(FletLlvmModule *mod, FletLlvmExtern *function,
+    const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status);
 void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
     FrogletValue *out, FrogletStatus *status);
 /* What a String, a Map or a number is asked most, called with the words of its operands: a String is its cell, a Map's
@@ -259,6 +266,11 @@ void fletllvm_future_then(FletLlvmModule *mod, const FrogletValue *future, const
 void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatus *status);
 void fletllvm_init_module(FletLlvmModule *mod, FrogletStatus *status);
 int32_t fletllvm_program_main(FletLlvmModule *mod, FrogletStatus *status);
+void fletllvm_on_uncaught(void (*handlers)(FletLlvmModule *mod, FrogletStatus *status));
+int32_t fletllvm_uncaught(FrogletStatus *status, FrogletValue *out);
+void fletllvm_uncaught_end(FrogletStatus *status, FrogletValue *error);
+int64_t fletllvm_chosen_entry(int64_t count);
+void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *status);
 FletLlvmModule *fletllvm_module_alloc(void);
 
 #ifdef __cplusplus

@@ -1,0 +1,556 @@
+// std.toml (Docs/DATA.md): TOML text as a Json object, and back. An ordinary module on std.json. Its text is also in
+// the host surface (Tools/FrogCliSelfHost/surface/cli-host-surface.txt); tests/data_modules.sh compares the two.
+include std.json as json;
+
+fun invalid(message: String): Error {
+    return Error("FLET3309", "Invalid toml input. " + message);
+}
+
+fun cannotWrite(message: String): Error {
+    return Error("FLET3309", "Cannot write toml. " + message);
+}
+
+/// Tables are objects. A date or a time is an object of its DateTime, its SecondPrecision and its Kind.
+export fun parse(text: String): Json {
+    if (text.length > 4194304) {
+        throw invalid("Data input exceeds four million characters.");
+    }
+    Source source = Source(text.replace("\r\n", "\n"));
+    Table root = Table();
+    var table = root;
+    while (true) {
+        skipBlank(source);
+        if (source.code() < 0) {
+            return json.parse(jsonOf(root));
+        }
+        if (source.skip("[")) {
+            Bool ofRows = source.skip("[");
+            List<String> path = readKey(source);
+            if (!source.skip(if (ofRows) "]]" else "]")) {
+                throw wrong(source, "Expected `]` after a table's name.");
+            }
+            table = root;
+            for (i in 0..path.length) {
+                table = table.inner(path[i], ofRows && i == path.length - 1);
+            }
+        } else {
+            readEntry(source, table);
+        }
+        skipSpaces(source);
+        if (source.code() >= 0 && source.code() != 10 && source.code() != 35) {
+            throw wrong(source, "Expected end-of-line after value.");
+        }
+    }
+    return json.parse("null");
+}
+
+/// A table being read. A value is a JSON text, a Table, or the Tables of `[[name]]`.
+class Table {
+    var fields: Map<String, Any> = {};
+
+    /// The table under `name`, a new one in the place of anything else; the last of `[[name]]`, or one more of them.
+    fun inner(name: String, ofRows: Bool = false): Table {
+        Any? found = this.fields.get(name);
+        if (found is Table table) {
+            if (!ofRows) {
+                return table;
+            }
+        } else if (found is Rows rows) {
+            if (ofRows) {
+                rows.tables.add(Table());
+            }
+            return rows.tables[rows.tables.length - 1];
+        }
+        Table made = Table();
+        this.fields[name] = made;
+        if (ofRows) {
+            Rows rows = Rows();
+            rows.tables.add(made);
+            this.fields[name] = rows;
+        }
+        return made;
+    }
+}
+
+class Rows {
+    var tables: List<Table> = [];
+}
+
+fun jsonOf(value: Any): String {
+    List<String> parts = [];
+    if (value is Rows rows) {
+        for (table in rows.tables) {
+            parts.add(jsonOf(table));
+        }
+        return "[" + parts.join(",") + "]";
+    }
+    if (value is Table table) {
+        for (name in table.fields) {
+            parts.add(json.quote(name) + ":" + jsonOf(table.fields[name]));
+        }
+        return "{" + parts.join(",") + "}";
+    }
+    return value as String;
+}
+
+/// The text's UTF-8 bytes, and how far they are read.
+class Source {
+    var bytes: List<UInt8> = [];
+    var at: Int = 0;
+
+    init(text: String) {
+        this.bytes = toUtf8(text);
+    }
+
+    /// The byte `ahead` of the place, -1 past the end.
+    fun code(ahead: Int = 0): Int {
+        return if (this.at + ahead < this.bytes.length) this.bytes[this.at + ahead] else -1;
+    }
+
+    fun starts(text: String): Bool {
+        List<UInt8> wanted = toUtf8(text);
+        for (i in 0..wanted.length) {
+            if (this.code(i) != wanted[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    fun skip(text: String): Bool {
+        Bool found = this.starts(text);
+        this.at += if (found) text.length else 0;
+        return found;
+    }
+
+    fun since(start: Int): String {
+        return fromUtf8(this.bytes[start:this.at]);
+    }
+
+    /// Line and column of the place, as `(3,7)`.
+    fun place(): String {
+        var line = 1;
+        var start = 0;
+        for (i in 0..(if (this.at < this.bytes.length) this.at else this.bytes.length)) {
+            if (this.bytes[i] == 10) {
+                line += 1;
+                start = i + 1;
+            }
+        }
+        return "(${line},${this.at - start + 1})";
+    }
+}
+
+fun wrong(source: Source, message: String): Error {
+    return invalid(source.place() + " : error : " + message);
+}
+
+fun skipSpaces(source: Source) {
+    while (source.code() == 32 || source.code() == 9) {
+        source.at += 1;
+    }
+}
+
+/// Spaces, line breaks and comments.
+fun skipBlank(source: Source) {
+    while (true) {
+        skipSpaces(source);
+        if (source.code() == 35) {
+            while (source.code() >= 0 && source.code() != 10) {
+                source.at += 1;
+            }
+        }
+        if (!source.skip("\n")) {
+            return;
+        }
+    }
+}
+
+/// a.b."c d", with the spaces around it.
+fun readKey(source: Source): List<String> {
+    List<String> path = [];
+    while (true) {
+        skipSpaces(source);
+        if (source.code() == 34 || source.code() == 39) {
+            path.add(json.parse(readText(source)).text);
+        } else {
+            String name = readWord(source, "-_");
+            if (name == "") {
+                throw wrong(source, "Expected a key.");
+            }
+            path.add(name);
+        }
+        skipSpaces(source);
+        if (!source.skip(".")) {
+            return path;
+        }
+    }
+    return path;
+}
+
+/// Letters, digits and the characters of `others`.
+fun readWord(source: Source, others: String): String {
+    Int start = source.at;
+    List<UInt8> allowed = toUtf8(others);
+    while (true) {
+        Int code = source.code();
+        if (!(code >= 48 && code <= 57) && !(code >= 65 && code <= 90) && !(code >= 97 && code <= 122) && !(code > 0 && allowed.contains(code))) {
+            return source.since(start);
+        }
+        source.at += 1;
+    }
+    return "";
+}
+
+fun readEntry(source: Source, table: Table) {
+    List<String> path = readKey(source);
+    if (!source.skip("=")) {
+        throw wrong(source, "Expected `=` after key.");
+    }
+    skipSpaces(source);
+    var target = table;
+    for (i in 0..(path.length - 1)) {
+        target = target.inner(path[i]);
+    }
+    target.fields[path[path.length - 1]] = readValue(source);
+}
+
+fun readValue(source: Source): Any {
+    Int code = source.code();
+    if (code == 34 || code == 39) {
+        return readText(source);
+    }
+    if (source.skip("[")) {
+        List<String> items = [];
+        skipBlank(source);
+        while (!source.skip("]")) {
+            items.add(jsonOf(readValue(source)));
+            skipBlank(source);
+            if (!source.skip(",") && source.code() != 93) {
+                throw wrong(source, "Expected `,` or `]` in an array.");
+            }
+            skipBlank(source);
+        }
+        return "[" + items.join(",") + "]";
+    }
+    if (source.skip("{")) {
+        Table table = Table();
+        skipBlank(source);
+        while (!source.skip("}")) {
+            readEntry(source, table);
+            skipBlank(source);
+            if (!source.skip(",") && source.code() != 125) {
+                throw wrong(source, "Expected `,` or `}` in an inline table.");
+            }
+            skipBlank(source);
+        }
+        return table;
+    }
+    Int start = source.at;
+    var word = readWord(source, "+-_.:");
+    // A space may stand for the T between a date and a time.
+    if (word.length == 10 && isDigits(word.replace("-", ""), 8) && source.code() == 32 && source.code(1) >= 48 && source.code(1) <= 57) {
+        source.at += 1;
+        word = word + "T" + readWord(source, "+-.:");
+    }
+    String? value = scalar(word);
+    if (value == null) {
+        source.at = start;
+        throw wrong(source, if (word == "") "Missing value after `=`." else "Unexpected token `" + word + "` while parsing a value.");
+    }
+    return value;
+}
+
+/// A boolean, a number, a date or a time as JSON; null for anything else.
+fun scalar(word: String): String? {
+    if (word == "true" || word == "false") {
+        return word;
+    }
+    Bool negative = word.startsWith("-");
+    String digits = (if (negative || word.startsWith("+")) word.substring(1) else word).replace("_", "");
+    if (digits == "inf" || digits == "nan") {
+        throw invalid("JSON has no number for `" + word + "`.");
+    }
+    Int radix = ["0b", "0o", "0x"].indexOf(if (word.length > 2) word.substring(0, 2) else "");
+    if (radix >= 0) {
+        return radixText(digits.substring(2).toLower(), [2, 8, 16][radix]);
+    }
+    Json? number = if (word.contains("__") || word.endsWith("_")) null else json.tryParse(digits);
+    if (number == null || !number.isNumber) {
+        return dateText(word.toUpper());
+    }
+    if (digits.contains(".") || digits.toLower().contains("e")) {
+        Float value = number.float;
+        return str(if (negative) -value else value);
+    }
+    String text = if (negative && digits != "0") "-" + digits else digits;
+    return if (fitsInt(text)) text else null;
+}
+
+fun radixText(digits: String, radix: Int): String? {
+    var value = 0;
+    for (i in 0..digits.length) {
+        Int digit = "0123456789abcdef".indexOf(digits.substring(i, 1));
+        if (digit < 0 || digit >= radix || value > 9223372036854775807 / radix - 1) {
+            return null;
+        }
+        value = value * radix + digit;
+    }
+    return str(value);
+}
+
+fun isDigits(text: String, count: Int): Bool {
+    for (i in 0..text.length) {
+        if (!"0123456789".contains(text.substring(i, 1))) {
+            return false;
+        }
+    }
+    return text.length == count;
+}
+
+/// 1979-05-27, 07:32:00.5 or both, `T` between them, then `Z` or an offset maybe: the object C# makes of it, in which
+/// a time alone is on the first day. The kinds are 0 for Z, 1 an offset, 2 none, 3 a date alone, 4 a time alone.
+fun dateText(word: String): String? {
+    Bool hasDate = word.length >= 10 && word.substring(4, 1) == "-";
+    Bool hasTime = if (hasDate) word.length > 11 && word.substring(10, 1) == "T" else word.length >= 8 && word.substring(2, 1) == ":";
+    if (!hasDate && !hasTime || hasDate && !hasTime && word.length > 10) {
+        return null;
+    }
+    String date = if (hasDate) word.substring(0, 10) else "0001-01-01";
+    var time = if (!hasTime) "00:00:00" else if (hasDate) word.substring(11) else word;
+    var offset = "+00:00";
+    var kind = if (!hasDate) 4 else if (hasTime) 2 else 3;
+    if (hasDate && time.endsWith("Z")) {
+        time = time.substring(0, time.length - 1);
+        kind = 0;
+    } else if (hasDate && hasTime && time.length > 13 && "+-".contains(time.substring(time.length - 6, 1))) {
+        offset = time.substring(time.length - 6);
+        time = time.substring(0, time.length - 6);
+        kind = 1;
+    }
+    var fraction = if (time.length > 9 && time.substring(8, 1) == ".") time.substring(9) else "";
+    Int precision = fraction.length;
+    if (time.length != 8 + (if (precision > 0) precision + 1 else 0) || !isDigits(date.replace("-", ""), 8) ||
+        !isDigits(time.substring(0, 8).replace(":", "") + fraction, 6 + precision) || !isDigits(offset.substring(1).replace(":", ""), 4)) {
+        return null;
+    }
+    while (fraction.endsWith("0")) {
+        fraction = fraction.substring(0, fraction.length - 1);
+    }
+    String moment = date + "T" + time.substring(0, 8) + (if (fraction == "") "" else "." + fraction) + offset;
+    return "{\"DateTime\":\"" + moment + "\",\"SecondPrecision\":${precision},\"Kind\":${kind}}";
+}
+
+/// "text", 'text' as it is, """lines""" or '''lines''', as a JSON string.
+fun readText(source: Source): String {
+    Bool literal = source.code() == 39;
+    var quote = if (literal) "'" else "\"";
+    Bool long = source.skip(quote + quote + quote);
+    if (long) {
+        quote = quote + quote + quote;
+        source.skip("\n");
+    } else {
+        source.at += 1;
+    }
+    List<String> parts = [];
+    var start = source.at;
+    while (source.code() != (if (literal) 39 else 34) || !source.starts(quote)) {
+        if (source.code() < 0 || (source.code() == 10 && !long)) {
+            throw wrong(source, "Invalid End-Of-File or newline in a string.");
+        }
+        if (source.code() == 92 && !literal) {
+            parts.add(inside(source.since(start)));
+            source.at += 1;
+            parts.add(readEscape(source));
+            start = source.at;
+        } else {
+            source.at += 1;
+        }
+    }
+    // A long text may end with one or two quotes of its own.
+    while (long && source.code(3) == source.code()) {
+        source.at += 1;
+    }
+    parts.add(inside(source.since(start)));
+    source.at += quote.length;
+    return "\"" + parts.join() + "\"";
+}
+
+fun readEscape(source: Source): String {
+    if (source.code() == 32 || source.code() == 9 || source.code() == 10) {
+        // The end of a line: the white space up to the next text goes with it.
+        while (source.code() == 32 || source.code() == 9 || source.code() == 10) {
+            source.at += 1;
+        }
+        return "";
+    }
+    source.at += 1;
+    String escape = source.since(source.at - 1);
+    if ("btnfr\"\\".contains(escape)) {
+        return "\\" + escape;
+    }
+    if (escape == "e") {
+        return "\\u001b";
+    }
+    Int digits = if (escape == "x") 2 else if (escape == "u") 4 else if (escape == "U") 8 else 0;
+    if (digits == 0 || source.code(digits - 1) < 0) {
+        throw wrong(source, "Unexpected escape character [" + escape + "] in string.");
+    }
+    source.at += digits;
+    return characterText(source.since(source.at - digits));
+}
+
+/// `text` inside a JSON string.
+fun inside(text: String): String {
+    String quoted = json.quote(text);
+    return quoted.substring(1, quoted.length - 2);
+}
+
+/// The character of a hexadecimal code point, inside a JSON string.
+fun characterText(digits: String): String {
+    var code = 0;
+    for (i in 0..digits.length) {
+        Int digit = "0123456789abcdef".indexOf(digits.substring(i, 1).toLower());
+        code = if (digit < 0 || code < 0) -1 else code * 16 + digit;
+    }
+    if (digits == "" || code < 0 || code > 1114111) {
+        throw invalid("Unexpected escape character in string.");
+    }
+    if (code < 65536) {
+        return "\\u" + hex4(code);
+    }
+    return "\\u" + hex4(55296 + (code - 65536) / 1024) + "\\u" + hex4(56320 + (code - 65536) % 1024);
+}
+
+fun hex4(code: Int): String {
+    var digits = "";
+    var rest = code;
+    for (i in 0..4) {
+        digits = "0123456789abcdef".substring(rest % 16, 1) + digits;
+        rest = rest / 16;
+    }
+    return digits;
+}
+
+/// Whether an Int holds the digits of `text`.
+fun fitsInt(text: String): Bool {
+    String digits = if (text.startsWith("-")) text.substring(1) else text;
+    if (digits.length != 19) {
+        return digits.length < 19;
+    }
+    List<String> ordered = [digits, if (text.startsWith("-")) "9223372036854775808" else "9223372036854775807"];
+    ordered.sort();
+    return ordered[0] == digits;
+}
+
+/// An object: its scalars and lists first, then a [table] for each object. A list holds its objects inline.
+export fun stringify(value: Json): String {
+    if (!value.isObject) {
+        throw cannotWrite("Expected an object.");
+    }
+    List<String> lines = [];
+    writeTable(lines, "", value);
+    return lines.join();
+}
+
+fun writeTable(lines: List<String>, path: String, table: Json) {
+    List<String> inner = [];
+    var headed = path == "";
+    for (name in table.keys()) {
+        Json item = table.get(name) as Json;
+        if (item.isObject) {
+            inner.add(name);
+            continue;
+        }
+        if (!headed) {
+            lines.add("[" + path + "]\n");
+            headed = true;
+        }
+        lines.add(keyText(name) + " = " + valueText(item) + "\n");
+    }
+    if (!headed && inner.length == 0) {
+        lines.add("[" + path + "]\n");
+    }
+    for (name in inner) {
+        writeTable(lines, (if (path == "") "" else path + ".") + keyText(name), table.get(name) as Json);
+    }
+}
+
+fun keyText(name: String): String {
+    Source source = Source(name);
+    return if (name != "" && readWord(source, "-_") == name) name else quoted(name);
+}
+
+fun valueText(value: Json): String {
+    if (value.isNull) {
+        throw cannotWrite("TOML cannot encode null.");
+    }
+    if (value.isArray) {
+        List<String> items = [];
+        for (item in value.items()) {
+            items.add(valueText(item));
+        }
+        return "[" + items.join(", ") + "]";
+    }
+    if (value.isObject) {
+        List<String> fields = [];
+        for (name in value.keys()) {
+            fields.add(keyText(name) + " = " + valueText(value.get(name) as Json));
+        }
+        return "{" + fields.join(", ") + "}";
+    }
+    if (value.isString) {
+        return quoted(value.text);
+    }
+    if (!value.isNumber || isInt(value)) {
+        return if (value.text == "-0") "0" else value.text;
+    }
+    Float number = value.float;
+    if (number - number != 0.0) {
+        return if (number > 0.0) "+inf" else "-inf";
+    }
+    String text = floatText(number);
+    return if (text.contains(".") || text.contains("E")) text else text + ".0";
+}
+
+/// A "text" with TOML's escapes, control characters as \\u001B.
+fun quoted(text: String): String {
+    List<UInt8> bytes = toUtf8(text);
+    List<String> parts = [];
+    var start = 0;
+    var at = 0;
+    while (at < bytes.length) {
+        // U+0080 to U+009F are two bytes, the first C2.
+        Bool high = bytes[at] == 194 && bytes[at + 1] < 160;
+        Int code = if (high) bytes[at + 1] else bytes[at];
+        if (high || code < 32 || code == 34 || code == 92 || code == 127) {
+            parts.add(fromUtf8(bytes[start:at]));
+            Int short = [8, 9, 10, 12, 13, 34, 92].indexOf(code);
+            parts.add("\\" + (if (short >= 0) "btnfr\"\\".substring(short, 1) else "u" + hex4(code).toUpper()));
+            at += if (high) 1 else 0;
+            start = at + 1;
+        }
+        at += 1;
+    }
+    parts.add(fromUtf8(bytes[start:]));
+    return "\"" + parts.join() + "\"";
+}
+
+fun isInt(number: Json): Bool {
+    return !number.text.contains(".") && !number.text.contains("e") && !number.text.contains("E") && fitsInt(number.text);
+}
+
+/// A Float as C#'s writers show it: the shortest digits that read back, an exponent from 1E+17 on.
+fun floatText(value: Float): String {
+    String text = str(value);
+    for (power in [15, 16]) {
+        if (text.endsWith("E+${power}")) {
+            var digits = text.substring(0, text.length - 4).replace(".", "");
+            while (digits.replace("-", "").length <= power) {
+                digits = digits + "0";
+            }
+            return digits;
+        }
+    }
+    return text;
+}

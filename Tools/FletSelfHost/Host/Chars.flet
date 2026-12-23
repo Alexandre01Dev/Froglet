@@ -106,8 +106,8 @@ export fun codeUnitsOf(text: String): List<Int> {
     return utf8Decode(bytes, 0, bytes.length);
 }
 
-// Binary search of a code unit in a sorted list of inclusive [first, last] pairs.
-fun inRanges(ranges: List<Int>, code: Int): Bool {
+/// Binary search of a code unit in a sorted list of inclusive [first, last] pairs.
+export fun inRanges(ranges: List<Int>, code: Int): Bool {
     var low = 0;
     var high = ranges.length / 2 - 1;
     while (low <= high) {

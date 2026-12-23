@@ -1,4 +1,5 @@
 // Command-line argument parser matching Tools/FrogCli/CliArguments.cs.
+import Cli.CommandNames.{referenceValueOption, referenceFlagOption};
 
 export class CliArguments {
     var command: String = "";
@@ -44,7 +45,11 @@ fun isValueOption(name: String): Bool {
            name == "runtime" || name == "chunks" || name == "template" ||
            name == "skip" || name == "only" || name == "report" ||
            name == "runs" || name == "seed" || name == "fletvm" || name == "to" || name == "engine" ||
-           name == "allow-capability" || name == "page";
+           name == "allow-capability" || name == "max-seconds" || name == "page";
+}
+
+fun takesValue(command: String, name: String): Bool {
+    return isValueOption(name) || referenceValueOption(command, name);
 }
 
 fun isKnownFlag(name: String): Bool {
@@ -57,8 +62,8 @@ fun isKnownFlag(name: String): Bool {
            name == "dry-run" || name == "list" || name == "user" || name == "rules" || name == "keep-all" ||
            name == "no-fix" || name == "contracts" || name == "no-contracts" || name == "compare" ||
            name == "check" || name == "hook" || name == "no-agent-files" || name == "strict" || name == "update" ||
-            name == "watch" || name == "replay-check" || name == "no-cache" || name == "clang" ||
-            name == "targets" || name == "slang";
+           name == "watch" || name == "map" || name == "replay-check" || name == "no-cache" || name == "clang" ||
+           name == "targets" || name == "slang" || name == "allow-new" || name == "frozen";
 }
 
 fun remember(parsed: CliArguments, name: String, value: String) {
@@ -90,6 +95,11 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
             i += 1;
             continue;
         }
+        if (arg == "-y") {
+            parsed.flags["yes"] = true;
+            i += 1;
+            continue;
+        }
         if (arg == "-v" || arg == "-V") {
             parsed.flags["version"] = true;
             i += 1;
@@ -101,22 +111,26 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
             continue;
         }
         if (arg == "-o") {
-            if (i + 1 >= raw.length) {
-                parsed.error = "option '-o' requires a value.";
+            if (i + 1 >= raw.length || raw[i + 1].length == 0) {
+                parsed.error = "option -o needs a value.";
                 return parsed;
             }
             parsed.values["output"] = raw[i + 1];
             i += 2;
             continue;
         }
-        if (arg.startsWith("--")) {
+        if (arg.startsWith("--") && arg.length > 2) {
             String rest = arg.substring(2);
             Int eq = rest.indexOf("=");
             if (eq >= 0) {
                 String optName = rest.substring(0, eq);
                 String optVal = rest.substring(eq + 1);
-                if (!isValueOption(optName)) {
-                    parsed.error = "unknown option '--${optName}'.";
+                if (!takesValue(parsed.command, optName)) {
+                    parsed.error = "unknown option '${arg}'.";
+                    return parsed;
+                }
+                if (optVal.length == 0 && optName != "arg") {
+                    parsed.error = "option --${optName} needs a value.";
                     return parsed;
                 }
                 parsed.values[optName] = optVal;
@@ -124,15 +138,15 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
                 i += 1;
                 continue;
             }
-            if (isValueOption(rest)) {
-                if (i + 1 >= raw.length) {
+            if (takesValue(parsed.command, rest)) {
+                if (i + 1 >= raw.length || (raw[i + 1].length == 0 && rest != "arg")) {
                     if (rest == "template") {
                         // `frog new --template` with no starter lists the starters.
                         parsed.flags["template"] = true;
                         i += 1;
                         continue;
                     }
-                    parsed.error = "option '--${rest}' requires a value.";
+                    parsed.error = "option --${rest} needs a value.";
                     return parsed;
                 }
                 parsed.values[rest] = raw[i + 1];
@@ -140,12 +154,16 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
                 i += 2;
                 continue;
             }
-            if (isKnownFlag(rest)) {
+            if (isKnownFlag(rest) || referenceFlagOption(rest)) {
                 parsed.flags[rest] = true;
                 i += 1;
                 continue;
             }
-            parsed.error = "unknown option '--${rest}'.";
+            parsed.error = "unknown option '${arg}'.";
+            return parsed;
+        }
+        if (arg.startsWith("-") && arg.length > 1 && !"0123456789".contains(arg.substring(1, 1))) {
+            parsed.error = "unknown option '${arg}'.";
             return parsed;
         }
         if (parsed.command.length == 0) {

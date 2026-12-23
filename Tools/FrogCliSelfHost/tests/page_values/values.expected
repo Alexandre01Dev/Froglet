@@ -1,0 +1,21 @@
+Vec2(3, 0) Vec2(3, 4) false false [Vec2(3, 0), Vec2(3, 4)] Pair(Vec2(3, 4), frog Mo) frog Kiki Vec2(3, 4)
+false true true true 0 true
+2 b false {Vec2(3, 0): a, Vec2(3, 4): b}
+2 2 false
+{Go(1): h} h
+1 2 2
+true false 1
+true PersistentList[1] false true
+2 mo bo true true false - SlotMap[bo]
+false ko true true SlotMap[zo, ko]
+FLET2509 SlotMap has no live value for hand
+FLET2502 Map does not contain key 'b'.
+[1, [...]]
+[a, 0, 1]
+1 2.5
+FLET2507
+32768 16384 xxxxx<output-limit>
+FLET2006
+FLET3004 Type 'Int' has no property 'length'.
+end
+[exit 0]

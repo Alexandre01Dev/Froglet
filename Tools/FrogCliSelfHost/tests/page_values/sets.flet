@@ -1,0 +1,12 @@
+record Point { x: Int, y: Int }
+Set<Int> s = Set<Int>();
+print(s.add(3), s.add(3), s.add(4), s.length, s.contains(3), s);
+Set<Point> p = Set<Point>();
+p.add(Point(x: 1, y: 2)); p.add(Point(x: 1, y: 2));
+print(p.length, p);
+for (v in s) { print(v); }
+print(s.remove(3), s.remove(9), s.length, typeOf(s));
+var l: PersistentList<Int> = PersistentList<Int>();
+var l2 = l.add(1).add(2);
+print(l.length, l2, l2[0]);
+try { for (v in s) { s.add(v + 1); } } catch (e: Error) { print(e.code); }

@@ -20,9 +20,9 @@ import Bytecode.BytecodeModule.{BytecodeModule};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Llvm.Bytecode.Module.{Module, Function, Parameter, ClassDef, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, readModule};
 import Llvm.Ir.FullEmitter.{emitFullModule};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, shellWord};
 import Cli.NativeNames.{LibraryNeeds, libraryNeeds};
 import Cli.PageBeside.{PagePlace, exportsApplication, startOf, writePageBeside};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch};
 import Cli.Diagnostics.{printDiagnostics};
 import Cli.LibExports.{LibExports, LibExport, LibProblem, readExports, readableIdentifier, sourceName};
 include std.cli as cli;
@@ -1418,10 +1418,6 @@ fun printProblems(file: String, problems: List<LibProblem>, asErrors: Bool) {
     }
 }
 
-fun quoted(path: String): String {
-    return "\"${path}\"";
-}
-
 /// Builds `entryPath` as a C library in `outDir` (c-abi.md, "The command"). `givenName` is --name; `baseName` the
 /// project's or the file's name the library is named after without it. `place`: the page of the entry's application,
 /// written beside the library; null when it has none.
@@ -1499,7 +1495,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         compact = false;
     }
     String optFlag = if (compact) "-Oz" else if (devMode) "-O1" else "-O2";
-    String includes = "-I${quoted(tc.nativeRtDir)} -I${quoted(tc.llvmRtDir)} -I${quoted(srcDir)}";
+    String includes = "-I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -I${shellWord(srcDir)}";
     String pic = if (windows) "" else " -fPIC";
     // The runtime has a separate cache entry per profile. The module's stamp includes the full clang command.
     // A page library's has the page part too (fletllvm-dom.h).
@@ -1512,57 +1508,54 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     String allObj = combine(workDir, "${name}_all.o");
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
-    String libRtCmd = "${quoted(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${pageFlag} -I${quoted(tc.nativeRtDir)} -I${quoted(tc.llvmRtDir)} -c ${quoted(combine(tc.llvmRtDir, "fletllvm-lib.c"))} -o ${quoted(libRtObj)}";
+    String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${pageFlag} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))} -o ${shellWord(libRtObj)}";
     if (!cache.scheduleRuntime(libRtObj, libRtCmd, librarySources(tc), cmds)) {
         return false;
     }
     if (!cache.schedule(tc, optFlag + pic, llPath, modObj, emitFullModule(mod, null, true), cmds)) {
         return false;
     }
-    cmds.add("${quoted(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden ${includes} -c ${quoted(bridgePath)} -o ${quoted(bridgeObj)}");
+    cmds.add("${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden ${includes} -c ${shellWord(bridgePath)} -o ${shellWord(bridgeObj)}");
     List<String> objects = [modObj, bridgeObj, libRtObj];
     List<String> quotedObjects = [];
-    for (o in objects) { quotedObjects.add(quoted(o)); }
-    String linkInputs = if (windows) quotedObjects.join(" ") else quoted(allObj);
+    for (o in objects) { quotedObjects.add(shellWord(o)); }
+    String linkInputs = if (windows) quotedObjects.join(" ") else shellWord(allObj);
     if (!windows) {
         // One object, every symbol but the header's made local: two Froglet libraries never share or clash.
-        cmds.add("${quoted(tc.clang)} -r -nostdlib ${quotedObjects.join(" ")} -o ${quoted(allObj)}");
+        cmds.add("${shellWord(tc.clang)} -r -nostdlib ${quotedObjects.join(" ")} -o ${shellWord(allObj)}");
         // (A Mac's names start with '_', and nmedit takes only the names the object has.)
-        String here = quoted("${symbolsPath}.here");
-        String hideOnMac = "nm -gUj ${quoted(allObj)} | grep -Fx \"$(sed 's/^/_/' ${quoted(symbolsPath)})\" > ${here} && nmedit -s ${here} ${quoted(allObj)}";
-        cmds.add("if [ \"$(uname)\" = Darwin ]; then ${hideOnMac}; elif command -v llvm-objcopy >/dev/null 2>&1; then llvm-objcopy --keep-global-symbols=${quoted(symbolsPath)} ${quoted(allObj)}; elif command -v objcopy >/dev/null 2>&1; then objcopy --keep-global-symbols=${quoted(symbolsPath)} ${quoted(allObj)}; else echo \"warning: no objcopy: the library's internal symbols stay global\" >&2; fi");
+        String here = shellWord("${symbolsPath}.here");
+        String hideOnMac = "nm -gUj ${shellWord(allObj)} | grep -Fx \"$(sed 's/^/_/' ${shellWord(symbolsPath)})\" > ${here} && nmedit -s ${here} ${shellWord(allObj)}";
+        cmds.add("if [ \"$(uname)\" = Darwin ]; then ${hideOnMac}; elif command -v llvm-objcopy >/dev/null 2>&1; then llvm-objcopy --keep-global-symbols=${shellWord(symbolsPath)} ${shellWord(allObj)}; elif command -v objcopy >/dev/null 2>&1; then objcopy --keep-global-symbols=${shellWord(symbolsPath)} ${shellWord(allObj)}; else echo \"warning: no objcopy: the library's internal symbols stay global\" >&2; fi");
     }
     if (wantShared) {
         if (windows) {
-            cmds.add("${quoted(tc.clang)} ${optFlag} -shared ${linkInputs} -o ${quoted(combine(outDir, "${name}.dll"))}");
+            cmds.add("${shellWord(tc.clang)} ${optFlag} -shared ${linkInputs} -o ${shellWord(combine(outDir, "${name}.dll"))}");
         } else {
             String strip = if (compact) " -Wl,-dead_strip" else "";
-            cmds.add("if [ \"$(uname)\" = Darwin ]; then ${quoted(tc.clang)} -shared ${linkInputs} -Wl,-x${strip} -install_name @rpath/lib${name}.dylib -o ${quoted(combine(outDir, "lib${name}.dylib"))}; else ${quoted(tc.clang)} -shared ${linkInputs} -Wl,-soname,lib${name}.so -s -lm -o ${quoted(combine(outDir, "lib${name}.so"))}; fi");
+            cmds.add("if [ \"$(uname)\" = Darwin ]; then ${shellWord(tc.clang)} -shared ${linkInputs} -Wl,-x${strip} -install_name @rpath/lib${name}.dylib -o ${shellWord(combine(outDir, "lib${name}.dylib"))}; else ${shellWord(tc.clang)} -shared ${linkInputs} -Wl,-soname,lib${name}.so -s -lm -o ${shellWord(combine(outDir, "lib${name}.so"))}; fi");
         }
     }
     if (wantStatic) {
         if (windows) {
             String ar = tc.clang.replace("clang.exe", "llvm-ar.exe").replace("clang", "llvm-ar");
             String staticOut = combine(outDir, "${name}_static.lib");
-            cmds.add("if exist ${quoted(staticOut)} del ${quoted(staticOut)}");
-            cmds.add("${quoted(ar)} rcD ${quoted(staticOut)} ${linkInputs}");
+            cmds.add("if exist ${shellWord(staticOut)} del ${shellWord(staticOut)}");
+            cmds.add("${shellWord(ar)} rcD ${shellWord(staticOut)} ${linkInputs}");
         } else {
             String staticOut = combine(outDir, "lib${name}.a");
-            cmds.add("rm -f ${quoted(staticOut)}");
+            cmds.add("rm -f ${shellWord(staticOut)}");
             // (The ar of a Mac takes no D, which writes no dates: a variable of its own says it.)
-            cmds.add("if [ \"$(uname)\" = Darwin ]; then ZERO_AR_DATE=1 ar rc ${quoted(staticOut)} ${linkInputs}; elif command -v llvm-ar >/dev/null 2>&1; then llvm-ar rcD ${quoted(staticOut)} ${linkInputs}; else ar rcD ${quoted(staticOut)} ${linkInputs}; fi");
+            cmds.add("if [ \"$(uname)\" = Darwin ]; then ZERO_AR_DATE=1 ar rc ${shellWord(staticOut)} ${linkInputs}; elif command -v llvm-ar >/dev/null 2>&1; then llvm-ar rcD ${shellWord(staticOut)} ${linkInputs}; else ar rcD ${shellWord(staticOut)} ${linkInputs}; fi");
         }
     }
-    // build/src: what builds the library elsewhere, beside the module's IR and the wrappers.
-    List<String> runtimeFiles = ["fletllvm-lib.c", "fletllvm-lib.h", "fletllvm-full-rt.c", "fletllvm-full-rt.h", "fletllvm-typed.h", "fletllvm-collections.h", "fletllvm-collections-rt.h", "fletllvm-texts.h", "fletllvm-case-tables.h", "fletllvm-process.h", "fletllvm-json.h"];
-    if (needs.page) {
-        runtimeFiles.add("fletllvm-dom.h");
-        runtimeFiles.add("fletllvm-dom-members.h");
+    // build/src: what builds the library elsewhere, beside the module's IR and the wrappers. Every header of the runtime
+    // goes, whichever its two C files include.
+    for (runtimeFile in ["fletllvm-lib.c", "fletllvm-full-rt.c"]) {
+        cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)}");
     }
-    for (runtimeFile in runtimeFiles) {
-        cmds.add(if (windows) "copy /Y ${quoted(combine(tc.llvmRtDir, runtimeFile))} ${quoted(srcDir)} >nul" else "cp ${quoted(combine(tc.llvmRtDir, runtimeFile))} ${quoted(srcDir)}");
-    }
-    cmds.add(if (windows) "copy /Y ${quoted(combine(tc.nativeRtDir, "froglet-rt*.*"))} ${quoted(srcDir)} >nul" else "cp ${quoted(tc.nativeRtDir)}/froglet-rt*.h ${quoted(tc.nativeRtDir)}/froglet-rt.c ${quoted(srcDir)}");
+    cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, "fletllvm-*.h"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.llvmRtDir)}/fletllvm-*.h ${shellWord(srcDir)}");
+    cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.nativeRtDir, "froglet-rt*.*"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.nativeRtDir)}/froglet-rt*.h ${shellWord(tc.nativeRtDir)}/froglet-rt.c ${shellWord(srcDir)}");
     Int rc = runBuildBatch(tc, cmds, workDir);
     if (rc != 0) {
         cli.eprint("error: library build failed with exit code ${rc}");

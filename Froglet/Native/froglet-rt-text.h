@@ -2618,6 +2618,19 @@ static inline void froglet_display_slot(FrogletDisplay *display, const FrogletFi
     froglet_display_scalar(display, froglet_slot_read_at(at, slot));
 }
 
+static inline void froglet_display_cstr(FrogletDisplay *display, const char *source);
+
+/* A name that the program gave, UTF-8: most are ASCII, whose bytes are the characters. */
+static inline void froglet_display_word(FrogletDisplay *display, const char *name) {
+    for (const char *at = name; *at != '\0'; at++) {
+        if ((unsigned char)*at >= 0x80u) {
+            froglet_display_cstr(display, name);
+            return;
+        }
+    }
+    froglet_display_append(display, name, (int64_t)strlen(name));
+}
+
 /* The name a definition displays with: an enum variant's definition is named Enum.Variant, a record's Name. */
 static inline void froglet_display_name(FrogletDisplay *display, const FrogletRecordDef *definition, bool variant) {
     const char *name = definition->name;
@@ -2626,7 +2639,7 @@ static inline void froglet_display_name(FrogletDisplay *display, const FrogletRe
         if (dot != NULL)
             name = dot + 1;
     }
-    froglet_display_append(display, name, (int64_t)strlen(name));
+    froglet_display_word(display, name);
 }
 
 /*
@@ -2817,6 +2830,22 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             /* A boxed struct without a hook: FormatObjectFields, one level deeper as GetObjectDisplayString is. */
             if (object->klass->to_string == NULL && object->klass->value_layout != NULL) {
                 froglet_display_members(display, object->klass->value_layout, froglet_struct_members(value), depth + 1);
+                froglet_display_leave(display);
+                return;
+            }
+            if (object->klass->to_string == NULL && object->klass->boxed_fields) {
+                froglet_display_word(display, object->klass->name);
+                froglet_display_append(display, "(", 1);
+                for (uint16_t field = 0; field < object->klass->reference_count && !display->limited; field++) {
+                    FrogletValue held;
+                    memcpy(&held, (const char *)object + object->klass->reference_offsets[field], sizeof held);
+                    if (field > 0)
+                        froglet_display_append(display, ", ", 2);
+                    if (!display->limited)
+                        froglet_display_value(display, held, depth + 2);
+                }
+                if (!display->limited)
+                    froglet_display_append(display, ")", 1);
                 froglet_display_leave(display);
                 return;
             }

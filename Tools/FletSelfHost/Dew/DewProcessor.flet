@@ -1,12 +1,12 @@
 // Writes the exported functions of a .dew file, and its shaders that give a value, as ordinary Froglet functions: that
 // is how they are tested, and how a program computes the height of a wave where a boat floats.
 //
-// A vector becomes its numbers: nothing is allocated for one. Froglet's Float has 64 bits and a card's 32, so the last
-// digits differ.
+// A vector becomes its numbers: nothing is allocated for one. An array becomes a list for each number of its elements:
+// two `List<Float>` for an array of Vec2. Froglet's Float has 64 bits and a card's 32, so the last digits differ.
 import Dew.DewLanguage.{DewField, DewType, DewTypeKind};
-import Dew.DewSyntax.{DewDef, DewStatement};
-import Dew.DewProgram.{IrRole, IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrStage};
-import Dew.DewFold.{dewFold, dewNumberText, partAt};
+import Dew.DewSyntax.{DewDef, DewParameter, DewStatement, DewTypeName};
+import Dew.DewProgram.{IrRole, IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrStage, irWhole};
+import Dew.DewFold.{dewCorner, dewFold, dewIsCorner, dewNumberText, partAt};
 
 /// Why `def` cannot run in Froglet, or "" when it can.
 export fun dewOnlyOnCard(def: DewDef): String {
@@ -28,6 +28,11 @@ fun whyOnlyOnCard(def: DewDef, seen: List<DewDef>): String {
     if (def.readsTexture || def.readsPicture) {
         return "it reads a texture";
     }
+    for (parameter in def.parameters) {
+        if (parameter.typeName.name == "Texture") {
+            return "it takes a texture";
+        }
+    }
     if (def.hasGlsl) {
         return "it holds a glsl block";
     }
@@ -46,6 +51,17 @@ fun whyOnlyOnCard(def: DewDef, seen: List<DewDef>): String {
     return "";
 }
 
+/// The number of a vector, or the column of a matrix, that `target` names by a value only the run knows.
+fun movingPart(target: IrExpr): IrExpr? {
+    if (target.op == IrOp.Variable) {
+        return null;
+    }
+    if (target.op == IrOp.At && target.args[0].type.kind != DewTypeKind.Array && dewFold(target.args[1]) == null) {
+        return target;
+    }
+    return movingPart(target.args[0]);
+}
+
 export class DewProcessor {
     var lines: List<String> = [];
     var indent: String = "    ";
@@ -54,6 +70,11 @@ export class DewProcessor {
     var usesMatrix: Bool = false;
     /// The numbers of each local, by its name.
     var known: Map<String, List<String>> = {};
+    /// The classes of what a function gives when its numbers are not all of one type, and their names.
+    var bundles: List<String> = [];
+    var bundleNames: List<String> = [];
+    /// The names of the lists just made, that nothing else holds.
+    var madeLists: List<String> = [];
 
     init() {
     }
@@ -74,7 +95,38 @@ export class DewProcessor {
         return name;
     }
 
-    /// How many numbers a value has here. An array is one list.
+    /// The same for a number of the type `type`: a list keeps none when one of its values has none.
+    fun keepAs(value: String, type: String): String {
+        if (!type.startsWith("List<")) {
+            return this.keep(value);
+        }
+        String name = this.temporary();
+        this.line("${type} ${name} = ${value};");
+        return name;
+    }
+
+    /// `value` as a list nothing else holds: a card copies an array, and Froglet shares a list.
+    fun ownList(value: String, type: String): String {
+        if (this.madeLists.contains(value)) {
+            return value;
+        }
+        if (!type.startsWith("List<List<")) {
+            return if (value.startsWith("[")) value else "${value}[:]";
+        }
+        String made = this.temporary();
+        String each = this.temporary();
+        this.line("${type} ${made} = [];");
+        this.line("for (${each} in ${value}) {");
+        String before = this.indent;
+        this.indent = before + "    ";
+        String own = this.ownList(each, type.substring(5, type.length - 6));
+        this.line("${made}.add(${own});");
+        this.indent = before;
+        this.line("}");
+        return made;
+    }
+
+    /// How many numbers a value has here, a list being one.
     fun numbers(type: DewType): Int {
         return this.scalars(type).length;
     }
@@ -91,7 +143,9 @@ export class DewProcessor {
             return out;
         }
         if (type.kind == DewTypeKind.Array) {
-            out.add("List<${this.scalars(type.element as DewType)[0]}>");
+            for (each in this.scalars(type.element as DewType)) {
+                out.add("List<${each}>");
+            }
             return out;
         }
         String one = if (type.isInt()) "Int" else if (type.isBool()) "Bool" else "Float";
@@ -102,12 +156,69 @@ export class DewProcessor {
         return out;
     }
 
+    // ==== what a function gives ====
+
+    /// The type a function gives the numbers `types` as: the only one itself, a list when they are all of one type, and
+    /// else an object of a class that is named after them, so that two modules with the same one agree.
+    fun bundle(types: List<String>): String {
+        if (types.length == 1) {
+            return types[0];
+        }
+        if (this.areAlike(types)) {
+            return "List<${types[0]}>";
+        }
+        var name = "dewNumbers";
+        List<String> parameters = [];
+        for (i in 0..types.length) {
+            name += types[i].replace("List<", "L").replace(">", "").replace("Float", "F").replace("Int", "I").replace("Bool", "B");
+            parameters.add("v${i}: ${types[i]}");
+        }
+        if (this.bundleNames.contains(name)) {
+            return name;
+        }
+        this.bundleNames.add(name);
+        this.bundles.add("class ${name} {");
+        for (parameter in parameters) {
+            this.bundles.add("    var ${parameter};");
+        }
+        this.bundles.add("    init(${parameters.join(", ")}) {");
+        for (i in 0..types.length) {
+            this.bundles.add("        this.v${i} = v${i};");
+        }
+        this.bundles.add("    }");
+        this.bundles.add("}");
+        return name;
+    }
+
+    fun areAlike(types: List<String>): Bool {
+        for (type in types) {
+            if (type != types[0]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// The numbers `types` of a bundle that is kept in `name`.
+    fun unbundled(types: List<String>, name: String): List<String> {
+        if (types.length == 1) {
+            return [name];
+        }
+        List<String> out = [];
+        Bool alike = this.areAlike(types);
+        for (i in 0..types.length) {
+            out.add(if (alike) "${name}[${i}]" else "${name}.v${i}");
+        }
+        return out;
+    }
+
     // ==== functions ====
 
-    /// The functions `stage` holds, each giving a number, or the list of its numbers.
+    /// The functions `stage` holds, each giving its bundle. No name of a .dew file ends with '_', so none meets theirs.
     fun functions(stage: IrStage) {
         for (function in stage.functions) {
             this.known.clear();
+            this.madeLists.clear();
             this.count = 0;
             List<String> parameters = [];
             for (parameter in function.parameters) {
@@ -118,8 +229,7 @@ export class DewProcessor {
                 }
                 this.known[parameter.name] = names;
             }
-            List<String> result = this.scalars(function.result);
-            this.lines.add("fun dew${function.name}(${parameters.join(", ")}): ${if (result.length == 1) result[0] else "List<Float>"} {");
+            this.lines.add("fun dew${function.name}_(${parameters.join(", ")}): ${this.bundle(this.scalars(function.result))} {");
             this.statements(function.body);
             this.lines.add("}");
         }
@@ -155,7 +265,8 @@ export class DewProcessor {
             // With its type: a `var` without one keeps none for a number.
             List<String> types = this.scalars(variable.type);
             for (i in 0..names.length) {
-                this.line("var ${names[i]}: ${types[i]} = ${values[i]};");
+                String own = if (types[i].startsWith("List<")) this.ownList(values[i], types[i]) else values[i];
+                this.line("var ${names[i]}: ${types[i]} = ${own};");
             }
             this.known[variable.name] = names;
         } else if (statement.kind == IrDo.Assign) {
@@ -178,14 +289,15 @@ export class DewProcessor {
             this.inner(statement.body);
             this.line("}");
         } else if (statement.kind == IrDo.Return) {
-            List<String> values = this.expr(statement.value as IrExpr);
+            IrExpr value = statement.value as IrExpr;
+            List<String> values = this.expr(value);
+            List<String> types = this.scalars(value.type);
             if (values.length == 1) {
                 this.line("return ${values[0]};");
+            } else if (this.areAlike(types)) {
+                this.line("return ${this.keepAs("[${values.join(", ")}]", this.bundle(types))};");
             } else {
-                // With its type: a list keeps none when one of its values has none.
-                String all = this.temporary();
-                this.line("List<Float> ${all} = [${values.join(", ")}];");
-                this.line("return ${all};");
+                this.line("return ${this.bundle(types)}(${values.join(", ")});");
             }
         } else if (statement.kind == IrDo.Break) {
             this.line("break;");
@@ -199,20 +311,45 @@ export class DewProcessor {
     fun assign(statement: IrStatement) {
         IrExpr target = statement.target as IrExpr;
         IrExpr value = statement.value as IrExpr;
+        IrExpr? moving = movingPart(target);
+        if (moving != null) {
+            this.assignEach(statement, moving);
+            return;
+        }
         var given = this.expr(value);
         if (statement.text != "=") {
             given = this.combine(statement.text.substring(0, 1), target.type, this.expr(target), value.type, given);
         }
         List<String> places = this.places(target);
+        List<String> types = this.scalars(target.type);
         for (i in 0..places.length) {
+            if (types[i].startsWith("List<")) {
+                given[i] = this.ownList(given[i], types[i]);
+            }
             // Each in a name of its own first: writing one does not change the next.
             if (places.length > 1) {
-                given[i] = this.keep(given[i]);
+                given[i] = this.keepAs(given[i], types[i]);
             }
         }
         for (i in 0..places.length) {
             this.line("${places[i]} = ${given[i]};");
         }
+    }
+
+    /// `v[i] = x`: the numbers of a vector have names here, so `i` is compared with each place it can be.
+    fun assignEach(statement: IrStatement, moving: IrExpr) {
+        IrExpr index = moving.args[1];
+        String at = this.keep(this.one(index));
+        String before = this.indent;
+        for (i in 0..this.numbers(moving.args[0].type) / moving.type.size()) {
+            this.line("if (${at} == ${i}) {");
+            this.indent = before + "    ";
+            moving.args[1] = irWhole(i);
+            this.assign(statement);
+            this.indent = before;
+            this.line("}");
+        }
+        moving.args[1] = index;
     }
 
     fun places(expr: IrExpr): List<String> {
@@ -224,19 +361,22 @@ export class DewProcessor {
             return this.partOf(expr, whole);
         }
         if (expr.args[0].type.kind == DewTypeKind.Array) {
-            return this.element(expr.args[0].type, whole[0], this.one(expr.args[1]));
+            return this.element(whole, expr.args[1]);
         }
-        // `v[1] = x`: the numbers of a vector have names here, so which one is known.
-        List<Float>? at = dewFold(expr.args[1]);
-        Int start = if (at == null) 0 else Int(at[0]) * expr.type.size();
+        // Which one is known: assignEach saw to it.
+        Int start = Int((dewFold(expr.args[1]) as List<Float>)[0]) * expr.type.size();
         return whole[start:start + expr.type.size()];
     }
 
-    fun element(array: DewType, list: String, index: String): List<String> {
-        Int count = this.numbers(array.element as DewType);
+    /// The numbers of the element at `index` of an array whose lists are `lists`.
+    fun element(lists: List<String>, index: IrExpr): List<String> {
+        var at = this.one(index);
+        if (lists.length > 1 && !index.isSimple()) {
+            at = this.keep(at);
+        }
         List<String> out = [];
-        for (i in 0..count) {
-            out.add(if (count == 1) "${list}[${index}]" else "${list}[(${index}) * ${count} + ${i}]");
+        for (list in lists) {
+            out.add("${list}[${at}]");
         }
         return out;
     }
@@ -270,8 +410,9 @@ export class DewProcessor {
     fun names(expr: IrExpr): List<String> {
         List<String> values = this.expr(expr);
         if (!expr.isSimple()) {
+            List<String> types = this.scalars(expr.type);
             for (i in 0..values.length) {
-                values[i] = this.keep(values[i]);
+                values[i] = this.keepAs(values[i], types[i]);
             }
         }
         return values;
@@ -291,10 +432,10 @@ export class DewProcessor {
             IrOp.Binary => this.binary(expr),
             IrOp.Call => this.call(expr),
             IrOp.Invoke => this.invoke(expr),
-            IrOp.Convert => ["${this.scalars(expr.type)[0]}(${this.one(expr.args[0])})"],
+            IrOp.Convert => [this.converted(expr)],
             IrOp.Choose => this.choose(expr),
             IrOp.Spread => this.spread(expr),
-            IrOp.List => ["[${this.make(expr).join(", ")}]"],
+            IrOp.List => this.listOf(expr),
             _ => this.make(expr)
         };
     }
@@ -303,6 +444,14 @@ export class DewProcessor {
         List<Float>? value = dewFold(expr);
         String text = if (value == null) "0.0" else dewNumberText(value[0]);
         return if (text.startsWith("-")) "(${text})" else text;
+    }
+
+    fun converted(expr: IrExpr): String {
+        String value = this.one(expr.args[0]);
+        if (expr.args[0].type.isBool()) {
+            return if (expr.type.isInt()) "(if (${value}) 1 else 0)" else "(if (${value}) 1.0 else 0.0)";
+        }
+        return "${this.scalars(expr.type)[0]}(${value})";
     }
 
     fun variable(expr: IrExpr): List<String> {
@@ -326,7 +475,7 @@ export class DewProcessor {
         IrExpr whole = expr.args[0];
         List<String> parts = this.names(whole);
         if (whole.type.kind == DewTypeKind.Array) {
-            return this.element(whole.type, parts[0], this.one(expr.args[1]));
+            return this.element(parts, expr.args[1]);
         }
         Int size = expr.type.size();
         List<Float>? known = dewFold(expr.args[1]);
@@ -352,8 +501,38 @@ export class DewProcessor {
         return out;
     }
 
+    /// `[a, b]`: a list for each number of an element.
+    fun listOf(expr: IrExpr): List<String> {
+        List<List<String>> elements = [];
+        for (arg in expr.args) {
+            elements.add(this.expr(arg));
+        }
+        List<String> types = this.scalars(expr.type);
+        List<String> out = [];
+        for (i in 0..types.length) {
+            List<String> own = [];
+            for (element in elements) {
+                own.add(element[i]);
+            }
+            String list = "[${own.join(", ")}]";
+            if (dewFold(expr) == null) {
+                list = this.keepAs(list, types[i]);
+                this.madeLists.add(list);
+            }
+            out.add(list);
+        }
+        return out;
+    }
+
     fun make(expr: IrExpr): List<String> {
         List<String> out = [];
+        if (dewIsCorner(expr)) {
+            List<String> all = this.names(expr.args[0]);
+            for (i in dewCorner()) {
+                out.add(all[i]);
+            }
+            return out;
+        }
         for (arg in expr.args) {
             for (value in this.expr(arg)) {
                 out.add(value);
@@ -387,17 +566,9 @@ export class DewProcessor {
 
     fun invoke(expr: IrExpr): List<String> {
         IrFunction function = expr.function as IrFunction;
-        String call = "dew${function.name}(${this.make(expr).join(", ")})";
-        Int count = this.numbers(function.result);
-        if (count == 1) {
-            return [call];
-        }
-        String name = this.keep(call);
-        List<String> out = [];
-        for (i in 0..count) {
-            out.add("${name}[${i}]");
-        }
-        return out;
+        String call = "dew${function.name}_(${this.make(expr).join(", ")})";
+        List<String> types = this.scalars(function.result);
+        return this.unbundled(types, if (types.length == 1) call else this.keep(call));
     }
 
     fun binary(expr: IrExpr): List<String> {

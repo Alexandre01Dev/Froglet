@@ -1,0 +1,1146 @@
+// Port of Froglet/ProjectSystem/Manifest/FletManifestSyntax.cs and FletManifestLowering.cs: the `project name { … }`
+// block of a project.pad, read with the Froglet lexer, and what it lowers to, the entries of the line format, which
+// ProjectSystem/FletProjectManifestLoader.flet checks (Docs/MANIFEST.md §2 and §3). The block is data only: literals,
+// lists and nested blocks; anything else is FLET1522, a setting of the wrong shape FLET1524, a manifest past the bounds
+// FLET1525.
+//
+// - An entry's Key is a FletManifestValue, as in C#; its shape is a String ("property", "block", "statement").
+// - Settings nothing written in Froglet reads are left out where they are lowered, their shape unchecked: `blackbox`,
+//   `commands`, `sandbox`, `json-errors`, the settings of `app` and of each platform, `allocator`, `hybrid`, `parallel`,
+//   `upstream`, and the settings this compiler reads itself in ProjectSystem/FletSyntaxSettings.flet (`syntax`,
+//   `syntax.deny`, `features`, `extensions`, `contracts`) or the CLI does (`fix`).
+// - `edition` may be a list here (`edition = [2026, strict]`), as the dated editions have it.
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
+
+/// One word of a manifest entry: its text (a string's value when quoted) and its span.
+export class FletManifestWord {
+    var text: String;
+    var span: TextSpan;
+    var quoted: Bool;
+
+    init(text: String, span: TextSpan, quoted: Bool) {
+        this.text = text;
+        this.span = span;
+        this.quoted = quoted;
+    }
+}
+
+/// One setting of a manifest, whatever its format: the keyword and its arguments as the line format writes them.
+export class FletManifestEntry {
+    var words: List<FletManifestWord>;
+    /// The arguments as one text: what a free-text setting holds.
+    var rest: String;
+    /// Where a diagnostic about the whole setting goes: the line, or the block's value.
+    var span: TextSpan;
+    /// The 1-based line of the keyword.
+    var line: Int;
+    var fromBlock: Bool;
+
+    init(words: List<FletManifestWord>, rest: String, span: TextSpan, line: Int, fromBlock: Bool) {
+        this.words = words;
+        this.rest = rest;
+        this.span = span;
+        this.line = line;
+        this.fromBlock = fromBlock;
+    }
+
+    fun keyword(): String {
+        return this.words[0].text;
+    }
+}
+
+enum FletManifestValueKind { String, Number, Boolean, Name, List }
+
+/// A literal of the project block.
+class FletManifestValue {
+    var kind: FletManifestValueKind;
+    var text: String;
+    var span: TextSpan;
+    var items: List<FletManifestValue> = [];
+
+    init(kind: FletManifestValueKind, text: String, span: TextSpan) {
+        this.kind = kind;
+        this.text = text;
+        this.span = span;
+    }
+
+    fun toWord(): FletManifestWord {
+        return FletManifestWord(this.text, this.span, this.kind == FletManifestValueKind.String);
+    }
+}
+
+/// One entry of the project block or of a nested block: `key = value` (property), `key [labels] { entries }` (block), or
+/// `key argument, argument` (statement).
+class FletManifestEntrySyntax {
+    var key: FletManifestValue;
+    var shape: String;
+    var arguments: List<FletManifestValue> = [];
+    var value: FletManifestValue? = null;
+    var entries: List<FletManifestEntrySyntax> = [];
+    var span: TextSpan;
+
+    init(key: FletManifestValue, shape: String, span: TextSpan) {
+        this.key = key;
+        this.shape = shape;
+        this.span = span;
+    }
+
+    fun isProperty(): Bool { return this.shape == "property"; }
+    fun isBlock(): Bool { return this.shape == "block"; }
+    fun isStatement(): Bool { return this.shape == "statement"; }
+}
+
+/// A parsed `project … { … }` or `pack … { … }` block.
+class FletManifestDocument {
+    var keyword: TextSpan;
+    var isPack: Bool;
+    var name: FletManifestValue? = null;
+    var entries: List<FletManifestEntrySyntax> = [];
+
+    init(keyword: TextSpan, isPack: Bool) {
+        this.keyword = keyword;
+        this.isPack = isPack;
+    }
+}
+
+export class FletManifestSyntax {
+    static var syntaxCode: String = "FLET1522";
+    static var shapeCode: String = "FLET1524";
+    static var limitCode: String = "FLET1525";
+    static var maxTextLength: Int = 1048576;
+    static var maxDepth: Int = 8;
+    static var maxEntries: Int = 10000;
+    static var maxListItems: Int = 4096;
+    static var maxStringLength: Int = 65536;
+
+    /// Whether the text is a project block: after blanks and comments, its first word is `project` or `pack`.
+    static fun isBlock(source: SourceText): Bool {
+        Int at = FletManifestSyntax.skipBlanksAndComments(source);
+        for (header in ["project", "pack"]) {
+            Int after = at + header.length;
+            if (at < 0 || after > source.length() || source.getText(TextSpan(at, header.length)) != header) {
+                continue;
+            }
+            if (after == source.length() || " \t{\r\n/".contains(source.charText(after))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Whether the text holds nothing but blanks and closed comments: a manifest not written yet.
+    static fun isEmpty(source: SourceText): Bool {
+        return FletManifestSyntax.skipBlanksAndComments(source) == source.length();
+    }
+
+    /// The index of the first character that is neither a blank nor in a comment (`#`, `//`, `/* */`); -1 for a `/*`
+    /// never closed, which hides what follows it.
+    static fun skipBlanksAndComments(source: SourceText): Int {
+        Int length = source.length();
+        var index = 0;
+        while (index < length) {
+            Int code = source.charAt(index);
+            Int next = if (index + 1 < length) source.charAt(index + 1) else 0;
+            if (code == 32 || (code >= 9 && code <= 13 && code != 11) || code == 65279) {
+                index += 1;
+            } else if (code == 35 || (code == 47 && next == 47)) {
+                while (index < length && source.charAt(index) != 13 && source.charAt(index) != 10) {
+                    index += 1;
+                }
+            } else if (code == 47 && next == 42) {
+                index += 2;
+                while (index + 1 < length && !(source.charAt(index) == 42 && source.charAt(index + 1) == 47)) {
+                    index += 1;
+                }
+                if (index + 1 >= length) {
+                    return -1;
+                }
+                index += 2;
+            } else {
+                break;
+            }
+        }
+        return index;
+    }
+
+    /// The entries of the project block `source`, in order; its errors go to `diagnostics`.
+    static fun lower(source: SourceText, diagnostics: DiagnosticBag): List<FletManifestEntry> {
+        List<FletManifestEntry> none = [];
+        if (source.length() > FletManifestSyntax.maxTextLength) {
+            diagnostics.report(FletManifestSyntax.limitCode,
+                "The manifest is ${source.length()} characters long; at most ${FletManifestSyntax.maxTextLength} are read.",
+                source, TextSpan(0, 0));
+            return none;
+        }
+        FletManifestDocument? document = FletManifestParser(source, diagnostics).parseDocument();
+        return if (document == null) none else FletManifestLowering(source, diagnostics, document as FletManifestDocument).lowerAll();
+    }
+}
+
+class FletManifestParser {
+    var source: SourceText;
+    var diagnostics: DiagnosticBag;
+    var tokens: List<SyntaxToken> = [];
+    var position: Int = 0;
+    var entryCount: Int = 0;
+    var limitReported: Bool = false;
+    var unclosedReported: Bool = false;
+
+    init(source: SourceText, diagnostics: DiagnosticBag) {
+        this.source = source;
+        this.diagnostics = diagnostics;
+        Lexer lexer = Lexer(source);
+        for (token in lexer.lexAll()) {
+            if (token.kind == SyntaxKind.BadToken) {
+                // '#' is the line format's comment: say what the block uses instead.
+                if (token.text == "#") {
+                    this.report(token.span(), "Comments start with // in the project block (# is the line format's).");
+                }
+                continue;
+            }
+            this.tokens.add(token);
+        }
+        if (this.tokens.length == 0 || this.tokens[this.tokens.length - 1].kind != SyntaxKind.EndOfFileToken) {
+            this.tokens.add(SyntaxToken(SyntaxKind.EndOfFileToken, source.length(), ""));
+        }
+        List<Diagnostic> kept = [];
+        for (diagnostic in lexer.diagnostics.items) {
+            if (diagnostic.code != "FLET1001" || source.getText(diagnostic.span) != "#") {
+                kept.add(diagnostic);
+            }
+        }
+        diagnostics.addRange(kept);
+    }
+
+    fun current(): SyntaxToken {
+        return this.peek(0);
+    }
+
+    fun peek(offset: Int): SyntaxToken {
+        return this.tokens[min(this.position + offset, this.tokens.length - 1)];
+    }
+
+    fun next(): SyntaxToken {
+        SyntaxToken token = this.current();
+        if (this.position < this.tokens.length - 1) {
+            this.position += 1;
+        }
+        return token;
+    }
+
+    fun at(kind: SyntaxKind): Bool {
+        return this.current().kind == kind;
+    }
+
+    fun report(span: TextSpan, message: String) {
+        this.diagnostics.report(FletManifestSyntax.syntaxCode, message, this.source, span);
+    }
+
+    fun reportLimit(span: TextSpan, message: String) {
+        if (this.limitReported) {
+            return;
+        }
+        this.limitReported = true;
+        this.diagnostics.report(FletManifestSyntax.limitCode, message, this.source, span);
+    }
+
+    fun skipNewLines() {
+        while (this.at(SyntaxKind.NewLineToken)) {
+            this.next();
+        }
+    }
+
+    /// An identifier or a keyword: any token spelled as a word.
+    fun isWord(token: SyntaxToken): Bool {
+        if (token.text.length == 0 || token.kind == SyntaxKind.StringToken || token.kind == SyntaxKind.InterpolatedStringToken) {
+            return false;
+        }
+        List<Int> codes = codeUnitsOf(token.text);
+        if (!isLetter(codes[0]) && codes[0] != 95) {
+            return false;
+        }
+        for (code in codes) {
+            if (!isLetterOrDigit(code) && code != 95) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    fun atNumber(token: SyntaxToken): Bool {
+        return token.kind == SyntaxKind.NumberToken || token.kind == SyntaxKind.UnitNumberToken;
+    }
+
+    fun parseDocument(): FletManifestDocument? {
+        this.skipNewLines();
+        SyntaxToken keyword = this.current();
+        if (keyword.text != "project" && keyword.text != "pack") {
+            this.report(keyword.span(), "Expected 'project <name> {' at the start of the manifest.");
+            return null;
+        }
+        FletManifestDocument document = FletManifestDocument(keyword.span(), keyword.text == "pack");
+        this.next();
+        if (this.isWord(this.current())) {
+            document.name = this.parseName();
+        } else if (this.at(SyntaxKind.StringToken)) {
+            // Reported once: the string is skipped, so the '{' that follows is not reported missing too.
+            this.report(this.next().span(), if (document.isPack) "The pack's name is written without quotes: pack frogengine.gamekit { … }."
+                else "The project's name is written without quotes: project weather { … }.");
+        } else if (document.isPack) {
+            this.report(this.current().span(), "A pack is named: pack owner.name { … }.");
+        }
+        this.skipNewLines();
+        if (!this.at(SyntaxKind.OpenBraceToken)) {
+            FletManifestValue? name = document.name;
+            String written = if (name == null) keyword.text else keyword.text + " " + name.text;
+            this.report(this.current().span(), "Expected '{' after '${written}'.");
+            return null;
+        }
+        TextSpan open = this.next().span();
+        Bool closed = this.parseEntries(1, open, document.entries);
+        this.skipNewLines();
+        if (closed && !this.at(SyntaxKind.EndOfFileToken)) {
+            this.report(this.current().span(), "Only comments may follow the project's closing '}'.");
+        }
+        return document;
+    }
+
+    /// Entries up to the closing brace, which is consumed; false when the file ends first.
+    fun parseEntries(depth: Int, open: TextSpan, entries: List<FletManifestEntrySyntax>): Bool {
+        while (true) {
+            while (this.at(SyntaxKind.NewLineToken) || this.at(SyntaxKind.SemicolonToken) || this.at(SyntaxKind.CommaToken)) {
+                this.next();
+            }
+            if (this.at(SyntaxKind.CloseBraceToken)) {
+                this.next();
+                return true;
+            }
+            if (this.at(SyntaxKind.EndOfFileToken)) {
+                if (!this.unclosedReported) {
+                    this.report(open, "This '{' has no closing '}'.");
+                }
+                this.unclosedReported = true;
+                return false;
+            }
+            Int start = this.position;
+            FletManifestEntrySyntax? entry = this.parseEntry(depth);
+            if (entry != null) {
+                this.entryCount += 1;
+                if (this.entryCount > FletManifestSyntax.maxEntries) {
+                    this.reportLimit(entry.span, "The manifest has more than ${FletManifestSyntax.maxEntries} entries.");
+                } else {
+                    entries.add(entry);
+                }
+            }
+            if (entry == null || !this.atEntryEnd()) {
+                if (entry != null) {
+                    this.report(this.current().span(), "Unexpected '${this.current().text}': put one entry per line, or separate them with ',' or ';'.");
+                }
+                this.recover();
+            }
+            if (this.position == start) {
+                this.next();
+            }
+        }
+        return false;
+    }
+
+    fun atEntryEnd(): Bool {
+        SyntaxKind kind = this.current().kind;
+        return kind == SyntaxKind.NewLineToken || kind == SyntaxKind.SemicolonToken || kind == SyntaxKind.CommaToken ||
+            kind == SyntaxKind.CloseBraceToken || kind == SyntaxKind.EndOfFileToken;
+    }
+
+    /// Skips to the end of the entry: a newline, ';' or ',' outside brackets, or a '}' (not consumed).
+    fun recover() {
+        var nesting = 0;
+        while (!this.at(SyntaxKind.EndOfFileToken)) {
+            SyntaxKind kind = this.current().kind;
+            if (kind == SyntaxKind.OpenBraceToken || kind == SyntaxKind.OpenBracketToken) {
+                nesting += 1;
+            } else if (kind == SyntaxKind.CloseBracketToken) {
+                nesting = max(nesting - 1, 0);
+            } else if (kind == SyntaxKind.CloseBraceToken) {
+                if (nesting == 0) {
+                    return;
+                }
+                nesting -= 1;
+            } else if (nesting == 0 && (kind == SyntaxKind.NewLineToken || kind == SyntaxKind.SemicolonToken || kind == SyntaxKind.CommaToken)) {
+                return;
+            }
+            this.next();
+        }
+    }
+
+    fun parseEntry(depth: Int): FletManifestEntrySyntax? {
+        FletManifestValue? found = null;
+        if (this.at(SyntaxKind.StringToken)) {
+            found = this.parseString();
+        } else if (this.isWord(this.current())) {
+            found = this.parseName();
+        }
+        if (found == null) {
+            this.report(this.current().span(), "Expected a key, not '${this.current().text}'.");
+            return null;
+        }
+        FletManifestValue key = found;
+        if (this.at(SyntaxKind.EqualsToken)) {
+            this.next();
+            FletManifestValue? value = this.parseValue(depth + 1);
+            if (value == null) {
+                return null;
+            }
+            FletManifestEntrySyntax property = FletManifestEntrySyntax(key, "property", TextSpan.fromBounds(key.span.start, value.span.end()));
+            property.value = value;
+            return property;
+        }
+        List<FletManifestValue> arguments = [];
+        var end = key.span.end();
+        while (!this.atEntryEnd() || (this.at(SyntaxKind.CommaToken) && arguments.length > 0)) {
+            if (this.at(SyntaxKind.CommaToken)) {
+                this.next();
+                continue;
+            }
+            if (this.at(SyntaxKind.OpenBraceToken)) {
+                return this.parseBlock(key, arguments, depth);
+            }
+            if (this.at(SyntaxKind.EqualsToken)) {
+                this.report(this.current().span(), "'${key.text}' already has words before '='; write 'key = value', or a block 'key { … }'.");
+                return null;
+            }
+            FletManifestValue? argument = this.parseArgument();
+            if (argument == null) {
+                return null;
+            }
+            if (arguments.length == FletManifestSyntax.maxListItems) {
+                this.reportLimit(argument.span, "A statement has more than ${FletManifestSyntax.maxListItems} words.");
+            } else {
+                arguments.add(argument);
+            }
+            end = argument.span.end();
+        }
+        FletManifestEntrySyntax statement = FletManifestEntrySyntax(key, "statement", TextSpan.fromBounds(key.span.start, end));
+        statement.arguments = arguments;
+        return statement;
+    }
+
+    fun parseBlock(key: FletManifestValue, labels: List<FletManifestValue>, depth: Int): FletManifestEntrySyntax? {
+        TextSpan open = this.next().span();
+        if (depth + 1 > FletManifestSyntax.maxDepth) {
+            this.reportLimit(open, "Blocks and lists nest at most ${FletManifestSyntax.maxDepth} deep.");
+            this.recover();
+            if (this.at(SyntaxKind.CloseBraceToken)) {
+                this.next();
+            }
+            return null;
+        }
+        FletManifestEntrySyntax block = FletManifestEntrySyntax(key, "block", key.span);
+        block.arguments = labels;
+        this.parseEntries(depth + 1, open, block.entries);
+        Int end = if (this.position > 0) this.tokens[this.position - 1].span().end() else open.end();
+        block.span = TextSpan.fromBounds(key.span.start, max(end, open.end()));
+        return block;
+    }
+
+    fun parseArgument(): FletManifestValue? {
+        SyntaxToken token = this.current();
+        if (token.kind == SyntaxKind.StringToken) {
+            return this.parseString();
+        }
+        if (this.atNumber(token) || token.kind == SyntaxKind.MinusToken) {
+            return this.parseNumber();
+        }
+        if (token.kind == SyntaxKind.InterpolatedStringToken) {
+            this.reportInterpolation();
+            return null;
+        }
+        if (this.isWord(token)) {
+            return this.parseName();
+        }
+        this.report(token.span(), "Unexpected '${token.text}': a statement's words are names, strings or numbers.");
+        return null;
+    }
+
+    fun parseValue(depth: Int): FletManifestValue? {
+        SyntaxToken token = this.current();
+        SyntaxKind kind = token.kind;
+        if (kind == SyntaxKind.StringToken) {
+            return this.parseString();
+        }
+        if (this.atNumber(token) || kind == SyntaxKind.MinusToken) {
+            return this.parseNumber();
+        }
+        if (kind == SyntaxKind.TrueKeyword || kind == SyntaxKind.FalseKeyword) {
+            this.next();
+            return FletManifestValue(FletManifestValueKind.Boolean, token.text, token.span());
+        }
+        if (kind == SyntaxKind.OpenBracketToken) {
+            return this.parseList(depth);
+        }
+        if (kind == SyntaxKind.InterpolatedStringToken) {
+            this.reportInterpolation();
+            this.next();
+            return null;
+        }
+        if (kind == SyntaxKind.OpenBraceToken) {
+            this.report(token.span(), "A block is written 'key { … }', without '='.");
+            return null;
+        }
+        if (kind == SyntaxKind.NewLineToken || kind == SyntaxKind.EndOfFileToken || kind == SyntaxKind.CloseBraceToken) {
+            this.report(token.span(), "Expected a value after '='.");
+            return null;
+        }
+        if (this.isWord(token)) {
+            return this.parseName();
+        }
+        this.report(token.span(), "Unexpected '${token.text}': a value is a string, a number, true, false, a name or a list " +
+            "(the manifest holds data only).");
+        return null;
+    }
+
+    fun reportInterpolation() {
+        this.report(this.current().span(), "A manifest string cannot interpolate: the manifest holds data only. Write \\\$ for a literal '\$'.");
+    }
+
+    fun parseList(depth: Int): FletManifestValue? {
+        TextSpan open = this.next().span();
+        if (depth > FletManifestSyntax.maxDepth) {
+            this.reportLimit(open, "Blocks and lists nest at most ${FletManifestSyntax.maxDepth} deep.");
+            return null;
+        }
+        FletManifestValue list = FletManifestValue(FletManifestValueKind.List, "", open);
+        var needSeparator = false;
+        while (true) {
+            var separated = false;
+            while (this.at(SyntaxKind.NewLineToken) || this.at(SyntaxKind.CommaToken)) {
+                separated = true;
+                this.next();
+            }
+            if (this.at(SyntaxKind.CloseBracketToken)) {
+                list.span = TextSpan.fromBounds(open.start, this.next().span().end());
+                return list;
+            }
+            if (this.at(SyntaxKind.EndOfFileToken) || this.at(SyntaxKind.CloseBraceToken)) {
+                this.report(open, "This '[' has no closing ']'.");
+                return null;
+            }
+            if (needSeparator && !separated) {
+                this.report(this.current().span(), "Separate the elements of a list with ','.");
+                return null;
+            }
+            FletManifestValue? item = this.parseValue(depth + 1);
+            if (item == null) {
+                return null;
+            }
+            if (list.items.length == FletManifestSyntax.maxListItems) {
+                this.reportLimit(item.span, "A list has more than ${FletManifestSyntax.maxListItems} elements.");
+            } else {
+                list.items.add(item);
+            }
+            needSeparator = true;
+        }
+        return null;
+    }
+
+    fun parseString(): FletManifestValue {
+        SyntaxToken token = this.next();
+        var text = if (token.value is String) token.value as String else "";
+        if (text.length > FletManifestSyntax.maxStringLength) {
+            this.reportLimit(token.span(), "A string is longer than ${FletManifestSyntax.maxStringLength} characters.");
+            text = text.substring(0, FletManifestSyntax.maxStringLength);
+        }
+        return FletManifestValue(FletManifestValueKind.String, text, token.span());
+    }
+
+    fun parseNumber(): FletManifestValue? {
+        Int start = this.current().position;
+        var sign = "";
+        if (this.at(SyntaxKind.MinusToken)) {
+            SyntaxToken minus = this.next();
+            if (!this.atNumber(this.current()) || this.current().position != minus.span().end()) {
+                this.report(minus.span(), "Unexpected '-'.");
+                return null;
+            }
+            sign = "-";
+        }
+        SyntaxToken number = this.next();
+        // 1.2.0 lexes as 1.2 then .0: a version or a path written without quotes.
+        if (this.at(SyntaxKind.DotToken) && this.current().position == number.span().end()) {
+            var end = number.span().end();
+            while (this.current().position == end && (this.at(SyntaxKind.DotToken) || this.at(SyntaxKind.NumberToken) ||
+                this.at(SyntaxKind.MinusToken) || this.at(SyntaxKind.PlusToken) || this.isWord(this.current()))) {
+                end = this.next().span().end();
+            }
+            TextSpan whole = TextSpan.fromBounds(start, end);
+            String written = this.source.getText(whole);
+            this.diagnostics.report(FletManifestSyntax.shapeCode, "Write versions and paths as strings: \"${written}\".", this.source, whole);
+            return FletManifestValue(FletManifestValueKind.String, written, whole);
+        }
+        return FletManifestValue(FletManifestValueKind.Number, sign + number.text, TextSpan.fromBounds(start, number.span().end()));
+    }
+
+    /// Words joined by '-' or '.' with nothing in between: osx-arm64, core.ecs, _ipp._tcp.
+    fun parseName(): FletManifestValue {
+        SyntaxToken first = this.next();
+        var end = first.span().end();
+        while ((this.at(SyntaxKind.MinusToken) || this.at(SyntaxKind.DotToken)) && this.current().position == end &&
+            this.peek(1).position == this.current().span().end() && (this.isWord(this.peek(1)) || this.atNumber(this.peek(1)))) {
+            this.next();
+            end = this.next().span().end();
+        }
+        TextSpan span = TextSpan.fromBounds(first.position, end);
+        return FletManifestValue(FletManifestValueKind.Name, this.source.getText(span), span);
+    }
+}
+
+/// Turns a parsed project block into entries.
+class FletManifestLowering {
+    var source: SourceText;
+    var diagnostics: DiagnosticBag;
+    var document: FletManifestDocument;
+    var entries: List<FletManifestEntry> = [];
+
+    init(source: SourceText, diagnostics: DiagnosticBag, document: FletManifestDocument) {
+        this.source = source;
+        this.diagnostics = diagnostics;
+        this.document = document;
+    }
+
+    fun lowerAll(): List<FletManifestEntry> {
+        // A pack's header comes first, so every entry after it is checked as a pack's.
+        if (this.document.isPack) {
+            this.add([FletManifestWord("pack", this.document.keyword, false)], this.document.keyword);
+        }
+        FletManifestValue? name = this.document.name;
+        if (name != null) {
+            this.add([FletManifestWord("name", this.document.keyword, false), name.toWord()], name.span);
+        }
+        for (entry in this.document.entries) {
+            this.lowerTop(entry);
+        }
+        return this.entries;
+    }
+
+    fun report(span: TextSpan, message: String) {
+        this.diagnostics.report(FletManifestSyntax.shapeCode, message, this.source, span);
+    }
+
+    fun add(words: List<FletManifestWord>, span: TextSpan) {
+        List<String> rest = [];
+        for (i in 1..words.length) {
+            rest.add(words[i].text);
+        }
+        Int line = this.source.getPosition(words[0].span.start).line;
+        this.entries.add(FletManifestEntry(words, rest.join(" "), span, line, true));
+    }
+
+    fun keyWord(entry: FletManifestEntrySyntax, text: String? = null): FletManifestWord {
+        return FletManifestWord(text ?? entry.key.text, entry.key.span, false);
+    }
+
+    /// The block's spelling of a line-format keyword, or null for another key.
+    static fun blockSpelling(key: String): String? {
+        return match (key) {
+            "name" => "the name follows 'project': project weather { … }",
+            "author" => "write authors = [\"Ada Lovelace\"]",
+            "dependency" => "write dependencies { json = \"^1.2.0\" }",
+            "feature" => "write features { core.ecs = [runtime] }",
+            "package" => "write extensions = [\"path/to/package\"]",
+            _ => null
+        };
+    }
+
+    /// The settings no code written in Froglet reads from these entries (see the header).
+    static fun isLeftOut(key: String): Bool {
+        return key.startsWith("ext.") || ["blackbox", "commands", "sandbox", "json-errors", "allocator", "hybrid", "parallel", "upstream", "syntax", "syntax.deny", "features", "extensions", "contracts", "dew", "fix",
+            "languages", "datasets", "rename", "replace", "profile"].contains(key);
+    }
+
+    fun lowerTop(entry: FletManifestEntrySyntax) {
+        String key = entry.key.text;
+        if (entry.key.kind == FletManifestValueKind.String) {
+            this.report(entry.key.span, "A top-level key is a name, not a string: ${key}.");
+            return;
+        }
+        String? hint = FletManifestLowering.blockSpelling(key);
+        if (hint != null) {
+            this.report(entry.key.span, "'${key}' is the line format's spelling; in the project block, ${hint}.");
+            return;
+        }
+        if (this.document.isPack && FletManifestLowering.isLeftOut(key)) {
+            // A pack that carries more than a pack may is refused, never skipped (the loader says why).
+            this.add([this.keyWord(entry)], entry.key.span);
+            return;
+        }
+        if (FletManifestLowering.isLeftOut(key)) {
+            return;
+        }
+        if (["version", "froglet", "description", "license", "repository", "homepage", "registry", "sources", "site", "public"].contains(key)) {
+            FletManifestValue? value = this.requireProperty(entry, "${key} = \"…\"");
+            FletManifestWord? text = if (value == null) null else this.requireString(value, key);
+            if (value != null && text != null) {
+                this.add([this.keyWord(entry), text], value.span);
+            }
+            return;
+        }
+        if (key == "edition") {
+            FletManifestValue? edition = this.requireProperty(entry, "edition = strict");
+            if (edition != null) {
+                this.add(this.withSpread([this.keyWord(entry)], edition), edition.span);
+            }
+            return;
+        }
+        if (key == "authors") {
+            for (author in this.requireStringList(entry, "authors = [\"Ada Lovelace\"]")) {
+                this.add([this.keyWord(entry, "author"), author.toWord()], author.span);
+            }
+            return;
+        }
+        if (key == "keywords") {
+            List<FletManifestWord> words = [this.keyWord(entry)];
+            for (word in this.requireStringList(entry, "keywords = [\"weather\", \"game\"]")) {
+                words.add(word.toWord());
+            }
+            if (words.length > 1) {
+                this.add(words, (entry.value as FletManifestValue).span);
+            }
+            return;
+        }
+        if (key == "include") {
+            if (this.requireStatement(entry, "include std, core")) {
+                for (module in entry.arguments) {
+                    this.add([this.keyWord(entry), module.toWord()], module.span);
+                }
+            }
+            return;
+        }
+        if (key == "native") {
+            this.lowerNative(entry);
+            return;
+        }
+        if (key == "startup") {
+            this.lowerStartup(entry);
+            return;
+        }
+        if (key == "dependencies") {
+            if (this.document.isPack) {
+                this.diagnostics.report("FLET1749", "A pack lists what it brings in 'packages { owner.name = \"^1.0.0\" }', not in 'dependencies'.",
+                    this.source, entry.key.span);
+                return;
+            }
+            this.lowerDependencies(entry, "dependencies { json = \"^1.2.0\" }");
+            return;
+        }
+        if (key == "packages") {
+            if (!this.document.isPack) {
+                this.diagnostics.report("FLET1749", "Only a pack has 'packages { }' (its manifest starts with 'pack owner.name {'); a project lists " +
+                    "what it uses in 'dependencies { }'.", this.source, entry.key.span);
+                return;
+            }
+            this.lowerDependencies(entry, "packages { frogengine.gpu = \"^0.3.0\" }");
+            return;
+        }
+        if (key == "registries") {
+            this.lowerPairs(entry, "registry", "registries { work = \"https://pkg.example\" }", "a registry address",
+                fun(name: String): String => "Write '${name} = \"https://…\"': a registry's name and its address.");
+            return;
+        }
+        if (key == "tools") {
+            this.lowerPairs(entry, "tool", "tools { alice.fmt = \"^1.4\" }", "a version range",
+                fun(name: String): String => "Write '${name} = \"^1.2.0\"': a tool's package and its version range.");
+            return;
+        }
+        if (key == "capability") {
+            if (this.requireStatement(entry, "capability camera \"Why the app uses it.\"")) {
+                this.addStatement(entry);
+            }
+            return;
+        }
+        if (key == "capabilities" || key == "platforms" || key == "forbid") {
+            if (this.requireStatement(entry, "${key} a, b")) {
+                this.addStatement(entry);
+            }
+            return;
+        }
+        if (["app", "windows", "macos", "linux", "android", "ios"].contains(key)) {
+            this.lowerSettings(entry);
+            return;
+        }
+        this.lowerGeneric(entry);
+    }
+
+    /// `app { … }` and `ios { … }`: one setting per property; a list of schemes or of links is one setting for each.
+    fun lowerSettings(entry: FletManifestEntrySyntax) {
+        String owner = entry.key.text;
+        if (!entry.isBlock() || entry.arguments.length > 0) {
+            this.report(entry.key.span, "Write the settings of '${owner}' as a block: ${owner} { key = value }.");
+            return;
+        }
+        for (child in entry.entries) {
+            if (!child.isProperty()) {
+                this.report(child.key.span, "Write each setting of '${owner}' as 'key = value'.");
+                continue;
+            }
+            FletManifestValue value = child.value as FletManifestValue;
+            if (value.kind == FletManifestValueKind.List && owner == "app" && (child.key.text == "scheme" || child.key.text == "link")) {
+                for (item in value.items) { this.add([this.keyWord(entry), this.keyWord(child), item.toWord()], item.span); }
+                continue;
+            }
+            this.add(this.withSpread([this.keyWord(entry), this.keyWord(child)], value), value.span);
+        }
+    }
+
+    /// Any other key (`api`, `targets`, `interop`, an unknown key that the loader reports): a statement as it is, a
+    /// property as `key value…`, a block as one entry per property.
+    fun lowerGeneric(entry: FletManifestEntrySyntax) {
+        if (entry.isStatement()) {
+            this.addStatement(entry);
+            return;
+        }
+        if (entry.isProperty()) {
+            FletManifestValue value = entry.value as FletManifestValue;
+            this.add(this.withSpread([this.keyWord(entry)], value), value.span);
+            return;
+        }
+        if (entry.arguments.length > 0) {
+            this.report(entry.arguments[0].span, "A '${entry.key.text}' block takes no words before '{'.");
+            return;
+        }
+        for (child in entry.entries) {
+            if (!child.isProperty()) {
+                this.report(child.key.span, "Write each setting of '${entry.key.text}' as 'key = value'.");
+                continue;
+            }
+            FletManifestValue value = child.value as FletManifestValue;
+            this.add(this.withSpread([this.keyWord(entry), this.keyWord(child)], value), value.span);
+        }
+    }
+
+    fun addStatement(entry: FletManifestEntrySyntax) {
+        List<FletManifestWord> words = [this.keyWord(entry)];
+        for (argument in entry.arguments) {
+            words.add(argument.toWord());
+        }
+        this.add(words, if (entry.arguments.length == 0) entry.key.span else TextSpan.fromBounds(entry.arguments[0].span.start, entry.span.end()));
+    }
+
+    /// `words`, then a value's words: a list spreads into its elements.
+    fun withSpread(words: List<FletManifestWord>, value: FletManifestValue): List<FletManifestWord> {
+        if (value.kind != FletManifestValueKind.List) {
+            words.add(value.toWord());
+            return words;
+        }
+        for (item in value.items) {
+            if (item.kind == FletManifestValueKind.List) {
+                this.report(item.span, "A list here holds names, strings or numbers, not lists.");
+                continue;
+            }
+            words.add(item.toWord());
+        }
+        return words;
+    }
+
+    /// `native m, kernel32` authorizes libraries; `native lib { … }` describes one library.
+    fun lowerNative(entry: FletManifestEntrySyntax) {
+        if (entry.isStatement()) {
+            if (entry.arguments.length == 0) {
+                this.report(entry.key.span, "Expected 'native <library>', for example 'native m'.");
+            }
+            for (authorized in entry.arguments) {
+                this.add([this.keyWord(entry), authorized.toWord()], authorized.span);
+            }
+            return;
+        }
+        if (!entry.isBlock() || entry.arguments.length != 1) {
+            this.report(entry.key.span, "Expected 'native <library>, …' or 'native <library> { <platform> = \"path\" | source = \"folder\" | cargo = \"folder\" }'.");
+            return;
+        }
+        FletManifestWord library = entry.arguments[0].toWord();
+        if (entry.entries.length == 0) {
+            this.add([this.keyWord(entry), library], entry.arguments[0].span);
+            return;
+        }
+        FletManifestEntrySyntax? source = null;
+        FletManifestEntrySyntax? extra = null;
+        for (child in entry.entries) {
+            String key = child.key.text;
+            if (key == "files" || key == "defines") {
+                extra = extra ?? child;
+                continue;
+            }
+            if (key == "source" || key == "cargo") {
+                if (key == "source") {
+                    source = child;
+                }
+                FletManifestValue? folder = this.requireProperty(child, "${key} = \"folder\"");
+                FletManifestWord? path = if (folder == null) null else this.requireString(folder, key);
+                if (folder != null && path != null) {
+                    this.add([this.keyWord(entry), library, this.keyWord(child), path], folder.span);
+                }
+                continue;
+            }
+            if (child.isProperty()) {
+                FletManifestValue value = child.value as FletManifestValue;
+                FletManifestWord? file = this.requireString(value, key);
+                if (file != null) {
+                    this.add([this.keyWord(entry), library, this.keyWord(child), file], value.span);
+                }
+                continue;
+            }
+            if (child.isBlock() && child.arguments.length == 0) {
+                this.lowerDownload(entry, library, child);
+                continue;
+            }
+            this.report(child.key.span, "Expected '<platform> = \"path\"', '<platform> { url = …, sha256 = … }', 'source = \"folder\"' or " +
+                "'cargo = \"folder\"' in 'native ${library.text}'.");
+        }
+        if (source == null && extra != null) {
+            this.report(extra.key.span, "'files' and 'defines' go with 'source = \"folder\"'.");
+        }
+    }
+
+    fun lowerDownload(entry: FletManifestEntrySyntax, library: FletManifestWord, child: FletManifestEntrySyntax) {
+        FletManifestValue? url = null;
+        FletManifestValue? sha = null;
+        for (part in child.entries) {
+            if (!part.isProperty() || (part.key.text != "url" && part.key.text != "sha256")) {
+                this.report(part.key.span, "A downloaded file has 'url = \"https://…\"' and 'sha256 = \"<hex>\"'.");
+                continue;
+            }
+            if (this.requireString(part.value as FletManifestValue, part.key.text) == null) {
+                continue;
+            }
+            if (part.key.text == "url") {
+                url = part.value;
+            } else {
+                sha = part.value;
+            }
+        }
+        if (url == null || sha == null) {
+            this.report(child.key.span, "The download for ${child.key.text} needs both 'url = \"https://…\"' and 'sha256 = \"<hex>\"': frog refuses a file whose hash differs.");
+            return;
+        }
+        String hash = if (sha.text.startsWith("sha256:")) sha.text else "sha256:" + sha.text;
+        this.add([this.keyWord(entry), library, this.keyWord(child), url.toWord(), FletManifestWord(hash, sha.span, true)], url.span);
+    }
+
+    /// `startup = "main.flet"` or `startup { file = "…", function = main }` (or `event`).
+    fun lowerStartup(entry: FletManifestEntrySyntax) {
+        if (entry.isProperty()) {
+            FletManifestValue value = entry.value as FletManifestValue;
+            FletManifestWord? file = this.requireString(value, "startup");
+            if (file != null) {
+                this.add([this.keyWord(entry), file, FletManifestWord("root", value.span, false)], value.span);
+            }
+            return;
+        }
+        if (!entry.isBlock() || entry.arguments.length > 0) {
+            this.report(entry.key.span, "Expected 'startup = \"main.flet\"' or 'startup { file = \"main.flet\", function = main }'.");
+            return;
+        }
+        FletManifestValue? fileValue = null;
+        FletManifestEntrySyntax? target = null;
+        for (child in entry.entries) {
+            String key = child.key.text;
+            if (!child.isProperty() || (key != "file" && key != "function" && key != "event")) {
+                this.report(child.key.span, "A startup block has 'file', and 'function' or 'event'.");
+                return;
+            }
+            if (key == "file") {
+                fileValue = child.value;
+                continue;
+            }
+            if (target != null) {
+                this.report(child.key.span, "A startup has one 'function' or one 'event'.");
+                return;
+            }
+            target = child;
+        }
+        if (fileValue == null) {
+            this.report(entry.key.span, "The startup block needs 'file = \"main.flet\"'.");
+            return;
+        }
+        FletManifestWord? path = this.requireString(fileValue, "file");
+        if (path == null) {
+            return;
+        }
+        if (target == null) {
+            this.add([this.keyWord(entry), path, FletManifestWord("root", entry.key.span, false)], fileValue.span);
+            return;
+        }
+        FletManifestValue targetValue = target.value as FletManifestValue;
+        FletManifestWord? name = this.requireWord(targetValue, target.key.text);
+        if (name != null) {
+            this.add([this.keyWord(entry), path, this.keyWord(target), name], targetValue.span);
+        }
+    }
+
+    /// `dependencies { json = "^1.2.0" }`, and the block form of a dependency with options (`acme.tools { version =
+    /// "^1.2", registry = work }`, `mylib { path = "../mylib" }`).
+    fun lowerDependencies(entry: FletManifestEntrySyntax, form: String) {
+        if (!this.requireBlock(entry, form)) {
+            return;
+        }
+        for (child in entry.entries) {
+            String name = child.key.text;
+            if (child.isBlock() && child.arguments.length == 0) {
+                this.lowerDependencyBlock(entry, child);
+                continue;
+            }
+            if (!child.isProperty()) {
+                this.report(child.key.span, "Write '${name} = \"^1.2.0\"': a dependency's name and its version range " +
+                    "(or '${name} { version = \"^1.2.0\", registry = work }', '${name} { path = \"../${name}\" }').");
+                continue;
+            }
+            FletManifestValue value = child.value as FletManifestValue;
+            FletManifestWord? range = this.requireString(value, "a version range");
+            if (range != null) {
+                this.add([this.keyWord(entry, "dependency"), child.key.toWord(), range], value.span);
+            }
+        }
+    }
+
+    fun lowerDependencyBlock(entry: FletManifestEntrySyntax, child: FletManifestEntrySyntax) {
+        Map<String, FletManifestValue> options = {};
+        var valid = true;
+        for (option in child.entries) {
+            String key = option.key.text;
+            if (!option.isProperty() || (key != "version" && key != "registry" && key != "path")) {
+                this.report(option.key.span, "A dependency block takes version = …, registry = …, path = …: '${key}' is none of them.");
+                valid = false;
+                continue;
+            }
+            if (options.containsKey(key)) {
+                this.report(option.key.span, "'${key}' is given twice.");
+                valid = false;
+                continue;
+            }
+            options[key] = option.value as FletManifestValue;
+        }
+        if (!valid) {
+            return;
+        }
+        FletManifestWord dependency = this.keyWord(entry, "dependency");
+        FletManifestWord name = child.key.toWord();
+        FletManifestValue? version = options.get("version");
+        FletManifestValue? registry = options.get("registry");
+        FletManifestValue? path = options.get("path");
+        if (path != null) {
+            FletManifestValue? other = version ?? registry;
+            if (other != null) {
+                this.report(other.span, "A path dependency takes only 'path': the folder's own manifest gives its version, and it comes from no registry.");
+                return;
+            }
+            FletManifestWord? folder = this.requireString(path, "a folder path");
+            if (folder != null) {
+                this.add([dependency, name, FletManifestWord("path", child.key.span, false), folder], path.span);
+            }
+            return;
+        }
+        if (version == null) {
+            String from = if (registry == null) "" else ", registry = ${registry.text}";
+            this.report(child.key.span, "Give '${name.text}' a version range: ${name.text} { version = \"^1.0.0\"${from} }.");
+            return;
+        }
+        FletManifestWord? range = this.requireString(version, "a version range");
+        if (range == null) {
+            return;
+        }
+        if (registry == null) {
+            this.add([dependency, name, range], version.span);
+            return;
+        }
+        if (registry.kind != FletManifestValueKind.Name) {
+            String word = if (registry.kind == FletManifestValueKind.String) registry.text else "work";
+            this.report(registry.span, "Name the registry as a word declared in registries { }: registry = ${word}.");
+            return;
+        }
+        this.add([dependency, name, range, FletManifestWord("registry", registry.span, false), registry.toWord()], child.key.span);
+    }
+
+    /// `registries { name = "address" }` and `tools { package = "range" }`: one `keyword` entry per property.
+    fun lowerPairs(entry: FletManifestEntrySyntax, keyword: String, form: String, what: String, hint: fun(String): String) {
+        if (!this.requireBlock(entry, form)) {
+            return;
+        }
+        for (child in entry.entries) {
+            if (!child.isProperty() || (keyword == "registry" && child.key.kind == FletManifestValueKind.String)) {
+                this.report(child.key.span, hint(child.key.text));
+                continue;
+            }
+            FletManifestValue value = child.value as FletManifestValue;
+            FletManifestWord? text = this.requireString(value, what);
+            if (text != null) {
+                this.add([this.keyWord(entry, keyword), FletManifestWord(child.key.text, child.key.span, false), text], value.span);
+            }
+        }
+    }
+
+    fun requireProperty(entry: FletManifestEntrySyntax, form: String): FletManifestValue? {
+        if (entry.isProperty()) {
+            return entry.value;
+        }
+        this.report(entry.key.span, "Expected ${form}.");
+        return null;
+    }
+
+    fun requireStatement(entry: FletManifestEntrySyntax, form: String): Bool {
+        if (entry.isStatement() && entry.arguments.length > 0) {
+            return true;
+        }
+        this.report(entry.key.span, "Expected ${form}.");
+        return false;
+    }
+
+    fun requireBlock(entry: FletManifestEntrySyntax, form: String): Bool {
+        if (entry.isBlock() && entry.arguments.length == 0) {
+            return true;
+        }
+        this.report(entry.key.span, "Expected ${form}.");
+        return false;
+    }
+
+    fun requireString(value: FletManifestValue, what: String): FletManifestWord? {
+        if (value.kind == FletManifestValueKind.String) {
+            return value.toWord();
+        }
+        this.report(value.span, if (value.kind == FletManifestValueKind.Number) "Write ${what} as a string: \"${value.text}\"."
+            else "Expected a string for ${what}.");
+        return null;
+    }
+
+    fun requireWord(value: FletManifestValue, what: String): FletManifestWord? {
+        if (value.kind == FletManifestValueKind.Name || value.kind == FletManifestValueKind.String) {
+            return FletManifestWord(value.text, value.span, false);
+        }
+        this.report(value.span, "Expected a name for ${what}.");
+        return null;
+    }
+
+    fun requireStringList(entry: FletManifestEntrySyntax, form: String): List<FletManifestValue> {
+        List<FletManifestValue> strings = [];
+        FletManifestValue? value = entry.value;
+        if (!entry.isProperty() || value == null || value.kind != FletManifestValueKind.List) {
+            this.report(entry.key.span, "Expected ${form}.");
+            return strings;
+        }
+        for (item in value.items) {
+            if (item.kind == FletManifestValueKind.String) {
+                strings.add(item);
+            } else if (item.kind == FletManifestValueKind.List) {
+                this.report(item.span, "Expected a string in ${entry.key.text}, not a list.");
+            } else {
+                this.report(item.span, "Expected a string in ${entry.key.text}: \"${item.text}\".");
+            }
+        }
+        return strings;
+    }
+}

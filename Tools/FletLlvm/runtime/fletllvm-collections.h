@@ -542,7 +542,9 @@ void *fletllvm_sorted_near(uint64_t cell, int32_t form, uint64_t word, bool up) 
     const FrogletSortedTree *tree = (const FrogletSortedTree *)(uintptr_t)cell;
     if (!FLETLLVM_WORD_KEYS(form))
         return fletllvm_sorted_near_any(cell, form, word, up);
-    if (tree->root == NULL)
+    double real;
+    memcpy(&real, &word, 8);
+    if (tree->root == NULL || (FLETLLVM_REAL_KEYS(form) && isnan(real)))
         return NULL;
     FrogletSortedNode *leaf = fletllvm_sorted_leaf(tree, form, word);
     int64_t index = fletllvm_sorted_below((const char *)(leaf + 1), leaf->count, FLETLLVM_REAL_KEYS(form), word, !up) - (up ? 0 : 1);

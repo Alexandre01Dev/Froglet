@@ -47,12 +47,12 @@ Natively a `Json` is a handle into the document the runtime parsed, valid until 
 returns: one kept in a global and read in a later listener fails with FLET3302. Keep what you need as Froglet values
 (Strings, Ints, records). On the web and the virtual machine it lives as long as it is referenced.
 
-**The frog written in Froglet** reads JSON in its native programs and libraries with a reader of its own
-(`Tools/FletLlvm/runtime/fletllvm-json.h`). There a `Json` lives as long as it is referenced, in a library too: it
-keeps the whole document it is in, and FLET3302 never happens. The bounds are each document's own. Two `Json` are
-equal when they are the same place of the same document. `Tools/FrogCliSelfHost/tests/NativeFunctions.sh` tests it;
-3,038 random texts, 1,254 of them broken, were also read by it and by Python's `json` on 23 December 2026, with the
-memory checked: the same answers.
+A program or a library that the Froglet-written `frog` builds natively has a fourth reader
+(`Tools/FletLlvm/runtime/fletllvm-json.h`), which answers as the virtual machine does, to its codes and messages. A
+`Json` is counted there as any value is: it lives as long as it is referenced, and its document with it, so nothing is
+summed over a call and FLET3302 does not exist. A lone surrogate fails, as on the virtual machine, when the string or the
+name it is in is read (FLET3001); a text that holds one itself, unescaped, fails to parse the same way.
+`Tools/FrogCliSelfHost/tests/Json.sh` holds it to the virtual machine's answers.
 
 ## Typed decoding: `json.decode<T>(text)`
 

@@ -3116,15 +3116,17 @@ sources with `froglet_boundary.hpp` on the include path, whose `froglet::guard` 
 code the package's Froglet wrapper turns into a Froglet `Error`; boundary functions are `noexcept`, so a missed guard
 terminates instead of unwinding through Froglet.
 
-**The frog written in Froglet** builds externs in native programs on macOS (Windows is refused, Linux has not been
-run), for these types: `Bool`, `Int32`, `Int`, `UInt32`, `UInt64`, `Float32`, `Float`, `String`, `String?` and
-`Pointer`, a `List` or a `ref List` of `Int32`, `UInt32`, `Float32` or `Float` as a parameter, and `free` on a String
-result. Any other type is `CCMEL04` when building, and so is an extern in a page, a bytecode file or a C library.
-Except `c` and `m`, a library is the file that the **project's** manifest gives for the platform
-(`native x { osx-arm64 = "native/libx.dylib" }`), for a package's externs too. The file stays inside the project's
-folder once its links are followed. The name, the source's folder, the current folder and the variables of the
-environment are never searched. A library or a symbol that is missing is `FLET3102` or `FLET3103` when building, and
-again when running if it went away since.
+**The frog written in Froglet** builds externs in native programs, with every type above. A page, a bytecode file and a C
+library refuse them (`CCMEL04`), with one reason, whatever `project.pad` says.
+
+**Which file a library is.** Where the project's manifest gives a file for the platform (`native x { osx-arm64 =
+"native/libx.dylib" }`), for its own externs or for a package's, the library is that file and no other. The file stays
+inside the project's folder once its links are followed (they are not followed on Windows). A file or a symbol that is
+missing is `FLET3102` or `FLET3103` when building, and again when running if it went away since; and a program that finds
+another file loaded in its place, as `DYLD_LIBRARY_PATH` can do, stops with `FLET3102` before it calls it. For a package's
+extern the project must give the file: without one, the build is refused (`FLET3102`). `c` and `m` are the system's. The
+project's own extern of a library its manifest only names (`native sqlite3`) is looked for by its name (§14.6.5), as is
+that of a file without a project.
 
 #### 14.6.5 Resolution and failure
 

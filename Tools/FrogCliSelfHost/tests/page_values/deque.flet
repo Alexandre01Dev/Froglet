@@ -1,0 +1,15 @@
+Deque<Int> d = Deque<Int>();
+d.pushBack(1); d.pushFront(0); d.pushBack(2);
+print(d.length, d.front, d.back, d[1], d);
+for (x in d) { print(x); }
+print(d.popFront(), d.popBack(), d.length);
+PriorityQueue<String> q = PriorityQueue<String>();
+q.push("late", 5); q.push("soon", 1.5); q.push("soon too", 1.5);
+print(q, q.pop(), q.pop(), q.length);
+SortedSet<Int> s = SortedSet<Int>();
+s.add(5); s.add(1); s.add(3); s.add(3);
+print(s, s.first, s.last, s.floor(4) ?? -1, s.ceiling(4) ?? -1, s.contains(3), s.range(2, 5));
+SortedMap<String, Int> m = SortedMap<String, Int>();
+m["b"] = 2; m["a"] = 1;
+print(m, m["a"], m.get("z") ?? 0);
+for (key, value in m) { print(key, value); }

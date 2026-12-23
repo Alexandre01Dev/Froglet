@@ -1,0 +1,280 @@
+// The packages that ship with Froglet: `frog bundled list | export`, `frog doc std.x`, `frog info std.x`, and what frog add,
+// frog remove and frog search say of them (Tools/FrogCli/Cli.Bundled.cs, FletBundledCatalog). They are read from the folder
+// Bundled of the Froglet this frog belongs to; the C# frog holds them in itself.
+import Cli.CliArgs.{CliArguments};
+import Cli.CommandNames.{wordDistance};
+import Cli.Json.{JsonValue};
+import Cli.JsonTree.{jsonText, jsonList, jsonObject, jsonTexts, putJson, jsonIndented};
+import Cli.ManifestTree.{PadDocument, PadEntry, PadValue, parsePad, padProperty, padTexts};
+import Cli.NativeToolchain.{frogFolder, findRepoRootFrom};
+import Cli.Said.{sayRefused, sayKept, sayUsage, refused, padded, cutShort, variableOrNull, frogRelease};
+import Host.Files.{readAllText, writeAllText, createFolder, listDir, FileText};
+import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getFullPath, isDirectory};
+include std.cli as cli;
+
+export class BundledPackage {
+    var name: String = "";
+    var folder: String = "";
+    var kind: String = "library";
+    var description: String = "";
+    var license: String = "";
+    var keywords: List<String> = [];
+    var modules: List<String> = [];
+    var aliases: List<String> = [];
+    var capabilities: List<String> = [];
+    var platforms: List<String> = [];
+    var tiers: List<String> = [];
+}
+
+/// The folder Bundled of this frog's Froglet; null, with the refusal kept, when there is none.
+fun bundledFolder(): String? {
+    List<String> places = [];
+    String? own = frogFolder();
+    if (own != null) { places.add(getDirectoryName(own as String) ?? (own as String)); }
+    for (start in [variableOrNull("FROG_REPO_ROOT"), own, currentDirectory()]) {
+        String? checkout = findRepoRootFrom(start);
+        if (checkout != null) { places.add(checkout as String); }
+    }
+    for (place in places) {
+        for (name in ["Bundled", "bundled"]) {
+            if (fileExists(combineAll([place, name, "std.core", "project.pad"]))) { return combine(place, name); }
+        }
+    }
+    refused("The packages that ship with Froglet are not beside this frog: it looks for a folder Bundled.", "Set FROG_REPO_ROOT to a Froglet checkout.");
+    return null;
+}
+
+/// The words of the setting `key`, a property or a statement.
+fun wordsUnder(document: PadDocument, key: String): List<String> {
+    PadEntry? property = padProperty(document.entries, key);
+    if (property != null) { return padTexts((property as PadEntry).value as PadValue); }
+    List<String> words = [];
+    for (entry in document.entries) {
+        PadEntry one = entry;
+        if (one.shape == "statement" && one.key.text == key) {
+            for (word in one.words) { words.add(word.text); }
+        }
+    }
+    return words;
+}
+
+fun inOrder(all: List<String>, given: List<String>): List<String> {
+    List<String> kept = [];
+    for (each in all) {
+        if (given.contains(each)) { kept.add(each); }
+    }
+    return kept;
+}
+
+/// Every package, by name; null with the refusal kept.
+export fun bundledPackages(): List<BundledPackage>? {
+    String? root = bundledFolder();
+    if (root == null) { return null; }
+    List<String> none = [];
+    List<String> names = listDir(root as String) ?? none;
+    names.sort();
+    List<BundledPackage> packages = [];
+    for (name in names) {
+        String folder = combine(root as String, name);
+        FileText? pad = readAllText(combine(folder, "project.pad"));
+        if (pad == null) { continue; }
+        PadDocument? read = parsePad((pad as FileText).text, "${name}/project.pad");
+        if (read == null) { return null; }
+        PadDocument document = read as PadDocument;
+        BundledPackage package = BundledPackage();
+        package.name = name;
+        package.folder = folder;
+        for (kind in wordsUnder(document, "kind")) { package.kind = kind; }
+        for (text in wordsUnder(document, "description")) { package.description = text; }
+        for (text in wordsUnder(document, "license")) { package.license = text; }
+        package.keywords = wordsUnder(document, "keywords");
+        package.modules = wordsUnder(document, "modules");
+        package.aliases = wordsUnder(document, "aliases");
+        package.capabilities = wordsUnder(document, "capabilities");
+        package.platforms = wordsUnder(document, "platforms");
+        package.tiers = inOrder(["vm", "il", "c", "web"], wordsUnder(document, "tiers"));
+        packages.add(package);
+    }
+    return packages;
+}
+
+/// Whether a name, or a `name@range`, is under an owner only the language has.
+export fun isBundledName(spec: String): Bool {
+    return spec.startsWith("std.") || spec.startsWith("froglet.");
+}
+
+/// The package of this name; null, with a refusal that names the nearest ones kept, when there is none.
+export fun bundledNamed(name: String): BundledPackage? {
+    List<BundledPackage>? all = bundledPackages();
+    if (all == null) { return null; }
+    List<String> near = [];
+    for (distance in 0..3) {
+        for (package in all as List<BundledPackage>) {
+            if (wordDistance(name, package.name) != distance) { continue; }
+            if (distance == 0) { return package; }
+            near.add(package.name);
+        }
+    }
+    refused("'${name}' is not a package that ships with Froglet ${frogRelease()}, and no other package can be named ${name.substring(0, name.indexOf("."))}.*.",
+        if (near.length > 0) "Did you mean ${near.join(" or ")}? Every one: frog bundled list" else "Every package that ships with Froglet: frog bundled list");
+    return null;
+}
+
+export fun howToUse(package: BundledPackage): String {
+    if (package.kind != "library") { return "It is part of the language in every project."; }
+    if (package.modules.length == 1 && package.modules[0] == "std") { return "Its module std is included in every file."; }
+    return "`include ${package.modules[0]}` works in every project.";
+}
+
+/// `capabilities: …   runs on: …   compiles to: …`
+export fun bundledReach(package: BundledPackage): String {
+    List<String> tiers = [];
+    for (tier in package.tiers) { tiers.add(if (tier == "vm") "VM" else if (tier == "il") "typed IL" else if (tier == "c") "native C" else tier); }
+    String compiles = if (tiers.length > 0) tiers.join(", ") else if (package.kind == "library") "not stated yet" else "compile time";
+    return "capabilities: ${if (package.capabilities.length == 0) "none" else package.capabilities.join(", ")}   runs on: ${if (package.platforms.length == 0) "every platform" else package.platforms.join(", ")}   compiles to: ${compiles}";
+}
+
+fun printCard(package: BundledPackage) {
+    print("${package.name} [bundled]  ${package.description}");
+    print("  Ships with Froglet ${frogRelease()}. ${howToUse(package)}");
+    if (package.modules.length > 0) {
+        print("  modules: ${package.modules.join(", ")}" + (if (package.aliases.length > 0) " (also ${package.aliases.join(", ")})" else ""));
+    }
+    print("  ${bundledReach(package)}");
+    print("  license: ${package.license}");
+}
+
+/// `text` without its last blanks.
+fun withoutEnd(text: String): String {
+    var end = text.length;
+    while (end > 0 && " \n\r\t".contains(text.substring(end - 1, 1))) { end -= 1; }
+    return text.substring(0, end);
+}
+
+/// `frog doc std.x`: the package's card and its README.md; null when the word is no bundled name, or is a folder.
+export fun docOfBundled(name: String): Int? {
+    if (!isBundledName(name) || isDirectory(getFullPath(name))) { return null; }
+    BundledPackage? found = bundledNamed(name);
+    if (found == null) { return sayKept(); }
+    printCard(found as BundledPackage);
+    FileText? readme = readAllText(combine((found as BundledPackage).folder, "README.md"));
+    if (readme != null) { cli.writeText("\n" + withoutEnd((readme as FileText).text) + "\n"); }
+    return 0;
+}
+
+/// `frog info <package> [--json]`, for a package that ships with Froglet; null for any other.
+export fun infoOfBundled(args: CliArguments): Int? {
+    if (args.positionals.length != 1) { return sayUsage("info", "frog info <package> [--json]"); }
+    var name = args.positionals[0];
+    if (name.contains("@")) { name = name.substring(0, name.indexOf("@")); }
+    if (!isBundledName(name)) { return null; }
+    BundledPackage? found = bundledNamed(name);
+    if (found == null) { return null; }
+    BundledPackage package = found as BundledPackage;
+    if (!args.hasFlag("json")) {
+        printCard(package);
+        return 0;
+    }
+    FileText? readme = readAllText(combine(package.folder, "README.md"));
+    JsonValue card = jsonObject();
+    JsonValue one = JsonValue();
+    one.kind = 2;
+    one.text = "1";
+    putJson(card, "version", one);
+    putJson(card, "name", jsonText(package.name));
+    putJson(card, "kind", jsonText("bundled"));
+    putJson(card, "latest", jsonText(frogRelease()));
+    putJson(card, "description", jsonText(package.description));
+    putJson(card, "license", jsonText(package.license));
+    putJson(card, "modules", jsonTexts(package.modules));
+    putJson(card, "capabilities", jsonTexts(package.capabilities));
+    putJson(card, "platforms", jsonTexts(package.platforms));
+    putJson(card, "readme", jsonText(if (readme == null) "" else (readme as FileText).text));
+    putJson(card, "dependencyList", jsonList());
+    putJson(card, "versions", jsonList());
+    putJson(card, "dependencies", jsonObject());
+    cli.writeText(jsonIndented(card) + "\n");
+    return 0;
+}
+
+/// The files under `folder`, their paths from it with /, in no order.
+fun filesBelow(folder: String, relative: String, found: List<String>) {
+    List<String> none = [];
+    for (name in listDir(if (relative == "") folder else combine(folder, relative)) ?? none) {
+        String path = if (relative == "") name else "${relative}/${name}";
+        if (isDirectory(combine(folder, path))) { filesBelow(folder, path, found); } else { found.add(path); }
+    }
+}
+
+fun catalogText(packages: List<BundledPackage>, withFiles: Bool): String {
+    JsonValue list = jsonList();
+    for (package in packages) {
+        JsonValue entry = jsonObject();
+        putJson(entry, "name", jsonText(package.name));
+        putJson(entry, "kind", jsonText(package.kind));
+        putJson(entry, "description", jsonText(package.description));
+        putJson(entry, "license", jsonText(package.license));
+        putJson(entry, "keywords", jsonTexts(package.keywords));
+        putJson(entry, "modules", jsonTexts(package.modules));
+        putJson(entry, "aliases", jsonTexts(package.aliases));
+        putJson(entry, "capabilities", jsonTexts(package.capabilities));
+        putJson(entry, "platforms", jsonTexts(package.platforms));
+        putJson(entry, "tiers", jsonTexts(package.tiers));
+        if (withFiles) {
+            List<String> files = [];
+            filesBelow(package.folder, "", files);
+            files.sort();
+            putJson(entry, "files", jsonTexts(files));
+        }
+        list.items.add(entry);
+    }
+    JsonValue document = jsonObject();
+    if (withFiles) { putJson(document, "format", jsonText("frog-bundled/1")); }
+    putJson(document, "froglet", jsonText(frogRelease()));
+    putJson(document, "packages", list);
+    return jsonIndented(document);
+}
+
+export fun runBundled(args: CliArguments): Int {
+    String verb = args.firstPositional() ?? "list";
+    if (verb != "list" && verb != "export") { return sayUsage("bundled", "frog bundled has two commands: list and export (not '${verb}')."); }
+    String? output = args.getValue("output");
+    if (verb == "export" && output == null) { return sayUsage("bundled", "frog bundled export needs --output DIR."); }
+    String folder = getFullPath(output ?? ".");
+    List<String> none = [];
+    if (verb == "export" && isDirectory(folder) && (listDir(folder) ?? none).length > 0) {
+        return sayUsage("bundled", "${folder} is not empty: frog bundled export writes into an empty or new folder.");
+    }
+    List<BundledPackage>? read = bundledPackages();
+    if (read == null) { return sayKept(); }
+    List<BundledPackage> packages = read as List<BundledPackage>;
+    if (verb == "list") {
+        if (args.hasFlag("json")) {
+            cli.writeText(catalogText(packages, false) + "\n");
+            return 0;
+        }
+        var width = 0;
+        for (package in packages) {
+            if (package.name.length > width) { width = package.name.length; }
+        }
+        print("Packages that ship with Froglet ${frogRelease()} (nothing to install):");
+        for (package in packages) { print("  ${padded(package.name, width)}  ${cutShort(package.description, 76 - width)}"); }
+        return 0;
+    }
+    createFolder(folder);
+    var written = 0;
+    for (package in packages) {
+        List<String> files = [];
+        filesBelow(package.folder, "", files);
+        for (path in files) {
+            String target = combineAll([folder, package.name, path]);
+            createFolder(getDirectoryName(target) ?? folder);
+            FileText? text = readAllText(combine(package.folder, path));
+            if (!writeAllText(target, if (text == null) "" else (text as FileText).text)) { return sayRefused("could not write ${target}."); }
+            written += 1;
+        }
+    }
+    writeAllText(combine(folder, "bundled.json"), catalogText(packages, true) + "\n");
+    print("Exported ${packages.length} packages (${written} files) of Froglet ${frogRelease()} to ${folder}.");
+    return 0;
+}

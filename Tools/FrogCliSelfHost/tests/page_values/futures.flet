@@ -1,0 +1,10 @@
+async fun one(): Int { return 1; }
+async fun slow(n: Int): Int { await sleep(5ms); return n * 2; }
+async fun bad(): Int { throw Error("OOPS", "no"); }
+async fun go() {
+    print(await one(), await slow(4));
+    try { await bad(); } catch (e: Error) { print(e.code, e.message); }
+    print("end");
+}
+go();
+print("first");

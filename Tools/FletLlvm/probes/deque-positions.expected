@@ -1,0 +1,11 @@
+4 9
+0 3 11 10 Deque[0, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+0 3 4 5 6 7 8 9 10 11
+11
+FLET2501 Deque index must be an Int within bounds.
+FLET2501 Deque index must be an Int within bounds.
+FLET2504 A collection cannot be modified while it is being iterated.
+30 11
+FLET2504
+Deque[0, 30, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+FLET2501 Deque index must be an Int within bounds.

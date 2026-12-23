@@ -1,0 +1,76 @@
+// min, max and clamp: of two numbers, of every collection of numbers, their NaN and signed zeros, and their failures.
+include std.math as math;
+fun shown(x: Any): String { return "${x} ${typeOf(x)}"; }
+fun nan(): Float { return math.sqrt(-1.0); }
+fun least(a: Float, b: Float): Float { return min(a, b); }
+fun most(a: Float, b: Float): Float { return max(a, b); }
+fun within(x: Int, low: Int, high: Int): Int { return clamp(x, low, high); }
+fun inside(x: Float, low: Float, high: Float): Float { return clamp(x, low, high); }
+fun both(what: String, x: Any) {
+    try { print(what, shown(min(x))); } catch (e: Error) { print(what, e.code, e.message); }
+    try { print(what, shown(max(x))); } catch (e: Error) { print(what, e.code, e.message); }
+}
+fun two(x: Any, y: Any) {
+    try { print(shown(min(x, y)), shown(max(x, y))); } catch (e: Error) { print(e.code, e.message); }
+}
+fun held(x: Any, low: Any, high: Any) {
+    try { print(shown(clamp(x, low, high))); } catch (e: Error) { print(e.code, e.message); }
+}
+fun whole(x: Int, low: Int, high: Int) {
+    try { print(within(x, low, high)); } catch (e: Error) { print(e.code, e.message); }
+}
+fun real(x: Float, low: Float, high: Float) {
+    try { print(inside(x, low, high)); } catch (e: Error) { print(e.code, e.message); }
+}
+print(shown(min(3, 4)), shown(max(3, 4)), shown(min(1, 2.5)), shown(max(3, 2.5)));
+print(least(-0.0, 0.0), least(0.0, -0.0), most(-0.0, 0.0), most(0.0, -0.0));
+print(least(nan(), 1.0), least(1.0, nan()), most(nan(), 1.0), most(1.0, nan()));
+List<Int> ints = [4, -2, 9];
+List<Float> floats = [0.5, -0.25, 8.0];
+Set<Int> set = Set<Int>();
+set.add(3);
+set.add(1);
+set.add(2);
+Set<Float> reals = Set<Float>();
+reals.add(2.5);
+reals.add(0.75);
+Deque<Int> deque = Deque<Int>();
+deque.pushBack(5);
+deque.pushFront(7);
+SortedSet<Int> sorted = SortedSet<Int>();
+sorted.add(8);
+print(shown(min(ints)), shown(max(ints)), shown(min(floats)), shown(max(floats)));
+print(shown(min(set)), shown(max(set)), shown(min(reals)), shown(max(reals)), shown(min(deque)), shown(max(deque)));
+floats.add(nan());
+print(min(floats), max(floats));
+List<Any> mixed = [2, 1.5, 7];
+List<Any> zeros = [0, -0.0, 0.0];
+List<Any> odd = [2, "x"];
+List<Int> none = [];
+Set<Float> empty = Set<Float>();
+both("mixed", mixed);
+both("zeros", zeros);
+both("a text inside", odd);
+both("a text", "abc");
+both("a sorted set", sorted);
+both("no item", none);
+both("an empty set", empty);
+two(1, 2.5);
+two(-0.0, 0);
+two("a", 1);
+whole(5, 0, 3);
+whole(-5, 0, 3);
+whole(2, 3, 3);
+whole(1, 5, 2);
+real(0.5, 0.0, 1.0);
+real(-2.0, 0.0, 1.0);
+real(nan(), 0.0, 1.0);
+real(-0.0, 0.0, 1.0);
+real(0.0, -1.0, -0.0);
+real(1.0, 5.5, 2.0);
+real(1.0, nan(), 2.0);
+real(1.0, 0.0, nan());
+held(1, 0.5, 3);
+held(4, 0, 3);
+held(4, 3, 0);
+held("a", 1, 2);

@@ -1,0 +1,4 @@
+{ // a comment
+  "id": "a-b2", /* another */ "analyzer": "workbench", "workbench": { "grammar": "a.fgram", },
+  "match": { "extensions": [".a", ".b-c",] },
+}

@@ -1,5 +1,5 @@
-// A small JSON reader and writer for `frog mcp` (one JSON-RPC message per line). Written here because the native
-// runtimes of this frog do not bind std.json.
+// A small JSON reader and writer for `frog mcp` (one JSON-RPC message per line). Written here because the runtimes that
+// run this frog do not all bind std.json: FletVm has none, and an older frog's native runtime neither.
 import Host.Chars.{stringFromUtf8};
 
 /// kind: 0 null, 1 bool, 2 number, 3 string, 4 array, 5 object. `text` holds a string's value, a number's text or

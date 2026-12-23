@@ -273,10 +273,11 @@ export class FletExternFunction {
     var foreignDescriptor: String? = null;
     var parameterNames: List<String> = [];
     /// Where the library is: the folder and the file name of the project's manifest, and the file it gives for each
-    /// platform, for an extern of the project or of a package it reads from a folder. Empty without a manifest.
+    /// platform, for an extern of the project or of one of its packages. Empty without a manifest.
     var libraryFolder: String = "";
     var libraryManifest: String = "";
     var libraryFiles: Map<String, String> = {};
+    var fromPackage: Bool = false;
 
     init(name: String, library: String, symbol: String, parameters: List<FletExternType>, returnType: FletExternType, sourceIndex: Int, span: TextSpan, freeSymbol: String?) {
         this.name = name;

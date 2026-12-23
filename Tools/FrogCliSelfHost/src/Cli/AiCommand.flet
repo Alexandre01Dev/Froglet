@@ -1,0 +1,216 @@
+// `frog ai list | disable | export`: the AI skills the project's packages carry, as Tools/FrogCli/Cli.AiSkills.cs and
+// Froglet.Packages/FrogAiProject.cs do. `frog ai skills` is Commands.flet's. `show` and `enable` are refused: this frog has
+// not the review of a skill's text (FrogAiRules, FrogAiSkills.CheckSkill), which must run before a person accepts it.
+import Cli.CliArgs.{CliArguments};
+import Cli.Json.{JsonValue};
+import Cli.JsonTree.{jsonIndented};
+import Cli.ProjectManifest.{findProjectRoot};
+import Cli.Said.{sayFailure, sayRefused, sayUsage, sayDone, sayWarning, displayPath};
+import Cli.Sha256.{sha256Hex};
+import Cli.ToolSkills.{LockedPackage, SkillExport, lockedPackages, exportAccepted, allFormats, readJson};
+import Host.Chars.{stringFromUtf8};
+import Host.Files.{readAllBytes, writeAllText, listDir};
+import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, isDirectory};
+import ProjectSystem.FletVersions.{splitText};
+include std.cli as cli;
+
+class CarriedSkill {
+    var name: String = "";
+    var description: String = "";
+    var generated: Bool = false;
+    var sha: String = "";
+}
+
+/// The skills in the package's folder, by path; `problem` of the package is set when one has no header.
+fun carriedSkills(package: LockedPackage): List<CarriedSkill> {
+    List<CarriedSkill> skills = [];
+    String folder = combine(package.folder, "ai-skills");
+    List<String> none = [];
+    List<String> paths = [];
+    for (name in listDir(folder) ?? none) {
+        if (name.endsWith(".md")) { paths.add(name); }
+    }
+    if (fileExists(combineAll([folder, "generated", "api.md"]))) { paths.add("generated/api.md"); }
+    paths.sort();
+    for (path in paths) {
+        List<UInt8> bytes = readAllBytes(combine(folder, path)) as List<UInt8>;
+        List<String> lines = splitText(stringFromUtf8(bytes, 0, bytes.length), "\n");
+        CarriedSkill skill = CarriedSkill();
+        skill.sha = "sha256:" + sha256Hex(bytes);
+        skill.generated = path == "generated/api.md";
+        for (line in lines[1:9]) {
+            if (line == "---") { break; }
+            if (line.startsWith("name: ")) { skill.name = line.substring(6); }
+            if (line.startsWith("description: ")) { skill.description = line.substring(13); }
+        }
+        if (lines[0] != "---" || skill.name == "" || skill.description == "") {
+            package.problem = "The AI skills are refused: ai-skills/${path} has no header with a name and a description";
+            List<CarriedSkill> refusedAll = [];
+            return refusedAll;
+        }
+        skills.add(skill);
+    }
+    return skills;
+}
+
+fun listSkills(packages: List<LockedPackage>): Int {
+    List<String> lines = [];
+    var shown = 0;
+    var off = 0;
+    for (package in packages) {
+        List<CarriedSkill> skills = [];
+        if (package.problem == "") {
+            if (isDirectory(combine(package.folder, "ai-skills"))) { skills = carriedSkills(package); }
+            else if (package.names.length > 0) { package.problem = if (isDirectory(package.folder)) "this version has no AI skills any more" else "not installed: run frog install"; }
+            else { continue; }
+        }
+        shown += 1;
+        lines.add("${package.name} ${package.version}" + (if (package.tool) " (project tool: tool:${package.name})" else ""));
+        if (package.problem != "") { lines.add("  refused: ${splitText(package.problem, "\n")[0]}"); }
+        for (skill in skills) {
+            String accepted = package.accepted.get(skill.name, "");
+            String state = if (accepted == "") "off" else if (accepted == skill.sha) "enabled" else "changed: needs review";
+            if (state != "enabled") { off += 1; }
+            lines.add("  ${skill.name} (${if (skill.generated) "generated" else "hand-written"}) ${state}");
+            lines.add("    ${skill.description}");
+        }
+    }
+    lines.add(if (shown == 0) "No installed package has AI skills." else "Read one with frog ai show <package>/<skill>; skills stay off until frog ai enable.");
+    sayDone("AI skills", lines);
+    if (off > 0) { cli.eprint("note: this frog lists skills without reviewing their text; the C# frog's frog ai show and frog ai enable review it."); }
+    return 0;
+}
+
+fun exportLines(done: SkillExport): List<String> {
+    List<String> lines = [];
+    for (path in inOrdinal(done.written)) { lines.add("written ${path}"); }
+    for (path in done.removed) { lines.add("removed ${path}"); }
+    for (path in done.failed) { lines.add("error: could not write ${path}"); }
+    if (done.unchanged.length > 0) { lines.add("${done.unchanged.length} unchanged"); }
+    lines.add("formats: ${done.formats.join(", ")}");
+    return lines;
+}
+
+/// The files by path, AGENTS.md last as it is written last.
+fun inOrdinal(paths: List<String>): List<String> {
+    List<String> files = [];
+    for (path in paths) {
+        if (path != "AGENTS.md") { files.add(path); }
+    }
+    files.sort();
+    if (paths.contains("AGENTS.md")) { files.add("AGENTS.md"); }
+    return files;
+}
+
+fun exportSkillsTo(args: CliArguments, root: String, packages: List<LockedPackage>): Int {
+    String? to = args.getValue("to");
+    List<String>? asked = null;
+    if (to != null) {
+        List<String> formats = [];
+        for (part in splitText(to as String, ",")) {
+            String format = part.trim();
+            if (format == "" || formats.contains(format)) { continue; }
+            if (!allFormats().contains(format)) { return sayRefused("Unknown export format '${format}'.", "Use one or more of: ${allFormats().join(", ")}."); }
+            formats.add(format);
+        }
+        asked = formats;
+    }
+    Bool check = args.hasFlag("check");
+    SkillExport done = exportAccepted(root, packages, asked, check, true);
+    for (warning in done.warnings) { sayWarning(warning); }
+    Bool current = done.written.length == 0 && done.removed.length == 0 && done.failed.length == 0;
+    if (!check) {
+        sayDone(if (current) "AI skill exports already up to date" else "AI skills exported", exportLines(done));
+        return if (done.failed.length > 0) 1 else 0;
+    }
+    if (!current) { return sayFailure("The AI skill exports are out of date", exportLines(done).join("\n"), "Run frog ai export."); }
+    sayDone("AI skill exports up to date", ["formats: ${done.formats.join(", ")}"]);
+    return 0;
+}
+
+/// The entry of a package in frog.lock: a dependency, or a tool in the lock of its own.
+fun lockEntry(lock: JsonValue, name: String, tool: Bool): JsonValue? {
+    var holder: JsonValue? = lock;
+    if (tool) {
+        JsonValue? tools = lock.get("tools");
+        holder = if (tools == null) null else (tools as JsonValue).get(name);
+    }
+    if (holder == null) { return null; }
+    JsonValue? packages = (holder as JsonValue).get("packages");
+    return if (packages == null) null else (packages as JsonValue).get(name);
+}
+
+fun withoutKey(object: JsonValue, key: String) {
+    List<String> keys = [];
+    List<JsonValue> items = [];
+    for (i in 0..object.keys.length) {
+        if (object.keys[i] == key) { continue; }
+        keys.add(object.keys[i]);
+        items.add(object.items[i]);
+    }
+    object.keys = keys;
+    object.items = items;
+}
+
+fun disableSkills(args: CliArguments, root: String, lock: JsonValue): Int {
+    if (args.positionals.length != 2) {
+        return sayUsage("ai", "name one package, or one skill as <package>/<skill> (tool:<name>/<skill> for a project tool): frog ai show alice.json/recipes");
+    }
+    var target = args.positionals[1];
+    Bool asTool = target.startsWith("tool:");
+    if (asTool) { target = target.substring(5); }
+    Int slash = target.indexOf("/");
+    String package = if (slash < 0) target else target.substring(0, slash);
+    String skill = if (slash < 0) "" else target.substring(slash + 1);
+    Bool tool = asTool || (lockEntry(lock, package, false) == null && lockEntry(lock, package, true) != null);
+    String shown = (if (tool) "tool:" else "") + package;
+    JsonValue? entry = lockEntry(lock, package, tool);
+    if (entry == null) { return sayRefused("${shown} is not in frog.lock."); }
+    JsonValue? held = (entry as JsonValue).get("aiSkills");
+    List<String> removed = [];
+    if (held != null) {
+        for (name in (held as JsonValue).keys) {
+            if (skill == "" || name == skill) { removed.add(name); }
+        }
+    }
+    if (removed.length == 0) {
+        sayDone("Nothing to disable", [if (skill == "") "${shown} has no enabled skill." else "${shown}/${skill} is not enabled."]);
+        return 0;
+    }
+    removed.sort();
+    JsonValue accepted = held as JsonValue;
+    for (name in removed) { withoutKey(accepted, name); }
+    if (accepted.keys.length == 0) { withoutKey(entry as JsonValue, "aiSkills"); }
+    if (!writeAllText(combine(root, "frog.lock"), jsonIndented(lock, false) + "\n")) { return sayRefused("could not write frog.lock."); }
+    SkillExport done = exportAccepted(root, lockedPackages(root, lock), null, false, true);
+    List<String> lines = [];
+    for (name in removed) { lines.add("- ${shown}/${name}"); }
+    for (line in exportLines(done)) { lines.add(line); }
+    sayDone(if (removed.length == 1) "Skill disabled" else "Skills disabled", lines);
+    for (warning in done.warnings) { sayWarning(warning); }
+    return 0;
+}
+
+/// Null for `frog ai skills`.
+export fun runAi(args: CliArguments): Int? {
+    String? given = args.firstPositional();
+    if (given == null) { return sayUsage("ai", "frog ai needs an action: skills, list, show, enable, disable or export"); }
+    String action = given as String;
+    if (action == "skills") { return null; }
+    if (!["list", "show", "enable", "disable", "export"].contains(action)) {
+        return sayUsage("ai", "unknown action 'frog ai ${action}': skills, list, show, enable, disable or export.");
+    }
+    String? found = findProjectRoot(currentDirectory());
+    if (found == null) {
+        return sayRefused("No Froglet project here: no project.pad in '${displayPath(currentDirectory())}' or above.", "Create one with: frog init");
+    }
+    String root = found as String;
+    JsonValue? lock = readJson(combine(root, "frog.lock"));
+    if (lock == null) { return sayRefused("There is no frog.lock here.", "Run frog install first."); }
+    if (action == "disable") { return disableSkills(args, root, lock as JsonValue); }
+    if (action == "show" || action == "enable") {
+        return sayRefused("this frog does not review the text of AI skills yet, so it neither shows nor enables one.", "Use the C# frog for frog ai ${action}; frog ai list, disable and export work here.");
+    }
+    List<LockedPackage> packages = lockedPackages(root, lock as JsonValue, true);
+    return if (action == "list") listSkills(packages) else exportSkillsTo(args, root, packages);
+}

@@ -41,11 +41,12 @@ export class DewFiles extends DewLoader {
         if (fileExists(beside)) {
             return beside;
         }
-        FletInstalledPackage? target = this.installed?.ownerOf(segments);
-        if (target == null) {
+        FletInstalledPackageSet? installed = this.installed;
+        FletInstalledPackage? target = installed?.ownerOf(segments);
+        if (installed == null || target == null) {
             return null;
         }
-        String theirs = getFullPath(target.pathOf(segments) + extension);
+        String theirs = FletInstalledPackageSet.moduleBasePath(target.sourceDirectory(), target.name, segments, installed.importedSegments(segments)) + extension;
         return if (fileExists(theirs)) theirs else null;
     }
 

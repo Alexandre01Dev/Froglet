@@ -25,6 +25,7 @@ import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Moss.MossModule.{mossLoadModule, MossModuleResult, MossModuleProblem};
 import Diagnostics.FixTable.{FormTable, FormRule, TableMatch, TableRepair, coreTable, bundledTables, libraryTable, finishLibraryTable, matchTables, isParseCode, coreCategories, tokenize, solid, Tok, splitOn};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.ProjectManifest.{findProjectRoot};
 
 /// The most kinds of repair a file may need, applied and to check together: beyond, it is not Froglet written with a
@@ -1691,7 +1692,7 @@ export fun fixSettings(args: CliArguments, root: String?): FixSettings {
         return settings;
     }
     String projectRoot = root as String;
-    FileText? manifest = readAllText(combine(projectRoot, "project.pad"));
+    FileText? manifest = readAllText(FletProjectManifest.pathIn(projectRoot));
     if (manifest == null) {
         return settings;
     }

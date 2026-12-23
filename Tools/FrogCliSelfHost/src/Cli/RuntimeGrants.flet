@@ -1,0 +1,228 @@
+// What a native program may reach of the files and the environment when it runs: the `capability net|fs|fs-read|env`
+// lines of its project.pad (Docs/PACKAGES.md, "What a running program may reach"), its packages' code included. Port of
+// Froglet/Hosting/FletRuntimeGrants.cs (FromManifest and FletNetGrant.TryParse) and of the C# frog's GrantsOf
+// (Tools/FrogCli/Cli.Run.cs). The lines are read and checked here; the native runtime makes the folders full, follows
+// their links when the program starts, and refuses what they do not cover (fletllvm_program_grants in
+// Tools/FletLlvm/runtime/fletllvm-full-rt.c, froglet_grants_file_refusal and froglet_grants_env_refusal in
+// Froglet/Native/froglet-rt.c).
+//
+// Two programs are not held to such lines: one of no project, a script that whoever starts it wrote, and that this frog
+// has always run so (the C# frog grants it nothing); and one whose project.pad asks for `capability froglet-native`,
+// LilyFrame's word for trusted native code, which runs with the rights of whoever starts it and takes relative paths from
+// its working folder: frog itself, or a command-line tool.
+//
+// Not ported: Unrestricted, None and Create, which a host's embedder uses, and CheckNet: no native program listens yet, so
+// the endpoints of a `capability net` line are only checked.
+import Diagnostics.Diagnostic.{Diagnostic};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletCapabilityRequest};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletVersions.{madeOf, asciiDigits, asciiLetters};
+import Host.FileSystem.{getFullPath, getDirectoryName, getFileName, lastIndexOf, separator};
+import Host.Numbers.{tryParseInt};
+
+/// What the program whose entry is the file at `entryPath` may reach, for Module.grants (FletLlvm's emitter); null for
+/// everything. Throws when a line cannot be granted: nothing is built then.
+export fun programGrants(entryPath: String): String? {
+    FletProjectManifestResult found = FletProjectManifestLoader.discover(entryPath);
+    FletProjectManifest? manifest = found.manifest;
+    if (manifest == null) {
+        // The compiler has refused a manifest that is not right; one that changed since then grants nothing.
+        if (found.diagnostics.length > 0) {
+            Diagnostic first = found.diagnostics[0];
+            throw Error(first.code, first.message);
+        }
+        return null;
+    }
+    for (request in manifest.capabilityRequests) {
+        if (request.name == "froglet-native") {
+            return null;
+        }
+    }
+    FletRuntimeGrants grants = FletRuntimeGrants.fromManifest(manifest);
+    if (grants.errors.length > 0) {
+        throw Error("FLET4206", "The capability statements of ${grants.manifestName} cannot be granted:\n  ${grants.errors.join("\n  ")}\n" +
+            "Fix them: 'capability net \"host:port\"', 'capability fs \"<folder>\"', 'capability fs-read \"<folder>\"', 'capability env NAME'.");
+    }
+    return grants.text();
+}
+
+class FletRuntimeGrants {
+    /// The folder relative paths of the program are taken from: the manifest's.
+    var baseDirectory: String = "";
+    var manifestName: String = "";
+    /// The folders granted to read and write, and to read only, as the lines write them.
+    var writeFolders: List<String> = [];
+    var readFolders: List<String> = [];
+    /// The variables granted (a last `*` is a prefix), empty for every one; null when none is.
+    var env: List<String>? = null;
+    /// What cannot be granted, one text per word, with its line.
+    var errors: List<String> = [];
+
+    /// The grants of a manifest's `capability` lines; a capability without one is refused.
+    static fun fromManifest(manifest: FletProjectManifest): FletRuntimeGrants {
+        FletRuntimeGrants grants = FletRuntimeGrants();
+        String path = getFullPath(manifest.filePath);
+        grants.baseDirectory = getDirectoryName(path) ?? separator();
+        grants.manifestName = getFileName(path);
+        for (request in manifest.capabilityRequests) {
+            FletCapabilityRequest one = request;
+            String place = "line ${one.line} of ${grants.manifestName}";
+            if (one.name == "net") {
+                for (word in one.words) {
+                    grants.note(place, FletRuntimeGrants.endpointError(word));
+                }
+            } else if (one.name == "fs" || one.name == "fs-read") {
+                // Without words, the manifest's folder.
+                List<String> named = if (one.words.length == 0) ["."] else one.words;
+                List<String> folders = if (one.name == "fs") grants.writeFolders else grants.readFolders;
+                for (word in named) {
+                    folders.add(word);
+                    grants.note(place, FletRuntimeGrants.folderError(word));
+                }
+            } else if (one.name == "env") {
+                List<String> variables = [];
+                for (word in one.words) {
+                    variables.add(word);
+                    if (!FletRuntimeGrants.isVariablePattern(word)) {
+                        grants.note(place, "'${word}' is not an environment variable name (letters, digits, '_', and a trailing '*' for a prefix).");
+                    }
+                }
+                grants.env = variables;
+            }
+        }
+        return grants;
+    }
+
+    fun note(place: String, error: String?) {
+        if (error != null) {
+            this.errors.add("${place}: ${error}");
+        }
+    }
+
+    /// The grants as fletllvm_program_grants reads them: fields that end with a zero, each a letter and a text.
+    fun text(): String {
+        List<UInt8> zero = [0];
+        String end = fromUtf8(zero);
+        List<String> fields = ["B" + this.baseDirectory, "M" + this.manifestName];
+        for (folder in this.writeFolders) {
+            fields.add("W" + folder);
+        }
+        for (folder in this.readFolders) {
+            fields.add("R" + folder);
+        }
+        List<String>? variables = this.env;
+        if (variables != null) {
+            fields.add("E");
+            for (variable in variables) {
+                fields.add("V" + variable);
+            }
+        }
+        return fields.join(end) + end;
+    }
+
+    static fun folderError(word: String): String? {
+        List<UInt8> zero = [0];
+        String nul = fromUtf8(zero);
+        if (word.contains(nul)) {
+            return "'${word.replace(nul, "\\0")}' is not a folder: it holds a NUL character.";
+        }
+        return if (FletRuntimeGrants.isDeviceOrShare(word)) "'${word}' is a device or a network share, which is never granted." else null;
+    }
+
+    /// A path that names a device or a share: `\\server`, `//server` and a reserved name (`NUL`, `COM1`…) on Windows; one
+    /// in `/dev`, `/proc` or `/sys` elsewhere.
+    static fun isDeviceOrShare(path: String): Bool {
+        String slashed = path.replace("\\", "/");
+        if (separator() == "\\") {
+            if (slashed.startsWith("//")) {
+                return true;
+            }
+            var rest = slashed + "/";
+            while (rest.length > 0) {
+                Int slash = rest.indexOf("/");
+                if (FletRuntimeGrants.isReservedWindowsName(rest.substring(0, slash))) {
+                    return true;
+                }
+                rest = rest.substring(slash + 1);
+            }
+            return false;
+        }
+        if (!path.startsWith("/")) {
+            return false;
+        }
+        String full = getFullPath(path) + "/";
+        return full.startsWith("/dev/") || full.startsWith("/proc/") || full.startsWith("/sys/");
+    }
+
+    static fun isReservedWindowsName(part: String): Bool {
+        Int dot = part.indexOf(".");
+        String name = (if (dot >= 0) part.substring(0, dot) else part).trim().toUpper();
+        return ["CON", "PRN", "AUX", "NUL", "CONIN\$", "CONOUT\$"].contains(name) ||
+            (name.length == 4 && (name.startsWith("COM") || name.startsWith("LPT")) && "123456789".contains(name.substring(3, 1)));
+    }
+
+    static fun isVariablePattern(word: String): Bool {
+        String name = if (word.endsWith("*")) word.substring(0, word.length - 1) else word;
+        return name.length > 0 && madeOf(name, asciiLetters() + asciiDigits() + "_");
+    }
+
+    /// Why `word` is not an endpoint of a `capability net` line, or null: `host:port`, `host`, `*:port`, `*.domain[:port]`,
+    /// `[::1]:port` or an origin (`https://api.example.com`).
+    static fun endpointError(word: String): String? {
+        var text = word.trim();
+        Int scheme = text.indexOf("://");
+        if (scheme >= 0) {
+            if (!["http", "https", "ws", "wss"].contains(text.substring(0, scheme).toLower())) {
+                return "'${word}': only http, https, ws and wss origins are endpoints.";
+            }
+            text = text.substring(scheme + 3);
+            Int slash = text.indexOf("/");
+            if (slash >= 0) {
+                text = text.substring(0, slash);
+            }
+        }
+        var host = text;
+        String? port = null;
+        if (text.startsWith("[")) {
+            Int close = text.indexOf("]");
+            if (close < 0) {
+                return "'${word}': an IPv6 address ends with ']'.";
+            }
+            host = text.substring(1, close - 1);
+            String rest = text.substring(close + 1);
+            if (rest.length > 0) {
+                if (!rest.startsWith(":")) {
+                    return "'${word}' is not host:port.";
+                }
+                port = rest.substring(1);
+            }
+        } else {
+            Int colon = lastIndexOf(text, ":");
+            if (colon >= 0) {
+                if (text.indexOf(":") != colon) {
+                    return "'${word}': write an IPv6 address in brackets, as [::1]:8080.";
+                }
+                host = text.substring(0, colon);
+                port = text.substring(colon + 1);
+            }
+        }
+        if (!FletRuntimeGrants.isHostPattern(host)) {
+            return "'${word}' is not an endpoint: write host:port, host, *:port or *.domain.";
+        }
+        if (port != null && port != "*") {
+            Int? number = if (madeOf(port, asciiDigits()) && port.length <= 9) tryParseInt(port) else null;
+            if (number == null || number < 1 || number > 65535) {
+                return "'${word}': the port must be a number from 1 to 65535, or *.";
+            }
+        }
+        return null;
+    }
+
+    static fun isHostPattern(host: String): Bool {
+        if (host == "*") {
+            return true;
+        }
+        String rest = if (host.startsWith("*.")) host.substring(2) else host;
+        return rest.length > 0 && madeOf(rest, asciiLetters() + asciiDigits() + ".-:_");
+    }
+}

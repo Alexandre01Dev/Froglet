@@ -1,0 +1,30 @@
+// == of a value that holds objects: a record's and an enum's fields compare as the values themselves do, through a
+// class's own equals when it has one, by identity when it has none.
+class Style {
+    readonly var bold: Bool = false;
+    init(bold: Bool = false) { this.bold = bold; }
+    fun equals(other: Style): Bool { return this.bold == other.bold; }
+    fun hashCode(): Int { return if (this.bold) 1 else 0; }
+}
+
+class Plain {
+    var bold: Bool = false;
+}
+
+record Cell { text: String, style: Style }
+record Row { cell: Cell, plain: Plain? }
+record Point { x: Int, y: Int }
+enum Shown { None, One(Cell) }
+
+fun cell(bold: Bool): Cell {
+    return Cell(text: "a", style: Style(bold));
+}
+
+print(cell(true) == cell(true), cell(true) == cell(false));
+print(Row(cell: cell(true), plain: null) == Row(cell: cell(true), plain: null));
+Plain plain = Plain();
+print(Row(cell: cell(true), plain: plain) == Row(cell: cell(true), plain: plain));
+print(Row(cell: cell(true), plain: plain) == Row(cell: cell(true), plain: Plain()));
+print(Shown.One(cell(true)) == Shown.One(cell(true)), Shown.One(cell(true)) == Shown.One(cell(false)), Shown.None == Shown.None);
+print(Point(x: 1, y: 2) == Point(x: 1, y: 2), Point(x: 1, y: 2) == Point(x: 1, y: 3));
+print([cell(true)].contains(cell(true)));

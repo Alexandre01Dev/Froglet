@@ -64,9 +64,10 @@ Capabilities. An installed package that reaches a host module needing a capabili
 `frog.lock` does not grant, is refused with FLET1736 (`Tools/FletSelfHost/Compilation/SourceModuleGraph.flet`,
 `checkCapabilities`, `allowedCapabilities`) [code]. The project's own code is held to its `project.pad` too: a host
 module whose capability no `capability` line grants is refused with FLET4202, one its `capabilities` line does not
-declare with FLET1736 (`checkOwnCapabilities`) [test: refused: a host module whose capability...]. An extern needs the
-host's permission (FLET1850) and its library listed in `project.pad` as `native` (FLET1851) (FROGLET_SPEC.md) [not
-checked].
+declare with FLET1736 (`checkCapabilities`) [test: refused: a host module whose capability...]. An extern needs the
+host's permission (FLET1850), its library listed in `project.pad` as `native` (FLET1851), `ffi` in its `capabilities`
+line when there is one (FLET1736) and no `forbid ffi` (FLET1739) (FROGLET_SPEC.md)
+[test: `Tools/FrogCliSelfHost/tests/Extern.sh`].
 
 ## What still fails when it runs
 
@@ -92,6 +93,7 @@ HANDOVER-p3-backend-gaps.md].
 | Gap | Where | |
 |---|---|---|
 | A function with a return type that ends without `return` gives `null` natively and goes on (an `Int` holding null); the VMs stop with FLET2006 | native, web; VMs fail | [test: end-without-return], VMs [handover: late-failures] |
+| An argument, or a value for a class's field, that comes from an `Any` and is not of the declared type is taken as it is natively; the VMs stop with FLET2005 or FLET2403. An `extern` checks its arguments natively too | native; VMs fail | extern: `Tools/FrogCliSelfHost/tests/Extern.sh`; the rest [not checked by a test] |
 | A Future nobody awaits compiles (warning FLET1961); its failure, if any, is lost | all | [test: future-not-awaited] |
 | `s[i]` on a String: a one-letter String natively and on the web, FLET2503 on the VMs (`frog check --bytecode` refuses it) | per backend | [handover: late-failures, gaps-after-p3] |
 | An untyped lambda where a typed function is expected: runs natively and on the web, FLET2006/FLET2005 on the VMs (`frog check --bytecode` refuses it) | per backend | [handover: late-failures, gaps-after-p3] |
@@ -99,7 +101,7 @@ HANDOVER-p3-backend-gaps.md].
 | Workers (`std.parallel`, `std.pool`) are refused by FletVm (FLETVM02) | FletVm | [handover: p3-backend-gaps] |
 | FletJvm compiles a subset: Maps, closures, enums, generics, casts, futures are refused when compiling (FLETJVM1001) | JVM | [handover: p3-backend-gaps] |
 | The frozen C backend: a global stored after the first top-level call reads as `Any` (FLETC1510); an optional record in a module global read back as null | C# C backend | [handover: fletx-moss] |
-| `frog run` of a program with an `extern` is refused by the frog written in Froglet (CCMEL04: an extern cannot travel in a bytecode file); `frog check` and `frog audit` work | native | seen on `Examples/Froglet/audit` [not checked by a test] |
+| A program with an `extern` is refused as a bytecode file, a web page or a C library (`--bytecode`, `--target web`, `--lib`: CCMEL04) by the frog written in Froglet; `frog run`, `frog test` and `frog build` of a native program call it | bytecode, web, C library | `Tools/FrogCliSelfHost/tests/Extern.sh` |
 
 ## What is trusted, not checked
 

@@ -1,0 +1,42 @@
+// A block after a call gives its `children`: the values of its statements, in order; those of `if` and `for` too, a list's
+// elements one by one, and nothing for null.
+class View {
+    var name: String;
+    init(name: String) { this.name = name; }
+}
+fun text(name: String): View { return View(name); }
+fun shown(children: List): String {
+    List<String> names = [];
+    for (one in children) { names.add(if (one is View) one.name else "?${one}"); }
+    return "${children.length} [${names.join(" ")}]";
+}
+fun row(gap: Int = 1, children: List = []): String { return "gap ${gap}, ${shown(children)}"; }
+print(row() { text("a"); text("b"); text("c"); });
+print(row(gap: 3) { text("a"); });
+print(row());
+print(row(children: [text("x"), text("y")]));
+var names = ["one", "two"];
+print(row() {
+    text("first");
+    for (name in names) { text(name); }
+    if (names.length > 5) { text("never"); } else { text("last"); }
+});
+fun twice(name: String): List<View> { return [text(name), text(name)]; }
+fun none(): View? { return null; }
+print(row() { twice("t"); none(); text("end"); });
+print(row() { row() { text("inside"); }; text("outside"); });
+print(row() { [[text("deep"), null], [], [[text("deeper")]]]; 3; "word"; });
+struct Point {
+    var x: Int;
+    init(x: Int) { this.x = x; }
+}
+fun moved(children: List): Int {
+    Point first = children[0] as Point;
+    first.x += 1;
+    return first.x;
+}
+Point point = Point(1);
+print(moved() { point; }, point.x);
+List<Any> loop = [text("in")];
+loop.add(loop);
+try { print(row() { loop; }); } catch (error: Error) { print(error.code, error.message); }

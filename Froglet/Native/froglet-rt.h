@@ -823,7 +823,14 @@ struct FrogletClassDef {
     uint16_t value_offset;
     /* The class's number among its module's types, those that extend it right after it; 0: none (fletllvm_mod_types). */
     uint16_t order;
+    /* A struct whose cell holds every field as a FrogletValue (the Froglet-written back end's), at `reference_offsets`:
+     * displayed by them, as one with a `value_layout`. */
+    bool boxed_fields;
 };
+
+/* The `order` of a class whose instances are the virtual machine's native objects (a Json): they never cross to another
+ * worker. */
+#define FROGLET_CLASS_OF_HOST 0xFFFFu
 
 /*
  * native-objects: an instance of a class extending Error, thrown. The native Error is a code, a message and a
@@ -4897,6 +4904,9 @@ FROGLET_RT_API double froglet_futures_run(void);
 FROGLET_RT_API bool froglet_futures_take_failure(FrogletStatus *status);
 /* A program's entry point as it returns: everything queued, and every timer waited for, then the first failure. */
 FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status);
+/* The same for a program that goes on: its top-level code has ended and its entry function comes next. The workers that
+ * still run are left to it. */
+FROGLET_RT_API void froglet_futures_drain(FrogletStatus *status);
 /* Drops whatever is still queued or waiting (a run that failed, a library being destroyed). */
 FROGLET_RT_API void froglet_futures_release(void);
 
@@ -4976,6 +4986,13 @@ FROGLET_RT_API void froglet_cli_set_args(int argc, char **argv);
 FROGLET_RT_API void froglet_cli_set_frog_path(const char *path);
 FROGLET_RT_API void froglet_cli_sync_pwd(void);
 FROGLET_RT_API void froglet_grants_init(const FrogletRuntimeGrants *grants);
+/* The folder a grant names, as the checks compare it: from `base` when it is relative, its links followed. On the heap;
+ * NULL for a device, a share, or a path that cannot be resolved, which are never granted. */
+FROGLET_RT_API char *froglet_grants_folder(const char *folder, const char *base);
+/* Why the program may not read (or `write`) a path, or read a variable, in the virtual machine's words, on the heap; NULL
+ * when it may. */
+FROGLET_RT_API char *froglet_grants_file_refusal(const char *path, bool write);
+FROGLET_RT_API char *froglet_grants_env_refusal(const char *name);
 
 FROGLET_RT_API FrogletValue froglet_std_cli_args(const FrogletListDef *string_list_def, FrogletStatus *status);
 FROGLET_RT_API void froglet_std_cli_eprint(FrogletValue value, FrogletStatus *status);
