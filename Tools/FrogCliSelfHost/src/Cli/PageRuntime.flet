@@ -272,7 +272,8 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("if(k instanceof \$R||k instanceof \$N)return\"\\0r\"+(k.d.k&&typeof k.d.k==\"string\"?k.d.k:k.d.n)+\"\\0\"+(k instanceof \$N?k.k:\"\")+\"\\0\"+p(k.v);");
     out.add("if(k instanceof \$O)return k.c.m.equals||k.c.m.hashCode?\$ho(k):k.c.s?\"\\0o\"+k.c.n+\"\\0\"+p(k.f):k;");
     out.add("return k instanceof \$Q&&k.q[1]==\"e\"?\"\\0\"+k.q+\"\\0\"+(k.q==\"PersistentList\"?p(k.l):[...k.k.values()].map(p).sort().join(\"\\0\\0\")):k};");
-    out.add("const OK=new Map;const \$ho=k=>{const h=k.c.n+\"\\0\"+(k.c.m.hashCode?\$S(k.c.m.hashCode(k)):\"\"),l=(OK.get(h)||[]).filter(w=>w.deref()),f=l.find(w=>\$xe(w.deref(),k));if(!f)l.push(new WeakRef(k));OK.set(h,l);return f?f.deref():k};");
+    out.add("const ASKED=new Set;const \$hc=(o,n,...a)=>{const k=n+\$oid(o);if(ASKED.has(k))\$E(\"FLET2601\",`Value method '\${o.c.n}.\${n}' called itself recursively.`);ASKED.add(k);try{return o.c.m[n](o,...a)}finally{ASKED.delete(k)}};");
+    out.add("const OK=new Map;const \$ho=k=>{const h=k.c.n+\"\\0\"+(k.c.m.hashCode?\$S(\$hc(k,\"hashCode\")):\"\"),l=(OK.get(h)||[]).filter(w=>w.deref()),f=l.find(w=>\$xe(w.deref(),k));if(!f)l.push(new WeakRef(k));OK.set(h,l);return f?f.deref():k};");
     out.add("const OID=new WeakMap;let oid=0;const \$oid=o=>{if(!OID.has(o))OID.set(o,++oid);return OID.get(o)};");
     out.add("const \$qv=c=>{c.v++;c.s=null};");
     out.add("const KEYS=new Map,GONE=new FinalizationRegistry(h=>{const r=KEYS.get(h);if(r&&!r.deref())KEYS.delete(h)});");
@@ -310,7 +311,7 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("case\"pop\":case\"peek\":{if(!o.l.length)\$qe(o,n+\"()\");let i=0;for(let j=1;j<o.l.length;j++)if(o.l[j][1]<o.l[i][1]||o.l[j][1]==o.l[i][1]&&o.l[j][2]<o.l[i][2])i=j;");
     out.add("const r=o.l[i][0];if(n==\"pop\"){o.l.splice(i,1);\$qv(o)}return r}}break;");
     out.add("case\"SortedSet\":case\"SortedMap\":{const m=q==\"SortedMap\";switch(n){case\"first\":return o.l.length?o.l[0]:\$qe(o,\"first\");case\"last\":return o.l.length?o.l[o.l.length-1]:\$qe(o,\"last\");");
-    out.add("case\"add\":case\"set\":{if(!\$qa(o,a[0]))\$E(\"FLET2508\",`A \${q} orders numbers or Strings, one kind per collection, and cannot order '\${\$tn(a[0])}' here.`);const i=\$qp(o,a[0]),h=i<o.l.length&&\$cmp(o.l[i],a[0])==0;");
+    out.add("case\"add\":case\"set\":{if(!\$qa(o,a[0]))\$E(\"FLET2508\",`A \${q} orders numbers or Strings, one kind per collection, and cannot \${a[0] instanceof \$F&&Number.isNaN(a[0].f)?\"hold 'Float' NaN\":`order '\${\$tn(a[0])}'`} here.`);const i=\$qp(o,a[0]),h=i<o.l.length&&\$cmp(o.l[i],a[0])==0;");
     out.add("if(!h){o.l.splice(i,0,a[0]);if(m)o.x.splice(i,0,a[1]);\$qv(o)}else if(m){o.x[i]=a[1];\$qv(o)}return m?a[1]:!h}");
     out.add("case\"remove\":{const i=\$qf(o,a[0]);if(i<0)return false;o.l.splice(i,1);if(m)o.x.splice(i,1);\$qv(o);return true}");
     out.add("case\"contains\":case\"containsKey\":return \$qf(o,a[0])>=0;case\"get\":{const i=\$qf(o,a[0]);return i<0?a.length>1?a[1]:null:o.x[i]}");
@@ -330,7 +331,7 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("const \$qw=(c,i,v)=>{if(c.q==\"Deque\"){const j=\$ix(c.l.length,i);if(j<0)\$E(\"FLET2501\",\"List index must be an Int within bounds.\");c.l[j]=v;\$qv(c)}else if(c.q==\"SortedMap\")\$qm(c,\"set\",[i,v]);else if(c.q==\"SlotMap\"){if(!\$qk(c,\"set\",[i,v]))\$ql(i)}else \$E(\"FLET2503\",`Type '\${c.q}' does not support indexed assignment.`);return v};");
     out.add("const \$qz=k=>{QF=QF||{m:\$qm,g:\$qg,w:\$qw,s:\$qs,n:\$qn,d:\$qd};return new \$Q(QK[k])};");
     out.add("let SHOWN=null;");
-    out.add("const \$Sh=v=>{if(typeof v==\"string\"&&v.length<16371)return v;if(SHOWN)return \$ds(v,0);SHOWN={n:16370,e:4096,a:new Set,l:false};try{return \$ds(v,0)}finally{SHOWN=null}};");
+    out.add("const \$Sh=v=>{if(SHOWN)return \$ds(v,0);if(typeof v==\"string\"&&v.length<16371)return v;SHOWN={n:16370,e:4096,a:new Set,l:false};try{return \$ds(v,0)}finally{SHOWN=null}};");
     out.add("const \$da=t=>{const c=SHOWN;if(c.l||!t)return\"\";if(t.length<=c.n){c.n-=t.length;return t}let p=t.slice(0,c.n);if(/[\\ud800-\\udbff]\$/.test(p))p=p.slice(0,-1);c.l=true;c.n=0;return p+\"<output-limit>\"};");
     out.add("const \$dl=(v,o,l,z,d,f)=>{const c=SHOWN;let t=\$da(o);for(let i=0;i<l.length&&!c.l;i++){if(i)t+=\$da(\", \");if(!c.l)t+=f?f(l[i]):\$ds(l[i],d+1)}return c.l?t:t+\$da(z)};");
     out.add("const \$ds=(v,d)=>{const c=SHOWN;if(c.l)return\"\";if(d>=256||!c.e){c.l=true;c.n=0;return\"<output-limit>\"}c.e--;");
@@ -341,7 +342,7 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("if(c.a.has(v))return \$da(list?\"[...]\":v instanceof Map?\"{...}\":v instanceof \$Q?QF.d(v,d,true):\"<cycle>\");c.a.add(v);");
     out.add("const pair=e=>\$ds(e[0],d+1)+\$da(\": \")+\$ds(e[1],d+1);let t;");
     out.add("if(list)t=\$dl(v,\"[\",v,\"]\",d);else if(v instanceof Map)t=\$dl(v,\"{\",[...v],\"}\",d,pair);else if(named)t=\$dl(v,(v instanceof \$R?v.d.n:v.d.k[v.k])+\"(\",v.v,\")\",d);");
-    out.add("else if(v instanceof \$Q)t=QF.d(v,d);else if(v.c.m.toString)t=\$ds(v.c.m.toString(v),d+1);else t=v.c.s?\$dl(v,v.c.n+\"(\",v.f,\")\",d+1):\$da(\"<\"+v.c.n+\" #\"+v.i+\">\");");
+    out.add("else if(v instanceof \$Q)t=QF.d(v,d);else if(v.c.m.toString)t=\$ds(\$hc(v,\"toString\"),d+1);else t=v.c.s?\$dl(v,v.c.n+\"(\",v.f,\")\",d+1):\$da(\"<\"+v.c.n+\" #\"+v.i+\">\");");
     out.add("c.a.delete(v);return t};");
     out.add("const \$tq=v=>v instanceof \$Q?v.q:v instanceof \$Y?v.f===undefined?\"LengthUnit\":\"Length\":v instanceof \$W?\"Future\":\$tn(v);");
     out.add("const \$tb=v=>v instanceof \$Q?QF.n(v)>0:v instanceof \$W||\$t(v);");
@@ -365,12 +366,12 @@ fun pageRuntimePart2(out: List<String>) {
     out.add("if(a instanceof \$Y&&y!==undefined&&(o==\"*\"||o==\"/\"))return o==\"/\"&&y===0?\$E(\"FLET2002\",\"Division by zero.\"):\$yf(o==\"*\"?a.f*y:a.f/y,a.u);");
     out.add("if(b instanceof \$Y&&x!==undefined&&o==\"*\")return \$yf(x*b.f,b.u);");
     out.add("\$E(\"FLET2001\",`Operator '\${o}' is not defined for '\${\$tq(a)}' and '\${\$tq(b)}'.`)};");
-    out.add("const \$xa=(o,a,b)=>a instanceof \$Y||b instanceof \$Y?\$yx(o,a,b):\$X(o,a,b);");
 }
 fun pageRuntimePart3(out: List<String>) {
+    out.add("const \$xa=(o,a,b)=>a instanceof \$Y||b instanceof \$Y?\$yx(o,a,b):\$X(o,a,b);");
     out.add("const \$xe=(a,b)=>{if(a===b)return!(a instanceof \$F)||\$q(a,b);if(typeof a!=\"object\"||typeof b!=\"object\"||a===null||b===null||a instanceof \$F||b instanceof \$F)return \$q(a,b);");
     out.add("if(a instanceof \$R||a instanceof \$N)return a.d===b.d&&a.k===b.k&&a.v.every((x,i)=>\$xe(x,b.v[i]));if(a instanceof \$Y)return b instanceof \$Y&&a.u===b.u&&a.f===b.f;");
-    out.add("if(a instanceof \$O)return b instanceof \$O&&a.c===b.c&&(a.c.m.equals?a.c.m.equals(a,b)===true:!!a.c.s&&a.f.every((x,i)=>\$xe(x,b.f[i])));");
+    out.add("if(a instanceof \$O)return b instanceof \$O&&a.c===b.c&&(a.c.m.equals?\$hc(a,\"equals\",b)===true:!!a.c.s&&a.f.every((x,i)=>\$xe(x,b.f[i])));");
     out.add("return a instanceof \$Q&&b instanceof \$Q&&a.q==b.q&&a.q[1]==\"e\"&&\$hk(a)===\$hk(b)};");
     out.add("const \$li=(l,x)=>x===null||typeof x!=\"object\"?\$lx(l,x):l.findIndex(y=>\$xe(y,x));");
     out.add("const \$kv=c=>c!==null&&typeof c==\"object\"?(\"F\" in c?new \$F(Number(c.F)):\"L\" in c?new \$Y(Number(c.L),c.U):\"I\" in c?BigInt(c.I):null):c;");
@@ -388,7 +389,8 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("const \$ga=(t,v)=>{if(typeof v==\"number\"||typeof v==\"bigint\"?v<0||v>268435456:!(Array.isArray(v)||ArrayBuffer.isView(v)))\$E(\"FLET3002\",`\${t.name} takes a length from 0 to 268435456, a List or another array.`);return new t(typeof v==\"bigint\"?Number(v):\$nl(v))};");
     out.add("const \$mt=new Float64Array(16);");
     out.add("const \$m4=(...l)=>{for(const m of l)if(!(m instanceof Float32Array)||m.length!==16)\$E(\"FLET3002\",\"A matrix is a Float32Array of 16 numbers.\")};");
-    out.add("const \$al=(c,n)=>{const l=c instanceof \$Q?QF.s(c):c;return l.length?l:\$E(\"FLET2507\",`\${n}() requires a non-empty collection.`)};");
+    out.add("const \$al=(c,n)=>{const l=c instanceof \$Q?QF.s(c):Array.isArray(c)?c:\$E(\"FLET3002\",`\${n} expects a collection of numbers, but received '\${\$ty(c)}'.`);for(const x of l)if(\$fn(x)===undefined)\$E(\"FLET3002\",`\${n} expects a collection of numbers, but it holds a '\${\$ty(x)}'.`);return l.length?l:\$E(\"FLET2507\",`\${n}() requires a non-empty collection.`)};");
+    out.add("const \$nb=(a,b,n)=>{for(const x of[a,b])if(\$fn(x)===undefined)\$E(\"FLET3002\",`\${n} expects numbers, but received '\${\$ty(x)}'.`)};");
     out.add("const \$no=(m,w)=>\$E(\"FLET3006\",`std.\${m}: a web page cannot \${w}.`);");
     out.add("const \$by=b=>Uint8Array.from(b,(x,i)=>\$I(x)&&x>=0&&x<=255?Number(x):\$E(\"FLET2005\",`fromUtf8 expects bytes from 0 to 255; element \${i} is not one.`));");
     out.add("const NATIVE={");
@@ -478,18 +480,18 @@ fun pageRuntimePart3(out: List<String>) {
     out.add("\"std.json.\$Json.text\":j=>\$fj.text(\$nn(j)),\"std.json.\$Json.int\":j=>\$fj.int(\$nn(j)),\"std.json.\$Json.float\":j=>\$fj.float(\$nn(j)),\"std.json.\$Json.bool\":j=>\$fj.bool(\$nn(j)),");
     out.add("\"std.json.\$Json.isNull\":j=>\$fj.kind(\$nn(j))==0,\"std.json.\$Json.isString\":j=>\$fj.kind(\$nn(j))==3,\"std.json.\$Json.isNumber\":j=>\$fj.kind(\$nn(j))==2,");
     out.add("\"std.json.\$Json.isArray\":j=>\$fj.kind(\$nn(j))==4,\"std.json.\$Json.isObject\":j=>\$fj.kind(\$nn(j))==5,");
-    out.add("\"std.print\":(...a)=>{console.log(a.map(\$Sh).join(\" \"));return null},\"std.str\":\$Sh,\"std.String\":\$Sh,\"std.len\":v=>v instanceof \$Q?QF.n(v):\$L(v),\"std.typeOf\":\$ty,\"std.sleep\":\$ws,\"std.time.sleep\":\$ws,");
+    out.add("\"std.print\":(...a)=>{console.log(a.map(\$Sh).join(\" \"));return null},\"std.str\":\$Sh,\"std.String\":\$Sh,\"std.len\":v=>v instanceof \$Q?QF.n(v):typeof v==\"string\"||Array.isArray(v)||v instanceof Map?\$L(v):\$E(\"FLET3002\",`len expects a String or a collection, but received '\${\$ty(v)}'.`),\"std.typeOf\":\$ty,\"std.sleep\":\$ws,\"std.time.sleep\":\$ws,");
     out.add("\"std.Int\":v=>\$I(v)?v:\$fI(v),\"std.Float\":v=>new \$F(\$fF(v)),");
-    out.add("\"std.min\":(a,b)=>b===undefined?\$al(a,\"min\").reduce((x,y)=>\$mn(x,y)):\$mn(a,b),\"std.max\":(a,b)=>b===undefined?\$al(a,\"max\").reduce((x,y)=>\$mx(x,y)):\$mx(a,b),");
+    out.add("\"std.min\":(a,b)=>b===undefined?\$al(a,\"min\").reduce((x,y)=>\$mn(x,y)):(\$nb(a,b,\"min\"),\$mn(a,b)),\"std.max\":(a,b)=>b===undefined?\$al(a,\"max\").reduce((x,y)=>\$mx(x,y)):(\$nb(a,b,\"max\"),\$mx(a,b)),");
     out.add("\"std.clamp\":(v,a,b)=>v instanceof \$F||a instanceof \$F||b instanceof \$F?new \$F(\$fc(\$fn(v),\$fn(a),\$fn(b))):\$cl(v,a,b),");
-    out.add("\"std.panic\":m=>\$E(\"FLET2010\",m),\"std.assert\":(c,m)=>\$as(c,m),\"std.range\":\$rg,\"std.now\":()=>new \$F(\$nw()),");
+    out.add("\"std.panic\":m=>\$E(\"FLET2010\",m),\"std.assert\":(c,m)=>\$as(c,m),\"std.range\":(a,b,s=1)=>{if(typeof a!=\"bigint\"&&typeof b!=\"bigint\"&&typeof s!=\"bigint\"&&(b-a)/s<=1e6)return \$rg(a,b,s);\$rs(s);let i=BigInt(a);const z=BigInt(b),p=BigInt(s),n=(z-i+(p>0n?p-1n:p+1n))/p,l=[];if(n>2147483591n)\$E(\"FLET3002\",\"range would make a List longer than the longest List.\");for(;p>0n?i<z:i>z;i+=p)l.push(\$fI(i)<=9007199254740991n&&i>=-9007199254740991n?Number(i):i);return l},\"std.now\":()=>new \$F(\$nw()),");
     out.add("\"std.cpuCount\":()=>globalThis.navigator?.hardwareConcurrency||1,");
     out.add("\"nativemath.sqrt\":x=>\$ma(Math.sqrt,x),\"nativemath.sin\":x=>\$ma(Math.sin,x),\"nativemath.cos\":x=>\$ma(Math.cos,x),\"nativemath.tan\":x=>\$ma(Math.tan,x),\"nativemath.exp\":x=>\$ma(Math.exp,x),\"nativemath.log\":x=>\$ma(Math.log,x),\"nativemath.log10\":x=>\$ma(Math.log10,x),\"nativemath.abs\":x=>\$ma(Math.abs,x),\"nativemath.floor\":x=>\$ma(Math.floor,x),\"nativemath.ceil\":x=>\$ma(Math.ceil,x),");
     out.add("\"nativemath.round\":x=>\$ma(\$rn,x),\"nativemath.atan2\":(y,x)=>new \$F(Math.atan2(\$fu(y),\$fu(x))),");
-    out.add("\"nativemath.hypot\":(x,y)=>new \$F(Math.hypot(\$fu(x),\$fu(y))),\"nativemath.pow\":(x,y)=>new \$F(\$pw(\$fu(x),\$fu(y))),");
-    out.add("\"nativemath.isNaN\":x=>Number.isNaN(\$fu(x)),\"nativemath.isFinite\":x=>Number.isFinite(\$fu(x)),");
 }
 fun pageRuntimePart4(out: List<String>) {
+    out.add("\"nativemath.hypot\":(x,y)=>new \$F(Math.hypot(\$fu(x),\$fu(y))),\"nativemath.pow\":(x,y)=>new \$F(\$pw(\$fu(x),\$fu(y))),");
+    out.add("\"nativemath.isNaN\":x=>Number.isNaN(\$fu(x)),\"nativemath.isFinite\":x=>Number.isFinite(\$fu(x)),");
     out.add("\"std.webgl.Float32Array\":v=>\$ga(Float32Array,v),\"std.webgl.Int32Array\":v=>\$ga(Int32Array,v),\"std.webgl.Uint32Array\":v=>\$ga(Uint32Array,v),\"std.webgl.Uint16Array\":v=>\$ga(Uint16Array,v),\"std.webgl.Uint8Array\":v=>\$ga(Uint8Array,v),");
     out.add("\"std.webgl.webgl2\":(c,o)=>\$nn(c).getContext?c.getContext(\"webgl2\",\$gv(o??null)??undefined):null,");
     out.add("\"std.webgl.requestAnimationFrame\":f=>{\$gf(f);return requestAnimationFrame(t=>\$gc(f,new \$F(t)))},");
@@ -608,10 +610,10 @@ fun pageRuntimePart4(out: List<String>) {
     out.add("for(let i=0;i<F.pt.length;i++)if(F.pt[i]>=0){const t=TY[F.pt[i]];if(!t.ok(L[i]))\$E(\"FLET2005\",`Argument \${i+1} of '\${F.n}' expects '\${\$dn(t.t)}', but received '\${\$ty(L[i])}'.`);if(t.f)L[i]=\$fa(L[i],\"Float\")}");
     out.add("const cell=F.cell;for(const s of F.cap)L[s]={v:L[s]};");
     out.add("const S=[];let ip=F.e,H=null,CE=null;");
-    out.add("for(;;){try{for(;;){const o=C[ip*3],a=C[ip*3+1],b=C[ip*3+2];ip++;");
-    out.add("switch(o){");
 }
 fun pageRuntimePart5(out: List<String>) {
+    out.add("for(;;){try{for(;;){const o=C[ip*3],a=C[ip*3+1],b=C[ip*3+2];ip++;");
+    out.add("switch(o){");
     out.add("case 0:S.push(K[a]);break;");
     out.add("case 1:S.push(G[a].v);break;");
     out.add("case 2:G[a].v=S.pop();break;");

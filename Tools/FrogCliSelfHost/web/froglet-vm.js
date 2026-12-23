@@ -96,7 +96,9 @@ if(k instanceof $R||k instanceof $N)return"\0r"+(k.d.k&&typeof k.d.k=="string"?k
 if(k instanceof $O)return k.c.m.equals||k.c.m.hashCode?$ho(k):k.c.s?"\0o"+k.c.n+"\0"+p(k.f):k;
 return k instanceof $Q&&k.q[1]=="e"?"\0"+k.q+"\0"+(k.q=="PersistentList"?p(k.l):[...k.k.values()].map(p).sort().join("\0\0")):k};
 // An object whose class says what is equal to it stands for itself as a key, or for the first one equal to it.
-const OK=new Map;const $ho=k=>{const h=k.c.n+"\0"+(k.c.m.hashCode?$S(k.c.m.hashCode(k)):""),l=(OK.get(h)||[]).filter(w=>w.deref()),f=l.find(w=>$xe(w.deref(),k));if(!f)l.push(new WeakRef(k));OK.set(h,l);return f?f.deref():k};
+// A class's own toString, equals or hashCode, which may not come back to the object it is asked of.
+const ASKED=new Set;const $hc=(o,n,...a)=>{const k=n+$oid(o);if(ASKED.has(k))$E("FLET2601",`Value method '${o.c.n}.${n}' called itself recursively.`);ASKED.add(k);try{return o.c.m[n](o,...a)}finally{ASKED.delete(k)}};
+const OK=new Map;const $ho=k=>{const h=k.c.n+"\0"+(k.c.m.hashCode?$S($hc(k,"hashCode")):""),l=(OK.get(h)||[]).filter(w=>w.deref()),f=l.find(w=>$xe(w.deref(),k));if(!f)l.push(new WeakRef(k));OK.set(h,l);return f?f.deref():k};
 const OID=new WeakMap;let oid=0;const $oid=o=>{if(!OID.has(o))OID.set(o,++oid);return OID.get(o)};
 const $qv=c=>{c.v++;c.s=null};
 // A Map's key: a JavaScript Map tells two objects apart, so a Float, a record or an enum value is kept as the first one
@@ -140,7 +142,7 @@ case"PriorityQueue":switch(n){case"push":{const p=$fn(a[1]);if(p===undefined||Nu
 case"pop":case"peek":{if(!o.l.length)$qe(o,n+"()");let i=0;for(let j=1;j<o.l.length;j++)if(o.l[j][1]<o.l[i][1]||o.l[j][1]==o.l[i][1]&&o.l[j][2]<o.l[i][2])i=j;
 const r=o.l[i][0];if(n=="pop"){o.l.splice(i,1);$qv(o)}return r}}break;
 case"SortedSet":case"SortedMap":{const m=q=="SortedMap";switch(n){case"first":return o.l.length?o.l[0]:$qe(o,"first");case"last":return o.l.length?o.l[o.l.length-1]:$qe(o,"last");
-case"add":case"set":{if(!$qa(o,a[0]))$E("FLET2508",`A ${q} orders numbers or Strings, one kind per collection, and cannot order '${$tn(a[0])}' here.`);const i=$qp(o,a[0]),h=i<o.l.length&&$cmp(o.l[i],a[0])==0;
+case"add":case"set":{if(!$qa(o,a[0]))$E("FLET2508",`A ${q} orders numbers or Strings, one kind per collection, and cannot ${a[0] instanceof $F&&Number.isNaN(a[0].f)?"hold 'Float' NaN":`order '${$tn(a[0])}'`} here.`);const i=$qp(o,a[0]),h=i<o.l.length&&$cmp(o.l[i],a[0])==0;
 if(!h){o.l.splice(i,0,a[0]);if(m)o.x.splice(i,0,a[1]);$qv(o)}else if(m){o.x[i]=a[1];$qv(o)}return m?a[1]:!h}
 case"remove":{const i=$qf(o,a[0]);if(i<0)return false;o.l.splice(i,1);if(m)o.x.splice(i,1);$qv(o);return true}
 case"contains":case"containsKey":return $qf(o,a[0])>=0;case"get":{const i=$qf(o,a[0]);return i<0?a.length>1?a[1]:null:o.x[i]}
@@ -163,7 +165,7 @@ const $qz=k=>{QF=QF||{m:$qm,g:$qg,w:$qw,s:$qs,n:$qn,d:$qd};return new $Q(QK[k])}
 // How a value shows (FletValue.ToDisplayString): a class's toString, a struct as its fields, at most 16384 characters,
 // 4096 values and 256 levels, and what holds itself once.
 let SHOWN=null;
-const $Sh=v=>{if(typeof v=="string"&&v.length<16371)return v;if(SHOWN)return $ds(v,0);SHOWN={n:16370,e:4096,a:new Set,l:false};try{return $ds(v,0)}finally{SHOWN=null}};
+const $Sh=v=>{if(SHOWN)return $ds(v,0);if(typeof v=="string"&&v.length<16371)return v;SHOWN={n:16370,e:4096,a:new Set,l:false};try{return $ds(v,0)}finally{SHOWN=null}};
 const $da=t=>{const c=SHOWN;if(c.l||!t)return"";if(t.length<=c.n){c.n-=t.length;return t}let p=t.slice(0,c.n);if(/[\ud800-\udbff]$/.test(p))p=p.slice(0,-1);c.l=true;c.n=0;return p+"<output-limit>"};
 const $dl=(v,o,l,z,d,f)=>{const c=SHOWN;let t=$da(o);for(let i=0;i<l.length&&!c.l;i++){if(i)t+=$da(", ");if(!c.l)t+=f?f(l[i]):$ds(l[i],d+1)}return c.l?t:t+$da(z)};
 const $ds=(v,d)=>{const c=SHOWN;if(c.l)return"";if(d>=256||!c.e){c.l=true;c.n=0;return"<output-limit>"}c.e--;
@@ -174,7 +176,7 @@ if(named&&v instanceof $N&&!v.v.length)return $da(v.d.k[v.k]);
 if(c.a.has(v))return $da(list?"[...]":v instanceof Map?"{...}":v instanceof $Q?QF.d(v,d,true):"<cycle>");c.a.add(v);
 const pair=e=>$ds(e[0],d+1)+$da(": ")+$ds(e[1],d+1);let t;
 if(list)t=$dl(v,"[",v,"]",d);else if(v instanceof Map)t=$dl(v,"{",[...v],"}",d,pair);else if(named)t=$dl(v,(v instanceof $R?v.d.n:v.d.k[v.k])+"(",v.v,")",d);
-else if(v instanceof $Q)t=QF.d(v,d);else if(v.c.m.toString)t=$ds(v.c.m.toString(v),d+1);else t=v.c.s?$dl(v,v.c.n+"(",v.f,")",d+1):$da("<"+v.c.n+" #"+v.i+">");
+else if(v instanceof $Q)t=QF.d(v,d);else if(v.c.m.toString)t=$ds($hc(v,"toString"),d+1);else t=v.c.s?$dl(v,v.c.n+"(",v.f,")",d+1):$da("<"+v.c.n+" #"+v.i+">");
 c.a.delete(v);return t};
 const $tq=v=>v instanceof $Q?v.q:v instanceof $Y?v.f===undefined?"LengthUnit":"Length":v instanceof $W?"Future":$tn(v);
 const $tb=v=>v instanceof $Q?QF.n(v)>0:v instanceof $W||$t(v);
@@ -211,7 +213,7 @@ const $xa=(o,a,b)=>a instanceof $Y||b instanceof $Y?$yx(o,a,b):$X(o,a,b);
 // collection its items; a List, a Map and the other collections are themselves.
 const $xe=(a,b)=>{if(a===b)return!(a instanceof $F)||$q(a,b);if(typeof a!="object"||typeof b!="object"||a===null||b===null||a instanceof $F||b instanceof $F)return $q(a,b);
 if(a instanceof $R||a instanceof $N)return a.d===b.d&&a.k===b.k&&a.v.every((x,i)=>$xe(x,b.v[i]));if(a instanceof $Y)return b instanceof $Y&&a.u===b.u&&a.f===b.f;
-if(a instanceof $O)return b instanceof $O&&a.c===b.c&&(a.c.m.equals?a.c.m.equals(a,b)===true:!!a.c.s&&a.f.every((x,i)=>$xe(x,b.f[i])));
+if(a instanceof $O)return b instanceof $O&&a.c===b.c&&(a.c.m.equals?$hc(a,"equals",b)===true:!!a.c.s&&a.f.every((x,i)=>$xe(x,b.f[i])));
 return a instanceof $Q&&b instanceof $Q&&a.q==b.q&&a.q[1]=="e"&&$hk(a)===$hk(b)};
 const $li=(l,x)=>x===null||typeof x!="object"?$lx(l,x):l.findIndex(y=>$xe(y,x));
 const $kv=c=>c!==null&&typeof c=="object"?("F" in c?new $F(Number(c.F)):"L" in c?new $Y(Number(c.L),c.U):"I" in c?BigInt(c.I):null):c;
@@ -240,7 +242,8 @@ const $ga=(t,v)=>{if(typeof v=="number"||typeof v=="bigint"?v<0||v>268435456:!(A
 const $mt=new Float64Array(16);
 const $m4=(...l)=>{for(const m of l)if(!(m instanceof Float32Array)||m.length!==16)$E("FLET3002","A matrix is a Float32Array of 16 numbers.")};
 // The values min and max choose from.
-const $al=(c,n)=>{const l=c instanceof $Q?QF.s(c):c;return l.length?l:$E("FLET2507",`${n}() requires a non-empty collection.`)};
+const $al=(c,n)=>{const l=c instanceof $Q?QF.s(c):Array.isArray(c)?c:$E("FLET3002",`${n} expects a collection of numbers, but received '${$ty(c)}'.`);for(const x of l)if($fn(x)===undefined)$E("FLET3002",`${n} expects a collection of numbers, but it holds a '${$ty(x)}'.`);return l.length?l:$E("FLET2507",`${n}() requires a non-empty collection.`)};
+const $nb=(a,b,n)=>{for(const x of[a,b])if($fn(x)===undefined)$E("FLET3002",`${n} expects numbers, but received '${$ty(x)}'.`)};
 // A page has no machine to ask: std.system, std.project and std.unbound say so beforehand (available) and a call fails.
 const $no=(m,w)=>$E("FLET3006",`std.${m}: a web page cannot ${w}.`);
 // The bytes of a List<UInt8>, for fromUtf8.
@@ -335,11 +338,11 @@ const NATIVE={
 "std.json.$Json.text":j=>$fj.text($nn(j)),"std.json.$Json.int":j=>$fj.int($nn(j)),"std.json.$Json.float":j=>$fj.float($nn(j)),"std.json.$Json.bool":j=>$fj.bool($nn(j)),
 "std.json.$Json.isNull":j=>$fj.kind($nn(j))==0,"std.json.$Json.isString":j=>$fj.kind($nn(j))==3,"std.json.$Json.isNumber":j=>$fj.kind($nn(j))==2,
 "std.json.$Json.isArray":j=>$fj.kind($nn(j))==4,"std.json.$Json.isObject":j=>$fj.kind($nn(j))==5,
-"std.print":(...a)=>{console.log(a.map($Sh).join(" "));return null},"std.str":$Sh,"std.String":$Sh,"std.len":v=>v instanceof $Q?QF.n(v):$L(v),"std.typeOf":$ty,"std.sleep":$ws,"std.time.sleep":$ws,
+"std.print":(...a)=>{console.log(a.map($Sh).join(" "));return null},"std.str":$Sh,"std.String":$Sh,"std.len":v=>v instanceof $Q?QF.n(v):typeof v=="string"||Array.isArray(v)||v instanceof Map?$L(v):$E("FLET3002",`len expects a String or a collection, but received '${$ty(v)}'.`),"std.typeOf":$ty,"std.sleep":$ws,"std.time.sleep":$ws,
 "std.Int":v=>$I(v)?v:$fI(v),"std.Float":v=>new $F($fF(v)),
-"std.min":(a,b)=>b===undefined?$al(a,"min").reduce((x,y)=>$mn(x,y)):$mn(a,b),"std.max":(a,b)=>b===undefined?$al(a,"max").reduce((x,y)=>$mx(x,y)):$mx(a,b),
+"std.min":(a,b)=>b===undefined?$al(a,"min").reduce((x,y)=>$mn(x,y)):($nb(a,b,"min"),$mn(a,b)),"std.max":(a,b)=>b===undefined?$al(a,"max").reduce((x,y)=>$mx(x,y)):($nb(a,b,"max"),$mx(a,b)),
 "std.clamp":(v,a,b)=>v instanceof $F||a instanceof $F||b instanceof $F?new $F($fc($fn(v),$fn(a),$fn(b))):$cl(v,a,b),
-"std.panic":m=>$E("FLET2010",m),"std.assert":(c,m)=>$as(c,m),"std.range":$rg,"std.now":()=>new $F($nw()),
+"std.panic":m=>$E("FLET2010",m),"std.assert":(c,m)=>$as(c,m),"std.range":(a,b,s=1)=>{if(typeof a!="bigint"&&typeof b!="bigint"&&typeof s!="bigint"&&(b-a)/s<=1e6)return $rg(a,b,s);$rs(s);let i=BigInt(a);const z=BigInt(b),p=BigInt(s),n=(z-i+(p>0n?p-1n:p+1n))/p,l=[];if(n>2147483591n)$E("FLET3002","range would make a List longer than the longest List.");for(;p>0n?i<z:i>z;i+=p)l.push($fI(i)<=9007199254740991n&&i>=-9007199254740991n?Number(i):i);return l},"std.now":()=>new $F($nw()),
 "std.cpuCount":()=>globalThis.navigator?.hardwareConcurrency||1,
 "nativemath.sqrt":x=>$ma(Math.sqrt,x),"nativemath.sin":x=>$ma(Math.sin,x),"nativemath.cos":x=>$ma(Math.cos,x),"nativemath.tan":x=>$ma(Math.tan,x),"nativemath.exp":x=>$ma(Math.exp,x),"nativemath.log":x=>$ma(Math.log,x),"nativemath.log10":x=>$ma(Math.log10,x),"nativemath.abs":x=>$ma(Math.abs,x),"nativemath.floor":x=>$ma(Math.floor,x),"nativemath.ceil":x=>$ma(Math.ceil,x),
 "nativemath.round":x=>$ma($rn,x),"nativemath.atan2":(y,x)=>new $F(Math.atan2($fu(y),$fu(x))),
