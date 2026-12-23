@@ -197,7 +197,7 @@ one whose content is another is refused (`FLET1396`). See [packages of other lan
 - **Running** takes a Java, which the program looks for in the same places, starting with the JDK that built it. It holds its classes and its libraries: it runs from any folder.
   With no Java, the first call throws `FLET3110`, which says where it looked.
 - The program needs a Java at least as recent as the JDK that built it. `--java-release 17` builds for Java 17 and later, down to 8, and refuses what the JDK of that version does
-  not have.
+  not have. The tests have run such programs on Java 8, 25 and 27.
 - Java shares the process: `System.exit` ends the program. Its shutdown hooks do not run when a Froglet program ends.
 
 ### What it costs
