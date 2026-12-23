@@ -567,7 +567,7 @@ export class FletSyntaxSettings {
         return index;
     }
 
-    /// `dew { targets = [vulkan, metal, d3d12]  engine = rules.frog }` (Docs/froglet/shader.md), a wrong one FLET1756. Returns the index of
+    /// `dew { targets = [vulkan, metal, d3d12], engine = rules.frog }` (Docs/froglet/shader.md), a wrong one FLET1756. Returns the index of
     /// the first token after the block.
     static fun readShaders(tokens: List<SyntaxToken>, start: Int, source: SourceText, settings: FletSyntaxSettings, diagnostics: DiagnosticBag): Int {
         var index = start;
