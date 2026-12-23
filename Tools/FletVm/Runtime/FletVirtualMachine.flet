@@ -513,6 +513,11 @@ export class FletVirtualMachine {
     var stepsGiven: Int = 4000000000000000000;
     var stepsSpent: Int = 0;
     var maxSteps: Int = 0;
+    /// Whether this call went past its steps, past its memory, and whether a `catch` was given one of these errors: each
+    /// happens once a call, with a last few steps and a last megabyte to tell the host (handedToCatch).
+    var pastSteps: Bool = false;
+    var pastMemory: Bool = false;
+    var caughtLimit: Bool = false;
     /// The program may reach nothing of the machine (StandardFletModule.sandboxed): no native code is loaded for it.
     var sandboxed: Bool = false;
     /// The most bytes the runtime may hold (0: no limit), and what the call may reach: that, or what the runtime held
@@ -901,6 +906,9 @@ export class FletVirtualMachine {
     /// A new call of the host: its steps and its memory start here.
     fun beginCall() {
         this.stepsSpent = 0;
+        this.pastSteps = false;
+        this.pastMemory = false;
+        this.caughtLimit = false;
         this.nesting = 0;
         this.callMemory = this.maxMemory;
         if (this.maxMemory > 0) {
@@ -936,7 +944,8 @@ export class FletVirtualMachine {
     }
 
     /// `steps` ran out before instruction `ip`: the limits are looked at, and more steps given. False when one is
-    /// passed: abortError holds the error, and the next checkpoint fails again, so that no `catch` goes on for long.
+    /// passed: abortError holds the error. The first time past the steps gives a last few, past those the next
+    /// checkpoint fails again.
     fun checkpoint(ip: Int): Bool {
         this.syncSpan(ip);
         this.stepsSpent += this.stepsGiven - this.steps;
@@ -944,6 +953,11 @@ export class FletVirtualMachine {
         this.steps = 0;
         if (this.maxSteps > 0 && this.stepsSpent > this.maxSteps) {
             this.abortError = this.error("FLET5006", this.stepsMessage());
+            if (!this.pastSteps) {
+                this.pastSteps = true;
+                this.stepsSpent = this.maxSteps - 4096 - this.maxSteps / 16;
+                this.giveSteps();
+            }
             return false;
         }
         if (!this.reserve(0)) {
@@ -972,7 +986,34 @@ export class FletVirtualMachine {
             return true;
         }
         this.abortError = this.error("FLET5007", this.memoryMessage(held + bytes));
+        if (!this.pastMemory) {
+            this.pastMemory = true;
+            this.callMemory = (if (held > this.callMemory) held else this.callMemory) + 1048576;
+        }
         return false;
+    }
+
+    /// Whether a `catch` of the run whose root is at `root` (-1: the module's top level) takes the limit that stopped
+    /// it, as it would an error of the program: once a call, so that a page's bridge can tell its host what happened.
+    /// The machine is then at `entryPoint`. Anything else in abortError passes every catch.
+    fun handedToCatch(root: Int): Bool {
+        FletRuntimeError? error = this.abortError;
+        if (error == null || this.caughtLimit || this.exceptionHandlers.length == 0) {
+            return false;
+        }
+        if (error.code != "FLET5006" && error.code != "FLET5007") {
+            return false;
+        }
+        if (this.exceptionHandlers[this.exceptionHandlers.length - 1].callFrameDepth <= root) {
+            return false;
+        }
+        this.abortError = null;
+        if (!this.tryHandleThrownError(FletThrownError(error, error))) {
+            this.abortError = error;
+            return false;
+        }
+        this.caughtLimit = true;
+        return true;
     }
 
     fun memoryMessage(needed: Int): String {
@@ -4778,7 +4819,22 @@ export class FletVirtualMachine {
                     this.executedInstructionCount = executed;
                     this.stackPointer = sp;
                     if (!this.checkpoint(ip)) {
-                        return this.takeAbort();
+                        if (!this.handedToCatch(if (stopOnRootReturn) rootCallFrameDepth else -1)) {
+                            return this.takeAbort();
+                        }
+                        sp = this.stackPointer;
+                        if (this.frameCount > 0) {
+                            fc = this.frameCount - 1;
+                            base = frameBases[fc];
+                            curLocalCount = frameLocalCounts[fc];
+                            hasCells = frameHasCells[fc];
+                        } else {
+                            base = 0;
+                            curLocalCount = 0;
+                            hasCells = 0;
+                        }
+                        ip = this.entryPoint;
+                        continue;
                     }
                 }
             }
@@ -5680,7 +5736,24 @@ export class FletVirtualMachine {
             if (this.abortError != null) {
                 this.executedInstructionCount = executed;
                 this.stackPointer = sp;
-                return this.takeAbort();
+                if (!this.handedToCatch(if (stopOnRootReturn) rootCallFrameDepth else -1)) {
+                    return this.takeAbort();
+                }
+                sp = this.stackPointer;
+                if (this.frameCount > 0) {
+                    fc = this.frameCount - 1;
+                    base = frameBases[fc];
+                    curLocalCount = frameLocalCounts[fc];
+                    hasCells = frameHasCells[fc];
+                } else {
+                    base = 0;
+                    curLocalCount = 0;
+                    hasCells = 0;
+                }
+                error = null;
+                tryFast = true;
+                ip = this.entryPoint;
+                continue;
             }
             if (error != null) {
                 this.executedInstructionCount = executed;

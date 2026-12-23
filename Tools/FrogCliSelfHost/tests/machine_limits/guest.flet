@@ -76,6 +76,32 @@ export fun spinCaught(): Int {
     return stops;
 }
 
+/// Catches what stops it and has enough left to say so, as a page's bridge does for its host.
+export fun tells(): String {
+    return telling(fun() { spinCounting(); });
+}
+
+export fun tellsInSort(): String {
+    return telling(fun() { spinInSort(); });
+}
+
+export fun tellsMemory(): String {
+    return telling(fun() { growList(); });
+}
+
+fun telling(work: fun(): Void): String {
+    try {
+        work();
+    } catch (error: Error) {
+        var said = "";
+        for (index in 0..1000) {
+            said = "${index}";
+        }
+        return "${error.code} told after ${said}";
+    }
+    return "";
+}
+
 class Slow {
     var id: Int;
 

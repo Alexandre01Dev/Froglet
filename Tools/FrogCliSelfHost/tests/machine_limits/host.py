@@ -96,6 +96,8 @@ class Guest:
             return str(library.call("resultInt"))
         if kind == 3:
             return str(library.call("resultFloat", answer=ctypes.c_double))
+        if kind == 4:
+            return library.call("resultString", answer=Text)
         return "kind %d" % kind
 
 
@@ -142,10 +144,20 @@ def limits(library_path, guest_path, kilobytes):
             print(f"{'ok   ' if right else 'WRONG'} {before} {function}: {answer.splitlines()[0][:150]}"
                   + ("" if again == "42" else f" THEN good: {again}") + ("" if seconds < 20 else f" ({seconds:.0f} s)"))
 
+        def told(function, code):
+            nonlocal problems
+            got = guest.run(function)
+            right = got == f"{code} told after 999"
+            problems += not right
+            print(f"{'ok   ' if right else 'WRONG'} a catch can tell the host, {function}: {got[:150]}")
+
         library.call("limits", 200000, 0, answer=None)
         for function in ENDLESS:
             expect(function, "FLET5006: ", "steps")
+        for function in ("tells", "tellsInSort"):
+            told(function, "FLET5006")
         library.call("limits", 0, 64 << 20, answer=None)
+        told("tellsMemory", "FLET5007")
         for function in BOUNDLESS:
             expect(function, "FLET5007: ", "memory")
             if function == "keep":

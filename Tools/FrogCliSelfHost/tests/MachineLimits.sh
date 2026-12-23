@@ -41,7 +41,7 @@ done
 for stack in 512 8192; do
     python3 host.py limits "$embed" guest.fletbc $stack > limits-$stack.txt 2>&1
     check "each call past a limit is an error with its place, and the next one runs (a thread of $stack KB)" limits-$stack.txt \
-        eval '[ "$(tail -1 limits-$stack.txt)" = "problems: 0" ] && [ "$(grep -c "^ok" limits-$stack.txt)" = 34 ]'
+        eval '[ "$(tail -1 limits-$stack.txt)" = "problems: 0" ] && [ "$(grep -c "^ok" limits-$stack.txt)" = 37 ]'
 done
 
 python3 host.py free "$embed" guest.fletbc > free.txt 2>&1
