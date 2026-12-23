@@ -10,6 +10,7 @@
 // and a handle made before is refused afterwards (FLETJ2001).
 //
 // One runtime per process (CCMEL's rule), and no export is safe to call from two threads at once: the host serialises.
+include std.cli as cli;
 import Host.Files.{readAllBytes};
 import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
@@ -17,10 +18,6 @@ import Bytecode.FletFunction.{FletFunction};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
 import Runtime.Values.{FletClosure, FletReferenceCell, FletRuntimeError, FletList, FletObject, FletEnumValue};
 import StandardLibrary.StandardFletModule.{StandardFletModule};
-import Host.JitTier.{prepareJitTier};
-
-/// C's fflush, for `flushOutput`.
-extern "c" fun fflush(stream: Pointer?): Int32
 
 /// The kinds `resultKind`, `handleKind` and `listKind` answer.
 fun kindNull(): Int { return 0; }
@@ -106,7 +103,6 @@ fun start(path: String): FletVirtualMachine? {
         return null;
     }
     FletVirtualMachine machine = FletVirtualMachine(module, StandardFletModule());
-    prepareJitTier(machine);
     FletExecutionResult run = machine.execute();
     if (!run.isSuccess) {
         failWith(run.error);
@@ -605,5 +601,5 @@ export fun abiVersion(): Int {
 /// Writes out what the programs printed and the C runtime still holds: a host calls it before printing on its own
 /// streams (a launcher reporting a failure), so that the two come out in order when the output is a file or a pipe.
 export fun flushOutput() {
-    fflush(null);
+    cli.writeText("");
 }

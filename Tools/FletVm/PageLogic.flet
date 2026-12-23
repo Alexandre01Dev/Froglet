@@ -5,16 +5,13 @@
 // its .fletbc (`frog build --bytecode`), which `open` reads, and opening the next version in the same process is how
 // FrogLight's --watch reloads a page's logic without starting again or compiling native code.
 //
-// Each page gets FletVm's native tier (Host/NativeTier.flet, FLETVM_TIER, auto by default): the functions of its
-// bytecode that may leave the machine are compiled to a library in the background, and its calls move there once
-// the library is built, the page still running; opening a newer bytecode stops the build of the one it replaces,
-// even when the host opened that one in another world.
+// The whole of the page's code runs in the machine: this library holds no C of its own, so that `frog build --lib`
+// makes it on any computer, and it neither starts a frog nor loads native code, whatever FLETVM_TIER and FLETVM_JIT
+// say (Docs/froglet/tiered-loading.md).
 //
 // A failure of the page's code is not the host's: it comes back as a `log` effect (the console's line), and the page
 // keeps running. A page that does not have an entry point answers no effect for it, as its library would not export it.
 import Host.Files.{readAllBytes};
-import Host.NativeTier.{prepareNativeTierForPage, retireNativeTierBuilds};
-import Host.JitTier.{prepareJitTier};
 import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
@@ -47,24 +44,18 @@ export fun open(path: String): String {
     pagePath = path;
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
-        retireNativeTierBuilds();
         return "cannot read " + path;
     }
     var module: BytecodeModule? = null;
     try {
         module = readBytecode(bytes);
     } catch (error: Error) {
-        retireNativeTierBuilds();
         return error.code + ": " + error.message;
     }
     if (module == null) {
-        retireNativeTierBuilds();
         return path + " is not a bytecode file";
     }
     FletVirtualMachine machine = FletVirtualMachine(module, StandardFletModule());
-    // (Its tier stops the builds of the pages replaced, and hands this page the build of the same bytes.)
-    prepareNativeTierForPage(machine, bytes);
-    prepareJitTier(machine);
     FletExecutionResult result = machine.execute();
     if (!result.isSuccess) {
         return failureText(result.error);

@@ -1,0 +1,27 @@
+// The machine alone, as a program: runs the bytecode file named by FLETVM_FILE as main.flet does, without the native
+// tier and the JIT, whose C shims the frog written in Froglet does not build. What bench/run.sh and the tests of
+// Tools/FrogCliSelfHost/tests/MachineLimits.sh run:
+//   frog build --native Tools/FletVm/Machine.flet -o fletvm
+import Host.Files.{environmentVariable, numberSetting};
+import Driver.{runFileOutcome, runFileTimed, FletVmOutcome};
+
+fun start() {
+    String? path = environmentVariable("FLETVM_FILE");
+    if (path == null) {
+        throw Error("FLETVM05", "FLETVM_FILE is not set.");
+    }
+    Int? repeat = numberSetting("FLETVM_REPEAT");
+    if (repeat != null) {
+        runFileTimed(path, repeat);
+        return;
+    }
+    FletVmOutcome outcome = runFileOutcome(path, -1, null);
+    if (outcome.status == 2) {
+        throw Error("FLETVM05", "cannot read ${path}.");
+    }
+    if (outcome.status == 1) {
+        throw Error(outcome.code, outcome.message);
+    }
+}
+
+start();
