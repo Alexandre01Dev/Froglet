@@ -95,6 +95,7 @@ static void fletllvm_lib_free_module(void) {
     fletllvm_active_mod = NULL;
     fletllvm_result_defs = NULL;
     fletllvm_result_def_count = 0;
+    fletllvm_fory_forget();
 }
 
 /* ── The runtime's life ── */
