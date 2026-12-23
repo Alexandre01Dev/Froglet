@@ -13,8 +13,7 @@
 //   a panic                             an Error whose code is "Panic"
 import Foreign.CReader.{realLiteral, frogletText, insideQuotes};
 import Foreign.RustReader.{RustFile, RustFunction, RustParameter, RustStruct, RustField, RustEnum, RustVariant, RustConstant, RustType, RustKind, RustToken, RustTokenKind, RustUnread};
-import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, foreignRust};
-import Foreign.CPlan.{staysAfter};
+import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, foreignRust, singleLiteral};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Diagnostics.FixTable.{splitOn};
 
@@ -464,7 +463,7 @@ class RustPlanner {
         this.out.add("#[unsafe(no_mangle)]");
         this.out.add("pub unsafe extern \"C\" fn ${glue}(module: *mut c_void, args: *const Value, result: *mut Value, status: *mut c_void) {");
         this.out.add("    let _ = args;");
-        this.out.add("    flet::run(module, status, result, c\"${name}\", |here| {");
+        this.out.add("    flet::run(module, status, result, c\"${name}\", ${if (this.file.prints) "true" else "false"}, |here| {");
     }
 
     fun planEnum(enumeration: RustEnum) {
@@ -670,7 +669,7 @@ class RustPlanner {
         }
         for (k in 0..function.parameters.length) {
             RustParameter parameter = function.parameters[k];
-            RustGiven? given = this.give(parameter.type, k, "unsafe { &*args.add(${k + shift}) }", function.name, owner);
+            RustGiven? given = this.give(parameter.type, k, "unsafe { &*args.add(${k + shift}) }", owner);
             if (given == null) {
                 this.leaveOut(shown, "its parameter `${if (parameter.name == "") str(k + 1) else parameter.name}` is a `${parameter.type.written}`", function.place);
                 return null;
@@ -717,7 +716,7 @@ class RustPlanner {
         return if (type.kind == RustKind.Path && this.classes.containsKey(name)) name else "";
     }
 
-    fun give(type: RustType, k: Int, from: String, function: String, owner: String): RustGiven? {
+    fun give(type: RustType, k: Int, from: String, owner: String): RustGiven? {
         String local = "a${k}";
         // An object: held, borrowed, or given away.
         RustType inner = if (type.kind == RustKind.Reference) type.parts[0] else type;
@@ -741,7 +740,7 @@ class RustPlanner {
         // A function of the program.
         RustType called = if (type.kind == RustKind.Reference) type.parts[0] else if (type.name == "Box" && type.parts.length == 1) type.parts[0] else type;
         if (called.kind == RustKind.Function) {
-            return this.giveFunction(type, called, local, from, function);
+            return this.giveFunction(type, called, local, from);
         }
         if (type.kind == RustKind.Reference && type.isMutable) {
             RustType target = type.parts[0];
@@ -813,7 +812,13 @@ class RustPlanner {
         return given;
     }
 
-    fun giveFunction(type: RustType, called: RustType, local: String, from: String, function: String): RustGiven? {
+    /// The closure holds the function of the program, which goes when Rust drops it. One that Rust cannot keep, since its type does not say
+    /// `'static`, is lent to the call.
+    fun giveFunction(type: RustType, called: RustType, local: String, from: String): RustGiven? {
+        // A plain `fn` holds nothing, not even which function to call.
+        if (called.name == "fn" || (type.kind == RustKind.Reference && type.isKept)) {
+            return null;
+        }
         ForeignType shown = ForeignType(ForeignKind.Function, "", type.written);
         List<String> names = [];
         List<String> makes = [];
@@ -835,10 +840,10 @@ class RustPlanner {
         shown.parts.add(answer);
         Bool boxed = type.name == "Box";
         RustGiven given = RustGiven(shown);
-        Bool stays = boxed || called.isKept || staysAfter(function);
-        given.before.add("let ${local} = flet::keep(here, ${from}, ${if (stays) "true" else "false"})?;");
-        String read = if (answer.kind == ForeignKind.Void) "|_, _| Ok(())" else "flet::Take::take";
-        String closure = "move |${names.join(", ")}| -> ${if (answer.kind == ForeignKind.Void) "()" else this.pathOf(result)} { ${local}.call(|here| { let _ = here; vec![${makes.join(", ")}] }, ${read}) }";
+        String kept = "flet::keep(here, ${from})?";
+        String held = if (!boxed && !called.isKept) "&${kept}" else if (called.isCopied) "&*Box::leak(Box::new(${kept}))" else kept;
+        given.before.add("let ${local} = ${held};");
+        String closure = "move |${names.join(", ")}| -> ${if (answer.kind == ForeignKind.Void) "()" else this.pathOf(result)} { ${local}.call(|here| { let _ = here; vec![${makes.join(", ")}] }) }";
         given.value = if (boxed) "Box::new(${closure})" else if (type.kind == RustKind.Reference) "&${if (type.isMutable) "mut " else ""}(${closure})" else closure;
         return given;
     }

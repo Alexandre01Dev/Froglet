@@ -6,6 +6,7 @@
 import Syntax.SyntaxFacts.{SyntaxFacts};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Host.Chars.{codeUnitsOf, isLetterOrDigit};
+import Host.Numbers.{tryParseFloat};
 
 /// The languages, by the word an import names them with.
 export const foreignC = "c";
@@ -495,6 +496,23 @@ export fun quotedText(text: String): String {
     }
     String escaped = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$");
     return "\"${escaped.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"";
+}
+
+/// `text`, a Float as Froglet writes it, with the value that 32 bits hold of it, which is what the other language has: `0.1` is
+/// 0.10000000149011612. "" for one that is too small or too large to tell here.
+export fun singleLiteral(text: String): String {
+    Bool isNegative = text.startsWith("-");
+    Float value = tryParseFloat(if (isNegative) text.substring(1) else text) ?? 0.0;
+    if (value == 0.0) {
+        return text;
+    }
+    if (value < 0.000000000000000000000000000000000002 || value > 100000000000000000000000000000000000000.0) {
+        return "";
+    }
+    // 24 of the 53 bits of a Float: the others go with this product (Veltkamp).
+    Float high = value * 536870913.0;
+    String kept = floatLiteral(high - (high - value));
+    return if (isNegative) "-" + kept else kept;
 }
 
 /// `value` as a Float of Froglet is written, without an exponent, which it has not; "" for one that is infinite or no number.

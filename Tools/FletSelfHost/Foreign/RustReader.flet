@@ -39,7 +39,9 @@ export class RustType {
     var path: String = "";
     /// A function: `Fn`, `FnMut`, `FnOnce`, or `fn`; and how it is given: `dyn`, `impl`, or "".
     var form: String = "";
+    /// It has to live as long as the program may, `'static`; it is copied, `F: Fn() + Copy`.
     var isKept: Bool = false;
+    var isCopied: Bool = false;
     var written: String = "";
 
     init(kind: RustKind, name: String = "") {
@@ -242,6 +244,9 @@ export class RustFile {
     var uses: List<RustUse> = [];
     var impls: List<RustImpl> = [];
     var iterators: List<RustIterator> = [];
+    /// It writes parts of lines, `print!`, or names the output and locks nothing: a thread that holds the lock of the output would stop
+    /// whoever asks for what is in it.
+    var prints: Bool = false;
 
     init(path: String) {
         this.path = path;
@@ -484,6 +489,8 @@ class RustParser {
     var file: RustFile;
     /// The bounds of the type parameters of the function being read that are functions: `F: Fn(i32) -> i32`.
     var bounds: Map<String, RustType> = {};
+    /// Those that have `'static` before a `where` says that they are functions.
+    var keptNames: List<String> = [];
     /// macos, linux or windows; aarch64 or x86_64.
     var system: String;
     var processor: String;
@@ -884,11 +891,15 @@ class RustParser {
                 Bool constant = this.accepts("const");
                 String name = this.token().text;
                 this.skipOne();
+                this.boundIsKept = false;
                 RustType? bound = if (this.accepts(":")) this.readBound() else null;
                 if (!constant && bound != null) {
                     this.bounds[name] = bound;
                 } else {
                     isGeneric = true;
+                    if (this.boundIsKept) {
+                        this.keptNames.add(name);
+                    }
                 }
                 while (!this.atEnd() && !this.sees(",") && !this.sees(">")) {
                     this.skipOne();
@@ -905,15 +916,16 @@ class RustParser {
     fun readBound(): RustType? {
         RustType? function = null;
         RustType? stands = null;
+        var isKept = false;
+        var isCopied = false;
         while (!this.atEnd()) {
             if (this.token().kind == RustTokenKind.Lifetime) {
-                if (function != null && this.token().text == "'static") {
-                    function.isKept = true;
-                }
+                isKept = isKept || this.token().text == "'static";
                 this.skipOne();
             } else {
                 this.accepts("?");
                 RustType bound = this.readPath();
+                isCopied = isCopied || bound.name == "Copy";
                 if (bound.kind == RustKind.Function) {
                     function = bound;
                 } else if (stands == null) {
@@ -924,7 +936,21 @@ class RustParser {
                 break;
             }
         }
+        this.boundIsKept = isKept;
+        this.boundIsCopied = isCopied;
+        if (function != null) {
+            this.keepBound(function);
+        }
         return function ?? stands;
+    }
+
+    /// Whether the bound just read holds `'static`, `Copy`.
+    var boundIsKept: Bool = false;
+    var boundIsCopied: Bool = false;
+
+    fun keepBound(function: RustType) {
+        function.isKept = function.isKept || this.boundIsKept;
+        function.isCopied = function.isCopied || this.boundIsCopied;
     }
 
     fun readWhere(): Bool {
@@ -938,8 +964,13 @@ class RustParser {
                 this.skipOne();
                 this.skipOne();
                 RustType? bound = this.readBound();
+                RustType? before = this.bounds.get(name);
                 if (bound != null) {
+                    // `<F: 'static> ... where F: Fn()`.
+                    bound.isKept = bound.isKept || (this.keptNames.contains(name) && bound.kind == RustKind.Function);
                     this.bounds[name] = bound;
+                } else if (before != null && before.kind == RustKind.Function) {
+                    this.keepBound(before);
                 }
             } else {
                 this.readType();
@@ -965,6 +996,7 @@ class RustParser {
         function.doc = doc;
         Map<String, RustType> none = {};
         this.bounds = none;
+        this.keptNames = List<String>();
         List<String> named = [];
         if (this.sees("<")) {
             // The names, to see after the `where` which of them are functions.
@@ -1547,6 +1579,15 @@ export fun readRust(text: String, path: String, system: String, processor: Strin
     parser.features = features;
     RustFile file = parser.readFile();
     parser.placeLate();
+    var names = false;
+    var locks = false;
+    for (k in 0..parser.tokens.length - 1) {
+        String word = parser.tokens[k].text;
+        file.prints = file.prints || (word == "print" && parser.tokens[k + 1].text == "!");
+        names = names || word == "stdout";
+        locks = locks || word == "lock";
+    }
+    file.prints = file.prints || (names && !locks);
     for (iterator in file.iterators) {
         for (made in file.structs) {
             made.item = if (made.name == iterator.type.name) iterator.item else made.item;

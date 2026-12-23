@@ -79,7 +79,8 @@ need, and call that.
   and not how many (`int n, double *x`, or `Vec2 *points, int stride`), the function is left out (`FLET1391`): C would write past the one value
   you give. Say the length with `__counted_by`, or write a small function that takes it after the pointer.
 - **A function pointer** takes a Froglet function, and its `void *user` disappears. It may be called until the call that was given
-  it ends; or for as long as the program runs, when the C function's name says that it is kept (`on_`, `set_`, `register_`...).
+  it ends; or for as long as the program runs, what C does when the process ends (`atexit`) included, when the C function's name says that it is
+  kept (`on_`, `set_`, `register_`...).
 - **An object** (`typedef struct World World;`) is an instance of a class. C does not say who frees what, so frog never frees one
   on its own: do as the library's documentation says.
 
@@ -153,6 +154,11 @@ places where frog looked.
 - An object is let go when Froglet's last use of it is gone; `dispose()` does it sooner. One that is given to a function that keeps it is
   gone for Froglet too (`FLET3107`). Rust's rule of borrowing holds while the program runs: an object that a call is changing cannot be used
   inside that call (`FLET3109`).
+- A function that you give is given back when Rust says so: at the end of the call for an `impl Fn` or a `&dyn Fn`, when Rust drops it for a
+  `Box<dyn Fn>` or one that has to be `'static`. An object that holds a function which itself uses that object is never let go: call `dispose()`.
+- When a function of yours fails, the Rust that called it is left at once, its cleanups run (the `drop` of a guard, with the functions of yours that
+  it calls), and the Error comes out of the call. One that fails because an object goes with its last use has nothing to catch it: its Error is
+  printed, and the program goes on.
 - Left out: generic, `async` and `unsafe` functions, and what a macro writes.
 
 ## What a project allows

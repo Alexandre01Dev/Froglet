@@ -6284,7 +6284,8 @@ int main(int argc, char **argv) {
 #endif
     froglet_cli_set_args(argc, argv);
     froglet_cli_sync_pwd();
-    FletLlvmModule mod;
+    /* Not in this frame: what another language calls when the process ends (atexit) may be a function of the program. */
+    static FletLlvmModule mod;
     FrogletStatus status = FROGLET_OK;
     fletllvm_init_module(&mod, &status);
     fletllvm_bind_results(&mod);
