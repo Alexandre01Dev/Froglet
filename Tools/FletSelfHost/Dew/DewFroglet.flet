@@ -10,7 +10,7 @@ import Dew.DewFlow.{dewFlow};
 import Dew.DewFold.{dewFold, dewNumberText};
 import Dew.DewLayout.{DewLayout, DewPlace, dewBytes, dewFieldPlaces};
 import Dew.DewGlsl.{dewGlsl};
-import Dew.DewSpirv.{dewSpirv};
+import Dew.DewSpirv.{dewGlslFor, dewGlslStays, dewSpirv};
 
 export fun dewFroglet(all: DewCompilation, file: DewFile, limits: DewLimits, forPage: Bool): String {
     FrogletWriter writer = FrogletWriter(all, file, limits, forPage);
@@ -230,6 +230,9 @@ class FrogletWriter {
         List<DewLayout> layouts = [];
         for (program in programs) {
             dewFlow(program, this.all.problems);
+            if (!this.forPage || this.limits.named.length > 0) {
+                dewGlslStays(program, this.limits.named, this.all.problems);
+            }
             layouts.add(DewLayout(program));
         }
         String cache = "dewPassesOf${def.name}";
@@ -287,7 +290,7 @@ class FrogletWriter {
         if (program.picture != null) {
             this.line("    ${name}.readsPicture = true;");
         }
-        if (!this.forPage && !program.hasGlsl) {
+        if (!this.forPage) {
             this.spirv(program, layout, name, DewTarget.Vulkan, "Vulkan");
             if (program.hasExceptions) {
                 this.spirv(program, layout, name, DewTarget.Metal, "Metal");
@@ -299,6 +302,9 @@ class FrogletWriter {
     }
 
     fun spirv(program: IrProgram, layout: DewLayout, name: String, target: DewTarget, targetName: String) {
+        if (dewGlslFor(program, target) != null) {
+            return;
+        }
         String vertex = wordsText(dewSpirv(program, program.vertex, target, layout));
         String pixel = wordsText(dewSpirv(program, program.pixel, target, layout));
         this.line("    ${name}.spirv.add(spirvOfText(Target.${targetName}, \"" + vertex + "\", \"" + pixel + "\"));");

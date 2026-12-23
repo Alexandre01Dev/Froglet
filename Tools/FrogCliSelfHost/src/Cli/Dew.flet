@@ -143,6 +143,9 @@ export fun runDew(args: CliArguments): Int {
 fun write(read: Read, def: DewDef, target: DewTarget, folder: String?, engine: String?, slang: Bool): Int {
     Int before = read.all.problems.items.length;
     DewLimits limits = dewLimitsOf(target);
+    if (!slang) {
+        limits.named = [target];
+    }
     if (engine != null) {
         limits.engine = dewEngineNamed(read.all, engine, read.file.source);
     }
@@ -186,8 +189,7 @@ fun write(read: Read, def: DewDef, target: DewTarget, folder: String?, engine: S
             return 1;
         }
         print("${name}.vert, ${name}.frag");
-        // GLSL inside the .dew file has no SPIR-V: frog holds no compiler of GLSL, and starts none.
-        if (target == DewTarget.Web || target == DewTarget.OpenGl || pass.program.hasGlsl) {
+        if (target == DewTarget.Web || target == DewTarget.OpenGl) {
             continue;
         }
         if (!writeAllBytes(name + ".vert.spv", bytesOf(dewSpirv(pass.program, pass.program.vertex, target, pass.layout))) ||
@@ -245,19 +247,12 @@ fun targetsOf(path: String, first: Read): Int {
             List<String> wrong = [];
             for (each in read.file.defs) {
                 if (each.name == def.name) {
-                    dewBuild(read.all, each, dewLimitsOf(target));
+                    DewLimits limits = dewLimitsOf(target);
+                    limits.named = [target];
+                    dewBuild(read.all, each, limits);
                     for (problem in read.all.problems.items) {
                         if (problem.isError) {
                             wrong.add(problem.message);
-                        }
-                    }
-                    if (wrong.length == 0 && target != DewTarget.Web && target != DewTarget.OpenGl) {
-                        List<DewDef> own = [];
-                        partsOf(each, own);
-                        for (part in own) {
-                            if (part.hasGlsl) {
-                                wrong.add("the glsl block of ${part.name} needs a compiler of GLSL.");
-                            }
                         }
                     }
                 }

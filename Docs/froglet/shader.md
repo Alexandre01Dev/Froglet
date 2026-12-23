@@ -143,7 +143,15 @@ shader Grain(strength: Float) {
 }
 ```
 
-The web and OpenGL take that text as it is. The other targets need SPIR-V, which DEW cannot make from GLSL.
+The web and OpenGL take that text as it is. The other targets need SPIR-V, which DEW cannot make from GLSL: a project
+that names Vulkan, Metal or Direct3D in its `targets` gets an error that names the piece, and a native program that names
+no target a warning (`frog check --warnings` shows it). Write the block in DEW, or give each side its own words:
+
+```
+pixel {
+    on opengl { glsl(color) { color.rgb *= 0.5; } } else { color.rgb *= 0.5 }
+}
+```
 
 ## `frog dew`
 
@@ -158,12 +166,14 @@ frog dew world.dew --targets                which targets it is right for, its e
 
 The text keeps your names, and says which file and line each part comes from. A piece used once is written where it is
 used, because a function for each piece takes longer to compile. A piece used twice is a function. When two names meet,
-one gets a number: `amount_2`. What nothing reads is left out.
+one gets a number: `amount_2`. What nothing reads is left out. `normal` is one long when the pixel stage starts, so
+`normalize(normal)` is written as `normal`, unless a piece gave it another value before.
 
 `--slang` is for an engine that reads that language. The module holds the merged program, with `vertexMain` and
 `fragmentMain`: the pieces are already merged, so it has no slot to fill. An exception (`on metal`) is chosen by Slang
 when it compiles. `on web` and `on opengl` have no target there: their `else` is taken. A `glsl` block, or a `break`
-that leaves an exception, is an error. Our tests read this text with a compiler of HLSL, not with Slang's own.
+that leaves an exception, is an error. Our tests have Slang's own compiler read this text
+for Vulkan, Metal and Direct3D, where it is installed.
 
 ## From Froglet
 
@@ -226,4 +236,4 @@ They are shown on the `.dew` text. `frog explain FLET1384` says more about one.
 | FLET1386 | a shader that uses itself |
 | FLET1387 | the finished picture, read or changed in the wrong kind of shader |
 | FLET1388 | more textures or values than a target gives |
-| FLET1389 | a warning: something is written and never seen |
+| FLET1389 | a warning: something is written and never seen, or a `glsl` block that some targets cannot read |

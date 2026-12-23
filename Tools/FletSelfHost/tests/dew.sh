@@ -7,8 +7,9 @@
 #   Tools/FletSelfHost/tests/dew.sh <native frog> <work folder> [parser]
 #
 # <native frog>: a frog built from Tools/FrogCliSelfHost (selfcompile.sh's frog-next). <work folder>: a new folder.
-# With `parser`, only the parser and the checker. glslc is a reference of the tests, never a tool of frog: without it
-# those checks are skipped, and said. One `FAIL` line per failing check, then `N of M checks passed`; exit 0 when all do.
+# With `parser`, only the parser and the checker. glslc, spirv-val, spirv-cross, dxc and slangc are references of the
+# tests, never tools of frog: they are looked for on PATH and in $VULKAN_SDK/bin, and without one its checks are skipped,
+# and said. One `FAIL` line per failing check, then `N of M checks passed`; exit 0 when all do.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
@@ -21,6 +22,10 @@ mkdir -p "$work/home"; work=$(cd "$work" && pwd)
 export FROG_REPO_ROOT=$root HOME=$work/home
 examples=$root/Examples/Froglet/shaders
 passed=0; total=0
+[ -z "${VULKAN_SDK:-}" ] || PATH=$PATH:$VULKAN_SDK/bin
+tool() { # tool <name>: where it is, or nothing, and then it is said
+    command -v "$1" || { echo "skip $1: not installed" >&2; true; }
+}
 # The script a page build wrote in a folder: named after the project, or after the file.
 script() {
     ls "$1"/*.js | grep -v froglet-vm.js | head -1
@@ -58,14 +63,27 @@ done
 
 if [ "$only" != parser ]; then
     # 3. The text of each shader for each target, read by a compiler of GLSL.
-    glslc=$(command -v glslc || true)
-    [ -n "$glslc" ] || echo "skip glslc: not installed"
+    glslc=$(tool glslc); validator=$(tool spirv-val); cross=$(tool spirv-cross); dxc=$(tool dxc); slangc=$(tool slangc)
     for pair in sea:Waves sea:Foam sea:Ocean land:Terrain land:Light land:Fog world:World lamps:Lamps blur:Blur; do
         file=${pair%%:*}; name=${pair##*:}
         for target in web opengl vulkan metal d3d12; do
             out=$work/$name-$target
             timeout 60 "$frog" dew "$examples/$file.dew" "$name" --target "$target" -o "$out" > "$work/text-$name-$target.log" 2>&1
             is "text-$name-$target" $?
+            # The SPIR-V frog writes is right by the rules of Vulkan 1.0; and for Direct3D 12 it becomes HLSL the way an
+            # engine does it, which that system's own compiler takes.
+            for stage in vert frag; do
+                case $target in web|opengl) continue ;; esac
+                [ -z "$validator" ] || {
+                    "$validator" --target-env vulkan1.0 "$out/$name.$stage.spv" > "$work/spirv-$name-$target-$stage.log" 2>&1
+                    is "spirv-$name-$target-$stage" $?
+                }
+                [ "$target" = d3d12 ] && [ -n "$cross" ] && [ -n "$dxc" ] || continue
+                case $stage in vert) profile=vs_6_0 ;; *) profile=ps_6_0 ;; esac
+                "$cross" "$out/$name.$stage.spv" --hlsl --shader-model 60 --output "$out/$name.$stage.hlsl" > "$work/hlsl-$name-$stage.log" 2>&1 &&
+                    "$dxc" -T $profile -E main "$out/$name.$stage.hlsl" -Fo "$out/$name.$stage.dxil" >> "$work/hlsl-$name-$stage.log" 2>&1
+                is "hlsl-$name-$stage" $?
+            done
             [ -n "$glslc" ] || continue
             case $target in web|opengl) client=--target-env=opengl ;; *) client=--target-env=vulkan1.0 ;; esac
             for stage in vert frag; do
@@ -85,14 +103,25 @@ if [ "$only" != parser ]; then
     printf '8\n0\n' > "$work/underscores.want"
     check no-double-underscore "$work/underscores.got" "$work/underscores.want"
 
-    # The same shaders as one module of Slang. Its compiler is not a tool of these tests: what they hold is that a
-    # compiler of HLSL reads the text, which keeps to the forms the two have in common, and that what cannot cross is
-    # an error. An exception (`on metal`) is Slang's own form: only its text is held.
+    # The same shaders as one module of Slang: its own compiler takes them for each of the systems, a compiler of HLSL
+    # reads the text, which keeps to the forms the two have in common, and what cannot cross is an error.
     for pair in sea:Waves sea:Ocean land:Terrain land:Light world:World lamps:Lamps blur:Blur functions:Placed; do
         file=${pair%%:*}; name=${pair##*:}; from=$examples
         [ "$file" = functions ] && from=$here/dew
         timeout 60 "$frog" dew "$from/$file.dew" "$name" --slang -o "$work/slang" > "$work/slang-$name.log" 2>&1
         is "slang-$name" $?
+        for module in "$work/slang/$name"*.slang; do
+            [ -n "$slangc" ] || break
+            pass=$(basename "$module" .slang)
+            for target in spirv metal hlsl; do
+                for stage in vertex:vertexMain fragment:fragmentMain; do
+                    "$slangc" "$module" -target $target -stage ${stage%%:*} -entry ${stage##*:} -o "$work/slang/$pass.${stage%%:*}.$target" 2>&1 ||
+                        echo "exit $?"
+                done > "$work/slangc-$pass-$target.log"
+                # A warning is a fault too: the module is ours.
+                [ ! -s "$work/slangc-$pass-$target.log" ]; is "slangc-$pass-$target" $?
+            done
+        done
         [ -n "$glslc" ] || continue
         for module in "$work/slang/$name"*.slang; do
             for stage in vertex:vertexMain fragment:fragmentMain; do
@@ -102,6 +131,19 @@ if [ "$only" != parser ]; then
             done
         done
     done
+    # An exception (`on metal`) is Slang's own form: its compiler takes the branch of the system it writes for.
+    if [ -n "$slangc" ]; then
+        timeout 60 "$frog" dew "$here/dew/crossing.dew" Crossing --slang -o "$work/crossing" > "$work/slangc-crossing.log" 2>&1
+        for target in spirv metal hlsl; do
+            for stage in vertex:vertexMain fragment:fragmentMain; do
+                "$slangc" "$work/crossing/Crossing.slang" -target $target -stage ${stage%%:*} -entry ${stage##*:} -o "$work/crossing/$target.${stage%%:*}" 2>&1 || echo "exit $?"
+            done > "$work/slangc-crossing-$target.log"
+            [ ! -s "$work/slangc-crossing-$target.log" ]; is "slangc-crossing-$target" $?
+        done
+        for target in metal hlsl; do echo "$target $(grep -c '= dewMod' "$work/crossing/$target.fragment")"; done > "$work/slangc-own-branch.got"
+        printf 'metal 1\nhlsl 0\n' > "$work/slangc-own-branch.want"
+        check slangc-own-branch "$work/slangc-own-branch.got" "$work/slangc-own-branch.want"
+    fi
     timeout 60 "$frog" dew "$here/dew/crossing.dew" Crossing --slang > "$work/crossing.got" 2>&1
     timeout 60 "$frog" dew "$here/dew/crossing.dew" Stopped --slang >> "$work/crossing.got" 2>&1
     check slang-crossing "$work/crossing.got" "$here/dew/crossing.want"
@@ -112,6 +154,50 @@ if [ "$only" != parser ]; then
     sed 's,//.*,,' "$work/Spare-web/Spare.vert" "$work/Spare-web/Spare.frag" | grep -cw 'never\|idle\|wet\|NEVER\|spare' >> "$work/spare.got"
     echo 0 > "$work/spare.want"
     check nothing-spare "$work/spare.got" "$work/spare.want"
+
+    # The direction of a surface is not made one long twice, but where something may have changed it.
+    for name in Straight Bent Foreign; do
+        timeout 60 "$frog" dew "$here/dew/unit.dew" $name --target web -o "$work/$name-unit" > "$work/unit-$name.log" 2>&1
+        helpers=$(grep -c '^vec3 dewUnit3(' "$work/$name-unit/$name.frag")
+        echo "$name: $(($(grep -o 'dewUnit3(' "$work/$name-unit/$name.frag" | wc -l) - helpers)) calls, $helpers helpers"
+    done > "$work/unit.got"
+    check unit-once "$work/unit.got" "$here/dew/unit.want"
+    # A block of GLSL inside a piece is read by a compiler of GLSL too.
+    if [ -n "$glslc" ]; then
+        timeout 60 "$frog" dew "$here/dew/unit.dew" Foreign --target opengl -o "$work/Foreign-opengl" > "$work/glslc-block.log" 2>&1
+        "$glslc" --target-env=opengl -fauto-map-locations -fauto-bind-uniforms -fshader-stage=frag "$work/Foreign-opengl/Foreign.frag" -o "$work/Foreign-opengl/reference" >> "$work/glslc-block.log" 2>&1
+        is glslc-block $?
+    fi
+
+    # GLSL has no way to a target that reads SPIR-V: said when building, with the piece that holds the block, and never
+    # where the block is kept to one side.
+    {
+        for pair in blocks:Grain blocks:Paper blocks:Sided half:Half; do
+            name=${pair##*:}
+            for target in web opengl vulkan metal d3d12; do
+                timeout 60 "$frog" dew "$here/dew/${pair%%:*}.dew" $name --target $target -o "$work/blocks" > "$work/blocks.log" 2>&1
+                echo "$name $target: exit $? $(grep -o 'FLET1388: [A-Za-z]* holds a glsl block\|[A-Za-z]* cannot be made for [^.]*' "$work/blocks.log" | tr '\n' ' ')"
+            done
+        done
+        mkdir -p "$work/sides"; cp "$here/dew/blocks.dew" "$here/dew/half.dew" "$work/sides/"
+        cat > "$work/sides/main.flet" <<'FLET'
+import blocks.{Sided};
+import graphic.shader.{Program, Shader, Target};
+const program = Sided(0.5).program();
+for (target in [Target.Vulkan, Target.Metal, Target.Direct3d12]) { print("${program.spirvFor(target) != null}"); }
+FLET
+        printf 'import graphic.shader.{Program};\nimport half.{Half};\nprint(Half(0.5).program().name);\n' > "$work/sides/other.flet"
+        for targets in none vulkan 'web, opengl'; do
+            if [ "$targets" = none ]; then line=""; else line="dew { targets = [$targets] }"; fi
+            printf 'project sides {\n    include std\n    %s\n}\n' "$line" > "$work/sides/project.pad"
+            for module in main other; do
+                (cd "$work/sides" && timeout 300 "$frog" check --no-fix --warnings $module.flet) > "$work/sides.log" 2>&1
+                echo "$module, targets $targets: exit $? $(grep -o '^[a-z]* FLET138[89]: [A-Za-z]* holds a glsl block\|[A-Za-z]* cannot be made for [^.]*' "$work/sides.log" | tr '\n' ' ')"
+            done
+        done
+        (cd "$work/sides" && timeout 300 "$frog" run main.flet 2>&1)
+    } | sed 's/ *$//' > "$work/blocks.got"
+    check glsl-block-targets "$work/blocks.got" "$here/dew/blocks.want"
 
     # What an engine wants reaches the text and the program, and one that is not there is an error. `normal` has the place
     # of `position`, which takes the next one.
@@ -181,13 +267,17 @@ FLET
     echo "exit 1" > "$work/wrong.want"
     check froglet-wrong-name "$work/wrong.got" "$work/wrong.want"
 
-    # 7. The SPIR-V a native program carries is, word for word, what `frog dew` writes.
+    # 7. The SPIR-V a native program carries is, word for word, what `frog dew` writes, and so is what a program gives.
     mkdir -p "$work/carried"; cp "$examples"/*.dew "$examples/project.pad" "$work/carried/"
     cat > "$work/carried/main.flet" <<'FLET'
-import graphic.shader.{Program, Shader, Spirv, Target};
+import graphic.shader.{GlslShader, Program, Shader, Spirv, Target, shaderFromSpirv};
 import world.{World};
 fun show() {
-    const spirv: Spirv? = World(time: 0.0).program().spirvFor(Target.Metal);
+    const program = World(time: 0.0).program();
+    const made: Spirv? = program.spirvFor(Target.Metal);
+    if (made == null) { return; }
+    const again = shaderFromSpirv(program.vertex(Target.Web), program.pixel(Target.Web), made.vertex(), made.pixel());
+    const spirv: Spirv? = again.program().spirvFor(Target.Metal);
     if (spirv == null) { return; }
     for (word in spirv.vertex()) { print(word); }
     for (word in spirv.pixel()) { print(word); }

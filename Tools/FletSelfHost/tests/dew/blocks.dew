@@ -1,0 +1,27 @@
+// Blocks of GLSL and the targets that read SPIR-V: `frog dew blocks.dew Grain --target vulkan`.
+fun grain(at: Vec2): Float {
+    return fract(sin(dot(at, vec2(12.9898, 78.233))) * 43758.5453)
+}
+
+/// Its block is met on every target.
+export shader Grain(strength: Float) {
+    pixel glsl(color) {
+        float n = fract(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453);
+        color.rgb += (n - 0.5) * strength;
+    }
+}
+
+/// OpenGL has the block, the others the same in DEW.
+export shader Sided(strength: Float) {
+    pixel {
+        on opengl {
+            glsl(color) { color.rgb += (fract(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * strength; }
+        } else {
+            color.rgb += (grain(uv) - 0.5) * strength
+        }
+    }
+}
+
+export shader Paper() {
+    Grain(strength: 0.1)
+}
