@@ -249,7 +249,7 @@ export class FletProjectManifestLoader {
         } else if (keyword == "api") {
             this.readApi(entry);
         } else if (["name", "version", "froglet", "description", "license", "author", "repository", "homepage", "keywords",
-            "dependency", "native", "registry", "capabilities", "tool"].contains(keyword)) {
+            "dependency", "native", "registry", "capabilities", "tool", "upstream"].contains(keyword)) {
             this.readMetadata(entry);
         } else if (keyword == "include") {
             this.readInclude(entry);
@@ -263,7 +263,7 @@ export class FletProjectManifestLoader {
     /// The words of a manifest this reader leaves to others or to nobody (see the header).
     static fun isSkipped(keyword: String): Bool {
         return keyword.startsWith("ext.") || ["targets", "feature", "package", "syntax", "syntax.deny", "blackbox", "allocator", "hybrid",
-            "parallel", "upstream", "command", "sandbox", "json-errors", "languages",
+            "parallel", "command", "sandbox", "json-errors", "languages",
             "datasets", "rename", "replace", "profile", "contracts", "dew", "fix"].contains(keyword);
     }
 
@@ -446,7 +446,7 @@ export class FletProjectManifestLoader {
         String keyword = entry.keyword();
         List<FletManifestWord> words = entry.words;
         TextSpan span = entry.span;
-        if (!["author", "dependency", "native", "registry", "tool"].contains(keyword)) {
+        if (!["author", "dependency", "native", "registry", "tool", "upstream"].contains(keyword)) {
             if (this.seen.contains(keyword)) {
                 this.report("FLET1517", "The manifest already declares '${keyword}'.", span);
                 return;
@@ -463,6 +463,7 @@ export class FletProjectManifestLoader {
                 "registry" => "FLET1518",
                 "capabilities" => "FLET1519",
                 "tool" => "FLET1529",
+                "upstream" => "FLET1520",
                 _ => "FLET1517"
             };
             this.report(code, if (keyword == "capabilities") "'capabilities' needs at least one of ${FletCapabilities.all().join(", ")}; a package that " +
@@ -492,6 +493,8 @@ export class FletProjectManifestLoader {
             this.readDependency(entry, this.package.dependencies, "FLET1516");
         } else if (keyword == "tool") {
             this.readDependency(entry, this.package.tools, "FLET1529");
+        } else if (keyword == "upstream") {
+            this.readUpstream(entry);
         } else if (keyword == "native") {
             this.readNative(entry);
         } else if (keyword == "capabilities") {
@@ -522,6 +525,44 @@ export class FletProjectManifestLoader {
 
     /// `registry <address>`, the default registry, or `registry <name> <address>`, one entry of `registries { }`. Only what
     /// a lock is compared with is checked: this frog never opens a registry.
+    /// `upstream <source-url> <version>`: where repackaged code comes from.
+    fun readUpstream(entry: FletManifestEntry) {
+        List<FletManifestWord> words = entry.words;
+        if (words.length != 3 || !FletProjectManifestLoader.isSourceUrl(words[1].text) || !FletProjectManifestLoader.isUpstreamVersion(words[2].text)) {
+            this.report("FLET1520", "Expected an upstream source URL and version, for example " +
+                "upstream { url = \"https://sqlite.org/2024/sqlite-amalgamation-3460000.zip\", version = \"3.46.0\" } " +
+                "(line format: 'upstream <source-url> <version>'): an http(s) or git URL and the upstream version, without spaces.", entry.span);
+            return;
+        }
+        if (this.package.upstreams.contains(words[1].text)) {
+            this.report("FLET1520", "Upstream '${words[1].text}' is already declared.", entry.span);
+            return;
+        }
+        this.package.upstreams.add(words[1].text);
+    }
+
+    static fun isSourceUrl(text: String): Bool {
+        Int colon = text.indexOf("://");
+        if (colon < 0 || !["https", "http", "git", "ssh"].contains(text.substring(0, colon).toLower())) {
+            return false;
+        }
+        String host = text.substring(colon + 3);
+        return host != "" && !["/", "?", "#", ":"].contains(host.substring(0, 1)) && !host.contains(" ");
+    }
+
+    static fun isUpstreamVersion(text: String): Bool {
+        if (text.length == 0 || text.length > 64) {
+            return false;
+        }
+        String letters = "abcdefghijklmnopqrstuvwxyz0123456789";
+        for (i in 0..text.length) {
+            if (!(if (i == 0) letters else letters + ".-_+").contains(text.substring(i, i + 1).toLower())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     fun readRegistry(entry: FletManifestEntry) {
         List<FletManifestWord> words = entry.words;
         if (words.length == 2) {

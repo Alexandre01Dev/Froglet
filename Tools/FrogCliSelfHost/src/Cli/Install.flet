@@ -595,13 +595,17 @@ export fun runList(root: String): Int {
         return 1;
     }
     FletPackageMetadata own = manifest.package;
+    Installer reader = Installer(manifest, project.directory, [], false);
+    FletDependencyLock? lock = reader.currentLock();
+    if (reader.refused()) {
+        printRefusal("Failed", reader.outcome.error as String, reader.outcome.hint);
+        return 1;
+    }
     print(if (own.name == null) getFileName(project.directory) else "${own.name} ${own.version ?? ""}".trim());
     if (own.dependencies.length == 0) {
         print("  (no dependencies — add one with frog add <package>)");
         return 0;
     }
-    FileText? file = readAllText(FletDependencyLock.lockPath(project.directory));
-    FletDependencyLock? lock = if (file == null) null else FletDependencyLock.read(file.text).lock;
     if (lock == null || !lock.matchesManifest(own)) {
         for (dependency in own.dependencies) {
             print("  ${dependency.name} ${dependency.requirement()}");

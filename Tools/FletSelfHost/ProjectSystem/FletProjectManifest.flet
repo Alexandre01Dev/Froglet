@@ -118,6 +118,8 @@ export class FletPackageMetadata {
     var isPack: Bool = false;
     /// `registries { }`: name to address, as written.
     var registries: Map<String, String> = {};
+    /// The source addresses of `upstream`: where the code the package repackages comes from.
+    var upstreams: List<String> = [];
     /// The project's tools (`tools { alice.fmt = "^1.4" }`).
     var tools: List<FletProjectDependency> = [];
     /// The libraries the `native` entries ship, download or build, which frog install puts in place (HasNativeCode: there

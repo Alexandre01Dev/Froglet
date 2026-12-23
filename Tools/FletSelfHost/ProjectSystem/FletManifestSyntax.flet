@@ -7,7 +7,7 @@
 // - An entry's Key is a FletManifestValue, as in C#; its shape is a String ("property", "block", "statement").
 // - Settings nothing written in Froglet reads are left out where they are lowered, their shape unchecked: `blackbox`,
 //   `commands`, `sandbox`, `json-errors`, the settings of `app` and of each platform, `allocator`, `hybrid`, `parallel`,
-//   `upstream`, and the settings this compiler reads itself in ProjectSystem/FletSyntaxSettings.flet (`syntax`,
+//   and the settings this compiler reads itself in ProjectSystem/FletSyntaxSettings.flet (`syntax`,
 //   `syntax.deny`, `features`, `extensions`, `contracts`) or the CLI does (`fix`).
 // - `edition` may be a list here (`edition = [2026, strict]`), as the dated editions have it.
 import Text.SourceText.{SourceText};
@@ -660,7 +660,7 @@ class FletManifestLowering {
 
     /// The settings no code written in Froglet reads from these entries (see the header).
     static fun isLeftOut(key: String): Bool {
-        return key.startsWith("ext.") || ["blackbox", "commands", "sandbox", "json-errors", "allocator", "hybrid", "parallel", "upstream", "syntax", "syntax.deny", "features", "extensions", "contracts", "dew", "fix",
+        return key.startsWith("ext.") || ["blackbox", "commands", "sandbox", "json-errors", "allocator", "hybrid", "parallel", "syntax", "syntax.deny", "features", "extensions", "contracts", "dew", "fix",
             "languages", "datasets", "rename", "replace", "profile"].contains(key);
     }
 
@@ -675,7 +675,7 @@ class FletManifestLowering {
             this.report(entry.key.span, "'${key}' is the line format's spelling; in the project block, ${hint}.");
             return;
         }
-        if (this.document.isPack && FletManifestLowering.isLeftOut(key)) {
+        if (this.document.isPack && (key == "upstream" || FletManifestLowering.isLeftOut(key))) {
             // A pack that carries more than a pack may is refused, never skipped (the loader says why).
             this.add([this.keyWord(entry)], entry.key.span);
             return;
@@ -746,6 +746,10 @@ class FletManifestLowering {
                 return;
             }
             this.lowerDependencies(entry, "packages { frogengine.gpu = \"^0.3.0\" }");
+            return;
+        }
+        if (key == "upstream") {
+            this.lowerUpstream(entry);
             return;
         }
         if (key == "registries") {
@@ -1082,6 +1086,37 @@ class FletManifestLowering {
                 this.add([this.keyWord(entry, keyword), FletManifestWord(child.key.text, child.key.span, false), text], value.span);
             }
         }
+    }
+
+    /// `upstream { url = "https://…", version = "3.46.0" }`: where repackaged code comes from.
+    fun lowerUpstream(entry: FletManifestEntrySyntax) {
+        String form = "upstream { url = \"https://…\", version = \"3.46.0\" }";
+        if (!this.requireBlock(entry, form)) {
+            return;
+        }
+        FletManifestWord? url = null;
+        FletManifestWord? version = null;
+        for (child in entry.entries) {
+            String key = child.key.text;
+            if (!child.isProperty() || (key != "url" && key != "version")) {
+                this.report(child.key.span, "Expected ${form}.");
+                return;
+            }
+            FletManifestWord? text = this.requireString(child.value as FletManifestValue, key);
+            if (text == null) {
+                return;
+            }
+            if (key == "url") {
+                url = text;
+            } else {
+                version = text;
+            }
+        }
+        if (url == null || version == null) {
+            this.report(entry.key.span, "Expected ${form}: both the source URL and the upstream version.");
+            return;
+        }
+        this.add([this.keyWord(entry), url as FletManifestWord, version as FletManifestWord], (url as FletManifestWord).span);
     }
 
     fun requireProperty(entry: FletManifestEntrySyntax, form: String): FletManifestValue? {
