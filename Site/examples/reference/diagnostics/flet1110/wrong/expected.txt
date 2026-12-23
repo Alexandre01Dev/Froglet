@@ -3,5 +3,5 @@ error FLET1110: An if expression requires an 'else' branch.
   |
 2 | var label = if (score > 10) "high";
   |                                   ^
-error: Compilation failed: 1 error
-  → frog explain FLET1110 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

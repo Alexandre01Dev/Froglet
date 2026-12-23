@@ -1,0 +1,20 @@
+fun attempt(what: String, act: fun(): Any): Void {
+    try {
+        print(what, act());
+    } catch (error) {
+        print(what, error.code);
+    }
+}
+
+List<Int> flies = [3, 5];
+Map<String, Int> weights = {"Moss": 90};
+var frogs = 0;
+var most = 9223372036854775807;
+Any word = "three";
+
+attempt("a List index", () -> flies[7]);
+attempt("a Map key", () -> weights["Kero"]);
+attempt("a division", () -> 12 / frogs);
+attempt("an overflow", () -> most + 1);
+attempt("a cast", () -> word as Int);
+attempt("a part of a text", () -> "frog".substring(2, 9));

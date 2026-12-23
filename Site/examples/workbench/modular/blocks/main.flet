@@ -1,0 +1,9 @@
+include "clock.flet" as clock;
+
+print(clock.now());
+
+with clock(testclock) {
+    print(clock.now());
+}
+
+print(clock.now());

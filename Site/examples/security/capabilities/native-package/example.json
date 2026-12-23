@@ -1,0 +1,7 @@
+{
+    "id": "security/capabilities/native-package",
+    "expectCodes": [
+        "FLET1736"
+    ],
+    "expectExit": 1
+}

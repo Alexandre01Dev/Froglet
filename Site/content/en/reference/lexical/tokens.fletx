@@ -39,8 +39,8 @@ export fun App(): Node {
         <Code text={"var const ref if else while for in is break continue defer using\ntry catch finally throw fun return on event emit\nimport include use as exclude export\nabstract static override class struct interface enum extends init private readonly\nthis super true false null"}/>
         <Example id="reference/lexical/tokens/keyword-name"/>
         <p>
-            <code>enum</code> is a keyword since enums exist; the specification still lists it among the reserved words.
-            The keywords are listed by use in <Xref page="book/appendix-a-keywords">Appendix A</Xref>.
+            The specification puts <code>enum</code> among the reserved words; the compiler reads it as a keyword. The
+            keywords are listed by use in <Xref page="book/appendix-a-keywords">Appendix A</Xref>.
         </p>
 
         <h2>Contextual words</h2>
@@ -64,6 +64,7 @@ export fun App(): Node {
                 <tr><td><code>handle</code>, <code>close</code></td><td>in an <code>extern</code> block</td><td><Xref page="reference/items/extern">extern</Xref></td></tr>
                 <tr><td><code>free</code></td><td>after the signature of an extern function</td><td><Xref page="reference/items/extern">extern</Xref></td></tr>
                 <tr><td><code>when</code></td><td>in <code>when platform</code></td><td><Xref page="reference/platforms">Platform conditions</Xref></td></tr>
+                <tr><td><code>state</code>, <code>derived</code>, <code>effect</code>, <code>store</code></td><td>at the start of a statement, in a <code>.fletx</code> file</td><td><Xref page="web/state">State</Xref></td></tr>
                 <tr><td><code>strict</code></td><td>as the header <code>strict;</code> of a file</td><td><Xref page="reference/lexical/source-files">Source files</Xref></td></tr>
             </tbody>
         </table>
@@ -77,8 +78,8 @@ export fun App(): Node {
         <h2>Reserved words</h2>
         <p>
             The specification reserves <code>yield task wait after every at budget persist state goto public</code> for
-            later versions. The compiler does not reserve them yet: each is an ordinary identifier today. Avoid them
-            as names all the same, since a later version will take them.
+            features to come. The compiler does not reserve them: each is an ordinary identifier. Avoid them as names all
+            the same, since they may become words of the language.
         </p>
         <Example id="reference/lexical/tokens/reserved-names"/>
 
@@ -102,7 +103,8 @@ export fun App(): Node {
                 <tr><td><code>( ) [ ] {"{ }"}</code></td><td>grouping, calls, parameters; lists and indexing; blocks, bodies and map literals</td></tr>
                 <tr><td><code>. :</code></td><td>member access and <code>.Variant</code>; type annotations, named arguments, map entries, interface lists</td></tr>
                 <tr><td><code>, ;</code></td><td>separators; <code>;</code> also ends a statement</td></tr>
-                <tr><td><code>=&gt;</code></td><td>match arms and lambda bodies</td></tr>
+                <tr><td><code>-&gt;</code></td><td>the arrow of a lambda, which may also be written <code>=&gt;</code></td></tr>
+                <tr><td><code>=&gt;</code></td><td>match arms</td></tr>
                 <tr><td><code>..</code></td><td>ranges in <code>for</code></td></tr>
                 <tr><td><code>@</code></td><td>annotations</td></tr>
             </tbody>

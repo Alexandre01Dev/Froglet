@@ -6,8 +6,7 @@ export fun App(): Node {
     return <Page needs={["ffi/ownership"]}>
         <p>
             C functions pass text in two ways: as NUL-terminated <code>const char *</code> strings, or as raw byte
-            buffers with an explicit length. Froglet supports both cleanly while keeping UTF-8 conversion consistent
-            across the VM, typed IL and native C.
+            buffers with an explicit length. Froglet does both.
         </p>
 
         <h2>String and String? arguments</h2>

@@ -9,5 +9,6 @@ error FLET1247: Operator '*' requires a dimensional value scaled by a number; fo
   |
 3 | var area = t * t
   |            ^^^^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

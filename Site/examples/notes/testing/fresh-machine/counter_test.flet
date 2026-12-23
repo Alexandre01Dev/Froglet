@@ -1,12 +1,12 @@
 import counter.{next};
 
-// Each test runs on a fresh virtual machine: the counter starts again at 0.
+// Each test runs in a process of its own: the counter starts again at 0.
 fun testFirst() {
     assert(next() == 1)
 }
 
 fun testAlsoFirst() {
-    assert(next() == 1, "each test starts on a fresh machine")
+    assert(next() == 1, "each test starts afresh")
 }
 
 // A test may await: frog test waits for it.

@@ -1,0 +1,27 @@
+// covers: mods.fletbc mods.fletmod mods.fletmod~f
+include std.dom;
+import site.{Page, Note, Warning, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["security/sandboxes"]}>
+        <p>
+            A mod is code written by somebody else, that a game loads while it runs: a player adds a night to the pond without
+            having the sources of the game.
+        </p>
+        <Note>Not in <code>frog</code> yet.</Note>
+        <p>
+            Until then, let your players add data. A level, a map or a dialogue in a JSON file runs nothing, and your game
+            decides what to do with it (<Xref page="std/json">std.json</Xref>).
+        </p>
+        <Warning>
+            Do not load a stranger's code as a library made with <code>frog build --lib</code>. It runs inside your game with
+            all your rights, and nothing holds it (<Xref page="security/sandboxes">sandboxes</Xref>).
+        </Warning>
+        <Planned>
+            <p>
+                A mod would arrive as one file, <code>.fletmod</code>, checked before it runs. It would reach only what the game
+                lends it, and never a file or the network by itself.
+            </p>
+        </Planned>
+    </Page>;
+}

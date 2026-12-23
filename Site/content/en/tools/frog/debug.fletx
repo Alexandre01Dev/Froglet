@@ -1,12 +1,12 @@
 // covers: toolchain-cli.debug
 include std.dom;
-import site.{Page, Example, Code, Note, Xref};
+import site.{Page, Example, Code, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/run"]}>
         <p>
             <code>frog debug</code> is Froglet's debug adapter. An editor starts it and speaks the Debug Adapter
-            Protocol (DAP) with it on its standard input and output, to run a program on the VM and stop it at
+            Protocol (DAP) with it on its standard input and output, to run a program, stop it at
             breakpoints, step through it and read its variables. You do not run it by
             hand: <Xref page="tools/editors/debugger">The debugger</Xref> shows how to use it from an editor. This
             page is what the command takes and answers, for whoever connects another editor to it.
@@ -15,9 +15,9 @@ export fun App(): Node {
         <h2>Synopsis</h2>
         <Code text={"frog debug"}/>
         <p>
-            It takes no argument: the program comes in the editor's launch request.
+            It takes no argument: the program comes in the editor's launch request. With one, it prints its usage and exits
+            with 2.
         </p>
-        <Code text={"frog debug main.flet\nerror: Invalid command\n  frog debug takes no argument: the editor sends the program in its launch request.\n  → Help: frog help debug"}/>
         <p>
             Each message is a JSON object after a <code>Content-Length</code> header, as the protocol says. Nothing
             else may be written to the standard output once the session has started, so what the program prints
@@ -33,6 +33,7 @@ export fun App(): Node {
             <tbody>
                 <tr><td><code>program</code></td><td>a <code>.flet</code> file, a <code>project.pad</code>, or a folder holding one (or holding a <code>main.flet</code>); required</td><td></td></tr>
                 <tr><td><code>cwd</code></td><td>the folder a relative <code>program</code> is resolved against</td><td>the adapter's current folder</td></tr>
+                <tr><td><code>args</code></td><td>the program's own arguments, a list of strings</td><td>none</td></tr>
                 <tr><td><code>stopOnEntry</code></td><td>stop before the first statement</td><td><code>false</code></td></tr>
                 <tr><td><code>noDebug</code></td><td>run without the debugger: breakpoints are ignored</td><td><code>false</code></td></tr>
                 <tr><td><code>maxInstructions</code></td><td>the instruction budget of each execution; 0 for none</td><td>0</td></tr>
@@ -40,10 +41,15 @@ export fun App(): Node {
         </table>
         <p>
             For a project, the file its <code>startup</code> names runs, else its <code>main.flet</code>, and
-            a <code>startup</code> function or event runs after the top-level code, as with <code>frog run</code>. A
-            program is always debugged on the VM, never on the IL or native tier. When it does not compile, the launch
-            fails with <code>'main.flet' did not compile (n diagnostic(s)): see the debug console.</code> and the
-            diagnostics are sent as <code>stderr</code> output.
+            a <code>startup</code> function runs after the top-level code, as with <code>frog run</code>. When the program
+            does not compile, the launch
+            fails with <code>'main.flet' did not compile (1 error(s)): see the debug console.</code> and the errors are
+            sent as <code>stderr</code> output.
+        </p>
+        <p>
+            <code>frog debug</code> gives the program to <Xref page="backends/vm">FletVm</Xref>, which reads its bytecode
+            one step at a time. So it is slower than with <code>frog run</code>, and a program that uses something that
+            FletVm lacks, such as workers or <code>std.http</code>, is refused at the launch.
         </p>
 
         <h2>A session</h2>
@@ -54,11 +60,10 @@ export fun App(): Node {
         <p>
             The messages exchanged, shortened (<code>{">>"}</code> from the editor, <code>{"<<"}</code> from <code>frog debug</code>):
         </p>
-        <Code text={">> initialize {\"adapterID\":\"froglet\",\"linesStartAt1\":true,\"columnsStartAt1\":true}\n<< response initialize {\"supportsConfigurationDoneRequest\":true,\"supportsEvaluateForHovers\":true,\n     \"supportsConditionalBreakpoints\":true,\"supportsHitConditionalBreakpoints\":true,\"supportsLogPoints\":true,\n     \"supportsTerminateRequest\":true,\"supportsExceptionInfoRequest\":true,\"supportTerminateDebuggee\":true,\n     \"exceptionBreakpointFilters\":[{\"filter\":\"uncaught\",…,\"default\":true},{\"filter\":\"all\",…,\"default\":false}]}\n>> launch {\"program\":\"…/main.flet\"}\n<< output console \"Froglet: main.flet runs on the VM (debugging always uses the VM, never the IL or native C tier).\"\n<< response launch\n<< event initialized\n>> setBreakpoints {\"source\":{\"path\":\"…/main.flet\"},\"breakpoints\":[{\"line\":4}]}\n<< response setBreakpoints {\"breakpoints\":[{\"id\":1,\"verified\":true,\"line\":4}]}\n>> configurationDone\n<< event stopped {\"reason\":\"breakpoint\",\"threadId\":1,\"allThreadsStopped\":true,\"hitBreakpointIds\":[1]}\n>> stackTrace {\"threadId\":1}\n<< response stackTrace {\"stackFrames\":[{\"id\":1,\"name\":\"total\",\"line\":4,\"column\":9,…},\n     {\"id\":2,\"name\":\"(module)\",\"line\":9,\"column\":7,…}],\"totalFrames\":2}\n>> scopes {\"frameId\":1}\n<< response scopes {\"scopes\":[{\"name\":\"Locals\",\"variablesReference\":3,…},{\"name\":\"Globals\",\"variablesReference\":4,…}]}\n>> variables {\"variablesReference\":3}\n<< response variables {\"variables\":[{\"name\":\"prices\",\"value\":\"[3, 4, 5]\",\"type\":\"List<Int>\",\"indexedVariables\":3,…},\n     {\"name\":\"sum\",\"value\":\"0\",\"type\":\"Int\",…},{\"name\":\"price\",\"value\":\"3\",\"type\":\"Int\",…}]}\n>> evaluate {\"expression\":\"sum + price\",\"frameId\":1,\"context\":\"watch\"}\n<< response evaluate {\"result\":\"3\",\"type\":\"Int\"}\n>> continue {\"threadId\":1}\n<< event stopped {\"reason\":\"breakpoint\",…}\n>> setBreakpoints {\"source\":{\"path\":\"…/main.flet\"},\"breakpoints\":[]}\n>> continue {\"threadId\":1}\n<< output stdout \"12\"\n<< output console \"The program exited with code 0.\"\n<< event exited {\"exitCode\":0}\n<< event terminated\n>> disconnect\n<< response disconnect"}/>
+        <Code text={">> initialize {\"adapterID\":\"froglet\",\"linesStartAt1\":true,\"columnsStartAt1\":true}\n<< response initialize {\"supportsConfigurationDoneRequest\":true,\"supportsEvaluateForHovers\":true,\n     \"supportsConditionalBreakpoints\":true,\"supportsHitConditionalBreakpoints\":true,\"supportsLogPoints\":true,\n     \"supportsTerminateRequest\":true,\"supportsExceptionInfoRequest\":true,\"supportTerminateDebuggee\":true,\n     \"exceptionBreakpointFilters\":[{\"filter\":\"uncaught\",…,\"default\":true},{\"filter\":\"all\",…,\"default\":false}]}\n>> launch {\"program\":\"…/main.flet\"}\n<< output console \"Froglet: main.flet runs under the debugger, on the bytecode machine: slower than frog run.\"\n<< response launch\n<< event initialized\n>> setBreakpoints {\"source\":{\"path\":\"…/main.flet\"},\"breakpoints\":[{\"line\":4}]}\n<< response setBreakpoints {\"breakpoints\":[{\"id\":1,\"verified\":true,\"line\":4}]}\n>> configurationDone\n<< event stopped {\"reason\":\"breakpoint\",\"threadId\":1,\"allThreadsStopped\":true,\"hitBreakpointIds\":[1]}\n>> stackTrace {\"threadId\":1}\n<< response stackTrace {\"stackFrames\":[{\"id\":1,\"name\":\"total\",\"line\":4,\"column\":9,…},\n     {\"id\":2,\"name\":\"(module)\",\"line\":9,\"column\":7,…}],\"totalFrames\":2}\n>> scopes {\"frameId\":1}\n<< response scopes {\"scopes\":[{\"name\":\"Locals\",\"variablesReference\":3,…},{\"name\":\"Globals\",\"variablesReference\":4,…}]}\n>> variables {\"variablesReference\":3}\n<< response variables {\"variables\":[{\"name\":\"prices\",\"value\":\"[3, 4, 5]\",\"type\":\"List<Int>\",\"indexedVariables\":3,…},\n     {\"name\":\"sum\",\"value\":\"0\",\"type\":\"Int\",…},{\"name\":\"price\",\"value\":\"3\",\"type\":\"Int\",…}]}\n>> evaluate {\"expression\":\"sum + price\",\"frameId\":1,\"context\":\"watch\"}\n<< response evaluate {\"result\":\"3\",\"type\":\"Int\"}\n>> continue {\"threadId\":1}\n<< event stopped {\"reason\":\"breakpoint\",…}\n>> setBreakpoints {\"source\":{\"path\":\"…/main.flet\"},\"breakpoints\":[]}\n>> continue {\"threadId\":1}\n<< output stdout \"12\"\n<< output console \"The program exited with code 0.\"\n<< event exited {\"exitCode\":0}\n<< event terminated\n>> disconnect\n<< response disconnect"}/>
         <p>
-            The program waits for <code>configurationDone</code>, up to 30 seconds, so that a breakpoint on its first
-            lines is set before it runs. A program that starts an HTTP server keeps running until the server stops or
-            the session ends.
+            The program waits for <code>configurationDone</code>, so that a breakpoint on its first lines is set before it
+            runs.
         </p>
 
         <h2>Requests</h2>
@@ -70,7 +75,7 @@ export fun App(): Node {
                 <tr><td><code>setBreakpoints</code></td><td>the breakpoints of one file, with conditions, hit counts and log messages</td></tr>
                 <tr><td><code>setExceptionBreakpoints</code></td><td><code>uncaught</code> (on by default) stops on an error no <code>catch</code> handles; <code>all</code> also on one a <code>catch</code> will handle</td></tr>
                 <tr><td><code>configurationDone</code></td><td>lets the program run</td></tr>
-                <tr><td><code>threads</code></td><td>one thread, <code>Froglet (VM)</code>, id 1</td></tr>
+                <tr><td><code>threads</code></td><td>one thread, id 1</td></tr>
                 <tr><td><code>stackTrace</code>, <code>scopes</code>, <code>variables</code></td><td>the call stack; each frame's locals and globals; the values, with lists, maps and objects opened on request</td></tr>
                 <tr><td><code>evaluate</code></td><td>an expression in a frame, for the watch list, the debug console and hovers</td></tr>
                 <tr><td><code>exceptionInfo</code></td><td>the code and message of the error the program stopped on</td></tr>
@@ -88,14 +93,12 @@ export fun App(): Node {
         <h2>Exit codes</h2>
         <p>
             The program's exit code is in the <code>exited</code> event: 0 when it ends, 2 when an error stops it, 137
-            when the debugger stopped it, 70 for an error of the adapter itself. <code>frog debug</code> exits with 0
-            when the session ends, whatever the program did, and with 64 when it is given an argument.
+            when the debugger stopped it. <code>frog debug</code> exits with 0 when the session ends, whatever the
+            program did.
         </p>
-        <Note>
-            VS Code's Froglet extension declares the debugger type <code>froglet</code>, with
-            the <code>program</code>, <code>cwd</code>, <code>stopOnEntry</code> and <code>maxInstructions</code> attributes,
-            and two snippets: the current file, and the project through
-            its <code>project.pad</code>. <Xref page="tools/editors/vscode">VS Code</Xref> describes the extension.
-        </Note>
+        <p>
+            In VS Code, the debugger type is <code>froglet</code>, and the attributes above go
+            in <code>launch.json</code>. <Xref page="tools/editors/vscode">VS Code</Xref> describes the extension.
+        </p>
     </Page>;
 }

@@ -1,0 +1,9 @@
+{
+    "id": "security/guarantees/refused",
+    "expectCodes": [
+        "FLET1215",
+        "FLET1218",
+        "FLET2002"
+    ],
+    "expectExit": 1
+}

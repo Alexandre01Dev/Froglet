@@ -1,0 +1,13 @@
+shader Shore(edge: Float, left: shader, right: shader) {
+    pixel { color = mix(left.color, right.color, step(edge, uv.x)) }
+}
+
+shader Water() {
+    pixel { color = #0f5c63 }
+}
+
+export shader Beach() {
+    Shore(edge: 0.5) {
+        left { Water() }
+    }
+}

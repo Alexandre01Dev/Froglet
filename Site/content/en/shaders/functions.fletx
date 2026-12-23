@@ -1,0 +1,110 @@
+// covers: dew.functions.list dew.functions.makers dew.functions.one-answer
+include std.dom;
+import site.{Page, Example, Live, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["shaders/language"]}>
+        <p>
+            Most of a shader is bending one number into another: a distance into a ring, a height into a color. The functions that
+            do it are easier to choose when one sees them. This picture draws the function <code>f</code>, with <code>x</code> to the
+            right. The two lines are 0 and 1.
+        </p>
+        <Live example="shaders/functions/curve-live"/>
+        <Example id="shaders/functions/curve"/>
+        <p>
+            In <code>curve.dew</code>, put one of these after <code>return</code>:
+        </p>
+        <table>
+            <thead><tr><th>Line</th><th>What you see</th><th>Good for</th></tr></thead>
+            <tbody>
+                <tr><td><code>sin(x * 2.0 * PI) * 0.5 + 0.5</code></td><td>a wave, between 0 and 1</td><td>water, breathing</td></tr>
+                <tr><td><code>fract(x)</code></td><td>a ramp that starts again</td><td>repeating a pattern</td></tr>
+                <tr><td><code>abs(fract(x) - 0.5) * 2.0</code></td><td>a zigzag</td><td>going and coming back</td></tr>
+                <tr><td><code>step(0.5, fract(x))</code></td><td>a hard edge</td><td>stripes</td></tr>
+                <tr><td><code>smoothstep(0.4, 0.6, fract(x))</code></td><td>a soft edge</td><td>the border of a lily pad</td></tr>
+                <tr><td><code>pow(fract(x), 4.0)</code></td><td>flat, then steep</td><td>a small bright spot</td></tr>
+                <tr><td><code>floor(fract(x) * 4.0) / 4.0</code></td><td>a staircase</td><td>few colors, as in a drawing</td></tr>
+                <tr><td><code>exp(-fract(x) * 5.0)</code></td><td>quick, then slow</td><td>a light that goes out</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Every function</h2>
+        <p>
+            <code>T</code> is a Float, a vector or a Color. For a vector, the function works on each part, and a Float beside it
+            counts for all of them: <code>max(color, 0.2)</code>. Two vectors in one call have the same
+            size (<Diag code="FLET1382"/>). <code>T, Int</code> means that whole numbers stay whole.
+        </p>
+        <table>
+            <thead><tr><th>Write</th><th>Gives</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>mix(a, b, t)</code></td><td>T</td><td><code>a</code> when <code>t</code> is 0, <code>b</code> when it is 1</td></tr>
+                <tr><td><code>step(edge, x)</code></td><td>T</td><td>0 below the edge, else 1</td></tr>
+                <tr><td><code>smoothstep(low, high, x)</code></td><td>T</td><td>0 up to <code>low</code>, 1 from <code>high</code>, a soft slope between</td></tr>
+                <tr><td><code>min(a, b)</code>, <code>max(a, b)</code></td><td>T, Int</td><td>the smaller, the larger</td></tr>
+                <tr><td><code>clamp(x, low, high)</code></td><td>T, Int</td><td><code>x</code>, kept between the two</td></tr>
+                <tr><td><code>abs(x)</code>, <code>sign(x)</code></td><td>T, Int</td><td>without its sign; -1, 0 or 1</td></tr>
+                <tr><td><code>floor(x)</code>, <code>ceil(x)</code></td><td>T</td><td>the whole number below, above</td></tr>
+                <tr><td><code>round(x)</code></td><td>T</td><td>the nearest one. 2.5 gives 3, and -2.5 gives -2</td></tr>
+                <tr><td><code>fract(x)</code></td><td>T</td><td><code>x - floor(x)</code></td></tr>
+                <tr><td><code>mod(x, y)</code></td><td>T</td><td>what is left after dividing, with the sign of <code>y</code></td></tr>
+                <tr><td><code>sin(x)</code>, <code>cos(x)</code>, <code>tan(x)</code></td><td>T</td><td>of an angle in radians: a full turn is <code>2.0 * PI</code></td></tr>
+                <tr><td><code>asin(x)</code>, <code>acos(x)</code></td><td>T</td><td>the angle. <code>x</code> is kept between -1 and 1</td></tr>
+                <tr><td><code>atan(y)</code>, <code>atan(y, x)</code></td><td>T</td><td>the angle; with two, the direction of a place around (0, 0)</td></tr>
+                <tr><td><code>pow(x, y)</code>, <code>sqrt(x)</code></td><td>T</td><td>power, square root. A negative <code>x</code> counts as 0</td></tr>
+                <tr><td><code>exp(x)</code>, <code>log(x)</code></td><td>T</td><td>e to the power of <code>x</code>, and the way back</td></tr>
+                <tr><td><code>length(v)</code>, <code>distance(a, b)</code></td><td>Float</td><td>how long, how far apart</td></tr>
+                <tr><td><code>dot(a, b)</code></td><td>Float</td><td>for two directions of length 1: 1 when they agree, 0 at a right angle</td></tr>
+                <tr><td><code>cross(a, b)</code></td><td>Vec3</td><td>a direction at a right angle to both</td></tr>
+                <tr><td><code>normalize(v)</code></td><td>T</td><td>the same direction, of length 1</td></tr>
+                <tr><td><code>reflect(v, n)</code></td><td>T</td><td><code>v</code> after it bounces off a surface that faces <code>n</code></td></tr>
+                <tr><td><code>transpose(m)</code>, <code>inverse(m)</code></td><td>a matrix</td><td>rows for columns; the matrix that undoes <code>m</code></td></tr>
+                <tr><td><code>determinant(m)</code></td><td>Float</td><td>by how much <code>m</code> multiplies a volume</td></tr>
+                <tr><td><code>texture(t, at)</code></td><td>Color</td><td>a <Term id="texture">texture</Term> at a place from 0 to 1</td></tr>
+                <tr><td><code>textureLod(t, at, level)</code></td><td>Color</td><td>the same, at a chosen size: 0 is the full one</td></tr>
+                <tr><td><code>texelFetch(t, at, level)</code></td><td>Color</td><td>one pixel of it, <code>at</code> counted in pixels</td></tr>
+                <tr><td><code>textureSize(t)</code></td><td>Vec2</td><td>its full size in pixels</td></tr>
+                <tr><td><code>dFdx(x)</code>, <code>dFdy(x)</code></td><td>T</td><td>how much <code>x</code> changes from this pixel to the next. <Xref page="shaders/stages">Pixel stage only</Xref></td></tr>
+                <tr><td><code>fwidth(x)</code></td><td>T</td><td>both, without sign, added. Dividing by it turns a distance into pixels, as in <code>curve.dew</code></td></tr>
+                <tr><td><code>picture(at)</code></td><td>Color</td><td>the finished picture, in an <Xref page="shaders/effects">effect</Xref> only</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Making vectors, colors and matrices</h2>
+        <table>
+            <thead><tr><th>Write</th><th>Takes</th></tr></thead>
+            <tbody>
+                <tr><td><code>vec2</code>, <code>vec3</code>, <code>vec4</code></td><td>as many numbers as their size, or one for all of them. A vector counts for its parts: <code>vec4(p, 1.0)</code></td></tr>
+                <tr><td><code>rgb</code></td><td>three numbers, or a Vec3. The alpha is 1</td></tr>
+                <tr><td><code>rgba</code></td><td>four numbers, or a Vec3 and the alpha</td></tr>
+                <tr><td><code>mat3</code></td><td>three Vec3, its columns, or a Mat4, of which it keeps the first three rows and columns</td></tr>
+                <tr><td><code>mat4</code></td><td>four Vec4, its columns</td></tr>
+                <tr><td><code>Float</code>, <code>Int</code></td><td>a number or a Bool. <code>Int</code> drops what is after the point</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Four values are ready: <code>PI</code>, <code>white</code>, <code>black</code> and <code>transparent</code>, which is four zeros.
+        </p>
+        <Example id="shaders/functions/one-number"/>
+        <p>
+            For this grey, write <code>vec4(vec3(0.5), 1.0)</code> or <code>#808080</code>.
+        </p>
+
+        <h2>The same answer on every card</h2>
+        <p>
+            Ask two graphics cards for the root of -4, and they may not agree. DEW decides, and writes what is needed in the text
+            of the shader. Froglet gives the same answers when it calls the functions:
+        </p>
+        <Example id="shaders/functions/answers"/>
+        <ul>
+            <li>An index outside a list takes the first or the last element, as in the last two lines.</li>
+            <li><code>log(0.0)</code> is the logarithm of a very small number, not infinity.</li>
+            <li><code>normalize</code> of a vector without length gives zeros.</li>
+            <li>In DEW, <code>round</code> sends a half up. The <code>round</code> of <code>std.math</code> sends it away from zero.</li>
+        </ul>
+        <p>
+            Froglet's Float has 64 bits and the card's has 32, so the last digits can differ. For now, Froglet is also wrong in a
+            few cases, such as <code>log</code> of a number below 1. They are listed at the end
+            of <Xref page="shaders/froglet">Shaders from Froglet</Xref>.
+        </p>
+    </Page>;
+}

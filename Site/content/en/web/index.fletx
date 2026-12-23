@@ -1,0 +1,85 @@
+// covers: web.inputs
+include std.dom;
+import site.{Page, Example, Code, Term, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            A Froglet program can be a web page: what one sees on it, and what happens after a click.
+            Press <strong>Run</strong>, then the button of the page that appears under the code.
+        </p>
+        <Example id="web/index/hop"/>
+        <p>
+            Such a file is called a <Term id="screen">screen</Term>, and its name ends in <code>.fletx</code>. It holds tags,
+            as in HTML, and between braces you are back in Froglet. The function <code>App</code> gives what one
+            sees. <code>jumps</code> is a <Xref page="web/state">state</Xref>: when it changes, the text that shows it
+            changes too. In the other file, let Kero jump three meters at a time.
+        </p>
+
+        <h2>Make the files of the page</h2>
+        <p>
+            A browser does not read <code>.fletx</code> files. This command writes the ones that it opens:
+        </p>
+        <Code text={"frog build --target web main.fletx\nBuilt the screens for the web: …/build/web\n  main.html, main.js, froglet-vm.js, and main.css when it includes a .moss file"}/>
+        <p>
+            The folder <code>build/web</code> is the whole page. Put it on any web
+            server. <Xref page="web/build">Building for the web</Xref> says what each file is, and how to look at the page on
+            your own machine.
+        </p>
+        <p>
+            Froglet cannot be installed yet. The release will come on GitHub. Until then, the blocks of these pages run
+            your changes.
+        </p>
+
+        <h2>What to give to the command</h2>
+        <p>
+            It depends on who writes the HTML.
+        </p>
+        <table>
+            <thead><tr><th>Your page</th><th>You give</th><th>You get</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td>The program makes all that one sees</td>
+                    <td>a screen, <code>main.fletx</code>, that exports <code>App</code></td>
+                    <td><code>main.html</code>, <code>main.js</code>, <code>froglet-vm.js</code>, and <code>main.css</code> when it includes a <code>.moss</code> file</td>
+                </tr>
+                <tr>
+                    <td>Several pages of that kind</td>
+                    <td>the folder of the screens</td>
+                    <td>a page for each file that exports <code>App</code>, and one <code>froglet-vm.js</code> for all of them. One mistake in one file, and nothing is written</td>
+                </tr>
+                <tr>
+                    <td>The HTML is there already, and needs a little logic</td>
+                    <td>its folder, with a page at its top that <Xref page="web/page-logic">names its program in a tag</Xref></td>
+                    <td>the same pages with their programs built, <code>froglet-vm.js</code>, and a copy of everything else but the sources (<code>.flet</code>, <code>.fletx</code>, <code>.moss</code>, <code>.dew</code>)</td>
+                </tr>
+                <tr>
+                    <td>Somebody else writes the HTML, and frog must check that what the program names is there</td>
+                    <td>a program, <code>main.flet</code>, that <Xref page="web/include-html">includes the page</Xref></td>
+                    <td>that page, <code>main.js</code>, <code>froglet-vm.js</code>, and the style sheets that the page links</td>
+                </tr>
+                <tr>
+                    <td>None: you want to see in a browser what a program prints</td>
+                    <td>any other program, <code>main.flet</code></td>
+                    <td><code>index.html</code>, an empty page, with <code>main.js</code> and <code>froglet-vm.js</code>. What the program prints goes to the console of the browser</td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            The files go to <code>build/web</code>, in the folder of what you build. <code>-o</code> chooses another
+            place. In a <Xref page="tools/manifest/project-pad">project</Xref> that says <code>site = "ui"</code>, a
+            bare <code>frog build</code> builds the screens of the folder <code>ui</code>.
+        </p>
+
+        <h2>Where to go from here</h2>
+        <ul>
+            <li><Xref page="web/state">State</Xref>: what the screen remembers, and what a change writes again.</li>
+            <li><Xref page="web/components">Components</Xref>: tags of your own.</li>
+            <li><Xref page="web/moss">MOSS</Xref> and <Xref page="web/include-css">CSS</Xref>: colors and sizes, with names that frog checks.</li>
+            <li><Xref page="reference/expressions/markup">Markup</Xref>: every rule of the tags, attributes and events.</li>
+            <li><Xref page="std/dom">std.dom</Xref>: the browser itself, its elements, its timers, its address bar.</li>
+            <li><Xref page="web/webgl">WebGL2</Xref> and <Xref page="shaders/index">shaders</Xref>: drawings made by the graphics card.</li>
+            <li><Xref page="web/build#what-a-page-cannot-do">What a page cannot do</Xref>: read a file of the visitor's disk, for example, or call C.</li>
+        </ul>
+    </Page>;
+}

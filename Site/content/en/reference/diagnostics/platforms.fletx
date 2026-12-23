@@ -5,7 +5,7 @@ import site.{Diag, Example, Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"The first codes end a program that threw something of its own. The others are about programs made for several systems, and about what a project allows its programs to reach. Most of these wait for the next frog, and are marked \"not yet\": today's frog compiles every version of a function without comparing them."}</p>
+        <p>{"The first codes end a program that threw something of its own. The others are about programs made for several systems, and about what a project allows its programs to reach."}</p>
         <h2>{"What the program threw"}</h2>
         <section id="FLET4000">
             <h3><code>{"FLET4000"}</code> <small>{"running"}</small></h3>
@@ -27,7 +27,6 @@ export fun App(): Node {
             <p><code>{"Panic."}</code></p>
             <p>{"The program stopped itself with "}<code>{"panic"}</code>{", called through a variable or a parameter. Called by its name, it gives "}<Diag code="FLET2010"/>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Read the message: whoever wrote the program put it there."}</p>
-            <p>{"See "}<Xref page="notes/cli-args">{"Read command-line arguments"}</Xref>{"."}</p>
         </section>
         <h2>{"Where the program starts"}</h2>
         <section id="FLET4008">
@@ -35,7 +34,7 @@ export fun App(): Node {
             <p><code>{"there is no function '…' to start from: --entry or project.pad's 'startup' names it, and this program does not declare it."}</code></p>
             <p>{"The program should start with a function that it does not have. "}<code>{"--entry"}</code>{", or "}<code>{"startup"}</code>{" in "}<code>{"project.pad"}</code>{", gives its name."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the name."}</p>
-            <p>{"See "}<Xref page="reference/runtime/errors">{"Runtime errors and panics"}</Xref>{", "}<Xref page="reference/runtime/startup">{"Program startup and the entry point"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/runtime/startup">{"Program startup and the entry point"}</Xref>{"."}</p>
         </section>
         <section id="FLET4009">
             <h3><code>{"FLET4009"}</code> <small>{"not reported yet"}</small></h3>
@@ -48,7 +47,7 @@ export fun App(): Node {
             <p><code>{"the entry function takes parameters: '…' is called without arguments."}</code></p>
             <p>{"The function that starts the program has parameters, and nothing gives them a value."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take them out, or give each one a default value."}</p>
-            <p>{"See "}<Xref page="reference/runtime/errors">{"Runtime errors and panics"}</Xref>{", "}<Xref page="reference/runtime/startup">{"Program startup and the entry point"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/runtime/startup">{"Program startup and the entry point"}</Xref>{"."}</p>
         </section>
         <h2>{"The platforms of a project"}</h2>
         <section id="FLET4101">
@@ -56,7 +55,7 @@ export fun App(): Node {
             <ul><li><code>{"'…' is not a target name: use native, web or jvm."}</code></li><li><code>{"'…' is not a target name; did you mean '…'?"}</code></li></ul>
             <p>{"A platform is named that Froglet does not know."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take the nearest one from the message. The platforms are "}<code>{"windows"}</code>{", "}<code>{"macos"}</code>{", "}<code>{"linux"}</code>{", "}<code>{"android"}</code>{", "}<code>{"ios"}</code>{" and "}<code>{"web"}</code>{", and some of them have a family name, such as "}<code>{"pc"}</code>{"."}</p>
-            <p>{"See "}<Xref page="reference/platforms">{"Platform conditions: @platform and when platform"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/platforms">{"Platform conditions: @platform and when platform"}</Xref>{", "}<Xref page="platforms/manifest">{"The platforms line and platform settings"}</Xref>{"."}</p>
         </section>
         <section id="FLET4102">
             <h3><code>{"FLET4102"}</code> <small>{"not reported yet"}</small></h3>
@@ -69,7 +68,7 @@ export fun App(): Node {
             <p><code>{"This compilation is for …, which the 'platforms' line does not list (…): add it, or build for a listed platform."}</code></p>
             <p>{"The program is compiled for a platform that the project does not list."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add it to the line "}<code>{"platforms"}</code>{", or build for another one."}</p>
-            <p>{"See "}<Xref page="reference/platforms">{"Platform conditions: @platform and when platform"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/platforms">{"Platform conditions: @platform and when platform"}</Xref>{", "}<Xref page="platforms/when-platform">{"when platform"}</Xref>{"."}</p>
         </section>
         <section id="FLET4110">
             <h3><code>{"FLET4110"}</code> <small>{"not reported yet, warning"}</small></h3>
@@ -92,7 +91,7 @@ export fun App(): Node {
             <ul><li><code>{"'…' is '…' here and '…' in …: every file of a module exports the same declarations."}</code></li><li><code>{"… does not export '…', which …, the module's contract, exports."}</code></li></ul>
             <p>{"The files that a module has for each platform do not export the same things."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give each of them the same functions, with the same parameters and results."}</p>
-            <p>{"See "}<Xref page="reference/platforms">{"Platform conditions: @platform and when platform"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/platforms">{"Platform conditions: @platform and when platform"}</Xref>{", "}<Xref page="platforms/expect-actual">{"@platform: a version for each platform"}</Xref>{"."}</p>
         </section>
         <section id="FLET4121">
             <h3><code>{"FLET4121"}</code></h3>
@@ -197,6 +196,7 @@ export fun App(): Node {
             <ul><li><code>{"'…' is not a capability: neither a device capability nor one this host registers."}</code></li><li><code>{"'…' is not a capability; did you mean '…'?"}</code></li></ul>
             <p>{"No capability has this name."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take the nearest one from the message. "}<Xref page="std/permissions">{"Permissions"}</Xref>{" lists them."}</p>
+            <p>{"See "}<Xref page="security/capabilities">{"Capabilities"}</Xref>{"."}</p>
         </section>
         <section id="FLET4202">
             <h3><code>{"FLET4202"}</code></h3>
@@ -211,12 +211,14 @@ export fun App(): Node {
             <p><code>{"'capability …' is requested, but no module the programs use reaches …: remove the line, or it will be shown to users and stores for nothing."}</code></p>
             <p><code>{"project.pad"}</code>{" asks for a capability that the program never uses. It would be shown to users and to stores for nothing."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove the line."}</p>
+            <p>{"See "}<Xref page="security/capabilities">{"Capabilities"}</Xref>{"."}</p>
         </section>
         <section id="FLET4204">
             <h3><code>{"FLET4204"}</code> <small>{"not reported yet"}</small></h3>
             <p><code>{"'capability …' needs the reason … shows when it asks the user: capability … \"<why your app uses …>\". An app that asks without one is terminated."}</code></p>
             <p>{"A phone shows its owner why an application wants something, and the line does not say it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the reason after the name: "}<code>{"capability camera \"to scan the code of a ticket\""}</code>{"."}</p>
+            <p>{"See "}<Xref page="platforms/manifest">{"The platforms line and platform settings"}</Xref>{"."}</p>
         </section>
         <section id="FLET4205">
             <h3><code>{"FLET4205"}</code> <small>{"not reported yet"}</small></h3>
@@ -231,12 +233,14 @@ export fun App(): Node {
             <details><summary>{"3 more messages with this code"}</summary><ul><li><code>{"A reason is at most 1000 characters: the system shows it in one dialog."}</code></li><li><code>{"'…' is not an option of 'capability …', which takes …."}</code></li><li><code>{"The capability statements of … cannot be granted:\n  …\nFix them: 'capability net \"host:port\"', 'capability fs \"<folder>\"', 'capability fs-read \"<folder>\"', 'capability env NAME'."}</code></li></ul></details>
             <p>{"A line "}<code>{"capability"}</code>{" of "}<code>{"project.pad"}</code>{" does not have its form, or stands twice."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"capability fs \"data\""}</code>{": the name, then what it is for."}</p>
+            <p>{"See "}<Xref page="platforms/manifest">{"The platforms line and platform settings"}</Xref>{"."}</p>
         </section>
         <section id="FLET4207">
             <h3><code>{"FLET4207"}</code> <small>{"not reported yet"}</small></h3>
             <p><code>{"A Flatpak manifest has no way to declare '…': ask for it through a fragment in platforms/linux/flatpak.yml."}</code></p>
             <p>{"Flatpak has no way to ask for this capability."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write it in "}<code>{"platforms/linux/flatpak.yml"}</code>{"."}</p>
+            <p>{"See "}<Xref page="platforms/manifest">{"The platforms line and platform settings"}</Xref>{"."}</p>
         </section>
         <h2>{"Settings of one platform"}</h2>
         <section id="FLET4210">
@@ -244,18 +248,21 @@ export fun App(): Node {
             <ul><li><code>{"Expected '… <key> <value>': its keys are …."}</code></li><li><code>{"'…' is not a key of …: it is a key of …."}</code></li><li><code>{"'…' is not a key of …: its keys are …."}</code></li><li><code>{"'…' is not a key of …; did you mean '…'?"}</code></li></ul>
             <p>{"A line for one platform has a setting that this platform does not have."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take the nearest one from the message."}</p>
+            <p>{"See "}<Xref page="platforms/manifest">{"The platforms line and platform settings"}</Xref>{"."}</p>
         </section>
         <section id="FLET4211">
             <h3><code>{"FLET4211"}</code> <small>{"not reported yet"}</small></h3>
             <ul><li><code>{"'… …' needs a value: …."}</code></li><li><code>{"'…' is not a value of '… …', which takes …."}</code></li></ul>
             <p>{"A setting of a platform has a value that it does not take."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take one of the values that the message lists."}</p>
+            <p>{"See "}<Xref page="platforms/manifest">{"The platforms line and platform settings"}</Xref>{"."}</p>
         </section>
         <section id="FLET4212">
             <h3><code>{"FLET4212"}</code> <small>{"not reported yet"}</small></h3>
             <p><code>{"'…' is already set by an earlier line."}</code></p>
             <p>{"A setting of a platform is written twice."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep one line."}</p>
+            <p>{"See "}<Xref page="platforms/manifest">{"The platforms line and platform settings"}</Xref>{"."}</p>
         </section>
     </Page>;
 }

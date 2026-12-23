@@ -1,0 +1,88 @@
+// from: 14eb2ad0
+// covers: std.cli
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["std/prelude"]}>
+        <p>
+            Dans un terminal, un programme peut poser une question et attendre la réponse. <code>std.cli</code> lit ce
+            qu’on tape, et les mots écrits après le nom du programme.
+        </p>
+        <Example id="std/cli/hello"/>
+        <p>
+            <code>readLine()</code> donne la ligne sans sa fin. Quand il n’y a plus rien à lire, il
+            donne <code>null</code> : dites avec <code>??</code> ce que vous voulez dans ce cas.
+        </p>
+
+        <h2>Tout lire</h2>
+        <p>
+            Pour prendre toutes les lignes, lisez jusqu’à <code>null</code>.
+        </p>
+        <Example id="std/cli/sum"/>
+        <p>
+            Cela marche de la même façon quand les lignes viennent d’un fichier, ou d’un autre programme :
+        </p>
+        <Code text={"frog run main.flet < guests.txt"}/>
+        <p>
+            <code>readAll()</code> donne tout ce qui reste, en un seul texte.
+        </p>
+
+        <h2>Les mots après la commande</h2>
+        <p>
+            Écrivez deux tirets, puis vos mots.
+        </p>
+        <Code text={"frog run main.flet -- Lily 3"}/>
+        <Example id="std/cli/args"/>
+        <p>
+            Avec <code>Lily</code>, il dirait bonjour. Ici, il n’y avait aucun mot, et <code>args()</code> est
+            vide. <code>eprint</code> écrit son message sur la sortie d’erreur, à part des résultats : si quelqu’un
+            envoie dans un fichier ce que vous affichez, le message se voit quand même à l’écran.
+        </p>
+        <Warning>
+            Votre programme ne voit pas un mot écrit avant les deux tirets. Et un <code>main</code> qui demande les
+            mots en paramètre n’est jamais appelé, sans que rien vous le dise. Ce programme n’affiche rien :
+        </Warning>
+        <Example id="std/cli/main-args"/>
+
+        <h2>Un nombre dans un texte</h2>
+        <p>
+            Tout ce qu’on tape arrive sous forme de texte, un nombre aussi. <code>std.json</code> sait faire 42
+            de <code>"42"</code> :
+        </p>
+        <Example id="std/cli/number"/>
+        <p>
+            Seul un nombre entier
+            passe : <code>1.5</code>, <code>007</code> et <code>+3</code> donnent <code>null</code>.
+        </p>
+
+        <h2>Tout ce qu’il y a</h2>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>args(): List&lt;String&gt;</code></td><td>les mots après <code>--</code></td></tr>
+                <tr><td><code>readLine(): String?</code></td><td>la ligne suivante, ou <code>null</code> à la fin</td></tr>
+                <tr><td><code>readAll(): String</code></td><td>tout ce qui reste</td></tr>
+                <tr><td><code>readText(n: Int): String?</code></td><td>les <code>n</code> octets suivants, pour un programme qui parle à un autre par messages</td></tr>
+                <tr><td><code>writeText(text: String)</code></td><td>écrit un texte sans finir la ligne</td></tr>
+                <tr><td><code>eprint(value)</code></td><td>écrit une ligne sur la sortie d’erreur</td></tr>
+                <tr><td><code>isTerminal(): Bool</code></td><td>vrai quand quelqu’un est là, faux quand il y a un fichier ou un autre programme à l’un des bouts</td></tr>
+                <tr><td><code>frogPath(): String?</code></td><td>où se trouve la commande <code>frog</code>, pour un outil qui la lance, ou <code>null</code>. Avec <code>frog run</code>, c’est <code>null</code>.</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une ligne, ou une entrée entière, de plus de 16 MiB arrête le programme avec <Diag code="FLET3007"/>.
+        </p>
+        <Note>
+            <code>std.cli</code> ne demande aucune capacité : il ne voit que ce que vous avez tapé ou envoyé au
+            programme. Pour lire un fichier ou une variable du système, voyez <Xref page="std/fs">std.fs et
+            std.env</Xref>.
+        </Note>
+        <p>
+            Pour un outil qui a beaucoup d’options et son propre <code>--help</code>, il y a le
+            paquet <Xref page="canon/cli">canon.cli</Xref>. À lire ensuite : <Xref page="notes/cli-args">des options
+            comme <code>--loud</code></Xref>, et <Xref page="tools/frog/exit-codes">le nombre par lequel un programme
+            se termine</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,4 @@
+// What the sky says. The screen is in main.fletx, its styles in sky.moss.
+export fun hint(): String {
+    return "Make the window narrow, then wide.";
+}

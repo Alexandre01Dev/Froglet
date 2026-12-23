@@ -3,5 +3,6 @@ error FLET1972: then needs a callback of type 'fun(Result<Int, Error>): Void', b
   |
 1 | Future.resolved(1).then(fun(value: Int) { print(value) })
   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

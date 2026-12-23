@@ -1,0 +1,3 @@
+.leaf { background: seagreen; color: white; padding: 1rem; }
+.leaf.wet { background: steelblue; }
+.lily-pad { border-radius: 50%; }

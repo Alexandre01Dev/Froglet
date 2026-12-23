@@ -1,0 +1,12 @@
+include std.json as json;
+
+record Customer { name: String, phone: String? }
+
+Customer cy = json.decode<Customer>("{ \"name\": \"Cy\" }");
+print("${cy.name}: ${cy.phone ?? "no phone"}");
+
+try {
+    json.decode<Customer>("{ \"phone\": \"555-0100\" }");
+} catch (error: Error) {
+    print("${error.code}: ${error.message}");
+}

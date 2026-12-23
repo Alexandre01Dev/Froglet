@@ -1,0 +1,4 @@
+// Wrong on purpose, three times. The mistakes are in main.fletx.
+export fun sky(): String {
+    return "Not a cloud.";
+}

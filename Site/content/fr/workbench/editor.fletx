@@ -1,0 +1,100 @@
+// from: 1373d323
+include std.dom;
+import site.{Page, Code, Note, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["workbench/grammars", "tools/editors/overview"]}>
+        <p>
+            La grammaire que lit frog suffit aussi à votre éditeur. Il colore vos fichiers, propose le mot suivant, et souligne les
+            fautes pendant qu’on tape. Vous n’avez rien d’autre à écrire :
+        </p>
+        <Code text={"project pond {\n    include std\n    languages { pads = \"pads.fgram\" }\n}"}/>
+        <p>
+            Ouvrez le dossier dans VS Code, avec l’extension de Froglet, puis un fichier qui finit par <code>.pads</code>. Tapez
+            Ctrl+Espace au début d’une ligne : il propose <code>pad</code>. Quand vous changez le fichier <code>.fgram</code>,
+            enregistrez-le, puis tapez quelque chose dans l’autre fichier pour voir les nouvelles couleurs. Quand vous ajoutez une
+            ligne à <code>languages</code>, redémarrez le serveur de langage.
+        </p>
+
+        <h2>D’où vient chaque chose</h2>
+        <table>
+            <thead><tr><th>Dans l’éditeur</th><th>Dans la grammaire</th></tr></thead>
+            <tbody>
+                <tr><td>les couleurs</td><td><code>as keyword</code>, <code>as string</code>… après une sorte de mot</td></tr>
+                <tr><td>les fautes soulignées</td><td>les règles, les noms, et les types du Froglet produit</td></tr>
+                <tr><td>les suggestions</td><td>les mots fixes qui conviennent ici, et les noms qu’accepte un <code>@ref</code>. <code>complete css</code> après une sorte de mot ajoute celles du CSS, et <code>complete loot</code> celles d’un autre langage du projet</td></tr>
+                <tr><td>aller à la définition, trouver les utilisations, renommer</td><td><code>@define</code> et <code>@ref</code></td></tr>
+                <tr><td>ce qui s’affiche sous la souris</td><td>la sorte du nom, le commentaire au-dessus, combien de fois il sert</td></tr>
+                <tr><td>la liste de ce que contient le fichier</td><td><code>@node(outline: name, symbol: class)</code></td></tr>
+                <tr><td>une partie qui se replie</td><td><code>fold</code> dans <code>@node</code>, et les commentaires qui se suivent</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Dans un morceau confié à Froglet, comme <code>{"{gold >= 10}"}</code>, vous avez les couleurs et les suggestions d’un
+            fichier <code>.flet</code>, et le type de <code>gold</code> sous la souris.
+        </p>
+        <p>
+            Renommer refuse un nom déjà pris, un mot que Froglet garde pour lui, et ce que la grammaire ne lirait pas comme un nom.
+            Un fichier peut aller jusqu’à 2 Mo.
+        </p>
+        <Note>
+            Tout cela vient de <Xref page="tools/editors/lsp">froglet-lsp</Xref>. Un éditeur qui lance <code>frog lsp</code> ne
+            reçoit que les fautes.
+        </Note>
+
+        <h2>Les couleurs et le plan du fichier</h2>
+        <Code text={"tokens {\n    skip comment = /#[^\\n]*/   as comment\n    keywords \"pad\" \"leads to\"  as keyword\n    token NAME = /[a-z]+/      as variable\n}\n\nrules {\n    Pad = \"pad\" name:NAME \"leads to\" next:Next NEWLINE?\n          @node(outline: name, symbol: class, fold)\n}"}/>
+        <p>
+            Après <code>as</code> vient l’un des noms que les éditeurs
+            connaissent : <code>keyword</code>, <code>type</code>, <code>variable</code>, <code>function</code>, <code>string</code>, <code>number</code>, <code>comment</code>, <code>operator</code>, <code>regexp</code>.
+            Votre thème donne à chacun sa couleur. Dans <code>@node</code>, <code>symbol</code> choisit la petite image à côté du
+            nom, et <code>detail: next</code> ajoute un texte derrière.
+        </p>
+
+        <h2>Partager le langage</h2>
+        <p>
+            Pour utiliser le langage dans plusieurs projets, donnez-lui un dossier à lui, <code>.froglet/languages/pads/</code>,
+            avec le fichier <code>.fgram</code> et un <code>language.json</code> :
+        </p>
+        <Code text={"{\n  \"schemaVersion\": 1,\n  \"id\": \"pads\",\n  \"kind\": \"language\",\n  \"displayName\": \"Pads\",\n  \"match\": { \"extensions\": [\".pads\"] },\n  \"comments\": { \"line\": \"#\" },\n  \"analyzer\": \"workbench\",\n  \"workbench\": { \"grammar\": \"pads.fgram\" }\n}"}/>
+        <p>
+            Un <Xref page="tools/packages/overview">paquet</Xref> peut avoir le même dossier, sous le
+            nom <code>languages/pads/</code>. Qui l’installe a le langage, dans frog et dans l’éditeur.
+        </p>
+        <Note>
+            VS Code et Neovim prennent ces langages d’eux-mêmes. Les IDE de JetBrains, pas encore.
+        </Note>
+        <p>
+            Si vous voulez seulement des couleurs pour une sorte de fichier, <code>frog new language toy</code> écrit un dossier de
+            ce genre, avec une simple liste de mots à remplir.
+        </p>
+
+        <h2>Le tester</h2>
+        <p>
+            Un fichier de votre langage est un module : un <Xref page="tools/frog/test">test</Xref> ordinaire le vérifie. Ajoutez
+            ce <code>chest_test.flet</code> aux lots de la <Xref page="workbench/index">première page</Xref> :
+        </p>
+        <Code text={"include \"chest.prizes\" as chest;\n\nfun testASixWinsTheCrown() {\n    if (chest.open(6) != \"a crown\") {\n        throw \"a six should win the crown\";\n    }\n}"}/>
+        <Code text={"frog test chest_test.flet"}/>
+        <p>
+            Les langages de Froglet lui-même sont testés avec un dossier <code>corpus/</code>, fait de bons et de mauvais fichiers,
+            et un <code>expect.json</code> qui dit quelles erreurs chacun doit donner. Aucune commande de frog ne le fait encore
+            pour le vôtre.
+        </p>
+
+        <h2>Un langage complet : les dialogues</h2>
+        <p>
+            Froglet a un langage de ce genre, pour les dialogues d’un jeu, dans des fichiers qui finissent par <code>.dlg</code>. Il
+            se sert de tout ce que montre cette page, et marche dans l’éditeur dès que vous ouvrez un tel fichier. Son dossier
+            est <code>Editors/Languages/dialogue</code>, dans le dépôt de Froglet, et la fin
+            du <Xref page="workbench/tutorial">tutoriel</Xref> le fait tourner.
+        </p>
+
+        <Planned>
+            <p>
+                Un bloc <code>layout</code> dira comment un fichier est indenté et espacé, pour que l’éditeur puisse le ranger. Pour
+                l’instant, ce bloc est refusé, et l’éditeur ne touche pas à vos espaces.
+            </p>
+        </Planned>
+    </Page>;
+}

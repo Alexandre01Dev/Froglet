@@ -1,0 +1,8 @@
+error FLET4140: 'when platform' has no arm for android, ios, web: add one, or '_' (on android, ios, web).
+  --> main.flet:1:13
+  |
+1 | const key = when platform {
+  |             ^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

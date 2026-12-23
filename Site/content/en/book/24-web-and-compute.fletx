@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Lead, Example, Code, Margin, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/12-lambdas", "book/21-frog-and-frogpkg"]}>
@@ -125,10 +125,6 @@ export fun App(): Node {
             says so when you build: the program stops with <Diag code="FLET3301"/> when it gets to that line. So try
             every button before you give the page to anybody.
         </p>
-        <Note>
-            The frog of this page is newer than the one of Froglet's main branch. That one builds a page that
-            includes <code>std.fs</code>, and it is the page that stops later, with <Diag code="FLET3301"/>.
-        </Note>
 
         <Recap>
             <ul>

@@ -35,22 +35,15 @@ export fun App(): Node {
         <p>
             Lines that start with <code>///</code>, directly before a declaration, document it. For the compiler they are
             line comments. Tools read them: the language server shows them on hover and in completion,
-            and <code>frog doc</code> puts them in a library's documentation package: the first line is the summary,
+            and <code>frog doc --json</code> writes them in the API reference of a library: the first line is the summary,
             and after an empty <code>///</code> line comes the description. <code>@param name</code> and <code>@returns</code> lines are conventions
             kept as written. <code>/** … */</code> is an ordinary block comment, not documentation.
         </p>
         <Example id="reference/lexical/comments/doc-comment"/>
         <p>
-            Interface files (<code>.fleti</code>) use the same comments, with <code>Real-time:</code>, <code>Allocation:</code> and <code>Emitter:</code> lines
-            that state what a native function or event may do. How documentation comments become a package's
+            How documentation comments become a package's
             pages: <Xref page="tools/packages/docs">Documenting a package</Xref>; an introduction with
             examples: <Xref page="book/04-functions">Comments and doc comments</Xref>.
-        </p>
-
-        <h2>Tiers</h2>
-        <p>
-            Comments are dropped by the lexer, before any backend sees the program, so they behave the same on every
-            tier.
         </p>
     </Page>;
 }

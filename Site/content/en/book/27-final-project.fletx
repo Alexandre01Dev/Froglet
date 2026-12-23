@@ -87,8 +87,9 @@ export fun App(): Node {
         </p>
         <Warning>
             Without the line <code>capability fs-read "texts"</code>, the program does not compile
-            (<Diag code="FLET4202"/>). With it, a program made by today's frog can still read the other files of your
-            disk. <Xref page="book/26-capabilities">Chapter 26</Xref> says what the line does and does not do.
+            (<Diag code="FLET4202"/>). With it, the program reads the files of the folder <code>texts</code> and no
+            others: any other path stops it, with <Diag code="FLET3006"/>. <Xref page="book/26-capabilities">Chapter
+            26</Xref> is about these lines.
         </Warning>
 
         <h2>Test it without a file</h2>

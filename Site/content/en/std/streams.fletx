@@ -13,11 +13,8 @@ export fun App(): Node {
         </p>
         <Code text={"import std.streams.{ Stream, Sink, streamOf, generate, push, map, filter, collect }"}/>
         <p>
-            The module is Froglet source (<code>Froglet/StandardLibrary/Streams/streams.flet</code>) served
-            with <code>std</code>. It runs on the virtual machine only, like <Xref page="std/sync">std.sync</Xref>,
-            on which it is built. Because records are generic and classes are not yet, <code>Stream</code> and <code>Sink</code> are records and every operator is a module function, not a method. Time
-            (<code>debounce</code>, <code>throttle</code>) is the host clock's, so a test clock makes them exact
-            (<Xref page="std/clock">clock</Xref>).
+            The module comes with <code>std</code>, and it is built on <Xref page="std/sync">std.sync</Xref>. Both
+            types, <code>Stream</code> and <code>Sink</code>, are records. Every operator is a function of the module, not a method.
         </p>
 
         <h2>Types</h2>

@@ -1,0 +1,82 @@
+// covers: tools.value-trace tracing.value-trace web.embed-values-trace web.playground-history web.wasm-intrain-checks web.wasm-playground web.wasm-playground-js-api web.wasm-playground~d
+include std.dom;
+import site.{Page, Example, Xref, Diag};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            You can try Froglet on this site, with nothing to install. Click in this code and change it: it runs again as
+            you type.
+        </p>
+        <Example id="web/playground/jumps"/>
+        <p>
+            Make Moss jump 9 meters, or give Lily a sister. Most of the programs of this site can be changed in the same way.
+        </p>
+
+        <h2>The buttons and the keys</h2>
+        <table>
+            <thead><tr><th>To</th><th>Do this</th></tr></thead>
+            <tbody>
+                <tr><td>Change the code</td><td>Click in it, or reach it with Tab and press Enter</td></tr>
+                <tr><td>Run it now</td><td><strong>Run</strong>, or Ctrl+Enter (Cmd+Enter on a Mac)</td></tr>
+                <tr><td>See what can be written there</td><td>Ctrl+Space, or Option+Escape on a Mac. The list also opens after a dot, or two letters. Choose with the arrows and Enter</td></tr>
+                <tr><td>Indent</td><td>Tab</td></tr>
+                <tr><td>Leave the code with the keyboard</td><td>Escape. Tab then moves through the page again</td></tr>
+                <tr><td>Get the first program back</td><td><strong>Reset</strong></td></tr>
+                <tr><td>Go on in Ribbit, the editor made for Froglet</td><td><strong>Open in Ribbit</strong></td></tr>
+            </tbody>
+        </table>
+        <p>
+            A program of several files has a tab for each. Some small programs can also be shown as nodes joined by
+            wires, with <strong>Nodes</strong>.
+        </p>
+
+        <h2>When the code is wrong</h2>
+        <p>
+            The mistake is underlined, and the message below it links to the page of its code. When frog knows how the
+            line should be written, a <strong>Repair</strong> button writes it. The author of this program is used to
+            JavaScript. Press <strong>Run</strong>, then <strong>Repair</strong>.
+        </p>
+        <Example id="web/playground/repair"/>
+
+        <h2>A program that draws</h2>
+        <p>
+            Some programs draw a page instead of printing. Press <strong>Run</strong>: the page appears under the code, and
+            it works. Click its button until Moss opens an eye.
+        </p>
+        <Example id="web/playground/pond"/>
+        <p><Xref page="web/components">Components</Xref> explains how such a page is written.</p>
+
+        <h2>A loop that never ends</h2>
+        <p>
+            Your program and the text you are reading share the same page. If the program kept it busy, you could no longer
+            scroll. So it is stopped after 0.4 seconds without a pause, with <Diag code="FLET5001"/>.
+            Press <strong>Run</strong> to see it.
+        </p>
+        <Example id="web/playground/endless"/>
+        <p>
+            Write <code>while (jumps {"<"} 5)</code> and the loop ends. Add a <code>print</code> inside it to see each turn. A
+            block shows the first 500 lines that a program prints.
+        </p>
+
+        <h2>Where it runs</h2>
+        <p>
+            In your browser. Your code is not sent anywhere. The page loads Froglet's compiler the first time you use a block, and
+            keeps it. On 23 December 2026, that was 0.6 MB once compressed.
+        </p>
+        <p>
+            A program that reads a file, takes arguments or waits for what you type gets the whole <code>frog</code> command
+            instead, 0.9 MB, with a disk that exists only in the page. A few programs need what no browser gives: a C
+            library, another program to start, a port to listen on. You can only read those. What they print was recorded on a
+            computer.
+        </p>
+        <p>
+            <Xref page="web/build">Building for the web</Xref> lists what a page of your own can and cannot do.
+        </p>
+
+        <p>
+            Next: <Xref page="web/index">the web</Xref>, to write a page of your own, or <Xref page="web/embed">how an example
+            runs on the page of a package</Xref>.
+        </p>
+    </Page>;
+}

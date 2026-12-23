@@ -1,0 +1,6 @@
+include std.dom;
+import main.{star};
+
+export fun Badge(label: String): Node {
+    return <strong>{star()} {label}</strong>;
+}

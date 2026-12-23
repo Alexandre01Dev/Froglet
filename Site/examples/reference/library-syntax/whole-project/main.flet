@@ -1,0 +1,6 @@
+import pond.{jump};
+
+fun swim(meters: Int): Int requires meters > 0 {
+    return meters;
+}
+print(jump(from: 2, by: 3) + swim(1));

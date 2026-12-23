@@ -1,0 +1,2 @@
+List<Float> depths = [9];
+print("half of it:", depths[0] / 2);

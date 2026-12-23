@@ -1,5 +1,4 @@
-// The body of a @gpu function, without the annotation: what FROG_GPU_MODE=vm runs,
-// the sequential reference the CPU and GPU tiers must match.
+// The body of a @gpu function, without the annotation: the CPU and the GPU must give the same result.
 fun saxpy(a: Float32, xs: List<Float32>, ys: List<Float32>) {
     for (i in 0..xs.length) {
         ys[i] = a * xs[i] + ys[i];

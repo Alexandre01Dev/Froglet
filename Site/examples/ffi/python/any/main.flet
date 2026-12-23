@@ -1,0 +1,19 @@
+using interop.python;
+
+import loose.{day, count}
+
+Any date = day(2026, 12, 22);
+print("${date} ${date.year} ${date.weekday()}");
+print(date.replace(year: 2027));
+
+Any words = count(["a", "b", "a"]);
+print("${words["a"]} ${words.most_common(1)} ${words.length}");
+words["c"] = 5;
+print(words.total());
+for (word in words) { print("  ${word}"); }
+
+try {
+    date.nothing();
+} catch (e: Error) {
+    print("${e.code}: ${e.message}");
+}

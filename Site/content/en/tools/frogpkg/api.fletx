@@ -1,17 +1,19 @@
 // covers: packages.http-client registry.api.errors registry.api.publish registry.api.v1 registry.api.v2
 // covers: registry.api.v2.users-keys registry.api.v2.yank registry.discovery registry.index-format
 include std.dom;
-import site.{Page, Code, Note, Warning, Xref};
+import site.{Page, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frogpkg/overview"]}>
         <p>
-            frog talks to an HTTP registry through protocol v1: four routes that every frog speaks and that both
-            frogpkg and <code>frog registry serve</code> answer. frogpkg adds v2 under <code>/api/v2</code>, for
+            An HTTP registry answers protocol v1: four routes, that both
+            frogpkg and <code>frog registry serve</code> give. frogpkg adds v2 under <code>/api/v2</code>, for
             package details, yanking and keys, and a discovery document. This page gives every route, the index
-            format, and the errors. The examples were taken from <code>frog registry serve</code> on this
-            machine; the v2 routes are frogpkg's alone.
+            format, and the errors.
         </p>
+        <Note>
+            <code>frog</code> does not speak to a registry yet.
+        </Note>
 
         <h2>Protocol v1</h2>
         <table>
@@ -45,7 +47,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <ul>
-            <li>The fields after <code>yanked</code> came later and are optional: older clients ignore them.</li>
+            <li>The fields after <code>yanked</code> are optional.</li>
             <li><code>owners</code> is optional. <code>latest</code> is a copy of the highest version that is not
                 yanked and not a pre-release, else of the highest version.</li>
             <li>frog reads an index as untrusted: a malformed list, a version that is not semantic, a bad integrity,
@@ -125,8 +127,7 @@ export fun App(): Node {
         <h2>Discovery</h2>
         <Code text={"GET /.well-known/frogpkg.json\n{\n  \"name\": \"frogpkg\",\n  \"protocols\": [\"v1\", \"v2\"],\n  \"v1\": \"/v1/\",\n  \"v2\": \"/api/v2/\",\n  \"features\": [\"signatures-ed25519\", \"yank\", \"scoped-tokens\", \"docs\", \"llms.txt\", \"static-mirror\"],\n  \"signatureHeader\": \"Frog-Signature\",\n  \"cooldownHours\": 24,\n  \"archiveBase\": null,\n  \"kinds\": [\"froglet-library\", \"lilyframe-plugin\", \"native-c\", \"native-rust\", \"native-csharp\"]\n}"}/>
         <p>
-            frog does not read it today. The kinds are announced, but every publish is recorded as a Froglet library
-            (<Xref page="tools/packages/overview">kinds of package</Xref>).
+            <code>kinds</code> are announced, but every publish is recorded as a Froglet library.
         </p>
 
         <h2>Errors</h2>
@@ -135,21 +136,9 @@ export fun App(): Node {
                 person. A 401 adds <code>WWW-Authenticate: Bearer realm="frogpkg"</code>.</li>
             <li>A request too large answers "Request too large.", a malformed one "Bad request.", a malformed form
                 400 "Malformed form.". The site's pages answer an HTML page instead.</li>
-            <li>frog prints the message after the registry's address, and adds a hint on 401: <code>Pass the
-                registry token with --token or the FROG_TOKEN variable.</code></li>
         </ul>
         <Code text={"PUT /v1/packages (a damaged archive)\n400 {\"error\": \"The package archive is corrupt.\"}"}/>
 
-        <h2>The client</h2>
-        <p>
-            frog sends <code>User-Agent: frog/0.1.0</code>, waits at most 100 seconds, and adds the token as a
-            Bearer header when one is given. A registry that cannot be reached is said as such, with a hint: for an
-            address on a local network (a private or link-local address, a name without a dot, or ending
-            in <code>.local</code>, <code>.lan</code>, <code>.home</code> or <code>.internal</code>), connect to
-            that network or pass another <code>--registry</code> for this command, and <code>frog doctor</code> shows
-            which registry is configured; otherwise, check the address or run one locally with <code>frog registry
-            serve</code>. Which registry a command uses is in <Xref page="tools/frog/registry">frog registry</Xref>.
-        </p>
         <Note>
             The tokens and their scopes are in <Xref page="tools/frogpkg/publishing">publishing</Xref>.
         </Note>

@@ -39,5 +39,6 @@ error FLET1205: Function 'move' expects between 2 and 3 argument(s), but receive
   |
 6 | print(move(1.0, 2.0, 3.0, 4.0))       // too many
   |       ^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 7 errors
-  → frog explain FLET1205 shows why, with an example and its fix.
+
+error: Compilation failed: 7 error(s)
+help: Froglet's rules in one page: frog brief

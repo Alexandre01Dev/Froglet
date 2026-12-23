@@ -3,5 +3,6 @@ error FLET1984: 'move' hands a value to another worker, so it is written only wh
   |
 3 |     var other = move numbers
   |                 ^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -3,5 +3,6 @@ error FLET1202: Undefined name 's'.
   |
 5 | print(s)                                     // the name belongs to the body
   |       ^
-error: Compilation failed: 1 error
-  → frog explain FLET1202 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

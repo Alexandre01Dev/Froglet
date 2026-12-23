@@ -1,0 +1,29 @@
+language signs {
+    forms = module
+    start = Signs
+}
+
+tokens {
+    skip space    = /[ \t]+/
+    keywords "sign"
+    token NAME    = /[a-z]+/
+    token COLON   = /:[ \t]*/  push words
+    token NEWLINE = /\r?\n/
+}
+
+// After the colon, everything up to the end of the line is one text.
+mode words {
+    token TEXT    = /[^\r\n]+/
+    token NEWLINE = /\r?\n/    pop
+}
+
+rules {
+    Signs = (NEWLINE / signs:Sign)* EOF
+    Sign  = "sign" name:NAME COLON words:TEXT NEWLINE?
+}
+
+lower {
+    Signs = "{each signs sep \"\n\"}"
+    Sign  = "export fun {name}(): String { return \"{words}\"; }"
+    TEXT  = "{escape(text)}"
+}

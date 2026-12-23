@@ -1,0 +1,7 @@
+error FLET1213: Undefined native property 'cm'.
+  --> main.flet:6:42
+  |
+6 | print(parallel.mapBlocking(jumps, j -> j.cm * 10));
+  |                                          ^^
+
+error: Compilation failed: 1 error(s)

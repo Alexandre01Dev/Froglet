@@ -1,0 +1,5 @@
+project pond {
+    include std
+    capability fs-read "."
+    syntax.deny = [while]
+}

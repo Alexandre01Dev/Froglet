@@ -1,0 +1,5 @@
+include std.math as math;
+
+const across = 30;
+const up = 40;
+print("jump", math.hypot(across, up), "cm");

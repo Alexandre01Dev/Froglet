@@ -3,5 +3,6 @@ error FLET1111: A type pattern names a type without '?': match null with a 'null
   |
 3 | print(match (thing) { Entity? e => 1, _ => 0 })         // match null with its own arm
   |                             ^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

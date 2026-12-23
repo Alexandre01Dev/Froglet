@@ -10,7 +10,7 @@ export fun App(): Node {
             is what it prints. After them come recipes for everyday tasks, then a few projects built from start to end.
         </p>
         <p>
-            Some programs are wrong on purpose. Their names end in <code>oops</code>, and under them is the
+            Some programs are wrong on purpose. Under them is the
             compiler's message, or the error that stopped the run. Each page ends with links to the Book chapter
             that teaches the topic and to the Reference pages that define it.
         </p>
@@ -65,7 +65,7 @@ export fun App(): Node {
             <li><Xref page="notes/testing">Tests</Xref></li>
         </ul>
 
-        <h2>Beyond the virtual machine</h2>
+        <h2>C, the web and other systems</h2>
         <ul>
             <li><Xref page="notes/ffi">extern blocks</Xref></li>
             <li><Xref page="notes/dom">The DOM</Xref></li>
@@ -87,20 +87,14 @@ export fun App(): Node {
                 page <Xref page="notes/data-structures">Pick a data structure</Xref>.</li>
             <li><code>actors</code> and <code>workers</code>: game rooms run as actors, and work moved to workers,
                 such as a noise generator.</li>
-            <li><code>c_library</code>, <code>interop</code>, <code>FrogForeignLibraries</code> and
-                the folder <code>FrogletForeignGlue</code>: Froglet calling C libraries through extern blocks, and being
-                called from C, Python, Rust and the mobile platforms.</li>
+            <li><code>interop</code> and <code>c_library</code>: Froglet calling C, C++ and Rust libraries through
+                extern blocks, and being called from C, Python and Rust.</li>
             <li><code>FrogletPlatforms</code>: one code base for desktop and mobile systems, with per-platform
                 declarations and <code>when platform</code>.</li>
-            <li><code>gpu</code>: functions marked <code>@gpu</code>, such as a blur and a saxpy kernel.</li>
-            <li><code>web_server</code>: an HTTP server whose routes are Froglet functions.</li>
             <li><code>ecs</code>: an entity-component-system written in Froglet, with the
-                syntax <code>component</code>, <code>system</code> and <code>query</code> added by a package; the
-                same output on the virtual machine, typed IL and native C.</li>
-            <li><code>packages</code> and <code>FrogPackages</code>: keywords defined by packages
-                (<code>component</code>, <code>shared</code>, <code>singleton class</code>), and walkthroughs of
-                adding, locking and publishing packages.</li>
-            <li><code>fory</code>: binary messages.</li>
+                syntax <code>component</code>, <code>system</code> and <code>query</code> added by a package.</li>
+            <li><code>packages</code>: keywords defined by a package
+                (<code>component</code>, <code>shared</code>, <code>singleton class</code>).</li>
         </ul>
         <p>
             The example <code>dialogue</code> includes a file written in another language, a dialogue
@@ -118,12 +112,11 @@ export fun App(): Node {
         <h2>Files, text and structured data</h2>
         <h3><Xref page="notes/working-with-files">Read, write and walk files</Xref></h3>
         <ul>
-            <li>Today: read a file with the C library</li>
-            <li>Today: write a file with the C library</li>
             <li>Read a text file line by line</li>
             <li>Keep data between runs</li>
             <li>Add a line to a log</li>
             <li>Walk a folder tree</li>
+            <li>Read and write a file with the C library</li>
         </ul>
 
         <h3><Xref page="notes/json-tasks">Parse and produce JSON</Xref></h3>
@@ -150,9 +143,8 @@ export fun App(): Node {
 
         <h3><Xref page="notes/cli-args">Read command-line arguments</Xref></h3>
         <ul>
-            <li>Pass values with an event</li>
-            <li>Parse options from one argument</li>
-            <li>Run several commands in one call</li>
+            <li>Read the words</li>
+            <li>Read options</li>
             <li>Read an environment variable</li>
         </ul>
 
@@ -247,15 +239,7 @@ export fun App(): Node {
             <li>Bound memory and cycle collection from the host</li>
         </ul>
 
-        <h2>User interfaces and the web</h2>
-        <h3>Make a desktop window</h3>
-        <ul>
-            <li>Build a styled window with state and a timer</li>
-            <li>Exchange JSON messages with the native host</li>
-            <li>Share state and bind a global keyboard shortcut</li>
-            <li>Adapt to desktop, tablet and phone</li>
-        </ul>
-
+        <h2>The web</h2>
         <h3><Xref page="notes/web-page">Script a web page</Xref></h3>
         <ul>
             <li>Filter a list from a search input</li>
@@ -277,8 +261,9 @@ export fun App(): Node {
         <ul>
             <li>Share packages through a folder registry</li>
             <li>Run a team HTTP registry with per-owner tokens</li>
+            <li>Ask for a token to read as well</li>
             <li>Depend on a private Git repository</li>
-            <li>Mix public and private registries with read tokens</li>
+            <li>Take packages from several places</li>
         </ul>
 
         <h3><Xref page="notes/mods">Load mods safely</Xref></h3>
@@ -292,7 +277,6 @@ export fun App(): Node {
         <h3><Xref page="notes/profile">Find what is slow</Xref></h3>
         <ul>
             <li>Name phases, counters and frames with std.trace</li>
-            <li>Capture a native CPU and allocation profile with frog diagnose</li>
             <li>Compare two algorithms with now()</li>
             <li>Watch memory and bound cycle-collector pauses</li>
             <li>Inspect black-box reports after a hitch or crash</li>

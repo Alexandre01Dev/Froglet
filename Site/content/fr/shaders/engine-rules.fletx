@@ -1,0 +1,89 @@
+// from: 1afe8556
+include std.dom;
+import site.{Page, Example, Code, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["shaders/targets"]}>
+        <p>
+            Un moteur de jeu qui existe déjà a ses habitudes. Il envoie les normales en premier, ou range ses textures à partir de la
+            place 10. Vos shaders peuvent les suivre sans que vous y touchiez : vous écrivez ses places une fois, dans un fichier, et
+            le projet nomme ce fichier. Si vous dessinez dans une page, ou avec du code à vous, vous n’en avez pas besoin.
+        </p>
+        <p>
+            Sans règles, frog donne ces places :
+        </p>
+        <Example id="shaders/engine-rules/places"/>
+
+        <h2>Les places de votre moteur</h2>
+        <p>
+            Écrivez-les dans un fichier <code>.dew</code> à part, <code>rules.dew</code> :
+        </p>
+        <Code text={"engine frog {\n    attribute normal at 0\n    parameters at 3\n    textures from 10\n    alpha = straight\n}"}/>
+        <p>
+            Nommez ensuite le fichier et le moteur dans <code>project.pad</code> :
+        </p>
+        <Code text={"project pond {\n    include std\n    startup = \"main.flet\"\n    dew { engine = rules.frog }\n}"}/>
+        <p>
+            Tous les shaders du projet suivent maintenant ces règles. Voici ce qui change dans le texte de <code>Moss</code> pour
+            Vulkan :
+        </p>
+        <table>
+            <thead><tr><th>Sans règles</th><th>Avec <code>rules.frog</code></th></tr></thead>
+            <tbody>
+                <tr><td><code>location = 1 … dewVertexNormal</code></td><td><code>location = 0 … dewVertexNormal</code></td></tr>
+                <tr><td><code>location = 0 … dewVertexPosition</code></td><td><code>location = 1 … dewVertexPosition</code></td></tr>
+                <tr><td><code>binding = 0 … uniform Dew</code></td><td><code>binding = 3 … uniform Dew</code></td></tr>
+                <tr><td><code>binding = 1 … picture</code></td><td><code>binding = 10 … picture</code></td></tr>
+                <tr><td><code>dewColor = vec4(surface.color.rgb * surface.color.a, surface.color.a)</code></td><td><code>dewColor = surface.color</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Pour voir l’effet sur un shader sans passer par le projet,
+            utilisez <code>frog dew moss.dew Moss --target vulkan --engine rules.frog</code>.
+        </p>
+
+        <h2>Ce qu’une règle peut dire</h2>
+        <table>
+            <thead><tr><th>Règle</th><th>Ce qu’elle place</th><th>Sans elle</th><th>De, à</th></tr></thead>
+            <tbody>
+                <tr><td><code>attribute normal at 0</code></td><td>une valeur de chaque point : <code>position</code>, <code>normal</code>, <code>uv</code>, ou le nom que donne un shader</td><td>0, 1, 2, puis à partir de 3</td><td>0 à 15</td></tr>
+                <tr><td><code>parameters at 3</code></td><td>le bloc qui contient tous les paramètres</td><td>0</td><td>0 à 1 000</td></tr>
+                <tr><td><code>textures from 10</code></td><td>la première texture. Les autres suivent</td><td>1</td><td>0 à 1 000</td></tr>
+                <tr><td><code>alpha = straight</code></td><td>rien : le rouge, le vert et le bleu sortent sans être multipliés par l’alpha</td><td><code>multiplied</code></td><td></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Un attribut dont la place est prise va à la première qui est libre. C’est pour cela que <code>position</code> est
+                passé à 1.</li>
+            <li>Les textures gardent 18 places, de 1 à 18 sans règle, et les paramètres ne peuvent pas s’y
+                mettre (<Diag code="FLET1380"/>). Pour déplacer les paramètres à la place 3, déplacez aussi les textures.</li>
+            <li>Donnez à chaque attribut une place à lui. Un nom qu’aucun shader ne porte passe inaperçu.</li>
+            <li>Un fichier peut contenir plusieurs moteurs, et un projet en suit un. Une faute dans l’un d’eux arrête tout le
+                fichier.</li>
+        </ul>
+
+        <h2>Les cibles du projet</h2>
+        <p>
+            Le même bloc dit sur quelles <Xref page="shaders/targets">cibles</Xref> les shaders doivent tenir. Mettez un réglage par
+            ligne :
+        </p>
+        <Code text={"dew {\n    targets = [vulkan, metal, d3d12]\n    engine = rules.frog\n}"}/>
+        <p>
+            Sans <code>targets</code>, un shader doit tenir sur les six. La liste ne change rien à ce que le programme emporte. Un
+            nom qui n’est pas une cible est une erreur dans <code>project.pad</code> (<Diag code="FLET1756"/>) : <code>'vulcan' is not a target of a shader: web, opengl, vulkan, metal, d3d11, d3d12.</code> Quand
+            le fichier ou le moteur est introuvable, l’erreur est sur le shader (<Diag code="FLET1381"/>).
+        </p>
+        <p>
+            Les autres lignes du fichier sont dans <Xref page="tools/manifest/directives">les réglages de project.pad</Xref>.
+        </p>
+
+        <h2>Et dans une page ?</h2>
+        <p>
+            Une page ne suit jamais de moteur : ses shaders gardent les places du premier exemple.
+        </p>
+        <Warning>
+            Si le projet a une page, mettez <code>web</code> dans <code>targets</code>. Sinon, frog applique aux shaders de la page
+            les limites des cibles que vous nommez, qui sont plus larges, et le navigateur risque d’en refuser un.
+        </Warning>
+    </Page>;
+}

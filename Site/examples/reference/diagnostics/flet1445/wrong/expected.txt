@@ -3,5 +3,5 @@ error FLET1445: Function 'first' is generic, so it cannot be overloaded yet: giv
   |
 4 | fun first(text: String): String {
   |     ^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1445 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

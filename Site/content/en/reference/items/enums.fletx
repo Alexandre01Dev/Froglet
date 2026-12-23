@@ -10,7 +10,7 @@ export fun App(): Node {
             payload. An enum value is one variant with its payload; it is immutable, compares by value, and is taken
             apart by <code>match</code>. An introduction is in <Xref page="book/09-enums-and-match">Enums</Xref>.
         </p>
-        <Code text={"enumDecl    = \"enum\" IDENT [ typeParameters ] \"{\" enumVariant { FIELDSEP enumVariant } \"}\" ;\nenumVariant = IDENT [ \"(\" [ typeRef { \",\" typeRef } ] \")\" ] ;\nvariantExpr = IDENT [ typeArguments ] \".\" IDENT [ \"(\" [ expression { \",\" expression } ] \")\" ]\n            | \".\" IDENT [ \"(\" [ expression { \",\" expression } ] \")\" ] ;"}/>
+        <Code text={"enumDecl    = \"enum\" IDENT [ typeParameters ] \"{\" enumVariant { FIELDSEP enumVariant } \"}\" ;\nenumVariant = IDENT [ \"(\" [ typeRef { \",\" typeRef } ] \")\" ] ;\nvariantExpr = IDENT \".\" IDENT [ \"(\" [ expression { \",\" expression } ] \")\" ]\n            | \".\" IDENT ;                       (* a variant without payload *)"}/>
 
         <h2>Declaration</h2>
         <ul>
@@ -34,12 +34,13 @@ export fun App(): Node {
         <h2>Values</h2>
         <ul>
             <li><code>Enum.Variant</code> is a variant without payload; <code>Enum.Variant(a, b)</code> builds one with
-                its payload, each value checked against its type (<Diag code="FLET1215"/>). A variant without payload is one
-                shared value.</li>
-            <li>Where an enum type is expected, the enum name may be left out: <code>.Variant</code>. That holds in a
-                typed declaration or assignment, a field assignment, a positional argument, a <code>return</code> with
-                a result type, a record construction or <code>with</code>, and a <code>match</code> arm on an enum.
-                Where no enum type is expected, or the enum has no such variant, the form is <Diag code="FLET1253"/>.</li>
+                its payload, each value checked against its type (<Diag code="FLET1215"/>, or <Diag code="FLET2005"/> for a
+                value whose type is known only when the program runs). A variant without payload is one shared
+                value.</li>
+            <li>Where an enum type is expected, a variant without payload can be written without the enum
+                name: <code>.Variant</code>. That holds in a typed declaration, an assignment, an argument, a <code>return</code> with
+                a result type, a record construction or <code>with</code>, and the arms of a <code>match</code>. Anywhere
+                else, and with a payload, the form is <Diag code="FLET1253"/>: a comparison, an element of a list and an <code>if</code> expression need the enum name, <code>Light.Red</code>.</li>
             <li>A variant the enum does not have, written with the enum name, is reported as <Diag code="FLET1202"/> on the
                 enum name and <Diag code="FLET1213"/> on the variant.</li>
         </ul>
@@ -86,14 +87,5 @@ export fun App(): Node {
             module. Two different enums with one name visible in a module are <Diag code="FLET1310"/>.
         </p>
         <Example id="reference/items/enums/modules"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: every form on this page; a payload value is checked when the variant is built.</li>
-            <li>IL: an enum with payloads becomes generated variant classes; payloads are held as dynamic values.</li>
-            <li>native C: an enum is a C value struct, a tag and its payloads. A conversion or a check the backend cannot
-                express with it is refused with <Diag code="FLETC1512"/>.</li>
-            <li>web: enums compile to JavaScript, with their equality, display and matching.</li>
-        </ul>
     </Page>;
 }

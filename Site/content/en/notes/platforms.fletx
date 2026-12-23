@@ -1,6 +1,6 @@
 // covers: examples.froglet-platforms-tour
 include std.dom;
-import site.{Page, Example, Diag, Code, Xref};
+import site.{Page, Example, Diag, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/ffi", "notes/process"]}>
@@ -17,7 +17,7 @@ export fun App(): Node {
             The project of <code>Examples/FrogletPlatforms</code> asks for two C libraries, the right to start
             programs and the device's position. <code>ticks</code> is declared once, without a body, and bound to
             each system's own counter; <code>kernel</code> answers by family, <code>apple</code> for macOS and
-            iOS. This run was on Windows; Linux prints <code>Linux</code> on the second line. Its
+            iOS. This run was on a Mac; the second line is <code>Linux</code> on Linux, and <code>NT</code> on Windows. Its
             function <code>systemName</code> runs each system's own command, <code>ver</code> on Windows.
         </p>
 
@@ -34,8 +34,8 @@ export fun App(): Node {
         <Example id="notes/platforms/missing-ios-oops"/>
         <p>
             A <code>when platform</code> must cover each platform the project targets: this project
-            says <code>desktop, mobile</code>, and nothing answers for iOS, <Diag code="FLET4140"/>. The program was
-            compiled on Windows, for which it is complete; the check does not wait for an iOS build.
+            says <code>desktop, mobile</code>, and nothing answers for iOS, <Diag code="FLET4140"/>. The program is
+            complete for the machine that compiles it; the check does not wait for an iOS build.
         </p>
         <Example id="notes/platforms/family-overlap-oops"/>
         <p>
@@ -46,10 +46,10 @@ export fun App(): Node {
         <Example id="notes/platforms/wildcard-nothing"/>
         <p>
             The arm <code>_</code> takes every platform that has no arm of its own. When the others already cover
-            all the targets, it covers nothing: the program runs, and the compiler warns
-            with <Diag code="FLET4142"/> on its standard error:
+            all the targets, it covers nothing: the program runs, and <code>frog check --warnings</code> says so
+            (<Diag code="FLET4142"/>):
         </p>
-        <Code text={"warning FLET4142: '_' covers no targeted platform: every one has an arm of its own.\n  --> main.flet:4:5"}/>
+        <Code text={"frog check --warnings\nwarning FLET4142: '_' covers no targeted platform: every one has an arm of its own.\n  --> main.flet:4:5\n  |\n4 |     _ => \"?\"\n  |     ^"}/>
 
         <h2>Asking for what the code uses</h2>
         <Example id="notes/platforms/capability-oops"/>
@@ -72,6 +72,7 @@ export fun App(): Node {
         </p>
 
         <h2>What the systems receive</h2>
+        <Note>Not in <code>frog</code> yet.</Note>
         <p>
             The reason and the app's identity go into each system's own files.
             With <code>--print-native-files</code>, <code>frog build</code> prints them; for the project above,

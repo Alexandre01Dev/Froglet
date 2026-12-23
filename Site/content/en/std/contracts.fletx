@@ -1,0 +1,152 @@
+// covers: std.contracts.words std.contracts.functions std.contracts.settings packages.contracts-z3
+include std.dom;
+import site.{Page, Example, Code, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions"]}>
+        <p>
+            Twelve flies for four frogs is easy. Twelve flies for no frog at all makes no sense. A contract writes
+            that rule beside the function. A call that breaks it stops the program at once, and you see the values
+            that broke it.
+        </p>
+        <Example id="std/contracts/first"/>
+        <p>
+            Change the last 0 to 6, and the program runs to its end.
+        </p>
+        <p>
+            The words of this page are off until you ask for
+            them. <code>import std.contracts.* with syntax;</code> turns them on in one file. For a whole project,
+            write <code>syntax = [contracts]</code> in <code>project.pad</code> (<Xref page="reference/library-syntax">Turning
+            syntax on and off</Xref>).
+        </p>
+
+        <h2>Before, and after</h2>
+        <p>
+            <code>requires</code> is what the caller must respect. <code>ensures</code> is what the function promises,
+            and it can use <code>result</code>, the value that is given back.
+        </p>
+        <Example id="std/contracts/ensures"/>
+        <p>
+            When a <code>requires</code> breaks, look at the call. When an <code>ensures</code> breaks, look at the
+            function. This one is wrong: twice zero is not more than zero.
+        </p>
+        <p>
+            <code>before(…)</code> is the value something had when the function began.
+        </p>
+        <Example id="std/contracts/before"/>
+        <p>
+            Moss was already in the pond, so the list did not grow. Keep the number,
+            with <code>before(pond.length)</code>. In <code>before(pond).length</code> the list would be the one of
+            now, since it is not copied.
+        </p>
+
+        <h2>A class that stays right</h2>
+        <p>
+            An <code>invariant</code> is a rule about the fields of a class. It is checked after <code>init</code> and
+            after each method.
+        </p>
+        <Example id="std/contracts/invariant"/>
+        <p>
+            If somebody writes <code>jar.flies = -1</code> from outside, nothing stops there. The rule is checked at
+            the end of the next method.
+        </p>
+
+        <h2>Name a rule</h2>
+        <p>
+            A <code>contract</code> gathers conditions under a name, one on each line. It is a function that gives a
+            Bool, so you can also call it in an <code>if</code>.
+        </p>
+        <Example id="std/contracts/named"/>
+        <p>
+            Its lines can also say <code>requires</code> or <code>ensures</code>. With <code>uses</code>, a function
+            then takes the two halves at once:
+        </p>
+        <Example id="std/contracts/uses"/>
+        <p>
+            Ten contracts come ready made:
+        </p>
+        <Example id="std/contracts/ready"/>
+        <table>
+            <thead><tr><th>Name</th><th>True when</th></tr></thead>
+            <tbody>
+                <tr><td><code>NonEmpty(xs)</code></td><td>the list has something in it</td></tr>
+                <tr><td><code>NotBlank(text)</code></td><td>the text has more than spaces</td></tr>
+                <tr><td><code>InRange(x, low, high)</code></td><td><code>x</code> is between the two, both included</td></tr>
+                <tr><td><code>Positive(x)</code>, <code>NonNegative(x)</code></td><td><code>x</code> is above 0, or is 0 or more</td></tr>
+                <tr><td><code>Sorted(xs)</code>, <code>Distinct(xs)</code></td><td>the list goes up, or has no value twice</td></tr>
+                <tr><td><code>SameLength(a, b)</code>, <code>SameElements(a, b)</code></td><td>two lists have as many values, or the same ones</td></tr>
+                <tr><td><code>OneOf(x, xs)</code></td><td><code>x</code> is in the list</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Apart from the first two, they take Ints and lists of Ints only.
+        </p>
+
+        <h2>When a rule is broken</h2>
+        <p>
+            It is an error like any other, so <code>catch</code> sees it. Its code
+            is <Diag code="FLET2016"/> for <code>requires</code> and <Diag code="FLET2017"/> for the others.
+        </p>
+        <Example id="std/contracts/caught"/>
+        <p>
+            Catch it to write it down somewhere. To repair the program, correct the call or the function.
+        </p>
+
+        <h2>Let frog look for a mistake</h2>
+        <p>
+            This function looks right, and it is right on every list that comes to mind.
+        </p>
+        <Example id="std/contracts/largest"/>
+        <p>
+            <code>frog test --contracts</code> calls it with a hundred lists that <code>requires</code> accepts. When
+            one goes wrong, it looks for the shortest that still does.
+        </p>
+        <Code text={"frog test --contracts main.flet\nFAIL largest(jumps = [-1]): FLET2017: largest(jumps = [-1]) breaks its ensures: jumps.contains(result) (result = 0)\n     shrunk from largest(jumps = [-6]) in 2 steps\nContracts: 0 passed, 1 failed, 0 skipped"}/>
+        <p>
+            Write <code>var best = jumps[0];</code> and it passes. <code>--runs 500</code> tries more
+            lists, <code>--seed 2</code> tries others, and <code>--filter largest</code> tries one function. It can
+            only make up Ints, Floats, Bools, Strings and lists of them: a function that asks for something else is
+            listed as skipped.
+        </p>
+
+        <h2>Settings</h2>
+        <Example id="std/contracts/off"/>
+        <table>
+            <thead><tr><th>In <code>{"contracts { }"}</code></th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>checks = all</code></td><td>checks everything, as without this line</td></tr>
+                <tr><td><code>checks = requires</code></td><td>checks only the calls</td></tr>
+                <tr><td><code>checks = off</code></td><td>checks nothing while the program runs. A mistake in the writing of a rule is still an error.</td></tr>
+                <tr><td><code>inputs = 100</code></td><td>how many calls <code>frog test --contracts</code> makes</td></tr>
+            </tbody>
+        </table>
+        <p>
+            For one run only,
+            write <code>frog run --no-contracts</code>. <code>frog build</code> and <code>frog test</code> take the
+            same option.
+        </p>
+
+        <h2>What a rule may say, and where</h2>
+        <p>
+            A rule is a condition of the language, and it must be a Bool. A number is refused:
+        </p>
+        <Example id="std/contracts/not-bool"/>
+        <ul>
+            <li><code>a implies b</code> exists only inside a rule. When <code>a</code> is true, <code>b</code> must be true too: <code>discount &gt; 0 implies result &lt; total</code>.</li>
+            <li>Rules go on functions, on methods and on the functions inside them. A lambda, an <code>init</code>, an async function and a method of an interface cannot have any (<Diag code="FLET1371"/>).</li>
+            <li>A method that replaces the one of its base class does not have its rules. It may have an <code>ensures</code> of its own, never a <code>requires</code> (<Diag code="FLET1372"/>).</li>
+            <li><code>result</code> is refused in a function that gives <code>Void</code> (<Diag code="FLET1373"/>). If you know <code>old(…)</code> from another language, write <code>before(…)</code> (<Diag code="FLET1374"/>).</li>
+            <li>In a function with <code>ensures</code>, no <code>return</code> may stand inside a <code>try</code> that has a <code>catch</code>: the <code>catch</code> would hide the broken promise (<Diag code="FLET1375"/>). Keep the value in a variable and return it after the <code>try</code>.</li>
+        </ul>
+        <Planned>
+            Frog will try to prove a rule before the program runs, so that there is nothing left to check. The
+            package <code>contracts.z3</code> will ask the solver Z3 the hard questions. Its
+            settings <code>solver</code>, <code>solverTimeout</code> and <code>solverPath</code> are already accepted
+            in <code>{"contracts { }"}</code>, and do nothing yet.
+        </Planned>
+        <p>
+            Next: <Xref page="tools/frog/test">frog test</Xref>, and <Xref page="reference/statements/try">try and
+            throw</Xref> for what can go wrong in a program that is right, such as a missing file.
+        </p>
+    </Page>;
+}

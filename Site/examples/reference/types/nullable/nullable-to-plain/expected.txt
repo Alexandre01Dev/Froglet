@@ -3,5 +3,9 @@ error FLET1216: Argument for parameter 'name' expects 'String', but received 'St
   |
 6 | print(greet(who))
   |             ^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1216 shows why, with an example and its fix.
+  = help: who is a 'String?', which may be null; 'name' needs a 'String': add a fallback with '??', or test for null first.
+  = write: print(greet(who ?? ""))
+
+error: Compilation failed: 1 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

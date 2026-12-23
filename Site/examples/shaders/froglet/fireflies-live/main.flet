@@ -1,0 +1,231 @@
+// Draws a shader on a canvas, picture after picture. This file is the same in
+// all the examples about shaders: what you change is in the .dew file. It asks
+// the shader for its text and its values, then hands both to WebGL2.
+include std.dom;
+include std.webgl;
+include std.webgl.names as GL;
+import graphic.shader.{Attribute, Program, Shader, Target};
+import graphic.shader.{Uniform, UniformWriter};
+
+/// The values of a shader in one row of numbers. DEW says where each one goes.
+class Values extends UniformWriter {
+    var all: Float32Array;
+
+    init(bytes: Int) {
+        super();
+        this.all = Float32Array(bytes / 4);
+    }
+
+    override fun float(place: Int, value: Float) {
+        this.all.set(place / 4, value);
+    }
+
+    override fun int(place: Int, value: Int) {
+        this.all.asInts().set(place / 4, value);
+    }
+}
+
+/// A program on the graphics card, with its values and a picture to draw into.
+class Pass {
+    var shader: Shader;
+    var number: Int;
+    var program: Program;
+    var onCard: WebGLProgram;
+    var values: Values;
+    var block: WebGLBuffer;
+    var picture: WebGLTexture;
+    var frame: WebGLFramebuffer;
+
+    init(gl: WebGL2RenderingContext, shader: Shader, number: Int) {
+        this.shader = shader;
+        this.number = number;
+        const program = shader.passes()[number];
+        this.program = program;
+        this.onCard = gl.createProgram();
+        this.values = Values(program.size);
+        this.block = gl.createBuffer();
+        this.picture = gl.createTexture();
+        this.frame = gl.createFramebuffer();
+        this.compile(gl, GL.VERTEX_SHADER, program.vertex(Target.Web));
+        this.compile(gl, GL.FRAGMENT_SHADER, program.pixel(Target.Web));
+        gl.linkProgram(this.onCard);
+        const wrong = gl.getProgramInfoLog(this.onCard) ?? "";
+        if (wrong != "") { print(wrong); }
+        if (program.block != "") {
+            const index = gl.getUniformBlockIndex(this.onCard, program.block);
+            gl.uniformBlockBinding(this.onCard, index, 0);
+        }
+    }
+
+    /// Compiles one stage. When the card refuses it, its message is printed.
+    fun compile(gl: WebGL2RenderingContext, stage: Int, text: String) {
+        const made = gl.createShader(stage);
+        if (made == null) { return; }
+        gl.shaderSource(made, text);
+        gl.compileShader(made);
+        if (gl.getShaderParameter(made, GL.COMPILE_STATUS) != true) {
+            print(gl.getShaderInfoLog(made) ?? "");
+        }
+        gl.attachShader(this.onCard, made);
+    }
+
+    /// Gives a value of the screen: dewCamera, dewModel, dewEye or dewSize.
+    fun give(name: String, numbers: List<Float>) {
+        for (one in this.program.uniforms) {
+            if (one.name != name) { continue; }
+            for (i in 0..numbers.length) {
+                this.values.float(one.place + i * 4, numbers[i]);
+            }
+        }
+    }
+}
+
+/// The points of a square, `many` on each side and one more: position, normal,
+/// uv. It stands in front of the eye, or lies down like the ground.
+fun square(many: Int, ground: Bool): List<Float> {
+    var points: List<Float> = [];
+    for (row in 0..many + 1) {
+        for (side in 0..many + 1) {
+            const u = Float(side) / Float(many);
+            const v = Float(row) / Float(many);
+            const x = u * 2.0 - 1.0;
+            const y = 1.0 - v * 2.0;
+            const standing = [x, y, 0.0, 0.0, 0.0, 1.0, u, v];
+            const lying = [x, 0.0, -y, 0.0, 1.0, 0.0, u, v];
+            for (number in if (ground) lying else standing) {
+                points.add(number);
+            }
+        }
+    }
+    return points;
+}
+
+/// Which three points make each triangle of that square.
+fun triangles(many: Int): List<Int> {
+    var corners: List<Int> = [];
+    for (row in 0..many) {
+        for (side in 0..many) {
+            const first = row * (many + 1) + side;
+            for (corner in [0, 1, many + 1, many + 1, 1, many + 2]) {
+                corners.add(first + corner);
+            }
+        }
+    }
+    return corners;
+}
+
+/// Where a value stands among the eight numbers of a point, in bytes.
+fun placeOf(name: String): Int {
+    if (name == "dewVertexPosition") { return 0; }
+    if (name == "dewVertexNormal") { return 12; }
+    return 24;
+}
+
+/// A matrix that changes nothing.
+const SAME = [
+    1.0, 0.0, 0.0, 0.0,
+    0.0, 1.0, 0.0, 0.0,
+    0.0, 0.0, 1.0, 0.0,
+    0.0, 0.0, 0.0, 1.0
+];
+
+/// The camera that looks down at the ground.
+fun camera(wide: Float): List<Float> {
+    return [
+        3.0 / wide, 0.0, 0.0, 0.0,
+        0.0, 2.6, -0.5, -0.5,
+        0.0, -1.5, -0.87, -0.87,
+        0.0, 0.0, 2.45, 2.6
+    ];
+}
+
+const LOOK = "display:block;width:100%;height:280px;" +
+    "background:#123;border-radius:8px";
+
+/// The canvas. `tick` is called before each picture, with the seconds since the
+/// first. The effects come after the shader, each over the picture of the one
+/// before.
+export fun draw(shader: Shader, tick: fun(Float): Void, effects: List<Shader>? = null, ground: Bool = false): Element {
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("style", LOOK);
+    const gl = webgl2(canvas, null);
+    if (gl == null) { return canvas; }
+
+    var passes: List<Pass> = [];
+    fun add(one: Shader) {
+        for (number in 0..one.passes().length) {
+            passes.add(Pass(gl, one, number));
+        }
+    }
+    add(shader);
+    if (effects != null) { for (one in effects) { add(one); } }
+
+    const many = if (ground) 48 else 1;
+    const points = Float32Array(square(many, ground));
+    const corners = Uint16Array(triangles(many));
+    gl.bindBuffer(GL.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(GL.ARRAY_BUFFER, points, GL.STATIC_DRAW);
+    gl.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(GL.ELEMENT_ARRAY_BUFFER, corners, GL.STATIC_DRAW);
+    if (ground) { gl.enable(GL.DEPTH_TEST); }
+    var wide = 1;
+    var high = 1;
+    var seen = false;
+    var start = -1.0;
+
+    fun picture(now: Float) {
+        if (start < 0.0) { start = now; }
+        tick((now - start) / 1000.0);
+        const eye = if (ground) camera(Float(wide) / Float(high)) else SAME;
+        for (i in 0..passes.length) {
+            const pass = passes[i];
+            const last = i == passes.length - 1;
+            gl.bindFramebuffer(GL.FRAMEBUFFER, if (last) null else pass.frame);
+            gl.viewport(0, 0, wide, high);
+            gl.clear(GL.COLOR_BUFFER_BIT + GL.DEPTH_BUFFER_BIT);
+            gl.useProgram(pass.onCard);
+            pass.shader.write(pass.values, pass.number);
+            pass.give("dewModel", SAME);
+            pass.give("dewCamera", if (i == 0) eye else SAME);
+            pass.give("dewEye", [0.0, 1.3, 2.25]);
+            pass.give("dewSize", [Float(wide), Float(high)]);
+            gl.bindBuffer(GL.UNIFORM_BUFFER, pass.block);
+            gl.bufferData(GL.UNIFORM_BUFFER, pass.values.all, GL.DYNAMIC_DRAW);
+            gl.bindBufferBase(GL.UNIFORM_BUFFER, 0, pass.block);
+            if (i > 0) { gl.bindTexture(GL.TEXTURE_2D, passes[i - 1].picture); }
+            for (one in pass.program.attributes) {
+                const from = placeOf(one.name);
+                gl.enableVertexAttribArray(one.location);
+                gl.vertexAttribPointer(
+                    one.location, one.numbers, GL.FLOAT, false, 32, from);
+            }
+            gl.drawElements(GL.TRIANGLES, corners.length, GL.UNSIGNED_SHORT, 0);
+        }
+        if (seen && !lessMotion()) { requestAnimationFrame(picture); }
+    }
+
+    onPixels(canvas, fun(width: Int, height: Int) {
+        if (width == 0 || height == 0) { return; }
+        wide = width;
+        high = height;
+        canvas.setAttribute("width", str(width));
+        canvas.setAttribute("height", str(height));
+        for (pass in passes) {
+            gl.bindTexture(GL.TEXTURE_2D, pass.picture);
+            gl.texImage2D(
+                GL.TEXTURE_2D, 0, GL.RGBA8, width, height, 0,
+                GL.RGBA, GL.UNSIGNED_BYTE, null);
+            gl.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MIN_FILTER, GL.LINEAR);
+            gl.bindFramebuffer(GL.FRAMEBUFFER, pass.frame);
+            gl.framebufferTexture2D(
+                GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0,
+                GL.TEXTURE_2D, pass.picture, 0);
+        }
+        if (seen) { requestAnimationFrame(picture); }
+    });
+    onScreen(canvas, fun(now: Bool) {
+        if (now && !seen) { requestAnimationFrame(picture); }
+        seen = now;
+    });
+    return canvas;
+}

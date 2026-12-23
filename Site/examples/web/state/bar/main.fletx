@@ -1,0 +1,14 @@
+include std.dom;
+import main.{width};
+
+export fun App(): Node {
+    state meters = 1;
+    const bar: Element = <div></div>;
+    bar.style.setProperty("height", "12px");
+    bar.style.setProperty("background", "seagreen");
+    effect { bar.style.setProperty("width", width(meters)); }
+    return <main>
+        {bar}
+        <button onClick={fun() { meters += 1; }}>Jump further</button>
+    </main>;
+}

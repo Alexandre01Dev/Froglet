@@ -7,77 +7,97 @@ import site.{Page, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/editors/overview"]}>
-        <p>The Neovim plugin (<code>Editors/Neovim</code>, requiring Neovim 0.11 or newer) contains no language logic of its own: it provides filetype detection, shallow fallback syntax files, read-only contract protection, workspace language-package adoption and an LSP configuration for <code>froglet-lsp</code>.</p>
+        <p>
+            The Neovim plugin knows Froglet's files, starts <code>frog lsp</code> when you open one, and adds a command that
+            runs the file. It needs Neovim 0.11 or newer.
+        </p>
+        <Note>
+            Froglet cannot be installed yet. The release will come on GitHub.
+        </Note>
 
-        <h2>Installing and starting</h2>
-        <p>Froglet cannot be installed yet. The release will come on GitHub.</p>
-        <p>The plugin needs the language server, <code>froglet-lsp</code> (<code>froglet-lsp --version</code> prints <code>froglet-lsp 0.2.0</code>), and its own folder, <code>Editors/Neovim</code> of Froglet's repository. Load that folder with your plugin manager, or link it into <code>~/.config/nvim/pack/froglet/start/froglet</code>:</p>
-        <Code text={"-- lazy.nvim (use lazy = false if you edit .moss files)\n{\n  dir = \"/path/to/froglet/Editors/Neovim\",\n  name = \"froglet\",\n  lazy = false,\n  config = function()\n    require(\"froglet\").setup()\n  end,\n}"}/>
-        <p>With <code>Editors/Neovim</code> on <code>runtimepath</code>, you can also enable the shipped Neovim 0.11 LSP config directly without calling <code>setup()</code>:</p>
-        <Code text={"vim.lsp.enable(\"froglet_lsp\")"}/>
-        <p>The LSP client is named <code>froglet-lsp</code> when started through <code>require("froglet").setup()</code> and <code>froglet_lsp</code> when started through <code>vim.lsp.enable("froglet_lsp")</code>. Run <code>:lua print(require("froglet").status())</code> to inspect the resolved command, origin and workspace root; each attached buffer also records the server origin in <code>b:froglet_lsp_origin</code>.</p>
+        <h2>Loading the plugin</h2>
+        <p>
+            The plugin is a folder. Load it with your plugin manager, and tell it where <code>frog</code> is:
+        </p>
+        <Code text={"-- lazy.nvim\n{\n  dir = \"/path/to/froglet-nvim\",\n  name = \"froglet\",\n  lazy = false,\n  config = function()\n    vim.g.froglet_lsp_path = \"/path/to/frog\"\n    require(\"froglet\").setup()\n  end,\n}"}/>
+        <p>
+            Without <code>vim.g.froglet_lsp_path</code>, the plugin reads the environment
+            variable <code>FROGLET_LSP</code>. The command <code>:lua print(require("froglet").status())</code> says which
+            program it starts, why, and for which folder.
+        </p>
 
-        <h2>Setup options and API</h2>
-        <p>The Lua module exposes <code>setup(opts)</code>, <code>attach(bufnr)</code> and <code>status()</code>. Every option to <code>require("froglet").setup{"{ ... }"}</code> is optional:</p>
+        <h2>Setup options</h2>
+        <p>
+            Every option of <code>{"setup({ … })"}</code> is optional:
+        </p>
         <table>
             <thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead>
             <tbody>
-                <tr><td><code>cmd</code></td><td>auto-detected</td><td><code>string[]</code> command line (bypasses server detection; use this to pass flags such as <code>--log-level debug --log-file /tmp/froglet-lsp.log</code>).</td></tr>
-                <tr><td><code>root_dir</code></td><td>built-in rule</td><td><code>fun(path): string</code> returning the workspace root.</td></tr>
-                <tr><td><code>settings</code></td><td><code>{"{}"}</code></td><td>Table sent as client settings (note: <code>froglet-lsp</code> currently reads no configuration settings).</td></tr>
-                <tr><td><code>on_attach</code></td><td><code>nil</code></td><td><code>fun(client, bufnr)</code> called when the client attaches to a buffer.</td></tr>
-                <tr><td><code>capabilities</code></td><td>Neovim default</td><td>Capability table, for example from <code>cmp_nvim_lsp</code>.</td></tr>
-                <tr><td><code>auto_start</code></td><td><code>true</code></td><td>Set to <code>false</code> to attach manually with <code>require("froglet").attach(bufnr)</code>.</td></tr>
+                <tr><td><code>cmd</code></td><td><code>frog lsp --stdio</code>, from the path above</td><td>the command that starts the server, as a list of words</td></tr>
+                <tr><td><code>root_dir</code></td><td>the nearest folder with a <code>project.pad</code></td><td>a function that gives the folder of the project</td></tr>
+                <tr><td><code>settings</code></td><td><code>{"{}"}</code></td><td>the <Xref page="tools/editors/lsp">server's settings</Xref></td></tr>
+                <tr><td><code>on_attach</code></td><td></td><td>a function called with the client and the buffer when the server starts for a buffer</td></tr>
+                <tr><td><code>capabilities</code></td><td>Neovim's</td><td>for example those of <code>cmp_nvim_lsp</code></td></tr>
+                <tr><td><code>auto_start</code></td><td><code>true</code></td><td>with <code>false</code>, start it yourself with <code>require("froglet").attach(bufnr)</code></td></tr>
             </tbody>
         </table>
+        <p>
+            To see only the errors, and check a file when you save it:
+        </p>
+        <Code text={"require(\"froglet\").setup({\n  settings = { froglet = { lsp = { warnings = false, check = \"save\" } } },\n})"}/>
 
-        <h2>Server resolution and workspace root</h2>
-        <p>When <code>cmd</code> is not passed to <code>setup()</code>, the plugin resolves <code>froglet-lsp</code> in order and launches it with <code>cmd_cwd</code> set to the user's home folder:</p>
-        <ol>
-            <li><code>vim.g.froglet_lsp_path</code> (a <code>.dll</code> runs as <code>dotnet &lt;dll&gt; --stdio</code>).</li>
-            <li><code>$FROGLET_LSP</code> environment variable.</li>
-            <li><code>froglet-lsp</code> on absolute <code>PATH</code> entries only (trying <code>.exe</code> and <code>.cmd</code> on Windows; started by absolute path).</li>
-            <li>A repository build inside the checkout only when <code>vim.g.froglet_lsp_allow_repository_build = true</code> (otherwise a notification names the skipped build; project-local <code>.nvim.lua</code> runs only under Neovim's <code>exrc</code> and <code>:trust</code>).</li>
-        </ol>
-        <p>The workspace root is the nearest ancestor containing <code>*.frogproj</code>, else <code>project.pad</code> or <code>froglet.fletproj</code>, else the file's directory. A <code>.fleti</code> contract opened from a buffer joins that buffer's running server. If <code>serverInfo.version</code> is below <code>0.1.0</code>, the plugin emits a <code>vim.notify</code> warning.</p>
-
-        <h2>Filetypes, syntax and MOSS mode</h2>
+        <h2>Files</h2>
         <table>
-            <thead><tr><th>Files</th><th>Filetype</th><th>Fallback syntax</th></tr></thead>
+            <thead><tr><th>Files</th><th>Filetype</th></tr></thead>
             <tbody>
-                <tr><td><code>.flet</code>, <code>.fleti</code></td><td><code>froglet</code></td><td><code>syntax/froglet.vim</code> (keywords, literals, comments, <code>@annotations</code>)</td></tr>
-                <tr><td><code>.fletx</code></td><td><code>fletx</code></td><td><code>syntax/fletx.vim</code> (loads <code>froglet</code>)</td></tr>
-                <tr><td><code>.pad</code>, <code>project.pad</code>, <code>froglet.fletproj</code></td><td><code>fletproj</code></td><td>None (semantic tokens from server)</td></tr>
-                <tr><td><code>.dlg</code></td><td><code>dialogue</code></td><td>None (semantic tokens from server)</td></tr>
-                <tr><td><code>.moss</code></td><td><code>moss</code> or <code>css</code></td><td><code>syntax/moss.vim</code> (approximate typed MOSS)</td></tr>
-                <tr><td><code>*.frogproj</code>, <code>*.frogscene</code>, <code>*.frogview</code></td><td><code>json</code></td><td>Neovim built-in JSON</td></tr>
+                <tr><td><code>.flet</code>, <code>.fleti</code></td><td><code>froglet</code></td></tr>
+                <tr><td><code>.fletx</code></td><td><code>fletx</code></td></tr>
+                <tr><td><code>project.pad</code>, <code>.pad</code></td><td><code>fletproj</code></td></tr>
+                <tr><td><code>.moss</code></td><td><code>moss</code></td></tr>
             </tbody>
         </table>
-        <p><code>ftplugin/froglet.lua</code> sets <code>commentstring</code> to <code>// %s</code>, <code>expandtab</code>, and <code>shiftwidth</code>/<code>softtabstop</code> to 4. There is no formatter. The LSP attaches to <code>dialogue</code>, <code>fletx</code>, <code>froglet</code>, <code>fletproj</code> and <code>moss</code>, plus any workspace language packages returned by <code>froglet/languages</code> (the plugin registers their extensions, file names and patterns with <code>vim.filetype</code>, attaches the running client, and links <code>@lsp.type.&lt;id&gt;</code> highlight groups to their declared <code>superType</code>).</p>
-        <p>For <code>.moss</code> files, <code>vim.g.moss_mode</code> defaults to <code>'typed'</code> (filetype <code>moss</code>, with <code>froglet-lsp</code> attached). Set <code>vim.g.moss_mode = 'css'</code> (or buffer-local <code>b:moss_mode</code> in a <code>BufReadPre</code> autocmd) to use Neovim's built-in <code>css</code> filetype instead; invalid values warn and fall back to <code>'typed'</code>. To switch an already-open buffer, run <code>:lua vim.b.moss_mode='css'; vim.bo.filetype='css'</code>.</p>
+        <p>
+            The plugin sets the comment to <code>//</code> and the indentation to 4 spaces. It has no formatter. To edit
+            your <code>.moss</code> files as plain CSS, set <code>vim.g.moss_mode = "css"</code>.
+        </p>
 
-        <h2>Keymaps and read-only contracts</h2>
-        <p>The plugin defines no keymaps of its own; Neovim 0.11's built-in LSP defaults apply:</p>
+        <h2>Keys</h2>
+        <p>
+            The plugin defines no key. Neovim's own keys for a language server work:
+        </p>
         <table>
-            <thead><tr><th>Key or command</th><th>Action</th></tr></thead>
+            <thead><tr><th>Key or command</th><th>What it does</th></tr></thead>
             <tbody>
-                <tr><td><code>K</code></td><td>Hover</td></tr>
-                <tr><td><code>gd</code> (via <code>on_attach</code>) / <code>vim.lsp.buf.definition()</code></td><td>Go to definition</td></tr>
-                <tr><td><code>:lua vim.lsp.buf.type_definition()</code></td><td>Go to type definition</td></tr>
-                <tr><td><code>grr</code></td><td>Find references across the project</td></tr>
-                <tr><td><code>grn</code></td><td>Rename across the project</td></tr>
-                <tr><td><code>gO</code></td><td>Document symbols (outline)</td></tr>
-                <tr><td><code>gra</code></td><td>Code actions (manifest migration)</td></tr>
-                <tr><td><code>&lt;C-s&gt;</code> (insert mode)</td><td>Signature help</td></tr>
-                <tr><td><code>&lt;C-x&gt;&lt;C-o&gt;</code> (or <code>nvim-cmp</code>)</td><td>Completion</td></tr>
+                <tr><td><code>K</code></td><td>shows the signature under the cursor</td></tr>
+                <tr><td><code>:lua vim.lsp.buf.definition()</code></td><td>goes to the definition</td></tr>
+                <tr><td><code>:lua vim.lsp.buf.type_definition()</code></td><td>goes to the type</td></tr>
+                <tr><td><code>grr</code></td><td>lists the uses in the project</td></tr>
+                <tr><td><code>grn</code></td><td>renames in the project</td></tr>
+                <tr><td><code>gO</code></td><td>shows the outline of the file</td></tr>
+                <tr><td><code>gra</code></td><td>offers the repairs of an error</td></tr>
+                <tr><td><code>Ctrl+S</code>, while typing</td><td>shows the parameters of the call</td></tr>
+                <tr><td><code>Ctrl+X Ctrl+O</code>, while typing</td><td>completes</td></tr>
             </tbody>
         </table>
-        <p>When attaching to a <code>.fleti</code> buffer and the server announces <code>frogletContractAccess</code>, the plugin calls <code>froglet/contractAccess</code> and sets <code>readonly</code> and <code>nomodifiable</code> on any non-user contract, storing the server's reason in <code>b:froglet_contract_reason</code> (attempting to edit fails with Vim's <code>E21</code>).</p>
+        <p>
+            A <code>.fleti</code> file that a package or a build made opens read-only, and <code>b:froglet_contract_reason</code> says
+            why.
+        </p>
 
         <h2>Running and debugging</h2>
-        <p>There is no built-in Run command (use <code>:!frog run %</code>) and no bundled debugger plugin. You can connect <code>nvim-dap</code> to <code>frog debug</code> directly (configuration documented, not yet verified end to end):</p>
+        <p>
+            <code>:FrogletRun native</code> runs the current file, or the project when you are
+            in <code>project.pad</code>, in a terminal split. The words after <code>native</code> go to the
+            program. <code>:FrogletRun native-dev</code> compiles faster for a program that runs a little slower,
+            and <code>:FrogletRun web</code> builds the page. The plugin takes <code>frog</code> from
+            the variable <code>vim.g.froglet_cli_path</code>, then <code>FROGLET_CLI</code>, then the <code>PATH</code>.
+        </p>
+        <p>
+            To debug, connect <code>nvim-dap</code> to <code>frog debug</code>:
+        </p>
         <Code text={"local dap = require(\"dap\")\ndap.adapters.froglet = {\n  type = \"executable\",\n  command = \"frog\",\n  args = { \"debug\" },\n}\ndap.configurations.froglet = {\n  {\n    type = \"froglet\",\n    request = \"launch\",\n    name = \"Debug Froglet file\",\n    program = \"\${file}\",\n  },\n}"}/>
-        <p>(Older docs show <code>command = "froglet"</code>, which still works as a forwarding alias.) See <Xref page="tools/editors/debugger">The debugger</Xref> for launch options, and <Xref page="internals/18-testing">Testing Froglet</Xref> for the headless Neovim test suite.</p>
-        <Note>The Neovim README's older note that Studio engine functions appear undefined predates the server's bundled <code>core.fleti</code> and <code>studio.fleti</code> contracts, and its <code>--version</code> example still shows <code>0.1.0</code> instead of <code>0.2.0</code>.</Note>
+        <p>
+            <Xref page="tools/editors/debugger">The debugger</Xref> lists the options of a launch.
+        </p>
     </Page>;
 }

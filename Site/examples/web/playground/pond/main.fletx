@@ -1,0 +1,10 @@
+include std.dom;
+import main.{mood};
+
+export fun App(): Node {
+    state flies = 0;
+    return <main>
+        <p>{mood(flies)}</p>
+        <button onClick={fun() { flies += 1; }}>A fly passes ({flies})</button>
+    </main>;
+}

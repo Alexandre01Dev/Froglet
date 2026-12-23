@@ -1,0 +1,8 @@
+include std.dom;
+import main.{noise};
+
+export fun App(): Node {
+    state croaks = 0;
+    effect { console.log(noise(croaks)); }
+    return <button onClick={fun() { croaks += 1; }}>Croak</button>;
+}

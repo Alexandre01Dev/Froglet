@@ -1,0 +1,7 @@
+{
+  "id": "reference/library-syntax/off",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1709"
+  ]
+}

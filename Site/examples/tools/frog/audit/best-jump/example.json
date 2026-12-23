@@ -1,0 +1,6 @@
+{
+    "id": "tools/frog/audit/best-jump",
+    "caps": [
+        "fs"
+    ]
+}

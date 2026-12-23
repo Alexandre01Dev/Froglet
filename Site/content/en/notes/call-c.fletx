@@ -6,12 +6,11 @@ export fun App(): Node {
     return <Page needs={["notes/ffi"]}>
         <p>
             An <code>extern</code> declaration calls a function of a C library: the library's name, then the
-            function's C prototype written in Froglet types. The calls work alike on the virtual machine, typed IL
-            and native C. A project lists each library it may load with a <code>native</code> line
+            function's C prototype written in Froglet types. A project lists each library it may load with a <code>native</code> line
             of <code>project.pad</code>, or the extern is <Diag code="FLET1851"/>. Every rule of the declaration is
             in <Xref page="reference/items/extern">extern blocks</Xref>, and the reasons behind them
             in <Xref page="ffi/extern-blocks">extern blocks</Xref> of the FFI part. The first two recipes call the
-            C runtime every system has, and run in the page.
+            C library that every system has. A page has none: run them with <code>frog run</code>.
         </p>
 
         <h2>Read a number, and get a value through an out-parameter</h2>
@@ -57,11 +56,11 @@ export fun App(): Node {
             constants, bound parameters), zlib (a <code>ref</code> output buffer and a <code>ref CULong</code> length,
             CRC-32), libcurl (strings libcurl allocates, released with <code>free "curl_free"</code>), a C++ library
             behind an <code>extern "C"</code> shim that catches its exceptions, and a Rust crate built as a cdylib and
-            a staticlib. Each gives the same output on the three tiers, and native runs are checked under the
-            address and undefined-behaviour sanitizers.
+            a staticlib.
         </p>
 
         <h2>Ship a C library as a package</h2>
+        <Note>Not in <code>frog</code> yet.</Note>
         <p>
             A package can carry the C source of its library: <code>frog add</code> builds it on the installing
             machine, for that machine only. The package declares the <code>ffi</code> capability, which the

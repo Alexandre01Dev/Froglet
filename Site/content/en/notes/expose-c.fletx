@@ -5,8 +5,8 @@ import site.{Page, Example, Code, Diag, Note, Warning, Xref};
 export fun App(): Node {
     return <Page needs={["notes/call-c"]}>
         <p>
-            <code>frog build --lib</code> compiles a Froglet module's exports through the native C backend into a
-            static library, a shared library and a C11 header, with the native runtime compiled in so the caller
+            <code>frog build --lib</code> compiles a Froglet module's exports into a
+            static library, a shared library and a C11 header, with the runtime compiled in so the caller
             links only libc and libm. Every type mapping and ABI rule is in <Xref page="ffi/c-abi">the C ABI</Xref>,
             the command's options in <Xref page="tools/frog/build-lib">frog build --lib</Xref>, and the language
             callers in <Xref page="ffi/c-library">building a C library</Xref>. Each Froglet module below runs in the
@@ -22,6 +22,10 @@ export fun App(): Node {
             the shared library and <code>build/src/</code>:
         </p>
         <Code text={"frog build --lib pricing.flet\ncc -std=c11 -I build main.c build/libpricing.a -lm -o price"}/>
+        <p>
+            On macOS, the static library needs <code>llvm-ar</code> on the <code>PATH</code>. Without it,
+            pass <code>--shared</code> and link <code>build/libpricing.dylib</code>.
+        </p>
         <Code text={"/* main.c */\n#include <stdio.h>\n#include \"pricing.h\"\n\nint main(void) {\n    pricing_runtime *rt = NULL;\n    if (pricing_runtime_create(&rt) != PRICING_OK) {\n        fprintf(stderr, \"init failed: %s\\n\", pricing_error_message(rt));\n        pricing_runtime_destroy(rt);\n        return 1;\n    }\n    pricing_LineItem order = { .unitCents = 1200, .qty = 3, .taxable = true };\n    int64_t total = 0;\n    if (pricing_totalCents(rt, order, pricing_Tier_Member, &total) == PRICING_OK) {\n        printf(\"%lld\\n\", (long long)total); /* 3888 */\n    }\n    pricing_runtime_destroy(rt);\n    return 0;\n}"}/>
         <p>
             Every exported function takes the runtime first and an optional output pointer last (pass <code>NULL</code> to
@@ -36,7 +40,7 @@ export fun App(): Node {
             bad bytes return <code>VALIDATE_MISUSE</code>). A returned <code>String</code> comes back in
             a <code>validate_string</code> allocated by the library and freed with <code>validate_string_free</code>,
             never the caller's <code>free</code>. A <code>{"Result<T, E>"}</code> return maps <code>Ok(v)</code> to <code>VALIDATE_OK</code> and <code>Err(e)</code> to <code>VALIDATE_ERR</code>, while an uncaught <code>throw</code> or
-            runtime error returns <code>VALIDATE_FAILED</code> with the VM's diagnostic code:
+            runtime error returns <code>VALIDATE_FAILED</code> with its code:
         </p>
         <Code text={"validate_string tag = {0};\nswitch (validate_normalizeTag(rt, \"  Release-2  \", 13, &tag)) {\ncase VALIDATE_OK:\n    printf(\"ok: %.*s\\n\", (int)tag.length, tag.utf8);\n    validate_string_free(&tag);\n    break;\ncase VALIDATE_ERR:\n    printf(\"rejected (%s): %s\\n\",\n           validate_error_code(rt), validate_error_message(rt));\n    break;\ncase VALIDATE_FAILED:\n    printf(\"runtime error (%s): %s\\n\",\n           validate_error_code(rt), validate_error_message(rt));\n    break;\ncase VALIDATE_MISUSE:\n    printf(\"caller misuse: %s\\n\", validate_error_message(rt));\n    break;\n}"}/>
 
@@ -72,27 +76,24 @@ export fun App(): Node {
         <p>
             C++ includes <code>pricing.h</code> directly; Go uses cgo with <code>-Lbuild -lpricing -lm</code>; Swift
             imports the header through a bridging header or module map with <code>OpaquePointer</code> for the
-            runtime and handles. To cross-compile, compile the C11 sources in <code>build/src/</code> with the target
-            compiler; on Windows, define <code>PRICING_STATIC</code> when linking the static library.
+            runtime and handles. To cross-compile, compile what <code>build/src/</code> holds with clang for the
+            target: the module's LLVM code, the C wrappers and the runtime's C sources.
         </p>
 
         <h2>Bound memory and cycle collection from the host</h2>
         <p>
-            Every library exports its runtime's world configuration and memory counters. A host with tight frame
-            times can give cycle collection a nanosecond budget or defer it to idle frames, and use mimalloc
-            with <code>frog build --lib --malloc mimalloc</code> so <code>runtime_destroy</code> returns the entire
-            heap at once:
+            Every library exports its runtime's settings and memory counters. A host with tight frame
+            times can give cycle collection a nanosecond budget or defer it to idle frames:
         </p>
         <Code text={"FrogletWorldConfig cfg = { .size = sizeof(cfg), .gc_idle_only = true };\npricing_runtime *rt = NULL;\npricing_runtime_create_with(&rt, &cfg);\n\n/* between frames */\npricing_memory_collect(rt, 200000); /* up to 0.2 ms */\nFrogletMemoryStats stats = { .size = sizeof(stats) };\npricing_memory_stats(rt, &stats);\npricing_memory_trim(rt, 0);"}/>
 
         <Warning>
-            A native library runs trusted code with no instruction budget. For untrusted plugins or user scripts,
-            package them as mods instead (<Xref page="notes/mods">Load mods safely</Xref>).
+            A library has all the rights of the program that loads it, and nothing bounds how long a call takes. Build
+            it from code that you trust.
         </Warning>
         <Note>
             The reverse direction, calling C from Froglet, is in <Xref page="notes/call-c">Call a C
-            library</Xref>; hosting a Froglet library inside a larger application is
-            in <Xref page="ffi/embedding">embedding</Xref>.
+            library</Xref>.
         </Note>
     </Page>;
 }

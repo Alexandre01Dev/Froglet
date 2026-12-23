@@ -1,0 +1,95 @@
+// from: cd31e015
+include std.dom;
+import site.{Page, Example, Code, Warning, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/index"]}>
+        <p>
+            Cette page dit ce que frog sait construire pour chaque système, comment s’appellent les plateformes, et
+            quels modules manquent à certaines.
+        </p>
+
+        <h2>Ce que frog construit</h2>
+        <table>
+            <thead><tr><th>Système</th><th>Ce que vous pouvez faire</th></tr></thead>
+            <tbody>
+                <tr><td>Windows, macOS, Linux</td><td><code>frog build</code>, lancé sur ce système, fait un programme pour lui</td></tr>
+                <tr><td>web</td><td><code>frog build --target web</code> fait une page</td></tr>
+                <tr><td>Android, iOS</td><td><code>frog check --target ios</code> vérifie le programme. Rien ne le construit encore</td></tr>
+            </tbody>
+        </table>
+        <Warning>
+            Sur un Mac, <code>frog build --target linux</code> fait un programme pour le Mac, et ne vous le dit pas.
+            Seule la cible <code>web</code> change ce qui est construit.
+        </Warning>
+
+        <h2>Les noms</h2>
+        <table>
+            <thead><tr><th>Nom</th><th>Ce qu’il désigne</th></tr></thead>
+            <tbody>
+                <tr><td><code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code>, <code>web</code></td><td>une plateforme</td></tr>
+                <tr><td><code>desktop</code></td><td>windows, macos, linux</td></tr>
+                <tr><td><code>mobile</code></td><td>android, ios</td></tr>
+                <tr><td><code>apple</code></td><td>macos, ios</td></tr>
+                <tr><td><code>unix</code></td><td>linux, macos, android, ios</td></tr>
+                <tr><td><code>native</code></td><td>toutes sauf web</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Android n’est pas <code>linux</code>. Quand deux noms couvrent une plateforme, le plus étroit
+            gagne : <code>ios</code> avant <code>apple</code>, <code>apple</code> avant <code>unix</code>. Si aucun des
+            deux n’est dans l’autre, comme <code>apple</code> et <code>mobile</code> sur un iPhone, le compilateur vous
+            demande de nommer la plateforme elle-même (<Diag code="FLET4128"/>).
+        </p>
+
+        <h2>Une tablette est une forme</h2>
+        <p>
+            Un iPad fait tourner iOS, et un seul programme sert au téléphone et à la tablette. Il n’y a donc pas de
+            plateforme pour les tablettes :
+        </p>
+        <Example id="platforms/support/tablet"/>
+        <p>Demandez la forme quand le programme tourne. Ouvrez cette page sur un téléphone, et la réponse change :</p>
+        <Example id="platforms/support/shape"/>
+        <p>
+            Le mot <code>mobile</code> a deux sens ici. Quand c’est une plateforme, il veut dire Android et iOS,
+            tablettes comprises. Quand c’est une forme, il veut dire un téléphone, et une page ouverte sur un téléphone
+            a cette forme alors que sa plateforme est <code>web</code>.
+        </p>
+
+        <h2>Des modules qui ne sont pas partout</h2>
+        <table>
+            <thead><tr><th>Module</th><th>Plateformes</th></tr></thead>
+            <tbody>
+                <tr><td><code>std.fs</code>, <code>std.process</code>, <code>std.cli</code></td><td>windows, macos, linux, android</td></tr>
+                <tr><td><code>std.env</code></td><td>windows, macos, linux, android, ios</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Se servir d’un module là où il n’existe pas donne <Diag code="FLET4123"/>, et une page n’accepte même pas
+            son <code>include</code> (<Diag code="FLET1725"/>). Mettez cette partie dans un fichier à part, et
+            écrivez-en un autre pour la page :
+        </p>
+        <Example id="platforms/support/two-disks"/>
+        <p>
+            Vous êtes dans un navigateur, et vous avez donc <code>disk.web.flet</code>. Avec <code>frog run</code>, le
+            programme lit la chanson.
+        </p>
+        <p>
+            Un paquet a sa propre ligne <code>platforms</code>. Quand il n’en a pas, frog considère qu’il marche
+            partout.
+        </p>
+
+        <h2>Ce qui a été lancé, et où</h2>
+        <table>
+            <thead><tr><th>Système</th><th>Ce qu’on y a lancé</th></tr></thead>
+            <tbody>
+                <tr><td>macOS</td><td>tout ce que montrent ces pages, le 23 décembre 2026</td></tr>
+                <tr><td>Linux</td><td>les erreurs de <Xref page="security/guarantees">la page des garanties</Xref>, le 19 décembre 2026</td></tr>
+                <tr><td>Windows</td><td>des programmes natifs, par les tests de Froglet, le 22 décembre 2026</td></tr>
+                <tr><td>web</td><td>les exemples de ce site</td></tr>
+                <tr><td>Android, iOS</td><td>rien</td></tr>
+            </tbody>
+        </table>
+        <p>Les options de la commande sont dans <Xref page="tools/frog/build">frog build</Xref>.</p>
+    </Page>;
+}

@@ -1,0 +1,7 @@
+{
+    "id": "platforms/when-platform/forgotten",
+    "expectCodes": [
+        "FLET4140"
+    ],
+    "expectExit": 1
+}

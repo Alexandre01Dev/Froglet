@@ -1,0 +1,183 @@
+// covers: ui.fletx.state ui.fletx.derived-effect ui.fletx.store ui.fletx.follows ui.fletx.built-again ui.fletx.failing-effect ui.fletx.flush
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Diag, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/index"]}>
+        <p>
+            A <Term id="state">state</Term> is a value that the screen watches. You assign it like a variable, and each
+            place that shows it is written again. The rest of the page does not move.
+        </p>
+        <Example id="web/state/weather"/>
+        <p>
+            Two places read <code>drops</code>: the number, and what Moss thinks of it. <code>sky</code> is an ordinary
+            function, and the screen follows the state through it. In the other file, let it pour from the second drop.
+        </p>
+        <p>
+            The function <code>App</code> runs once. After that, only the braces that read a state are computed again. A
+            state declared inside a function belongs to that piece of the screen. A state declared at the top of the file is
+            shared by all its functions.
+        </p>
+
+        <h2>A value that comes from others</h2>
+        <p>
+            The price depends on the number of flies, and the button on the price. Say so once,
+            with <code>derived</code>.
+        </p>
+        <Example id="web/state/basket"/>
+        <p>
+            A derived value is computed when something reads it, and kept until a state that it read changes. You never
+            assign it (<Diag code="FLET1932"/>). Give Lily 40 coins, in the condition and in the text.
+        </p>
+
+        <h2>Do something after a change</h2>
+        <p>
+            An <Term id="effect">effect</Term> runs once at the start, then after each change of what it read. This one
+            writes to the console, which shows under the code.
+        </p>
+        <Example id="web/state/listen"/>
+        <p>
+            Changes are applied together, a moment after the click. When a click adds 1 three times, the page is written
+            once and the effect runs once. The variable itself has its new value right away. Assigning the value that a
+            state already has counts as a change too.
+        </p>
+        <p>
+            An effect that changes a state it reads starts itself again. After 1,000 rounds it is stopped,
+            with <Diag code="FLET3308"/>. Use a <code>derived</code> there.
+        </p>
+
+        <h2>What follows a state, and what is filled once</h2>
+        <p>
+            This jar is an object that changes from the inside. The screen cannot see that, and its first line stays at 0.
+        </p>
+        <Example id="web/state/filled-once"/>
+        <p>
+            The second line is right because the click also gives the new number to a state. The whole list:
+        </p>
+        <table>
+            <thead><tr><th>Follows the state</th><th>Filled once</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><code>{"{drops}"}</code>, a <code>derived</code>, a field of a store</td>
+                    <td>an ordinary <code>var</code>, even when a click changes it</td>
+                </tr>
+                <tr>
+                    <td>a function called by its name, <code>{"{sky(drops)}"}</code>, or kept in a variable</td>
+                    <td>a method, <code>{"{jar.count()}"}</code>, or a function kept in a record</td>
+                </tr>
+                <tr>
+                    <td>an <code>if</code>, a <code>for</code>, a <code>match</code></td>
+                    <td>a list changed in place, <code>{"flies.add(\"Zip\")"}</code>: assign a new list</td>
+                </tr>
+                <tr>
+                    <td>the attributes: <code>class</code>, <code>value</code>, <code>checked</code>, <code>disabled</code>, <code>hidden</code>, <code>title</code>, <code>href</code>, <code>aria-*</code>, <code>data-*</code></td>
+                    <td>the attribute <code>{"style={…}"}</code></td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            For a style that moves, keep the element in a <code>const</code> and let an effect set it:
+        </p>
+        <Example id="web/state/bar"/>
+        <p>
+            When there are only a few looks, a class is simpler: see <Xref page="web/moss">MOSS</Xref>.
+        </p>
+
+        <h2>What a change builds again</h2>
+        <p>
+            Jump once, write a word in the field, then jump again. The word is gone.
+        </p>
+        <Example id="web/state/lost-word"/>
+        <p>
+            What stands between two braces is made again as a whole when a state that it reads changes. Here
+            the <code>if</code> reads <code>jumps</code>, so each jump makes a new field, empty, even though the condition is
+            still true. To keep the field, leave it in the page and hide it:
+        </p>
+        <Code text={"<input hidden={jumps == 0} placeholder=\"Name this jump\"/>"}/>
+        <p>
+            When <code>hidden</code> does not suit, let the <code>if</code> read a state that changes only once.
+            A <code>derived</code> is no help here: it counts as changed at each jump, even when its value is the same.
+        </p>
+        <Code text={"state shown = false;\neffect { if (!shown && jumps > 0) { shown = true; } }\n…\n{if (shown) <input placeholder=\"Name this jump\"/>}"}/>
+        <p>
+            Or make the element once, with <code>{"const field: Element = <input/>;"}</code>, and
+            show <code>{"{if (jumps > 0) field}"}</code>. It keeps its text, and loses the focus at each jump.
+        </p>
+        <p>
+            A <Xref page="web/components">component</Xref> whose argument reads a state is made again in the same way.
+        </p>
+
+        <h2>Lists</h2>
+        <p>
+            Give the state a new list, <code>{"frogs = frogs.filter(f -> f != name).toList();"}</code>, and the
+            screen follows. <code>key</code> says what tells one item from another:
+        </p>
+        <Code text={"{for (frog in frogs) key(frog.id) <li>{frog.name} <input/></li>}"}/>
+        <p>
+            With a key, an item that did not change keeps its elements, and what one has typed in them, even when it
+            moves. An item whose value changed is made again. Without a key, the place in the list is the key. If two items
+            have the same key, the new list is not shown (<Diag code="FLET3305"/>). There is a list to try
+            in <Xref page="book/24-web-and-compute">the course</Xref>.
+        </p>
+
+        <h2>Share values between files</h2>
+        <p>
+            A <Term id="store">store</Term> is a file of its own. Each line is a name, a type and a first value. Any
+            screen can include it, and all of them see the same values.
+        </p>
+        <Example id="web/state/shared-pond"/>
+        <p>
+            <code>pond.flies()</code> reads. <code>{"pond.setFlies(…)"}</code> writes, and does nothing when the value is
+            the same. When a list has changed in place, <code>pond.touchGuests()</code> says so to the screens. Take that line
+            away, and the new guests stay out of sight.
+        </p>
+        <Note>
+            A file that another one imports can also have a <code>state</code> at its top, but no <code>derived</code> and
+            no <code>effect</code> (<Diag code="FLET1307"/>). Put those in one of its functions.
+        </Note>
+
+        <h2>See the change at once</h2>
+        <p>
+            Just after <code>asking = true</code>, the field is still hidden, and a hidden field cannot take the
+            focus. <code>flush()</code>, from <Xref page="std/ui">std.ui</Xref>, applies the changes now.
+        </p>
+        <Example id="web/state/focus"/>
+        <p>
+            Take <code>flush();</code> away: the field appears, and one has to click in it before typing.
+        </p>
+
+        <h2>When an effect fails</h2>
+        <Warning>
+            An error in an effect, or between braces, also stops those that were waiting behind it. They never run again, and
+            their part of the page stays as it was.
+        </Warning>
+        <p>
+            So catch in the effect what may fail, and write the message yourself. A block of this site shows the error under
+            the code, but in a page that frog builds, the console only says <code>[object Object]</code>.
+        </p>
+        <Code text={"effect {\n    try { save(name); } catch (error: Error) { console.log(error.message); }\n}"}/>
+
+        <h2>What frog refuses</h2>
+        <p>
+            This program is wrong on purpose, in the most common way.
+        </p>
+        <Example id="web/state/arrow"/>
+        <p>
+            A state is changed in a statement of its own. Write <code>{"() -> { jumps += 1; }"}</code>, and it runs.
+        </p>
+        <table>
+            <thead><tr><th>Code</th><th>What happened</th><th>Repair</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET1933"/></td><td>a state is assigned inside an expression</td><td>a block with braces, as above</td></tr>
+                <tr><td><Diag code="FLET1931"/></td><td>a parameter or a variable takes the name of a state</td><td>rename one of them</td></tr>
+                <tr><td><Diag code="FLET1932"/></td><td>a derived value is assigned</td><td>change the state it comes from</td></tr>
+                <tr><td><Diag code="FLET1934"/></td><td>a state has a type and no first value. A bare <code>state jumps;</code> is <Diag code="FLET1214"/></td><td><code>state jumps = 0;</code></td></tr>
+                <tr><td><Diag code="FLET1231"/></td><td>a state is lent with <code>ref</code></td><td>return the new value and assign it</td></tr>
+                <tr><td><Diag code="FLET1922"/></td><td><code>var jumps = 0;</code> is shown between braces. The message asks for a type</td><td>if a click changes it, write <code>state</code> in place of <code>var</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Read next: <Xref page="web/components">Components</Xref>.
+        </p>
+    </Page>;
+}

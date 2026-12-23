@@ -1,13 +1,12 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Xref};
+import site.{Page, Example, Code, Note, Term, Xref};
 
 export fun App(): Node {
     return <Page>
         <p>
             Each page of the Reference gives the grammar of the forms it describes in a short notation, then the rules
-            the compiler enforces, then the limits of each tier. This page defines the notation and the conventions
-            the other pages share.
+            the compiler enforces. This page defines the notation and the conventions the other pages share.
         </p>
 
         <h2>Grammar notation</h2>
@@ -53,7 +52,10 @@ export fun App(): Node {
         </table>
         <p>
             Line breaks are allowed, and ignored, right after an opening <code>{"{"}</code> and before a
-            closing <code>{"}"}</code>; the rules do not repeat it.
+            closing <code>{"}"}</code>; the rules do not repeat it. They do not show the last separator either, which is
+            free: <code>{"{ x: Int }"}</code> needs none, and a comma may follow the last argument, parameter or
+            element, as in <code>f(1, 2,)</code> and <code>[1, 2,]</code>. It may not inside a type, nor after the last
+            parameter of a lambda written without <code>fun</code>.
         </p>
 
         <h2>An example of a rule</h2>
@@ -70,37 +72,33 @@ export fun App(): Node {
 
         <h2>Examples</h2>
         <p>
-            Every example of the Reference is a whole program, run when the site is built. Under it is what the
-            program prints. A wrong program shows what <code>frog run</code> reports instead: one or more diagnostics,
+            Every example of the Reference is a whole program. Under it is what the program prints. A wrong program shows what <code>frog run</code> reports instead: one or more diagnostics,
             each with its code, and the exit status 1 when nothing ran (a compile error) or 2 when the program stopped
             while running (a runtime error). <Xref page="reference/diagnostics/reading">Reading a diagnostic</Xref> explains
             their parts, and each code links to its entry in the <Xref page="reference/diagnostics/index">diagnostics index</Xref>.
         </p>
 
-        <h2>Tiers</h2>
+        <h2>Native programs, pages and bytecode</h2>
         <p>
-            A Froglet program can run on several tiers, and a page says when a form is limited on one of them:
+            The same program can become several things, and most of the Reference holds for all of them:
         </p>
         <table>
-            <thead><tr><th>Tier</th><th>Run by</th><th>Codes</th></tr></thead>
+            <thead><tr><th>You get</th><th>With</th></tr></thead>
             <tbody>
-                <tr><td>VM</td><td><code>frog run</code>: the bytecode virtual machine, the reference behaviour</td><td><code>FLET</code></td></tr>
-                <tr><td>IL</td><td><code>frog run --il</code>: typed .NET IL, falling back to the VM for what it cannot type</td><td><code>FLETIL</code></td></tr>
-                <tr><td>native C</td><td><code>frog run --native</code>, <code>frog build --lib</code>: C compiled by a C compiler</td><td><code>FLETC</code></td></tr>
-                <tr><td>web</td><td><code>frog build --target web</code>: JavaScript for a browser</td><td><code>FLETJS</code></td></tr>
-                <tr><td>WebAssembly</td><td>no backend of its own: the native C output compiled to wasm32</td><td></td></tr>
+                <tr><td>a native program</td><td><code>frog run</code>, which also starts it, and <code>frog build</code></td></tr>
+                <tr><td>a library that C can call</td><td><code>frog build --lib</code></td></tr>
+                <tr><td>a web page</td><td><code>frog build --target web</code></td></tr>
+                <tr><td>a file of <Term id="bytecode">bytecode</Term></td><td><code>frog build --bytecode</code></td></tr>
             </tbody>
         </table>
         <p>
-            Where a page says nothing about a tier, the form behaves there as on the VM. The
-            page <Xref page="reference/tiers">Behaviour per tier</Xref> gathers every difference,
-            and <Xref page="backends/wasm">WebAssembly</Xref> says where that route stands.
+            Where a form behaves otherwise in one of them, the page says so beside the
+            form. <Xref page="reference/tiers">Behaviour per tier</Xref> gathers these differences.
         </p>
 
         <h2>Status</h2>
         <Note>
-            The Reference describes the compiler written in Froglet. A page says when only the frog written in C# has
-            something, and when a form is decided and not made yet (Planned). Where <code>FROGLET_SPEC.md</code> says otherwise, the
+            A form that is decided and not made yet is marked Planned. Where <code>FROGLET_SPEC.md</code> says otherwise, the
             pages follow the compiler and the difference is listed
             in <Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>.
         </Note>

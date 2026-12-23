@@ -1,0 +1,8 @@
+/// Lily pads on the pond, in rows.
+export shader Lilies() {
+    pixel {
+        const cell = fract(uv * vec2(8.0, 4.0)) - 0.5
+        const pad = 1.0 - smoothstep(0.34, 0.37, length(cell))
+        color = mix(#0f5c63, #6fae3f, pad)
+    }
+}

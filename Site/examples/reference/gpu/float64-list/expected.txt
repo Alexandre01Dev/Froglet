@@ -1,2 +1,0 @@
-error FLET1921: `List<Float64>` cannot enter a kernel: the GPU computes in 32 bits. Write `List<Float32>`.
-  --> main.flet:4

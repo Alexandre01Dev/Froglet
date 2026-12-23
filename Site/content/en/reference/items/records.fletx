@@ -85,14 +85,11 @@ export fun App(): Node {
         </p>
         <Example id="reference/items/records/modules"/>
 
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: every form on this page.</li>
-            <li>IL: construction, field reads, <code>with</code> and record types in signatures, fields and type tests
-                are lowered; a value of the wrong record type is <Diag code="FLET2005"/>, a wrong return <Diag code="FLET2006"/>.</li>
-            <li>native C: a record is a value struct; a record of scalar fields crosses the C ABI by value, as an
-                extern argument or result and in <code>frog build --lib</code> (<Xref page="ffi/types">Type mapping</Xref>).</li>
-            <li>web: records compile to JavaScript and keep their equality and display.</li>
-        </ul>
+        <h2>With C</h2>
+        <p>
+            A record of scalar fields goes to C and comes back by value, as a C struct: as the argument or the result of
+            an extern function, and in a library made
+            by <code>frog build --lib</code> (<Xref page="ffi/types">Type mapping across the boundary</Xref>).
+        </p>
     </Page>;
 }

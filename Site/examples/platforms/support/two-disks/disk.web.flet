@@ -1,0 +1,3 @@
+export fun load(name: String): String {
+    return "The songs of ${name} are not on this page.";
+}

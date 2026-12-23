@@ -1,0 +1,8 @@
+error FLET4201: 'telescope' is not a capability: neither a device capability nor one this host registers.
+  --> project.pad:3:16
+  |
+3 |     capability telescope "To look at the moon."
+  |                ^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

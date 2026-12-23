@@ -1,0 +1,8 @@
+{
+    "id": "workbench/grammars/lost",
+    "expectCodes": [
+        "FLW1002",
+        "FLW1101"
+    ],
+    "expectExit": 1
+}

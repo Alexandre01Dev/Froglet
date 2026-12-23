@@ -3,5 +3,5 @@ error FLET1980: Argument 1 of Worker.spawn is 'List<Int>': a mutable List, which
   |
 7 |     var worker = Worker.spawn(total, numbers)
   |                                      ^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1980 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

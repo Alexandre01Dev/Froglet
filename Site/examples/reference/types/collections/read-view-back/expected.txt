@@ -15,5 +15,6 @@ error FLET1215: Cannot assign a value of type 'List<Int>' to variable 'raw' of t
   |
 4 | ReadList raw = scores
   |                ^^^^^^
-error: Compilation failed: 3 errors
-  → frog explain FLET1215 shows why, with an example and its fix.
+
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief

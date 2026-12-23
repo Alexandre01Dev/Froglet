@@ -3,5 +3,6 @@ error FLET1306: Module 'shapes' does not export 'helper'.
   |
 1 | import shapes.{helper};
   | ^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1306 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

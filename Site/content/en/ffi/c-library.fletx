@@ -5,9 +5,9 @@ import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["tools/frog/build-lib"]}>
         <p>
-            <code>frog build --lib</code> compiles a Froglet module's exported functions, classes, records and enums
-            through the native C backend into a self-contained C library: a static library, a shared library and a
-            public C header. The native runtime (CCMEL) is compiled in privately, so the library needs only <code>libc</code> and <code>libm</code> and can be called from C, C++, Python, Rust, Go or Swift. Command
+            <code>frog build --lib</code> compiles a Froglet module's exported functions, classes, records and enums into a
+            C library: a static library, a shared library and a C header. Froglet's runtime is inside, so the library
+            needs only <code>libc</code> and <code>libm</code>, and C, C++, Python, Rust, Go or Swift can call it. The command's
             options are in <Xref page="tools/frog/build-lib">frog build --lib</Xref>; the full ABI contract is in <Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>.
         </p>
 
@@ -15,10 +15,14 @@ export fun App(): Node {
         <p>
             Mark the public surface with <code>export</code>. Records of scalars become C structs by value, payload-less
             enums become <code>int32_t</code> constants, classes become opaque handles with constructors, methods and
-            field getters/setters, and every function returns a status code (<code>OK</code>, <code>ERR</code>, <code>FAILED</code> or <code>MISUSE</code>) carrying VM error codes.
+            field getters/setters, and every function returns a status: <code>OK</code>, <code>ERR</code>, <code>FAILED</code> or <code>MISUSE</code>.
+            After a failure, the library also gives the error's code and its message.
         </p>
         <Example id="ffi/c-library/scoring"/>
-        <Code text={"frog build --lib scoring.flet -o build\n# Writes:\n#   build/scoring.h\n#   build/libscoring.a          (scoring_static.lib on Windows)\n#   build/libscoring.dylib      (libscoring.so on Linux, scoring.dll on Windows)\n#   build/src/                  (C11 sources for cross-building)"}/>
+        <Code text={"frog build --lib scoring.flet -o build\n# Writes:\n#   build/scoring.h\n#   build/libscoring.a          (scoring_static.lib on Windows)\n#   build/libscoring.dylib      (libscoring.so on Linux, scoring.dll on Windows)\n#   build/src/                  (what builds the library elsewhere)"}/>
+        <p>
+            On macOS, the static library needs <code>llvm-ar</code> on the <code>PATH</code>. Without it, add <code>--shared</code>.
+        </p>
         <p>
             Exports that cannot cross the ABI fail the build with <Diag code="FLETC1515"/> or <Diag code="FLETC1516"/>;
             class members or globals that cannot cross are skipped with a <Diag code="FLETC1518"/> warning listed in the
@@ -27,8 +31,8 @@ export fun App(): Node {
 
         <h2>Calling from C and C++</h2>
         <p>
-            The generated header wraps its declarations in <code>extern "C"</code> and compiles cleanly as C11 or C++
-            (tested with <code>-Werror</code>). Create one runtime with <code>{"<lib>_runtime_create"}</code>, pass it
+            The generated header wraps its declarations in <code>extern "C"</code>, so it compiles as C11 and as C++.
+            Create one runtime with <code>{"<lib>_runtime_create"}</code>, pass it
             as the first argument to every call, read results from the last pointer parameter, free returned strings with <code>{"<lib>_string_free"}</code> and handles with <code>{"<lib>_<Class>_release"}</code>, and
             destroy the runtime when finished:
         </p>
@@ -41,27 +45,23 @@ export fun App(): Node {
         </p>
         <ul>
             <li><strong>Python (<code>ctypes</code>):</strong> load the shared library with <code>ctypes.CDLL</code>,
-                mirror scalar records with <code>ctypes.Structure</code>, and declare <code>restype = ctypes.c_int32</code> and <code>argtypes</code> (<code>Examples/Froglet/c_library/scoring.py</code>).</li>
+                mirror scalar records with <code>ctypes.Structure</code>, and declare <code>restype = ctypes.c_int32</code> and <code>argtypes</code>.</li>
             <li><strong>Rust (no external crates):</strong> write an <code>extern "C"</code> block matching the header,
-                mirror scalar records with <code>#[repr(C)]</code>, and link <code>libscoring.a</code> from <code>build.rs</code> (<code>Examples/Froglet/c_library/rust/</code>, built with <code>cargo run --offline</code>).</li>
+                mirror scalar records with <code>#[repr(C)]</code>, and link <code>libscoring.a</code> from <code>build.rs</code>.</li>
             <li><strong>Swift:</strong> import the header via a bridging header
                 (<code>swiftc -import-objc-header scoring.h main.swift libscoring.a</code>) or a module map. The runtime
                 and class handles appear as <code>OpaquePointer</code>, records as Swift structs and statuses as <code>Int32</code>.</li>
-            <li><strong>Go (<code>cgo</code>):</strong> include the header with <code>{"// #cgo LDFLAGS: -L\${SRCDIR}/build -lscoring -lm"}</code> and <code>// #include "scoring.h"</code> above <code>import "C"</code> (standard cgo recipe; not yet run by
-                an automated test).</li>
+            <li><strong>Go (<code>cgo</code>):</strong> include the header with <code>{"// #cgo LDFLAGS: -L\${SRCDIR}/build -lscoring -lm"}</code> and <code>// #include "scoring.h"</code> above <code>import "C"</code>.</li>
         </ul>
 
-        <h2>Cross-building and sizes</h2>
+        <h2>Building it for another system</h2>
         <p>
-            To compile for another target, compile the generated C11 files in <code>build/src/</code> with your target's
-            C11 compiler (for mobile targets, see <Xref page="platforms/mobile">Android and iOS</Xref> and <Xref page="ffi/swift-kotlin">Swift and Kotlin glue</Xref>). On Windows, define <code>{"<LIB>_STATIC"}</code> when linking against the static library; the DLL exports symbols with <code>__declspec(dllexport)</code>.
-        </p>
-        <p>
-            Measured on macOS arm64 (Apple clang, <code>-O2</code>) for the six-function <code>scoring.flet</code> example: <code>libscoring.a</code> is about 45 KB (~30 KB of code for CCMEL plus the module) and the
-            stripped shared library <code>libscoring.dylib</code> is about 67 KB.
+            <code>build/src/</code> holds all that clang needs: the module (<code>scoring.ll</code>), its C wrappers
+            (<code>scoring_lib.c</code>) and the runtime (<code>fletllvm-lib.c</code>, which includes the other files). Compile
+            these three with the clang of the other system.
         </p>
         <Note>
-            For the reverse direction — calling an existing C, C++ or Rust library from Froglet — see <Xref page="notes/call-c">Call a C library</Xref>.
+            To call a C, C++ or Rust library from Froglet, see <Xref page="notes/call-c">Call a C library</Xref>.
         </Note>
     </Page>;
 }

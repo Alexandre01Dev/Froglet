@@ -20,17 +20,17 @@ export fun App(): Node {
                 word, <code>addTen(ref score)</code>, so that a write the caller will see is visible where it is
                 made. A missing <code>ref</code>, a <code>ref</code> given to a parameter without it, and <code>ref</code> anywhere
                 else in an expression are <Diag code="FLET1233"/>.</li>
-            <li>A target is a mutable local or global variable, a mutable field of a Froglet object, a list or map
-                element, or a writable property of a native object. A constant or a value is <Diag code="FLET1231"/>;
+            <li>A target is a mutable local or global variable, a mutable field of an object, or a list or map
+                element. A constant or a value is <Diag code="FLET1231"/>;
                 a record field is immutable (<Diag code="FLET1274"/>).</li>
             <li>The type of a <code>ref</code> parameter is invariant: an <code>Int</code> variable is not a <code>ref Float</code>,
                 although an Int widens to a Float, since the callee could write a Float into it (<Diag code="FLET1230"/>).
                 An untyped <code>ref</code> is dynamic and checked when used.</li>
             <li>A <code>ref</code> parameter has no default value (<Diag code="FLET1298"/>). An event parameter cannot
-                be <code>ref</code>, since the host supplies its value (<Diag code="FLET1229"/>), and a function type cannot
+                be <code>ref</code>, since the event supplies its value (<Diag code="FLET1229"/>), and a function type cannot
                 be written with one.</li>
             <li>Compound assignments (<code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code>) work on a <code>ref</code> parameter,
-                an alias, a field, an element and a writable native property alike.</li>
+                an alias, a field and an element alike.</li>
         </ul>
         <Example id="reference/memory/safety/ref-parameter"/>
         <Example id="reference/memory/safety/modifier"/>
@@ -103,29 +103,13 @@ export fun App(): Node {
         </p>
         <Example id="reference/memory/safety/runtime-check"/>
 
-        <h2>Exemptions and what is not there</h2>
+        <h2>What is not there</h2>
         <ul>
-            <li>Calls to C# host bindings are exempt from rule 2: the generated bridge copies each distinct target into
-                one cell and writes it back once, so <code>accumulate(ref value, ref value)</code> has C#'s meaning.</li>
             <li>There is no <code>in</code> (read-only reference) parameter. Records are immutable and already pass
                 without a copy; should <code>in</code> come, it would follow the same rules.</li>
             <li>Lifetimes, borrowing of whole objects and ownership annotations do not exist. The one transfer of
                 ownership in the language is <code>move</code>, for values sent to a worker
                 (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
-        </ul>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>The four rules are the checker's: the VM, typed IL and native C run the same accepted programs and need
-                no check of their own.</li>
-            <li>VM: an alias or <code>ref</code> argument to a local not captured by a closure allocates nothing; a
-                captured local lives in a heap cell, which the reference shares.</li>
-            <li>typed IL: the same semantics. A C# binding receives a reference cell whose final value is copied back
-                to the C# <code>ref</code>.</li>
-            <li>native C: a reference is a raw pointer only into storage that cannot move while it lives (a local of a
-                running frame, a field of an object it holds a count on); an element reference is a checked handle.
-                A <code>ref</code> to a struct local while it is lent is refused (<Diag code="FLETC1502"/>).</li>
-            <li>web: <code>ref</code> parameters and aliases compile, with the same meaning.</li>
         </ul>
     </Page>;
 }

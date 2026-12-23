@@ -1,0 +1,13 @@
+import std.contracts.* with syntax;
+
+class Jar {
+    var flies: Int = 3;
+    invariant this.flies >= 0;
+
+    fun eat(n: Int) { this.flies -= n; }
+}
+
+const jar = Jar();
+jar.eat(2);
+print(jar.flies);
+jar.eat(2);

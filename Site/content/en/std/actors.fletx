@@ -15,9 +15,6 @@ export fun App(): Node {
         </p>
         <Code text={"import std.actors.{ ActorRef, Reply, Supervisor, Strategy, SupervisorEvent, spawn, send, call, answer }"}/>
         <p>
-            The module is Froglet source (<code>Froglet/StandardLibrary/Actors/actors.flet</code>) served
-            with <code>std</code>, and runs on the virtual machine only: typed IL refuses async code
-            (<code>FLETIL1407</code>), the native C backend Futures (<code>FLETC1502</code>, <code>FLETC1503</code>).
             Classes cannot take type parameters yet, so the typed handles are generic records and the operations
             module functions: <code>send(room, RoomMsg.Join("ana"))</code> is checked
             against <code>{"ActorRef<RoomMsg>"}</code>. Nested supervisors, a restart budget per actor, links and

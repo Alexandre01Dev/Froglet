@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Warning, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Lead, Example, Code, Note, Warning, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/21-frog-and-frogpkg"]}>
@@ -32,22 +32,20 @@ export fun App(): Node {
             calculating need no key.
         </p>
 
-        <h2>What the key does not do yet</h2>
+        <h2>One key, one folder</h2>
         <p>
-            Here is the diary with its line. The line says <code>"diary"</code>, so you would expect the program to be
-            kept in that folder.
+            Here is the diary with its line. The line says <code>"diary"</code>, and the program is kept in that folder.
         </p>
         <Example id="book/26-capabilities/diary"/>
-        <Warning>
-            It is not kept there. Change the paths to <code>"elsewhere"</code>, and the program still runs. Today's frog
-            looks at the line only when it compiles. Once it is running, a program can open any file that you can open
-            yourself. So a modest <code>project.pad</code> is no reason to run a program that you do not trust.
-        </Warning>
         <p>
-            The older frog, written in C#, does stop a program that leaves the folder, with <Diag code="FLET3006"/>. And
-            the line already has a use today: it tells whoever reads the project what the program wants to touch, and it
-            is checked against the code.
+            Change the paths to <code>"elsewhere"</code>, and <code>frog run</code> stops the program when it gets there,
+            with <Diag code="FLET3006"/>. The line also tells whoever reads the project what the program wants to touch.
         </p>
+        <Warning>
+            The <code>project.pad</code> was written by the same person as the program. So a modest one is no reason to
+            run a program that you do not trust. And a file that belongs to no project is not kept anywhere: it can open
+            any file that you can open yourself.
+        </Warning>
 
         <h2>Ask a person</h2>
         <p>
@@ -61,8 +59,8 @@ export fun App(): Node {
             is always <code>"granted"</code>. Write your program for a no all the same.
         </p>
         <p>
-            Take the <code>capability</code> line out, and the frog of this page refuses the program
-            (<Diag code="FLET4205"/>). The one of Froglet's main branch does not check this yet. There is a line for the
+            Take the <code>capability</code> line out, and frog refuses the program
+            (<Diag code="FLET4205"/>). There is a line for the
             microphone, the location, the photos and more, all in the <Xref page="security/capabilities">list of
             capabilities</Xref>.
         </p>
@@ -103,9 +101,9 @@ export fun App(): Node {
         <h2>A package that wants more</h2>
         <p>
             The usual trick is to steal the account of somebody who writes a well-known package, and to publish a new
-            version with something hidden in it. This output is from the frog written in C#, which is the one that
-            speaks to registries.
+            version with something hidden in it.
         </p>
+        <Note>Not in <code>frog</code> yet: <code>frog update</code> and <code>frog add</code>.</Note>
         <Code text={"frog update pinger\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • pinger 0.1.0 → 0.1.1 now wants process (starting programs)\n  frog never grants a capability silently. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability process."}/>
         <p>
             Yesterday <code>pinger</code> needed the network, and today it wants to start programs. The update stops,
@@ -124,19 +122,14 @@ export fun App(): Node {
             change the <code>forbid</code> line, and that change can be seen. You can also forbid one module, or one
             package by its name (<Xref page="security/forbid">forbid</Xref>).
         </p>
-        <Warning>
-            Do not count on <code>forbid</code> yet. The frog of this page and the one written in C# hold to it. The one
-            of Froglet's main branch does nothing with the line, and does not tell you: there, this program compiles and
-            runs.
-        </Warning>
 
         <Recap>
             <ul>
                 <li>A project asks for what it reaches with <code>capability</code>, and frog checks the code against it.</li>
                 <li>A package says what it reaches with <code>capabilities</code>. You say yes once, and <code>frog.lock</code> remembers.</li>
                 <li>A version that asks for more has to ask you again.</li>
-                <li>All of this is checked when the program is compiled. Once it runs, nothing holds a native program back yet.</li>
-                <li><code>forbid</code> says never, but the frog of the main branch does not read it yet.</li>
+                <li>All of this is checked when the program is compiled. Folders and variables are checked again while it runs.</li>
+                <li><code>forbid</code> says never.</li>
             </ul>
         </Recap>
         <Exercise id="book/26-capabilities/try-ear">

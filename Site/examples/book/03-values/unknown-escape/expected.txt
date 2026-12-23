@@ -9,5 +9,6 @@ error FLET1003: Unknown escape sequence '\f'.
   |
 1 | print("C:\Users\frog")    // a backslash starts an escape: write \\ for one backslash
   |                ^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

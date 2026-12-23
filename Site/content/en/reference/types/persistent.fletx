@@ -39,7 +39,7 @@ export fun App(): Node {
                 another PersistentList. <code>{"PersistentMap<K, V>()"}</code> is empty; <code>{"PersistentMap<K, V>(source)"}</code> copies a Map
                 or another PersistentMap.</li>
             <li>The type arguments may be left out: they come from the source, else from the expected type.</li>
-            <li>A declaration without an initializer holds an empty one.</li>
+            <li>A variable or a field declared without a value starts empty.</li>
         </ul>
         <Example id="reference/types/persistent/sources"/>
 
@@ -64,18 +64,5 @@ export fun App(): Node {
         <Example id="reference/types/persistent/values"/>
         <Example id="reference/types/persistent/covariance"/>
         <Example id="reference/types/persistent/numeric-widening"/>
-
-        <h2>Costs, real time and tiers</h2>
-        <ul>
-            <li>A PersistentList built by repeated <code>add</code> allocates about 486 bytes per element over its life, about 50
-                when built from a source at once; a PersistentMap keeps about 71 bytes per entry
-                (<Xref page="perf/memory">Memory in practice</Xref>).</li>
-            <li>In a real-time callback the reads and iteration are allowed, the updates are not
-                (<Diag code="FLET5004"/>).</li>
-            <li>VM and typed IL: the same behaviour; every example above gives the same output on both.</li>
-            <li>native C: both compile, with keys of type Int or String only, and an element type that cannot lead
-                back to the collection itself (<Diag code="FLETC1513"/>).</li>
-            <li>web: refused (<Xref page="reference/diagnostics/web">FLETJS002</Xref>).</li>
-        </ul>
     </Page>;
 }

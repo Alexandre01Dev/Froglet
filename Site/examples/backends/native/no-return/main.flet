@@ -1,0 +1,8 @@
+fun depth(pond: String): Int {
+    if (pond == "big") {
+        return 3;
+    }
+}
+
+print(depth("big"));
+print(depth("small"));

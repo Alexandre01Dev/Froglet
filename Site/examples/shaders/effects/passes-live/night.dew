@@ -1,0 +1,25 @@
+/// The mean of nine pixels in a row, in one direction.
+effect Blur(way: Vec2) {
+    pixel {
+        var sum = picture(uv)
+        for i in 1..5 {
+            const step = way * Float(i) / size
+            sum += picture(uv + step) + picture(uv - step)
+        }
+        color = sum / 9.0
+    }
+}
+
+/// Light in the middle, dark and blue around it.
+effect Moon() {
+    pixel {
+        const far = smoothstep(0.1, 0.5, distance(uv, vec2(0.5, 0.5)))
+        color.rgb *= mix(vec3(1.0, 1.1, 1.3), vec3(0.1, 0.15, 0.3), far)
+    }
+}
+
+export effect Night(radius: Float = 3.0) {
+    Blur(way: vec2(radius, 0.0))
+    Blur(way: vec2(0.0, radius))
+    Moon()
+}

@@ -1,0 +1,18 @@
+/// A soft noise, from 0 to 1.
+export shader Noise(p: Vec2, scale: Float = 8.0): Float {
+    const q = p * scale
+    const i = floor(q)
+    const f = fract(q)
+    const u = f * f * (3.0 - 2.0 * f)
+    const top = mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x)
+    const bottom = mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x)
+    return mix(top, bottom, u.y)
+}
+
+/// A number from 0 to 1 for each place. It uses no sine, because the sine of a
+/// large number differs between cards.
+export fun hash(p: Vec2): Float {
+    var q = fract(vec3(p.x, p.y, p.x) * 0.1031)
+    q += dot(q, q.yzx + 33.33)
+    return fract((q.x + q.y) * q.z)
+}

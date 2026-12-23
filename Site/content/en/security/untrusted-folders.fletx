@@ -1,0 +1,83 @@
+// covers: editors.feature.workspace-trust lsp.security security.editor-workspace-trust security.language-server-isolation security.passive-tooling security.untrusted-folder-rule security.untrusted-folders.tools
+include std.dom;
+import site.{Page, Example, Code, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/manifest/project-pad"]}>
+        <p>
+            You clone a project that somebody sent you, and you open it in your editor to read it. Its program does not
+            start. This page says what each command does with such a folder, which ones run it, and what to read first.
+        </p>
+        <p>
+            Some tools obey a line of a project as soon as its folder is opened. <code>project.pad</code> has no such line,
+            and frog refuses a word that it does not know:
+        </p>
+        <Example id="security/untrusted-folders/on-opening"/>
+        <p>It refuses a path that leaves the project too:</p>
+        <Example id="security/untrusted-folders/outside"/>
+
+        <h2>What each command does</h2>
+        <table>
+            <thead><tr><th>Command</th><th>Runs the program</th><th>Writes in the folder</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog audit</code>, <code>frog list</code></td><td>no, they only read</td><td><code>audit.lock</code>, with <code>frog audit --update</code></td></tr>
+                <tr><td>your editor, through <code>frog lsp</code></td><td>no</td><td>nothing</td></tr>
+                <tr><td><code>frog install</code></td><td>no</td><td><code>frog.lock</code> and <code>.frog</code></td></tr>
+                <tr><td><code>frog check --no-fix</code></td><td>no</td><td>the same, when the project has packages</td></tr>
+                <tr><td><code>frog check</code>, <code>frog fix</code></td><td>no</td><td>the sources as well: they apply the repairs that are certain</td></tr>
+                <tr><td><code>frog mcp</code></td><td>no</td><td>the sources, when an agent calls <code>frog_fix</code> with <code>apply</code></td></tr>
+                <tr><td><code>frog build</code></td><td>no</td><td>the folder <code>build</code></td></tr>
+                <tr><td><code>frog run</code>, <code>frog test</code>, <code>frog debug</code>, the Run button of an editor</td><td>yes</td><td>what the program writes</td></tr>
+            </tbody>
+        </table>
+        <Warning>
+            Before you run it, remember that its <code>project.pad</code> was written by the same person. It can ask for the
+            whole disk, and <code>frog debug</code> holds the program to nothing (<Xref page="security/grants">grants</Xref>).
+        </Warning>
+
+        <h2>Reading before running</h2>
+        <Code text={"frog audit"}/>
+        <p>
+            It lists the C functions, the libraries, the capabilities and the checks turned off, with the file and the line of
+            each (<Xref page="tools/frog/audit">frog audit</Xref>). Start your reading there.
+        </p>
+        <p>
+            Then look at the files that are for other programs: <code>.vscode/tasks.json</code>, <code>.mcp.json</code>, <code>.claude/settings.json</code>.
+            frog does not read them. Your editor or your agent does, and may start what they name.
+        </p>
+
+        <h2>Code that runs while frog compiles</h2>
+        <p>
+            A project can add syntax to the language, with a package that turns the new form into ordinary Froglet. The code
+            that does it runs each time frog compiles, and so when your editor opens the file. Two things hold it:
+        </p>
+        <ul>
+            <li>the project has to allow it, by the name of the syntax: <code>{"features { pond.shapes = [lowering-code] }"}</code>;</li>
+            <li>it cannot open a file, call C or ask for the time, and frog stops it when it takes too long.</li>
+        </ul>
+        <p>
+            A shader can start a program. If a <code>.dew</code> file imports a function written in Slang,
+            and <code>project.pad</code> allows it with <code>{"dew { slang = [game] }"}</code>, frog starts
+            your <code>slangc</code> to compile it (<Xref page="shaders/targets">targets of a shader</Xref>). An editor does not.
+        </p>
+
+        <h2>What frog lets through</h2>
+        <ul>
+            <li>A source file may include one that is outside the project, <code>{"include \"../keys.toml\" using interop.toml as keys;"}</code>.
+                Its text is then in the program that you build.</li>
+            <li>frog looks at the paths of <code>project.pad</code> as they are written, and follows a symbolic link.</li>
+            <li>A file with a hundred thousand nested parentheses stops <code>frog check</code>, and the server of your editor,
+                without a word.</li>
+        </ul>
+
+        <h2>In your editor</h2>
+        <p>A folder can also try to choose the program that your editor starts:</p>
+        <table>
+            <thead><tr><th>Editor</th><th>What the folder can do</th></tr></thead>
+            <tbody>
+                <tr><td><Xref page="tools/editors/vscode">VS Code</Xref></td><td>its settings can give a path for <code>frog</code>. In a folder that you have not trusted, the path is ignored, and Run and Debug are off. In a trusted one, VS Code asks you once for that exact program</td></tr>
+                <tr><td><Xref page="tools/editors/jetbrains">JetBrains</Xref>, <Xref page="tools/editors/neovim">Neovim</Xref></td><td>nothing: the path of <code>frog</code> comes from your own settings</td></tr>
+            </tbody>
+        </table>
+    </Page>;
+}

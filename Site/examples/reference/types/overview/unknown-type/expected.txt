@@ -3,11 +3,9 @@ error FLET1214: Unknown type 'Object'.
   |
 2 | Object thing = Frog()
   | ^^^^^^
+  = help: Froglet writes 'Any' for 'Object'.
+  = write: Any thing = Frog()
 
-error FLET1215: Cannot assign a value of type 'Frog' to variable 'thing' of type 'Object'.
-  --> main.flet:2:16
-  |
-2 | Object thing = Frog()
-  |                ^^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1214 shows why, with an example and its fix.
+error: Compilation failed: 1 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

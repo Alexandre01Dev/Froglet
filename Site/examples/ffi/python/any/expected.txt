@@ -1,0 +1,8 @@
+2026-12-22 2026 1
+2027-12-22
+2 [[a, 2]] 2
+8
+  a
+  b
+  c
+AttributeError: 'datetime.date' object has no attribute 'nothing'

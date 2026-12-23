@@ -1,0 +1,4 @@
+// The words for the rain. The screen itself is in main.fletx.
+export fun sky(rain: Int): String {
+    return if (rain == 0) "under the sun" else "under ${rain} mm of rain";
+}

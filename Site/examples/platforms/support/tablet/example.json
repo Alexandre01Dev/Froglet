@@ -1,0 +1,7 @@
+{
+    "id": "platforms/support/tablet",
+    "expectCodes": [
+        "FLET4101"
+    ],
+    "expectExit": 1
+}

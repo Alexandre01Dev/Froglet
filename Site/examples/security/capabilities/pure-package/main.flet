@@ -1,0 +1,3 @@
+import moss.rhythm.beat;
+
+print(beat(4));

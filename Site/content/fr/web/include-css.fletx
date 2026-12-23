@@ -1,0 +1,89 @@
+// from: 49834464
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/components"]}>
+        <p>
+            Vous avez une feuille de style en CSS, et vous voulez vous servir de ses classes sans vous tromper de nom.
+            Incluez-la, et chaque classe devient un nom que frog vérifie. La feuille elle-même reste comme elle est.
+        </p>
+        <Example id="web/include-css/leaf"/>
+        <p>
+            <code>.leaf</code> est devenue <code>css.leaf</code>, et <code>.lily-pad</code> serait <code>css.lilyPad</code>.
+            Le CSS dit aussi <code>.leaf.wet</code> : <code>wet</code> est donc un oui ou un non que vous donnez
+            à <code>css.leaf</code>. Ici, il dépend d’un <Xref page="web/state">état</Xref>, et la classe de la ligne suit.
+            Dans le bloc, la ligne n’a pas de couleur, car il ne charge pas votre feuille de style.
+        </p>
+
+        <h2>Charger la feuille de style dans la page</h2>
+        <p>
+            Avec <code>include</code>, vous avez les noms. Les couleurs arrivent quand la page charge la feuille de style,
+            par une ligne de son HTML :
+        </p>
+        <Code text={"<link rel=\"stylesheet\" href=\"pond.css\">"}/>
+        <p>
+            La page que frog écrit pour un écran n’a pas cette ligne. Écrivez
+            vous-même <Xref page="web/build#your-own-page-around-a-screen">la page autour de votre écran</Xref>, ou partez
+            d’une <Xref page="web/include-html">page que vous incluez</Xref>, comme ci-dessous.
+        </p>
+
+        <h2>Un choix parmi plusieurs</h2>
+        <p>
+            Quand le CSS distingue plusieurs valeurs par un
+            attribut, <code>[data-size="big"]</code>, <code>css.leaf</code> prend un <code>size</code>. Ses valeurs forment
+            un enum, <code>LeafSize</code>. Ici, deux boutons rendent la ligne étroite ou large.
+        </p>
+        <Code text={"frog build --target web main.flet -o out"}/>
+        <Example id="web/include-css/sizes"/>
+        <p>
+            <code>addStyle</code> met la classe et l’attribut sur l’élément. Comme il n’enlève rien, le programme enlève
+            d’abord l’ancienne taille.
+        </p>
+        <p>
+            Dans les balises d’un écran, un choix ne marche
+            pas : <code>{"class={css.leaf(size: LeafSize.big)}"}</code> écrit les mots <code>data-size=big</code> dans la
+            classe, où le CSS ne les voit pas. Écrivez l’attribut à côté de la classe :
+        </p>
+        <Code text={"<p class={css.leaf} data-size=\"big\">Kero sits here.</p>"}/>
+
+        <h2>Des noms faux</h2>
+        <p>
+            Chaque ligne de cette page contient une erreur.
+        </p>
+        <Example id="web/include-css/wrong-names"/>
+
+        <h2>Les noms que vous obtenez</h2>
+        <table>
+            <thead><tr><th>Dans le CSS</th><th>En Froglet</th></tr></thead>
+            <tbody>
+                <tr><td><code>{".lily-pad { … }"}</code></td><td><code>css.lilyPad</code></td></tr>
+                <tr><td><code>{".leaf.wet { … }"}</code>, quand <code>.wet</code> n’est jamais seule</td><td><code>{"css.leaf(wet: true)"}</code></td></tr>
+                <tr><td><code>{".leaf[data-size=\"big\"] { … }"}</code></td><td><code>{"css.leaf(size: LeafSize.big)"}</code></td></tr>
+                <tr><td>une classe qui n’apparaît que dans <code>:not()</code>, <code>:is()</code>, <code>:where()</code> ou <code>:has()</code></td><td>rien</td></tr>
+                <tr><td>une classe que Froglet ne sait pas écrire, <code>.md\:flex</code></td><td>rien, et pas d’erreur non plus</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Pour mettre deux styles sur le même élément, incluez <Xref page="std/ui">std.ui</Xref> et
+            écrivez <code>{"class={className(css.leaf) + \" \" + className(css.lilyPad)}"}</code>.
+        </p>
+
+        <h2>Les erreurs</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qui s’est passé</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET1340"/></td><td>le CSS est cassé : une accolade ou un commentaire n’est pas fermé</td></tr>
+                <tr><td><Diag code="FLET1341"/></td><td>deux classes donnent le même nom en Froglet, ou l’une d’elles donne un mot que Froglet garde pour lui</td></tr>
+                <tr><td><Diag code="FLET1342"/></td><td>deux feuilles de style incluses ont la même classe</td></tr>
+                <tr><td><Diag code="FLET1343"/></td><td>le CSS n’a pas cette classe</td></tr>
+                <tr><td><Diag code="FLET1344"/></td><td>la classe n’a pas ce oui ou non, ni ce choix</td></tr>
+                <tr><td><Diag code="FLET1345"/></td><td>le choix n’a pas cette valeur</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Si vous n’avez pas encore de feuille de style, regardez <Xref page="web/moss">MOSS</Xref> : frog y vérifie tout,
+            pas seulement les noms, et charge le résultat dans la page pour vous.
+        </p>
+    </Page>;
+}

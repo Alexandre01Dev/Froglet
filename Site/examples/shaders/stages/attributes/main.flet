@@ -1,0 +1,6 @@
+import graphic.shader.{Attribute, Program};
+import reeds.{Reeds};
+
+for (one in Reeds(time: 0.0).program().attributes) {
+    print("${one.name}: ${one.numbers} at ${one.location}");
+}

@@ -3,5 +3,5 @@ error FLET1987: 'values' cannot move: 'values' was stored, passed or returned on
   |
 9 |     print(await Worker.spawn(total, move values).join(), kept.length);
   |                                     ^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1987 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

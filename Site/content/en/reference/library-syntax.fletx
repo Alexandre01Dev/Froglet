@@ -1,0 +1,156 @@
+// covers: language.library-syntax language.shortcuts language.project-rules
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/names/modules"]}>
+        <p>
+            Some words of Froglet come from a library, such as <code>requires</code> and <code>pool</code>. You choose
+            where they may be used: in one file, in a whole project, or nowhere. A project can also refuse a shortcut
+            or a keyword of the language, so that everybody in it writes the same way.
+        </p>
+        <Example id="reference/library-syntax/one-file"/>
+        <p>
+            <code>requires by &gt; 0</code> stops the program when a jump does not go forward. The word comes
+            from <Xref page="std/contracts">std.contracts</Xref>, and <code>with syntax</code> turns it on in this
+            file. Take those two words away, or the whole line, and frog refuses the program and says where to turn it
+            on:
+        </p>
+        <Example id="reference/library-syntax/off"/>
+
+        <h2>Turn words on</h2>
+        <p>
+            <code>with syntax</code> is for one file. The line <code>syntax</code> in <code>project.pad</code> is for
+            the whole project, and no file has to import anything.
+        </p>
+        <Example id="reference/library-syntax/whole-project"/>
+        <p>
+            In such a project, one file can still do without those words:
+        </p>
+        <Example id="reference/library-syntax/declined"/>
+        <p>
+            Each library says when its words are on:
+        </p>
+        <table>
+            <thead><tr><th>Level</th><th>Its words are on</th></tr></thead>
+            <tbody>
+                <tr><td><code>optional</code></td><td>where a file or the project asks for them. <code>std.contracts</code> is one of these.</td></tr>
+                <tr><td><code>recommended</code></td><td>once the project says yes. Those of the standard library, such as <code>pool</code>, are on everywhere.</td></tr>
+                <tr><td><code>required</code></td><td>in the files that import the library, and only there.</td></tr>
+            </tbody>
+        </table>
+        <p>
+            With <code>include</code>, the words go after the short
+            name: <code>include std.contracts as c with syntax;</code>. With <code>import</code>, write
+            the <code>.*</code>, since <code>import std.contracts with syntax</code> turns nothing on.
+        </p>
+
+        <h2>Refuse words</h2>
+        <p>
+            The language has four shortcuts: repeat a text, take a slice of a list, count with two dots, and leave out
+            the parentheses of a condition.
+        </p>
+        <Example id="reference/library-syntax/shortcuts"/>
+        <p>
+            A project can refuse them, one by one or all at once. <code>syntax.deny</code> always wins, whatever a
+            file or a library asks.
+        </p>
+        <Example id="reference/library-syntax/no-shortcuts"/>
+        <p>
+            Each message gives the long form. <code>frog fix</code> and <code>frog check</code> write it for you when
+            it surely does the same. Here they repair two lines and leave the slice for you to look at. Delete the
+            line <code>syntax.deny</code> and the program runs as it is.
+        </p>
+        <table>
+            <thead><tr><th>Name to refuse</th><th>What it refuses</th><th>What to write</th></tr></thead>
+            <tbody>
+                <tr><td><code>shortcuts.repeat</code></td><td><code>{"\"-\" * 3"}</code></td><td><code>{"\"-\".repeat(3)"}</code></td></tr>
+                <tr><td><code>shortcuts.slice</code></td><td><code>jumps[1:3]</code>, <code>jumps[:]</code></td><td><code>jumps.skip(1).take(2)</code>, <code>jumps.clone()</code></td></tr>
+                <tr><td><code>shortcuts.range</code></td><td><code>for (i in 0..2)</code></td><td><code>for (i in range(0, 2))</code></td></tr>
+                <tr><td><code>shortcuts.bare-condition</code></td><td><code>{"if ready {"}</code></td><td><code>{"if (ready) {"}</code></td></tr>
+                <tr><td><code>shortcuts</code></td><td>all four</td><td>the forms above</td></tr>
+                <tr><td>a keyword, such as <code>while</code></td><td>that keyword</td><td>what you prefer in its place</td></tr>
+                <tr><td>a library, such as <code>std.parallel</code></td><td>its words. Its functions stay.</td><td>a call to its functions</td></tr>
+            </tbody>
+        </table>
+        <p>
+            For a slice with a step, such as <code>jumps[::-1]</code>, there is no long form to copy: write a loop.
+        </p>
+        <p>
+            A keyword is refused in the same way:
+        </p>
+        <Example id="reference/library-syntax/no-while"/>
+        <Note>
+            The shortcuts and the keywords are refused in the files of the project, never in those of the libraries it
+            uses. The words of a library are refused everywhere.
+        </Note>
+
+        <h2>Give a project its own rules</h2>
+        <p>
+            Rules go in a small JSON file, which gives them a name. The project names the file
+            in <code>extensions</code>, then turns the rules on by their name in <code>features</code>. These refuse
+            classes and the arrow <code>{"=>"}</code> of lambdas.
+        </p>
+        <Example id="reference/library-syntax/own-rules"/>
+        <p>
+            Take <code>"class"</code> out of <code>rules.json</code>, and only the arrow is refused. The
+            arrow <code>{"=>"}</code> of a <code>match</code> is always allowed.
+        </p>
+        <p>
+            Flint is a file of rules that comes ready made. Copy <code>Packages/flint/froglet-package.json</code> from
+            Froglet's repository into a folder <code>flint</code> beside your <code>project.pad</code>, and choose
+            between <code>flint.strict</code> and <code>flint.safe</code>.
+        </p>
+        <Code text={"project pond {\n    include std\n    extensions = [\"flint/froglet-package.json\"]\n    features { flint.strict = [declarative] }\n}"}/>
+        <table>
+            <thead><tr><th>In <code>validationRules</code></th><th>What it asks</th><th>Code</th></tr></thead>
+            <tbody>
+                <tr><td><code>explicit-types</code></td><td>the type of every variable, parameter and result</td><td><Diag code="FLINT1001"/></td></tr>
+                <tr><td><code>explicit-mutability</code></td><td><code>var</code> or <code>const</code> before a variable</td><td><Diag code="FLINT1003"/></td></tr>
+                <tr><td><code>no-any</code></td><td>no <code>Any</code></td><td><Diag code="FLINT1002"/></td></tr>
+                <tr><td><code>no-ref</code></td><td>no <code>ref</code></td><td><Diag code="FLINT1004"/></td></tr>
+                <tr><td><code>unused-imports</code></td><td>no import that serves nothing</td><td><Diag code="FROG2201"/></td></tr>
+                <tr><td><code>must-use-result</code></td><td>no <code>Result</code> left unread</td><td><Diag code="FLINT1006"/></td></tr>
+                <tr><td><code>no-implicit-numeric-conversions</code></td><td><code>Float(n)</code> where an Int becomes a Float</td><td><Diag code="FLET1215"/>, <Diag code="FLET1216"/></td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>flint.safe</code> has <code>no-any</code>, <code>unused-imports</code> and <code>must-use-result</code>. <code>flint.strict</code> has
+            all seven, and refuses three forms: <code>Int flies = 3</code>, where the type comes
+            first, <code>{"for (x in xs?)"}</code> and the arrow <code>{"=>"}</code> of lambdas.
+        </p>
+        <p>
+            In <code>forbiddenSyntax</code> you can write any of
+            these: <code>class</code>, <code>inheritance</code>, <code>async</code>, <code>throw</code>, <code>try</code>, <code>lambda</code>, <code>fat-arrow-lambda</code>, <code>wildcard-import</code>, <code>type-first-declaration</code>, <code>name-first-declaration</code>, <code>nullable-loop</code>, <code>safe-access</code> and <code>cast</code>.
+        </p>
+
+        <h2>Words of a package</h2>
+        <p>
+            A package can bring a word of its own. This one brings <code>tally</code>, which declares a variable for
+            the whole program.
+        </p>
+        <Example id="reference/library-syntax/tally"/>
+        <p>
+            Its JSON file describes the line, then the code that the line stands for. A package only describes: none
+            of its code runs while your program is compiled.
+        </p>
+
+        <h2>When a name is wrong</h2>
+        <table>
+            <thead><tr><th>In <code>project.pad</code> or in an import</th><th>What frog says</th></tr></thead>
+            <tbody>
+                <tr><td>a name in <code>syntax</code> that nothing installed has</td><td><Diag code="FLET1757"/>, an error</td></tr>
+                <tr><td>the same in <code>syntax.deny</code></td><td><Diag code="FLET1758"/>, a warning: you may refuse a word before a library brings it</td></tr>
+                <tr><td>a name in both lists</td><td><Diag code="FLET1762"/>, a warning: the refusal wins</td></tr>
+                <tr><td>a name in quotes, or written twice</td><td><Diag code="FLET1756"/></td></tr>
+                <tr><td><code>with syntax</code> for words the project refuses</td><td><Diag code="FLET1760"/></td></tr>
+                <tr><td><code>with syntax</code> on a library that brings no word, such as <code>std.math</code></td><td><Diag code="FLET1761"/></td></tr>
+                <tr><td>a name in <code>features</code> that does not exist</td><td><Diag code="FLET1601"/></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Next: <Xref page="std/contracts">std.contracts</Xref>, for what <code>requires</code> can do,
+            and <Xref page="reference/editions">Editions</Xref>, for how the language itself changes.
+        </p>
+    </Page>;
+}

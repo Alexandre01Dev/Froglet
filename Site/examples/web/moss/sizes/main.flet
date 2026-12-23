@@ -1,0 +1,4 @@
+// The names of the flies. The screen is in main.fletx, its styles in flies.moss.
+export fun names(): List<String> {
+    return ["Zip", "Zap", "Zoom"];
+}

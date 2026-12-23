@@ -1,0 +1,5 @@
+import weather.{plan, tooWet};
+import weather.sky.{rainToday};
+
+print(plan());
+print(tooWet(rainToday()));

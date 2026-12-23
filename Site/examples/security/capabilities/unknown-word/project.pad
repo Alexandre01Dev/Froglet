@@ -1,0 +1,4 @@
+project songbook {
+    include std
+    capability telescope "To look at the moon."
+}

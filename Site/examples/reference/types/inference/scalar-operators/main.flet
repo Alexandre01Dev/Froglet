@@ -1,2 +1,3 @@
 var count = 3
-print(count + "a")
+count = "three"
+print(count * 2)

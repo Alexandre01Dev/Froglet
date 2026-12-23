@@ -1,0 +1,5 @@
+project pond {
+    include std
+    extensions = ["rules.json"]
+    features { pond.rules = [declarative] }
+}

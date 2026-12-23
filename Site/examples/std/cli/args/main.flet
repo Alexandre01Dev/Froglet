@@ -1,0 +1,8 @@
+include std.cli as cli;
+
+const words = cli.args();
+if (words.length == 0) {
+    cli.eprint("usage: greet <name>");
+} else {
+    print("Hello, ${words[0]}!");
+}

@@ -1,0 +1,73 @@
+// from: a72b3b59
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview", "reference/items/visibility"]}>
+        <p>
+            Dès que des gens utilisent votre bibliothèque, vous ne pouvez plus changer un nom qu’ils voient sans casser leurs
+            programmes. Montrez-en donc peu. Ce projet utilise une bibliothèque, <code>weather</code>, rangée dans son propre
+            dossier. Elle montre une fonction et garde le reste pour elle :
+        </p>
+        <Example id="tools/packages/api/plan"/>
+        <p>
+            Dans le code, une fonction marquée <code>internal</code> au lieu de <code>export</code> est réservée aux modules de la
+            bibliothèque. Dans son <code>project.pad</code>, le bloc <code>api</code> donne la liste des modules que les autres
+            peuvent importer :
+        </p>
+        <Code text={"project weather {\n    version = \"1.4.0\"\n    include std\n    api { modules = [\"weather\"] }\n}"}/>
+        <p>Voici un programme qui en veut davantage :</p>
+        <Example id="tools/packages/api/inside"/>
+        <ul>
+            <li><Diag code="FLET1311"/> : le module peut être importé, mais ce nom y est <code>internal</code>.</li>
+            <li><Diag code="FLET1312"/> : le module entier est en dehors du bloc <code>api</code>.</li>
+        </ul>
+        <p>
+            Sans bloc <code>api</code>, tous les modules de la bibliothèque peuvent être importés.
+        </p>
+
+        <h2>Quel sera le prochain numéro de version ?</h2>
+        <p>
+            <code>frog api diff</code> compare ce que montrent deux versions d’une bibliothèque, et vous dit si le nouveau numéro
+            suffit. Ici, <code>plan</code> a gagné un paramètre, et le numéro est seulement passé de 1.4.0 à 1.4.1 :
+        </p>
+        <Code text={"frog api diff ../weather-1.4.0\nerror: weather 1.4.0 → 1.4.1: the version number does not say what the API does\n  ✗ changed   weather.plan\n        was fun plan(): String\n        now fun plan(frog: String): String\n  + added     weather.sureness\n  1 breaking change: needs a new major version.\n  → Publish it as 2.0.0, or keep what dependents use (an internal declaration, an api block, a new name beside the old one)."}/>
+        <table>
+            <thead><tr><th>Ce qui a changé</th><th>À partir de 1.0.0</th><th>Avant 1.0.0</th></tr></thead>
+            <tbody>
+                <tr><td>quelque chose a été enlevé ou modifié, ou une interface a une méthode de plus</td><td>une version majeure : 2.0.0</td><td>une mineure : 0.5.0</td></tr>
+                <tr><td>quelque chose a été ajouté</td><td>une version mineure : 1.5.0</td><td>un correctif : 0.4.1</td></tr>
+                <tr><td>autre chose</td><td>un correctif : 1.4.1</td><td>un correctif : 0.4.1</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une méthode de plus dans une interface casse toutes les classes qui ont déjà cette interface : cela compte comme une
+            modification. Ce qui est <code>internal</code>, ou en dehors du bloc <code>api</code>, ne compte jamais.
+        </p>
+        <Code text={"frog api diff <old> [<new>] [--json]"}/>
+        <p>
+            De chaque côté, donnez le dossier d’un paquet, son archive, ou ce que <code>frog doc --json</code> a affiché, gardé
+            dans un fichier. Sans second côté, frog prend le projet où vous êtes. Le code de sortie est 1 quand le numéro ne
+            suffit pas : un serveur de build peut donc le refuser.
+        </p>
+
+        <h2>Un paquet sans ses sources</h2>
+        <p>
+            <code>frog build --package</code> fabrique une version de la bibliothèque que les autres peuvent utiliser sans la lire.
+            Dans <code>build/package</code>, il met le manifeste, les licences, les déclarations de chaque module public avec leurs
+            commentaires, et le code, compilé, dans <code>weather.fletbc</code>. On l’installe et on l’importe comme n’importe quel
+            paquet.
+        </p>
+        <Note>Pas encore dans <code>frog</code>.</Note>
+        <p>
+            Un tel paquet ne peut dépendre que de la bibliothèque standard, et n’a pas droit aux
+            fonctions <Xref page="ffi/extern-blocks">extern</Xref>. Les textes du programme et les noms de ses fonctions internes
+            se lisent encore dans le fichier compilé : n’y laissez aucun secret.
+        </p>
+        <p>
+            Pour savoir d’où un nom est visible à l’intérieur d’un projet,
+            voyez <Xref page="reference/items/visibility">export, internal et private</Xref>. Pour envoyer la bibliothèque aux
+            autres, il y a <Xref page="tools/frog/publish">frog publish</Xref>.
+        </p>
+    </Page>;
+}

@@ -21,5 +21,6 @@ error FLET1103: Expected CloseBraceToken, found EndOfFileToken.
   |
 5 | 
   | ^
-error: Compilation failed: 4 errors
-  → frog explain FLET1103 shows why, with an example and its fix.
+
+error: Compilation failed: 4 error(s)
+help: Froglet's rules in one page: frog brief

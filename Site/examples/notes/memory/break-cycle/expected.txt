@@ -1,1 +1,2 @@
-left for the cycle collector: 0
+cycles left whole: 200
+one link cleared: 100

@@ -56,14 +56,5 @@ export fun App(): Node {
             with <Diag code="FLET2042"/> (<Xref page="reference/concurrency/workers">Workers</Xref>).
         </p>
         <Example id="reference/concurrency/sync/never-sent"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: everything on this page. std.sync is Froglet source served with <code>std</code>.</li>
-            <li>typed IL: as on the VM. Awaiting a WorkerChannel's <code>send</code>, <code>receive</code> or <code>next</code> keeps
-                the module on the VM (<Diag code="FLETIL1407"/>); its blocking forms run on typed IL.</li>
-            <li>native C: refused with async code (<Diag code="FLETC1502"/>, <Diag code="FLETC1503"/>).</li>
-            <li>web: refused with async code (<Diag code="FLETJS010"/>).</li>
-        </ul>
     </Page>;
 }

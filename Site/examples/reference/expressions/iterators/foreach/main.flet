@@ -1,0 +1,5 @@
+const jumps = [42, 18];
+var total = 0;
+jumps.forEach(cm -> { total += cm; });
+print(total);
+for (place, cm in jumps.enumerate()) { print(place, cm); }

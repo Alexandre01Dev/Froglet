@@ -1,0 +1,69 @@
+// from: 13e482ee
+include std.dom;
+import site.{Page, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            Vous avez en tête le mot d’un autre langage et vous cherchez celui de Froglet. Ou bien vous connaissez le type, mais
+            la méthode vous échappe. Demandez dans le terminal. La réponse vient de fichiers de votre disque, donc sans
+            réseau :
+        </p>
+        <Code text={"frog example foreach\nExamples for 'foreach': 4\n- loop-for-each: Loop over the elements of a list\n- map-iterate: Iterate over a map's keys and values\n- print-map-entries: Print each key and value of a map\n- std-streams-foreach: Run an action for each item of a stream\nPrint one: frog example <id>\n…"}/>
+        <Code text={"frog doc list.pop\nList: `fun pop(): Any`: Removes and returns the last value, so a List works as a stack. Fails on an empty List. …"}/>
+
+        <h2>Trouver un programme : frog example</h2>
+        <p>
+            Donnez un mot de n’importe quel langage : <code>foreach</code>, <code>append</code>, <code>exception</code>. Si un
+            seul programme convient, frog l’affiche avec ce qu’il écrit. S’il y en a plusieurs, il en donne la liste, et vous en
+            demandez un par son nom :
+        </p>
+        <Code text={"frog example error-throw-catch\nerror-throw-catch: Throw an error and catch it\n\n`throw Error(code, message)` raises an error and `catch (e: Error)` handles it, …\n\n```froglet\nfun withdraw(balance: Int, amount: Int): Int {\n    if (amount > balance) {\n        throw Error(\"FUNDS\", \"cannot take \${amount} from \${balance}\")\n    }\n    return balance - amount\n}\n…"}/>
+        <p>Un mot que personne n’a prévu donne les plus proches, et le code de sortie 1.</p>
+
+        <h2>Trouver une méthode : frog doc</h2>
+        <table>
+            <thead><tr><th>Vous tapez</th><th>Vous obtenez</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog doc List</code></td><td>les membres d’un type, avec leur signature</td></tr>
+                <tr><td><code>frog doc List.add</code></td><td>un seul membre. Les majuscules ne comptent pas</td></tr>
+                <tr><td><code>frog doc std.math</code></td><td>ce qu’un paquet exporte. Ici <code>math</code> suffit, mais <code>json</code> donne le type <code>Json</code></td></tr>
+                <tr><td><code>frog doc FLET1216</code></td><td>un code d’erreur : sa cause, comment le réparer, un programme fautif et le même corrigé</td></tr>
+                <tr><td><code>frog doc List --all</code></td><td>la page entière, quand la réponse courte laisse quelque chose de côté</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Pour certains codes, il n’y a que le nom d’un exemple. <Xref page="tools/frog/explain">frog explain</Xref> et
+            la <Xref page="reference/diagnostics/index">liste des codes d’erreur</Xref> en disent plus.
+        </p>
+
+        <h2>Les règles en une page : frog brief</h2>
+        <p>
+            <code>frog brief</code> affiche les formes que Froglet accepte, une par ligne, en 150 lignes environ. Un agent IA la
+            lit avant d’écrire son premier programme. Elle sert aussi à qui connaît déjà un autre langage.
+            Avec <code>--lines</code>, vous obtenez une douzaine de lignes à coller dans le <code>AGENTS.md</code> d’un projet :
+            elles disent à un agent où chercher. <code>frog new</code> écrit ce fichier pour vous.
+            Voir <Xref page="tools/for-ai-agents">frog et les agents IA</Xref>.
+        </p>
+
+        <h2>D’où viennent les réponses</h2>
+        <p>
+            Les trois commandes lisent un dossier fourni avec frog, <code>~/.frog/ai</code>, ou celui que désigne la
+            variable <code>FROG_AI_HOME</code>. Une nouvelle version de frog le remplace : n’y gardez rien à vous. S’il manque,
+            elles le disent et s’arrêtent :
+        </p>
+        <Code text={"frog brief\nfrog: ~/.frog/ai is missing: run the Froglet installer again (it writes the AI folder there), or set FROG_AI_HOME to an AI folder."}/>
+        <Note>
+            <code>frog doc --json</code>, dans le dossier d’une bibliothèque, affiche ce qu’elle montre aux autres.
+            Voir <Xref page="tools/packages/docs">documenter un paquet</Xref>.
+        </Note>
+        <table>
+            <thead><tr><th>Code de sortie</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>une réponse a été affichée</td></tr>
+                <tr><td>1</td><td>ce mot, ce type ou ce membre n’existe pas, ou le dossier manque</td></tr>
+                <tr><td>2</td><td><code>frog example</code> sans aucun mot</td></tr>
+            </tbody>
+        </table>
+    </Page>;
+}

@@ -1,0 +1,8 @@
+error FLET1388: Too many parameters: 308 rows of four numbers, of 224.
+  --> stars.dew:1:15
+  |
+1 | export shader Stars(places: Vec4[300]) {
+  |               ^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

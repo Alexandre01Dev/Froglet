@@ -8,10 +8,13 @@ export fun App(): Node {
         <p>
             frogpkg is Froglet's hosted <Term id="registry">registry</Term> and its site, the way crates.io and
             docs.rs are Rust's: people search and read packages on the site, <code>frog</code> installs them, and
-            every published version gets its documentation. It is one program, <code>frogpkg</code>, a C# server on
-            ASP.NET Core. It never runs package code. Of the two programs called <code>frog</code>, only the one written
-            in C# speaks to a registry.
+            every published version gets its documentation. It is one program, <code>frogpkg</code>, a server that never
+            runs package code.
         </p>
+        <Note>
+            frogpkg is not published yet, and <code>frog</code> does not speak to a registry yet. This part describes
+            frogpkg from its sources.
+        </Note>
 
         <h2>What it gives</h2>
         <table>
@@ -21,7 +24,7 @@ export fun App(): Node {
                 <tr><td>documentation</td><td>each version's documentation package, checked at publish time and shown as guide pages, the API by module, a search and the examples, with Run buttons (<Xref page="tools/packages/docs">documenting a package</Xref>, <Xref page="tools/frogpkg/runnable">runnable examples</Xref>)</td></tr>
                 <tr><td>AI tools</td><td><code>llms.txt</code> for the registry, each package and each version, each page as Markdown, <code>api.json</code> and <code>api.md</code></td></tr>
                 <tr><td>publishers</td><td>accounts, API tokens with scopes, Ed25519 signing keys, owners, yank and restore (<Xref page="tools/frogpkg/publishing">publishing</Xref>, <Xref page="tools/frogpkg/signing">signatures</Xref>, <Xref page="tools/frogpkg/rules">the rules</Xref>)</td></tr>
-                <tr><td><code>frog</code></td><td>protocol v1, which every frog speaks, and v2 under <code>/api/v2</code> (<Xref page="tools/frogpkg/api">the API</Xref>)</td></tr>
+                <tr><td><code>frog</code></td><td>protocol v1, and v2 under <code>/api/v2</code> (<Xref page="tools/frogpkg/api">the API</Xref>)</td></tr>
                 <tr><td>operators</td><td>one program; SQLite or Postgres; the disk or an S3 bucket; a static copy of v1 for a CDN; backups; jobs shared by every node; health routes (<Xref page="tools/frogpkg/operating">operating frogpkg</Xref>)</td></tr>
             </tbody>
         </table>
@@ -53,21 +56,5 @@ export fun App(): Node {
             (copy buttons, the theme toggle, <code>/</code> and Ctrl+K to search, suggestions under the search box):
             every page works without them, and the content security policy allows only the site's own files.
         </p>
-
-        <h2>Packages on it</h2>
-        <p>
-            The project's registry holds Froglet's own libraries, each at 0.1.0, signed, with their documentation
-            built: <code>byte_buffer</code>, <code>lz4_block</code>, <code>block_storage</code>, <code>append_log</code>, <code>bounded_cache</code>, <code>file_storage</code>, <code>paged_list</code>, <code>paged_map</code>, <code>paged_queue</code>,
-            and two that bring native libraries, <code>lilyframe_jsbridge</code> and <code>lilyframe_webview</code>.
-            A general piece written for a tool, such as an append-only log or a
-            capped cache, becomes its own package with documentation, examples and tests
-            (<Xref page="perf/paged-collections">paged collections</Xref>). With owner names they become <code>frogengine.name</code>,
-            the old names kept as aliases (<Xref page="tools/packages/names">package
-            names</Xref>).
-        </p>
-
-        <Note>
-            frogpkg is not published yet. This part describes it from its sources, and quotes its outputs from them.
-        </Note>
     </Page>;
 }

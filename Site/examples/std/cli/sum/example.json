@@ -1,0 +1,6 @@
+{
+  "id": "std/cli/sum",
+  "run": false,
+  "reason": "it waits for what you type; the output shown is a run where Kero, Lily and Moss were typed, one on each line",
+  "stdin": "Kero\nLily\nMoss\n"
+}

@@ -9,5 +9,6 @@ error FLET1215: The fallback of '??' must be assignable to 'Int', but found 'Str
   |
 4 | print(limit ?? "none")                // the fallback must fit Int
   |                ^^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1215 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

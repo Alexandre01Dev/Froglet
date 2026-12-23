@@ -1,0 +1,16 @@
+error FLET1771: The page 'pond.html' has no element with the id 'cuont' (1 id(s); nearest: count).
+  --> main.flet:5:6
+  |
+5 | page.cuont.setText("3 flies in the jar");
+  |      ^^^^^
+  = help: 'pond.html' has the id 'count': page.count.
+  = write: page.count.setText("3 flies in the jar");
+
+error FLET1775: A handle's 'text' is written with setText(…): Froglet has no property setters.
+  --> main.flet:6:12
+  |
+6 | page.count.text = "4 flies in the jar";
+  |            ^^^^
+  = write: page.count.setText("4 flies in the jar");
+
+error: Compilation failed: 2 error(s)

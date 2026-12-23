@@ -1,0 +1,4 @@
+project chest {
+    include std
+    languages { prizes = "prizes.fgram" }
+}

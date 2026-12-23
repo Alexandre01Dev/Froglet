@@ -9,5 +9,6 @@ error FLET1113: Froglet has no C-style cast: write Int(x): a conversion, which f
   |
 4 |     print((Int) x)
   |           ^^^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1113 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

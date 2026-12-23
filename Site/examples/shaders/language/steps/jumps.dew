@@ -1,0 +1,17 @@
+const JUMPS: Float[4] = [1.0, 0.5, 0.25, 0.125]
+
+/// How far Kero is after `count` jumps, each half as long as the one before.
+export fun reached(count: Int): Float {
+    var far = 0.0
+    for i in 0..JUMPS.length {
+        if i == count { break }
+        far += JUMPS[i]
+    }
+    return far
+}
+
+export fun warmer(tint: Color, by: Float = 0.1, most: Float = 1.0): Color {
+    var out = tint
+    out.r = min(out.r + by, most)
+    return out
+}

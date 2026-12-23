@@ -1,0 +1,7 @@
+{
+  "id": "reference/expressions/iterators/pairs",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1350"
+  ]
+}

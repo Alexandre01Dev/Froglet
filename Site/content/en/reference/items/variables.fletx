@@ -17,7 +17,7 @@ export fun App(): Node {
         <h2>The forms</h2>
         <ul>
             <li><code>var name = value</code>, <code>var name: Type = value</code>, <code>var Type name = value</code> and <code>Type name = value</code> declare
-                a variable. With a type, the four check the same way.</li>
+                a variable. The three with a type check the same way.</li>
             <li><code>const</code> in place of <code>var</code> declares a constant: it must have an initializer
                 (<Diag code="FLET1234"/>) and cannot be assigned again (<Diag code="FLET1206"/>). A type-first constant
                 keeps <code>const</code>: <code>const Int top = 99</code>.</li>
@@ -41,32 +41,34 @@ export fun App(): Node {
         <Example id="reference/items/variables/typed-assign"/>
         <Example id="reference/items/variables/untyped"/>
         <Warning>
-            An untyped variable is not fully dynamic for the checker: operators and members are checked against the
-            type of its initializer, even after a value of another type was assigned. Annotate the variable
+            When the initializer is a String, a collection or an object, operators and members are checked against
+            its type, even after a value of another type was assigned. Annotate the variable
             with <code>Any</code> when it is meant to change type.
+            See <Xref page="reference/types/inference">Type inference</Xref> for the other kinds of value.
         </Warning>
         <Example id="reference/items/variables/untyped-operators"/>
 
         <h2>Default values</h2>
         <p>
-            A declaration may leave out its initializer when it has a type that has a safe default:
+            A variable may leave out its initializer when its type has a safe default:
         </p>
         <table>
             <thead><tr><th>Type</th><th>Default</th></tr></thead>
             <tbody>
                 <tr><td><code>Int</code> and the sized integers, <code>Float</code>, <code>Float32</code>, <code>Duration</code>, <code>Angle</code></td><td><code>0</code>, <code>0.0</code></td></tr>
+                <tr><td><code>Length</code></td><td><code>0px</code></td></tr>
                 <tr><td><code>Bool</code></td><td><code>false</code></td></tr>
                 <tr><td>any nullable <code>T?</code></td><td><code>null</code></td></tr>
-                <tr><td><code>List</code>, <code>Map</code>, <code>Set</code>, <code>Deque</code>, <code>PriorityQueue</code>, the sorted collections, <code>SlotMap</code></td><td>a new empty collection, one per variable or object</td></tr>
+                <tr><td><code>List</code>, <code>Map</code>, <code>Set</code>, <code>Deque</code>, <code>PriorityQueue</code>, the sorted collections, <code>SlotMap</code></td><td>a new empty collection, one per variable</td></tr>
                 <tr><td>a persistent collection</td><td>the shared empty value</td></tr>
-                <tr><td>a struct</td><td>its default value, every field at its own default</td></tr>
-                <tr><td>a class with an <code>init()</code> without parameters, or no constructor at all</td><td>a new object built by it</td></tr>
+                <tr><td>a struct or a class with an <code>init()</code> without parameters, or no constructor at all</td><td>a new value built by it</td></tr>
             </tbody>
         </table>
         <p>
             Every other declaration needs an initializer (<Diag code="FLET1234"/>): a <code>const</code>, a <code>ref</code>, an
-            untyped variable, a <code>String</code>, a record, an enum, a function type, and a class whose only
+            untyped variable, a <code>String</code>, a record, an enum, a function type, and a class or a struct whose only
             constructors take arguments (declaring <code>init(id: Int)</code> removes the implicit <code>init()</code>).
+            Fewer types have a default in a field: see <Xref page="reference/items/classes">Classes</Xref>.
         </p>
         <Example id="reference/items/variables/defaults"/>
         <Example id="reference/items/variables/no-default"/>
@@ -111,21 +113,13 @@ export fun App(): Node {
 
         <h2>Exported variables and modules</h2>
         <p>
-            Variables are not exported between source modules (<Diag code="FLET1305"/>): only the entry file may write <code>export Player player = Player();</code>,
-            a contract for a C# host (<Xref page="reference/items/visibility">Visibility and export</Xref>).
+            Variables are not exported between source modules (<Diag code="FLET1305"/>): only the entry file may
+            write <code>export Player player = Player();</code>. A constant whose value is written out can be, from any
+            module: <code>export const LIMIT: Int = 10</code> (<Xref page="reference/items/visibility">Visibility and export</Xref>).
         </p>
         <p>
             An imported module may declare variables of its own. They are set before the entry runs, each module after
             those it imports, and they are never exported. See <Xref page="reference/names/modules">Modules, import and include</Xref>.
         </p>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: an untyped variable holds any value; a typed one is checked at each assignment.</li>
-            <li>IL: each variable gets one IL type, inferred from its declaration and assignments; a variable that
-                holds several types uses the dynamic representation.</li>
-            <li>native C and web: a variable whose type is known is stored as that type; the web build boxes a Float
-                whose type is only known when the program runs, so <code>2</code> and <code>2.0</code> stay apart.</li>
-        </ul>
     </Page>;
 }

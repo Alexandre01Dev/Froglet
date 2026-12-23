@@ -1,0 +1,7 @@
+{
+    "id": "workbench/modular/no-while",
+    "expectCodes": [
+        "FLET1759"
+    ],
+    "expectExit": 1
+}

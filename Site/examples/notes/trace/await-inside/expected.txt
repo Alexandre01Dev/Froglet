@@ -1,0 +1,3 @@
+before the await: measured
+measure returned
+after the await: not measured

@@ -1,0 +1,3 @@
+import stars.{Stars};
+
+print(Stars(places: []).passes().length);

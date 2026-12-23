@@ -119,6 +119,7 @@ export fun App(): Node {
             <ul><li><code>{"'…' exports '…', which '….fletx' does not: a variant replaces what its file exports, with the same names."}</code></li><li><code>{"'…' of '…' does not keep the contract of '….fletx': it is ……, the original is ……."}</code></li></ul>
             <p>{"A file made for one kind of screen, such as "}<code>{"card.phone.fletx"}</code>{", does not export the same things as "}<code>{"card.fletx"}</code>{", whose place it takes."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Export the same names in both, with the same parameters and results."}</p>
+            <p>{"See "}<Xref page="web/components">{"Components"}</Xref>{"."}</p>
         </section>
         <section id="FLET1936">
             <h3><code>{"FLET1936"}</code></h3>
@@ -126,7 +127,7 @@ export fun App(): Node {
             <p>{"The function "}<code>{"App"}</code>{" of the screen is not exported, so the build would write no page."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"export fun App(): Node"}</code>{". "}<code>{"frog fix"}</code>{" does it."}</p>
             <Example id="reference/diagnostics/flet1936/wrong"/>
-            <p>{"See "}<Xref page="book/24-web-and-compute">{"Froglet in a web page"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="web/components">{"Components"}</Xref>{", "}<Xref page="book/24-web-and-compute">{"Froglet in a web page"}</Xref>{"."}</p>
         </section>
         <section id="FLET1937">
             <h3><code>{"FLET1937"}</code></h3>
@@ -150,6 +151,7 @@ export fun App(): Node {
             <p>{"A "}<code>{"derived"}</code>{" value is computed from others. It cannot be given a value."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Change the "}<code>{"state"}</code>{" it is computed from."}</p>
             <Example id="reference/diagnostics/flet1932/wrong"/>
+            <p>{"See "}<Xref page="web/state">{"State: what a screen remembers"}</Xref>{"."}</p>
         </section>
         <section id="FLET1933">
             <h3><code>{"FLET1933"}</code></h3>
@@ -157,6 +159,7 @@ export fun App(): Node {
             <p>{"A "}<code>{"state"}</code>{" is changed in the middle of an expression, most often in a function written with "}<code>{"=>"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give the function a block: "}<code>{"onClick={fun(e: Event) { count += 1; }}"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1933/wrong"/>
+            <p>{"See "}<Xref page="web/state">{"State: what a screen remembers"}</Xref>{"."}</p>
         </section>
         <section id="FLET1934">
             <h3><code>{"FLET1934"}</code></h3>
@@ -164,6 +167,7 @@ export fun App(): Node {
             <p>{"A "}<code>{"state"}</code>{", a "}<code>{"derived"}</code>{", a "}<code>{"store"}</code>{" or an "}<code>{"effect"}</code>{" is not complete: a value, a type or a closing brace is missing."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"state count = 0;"}</code>{", "}<code>{"derived twice = count * 2;"}</code>{", "}<code>{"effect { … }"}</code>{". Each field of a "}<code>{"store"}</code>{" has its type and its first value: "}<code>{"store { dark: Bool = false }"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1934/wrong"/>
+            <p>{"See "}<Xref page="web/state">{"State: what a screen remembers"}</Xref>{"."}</p>
         </section>
         <section id="FLET1945">
             <h3><code>{"FLET1945"}</code></h3>
@@ -187,7 +191,7 @@ export fun App(): Node {
             <p>{"An "}<code>{"async"}</code>{" function is called and nobody waits for it: its result is lost, and if it fails, the program ends with "}<Diag code="FLET2032"/>{". A warning, or an error in a strict file. "}<code>{"frog check"}</code>{" shows warnings with "}<code>{"--warnings"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"await save();"}</code>{". To go on without waiting, "}<code>{"save().detach();"}</code>{"."}</p>
             <Example id="reference/expressions/await/ignored"/>
-            <p>{"See "}<Xref page="reference/expressions/await">{"await"}</Xref>{", "}<Xref page="book/appendix-e-versions">{"Appendix E: versions and editions"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/editions">{"Editions"}</Xref>{", "}<Xref page="reference/expressions/await">{"await"}</Xref>{"."}</p>
         </section>
         <section id="FLET1962">
             <h3><code>{"FLET1962"}</code></h3>
@@ -195,7 +199,7 @@ export fun App(): Node {
             <p><code>{"await"}</code>{" stands outside a function, at the top level of the file or in the value of a field."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Put the code in a function, "}<code>{"async fun main() { … }"}</code>{", and start it with "}<code>{"main().detach();"}</code>{"."}</p>
             <Example id="book/22-async/top-level-await"/>
-            <p>{"See "}<Xref page="reference/expressions/await">{"await"}</Xref>{", "}<Xref page="std/sync">{"std.sync"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/await">{"await"}</Xref>{", "}<Xref page="std/parallel">{"std.parallel"}</Xref>{"."}</p>
         </section>
         <section id="FLET1963">
             <h3><code>{"FLET1963"}</code></h3>
@@ -269,7 +273,7 @@ export fun App(): Node {
             <p>{"The function that a worker runs must be known where it is written, so that frog can check everything it touches. A variable, or a method, could hold anything."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Pass the name of a function of the file, or write the lambda in the call itself."}</p>
             <Example id="reference/concurrency/workers/entry-value"/>
-            <p>{"See "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{", "}<Xref page="std/workers">{"Workers"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/concurrency/pools">{"pool: parallel loops"}</Xref>{", "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{"."}</p>
         </section>
         <section id="FLET1982">
             <h3><code>{"FLET1982"}</code></h3>
@@ -277,7 +281,7 @@ export fun App(): Node {
             <p>{"The function given to a worker uses a variable that the program can still change, or takes a parameter with "}<code>{"ref"}</code>{". The two would work on different copies without a word."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Pass the value as an argument. Or copy it into a "}<code>{"const"}</code>{" first, and use that one."}</p>
             <Example id="reference/concurrency/workers/capture-var"/>
-            <p>{"See "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{", "}<Xref page="notes/workers">{"Workers"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/concurrency/pools">{"pool: parallel loops"}</Xref>{", "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{"."}</p>
         </section>
         <section id="FLET1983">
             <h3><code>{"FLET1983"}</code></h3>
@@ -352,6 +356,7 @@ export fun App(): Node {
             <p><code>{"worker fun"}</code>{" is the type of a parameter only. Elsewhere, frog would lose track of where the function was written."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Declare it as a parameter, "}<code>{"fun run(job: worker fun(): Int)"}</code>{", and pass the function in the call."}</p>
             <Example id="reference/diagnostics/flet1992/wrong"/>
+            <p>{"See "}<Xref page="reference/concurrency/pools">{"pool: parallel loops"}</Xref>{"."}</p>
         </section>
     </Page>;
 }

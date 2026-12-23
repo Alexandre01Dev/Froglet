@@ -1,0 +1,17 @@
+using interop.c;
+
+import words.{Bag, bag_new, bag_add, bag_count, bag_join}
+
+using Bag bag = bag_new() ?? throw Error("no memory") {
+    for (word in ["pond", "frog", "fly", "frog"]) {
+        bag_add(bag, word);
+    }
+    print("frog: ${bag_count(bag, "frog")}, heron: ${bag_count(bag, "heron")}");
+    print(bag_join(bag, ", ") ?? "");
+
+    try {
+        bag_add(bag, "hippopotamuses");
+    } catch (error: Error) {
+        print("${error.code}: ${error.message}");
+    }
+}   // bag_free is called here, whatever happened

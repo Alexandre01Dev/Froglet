@@ -3,5 +3,5 @@ error FLET1981: Worker.spawn needs a function declared at module scope or a lamb
   |
 3 |     var worker = Worker.spawn(job)
   |                               ^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)

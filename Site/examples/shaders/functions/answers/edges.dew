@@ -1,0 +1,10 @@
+export fun root(x: Float): Float { return sqrt(x) }
+export fun power(x: Float, y: Float): Float { return pow(x, y) }
+export fun near(x: Float): Float { return round(x) }
+export fun angle(x: Float): Float { return acos(x) }
+export fun left(a: Int, b: Int): Int { return a % b }
+export fun rest(x: Float, y: Float): Float { return mod(x, y) }
+export fun third(i: Int): Float {
+    const all = [10.0, 20.0, 30.0]
+    return all[i]
+}

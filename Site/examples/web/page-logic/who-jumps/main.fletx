@@ -1,0 +1,12 @@
+include std.dom;
+import main.{question};
+
+fun Frog(name: String): Node {
+    state jumps = 0;
+    return <button onClick={fun() { jumps += 1; }}>{name}: {jumps}</button>;
+}
+
+export fun start() {
+    document.body.append(<p>{question()}</p>);
+    document.body.append(<p><Frog name="Kero"/> <Frog name="Lily"/></p>);
+}

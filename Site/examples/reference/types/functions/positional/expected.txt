@@ -9,5 +9,6 @@ error FLET1294: Named argument 'height' is not supported: function values requir
   |
 4 | print(f(width: 2, height: 3))
   |                   ^^^^^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

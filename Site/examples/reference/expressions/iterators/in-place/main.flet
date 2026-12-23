@@ -1,0 +1,13 @@
+struct Fly {
+    var x: Int;
+    init(x: Int) { this.x = x; }
+}
+
+const jumps = [50, 30, 80, 10];
+jumps.retain(cm -> cm > 20);
+jumps.replaceAll(cm -> cm + 1);
+print(jumps);
+
+const flies = [Fly(1), Fly(2)];
+flies.forEach(ref fly -> { fly.x += 10; });
+print(flies[0].x, flies[1].x);

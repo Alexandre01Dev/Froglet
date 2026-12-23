@@ -1,0 +1,6 @@
+export const LEAF = #6fae3f
+
+/// Darker by half.
+export fun darker(tint: Color): Color {
+    return rgba(tint.r * 0.5, tint.g * 0.5, tint.b * 0.5, tint.a)
+}

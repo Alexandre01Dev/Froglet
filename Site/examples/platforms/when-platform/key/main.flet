@@ -1,0 +1,11 @@
+const key = when platform {
+    apple => "Command"
+    windows, linux => "Ctrl"
+    _ => "no key"
+};
+print("To save your song:", key, "and S.");
+
+when platform {
+    mobile => { print("The phone hums."); }
+    _ => { print("The window blinks."); }
+}

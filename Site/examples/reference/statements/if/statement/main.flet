@@ -9,3 +9,4 @@ if (n < 0) {
     print("big")
 }
 if (n > 5) { print("no else needed") }
+if n > 5 { print("nor parentheses") }

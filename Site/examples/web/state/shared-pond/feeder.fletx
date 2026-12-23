@@ -1,0 +1,14 @@
+include std.dom;
+include pond as pond;
+import main.{next};
+
+export fun Feeder(): Node {
+    fun invite() {
+        pond.guests().add(next(pond.guests().length));
+        pond.touchGuests();
+    }
+    return <p>
+        <button onClick={fun() { pond.setFlies(pond.flies() + 1); }}>One more fly</button>
+        <button onClick={invite}>Invite a frog</button>
+    </p>;
+}

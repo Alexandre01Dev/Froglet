@@ -1,0 +1,4 @@
+// The words for the jumps. The screen itself is in main.fletx.
+export fun jumps(count: Int): String {
+    return if (count == 1) "jumped once" else "jumped ${count} times";
+}

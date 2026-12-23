@@ -47,27 +47,26 @@ export fun App(): Node {
           </div>
         </section>
         <section class="bloc" id="autres">
-          <div class="danse-tete envers2">
-            <svg id="cirque" role="img" aria-label="The frog keeps its balance on a wheel that rolls one turn"></svg>
-            <div>
-              <h2>Keep the code you already have.</h2>
-              <p>Java, Rust, Python, C# or C: put the file next to your program and import it. C++, Go and Swift too, with one more line. Froglet picks up the types and the documentation. The other way round, those languages and JavaScript call your Froglet like a library of their own.</p>
-              <div class="sens" role="group" aria-label="Which way"><button type="button" data-sens="in">Their code in Froglet</button><button type="button" data-sens="out">Froglet in their code</button></div>
-              <div class="pastilles" id="langages" role="tablist" aria-label="Language"></div>
-            </div>
-          </div>
+          <h2>Keep the code you already have.</h2>
+          <div class="tete-autres"><p>Put your file beside the program and import it. A library is imported by its name, after a <code>frog add</code>. Froglet takes the types and the documentation. The other way round, these languages call your Froglet like a library of their own.</p></div>
+          <div class="sens" role="group" aria-label="Which way"><button type="button" data-sens="in">Their code in Froglet</button><button type="button" data-sens="out">Froglet in their code</button></div>
+          <div class="pins" id="langages" role="tablist" aria-label="Language"></div>
           <div class="fenetres" id="fenetres">
-            <div class="ribbit">
-              <div class="onglets"><span class="puce" id="nomEtranger"></span><small id="noteEtranger"></small></div>
+            <div class="carte" id="carte">
+              <div class="carte-tete"><b id="nomEtranger"></b><small id="noteEtranger"></small></div>
+              <pre class="sortie" id="avant"></pre>
               <div class="volet" id="etranger"></div>
+              <pre class="sortie" id="apres" aria-live="polite"></pre>
             </div>
-            <div class="ribbit">
+            <div class="ribbit" id="fenetre">
               <div class="onglets"><span class="puce" id="nomPropre">main.flet</span><button class="geste doux" type="button" id="trompe">Get it wrong on purpose</button></div>
+              <pre class="sortie" id="ajoute"></pre>
               <div class="volet" id="importe"></div>
               <p class="fiche" id="fiche"></p>
               <pre class="sortie" id="sortie" aria-live="polite"></pre>
             </div>
           </div>
+          <svg id="fils-langues" aria-hidden="true"></svg>
         </section>
         <section class="bloc" id="syntaxe">
           <div class="danse-tete">
@@ -175,5 +174,6 @@ export fun App(): Node {
           </ol>
           <p class="gestes"><a class="plein" href={href("book/01-hello")}>Start</a><a href={href("compare/index")}>Compare with your language</a></p>
         </section>
+        <p class="auteur"><b>Froglet is created by Alexandre Taillet.</b> <small>Kodee, the Kotlin mascot, is by JetBrains s.r.o., under the CC BY 4.0 licence. Redrawn here, smaller and rounder.</small></p>
     </Home>;
 }

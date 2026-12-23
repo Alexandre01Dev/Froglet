@@ -1,0 +1,4 @@
+project orders {
+    include std
+    capability fs-read "."
+}

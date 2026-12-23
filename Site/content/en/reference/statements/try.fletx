@@ -23,14 +23,13 @@ export fun App(): Node {
                 that leaves the program stops it with exit code 2 and the error's code and message.</li>
             <li>Errors the runtime raises (an index out of range, a missing key, a division by zero, a failed
                 cast, <code>assert</code>, <code>panic</code>) are <code>Error</code> values with their code, and are
-                caught the same way. An exhausted instruction budget (<Diag code="FLET5001"/>) is not.</li>
+                caught the same way.</li>
         </ul>
         <Example id="reference/statements/try/forms"/>
         <Example id="reference/statements/try/runtime-errors"/>
         <Example id="reference/statements/try/uncaught"/>
         <Example id="reference/statements/try/catch-type"/>
         <Example id="reference/statements/try/try-alone"/>
-        <Example id="reference/statements/try/budget-not-caught"/>
 
         <h2>throw</h2>
         <ul>
@@ -80,16 +79,5 @@ export fun App(): Node {
             (<Xref page="reference/expressions/casts">Casts and is</Xref>). For cleanup tied to a scope rather than to
             a statement, see <Xref page="reference/statements/using">using and defer</Xref>.
         </p>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: everything on this page. Entering a <code>try</code> allocates nothing.</li>
-            <li>typed IL: CLR exception regions, each <code>catch</code> an exception filter; an error class made in
-                Froglet stays itself across calls between the VM and IL. Messages of runtime errors may differ from the
-                VM's; the codes are the same.</li>
-            <li>native C: <code>try</code>, <code>catch</code> and <code>finally</code>, with error classes caught by
-                class.</li>
-            <li>web: <code>throw</code>, <code>panic</code> and <code>assert</code> stop the program; <code>try</code> and <code>catch</code> are refused (<Diag code="FLETJS002"/>).</li>
-        </ul>
     </Page>;
 }

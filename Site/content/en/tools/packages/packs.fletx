@@ -4,8 +4,11 @@ import site.{Page, Code, Note, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/manifest/dependencies", "tools/packages/names"]}>
+        <Note>
+            Not in <code>frog</code> yet: <code>frog new</code> writes a pack, and no command installs or publishes one.
+        </Note>
         <p>
-            Only the frog written in C# has packs. A pack is a package without code that brings others: one line in a
+            A pack is a package without code that brings others: one line in a
             project instead of five, versions that are known to work together, and one place to read what they may reach.
         </p>
 

@@ -4,5 +4,9 @@ error FLET1102: Expected an expression, found '
   |
 2 | count++                 // there is no ++; write count += 1
   |                                                            ^
-error: Compilation failed: 1 error
-  → frog explain FLET1102 shows why, with an example and its fix.
+  = help: Froglet has no '++' after a variable: write '+= 1' as its own statement.
+  = write: count += 1                 // there is no ++; write count += 1
+
+error: Compilation failed: 1 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

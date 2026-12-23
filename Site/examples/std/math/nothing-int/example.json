@@ -1,0 +1,7 @@
+{
+  "id": "std/math/nothing-int",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET2009"
+  ]
+}

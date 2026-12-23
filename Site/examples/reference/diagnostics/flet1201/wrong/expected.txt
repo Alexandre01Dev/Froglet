@@ -3,5 +3,5 @@ error FLET1201: Variable 'score' is already declared.
   |
 2 | var score = 2;
   |     ^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1201 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

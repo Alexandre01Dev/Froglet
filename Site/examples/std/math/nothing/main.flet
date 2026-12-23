@@ -1,0 +1,5 @@
+include std.math as math;
+
+const size = math.sqrt(-1);
+print(size, math.log(0));
+print(math.isNaN(size), math.isFinite(math.log(0)));

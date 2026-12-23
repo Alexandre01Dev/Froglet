@@ -1,0 +1,101 @@
+// covers: std.data std.dataset language.modules.data-files
+include std.dom;
+import site.{Page, Example, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["std/json"]}>
+        <p>
+            The frogs of the pond are in a table, saved as a CSV file. Your program can read that table as if you had
+            typed it in the code, with the names of its columns.
+        </p>
+        <Example id="std/data/csv"/>
+        <p>
+            Add a frog to <code>frogs.csv</code> and run again. Everything in a column has the same type: put a word
+            among the jumps, and frog refuses the file.
+        </p>
+
+        <h2>A file that you ship with the program</h2>
+        <p>
+            <code>include … using … as …</code> reads the file while the program is being built.
+            After <code>using</code> comes the format, and after <code>as</code> the name you want. The values are
+            then part of the program: change the file, and you have to build again.
+        </p>
+        <Example id="std/data/toml"/>
+        <p>
+            Frog knows the names in the file, so a spelling mistake is found before the program starts.
+        </p>
+        <Example id="std/data/wrong-key"/>
+        <p>
+            A mistake in the file itself is shown too, with its line and its column.
+        </p>
+        <Example id="std/data/wrong-file"/>
+        <table>
+            <thead><tr><th>Format</th><th>After <code>using</code></th><th>What you read</th></tr></thead>
+            <tbody>
+                <tr><td>CSV</td><td><code>interop.csv</code></td><td><code>frogs.all()</code>, a list of rows. With a column <code>id</code>, also <code>frogs.byId(2)</code>.</td></tr>
+                <tr><td>JSON, TOML, YAML, KDL</td><td><code>interop.json</code>, <code>interop.toml</code>, <code>interop.yaml</code>, <code>interop.kdl</code></td><td><code>pond.water.depth</code></td></tr>
+                <tr><td>INI</td><td><code>interop.ini</code></td><td><code>pond.water.depth</code>, one level of sections</td></tr>
+                <tr><td>XML</td><td><code>interop.xml</code></td><td>first the outer element: <code>file.pond.owner</code></td></tr>
+                <tr><td><code>.env</code></td><td><code>interop.env</code></td><td><code>settings.PORT</code>, always a text</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A list of values is read with parentheses: <code>pond.jumps()</code>. A JSON file that is a list of rows
+            has <code>all()</code> and <code>byId</code>, as a CSV file does.
+        </p>
+        <p>
+            In a project, tell <code>project.pad</code> once which format goes with which ending, and
+            leave <code>using</code> out.
+        </p>
+        <Example id="std/data/suffix"/>
+        <Warning>
+            Whoever has the program can find these values in it. Never put a password in such a file.
+        </Warning>
+
+        <h2>A text that arrives while the program runs</h2>
+        <p>
+            When the table comes from a user or from the network, each format has a module.
+            Its <code>parse</code> gives a <code>Json</code>, and from there everything
+            in <Xref page="std/json">std.json</Xref> works. Here, <code>decode</code> makes records of the rows:
+        </p>
+        <Example id="std/data/read-csv"/>
+        <p>
+            Without a record, ask for one member after another. <code>stringify</code> does the reverse, and writes
+            a <code>Json</code> in the format. The comment is lost on the way, and so is the layout.
+        </p>
+        <Example id="std/data/toml-text"/>
+        <table>
+            <thead><tr><th>Module</th><th>This text</th><th>gives this <code>Json</code></th></tr></thead>
+            <tbody>
+                <tr><td><code>std.csv</code></td><td><code>id,name</code><br/><code>1,"Kero, the tall"</code><br/><code>2,001</code></td><td><code>{"[{\"id\":1,\"name\":\"Kero, the tall\"},{\"id\":2,\"name\":\"001\"}]"}</code></td></tr>
+                <tr><td><code>std.ini</code></td><td><code>owner = Moss</code><br/><code>[water]</code><br/><code>depth = 1.5</code></td><td><code>{"{\"owner\":\"Moss\",\"water\":{\"depth\":1.5}}"}</code></td></tr>
+                <tr><td><code>std.toml</code></td><td><code>owner = "Moss"</code><br/><code>[water]</code><br/><code>depth = 1.5</code></td><td><code>{"{\"owner\":\"Moss\",\"water\":{\"depth\":1.5}}"}</code></td></tr>
+                <tr><td><code>std.yaml</code></td><td><code>owner: Moss</code><br/><code>jumps: [1, 2]</code></td><td><code>{"{\"owner\":\"Moss\",\"jumps\":[1,2]}"}</code></td></tr>
+                <tr><td><code>std.xml</code></td><td><code>{"<pond size=\"big\">"}</code><br/><code>{"<frog>Kero</frog>"}</code><br/><code>{"<frog>Lily</frog>"}</code><br/><code>{"</pond>"}</code></td><td><code>{"{\"pond\":{\"@size\":\"big\",\"frog\":[\"Kero\",\"Lily\"]}}"}</code></td></tr>
+                <tr><td><code>std.kdl</code></td><td><code>owner "Moss"</code><br/><code>frog "Kero" 60 color="green"</code></td><td><code>{"{\"owner\":\"Moss\",\"frog\":{\"color\":\"green\",\"$args\":[\"Kero\",60]}}"}</code></td></tr>
+                <tr><td><code>std.dotenv</code></td><td><code>PORT=8080 # door</code></td><td><code>{"{\"PORT\":\"8080\"}"}</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            A text that <code>parse</code> cannot read stops the program with <Diag code="FLET3309"/>, and so does a
+            value that <code>stringify</code> cannot write. Catch it when the text is not yours. The usual reasons:
+        </p>
+        <ul>
+            <li>CSV: a name is missing or written twice in the first line, or a row does not have the same number of cells as the others. Only a list of flat objects can be written, and it cannot be empty.</li>
+            <li>YAML: the text has a tag, an anchor or a second document.</li>
+            <li>XML: an element mixes text and other elements.</li>
+            <li>INI, KDL: the same name comes twice at the same place.</li>
+            <li>TOML: it cannot hold <code>null</code>, so a <code>Json</code> with a <code>null</code> cannot be written.</li>
+            <li>A text of more than 4,194,304 characters, in any of them.</li>
+        </ul>
+        <p>
+            To look for rows by their <code>id</code> many times, make an index once
+            with <code>std.dataset</code>: <code>const byId = dataset.index(rows);</code>,
+            then <code>byId.get("2")</code>. The number is written as a text.
+        </p>
+        <p>
+            The package <Xref page="canon/data">canon.data</Xref> also reads CSV, INI, TOML and XML.
+            Next: <Xref page="std/fs">std.fs</Xref>, to get the text from a file.
+        </p>
+    </Page>;
+}

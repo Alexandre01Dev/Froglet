@@ -1,0 +1,7 @@
+error FLET1623: 'Set<String>' has no clone: only classes, structs, records, List and Map values are copied.
+  --> main.flet:2:21
+  |
+2 | const mine = guests.clone();
+  |                     ^^^^^
+
+error: Compilation failed: 1 error(s)

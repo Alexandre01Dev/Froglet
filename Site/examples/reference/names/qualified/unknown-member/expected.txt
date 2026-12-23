@@ -15,5 +15,6 @@ error FLET1204: Undefined function 'math.secret'.
   |
 4 | print(math.secret())
   |       ^^^^^^^^^^^
-error: Compilation failed: 3 errors
-  → frog explain FLET1214 shows why, with an example and its fix.
+
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief

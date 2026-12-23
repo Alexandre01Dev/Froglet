@@ -1,6 +1,1 @@
-error FLET3301: fory.encode: values of type Deque<Int> have no XLang form
-  --> main.flet:4:7
-  |
-4 | print(fory.encode(d))
-  |       ^^^^^^^^^^^^^^
-error: Runtime error
+FLET3301: fory.encode: values of type Deque<Int> have no XLang form

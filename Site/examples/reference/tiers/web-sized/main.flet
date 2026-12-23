@@ -1,2 +1,0 @@
-Int32 a = 7
-print(a + 1)

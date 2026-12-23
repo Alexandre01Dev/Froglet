@@ -11,7 +11,7 @@ export fun App(): Node {
     return <Page needs={["tools/packages/docs"]}>
         <p>
             frog-docs is the documentation tool of the libraries around Froglet, whatever their language: C, Rust,
-            C#, and Froglet through <code>frog doc</code>. It reads a library's Markdown and its sources, and writes
+            C#, and Froglet through <code>frog doc --json</code>. It reads a library's Markdown and its sources, and writes
             a doc package: Markdown pages, an <code>api.json</code> that describes every public symbol, and a
             small <code>frogdoc.json</code>, in the format <code>frogdoc/1</code>. People, AI tools and the frogpkg
             registry read that package as it is. frog-docs also checks the documentation for continuous
@@ -19,8 +19,7 @@ export fun App(): Node {
         </p>
         <p>
             The format itself (its manifest, paths, limits, links, anchors, images and codes) is described
-            in <Xref page="tools/packages/docs">documenting a package</Xref>, with <code>frog doc</code>, which
-            writes a Froglet package's documentation. This page is the tool.
+            in <Xref page="tools/packages/docs">documenting a package</Xref>. This page is the tool.
         </p>
 
         <h2>Installing it</h2>
@@ -28,9 +27,8 @@ export fun App(): Node {
             frog-docs is not published yet. It is one Rust program, with no Node and no network at run time.
         </p>
         <p>
-            Its C# adapter, <code>frog-docs-csharp.dll</code>, is the only .NET part, for C# libraries: frog-docs calls it
-            only when it finds a C# project. Its tests find it through <code>FROG_DOCS_CSHARP</code>. It was checked on Windows on
-            2026-12-03: checkouts with CRLF and with LF line endings give the same package.
+            To document a C# library, it also needs .NET and its own adapter, <code>frog-docs-csharp.dll</code>. It calls them
+            only when it finds a C# project.
         </p>
 
         <h2>Commands</h2>
@@ -110,7 +108,7 @@ export fun App(): Node {
                 <tr><td>C (Doxygen)</td><td><code>///</code> comments with <code>@param[in]</code> and <code>@param[out]</code>, <code>@return</code>, <code>@retval</code> (one error per code), <code>@threadsafety</code>, <code>@ownership</code>, <code>@since</code>, <code>@deprecated</code>, <code>@warning</code>, <code>@code</code> … <code>@endcode</code> (compiled by <code>check</code>), <code>{"///<"}</code> after a field or an enum value, <code>@name</code> with <code>{"@{"}</code> and <code>{"@}"}</code> to group declarations, <code>@file</code> or <code>//!</code> for the header, <code>@ref</code>, <code>@internal</code> to hide a symbol</td></tr>
                 <tr><td>Rust</td><td>the sections <code># Errors</code>, <code># Panics</code>, <code># Safety</code>, <code># Examples</code> (doctests), <code># Thread safety</code>, <code># Ownership</code>, <code># Since</code>; <code>Send</code> and <code>Sync</code> from the compiler; <code>#[deprecated]</code> and <code>#[doc(hidden)]</code></td></tr>
                 <tr><td>C#</td><td><code>summary</code>, <code>remarks</code>, <code>param</code>, <code>typeparam</code>, <code>returns</code>, <code>exception cref</code>, <code>example</code> with <code>code</code> (compiled against the library), <code>see cref</code>, <code>seealso</code>, <code>inheritdoc</code>, and <code>threadsafety</code>, <code>ownership</code>, <code>since</code>; <code>[Obsolete]</code>; source lines from the portable PDB</td></tr>
-                <tr><td>Froglet</td><td><code>///</code> comments on exported declarations, read by <code>frog doc</code></td></tr>
+                <tr><td>Froglet</td><td><code>///</code> comments on exported declarations, read by <code>frog doc --json</code></td></tr>
             </tbody>
         </table>
         <p>
@@ -121,8 +119,7 @@ export fun App(): Node {
         <Planned>
             <code>@threadsafety</code>, <code>@ownership</code>, the C# tags <code>threadsafety</code>, <code>ownership</code> and <code>since</code>,
             and the Rust sections <code># Thread safety</code> and <code># Ownership</code> are
-            frog-docs' own, not part of Doxygen, rustdoc or C#'s documentation comments. Their names are an open
-            question, with these names as the default answer from 2026-12-16.
+            frog-docs' own, not part of Doxygen, rustdoc or C#'s documentation comments. Their names may still change.
         </Planned>
         <p>
             For a Froglet library, the comments are those of this module, which its program uses:
@@ -136,9 +133,7 @@ export fun App(): Node {
         <p>
             frog builds the model with its parser only: nothing is compiled and nothing runs. The first paragraph
             of a comment is the summary that API pages, search, hovers and completion show; the rest is
-            the <code>doc</code>. frog reads at most 500 modules, 1 MiB per module file, 512 KiB of README and 8 MiB
-            in all. The same model is what <code>frog publish</code> puts in a package and what the registry builds
-            for a package published without documentation.
+            the <code>doc</code>.
         </p>
         <Note>
             A field written on the same line as its record, as in <code>{"record Pond { name: String, frogs: Int }"}</code>,
@@ -325,8 +320,6 @@ export fun App(): Node {
                 code, have no line; the C# blocks of guide pages are not compiled, only those of the XML
                 documentation.</li>
             <li>Rust needs a nightly toolchain, for rustdoc's JSON.</li>
-            <li>frog reads <code>frogdoc/0</code> today, and refuses a package's <code>docs/</code> written in
-                frogdoc/1 (<Xref page="tools/packages/docs">documenting a package</Xref>).</li>
         </ul>
     </Page>;
 }

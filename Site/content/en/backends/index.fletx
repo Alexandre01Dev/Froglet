@@ -1,0 +1,62 @@
+// covers: backends.persistent-aot backends.pipeline backends.typed-il backends.typed-il-fallbacks backends.typed-il-tier backends.vm-il-parity examples.il-runner toolchain-cli.runner-mode-il backends.today
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            You write a program once. It can then become a file that people start with a double click, a web page, or a library
+            that an app written in Swift calls. The part of frog that makes one of these is called
+            a <Term id="backend">backend</Term>. You choose it with the command, and the program stays the same. Save this one
+            as <code>jump.flet</code>.
+        </p>
+        <Example id="backends/index/jump"/>
+        <table>
+            <thead><tr><th>You want</th><th>Command</th><th>You get</th></tr></thead>
+            <tbody>
+                <tr><td>To run it, here and now</td><td><code>frog run jump.flet</code></td><td>What it prints. frog builds a <Xref page="backends/native">native program</Xref> and starts it</td></tr>
+                <tr><td>A program to give to somebody</td><td><code>frog build jump.flet</code></td><td>One file, <code>build/jump</code>, that runs without Froglet</td></tr>
+                <tr><td>A web page</td><td><code>frog build --target web jump.flet</code></td><td>A folder with the page and <Xref page="backends/js">its scripts</Xref></td></tr>
+                <tr><td>A library for an app in another language</td><td><code>frog build --lib jump.flet</code></td><td>A library and its header: <Xref page="ffi/c-library">Building a C library</Xref></td></tr>
+                <tr><td>The checked program, before it becomes one of these</td><td><code>frog build --bytecode jump.flet</code></td><td><code>build/jump.fletbc</code>, for <Xref page="backends/vm">the bytecode machine</Xref></td></tr>
+            </tbody>
+        </table>
+
+        <h2>Which one</h2>
+        <p>
+            For a tool or a game that people keep on their computer, take the native program. It runs the fastest, and nearly all
+            of Froglet works in it. For something that people open with a link, take the page. A page has no files, no other
+            programs, no workers and no C libraries. The <Xref page="backends/matrix">support matrix</Xref> says what works where.
+        </p>
+        <p>
+            A native program is made for one system. For people on Windows, macOS and Linux, you build it three times, once on
+            each. A page or a bytecode file is the same everywhere. On most systems, a native build also needs a C compiler on
+            your machine: see <Xref page="backends/c-compilers">what frog needs</Xref>.
+        </p>
+        <p>
+            Making a program for <Xref page="backends/jvm">the Java virtual machine</Xref> is not in <code>frog</code> yet.
+        </p>
+
+        <h2>What they share</h2>
+        <p>
+            frog reads the program and checks it: the names, the types, what may be null. Then it writes the program
+            as <Term id="bytecode">bytecode</Term>, a list of small steps. Up to there the work is the same for every backend, so
+            a mistake gets the same code and the same message whatever you build. <Xref page="tools/frog/lower"><code>frog
+            lower</code></Xref> prints the steps. Here are those of the function <code>jump</code>:
+        </p>
+        <Code text={"i LoadLocal 0 0 40 6 0\ni LoadConstant 3 0 49 1 0\ni Multiply 0 0 40 10 0\ni Return 0 0 33 17 0"}/>
+        <p>
+            Take <code>height</code>, take 3, multiply, give the result back. The numbers after each name say which
+            variable, which constant, and where it was written in the file. From this list, the native backend writes
+            machine code. A page keeps the list and reads it step by step.
+        </p>
+        <p>
+            When a program fails while it runs, the codes are shared too: dividing by zero is <Diag code="FLET2002"/> in a native
+            program and in a page.
+        </p>
+        <p>
+            Next: <Xref page="backends/native">Native programs</Xref>, or <Xref page="backends/js">How a browser runs
+            Froglet</Xref>.
+        </p>
+    </Page>;
+}

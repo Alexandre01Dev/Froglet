@@ -9,15 +9,25 @@ export fun App(): Node {
             declared function used without a call. Lambdas and local functions are closures: they see the variables
             around them. A tour is in <Xref page="book/12-lambdas">Closures</Xref>.
         </p>
-        <Code text={"anonymousFunction = [ 'async' ] \"fun\" \"(\" [ parameters ] \")\" [ \":\" typeRef ] ( block | \"=>\" expression ) ;\nparameters        = parameter { \",\" parameter } ;\nparameter         = IDENT [ \":\" typeRef ] ;"}/>
+        <Code text={"anonymousFunction = [ 'async' ] \"fun\" \"(\" [ parameters ] \")\" [ \":\" typeRef ] ( block | lambdaBody )\n                  | ( [ \"ref\" ] IDENT | \"(\" [ parameters ] \")\" ) lambdaBody ;\nlambdaBody        = \"->\" ( block | expression ) | \"=>\" expression ;\nparameters        = parameter { \",\" parameter } ;\nparameter         = [ \"ref\" ] IDENT [ \":\" typeRef ] ;"}/>
 
         <h2>Forms</h2>
         <ul>
-            <li>With <code>=&gt;</code>, the body is one expression and its value is returned. With a block, the body
-                returns with <code>return</code>, and reaching its end returns <code>null</code>.</li>
+            <li>A lambda is its parameters, an arrow and a body: <code>(x: Int) -&gt; x * 2</code>, <code>(a, b) -&gt; a + b</code>, <code>() -&gt; 0</code>. One
+                parameter without a type needs no parentheses: <code>x -&gt; x + 1</code>.</li>
+            <li>After <code>-&gt;</code>, the body is an expression, whose value is returned, or a block. When the last
+                line of the block is an expression, it is the value; <code>return</code> works too. A Map literal goes in
+                parentheses: <code>{"() -> ({a: 1})"}</code>.</li>
+            <li><code>fun(x: Int): Int -&gt; x + 1</code> gives the type of the result too. Such a lambda can also have a
+                plain block, <code>fun(x: Int): Int {"{ … }"}</code>: it returns with <code>return</code> only, and
+                reaching its end returns <code>null</code>.</li>
+            <li>The arrow may also be written <code>=&gt;</code>. A <code>{"{"}</code> after it starts a Map literal, not a
+                block.</li>
             <li>A parameter without a type accepts any value, and the body's use of it is checked when it runs. A
-                result type, when given, is checked at each <code>return</code>.</li>
-            <li>A lambda has no name, no type parameters and no defaults. A default is <Diag code="FLET1298"/> (whose
+                result type, when given, is checked at each <code>return</code> when the program compiles.</li>
+            <li>A parameter may be <code>ref</code>: <code>ref n -&gt; n += 1</code> changes the variable of a call written <code>step(ref count)</code>. A
+                function type has no way to say it.</li>
+            <li>A lambda has no name, no type parameters and no defaults. A default is <Diag code="FLET1298"/> after <code>fun</code> (its
                 message speaks of event handlers). Generic functions are declared at the top level of a file, and a
                 local <code>fun</code> with type parameters is <Diag code="FLET1277"/>.</li>
             <li>A lambda that awaits, or that is written <code>async fun</code>, is async and returns
@@ -50,14 +60,15 @@ export fun App(): Node {
 
         <h2>Types</h2>
         <p>
-            The type of a lambda is built from what it declares: <code>fun(x: Int): Int =&gt; x + 1</code> is
-            a <code>fun(Int): Int</code>. Function types are exact: a lambda fits a function type only when its
-            parameter and result types are the same (<Xref page="reference/types/functions">Function types</Xref>).
+            The type of a lambda is built from what it declares: <code>fun(x: Int): Int -&gt; x + 1</code> is
+            a <code>fun(Int): Int</code>. Function types are exact: a lambda with all its types written fits a function
+            type only when they are the same (<Xref page="reference/types/functions">Function types</Xref>). When one is
+            left out, the compiler takes the lambda as it is, and what does not fit shows when it runs.
         </p>
         <Warning>
-            The types of a lambda's parameters are not inferred from the function type it is given to. <code>fun(x) =&gt; x * 3</code> is a function of <code>Any</code>, and passing it where
-            a <code>fun(Int): Int</code> is expected compiles, then stops the program with <Diag code="FLET2005"/>. Write
-            the types.
+            The types of a lambda's parameters are not inferred from the function type it is given to: in <code>x -&gt; x * 3</code>, <code>x</code> is an <code>Any</code>, even where
+            a <code>fun(Int): Int</code> is expected, and the compiler cannot check what the body does with it. Write
+            the types. <code>frog build --bytecode</code> requires them (<Diag code="FLET2005"/>).
         </Warning>
         <Example id="reference/expressions/lambdas/typed-parameter"/>
         <Example id="reference/expressions/lambdas/exact-type"/>
@@ -70,20 +81,5 @@ export fun App(): Node {
         </p>
         <Example id="reference/expressions/lambdas/async-lambda"/>
         <Example id="reference/expressions/lambdas/identity"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: every form. A closure keeps its captured variables in shared cells.</li>
-            <li>typed IL: lambdas, captured cells and fresh loop bindings are lowered. A function that captures
-                cannot be an entry point (a root function, an event handler, an exported method) nor be called
-                directly, and a function value called with a <code>ref</code> argument cannot be bound: these run on
-                the VM (<Diag code="FLETIL1405"/>). An async lambda runs on the VM (<Diag code="FLETIL1407"/>).</li>
-            <li>native C: closures keep their captured variables in cells of the frame; async lambdas are refused
-                (<Diag code="FLETC1502"/>).</li>
-            <li>web: lambdas and closures compile and capture by reference; async lambdas are refused
-                (<Diag code="FLETJS010"/>).</li>
-            <li>Real-time callbacks may not create closures or call through a function value
-                (<Diag code="FLET5004"/>).</li>
-        </ul>
     </Page>;
 }

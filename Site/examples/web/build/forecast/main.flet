@@ -1,0 +1,4 @@
+// The weather. The screen itself is in main.fletx.
+export fun forecast(): String {
+    return "Rain until noon.";
+}

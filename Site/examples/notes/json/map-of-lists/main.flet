@@ -1,11 +1,12 @@
 include std.json as json;
 
-// Map<String, T> keeps the members in the text's order.
-var scores = json.decode<Map<String, List<Int>>>("{\"zoe\": [3, 9], \"adam\": [7], \"mia\": []}")
+const text = "{\"zoe\": [3, 9], \"adam\": [7], \"mia\": []}";
+
+var scores = json.decode<Map<String, List<Int>>>(text);
 for (name in scores) {
-    var total = 0
+    var total = 0;
     for (s in scores[name]) {
-        total += s
+        total += s;
     }
-    print(name, scores[name].length, "games, total", total)
+    print(name, scores[name].length, "games, total", total);
 }

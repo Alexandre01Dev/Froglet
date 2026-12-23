@@ -6,144 +6,195 @@
 // covers: interop-dotnet.reified-native-type-parameters interop-dotnet.safety-rules interop-dotnet.sdk-bindings
 // covers: interop-dotnet.source-generator-attributes process.packaging-nuget-preview types.native-object
 include std.dom;
-import site.{Page, Code, Note, Warning, Planned, Xref, Diag};
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+// Two files side by side where the page is wide enough for both, one under the other elsewhere. The letters are a little smaller
+// than in the other blocks, so that more pairs fit.
+fun Pair(children: List<Node>): Node {
+    return <div style="display: flex; flex-wrap: wrap; gap: 0 14px; zoom: .88">{children}</div>;
+}
+
+// A file with its name above it. Its text is copied from the program that was run.
+fun File(name: String, text: String): Node {
+    return <div style="flex: 1 1 auto; min-width: 0; max-width: 100%">
+        <p style="margin-bottom: -12px"><code>{name}</code></p>
+        <Code text={text}/>
+    </div>;
+}
 
 export fun App(): Node {
-    return <Page needs={["ffi/embedding"]}>
+    return <Page needs={["ffi/foreign-files"]}>
         <p>
-            Froglet's compiler, virtual machine and typed IL tier are written in C# (.NET 10), so a .NET host can expose
-            controlled C# APIs to Froglet scripts and call exported Froglet classes, structs and globals back from C#
-            without reflection. This page covers native modules, <code>NativeObject</code>, <code>.fleti</code> interface files, Roslyn source generators, safety rules and the local preview NuGet packages.
+            A Froglet program can call your C# files, the types of .NET and the packages of NuGet. Here is a C# file
+            beside a program:
+        </p>
+        <Pair>
+            <File name="Tools.cs" text={"public static class Tools\n{\n    /// <summary>The port a text says.</summary>\n    public static int ParsePort(string text) => int.Parse(text);\n}"}/>
+            <File name="main.flet" text={"using interop.csharp;\n\nimport Tools.{ParsePort}\n\nprint(ParsePort(\"8080\") + 1);\ntry {\n    ParsePort(\"80a\");\n} catch (error: Error) {\n    print(\"\${error.code}: \${error.message}\");\n}"}/>
+        </Pair>
+        <Code text={"$ frog run main.flet\n8081\nFormatException: The input string '80a' was not in a correct format."}/>
+        <p>
+            frog reads <code>Tools.cs</code> to check your calls, and .NET starts at the first one, in the same process.
+            The class that has the file's name is the module, and only what is <code>public</code> is there. An exception
+            is an <code>Error</code>, and its code is the name of the exception.
+        </p>
+        <p>
+            In the other direction, a C# program can <Xref page="ffi/dotnet#froglet-from-c">use a library written in
+            Froglet</Xref>.
+        </p>
+        <Note>
+            A web page cannot run the programs of this page. They need the .NET SDK, and Froglet on your machine. Froglet
+            cannot be installed yet. The release will come on GitHub.
+        </Note>
+
+        <h2>Objects, events and tasks</h2>
+        <p>
+            Here C# has an object that goes on from call to call. It keeps a function of your program, and calls it at
+            each tick.
+        </p>
+        <Example id="ffi/dotnet/clock"/>
+        <p>
+            <code>Run</code> gives a <code>Task</code>, so the program waits until it has ended, and hears the ticks
+            meanwhile. To do something else during that time, call it in a <Xref page="std/workers">worker</Xref>.
+        </p>
+        <p>
+            An object of C# is let go when your program no longer uses it. If it has a file or a connection to close,
+            call <code>dispose()</code>, or write <code>using</code>: that calls its own <code>Dispose()</code>. Without
+            them, nothing closes it.
         </p>
 
-        <h2>Registering native modules</h2>
+        <h2>Types of .NET</h2>
         <p>
-            A C# module implements <code>IFletModule</code> with a <code>FletModuleInfo</code> (name, <code>Version</code>, <code>FletApiVersion.V1</code>) and a <code>Register(FletModuleBuilder)</code> method,
-            then registers on <code>FletHostBuilder</code>:
+            Give the whole name of the type. No <code>using</code> line is needed: the import says that it is C#.
         </p>
-        <Code text={"public sealed class NoiseFletModule : IFletModule\n{\n    public FletModuleInfo Info { get; } = new(\"noise\", new Version(1, 0, 0), FletApiVersion.V1);\n    public void Register(FletModuleBuilder module)\n    {\n        module.Constant(\"DEFAULT_SCALE\", 0.01);\n        module.Function(\"perlin2d\", (double x, double y) => Noise.Perlin2D(x, y));\n    }\n}\n\nFletHost host = new FletHostBuilder()\n    .AddModule(new NoiseFletModule())\n    .Build();"}/>
+        <Example id="ffi/dotnet/types"/>
         <p>
-            Third-party modules are namespaced by default: scripts write <code>import noise.perlin2d;</code> or call <code>noise.perlin2d(10.0, 20.0)</code> directly (unless a local variable, class or record named <code>noise</code> shadows it). Under a manifest enforcing auto-includes, a module is reachable only after <code>include noise;</code>, an <code>import</code> or a manifest <code>include</code>. Two modules
-            exporting the same function name coexist cleanly as <code>a.encode</code> and <code>b.encode</code>.
-        </p>
-
-        <h2>NativeObject and the low-level API</h2>
-        <p>
-            Froglet never reflects over arbitrary C# objects. Host objects cross as a <code>NativeObject</code> storing
-            a native type name and a positive 64-bit host handle (such as <code>Window</code>, <code>Sprite</code> or <code>HttpServer</code>). Scripts read properties with <code>obj.property</code> and call methods with <code>obj.method(args)</code>.
-        </p>
-        <p>
-            The manual builder API registers typed descriptors with real-time and allocation metadata:
-        </p>
-        <Code text={"var createIface = new FletNativeFunctionInterface(\n    \"Creates a sprite at the requested position.\", \"Sprite\",\n    new[] { new FletNativeParameterInfo(\"x\", \"Number\"), new FletNativeParameterInfo(\"y\", \"Number\") });\n\nmodule.NativeFunction(\"createSprite\", 2, 2, CreateSprite,\n    realTimeSafe: false, mayAllocate: true, functionInterface: createIface);\nmodule.NativeProperty(\"Sprite\", \"x\", GetSpriteX, realTimeSafe: true, mayAllocate: false);\nmodule.NativeMethod(\"Sprite\", \"move\", 2, 2, MoveSprite, realTimeSafe: true, mayAllocate: false);"}/>
-        <p>
-            Constructors return <code>FletValue.FromNativeObject("Sprite", handle)</code>; member callbacks receive the
-            receiver as <code>arguments[0]</code> while method arity excludes it. <code>FletCallContext</code> provides
-            host services, source positions and error factories (never store runtimes in static fields). Registration
-            validates that <code>FletNativeFunctionInterface</code> (and <code>FletNativeMemberInterface</code>) matches
-            executable arity; editors enumerate the same descriptors through <code>FletHost.GetFunctionsForModule()</code> and <code>GetMembersForModule()</code>.
+            A type that has objects is a class, such as <code>Regex</code>. <code>Path</code> has none, so it is a
+            module, and <code>as path</code> names it.
         </p>
 
-        <h2>Reified native type parameters</h2>
+        <h2>Names</h2>
         <p>
-            A native function can declare generic type parameters via <code>typeParameters: ["T"]</code> in <code>FletNativeFunctionInterface</code> (written <code>{"native fun decode<T>(bytes: List<UInt8>): Result<T, Error>;"}</code> in <code>.fleti</code>). At each call site, Froglet resolves type arguments from explicit <code>{"<…>"}</code> arguments, argument unification, expected type or <code>Any</code>, and passes each
-            resolved runtime contract name as a hidden leading <code>String</code> argument (included in min/max arity).
-            A wrong explicit type-argument count is <Diag code="FLET1278"/>; reified natives cannot be variadic or take <code>ref</code>. The optional <code>Froglet.Fory</code> host assembly uses this for <code>{"fory.decode<Point>(bytes)"}</code>.
-        </p>
-
-        <h2>Library interface files (.fleti)</h2>
-        <p>
-            Native modules ship a <code>.fleti</code> declaration file named by <code>FletModuleInfo.InterfaceFileName</code> (generated deterministically from registered descriptors by <code>FletLibraryInterfaceGenerator.Generate()</code> and <code>WriteFile()</code>) so editors provide completion, hover docs, signature help and go-to-definition
-            without runtime reflection (<Xref page="tools/editors/overview">Editors</Xref>, <Xref page="internals/13-tooling">Language server and editors</Xref>):
-        </p>
-        <Code text={"module noise;\n\n/// Real-time: safe. Allocation: none.\n/// @param x Horizontal coordinate.\nnative fun perlin2d(x: Number, y: Number): Float;\n\nnative type Counter {\n    native init(initialValue: Int32);\n    native fun add(amount: Int32): Int32;\n    native property value: Int32;\n}"}/>
-        <p>
-            Each native type has at most one <code>native init(...)</code> constructor (with no written return type).
-            Doc comments carry <code>Real-time: safe|unsafe|yes|no.</code>, <code>Allocation: none|possible.</code>, <code>Emitter:</code> lines and <code>@param</code> tags, and optional parameters are written <code>name?: Type</code> (registered with min/max arity). At run time, calls still dispatch by numeric
-            descriptor ID; <code>.fleti</code> files add no runtime lookup.
-        </p>
-
-        <h2>Attributes and Roslyn source generators</h2>
-        <p>
-            Instead of writing manual <code>FletModuleBuilder</code> calls, decorate a C# class with attributes from the <code>Froglet.Sdk</code> Roslyn generator (assembly <code>Froglet.Generators</code>; internals in <Xref page="internals/15-ffi">FFI glue</Xref>):
-        </p>
-        <Code text={"[FletModule(\"math\", Version = \"1.0.0\")]\npublic static partial class MathApi\n{\n    /// <summary>Clamps a value between two limits.</summary>\n    [FletFunction(RealTimeSafe = true, MayAllocate = false)]\n    public static double Clamp(double value, double minimum, double maximum) =>\n        Math.Clamp(value, minimum, maximum);\n}"}/>
-        <ul>
-            <li><strong>Attribute family:</strong> <code>[FletModule]</code>, <code>[FletFunction]</code>, <code>[FletType]</code>, <code>[FletConstructor]</code>, <code>[FletMethod]</code>, <code>[FletProperty]</code> and <code>[FletEvent]</code> (events are static <code>void</code> markers
-                never invoked directly; see <Xref page="reference/items/events">Events and handlers</Xref>).</li>
-            <li><strong>Zero reflection and AOT-ready:</strong> the generator emits <code>MathApi.FrogletModule</code>,
-                typed <code>FletValue</code> adapters, arity/type checks and XML docs, and an MSBuild target writes
-                deterministic UTF-8 (no BOM, LF) interfaces to <code>{"obj/Froglet/interfaces/<module>.fleti"}</code> during normal and design-time builds while cleaning up stale files.</li>
-            <li><strong>Handle-backed vs object-backed types:</strong> a <code>static</code> <code>[FletType("Name")]</code>
-                class is handle-backed (constructor returns positive <code>long</code>, members take that handle first);
-                a non-static <code>[FletType]</code> class is object-backed (instances registered per <code>FletHost</code> with stable identity).</li>
-            <li><strong>Parameters and diagnostics:</strong> C# scalars map to exact Froglet scalars, nullable types to <code>T?</code>, optional parameters to optional Froglet parameters, and C# <code>ref</code> parameters
-                to invariant <code>ref name: Type</code> via one <code>FletReferenceCell</code> per distinct target
-                (<code>out</code>, <code>in</code>, <code>params</code>, ref constructors/events, variadic refs and <code>MayAllocate = false</code> ref adapters are refused). Unsupported signatures are build errors
-                (<code>FROGGEN101</code>–<code>FROGGEN115</code>, with <code>FROGGEN115</code> catching contradictory
-                real-time/allocation policies).</li>
-        </ul>
-
-        <h2>Calling exported Froglet code from C#</h2>
-        <p>
-            An entry module can export classes, structs and typed globals for C# to call through <code>IFletRuntimeExports</code> (implemented by both <code>FletVirtualMachine</code> and <code>FletIlCompiledModule</code>; whole-file IL treats exported methods as entry roots):
-        </p>
-        <Code text={"// Player.flet\nexport class Player {\n    var health: Int = 100;\n    fun damage(amount: Int): Int {\n        this.health = this.health - amount;\n        return this.health;\n    }\n}\nexport Player player = Player();"}/>
-        <p>
-            C# fetches instances via <code>GetExportedObject()</code> (resolving <code>FletFieldHandle</code> and <code>FletMethodHandle</code> once) and static contracts via <code>GetExportedType()</code> (<code>FletTypeHandle</code>, <code>FletStaticFieldHandle</code>, <code>FletStaticMethodHandle</code>).
-            Handles carry a runtime generation and become stale after re-initialisation or disposal
-            (<Diag code="FLET4005"/>, <Diag code="FLET4011"/>; arity, re-entrancy and budget errors report <Diag code="FLET4006"/>, <Diag code="FLET4007"/>, <Diag code="FLET4012"/> and <Diag code="FLET4013"/>).
-            Field writes enforce <code>const</code>, <code>readonly</code> and type contracts, and structs copy across
-            boundaries.
-        </p>
-        <p>
-            <code>Froglet.Sdk</code> also generates typed C# proxies (<code>FrogletBindings.g.cs</code>, such as <code>PlayerFlet</code> and <code>runtime.GetPlayer()</code>) from <code>Scripts/**/*.flet</code>
-            <code>AdditionalFiles</code>. Generated proxies cache handles, reuse argument buffers, return <code>{"FletInvocationResult<T>"}</code> for non-void primitives and <code>FletExecutionResult</code> for <code>Void</code>/dynamic calls, reject <code>UInt64</code> above <code>Int64.MaxValue</code> via checked
-            conversions, emit handle proxies (not CLR value types) for <code>export struct</code>, and emit a separate <code>TypeNameFletType</code> binding plus <code>runtime.GetTypeNameType()</code> extension for static
-            members. Generated proxies are not yet certified real-time safe.
-        </p>
-
-        <h2>Host providers, analyzers and safety rules</h2>
-        <p>
-            Hosts can register <code>IFletSourceModuleProvider</code> (for <code>.moss</code> styles, <code>.kv</code> settings or generated routes via <code>include "file" as alias</code>) and <code>IFletAnalyzer</code> analyzers returning diagnostics and fixes; scripts suppress analyzer diagnostics with <code>@allow(CODE, reason: "…")</code> where the reason is mandatory (an unused directive reports <Diag code="FLET2720"/>).
-        </p>
-        <ul>
-            <li>External modules come only from project references, NuGet packages or editor-approved plugin manifests; a <code>.flet</code> script can never load an arbitrary .NET assembly.</li>
-            <li>Calls resolve to numeric descriptor IDs with a monomorphic inline cache per call site; only registered
-                members are visible, conversions validate before entering C#, and 0.1 has no native overload resolution.</li>
-            <li>Expected engine failures return <code>Err(EngineError(...))</code>; unexpected C# exceptions are
-                normalized into a fatal <code>NativeError</code> and never unwind directly into Froglet.</li>
-            <li>Memory budget contracts between Froglet and host allocators are covered in <Xref page="perf/frog-memory">frog-memory: budgets and governors</Xref>.</li>
-        </ul>
-
-        <h2>Local preview NuGet packages</h2>
-        <p>
-            Froglet lives in its own repository (split from the C# engine repository in December 2026) and is consumed by
-            .NET 10 hosts as three local preview NuGet packages built with <code>{"scripts/pack-local.sh --output <dir> --version 0.2.0-preview.1 [--offline]"}</code> (local
-            evaluation only; no public feed yet):
+            They stay those of C#, capitals included. What Froglet writes in another way:
         </p>
         <table>
-            <thead><tr><th>Package ID</th><th>Target / contents</th><th>Notes</th></tr></thead>
+            <thead><tr><th>C#</th><th>Froglet</th></tr></thead>
             <tbody>
-                <tr><td><code>Froglet</code></td><td><code>lib/net10.0</code> + <code>Froglet/Interfaces/std.fleti</code></td><td>depends on <code>Froglet.InterfaceModel</code> at the exact same version</td></tr>
-                <tr><td><code>Froglet.InterfaceModel</code></td><td><code>lib/netstandard2.0</code></td><td>canonical interface model shared by runtime and build-time tools</td></tr>
-                <tr><td><code>Froglet.Sdk</code></td><td><code>netstandard2.0</code> Roslyn analyzer + transitive MSBuild props/targets</td><td>reference with <code>PrivateAssets="all"</code> alongside <code>Froglet</code></td></tr>
+                <tr><td><code>new Counter(5)</code></td><td><code>Counter(5)</code></td></tr>
+                <tr><td><code>counter.Value</code>, <code>counter.Value = 3</code></td><td><code>counter.Value()</code>, <code>counter.set_Value(3)</code></td></tr>
+                <tr><td><code>list[2]</code>, <code>list[2] = x</code></td><td><code>list.get_Item(2)</code>, <code>list.set_Item(2, x)</code></td></tr>
+                <tr><td><code>counter.Changed += f</code></td><td><code>counter.add_Changed(f)</code></td></tr>
+                <tr><td><code>Tools.Version</code>, a static property</td><td><code>Version()</code></td></tr>
+                <tr><td><code>TryParse("42", out value)</code></td><td><code>TryParse("42", ref value)</code></td></tr>
             </tbody>
         </table>
         <p>
-            Versions must match <code>MAJOR.MINOR.PATCH-preview.N</code>. Smoke scripts under <code>Tests/Froglet.PackageSmoke/</code> (<code>test-safety.sh</code>, <code>run.sh</code> with <code>--expected-commit</code> and optional <code>--audit-std</code>, and <code>test-feeds.sh</code>) verify
-            offline restores, output-path safety rules and <code>std.fleti</code> parity (validated on .NET SDK 10.0.103
-            on macOS arm64).
+            Several methods of one name keep it when Froglet can tell them apart. When only the kind of number differs,
+            one keeps the name and the other says its types: <code>Add</code> and <code>Add_double_double</code>. The
+            comment that your editor shows says which method of C# it is.
         </p>
 
-        <h2>Planned .NET interop improvements</h2>
-        <Planned>
-            <ul>
-                <li><strong>Dedicated MSBuild task assembly:</strong> replacing the inline MSBuild writer in <code>Froglet.Sdk.targets</code> with a testable task assembly covering normal, design-time,
-                    incremental, pack and consumer builds, plus a documented <code>.fleti</code> copy/packaging policy.</li>
-                <li><strong>Native static members on primitives:</strong> <code>IsStatic</code> on member descriptors, <code>FletModuleBuilder.NativeStaticMethod</code> / <code>NativeStaticProperty</code>, and <code>native static fun</code> / <code>property</code> in <code>.fleti</code> for culture-invariant
-                    primitive helpers (<code>parse</code>, <code>tryParse</code>, <code>minValue</code>, <code>maxValue</code>, <code>infinity</code>, <code>nan</code>) without boxing.</li>
-            </ul>
-        </Planned>
+        <h2>Null</h2>
+        <p>
+            Froglet believes the type that C# writes: <code>string</code> is a <code>String</code>,
+            and <code>string?</code> a <code>String?</code>. If null comes where the type says it never does, the call
+            fails with <code>FLET3111</code> and the name of the method. Add the <code>?</code> in the C# file.
+        </p>
+
+        <h2>Packages</h2>
+        <p>
+            <code>frog add csharp Humanizer.Core</code> adds a package of NuGet to the project. Then its types are
+            imported like those of .NET:
+        </p>
+        <Code text={"import csharp \"Humanizer.TimeSpanHumanizeExtensions\" as spans\n\nprint(spans.Humanize(1814400s));\n// 3 weeks"}/>
+        <p>
+            <code>frog.lock</code> holds the hash of the package, and one with another content is refused. Your C# files
+            can use the package too.
+        </p>
+
+        <h2>What each type becomes</h2>
+        <table>
+            <thead><tr><th>C#</th><th>Froglet</th></tr></thead>
+            <tbody>
+                <tr><td><code>int</code>, <code>long</code>, <code>short</code>, <code>byte</code></td><td><code>Int</code>; a number that does not fit is an error</td></tr>
+                <tr><td><code>double</code>, <code>float</code>, <code>decimal</code></td><td><code>Float</code>; a <code>decimal</code> keeps 15 digits</td></tr>
+                <tr><td><code>bool</code>, <code>string</code>, <code>char</code></td><td><code>Bool</code>, <code>String</code>, a <code>String</code> of one character</td></tr>
+                <tr><td>arrays, <code>{"List<T>"}</code>, <code>{"IEnumerable<T>"}</code></td><td><code>List</code>, a copy. What C# changes in it stays in C#</td></tr>
+                <tr><td><code>byte[]</code></td><td><code>{"List<UInt8>"}</code></td></tr>
+                <tr><td><code>{"HashSet<T>"}</code>, <code>{"Dictionary<K, V>"}</code></td><td><code>Set</code>, <code>Map</code>, copies</td></tr>
+                <tr><td>a record, a <code>struct</code> whose fields are all public, an enum</td><td>a record, an enum</td></tr>
+                <tr><td>another class, an interface</td><td>a class, an interface</td></tr>
+                <tr><td><code>Func</code>, <code>Action</code>, a <code>delegate</code></td><td>a function</td></tr>
+                <tr><td><code>{"Task<T>"}</code></td><td><code>T</code>: the program waits</td></tr>
+                <tr><td><code>TimeSpan</code></td><td><code>Duration</code></td></tr>
+                <tr><td><code>DateTime</code>, <code>Guid</code>, <code>Uri</code></td><td><code>String</code>, such as <code>2026-12-22T18:00:00</code></td></tr>
+                <tr><td><code>object</code></td><td><code>Any</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Generic methods and classes, <code>{"Span<T>"}</code>, pointers and operators do not cross. The import of such
+            a name fails with <code>FLET1391</code>, which says why. A class written in Froglet is no object of C#:
+            where C# wants one, give functions.
+        </p>
+
+        <h2>When a call fails</h2>
+        <table>
+            <thead><tr><th>Code</th><th>What happened</th></tr></thead>
+            <tbody>
+                <tr><td>the name of an exception, <code>ArgumentException</code></td><td>C# threw it. The message is that of .NET</td></tr>
+                <tr><td><Diag code="FLET2005"/></td><td>a value does not have the type that C# asks for, or does not fit in it</td></tr>
+                <tr><td><Diag code="FLET3107"/></td><td>the object was used after <code>dispose()</code></td></tr>
+                <tr><td><code>FLET3108</code></td><td>C# called one of your functions from another thread, while the program was not waiting for a <code>Task</code></td></tr>
+                <tr><td><code>FLET3110</code></td><td>no .NET was found on this machine. The message says where frog looked</td></tr>
+                <tr><td><code>FLET1392</code></td><td>the .NET SDK is missing, or a package is not on this machine</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Which .NET</h2>
+        <p>
+            Building takes the .NET SDK, version 10 or later. There is no project file to write, and
+            a <code>.csproj</code> is not read. The program holds your C# files, compiled, and looks for a .NET runtime when
+            it runs, version 10 or later too: in <code>DOTNET_ROOT</code> when you set it, else where it was when the
+            program was built, then in the <code>PATH</code> and the usual folders.
+        </p>
+        <p>
+            Starting .NET takes 40 to 100 ms, once. After that, a call with two numbers takes 30 to 70 ns, and one with a
+            short text 0.5 to 1 µs. Measured in December 2026, on an Apple M2 that was busy with other work.
+        </p>
+        <p>
+            These programs were run on a Mac with an Apple processor. Linux was not tried, and on Windows a program that
+            calls C# does not build yet.
+        </p>
+
+        <h2>Froglet from C#</h2>
+        <p>
+            This module exports a record, an enum, two functions and a class. <code>frog build --lib --for csharp</code> makes
+            a .NET project of it.
+        </p>
+        <File name="scoring.flet" text={"/// One jump, in centimetres.\nexport record Jump { distance: Int, height: Int, clean: Bool }\n\n/// What a player wins.\nexport enum Medal { Gold, Silver, Bronze }\n\n/// The points of a jump: twice as many when the frog lands well.\nexport fun score(jump: Jump): Int {\n    if (jump.distance < 0) {\n        throw Error(\"FOUL\", \"A frog does not jump backwards.\");\n    }\n    Int points = jump.distance + 2 * jump.height;\n    return if (jump.clean) points * 2 else points;\n}\n\n/// What a player did.\nexport class Card {\n    readonly player: String = \"\";\n    var points: Int = 0;\n\n    init(player: String) {\n        this.player = player;\n    }\n\n    /// Adds a jump, and gives its points.\n    fun add(jump: Jump): Int {\n        Int points = score(jump);\n        this.points += points;\n        return points;\n    }\n\n    /// The medal of these points, or null.\n    fun medal(): Medal? {\n        return if (this.points >= 300) Medal.Gold else if (this.points >= 200) Medal.Silver else if (this.points >= 100) Medal.Bronze else null;\n    }\n}\n\n/// The players, the best first.\nexport fun podium(cards: List<Card>): List<String> {\n    List<Card> ordered = cards[:];\n    ordered.sort(fun(a: Card, b: Card): Int => b.points - a.points);\n    return ordered.map(fun(card: Card): String => card.player);\n}"}/>
+        <File name="csharp/Program.cs" text={"using Scoring;\n\nusing var kim = new Card(\"Kim\");\nusing var lou = new Card(\"Lou\");\nConsole.WriteLine(\$\"{kim.Add(new Jump(120, 30, Clean: true))} points for {kim.Player} {kim.Medal()}\");\nlou.Add(new Jump(80, 5, Clean: false));\nConsole.WriteLine(\$\"the best first: {string.Join(\", \", ScoringLibrary.Podium([lou, kim]))}\");\ntry\n{\n    lou.Add(new Jump(-5, 0, Clean: false));\n}\ncatch (ScoringException foul)\n{\n    Console.WriteLine(\$\"{foul.Code}: {foul.Message}\");\n}"}/>
+        <Code text={"$ frog build --lib --for csharp scoring.flet\n$ dotnet run --project csharp\n360 points for Kim Gold\nthe best first: Kim, Lou\nFOUL: A frog does not jump backwards."}/>
+        <p>
+            <code>csharp/Contest.csproj</code> is an ordinary project, with one line for the library:
+        </p>
+        <Code text={"<ProjectReference Include=\"../build/csharp/Scoring/Scoring.csproj\" />"}/>
+        <p>
+            Give your program a folder of its own, as here: C# takes every <code>.cs</code> file under a project, and would
+            take those of the library too. <code>dotnet pack</code> makes a NuGet package of the library.
+        </p>
+        <ul>
+            <li>Names become those of C#: <code>maxHeight</code> is <code>MaxHeight</code>. The functions are in a class that ends with <code>Library</code>, here <code>ScoringLibrary</code>.</li>
+            <li>An <code>Int</code> is a <code>long</code>, a list a <code>List</code>, a map a <code>Dictionary</code>, and <code>T?</code> stays <code>T?</code>. A record is a record. They are copied.</li>
+            <li>A class is an <code>IDisposable</code> object, and both sides see the same one. <code>using</code> lets it go at the end of the block.</li>
+            <li>An error is a <code>ScoringException</code>, whose <code>Code</code> is yours.</li>
+            <li>Any thread may call. The library does one thing at a time, and a second thread waits.</li>
+        </ul>
+        <p>
+            The library is native: it runs on the system that built it. Its project asks for .NET 10, and no special setting.
+        </p>
+        <p>
+            Read next: <Xref page="ffi/foreign-files">Files in other languages</Xref>,
+            or <Xref page="notes/json">JSON</Xref>, to keep the two programs apart and let them exchange texts.
+        </p>
     </Page>;
 }

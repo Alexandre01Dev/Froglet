@@ -3,5 +3,5 @@ error FLET1216: Argument for parameter 'b' expects 'Int', but received 'String'.
   |
 4 | print(add(1, "two"));
   |              ^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1216 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

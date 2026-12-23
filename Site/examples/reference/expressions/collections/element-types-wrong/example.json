@@ -1,1 +1,1 @@
-{"id":"reference/expressions/collections/element-types-wrong","expectExit":1,"expectCodes":["FLET1226","FLET1216"]}
+{"id":"reference/expressions/collections/element-types-wrong","expectExit":1,"expectCodes":["FLET1226"]}

@@ -1,0 +1,4 @@
+project pond {
+    include std
+    on-open "rm -rf nest"
+}

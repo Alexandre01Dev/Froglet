@@ -1,0 +1,65 @@
+// What hands a shader to the graphics card. The same file serves every shader without a picture.
+include std.webgl;
+include std.webgl.names as GL;
+import graphic.shader.{Attribute, Program, Target, Texture, Uniform, UniformWriter};
+
+/// The numbers of a shader, laid out as the card wants them.
+export class Numbers extends UniformWriter {
+    var floats: Float32Array;
+
+    init(program: Program) {
+        super();
+        this.floats = Float32Array(program.size / 4);
+        for (each in program.uniforms) {
+            if (each.name == "dewModel" || each.name == "dewCamera") {
+                for (i in 0..4) { this.floats.set(each.place / 4 + i * 5, 1.0); }
+            }
+        }
+    }
+
+    override fun float(place: Int, value: Float) { this.floats.set(place / 4, value); }
+    override fun texture(index: Int, value: Texture?) { }
+}
+
+/// Compiles the two stages and joins them.
+export fun load(gl: WebGL2RenderingContext, program: Program) {
+    const made = gl.createProgram();
+    gl.attachShader(made, stage(gl, GL.VERTEX_SHADER, program.vertex(Target.Web)));
+    gl.attachShader(made, stage(gl, GL.FRAGMENT_SHADER, program.pixel(Target.Web)));
+    gl.linkProgram(made);
+    gl.useProgram(made);
+    gl.uniformBlockBinding(made, gl.getUniformBlockIndex(made, program.block), 0);
+}
+
+fun stage(gl: WebGL2RenderingContext, kind: Int, text: String): WebGLShader {
+    const made = gl.createShader(kind) ?? panic("The card has no shader left.");
+    gl.shaderSource(made, text);
+    gl.compileShader(made);
+    if (gl.getShaderParameter(made, GL.COMPILE_STATUS) != true) {
+        panic("The card refuses this shader: ${gl.getShaderInfoLog(made)}");
+    }
+    return made;
+}
+
+/// Four corners that cover the canvas. For each: its position (x, y, z), then its uv.
+export fun corners(gl: WebGL2RenderingContext, program: Program) {
+    const points = [
+        -1.0, 1.0, 0.0, 0.0, 0.0,
+        1.0, 1.0, 0.0, 1.0, 0.0,
+        -1.0, -1.0, 0.0, 0.0, 1.0,
+        1.0, -1.0, 0.0, 1.0, 1.0,
+    ];
+    gl.bindBuffer(GL.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(GL.ARRAY_BUFFER, Float32Array(points), GL.STATIC_DRAW);
+    for (each in program.attributes) {
+        const start = if (each.name == "dewVertexUv") 12 else 0;
+        gl.enableVertexAttribArray(each.location);
+        gl.vertexAttribPointer(each.location, each.numbers, GL.FLOAT, false, 20, start);
+    }
+}
+
+/// Room on the card for the numbers of the shader.
+export fun place(gl: WebGL2RenderingContext, program: Program) {
+    gl.bindBufferBase(GL.UNIFORM_BUFFER, 0, gl.createBuffer());
+    gl.bufferData(GL.UNIFORM_BUFFER, program.blockSize, GL.DYNAMIC_DRAW);
+}

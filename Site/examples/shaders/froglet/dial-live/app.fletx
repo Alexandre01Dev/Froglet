@@ -1,0 +1,19 @@
+include std.dom;
+import graphic.shader.{Color};
+import main.{draw};
+import water.{Water};
+
+const water = Water(time: 0.0);
+
+fun evening() { water.ink = Color(1.0, 0.6, 0.3); }
+
+export fun App(): Node {
+    return <div>
+        {draw(water, fun(seconds: Float) { water.time = seconds; })}
+        <p style="display:flex;gap:8px;margin:12px 0">
+            <button onClick={fun() { water.rings += 2.0; }}>More rings</button>
+            <button onClick={fun() { water.rings -= 2.0; }}>Fewer rings</button>
+            <button onClick={evening}>Evening</button>
+        </p>
+    </div>;
+}

@@ -3,5 +3,6 @@ error FLET1268: Postfix '?' requires an enclosing function with an explicit Resu
   |
 4 |     return parse(text)?
   |                       ^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

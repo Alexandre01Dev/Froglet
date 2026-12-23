@@ -1,0 +1,101 @@
+// from: 1a8dc0cd
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["workbench/index"]}>
+        <p>
+            Quelques lignes dans <code>project.pad</code> changent la façon dont un projet écrit Froglet : l’orthographe d’un mot,
+            le module qui répond à un nom, les mots interdits. Le programme ci-dessous est écrit avec des mots français :
+        </p>
+        <Example id="workbench/modular/french"/>
+        <p>
+            Chaque ligne de <code>rename</code> donne une nouvelle orthographe à un mot de Froglet. L’ancienne marche toujours :
+            glissez un <code>else</code> parmi les <code>sinon</code>, et le programme tourne. Les textes entre guillemets, les
+            commentaires et les noms après un point ne sont pas touchés. Seuls les mots du langage peuvent être
+            renommés. <code>afficher = print</code> est refusé (<Diag code="FLET1763"/>), parce que <code>print</code> est une
+            fonction. Pour cela, écrivez une fonction <code>afficher</code>.
+        </p>
+
+        <h2>Mettre un autre module à la place</h2>
+        <p>
+            Un programme qui demande l’heure est difficile à tester : la réponse change.
+            Ici, <code>main.flet</code> importe <code>clock</code>, et c’est <code>testclock</code> que le projet lui donne :
+        </p>
+        <Example id="workbench/modular/clock"/>
+        <p>
+            Effacez la ligne <code>replace</code> et le programme affiche 86400, l’heure de la vraie
+            horloge. <code>main.flet</code> est le même dans les deux cas.
+        </p>
+        <p>
+            Le remplaçant doit offrir les mêmes fonctions, avec les mêmes paramètres, jusqu’à leur nom et leur valeur par défaut,
+            et les mêmes résultats. Sinon le programme est refusé avec <Diag code="FLET1764"/>, qui nomme la fonction absente ou
+            différente.
+        </p>
+        <table>
+            <thead><tr><th>Où</th><th>Ce qu’on écrit</th></tr></thead>
+            <tbody>
+                <tr><td>dans tout le projet</td><td><code>{"replace { clock = testclock }"}</code> dans <code>project.pad</code></td></tr>
+                <tr><td>dans un fichier</td><td><code>use clock testclock</code> en haut</td></tr>
+                <tr><td>pour un seul nom</td><td><code>{"import clock.{now} from testclock;"}</code></td></tr>
+                <tr><td>dans un bloc</td><td><code>{"with clock(testclock) { … }"}</code></td></tr>
+            </tbody>
+        </table>
+        <p>Le dernier, tout seul :</p>
+        <Example id="workbench/modular/blocks"/>
+        <p>
+            Seuls les appels écrits <code>clock.now()</code> dans le bloc changent.
+        </p>
+
+        <h2>Interdire un mot</h2>
+        <p>
+            <code>disable</code>, en haut d’un fichier, y éteint un mot. Voici un fichier privé de <code>while</code> :
+        </p>
+        <Example id="workbench/modular/no-while"/>
+        <p>
+            Pour le réparer, écrivez la boucle autrement : <code>{"for (left in [3, 2, 1]) { print(left); }"}</code>. Ou bien
+            effacez la première ligne, si le mot ne vous gênait pas.
+        </p>
+        <ul>
+            <li><code>{"with disable(while) { … }"}</code> l’interdit dans un bloc.</li>
+            <li><code>syntax.deny = [while]</code> dans <code>project.pad</code> l’interdit dans tout le projet, quelle que soit
+                l’orthographe que <code>rename</code> lui a donnée. La suite est dans <Xref page="reference/library-syntax">les mots
+                d’une bibliothèque</Xref>.</li>
+            <li>Ce que le projet interdit, un fichier ne peut pas le permettre de nouveau. Il en va de même d’un fichier et de ses
+                blocs.</li>
+            <li>Seuls vos fichiers sont concernés. Les bibliothèques que vous utilisez peuvent écrire <code>while</code>.</li>
+        </ul>
+
+        <h2>Interdire la mémoire</h2>
+        <p>
+            Du code qui tourne pour chaque pixel, ou pour chaque échantillon de son, ne doit pas demander de mémoire.
+            Avec <code>profile = shader</code>, frog le vérifie :
+        </p>
+        <Example id="workbench/modular/light"/>
+        <p>
+            <code>brightness</code> est accepté. <code>label</code> fabrique une liste, et une liste prend de la mémoire. Rendez
+            un seul <code>Float</code>, ou mettez la fonction dans un autre projet.
+        </p>
+        <p>
+            Un <code>String</code> est refusé aussi. Une fonction qui finit par s’appeler elle-même également
+            (<Diag code="FLET1766"/>). Pour n’interdire que l’un des deux,
+            écrivez <code>syntax.deny = [allocation]</code> ou <code>syntax.deny = [recursion]</code>.
+        </p>
+        <p>
+            frog doit pouvoir suivre chaque appel. Il ne voit pas l’intérieur de <code>print</code>, ni celui des fonctions
+            de <Xref page="std/math">std.math</Xref> : il les refuse, avec les mots <code>cannot prove</code>. Le profil ne fait
+            que vérifier. Pour fabriquer du code de carte graphique, il y a les <Xref page="shaders/index">shaders</Xref>.
+        </p>
+
+        <h2>Une sorte de fichier à vous</h2>
+        <p>
+            <code>languages</code> donne une grammaire aux fichiers dont le nom finit d’une certaine façon :
+        </p>
+        <Code text={"project chest {\n    include std\n    languages { prizes = \"prizes.fgram\" }\n}"}/>
+        <p>
+            À gauche, la fin du nom, sans son point. À droite, un fichier du projet.
+            Alors <code>{"include \"chest.prizes\" as chest;"}</code> marche comme pour un fichier <code>.flet</code>.
+            Le <Xref page="workbench/tutorial">tutoriel</Xref> écrit une grammaire comme celle-là.
+        </p>
+    </Page>;
+}

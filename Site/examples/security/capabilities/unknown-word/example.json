@@ -1,0 +1,7 @@
+{
+    "id": "security/capabilities/unknown-word",
+    "expectCodes": [
+        "FLET4201"
+    ],
+    "expectExit": 1
+}

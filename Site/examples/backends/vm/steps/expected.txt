@@ -1,0 +1,4 @@
+LoadLocal    [5]
+LoadConstant [5, 3]
+Multiply     [15]
+Return       [15]

@@ -1,0 +1,7 @@
+{
+    "id": "security/supply-chain/leaves-its-folder",
+    "expectCodes": [
+        "FLET1738"
+    ],
+    "expectExit": 1
+}

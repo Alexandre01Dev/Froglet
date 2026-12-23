@@ -1,0 +1,17 @@
+include std.dom;
+import main.{draw};
+import sea.{Sea, wave};
+
+const sea = Sea(time: 0.0);
+const raft = document.createElement("div");
+raft.setAttribute("style",
+    "position:absolute;left:44%;width:12%;height:14px;background:#8a5a2b");
+
+fun move(seconds: Float) {
+    sea.time = seconds;
+    raft.style.setProperty("bottom", "${wave(0.5, seconds) * 100.0}%");
+}
+
+export fun App(): Node {
+    return <div style="position:relative">{draw(sea, move)}{raft}</div>;
+}

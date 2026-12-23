@@ -1,8 +1,5 @@
-fun shade(level: UInt8): UInt8 {
-    return level
-}
-
 Int light = 200
-print(shade(light))
+UInt8 level = light
+print(level)
 light = light + 100
-print(shade(light))
+level = light

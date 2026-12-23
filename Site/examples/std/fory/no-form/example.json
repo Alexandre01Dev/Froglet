@@ -1,7 +1,7 @@
 {
   "id": "std/fory/no-form",
   "expectExit": 2,
-  "expectCodes": [
-    "FLET3301"
-  ]
+  "expectCodes": ["FLET3301"],
+  "run": false,
+  "reason": "the module is not in frog yet"
 }

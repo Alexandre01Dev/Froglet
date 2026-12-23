@@ -27,31 +27,19 @@ export fun App(): Node {
         <h2>@allow</h2>
         <Code text={"allowAnnotation = \"@\" 'allow' \"(\" CODE \",\" 'reason' \":\" STRING \")\" ;"}/>
         <ul>
-            <li><code>@allow(CODE, reason: "…")</code> suppresses the diagnostics with that exact code that a host
-                analyzer reports inside the declaration that follows.</li>
+            <li><code>@allow(CODE, reason: "…")</code> writes down, beside a declaration, that it breaks a rule on
+                purpose, and why. <Xref page="tools/frog/audit">frog audit</Xref> lists every one.</li>
             <li>The reason is a non-empty string literal (<Diag code="FLET2721"/> without one).</li>
             <li>It goes directly before a class, a function or a variable declaration (<Diag code="FLET2722"/> anywhere
                 else, a statement or the end of a file among them).</li>
-            <li>It suppresses analyzer diagnostics only. The parser, the project, the linker and the compiler still
-                report their own, even when an allow names their code.</li>
-            <li>An allow that suppresses nothing is the warning <Diag code="FLET2720"/>; the program still runs. Every
-                suppression that applied is listed in the compilation's result for tools to show.</li>
+            <li>It silences nothing: the compiler still reports its errors and its warnings, even when an allow names
+                their code.</li>
         </ul>
-        <Example id="reference/items/attributes/allow-unused"/>
+        <Example id="reference/items/attributes/allow"/>
         <Example id="reference/items/attributes/allow-reason"/>
         <Example id="reference/items/attributes/allow-target"/>
         <Example id="reference/items/attributes/no-target"/>
         <Example id="reference/items/attributes/allow-compiler"/>
-
-        <h3>Host analyzers</h3>
-        <p>
-            A host registers analyzers with <code>FletHostBuilder.AddAnalyzer</code>. They run in registration order,
-            module by module in the order of the module graph, during compilation and in the editor's analysis. Each
-            receives a detached copy of the syntax and the declarations' types, and returns diagnostics with a
-            code, a message, a severity, help, notes and fixes made of text edits; it cannot change what the compiler
-            or another analyzer sees. An analyzer that throws is <Diag code="FLET2700"/>. Codes <code>FLET27xx</code> and
-            above are left to analyzers. <code>frog</code> on its own registers none. See <Xref page="ffi/dotnet">Froglet and .NET</Xref>.
-        </p>
 
         <h2>@platform</h2>
         <p>
@@ -69,7 +57,7 @@ export fun App(): Node {
         <h2>@symbol</h2>
         <p>
             <code>@symbol("name")</code> before an exported function, constructor or method gives it that C symbol
-            in a library built by <code>frog build --lib</code>. The VM and IL ignore it. A name that is not a C
+            in a library built by <code>frog build --lib</code>. It changes nothing in a program. A name that is not a C
             identifier, a target that is not exported, two on one declaration or a collision
             are <Diag code="FLETC1516"/> (<Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>).
         </p>

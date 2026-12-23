@@ -1,0 +1,36 @@
+#version 300 es
+// Drops, pixel stage. Written by DEW: change the .dew file, not this text.
+precision highp float;
+precision highp int;
+
+struct DewSurface {
+    vec4 color;
+    vec2 uv;
+};
+
+layout(std140) uniform Dew {
+    mat4 dewModel;
+    mat4 dewCamera;
+};
+
+in vec2 dewUv;
+layout(location = 0) out vec4 dewColor;
+
+// Drop, drops.dew:5
+void Drop_pixel(inout DewSurface surface, vec2 place) {
+    float far = distance(surface.uv, place);
+    surface.color = mix(vec4(1.0), surface.color, smoothstep(0.02, 0.03, far));
+}
+
+void main() {
+    DewSurface surface = DewSurface(vec4(1.0), dewUv);
+    // Drops, drops.dew:12
+    // Water, drops.dew:13
+    // Water, drops.dew:1
+    surface.color = mix(vec4(0.043137, 0.235294, 0.286275, 1.0), vec4(0.247059, 0.654902, 0.588235, 1.0), surface.uv.y);
+    // Drop, drops.dew:14
+    Drop_pixel(surface, vec2(0.3, 0.4));
+    // Drop, drops.dew:15
+    Drop_pixel(surface, vec2(0.7, 0.6));
+    dewColor = vec4(surface.color.rgb * surface.color.a, surface.color.a);
+}

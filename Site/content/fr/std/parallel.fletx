@@ -1,0 +1,133 @@
+// from: 09a11d8f
+// covers: std.parallel std.parallel.pools
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/concurrency/pools"]}>
+        <p>
+            Vous avez un long calcul à faire sur chaque valeur d’une liste. <code>std.parallel</code> partage les
+            valeurs entre les cœurs de l’ordinateur, et vous rend les résultats dans l’ordre de la liste.
+        </p>
+        <Example id="std/parallel/first"/>
+        <p>
+            Pour une boucle, le mot <Xref page="reference/concurrency/pools">pool</Xref> dit la même chose en moins de
+            mots. Les fonctions de cette page savent aussi additionner, continuer après un échec et s’arrêter plus
+            tôt.
+        </p>
+        <p>
+            En dessous de 256 valeurs, tout se fait l’un après l’autre, parce qu’un travail court va plus vite sur un
+            seul cœur. Cette liste en a trois, et l’exemple demande donc les cœurs
+            avec <code>sequential: false</code>.
+        </p>
+        <Note>
+            Une page ne peut pas utiliser plusieurs cœurs. Les programmes qui le font sont montrés ici avec ce
+            que <code>frog run</code> a affiché.
+        </Note>
+
+        <h2>Attendre, ou non</h2>
+        <p>
+            Chaque fonction existe en deux formes. <code>mapBlocking</code> retient votre programme jusqu’à la
+            fin. <code>map</code> donne un <Xref page="reference/concurrency/async">future</Xref>, et votre programme
+            continue jusqu’à ce que vous écriviez <code>await</code>.
+        </p>
+        <Example id="std/parallel/await"/>
+        <p>
+            <code>await</code> a besoin d’une fonction autour de lui, et <code>.detach()</code> lance cette fonction.
+            En haut d’un fichier, prenez la forme <code>Blocking</code>.
+        </p>
+        <Example id="std/parallel/top-await"/>
+
+        <h2>Les fonctions</h2>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>map(xs, f)</code></td><td>la liste de ce que <code>f</code> donne pour chaque valeur</td></tr>
+                <tr><td><code>forEach(xs, f)</code></td><td>rien : elle ne fait qu’appeler <code>f</code></td></tr>
+                <tr><td><code>range(n, f, from: 0)</code></td><td>la liste de ce que <code>f</code> donne pour chaque nombre, sans <code>n</code></td></tr>
+                <tr><td><code>sum(n, f, from: 0)</code></td><td>le total de ce que <code>f</code> donne pour les mêmes nombres, un Int</td></tr>
+                <tr><td><code>all(tasks)</code></td><td>la liste de ce que donne chaque fonction de la liste</td></tr>
+                <tr><td><code>mapResults(xs, f)</code>, <code>allResults(tasks)</code></td><td>comme <code>map</code> et <code>all</code>, avec un <code>Result</code> pour chacun</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Ajoutez <code>Blocking</code> à l’un de ces noms pour attendre sur place. Voici la somme des carrés de 1 à
+            1 000 :
+        </p>
+        <Example id="std/parallel/sum"/>
+        <p>
+            Et deux calculs en même temps, quelle que soit leur taille :
+        </p>
+        <Example id="std/parallel/all"/>
+
+        <h2>La fonction que vous donnez</h2>
+        <p>
+            Elle suit les règles d’un <Xref page="reference/concurrency/pools">pool</Xref>. Donnez une fonction du
+            fichier, ou une lambda écrite dans l’appel. Elle peut lire sa valeur et les <code>const</code> du haut du
+            fichier, et ce qu’elle rend ne peut pas être une liste qui change (<Diag code="FLET2040"/>).
+        </p>
+        <p>
+            Quand les valeurs sont des records, écrivez le type du paramètre de la lambda. Sans lui, frog ne connaît
+            pas les champs :
+        </p>
+        <Example id="std/parallel/untyped"/>
+        <p>
+            Écrivez <code>(j: Jump) -&gt; j.cm * 10</code>.
+        </p>
+
+        <h2>Quand l’une échoue</h2>
+        <p>
+            <code>map</code> s’arrête quand une valeur échoue, et vous donne son erreur. <code>mapResults</code> les
+            fait toutes, et vous dit ce que chacune est devenue.
+        </p>
+        <Example id="std/parallel/results"/>
+
+        <h2>Les options</h2>
+        <p>
+            Toutes les fonctions les prennent, par leur nom, sauf quand le tableau dit le contraire.
+        </p>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>sequential: false</code></td><td>prend les cœurs même pour une liste courte. Avec <code>true</code>, tout se fait l’un après l’autre. Pas pour <code>all</code>, qui prend toujours les cœurs.</td></tr>
+                <tr><td><code>limit: 2</code></td><td>prend deux cœurs au plus</td></tr>
+                <tr><td><code>chunk: 16</code></td><td>distribue les valeurs seize par seize. Sans elle, chaque cœur en reçoit environ quatre portions. Pas pour <code>all</code>.</td></tr>
+                <tr><td><code>order: parallel.Order.Completion</code></td><td>met en premier les résultats prêts en premier. Pas pour <code>forEach</code> ni <code>sum</code>.</td></tr>
+                <tr><td><code>timeout: 10ms</code></td><td>abandonne passé ce temps, avec une erreur dont le code est <code>Timeout</code></td></tr>
+                <tr><td><code>cancel: token</code></td><td>vous permet de l’arrêter, comme ci-dessous. Le code de l’erreur est <code>Cancelled</code>.</td></tr>
+                <tr><td><code>on: files</code></td><td>prend un groupe à vous</td></tr>
+            </tbody>
+        </table>
+        <Example id="std/parallel/cancel"/>
+        <p>
+            Une valeur commencée est toujours finie. Quand toutes ont
+            commencé, <code>timeout</code> et <code>cancel</code> arrivent trop tard, et vous recevez les résultats.
+        </p>
+
+        <h2>Un groupe à vous</h2>
+        <p>
+            Tous les appels partagent un même groupe de workers, autant que l’ordinateur a de cœurs. Si votre
+            programme attend aussi des fichiers lents, gardez pour eux un second groupe.
+        </p>
+        <Code text={"const files = parallel.pool(2);\nconst sizes = parallel.mapBlocking(names, sizeOf, on: files);\nparallel.shutdown(files);"}/>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>pool(n)</code></td><td>un nouveau groupe de <code>n</code> workers, au moins un</td></tr>
+                <tr><td><code>poolOf(n)</code></td><td>le groupe de <code>n</code> workers, toujours le même pour le même <code>n</code></td></tr>
+                <tr><td><code>shutdown(pool)</code></td><td>arrête ses workers. Vous pouvez les laisser : ils finissent avec le programme.</td></tr>
+                <tr><td><code>threads(n)</code></td><td>la taille du groupe partagé. 0 veut dire autant que de cœurs.</td></tr>
+                <tr><td><code>cancelToken()</code>, <code>cancel(token)</code>, <code>isCancelled(token)</code></td><td>fait de quoi arrêter un appel, l’arrête, demande s’il a été arrêté</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un groupe fait un appel à la fois. Un appel fait à l’intérieur d’un autre, ou pendant que le groupe est
+            occupé, s’exécute sur place, une valeur après l’autre. Avec <code>FROGLET_THREADS=1</code> devant la
+            commande, tout se fait ainsi, et les résultats sont les mêmes.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="std/workers">std.workers</Xref>, quand le travail n’est pas une liste de
+            valeurs, mais quelque chose qui continue à côté de votre programme.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,4 @@
+include std.fs as fs;
+
+const best = fs.readText("best.txt");
+print("Best jump: ${best} cm");

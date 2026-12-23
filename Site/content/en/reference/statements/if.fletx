@@ -9,11 +9,13 @@ export fun App(): Node {
             conditional value is the <code>if</code> expression. A tour is
             in <Xref page="notes/flow">Flow of control</Xref>.
         </p>
-        <Code text={"ifStatement  = \"if\" \"(\" expression \")\" block [ \"else\" ( ifStatement | block ) ] ;\nifExpression = \"if\" { NL } \"(\" { NL } expression { NL } \")\" { NL } expression\n               { NL } \"else\" { NL } expression ;"}/>
+        <Code text={"ifStatement  = \"if\" condition block [ \"else\" ( ifStatement | block ) ] ;\ncondition    = \"(\" expression \")\" | expression ;\nifExpression = \"if\" { NL } \"(\" { NL } expression { NL } \")\" { NL } expression\n               { NL } \"else\" { NL } expression ;"}/>
 
         <h2>The if statement</h2>
         <ul>
-            <li>The parentheses around the condition are required, and each body is a block in braces.</li>
+            <li>Each body is a block in braces. The parentheses around the condition may be left
+                out: <code>if ready {"{ … }"}</code>. The first <code>{"{"}</code> then opens the block, so a condition that
+                holds a Map literal or a <code>with</code> keeps its parentheses.</li>
             <li><code>else</code> is optional. <code>else if</code> chains another <code>if</code> statement;
                 the <code>else</code> may stand on the line after the closing brace.</li>
             <li>The condition is evaluated once, then one body runs, or none.</li>
@@ -25,7 +27,7 @@ export fun App(): Node {
 
         <h2>Conditions</h2>
         <ul>
-            <li>A condition is tested for truth: <code>false</code>, <code>null</code>, <code>0</code>, <code>0.0</code>, <code>""</code>, an empty List and an empty Map are false; every other value is true. The
+            <li>A condition is tested for truth: <code>false</code>, <code>null</code>, <code>0</code>, <code>0.0</code>, <code>""</code> and an empty collection are false; every other value is true. The
                 same test applies to <code>while</code>, <code>!</code>, <code>&amp;&amp;</code> and <code>||</code> (<Xref page="reference/expressions/operators">Operators</Xref>).</li>
             <li>In strict code (<Xref page="reference/lexical/source-files">Source files</Xref>), the condition of
                 an <code>if</code> expression must be a <code>Bool</code> (<Diag code="FLET1801"/>). The condition
@@ -79,15 +81,10 @@ export fun App(): Node {
             and <code>x is T</code> makes it a <code>T</code>; <code>x == null</code> and <code>!(x is T)</code> do the
             same in the <code>else</code> branch. When a branch of an <code>if</code> statement always leaves
             (<code>return</code>, <code>throw</code>, <code>break</code>, <code>continue</code>), the rest of the block
-            has the other branch's narrowing. There is no narrowing after an <code>if</code> statement otherwise. The full
-            rules are in <Xref page="reference/expressions/casts">Casts and is</Xref>.
+            has the other branch's narrowing. There is no narrowing after an <code>if</code> statement otherwise. A
+            top-level variable follows only the first of these rules. The full rules are
+            in <Xref page="reference/expressions/casts">Casts and is</Xref>.
         </p>
         <Example id="reference/statements/if/narrowing"/>
-
-        <h2>Tiers</h2>
-        <p>
-            Every tier compiles <code>if</code> statements and expressions; the web build applies the VM's truth test. Only the
-            branch taken is evaluated on every tier.
-        </p>
     </Page>;
 }

@@ -3,5 +3,6 @@ error FLET1712: Annotation '@inline' is not declared by any active feature manif
   |
 1 | @inline
   | ^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

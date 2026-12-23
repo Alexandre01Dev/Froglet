@@ -1,0 +1,4 @@
+project songbook {
+    include std
+    dependencies { moss.rhythm { path = "rhythm" } }
+}
