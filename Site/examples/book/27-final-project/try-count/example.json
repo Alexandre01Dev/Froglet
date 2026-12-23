@@ -1,0 +1,7 @@
+{
+    "id": "book/27-final-project/try-count",
+    "exercise": {
+        "add": "print(report([\"A frog sang.\", \"Frogs everywhere!\"], true).join(\" / \"));",
+        "prints": "2"
+    }
+}

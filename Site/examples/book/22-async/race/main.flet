@@ -1,0 +1,14 @@
+fun swim(frog: String, time: Duration): String {
+    print(frog, "jumps in");
+    await sleep(time);
+    print(frog, "is there");
+    return frog;
+}
+
+fun race() {
+    const swims = [swim("Moss", 2s), swim("Kero", 1s), swim("Lily", 1500ms)];
+    const frogs = await Future.all(swims);
+    print("all there:", frogs);
+}
+
+race().detach();

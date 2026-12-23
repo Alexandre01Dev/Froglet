@@ -1,0 +1,8 @@
+error FLET1253: Contextual enum member '.map' requires a known expected enum type.
+  --> main.flet:4:5
+  |
+4 |     .map(jump -> jump * 10);
+  |     ^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

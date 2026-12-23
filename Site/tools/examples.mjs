@@ -16,8 +16,10 @@ export function readExample(site, id) {
     // Files of subfolders too (nested modules), named by their path from the example's folder.
     const walk = (dir, prefix) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory()
         ? walk(path.join(dir, entry.name), prefix + entry.name + "/") : [prefix + entry.name]));
+    // The page of an example of a screen first, then its program, then the rest.
+    const first = (name) => (name === "main.fletx" ? 0 : name === "main.flet" ? 1 : 2);
     const names = walk(folder, "").filter((name) => name !== "example.json" && name !== "expected.txt" && !name.endsWith(".DS_Store"))
-        .sort((a, b) => (a === "main.flet" ? -1 : b === "main.flet" ? 1 : a.localeCompare(b)));
+        .sort((a, b) => first(a) - first(b) || a.localeCompare(b));
     if (!names.includes("main.flet")) problems.push(`examples/${id}: no main.flet`);
     const printed = path.join(folder, "expected.txt");
     const lines = (text) => text.replace(/\r\n?/g, "\n");

@@ -1,0 +1,7 @@
+{
+    "id": "book/17-errors/try-splash",
+    "exercise": {
+        "add": "print(jump(81), jump(80));",
+        "prints": "Err(splash) Ok(landed)"
+    }
+}

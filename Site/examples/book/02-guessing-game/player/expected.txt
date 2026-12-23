@@ -1,0 +1,4 @@
+Lily says 50.
+Lily says 25.
+Lily says 42.
+Found in 3 tries!

@@ -1,0 +1,4 @@
+Lily: 2 m
+Kero: 5 m
+Moss: 6 m
+Kero: 8 m

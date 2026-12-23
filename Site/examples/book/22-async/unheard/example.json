@@ -1,0 +1,7 @@
+{
+    "id": "book/22-async/unheard",
+    "expectCodes": [
+        "FLET2032"
+    ],
+    "expectExit": 2
+}

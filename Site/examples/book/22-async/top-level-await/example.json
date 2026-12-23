@@ -1,1 +1,7 @@
-{ "id": "book/22-async/top-level-await", "expectCodes": ["FLET1962"], "expectExit": 1 }
+{
+    "id": "book/22-async/top-level-await",
+    "expectCodes": [
+        "FLET1962"
+    ],
+    "expectExit": 1
+}

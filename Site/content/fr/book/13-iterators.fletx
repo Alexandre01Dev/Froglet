@@ -1,0 +1,152 @@
+// from: 4ecec93a
+include std.dom;
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/12-lambdas"]}>
+        <Lead>
+            « Prends les sauts de Kero, garde les longs, compte dix points par centimètre, additionne le tout. » C’est ce que
+            vous diriez à un ami. Avec une boucle, il faut dire en plus comment parcourir la liste et où garder le total. En
+            Froglet, on peut l’écrire presque comme on le dit.
+        </Lead>
+
+        <h2>Garder, transformer, additionner</h2>
+        <p>
+            Ce programme compte les points deux fois : d’abord avec la boucle que vous connaissez, puis en une ligne. Lisez la
+            dernière ligne de gauche à droite.
+        </p>
+        <Example id="book/13-iterators/same-loop"/>
+        <p>
+            <code>filter</code> garde les sauts pour lesquels sa <Xref page="book/12-lambdas">lambda</Xref> répond
+            vrai, <code>map</code> transforme chacun en autre chose, <code>sum</code> les additionne. Une ligne pareille
+            s’appelle un enchaînement. La liste sait ce qu’elle contient, donc <code>jump</code> n’a pas besoin de type.
+            Enlevez <code>filter(…)</code>, et tous les sauts comptent.
+        </p>
+
+        <h2>Couper une longue ligne</h2>
+        <p>
+            Un enchaînement s’allonge vite, et on a envie de passer à la ligne avant un point. frog refuse.
+        </p>
+        <Example id="book/13-iterators/next-line"/>
+        <p>
+            Pour frog, l’enchaînement finit avec la ligne, et le point qui commence la suivante annonce un cas d’enum. Gardez
+            la première moitié sous un nom, avec <code>{"const long = jumps.filter(jump -> jump > 30);"}</code>, puis
+            écrivez <code>{"const points = long.map(jump -> jump * 10);"}</code>.
+        </p>
+
+        <h2>Finir par une question</h2>
+        <p>
+            Le dernier mot dit ce que vous voulez savoir : combien de sauts conviennent, s’il y en a un, s’ils conviennent
+            tous, quel est le premier, quel est le plus long.
+        </p>
+        <Example id="book/13-iterators/answers"/>
+        <p>
+            <code>find</code> peut ne rien trouver, et une liste vide n’a pas de plus long saut. Tous deux donnent
+            alors <Xref page="book/10-null-and-optional">null</Xref>, et frog vous demande d’y penser : <code>?? 0</code> est la
+            réponse pour ce cas-là. Demandez à <code>find</code> un saut de plus de 100, et vous obtenez ce 0.
+        </p>
+        <p>
+            Sans un tel mot à la fin, un enchaînement donne une liste. <code>{"jumps.map(jump -> jump * 10)"}</code> est une
+            nouvelle liste, et <code>jumps</code> reste comme elle était.
+        </p>
+        <Margin kind="rust">
+            Pas de <code>.iter()</code> pour commencer, et le <code>.collect()</code> de la fin est facultatif.
+        </Margin>
+
+        <h2>Un saut à la fois</h2>
+        <p>
+            Est-ce que <code>map</code> parcourt toute la liste avant que <code>find</code> commence ? Faisons-lui dire ce
+            qu’il mesure.
+        </p>
+        <Example id="book/13-iterators/stops-early"/>
+        <p>
+            Chaque saut passe par tout l’enchaînement avant que le suivant commence, et <code>find</code> s’arrête au
+            premier qui convient. Les deux autres ne sont jamais mesurés. frog fait de l’enchaînement une seule boucle,
+            et ne construit aucune liste entre deux mots. Mettez <code>max()</code> à la place de <code>find(…)</code> :
+            pour connaître le plus long, il faut mesurer les quatre.
+        </p>
+
+        <h2>Deux valeurs à chaque pas</h2>
+        <p>
+            <code>enumerate</code> ajoute la place de chaque élément, comptée à partir de 0. Un dictionnaire donne sa clé et sa
+            valeur. La lambda qui suit a alors deux paramètres.
+        </p>
+        <Example id="book/13-iterators/two-values"/>
+        <p>
+            Moss n’a rien attrapé : il n’est pas dans la deuxième ligne. Affichez le nombre de mouches à côté de chaque nom,
+            avec <code>{"\"\${name} \${caught}\""}</code>.
+        </p>
+
+        <h2>Emporter quelque chose en chemin</h2>
+        <p>
+            Parfois, aucun mot ne répond à votre question. <code>fold</code> prend une valeur de départ, et la passe d’un
+            élément au suivant. La lambda reçoit ce qu’on a jusqu’ici et l’élément, et rend ce qui part vers le suivant.
+        </p>
+        <Example id="book/13-iterators/fold"/>
+        <p>
+            La première ligne part de <code>"pond"</code> et s’allonge à chaque grenouille. La deuxième part de 0 et compte les
+            lettres. Faites-la partir de 100, et la réponse est 112.
+        </p>
+
+        <h2>Changer la liste elle-même</h2>
+        <p>
+            Un enchaînement ne touche pas à sa liste. Deux mots la changent exprès : <code>retain</code> ne garde que les
+            éléments qui conviennent et jette les autres, <code>replaceAll</code> met une nouvelle valeur à la place de chacun.
+        </p>
+        <Example id="book/13-iterators/in-place"/>
+        <p>
+            Ils s’emploient sur une liste, juste après son nom. Après <code>filter</code> ou un autre mot d’un
+            enchaînement, ils sont refusés (<Diag code="FLET1352"/>). Et comme dans un <code>for</code>, une lambda ne
+            peut rien ajouter à la liste qu’on est en train de parcourir (<Diag code="FLET2504"/>).
+        </p>
+
+        <h2>Tous les mots</h2>
+        <p>Ceux-ci se mettent au milieu d’un enchaînement. Chacun passe quelque chose au mot suivant.</p>
+        <table>
+            <thead><tr><th>Mot</th><th>Ce qui continue</th></tr></thead>
+            <tbody>
+                <tr><td><code>map(f)</code></td><td>ce que <code>f</code> donne pour chaque élément</td></tr>
+                <tr><td><code>filter(f)</code></td><td>les éléments pour lesquels <code>f</code> est vrai</td></tr>
+                <tr><td><code>take(n)</code>, <code>skip(n)</code></td><td>les <code>n</code> premiers éléments ; tous sauf eux</td></tr>
+                <tr><td><code>takeWhile(f)</code>, <code>skipWhile(f)</code></td><td>les éléments avant le premier pour lequel <code>f</code> est faux ; celui-là et tous les suivants</td></tr>
+                <tr><td><code>enumerate()</code></td><td>deux valeurs : la place et l’élément</td></tr>
+                <tr><td><code>zip(other)</code></td><td>deux valeurs, une de chaque liste, jusqu’à la fin de la plus courte</td></tr>
+                <tr><td><code>flatMap(f)</code></td><td><code>f</code> donne une liste pour chaque élément ; tous leurs éléments, à la suite</td></tr>
+            </tbody>
+        </table>
+        <p>Ceux-là le terminent.</p>
+        <table>
+            <thead><tr><th>Mot</th><th>Réponse</th></tr></thead>
+            <tbody>
+                <tr><td><code>sum()</code>, <code>count()</code></td><td>un nombre, 0 quand il n’y a rien</td></tr>
+                <tr><td><code>min()</code>, <code>max()</code>, <code>find(f)</code></td><td>un élément, ou null</td></tr>
+                <tr><td><code>any(f)</code>, <code>all(f)</code></td><td>vrai ou faux</td></tr>
+                <tr><td><code>fold(start, f)</code></td><td>la valeur emportée en chemin</td></tr>
+                <tr><td><code>reduce(f)</code></td><td>pareil, en partant du premier élément ; null quand il n’y en a pas</td></tr>
+                <tr><td><code>collect()</code>, <code>toList()</code>, <code>toSet()</code></td><td>une liste (un dictionnaire s’il y a deux valeurs à chaque pas), une liste, un ensemble</td></tr>
+                <tr><td><code>forEach(f)</code></td><td>rien ; <code>f</code> s’exécute pour chaque élément</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un enchaînement part d’une liste, d’un dictionnaire, d’un ensemble ou d’un <code>range(1, 5)</code>, qui compte de 1
+            à 4. Avec des <code>Float</code>, <code>sum</code> additionne dans un ordre à lui, le même partout : ses derniers
+            chiffres peuvent donc différer de ceux d’une boucle que vous écrivez. La page sur
+            les <Xref page="reference/expressions/iterators">itérateurs</Xref> donne les détails.
+        </p>
+
+        <Recap>
+            <ul>
+                <li>Un enchaînement dit quoi garder, quoi en faire et ce que vous voulez savoir.</li>
+                <li>Chaque élément passe par tout l’enchaînement avant que le suivant commence.</li>
+                <li><code>find</code>, <code>min</code> et <code>max</code> peuvent répondre null.</li>
+                <li>Pour changer la liste elle-même : <code>retain</code> et <code>replaceAll</code>.</li>
+                <li>Pour couper un long enchaînement, gardez sa première moitié dans un <code>const</code>.</li>
+            </ul>
+        </Recap>
+        <Exercise id="book/13-iterators/try-points">
+            Le juge ne donne de points qu’aux sauts de plus de 30, un par centimètre au-dessus. Un saut de 35 en reçoit 5, un
+            saut de 8 n’en reçoit aucun. <code>points</code> additionne tous les centimètres : mettez les bons mots
+            avant <code>sum</code>.
+        </Exercise>
+    </Page>;
+}

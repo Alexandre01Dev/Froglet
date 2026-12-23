@@ -1,0 +1,14 @@
+const secret = 42;
+
+fun answer(guess: Int): String {
+    if (guess < secret) {
+        return "higher";
+    } else if (guess > secret) {
+        return "lower";
+    }
+    return "found";
+}
+
+print(50, answer(50));
+print(25, answer(25));
+print(42, answer(42));

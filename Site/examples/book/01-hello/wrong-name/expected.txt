@@ -1,7 +1,8 @@
 error FLET1204: Undefined function 'Print'.
-  --> main.flet:1:1
+  --> main.flet:2:1
   |
-1 | Print("Hello, world!")
+2 | Print("Kero jumps", 3, "times.");
   | ^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1204 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

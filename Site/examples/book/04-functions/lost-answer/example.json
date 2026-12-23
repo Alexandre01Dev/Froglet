@@ -1,0 +1,7 @@
+{
+    "id": "book/04-functions/lost-answer",
+    "expectCodes": [
+        "FLET2001"
+    ],
+    "expectExit": 2
+}

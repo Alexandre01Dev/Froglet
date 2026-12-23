@@ -1,0 +1,12 @@
+type Points = Int;
+type Flies = Int;
+
+fun lunch(flies: Flies): String {
+    return "${flies.value} flies for Lily";
+}
+
+const score = Points(12);
+const eaten = Flies(3);
+
+print(lunch(eaten));
+print(score.value + 1);

@@ -1,0 +1,7 @@
+{
+    "id": "book/11-collections/try-total",
+    "exercise": {
+        "add": "print(total([Meal(frog: \"Moss\", flies: 1), Meal(frog: \"Kero\", flies: 2), Meal(frog: \"Moss\", flies: 6)]));",
+        "prints": "{Moss: 7, Kero: 2}"
+    }
+}

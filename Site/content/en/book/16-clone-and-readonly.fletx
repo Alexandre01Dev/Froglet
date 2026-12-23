@@ -1,94 +1,124 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
-import site.{Diag, Xref};
+import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/15-ref"]}>
         <Lead>
-            Objects and lists are shared: hand one to a function and the function can change it. Chapter 15 gave a
-            function more power over your variables with <code>ref</code>. This chapter goes the other way. It
-            shows how to make a copy when you need one, and how to promise, in a signature, that a function only
-            reads what it is given.
+            Moss lends you his map of the pond. If you want to draw on it, you make a photocopy first. If he puts it behind
+            glass, you can look at it and nothing more. In Froglet, the photocopy is <code>clone</code> and the glass
+            is <code>readonly</code>.
         </Lead>
 
-        <h2>clone and deepClone</h2>
+        <h2>A list that comes back changed</h2>
         <p>
-            <code>clone()</code> makes a new object with the same field values. A field that holds another object or
-            a list still points at the same one, so the copy and the original share it. <code>deepClone()</code> copies those too, all the way down.
+            Three frogs have jumped, one after the other. To find the longest jump, this function sorts the list and takes the
+            last item, <code>jumps[-1]</code>.
         </p>
-        <Example id="book/16-clone-and-readonly/copies"/>
-        <Margin kind="python">
-            <code>clone</code> is <code>copy.copy</code>, <code>deepClone</code> is <code>copy.deepcopy</code>, with
-            one difference: two fields that share a list get two copies, and a cycle stops with <code>FLET2013</code> past 1000 levels.
+        <Example id="book/16-clone-and-readonly/lost-order"/>
+        <p>
+            The answer is right, and the order of arrival is lost. A list is <Xref page="book/14-shared-or-copied">shared</Xref>,
+            so the function has sorted yours.
+        </p>
+
+        <h2>Make a copy</h2>
+        <p>
+            You know <code>clone()</code> for a list. A map and an object made from a class have one as well. Here Kero
+            ends up with a twin.
+        </p>
+        <Example id="book/16-clone-and-readonly/clone"/>
+        <p>
+            The twin gets another name and a shorter jump, and Kero stays as he was. The program announces one birth
+            only: the new object gets the same fields, and its <code>init</code> does not run.
+            Take <code>.clone()</code> away, and both names lead to the same frog.
+        </p>
+        <p>
+            A set has no <code>clone()</code> (<Diag code="FLET1623"/>), but <code>toSet()</code> makes you a second
+            one.
+        </p>
+
+        <h2>Copy what is inside too</h2>
+        <p>
+            The items of a list can be lists themselves. <code>clone()</code> makes a new outer list, and the lists inside are
+            still shared. <code>deepClone()</code> copies those too, all the way down.
+        </p>
+        <Example id="book/16-clone-and-readonly/inside"/>
+        <p>
+            Zoe arrives in the first pond. <code>near</code> sees her, because it holds the same pond. <code>far</code> has
+            ponds of its own.
+        </p>
+        <Margin kind="careful">
+            If Kero's best friend is Lily, and Lily's is Kero, <code>deepClone()</code> goes round in circles. It gives up after
+            1000 levels, and the program stops with <Diag code="FLET2013"/>.
         </Margin>
+
+        <h2>A function that takes its own copy</h2>
+        <p>
+            Write <code>clone</code> before a parameter, and the function starts by copying what it receives. Here is the first
+            program again, with that one word added.
+        </p>
+        <Example id="book/16-clone-and-readonly/own-copy"/>
+        <p>
+            Whoever calls it has nothing to write. The copy is the one that <code>clone()</code> makes, so what the items hold is
+            still shared. A number, a text, a struct or a record does not need the word, and frog refuses it
+            there (<Diag code="FLET1624"/>).
+        </p>
+
+        <h2>Look, and do not touch</h2>
+        <p>
+            With <code>readonly</code>, a function promises that it will only read. This one breaks its promise.
+        </p>
+        <Example id="book/16-clone-and-readonly/touched"/>
+        <p>
+            Put <code>const mine = jumps.clone();</code> first, then sort and read <code>mine</code>. The program runs, and the
+            list of the caller has not moved.
+        </p>
+
+        <h2>The glass covers everything</h2>
+        <p>
+            Through <code>readonly</code>, what an object holds is read-only too. You can call its methods, if they change
+            nothing. You do not have to say which ones: frog reads them and finds out.
+        </p>
+        <Example id="book/16-clone-and-readonly/look"/>
+        <p>
+            Add <code>frog.sleep();</code> to <code>show</code>, and it is refused (<Diag code="FLET1621"/>). In the message, the
+            type of the parameter is <code>{"Read<Frog>"}</code>. You can write that type yourself, for a variable or a result.
+        </p>
+        <p>
+            The promise is about this function only. Another part of the program that has the same frog can still change it. To get
+            a frog of your own from a read-only one, write <code>frog.deepClone()</code>.
+        </p>
+        <Margin kind="careful">
+            <code>Any</code> is the type that takes everything, and it forgets the promise. If the function puts the
+            list in an <code>Any</code> and takes it out again as a <code>{"List<Int>"}</code>, it can change it, and
+            frog says nothing.
+        </Margin>
+
+        <h2>Which word to choose</h2>
         <table>
-            <thead><tr><th>Type</th><th><code>clone()</code></th><th><code>deepClone()</code></th></tr></thead>
+            <thead><tr><th>You write</th><th>The function can</th></tr></thead>
             <tbody>
-                <tr><td>class instance</td><td>a new instance of the same runtime class, fields copied, no constructor run</td><td>the same, every field deep-cloned</td></tr>
-                <tr><td><code>List</code>, <code>Map</code></td><td>a new list or map, same items</td><td>a new one, each item deep-cloned</td></tr>
-                <tr><td><code>struct</code></td><td>the value copied, as assignment does</td><td>copied, its fields deep-cloned</td></tr>
-                <tr><td>record, number, <code>String</code></td><td>the value itself: it cannot change</td><td>the same, unless the record holds a list or an object</td></tr>
-                <tr><td>function, <code>Set</code>, native object</td><td colspan="2">refused at compile time</td></tr>
+                <tr><td><code>{"readonly jumps: List<Int>"}</code></td><td>read your list</td></tr>
+                <tr><td><code>{"clone jumps: List<Int>"}</code></td><td>change a copy that it made</td></tr>
+                <tr><td><code>{"jumps: List<Int>"}</code></td><td>change your list</td></tr>
+                <tr><td><code>{"ref jumps: List<Int>"}</code></td><td>change your list, or put another one in its place</td></tr>
             </tbody>
         </table>
-
-        <h2>A parameter that works on its own copy</h2>
         <p>
-            Write <code>clone</code> before a parameter, and the function starts with <code>e = e.clone()</code>. Whatever it changes, it changes on its copy. The caller writes nothing:
-            a copy cannot surprise it, only protect it.
+            A parameter takes one of these words, never two (<Diag code="FLET1622"/>).
         </p>
-        <Example id="book/16-clone-and-readonly/clone-parameter"/>
-        <p>
-            On a struct, a record, a number or a string, the modifier is refused: they are already copied or cannot
-            change.
-        </p>
-
-        <h2>readonly: a promise to only read</h2>
-        <p>
-            <code>readonly e: Frog</code> says that the function reads <code>e</code> and nothing more. Assigning a
-            field, adding to a list it holds, or calling a method that changes it is refused at compile time.
-        </p>
-        <Example id="book/16-clone-and-readonly/readonly"/>
-        <p>
-            <code>readonly e: Frog</code> is a short way to write <code>e: Read{"<"}Frog{">"}</code>, the type you
-            write everywhere else: a variable, a field, a return type. It is deep: what you read through a <code>Read{"<"}Frog{">"}</code> is read-only too, so <code>e.jumps</code> is a <code>ReadList{"<"}Int{">"}</code>.
-        </p>
-        <Margin kind="hood">
-            <code>Read{"<"}T{">"}</code> exists only for the compiler. The bytecode, the C and the JavaScript of a
-            function taking <code>Read{"<"}Frog{">"}</code> are those of the same function taking <code>Frog</code>: no wrapper, no copy, the same pointer.
-        </Margin>
-        <p>
-            It is a promise about this name, not a frozen object: whoever holds a plain <code>Frog</code> can still
-            change it, and the function sees the change. To get an object you may change from a read-only one, copy
-            it: <code>e.deepClone()</code> returns a <code>Frog</code> you own.
-        </p>
-
-        <h2>Three words, one scale</h2>
-        <table>
-            <thead><tr><th>Parameter</th><th>The function may</th></tr></thead>
-            <tbody>
-                <tr><td><code>ref e</code></td><td>replace the caller's variable</td></tr>
-                <tr><td><code>e</code></td><td>change the object it shares with the caller</td></tr>
-                <tr><td><code>readonly e</code></td><td>only read it</td></tr>
-                <tr><td><code>clone e</code></td><td>change its own copy</td></tr>
-            </tbody>
-        </table>
-        <p>
-            The three modifiers exclude each other on one parameter (<code>FLET1622</code>), with one exception: <code>ref e: Read{"<"}T{">"}</code> lets a function replace the caller's view with another view.
-        </p>
-        <Margin kind="cpp">
-            <code>readonly</code> is a deep <code>const&amp;</code> that the compiler infers for methods: no <code>const</code> to write after a method, a method is reading when its body changes nothing.
-        </Margin>
 
         <Recap>
             <ul>
-                <li><code>clone()</code> copies one level, <code>deepClone()</code> every level.</li>
-                <li>A <code>clone</code> parameter gives the function its own copy; the call writes nothing.</li>
-                <li><code>readonly e: T</code> is <code>e: Read{"<"}T{">"}</code>: a deep, free promise to only read.</li>
-                <li><code>ref</code>, nothing, <code>readonly</code>, <code>clone</code>: from the most power to the least.</li>
+                <li><code>clone()</code> copies a list, a map or an object. What it holds is still shared.</li>
+                <li><code>deepClone()</code> copies what it holds too.</li>
+                <li>A <code>clone</code> parameter works on its own copy.</li>
+                <li>A <code>readonly</code> parameter can only be read, and frog checks it.</li>
             </ul>
-            <Try>Write <code>fun report(readonly pond: List{"<"}Frog{">"}): String</code> and try to sort the list inside it.</Try>
         </Recap>
+        <Exercise id="book/16-clone-and-readonly/try-first">
+            Moss arrived first, for once. The program says that it was Kero, because <code>inOrder</code> has sorted the list.
+            Repair the function, so that Moss gets his medal.
+        </Exercise>
     </Page>;
 }

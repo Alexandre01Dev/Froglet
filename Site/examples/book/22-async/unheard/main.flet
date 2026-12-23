@@ -1,0 +1,7 @@
+fun makeTea(): String {
+    await sleep(1s);
+    throw Error("KETTLE", "the kettle is empty");
+}
+
+makeTea().detach();
+print("Lily catches a fly");

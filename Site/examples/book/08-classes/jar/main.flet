@@ -1,0 +1,18 @@
+class Jar {
+    private var flies: Int = 0;
+
+    fun put(count: Int) {
+        if (count > 0) {
+            this.flies += count;
+        }
+    }
+
+    fun count(): Int {
+        return this.flies;
+    }
+}
+
+const jar = Jar();
+jar.put(3);
+jar.put(-2);
+print(jar.count());

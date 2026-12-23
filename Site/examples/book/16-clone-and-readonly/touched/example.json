@@ -1,0 +1,7 @@
+{
+    "id": "book/16-clone-and-readonly/touched",
+    "expectCodes": [
+        "FLET1289"
+    ],
+    "expectExit": 1
+}

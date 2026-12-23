@@ -30,7 +30,7 @@ export fun App(): Node {
             <p><code>{"project.pad"}</code>{" has a line that is none of its settings, or a module name that cannot be one."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the word. "}<Xref page="tools/manifest/directives">{"The manifest"}</Xref>{" lists every setting."}</p>
             <Example id="book/01-hello/unknown-setting"/>
-            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{", "}<Xref page="book/01-hello">{"Installing Froglet and saying hello"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1503">
             <h3><code>{"FLET1503"}</code> <small>{"not reported yet"}</small></h3>
@@ -52,7 +52,7 @@ export fun App(): Node {
             <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"Expected a value after '='."}</code></li></ul></details>
             <p><code>{"project.pad"}</code>{" cannot be read: a brace, a name or a sign is missing. The place is given."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"A manifest is one block, "}<code>{"project name { … }"}</code>{", with one setting on each line. Comments start with "}<code>{"//"}</code>{"."}</p>
-            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{", "}<Xref page="book/01-hello">{"Installing Froglet and saying hello"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1523">
             <h3><code>{"FLET1523"}</code> <small>{"not reported yet, warning"}</small></h3>
@@ -66,7 +66,7 @@ export fun App(): Node {
             <ul><li><code>{"Write versions and paths as strings: \"…\"."}</code></li><li><code>{"Expected …."}</code></li></ul>
             <p>{"A setting has a value of the wrong kind: a text where a list is expected, for example."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write versions, paths and addresses between quotes, "}<code>{"true"}</code>{" and "}<code>{"false"}</code>{" without."}</p>
-            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{", "}<Xref page="book/01-hello">{"Installing Froglet and saying hello"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1525">
             <h3><code>{"FLET1525"}</code> <small>{"not reported yet"}</small></h3>
@@ -74,7 +74,7 @@ export fun App(): Node {
             <details><summary>{"3 more messages with this code"}</summary><ul><li><code>{"A list has more than … elements."}</code></li><li><code>{"A string is longer than … characters."}</code></li><li><code>{"A pack brings at most 64 packages; split it into packs that bring packs."}</code></li></ul></details>
             <p><code>{"project.pad"}</code>{" is larger than a manifest can be: too long, or with too many entries."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Move what is not a setting out of it."}</p>
-            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{", "}<Xref page="book/01-hello">{"Installing Froglet and saying hello"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <h2>{"What the project is"}</h2>
         <section id="FLET1505">

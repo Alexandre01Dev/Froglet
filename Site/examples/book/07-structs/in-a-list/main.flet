@@ -1,0 +1,18 @@
+struct Spot {
+    var x: Int = 0;
+    var y: Int = 0;
+}
+
+var frogs = [Spot(), Spot()];
+frogs[0].x = 9;
+print(frogs);
+
+for (frog in frogs) {
+    frog.y = 5;
+}
+print(frogs);
+
+for (i in 0..frogs.length) {
+    frogs[i].y = 5;
+}
+print(frogs);

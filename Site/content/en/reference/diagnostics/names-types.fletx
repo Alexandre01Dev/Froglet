@@ -41,7 +41,7 @@ export fun App(): Node {
             <p>{"Two functions, or a function and a type, have the same name with the same parameter types, so a call could not tell them apart."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Rename one of them. Two functions may share a name when their parameter types differ."}</p>
             <Example id="book/20-generics-and-interfaces/return-type"/>
-            <p>{"See "}<Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/extern">{"extern blocks"}</Xref>{", "}<Xref page="reference/items/functions">{"Functions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1209">
             <h3><code>{"FLET1209"}</code></h3>
@@ -153,7 +153,7 @@ export fun App(): Node {
             <p>{"The arms of a "}<code>{"match"}</code>{" give values that have no type in common, such as a "}<code>{"String"}</code>{" and an "}<code>{"Int"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give the same type everywhere: "}<code>{"str(n)"}</code>{", "}<code>{"null"}</code>{", a value of the same class."}</p>
             <Example id="reference/statements/match/arm-types-wrong"/>
-            <p>{"See "}<Xref page="reference/statements/match">{"match"}</Xref>{", "}<Xref page="book/09-enums-and-match">{"Enums and match"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/statements/match">{"match"}</Xref>{", "}<Xref page="notes/match">{"match and patterns"}</Xref>{"."}</p>
         </section>
         <section id="FLET1299">
             <h3><code>{"FLET1299"}</code></h3>
@@ -235,7 +235,7 @@ export fun App(): Node {
             <p>{"The default value of a parameter is written once, before the program runs. It can be a number, a text, "}<code>{"true"}</code>{", "}<code>{"false"}</code>{", "}<code>{"null"}</code>{", or a list or a map of those, not a call."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take "}<code>{"null"}</code>{" as the default, and compute the value in the function: "}<code>{"const limit = given ?? largest();"}</code>{"."}</p>
             <Example id="reference/items/functions/default-constant"/>
-            <p>{"See "}<Xref page="reference/items/functions">{"Functions"}</Xref>{", "}<Xref page="book/04-functions">{"Functions"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/functions">{"Functions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1296">
             <h3><code>{"FLET1296"}</code></h3>
@@ -244,7 +244,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Put the parameters that everybody must give first."}</p>
             <Example id="reference/diagnostics/flet1296/wrong"/>
             <Example id="reference/diagnostics/flet1296/fixed"/>
-            <p>{"See "}<Xref page="reference/items/functions">{"Functions"}</Xref>{", "}<Xref page="book/04-functions">{"Functions"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/functions">{"Functions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1297">
             <h3><code>{"FLET1297"}</code></h3>
@@ -346,7 +346,7 @@ export fun App(): Node {
             <p>{"A range with a step of zero would never end."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give a step that moves: "}<code>{"0..10 step 2"}</code>{", or "}<code>{"10..0 step -1"}</code>{" to go down."}</p>
             <Example id="book/05-deciding-and-repeating/zero-step"/>
-            <p>{"See "}<Xref page="reference/statements/loops">{"while, for, break and continue"}</Xref>{", "}<Xref page="book/05-deciding-and-repeating">{"Deciding and repeating"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/statements/loops">{"while, for, break and continue"}</Xref>{"."}</p>
         </section>
         <section id="FLET1222">
             <h3><code>{"FLET1222"}</code></h3>
@@ -428,7 +428,7 @@ export fun App(): Node {
             <p><code>{"value?"}</code>{" would return an "}<code>{"Err"}</code>{" of another type than the one the function announces."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give both functions the same type of error, or change the error with a "}<code>{"match"}</code>{"."}</p>
             <Example id="reference/types/optional-result/question-error-type"/>
-            <p>{"See "}<Xref page="reference/types/optional-result">{"Optional and Result"}</Xref>{", "}<Xref page="book/17-errors">{"Errors, Result and ?"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/types/optional-result">{"Optional and Result"}</Xref>{"."}</p>
         </section>
         <h2>{"match and enums"}</h2>
         <section id="FLET1242">
@@ -536,7 +536,7 @@ export fun App(): Node {
             <p>{"The value given to a field of the record does not have the type of that field."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Convert it, or change the type in the declaration of the record."}</p>
             <Example id="book/06-records/field-type"/>
-            <p>{"See "}<Xref page="reference/expressions/with">{"with expressions"}</Xref>{", "}<Xref page="book/06-records">{"Records: values that never change"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/with">{"with expressions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1276">
             <h3><code>{"FLET1276"}</code></h3>
@@ -544,7 +544,7 @@ export fun App(): Node {
             <p>{"A record is built with all its fields, each one named. The message names the one that is missing."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"Book(title: \"Dune\", pages: 412)"}</code>{"."}</p>
             <Example id="reference/items/records/missing-field"/>
-            <p>{"See "}<Xref page="reference/items/records">{"Records"}</Xref>{", "}<Xref page="book/06-records">{"Records: values that never change"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/records">{"Records"}</Xref>{"."}</p>
         </section>
         <h2>{"Lists and maps that cannot change"}</h2>
         <section id="FLET1259">
@@ -579,7 +579,7 @@ export fun App(): Node {
             <p>{"A type parameter is declared twice, or has the name of a type that exists, or stands on a method. Only functions of a module, records and enums take one."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give each one a name of its own, "}<code>{"fun pair<A, B>(a: A, b: B)"}</code>{", and move a generic method out of its class."}</p>
             <Example id="reference/types/generics/parameter-names"/>
-            <p>{"See "}<Xref page="reference/types/generics">{"Generics and constraints"}</Xref>{", "}<Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/types/generics">{"Generics and constraints"}</Xref>{"."}</p>
         </section>
         <section id="FLET1278">
             <h3><code>{"FLET1278"}</code></h3>
@@ -613,7 +613,7 @@ export fun App(): Node {
             <p>{"Two units that do not measure the same thing are compared, such as a duration and a length, or two lengths are not in the same unit."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write both sides in the same unit."}</p>
             <Example id="reference/types/units/length-units"/>
-            <p>{"See "}<Xref page="reference/types/units">{"Units and newtypes"}</Xref>{", "}<Xref page="book/03-values">{"Values, var and const"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/types/units">{"Units and newtypes"}</Xref>{"."}</p>
         </section>
         <section id="FLET1247">
             <h3><code>{"FLET1247"}</code></h3>
@@ -647,7 +647,7 @@ export fun App(): Node {
             <p><code>{"ref"}</code>{" lends a place as it is, so both sides must have exactly the same type. A place that holds an "}<code>{"Int"}</code>{" cannot be lent as a "}<code>{"Float"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give the alias or the parameter the type of the target."}</p>
             <Example id="reference/memory/safety/invariant"/>
-            <p>{"See "}<Xref page="reference/memory/safety">{"Reference safety"}</Xref>{", "}<Xref page="book/14-shared-or-copied">{"Shared or copied?"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/memory/safety">{"Reference safety"}</Xref>{"."}</p>
         </section>
         <section id="FLET1231">
             <h3><code>{"FLET1231"}</code></h3>
@@ -664,7 +664,7 @@ export fun App(): Node {
             <p>{"The same place is lent twice to one call: the function would write to it under two names."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Pass one of the two by value, or copy it into a variable, make the call, and write the copy back."}</p>
             <Example id="reference/memory/safety/aliasing"/>
-            <p>{"See "}<Xref page="reference/memory/safety">{"Reference safety"}</Xref>{", "}<Xref page="book/14-shared-or-copied">{"Shared or copied?"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/memory/safety">{"Reference safety"}</Xref>{", "}<Xref page="notes/functions">{"Functions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1233">
             <h3><code>{"FLET1233"}</code></h3>
@@ -680,7 +680,7 @@ export fun App(): Node {
             <p>{"One argument lends an element, and another lends the collection that holds it. The function could empty the collection while it still writes to the element."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Pass the index or the key in place of the element. Or copy the element into a variable, make the call, and write it back."}</p>
             <Example id="reference/memory/safety/container"/>
-            <p>{"See "}<Xref page="reference/memory/safety">{"Reference safety"}</Xref>{", "}<Xref page="book/15-ref">{"ref: changing in place"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/memory/safety">{"Reference safety"}</Xref>{"."}</p>
         </section>
         <section id="FLET1241">
             <h3><code>{"FLET1241"}</code></h3>
@@ -688,7 +688,7 @@ export fun App(): Node {
             <p>{"A "}<code>{"ref"}</code>{" alias points into a collection that has changed size since, and the alias is used again. It could point at another element."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Use the alias before the change, or declare it again after."}</p>
             <Example id="reference/memory/safety/after-resize"/>
-            <p>{"See "}<Xref page="reference/memory/safety">{"Reference safety"}</Xref>{", "}<Xref page="book/14-shared-or-copied">{"Shared or copied?"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/memory/safety">{"Reference safety"}</Xref>{"."}</p>
         </section>
         <section id="FLET1287">
             <h3><code>{"FLET1287"}</code></h3>
@@ -705,7 +705,7 @@ export fun App(): Node {
             <p>{"An "}<code>{"event"}</code>{" is declared inside a function or a class."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Declare it at the top level of the file."}</p>
             <Example id="reference/items/events/handler-in-function"/>
-            <p>{"See "}<Xref page="reference/items/events">{"Events and handlers"}</Xref>{", "}<Xref page="book/12-lambdas">{"Lambdas: s -> s * 2"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/events">{"Events and handlers"}</Xref>{"."}</p>
         </section>
         <section id="FLET1229">
             <h3><code>{"FLET1229"}</code></h3>
@@ -737,7 +737,7 @@ export fun App(): Node {
             <p>{"No event of this name is declared, in this program or by the one that runs it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the name, or declare the event: "}<code>{"event scored(points: Int);"}</code>{"."}</p>
             <Example id="reference/items/events/native-event"/>
-            <p>{"See "}<Xref page="reference/items/events">{"Events and handlers"}</Xref>{", "}<Xref page="book/12-lambdas">{"Lambdas: s -> s * 2"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/events">{"Events and handlers"}</Xref>{"."}</p>
         </section>
         <section id="FLET1263">
             <h3><code>{"FLET1263"}</code></h3>
@@ -745,7 +745,7 @@ export fun App(): Node {
             <p>{"The event is emitted, or listened to, with the wrong number of values."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Follow the declaration of the event."}</p>
             <Example id="reference/items/events/arity"/>
-            <p>{"See "}<Xref page="reference/items/events">{"Events and handlers"}</Xref>{", "}<Xref page="book/12-lambdas">{"Lambdas: s -> s * 2"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/events">{"Events and handlers"}</Xref>{"."}</p>
         </section>
         <section id="FLET1264">
             <h3><code>{"FLET1264"}</code></h3>
@@ -753,7 +753,7 @@ export fun App(): Node {
             <p>{"The handler gives a parameter another type than the event does."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the type of the event's declaration."}</p>
             <Example id="reference/items/events/handler-type"/>
-            <p>{"See "}<Xref page="reference/items/events">{"Events and handlers"}</Xref>{", "}<Xref page="book/12-lambdas">{"Lambdas: s -> s * 2"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/events">{"Events and handlers"}</Xref>{"."}</p>
         </section>
         <section id="FLET1265">
             <h3><code>{"FLET1265"}</code></h3>
@@ -761,7 +761,6 @@ export fun App(): Node {
             <p>{"This event belongs to the program that runs Froglet, and only that program can emit it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Declare an event of your own, with another name."}</p>
             <Example id="book/12-lambdas/host-events"/>
-            <p>{"See "}<Xref page="book/12-lambdas">{"Lambdas: s -> s * 2"}</Xref>{"."}</p>
         </section>
         <section id="FLET1266">
             <h3><code>{"FLET1266"}</code></h3>

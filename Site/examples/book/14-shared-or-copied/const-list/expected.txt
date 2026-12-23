@@ -1,0 +1,8 @@
+error FLET1206: Cannot assign to constant 'pond'.
+  --> main.flet:5:1
+  |
+5 | pond = ["Zoe"];
+  | ^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

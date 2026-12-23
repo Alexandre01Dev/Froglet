@@ -1,0 +1,4 @@
+// The frogs, in the order in which they arrive.
+export fun winner(arrivals: List<String>): String {
+    return arrivals[0];
+}

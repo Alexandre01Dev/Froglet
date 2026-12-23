@@ -1,0 +1,10 @@
+fun best<T>(things: List<T>, beats: fun(T, T): Bool): T {
+    var winner = things[0];
+    for (thing in things) {
+        if (beats(thing, winner)) { winner = thing; }
+    }
+    return winner;
+}
+
+print(best([40, 210, 180], (a, b) -> a > b));
+print(best(["fly", "dragonfly", "moth"], (a, b) -> a.length > b.length));

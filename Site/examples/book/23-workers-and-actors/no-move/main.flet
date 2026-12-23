@@ -1,14 +1,14 @@
-fun squareAll(values: List<Int>): List<Int> {
-    for (i in 0..values.length) {
-        values[i] = values[i] * values[i]
-    }
-    return values
+fun total(jumps: List<Int>): Int {
+    var sum = 0;
+    for (jump in jumps) { sum += jump; }
+    return sum;
 }
 
-fun main() {
-    List<Int> numbers = [1, 2, 3, 4, 5]
-    var worker = Worker.spawn(squareAll, numbers)
-    print(await worker.join())
+fun evening() {
+    const jumps = [210, 180, 40];
+    const judge = Worker.spawn(total, jumps);
+    jumps.add(95);
+    print("Kero:", await judge.join());
 }
 
-main().detach()
+evening().detach();

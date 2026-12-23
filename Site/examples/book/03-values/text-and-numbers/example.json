@@ -1,1 +1,7 @@
-{ "id": "book/03-values/text-and-numbers", "expectCodes": ["FLET1224"], "expectExit": 1 }
+{
+    "id": "book/03-values/text-and-numbers",
+    "expectCodes": [
+        "FLET1224"
+    ],
+    "expectExit": 1
+}

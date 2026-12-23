@@ -1,0 +1,4 @@
+project moss {
+    include std
+    capability fs "diary"
+}

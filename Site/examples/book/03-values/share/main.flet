@@ -1,0 +1,5 @@
+const flies = 7;
+
+print(flies / 2);
+print(flies % 2);
+print(flies / 2.0);

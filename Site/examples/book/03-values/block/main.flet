@@ -1,0 +1,8 @@
+const meters = 4;
+var prize = "nothing";
+
+if (meters > 3) {
+    var prize = "a fly";
+    print("In the block:", prize);
+}
+print("After it:", prize);

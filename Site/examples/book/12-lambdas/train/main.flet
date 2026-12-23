@@ -1,0 +1,9 @@
+fun train(jump: Int, exercise: fun(Int): Int): Int {
+    return exercise(exercise(jump));
+}
+
+print(train(10, (jump: Int) -> jump + 5));
+print(train(10, (jump: Int) -> jump * 2));
+
+List<Int> jumps = [12, 31, 40, 28];
+print(jumps.filter(jump -> jump > 30));
