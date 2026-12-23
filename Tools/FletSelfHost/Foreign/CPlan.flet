@@ -4,7 +4,7 @@
 //
 // The rules are `frog bind`'s (FROGLET_SPEC.md §14.6.8), and more: a struct crosses by pointer too, a struct may hold
 // structs, texts and arrays, and a function pointer takes a Froglet function.
-import Foreign.CReader.{functionTypeText, CDeclarations, CFunction, CType, CKind, CParameter, CRecord, CField, CEnum, CEnumerator, CConstant, CVariable, CTypedef, CUnread};
+import Foreign.CReader.{cName, integerText, widthNamed, functionTypeText, CDeclarations, CFunction, CType, CKind, CParameter, CRecord, CField, CEnum, CEnumerator, CConstant, CVariable, CTypedef, CUnread};
 import Foreign.CTokens.{CMacro};
 import Foreign.CCounts.{CCounts, CRole, countsOf, isCountName, isLengthBeside, isOutName, isTextLength, seemsMany, smallWords, wordsOf};
 import Foreign.CKeeping.{keptNowhere, keptStored};
@@ -208,6 +208,10 @@ class CPlanner {
     var counts: CCounts;
     var frees: Map<Int, Int> = {};
     var lengthAt: Int;
+    /// The names of types that the functions kept use, and the scalar type frog takes each for.
+    var aliases: Map<String, CType> = {};
+    /// The constants kept, as the C compiler is asked about them.
+    var asked: List<String> = [];
     /// What the calls of that function need before them, and what they put back after: its callbacks.
     var beside: List<String> = [];
     var putBack: List<String> = [];
@@ -248,7 +252,7 @@ class CPlanner {
         this.findClasses(definedOnly);
         for (constant in this.declared.constants) {
             if (this.offered[constant.file]) {
-                this.keepConstant(constant.name, constant.type, constant.literal, constant.doc, constant.file, constant.line);
+                this.keepConstant(constant.name, constant.type, constant.literal, constant.written, constant.doc, constant.file, constant.line);
             }
         }
         for (enumeration in this.declared.enums) {
@@ -260,7 +264,7 @@ class CPlanner {
                 if (number == null) {
                     this.leaveOut(value.name, "Froglet does not compute its value", enumeration.file, value.line);
                 } else {
-                    this.keepConstant(value.name, "Int", str(number), value.doc, enumeration.file, value.line);
+                    this.keepConstant(value.name, "Int", str(number), integerText(number), value.doc, enumeration.file, value.line);
                 }
             }
         }
@@ -298,7 +302,7 @@ class CPlanner {
         return this.plan;
     }
 
-    fun keepConstant(name: String, type: String, literal: String, doc: String, file: Int, line: Int) {
+    fun keepConstant(name: String, type: String, literal: String, written: String, doc: String, file: Int, line: Int) {
         if (this.taken.contains(name)) {
             return;
         }
@@ -311,6 +315,7 @@ class CPlanner {
             this.leaveOut(name, "Froglet does not write the smallest Int as a number", file, line);
             return;
         }
+        this.asked.add("FLET_READS_${if (type == "String") "TEXT" else if (type == "Float") "REAL" else "INTEGER"}(${name}, ${written})");
         ForeignConstant constant = ForeignConstant(name, type, literal, this.placeOf(file, line, name));
         constant.doc = doc;
         this.module.constants.add(constant);
@@ -617,6 +622,7 @@ class CPlanner {
         for (line in out) {
             this.helpers.add(line);
         }
+        this.askFields(record);
     }
 
     // ── Functions ──
@@ -721,6 +727,10 @@ class CPlanner {
         if (function.isCpp) {
             out.add(guardHeader(function, guard) + ";");
         }
+        for (parameter in parameters) {
+            this.noteAliases(parameter.type);
+        }
+        this.noteAliases(result);
         if (parameters.length > 0) {
             // Read here without a compiler: the compiler holds it to what it reads.
             out.add("_Static_assert(__builtin_types_compatible_p(__typeof__(&${function.name}), ${functionTypeText(function.type, "*")}), " +
@@ -1482,6 +1492,52 @@ class CPlanner {
         return found;
     }
 
+    /// Notes each name of a type that `type` is written with.
+    fun noteAliases(type: CType) {
+        if (type.isScalar() && type.alias != "" && widthNamed(type.alias) == "" && !this.aliases.containsKey(type.alias)) {
+            this.aliases[type.alias] = type;
+        } else if (type.kind == CKind.Pointer || type.kind == CKind.Array) {
+            this.noteAliases(type.target as CType);
+        } else if (type.kind == CKind.Function) {
+            this.noteAliases(type.target as CType);
+            for (parameter in type.parameters) {
+                this.noteAliases(parameter.type);
+            }
+        }
+    }
+
+    /// The lines that ask the C compiler whether the record has the fields that were read, each in its place.
+    fun askFields(record: CRecord) {
+        String name = record.spelling();
+        // `struct tm` has more fields than frog knows by heart.
+        if (record.isUnion || record.fields.length == 0 || this.declared.files[record.file].startsWith("<")) {
+            return;
+        }
+        var before = "";
+        for (field in record.fields) {
+            if (field.isBits || field.name == "") {
+                return;
+            }
+        }
+        for (field in record.fields) {
+            this.noteAliases(field.type);
+            var held = field.type;
+            while (held.kind == CKind.Array) {
+                held = held.target as CType;
+            }
+            // A struct without a name has no type to write.
+            Bool isGrid = field.type.kind == CKind.Array && (field.type.target as CType).kind == CKind.Array;
+            Bool shown = !isGrid && held.isScalar() && !(held.kind == CKind.Enum && held.alias == "" && (held.enumeration as CEnum).spelling() == "enum ");
+            this.asked.add("FLET_READS_FIELD(${name}, ${field.name}, ${if (before == "") "0" else "FLET_END(${name}, ${before})"})" +
+                (if (shown) " FLET_READS_TYPE(${name}, ${field.name}, ${declared(field.type, "").trim()})" else ""));
+            before = field.name;
+        }
+        CType last = record.fields[record.fields.length - 1].type;
+        if (last.kind != CKind.Array || last.count > 0) {
+            this.asked.add("FLET_READS_ALL(${name}, ${before})");
+        }
+    }
+
     fun writeShim() {
         List<String> out = [];
         out.add("extern const int32_t ${this.prefix}_records[], ${this.prefix}_classes[];");
@@ -1495,6 +1551,15 @@ class CPlanner {
             }
         }
         for (line in this.helpers) {
+            out.add(line);
+        }
+        for (alias in this.aliases) {
+            CType type = this.aliases[alias];
+            Bool isPlain = type.kind != CKind.Enum && !type.isChar;
+            out.add("FLET_READS_ALIAS(${alias}, ${widthOf(type)}, ${if (isPlain) (if (type.kind == CKind.Bool || type.name.startsWith("U") || type.name == "CULong") "0" else "1") else "-1"}, " +
+                "${if (isPlain) (if (type.kind == CKind.Bool || type.kind == CKind.Float) "1" else "0") else "-1"})");
+        }
+        for (line in this.asked) {
             out.add(line);
         }
         this.plan.shim = out.join("\n") + "\n";
@@ -1532,6 +1597,11 @@ export fun guardStart(header: String): String {
         "    const char *code = name != nullptr ? name : type;\n" +
         "    for (const char *at = code; *at != '\\0' && *at != '<'; at++)\n        if (at[0] == ':' && at[1] == ':') code = at + 2;\n" +
         "    flet_fail(call, code, message);\n    std::free(name);\n}\n";
+}
+
+/// How many bytes a value of the scalar `type` has, as C writes it.
+fun widthOf(type: CType): String {
+    return if (type.kind == CKind.Bool) "1" else "sizeof(${cName(type.name)})";
 }
 
 /// A C type and a name, as C declares it.

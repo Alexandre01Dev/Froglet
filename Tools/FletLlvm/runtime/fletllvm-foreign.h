@@ -238,6 +238,23 @@ int flet_take_slot(FletCall *call, FletCallback **slots, FletCallback *kept);
     FLET_EIGHT(X, 32, 33, 34, 35, 36, 37, 38, 39) FLET_EIGHT(X, 40, 41, 42, 43, 44, 45, 46, 47) \
     FLET_EIGHT(X, 48, 49, 50, 51, 52, 53, 54, 55) FLET_EIGHT(X, 56, 57, 58, 59, 60, 61, 62, 63)
 FletCall *flet_enter(FletCallback *kept, FletCall *call, const char *name);
+
+/* What frog read of a C file without a compiler, which the compiler is asked about: where they differ, the program is not built. */
+#define FLET_DIFFERS ", and this C compiler does not: the file decides it with an #if or a macro that frog reads otherwise"
+#define FLET_READS_INTEGER(NAME, VALUE) _Static_assert((long long)(NAME) == VALUE, "frog reads '" #NAME "' as " #VALUE FLET_DIFFERS);
+#define FLET_READS_REAL(NAME, VALUE) _Static_assert((double)(NAME) == VALUE, "frog reads '" #NAME "' as " #VALUE FLET_DIFFERS);
+#define FLET_READS_TEXT(NAME, VALUE) _Static_assert(__builtin_strcmp(NAME, VALUE) == 0, "frog reads '" #NAME "' as another text" FLET_DIFFERS);
+/* A name of a scalar type: how wide it is, whether it has a sign, whether it holds 0.5. -1 is not asked. */
+#define FLET_READS_ALIAS(TYPE, SIZE, SIGNED, REAL) _Static_assert(sizeof(TYPE) == SIZE && (SIGNED < 0 || ((TYPE)-1 < 0) == SIGNED) && \
+    (REAL < 0 || ((TYPE)0.5 != 0) == REAL), "frog reads '" #TYPE "' as another type" FLET_DIFFERS);
+/* The fields of a struct follow each other, with nothing between them but what places the next one. */
+#define FLET_END(TYPE, FIELD) (__builtin_offsetof(TYPE, FIELD) + sizeof(((TYPE *)0)->FIELD))
+#define FLET_READS_FIELD(TYPE, FIELD, START) _Static_assert(__builtin_offsetof(TYPE, FIELD) - (START) < __alignof__(((TYPE *)0)->FIELD), \
+    "frog reads '" #TYPE "' with nothing before '" #FIELD "'" FLET_DIFFERS);
+#define FLET_READS_TYPE(TYPE, FIELD, WRITTEN) _Static_assert(__builtin_types_compatible_p(__typeof__(((TYPE *)0)->FIELD), WRITTEN), \
+    "frog reads '" #FIELD "' of '" #TYPE "' as another type" FLET_DIFFERS);
+#define FLET_READS_ALL(TYPE, LAST) _Static_assert(sizeof(TYPE) - FLET_END(TYPE, LAST) < __alignof__(TYPE), \
+    "frog reads '" #TYPE "' with nothing after '" #LAST "'" FLET_DIFFERS);
 /* Takes what is in `given`. A call that failed, or a failure of the function, leaves null in `back`. */
 void flet_call_back(FletCall *call, FletCallback *kept, FletValue *given, int32_t count, FletValue *back);
 void flet_leave(FletCall *call, FletValue *back);

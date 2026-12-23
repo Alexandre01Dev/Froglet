@@ -105,6 +105,8 @@ come last in the list, with their reason.
 - **What C keeps of what it is given** is found in the C files of the project (`Foreign/CKeeping.flet`), and is a copy that stays. A doubt is a yes.
 - A foreign failure is a Froglet `Error` whose code is its type's name (`ValueError`, `IllegalArgumentException`, `Panic`). None
   crosses C: that would end the process in .NET and Java.
+- **frog reads C without a compiler, and the compiler checks it.** The glue holds one `_Static_assert` for each constant, struct and scalar name that was
+  read: a header that decides something frog does not know stops the build with the name, and never gives a wrong value.
 - A Froglet function given to the other side is known there by a number. One called after it was let go, or from another
   thread, stops the program with a message (`FLET3108`) instead of running freed memory. A C function that has no `void *` to give it back, and that
   keeps it, is given one of 64 functions of the glue, each for one Froglet function.

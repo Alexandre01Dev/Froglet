@@ -162,6 +162,9 @@ need, and call that.
   yours, `static inline int work_alone(int hours) { return work(NULL, hours); }`, and import that.
 - **A struct is of the header it is imported from.** `Vec` of `vec.h` and `Vec` of `world.h`, which includes `vec.h`, are two types for Froglet: import all
   that uses it from one header, `import world.{Vec, len, wind}`, which offers what it includes.
+- **Constants** are the macros and the enums that are a number or a text, with the value C computes: after `#define HEADER 16 + 4`, `HEADER * 2`
+  is 24. frog reads a header without a C compiler. When the program is built, the compiler is asked about each constant, struct and type that frog
+  read: where they differ, because of an `#if` for one, the build stops and names it.
 - **A library that is installed** is found by its header, in `/usr/include`, `/usr/local/include` and Homebrew's folders, and so is the
   library beside it. When its name is not the header's, one line of `project.pad` says it: `native pcre2-8`. The header of the C library
   itself (`stdio.h`) is not read: declare the function you need, `extern "c" fun puts(text: String): Int32;`.
