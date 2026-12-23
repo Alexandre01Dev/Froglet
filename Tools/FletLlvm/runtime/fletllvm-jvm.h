@@ -1657,7 +1657,7 @@ static void flet_java_bring_back(FletCall *call, FletJavaEnv env, const FletJava
             return;
         flet_java_get_array(env, primitive, given, length, now);
         if (memcmp(was, now, count * width) != 0)
-            flet_take_numbers(call, value, letter, now);
+            flet_take_numbers(call, value, letter, now, count);
         return;
     }
     FletJavaValue asked[2] = { { .l = given }, { .l = before } };

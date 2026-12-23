@@ -1,0 +1,4 @@
+import past.{ponds, Pond}
+Pond pond = Pond();
+ponds(pond);
+print("never");

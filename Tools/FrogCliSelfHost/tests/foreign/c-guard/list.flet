@@ -1,0 +1,7 @@
+import past.{identity}
+List<Float> one = [0.0];
+identity(one);
+print(one);
+List<Float> four = [0.0, 0.0, 0.0, 0.0];
+identity(four);
+print("never");

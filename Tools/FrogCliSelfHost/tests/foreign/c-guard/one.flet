@@ -1,0 +1,6 @@
+import past.{position, quiet}
+var at = 0.0;
+quiet(ref at);
+print(at);
+position(ref at);
+print("never");

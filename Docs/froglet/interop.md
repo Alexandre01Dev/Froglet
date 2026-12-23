@@ -71,13 +71,23 @@ need, and call that.
 
 - **Which files are compiled.** For `physics.h`: `physics.c` beside it, in `src/` or in the folder above; else the files of its
   folder that define what it declares. Then the same for each header of the project that they include.
-- **A pointer and a length** make one list: `mean(const double *values, int count)` is `mean(values: List<Float>): Float`. The
-  parameter that counts comes right after, and is found by its name (`count`, `n`, `len`, `size`...) or by `__counted_by`. A list whose
-  elements C may change (`int *values`, `Vec2 *points`) holds what C left in it after the call: `int load(Vec2 *points, int capacity)` fills
-  the list you give, which says how many it may write.
-- **`Vec2 *speed`**, alone, is one value that C writes: pass it with `ref`. `const Vec2 *` is only read. When the names say that it may be several
-  and not how many (`int n, double *x`, or `Vec2 *points, int stride`), the function is left out (`FLET1391`): C would write past the one value
-  you give. Say the length with `__counted_by`, or write a small function that takes it after the pointer.
+- **A pointer and a length** make one list: `mean(const double *values, int count)` is `mean(values: List<Float>): Float`. The number that
+  counts is the one after the pointer, or before it (`int n, double *x`), and is known by its name (`count`, `n`, `len`, `size`, `num_points`...), or
+  by the brackets of the header, `double x[n]`. A list whose elements C may change (`int *values`, `Vec2 *points`) holds what C left in it
+  after the call: `int load(Vec2 *points, int capacity)` fills the list you give, which says how many it may write.
+- **Several lists.** Pointers side by side share the count that follows them: `dot(const double *a, const double *b, int n)` takes two lists of
+  the same length, else the call is refused (`FLET2005`). A list that C fills beside one it reads may be longer, not shorter. With as many
+  counts as pointers, each has its own: `src, dst, srcSize, dstCapacity`.
+- **A text and a number.** After a `const char *`, a number is its length only when its name says so (`len`, `length`, `text_length`):
+  `say(const char *text, int count)` keeps its two parameters.
+- **Several texts or objects**: `const char *const *words, int count` is `List<String>`, and `Node **nodes, int count` is `List<Node>`, which C
+  reads. A `Node **node` alone is where C puts an object: give it an instance, `Node()`.
+- **`Vec2 *speed`**, alone, is one value that C writes: pass it with `ref`. `const Vec2 *` is only read.
+- **What nothing says.** A function that writes several values without saying how many (`uint8_t *pixels, int width, int height`, `double *values`)
+  is left out (`FLET1391`): it could write past what you give it. Say it in the header, `double values[count]`, or write a small C function whose count
+  comes right after the pointer. frog goes by names, and C can do more than they say: when it writes past what you gave, by 256 bytes
+  at most, the program stops with a message that names the function and the parameter (`FLET3105`); farther than that, nothing sees it, as in C.
+  For what it only reads, `trace(const double *m, int rows, int columns)`, C is believed: give it as many as it wants.
 - **A function pointer** takes a Froglet function, and its `void *user` disappears. It may be called until the call that was given
   it ends; or for as long as the program runs, when the C function's name says that it is kept (`on_`, `set_`, `register_`...).
 - **An object** (`typedef struct World World;`) is an instance of a class. C does not say who frees what, so frog never frees one
