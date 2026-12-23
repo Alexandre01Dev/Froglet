@@ -3,6 +3,7 @@
 // clones and whose script names the application, and <name>.css for each .moss file. It goes to the project's site
 // folder (`site = ...`), else beside the application. A page someone wrote keeps its text and gets the templates only.
 include std.fs as fs;
+include std.process as process;
 import Host.Files.{readAllText, writeAllText, createFolder, listDir, FileText};
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, combine, lastIndexOf};
 import Bytecode.BytecodeModule.{BytecodeModule};
@@ -27,6 +28,7 @@ export class PagePlace {
     var settings: Map<String, String>;
     /// The project's public folder, whose files the site is given; null: none, or no site folder.
     var publicFolder: String? = null;
+    var project: String = "";
 
     init(script: String, page: String, settings: Map<String, String>) {
         this.script = script;
@@ -143,6 +145,7 @@ export fun pagePlaceOf(entryPath: String, project: ProjectManifest?, given: Stri
     String page = if (given == null) combine(folder, getFileNameWithoutExtension(script) + ".html") else getFullPath(given as String);
     PagePlace place = PagePlace(script, page, settings);
     if (application != null && given == null) { place.publicFolder = public; }
+    if (project != null) { place.project = (project as ProjectManifest).rootDir; }
     return place;
 }
 
@@ -241,20 +244,97 @@ fun sameBytes(a: List<UInt8>, b: List<UInt8>): Bool {
     return true;
 }
 
-/// The files of `from` in `to` as they are, its folders kept; a file that is there already is not written again. The
-/// site itself is not taken, where it is inside the public folder. Null, or what went wrong.
-fun copyPublic(from: String, to: String, site: String): String? {
-    List<String>? entries = listDir(from);
-    if (entries == null) { return "cannot read the public folder '${from}'."; }
-    if (!createFolder(to)) { return "cannot create the folder '${to}'."; }
-    for (entry in entries as List<String>) {
-        String source = combine(from, entry);
-        String target = combine(to, entry);
-        if (source == site) { continue; }
-        if (isDirectory(source)) {
-            String? problem = copyPublic(source, target, site);
-            if (problem != null) { return problem; }
-        } else {
+/// Froglet has no word for a link: this program says, for the project's folder, its public folder, the site and paths of
+/// the public folder, first "1" when the public folder is in the project once every link is followed, then a character
+/// a path: "." no link, "i" a link to something the site may be given, "o" any other (outside the public folder, hidden
+/// in it, in the site, or nothing).
+const linkProgram = [
+    "my (\$project, \$public, \$site) = map { abs_path(\$_) // exit 1 } splice(@ARGV, 0, 3);",
+    "print index(\"\$public/\", \"\$project/\") == 0 ? '1' : '0';",
+    "for (@ARGV) {",
+    "if (!-l \$_) { print '.'; next }",
+    "my \$to = abs_path(\$_);",
+    "print defined \$to && -e \$to && index(\"\$to/\", \"\$public/\") == 0",
+    "&& substr(\$to, length \$public) !~ m{/\\.(?!well-known(/|\\z))}",
+    "&& index(\"\$site/\", \"\$to/\") != 0 && index(\"\$to/\", \"\$site/\") != 0 ? 'i' : 'o' }"];
+
+/// The copy of a public folder to the site.
+export class PublicCopy {
+    var project: String;
+    var from: String;
+    var site: String;
+    /// Whether the public folder holds a link: one that holds none is not asked about each file.
+    var links: Bool = false;
+    /// What the site is not given, and which of it an earlier build left there.
+    var left: List<String> = [];
+    var stale: List<String> = [];
+
+    init(project: String, from: String, site: String) {
+        this.project = project;
+        this.from = if (from.endsWith("/")) from.substring(0, from.length - 1) else from;
+        this.site = site;
+    }
+
+    /// What the program says of the paths; "" when it cannot be started.
+    fun linksOf(paths: List<String>): String {
+        List<String> arguments = ["-i", "/usr/bin/perl", "-MCwd=abs_path", "-e", linkProgram.join(" "), "--", this.project, this.from, this.site];
+        for (path in paths) { arguments.add(path); }
+        try {
+            return process.output("/usr/bin/env", arguments);
+        } catch (e: Error) {
+            return "";
+        }
+    }
+
+    fun leave(source: String, target: String) {
+        String name = source.substring(this.from.length + 1);
+        if (!name.endsWith(".DS_Store")) { this.left.add(name); }
+        if (fileExists(target) || isDirectory(target)) { this.stale.add(target); }
+    }
+
+    /// Null, or what went wrong.
+    fun run(): String? {
+        if (!createFolder(this.site)) { return "cannot create the folder '${this.site}'."; }
+        String said = this.linksOf([]);
+        if (said == "0") { return "the public folder '${this.from}' is a link that leaves the project."; }
+        if (said != "1") { return "cannot look for links in the public folder '${this.from}'."; }
+        try {
+            this.links = process.output("/usr/bin/find", [this.from + "/", "-type", "l"]) != "";
+        } catch (e: Error) {
+            this.links = true;
+        }
+        return this.folder(this.from, this.site, 0, false);
+    }
+
+    /// The files of `from` in `to` as they are, its folders kept; a file that is there already is not written again. The
+    /// site itself is not taken, where it is inside the public folder. In a folder a link gave, a link to a folder is
+    /// not followed: links in a circle end.
+    fun folder(from: String, to: String, depth: Int, linked: Bool): String? {
+        if (depth > 32) { return "the public folder has more than 32 folders one in the other: '${from}'."; }
+        List<String>? entries = listDir(from);
+        if (entries == null) { return "cannot read the public folder '${from}'."; }
+        if (!createFolder(to)) { return "cannot create the folder '${to}'."; }
+        List<String> names = entries as List<String>;
+        for (i in 0..names.length) {
+            String source = combine(from, names[i]);
+            String target = combine(to, names[i]);
+            if (source == this.site) { continue; }
+            if (names[i].startsWith(".") && names[i] != ".well-known") {
+                this.leave(source, target);
+                continue;
+            }
+            String kind = if (this.links) this.linksOf([source]) else "1.";
+            if (kind == "") { return "cannot look for links in the public folder '${this.from}'."; }
+            Bool isFolder = isDirectory(source);
+            if (kind == "1o" || (kind == "1i" && isFolder && linked)) {
+                this.leave(source, target);
+                continue;
+            }
+            if (isFolder) {
+                String? problem = this.folder(source, target, depth + 1, linked || kind == "1i");
+                if (problem != null) { return problem; }
+                continue;
+            }
             try {
                 List<UInt8> bytes = fs.readBytes(source);
                 if (!fileExists(target) || !sameBytes(fs.readBytes(target), bytes)) { fs.writeBytes(target, bytes); }
@@ -262,16 +342,27 @@ fun copyPublic(from: String, to: String, site: String): String? {
                 return "cannot copy '${source}' to the site: ${e.message}";
             }
         }
+        return null;
     }
-    return null;
+
+    fun tell(quiet: Bool) {
+        if (!quiet && this.left.length > 0) {
+            Int shown = if (this.left.length > 8) 8 else this.left.length;
+            String more = if (this.left.length > shown) " and ${this.left.length - shown} more" else "";
+            print("  not in the site: ${this.left[0:shown].join(", ")}${more} (hidden, or a link out of the public folder or in a circle)");
+        }
+        for (path in this.stale) { print("warning: ${path} is of an earlier build, and a site is not given it now: remove it."); }
+    }
 }
 
 /// Writes the page and its style sheets, and the project's public files. Null, or what went wrong.
 export fun writePageBeside(place: PagePlace, mod: BytecodeModule, quiet: Bool): String? {
     if (!createFolder(place.folder())) { return "cannot create the folder '${place.folder()}'."; }
     if (place.publicFolder != null) {
-        String? problem = copyPublic(place.publicFolder as String, place.folder(), place.folder());
+        PublicCopy copy = PublicCopy(place.project, place.publicFolder as String, place.folder());
+        String? problem = copy.run();
         if (problem != null) { return problem; }
+        copy.tell(quiet);
     }
     Map<String, String> sheets = mossSheetsOf(mod);
     for (sheet in sheets) {

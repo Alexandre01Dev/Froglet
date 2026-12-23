@@ -76,7 +76,7 @@ check included-page-sheet "$work/included/room.css" "$work/alone/room.css"
 sed '/^<style>$/,/^<\/style>$/d' "$work/beside.templates.html" > "$work/beside.got"
 check bytecode-templates "$work/beside.got" "$work/templates.want"
 sed -n '/^<style>$/,/^<\/style>$/p' "$work/beside.templates.html" | sed '1d;$d' > "$work/beside-sheet.got"
-diff -B "$work/beside-sheet.got" "$work/alone/room.css" > "$work/beside-sheet.diff"; : > "$work/none.want"
+diff -B "$work/beside-sheet.got" <(cat "$work/alone/room.css"; echo) > "$work/beside-sheet.diff"; : > "$work/none.want"
 check bytecode-sheet "$work/beside-sheet.diff" "$work/none.want"
 printf 'style card {\n    content: "</style><script>alert(1)</script> \\"} @import url(file:///etc/x); </style>"\n}\n' > "$p/room.moss"
 (cd "$p" && timeout 300 "$frog" build --bytecode main.flet -o "$work/hostile.fletbc") > "$work/hostile.log" 2>&1
@@ -92,6 +92,27 @@ done
 printf 'error LF1011\nerror LF1111\n' > "$work/other-file.want"
 check a-sheet-names-no-other-file "$work/other-file.got" "$work/other-file.want"
 printf 'style card {\n    display: flex\n}\n' > "$p/room.moss"
+
+# Two sheets of one page, of one file name and with a style of one name: two files, two classes, each with its own rule.
+mkdir -p "$p/one" "$p/two"
+printf 'style card {\n    padding: 1px\n}\n' > "$p/one/look.moss"
+printf 'style card {\n    color: red\n}\n' > "$p/two/look.moss"
+printf 'include std.dom;\ninclude std.ui;\ninclude "one/look.moss" as one;\ninclude "two/look.moss" as two;\nprint(className(one.card()));\nprint(className(two.card()));\n' > "$p/looks.flet"
+build looks.flet looks
+(cd "$p" && timeout 300 "$frog" run looks.flet) > "$work/looks.classes" 2> "$work/looks.log"
+printf '{padding:1px;}\n{color:red;}\n' | paste -d '\0' <(sed 's/^/./' "$work/looks.classes") - > "$work/looks.want"
+for sheet in look look-2; do grep -o '\.lf-[0-9a-f]*{[^}]*}' "$work/looks/$sheet.css"; done > "$work/looks.got"
+check two-sheets-of-one-name "$work/looks.got" "$work/looks.want"
+grep -o 'href="look[^"]*"' "$work/looks/index.html" > "$work/looks-links.got"; printf 'href="look-2.css"\nhref="look.css"\n' > "$work/looks-links.want"
+check two-sheets-are-linked "$work/looks-links.got" "$work/looks-links.want"
+
+# The example of Docs/froglet/fletx.md: a part is found by a name of its own, and no class is called after its style.
+(cd "$root/Examples/Froglet/moss-names" && timeout 300 "$frog" build --target web main.flet -o "$work/names" > "$work/names.log" 2>&1) \
+    || echo "FAIL build names: $(head -3 "$work/names.log" | tr '\n' ' ')"
+{ grep -c '<section[^>]* data-part="card"' "$work/names/index.html"; cat "$work/names/index.html" "$work/names/shop.css" | grep -c 'moss-card'
+  grep -o 'lf-kf-rise-[0-9a-f]\{6\}' "$work/names/shop.css" | sort -u | wc -l | tr -d ' '; } > "$work/names.got"
+printf '1\n0\n1\n' > "$work/names.want"
+check a-part-has-a-name-of-its-own "$work/names.got" "$work/names.want"
 
 # A program that imports no screen gets the page it had: no block, no link.
 printf 'include std.dom;\ndocument.body.append(document.createElement("p"));\n' > "$p/plain.flet"

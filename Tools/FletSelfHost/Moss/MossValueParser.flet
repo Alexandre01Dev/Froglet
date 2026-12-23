@@ -47,6 +47,8 @@ export class MossValue {
     var css: String = "";
     var checks: List<MossLengthCheck> = [];
     var keyframes: String = "";
+    /// An outline's `offset`, a CSS property of its own; "" for none.
+    var offset: String = "";
 
     init(kind: String, css: String) {
         this.kind = kind;
@@ -581,6 +583,7 @@ fun parseStroke(value: MossAtomList, diagnostics: MossDiagnosticBag, outline: Bo
     }
     MossValue made = MossValue("stroke", "${w.css()} ${lineStyle} ${color}").check(w, false, false);
     if (offset != null) {
+        made.offset = (offset as MossLength).css();
         made.check(offset as MossLength, true, false);
     }
     return made;

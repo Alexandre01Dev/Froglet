@@ -59,6 +59,24 @@ check "the page has the project's title and colors, the sheet, the templates and
 check "the site has the files of the public folder, and the page names its manifest" "$page" eval '
     cmp site/public/manifest.json site/dist/manifest.json && cmp site/public/icons/leaf.svg site/dist/icons/leaf.svg &&
     grep -q "<link rel=\"manifest\" href=\"manifest.json\">" $page'
+# What a public folder hides, or takes from outside by a link, is no part of a site.
+printf 'KEY=1\n' > site/public/.env; printf 'KEY=1\n' > outside.txt; mkdir -p site/public/.git site/public/.well-known
+printf 'x\n' > site/public/.git/config; printf 'x\n' > site/public/.well-known/security.txt
+ln -s ../../outside.txt site/public/notes.txt; ln -s ../../.. site/public/up; ln -s .env site/public/env.txt
+ln -s icons site/public/pictures; ln -s ../public site/public/icons/around
+( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
+( cd site/dist && find . -type f | grep -v '^./app\.\|^./\.lily/' | sort ) > given.txt
+printf './.well-known/security.txt\n./icons/leaf.svg\n./manifest.json\n./pictures/leaf.svg\n' > given.want
+check "a hidden file, and a link that leaves the public folder, are not in the site" given.txt cmp given.want given.txt
+check "and the build names them" site.txt grep -q "not in the site: .*\.env, .*notes.txt" site.txt
+d=site/public/icons; for i in 1 2 3 4 5 6 7; do d=$d/a/b/c/d/e; done; mkdir -p "$d"
+( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
+check "a public folder too deep is refused" site.txt grep -q "more than 32 folders" site.txt
+rm -r site/public/icons/a; mv site/public elsewhere; ln -s ../elsewhere site/public
+( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
+check "and so is one that is itself a link out of the project" site.txt grep -q "a link that leaves the project" site.txt
+rm site/public; mv elsewhere site/public
+( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
 check "App does not cross to C, start does" site/dist/.lily/froglet/app.h \
     eval 'grep -q "app_start(app_runtime" site/dist/.lily/froglet/app.h && ! grep -q "app_App" site/dist/.lily/froglet/app.h'
 cp "$page" first.html

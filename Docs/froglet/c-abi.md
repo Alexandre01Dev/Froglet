@@ -492,8 +492,10 @@ makes the library, and the page that uses it:
   Each `.moss` file gives its `.css` there. A page you wrote keeps its text and gets the templates only; `--page
   page.html` names another one.
 - With a site folder, the library goes to `<site>/.lily/froglet`, where LilyFrame's host looks for it.
-  The files of the project's public folder (`public = "public"`) go to the site as they are. Both folders are inside the
-  project: anything else is `FLET1526`.
+  The files of the project's public folder (`public = "public"`) go to the site as they are, except what is hidden (a
+  name that starts with a dot, `.well-known` apart) and what a link takes from outside that folder; the build names what
+  it leaves out. More than 32 folders one in the other are refused. Both folders are inside the project: anything else
+  is `FLET1526`.
 - `project.pad` gives the title and the colors: `app title`, `app theme-color`, `app theme-color-dark`, `app window-radius`,
   `app window-border` and its variants, one line each or in an `app { … }` block.
 

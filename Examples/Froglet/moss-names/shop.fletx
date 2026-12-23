@@ -1,0 +1,8 @@
+// A part of a page that a script or a test must find carries a name of its own (`data-part`): the class names of a .moss
+// file say what a style declares, and change with it (Docs/froglet/fletx.md, "The class names").
+include std.dom;
+include "shop.moss" as s;
+
+export fun App(): Node {
+    return <section class={s.card} data-part="card"><h1>Tea</h1></section>;
+}
