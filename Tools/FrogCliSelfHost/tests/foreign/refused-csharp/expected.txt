@@ -1,38 +1,38 @@
 error FLET1391: `Slice` (Things.cs:4) cannot be used from Froglet: it gives a `Span<int>`.
-  --> <dir>/main.flet:7:1
+  --> <dir>/main.flet:7:22
   |
 7 | import Things.{Fine, Slice, Same, Box, Raw, Shout, IMade}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                      ^^^^^
 
 error FLET1391: `Same` (Things.cs:5) cannot be used from Froglet: it is generic: write a method of the types you need.
-  --> <dir>/main.flet:7:1
+  --> <dir>/main.flet:7:29
   |
 7 | import Things.{Fine, Slice, Same, Box, Raw, Shout, IMade}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                             ^^^^
 
 error FLET1391: `Box` (Things.cs:17) cannot be used from Froglet: it is generic: write one of the types you need.
-  --> <dir>/main.flet:7:1
+  --> <dir>/main.flet:7:35
   |
 7 | import Things.{Fine, Slice, Same, Box, Raw, Shout, IMade}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                                   ^^^
 
 error FLET1391: `Raw` (Things.cs:6) cannot be used from Froglet: its parameter `at` is a `int*`.
-  --> <dir>/main.flet:7:1
+  --> <dir>/main.flet:7:40
   |
 7 | import Things.{Fine, Slice, Same, Box, Raw, Shout, IMade}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                                        ^^^
 
 error FLET1391: `Shout` (Things.cs:11) cannot be used from Froglet: it is of the class `Words`: import that one, and write `Words.Shout`.
-  --> <dir>/main.flet:7:1
+  --> <dir>/main.flet:7:45
   |
 7 | import Things.{Fine, Slice, Same, Box, Raw, Shout, IMade}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                                             ^^^^^
 
 error FLET1391: `IMade` (Things.cs:14) cannot be used from Froglet: it has members that are `static abstract`, which only C# can use.
-  --> <dir>/main.flet:7:1
+  --> <dir>/main.flet:7:52
   |
 7 | import Things.{Fine, Slice, Same, Box, Raw, Shout, IMade}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                                                    ^^^^^
 
 error FLET1302: 'StringBuilder' is not a public type of .NET, nor a file: write import csharp "System.Text.StringBuilder".
   --> <dir>/main.flet:1:15
@@ -58,7 +58,7 @@ error FLET1391: `System.Text.Json.Utf8JsonReader` cannot be used from Froglet: i
 4 | import csharp "System.Text.Json.Utf8JsonReader"
   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error FLET1302: 'System.Nope' is not a public type of .NET, nor a file: a type is written with its namespace, import csharp "System.Text.StringBuilder", and a file with its extension, import csharp "Tools.cs".
+error FLET1302: 'System.Nope' is not a public type of .NET, nor a file: a type is written with its namespace, import csharp "System.Text.StringBuilder", and a file with its extension, import csharp "Tools.cs". One of a package needs the package: frog add csharp <package>.
   --> <dir>/main.flet:5:15
   |
 5 | import csharp "System.Nope"
