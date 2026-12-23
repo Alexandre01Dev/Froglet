@@ -1,0 +1,13 @@
+include exact as e;
+import exact.{Config, Event}
+
+print(e.NONE == e.none(), e.MASK == e.mask(), e.LOW == e.low(), e.SIGN == e.sign(), e.BACK == e.back(), e.WIDE() == e.wide(), e.PAGES == e.pages(), e.STEP == e.step());
+print(e.NONE, e.MASK, e.LOW, e.SIGN, e.BACK, e.WIDE(), e.PAGE, e.PAGES, e.STEP);
+print(e.LANES(), e.ATOMIC_BITS, e.add_wide(1));
+
+Config config = e.config();
+print(config, Config(name: "y", size: 4));
+print(e.next(0), e.next(2) == Event.Key(2));
+print(e.probe().size());
+
+print(e.after(1), e.all_after([1, 2]), e.total([1.0, 2.0, 3.0]), e.total_of([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]));
