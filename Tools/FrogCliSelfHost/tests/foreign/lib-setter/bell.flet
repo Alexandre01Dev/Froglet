@@ -1,0 +1,16 @@
+/// A bell that tells whoever listens.
+export class Bell {
+    /// Told how many times it rang.
+    var onRing: fun(Int): Void;
+    var count: Int = 0;
+    init() { this.onRing = fun(times: Int) { }; }
+    fun ring(times: Int) { this.count += times; this.onRing(times); }
+}
+
+/// A door, whose own method has the name that the one of its field would have.
+export class Door {
+    var onOpen: fun(String): Void;
+    init() { this.onOpen = fun(who: String) { }; }
+    fun setOnOpen(told: fun(String): Void) { this.onOpen = fun(who: String) { told("the door says ${who}"); }; }
+    fun open(who: String) { this.onOpen(who); }
+}

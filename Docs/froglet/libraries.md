@@ -468,3 +468,6 @@ const { status, stdout, stderr } = await runAsync(["one"], { input: "a text for 
 `Any`, a function that is given back or is in a list, a generic or `async` function, a parameter without a type, a `struct`. A
 function that needs one stops the build and says which (`FLETC1515`); a method of a class is left out with a warning
 (`FLETC1518`), and the package names it in a comment.
+
+A field that holds a function is written and not read: `var onRing: fun(Int): Void;` gives the class a method, `set_on_ring(...)` in Python, Rust and C++,
+`setOnRing(...)` in JavaScript, Java and Swift, `SetOnRing(...)` in C# and Go.
