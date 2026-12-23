@@ -21,27 +21,28 @@ keep_field(made("a text in the field of a view"));
 keep_old(made("a text for an old function"), 0);
 keep_last(made("a text that a block gives"));
 keep_wide(made("a text for 64 bits only"));
+keep_deep(made("a text that goes down and up"), 3);
 keep_atomic([1.0, 2.0, 3.0, 4.0, 5.0]);
 set_style(Style(name: made("a style with a long name"), size: 3));
 node_add("one");
 node_add("two");
 stir();
-for (at in 0..8) { print(kept(at)); }
+for (at in 0..9) { print("${kept(at)}"); }
 print("${kept_sum()} ${style_name()}");
 
 print("${path_length([0.0, 0.0, 3.0, 4.0], 2)} ${diagonal([2.0, 0.0, 0.0, 3.0], 2)} ${bits_set([255, 255], 16)} ${sum_bytes([1, 2, 3, 4], 8)}");
 print("${grid_sum([1.0, 2.0, 3.0], 2, 3, 1)} ${second_row([1, 2, 3, 4], 2, 2)}");
-List<UInt8> packed = [0, 0, 0, 0];
+List<Int> packed = [0, 0, 0, 0];
 print("${pack("axbxc", packed)} ${packed}");
 var tenth = 0;
 fib(10, ref tenth);
 print(tenth);
 
-Int32 size = 0;
+var size = 0;
 print("${text_size("twelve chars", ref size)} ${size}");
-List<UInt8> room = [0, 0, 0];
+List<Int> room = [0, 0, 0];
 print("${squeeze(room, [7, 8, 9, 10])} ${room}");
-List<UInt8> data = [];
+List<Int> data = [];
 for (k in 0..1000000) { data.add(k % 251); }
 var sum = 0;
 for (k in 0..300) { sum = checksum(data); }

@@ -22,6 +22,7 @@ void keep_field(const char *text);
 void keep_old(const char *text, int unused);
 void keep_last(const char *text);
 void keep_wide(const char *text);
+void keep_deep(const char *text, int depth);
 void keep_atomic(const double *values, int count);
 const char *kept(int at);
 double kept_sum(void);

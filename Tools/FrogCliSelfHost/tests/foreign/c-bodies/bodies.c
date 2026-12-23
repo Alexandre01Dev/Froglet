@@ -33,7 +33,7 @@ char *own_name(int id) {
     return out;
 }
 
-static const char *slots[8];
+static const char *slots[9];
 void keep_or(const char *text) { slots[0] = text ?: "none"; }
 void keep_rest(const char *text) {
     char *end;
@@ -50,7 +50,7 @@ typedef struct View {
     int count;
 } View;
 static View view_of(void) {
-    View view = { slots, 8 };
+    View view = { slots, 9 };
     return view;
 }
 void keep_field(const char *text) {
@@ -67,6 +67,25 @@ void keep_wide(const char *text) {
     strncpy(copy, text, 63);
     slots[7] = copy;
 #endif
+}
+/* Functions that call themselves, with what they are given and with a struct that holds it. */
+typedef struct Holder {
+    const char *text;
+    struct Holder *next;
+} Holder;
+static void put_deep(Holder *holder, const char *text, int depth) {
+    if (depth > 0) put_deep(holder, text, depth - 1);
+    else holder->text = text;
+}
+static void show_deep(const Holder *holder, int depth) {
+    Holder last = { holder->text, NULL };
+    if (depth > 0) show_deep(&last, depth - 1);
+    else slots[8] = last.text;
+}
+void keep_deep(const char *text, int depth) {
+    Holder holder = { NULL, NULL };
+    put_deep(&holder, text, depth);
+    show_deep(&holder, depth);
 }
 static _Atomic(const double *) playing;
 static atomic_int playing_count;

@@ -952,6 +952,10 @@ class CPlanner {
             // `Node **node`: an instance, whose object C lets go and replaces.
             Bool isPlace = target.kind == CKind.Pointer && !(target.target as CType).isChar;
             Bool isAddress = isPlace || (target.kind == CKind.Void && this.counts.countOf[k] < 0);
+            if (parameters[k].isPart && !isObject && !isAddress && !isEndOf(parameters, k)) {
+                return "C reads or frees what comes before the memory that `${frogletName(parameters[k].name, k)}` leads to, as only a block that C made has it, and Froglet gives a copy: " +
+                    "write a C function that makes it, uses it and frees it";
+            }
             if (parameters[k].isFreed && role != CRole.Text && !isObject && !isAddress && (parameters[k].type.kind == CKind.Record || record != null || role != CRole.Values || !target.isConst)) {
                 return "C frees `${frogletName(parameters[k].name, k)}`, and Froglet gives a copy that is not C's to free: write a C function that takes a copy of its own";
             }
