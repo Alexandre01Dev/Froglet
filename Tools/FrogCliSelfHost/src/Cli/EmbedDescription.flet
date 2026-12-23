@@ -3,7 +3,7 @@
 // from (Cli/EmbedTypes.flet).
 import Embed.AppTypes.{AppFunction, AppParameter, AppDeclared, AppField, AppType};
 import Moss.MossResolver.{MossResolvedSheet, MossResolvedToken};
-import Moss.MossValues.{tokenProperty};
+import Moss.MossMarks.{mossTokenProperty};
 import Cli.EmbedBridge.{Binding, AppValue, documentationOver};
 import Cli.PageWriter.{jsonText};
 import Text.TextSpan.{TextSpan};
@@ -61,7 +61,7 @@ export fun stylesOf(sheets: List<MossResolvedSheet>): List<EmbedStyle> {
     Set<String> seen = Set<String>();
     for (sheet in sheets) {
         for (token in sheet.tokens) {
-            String property = tokenProperty(token.name);
+            String property = mossTokenProperty(token.name);
             if (seen.contains(property)) { continue; }
             seen.add(property);
             styles.add(EmbedStyle(name: token.name, property: property, value: token.cssText));

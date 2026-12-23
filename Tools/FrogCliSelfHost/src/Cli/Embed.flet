@@ -21,7 +21,7 @@ import Host.InputLog.{startInputLog, stopInputLog, inputLogIndex};
 import Hosting.FletHost.{FletHost};
 import Moss.MossResolver.{MossResolvedSheet};
 import Moss.MossCss.{mossCss};
-import Moss.MossValues.{setMossLiveTokens};
+import Moss.MossLive.{useLiveTokens};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ParameterSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -294,7 +294,7 @@ class Embedding {
         SyntaxTree tree = SyntaxTree.parse(source);
         if (tree.diagnostics.length == 0 && this.target.isPage && !this.showsSomething(tree)) { return false; }
         setBytecodeBackend(true);
-        setMossLiveTokens(true);
+        useLiveTokens(true);
         String probes = if (tree.diagnostics.length == 0) probesOf(tree) else "";
         CompiledSource alone = compileSource(if (probes == "") source else source.append("\n" + probes), this.host);
         if (!this.takeDiagnostics(alone.diagnostics, source.length()) || alone.module == null || alone.graph == null) { return false; }

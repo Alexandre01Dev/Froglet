@@ -9,9 +9,11 @@ import Text.TextSpan.{TextSpan};
 import Moss.MossText.{MossDiagnosticBag, suggestBest, sortOrdinal, cssStringSerialize, cssNumber};
 import Moss.MossSyntax.{MossValueNode, NumberNode, IdentifierNode, MossMemberNode, DeclarationNode, BlockNode, StateBlockNode, BreakpointBlockNode, VariantOptionSyntax, VariantNode, VariantOptionBlockNode, WhenTermSyntax, WhenAncestorSyntax, WhenNode, AttributeBlockNode, ElementBlockNode, PageRuleNode, KeyframeNode, MossItemNode, TokensNode, PageNode, BreakpointsNode, StyleNode, KeyframesNode, MossFile, ValueListNode};
 import Moss.MossParser.{mossStructuralCss, mossStateBlockNames, mossVariantKeywords};
-import Moss.MossValues.{MossAtom, MossAtomList, MossTokenEntry, MossValueExpander, mossLiveTokens};
+import Moss.MossValues.{MossAtom, MossAtomList, MossTokenEntry, MossValueExpander, MathTerm, listTerm};
 import Moss.MossValueParser.{MossValue, mossParseValue};
 import Moss.MossRegistry.{MossRegistry, MossProperty};
+import Moss.MossMarks.{MossFixed, tokenMark, tokensIn, everyFixed};
+import Moss.MossLive.{tokensAreLive, followTokens};
 import Host.Chars.{codeUnitsOf};
 import Host.Ordinal.{compareOrdinal};
 
@@ -288,13 +290,30 @@ export class MossResolvedStyle {
 export class MossResolvedToken {
     var name: String = "";
     var cssText: String = "";
-    /// Its CSS where the tokens are followed when the page is shown: a token made of others names them.
-    var live: String = "";
+    /// With live tokens: whether a rule of the sheet reads the token's property, or that of a token that reads it; the
+    /// token's text with the tokens it is made of (Moss/MossMarks.flet); and under each theme that gives it another
+    /// value (`@dark`), its value and, when it is not the same, that text.
+    var live: Bool = false;
+    var definition: String = "";
+    var themed: Map<String, String> = {};
+    var themedDefinitions: Map<String, String> = {};
 
-    init(name: String, value: MossAtomList) {
+    init(name: String, cssText: String) {
         this.name = name;
-        this.cssText = value.text();
-        this.live = value.liveText();
+        this.cssText = cssText;
+    }
+}
+
+/// A token whose value of the build stays somewhere in the CSS of a sheet with live tokens, where, and why.
+export class MossLiveNote {
+    var token: String;
+    var reason: String;
+    var span: TextSpan;
+
+    init(token: String, reason: String, span: TextSpan) {
+        this.token = token;
+        this.reason = reason;
+        this.span = span;
     }
 }
 
@@ -336,8 +355,6 @@ export class MossResolvedPageRule {
 export class MossResolvedSheet {
     var styles: List<MossResolvedStyle> = [];
     var tokens: List<MossResolvedToken> = [];
-    /// The tokens whose value is another under a theme, by theme, where the tokens are followed when the page is shown.
-    var themeTokens: Map<String, List<MossResolvedToken>> = {};
     /// The name of its file, without its folder.
     var file: String = "";
     /// Whether the sheet has a `page { }` section, and its rules (for the CSS).
@@ -348,8 +365,20 @@ export class MossResolvedSheet {
     var breakpointMedia: List<String> = [];
     /// The animations' frames, by name.
     var keyframes: List<MossResolvedKeyframes> = [];
+    /// Whether its values read their tokens (Moss/MossLive.flet), and what does not.
+    var live: Bool = false;
+    var notes: List<MossLiveNote> = [];
 
     init() {
+    }
+
+    fun findToken(name: String): MossResolvedToken? {
+        for (token in this.tokens) {
+            if (token.name == name) {
+                return token;
+            }
+        }
+        return null;
     }
 
     fun findStyle(name: String): MossResolvedStyle? {
@@ -409,15 +438,22 @@ class MossResolver {
     var resolved: Map<String, MossResolvedStyle> = {};
     var settled: Set<String>;
     var resolving: Set<String>;
+    /// With live tokens: the notes, the tokens the values read, and those whose definition must hold no calculation,
+    /// with the reason.
+    var live: Bool;
+    var notes: List<MossLiveNote> = [];
+    var read: List<String> = [];
+    var computed: Map<String, String> = {};
 
     init(file: MossFile, diagnostics: MossDiagnosticBag) {
         this.file = file;
         this.diagnostics = diagnostics;
+        this.live = tokensAreLive();
         this.registry = MossRegistry.get();
         this.keyframeNames = Set<String>();
         this.settled = Set<String>();
         this.resolving = Set<String>();
-        this.expander = MossValueExpander(diagnostics, this.tokenEntries, this.keyframeNames);
+        this.expander = MossValueExpander(diagnostics, this.tokenEntries, this.keyframeNames, this.live);
     }
 
     fun resolve(): MossResolvedSheet {
@@ -439,17 +475,7 @@ class MossResolver {
         for (name in tokenNames) {
             MossAtomList? value = this.expander.resolveToken(name);
             if (value != null) {
-                sheet.tokens.add(MossResolvedToken(name, value as MossAtomList));
-            }
-        }
-        if (mossLiveTokens()) {
-            for (theme in this.themes) {
-                List<MossResolvedToken> restated = [];
-                for (token in sheet.tokens) {
-                    MossAtomList? value = (this.themes.get(theme) as MossThemeScope).expander.resolveToken(token.name);
-                    if (value != null && (value as MossAtomList).text() != token.cssText) { restated.add(MossResolvedToken(token.name, value as MossAtomList)); }
-                }
-                sheet.themeTokens[theme] = restated;
+                sheet.tokens.add(MossResolvedToken(name, (value as MossAtomList).text()));
             }
         }
         this.breakpoints = this.resolveBreakpoints();
@@ -482,7 +508,136 @@ class MossResolver {
             }
         }
         this.resolvePageRules(sheet);
+        if (this.live) {
+            this.settleLiveTokens(sheet);
+        }
         return sheet;
+    }
+
+    // ------------------------------------------------------------ live tokens (Moss/MossLive.flet)
+
+    fun note(fixed: List<MossFixed>, span: TextSpan) {
+        for (one in fixed) {
+            if (one.computed) {
+                this.computed[one.token] = one.reason;
+                continue;
+            }
+            var known = false;
+            for (note in this.notes) {
+                if (note.token == one.token && note.reason == one.reason && note.span.start == span.start) {
+                    known = true;
+                }
+            }
+            if (!known) {
+                this.notes.add(MossLiveNote(one.token, one.reason, span));
+            }
+        }
+    }
+
+    /// Gives a checked value its text that reads the tokens.
+    fun follow(declaration: DeclarationNode, property: MossProperty, atoms: MossAtomList, value: MossValue, inKeyframes: Bool) {
+        if (!this.live) {
+            return;
+        }
+        followTokens(property, atoms, value, inKeyframes);
+        this.note(value.fixed, declaration.span);
+        if (inKeyframes) {
+            // Frames have no theme: they keep the plain value of a token under a theme that restates it.
+            for (token in tokensIn(value.live)) {
+                if (this.isThemed(token)) {
+                    value.live = value.live.replace(tokenMark(token), tokenMark(token + "--plain"));
+                }
+            }
+        }
+        this.readsOf(value);
+    }
+
+    fun readsOf(value: MossValue) {
+        for (token in tokensIn(value.live + value.liveOffset)) {
+            String name = token.replace("--plain", "");
+            if (!this.read.contains(name)) {
+                this.read.add(name);
+            }
+        }
+    }
+
+    fun isThemed(token: String): Bool {
+        String plain = this.tokenText(this.expander, token);
+        for (theme in this.themes) {
+            if (this.tokenText((this.themes.get(theme) as MossThemeScope).expander, token) != plain) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    fun tokenText(expander: MossValueExpander, token: String): String {
+        MossAtomList? value = expander.resolveToken(token);
+        return if (value == null) "" else (value as MossAtomList).text();
+    }
+
+    /// A token's text with the tokens it is made of; what it keeps computed is noted.
+    fun definitionOf(expander: MossValueExpander, token: String): MathTerm? {
+        MossAtomList? value = expander.resolveToken(token);
+        return if (value == null) null else listTerm(value as MossAtomList, this.computed.get(token) ?? "");
+    }
+
+    fun settleLiveTokens(sheet: MossResolvedSheet) {
+        sheet.live = true;
+        List<MossValueExpander> expanders = [this.expander];
+        for (theme in this.themes) {
+            expanders.add((this.themes.get(theme) as MossThemeScope).expander);
+        }
+        // A definition may ask that another holds no calculation (`repeat: linear-gradient(90deg, a stop, b)`).
+        var known = -1;
+        while (known != this.computed.length) {
+            known = this.computed.length;
+            for (token in sheet.tokens) {
+                for (expander in expanders) {
+                    MathTerm? term = this.definitionOf(expander, token.name);
+                    if (term != null) {
+                        this.note(everyFixed(term.lost), (expander.tokens.get(token.name) as MossTokenEntry).declaration.span);
+                    }
+                }
+            }
+        }
+        Map<String, List<String>> made = {};
+        for (token in sheet.tokens) {
+            MathTerm plain = this.definitionOf(this.expander, token.name) as MathTerm;
+            token.definition = plain.term();
+            List<String> parts = tokensIn(token.definition);
+            for (theme in this.themes) {
+                MossValueExpander expander = (this.themes.get(theme) as MossThemeScope).expander;
+                MathTerm? under = this.definitionOf(expander, token.name);
+                if (under == null) {
+                    continue;
+                }
+                if (under.css != token.cssText) {
+                    token.themed[theme] = under.css;
+                }
+                if (under.term() != token.definition) {
+                    token.themedDefinitions[theme] = under.term();
+                    for (part in tokensIn(under.term())) {
+                        parts.add(part);
+                    }
+                }
+            }
+            made[token.name] = parts;
+        }
+        var next = 0;
+        while (next < this.read.length) {
+            List<String> none = [];
+            for (part in made.get(this.read[next]) ?? none) {
+                if (!this.read.contains(part)) {
+                    this.read.add(part);
+                }
+            }
+            next += 1;
+        }
+        for (token in sheet.tokens) {
+            token.live = this.read.contains(token.name);
+        }
+        sheet.notes = this.notes;
     }
 
     // ------------------------------------------------------------ tokens, themes, breakpoints, keyframes
@@ -569,7 +724,7 @@ class MossResolver {
                 entries[name] = MossTokenEntry(declared);
             }
             MossDiagnosticBag scratch = MossDiagnosticBag();
-            MossThemeScope scope = MossThemeScope(MossValueExpander(scratch, entries, this.keyframeNames), scratch);
+            MossThemeScope scope = MossThemeScope(MossValueExpander(scratch, entries, this.keyframeNames, this.live), scratch);
             List<String> names = [];
             for (name in declarations) {
                 names.add(name);
@@ -619,6 +774,13 @@ class MossResolver {
             ValueListNode? value = declaration.value;
             if (value != null) {
                 atoms = this.expander.expand(value as ValueListNode);
+            }
+            if (this.live && atoms != null) {
+                List<MossFixed> fixed = [];
+                for (token in tokensIn(listTerm(atoms as MossAtomList).live)) {
+                    fixed.add(MossFixed(token, "a media query reads no custom property"));
+                }
+                this.note(fixed, declaration.span);
             }
             var valid = false;
             var width = 0.0;
@@ -750,6 +912,7 @@ class MossResolver {
             MossValue? parsed = mossParseValue(property, atoms as MossAtomList, this.diagnostics, true);
             if (parsed != null) {
                 declared.add(property.name);
+                this.follow(declaration, property, atoms as MossAtomList, parsed as MossValue, true);
                 frame.declarations.add(MossResolvedDeclaration(property, parsed as MossValue, context, false));
             }
         }
@@ -965,6 +1128,7 @@ class MossResolver {
             if (property.tier == 2) {
                 this.diagnostics.report("LF1118", declaration.nameSpan, "`${property.mossName}` is web-only in LilyFrame 0.1", "the native renderer does not guarantee this property's behaviour yet");
             }
+            this.follow(declaration, property, list, value, false);
             MossBlockRecord? record = blocks.get(key);
             if (record == null) {
                 MossBlockRecord made = MossBlockRecord(condition, declaration.span);
@@ -1053,7 +1217,20 @@ class MossResolver {
                 themed = mossParseValue(property, atoms as MossAtomList, scope.diagnostics, false);
             }
             forwardDiagnostics(scope.diagnostics, reported, this.diagnostics);
+            if (themed != null) {
+                this.follow(declaration, property, atoms as MossAtomList, themed as MossValue, false);
+            }
             if (themed == null || (themed as MossValue).css == value.css) {
+                // The plain rule stands under the theme too, and reads there what the theme gives its tokens.
+                if (themed != null && ((themed as MossValue).live != value.live || (themed as MossValue).liveOffset != value.liveOffset)) {
+                    List<MossFixed> fixed = [];
+                    for (token in tokensIn(value.live + value.liveOffset)) {
+                        fixed.add(MossFixed(token, "`@${theme}` writes the same value in another way"));
+                    }
+                    this.note(fixed, declaration.span);
+                    value.live = "";
+                    value.liveOffset = "";
+                }
                 continue;
             }
             if (condition.platform != null || condition.breakpoint != null) {

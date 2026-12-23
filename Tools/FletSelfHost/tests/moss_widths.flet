@@ -1,12 +1,16 @@
 // Prints the CSS of the .moss file named by MOSS_FILE, and what is wrong in it; with MOSS_MODULE, the Froglet module it is
-// instead (moss_widths.sh).
+// instead (moss_widths.sh). With MOSS_LIVE its tokens are live (Moss/MossLive.flet), and with MOSS_LIST its tokens and
+// what does not follow them are printed instead (moss_live.sh).
 import Host.Files.{readAllText, FileText};
 import Moss.MossText.{MossDiagnosticBag, MossDiagnostic};
 import Moss.MossParser.{mossParse};
-import Moss.MossResolver.{mossResolve};
+import Moss.MossResolver.{mossResolve, MossResolvedSheet, MossResolvedToken, MossLiveNote};
+import Moss.MossLive.{useLiveTokens};
 import Moss.MossCss.{mossCss};
 import Moss.MossModule.{mossLoadModule, MossModuleResult};
 import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
 include std.env as env;
 
 fun main(): Int {
@@ -14,12 +18,20 @@ fun main(): Int {
     FileText? loaded = readAllText(path);
     if (loaded == null) { print("cannot read ${path}"); return 2; }
     FileText text = loaded as FileText;
+    useLiveTokens((env.get("MOSS_LIVE") ?? "") != "");
     if ((env.get("MOSS_MODULE") ?? "") != "") {
         print(mossLoadModule(SourceText.fromCodes(text.text, text.codes, path)).source ?? "no module");
         return 0;
     }
     MossDiagnosticBag diagnostics = MossDiagnosticBag();
-    print(mossCss(mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, path), diagnostics), diagnostics)));
+    SourceText source = SourceText.fromCodes(text.text, text.codes, path);
+    MossResolvedSheet sheet = mossResolve(mossParse(source, diagnostics), diagnostics);
+    if ((env.get("MOSS_LIST") ?? "") != "") {
+        for (token in sheet.tokens) { print(token.name + " = " + token.cssText + (if (token.live) "" else ", fixed")); }
+        for (note in sheet.notes) { print(str(source.getPosition(note.span.start).line) + ": " + note.token + ": " + note.reason); }
+        return 0;
+    }
+    print(mossCss(sheet));
     for (i in 0..diagnostics.items.length) {
         MossDiagnostic item = diagnostics.items[i];
         if (item.isError) { print(item.code + ": " + item.message); }

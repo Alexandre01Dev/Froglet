@@ -1,0 +1,53 @@
+accent = #e5484d
+arrow = "→ "
+bar = 2px solid
+bp = 700px, fixed
+card = 0 2px 8px rgba(0, 0, 0, 0.251)
+col = minmax(80px, 1fr)
+cols = repeat(3, 1fr)
+deg = 90, fixed
+edge = 1px solid #d0d4dc
+fade = background 120ms
+fast = 120ms
+generic = "serif", fixed
+glass = rgba(10, 20, 30, 0.5)
+grad = linear-gradient(90deg, #1b2130 10%, #e5484d 60%)
+half = 0.5
+halo = 0 0 8px #e5484d, inset 0 1px #1b2130
+ink = #1b2130
+line = #d0d4dc
+mix = color-mix(in oklab, #1b2130 40%, #e5484d)
+mono = 11px ui-monospace, Menlo
+n = 2
+name = "Inter"
+neg = -4px
+no = none
+ord = 3
+own = inherit, fixed
+pad = 4px
+pad.x = 12px
+pair = 4px 8px
+r = 6px
+red = 10
+ring = 2px solid #e5484d offset 2px, fixed
+soft = cubic-bezier(0.2, 0.8, 0.2, 1)
+spin = turn 2s linear infinite, fixed
+third = 1.3333px
+tilt = rotate(3deg) scale(1.1)
+track = 1fr
+ui = Inter, Segoe UI, sans-serif
+unread = 3px, fixed
+wide = 100%
+zero = 0
+15: bp: a media query reads no custom property
+37: half: LilyFrame reads no calc() in `opacity`
+37: r: LilyFrame reads no calc() in `radius`
+37: ring: `outline` is not written in CSS as the token is in MOSS
+37: fast: LilyFrame reads no calc() in `transition`
+37: spin: `animation` is not written in CSS as the token is in MOSS
+37: pair: `transform` is not written in CSS as the token is in MOSS
+38: deg: `background` is not written in CSS as the token is in MOSS
+38: own: `color: inherit` is not written in CSS as in MOSS
+38: generic: `font-family` is not written in CSS as the token is in MOSS
+27: track: CSS computes nothing in `fr`
+11: n: LilyFrame reads no calc() in `linear-gradient`

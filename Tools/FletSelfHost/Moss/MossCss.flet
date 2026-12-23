@@ -23,10 +23,13 @@
 // host sets on the root (docs/moss.md of LilyFrame, "Platforms"). A theme's block (`@dark`, written or restated from a
 // themed token) is written twice: under `:where(:root)[data-theme=dark] ` and, inside
 // `@media (prefers-color-scheme:dark)`, under `:where(:root):not([data-theme]) `.
+//
+// With live tokens (Moss/MossLive.flet) a declaration reads the custom properties of its tokens, the themes restate them on
+// the root, and a class is also a hash of what the tokens are worth.
 import Moss.MossResolver.{MossResolvedSheet, MossResolvedKeyframes, MossResolvedFrame, MossResolvedPageRule, MossResolvedDeclaration, MossResolvedStyle, MossResolvedVariant, MossResolvedCombination, MossResolvedTerm, MossResolvedAncestor, MossResolvedToken, MossBlockRecord, MossCondition, mossPlatformNames, blockBefore, stateIndex, statePseudo};
 import Moss.MossRegistry.{MossProperty};
 import Moss.MossValueParser.{MossValue};
-import Moss.MossValues.{mossLiveTokens, tokenProperty};
+import Moss.MossMarks.{tokensIn, tokenMark, cssOfMarks, mossTokenProperty};
 import Host.Chars.{utf8Bytes};
 import Host.Ordinal.{compareOrdinal};
 import Host.Sha256.{sha256Digest};
@@ -62,8 +65,10 @@ class MossAtom {
     var key: String;
     var order: Int;
     var declaration: String;
+    /// With live tokens, the declaration with the tokens it reads; else the same.
+    var written: String;
 
-    init(className: String, layer: String, condition: MossCondition, ancestors: String, rank: Int, key: String, order: Int, declaration: String) {
+    init(className: String, layer: String, condition: MossCondition, ancestors: String, rank: Int, key: String, order: Int, declaration: String, written: String) {
         this.className = className;
         this.layer = layer;
         this.condition = condition;
@@ -72,6 +77,7 @@ class MossAtom {
         this.key = key;
         this.order = order;
         this.declaration = declaration;
+        this.written = written;
     }
 }
 
@@ -217,10 +223,35 @@ class MossEmitter {
     /// The markers the ancestor terms select on, and the name each animation's frames have.
     var markers: Set<String>;
     var frameNames: Map<String, String> = {};
+    /// The custom properties of the tokens that have not the one of their name: on a page whose sheets give one name two
+    /// values, the last sheet's token has it.
+    var properties: Map<String, String>;
 
-    init(sheet: MossResolvedSheet) {
+    init(sheet: MossResolvedSheet, properties: Map<String, String>) {
         this.sheet = sheet;
         this.markers = Set<String>();
+        this.properties = properties;
+    }
+
+    /// The CSS of a text that reads tokens; `--plain` is after the name of one read in a frame (rootRules).
+    fun css(text: String): String {
+        Map<String, String> properties = this.properties;
+        return cssOfMarks(text, fun(token: String): String {
+            String name = token.replace("--plain", "");
+            return (properties.get(name) ?? mossTokenProperty(name)) + (if (name == token) "" else "--plain");
+        });
+    }
+
+    /// What a declaration that reads tokens is named by: its text, and what each token is worth in this sheet, for two
+    /// sheets of a page may give the name two values. `value`: what it is without live tokens.
+    fun identityOf(written: String, value: String): String {
+        if (written == value) { return value; }
+        var text = cssOfMarks(written, mossTokenProperty) + "\n" + value;
+        for (name in tokensIn(written)) {
+            MossResolvedToken? token = this.sheet.findToken(name.replace("--plain", ""));
+            if (token != null) { text = text + "\n" + mossTokenWorth(token); }
+        }
+        return text;
     }
 
     /// MossSelectors.Marker: the class an element has while it has the style, the variant or the option.
@@ -257,42 +288,17 @@ class MossEmitter {
         if (value.keyframes != "") {
             return ["animation:" + (this.frameNames.get(value.keyframes) ?? "none") + value.css.substring(value.keyframes.length)];
         }
-        List<String> plain = mossCssDeclarations(declaration.property, value);
-        if (value.live == "" || !mossLiveTokens()) { return plain; }
-        // The same declarations with the tokens by name, where that is the only difference (`max-width: none` is not
-        // what a token `auto` says).
-        MossValue named = MossValue(value.kind, value.live);
-        named.offset = value.offset;
-        List<String> live = mossCssDeclarations(declaration.property, named);
-        if (live.length != plain.length) { return plain; }
-        for (i in 0..plain.length) {
-            if (live[i].replace(value.live, value.css) != plain[i]) { return plain; }
-        }
-        return live;
+        return mossCssDeclarations(declaration.property, value);
     }
 
-    /// The tokens as CSS properties of the page, and those a theme restates under it.
-    fun tokenRules(): String {
-        if (this.sheet.tokens.length == 0) { return ""; }
-        List<String> out = [":root{" + this.tokenList(this.sheet.tokens) + "}"];
-        for (theme in this.sheet.themeTokens) {
-            List<MossResolvedToken> restated = this.sheet.themeTokens[theme];
-            if (restated.length == 0) { continue; }
-            List<String> forms = platformForms(theme);
-            var f = 0;
-            while (f < forms.length) {
-                String rule = forms[f + 1].trim() + "{" + this.tokenList(restated) + "}";
-                out.add(if (forms[f].length == 0) rule else "@media " + forms[f] + "{" + rule + "}");
-                f += 2;
-            }
-        }
-        return out.join("");
-    }
-
-    fun tokenList(tokens: List<MossResolvedToken>): String {
-        List<String> parts = [];
-        for (token in tokens) { parts.add(tokenProperty(token.name) + ":" + (if (mossLiveTokens()) token.live else token.cssText) + ";"); }
-        return parts.join("");
+    /// The same declarations with the tokens they read, `plain` when they read none.
+    fun liveOf(declaration: MossResolvedDeclaration, plain: List<String>): List<String> {
+        MossValue value = declaration.value;
+        if (value.live == "" && value.liveOffset == "") { return plain; }
+        MossValue live = MossValue(value.kind, if (value.live == "") value.css else value.live);
+        live.keyframes = value.keyframes;
+        live.offset = if (value.liveOffset == "") value.offset else value.liveOffset;
+        return this.declarationsOf(MossResolvedDeclaration(declaration.property, live, declaration.declaredIn, declaration.themed));
     }
 
     /// The classes of a part of a style, their rules added to the layer.
@@ -303,13 +309,16 @@ class MossEmitter {
             Int rank = conditionOrder(block.condition, this.sheet.breakpoints);
             for (declaration in orderedDeclarations(block.declarations)) {
                 Int order = declaration.property.order;
-                for (text in this.declarationsOf(declaration)) {
-                    String identity = layer + "\n" + key + "\n" + text;
+                List<String> plain = this.declarationsOf(declaration);
+                List<String> live = this.liveOf(declaration, plain);
+                for (i in 0..plain.length) {
+                    String text = plain[i];
+                    String identity = layer + "\n" + key + "\n" + this.identityOf(live[i], text);
                     MossAtom? known = this.atoms.get(identity);
                     if (known == null) {
                         String property = declarationName(text);
-                        String name = "lf-" + hashOf([layer, key, property, text.substring(property.length + 1)], 12);
-                        MossAtom made = MossAtom(name, layer, block.condition, ancestors, rank, key, order, text);
+                        String name = "lf-" + hashOf([layer, key, property, this.identityOf(live[i], text).substring(property.length + 1)], 12);
+                        MossAtom made = MossAtom(name, layer, block.condition, ancestors, rank, key, order, text, live[i]);
                         this.atoms[identity] = made;
                         known = made;
                     }
@@ -378,7 +387,7 @@ class MossEmitter {
                 open = media.length > 0;
                 if (open) { out.add("@media " + media + "{"); }
             }
-            out.add(this.rule(atom.condition, atom.ancestors, ["." + atom.className], atom.declaration + ";"));
+            out.add(this.rule(atom.condition, atom.ancestors, ["." + atom.className], this.css(atom.written) + ";"));
         }
         if (open) { out.add("}"); }
         out.add("}");
@@ -388,7 +397,18 @@ class MossEmitter {
     fun bodyOf(declarations: List<MossResolvedDeclaration>): String {
         var body = "";
         for (declaration in orderedDeclarations(declarations)) {
-            for (text in this.declarationsOf(declaration)) { body = body + text + ";"; }
+            for (text in this.liveOf(declaration, this.declarationsOf(declaration))) { body = body + this.css(text) + ";"; }
+        }
+        return body;
+    }
+
+    /// What a frame says, for the name of its animation: the same whatever the tokens' properties are.
+    fun identityOfFrame(frame: MossResolvedFrame): String {
+        var body = frame.selector;
+        for (declaration in orderedDeclarations(frame.declarations)) {
+            List<String> plain = this.declarationsOf(declaration);
+            List<String> live = this.liveOf(declaration, plain);
+            for (i in 0..plain.length) { body = body + "\n" + this.identityOf(live[i], plain[i]); }
         }
         return body;
     }
@@ -413,7 +433,12 @@ class MossEmitter {
         for (keyframes in this.sheet.keyframes) {
             var frames = "";
             for (frame in keyframes.frames) { frames = frames + frame.selector + "{" + this.bodyOf(frame.declarations) + "}"; }
-            String name = "lf-kf-" + keyframes.name + "-" + hashOf([frames], 6);
+            var said = frames;
+            if (this.sheet.live) {
+                said = "";
+                for (frame in keyframes.frames) { said = said + "\n" + this.identityOfFrame(frame); }
+            }
+            String name = "lf-kf-" + keyframes.name + "-" + hashOf([said], 6);
             this.frameNames[keyframes.name] = name;
             out.add("@keyframes " + name + "{" + frames + "}");
         }
@@ -441,6 +466,49 @@ class MossEmitter {
         if (this.markers.contains(name)) { classes.add(name); }
         for (own in this.part(blocks, "", layer)) { classes.add(own); }
         return classes;
+    }
+
+    /// With live tokens, the tokens on the root, each made of the others, then what the themes give them. A property set
+    /// on the element wins over all of them, whatever the theme; a token a theme restates has beside it one property a
+    /// theme, `--lf-ink--dark` and `--lf-ink--light`, unset, that wins under that theme alone. `frames`: the CSS that may
+    /// read a themed token's plain value.
+    fun rootRules(frames: String): String {
+        if (this.sheet.tokens.length == 0) { return ""; }
+        var plain = "";
+        Map<String, String> themes = {};
+        for (theme in ["dark", "light"]) { themes[theme] = ""; }
+        for (token in this.sheet.tokens) {
+            String property = this.properties.get(token.name) ?? mossTokenProperty(token.name);
+            String text = this.css(token.definition);
+            if (token.themedDefinitions.length > 0) {
+                Bool darkOnly = !token.themedDefinitions.containsKey("light");
+                if (darkOnly || !token.themedDefinitions.containsKey("dark")) {
+                    text = "var(" + property + (if (darkOnly) "--light" else "--dark") + "," + text + ")";
+                }
+            }
+            plain = plain + property + ":" + text + ";";
+            Bool framed = token.themed.length > 0 && frames.contains("var(" + property + "--plain)");
+            if (framed) { plain = plain + property + "--plain:var(" + property + ");"; }
+            for (theme in ["dark", "light"]) {
+                String? under = token.themedDefinitions.get(theme);
+                var body = themes[theme];
+                if (under != null) { body = body + property + ":var(" + property + "--" + theme + "," + this.css(under) + ");"; }
+                if (framed && token.themed.containsKey(theme)) { body = body + property + "--plain:" + token.cssText + ";"; }
+                themes[theme] = body;
+            }
+        }
+        var out = ":root{" + plain + "}";
+        for (theme in ["dark", "light"]) {
+            String body = themes[theme];
+            if (body == "") { continue; }
+            List<String> forms = platformForms(theme);
+            for (f in 0..forms.length / 2) {
+                String scope = forms[f * 2 + 1];
+                String rule = scope.substring(0, scope.length - 1) + "{" + body + "}";
+                out = out + (if (forms[f * 2] == "") rule else "@media " + forms[f * 2] + "{" + rule + "}");
+            }
+        }
+        return out;
     }
 
     fun emission(): MossEmission {
@@ -486,7 +554,13 @@ class MossEmitter {
         if (comboLayers == 0) { layers.add("lf-combos"); }
         List<String> out = ["@layer lf-page,lf-elements," + layers.join(",") + ";"];
         if (!this.sheet.hasPage) { out.add(mossPageBaseCss() + "\n"); }
-        if (this.sheet.tokens.length > 0) { out.add(this.tokenRules()); }
+        if (this.sheet.live) {
+            out.add(this.rootRules(elements + keyframes));
+        } else if (this.sheet.tokens.length > 0) {
+            List<String> tokens = [];
+            for (token in this.sheet.tokens) { tokens.add("--lf-" + token.name.replace(".", "-") + ":" + token.cssText + ";"); }
+            out.add(":root{" + tokens.join("") + "}");
+        }
         if (elements.length > 0) { out.add("@layer lf-elements{" + elements + "}"); }
         for (layer in layers) { out.add(this.layer(layer)); }
         out.add(keyframes);
@@ -495,12 +569,19 @@ class MossEmitter {
     }
 }
 
-/// The CSS of a sheet and the classes of its styles.
-export fun mossEmit(sheet: MossResolvedSheet): MossEmission {
-    return MossEmitter(sheet).emission();
+/// A token's value, and those the themes give it: what two sheets must agree on to share its custom property.
+export fun mossTokenWorth(token: MossResolvedToken): String {
+    return token.cssText + "|" + (token.themed.get("dark") ?? "") + "|" + (token.themed.get("light") ?? "");
+}
+
+/// The CSS of a sheet and the classes of its styles. `properties`: with live tokens, the custom properties of the
+/// tokens that have not the one of their name (mossTokenProperty).
+export fun mossEmit(sheet: MossResolvedSheet, properties: Map<String, String>? = null): MossEmission {
+    Map<String, String> none = {};
+    return MossEmitter(sheet, properties ?? none).emission();
 }
 
 /// The CSS of a sheet: the page base (or the `page { }` rules), the tokens, the styles, their variants and `when`s.
-export fun mossCss(sheet: MossResolvedSheet): String {
-    return mossEmit(sheet).css;
+export fun mossCss(sheet: MossResolvedSheet, properties: Map<String, String>? = null): String {
+    return mossEmit(sheet, properties).css;
 }

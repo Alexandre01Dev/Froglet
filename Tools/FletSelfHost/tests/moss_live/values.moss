@@ -1,0 +1,40 @@
+// Each kind of value that a token can hold, and each way of using one: whole, a part of a shorthand, computed, in a
+// function, in a list, and where CSS or LilyFrame cannot read it (values.list says why).
+tokens {
+    accent: #e5484d; ink: #1b2130; line: #d0d4dc; red: 10
+    pad: 4px; pad.x: pad * 3; third: pad / 3; neg: -pad; zero: 0; n: 2; ord: n + 1; half: 0.5; r: 6px
+    edge: 1px solid line; bar: 2px solid; ring: 2px solid accent offset 2px
+    card: 0 2px 8px #00000040; halo: 0 0 (n * 4px) accent, inset 0 1px ink; no: none
+    fast: 120ms; soft: cubic-bezier(0.2, 0.8, 0.2, 1); fade: background fast; spin: turn 2s linear infinite
+    ui: Inter, Segoe UI, sans-serif; mono: 11px ui-monospace, Menlo; name: "Inter"; generic: "serif"
+    glass: rgba(red, 20, 30, 0.5); mix: color-mix(in oklab, ink 40%, accent)
+    deg: 90; grad: linear-gradient(90deg, ink 10%, accent (n * 30%)); tilt: rotate(3deg) scale(1.1)
+    track: 1fr; cols: repeat(3, 1fr); col: minmax(80px, 1fr); wide: 100%; pair: 4px 8px
+    arrow: "→ "; own: inherit; bp: 700px; unread: 3px
+}
+breakpoints { small: 0px; large: bp }
+@keyframes turn { from { opacity: half; color: accent } 50% { width: pad * 3 } to { transform: rotate(360deg) } }
+page {
+    body { background: glass; font-family: ui }
+    a { color: mix; :hover { color: accent } }
+}
+style whole {
+    background: accent; color: ink; border: edge; padding: pair; margin: zero; shadow: card; radius: r; font: mono
+    transition: fade; transform: tilt; grid: cols; z-index: ord; opacity: half
+}
+style parts {
+    border: 1px dashed line; padding: pad pad.x; outline: bar ink; shadow: 0 0 pad accent, card; radius: r zero
+    transition: fade, color fast soft 1s; animation: turn fast infinite; grid: track (track * 2) col repeat(n, 40px)
+    font: 600 13px 1.4 name, sans-serif; background: linear-gradient(45deg, accent, ink 50%); flex: n 1 0
+}
+style computed {
+    margin: pad * 2; margin-left: neg; width: calc(wide - pad * 2); height: min(wide, third * n); max-width: (pad + 1px) * 100
+    font-size: pad * 3.5; line-height: n * 0.75; letter-spacing: third; transform: translate(pad * n, 0) scale(half)
+    @large { padding: pad * 4 }
+}
+style lists { background: grad; shadow: halo }
+style kept {
+    opacity: half * 0.5; radius: r * 2; outline: ring; transition: opacity fast * 2; animation: spin; transform: translate(pair)
+    background: linear-gradient(deg, accent, ink); color: own; font-family: generic
+    ::before { content: arrow; shadow: no }
+}

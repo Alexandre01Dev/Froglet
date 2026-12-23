@@ -4,6 +4,7 @@
 // class with a `kind`. Same diagnostics (LF1102, LF1103, LF1104, LF1110, LF1111, LF1117) and messages as the C#.
 import Text.TextSpan.{TextSpan};
 import Moss.MossText.{MossDiagnosticBag, MossColor, suggestBest, cssNumber, cssStringSerialize, parseHexColor, colorFromHsl, roundAway, isWhole};
+import Moss.MossMarks.{MossTokenUse, MossOrigin, MossFixed, tokenMark, atomMark, tokensIn, withoutCalc, everyFixed};
 import Moss.MossSyntax.{MossValueNode, NumberNode, HexColorNode, StringNode, IdentifierNode, FunctionNode, ParenthesizedNode, NegateNode, BinaryNode, ValueSequenceNode, ValueListNode, DeclarationNode};
 
 /// One atom of an expanded value. `kind` is "number", "color", "string", "keyword", "function" or "raw"; `word` is
@@ -16,19 +17,71 @@ export class MossAtom {
     var word: String = "";
     var arguments: List<List<MossAtom>> = [];
     var span: TextSpan;
-    /// The token the atom comes from, "" for none, and which atom of the token's value it is.
-    var token: String = "";
-    var tokenPart: Int = 0;
-    /// Of a "raw" atom made here: its CSS with the tokens in it by their names, "" for none.
+    /// With live tokens (Moss/MossLive.flet): the tokens the atom comes through, the one the value names first; the CSS
+    /// that computes it from tokens (`calc(...)`, with their marks), "" for none; the tokens it keeps the build's value
+    /// of; and its mark in the text of the value being followed, -1 for none.
+    var origins: List<MossOrigin>? = null;
     var live: String = "";
+    var lost: List<MossFixed>? = null;
+    var mark: Int;
 
     init(kind: String, span: TextSpan) {
         this.kind = kind;
         this.span = span;
+        this.mark = -1;
     }
 
     /// Atom.Text: the atom as CSS.
     fun text(): String {
+        return this.shown(this.plainText());
+    }
+
+    /// `text`, which means in CSS what the atom does, as the part this atom gives.
+    fun shown(text: String): String {
+        return if (this.mark < 0) text else atomMark(this.mark, false, text);
+    }
+
+    /// `text`, which the CSS of a token would not mean in the atom's place.
+    fun changed(text: String): String {
+        return if (this.mark < 0) text else atomMark(this.mark, true, text);
+    }
+
+    fun origin(depth: Int): MossOrigin? {
+        List<MossOrigin>? origins = this.origins;
+        if (origins == null || origins.length <= depth) {
+            return null;
+        }
+        return origins[depth];
+    }
+
+    fun readsToken(): Bool {
+        return this.origins != null || this.live != "";
+    }
+
+    /// Whether the atom is a number CSS computes from tokens, and the token whose definition computes it, null when the
+    /// value itself does.
+    fun isComputed(): Bool {
+        return this.kind == "number" && this.live != "";
+    }
+
+    fun computedBy(): String? {
+        List<MossOrigin>? origins = this.origins;
+        return if (origins == null) null else origins[origins.length - 1].naming.token;
+    }
+
+    /// The atom inside a calc() or a function: the token's property, its own calculation in parentheses, or its text.
+    fun term(): String {
+        MossOrigin? from = this.origin(0);
+        if (from != null) {
+            return tokenMark(from.naming.token);
+        }
+        if (this.live.startsWith("calc(")) {
+            return this.live.substring(4);
+        }
+        return if (this.live != "") this.live else this.plainText();
+    }
+
+    fun plainText(): String {
         if (this.kind == "number") {
             return cssNumber(this.number) + this.unit;
         }
@@ -64,29 +117,10 @@ export class MossAtom {
         copy.color = this.color;
         copy.word = this.word;
         copy.arguments = this.arguments;
-        copy.token = this.token;
-        copy.tokenPart = this.tokenPart;
+        copy.origins = this.origins;
         copy.live = this.live;
+        copy.lost = this.lost;
         return copy;
-    }
-
-    /// The same atom, as the `part`th of the token `name`'s value.
-    fun ofToken(name: String, part: Int): MossAtom {
-        this.token = name;
-        this.tokenPart = part;
-        return this;
-    }
-
-    /// The atom as CSS that follows its token: `var(--lf-color-accent)`; "" for one an earlier atom of the token stands for.
-    fun liveText(): String {
-        if (this.token != "") { return if (this.tokenPart == 0) "var(" + tokenProperty(this.token) + ")" else ""; }
-        if (this.live != "") { return this.live; }
-        if (this.kind == "function") {
-            List<String> parts = [];
-            for (argument in this.arguments) { parts.add(liveAtomsText(argument)); }
-            return this.word + "(" + parts.join(", ") + ")";
-        }
-        return this.text();
     }
 
     /// RawAtom, or a FunctionAtom with a RawAtom among its arguments.
@@ -142,34 +176,6 @@ export fun atomsText(atoms: List<MossAtom>, separator: String): String {
     return parts.join(separator);
 }
 
-/// The CSS custom property of a token: `--lf-color-accent` for `color.accent`.
-export fun tokenProperty(name: String): String {
-    return "--lf-" + name.replace(".", "-");
-}
-
-/// Whether the CSS of a sheet reads its tokens when it is shown, `color:var(--lf-color-accent)`, where their values are
-/// written in it otherwise: for a page whose application may change them (`frog embed`). Both what a style's class is
-/// named and the CSS follow it, so it is set before a program is compiled and until its page is written.
-var liveTokens = false;
-
-export fun setMossLiveTokens(on: Bool): Void {
-    liveTokens = on;
-}
-
-export fun mossLiveTokens(): Bool {
-    return liveTokens;
-}
-
-/// MossAtom.liveText of each atom, joined by spaces.
-export fun liveAtomsText(atoms: List<MossAtom>): String {
-    List<String> parts = [];
-    for (atom in atoms) {
-        String text = atom.liveText();
-        if (text != "") { parts.add(text); }
-    }
-    return parts.join(" ");
-}
-
 /// AtomList: comma-separated items of space-separated atoms.
 export class MossAtomList {
     var items: List<List<MossAtom>> = [];
@@ -184,16 +190,6 @@ export class MossAtomList {
         List<String> parts = [];
         for (item in this.items) {
             parts.add(atomsText(item, " "));
-        }
-        return parts.join(", ");
-    }
-
-    /// text(), with the tokens by the names of their CSS properties.
-    fun liveText(): String {
-        List<String> parts = [];
-        for (item in this.items) {
-            String text = liveAtomsText(item);
-            if (text != "" || item.length == 0) { parts.add(text); }
         }
         return parts.join(", ");
     }
@@ -245,18 +241,186 @@ export fun runTimeFunctions(): List<String> {
 }
 
 /// ValueExpander.MathTerm: a folded number, or CSS text the browser computes.
-class MathTerm {
+export class MathTerm {
     var number: MossAtom? = null;
     var css: String = "";
+
+    /// The text with the tokens it reads, "" when it reads none, and the tokens it keeps the build's value of.
+    var live: String = "";
+    var lost: List<MossFixed>? = null;
 
     init(number: MossAtom?, css: String) {
         this.number = number;
         this.css = css;
     }
+
+    fun term(): String {
+        return if (this.live == "") this.css else this.live;
+    }
+
+    /// The same between `before` and `after`.
+    fun within(before: String, after: String): MathTerm {
+        MathTerm made = MathTerm(null, before + this.css + after);
+        if (this.live != "") {
+            made.live = before + this.live + after;
+        }
+        made.lost = this.lost;
+        return made;
+    }
 }
 
 fun mathOf(number: MossAtom): MathTerm {
-    return MathTerm(number, number.text());
+    MathTerm made = MathTerm(number, number.text());
+    if (number.readsToken()) {
+        made.live = number.term();
+    }
+    made.lost = number.lost;
+    return made;
+}
+
+fun joinTerms(left: MathTerm, between: String, right: MathTerm): MathTerm {
+    MathTerm made = MathTerm(null, left.css + between + right.css);
+    if (left.live != "" || right.live != "") {
+        made.live = left.term() + between + right.term();
+    }
+    made.lost = bothLost(left.lost, right.lost);
+    return made;
+}
+
+/// A value the browser computes, from its text.
+fun rawAtom(term: MathTerm, span: TextSpan): MossAtom {
+    MossAtom atom = wordAtom("raw", term.css, span);
+    atom.live = term.live;
+    atom.lost = term.lost;
+    return atom;
+}
+
+fun bothLost(left: List<MossFixed>?, right: List<MossFixed>?): List<MossFixed>? {
+    if (left == null) {
+        return right;
+    }
+    if (right == null) {
+        return left;
+    }
+    List<MossFixed> all = left[:];
+    for (one in right) {
+        all.add(one);
+    }
+    return all;
+}
+
+/// Every token `text` reads, kept at the build's value for `reason`.
+export fun allLost(text: String, reason: String): List<MossFixed> {
+    List<MossFixed> kept = [];
+    for (token in tokensIn(text)) {
+        kept.add(MossFixed(token, reason));
+    }
+    return kept;
+}
+
+/// `made`, the number the build computed from two others, with the calculation CSS makes of them when one reads a
+/// token. CSS computes no `fr`, and browsers do not all divide a length by a length: those tokens stay as built.
+fun computedLive(made: MossAtom, left: MossAtom, symbol: String, right: MossAtom): MossAtom {
+    made.lost = bothLost(left.lost, right.lost);
+    if (!left.readsToken() && !right.readsToken()) {
+        return made;
+    }
+    String live = "calc(" + left.term() + " " + symbol + " " + right.term() + ")";
+    Bool tracks = left.unit == "fr" || right.unit == "fr";
+    if (!tracks && (symbol != "/" || right.isUnitless())) {
+        made.live = live;
+        return made;
+    }
+    String reason = if (tracks) "CSS computes nothing in `fr`" else "CSS divides by a plain number only";
+    made.lost = bothLost(made.lost, allLost(live, reason));
+    return made;
+}
+
+fun negated(number: MossAtom, span: TextSpan): MossAtom {
+    return computedLive(numberAtom(0.0 - number.number, number.unit, span), numberAtom(-1.0, "", span), "*", number);
+}
+
+/// A colour computed from numbers, with the function CSS computes it by when one of them reads a token. rgb() given
+/// numbers and percentages together is MOSS's alone.
+fun colorLive(color: MossAtom, name: String, arguments: MossAtomList): MossAtom {
+    MathTerm term = listTerm(arguments).within(name + "(", ")");
+    color.lost = term.lost;
+    if (term.live == "") {
+        return color;
+    }
+    String unit = arguments.items[0][0].unit;
+    Bool mixed = name.startsWith("rgb") && (arguments.items[1][0].unit != unit || arguments.items[2][0].unit != unit);
+    if (mixed) {
+        color.lost = bothLost(color.lost, allLost(term.live, "CSS takes numbers or percentages in ${name}(), not both"));
+    } else {
+        color.live = term.live;
+    }
+    return color;
+}
+
+/// The text of a list, a token in it by its mark. `fixed`: why a calculation in it stays as computed, "" when it does not.
+export fun listTerm(list: MossAtomList, fixed: String = ""): MathTerm {
+    MathTerm made = MathTerm(null, list.text());
+    List<MossFixed> lost = [];
+    var reads = false;
+    var out = "";
+    var skip = 0;
+    for (i in 0..list.items.length) {
+        for (j in 0..list.items[i].length) {
+            MossAtom atom = list.items[i][j];
+            Bool computed = fixed != "" && atom.isComputed();
+            MossOrigin? from = atom.origin(0);
+            if (from != null && computed) {
+                lost.add(MossFixed(atom.computedBy() ?? "", fixed, true));
+            }
+            if (skip > 0) {
+                skip -= 1;
+                continue;
+            }
+            if (i > 0 || j > 0) {
+                out = out + (if (j == 0) ", " else " ");
+            }
+            if (from != null) {
+                out = out + tokenMark(from.naming.token);
+                skip = from.naming.atoms - 1;
+                reads = true;
+                continue;
+            }
+            for (one in everyFixed(atom.lost)) {
+                lost.add(one);
+            }
+            if (computed) {
+                for (one in allLost(atom.live, fixed)) {
+                    lost.add(one);
+                }
+                out = out + atom.text();
+            } else if (atom.live != "") {
+                out = out + atom.live;
+                reads = true;
+            } else if (atom.kind == "function") {
+                List<String> parts = [];
+                String inside = withoutCalc(atom.word);
+                for (argument in atom.arguments) {
+                    MathTerm inner = listTerm(MossAtomList([argument], atom.span), if (inside == "") fixed else inside);
+                    parts.add(inner.term());
+                    reads = reads || inner.live != "";
+                    for (one in everyFixed(inner.lost)) {
+                        lost.add(one);
+                    }
+                }
+                out = out + atom.word + "(" + parts.join(", ") + ")";
+            } else {
+                out = out + atom.text();
+            }
+        }
+    }
+    if (reads) {
+        made.live = out;
+    }
+    if (lost.length > 0) {
+        made.lost = lost;
+    }
+    return made;
 }
 
 fun operatorSymbol(op: String): String {
@@ -284,11 +448,38 @@ export class MossValueExpander {
     var diagnostics: MossDiagnosticBag;
     var tokens: Map<String, MossTokenEntry> = {};
     var keyframeNames: Set<String>;
+    /// Whether atoms remember the tokens they come through (Moss/MossLive.flet), and how many times a value named one.
+    var live: Bool;
+    var uses: Int = 0;
 
-    init(diagnostics: MossDiagnosticBag, tokens: Map<String, MossTokenEntry>, keyframeNames: Set<String>) {
+    init(diagnostics: MossDiagnosticBag, tokens: Map<String, MossTokenEntry>, keyframeNames: Set<String>, live: Bool = false) {
         this.diagnostics = diagnostics;
         this.tokens = tokens;
         this.keyframeNames = keyframeNames;
+        this.live = live;
+    }
+
+    /// The atoms a token gives a value that names it at `span`.
+    fun given(name: String, value: MossAtomList, span: TextSpan): MossAtomList {
+        MossAtomList moved = relocateList(value, span);
+        if (!this.live) {
+            return moved;
+        }
+        MossTokenUse naming = MossTokenUse(this.uses, name);
+        this.uses += 1;
+        for (item in moved.items) {
+            naming.starts.add(naming.atoms);
+            for (atom in item) {
+                List<MossOrigin> origins = [MossOrigin(naming, naming.atoms)];
+                List<MossOrigin> none = [];
+                for (inner in atom.origins ?? none) {
+                    origins.add(inner);
+                }
+                atom.origins = origins;
+                naming.atoms += 1;
+            }
+        }
+        return moved;
     }
 
     fun tokenNames(): List<String> {
@@ -332,15 +523,7 @@ export class MossValueExpander {
                         if (whole == null) {
                             return null;
                         }
-                        MossAtomList value = relocateList(whole as MossAtomList, single.span);
-                        var part = 0;
-                        for (item in value.items) {
-                            for (atom in item) {
-                                atom.ofToken(single.name, part);
-                                part += 1;
-                            }
-                        }
-                        return value;
+                        return this.given(single.name, whole as MossAtomList, single.span);
                     }
                 }
             }
@@ -360,20 +543,17 @@ export class MossValueExpander {
                         ok = false;
                         continue;
                     }
-                    MossAtomList found = value as MossAtomList;
-                    var part = 0;
+                    MossAtomList found = this.given(identifier.name, value as MossAtomList, identifier.span);
                     if (found.items.length != 1 && position == sequence.components.length - 1) {
                         for (atom in found.items[0]) {
-                            atoms.add(atom.at(identifier.span).ofToken(identifier.name, part));
-                            part += 1;
+                            atoms.add(atom);
                         }
                         for (item in 1..found.items.length) {
                             items.add(atoms);
                             List<MossAtom> fresh = [];
                             atoms = fresh;
                             for (atom in found.items[item]) {
-                                atoms.add(atom.at(identifier.span).ofToken(identifier.name, part));
-                                part += 1;
+                                atoms.add(atom);
                             }
                         }
                         continue;
@@ -386,8 +566,7 @@ export class MossValueExpander {
                         continue;
                     }
                     for (atom in found.items[0]) {
-                        atoms.add(atom.at(identifier.span).ofToken(identifier.name, part));
-                        part += 1;
+                        atoms.add(atom);
                     }
                     continue;
                 }
@@ -442,7 +621,7 @@ export class MossValueExpander {
                         "arithmetic and function arguments take single values");
                     return null;
                 }
-                return found.items[0][0].at(identifier.span).ofToken(identifier.name, 0);
+                return this.given(identifier.name, found, identifier.span).items[0][0];
             }
             if (this.keyframeNames.contains(identifier.name)) {
                 return wordAtom("keyword", identifier.name, identifier.span);
@@ -472,7 +651,7 @@ export class MossValueExpander {
                 this.diagnostics.report("LF1117", negate.span, "cannot negate `${n.text()}`", "only numbers can be negated");
                 return null;
             }
-            return numberAtom(0.0 - n.number, n.unit, negate.span);
+            return negated(n, negate.span);
         }
         if (node is BinaryNode binary) {
             return this.evaluateBinary(binary);
@@ -504,7 +683,7 @@ export class MossValueExpander {
                 return null;
             }
             Float sum = if (symbol == "+") left.number + right.number else left.number - right.number;
-            return numberAtom(sum, left.unit, binary.span);
+            return computedLive(numberAtom(sum, left.unit, binary.span), left, symbol, right);
         }
         if (symbol == "*") {
             if (!left.isUnitless() && !right.isUnitless()) {
@@ -512,17 +691,17 @@ export class MossValueExpander {
                 return null;
             }
             String unit = if (left.isUnitless()) right.unit else left.unit;
-            return numberAtom(left.number * right.number, unit, binary.span);
+            return computedLive(numberAtom(left.number * right.number, unit, binary.span), left, symbol, right);
         }
         if (right.number == 0.0) {
             this.diagnostics.report("LF1117", binary.right.span, "division by zero", "divide by a non-zero number");
             return null;
         }
         if (right.isUnitless()) {
-            return numberAtom(left.number / right.number, left.unit, binary.span);
+            return computedLive(numberAtom(left.number / right.number, left.unit, binary.span), left, symbol, right);
         }
         if (left.unit == right.unit) {
-            return numberAtom(left.number / right.number, "", binary.span);
+            return computedLive(numberAtom(left.number / right.number, "", binary.span), left, symbol, right);
         }
         this.reportUnitMismatch(binary, left, right, symbol, "divide by a plain number, for example `${left.text()} / 2`");
         return null;
@@ -547,9 +726,7 @@ export class MossValueExpander {
             if (passed == null) {
                 return null;
             }
-            MossAtom made = wordAtom("raw", "${function.name}(${(passed as MossAtomList).text()})", function.span);
-            made.live = "${function.name}(${(passed as MossAtomList).liveText()})";
-            return made;
+            return rawAtom(listTerm(passed as MossAtomList, withoutCalc(function.name)).within(function.name + "(", ")"), function.span);
         }
         Bool isColor = colorFunctions().contains(function.name);
         if (!isColor && !valueFunctions().contains(function.name)) {
@@ -572,12 +749,11 @@ export class MossValueExpander {
             arguments = expanded as MossAtomList;
         }
         if (isColor && arguments.containsRaw()) {
-            MossAtom made = wordAtom("raw", "${function.name}(${arguments.text()})", function.span);
-            made.live = "${function.name}(${arguments.liveText()})";
-            return made;
+            return rawAtom(listTerm(arguments).within(function.name + "(", ")"), function.span);
         }
         if (isColor) {
-            return this.evaluateColor(function, arguments);
+            MossAtom? color = this.evaluateColor(function, arguments);
+            return if (color == null) null else colorLive(color as MossAtom, function.name, arguments);
         }
         return functionAtom(function.name, arguments.items, function.span);
     }
@@ -601,11 +777,11 @@ export class MossValueExpander {
                 return this.wrongRunTime(function, "`var()` takes the name of a custom property, then an optional " + "fallback",
                     "write the name without its two dashes: `var(tint)` is the CSS `var(--tint)`, " + "`var(tint, #ffffff)` adds a fallback; a MOSS token is used by its name alone");
             }
-            String? fallback = this.fallback(function, items);
+            MathTerm? fallback = this.fallback(function, items);
             if (fallback == null) {
                 return null;
             }
-            return wordAtom("raw", "var(--${name}${fallback as String})", function.span);
+            return rawAtom((fallback as MathTerm).within("var(--${name}", ")"), function.span);
         }
         if (function.name == "env") {
             var valid = items.length > 0;
@@ -639,11 +815,11 @@ export class MossValueExpander {
             if (!valid) {
                 return this.wrongRunTime(function, "`env()` takes the name of an environment variable, then an " + "optional fallback", "write `env(safe-area-inset-top)` or `env(titlebar-area-x, 0px)`");
             }
-            String? fallback = this.fallback(function, items);
+            MathTerm? fallback = this.fallback(function, items);
             if (fallback == null) {
                 return null;
             }
-            return wordAtom("raw", "env(${name}${indices}${fallback as String})", function.span);
+            return rawAtom((fallback as MathTerm).within("env(${name}${indices}", ")"), function.span);
         }
         if (function.name == "calc") {
             if (items.length != 1 || items[0].components.length != 1) {
@@ -659,7 +835,7 @@ export class MossValueExpander {
             if (folded != null) {
                 return (folded as MossAtom).at(function.span);
             }
-            return wordAtom("raw", "calc(${got.css})", function.span);
+            return rawAtom(got.within("calc(", ")"), function.span);
         }
         Bool clamp = function.name == "clamp";
         var malformed = items.length == 0 || (clamp && items.length != 3);
@@ -673,15 +849,15 @@ export class MossValueExpander {
             String help = if (clamp) "write `clamp(200px, 50%, 600px)`" else "write `${function.name}(100%, 320px)`";
             return this.wrongRunTime(function, message, help);
         }
-        List<String> arguments = [];
+        MathTerm? arguments = null;
         for (item in items) {
             MathTerm? term = this.operand(item.components[0]);
             if (term == null) {
                 return null;
             }
-            arguments.add((term as MathTerm).css);
+            arguments = if (arguments == null) term else joinTerms(arguments as MathTerm, ", ", term as MathTerm);
         }
-        return wordAtom("raw", "${function.name}(${arguments.join(", ")})", function.span);
+        return rawAtom((arguments as MathTerm).within(function.name + "(", ")"), function.span);
     }
 
     fun wrongRunTime(function: FunctionNode, message: String, help: String): MossAtom? {
@@ -689,9 +865,9 @@ export class MossValueExpander {
         return null;
     }
 
-    fun fallback(function: FunctionNode, items: List<ValueSequenceNode>): String? {
+    fun fallback(function: FunctionNode, items: List<ValueSequenceNode>): MathTerm? {
         if (items.length == 1) {
-            return "";
+            return MathTerm(null, "");
         }
         List<ValueSequenceNode> rest = [];
         for (i in 1..items.length) {
@@ -701,7 +877,7 @@ export class MossValueExpander {
         if (fallback == null) {
             return null;
         }
-        return ", " + (fallback as MossAtomList).text();
+        return listTerm(fallback as MossAtomList).within(", ", "");
     }
 
     fun operand(node: MossValueNode): MathTerm? {
@@ -714,7 +890,7 @@ export class MossValueExpander {
             if (got.number != null) {
                 return got;
             }
-            return MathTerm(null, "(${got.css})");
+            return got.within("(", ")");
         }
         if (node is NegateNode negate) {
             MathTerm? inner = this.operand(negate.operand);
@@ -725,9 +901,9 @@ export class MossValueExpander {
             MossAtom? number = got.number;
             if (number != null) {
                 MossAtom n = number as MossAtom;
-                return mathOf(numberAtom(0.0 - n.number, n.unit, negate.span));
+                return mathOf(negated(n, negate.span));
             }
-            return MathTerm(null, "(-1 * ${got.css})");
+            return got.within("(-1 * ", ")");
         }
         if (node is BinaryNode binary) {
             return this.mathBinary(binary);
@@ -741,7 +917,12 @@ export class MossValueExpander {
             return mathOf(a);
         }
         if (a.kind == "raw") {
-            return MathTerm(null, a.word);
+            MathTerm made = MathTerm(null, a.word);
+            if (a.readsToken()) {
+                made.live = if (a.origins == null) a.live else a.term();
+            }
+            made.lost = a.lost;
+            return made;
         }
         this.diagnostics.report("LF1117", a.span, "`${a.text()}` is not a number and cannot be used in a math function",
             "calc(), min(), max() and clamp() take numbers, lengths, var() and env()");
@@ -768,7 +949,7 @@ export class MossValueExpander {
             MossAtom b = rightNumber as MossAtom;
             if ((symbol == "+" || symbol == "-") && a.unit == b.unit) {
                 Float sum = if (symbol == "+") a.number + b.number else a.number - b.number;
-                return mathOf(numberAtom(sum, a.unit, binary.span));
+                return mathOf(computedLive(numberAtom(sum, a.unit, binary.span), a, symbol, b));
             }
             if ((symbol == "+" || symbol == "-") && (a.isUnitless() || b.isUnitless())) {
                 this.reportUnitMismatch(binary, a, b, symbol, "a plain number cannot be added to a length; give " + "both sides a unit (units may differ inside calc())");
@@ -776,24 +957,24 @@ export class MossValueExpander {
             }
             if (symbol == "*" && (a.isUnitless() || b.isUnitless())) {
                 String unit = if (a.isUnitless()) b.unit else a.unit;
-                return mathOf(numberAtom(a.number * b.number, unit, binary.span));
+                return mathOf(computedLive(numberAtom(a.number * b.number, unit, binary.span), a, symbol, b));
             }
             if (symbol == "*") {
                 this.reportUnitMismatch(binary, a, b, symbol, "multiply by a plain number, for example `${a.text()} * 2`");
                 return null;
             }
             if (symbol == "/" && b.isUnitless()) {
-                return mathOf(numberAtom(a.number / b.number, a.unit, binary.span));
+                return mathOf(computedLive(numberAtom(a.number / b.number, a.unit, binary.span), a, symbol, b));
             }
             if (symbol == "/" && a.unit == b.unit) {
-                return mathOf(numberAtom(a.number / b.number, "", binary.span));
+                return mathOf(computedLive(numberAtom(a.number / b.number, "", binary.span), a, symbol, b));
             }
             if (symbol == "/") {
                 this.reportUnitMismatch(binary, a, b, symbol, "divide by a plain number, for example `${a.text()} / 2`");
                 return null;
             }
         }
-        return MathTerm(null, "${left.css} ${symbol} ${right.css}");
+        return joinTerms(left, " " + symbol + " ", right);
     }
 
     fun evaluateColor(function: FunctionNode, arguments: MossAtomList): MossAtom? {
