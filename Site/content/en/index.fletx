@@ -94,26 +94,22 @@ export fun App(): Node {
             <div class="etat"><span class="ok" id="regleEtat" aria-live="polite">No problems</span></div>
           </div>
         </section>
-        <section class="bloc" id="ia">
-          <div class="danse-tete envers2 large2">
-            <svg id="robot" role="img" aria-label="A robot types code while the frog drinks its chocolate in a deck chair"></svg>
-            <div>
-              <h2>Your AI already writes it.</h2>
-              <p><code>frog new</code> puts the rules of the language in the project, beside the code. When your AI hesitates, it asks <code>frog</code>, which reads the code again, explains and repairs. Ask it something yourself.</p>
+        <section class="bloc ia" id="ia">
+          <div>
+            <h2>Your AI already writes it.</h2>
+            <p><code>frog new</code> puts the rules of the language in the project, beside the code. When your AI hesitates, it asks <code>frog</code>, which reads the code again, explains and repairs. Ask it something yourself.</p>
+            <div class="questions" role="group" aria-label="What your AI asks">
+              <button type="button" data-commande="frog new shop"><b>Let's start a shop.</b><code>frog new shop</code></button>
+              <button type="button" data-commande="cat shop/AGENTS.md" data-avant="frog new shop"><b>Which rules do I follow?</b><code>cat shop/AGENTS.md</code></button>
+              <button type="button" data-commande="frog doc std.json"><b>How do I read JSON?</b><code>frog doc std.json</code></button>
+              <button type="button" data-commande="frog check main.flet"><b>Read my code and repair it.</b><code>frog check main.flet</code></button>
+              <button type="button" data-commande="frog explain FLET1103"><b>What does FLET1103 mean?</b><code>frog explain FLET1103</code></button>
+              <button type="button" data-commande="frog run main.flet"><b>Run it.</b><code>frog run main.flet</code></button>
             </div>
           </div>
-          <div class="ribbit term"><div class="onglets"><span class="puce">Terminal</span></div>
-            <div class="demande">
-              <div class="questions" role="group" aria-label="What your AI asks">
-                <button type="button" data-commande="frog new shop"><b>Let's start a shop.</b><code>frog new shop</code></button>
-                <button type="button" data-commande="cat shop/AGENTS.md" data-avant="frog new shop"><b>Which rules do I follow?</b><code>cat shop/AGENTS.md</code></button>
-                <button type="button" data-commande="frog doc std.json"><b>How do I read JSON?</b><code>frog doc std.json</code></button>
-                <button type="button" data-commande="frog check main.flet"><b>Read my code and repair it.</b><code>frog check main.flet</code></button>
-                <button type="button" data-commande="frog explain FLET1103"><b>What does FLET1103 mean?</b><code>frog explain FLET1103</code></button>
-                <button type="button" data-commande="frog run main.flet"><b>Run it.</b><code>frog run main.flet</code></button>
-              </div>
-              <div class="terminal2" id="terminal"></div>
-            </div>
+          <div class="poste">
+            <svg id="robot" role="img" aria-label="A robot types code while the frog drinks its chocolate in a deck chair"></svg>
+            <div class="ecran-ia"><div class="terminal2" id="terminal"></div></div>
           </div>
         </section>
         <section class="bloc" id="reflexes">

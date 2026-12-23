@@ -47,6 +47,7 @@
     "home.isFroglet": "Lignes réparées : {count}. C’est du Froglet.",
     "home.nothing": "Rien à réparer",
     "home.terminalHello": "Le vrai frog, compilé pour le web. Essayez une commande, ou tapez la vôtre.",
+    "home.askCheck": "Il y a une faute. Je relis le code ?",
     "home.terminalHelp": "frog new, check, run, test, explain, doc, brief : ce sont les vraies commandes.\nEt pour se promener : ls, cd <dossier>, cat <fichier>, pwd, clear.",
     "home.terminalOnly": "{name} : ce terminal ne connaît que frog, ls, cd, cat, pwd et clear",
     "home.terminalLoading": "frog se charge dans la page…",

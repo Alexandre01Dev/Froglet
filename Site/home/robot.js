@@ -3,7 +3,6 @@ import { pantin, el, met, mel, borne, doux } from './pantin.js'
 const { sin: S, cos: C, PI, abs, max, min, exp, floor, random: alea } = Math, SOL = 800
 export function robot(svg) {
   const fond = el('g', svg), transat = el('g', svg), qui = el('g', svg), r = el('g', svg), bureau = el('g', svg), notes = el('g', svg)
-  el('ellipse', fond, { cx: -250, cy: SOL + 8, rx: 300, ry: 15, fill: '#E4EBDD' }); el('ellipse', fond, { cx: 395, cy: SOL + 8, rx: 215, ry: 15, fill: '#E4EBDD' })
   for (const d of ['M-520,796L-150,560', 'M-60,796L-470,470']) el('path', transat, { d, stroke: '#BC7B42', 'stroke-width': 19, 'stroke-linecap': 'round' }); el('path', transat, { d: 'M-486,456C-440,640 -330,716 -128,566', fill: 'none', stroke: '#FFD25A', 'stroke-width': 34, 'stroke-linecap': 'round' }); el('path', transat, { d: 'M-486,456C-440,640 -330,716 -128,566', fill: 'none', stroke: '#fff', 'stroke-width': 34, 'stroke-dasharray': '30 34', 'stroke-dashoffset': 14 })
   const p = pantin(qui, { sol: SOL }), verre = el('g', p.objet); verre.innerHTML = '<path fill="#FF6F61" fill-rule="evenodd" d="M35,0A35,35 0 1 1 -35,0A35,35 0 1 1 35,0ZM18,0A18,18 0 1 0 -18,0A18,18 0 1 0 18,0Z"/><path fill="#FF6F61" d="M9,-49L125,-49L124,21C123,42 107,58 86,58L48,58C28,58 11,42 10,21Z"/><ellipse cx="67" cy="-49" rx="58" ry="15" fill="#E2574A"/><ellipse cx="67" cy="-48" rx="48" ry="10" fill="#6B3F2A"/><circle cx="52" cy="-52" r="9" fill="#FFF8EA"/><circle cx="78" cy="-50" r="8" fill="#FFF8EA"/><path d="M46,-82C34,-98 56,-106 44,-126M86,-82C74,-98 96,-106 84,-126" fill="none" stroke="#A9D3C9" stroke-width="9" stroke-linecap="round"/>'
   // le robot
@@ -30,5 +29,6 @@ export function robot(svg) {
     const l = max(...N.map(s => s.getComputedTextLength())) + 64, H = 46 * N.length + 44, x = min(600 - l, 470 - l / 2), y = 322 - H; N.forEach((s, i) => { met(s, 'x', x + 32); met(s, 'y', y + 60 + i * 46) }); const r = 30, D = x + l, B = y + H
     met(fondB, 'd', `M${x + r},${y}H${D - r}a${r},${r} 0 0 1 ${r},${r}V${B - r}a${r},${r} 0 0 1 ${-r},${r}H488L470,${B + 34}L444,${B}H${x + r}a${r},${r} 0 0 1 ${-r},${-r}V${y + r}a${r},${r} 0 0 1 ${r},${-r}Z`); met(bulle, 'opacity', 1); nait = calme ? 9 : 0; bulle.k = 0; if (calme) image(.001)
   }
+  svg.setAttribute('preserveAspectRatio', 'xMidYMax meet')
   return { cadre, dit, tire: (a, f) => p.tire(a, f), est(n) { humeur = n; h = 0 }, fige(s) { for (let i = 0; i < s * 60; i++) image(1 / 60) }, demarre() { if (calme) return; new IntersectionObserver(e => { vu = e[e.length - 1].isIntersecting; if (vu && !marche) { marche = true; requestAnimationFrame(z => { av = z; boucle(z) }) } }, { rootMargin: '150px' }).observe(svg) } }
 }

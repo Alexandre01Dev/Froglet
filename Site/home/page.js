@@ -215,7 +215,12 @@ const machine = robot($('robot')); machine.fige(.9); machine.demarre()
 const questions = [...document.querySelectorAll('[data-commande]')]
 const term = terminal($('terminal'), {
   module: vraiFrog, fichiers: { 'main.flet': 'let frogs = ["Kero", "Lily", "Moss"];\nfor (const frog of frogs) {\n    console.log("Coâ, " + frog);\n}\n' }, humeur: h => machine.est(h),
-  fini(cmd) { const i = questions.findIndex(q => q.dataset.commande === cmd); if (i < 0) return; questions[i].classList.add('fait'); const suite = questions.slice(i + 1).concat(questions).find(q => !q.classList.contains('fait')); term.propose(suite ? suite.dataset.commande : 'frog help') },
+  debut(cmd) { const q = questions.find(q => q.dataset.commande === cmd); q?.classList.remove('fait', 'rate'); q?.classList.add('court'); for (const x of questions) x.classList.remove('suivante') },
+  fini(cmd, ok) {                                                                // une coche si frog a reussi, une croix sinon ; et ce qu'il vaut mieux demander ensuite
+    const i = questions.findIndex(q => q.dataset.commande === cmd), q = questions[i]; q?.classList.remove('court'); q?.classList.add(ok ? 'fait' : 'rate')
+    const relis = questions.find(x => x.dataset.commande.startsWith('frog check')), suite = !ok && q !== relis && /\.flet\b/.test(cmd) ? relis : questions.slice(i + 1).concat(questions).find(x => x !== q && !x.classList.contains('fait'))
+    if (!ok && suite === relis) machine.dit(phrase('askCheck')); suite?.classList.add('suivante'); term.propose(suite ? suite.dataset.commande : 'frog help')
+  },
 })
 async function demande(q, moi = true) {                                          // le robot pose la question, frog repond
   for (const x of questions) x.setAttribute('aria-pressed', x === q); machine.dit(q.querySelector('b').textContent); const avant = q.dataset.avant
