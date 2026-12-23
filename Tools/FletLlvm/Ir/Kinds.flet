@@ -4238,6 +4238,19 @@ fun nativeResult(name: String): Int {
         "std.fs.exists" => 1,
         "std.fs.readBytes" => 202,
         "std.platform.name" => 6,
+        "std.trace.report" => 1,
+        "std.json.quote" => 6,
+        "std.json.\$Json.text" => 6,
+        "std.json.\$Json.length" => 2,
+        "std.json.\$Json.int" => 2,
+        "std.json.\$Json.float" => 3,
+        "std.json.\$Json.has" => 1,
+        "std.json.\$Json.bool" => 1,
+        "std.json.\$Json.isNull" => 1,
+        "std.json.\$Json.isString" => 1,
+        "std.json.\$Json.isNumber" => 1,
+        "std.json.\$Json.isArray" => 1,
+        "std.json.\$Json.isObject" => 1,
         _ => 0
     };
 }

@@ -1,0 +1,8 @@
+0 2 4 -1 true
+1 2 true true
+6
+FLET2502
+PersistentList[3, 1, 4, 1] PersistentList[9, 1, 4] PersistentList[3, 1] PersistentList[3, 1, 4] 3
+Rana 2 0 true
+false 2 Bufo false
+FLET2509

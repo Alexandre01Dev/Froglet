@@ -332,6 +332,9 @@ export fun explainDiagnostic(code: String): String? {
     if (html != null) {
         return html;
     }
+    if (c == "FLETC1502") {
+        return "FLETC1502: A native program may come to something its runtime does not have.\nIt runs until it comes to it, and stops there (a call fails with FLET3001, which a catch may take). `frog run`, `frog build` and `frog build --lib` compile to native code, whose runtime has std, std.math, std.json, std.fs, std.process, std.env, std.cli, std.memory, std.platform, std.trace and workers. A page's modules (std.dom, std.webgl) are for `frog build --target web`. The warning names the function and its first call; what nothing calls is not reported.";
+    }
     if (c.startsWith("FLETC15")) {
         return "${c}: Native C backend limitation.\nThe native backend could not lower this construct; use --llvm or --vm, or simplify the construct.";
     }

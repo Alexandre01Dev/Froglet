@@ -1,0 +1,8 @@
+// What nothing calls gives no warning: a module may hold a part for the page and one for the server.
+include std.dom;
+
+fun draw() {
+    document.body.textContent = "a pond";
+}
+
+print("no page here");

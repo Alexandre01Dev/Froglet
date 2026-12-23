@@ -356,8 +356,10 @@ scoring_status scoring_memory_on_pressure(scoring_runtime *runtime,
 
 `create` is `create_with(runtime, NULL)`. The two structs are in the header, versioned by their `size` field: a host
 built against an older header passes a smaller size and gets the fields it knows. Reading the stats costs a copy of a
-dozen counters, cheap enough for every frame. What a call leaves is collected as it returns, by default whole; a world
-configured with `gc_budget_ns` collects for at most that long and leaves the rest to the next return or to
+dozen counters, cheap enough for every frame. The cycles a call leaves are collected as it returns, by default whole; a
+library that keeps much lets them wait until they are worth the walk, and never holds more for that than a quarter of
+itself and 1 MiB ([memory.md](memory.md), "The collector"), so call `scoring_memory_collect(runtime, 0)` once the
+library rests. A world configured with `gc_budget_ns` collects for at most that long and leaves the rest to the next return or to
 `scoring_memory_collect`, and one with `gc_idle_only` only when the host calls `scoring_memory_collect` (an idle moment).
 
 ## Pages (ABI 2)
@@ -456,6 +458,58 @@ parameter. FLETC1516: a module that exports nothing, a library name that is not 
 be one C symbol (a function `runtime_create`, a method `release`, say), a wrong `@symbol`. A class member that cannot
 cross is FLETC1518, a warning ([above](#what-is-left-out-fletc1518)). A function the C backend itself cannot compile is refused with
 the backend's own FLETC15xx, the same `frog run --native` reports. `frog explain FLETC1515` describes each.
+
+**The frog written in Froglet** warns with FLETC1502 of what its runtime does not have, in a library as in a program:
+
+```text
+warning FLETC1502: A native program has no std.http.escapeHtml: it stops when it comes to this.
+  --> library.flet:12:12
+```
+
+A warning, because the program runs as long as it does not come to it. The build looks at what can run: the top-level code and what that reaches, and for a library what its exported functions
+reach. A function nobody calls may name a page's functions. Its runtime has `std`, `std.math`, `std.json`, `std.fs`,
+`std.process`, `std.env`, `std.cli`, `std.memory`, `std.platform`, workers, and `std.trace`, which does nothing;
+`std.system`, `std.project` and `std.unbound` answer that no host is there. It has no `std.dom`, `std.webgl` or
+`std.http`. A library whose code asks a page has `std.dom` too, and the four above ask its host: see the next section.
+
+## A page as a library, with the frog written in Froglet
+
+```sh
+frog build --lib src/window.fletx --shared      # an application: a file that exports App
+```
+
+makes the library, and the page that uses it:
+
+- A library whose exported code reaches `std.dom`, `std.trace`, `std.system`, `std.project` or `std.unbound` exports the
+  four functions of [Pages](#pages-abi-2). (The C# frog also counts `std.json`.) Every other library is what it was,
+  byte for byte.
+- `App` stays in Froglet: it gives a `Node`, which is not a C type. When the file has no `start` of its own, the build
+  adds one that puts `App()` in the body.
+- `window.native.fletx`, when it is there, is what is built; the page is still the one of `window.fletx`.
+- The page is `window.html`, with the templates, the style sheets beside it and `<script type="application/froglet"
+  src="window.fletx">`. It goes to the project's site folder (`site = "dist"` in `project.pad`), else beside the file.
+  Each `.moss` file gives its `.css` there. A page you wrote keeps its text and gets the templates only; `--page
+  page.html` names another one.
+- With a site folder, the library goes to `<site>/.lily/froglet`, where LilyFrame's host looks for it.
+  The files of the project's public folder (`public = "public"`) go to the site as they are, except what is hidden (a
+  name that starts with a dot, `.well-known` apart) and what a link takes from outside that folder; the build names what
+  it leaves out. More than 32 folders one in the other are refused. Both folders are inside the project: anything else
+  is `FLET1526`. **On Windows links are not looked for**: the site is given what one leads to, and the build says so
+  (this path was tried on macOS only, never on Windows). Elsewhere `/usr/bin/perl` says where a link leads: without it, a
+  public folder that holds links is refused, and one that holds none is copied.
+- `project.pad` gives the title and the colors: `app title`, `app theme-color`, `app theme-color-dark`, `app window-radius`,
+  `app window-border` and its variants, one line each or in an `app { … }` block.
+
+What the four functions are given is checked: a runtime of another library, a listener the library never handed or let
+go, text that is not UTF-8 or has no address, an event given to a listener that takes a message. Each gives
+`<LIB>_MISUSE` or `<LIB>_FAILED` with a message, and the page goes on. While the host answers a call it may not come
+back into the library: that is `<LIB>_MISUSE` too, and `runtime_destroy` then does nothing.
+
+Only files are built this way. A page of the network (`flet://`) is bytecode, run by FletVm's page runner
+([tiered-loading.md](tiered-loading.md)); it never becomes native code.
+
+Not yet: `std.webgl` in such a page (the build warns), and Linux and Windows, where it was not tried.
+`Tools/FrogCliSelfHost/tests/PageLibrary.sh` tests all of this.
 
 ## Calling from other languages
 

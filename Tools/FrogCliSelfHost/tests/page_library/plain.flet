@@ -1,0 +1,2 @@
+/// A library with no page.
+export fun twice(n: Int): Int { return n * 2; }
