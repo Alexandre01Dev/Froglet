@@ -1,0 +1,37 @@
+// The commands taken over from the C# frog, by name: what Cli/Commands.flet asks before its own.
+import Cli.AiCommand.{runAi};
+import Cli.ApiModel.{projectDoc, runApi};
+import Cli.BundledPackages.{runBundled, isBundledName, docOfBundled, infoOfBundled};
+import Cli.CliArgs.{CliArguments};
+import Cli.ConfigCommand.{runConfig};
+import Cli.ExamplesCheck.{runExamples};
+import Cli.ExplainCommand.{runExplain};
+import Cli.Lookup.{LookupAnswer, lookupDoc};
+import Cli.ProjectCreate.{newProject, initProject};
+import Cli.TraceReports.{runTrace};
+
+/// The exit code of a command this file runs; null for one it leaves to Commands.flet. `runHere` runs a command line.
+export fun runPorted(args: CliArguments, runHere: fun(List<String>): Int): Int? {
+    String command = args.command;
+    if (command == "config") { return runConfig(args, runHere); }
+    if (command == "ai") { return runAi(args); }
+    if (command == "bundled") { return runBundled(args); }
+    if (command == "examples") { return runExamples(args); }
+    if (command == "explain") { return runExplain(args); }
+    if (command == "new") { return newProject(args); }
+    if (command == "init") { return initProject(args); }
+    if (command == "trace") { return runTrace(args); }
+    if (command == "info") { return infoOfBundled(args); }
+    if (command == "doc") {
+        if (args.positionals.length > 0 && isBundledName(args.positionals[0])) {
+            // The page of the AI folder first, which lists the members (frog doc std.math); the package's card without one.
+            LookupAnswer page = lookupDoc(args.positionals.join(" "), args.hasFlag("all"));
+            if (page.code == 0) { return null; }
+            Int? bundled = docOfBundled(args.positionals[0]);
+            if (bundled != null) { return bundled; }
+        }
+        return projectDoc(args);
+    }
+    if (command == "api") { return runApi(args); }
+    return null;
+}

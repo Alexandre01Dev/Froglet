@@ -1,0 +1,608 @@
+// `frog new` and `frog init` with the options of the C# frog (Tools/FrogCli/Cli.New.cs, Cli.Wizard.cs, Cli.NewLanguage.cs,
+// FrogProjectCreator): what they write and say, without its wizard, its window and the editors it starts. A bare `frog new
+// <name>` or `frog init` is Commands.flet's.
+import Cli.CliArgs.{CliArguments};
+import Cli.Json.{JsonValue, parseJson};
+import Cli.JsonTree.{jsonText, jsonNumber, jsonObject, jsonTexts, putJson, jsonIndented};
+import Cli.LanguageTemplate.{NewFile, languageFiles, writeLanguageFiles};
+import Cli.PatternMatch.{matchesPattern};
+import Cli.ProjectSchema.{ProjectSetting, kindChoices, targetChoices};
+import Cli.ProjectSettings.{SettingChange, SettingValue, settingTo, settingNamed, textValue, itemsValue, valueProblem, changedManifest};
+import Cli.ProjectTemplates.{templateFiles, windowFiles, initManifest, packManifest};
+import Cli.RunAgain.{runInFolder};
+import Cli.Said.{sayFailure, sayRefused, sayKept, sayUsage, refused, padded, displayPath, Refused};
+import Host.Chars.{utf8Bytes};
+import Host.Files.{createFolder, readAllText, writeAllText, listDir, FileText};
+import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getFileName, getFullPath, isDirectory};
+import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletVersions.{FletVersionRange};
+include std.cli as cli;
+
+/// FrogProjectSpec.
+class NewProject {
+    var name: String = "";
+    var kind: String = "app";
+    var targets: List<String> = [];
+    var ui: Bool = false;
+    var forbid: List<String> = [];
+    var license: String? = "MIT";
+    var description: String = "";
+    var platforms: List<String> = [];
+    var dependencies: List<String> = [];
+    var extension: String? = null;
+    var location: String? = null;
+}
+
+fun shortNameOf(project: NewProject): String { return FletPackageNaming.shortName(project.name); }
+
+/// The kind a word names; null when it names none.
+fun kindNamed(text: String): String? {
+    String word = text.trim().toLower();
+    if (word == "application") { return "app"; }
+    if (word == "library") { return "lib"; }
+    if (word == "web") { return "site"; }
+    if (word == "lang") { return "language"; }
+    return if (["app", "lib", "game", "site", "pack", "language"].contains(word)) word else null;
+}
+
+fun choiceNames(choices: List<String>): List<String> {
+    List<String> names = [];
+    for (i in 0..choices.length) {
+        if (i % 3 == 0) { names.add(choices[i]); }
+    }
+    return names;
+}
+
+/// `--targets vm,native`; `none` empties it, null: not given.
+fun listOption(args: CliArguments, name: String): List<String>? {
+    String? given = args.getValue(name);
+    if (given == null) { return null; }
+    List<String> words = [];
+    if (given == "none") { return words; }
+    var word = "";
+    String text = (given as String) + ",";
+    for (i in 0..text.length) {
+        String c = text.substring(i, 1);
+        if (c == "," || c == " ") {
+            if (word != "" && !words.contains(word)) { words.add(word); }
+            word = "";
+        } else {
+            word += c;
+        }
+    }
+    return words;
+}
+
+/// The kind of --template or --lib for frog init and frog new; null with the refusal kept.
+fun templateKind(args: CliArguments): String? {
+    String? requested = args.getValue("template");
+    if (requested == null) { return if (args.hasFlag("lib")) "lib" else "app"; }
+    String name = (requested as String).trim().toLower();
+    if (!["app", "lib", "game", "web", "pack"].contains(name)) {
+        refused("unknown template '${requested as String}'. Templates: app, lib, game, web, pack.");
+        return null;
+    }
+    if (args.hasFlag("lib") && name != "lib") {
+        refused("--lib and --template ${requested as String} disagree: pick one.");
+        return null;
+    }
+    return if (name == "web") "site" else name;
+}
+
+/// The project the options describe; null with the refusal kept, a wrong command.
+fun projectOfOptions(args: CliArguments, name: String): NewProject? {
+    NewProject project = NewProject();
+    project.name = name;
+    String? kind = args.getValue("kind");
+    String? template = args.getValue("template");
+    if (kind != null) {
+        String? named = kindNamed(kind as String);
+        if (named == null) {
+            refused("unknown kind '${kind as String}'. Kinds: ${choiceNames(kindChoices()).join(", ")}.");
+            return null;
+        }
+        if (template != null) {
+            refused("--kind and --template say the same thing: give one.");
+            return null;
+        }
+        project.kind = named as String;
+    } else if (template != null && (template as String).contains(":")) {
+        if (!namedTemplate(project, template as String)) {
+            String word = (template as String).toLower();
+            refused(if (word.startsWith("example:")) "unknown example template '${template as String}'."
+                else if (word.startsWith("ext:")) "unknown extension template '${template as String}'."
+                else if (word.startsWith("core:")) "unknown template '${template as String}'."
+                else "unknown template '${template as String}'. Templates: app, lib, game, web, pack.");
+            return null;
+        }
+    } else {
+        String? named = templateKind(args);
+        if (named == null) { return null; }
+        project.kind = named as String;
+    }
+    if (args.hasFlag("ui") && args.hasFlag("no-ui")) {
+        refused("--ui and --no-ui disagree: pick one.");
+        return null;
+    }
+    List<String> none = [];
+    project.targets = listOption(args, "targets") ?? defaultTargets(project.kind);
+    project.ui = args.hasFlag("ui") || (!args.hasFlag("no-ui") && project.ui);
+    project.forbid = listOption(args, "forbid") ?? none;
+    project.platforms = listOption(args, "platforms") ?? none;
+    if (args.getValue("license") != null) { project.license = if (args.getValue("license") == "none") null else args.getValue("license"); }
+    project.description = args.getValue("description") ?? "";
+    project.dependencies = args.getValues("dep");
+    project.extension = args.getValue("extension");
+    return project;
+}
+
+fun defaultTargets(kind: String): List<String> {
+    return if (kind == "site") ["web"] else ["vm"];
+}
+
+/// `core:<kind>` and `example:<id>`; false when it is neither.
+fun namedTemplate(project: NewProject, template: String): Bool {
+    String word = template.toLower();
+    if (word.startsWith("core:")) {
+        String? kind = kindNamed(word.substring(5));
+        if (kind == null) { return false; }
+        project.kind = kind as String;
+        return true;
+    }
+    if (word == "example:hello") { return true; }
+    if (word == "example:fletx-counter") {
+        project.ui = true;
+        return true;
+    }
+    if (word == "example:pond-crossing") {
+        project.kind = "game";
+        return true;
+    }
+    if (word == "example:web-site") {
+        project.kind = "site";
+        return true;
+    }
+    return false;
+}
+
+fun looksLikeGit(spec: String): Bool {
+    return spec.startsWith("git+") || spec.startsWith("github:") || spec.startsWith("git@") || spec.contains("://");
+}
+
+/// The part of `name@range` before the range.
+fun packageOf(spec: String): String {
+    Int at = spec.indexOf("@");
+    return if (at < 0) spec else spec.substring(0, at);
+}
+
+/// Why a pack cannot have what the project asks; null when it can.
+fun packProblem(project: NewProject): String? {
+    if (project.ui) { return "a pack has no code, so no window: give the window to a package the pack brings."; }
+    if (project.targets.join(",") != "vm" || project.platforms.length > 0) { return "a pack has no code, so no targets or platforms: its packages say where they run."; }
+    if (project.forbid.length > 0) { return "'forbid' is a project's choice for itself; a pack cannot make it for its users (bound what its packages use with its capabilities line)."; }
+    for (dependency in project.dependencies) {
+        if (looksLikeGit(dependency)) { return "'${dependency}': a pack brings published packages only, and a Git source is not one."; }
+        String name = packageOf(dependency);
+        String range = if (name.length == dependency.length) "" else dependency.substring(name.length + 1);
+        if (!FletPackageNaming.isQualified(name)) { return "'${dependency}': ${FletPackageNaming.refusal(name) ?? "a pack names each package with its owner, owner.name."}"; }
+        String? problem = if (range == "") null else FletVersionRange.error(range);
+        if (problem != null) { return "'${dependency}': ${problem as String}"; }
+    }
+    return null;
+}
+
+/// The settings the manifest is written with: only what differs from the default.
+fun settingsOf(project: NewProject): List<SettingChange> {
+    List<SettingChange> changes = [settingTo("version", textValue("0.1.0")), settingTo("froglet", textValue("0.1")), settingTo("description", textValue(describedAs(project)))];
+    if (project.license != null && project.license != "") { changes.add(settingTo("license", textValue(project.license as String))); }
+    if (project.kind == "pack") { return changes; }
+    if (project.targets.join(",") != "vm") { changes.add(settingTo("targets", itemsValue(project.targets))); }
+    if (project.platforms.length > 0) { changes.add(settingTo("platforms", itemsValue(project.platforms))); }
+    if (project.kind != "lib" && project.kind != "language") { changes.add(settingTo("startup", textValue("main.flet"))); }
+    changes.add(settingTo("include", itemsValue(["std"])));
+    if (project.forbid.length > 0) { changes.add(settingTo("forbid", itemsValue(FletCapabilities.normalize(project.forbid)))); }
+    return changes;
+}
+
+fun describedAs(project: NewProject): String {
+    if (project.description != "") { return project.description; }
+    if (project.kind == "lib") { return "A Froglet library"; }
+    if (project.kind == "game") { return "A Froglet game"; }
+    if (project.kind == "site") { return "A web site in Froglet"; }
+    if (project.kind == "pack") { return "A Froglet pack"; }
+    if (project.kind == "language") { return "A language for editors, served by froglet-lsp"; }
+    return "A Froglet program";
+}
+
+/// Why the project cannot be made; null when it can.
+fun projectProblem(project: NewProject): String? {
+    String? refusal = FletPackageNaming.refusal(project.name);
+    if (refusal != null) { return refusal; }
+    if (project.targets.length == 0) { return "a project runs on at least one target: ${choiceNames(targetChoices()).join(", ")}."; }
+    if (project.kind == "language" && project.extension != null && !matchesPattern("\\.[A-Za-z0-9]{1,15}", project.extension as String)) {
+        return "'${project.extension as String}' is not a file extension: a dot, then letters and digits (.toy).";
+    }
+    if (project.kind == "pack") {
+        String? problem = packProblem(project);
+        if (problem != null) { return problem; }
+    }
+    for (change in settingsOf(project)) {
+        String? problem = valueProblem(settingNamed(change.id) as ProjectSetting, change.value as SettingValue);
+        if (problem != null) { return problem; }
+    }
+    for (dependency in project.dependencies) {
+        if (!looksLikeGit(dependency) && !FletPackageNaming.isValid(packageOf(dependency))) {
+            return "'${dependency}' is not a package: owner.name (frogengine.gpu), or that and a range (frogengine.gpu@^1.2.0).";
+        }
+    }
+    return null;
+}
+
+/// FletManifestMigration.Quote.
+fun manifestQuote(text: String): String {
+    return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\t", "\\t").replace("\${", "\\\${") + "\"";
+}
+
+fun filled(text: String, name: String): String {
+    return text.replace("%name%", name).replace("%short%", FletPackageNaming.shortName(name));
+}
+
+/// The files of the project, its manifest first; null with the refusal kept.
+fun filesOf(project: NewProject): List<NewFile>? {
+    String? manifest = null;
+    if (project.kind == "pack") {
+        String? license = project.license;
+        manifest = filled(packManifest(manifestQuote(describedAs(project)), if (license == null) null else manifestQuote(license as String)), project.name);
+    } else {
+        manifest = changedManifest("// project.pad: the manifest of '${project.name}'. Edit it by hand or with frog config;\n// either way your comments stay.\nproject ${project.name} {\n}\n", settingsOf(project), "");
+    }
+    if (manifest == null) { return null; }
+    List<NewFile> files = [NewFile("project.pad", manifest as String, "the manifest: name, version, settings")];
+    for (file in templateFiles(project.kind)) { files.add(NewFile(filled(file.path, project.name), filled(file.content, project.name), filled(file.what, project.name))); }
+    if (project.ui && project.kind != "language") {
+        for (file in windowFiles()) { files.add(NewFile(file.path, filled(file.content, project.name), file.what)); }
+    }
+    return files;
+}
+
+/// Writes a file that is not there yet; the line that says so.
+fun writtenLine(folder: String, file: NewFile): String {
+    String path = combine(folder, file.path);
+    if (fileExists(path)) { return "${padded(file.path, 20)}  already there, kept"; }
+    createFolder(getDirectoryName(path) ?? folder);
+    writeAllText(path, file.content);
+    return "${padded(file.path, 20)}  ${file.what}";
+}
+
+/// Whether a *_test.flet is under `folder`.
+fun holdsTests(folder: String): Bool {
+    List<String> none = [];
+    for (name in listDir(folder) ?? none) {
+        if (name.startsWith(".")) { continue; }
+        if (name.endsWith("_test.flet") || (isDirectory(combine(folder, name)) && holdsTests(combine(folder, name)))) { return true; }
+    }
+    return false;
+}
+
+/// What was made, and the commands to type next. `kind`: app, lib, game, site or pack.
+fun announce(kind: String, name: String, folder: String, created: List<String>, requested: String?) {
+    String template = if (kind == "site") "web" else kind;
+    print("${if (kind == "lib") "Library" else if (kind == "pack") "Pack" else "Project"} '${name}' created in ${folder} (template ${template})");
+    for (line in created) { print("  " + line); }
+    print("");
+    print("Next");
+    if (requested != null && getFullPath(requested as String) != currentDirectory()) { printNext("cd ${requested as String}", "enter the project"); }
+    if (kind == "pack") {
+        printNext("frog add <owner.name>", "bring a package");
+        printNext("frog publish --dry-run", "check what it brings against the registry");
+        print("");
+        return;
+    }
+    var run = "frog run";
+    if (!fileExists(combine(folder, "main.flet"))) {
+        run = "frog run <file.flet>";
+        List<String> none = [];
+        List<String> names = listDir(folder) ?? none;
+        names.sort();
+        for (file in names) {
+            if (file.endsWith(".flet") && !file.endsWith("_test.flet")) { run = "frog run ${file}"; break; }
+        }
+    }
+    printNext(run, if (kind == "lib") "run the try-out" else if (kind == "game") "watch the frog cross the pond" else if (kind == "site") "serve the site on http://127.0.0.1:8080" else "run it");
+    if (holdsTests(folder)) { printNext("frog test", "run its tests"); }
+    if (kind == "lib") { printNext("frog publish --dry-run", "see what publishing would send"); }
+    else { printNext("frog add <package>", "add a dependency"); }
+    print("");
+}
+
+fun printNext(command: String, what: String) { print("  ${padded(command, 24)}  ${what}"); }
+
+/// A word of a command line, quoted when it needs it.
+fun shellWord(text: String): String {
+    return if (matchesPattern("[A-Za-z0-9_.@^~,-]*", text)) text else "\"" + text.replace("\"", "\\\"") + "\"";
+}
+
+/// The command line that makes the same project.
+fun commandLineOf(project: NewProject): String {
+    var line = "frog new ${project.name}";
+    if (project.kind != "app") { line += " --kind ${project.kind}"; }
+    if (project.kind == "language") {
+        if (project.extension != null && project.extension != "." + shortNameOf(project)) { line += " --extension ${project.extension as String}"; }
+    } else {
+        if (project.kind != "pack") {
+            if (project.targets.join(",") != defaultTargets(project.kind).join(",")) { line += " --targets ${project.targets.join(",")}"; }
+            if (project.ui) { line += " --ui"; }
+            if (project.platforms.length > 0) { line += " --platforms ${project.platforms.join(",")}"; }
+            if (project.forbid.length > 0) { line += " --forbid ${project.forbid.join(",")}"; }
+        }
+        for (dependency in project.dependencies) { line += " --dep ${shellWord(dependency)}"; }
+    }
+    if (project.license != "MIT") { line += " --license ${project.license ?? "none"}"; }
+    if (project.description != "") { line += " --description ${shellWord(project.description)}"; }
+    return line;
+}
+
+fun createProject(args: CliArguments, project: NewProject, folder: String, requested: String): Int {
+    String? problem = projectProblem(project);
+    if (problem != null) { return sayUsage("new", problem as String); }
+    if (args.getValue("open") != null) { return sayRefused("this frog starts no editor: --open is the C# frog's."); }
+    List<NewFile>? made = filesOf(project);
+    if (made == null) { return sayKept(); }
+    List<NewFile> files = made as List<NewFile>;
+    String ending = project.extension ?? ("." + shortNameOf(project));
+    if (project.kind == "language") {
+        List<NewFile>? language = languageFiles(shortNameOf(project), ending);
+        if (language == null) { return sayUsage("new", Refused.message); }
+        for (file in language as List<NewFile>) { files.add(NewFile(".froglet/languages/${shortNameOf(project)}/${file.path}", file.content, file.what)); }
+    }
+    createFolder(folder);
+    List<String> created = [];
+    List<String> paths = [];
+    for (file in files) {
+        created.add(writtenLine(folder, file));
+        paths.add(file.path);
+    }
+    var code = 0;
+    if (project.dependencies.length > 0) {
+        List<String> words = ["add"];
+        for (dependency in project.dependencies) { words.add(dependency); }
+        if (args.getValue("registry") != null) {
+            words.add("--registry");
+            words.add(args.getValue("registry") as String);
+        }
+        if (args.hasFlag("allow-new")) { words.add("--allow-new"); }
+        words.add("--plain");
+        code = runInFolder(folder, words, args.hasFlag("json"));
+    }
+    if (args.hasFlag("json")) {
+        JsonValue object = jsonObject();
+        putJson(object, "version", jsonNumber(1));
+        putJson(object, "name", jsonText(project.name));
+        putJson(object, "kind", jsonText(project.kind));
+        putJson(object, "directory", jsonText(folder));
+        putJson(object, "manifest", jsonText(combine(folder, "project.pad")));
+        putJson(object, "command", jsonText(commandLineOf(project)));
+        putJson(object, "files", jsonTexts(paths));
+        if (code != 0) { putJson(object, "dependencyError", jsonText("frog add failed (see above).")); }
+        cli.writeText(jsonIndented(object) + "\n");
+        return code;
+    }
+    announce(if (project.kind == "language") "lib" else project.kind, project.name, folder, created, requested);
+    if (project.kind == "language") { print("froglet-lsp serves *${ending} the next time this folder is opened in an editor."); }
+    if (project.ui) { print("The window: frog build --target web ui -o out for a browser, frog build --lib ui/app.fletx --shared for FrogLight."); }
+    if (project.kind != "pack") { print("Change any setting later: frog config (or frog config --gui)."); }
+    if (code != 0) {
+        sayFailure("The project was created, its packages were not added", "frog add failed (see above).", "cd ${requested} && frog add ${project.dependencies.join(" ")}");
+    }
+    return code;
+}
+
+/// False, with the refusal kept, when a new project cannot go in the folder.
+fun canHold(folder: String, requested: String): Bool {
+    if (fileExists(folder) && !isDirectory(folder)) { return refused("'${displayPath(folder)}' is a file, not a folder.", "Pick another name."); }
+    List<String> none = [];
+    if (isDirectory(folder) && (listDir(folder) ?? none).length > 0) {
+        return refused("The folder '${displayPath(folder)}' already exists and is not empty.", if (FletProjectManifest.findIn(folder) != null)
+            "It already holds a Froglet project: cd ${requested} && frog run" else "Pick another name, or turn that folder into a project: cd ${requested} && frog init");
+    }
+    return true;
+}
+
+/// A form's field that is a list of strings; null when it is not there, with the refusal kept when it is something else.
+fun formList(form: JsonValue, name: String): List<String>? {
+    JsonValue? field = form.get(name);
+    if (field == null) { return null; }
+    JsonValue list = field as JsonValue;
+    var right = list.kind == 4 && list.items.length <= 256;
+    List<String> texts = [];
+    for (item in list.items) {
+        if (item.kind != 3) { right = false; }
+        texts.add(item.text);
+    }
+    if (!right) {
+        refused("\"${name}\" is a list of strings.");
+        return null;
+    }
+    return texts;
+}
+
+/// The project window's form, or a script's: frog new --from-json; null with the refusal kept.
+fun projectOfForm(json: String): NewProject? {
+    if (utf8Bytes(json).length > 65536) { refused("the project's form is larger than 64 KiB."); return null; }
+    JsonValue? parsed = parseJson(json);
+    if (parsed == null) { refused("the project's form is not JSON."); return null; }
+    JsonValue form = parsed as JsonValue;
+    if (form.kind != 5) { refused("the project's form is an object: {\"name\": …}."); return null; }
+    for (key in form.keys) {
+        if (!["name", "kind", "template", "location", "targets", "ui", "platforms", "forbid", "license", "description", "dependencies", "extension", "answers", "trustGenerator"].contains(key)) {
+            refused("unknown field \"${key}\" in a project's form.");
+            return null;
+        }
+    }
+    NewProject project = NewProject();
+    JsonValue? name = form.get("name");
+    if (name == null || (name as JsonValue).kind != 3) { refused("\"name\" is required, a string."); return null; }
+    project.name = (name as JsonValue).text;
+    for (field in ["template", "description", "extension", "location"]) {
+        JsonValue? given = form.get(field);
+        if (given == null || (given as JsonValue).kind == 0) { continue; }
+        String text = (given as JsonValue).text;
+        if ((given as JsonValue).kind != 3) { refused("\"${field}\" is a string."); return null; }
+        if (field == "template" && !namedTemplate(project, text)) { refused("unknown template '${text}'."); return null; }
+        if (field == "description") { project.description = text; }
+        if (field == "extension") { project.extension = text; }
+        if (field == "location") { project.location = text; }
+    }
+    JsonValue? kind = form.get("kind");
+    if (kind != null) {
+        if ((kind as JsonValue).kind != 3) { refused("\"kind\" is a string."); return null; }
+        String? named = kindNamed((kind as JsonValue).text);
+        if (named == null) { refused("unknown kind '${(kind as JsonValue).text}'."); return null; }
+        project.kind = named as String;
+    }
+    for (field in ["ui", "trustGenerator"]) {
+        JsonValue? given = form.get(field);
+        if (given == null) { continue; }
+        if ((given as JsonValue).kind != 1) { refused("\"${field}\" is true or false."); return null; }
+        if (field == "ui") { project.ui = (given as JsonValue).text == "true"; }
+    }
+    JsonValue? license = form.get("license");
+    if (license != null) {
+        if ((license as JsonValue).kind != 0 && (license as JsonValue).kind != 3) { refused("\"license\" is a string or null."); return null; }
+        project.license = if ((license as JsonValue).kind == 0) null else (license as JsonValue).text;
+    }
+    refused("");
+    List<String> none = [];
+    project.targets = formList(form, "targets") ?? defaultTargets(project.kind);
+    project.platforms = formList(form, "platforms") ?? none;
+    project.forbid = formList(form, "forbid") ?? none;
+    project.dependencies = formList(form, "dependencies") ?? none;
+    return if (Refused.message == "") project else null;
+}
+
+/// `frog new language <id>`: a language package in this project.
+fun newLanguage(args: CliArguments): Int {
+    if (args.positionals.length != 2) { return sayUsage("new", "give the language an id: frog new language toy  (or --extension .toy)"); }
+    String id = args.positionals[1];
+    String extension = args.getValue("extension") ?? ("." + id);
+    List<NewFile>? made = languageFiles(id, extension);
+    if (made == null) { return sayUsage("new", Refused.message); }
+    String folder = combineAll([currentDirectory(), ".froglet", "languages", id]);
+    if (fileExists(combine(folder, "language.json"))) {
+        return sayRefused("The language '${id}' already exists in '${displayPath(folder)}'.", "Edit its language.json, or pick another id.");
+    }
+    List<NewFile> files = made as List<NewFile>;
+    writeLanguageFiles(folder, files);
+    print("Language '${id}' created in ${displayPath(folder)}");
+    for (file in files) { print("  ${padded(file.path, 24)}  ${file.what}"); }
+    print("");
+    print("froglet-lsp serves *${extension} the next time this folder is opened in an editor.");
+    print("Fill in \"lexical\" (keywords, types, comments, strings) to colour it and complete its words.");
+    return 0;
+}
+
+fun isTemplateOfReference(template: String): Bool {
+    return template.contains(":") || ["app", "lib", "game", "web", "pack"].contains(template.trim().toLower());
+}
+
+/// Whether the command names something only the C# frog's `new` has; the others are this frog's own project.
+fun asksReference(args: CliArguments): Bool {
+    for (option in ["kind", "targets", "platforms", "forbid", "license", "description", "dep", "extension", "open", "base-dir"]) {
+        if (args.getValue(option) != null) { return true; }
+    }
+    for (option in ["lib", "json", "from-json", "catalog", "wizard", "gui", "no-ui", "no-open", "trusted-form", "trust-generator"]) {
+        if (args.hasFlag(option)) { return true; }
+    }
+    String? template = args.getValue("template");
+    return (template != null && isTemplateOfReference(template as String)) || args.positionals.length > 1;
+}
+
+/// `frog new` with an option of the C# frog; null for one without any.
+export fun newProject(args: CliArguments): Int? {
+    if (!asksReference(args)) { return null; }
+    if (args.hasFlag("catalog")) { return sayRefused("this frog has no project window, so no catalog of it.", "frog new --template lists the starters."); }
+    if (args.getValue("open") != null && args.hasFlag("no-open")) { return sayUsage("new", "--open and --no-open disagree: pick one."); }
+    if (args.positionals.length > 1 && args.positionals[0] == "language") { return newLanguage(args); }
+    if (args.positionals.length > 1) { return sayUsage("new", "one project at a time: frog new ${args.positionals[0]}"); }
+    String? given = args.firstPositional();
+    if (args.hasFlag("gui") || args.hasFlag("wizard")) {
+        return sayRefused("this frog has no ${if (args.hasFlag("gui")) "project window" else "wizard"}: frog new --${if (args.hasFlag("gui")) "gui" else "wizard"} is the C# frog's.", "Every question is also an option: frog help new");
+    }
+    if (args.hasFlag("from-json")) {
+        NewProject? read = projectOfForm(cli.readAll());
+        if (read == null) { return sayKept(); }
+        NewProject form = read as NewProject;
+        // A window's form is a page's text: it neither chooses the folder nor brings a Git source, unless a script vouches for it.
+        var base = currentDirectory();
+        if (args.hasFlag("trusted-form")) {
+            if (form.location != null && form.location != "") { base = getFullPath(form.location as String); }
+        } else {
+            for (dependency in form.dependencies) {
+                if (looksLikeGit(dependency)) { return sayUsage("new", "'${dependency}': a project made from the window's form takes registry packages only (a script that owns its input passes --trusted-form)."); }
+            }
+            if (args.getValue("base-dir") != null) { base = getFullPath(args.getValue("base-dir") as String); }
+        }
+        String folder = given ?? shortNameOf(form);
+        String target = getFullPath(combine(base, folder));
+        return if (canHold(target, folder)) createProject(args, form, target, folder) else sayKept();
+    }
+    if (given == null) {
+        return sayUsage("new", "give the project a name: frog new ada.hello  (or frog new ada.hello --kind game), or run frog new in a terminal to answer a few questions.");
+    }
+    String word = given as String;
+    Bool qualified = FletPackageNaming.isQualified(word);
+    NewProject? described = projectOfOptions(args, if (qualified) word else FletPackageNaming.fromFolder(getFileName(getFullPath(word))));
+    if (described == null) { return sayUsage("new", Refused.message); }
+    String requested = if (qualified) FletPackageNaming.shortName(word) else word;
+    String folder = getFullPath(requested);
+    return if (canHold(folder, requested)) createProject(args, described as NewProject, folder, requested) else sayKept();
+}
+
+/// `frog init` with a folder or a template; null for a bare `frog init`, unless the folder already is a project.
+export fun initProject(args: CliArguments): Int? {
+    String? requested = args.firstPositional();
+    Bool asked = requested != null || args.getValue("template") != null || args.hasFlag("lib");
+    String folder = if (requested == null) currentDirectory() else getFullPath(requested as String);
+    if (!asked && FletProjectManifest.findIn(folder) == null) { return null; }
+    String? found = templateKind(args);
+    if (found == null) { return sayUsage("init", Refused.message); }
+    String kind = found as String;
+    String name = FletPackageNaming.fromFolder(getFileName(folder));
+    if (FletProjectManifest.findIn(folder) != null) {
+        return sayRefused("There is already a Froglet project in '${displayPath(folder)}'.", "Add dependencies to it with frog add <package>.");
+    }
+    createFolder(folder);
+    List<String> none = [];
+    var adopting = false;
+    for (file in listDir(folder) ?? none) {
+        if (file.endsWith(".flet")) { adopting = true; }
+    }
+    if (adopting && kind == "pack") {
+        return sayRefused("'${displayPath(folder)}' holds Froglet code, and a pack has none.", "Make it a library (frog init --template lib), then bring it from a pack of its own.");
+    }
+    NewProject described = NewProject();
+    described.kind = kind;
+    String description = describedAs(described);
+    String manifest = if (kind == "pack") packManifest(manifestQuote(description), "\"MIT\"")
+        else initManifest(description, kind != "lib" && (!adopting || fileExists(combine(folder, "main.flet"))), kind == "site" && !adopting);
+    List<String> created = [writtenLine(folder, NewFile("project.pad", filled(manifest, name), if (kind == "pack") "the manifest: name, version, the packages it brings" else "the manifest: name, version, dependencies"))];
+    for (file in templateFiles(kind)) {
+        if (!adopting && file.path != ".gitignore") { created.add(writtenLine(folder, NewFile(filled(file.path, name), filled(file.content, name), filled(file.what, name)))); }
+    }
+    String ignore = combine(folder, ".gitignore");
+    FileText? read = readAllText(ignore);
+    if (read == null) {
+        writeAllText(ignore, "# Installed packages: frog install recreates them from frog.lock.\n.frog/\n");
+        created.add("${padded(".gitignore", 20)}  ignores .frog/ (installed packages)");
+    } else {
+        String text = (read as FileText).text;
+        if (!matchesPattern("(.*\n)*[ \t]*/?\\.frog/?[ \t\r]*(\n.*)*", text)) {
+            writeAllText(ignore, text + (if (text.endsWith("\n") || text == "") "" else "\n") + ".frog/\n");
+            created.add("${padded(".gitignore", 20)}  now ignores .frog/");
+        }
+    }
+    announce(kind, name, folder, created, requested);
+    return 0;
+}

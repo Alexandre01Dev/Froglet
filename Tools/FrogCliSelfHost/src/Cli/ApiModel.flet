@@ -1,0 +1,592 @@
+// The public API of a package as its sources declare it: `frog doc --json` prints it (api.json, frog-docs-model/1) and
+// `frog api diff` compares two of them. Ports of Froglet.Packages/FrogDocModel.cs (FromDirectory, ToJson) and FrogApiDiff.cs.
+import Cli.CliArgs.{CliArguments};
+import Cli.Json.{JsonValue, parseJson};
+import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, putJson, jsonIndented, jsonTextOrNull};
+import Cli.ManifestTree.{PadDocument, PadEntry, PadValue, parsePad, padProperty};
+import Cli.ProjectManifest.{findProjectRoot};
+import Cli.Said.{sayFailure, sayRefused, sayKept, sayUsage, sayDone, refused, displayPath, counted};
+import Host.Chars.{utf8Bytes};
+import Host.Files.{readAllText, writeAllText, listDir, FileText};
+import Host.FileSystem.{combine, currentDirectory, fileExists, getFullPath, isDirectory};
+import Host.Ordinal.{compareOrdinal};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletVersions.{FletSemanticVersion, splitText};
+import Syntax.SyntaxNodes.{StatementSyntax, BlockStatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, RecordFieldSyntax, EnumDeclarationSyntax, EnumVariantSyntax, NewtypeDeclarationSyntax, VariableDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax, CompilationUnitSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+include std.cli as cli;
+
+class ApiItem {
+    var kind: String = "";
+    var name: String = "";
+    var signature: String = "";
+    var doc: String? = null;
+    var line: Int = 0;
+    var members: List<ApiItem> = [];
+    var paramNames: List<String> = [];
+    var paramTypes: List<String?> = [];
+    var returns: String? = null;
+}
+
+class ApiModule {
+    var name: String = "";
+    var path: String = "";
+    var doc: String? = null;
+    var items: List<ApiItem> = [];
+}
+
+/// On one line, blanks folded, at most two thousand characters.
+fun foldedText(text: String): String {
+    List<String> words = [];
+    for (word in splitText(text.replace("\n", " ").replace("\t", " ").replace("\r", " "), " ")) {
+        if (word.length > 0) { words.add(word); }
+    }
+    String result = words.join(" ");
+    return if (result.length > 2000) result.substring(0, 2000) + "…" else result;
+}
+
+fun docLine(source: SourceText, index: Int): String {
+    return source.getText(TextSpan.fromBounds(source.getLineStart(index), source.getLineEnd(index))).trim();
+}
+
+fun withoutSlashes(line: String): String {
+    String rest = line.substring(3);
+    return if (rest.startsWith(" ")) rest.substring(1) else rest;
+}
+
+/// The `///` lines just above `position`.
+fun docAbove(source: SourceText, position: Int): String? {
+    TextPosition place = source.getPosition(position);
+    var index = place.line - 2;
+    List<String> found = [];
+    while (index >= 0 && docLine(source, index).startsWith("///")) {
+        found.add(withoutSlashes(docLine(source, index)));
+        index -= 1;
+    }
+    if (found.length == 0) { return null; }
+    List<String> lines = [];
+    var i = found.length - 1;
+    while (i >= 0) { lines.add(found[i]); i -= 1; }
+    return lines.join("\n");
+}
+
+/// The `///` block that starts the file, when a blank line follows it.
+fun docOfModule(source: SourceText): String? {
+    List<String> lines = [];
+    var index = 0;
+    while (index < source.lineCount() && docLine(source, index).startsWith("///")) {
+        lines.add(withoutSlashes(docLine(source, index)));
+        index += 1;
+    }
+    return if (lines.length == 0 || index >= source.lineCount() || docLine(source, index).length != 0) null else lines.join("\n");
+}
+
+fun apiItem(source: SourceText, kind: String, name: String, start: Int, end: Int, anchor: Int): ApiItem {
+    ApiItem item = ApiItem();
+    item.kind = kind;
+    item.name = name;
+    item.signature = foldedText(source.getText(TextSpan.fromBounds(start, if (end < start) start else end)));
+    item.doc = docAbove(source, anchor);
+    TextPosition place = source.getPosition(start);
+    item.line = place.line;
+    return item;
+}
+
+fun functionItem(source: SourceText, function: FunctionDeclarationSyntax, kind: String, anchor: Int): ApiItem {
+    TextSpan span = function.span();
+    BlockStatementSyntax? body = function.body;
+    Int stop = if (body == null) span.end() else (body as BlockStatementSyntax).span().start;
+    ApiItem item = apiItem(source, kind, function.identifier.text, span.start, stop, anchor);
+    for (parameter in function.parameters) {
+        ParameterSyntax one = parameter;
+        TypeReferenceSyntax? type = one.type;
+        item.paramNames.add(one.identifier.text);
+        item.paramTypes.add(if (type == null) null else (type as TypeReferenceSyntax).name());
+    }
+    TypeReferenceSyntax? returned = function.returnType;
+    if (returned != null) { item.returns = (returned as TypeReferenceSyntax).name(); }
+    return item;
+}
+
+fun memberItems(source: SourceText, members: List<StatementSyntax>): List<ApiItem> {
+    List<ApiItem> items = [];
+    for (member in members) {
+        TextSpan span = member.span();
+        if (member is FunctionDeclarationSyntax function) {
+            items.add(functionItem(source, function, "method", span.start));
+        } else if (member is VariableDeclarationSyntax field) {
+            if (field.isPrivate()) { continue; }
+            ApiItem item = apiItem(source, "field", "", span.start, span.end(), span.start);
+            Int equals = item.signature.indexOf(" = ");
+            if (equals > 0) { item.signature = item.signature.substring(0, equals); }
+            for (word in splitText(item.signature.replace(":", " "), " ")) {
+                if (word.length > 0 && !["var", "let", "val", "readonly", "static"].contains(word)) { item.name = word; break; }
+            }
+            if (item.signature.endsWith(";")) { item.signature = item.signature.substring(0, item.signature.length - 1); }
+            items.add(item);
+        }
+    }
+    return items;
+}
+
+/// The exported declaration `declaration` as an item; null for a statement that declares nothing the docs show.
+fun declaredItem(source: SourceText, declaration: StatementSyntax, anchor: Int): ApiItem? {
+    TextSpan span = declaration.span();
+    if (declaration is FunctionDeclarationSyntax function) {
+        return functionItem(source, function, if (function.staticKeyword == null) "function" else "method", anchor);
+    }
+    if (declaration is ClassDeclarationSyntax type) {
+        ApiItem item = apiItem(source, "class", type.identifier.text, span.start, type.openBraceToken.span().start, anchor);
+        item.members = memberItems(source, type.members);
+        return item;
+    }
+    if (declaration is InterfaceDeclarationSyntax contract) {
+        ApiItem item = apiItem(source, "interface", contract.identifier.text, span.start, contract.openBraceToken.span().start, anchor);
+        item.members = memberItems(source, contract.members);
+        return item;
+    }
+    if (declaration is RecordDeclarationSyntax record) {
+        ApiItem item = apiItem(source, "struct", record.identifier.text, span.start, record.openBrace.span().start, anchor);
+        for (field in record.fields) {
+            RecordFieldSyntax one = field;
+            item.members.add(apiItem(source, "field", one.identifier.text, one.span().start, one.span().end(), one.span().start));
+        }
+        return item;
+    }
+    if (declaration is EnumDeclarationSyntax choices) {
+        ApiItem item = apiItem(source, "enum", choices.identifier.text, span.start, choices.openBrace.span().start, anchor);
+        for (variant in choices.variants) {
+            EnumVariantSyntax one = variant;
+            item.members.add(apiItem(source, "variant", one.identifier.text, one.span().start, one.span().end(), one.span().start));
+        }
+        return item;
+    }
+    if (declaration is NewtypeDeclarationSyntax named) {
+        return apiItem(source, "typedef", named.identifier.text, span.start, span.end(), anchor);
+    }
+    return null;
+}
+
+/// The module a file of the package is: its root <short name>.flet, or a file of the folder <short name>/; null for another.
+fun moduleOfFile(package: String, path: String): String? {
+    if (!path.endsWith(".flet") || path.endsWith("_test.flet")) { return null; }
+    String shortName = FletPackageNaming.shortName(package);
+    if (path == shortName + ".flet") { return package; }
+    if (!path.startsWith(shortName + "/")) { return null; }
+    List<String> segments = splitText(path.substring(0, path.length - 5), "/");
+    for (segment in segments) {
+        if (!FletPackageNaming.isSegment(segment)) { return null; }
+    }
+    return package.substring(0, package.length - shortName.length) + segments.join(".");
+}
+
+fun packageFiles(root: String, relative: String, found: List<String>) {
+    List<String> none = [];
+    for (name in listDir(if (relative == "") root else combine(root, relative)) ?? none) {
+        if (name.startsWith(".") || ["bin", "obj", "node_modules", "frog.lock", "Thumbs.db"].contains(name)) { continue; }
+        String path = if (relative == "") name else "${relative}/${name}";
+        if (!isDirectory(combine(root, path))) { found.add(path); continue; }
+        if (name != "target" || !fileExists(combine(combine(root, relative), "Cargo.toml"))) { packageFiles(root, path, found); }
+    }
+}
+
+/// The modules of the package in `root`, its own first; null with the refusal kept.
+fun apiModules(root: String, manifest: FletProjectManifest, name: String): List<ApiModule>? {
+    List<String> files = [];
+    packageFiles(root, "", files);
+    files.sort();
+    var sources = (manifest.sourcesFolder ?? "").replace("\\", "/").trim();
+    while (sources.startsWith("./")) { sources = sources.substring(2); }
+    while (sources.endsWith("/")) { sources = sources.substring(0, sources.length - 1); }
+    String prefix = if (sources == "" || sources == ".") "" else sources + "/";
+    List<ApiModule> modules = [];
+    for (path in files) {
+        String? found = if (path.startsWith(prefix)) moduleOfFile(name, path.substring(prefix.length)) else null;
+        if (found == null) { continue; }
+        String module = found as String;
+        // With an api block, the documented API is the modules it lists.
+        if (manifest.apiModules.length > 0 && !manifest.apiModules.contains(if (module == name) "" else module.substring(name.length + 1))) { continue; }
+        FileText? read = readAllText(combine(root, path));
+        if (read == null) { refused("cannot read '${path}'."); return null; }
+        FileText text = read as FileText;
+        if (utf8Bytes(text.text).length > 1048576) { refused("'${path}' makes the package too large to document."); return null; }
+        SourceText source = SourceText.fromCodes(text.text, text.codes, path);
+        CompilationUnitSyntax unit = SyntaxTree.parse(source).root;
+        ApiModule described = ApiModule();
+        described.name = module;
+        described.path = path;
+        described.doc = docOfModule(source);
+        for (statement in unit.statements) {
+            if (statement is ExportDeclarationSyntax exported) {
+                if (exported.isInternal()) { continue; }
+                ApiItem? item = declaredItem(source, exported.declaration, exported.span().start);
+                if (item != null) { described.items.add(item as ApiItem); }
+            }
+        }
+        var at = 0;
+        while (at < modules.length && (modules[at].name == name || (module != name && compareOrdinal(modules[at].name, module) < 0))) { at += 1; }
+        List<ApiModule> later = modules[at:];
+        modules = modules[0:at];
+        modules.add(described);
+        for (each in later) { modules.add(each); }
+    }
+    return modules;
+}
+
+fun putText(object: JsonValue, key: String, text: String?) {
+    if (text != null) { putJson(object, key, jsonText(text as String)); }
+}
+
+fun sourceJson(path: String, line: Int): JsonValue {
+    JsonValue source = jsonObject();
+    putJson(source, "path", jsonText(path));
+    putJson(source, "line", jsonNumber(line));
+    return source;
+}
+
+/// Adds the item and its members to `flat`, each with an id of its own; its id.
+fun flattenItem(item: ApiItem, owner: String, parent: String?, path: String, ids: List<String>, flat: JsonValue): String {
+    String qualified = owner + "." + item.name;
+    var id = "froglet:" + qualified;
+    var number = 2;
+    while (ids.contains(id)) {
+        id = "froglet:${qualified}~${number}";
+        number += 1;
+    }
+    ids.add(id);
+    JsonValue entry = jsonObject();
+    flat.items.add(entry);
+    putJson(entry, "id", jsonText(id));
+    putJson(entry, "name", jsonText(item.name));
+    putJson(entry, "qualified_name", jsonText(qualified));
+    putJson(entry, "kind", jsonText(item.kind));
+    putJson(entry, "language", jsonText("froglet"));
+    putText(entry, "parent", parent);
+    putJson(entry, "signature", jsonText(item.signature));
+    String text = (item.doc ?? "").trim();
+    if (text != "") {
+        Int blank = text.indexOf("\n\n");
+        putJson(entry, "summary", jsonText(if (blank < 0) text else text.substring(0, blank).trim()));
+        String rest = if (blank < 0) "" else text.substring(blank + 2).trim();
+        if (rest != "") { putJson(entry, "doc", jsonText(rest)); }
+    }
+    if (item.paramNames.length > 0) {
+        JsonValue params = jsonList();
+        for (i in 0..item.paramNames.length) {
+            JsonValue param = jsonObject();
+            putJson(param, "name", jsonText(item.paramNames[i]));
+            putText(param, "type", item.paramTypes[i]);
+            params.items.add(param);
+        }
+        putJson(entry, "params", params);
+    }
+    if (item.returns != null) {
+        JsonValue returned = jsonObject();
+        putJson(returned, "type", jsonText(item.returns as String));
+        putJson(entry, "returns", returned);
+    }
+    if (item.members.length > 0) {
+        JsonValue children = jsonList();
+        putJson(entry, "children", children);
+        for (member in item.members) { children.items.add(jsonText(flattenItem(member, qualified, id, path, ids, flat))); }
+    }
+    putJson(entry, "source", sourceJson(path, item.line));
+    return id;
+}
+
+/// api.json of the package in `root`; null with the refusal kept.
+fun apiJsonOf(root: String): JsonValue? {
+    FletProjectManifestResult read = FletProjectManifestLoader.read(FletProjectManifest.pathIn(root), false);
+    FletProjectManifest? found = read.manifest;
+    FletPackageMetadata? metadata = if (found == null) null else (found as FletProjectManifest).package;
+    if (metadata == null || (metadata as FletPackageMetadata).name == null || (metadata as FletPackageMetadata).version == null) {
+        refused("The package manifest is invalid or has no name and version.");
+        return null;
+    }
+    FletPackageMetadata package = metadata as FletPackageMetadata;
+    List<ApiModule>? modules = apiModules(root, found as FletProjectManifest, package.name as String);
+    if (modules == null) { return null; }
+    JsonValue api = jsonObject();
+    putJson(api, "\$schema", jsonText("frog-docs-model/1"));
+    putJson(api, "format_version", jsonNumber(1));
+    JsonValue header = jsonObject();
+    putText(header, "name", package.name);
+    putText(header, "version", package.version);
+    // The reader keeps neither: they are taken from the text.
+    FileText? pad = readAllText(FletProjectManifest.pathIn(root));
+    PadDocument? document = if (pad == null) null else parsePad((pad as FileText).text);
+    if (document != null) {
+        for (key in ["description", "license"]) {
+            PadEntry? entry = padProperty((document as PadDocument).entries, key);
+            if (entry != null) { putJson(header, if (key == "license") key else "summary", jsonText(((entry as PadEntry).value as PadValue).text)); }
+        }
+    }
+    putJson(api, "package", header);
+    JsonValue list = jsonList();
+    JsonValue flat = jsonList();
+    List<String> ids = [];
+    for (module in modules as List<ApiModule>) {
+        JsonValue entry = jsonObject();
+        putJson(entry, "id", jsonText("froglet:" + module.name));
+        putJson(entry, "name", jsonText(module.name));
+        putJson(entry, "language", jsonText("froglet"));
+        putText(entry, "doc", module.doc);
+        JsonValue top = jsonList();
+        for (item in module.items) { top.items.add(jsonText(flattenItem(item, module.name, null, module.path, ids, flat))); }
+        putJson(entry, "items", top);
+        putJson(entry, "source", sourceJson(module.path, 1));
+        list.items.add(entry);
+    }
+    putJson(api, "modules", list);
+    putJson(api, "items", flat);
+    return api;
+}
+
+/// `frog doc [folder] --json [--output file]`; null for what `frog doc` looks up in the documentation.
+export fun projectDoc(args: CliArguments): Int? {
+    String? given = args.firstPositional();
+    Bool json = args.hasFlag("json");
+    if (!json && args.getValue("output") == null && given != null && !isDirectory(getFullPath(given as String))) { return null; }
+    if (args.positionals.length > 1) { return null; }
+    String folder = given ?? currentDirectory();
+    String? root = findProjectRoot(getFullPath(folder));
+    if (root == null) { return sayRefused("No project.pad in ${displayPath(folder)} or above it.", "frog doc documents a library project."); }
+    if (!json) { return sayRefused("this frog does not write the documentation package (.frog/doc) yet.", "frog doc --json prints the package's api.json."); }
+    JsonValue? api = apiJsonOf(root as String);
+    if (api == null) { return sayKept(); }
+    String text = jsonIndented(api as JsonValue) + "\n";
+    String? output = args.getValue("output");
+    if (output == null) {
+        cli.writeText(text);
+        return 0;
+    }
+    if (!writeAllText(getFullPath(output as String), text)) { return sayRefused("could not write ${output as String}."); }
+    Int bytes = utf8Bytes(text).length;
+    Int tenths = (bytes * 10 + 512) / 1024;
+    print("Wrote ${displayPath(output as String)} (${if (bytes < 1024) "${bytes} B" else (if (tenths % 10 == 0) "${tenths / 10} KiB" else "${tenths / 10}.${tenths % 10} KiB")}).");
+    return 0;
+}
+
+/// A change between two APIs: `kind` is removed, changed, added-to-interface or added; the last alone breaks nothing.
+class ApiChange {
+    var kind: String;
+    var name: String;
+    var before: String?;
+    var after: String?;
+
+    init(kind: String, name: String, before: String?, after: String?) {
+        this.kind = kind;
+        this.name = name;
+        this.before = before;
+        this.after = after;
+    }
+}
+
+fun changeRank(change: ApiChange): Int {
+    return ["removed", "changed", "added-to-interface", "added"].indexOf(change.kind);
+}
+
+fun textUnder(object: JsonValue?, key: String): String? {
+    if (object == null) { return null; }
+    JsonValue? value = (object as JsonValue).get(key);
+    return if (value == null || (value as JsonValue).kind != 3) null else (value as JsonValue).text;
+}
+
+fun symbolsOf(api: JsonValue): Map<String, JsonValue> {
+    Map<String, JsonValue> symbols = {};
+    for (item in (api.get("items") as JsonValue).items) {
+        String? id = textUnder(item, "id");
+        if (id != null) { symbols[id as String] = item; }
+    }
+    return symbols;
+}
+
+fun moduleNames(api: JsonValue): List<String> {
+    List<String> names = [];
+    JsonValue? modules = api.get("modules");
+    if (modules != null) {
+        for (module in (modules as JsonValue).items) {
+            String? name = textUnder(module, "name");
+            if (name != null && !names.contains(name as String)) { names.add(name as String); }
+        }
+    }
+    return names;
+}
+
+fun apiChanges(old: JsonValue, current: JsonValue): List<ApiChange> {
+    List<ApiChange> changes = [];
+    for (module in moduleNames(old)) {
+        if (!moduleNames(current).contains(module)) { changes.add(ApiChange("removed", module, "module " + module, null)); }
+    }
+    for (module in moduleNames(current)) {
+        if (!moduleNames(old).contains(module)) { changes.add(ApiChange("added", module, null, "module " + module)); }
+    }
+    Map<String, JsonValue> had = symbolsOf(old);
+    Map<String, JsonValue> has = symbolsOf(current);
+    for (item in (old.get("items") as JsonValue).items) {
+        String id = textUnder(item, "id") ?? "";
+        String? parent = textUnder(item, "parent");
+        String name = textUnder(item, "qualified_name") ?? textUnder(item, "name") ?? id;
+        JsonValue? now = has.get(id);
+        if (now == null) {
+            // A member of a removed declaration is said once, with its declaration.
+            if (parent == null || has.get(parent as String) != null) { changes.add(ApiChange("removed", name, textUnder(item, "signature") ?? "", null)); }
+        } else if (textUnder(item, "kind") != textUnder(now, "kind") || textUnder(item, "signature") != textUnder(now, "signature")) {
+            changes.add(ApiChange("changed", name, textUnder(item, "signature") ?? "", textUnder(now, "signature") ?? ""));
+        }
+    }
+    for (item in (current.get("items") as JsonValue).items) {
+        String id = textUnder(item, "id") ?? "";
+        String? parent = textUnder(item, "parent");
+        JsonValue? holder = if (parent == null) null else had.get(parent as String);
+        if (had.get(id) != null || (parent != null && holder == null)) { continue; }
+        Bool toInterface = textUnder(holder, "kind") == "interface" && textUnder(item, "kind") == "method";
+        changes.add(ApiChange(if (toInterface) "added-to-interface" else "added", textUnder(item, "qualified_name") ?? textUnder(item, "name") ?? id, null, textUnder(item, "signature") ?? ""));
+    }
+    List<ApiChange> ordered = [];
+    for (change in changes) {
+        ApiChange one = change;
+        var at = 0;
+        while (at < ordered.length && !comesBefore(one, ordered[at])) { at += 1; }
+        List<ApiChange> later = ordered[at:];
+        ordered = ordered[0:at];
+        ordered.add(one);
+        for (each in later) { ordered.add(each); }
+    }
+    return ordered;
+}
+
+/// What breaks first, then by name, then by kind.
+fun comesBefore(a: ApiChange, b: ApiChange): Bool {
+    if ((a.kind == "added") != (b.kind == "added")) { return b.kind == "added"; }
+    Int byName = compareOrdinal(a.name, b.name);
+    return if (byName != 0) byName < 0 else changeRank(a) < changeRank(b);
+}
+
+/// One side of the comparison: a package's folder, or an api.json; null with the refusal kept.
+fun apiOfSide(side: String): JsonValue? {
+    String full = getFullPath(side);
+    if (isDirectory(full)) {
+        String? root = findProjectRoot(full);
+        if (root == null) {
+            refused("No project.pad in ${displayPath(full)} or above it.", "frog api diff compares packages.");
+            return null;
+        }
+        return apiJsonOf(root as String);
+    }
+    if (!fileExists(full)) {
+        refused("'${side}' is neither a folder, a file nor a version of this package.", "Give a package folder, its api.json (frog doc --json), a package archive, or a published version.");
+        return null;
+    }
+    String shape = "Give a package folder, its api.json (frog doc --json) or a published version.";
+    FileText? read = readAllText(full);
+    JsonValue? parsed = if (read == null) null else parseJson((read as FileText).text.trim());
+    if (parsed == null) {
+        refused("An API description is not valid JSON: ${displayPath(full)}. This frog reads no package archive.", shape);
+        return null;
+    }
+    JsonValue? items = (parsed as JsonValue).get("items");
+    if (items == null || (items as JsonValue).kind != 4) {
+        refused("An API description has no 'items': it is not a package's api.json.", shape);
+        return null;
+    }
+    return parsed;
+}
+
+/// 0 none, 1 patch, 2 minor, 3 major; null when a version does not read.
+fun bumpBetween(old: String?, new: String?): Int? {
+    FletSemanticVersion? before = if (old == null) null else FletSemanticVersion.full(old as String);
+    FletSemanticVersion? after = if (new == null) null else FletSemanticVersion.full(new as String);
+    if (before == null || after == null) { return null; }
+    List<Int> a = versionNumbers(before as FletSemanticVersion);
+    List<Int> b = versionNumbers(after as FletSemanticVersion);
+    for (i in 0..3) {
+        if (a[i] != b[i]) { return if (b[i] > a[i]) 3 - i else 0; }
+    }
+    return 0;
+}
+
+fun versionNumbers(version: FletSemanticVersion): List<Int> {
+    List<Int> numbers = [];
+    var text = version.toString();
+    for (stop in ["-", "+"]) {
+        if (text.contains(stop)) { text = text.substring(0, text.indexOf(stop)); }
+    }
+    for (part in splitText(text, ".")) {
+        var number = 0;
+        for (i in 0..part.length) { number = number * 10 + "0123456789".indexOf(part.substring(i, 1)); }
+        numbers.add(number);
+    }
+    return numbers;
+}
+
+/// `frog api diff <old> [<new>] [--json]`; null for `frog api [file]`.
+export fun runApi(args: CliArguments): Int? {
+    if (args.firstPositional() != "diff") { return null; }
+    if (args.positionals.length < 2 || args.positionals.length > 3) {
+        return sayUsage("api", "frog api diff <old> [<new>] [--json]: give the old API, and the new one unless it is this project.");
+    }
+    JsonValue? after = apiOfSide(if (args.positionals.length == 3) args.positionals[2] else currentDirectory());
+    if (after == null) { return sayKept(); }
+    JsonValue? before = apiOfSide(args.positionals[1]);
+    if (before == null) { return sayKept(); }
+    JsonValue old = before as JsonValue;
+    JsonValue new = after as JsonValue;
+    List<ApiChange> changes = apiChanges(old, new);
+    String? oldVersion = textUnder(old.get("package"), "version");
+    String? newVersion = textUnder(new.get("package"), "version");
+    String package = textUnder(new.get("package"), "name") ?? textUnder(old.get("package"), "name") ?? "";
+    var breaking = 0;
+    for (change in changes) {
+        if (change.kind != "added") { breaking += 1; }
+    }
+    Bool unstable = oldVersion != null && (oldVersion as String).startsWith("0.");
+    Int required = if (breaking > 0) (if (unstable) 2 else 3) else (if (changes.length > 0 && !unstable) 2 else 1);
+    Int? actual = bumpBetween(oldVersion, newVersion);
+    Bool fits = actual == null || (actual as Int) >= required;
+    if (args.hasFlag("json")) {
+        JsonValue object = jsonObject();
+        putJson(object, "package", jsonText(package));
+        putJson(object, "old", jsonTextOrNull(oldVersion));
+        putJson(object, "new", jsonTextOrNull(newVersion));
+        putJson(object, "breaking", jsonBool(breaking > 0));
+        putJson(object, "requires", jsonText(["none", "patch", "minor", "major"][required]));
+        putJson(object, "versionFits", jsonBool(fits));
+        JsonValue list = jsonList();
+        for (change in changes) {
+            JsonValue entry = jsonObject();
+            putJson(entry, "kind", jsonText(change.kind));
+            putJson(entry, "name", jsonText(change.name));
+            putJson(entry, "breaking", jsonBool(change.kind != "added"));
+            putText(entry, "before", change.before);
+            putText(entry, "after", change.after);
+            list.items.add(entry);
+        }
+        putJson(object, "changes", list);
+        cli.writeText(jsonIndented(object) + "\n");
+        return if (fits) 0 else 1;
+    }
+    List<String> lines = [];
+    for (change in changes) {
+        String what = if (change.kind == "added-to-interface") "added to an interface" else (change.kind + "    ").substring(0, 9);
+        lines.add("${if (change.kind == "added") "+" else "✗"} ${what} ${change.name}");
+        if (change.before != null && change.after != null) { lines.add("      was ${change.before as String}\n      now ${change.after as String}"); }
+    }
+    if (changes.length == 0) { lines.add("The public API is the same."); }
+    lines.add("${counted(breaking, "breaking change", "breaking changes")}: needs ${["", "a patch version", "a new minor version", "a new major version"][required]}.");
+    String title = "${package} ${oldVersion ?? "?"} → ${newVersion ?? "?"}";
+    if (!fits) {
+        List<Int> n = versionNumbers(FletSemanticVersion.full(oldVersion as String) as FletSemanticVersion);
+        String next = if (required == 3) "${n[0] + 1}.0.0" else (if (required == 2) "${n[0]}.${n[1] + 1}.0" else "${n[0]}.${n[1]}.${n[2] + 1}");
+        return sayFailure("${title}: the version number does not say what the API does", lines.join("\n"),
+            "Publish it as ${next}, or keep what dependents use (an internal declaration, an api block, a new name beside the old one).");
+    }
+    sayDone(title, lines);
+    return 0;
+}

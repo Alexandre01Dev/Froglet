@@ -1,0 +1,120 @@
+// `frog trace [app] [--list]`: the engine's black box reports (Tools/FrogCli/Cli.Trace.cs,
+// Froglet.Packages/FrogTraceReports.cs).
+import Cli.CliArgs.{CliArguments};
+import Cli.PatternMatch.{matchesPattern};
+import Cli.Said.{sayFailure, sayUsage, variableOrNull, homeFolder};
+import Host.Files.{readAllText, listDir, FileText};
+import Host.FileSystem.{combine, combineAll, fileExists, isDirectory};
+import Host.Numbers.{tryParseInt};
+import Host.Ordinal.{compareOrdinal};
+include std.cli as cli;
+include std.platform as platform;
+include std.process as process;
+
+class TraceReport {
+    var path: String = "";
+    var name: String = "";
+    var app: String = "";
+    /// yyyyMMddHHmmss.
+    var time: String = "00010101000000";
+    var sequence: Int = 0;
+}
+
+fun reportsFolder(): String {
+    String? given = variableOrNull("FROG_TRACE_DIR");
+    if (given != null) { return given as String; }
+    String system = platform.name();
+    if (system == "windows") { return combineAll([variableOrNull("LOCALAPPDATA") ?? combineAll([homeFolder(), "AppData", "Local"]), "FrogEngine", "traces"]); }
+    if (system == "macos") { return combineAll([homeFolder(), "Library", "Logs", "FrogEngine", "traces"]); }
+    String? state = variableOrNull("XDG_STATE_HOME");
+    return combineAll([state ?? combineAll([homeFolder(), ".local", "state"]), "FrogEngine", "traces"]);
+}
+
+fun numberOf(text: String): Int { return tryParseInt(text) ?? 0; }
+
+/// Whether the 14 digits are a day and an hour of the calendar.
+fun isMoment(digits: String): Bool {
+    Int year = numberOf(digits.substring(0, 4));
+    Int month = numberOf(digits.substring(4, 2));
+    Int day = numberOf(digits.substring(6, 2));
+    if (year < 1 || month < 1 || month > 12 || day < 1) { return false; }
+    Bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    Int days = if (month == 2) (if (leap) 29 else 28) else (if ([4, 6, 9, 11].contains(month)) 30 else 31);
+    return day <= days && numberOf(digits.substring(8, 2)) < 24 && numberOf(digits.substring(10, 2)) < 60 && numberOf(digits.substring(12, 2)) < 60;
+}
+
+fun reportIn(folder: String, name: String): TraceReport {
+    TraceReport report = TraceReport();
+    report.path = combine(folder, name);
+    report.name = name;
+    var stem = name;
+    // <app>-<date>-<time>[-<n>]
+    if (matchesPattern(".+-[0-9]{8}-[0-9]{6}-[0-9]{1,9}", name)) {
+        var at = name.length - 1;
+        while (name.substring(at, 1) != "-") { at -= 1; }
+        report.sequence = numberOf(name.substring(at + 1));
+        stem = name.substring(0, at);
+    }
+    if (matchesPattern(".+-[0-9]{8}-[0-9]{6}", stem)) {
+        String digits = stem.substring(stem.length - 15, 8) + stem.substring(stem.length - 6);
+        if (isMoment(digits)) {
+            report.app = stem.substring(0, stem.length - 16);
+            report.time = digits;
+            return report;
+        }
+    }
+    // Renamed by hand: its whole name is its app, its time the folder's.
+    report.sequence = 0;
+    report.app = name;
+    if (platform.name() != "windows") {
+        try { report.time = process.output("date", ["-r", report.path, "+%Y%m%d%H%M%S"]).trim(); } catch (error: Error) { report.sequence = 0; }
+    }
+    return report;
+}
+
+fun isNewer(a: TraceReport, b: TraceReport): Bool {
+    Int byTime = compareOrdinal(a.time, b.time);
+    if (byTime != 0) { return byTime > 0; }
+    return if (a.sequence != b.sequence) a.sequence > b.sequence else compareOrdinal(a.name, b.name) > 0;
+}
+
+export fun runTrace(args: CliArguments): Int {
+    if (args.positionals.length > 1) { return sayUsage("trace", "one app at a time: frog trace ${args.positionals[0]}"); }
+    String? app = args.firstPositional();
+    String folder = reportsFolder();
+    List<TraceReport> reports = [];
+    List<String> none = [];
+    for (name in if (isDirectory(folder)) listDir(folder) ?? none else none) {
+        if (!fileExists(combineAll([folder, name, ".frog-trace-report"]))) { continue; }
+        TraceReport report = reportIn(folder, name);
+        if (app != null && report.app.toLower() != (app as String).toLower()) { continue; }
+        var at = 0;
+        while (at < reports.length && isNewer(reports[at], report)) { at += 1; }
+        List<TraceReport> later = reports[at:];
+        reports = reports[0:at];
+        reports.add(report);
+        for (each in later) { reports.add(each); }
+    }
+    if (reports.length == 0) {
+        return sayFailure((if (app == null) "No black box report" else "No black box report of '${app as String}'") + " in ${folder}.",
+            "Only folders holding .frog-trace-report count. The engine writes one on a slow frame,\na crash, Ctrl+Alt+F12 or trace.report(), unless the project says 'blackbox off'.",
+            "FROG_TRACE_DIR sets the folder the engine writes to and frog trace reads.");
+    }
+    if (args.hasFlag("list")) {
+        for (report in reports[0:5]) {
+            String t = report.time;
+            print("${report.name}  ${t.substring(0, 4)}-${t.substring(4, 2)}-${t.substring(6, 2)} ${t.substring(8, 2)}:${t.substring(10, 2)}:${t.substring(12, 2)}");
+        }
+        return 0;
+    }
+    TraceReport newest = reports[0];
+    print(newest.path);
+    FileText? summary = readAllText(combine(newest.path, "resume.md"));
+    if (summary == null) {
+        return sayFailure("The report ${newest.name} has no readable resume.md", "Could not find file '${combine(newest.path, "resume.md")}'.", "Its logs.txt and trace.json are in ${newest.path}.");
+    }
+    var text = (summary as FileText).text;
+    while (text.endsWith("\n") || text.endsWith("\r")) { text = text.substring(0, text.length - 1); }
+    cli.writeText(text + "\n");
+    return 0;
+}

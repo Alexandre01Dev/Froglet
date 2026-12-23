@@ -1,0 +1,1730 @@
+$ frog bundled
+Packages that ship with Froglet 0.1.2 (nothing to install):
+  froglet.lowering   The built-in lowering handlers: lazyInstance and generateE…
+  froglet.workbench  The language workbench: a project's own small languages, f…
+  interop.jvm        What the Java side hands a Froglet program on the JVM: arg…
+  std.actors         Actors with typed mailboxes, send and call, supervisors wi…
+  std.cli            A terminal program's arguments, standard input and standar…
+  std.codec          Values to bytes and back through the codecs a host knows, …
+  std.core           The prelude: print, str, conversions, collections, text, f…
+  std.csv            Read and write CSV text as Json values
+  std.dataset        Index data rows by their unique id
+  std.dom            A page's elements, text, classes, attributes, templates an…
+  std.dotenv         Read and write dotenv text without environment expansion
+  std.env            Read the process's environment variables, within the proje…
+  std.fory           Apache Fory XLang encoding of Froglet values
+  std.fs             Read and write files and folders, within the project's gra…
+  std.http           A small HTTP/1.1 server whose routes are Froglet functions
+  std.ini            Read and write INI text as Json values
+  std.json           JSON values: parse, and decode into a Froglet type
+  std.kdl            Read and write KDL text as Json values
+  std.math           Square roots, trigonometry, exponentials, rounding, PI and…
+  std.memory         Collect cycles now or for a bounded time, the bytes a prog…
+  std.parallel       Data-parallel loops on a pool of workers: map, forEach, ra…
+  std.permissions    Ask the system at run time for a device capability the man…
+  std.platform       What the build of the program runs on, so one source build…
+  std.plugins        Load Froglet bytecode at run time as a plugin: typed by a …
+  std.process        Run a program and read its output, within bounds of time a…
+  std.project        The project window's line to frog: read, create and change…
+  std.store          The policy and the migration hook of store var fields, the…
+  std.streams        Typed streams over bounded channels with backpressure: map…
+  std.sync           Semaphore, Permit and Channel for async functions that sha…
+  std.system         Read the machine's processes and their memory, never chang…
+  std.toml           Read and write TOML text as Json values
+  std.trace          Mark, measure and report to the host's black box
+  std.unbound        Scalpel's line to unbound-electron: probe an Electron app,…
+  std.workers        The Affinity a worker asks for, and bands, which splits a …
+  std.xml            Read and write XML text as Json values
+  std.yaml           Read and write YAML text as Json values
+= exit 0
+$ frog bundled list --json
+{
+  "froglet": "0.1.2",
+  "packages": [
+    {
+      "name": "froglet.lowering",
+      "kind": "feature",
+      "description": "The built-in lowering handlers: lazyInstance and generateEquality",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": []
+    },
+    {
+      "name": "froglet.workbench",
+      "kind": "syntax",
+      "description": "The language workbench: a project\u0027s own small languages, from .fgram grammars",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": []
+    },
+    {
+      "name": "interop.jvm",
+      "kind": "library",
+      "description": "What the Java side hands a Froglet program on the JVM: arguments, properties, environment",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "interop.jvm"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "env"
+      ],
+      "platforms": [
+        "jvm"
+      ],
+      "tiers": []
+    },
+    {
+      "name": "std.actors",
+      "kind": "library",
+      "description": "Actors with typed mailboxes, send and call, supervisors with restart strategies, a registry by name",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.actors"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ]
+    },
+    {
+      "name": "std.cli",
+      "kind": "library",
+      "description": "A terminal program\u0027s arguments, standard input and standard error",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.cli"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tiers": []
+    },
+    {
+      "name": "std.codec",
+      "kind": "library",
+      "description": "Values to bytes and back through the codecs a host knows, by name: Json, Binary, Raw",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.codec"
+      ],
+      "aliases": [
+        "codec"
+      ],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il"
+      ]
+    },
+    {
+      "name": "std.core",
+      "kind": "library",
+      "description": "The prelude: print, str, conversions, collections, text, futures, the clock and workers",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il",
+        "c",
+        "web"
+      ]
+    },
+    {
+      "name": "std.csv",
+      "kind": "library",
+      "description": "Read and write CSV text as Json values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.csv"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ]
+    },
+    {
+      "name": "std.dataset",
+      "kind": "library",
+      "description": "Index data rows by their unique id",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.dataset"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ]
+    },
+    {
+      "name": "std.dom",
+      "kind": "library",
+      "description": "A page\u0027s elements, text, classes, attributes, templates and events, under the web\u0027s names",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.dom"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il",
+        "c",
+        "web"
+      ]
+    },
+    {
+      "name": "std.dotenv",
+      "kind": "library",
+      "description": "Read and write dotenv text without environment expansion",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.dotenv"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ]
+    },
+    {
+      "name": "std.env",
+      "kind": "library",
+      "description": "Read the process\u0027s environment variables, within the project\u0027s grants",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.env"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "env"
+      ],
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "android",
+        "ios"
+      ],
+      "tiers": []
+    },
+    {
+      "name": "std.fory",
+      "kind": "library",
+      "description": "Apache Fory XLang encoding of Froglet values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.fory"
+      ],
+      "aliases": [
+        "fory"
+      ],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il"
+      ]
+    },
+    {
+      "name": "std.fs",
+      "kind": "library",
+      "description": "Read and write files and folders, within the project\u0027s grants",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.fs"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "fs"
+      ],
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "android"
+      ],
+      "tiers": []
+    },
+    {
+      "name": "std.http",
+      "kind": "library",
+      "description": "A small HTTP/1.1 server whose routes are Froglet functions",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.http"
+      ],
+      "aliases": [
+        "http"
+      ],
+      "capabilities": [
+        "net"
+      ],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il"
+      ]
+    },
+    {
+      "name": "std.ini",
+      "kind": "library",
+      "description": "Read and write INI text as Json values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.ini"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ]
+    },
+    {
+      "name": "std.json",
+      "kind": "library",
+      "description": "JSON values: parse, and decode into a Froglet type",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.json"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il",
+        "c",
+        "web"
+      ]
+    },
+    {
+      "name": "std.kdl",
+      "kind": "library",
+      "description": "Read and write KDL text as Json values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.kdl"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ]
+    },
+    {
+      "name": "std.math",
+      "kind": "library",
+      "description": "Square roots, trigonometry, exponentials, rounding, PI and E, the same on every backend",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.math"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il",
+        "c",
+        "web"
+      ]
+    },
+    {
+      "name": "std.memory",
+      "kind": "library",
+      "description": "Collect cycles now or for a bounded time, the bytes a program holds, and its memory pressure",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.memory"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": []
+    },
+    {
+      "name": "std.parallel",
+      "kind": "library",
+      "description": "Data-parallel loops on a pool of workers: map, forEach, range, sum and all, with a shared pool",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.parallel"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ]
+    },
+    {
+      "name": "std.permissions",
+      "kind": "library",
+      "description": "Ask the system at run time for a device capability the manifest requests",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.permissions"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": []
+    },
+    {
+      "name": "std.platform",
+      "kind": "library",
+      "description": "What the build of the program runs on, so one source builds for every target",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.platform"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il",
+        "c",
+        "web"
+      ]
+    },
+    {
+      "name": "std.plugins",
+      "kind": "library",
+      "description": "Load Froglet bytecode at run time as a plugin: typed by a shared interface, under fuel and capabilities",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.plugins"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "fs"
+      ],
+      "platforms": [],
+      "tiers": []
+    },
+    {
+      "name": "std.process",
+      "kind": "library",
+      "description": "Run a program and read its output, within bounds of time and size",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.process"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "process"
+      ],
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "android"
+      ],
+      "tiers": [
+        "vm",
+        "il"
+      ]
+    },
+    {
+      "name": "std.project",
+      "kind": "library",
+      "description": "The project window\u0027s line to frog: read, create and change a Froglet project, browse extensions and libraries",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.project"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "process"
+      ],
+      "platforms": [],
+      "tiers": []
+    },
+    {
+      "name": "std.store",
+      "kind": "library",
+      "description": "The policy and the migration hook of store var fields, the state a reload carries over",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.store"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": []
+    },
+    {
+      "name": "std.streams",
+      "kind": "library",
+      "description": "Typed streams over bounded channels with backpressure: map, filter, mapAsync, take, merge, debounce, throttle",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.streams"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ]
+    },
+    {
+      "name": "std.sync",
+      "kind": "library",
+      "description": "Semaphore, Permit and Channel for async functions that share one thread",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.sync"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ]
+    },
+    {
+      "name": "std.system",
+      "kind": "library",
+      "description": "Read the machine\u0027s processes and their memory, never change them",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.system"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "system"
+      ],
+      "platforms": [],
+      "tiers": []
+    },
+    {
+      "name": "std.toml",
+      "kind": "library",
+      "description": "Read and write TOML text as Json values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.toml"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ]
+    },
+    {
+      "name": "std.trace",
+      "kind": "library",
+      "description": "Mark, measure and report to the host\u0027s black box",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.trace"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il",
+        "c",
+        "web"
+      ]
+    },
+    {
+      "name": "std.unbound",
+      "kind": "library",
+      "description": "Scalpel\u0027s line to unbound-electron: probe an Electron app, start its code, read its events, stop it",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.unbound"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "process"
+      ],
+      "platforms": [],
+      "tiers": []
+    },
+    {
+      "name": "std.workers",
+      "kind": "library",
+      "description": "The Affinity a worker asks for, and bands, which splits a range of indices between workers",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.workers"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il"
+      ]
+    },
+    {
+      "name": "std.xml",
+      "kind": "library",
+      "description": "Read and write XML text as Json values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.xml"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ]
+    },
+    {
+      "name": "std.yaml",
+      "kind": "library",
+      "description": "Read and write YAML text as Json values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.yaml"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ]
+    }
+  ]
+}
+= exit 0
+$ frog bundled export
+error: Invalid command
+  frog bundled export needs --output DIR.
+  → Help: frog help bundled
+= exit 64
+$ frog bundled frob
+error: Invalid command
+  frog bundled has two commands: list and export (not 'frob').
+  → Help: frog help bundled
+= exit 64
+$ frog bundled export --output out
+Exported 36 packages (84 files) of Froglet 0.1.2 to @work/p/out.
+= exit 0
+$ frog bundled export --output out
+error: Invalid command
+  @work/p/out is not empty: frog bundled export writes into an empty or new folder.
+  → Help: frog help bundled
+= exit 64
+$ cat out/bundled.json
+{
+  "format": "frog-bundled/1",
+  "froglet": "0.1.2",
+  "packages": [
+    {
+      "name": "froglet.lowering",
+      "kind": "feature",
+      "description": "The built-in lowering handlers: lazyInstance and generateEquality",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "froglet.workbench",
+      "kind": "syntax",
+      "description": "The language workbench: a project\u0027s own small languages, from .fgram grammars",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "interop.jvm",
+      "kind": "library",
+      "description": "What the Java side hands a Froglet program on the JVM: arguments, properties, environment",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "interop.jvm"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "env"
+      ],
+      "platforms": [
+        "jvm"
+      ],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.actors",
+      "kind": "library",
+      "description": "Actors with typed mailboxes, send and call, supervisors with restart strategies, a registry by name",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.actors"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ],
+      "files": [
+        "README.md",
+        "actors.flet",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.cli",
+      "kind": "library",
+      "description": "A terminal program\u0027s arguments, standard input and standard error",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.cli"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.codec",
+      "kind": "library",
+      "description": "Values to bytes and back through the codecs a host knows, by name: Json, Binary, Raw",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.codec"
+      ],
+      "aliases": [
+        "codec"
+      ],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il"
+      ],
+      "files": [
+        "README.md",
+        "interfaces/codec.fleti",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.core",
+      "kind": "library",
+      "description": "The prelude: print, str, conversions, collections, text, futures, the clock and workers",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il",
+        "c",
+        "web"
+      ],
+      "files": [
+        "README.md",
+        "interfaces/std.fleti",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.csv",
+      "kind": "library",
+      "description": "Read and write CSV text as Json values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.csv"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.dataset",
+      "kind": "library",
+      "description": "Index data rows by their unique id",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.dataset"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.dom",
+      "kind": "library",
+      "description": "A page\u0027s elements, text, classes, attributes, templates and events, under the web\u0027s names",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.dom"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il",
+        "c",
+        "web"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.dotenv",
+      "kind": "library",
+      "description": "Read and write dotenv text without environment expansion",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.dotenv"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.env",
+      "kind": "library",
+      "description": "Read the process\u0027s environment variables, within the project\u0027s grants",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.env"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "env"
+      ],
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "android",
+        "ios"
+      ],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.fory",
+      "kind": "library",
+      "description": "Apache Fory XLang encoding of Froglet values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.fory"
+      ],
+      "aliases": [
+        "fory"
+      ],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il"
+      ],
+      "files": [
+        "README.md",
+        "interfaces/fory.fleti",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.fs",
+      "kind": "library",
+      "description": "Read and write files and folders, within the project\u0027s grants",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.fs"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "fs"
+      ],
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "android"
+      ],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.http",
+      "kind": "library",
+      "description": "A small HTTP/1.1 server whose routes are Froglet functions",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.http"
+      ],
+      "aliases": [
+        "http"
+      ],
+      "capabilities": [
+        "net"
+      ],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il"
+      ],
+      "files": [
+        "README.md",
+        "foreign-forms.tsv",
+        "interfaces/http.fleti",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.ini",
+      "kind": "library",
+      "description": "Read and write INI text as Json values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.ini"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.json",
+      "kind": "library",
+      "description": "JSON values: parse, and decode into a Froglet type",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.json"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il",
+        "c",
+        "web"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.kdl",
+      "kind": "library",
+      "description": "Read and write KDL text as Json values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.kdl"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.math",
+      "kind": "library",
+      "description": "Square roots, trigonometry, exponentials, rounding, PI and E, the same on every backend",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.math"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il",
+        "c",
+        "web"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.memory",
+      "kind": "library",
+      "description": "Collect cycles now or for a bounded time, the bytes a program holds, and its memory pressure",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.memory"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.parallel",
+      "kind": "library",
+      "description": "Data-parallel loops on a pool of workers: map, forEach, range, sum and all, with a shared pool",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.parallel"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ],
+      "files": [
+        "README.md",
+        "froglet-package.json",
+        "lower.flet",
+        "parallel.flet",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.permissions",
+      "kind": "library",
+      "description": "Ask the system at run time for a device capability the manifest requests",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.permissions"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.platform",
+      "kind": "library",
+      "description": "What the build of the program runs on, so one source builds for every target",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.platform"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il",
+        "c",
+        "web"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.plugins",
+      "kind": "library",
+      "description": "Load Froglet bytecode at run time as a plugin: typed by a shared interface, under fuel and capabilities",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.plugins"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "fs"
+      ],
+      "platforms": [],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.process",
+      "kind": "library",
+      "description": "Run a program and read its output, within bounds of time and size",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.process"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "process"
+      ],
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "android"
+      ],
+      "tiers": [
+        "vm",
+        "il"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.project",
+      "kind": "library",
+      "description": "The project window\u0027s line to frog: read, create and change a Froglet project, browse extensions and libraries",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.project"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "process"
+      ],
+      "platforms": [],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.store",
+      "kind": "library",
+      "description": "The policy and the migration hook of store var fields, the state a reload carries over",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.store"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.streams",
+      "kind": "library",
+      "description": "Typed streams over bounded channels with backpressure: map, filter, mapAsync, take, merge, debounce, throttle",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.streams"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ],
+      "files": [
+        "README.md",
+        "project.pad",
+        "streams.flet"
+      ]
+    },
+    {
+      "name": "std.sync",
+      "kind": "library",
+      "description": "Semaphore, Permit and Channel for async functions that share one thread",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.sync"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ],
+      "files": [
+        "README.md",
+        "project.pad",
+        "sync.flet"
+      ]
+    },
+    {
+      "name": "std.system",
+      "kind": "library",
+      "description": "Read the machine\u0027s processes and their memory, never change them",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.system"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "system"
+      ],
+      "platforms": [],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.toml",
+      "kind": "library",
+      "description": "Read and write TOML text as Json values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.toml"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.trace",
+      "kind": "library",
+      "description": "Mark, measure and report to the host\u0027s black box",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.trace"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il",
+        "c",
+        "web"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.unbound",
+      "kind": "library",
+      "description": "Scalpel\u0027s line to unbound-electron: probe an Electron app, start its code, read its events, stop it",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.unbound"
+      ],
+      "aliases": [],
+      "capabilities": [
+        "process"
+      ],
+      "platforms": [],
+      "tiers": [],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.workers",
+      "kind": "library",
+      "description": "The Affinity a worker asks for, and bands, which splits a range of indices between workers",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.workers"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm",
+        "il"
+      ],
+      "files": [
+        "README.md",
+        "project.pad",
+        "workers.flet"
+      ]
+    },
+    {
+      "name": "std.xml",
+      "kind": "library",
+      "description": "Read and write XML text as Json values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.xml"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    },
+    {
+      "name": "std.yaml",
+      "kind": "library",
+      "description": "Read and write YAML text as Json values",
+      "license": "Froglet",
+      "keywords": [],
+      "modules": [
+        "std.yaml"
+      ],
+      "aliases": [],
+      "capabilities": [],
+      "platforms": [],
+      "tiers": [
+        "vm"
+      ],
+      "files": [
+        "README.md",
+        "project.pad"
+      ]
+    }
+  ]
+}
+= end
+$ find out
+./bundled.json
+./froglet.lowering/README.md
+./froglet.lowering/project.pad
+./froglet.workbench/README.md
+./froglet.workbench/project.pad
+./interop.jvm/README.md
+./interop.jvm/project.pad
+./std.actors/README.md
+./std.actors/actors.flet
+./std.actors/project.pad
+./std.cli/README.md
+./std.cli/project.pad
+./std.codec/README.md
+./std.codec/interfaces/codec.fleti
+./std.codec/project.pad
+./std.core/README.md
+./std.core/interfaces/std.fleti
+./std.core/project.pad
+./std.csv/README.md
+./std.csv/project.pad
+./std.dataset/README.md
+./std.dataset/project.pad
+./std.dom/README.md
+./std.dom/project.pad
+./std.dotenv/README.md
+./std.dotenv/project.pad
+./std.env/README.md
+./std.env/project.pad
+./std.fory/README.md
+./std.fory/interfaces/fory.fleti
+./std.fory/project.pad
+./std.fs/README.md
+./std.fs/project.pad
+./std.http/README.md
+./std.http/foreign-forms.tsv
+./std.http/interfaces/http.fleti
+./std.http/project.pad
+./std.ini/README.md
+./std.ini/project.pad
+./std.json/README.md
+./std.json/project.pad
+./std.kdl/README.md
+./std.kdl/project.pad
+./std.math/README.md
+./std.math/project.pad
+./std.memory/README.md
+./std.memory/project.pad
+./std.parallel/README.md
+./std.parallel/froglet-package.json
+./std.parallel/lower.flet
+./std.parallel/parallel.flet
+./std.parallel/project.pad
+./std.permissions/README.md
+./std.permissions/project.pad
+./std.platform/README.md
+./std.platform/project.pad
+./std.plugins/README.md
+./std.plugins/project.pad
+./std.process/README.md
+./std.process/project.pad
+./std.project/README.md
+./std.project/project.pad
+./std.store/README.md
+./std.store/project.pad
+./std.streams/README.md
+./std.streams/project.pad
+./std.streams/streams.flet
+./std.sync/README.md
+./std.sync/project.pad
+./std.sync/sync.flet
+./std.system/README.md
+./std.system/project.pad
+./std.toml/README.md
+./std.toml/project.pad
+./std.trace/README.md
+./std.trace/project.pad
+./std.unbound/README.md
+./std.unbound/project.pad
+./std.workers/README.md
+./std.workers/project.pad
+./std.workers/workers.flet
+./std.xml/README.md
+./std.xml/project.pad
+./std.yaml/README.md
+./std.yaml/project.pad
+= end
+$ frog doc std.fs
+std.fs [bundled]  Read and write files and folders, within the project's grants
+  Ships with Froglet 0.1.2. `include std.fs` works in every project.
+  modules: std.fs
+  capabilities: fs   runs on: windows, macos, linux, android   compiles to: not stated yet
+  license: Froglet
+
+# std.fs
+
+`std.fs` reads and writes text files and lists folders, within the folders the project grants. Every call is checked
+at run time against the application's `capability fs` and `capability fs-read` lines; anything outside them is
+refused.
+
+## Use it
+
+```flet
+include std.fs as fs;
+```
+
+## Example
+
+With `capability fs "saves"` in the application's `project.pad`:
+
+```flet
+include std.fs as fs;
+
+fs.writeText("saves/slot1.txt", "level 3");
+print(fs.readText("saves/slot1.txt"));     // level 3
+print(fs.exists("saves/slot2.txt"));       // false
+print(fs.list("saves"));                   // [slot1.txt]
+```
+
+## Functions
+
+| Function | Does |
+|---|---|
+| `readText(path: String): String` | reads a whole UTF-8 text file (at most 64 MiB) |
+| `writeText(path: String, text: String)` | writes a UTF-8 text file, without a byte order mark, replacing it if it exists |
+| `exists(path: String): Bool` | whether a file or a folder is there |
+| `list(folder: String): List<String>` | the names in a folder, sorted |
+| `createFolder(folder: String)` | creates a folder and the missing folders above it; nothing if it is there; a file of that name fails |
+| `readBytes(path: String): List<UInt8>` | reads a whole file as bytes (at most 64 MiB) |
+| `writeBytes(path: String, bytes: List<UInt8>)` | writes bytes, each from 0 to 255, replacing the file if it exists |
+
+Paths:
+
+- A relative path is taken from the folder of the project's manifest, not from wherever the program was started.
+- Links and junctions are resolved before the check, so a link inside a granted folder that leads outside it is
+  refused. Device and share paths are never granted (`/dev`, `/proc`, `/sys`; `NUL`, `COM1` and `\\server\share` on
+  Windows).
+
+Failures, at run time:
+
+- FLET3006: the path is outside the folders granted (to read, or to write for `writeText`). The message names the
+  line to add to the manifest.
+- FLET3005: the file cannot be read, written or listed, or is larger than 64 MiB.
+- FLET3002: the path is empty or holds a NUL character, or `writeText`'s text is not a String.
+
+## Capabilities
+
+The module stands for the `fs` capability, at two levels.
+
+**What the application grants.** The application's `project.pad` names its folders, relative to the manifest:
+
+```text
+project app {
+    capability fs "saves"                  // read and write, in that folder and below
+    capability fs-read "assets", "config"  // read only
+}
+```
+
+- `capability fs` or `fs-read` with no words grants the manifest's own folder.
+- With neither line, `frog run` and `frog test` grant no folder: every call fails with FLET3006.
+- `forbid fs` refuses the capability to the whole project; with a `capability fs` or `fs-read` line as well, the
+  manifest contradicts itself (FLET1526).
+
+**What a library package declares.** A package whose code includes `std.fs` declares `capabilities fs` in its own
+`project.pad`; without it the package does not compile (FLET1736). `frog add` grants it in the project's `frog.lock`
+and says so; a later version that starts asking for `fs` must be approved again.
+
+A command-line tool's `sandbox { fs = [...], fs-read = [...] }` block narrows the places further for that tool
+(`cwd`, `project`, `data`, `temp`); it never widens them.
+
+## Where it runs
+
+Platforms: windows, macos, linux, android.
+
+Docs/PACKAGES.md, "What a running program may reach", and FROGLET_SPEC.md §15.4.8 describe the run-time grants that
+`std.fs`, `std.env` and `http` share.
+= exit 0
+$ frog doc std.nope
+error: Failed
+  'std.nope' is not a package that ships with Froglet 0.1.2, and no other package can be named std.*.
+  → Did you mean std.core? Every one: frog bundled list
+= exit 1
+$ frog doc froglet.zzz
+error: Failed
+  'froglet.zzz' is not a package that ships with Froglet 0.1.2, and no other package can be named froglet.*.
+  → Every package that ships with Froglet: frog bundled list
+= exit 1
+$ frog info std.json
+std.json [bundled]  JSON values: parse, and decode into a Froglet type
+  Ships with Froglet 0.1.2. `include std.json` works in every project.
+  modules: std.json
+  capabilities: none   runs on: every platform   compiles to: VM, typed IL, native C, web
+  license: Froglet
+= exit 0
+$ frog show std.http --json
+{
+  "version": 1,
+  "name": "std.http",
+  "kind": "bundled",
+  "latest": "0.1.2",
+  "description": "A small HTTP/1.1 server whose routes are Froglet functions",
+  "license": "Froglet",
+  "modules": [
+    "std.http"
+  ],
+  "capabilities": [
+    "net"
+  ],
+  "platforms": [],
+  "readme": "# std.http\n\nA small HTTP/1.1 server whose routes are Froglet functions: each handler receives the request and the response it\nwrites, as text, HTML or JSON. It binds to the local machine unless told otherwise, and refuses malformed requests\nitself.\n\n## Use it\n\n\u0060\u0060\u0060froglet\ninclude std.http;\n\u0060\u0060\u0060\n\nOlder programs write \u0060include http;\u0060, which names the same module.\n\n\u0060\u0060\u0060froglet\ninclude std.http;\n\nrecord Frog { name: String, color: String }\n\nList\u003CFrog\u003E frogs = [\n    Frog(name: \u0022treefrog\u0022, color: \u0022green\u0022),\n    Frog(name: \u0022bullfrog\u0022, color: \u0022brown\u0022),\n];\n\nfun listFrogs(request: HttpRequest, response: HttpResponse): Void {\n    response.json({ count: frogs.length, frogs: frogs });\n}\n\nfun frogPage(request: HttpRequest, response: HttpResponse): Void {\n    String name = str(request.params.get(\u0022name\u0022, \u0022\u0022));\n    for (frog in frogs) {\n        if (frog.name == name) {\n            response.html(\u0022\u003Ch1\u003E${frog.name}\u003C/h1\u003E\u003Cp\u003E${frog.color}\u003C/p\u003E\u0022);\n            return;\n        }\n    }\n    response.status(404).html(\u0022\u003Cp\u003ENo frog is called ${escapeHtml(name)}.\u003C/p\u003E\u0022);\n}\n\nHttpServer server = HttpServer();\nserver.get(\u0022/api/frogs\u0022, listFrogs);\nserver.get(\u0022/frogs/{name}\u0022, frogPage);\nserver.listen(8080);\nprint(\u0022ready at ${server.url}\u0022);\n\u0060\u0060\u0060\n\n\u0060frog run server.flet\u0060 serves until Ctrl\u002BC; \u0060frog run --port \u003Cn\u003E\u0060 imposes another port, and \u0060--il\u0060 runs the same file\non typed IL. The example Examples/Froglet/web_server in the Froglet repository adds a form, a query string and a\ncustom 404 page.\n\n## HttpServer\n\n| Member | Does |\n|---|---|\n| \u0060HttpServer()\u0060 | a server with no routes |\n| \u0060get(path, handler)\u0060 | answers GET, and HEAD, on a path such as \u0060/frogs/{name}\u0060 |\n| \u0060post(path, handler)\u0060 | answers POST |\n| \u0060route(method, path, handler)\u0060 | answers any method, such as PUT or DELETE (case-insensitive) |\n| \u0060notFound(handler)\u0060 | answers what no route matches; the response starts with status 404 |\n| \u0060listen(port, address)\u0060 | starts accepting connections; port 0 takes any free port; the address is 127.0.0.1 unless given (0.0.0.0 exposes the server to the network) |\n| \u0060stop()\u0060 | stops accepting connections; a response being written still goes out |\n| \u0060listening\u0060, \u0060port\u0060, \u0060url\u0060 | whether it accepts connections, the bound port, the base URL such as \u0060http://127.0.0.1:8080\u0060 |\n\nA handler is any \u0060fun(HttpRequest, HttpResponse): Void\u0060.\n\n## HttpRequest and HttpResponse\n\n| Member | Gives or does |\n|---|---|\n| \u0060request.method\u0060, \u0060request.path\u0060 | the method, and the percent-decoded path without the query string |\n| \u0060request.query\u0060 | the decoded query parameters by name; the first value wins |\n| \u0060request.params\u0060 | the path parameters the route captured, such as \u0060name\u0060 |\n| \u0060request.headers\u0060, \u0060request.header(name)\u0060 | the headers by lowercased name; one header, matched without regard to case, or null |\n| \u0060request.body\u0060, \u0060request.form\u0060 | the body as UTF-8 text; the fields of a form-encoded body by name |\n| \u0060response.status(code)\u0060 | sets the status (200 to 599) and returns the response |\n| \u0060response.header(name, value)\u0060 | sets a header (visible ASCII only) and returns the response; framing headers belong to the server |\n| \u0060response.text(body)\u0060, \u0060response.html(body)\u0060 | sends text/plain or text/html in UTF-8 |\n| \u0060response.json(value)\u0060 | sends a Map as an object, a List as an array, a record as an object |\n| \u0060escapeHtml(text)\u0060 | escapes \u0060\u0026\u0060, \u0060\u003C\u0060, \u0060\u003E\u0060, \u0060\u0022\u0060 and \u0060\u0027\u0060: pass visitor text through it before it goes into HTML |\n\nBoth are valid only inside their handler.\n\n## How it serves\n\nSockets are served on thread-pool threads, but Froglet code runs on one thread: each request is posted to the host\u0027s\nscheduler and its handler runs where the host drains it (under \u0060frog run\u0060, its main thread). The server refuses\nmalformed or oversized requests itself (400, 413, 431, 501, 505), and refuses response headers that would split the\nresponse.\n\n## Capability\n\n\u0060net\u0060. A package whose code includes std.http declares \u0060capabilities net\u0060 in its \u0060project.pad\u0060 (otherwise FLET1736),\nand \u0060frog add\u0060 records the grant in \u0060frog.lock\u0060. An application says which endpoints it may use, and \u0060frog run\u0060 grants\nonly those:\n\n\u0060\u0060\u0060froglet\nproject site {\n    include std\n    capability net \u0022localhost:8080\u0022\n}\n\u0060\u0060\u0060\n\nListening on an endpoint not granted is refused at run time with FLET3006.\n\n## Where it runs\n\n\u0060tiers vm, il\u0060: the bytecode VM and typed IL. Not native C, not the web build.\n",
+  "dependencyList": [],
+  "versions": [],
+  "dependencies": {}
+}
+= exit 0
+$ frog info
+error: Invalid command
+  frog info <package> [--json]
+  → Help: frog help info
+= exit 64
+$ frog info a b
+error: Invalid command
+  frog info <package> [--json]
+  → Help: frog help info
+= exit 64
+$ frog trace
+error: No black box report in @work/traces.
+  Only folders holding .frog-trace-report count. The engine writes one on a slow frame,
+  a crash, Ctrl+Alt+F12 or trace.report(), unless the project says 'blackbox off'.
+  → FROG_TRACE_DIR sets the folder the engine writes to and frog trace reads.
+= exit 1
+$ frog trace pond
+error: No black box report of 'pond' in @work/traces.
+  Only folders holding .frog-trace-report count. The engine writes one on a slow frame,
+  a crash, Ctrl+Alt+F12 or trace.report(), unless the project says 'blackbox off'.
+  → FROG_TRACE_DIR sets the folder the engine writes to and frog trace reads.
+= exit 1
+$ frog trace
+@work/traces/pond-20261201-101500-2
+# pond-20261201-101500-2
+
+slow frame
+= exit 0
+$ frog trace --list
+pond-20261201-101500-2  2026-12-01 10:15:00
+pond-20261201-101500  2026-12-01 10:15:00
+pond-20261130-235959  2026-11-30 23:59:59
+Lake-20260228-000000  2026-02-28 00:00:00
+lake-20260131-120000-10  2026-01-31 12:00:00
+= exit 0
+$ frog trace lake --list
+Lake-20260228-000000  2026-02-28 00:00:00
+lake-20260131-120000-10  2026-01-31 12:00:00
+lake-20260131-120000-9  2026-01-31 12:00:00
+= exit 0
+$ frog trace LAKE
+@work/traces/Lake-20260228-000000
+# Lake-20260228-000000
+
+slow frame
+= exit 0
+$ frog trace a b
+error: Invalid command
+  one app at a time: frog trace a
+  → Help: frog help trace
+= exit 64
+$ frog trace nothing
+error: No black box report of 'nothing' in @work/traces.
+  Only folders holding .frog-trace-report count. The engine writes one on a slow frame,
+  a crash, Ctrl+Alt+F12 or trace.report(), unless the project says 'blackbox off'.
+  → FROG_TRACE_DIR sets the folder the engine writes to and frog trace reads.
+= exit 1

@@ -1,0 +1,667 @@
+// `frog examples check [path…] [--tiers vm,il,native] [--json] [--output report.json]`: every runnable example under the paths,
+// run and compared with what it must give (Tools/FrogCli/Cli.Examples.cs, Froglet.CodeRun). An example on the tier vm runs on
+// the bytecode machine frog debug has, in this process, with its instruction budget and no file, process nor variable of the
+// system. This frog has no IL tier, and the C# frog checks none on native: those are reported as skipped.
+import Cli.CliArgs.{CliArguments};
+import Cli.DebugProgram.{DebugBuild, buildForDebugging};
+import Cli.Json.{JsonValue, parseJson};
+import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, putJson, jsonIndented};
+import Cli.NativeToolchain.{frogFolder, isWindowsHost};
+import Cli.PatternMatch.{matchesPattern};
+import Cli.LspAnalysis.{millisSince};
+import Cli.Said.{elapsedText, sayFailure, sayUsage, sayDone, sayWarning, counted, displayPath, variableOrNull};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Host.Files.{readAllText, writeAllText, createFolder, listDir, FileText};
+import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getFileName, getFullPath, isDirectory};
+import Host.Numbers.{tryParseInt};
+import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletVersions.{splitText, splitBlanks};
+import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
+import Vm.Runtime.Values.{FletRuntimeError};
+import Vm.StandardLibrary.StandardFletModule.{StandardFletModule, FletTextOutput};
+include std.cli as cli;
+include std.process as process;
+
+class RunExample {
+    var id: String = "";
+    var origin: String = "";
+    var problem: String = "";
+    var names: List<String> = [];
+    var texts: List<String> = [];
+    var stdin: String? = null;
+    var capabilities: List<String> = [];
+    var tiers: List<String> = [];
+    var runs: Bool = true;
+    var reason: String? = null;
+    var budget: Int = 0;
+    var packages: List<String> = [];
+    var command: List<String> = [];
+    var expected: String? = null;
+    var exitCode: Int? = null;
+    var codes: List<String> = [];
+}
+
+class ExampleOutcome {
+    var id: String;
+    var origin: String;
+    var tier: String;
+    /// passed, compiled, skipped, failed or invalid.
+    var status: String;
+    var detail: String? = null;
+    var result: JsonValue? = null;
+
+    init(example: RunExample, tier: String, status: String, detail: String?) {
+        this.id = example.id;
+        this.origin = example.origin;
+        this.tier = tier;
+        this.status = status;
+        this.detail = detail;
+    }
+}
+
+/// What a program printed, cut at 64 K characters.
+class ExampleOutput : FletTextOutput {
+    var parts: List<String> = [];
+    var length: Int = 0;
+    var cut: Bool = false;
+
+    fun write(text: String) {
+        if (this.length + text.length > 65536) {
+            this.parts.add(text.substring(0, 65536 - this.length));
+            this.length = 65536;
+            this.cut = true;
+            return;
+        }
+        this.parts.add(text);
+        this.length += text.length;
+    }
+}
+
+/// The standard library alone: a function of the system is unknown to an example, which declares none.
+class ExampleHost : IFletHostModule {
+    var standard: StandardFletModule;
+
+    init(output: ExampleOutput) {
+        this.standard = StandardFletModule();
+        this.standard.output = output;
+    }
+
+    fun resolveFunction(qualifiedName: String): Int { return this.standard.resolveFunction(qualifiedName); }
+    fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? { return this.standard.callFunction(vm, id, arguments); }
+    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int { return this.standard.resolveMember(typeName, name, isProperty); }
+    fun memberMinimumArguments(id: Int): Int { return this.standard.memberMinimumArguments(id); }
+    fun memberMaximumArguments(id: Int): Int { return this.standard.memberMaximumArguments(id); }
+    fun memberQualifiedName(id: Int): String { return this.standard.memberQualifiedName(id); }
+    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? { return this.standard.callMember(vm, id, arguments); }
+}
+
+fun unixText(path: String): String? {
+    FileText? read = readAllText(path);
+    return if (read == null) null else (read as FileText).text.replace("\r\n", "\n");
+}
+
+fun failedExample(origin: String, problem: String): RunExample {
+    RunExample example = RunExample();
+    example.origin = origin;
+    example.problem = problem;
+    return example;
+}
+
+/// A text as a message shows it: forty characters, none that a terminal obeys.
+fun shownWord(text: String): String {
+    var clean = "";
+    for (i in 0..text.length) {
+        if (i == 40) { return clean + "…"; }
+        clean += if (matchesPattern("[\\u0000-\\u001F\\u007F-\\u009F]", text.substring(i, 1))) "?" else text.substring(i, 1);
+    }
+    return clean;
+}
+
+fun isDevice(stem: String): Bool { return matchesPattern("con|prn|aux|nul|(com|lpt)[0-9]", stem); }
+
+/// Why the example cannot be run; an empty text when it can.
+fun exampleProblem(example: RunExample): String {
+    var total = 0;
+    for (i in 0..example.names.length) {
+        String name = example.names[i];
+        if (example.command.length == 0) {
+            if (!matchesPattern("[a-z_][a-z0-9_]{0,63}\\.flet", name) || isDevice(name.substring(0, name.length - 5))) { return "'${shownWord(name)}' is not a file name an example may have: lower-case letters, digits and '_', then '.flet'."; }
+            if (example.texts[i].length > 65536) { return "'${name}' is longer than 65536 characters."; }
+        } else if (!matchesPattern("[A-Za-z0-9._/-]{1,200}", name) || name.contains("..") || name.startsWith("/")) {
+            return "The file '${shownWord(name)}' is not a relative path of letters, digits, '.', '_' and '-'.";
+        }
+        total += example.texts[i].length;
+    }
+    if (example.command.length > 0) {
+        if (example.command.length > 16) { return "The command has more than 16 words."; }
+        if (!["check", "test", "explain", "lower"].contains(example.command[0])) { return "'${shownWord(example.command[0])}' is not a command an example may run: check, test, explain, lower."; }
+        for (word in example.command) {
+            if (!matchesPattern("[A-Za-z0-9._/=,@+-]{1,200}", word)) { return "The word '${shownWord(word)}' holds a character a command example may not use."; }
+            if (matchesPattern("(.*=)?/.*|(.*[=/])?\\.\\.([=/].*)?", word)) { return "The word '${shownWord(word)}' names a path outside the example's folder."; }
+        }
+        return if (total > 1048576) "A command example's files hold at most 1024 K characters." else "";
+    }
+    if (example.names.length == 0) { return "The example has no files."; }
+    if (example.names.length > 16) { return "The example has ${example.names.length} files; at most 16 are run."; }
+    if (total > 262144) { return "The example's files are longer than 262144 characters in all."; }
+    if (!example.names.contains("main.flet")) { return "The example has no 'main.flet', the file that runs."; }
+    if (example.budget > 100000000) { return "An example runs at most 100000000 instructions."; }
+    for (capability in example.capabilities) {
+        if (capability != "ui" && !FletCapabilities.isKnown(capability)) { return "'${shownWord(capability)}' is not a capability."; }
+    }
+    for (tier in example.tiers) {
+        if (!["vm", "il", "native"].contains(tier)) { return "The tiers are vm, il and native."; }
+    }
+    return "";
+}
+
+fun checkedExample(example: RunExample): RunExample {
+    if (example.tiers.length == 0) { example.tiers = ["vm"]; }
+    if (example.problem == "") { example.problem = exampleProblem(example); }
+    return if (example.problem == "") example else failedExample(example.origin, example.problem);
+}
+
+fun commandWords(line: String): List<String> {
+    List<String> words = splitBlanks(line);
+    return if (words.length > 0 && words[0] == "frog") words[1:] else words;
+}
+
+/// What example.json, or an entry of a manifest, says.
+fun describeExample(example: RunExample, json: JsonValue): RunExample {
+    if (json.kind != 5) { return failedExample(example.origin, "An example's description is a JSON object."); }
+    for (i in 0..json.keys.length) {
+        String key = json.keys[i];
+        JsonValue value = json.items[i];
+        List<String> texts = [];
+        var allTexts = value.kind == 4;
+        for (item in value.items) {
+            texts.add(item.text);
+            if (item.kind != 3) { allTexts = false; }
+        }
+        var right = true;
+        if (key == "id" || key == "expected" || key == "stdin" || key == "reason") {
+            right = value.kind == 3 || value.kind == 0;
+            if (value.kind == 3) {
+                if (key == "id") { example.id = value.text; }
+                if (key == "expected") { example.expected = value.text.replace("\r\n", "\n"); }
+                if (key == "stdin") { example.stdin = value.text; }
+                if (key == "reason") { example.reason = value.text; }
+            }
+        } else if (key == "expectCodes" || key == "caps" || key == "tiers" || key == "packages") {
+            right = allTexts || value.kind == 0;
+            if (key == "expectCodes") { example.codes = texts; }
+            if (key == "caps") { example.capabilities = texts; }
+            if (key == "tiers") { example.tiers = texts; }
+            if (key == "packages") { example.packages = texts; }
+        } else if (key == "expectExit" || key == "budget") {
+            Int? number = tryParseInt(value.text);
+            right = value.kind == 2 && number != null;
+            if (key == "budget") { example.budget = number ?? 0; } else { example.exitCode = number; }
+        } else if (key == "values" || key == "run") {
+            right = value.kind == 1;
+            if (key == "run") { example.runs = value.text == "true"; }
+        } else if (key == "command") {
+            if (value.kind == 0) { continue; }
+            right = value.kind == 3 || allTexts;
+            example.command = if (value.kind == 3) commandWords(value.text) else texts;
+            if (right && example.command.length == 0) { return failedExample(example.origin, "The command is empty: it names a frog command, such as check main.flet."); }
+        } else if (key != "files") {
+            return failedExample(example.origin, "Unknown field \"${shownWord(key)}\".");
+        }
+        if (!right) { return failedExample(example.origin, "A field has the wrong type: ${key}"); }
+    }
+    return checkedExample(example);
+}
+
+fun isSkippedFolder(name: String): Bool { return [".git", ".frog", ".lily", "bin", "obj", "node_modules", "target"].contains(name.toLower()); }
+
+fun sortedNames(folder: String): List<String> {
+    List<String> none = [];
+    List<String> names = listDir(folder) ?? none;
+    names.sort();
+    return names;
+}
+
+fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet: Bool) {
+    for (name in sortedNames(if (relative == "") folder else combine(folder, relative))) {
+        String path = if (relative == "") name else "${relative}/${name}";
+        String full = combine(folder, path);
+        if (isDirectory(full)) {
+            if (!onlyFroglet && !isSkippedFolder(name)) { addFiles(example, folder, path, false); }
+        } else if (if (onlyFroglet) name.endsWith(".flet") else !["example.json", "expected.txt", "stdin.txt"].contains(path)) {
+            example.names.add(path);
+            example.texts.add(unixText(full) ?? "");
+        }
+    }
+}
+
+fun exampleInFolder(folder: String, id: String): RunExample {
+    RunExample example = RunExample();
+    example.id = id;
+    example.origin = folder;
+    String? description = unixText(combine(folder, "example.json"));
+    JsonValue? json = if (description == null) null else parseJson(description as String);
+    if (description != null && json == null) { return failedExample(folder, "example.json is not JSON."); }
+    JsonValue? command = if (json == null) null else (json as JsonValue).get("command");
+    addFiles(example, folder, "", command == null || (command as JsonValue).kind == 0);
+    example.expected = unixText(combine(folder, "expected.txt"));
+    example.stdin = unixText(combine(folder, "stdin.txt"));
+    return if (json == null) checkedExample(example) else describeExample(example, json as JsonValue);
+}
+
+fun examplesInManifest(text: String, origin: String, found: List<RunExample>) {
+    JsonValue? read = parseJson(text);
+    if (read == null) { found.add(failedExample(origin, "The manifest is not JSON.")); return; }
+    JsonValue? format = (read as JsonValue).get("format");
+    if (format == null || (format as JsonValue).text != "coderun-examples/1") { found.add(failedExample(origin, "Not a manifest of format coderun-examples/1.")); return; }
+    JsonValue? examples = (read as JsonValue).get("examples");
+    if (examples == null || (examples as JsonValue).kind != 4) { found.add(failedExample(origin, "The manifest has no \"examples\" array.")); return; }
+    var index = 0;
+    for (each in (examples as JsonValue).items) {
+        RunExample example = RunExample();
+        example.origin = "${origin}#${index}";
+        example.id = example.origin;
+        index += 1;
+        JsonValue? files = each.get("files");
+        if (files == null || (files as JsonValue).kind != 5) { found.add(failedExample(example.origin, "An example needs a \"files\" object.")); continue; }
+        for (i in 0..(files as JsonValue).keys.length) {
+            example.names.add((files as JsonValue).keys[i]);
+            example.texts.add((files as JsonValue).items[i].text.replace("\r\n", "\n"));
+        }
+        found.add(describeExample(example, each));
+    }
+}
+
+/// The fence a line opens or closes, its marks; an empty text for any other line.
+fun fenceOf(line: String): String {
+    var at = 0;
+    while (at < line.length && line.substring(at, 1) == " ") { at += 1; }
+    if (at > 3 || at == line.length) { return ""; }
+    String mark = line.substring(at, 1);
+    if (mark != "`" && mark != "~") { return ""; }
+    var marks = "";
+    while (at < line.length && line.substring(at, 1) == mark) { marks += mark; at += 1; }
+    return if (marks.length < 3 || (mark == "`" && line.substring(at).contains("`"))) "" else marks;
+}
+
+/// A page's ```froglet run fences, each with the ```output block that follows it.
+fun examplesInPage(page: String, text: String, found: List<RunExample>) {
+    List<String> lines = splitText(text, "\n");
+    var at = 0;
+    var first = -1;
+    List<String> body = [];
+    fun blockAt(from: Int): Int {
+        // The lines after the fence at `from`, up to the one that closes it; the index after that one.
+        String fence = fenceOf(lines[from]);
+        List<String> held = [];
+        var index = from + 1;
+        while (index < lines.length) {
+            String line = lines[index].trim();
+            index += 1;
+            if (line.startsWith(fence) && line.replace(fence.substring(0, 1), "") == "") { break; }
+            held.add(lines[index - 1]);
+        }
+        body = held;
+        return index;
+    }
+    fun infoOf(line: String): List<String> {
+        String fence = fenceOf(line);
+        return splitBlanks(line.trim().substring(fence.length));
+    }
+    while (at < lines.length) {
+        if (fenceOf(lines[at]) == "") { at += 1; continue; }
+        first = at;
+        List<String> words = infoOf(lines[at]);
+        at = blockAt(at);
+        if (words.length < 2 || (words[0] != "froglet" && words[0] != "flet") || !words.contains("run")) { continue; }
+        RunExample example = RunExample();
+        example.origin = "${page}:${first + 1}";
+        example.id = example.origin;
+        example.texts.add(body.join("\n"));
+        var look = at;
+        while (look < lines.length && lines[look].trim() == "") { look += 1; }
+        if (look < lines.length && fenceOf(lines[look]) != "" && infoOf(lines[look]).join(" ") == "output") {
+            at = blockAt(look);
+            example.expected = body.join("\n");
+        }
+        var file = "";
+        for (word in words[1:]) {
+            Int equals = word.indexOf("=");
+            String key = if (equals < 0) word else word.substring(0, equals);
+            String value = if (equals < 0) "" else word.substring(equals + 1);
+            Int? number = tryParseInt(value);
+            List<String> parts = [];
+            for (part in splitText(value, ",")) {
+                if (part != "") { parts.add(part); }
+            }
+            if (key == "run" || key == "surface" || key == "values") { continue; }
+            if (key == "norun") { example.runs = false; }
+            else if (key == "expect") { for (part in parts) { example.codes.add(part); } }
+            else if (key == "caps") { for (part in parts) { example.capabilities.add(part); } }
+            else if (key == "exit" && number != null) { example.exitCode = number; }
+            else if (key == "budget" && number != null) { example.budget = number ?? 0; }
+            else if (key == "frog" && value != "") { example.command = splitText(value, ","); }
+            else if (key == "tiers") { example.tiers = parts; }
+            else if (key == "file" && value != "") { file = value; }
+            else if (example.problem == "") { example.problem = "Unknown word '${shownWord(word)}' on the fence."; }
+        }
+        if (example.problem == "" && file != "" && example.command.length == 0) {
+            example.problem = "file= names the block's file of a command example (frog=…), and this block has no command.";
+        }
+        example.names.add(if (file == "") "main.flet" else file);
+        found.add(checkedExample(example));
+    }
+}
+
+fun relativeId(root: String, path: String): String {
+    return if (path == root) getFileName(path) else (if (path.startsWith(root)) path.substring(root.length + 1).replace("\\", "/") else path);
+}
+
+fun examplesInFile(file: String, root: String, found: List<RunExample>) {
+    String name = getFileName(file);
+    String folder = getDirectoryName(file) ?? root;
+    if (name == "coderun-examples.json") { examplesInManifest(unixText(file) ?? "", relativeId(root, file), found); }
+    else if (name.toLower().endsWith(".md")) { examplesInPage(relativeId(root, file), unixText(file) ?? "", found); }
+    else if (name == "main.flet" || name == "example.json") { found.add(exampleInFolder(folder, relativeId(root, folder))); }
+}
+
+fun examplesUnder(root: String, folder: String, found: List<RunExample>) {
+    if (fileExists(combine(folder, "main.flet")) || fileExists(combine(folder, "example.json"))) {
+        found.add(exampleInFolder(folder, relativeId(root, folder)));
+        return;
+    }
+    List<String> names = sortedNames(folder);
+    for (name in names) {
+        if (!isDirectory(combine(folder, name))) { examplesInFile(combine(folder, name), root, found); }
+    }
+    for (name in names) {
+        if (isDirectory(combine(folder, name)) && !isSkippedFolder(name)) { examplesUnder(root, combine(folder, name), found); }
+    }
+}
+
+fun oneLine(text: String): String {
+    String flat = text.replace("\n", "⏎");
+    return if (flat.length > 160) flat.substring(0, 160) + "…" else flat;
+}
+
+/// A text without the blanks at the end of its lines, nor its last line breaks.
+fun comparable(text: String): String {
+    List<String> lines = [];
+    for (line in splitText(text.replace("\r\n", "\n"), "\n")) {
+        var end = line.length;
+        while (end > 0 && (line.substring(end - 1, 1) == " " || line.substring(end - 1, 1) == "\t")) { end -= 1; }
+        lines.add(line.substring(0, end));
+    }
+    var last = lines.length;
+    while (last > 0 && lines[last - 1] == "") { last -= 1; }
+    return lines[0:last].join("\n");
+}
+
+/// What a run gave: 0, 1 (does not compile) or 2 (an error while running, its budget spent included).
+class ExampleRun {
+    var exitCode: Int = 0;
+    var printed: String = "";
+    var cut: Bool = false;
+    var said: String = "";
+    var codes: List<String> = [];
+    var firstMessage: String = "(no diagnostic)";
+}
+
+fun writtenExample(example: RunExample, folder: String) {
+    createFolder(folder);
+    for (i in 0..example.names.length) {
+        String path = combine(folder, example.names[i]);
+        createFolder(getDirectoryName(path) ?? folder);
+        writeAllText(path, example.texts[i]);
+    }
+}
+
+fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): ExampleRun {
+    ExampleRun run = ExampleRun();
+    writtenExample(example, folder);
+    DebugBuild build = buildForDebugging(combine(folder, "main.flet"));
+    List<UInt8>? bytes = build.bytes;
+    if (bytes == null) {
+        run.exitCode = 1;
+        run.said = build.errors.replace(folder + "/", "");
+        for (line in splitText(run.said, "\n")) {
+            Int at = line.indexOf(": error ");
+            if (at < 0) { continue; }
+            String rest = line.substring(at + 8);
+            Int end = rest.indexOf(":");
+            String code = if (end < 0) rest else rest.substring(0, end);
+            if (run.codes.length == 0) { run.firstMessage = line.substring(0, at) + " " + rest; }
+            if (!run.codes.contains(code)) { run.codes.add(code); }
+        }
+        return run;
+    }
+    if (onlyCompile) { return run; }
+    ExampleOutput output = ExampleOutput();
+    FletVirtualMachine vm = FletVirtualMachine(readBytecode(bytes as List<UInt8>), ExampleHost(output));
+    vm.asNative = true;
+    FletRuntimeError? problem = vm.loadError;
+    if (problem == null) {
+        FletExecutionResult result = vm.executeWithBudget(if (example.budget > 0) example.budget else 10000000);
+        if (!result.isSuccess) { problem = result.error; }
+    }
+    run.printed = output.parts.join("");
+    run.cut = output.cut;
+    if (problem != null) {
+        FletRuntimeError error = problem as FletRuntimeError;
+        run.exitCode = 2;
+        run.codes.add(error.code);
+        run.firstMessage = "${error.code}: ${error.message}";
+        run.said = "error ${run.firstMessage}\n";
+    }
+    return run;
+}
+
+fun mismatchOf(example: RunExample, run: ExampleRun): String? {
+    for (code in example.codes) {
+        if (!run.codes.contains(code)) { return "it should report ${code}, and reported ${if (run.codes.length == 0) "none" else run.codes.join(", ")}"; }
+    }
+    if (example.exitCode != null || example.codes.length == 0) {
+        Int wanted = example.exitCode ?? 0;
+        if (run.exitCode != wanted) { return "it exits with ${run.exitCode}, not ${wanted}" + (if (run.exitCode == 1 || run.exitCode == 2) ": ${run.firstMessage}" else ""); }
+    }
+    if (example.expected != null && comparable(run.printed) != comparable(example.expected as String)) {
+        return "it prints something else.\n  expected: ${oneLine(example.expected as String)}\n  printed:  ${oneLine(run.printed)}";
+    }
+    return null;
+}
+
+fun runJson(run: ExampleRun): JsonValue {
+    JsonValue result = jsonObject();
+    putJson(result, "ok", jsonBool(run.exitCode == 0));
+    putJson(result, "exitCode", jsonNumber(run.exitCode));
+    putJson(result, "stdout", jsonText(run.printed));
+    putJson(result, "stderr", jsonText(run.said));
+    putJson(result, "stdoutTruncated", jsonBool(run.cut));
+    return result;
+}
+
+/// `text` with every duration read as `N ms`.
+fun withoutDurations(text: String): String {
+    List<String> words = splitText(text, " ");
+    for (i in 1..words.length) {
+        Int newline = words[i].indexOf("\n");
+        String unit = if (newline < 0) words[i] else words[i].substring(0, newline);
+        String before = words[i - 1];
+        var start = before.length;
+        while (start > 0 && "0123456789.".contains(before.substring(start - 1, 1))) { start -= 1; }
+        if (start == before.length || !matchesPattern("(ms|s)([^A-Za-z0-9].*)?", unit)) { continue; }
+        words[i - 1] = before.substring(0, start) + "N";
+        words[i] = "ms" + words[i].substring(if (unit.startsWith("ms")) 2 else 1);
+    }
+    return words.join(" ");
+}
+
+/// A command example: this frog started in a folder with the example's files, its errors in its output.
+fun commandOutcome(example: RunExample, folder: String): ExampleOutcome {
+    String? own = frogFolder();
+    if (own == null || isWindowsHost()) { return ExampleOutcome(example, "frog", "skipped", "this frog cannot start itself here"); }
+    writtenExample(example, folder);
+    writeAllText(folder + ".in", example.stdin ?? "");
+    List<String> line = ["-c", "cd \"\$0\" && NO_COLOR=1 \"\$@\" < \"\$0.in\" > \"\$0.out\" 2>&1", folder, combine(own as String, "frog")];
+    for (word in example.command) { line.add(word); }
+    Int code = process.run("sh", line);
+    String printed = (unixText(folder + ".out") ?? "").replace(folder + "/", "").replace(folder, ".");
+    String? mismatch = null;
+    for (each in example.codes) {
+        if (mismatch == null && !printed.contains(each)) { mismatch = "it should report ${each}, and its output does not: ${oneLine(printed)}"; }
+    }
+    Int wanted = example.exitCode ?? (if (example.codes.length == 0) 0 else code);
+    if (mismatch == null && code != wanted) { mismatch = "it exits with ${code}, not ${wanted}: ${oneLine(printed)}"; }
+    if (mismatch == null && example.expected != null) {
+        List<String> want = splitText(comparable(withoutDurations(example.expected as String)), "\n");
+        List<String> got = splitText(comparable(withoutDurations(printed)), "\n");
+        var at = 0;
+        while (at < want.length && at < got.length && want[at] == got[at]) { at += 1; }
+        if (at < want.length || at < got.length) { mismatch = "it prints something else, from line ${at + 1}.\n  expected: ${oneLine(want[at:].join("\n"))}\n  printed:  ${oneLine(got[at:].join("\n"))}"; }
+    }
+    ExampleRun run = ExampleRun();
+    run.exitCode = code;
+    run.printed = printed;
+    ExampleOutcome outcome = ExampleOutcome(example, "frog", if (mismatch == null) "passed" else "failed", mismatch);
+    outcome.result = runJson(run);
+    return outcome;
+}
+
+fun checkOne(example: RunExample, tiers: List<String>, folder: String, outcomes: List<ExampleOutcome>) {
+    if (example.command.length > 0) {
+        outcomes.add(if (example.runs) commandOutcome(example, folder) else ExampleOutcome(example, "frog", "skipped", example.reason ?? "not run"));
+        return;
+    }
+    if (example.packages.length > 0) {
+        outcomes.add(ExampleOutcome(example, "vm", "skipped", "this frog does not check the examples that need packages (${example.packages.join(", ")})"));
+        return;
+    }
+    if (!example.runs || example.capabilities.length > 0) {
+        ExampleRun compiled = runOnMachine(example, folder, true);
+        String why = example.reason ?? (if (example.capabilities.length == 0) "not run"
+            else "This example needs ${example.capabilities.join(", ")}, which examples run in a page do not get: its expected output is shown instead.");
+        String? mismatch = if (compiled.exitCode == 0) null else (if (example.codes.length > 0) mismatchOf(example, compiled) else "it does not compile: ${compiled.said.trim()}");
+        ExampleOutcome outcome = ExampleOutcome(example, "vm", if (mismatch == null) "compiled" else "failed", mismatch ?? why);
+        outcome.result = runJson(compiled);
+        outcomes.add(outcome);
+        return;
+    }
+    for (tier in example.tiers) {
+        if (tiers.length > 0 && !tiers.contains(tier)) { continue; }
+        if (tier == "native") {
+            outcomes.add(ExampleOutcome(example, tier, "skipped", "the native tier is not checked by frog examples check yet (frog run --native runs it)"));
+            continue;
+        }
+        if (tier == "il") {
+            outcomes.add(ExampleOutcome(example, tier, "skipped", "this frog has no IL tier (it is the C# frog's: .NET)"));
+            continue;
+        }
+        if (example.stdin != null) {
+            outcomes.add(ExampleOutcome(example, tier, "skipped", "this frog gives an example no standard input"));
+            continue;
+        }
+        ExampleRun run = runOnMachine(example, folder, false);
+        String? mismatch = mismatchOf(example, run);
+        ExampleOutcome outcome = ExampleOutcome(example, tier, if (mismatch == null) "passed" else "failed", mismatch);
+        outcome.result = runJson(run);
+        outcomes.add(outcome);
+    }
+}
+
+fun reportText(outcomes: List<ExampleOutcome>): String {
+    JsonValue list = jsonList();
+    var passed = 0;
+    var failed = 0;
+    var skipped = 0;
+    for (outcome in outcomes) {
+        if (outcome.status == "passed" || outcome.status == "compiled") { passed += 1; }
+        else if (outcome.status == "skipped") { skipped += 1; }
+        else { failed += 1; }
+        JsonValue entry = jsonObject();
+        putJson(entry, "id", jsonText(outcome.id));
+        putJson(entry, "origin", jsonText(outcome.origin));
+        putJson(entry, "tier", jsonText(outcome.tier));
+        putJson(entry, "status", jsonText(outcome.status));
+        if (outcome.detail != null) { putJson(entry, "detail", jsonText(outcome.detail as String)); }
+        if (outcome.result != null) { putJson(entry, "result", outcome.result as JsonValue); }
+        list.items.add(entry);
+    }
+    JsonValue report = jsonObject();
+    putJson(report, "format", jsonText("coderun-check/1"));
+    putJson(report, "passed", jsonNumber(passed));
+    putJson(report, "failed", jsonNumber(failed));
+    putJson(report, "skipped", jsonNumber(skipped));
+    putJson(report, "examples", list);
+    return jsonIndented(report, false);
+}
+
+fun scratchFolder(): String {
+    if (isWindowsHost()) { return combine(variableOrNull("TEMP") ?? currentDirectory(), "frog-examples"); }
+    return process.output("sh", ["-c", "mktemp -d \"\${TMPDIR:-/tmp}/frog-examples.XXXXXX\""]).trim();
+}
+
+export fun runExamples(args: CliArguments): Int {
+    String? verb = args.firstPositional();
+    if (verb != "check") {
+        return sayUsage("examples", if (verb == null) "frog examples needs a verb: frog examples check [path…]" else "unknown verb '${verb as String}' for frog examples: frog examples check [path…]");
+    }
+    List<String> tiers = [];
+    if (args.getValue("tiers") != null) {
+        for (part in splitText(args.getValue("tiers") as String, ",")) {
+            String tier = part.trim();
+            if (tier == "") { continue; }
+            if (!["vm", "il", "native"].contains(tier)) { return sayUsage("examples", "--tiers takes vm, il and native; '${tier}' is not a tier."); }
+            tiers.add(tier);
+        }
+        if (tiers.length == 0) { return sayUsage("examples", "--tiers needs at least one tier: vm, il or native."); }
+    }
+    List<String> paths = if (args.positionals.length > 1) args.positionals[1:] else [currentDirectory()];
+    var started = now();
+    // A folder of this run alone: no project.pad is above it, so an example has no right of a project around it.
+    String scratch = scratchFolder();
+    List<ExampleOutcome> outcomes = [];
+    var index = 0;
+    for (path in paths) {
+        String full = getFullPath(path);
+        List<RunExample> found = [];
+        if (isDirectory(full)) { examplesUnder(full, full, found); }
+        else if (fileExists(full)) { examplesInFile(full, getDirectoryName(full) ?? full, found); }
+        else { found.add(failedExample(path, "No such file or folder.")); }
+        for (example in found) {
+            if (example.problem != "") { outcomes.add(ExampleOutcome(example, "", "invalid", example.problem)); continue; }
+            checkOne(example, tiers, combine(scratch, "e${index}"), outcomes);
+            index += 1;
+        }
+    }
+    if (index > 0) {
+        if (isWindowsHost()) { process.run("cmd", ["/c", "rmdir", "/s", "/q", scratch]); } else { process.run("rm", ["-rf", scratch]); }
+    }
+    Bool json = args.hasFlag("json");
+    if (args.getValue("output") != null) { writeAllText(getFullPath(args.getValue("output") as String), reportText(outcomes) + "\n"); }
+    else if (json) { cli.writeText(reportText(outcomes) + "\n"); }
+    var failed = 0;
+    for (outcome in outcomes) {
+        Bool isFailure = outcome.status == "failed" || outcome.status == "invalid";
+        if (isFailure) { failed += 1; }
+        if (json) { continue; }
+        String name = (if (outcome.id != "") outcome.id else displayPath(outcome.origin)) + (if (outcome.tier != "") " ${outcome.tier}" else "");
+        String detail = outcome.detail ?? "";
+        if (outcome.status == "passed") { print("  ✓ ${name}"); }
+        else if (outcome.status == "compiled") { print("  ✓ ${name} compiled, not run: ${detail}"); }
+        else if (outcome.status == "skipped") { print("  - ${name} skipped: ${detail}"); }
+        else { print("  ✗ ${name}: ${detail.replace("\n", "\n    ")}"); }
+        if (isFailure && outcome.id != "") { print("      ${displayPath(outcome.origin)}"); }
+    }
+    if (failed > 0) {
+        return sayFailure("${counted(failed, "example check", "example checks")} failed of ${outcomes.length}", null, "Fix the example, or what it must give (expected.txt, expectExit, expectCodes).");
+    }
+    if (outcomes.length == 0) {
+        List<String> shown = [];
+        for (path in paths) { shown.add(displayPath(path)); }
+        sayWarning("No example found under ${shown.join(", ")}.");
+    } else if (!json) {
+        sayDone("${counted(outcomes.length, "example check", "example checks")} passed", [elapsedText(millisSince(started))]);
+    }
+    return 0;
+}

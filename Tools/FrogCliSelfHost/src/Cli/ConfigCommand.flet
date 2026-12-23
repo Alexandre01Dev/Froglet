@@ -1,0 +1,419 @@
+// `frog config` (frog project): reads and changes a project's settings, as Tools/FrogCli/Cli.Config.cs does, without its
+// terminal menu and its window.
+import Cli.CliArgs.{CliArguments};
+import Cli.Json.{JsonValue, parseJson};
+import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, jsonTexts, putJson, jsonIndented};
+import Cli.LanguageTemplate.{languageFiles, writeLanguageFiles, NewFile};
+import Cli.ManifestTree.{PadDocument, parsePad};
+import Cli.PatternMatch.{matchesPattern};
+import Cli.ProjectManifest.{findProjectRoot};
+import Cli.RunAgain.{runInFolder};
+import Cli.ProjectSchema.{ProjectSetting, projectSettings, kindChoices};
+import Cli.ProjectSettings.{SettingValue, SettingChange, valueIn, shownValue, isUnset, sameValue, textValue, itemsValue, entriesValue, entryParts, settingTo, settingNamed, requiredSetting, changedValue, valueProblem, changedManifest, grantNames};
+import Cli.Said.{sayRefused, sayKept, sayUsage, sayDone, refused, padded, displayPath, Refused};
+import Host.Chars.{utf8Bytes};
+import Host.Files.{readAllText, writeAllText, FileText};
+import Host.FileSystem.{combineAll, currentDirectory, fileExists, getFullPath};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+include std.cli as cli;
+
+fun commaWords(words: List<String>): List<String> {
+    List<String> items = [];
+    for (word in words) {
+        var rest = word;
+        while (true) {
+            Int at = rest.indexOf(",");
+            String part = (if (at < 0) rest else rest.substring(0, at)).trim();
+            if (part.length > 0) { items.add(part); }
+            if (at < 0) { break; }
+            rest = rest.substring(at + 1);
+        }
+    }
+    return items;
+}
+
+/// The grants of the command line's words: a new one starts at each word that is a capability's name or begins with one.
+fun grantItems(words: List<String>): List<String> {
+    List<String> items = [];
+    for (each in words) {
+        String word = each.trim();
+        if (word.length == 0) { continue; }
+        Int space = word.indexOf(" ");
+        if (items.length == 0 || grantNames().contains(if (space < 0) word else word.substring(0, space))) { items.add(word); }
+        else { items[items.length - 1] = items[items.length - 1] + " " + word; }
+    }
+    return items;
+}
+
+/// The value the words give; null with the refusal kept.
+fun valueOfWords(setting: ProjectSetting, words: List<String>): SettingValue? {
+    if (setting.kind == "text" || setting.kind == "choice") { return textValue(words.join(" ")); }
+    if (setting.kind == "map") {
+        List<String> names = [];
+        List<String> texts = [];
+        for (word in commaWords(words)) {
+            List<String>? parts = entryParts(word);
+            if (parts == null) { return null; }
+            names.add((parts as List<String>)[0]);
+            texts.add((parts as List<String>)[1]);
+        }
+        return entriesValue(names, texts);
+    }
+    if (words.length == 1 && words[0] == "none") { return SettingValue(); }
+    return itemsValue(if (setting.id == "grant") grantItems(words) else commaWords(words));
+}
+
+fun shownOf(setting: ProjectSetting, value: SettingValue): String {
+    if (!isUnset(value)) { return shownValue(value); }
+    return if (setting.fallback != null) "(${setting.fallback as String}, the default)" else "(not set)";
+}
+
+fun sectionNames(): List<String> { return ["general", "build", "safety", "dependencies", "application", "advanced"]; }
+
+export fun valueJson(value: SettingValue): JsonValue {
+    JsonValue object = jsonObject();
+    if (value.text != null) { putJson(object, "text", jsonText(value.text as String)); }
+    List<String>? names = value.names;
+    if (names == null && value.items.length > 0) { putJson(object, "items", jsonTexts(value.items)); }
+    if (names != null) {
+        JsonValue entries = jsonObject();
+        for (i in 0..value.items.length) { putJson(entries, (names as List<String>)[i], jsonText(value.items[i])); }
+        putJson(object, "entries", entries);
+    }
+    return object;
+}
+
+fun choicesJson(choices: List<String>): JsonValue {
+    JsonValue list = jsonList();
+    var i = 0;
+    while (i < choices.length) {
+        JsonValue choice = jsonObject();
+        putJson(choice, "value", jsonText(choices[i]));
+        putJson(choice, "label", jsonText(choices[i + 1]));
+        putJson(choice, "help", jsonText(choices[i + 2]));
+        list.items.add(choice);
+        i += 3;
+    }
+    return list;
+}
+
+fun settingJson(setting: ProjectSetting, value: SettingValue): JsonValue {
+    JsonValue object = jsonObject();
+    putJson(object, "id", jsonText(setting.id));
+    putJson(object, "section", jsonText(setting.section));
+    putJson(object, "label", jsonText(setting.label));
+    putJson(object, "help", jsonText(setting.help));
+    putJson(object, "kind", jsonText(setting.kind));
+    putJson(object, "storage", jsonText(setting.storage));
+    putJson(object, "advanced", jsonBool(setting.advanced));
+    putJson(object, "available", jsonBool(setting.available));
+    putJson(object, "openChoices", jsonBool(setting.openChoices));
+    if (setting.fallback != null) { putJson(object, "default", jsonText(setting.fallback as String)); }
+    if (setting.choices.length > 0) { putJson(object, "choices", choicesJson(setting.choices)); }
+    putJson(object, "value", valueJson(value));
+    return object;
+}
+
+/// frog config schema: every setting, its choices and its help.
+fun schemaText(): String {
+    JsonValue object = jsonObject();
+    putJson(object, "version", jsonNumber(1));
+    putJson(object, "kinds", choicesJson(kindChoices()));
+    putJson(object, "extensionSections", jsonList());
+    JsonValue settings = jsonList();
+    for (setting in projectSettings()) { settings.items.add(settingJson(setting, SettingValue())); }
+    putJson(object, "settings", settings);
+    return jsonIndented(object);
+}
+
+fun stateText(path: String, root: String, document: PadDocument): String {
+    JsonValue object = jsonObject();
+    putJson(object, "version", jsonNumber(1));
+    putJson(object, "manifest", jsonText(path));
+    putJson(object, "directory", jsonText(root));
+    putJson(object, "sections", jsonTexts(sectionNames()));
+    putJson(object, "extensionSections", jsonList());
+    JsonValue settings = jsonList();
+    for (setting in projectSettings()) { settings.items.add(settingJson(setting, valueIn(document, setting, root))); }
+    putJson(object, "settings", settings);
+    return jsonIndented(object);
+}
+
+fun manifestText(path: String): String {
+    FileText? read = readAllText(path);
+    return if (read == null) "" else (read as FileText).text;
+}
+
+fun listSettings(args: CliArguments, root: String, path: String): Int {
+    PadDocument? read = parsePad(manifestText(path));
+    if (read == null) { return sayKept(); }
+    PadDocument document = read as PadDocument;
+    if (args.hasFlag("json")) {
+        cli.writeText(stateText(path, root, document) + "\n");
+        return 0;
+    }
+    Bool advanced = args.hasFlag("advanced");
+    List<String> titles = ["General", "Build", "Safety", "Dependencies", "Application", "Advanced"];
+    List<ProjectSetting> settings = projectSettings();
+    print("Project ${valueIn(document, settings[0], root).text ?? "(no name)"}  ${displayPath(path)}");
+    for (i in 0..titles.length) {
+        List<String> lines = [];
+        for (setting in settings) {
+            if (setting.section != sectionNames()[i] || !setting.available) { continue; }
+            SettingValue value = valueIn(document, setting, root);
+            if (advanced || !setting.advanced || !isUnset(value)) { lines.add("  ${padded(setting.id, 22)}  ${shownOf(setting, value)}"); }
+        }
+        if (lines.length == 0) { continue; }
+        print("");
+        print(titles[i]);
+        for (line in lines) { print(line); }
+    }
+    if (!advanced) { print("\n  Advanced settings left out: frog config list --advanced"); }
+    print("  Change one: frog config set <setting> <value>, or frog config in a terminal for a menu.");
+    return 0;
+}
+
+/// Why a language package cannot be added or removed here; null when it can.
+fun languageProblem(root: String, change: SettingChange): Bool {
+    if (change.operation != "add") {
+        return !refused("frog config only adds language packages: removing one deletes its folder.", "Delete .froglet/languages/<id> yourself if you mean it.");
+    }
+    if (!matchesPattern("^[a-z][a-z0-9-]{0,31}\$", change.item)) {
+        return !refused("'${change.item}' is not a language id: lower-case letters, digits and -, starting with a letter.");
+    }
+    if (fileExists(combineAll([root, ".froglet", "languages", change.item, "language.json"]))) {
+        return !refused("The language '${change.item}' already exists.", "Edit its language.json, or pick another id.");
+    }
+    return false;
+}
+
+/// frog add or frog remove, run in the project's folder with this command's registry options.
+fun inProject(args: CliArguments, root: String, words: List<String>, runHere: fun(List<String>): Int): Int {
+    List<String> all = words;
+    if (args.getValue("registry") != null) {
+        all.add("--registry");
+        all.add(args.getValue("registry") as String);
+    }
+    if (args.hasFlag("allow-new")) { all.add("--allow-new"); }
+    if (args.hasFlag("json")) { all.add("--plain"); }
+    if (root == currentDirectory() && !args.hasFlag("json")) { return runHere(all); }
+    return runInFolder(root, all, args.hasFlag("json"));
+}
+
+fun applyChanges(args: CliArguments, root: String, path: String, changes: List<SettingChange>, runHere: fun(List<String>): Int): Int {
+    String original = manifestText(path);
+    PadDocument? had = parsePad(original);
+    if (had == null) { return sayKept(); }
+    PadDocument before = had as PadDocument;
+    List<SettingChange> inManifest = [];
+    List<SettingChange> languages = [];
+    ProjectSetting dependencies = settingNamed("dependencies") as ProjectSetting;
+    SettingValue current = valueIn(before, dependencies, root);
+    SettingValue wanted = current;
+    for (change in changes) {
+        SettingChange one = change;
+        ProjectSetting? named = requiredSetting(one.id);
+        if (named == null) { return sayKept(); }
+        if (one.id == "dependencies") {
+            SettingValue? next = changedValue(dependencies, wanted, one);
+            if (next == null) { return sayKept(); }
+            wanted = next as SettingValue;
+        } else {
+            inManifest.add(one);
+        }
+        if ((named as ProjectSetting).storage == "files") { languages.add(one); }
+    }
+    String? changed = changedManifest(original, inManifest, root);
+    if (changed == null) { return sayKept(); }
+    String? problem = valueProblem(dependencies, wanted);
+    if (problem != null) { return sayRefused(problem as String, dependencies.help); }
+    List<String> none = [];
+    List<String> hadNames = current.names ?? none;
+    List<String> names = wanted.names ?? none;
+    List<String> removals = [];
+    List<String> additions = [];
+    for (name in hadNames) {
+        if (!names.contains(name)) { removals.add(name); }
+    }
+    for (i in 0..names.length) {
+        Int at = hadNames.indexOf(names[i]);
+        String range = wanted.items[i];
+        if (at < 0 || current.items[at] != range) { additions.add(if (range.startsWith("git+") || range.startsWith("github:")) range else "${names[i]}@${range}"); }
+    }
+    for (change in languages) {
+        if (languageProblem(root, change)) { return sayKept(); }
+    }
+    if (changed != original && !writeAllText(path, changed as String)) { return sayRefused("could not write ${displayPath(path)}."); }
+    List<String> created = [];
+    for (change in languages) {
+        List<NewFile>? files = languageFiles(change.item, "." + change.item);
+        if (files == null) { return sayKept(); }
+        writeLanguageFiles(combineAll([root, ".froglet", "languages", change.item]), files as List<NewFile>);
+        created.add("language ${change.item} created in .froglet/languages/${change.item}");
+    }
+    var code = 0;
+    if (removals.length > 0) {
+        List<String> words = ["remove"];
+        for (name in removals) { words.add(name); }
+        code = inProject(args, root, words, runHere);
+    }
+    if (code == 0 && additions.length > 0) {
+        List<String> words = ["add"];
+        for (spec in additions) { words.add(spec); }
+        code = inProject(args, root, words, runHere);
+    }
+    PadDocument? now = parsePad(manifestText(path));
+    if (now == null) { return sayKept(); }
+    PadDocument after = now as PadDocument;
+    if (args.hasFlag("json")) {
+        cli.writeText(stateText(path, root, after) + "\n");
+        return code;
+    }
+    List<String> lines = [];
+    for (setting in projectSettings()) {
+        SettingValue value = valueIn(after, setting, root);
+        SettingValue old = valueIn(before, setting, root);
+        // The folders of the languages are read as they are now: what was made is what is new.
+        if (setting.storage == "files") { if (created.length > 0) { lines.add("${padded(setting.id, 22)}  ${shownOf(setting, value)}"); } }
+        else if (!sameValue(old, value)) { lines.add("${padded(setting.id, 22)}  ${shownOf(setting, value)}"); }
+    }
+    for (line in created) { lines.add(line); }
+    if (lines.length == 0) { print("Nothing changed: the project already says that."); }
+    else { sayDone("Saved " + displayPath(path), lines); }
+    return code;
+}
+
+fun unknownField(object: JsonValue, what: String, known: List<String>): Bool {
+    for (key in object.keys) {
+        if (!known.contains(key)) { return !refused("unknown field \"${key}\" in a ${what}."); }
+    }
+    return false;
+}
+
+/// A change's `value`: {"text": …}, {"items": […]} or {"entries": {…}}; null with the refusal kept.
+fun valueRead(object: JsonValue): SettingValue? {
+    if (object.kind != 5) { refused("a value is an object: {\"text\": …}, {\"items\": […]} or {\"entries\": {…}}."); return null; }
+    if (unknownField(object, "value", ["text", "items", "entries"])) { return null; }
+    JsonValue? text = object.get("text");
+    if (text != null) {
+        if ((text as JsonValue).kind == 3) { return textValue((text as JsonValue).text); }
+        refused("\"text\" is a string.");
+        return null;
+    }
+    JsonValue? items = object.get("items");
+    JsonValue? entries = object.get("entries");
+    JsonValue? held = items ?? entries;
+    if (held == null) { return SettingValue(); }
+    JsonValue list = held as JsonValue;
+    var right = list.kind == (if (items != null) 4 else 5);
+    List<String> texts = [];
+    for (item in list.items) {
+        if (item.kind != 3) { right = false; }
+        texts.add(item.text);
+    }
+    if (!right) {
+        refused(if (items != null) "\"items\" is a list of strings." else "\"entries\" maps names to strings.");
+        return null;
+    }
+    return if (items != null) itemsValue(texts) else entriesValue(list.keys, texts);
+}
+
+/// The changes a window or a script sends on standard input; null with the refusal kept.
+fun changesRead(json: String): List<SettingChange>? {
+    if (utf8Bytes(json).length > 65536) { refused("the changes are larger than 64 KiB."); return null; }
+    JsonValue? parsed = parseJson(json);
+    if (parsed == null) { refused("the changes are not JSON."); return null; }
+    var list = parsed as JsonValue;
+    if (list.kind == 5) {
+        if (unknownField(list, "changes document", ["changes"])) { return null; }
+        JsonValue? inside = list.get("changes");
+        if (inside == null) { refused("the changes document has no \"changes\"."); return null; }
+        list = inside as JsonValue;
+    }
+    if (list.kind != 4) { refused("the changes are a list: [{\"id\": …, \"op\": …}]."); return null; }
+    if (list.items.length > 256) { refused("more than 256 changes at once."); return null; }
+    List<SettingChange> changes = [];
+    for (each in list.items) {
+        JsonValue object = each;
+        if (object.kind != 5) { refused("a change is an object: {\"id\": …, \"op\": …}."); return null; }
+        if (unknownField(object, "change", ["id", "op", "value", "item"])) { return null; }
+        for (field in ["id", "op"]) {
+            JsonValue? given = object.get(field);
+            if (given == null || (given as JsonValue).kind != 3) { refused("\"${field}\" is required, a string."); return null; }
+            if (field == "id" && requiredSetting((given as JsonValue).text) == null) { return null; }
+        }
+        SettingChange change = SettingChange((object.get("id") as JsonValue).text, (object.get("op") as JsonValue).text);
+        if (!["set", "unset", "add", "remove"].contains(change.operation)) { refused("unknown operation '${change.operation}': set, unset, add or remove."); return null; }
+        JsonValue? value = object.get("value");
+        if (value != null) {
+            SettingValue? read = valueRead(value as JsonValue);
+            if (read == null) { return null; }
+            change.value = read;
+        }
+        JsonValue? item = object.get("item");
+        if (item != null && (item as JsonValue).kind != 3) { refused("\"item\" is a string."); return null; }
+        if (change.operation == "set" && value == null) { refused("set ${change.id} needs a \"value\"."); return null; }
+        if ((change.operation == "add" || change.operation == "remove") && item == null) { refused("${change.operation} ${change.id} needs an \"item\"."); return null; }
+        if (item != null) { change.item = (item as JsonValue).text; }
+        changes.add(change);
+    }
+    return changes;
+}
+
+/// `runHere` runs another command of this frog, frog add and frog remove, in this process.
+export fun runConfig(args: CliArguments, runHere: fun(List<String>): Int): Int {
+    if (args.hasFlag("gui")) { return sayRefused("this frog has no project window: frog config --gui is the C# frog's.", "frog config list shows every setting; frog config set changes one."); }
+    String verb = args.firstPositional() ?? "list";
+    if (verb == "schema") {
+        cli.writeText(schemaText() + "\n");
+        return 0;
+    }
+    if (verb == "open-ide") { return sayRefused("this frog opens no editor: frog config open-ide is the C# frog's."); }
+    String start = if (args.getValue("root") != null) getFullPath(args.getValue("root") as String) else currentDirectory();
+    String? found = findProjectRoot(start);
+    if (found == null) {
+        return sayRefused("No Froglet project here: no project.pad in '${displayPath(start)}' or above.", "Create one with frog new (it asks a few questions), or make this folder one with frog init.");
+    }
+    String root = found as String;
+    String path = FletProjectManifest.pathIn(root);
+    List<String> rest = if (args.positionals.length > 1) args.positionals[1:] else args.passthrough[0:0];
+    if (verb == "list" || verb == "ls") { return listSettings(args, root, path); }
+    if (verb == "get") {
+        if (rest.length != 1) { return sayUsage("config", "frog config get <setting>"); }
+        ProjectSetting? named = requiredSetting(rest[0]);
+        if (named == null) { return sayKept(); }
+        PadDocument? document = parsePad(manifestText(path));
+        if (document == null) { return sayKept(); }
+        SettingValue value = valueIn(document as PadDocument, named as ProjectSetting, root);
+        cli.writeText((if (args.hasFlag("json")) jsonIndented(valueJson(value)) else shownValue(value)) + "\n");
+        return 0;
+    }
+    List<SettingChange> changes = [];
+    if (verb == "set") {
+        if (rest.length < 2) { return sayUsage("config", "frog config set <setting> <value…>  (frog config list shows them)"); }
+        ProjectSetting? named = requiredSetting(rest[0]);
+        if (named == null) { return sayKept(); }
+        SettingValue? value = valueOfWords(named as ProjectSetting, rest[1:]);
+        if (value == null) { return sayKept(); }
+        changes.add(settingTo(rest[0], value as SettingValue));
+    } else if (verb == "unset") {
+        if (rest.length != 1) { return sayUsage("config", "frog config unset <setting>"); }
+        changes.add(SettingChange(rest[0], "unset"));
+    } else if (verb == "add" || verb == "remove") {
+        if (rest.length < 2) { return sayUsage("config", "frog config ${verb} <setting> <value…>"); }
+        ProjectSetting? named = requiredSetting(rest[0]);
+        if (named == null) { return sayKept(); }
+        for (item in if (rest[0] == "grant") grantItems(rest[1:]) else commaWords(rest[1:])) {
+            SettingChange change = SettingChange(rest[0], verb);
+            change.item = item;
+            changes.add(change);
+        }
+    } else if (verb == "apply") {
+        List<SettingChange>? read = changesRead(cli.readAll());
+        if (read == null) { return sayKept(); }
+        changes = read as List<SettingChange>;
+    } else {
+        return sayUsage("config", "unknown verb '${verb}': frog config [list | get | set | unset | add | remove | apply | schema] (or --gui).");
+    }
+    return applyChanges(args, root, path, changes, runHere);
+}

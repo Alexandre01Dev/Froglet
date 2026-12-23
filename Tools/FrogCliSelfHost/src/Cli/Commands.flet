@@ -46,6 +46,9 @@ import Cli.Audit.{runAudit};
 import Cli.Dew.{runDew};
 import Cli.Watch.{runCheckWatch};
 import Cli.Languages.{runLower};
+import Cli.CommandNames.{canonicalCommand, refuseCommand, refuseOption, unportedOptions};
+import Cli.HelpTopics.{printHelpTopic};
+import Cli.Ported.{runPorted};
 import Cli.PackageCodeMachine.{MachineOfPackageCode};
 import Extensions.PackageCode.{setPackageCodeRunner};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -90,7 +93,14 @@ fun printHelp() {
     print("  example <word|id>            Examples for a word, or one example: its code and output");
     print("  doc <Type|package|T.member>  A type or package: its members (--all: the whole page); FLETnnnn too");
     print("  brief [--lines]              The rules to read before writing Froglet (--lines: lines for AGENTS.md)");
+    print("  doc [folder] --json          The public API of a package as its sources declare it (api.json); api diff <old> [<new>]:");
+    print("                               what changed between two of them, and whether the version number says as much");
     print("  init                         Initialize a Froglet project in the current folder");
+    print("  config [list|get|set|…]      Read and change the settings of project.pad, comments and layout kept");
+    print("  bundled [list|export]        The packages that ship with Froglet: nothing to install");
+    print("  examples check [path…]       Run the runnable examples of folders and Markdown pages, compare what they print");
+    print("  trace [app] [--list]         The engine's newest black box report");
+    print("  ai list|export|disable       The AI skills of the installed packages, and which are enabled");
     print("  ai skills [folder] [--user]  Write a project's agent skill and its sheets (one per structure), AGENTS.md, CLAUDE.md,");
     print("                               .mcp.json, and the accepted skills and MCP servers of its packages and tools (--user: the skill in ~/.claude)");
     print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_fix, frog_explain, frog_example, frog_doc)");
@@ -103,7 +113,7 @@ fun printHelp() {
     print("  install [--allow-capability <c>] [--frozen]   Write frog.lock for the folder dependencies of project.pad");
     print("  list                         The dependency tree frog.lock pins, with the capabilities granted");
     print("  facts [file] | api [file]    Print compiled module facts or exported function API");
-    print("  version | help               Print version or this help");
+    print("  version | help [command]     Print version, this help, or a command's (frog <command> --help)");
     print("");
     print("Options:");
     print("  -o, --output <path>          Output file or folder");
@@ -1399,15 +1409,20 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.error != null) {
         cli.eprint("frog: ${args.error}");
         cli.eprint("Help: frog help");
-        return 2;
+        return 64;
     }
+    args.command = canonicalCommand(args.command);
     if (args.hasFlag("version") || args.command == "version") {
         print(cliVersion());
         return 0;
     }
     if (args.hasFlag("help") || args.command.length == 0 || args.command == "help") {
+        if (printHelpTopic(if (args.command == "help") canonicalCommand(args.firstPositional() ?? "") else args.command)) { return 0; }
         printHelp();
         return 0;
+    }
+    for (option in unportedOptions(args.command)) {
+        if (args.hasFlag(option) || args.getValue(option) != null) { return refuseOption(args.command, option); }
     }
     // Contracts (DESIGN-CONTRACTS.md): checked unless --no-contracts; tests drawn from them; two engines compared.
     setContractChecks(!args.hasFlag("no-contracts"));
@@ -1429,6 +1444,8 @@ export fun runCli(rawArgs: List<String>): Int {
             return if (compiled.errorCount > 0) null else compiled.module;
         });
     }
+    Int? ported = runPorted(args, fun(words: List<String>): Int => runCli(words));
+    if (ported != null) { return ported as Int; }
     if (args.command == "new") { return cmdNewOrInit(args, true); }
     if (args.command == "init") { return cmdNewOrInit(args, false); }
     if (args.command == "ai") { return cmdAi(args); }
@@ -1443,7 +1460,5 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "list" || args.command == "info") { return cmdInstallOrList(args, false); }
     if (args.command == "facts") { return cmdFactsOrApi(args, false); }
     if (args.command == "api") { return cmdFactsOrApi(args, true); }
-    cli.eprint("frog: unknown command '${args.command}'.");
-    cli.eprint("Help: frog help");
-    return 2;
+    return refuseCommand(args.command);
 }

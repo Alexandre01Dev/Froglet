@@ -98,13 +98,6 @@ def closure(first, calls):
     return seen
 
 
-def shared(options):
-    """The options every command that has any reads, moved under EVERY."""
-    having = [set(o) for o in options.values() if o]
-    common = set.intersection(*having) if len(having) > 3 else set()
-    return {c: sorted(set(o) - common) for c, o in options.items()}, sorted(common)
-
-
 def csharp():
     texts = {n: bare(read(os.path.join(CSHARP, n)), True) for n in sorted(os.listdir(CSHARP)) if n.endswith(".cs")}
     declared = set(re.findall(r'"([a-z][a-z-]*)"', body_at(texts["CliArguments.cs"], texts["CliArguments.cs"].index("ValueOptions"))))
@@ -131,7 +124,9 @@ def csharp():
         options[names[0]] = sorted(found & declared)
     options["bind"] = sorted(set(re.findall(r'"--([a-z-]+)"', texts["Cli.Bind.cs"][texts["Cli.Bind.cs"].index("class BindCommandLine"):])))
     options["help"], aliases["help"] = [], []
-    always = sorted(set(re.findall(r'_args\.(?:Flag|Value)\("([a-z-]+)"\)', main)) & declared - {"self"}) + ["no-color", "plain"]
+    # What the start of every command reads, and no command of its own.
+    always = set(re.findall(r'_args\.(?:Flag|Value)\("([a-z-]+)"\)', main)) & declared - set().union(*map(set, options.values()))
+    always |= {"no-color", "plain"}
     return options, aliases, sorted(set(always)), declared
 
 
@@ -197,14 +192,15 @@ def froglet():
     aliases = {}
     if "CommandNames.flet" in texts:
         for a, c in re.findall(r'if \(name == "([a-z]+)"\) \{ return "([a-z]+)"; \}', texts["CommandNames.flet"]): aliases.setdefault(c, []).append(a)
-    return {c: sorted(o) for c, o in options.items()}, aliases, accepted
+    return {c: sorted(o) for c, o in options.items()}, aliases, accepted, set().union(*reads.values())
 
 
 def rows():
     old, old_aliases, always, declared = csharp()
-    new, new_aliases, accepted = froglet()
-    old, _ = shared(old)
-    lines = [(EVERY, "--" + o, "both" if o in accepted else "only C#") for o in sorted(set(always) | {"help", "version"})]
+    new, new_aliases, accepted, everywhere = froglet()
+    # A terminal without colours is all the new frog knows: --plain and --no-color are what it does.
+    anywhere = everywhere | {"plain", "no-color"}
+    lines = [(EVERY, "--" + o, "both" if o in accepted and o in anywhere else "only C#") for o in sorted(set(always) | {"help", "version"})]
     for command in sorted(set(old) | set(new)):
         where = "both" if command in old and command in new else "only C#" if command in old else "only new"
         names = sorted(set(old_aliases.get(command, [])) | set(new_aliases.get(command, []) if command in new else []))
@@ -222,6 +218,12 @@ def rows():
     return lines, sorted(declared - accepted)
 
 
+def unported():
+    body = read(os.path.join(FROGLET, "CommandNames.flet"))
+    body = body_at(body, body.index("export fun unportedOptions"))
+    return [(m[1], o) for m in re.finditer(r'command == "([a-z]+)"\) \{\s*return \[(.*?)\];', body, re.S) for o in re.findall(r'"([a-z-]+)"', m[2])]
+
+
 def notes():
     path = os.path.join(HERE, "commands.tsv")
     if not os.path.exists(path): return {}
@@ -230,6 +232,9 @@ def notes():
 
 def main():
     lines, refused = rows()
+    read_now = {(c, o) for c, o, w in lines if w != "only C#"}
+    for command, option in unported():
+        if (command, "--" + option) in read_now: print(f"CommandNames.flet, unportedOptions: frog {command} reads --{option} now")
     said = notes()
     count = lambda kind, where: sum(1 for c, o, w in lines if w == where and (kind == "commands") == (o == "") and not o.startswith("="))
     totals = {kind: {w: count(kind, w) for w in ("both", "only C#", "only new")} for kind in ("commands", "options")}
@@ -240,6 +245,8 @@ def main():
                "code of the command reads it. The notes come from `commands.tsv` beside the script.", "",
                "| | both | only C# | only new |", "|---|---|---|---|"]
         out += [f"| {k} | {v['both']} | {v['only C#']} | {v['only new']} |" for k, v in totals.items()]
+        out += ["", "The new frog's command line takes every option of the C# frog's (`CommandNames.flet`). Where a command of this frog does",
+                "nothing with one that changes what the C# frog's does, it refuses it (`unportedOptions`)."]
         if refused: out += ["", "Options the C# frog reads on a command line and the new one refuses: " + ", ".join(f"`--{o}`" for o in refused) + "."]
         out += ["", "| Command | Option | Where | Note |", "|---|---|---|---|"]
         for command, option, where in lines:

@@ -1,0 +1,129 @@
+// The commands and options of the C# frog, by name: Tools/FrogCli/Cli.cs (Commands, the aliases of its switch, SuggestCommand)
+// and CliArguments.cs. tests/parity/commands.py compares them with the C# sources.
+import Cli.Said.{sayFailure};
+
+/// Cli.Commands, in its order: of two commands as near to a wrong word, the first is suggested.
+fun referenceCommands(): List<String> {
+    return ["new", "init", "config", "extension", "migrate", "run", "build", "check", "facts", "test", "examples", "explain", "bind", "add", "remove", "install", "update", "publish",
+        "search", "info", "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "api", "bundled", "key", "yank", "setup", "doctor",
+        "help", "lower", "tier", "python", "java", "tool", "x"];
+}
+
+/// The commands of this frog alone.
+fun ownCommands(): List<String> {
+    return ["fix", "dew", "audit", "example", "brief", "lsp", "version"];
+}
+
+/// The command another name of it stands for.
+export fun canonicalCommand(name: String): String {
+    if (name == "project") { return "config"; }
+    if (name == "ext") { return "extension"; }
+    if (name == "format") { return "fmt"; }
+    if (name == "rm") { return "remove"; }
+    if (name == "i") { return "install"; }
+    if (name == "up") { return "update"; }
+    if (name == "show") { return "info"; }
+    if (name == "ls") { return "list"; }
+    if (name == "tools") { return "tool"; }
+    return name;
+}
+
+/// The edits between two words (Levenshtein), counted no further than what a suggestion needs.
+export fun wordDistance(a: String, b: String): Int {
+    List<Int> row = [];
+    for (j in 0..b.length + 1) { row.add(j); }
+    for (i in 1..a.length + 1) {
+        var corner = row[0];
+        row[0] = i;
+        for (j in 1..b.length + 1) {
+            Int above = row[j];
+            Int changed = corner + (if (a.substring(i - 1, 1) == b.substring(j - 1, 1)) 0 else 1);
+            Int one = if (above < row[j - 1]) above + 1 else row[j - 1] + 1;
+            row[j] = if (changed < one) changed else one;
+            corner = above;
+        }
+    }
+    return row[b.length];
+}
+
+/// A command this frog does not run: one of the C# frog's it has not yet, or no command at all, with the nearest one.
+export fun refuseCommand(name: String): Int {
+    if (name == "fmt") {
+        return sayFailure("frog fmt is not available yet", "Froglet has no formatter yet. When the language server gets one, frog fmt will use the same\nrules, so the editor and the command line never disagree about layout.");
+    }
+    if (referenceCommands().contains(name)) {
+        return sayFailure("this frog has no 'frog ${name}' yet", "The C# frog has it (Tools/FrogCli).");
+    }
+    String? near = null;
+    var least = 3;
+    List<String> known = referenceCommands();
+    for (own in ownCommands()) { known.add(own); }
+    for (candidate in known) {
+        Int distance = wordDistance(candidate, name);
+        if (distance < least) {
+            near = candidate;
+            least = distance;
+        }
+    }
+    sayFailure("Invalid command", "unknown command '${name}'." + (if (near == null) "" else " Did you mean 'frog ${near as String}'?"), "Help: frog help");
+    return 64;
+}
+
+/// The options that change what a command of the C# frog does and that this frog's command does not have yet: refused, since
+/// a command that took one in silence would answer something else. Whoever ports one takes it out of here (commands.py says
+/// which ones a command reads).
+export fun unportedOptions(command: String): List<String> {
+    if (command == "build") {
+        return ["java", "python", "mod", "package", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "strip", "embed-native",
+            "print-native-files", "class", "java-package", "java-release", "python-package", "wheel-version", "page", "page-reset", "moss-classes"];
+    }
+    if (command == "run") {
+        return ["il", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "invoke", "arg", "embed-native", "native-out", "java-release",
+            "tracy", "tracy-wait", "seconds", "stack-depth"];
+    }
+    if (command == "migrate") { return ["recursive", "owner", "offline", "no-install"]; }
+    if (command == "facts") { return ["json", "no-packages", "syntax-only"]; }
+    if (command == "diagnose") { return ["seconds", "stack-depth", "native-out", "output", "invoke"]; }
+    if (command == "doctor") { return ["ides"]; }
+    if (command == "mcp") { return ["allow-native"]; }
+    List<String> none = [];
+    return none;
+}
+
+export fun refuseOption(command: String, option: String): Int {
+    return sayFailure("this frog has no 'frog ${command} --${option}' yet", "The C# frog has it (Tools/FrogCli).");
+}
+
+/// CliArguments.ValueOptions and RepeatableOptions. `--targets` is a list after `frog new`, a flag of `frog dew`.
+export fun referenceValueOption(command: String, name: String): Bool {
+    if (name == "targets") { return command == "new" || command == "init"; }
+    return [
+        "registry", "token", "read-token", "scope", "packages", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
+        "output", "native-out", "name", "hybrid-profile", "pgo-generate", "pgo-use", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds", "malloc", "page-reset", "moss-classes", "key", "label",
+        "page",
+        "from", "only", "owner", "tiers",
+        "kind", "platforms", "forbid", "license", "description", "to", "open", "expect-integrity", "base-dir",
+        "java-package", "class", "engine", "java-release", "embed-native",
+        "python-package", "wheel-version",
+        "invoke", "arg", "allow-capability", "dep", "as", "allow-native-tool", "accept"
+    ].contains(name);
+}
+
+/// CliArguments.FlagOptions.
+export fun referenceFlagOption(name: String): Bool {
+    return [
+        "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json",
+        "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list", "tracy", "tracy-wait",
+        "no-sign", "no-source", "undo", "allow-signer-change", "print-native-files", "all", "mod", "package", "strip",
+        "yes", "self", "recursive", "check", "map", "no-install", "offline", "shim", "prune", "no-packages", "syntax-only",
+        "ui", "no-ui", "wizard", "gui", "advanced", "from-json", "dev", "accept-findings",
+        "no-open", "catalog", "ides", "trust-generator", "trusted-form", "no-pond",
+        "bytecode",
+        "java",
+        "python",
+        "hybrid", "llvm-jit",
+        "llvm",
+        "serve",
+        "syntax", "no-syntax"
+    ].contains(name);
+}
