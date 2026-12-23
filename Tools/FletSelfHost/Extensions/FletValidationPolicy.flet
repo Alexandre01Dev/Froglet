@@ -438,7 +438,7 @@ class PackageIssue {
 
 /// One JSON value: kind 0 null, 1 bool, 2 number, 3 string, 4 array, 5 object. `text` holds a string's value, a
 /// number's or a bool's text; an object's keys are in `keys`, its values in `items`, in the same order.
-class PackageJsonValue {
+export class PackageJsonValue {
     var kind: Int = 0;
     var text: String = "";
     var items: List<PackageJsonValue> = [];
@@ -465,7 +465,7 @@ class PackageJsonValue {
 }
 
 /// A JSON reader that accepts what FletPackageJsonReader's JsonDocument options accept: comments and trailing commas.
-class PackageJsonReader {
+export class PackageJsonReader {
     var text: String;
     var pos: Int = 0;
     var error: String? = null;

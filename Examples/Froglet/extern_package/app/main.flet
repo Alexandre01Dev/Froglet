@@ -1,0 +1,10 @@
+import tally.{mean, sorted, word};
+
+List<Float> weights = [8.0, 9.5, 14.0];
+print("mean ${mean(weights)}, ${word(mean(weights))}");
+print("${sorted([30, 4, 17])}");
+try {
+    mean([]);
+} catch (e: Error) {
+    print("${e.code}: ${e.message}");
+}

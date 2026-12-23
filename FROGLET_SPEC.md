@@ -3116,6 +3116,16 @@ sources with `froglet_boundary.hpp` on the include path, whose `froglet::guard` 
 code the package's Froglet wrapper turns into a Froglet `Error`; boundary functions are `noexcept`, so a missed guard
 terminates instead of unwinding through Froglet.
 
+**The frog written in Froglet** builds externs in native programs on macOS (Windows is refused, Linux has not been
+run), for these types: `Bool`, `Int32`, `Int`, `UInt32`, `UInt64`, `Float32`, `Float`, `String`, `String?` and
+`Pointer`, a `List` or a `ref List` of `Int32`, `UInt32`, `Float32` or `Float` as a parameter, and `free` on a String
+result. Any other type is `CCMEL04` when building, and so is an extern in a page, a bytecode file or a C library.
+Except `c` and `m`, a library is the file that the **project's** manifest gives for the platform
+(`native x { osx-arm64 = "native/libx.dylib" }`), for a package's externs too. The file stays inside the project's
+folder once its links are followed. The name, the source's folder, the current folder and the variables of the
+environment are never searched. A library or a symbol that is missing is `FLET3102` or `FLET3103` when building, and
+again when running if it went away since.
+
 #### 14.6.5 Resolution and failure
 
 A library is loaded and its symbol resolved on the first call to an extern, not when the module loads, so a program

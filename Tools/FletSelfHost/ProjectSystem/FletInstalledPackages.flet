@@ -1,12 +1,12 @@
 // Port of the part of Froglet/ProjectSystem/FletInstalledPackages.cs the compiler reads: FletInstalledPackage and
 // the lookups of FletInstalledPackageSet. Not ported: FletInstalledPackageSet.Load (frog.lock, .frog/packages, the
-// diagnostics FLET1730 to FLET1733 and FLET1737) and FletInstalledPackage.NativeLibraries; the self-hosted compiler
-// compiles programs with no installed package (FletInstalledPackageSet.empty()).
+// diagnostics FLET1730 to FLET1733) and FletInstalledPackage.NativeLibraries: this compiler reads the packages a project
+// takes from a folder of this machine, and no other (ProjectSystem/FletFolderPackages.flet).
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
+import Host.FileSystem.{combine, combineAll};
 
-/// One library package installed in .frog/packages/<name>/: its folder is a source root that owns the `name`
-/// namespace.
+/// One library package: its folder is a source root that owns the `name` namespace.
 export class FletInstalledPackage {
     var name: String = "";
     var version: String = "";
@@ -18,6 +18,8 @@ export class FletInstalledPackage {
     var manifest: FletProjectManifest;
     /// What the package's code may reach: the capabilities frog.lock grants it.
     var grantedCapabilities: List<String> = [];
+    /// Its manifest as written.
+    var manifestText: String = "";
 
     init(name: String, version: String, rootDirectory: String, dependencies: List<String>, manifest: FletProjectManifest, grantedCapabilities: List<String>? = null) {
         this.name = name;
@@ -27,6 +29,24 @@ export class FletInstalledPackage {
         this.manifest = manifest;
         this.grantedCapabilities = FletCapabilities.normalize(grantedCapabilities);
     }
+
+    /// The full path, without its extension, of a module path that names this package: under its short name
+    /// (`alice.json.format` is <folder>/json/format).
+    fun pathOf(segments: List<String>): String {
+        return combine(this.rootDirectory, combineAll(withoutOwner(this.name, segments)));
+    }
+}
+
+/// `segments`, a module path of the package `name`, without the owner of an `owner.name`.
+export fun withoutOwner(name: String, segments: List<String>): List<String> {
+    if (!name.contains(".")) {
+        return segments;
+    }
+    List<String> short = [];
+    for (i in 1..segments.length) {
+        short.add(segments[i]);
+    }
+    return short;
 }
 
 /// The library packages one project compiles against.
@@ -58,5 +78,16 @@ export class FletInstalledPackageSet {
 
     fun tryGet(name: String): FletInstalledPackage? {
         return this.byName.get(name);
+    }
+
+    /// The package a module path names: by its first two words (`owner.name`), else by its first.
+    fun ownerOf(segments: List<String>): FletInstalledPackage? {
+        if (segments.length > 1) {
+            FletInstalledPackage? named = this.byName.get("${segments[0]}.${segments[1]}");
+            if (named != null) {
+                return named;
+            }
+        }
+        return this.byName.get(segments[0]);
     }
 }

@@ -15450,18 +15450,19 @@ export class BytecodeCompiler {
         // A package names the libraries its own externs bind, in its own manifest; the project consents by granting
         // it the ffi capability (frog.lock, checked with the other capabilities). The project's own code is
         // authorized by the project's manifest.
-        // TODO(ProjectSystem owner): FletInstalledPackage.manifest, FletProjectSettings.manifest, and
-        // FletProjectManifest's nativeLibraries (List<String>) and filePath.
         FletInstalledPackage? package = this.currentModule.source.package;
-        FletProjectManifest? governing = null;
+        String? governing = null;
+        List<String> authorized = [];
+        FletSyntaxSettings? own = this.sourceGraph.projectSettings.ownManifest;
         if (package != null) {
-            governing = package.manifest;
+            governing = package.manifest.filePath;
+            authorized = package.manifest.nativeLibraries;
+        } else if (own != null && own.source != null) {
+            governing = (own.source as SourceText).filePath;
+            authorized = own.nativeLibraries;
         }
-        if (governing == null) {
-            governing = this.sourceGraph.projectSettings.manifest;
-        }
-        if (library != null && governing != null && !foreign && !governing.nativeLibraries.contains(library)) {
-            String fileName = BytecodeCompiler.pathGetFileName(governing.filePath);
+        if (library != null && governing != null && !foreign && !authorized.contains(library)) {
+            String fileName = BytecodeCompiler.pathGetFileName(governing as String);
             String authorizationMessage = if (package != null) "Package '${package.name}' binds native library '${library}' without declaring it; its " +
                 "${fileName} needs the line 'native ${library}'." else "Native library '${library}' is not authorized by ${fileName}; " +
                 "add the line 'native ${library}' to allow it.";
@@ -15639,6 +15640,13 @@ export class BytecodeCompiler {
             parameterNames.add(parameter.identifier.text);
         }
         declaration.parameterNames = parameterNames;
+        if (own != null && own.source != null) {
+            // The file is the project's to give, for its own externs and for a package's.
+            Map<String, String> noFiles = {};
+            declaration.libraryFolder = own.projectDirectory ?? "";
+            declaration.libraryManifest = own.manifestFileName();
+            declaration.libraryFiles = own.nativeFiles.get(library as String) ?? noFiles;
+        }
         return declaration;
     }
 
