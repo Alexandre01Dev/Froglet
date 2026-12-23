@@ -3,10 +3,11 @@
 | You want | You type | You get |
 |---|---|---|
 | a Froglet program that runs where Java is | `frog run --target jvm main.flet`, `frog build --target jvm main.flet` | `build/main.jar`, for `java -jar` |
-| a Froglet module in a Java program | `frog build --lib --target jvm scoring.flet` | `build/scoring.jar`, a plain Java library |
+| a Froglet module in a Java or Kotlin program | `frog build --lib --target jvm scoring.flet` | `build/scoring.jar`, a plain Java library |
+| the same module, compiled for the machine | `frog build --lib --for java scoring.flet` | `build/java/scoring.jar`, which holds a native library: [libraries.md](libraries.md#java-and-kotlin) |
 | Java in a Froglet program | `import Pond.{greet}` for the file `Pond.java`, `import java "java.time.LocalDate" as dates` | direct calls |
 
-The jars hold class files and nothing native: one jar runs on every system. Building one takes no JDK, unless the program has
+The jars of `--target jvm` hold class files and nothing native: one jar runs on every system. Building one takes no JDK, unless the program has
 Java files of its own; running it takes a Java 17 or later, or 8 or later when it was built with `--java-release 8`. `Examples/Interop/java-jar` does all of this in
 three short files.
 
@@ -49,7 +50,7 @@ lines with a record, an object, a function given to Java and an exception.
 place in the `.flet` file before anything is compiled.
 
 This section is about programs that `frog run` and `frog build` make for the machine. A program made for the JVM itself is
-`--target jvm`, further down.
+`--target jvm`, [further down](#a-program-as-a-jar): it makes the same calls [without JNI](#java-in-a-jar).
 
 ### What an import names
 
@@ -249,6 +250,9 @@ here.
 
 ## A module for Java programs
 
+What follows is true of both jars of a module, the one of `--target jvm` and the one of `--for java`: they have the same classes, names and
+signatures. [libraries.md](libraries.md#java-and-kotlin) says which one to take, and what Kotlin sees of them.
+
 ```bash
 frog build --lib --target jvm scoring.flet                                  # build/scoring.jar and build/scoring-sources.jar
 frog build --lib --target jvm --java-package com.acme.games scoring.flet    # in the package you choose
@@ -304,10 +308,13 @@ dart.withDistance(9).getDistance();          // 9.0: a record never changes
 | no result, `Void` | `void` |
 | `T?` | the same type, or its box (`Long`, `Double`…), and null |
 | `List<T>`, `Set<T>`, `Map<K, V>` | `java.util.List`, `Set`, `Map` of the boxes: a copy, each way |
-| `fun(A): R`, at most two parameters | `java.util.function.Function`, `BiFunction`, `Supplier`, `Consumer`, `Predicate`…, or `Runnable`: a lambda, each way |
+| `List<UInt8>` | `byte[]`: a copy, each way |
+| `fun(A): R`, at most four parameters | `java.util.function.Function`, `BiFunction`, `Supplier`, `Consumer`, `Predicate`…, or `Runnable`: a lambda, each way. From three on, `dev.froglet.Function3`, `Consumer3`… |
 | an exported record | a final class: a constructor, `getX()`, `withX(value)`, `equals`, `hashCode`, `toString` |
 | an exported class | a class: `new Counter(5)`; `init named(…)` is the static method `named`; `getX()`, and `setX(value)` for a `var` |
-| an exported enum | a final class: `Hit.Bullseye`, `Hit.Ring(3)`; `isRing()`, `getRing()`, `variant()` for a `switch` on its name |
+| an exported interface | an interface. Java gets objects of it, and cannot write one of its own |
+| an exported enum | an enum, for `switch`, `Medal.values()` and `EnumMap` |
+| one whose variants carry something | a final class: `Hit.Bullseye`, `Hit.Ring(3)`; `isRing()`, `getRing()`, `variant()` for a `switch` on its name |
 | `Result<T, E>`, as a result | `T`; an `Err` is thrown |
 | `Future<T>`, `async fun` | `T`: the call returns once the result is there |
 | a parameter with a default | one more overload, without it |
@@ -316,7 +323,12 @@ A Froglet object is the Java object itself: the instance that `new Counter(5)` m
 `==` in Java finds it again in a list that comes back. `equals` is Froglet's `==`: records compare their fields, and a List or a
 Map in one is equal to itself only.
 
-Anything else, an interface, a struct, a generic function, `Any`, an exported variable, is left out of the classes with a
+A type of another module of the program, which an export takes or gives, is offered as if it were exported.
+
+Null is in the class files too, as the annotations `@NotNull` and `@Nullable` of JetBrains, which an editor and Kotlin read; nothing has to be
+added to the program for them.
+
+Anything else, a struct, a generic function, `Any`, a function of five parameters, an exported variable, is left out of the classes with a
 warning that says which and why (`FLETJ1001`), and the rest is built. Two exports that Java could not tell apart are
 `FLETJ1002`.
 
@@ -338,9 +350,10 @@ try {
 
 ### Threads
 
-Calls may come from several threads. Froglet code takes no lock: an object, or a variable of the module, that two threads
+Calls may come from several threads. In a jar of `--target jvm`, Froglet code takes no lock: an object, or a variable of the module, that two threads
 change is for the Java program to guard, as with any Java class. What an `async` function started and did not wait for goes on
-when the same thread next calls an async function.
+when the same thread next calls an async function. The library of a jar of `--for java` does one thing at a time: a second thread waits, and
+nothing has to be guarded. It has no `async` functions.
 
 ## Java in a jar
 
@@ -358,6 +371,7 @@ print(dates.of(2026, 12, 22).plusDays(10));     // 2027-01-01
 Only the way differs. The calls are Java's own instructions, without JNI: `javac` compiles `Pond.java` when the program is built
 (this takes a JDK), and its classes are in the jar beside the program's, with those of the
 [Java libraries](#java-libraries) of project.pad: `java -jar` needs nothing else. A list that Java gets is a `java.util.ArrayList`.
+Classes of the JDK are those of the Java that the jar is for, 17 or 8: `Math.clamp`, which came with Java 21, is refused when compiling.
 
 A single static method needs no import:
 
@@ -384,195 +398,7 @@ print(max(3, 11), parse("ff", 16), jvm.property("app.mode", "dev"));
 
 `--java-release 8` writes class files of version 52, which call nothing newer, for a program and for a library. The tests check
 the version of every class file of both jars, list the methods of Java that the program's classes call, and compile a Java
-program against the library with `javac --release 8`. They have run on Java 25 and 27, not on a Java 8 yet.
-
-## Calling Java from a Froglet program
-
-A Java file beside the program is a module. There is no binding to write, no option and no project file:
-
-```java
-// Words.java
-import java.util.List;
-
-public class Words {
-    /** A greeting. */
-    public static String greet(String name) { return "hello " + name; }
-
-    public static int longest(List<String> words) {
-        return words.stream().mapToInt(String::length).max().orElse(0);
-    }
-}
-```
-
-```froglet
-// main.flet
-import Words.{greet, longest}
-
-print(greet("frog"));                      // hello frog
-print(longest(["a", "pond", "fly"]));      // 4
-```
-
-`frog run main.flet` compiles `Words.java` with the JDK of the machine and puts its classes in the program. Java starts at the
-first call, in the same process. A program that makes no call never starts it. `Examples/Interop/java` is a program of twenty
-lines with a record, an object, a function given to Java and an exception.
-
-`frog check` and the editor start no Java: frog reads the Java file itself, so a wrong name or a wrong type is an error at its
-place in the `.flet` file before anything is compiled.
-
-This section is about programs that `frog run` and `frog build` make for the machine. A program made for the JVM itself is
-`--target jvm`, [above](#a-program-as-a-jar): it makes the same calls [without JNI](#java-in-a-jar).
-
-### What an import names
-
-| Write | It names |
-|---|---|
-| `import Words.{greet}` | `Words.java` beside the file. The public static methods and constants of the class `Words` are the module's functions and constants; its public classes, records, enums and interfaces are the module's types |
-| `import com.acme.shop.Cart.{Cart}` | `com/acme/shop/Cart.java`: a file in the folders of its package |
-| `import java "java.util.UUID"` | the class `UUID` of the JDK |
-| `import java "java.lang.Math" as math` | a class that has no objects is a module: `math.max(3, 4)` |
-| `import java "com.google.gson.Gson"` | a class of a library: [Libraries](#java-libraries) |
-
-A Java file may use the other Java files of the project: only those the program names have an import. When two modules give the
-same class, it is one type.
-
-A class that has objects and static methods, `Cart` in `Cart.java`, has them both ways: `Cart.of(book)` as in Java, and `of(book)` as
-a function of the module.
-
-### Types
-
-| Java | Froglet |
-|---|---|
-| `boolean` | `Bool` |
-| `byte`, `short`, `int`, `long` | `Int`. A number that does not fit is an error, never cut |
-| `float`, `double` | `Float` |
-| `char` | `String`, of one character |
-| `String`, `CharSequence`, `char[]` | `String` |
-| `Integer`, `Double`, `Boolean`... | what the primitive is |
-| `T[]`, `List<T>`, `Collection<T>`, `Iterable<T>` | `List<T>` |
-| `Set<T>`, `Map<K, V>` | `Set<T>`, `Map<K, V>` |
-| `Optional<T>`, `@Nullable T` | `T?` |
-| a record | a record with the same fields |
-| an enum | an enum with the same names |
-| a class, an interface | a class, an interface, with the public methods and fields |
-| an interface that a function can stand for: `Function`, `Predicate`, `Runnable`, `Comparator`, or one of yours | a function |
-| `Object`, a type parameter | `Any`: numbers, texts, lists, and the types of the program's Java modules |
-
-- **Lists, sets, maps, arrays and records are copied.** When Java changes a list or an array that it was given, the Froglet list has the
-  change after the call: `Collections.sort(words)` sorts yours. A set or a map does not.
-- **The last argument of a method with `...`** is a list, which may be left out: `format("%d of %d", [1, 2])`.
-- **Type parameters**: a static method of a file's class keeps them, `first<T>(List<T>): T`. The methods of a class have `Any` in their place.
-
-### Null
-
-Java does not say which references may be null, so Froglet believes the declaration: a `String` result is a `String`. When null comes
-anyway, the call throws the Error `FLET3111`, which names the method. Write `@Nullable` before the type, of any package, or give an
-`Optional`, and the Froglet type is `String?`:
-
-```java
-public static @Nullable String find(String word) { ... }     // find(word: String): String?
-```
-
-An argument is held to the same rule: null is refused by the compiler where the parameter is no `@Nullable`.
-
-### Names
-
-Names are Java's, with a `_` after one that is a word of Froglet (`match_`, `in_`). A field `name` is read by `name()` and written by
-`setName(value)`.
-
-Java often has several methods of one name. Froglet has them too when their types are apart: `print(text: String)` and `print(flag: Bool)`.
-For those it would confuse:
-
-- `max(int, int)` and `max(long, long)` are both `max(Int, Int)`: there is one `max`, the `long` one, which loses nothing.
-- `max(long, long)` and `max(double, double)` differ only by the kind of number: the one with more whole numbers keeps the name, and the
-  other says its types, `maxFloat`.
-- a method that takes `Object` beside others is named `printAny`.
-
-The doc comment of a method that has another name says which one of Java it is.
-
-### Objects
-
-```froglet
-import java "java.lang.StringBuilder";
-
-StringBuilder text = StringBuilder("frog");
-text.append(" and ").append(42);
-print(text);                               // frog and 42
-```
-
-- An object is held until its last use in Froglet is gone, then it is Java's garbage collector's. `print`, `==` and a `Set` ask Java's
-  `toString`, `equals` and `hashCode`.
-- `dispose()` lets it go at once. On an object that is `AutoCloseable`, it closes it; without that call, it is never closed.
-- **Classes made from others** are so in Froglet: `Ring extends Circle`, `Circle : Shape`. What Java gives as a `Shape` is a `Circle` when it is one: `if (shape is Circle
-  circle)`.
-- A method that overrides another one has the type of the first one: `frog.moved(1.0)` is a `Moving` when the interface says so, even if the class
-  `Frog` says `Frog`; `as Frog` gives it back.
-- An interface with a type parameter that its class binds, `TextBox implements Box<String>`, is reached by a method: `box.asBox()`.
-- A class written in Froglet is no object of Java, even with the methods of its interface: give Java functions instead.
-
-### Functions given to Java
-
-```froglet
-import java "java.util.Collections" as collections;
-
-List<String> words = ["pond", "a", "frog"];
-collections.sort(words, fun(a, b) => a.length - b.length);
-```
-
-A function that Java keeps, a listener, lives as long as Java holds it. Java calls it on the thread that gave it, and on no other: from a
-thread of its own, the call throws `FLET3108` there.
-
-### Errors
-
-An exception that leaves a Java method is an Error of Froglet: its code is the simple name of its class, its message is the exception's.
-
-```java
-public static String readAll(String path) throws IOException { return Files.readString(Path.of(path)); }
-```
-
-```froglet
-try {
-    readAll("missing.txt");
-} catch (e) {
-    print("${e.code}: ${e.message}");      // NoSuchFileException: missing.txt
-}
-```
-
-An Error thrown by a Froglet function that Java called goes through Java as an exception, and comes back as the same Error if Java lets it
-pass.
-
-### Java libraries
-
-A library is named as Maven names it, with one version, in project.pad:
-
-```
-dependency maven:com.google.code.gson:gson 2.11.0
-```
-
-or, in the block form, `dependencies { "maven:com.google.code.gson:gson" = "2.11.0" }`. Then:
-
-1. `frog install` downloads the jar from Maven Central into `~/.frog/maven`, and writes its SHA-256 in `frog.lock`. It is the only command that uses
-   the network. `FROG_MAVEN_REPOSITORY` names another repository, a mirror or a `file:` folder.
-2. `frog build` and `frog run` put the jar in the program, and refuse one whose content is not what `frog.lock` says (`FLET1396`).
-
-A library that needs others is refused until project.pad names them too: the message is the lines to add. Commit `frog.lock`, so that every machine builds the
-same program.
-
-### Where it runs
-
-- **Building** takes a JDK: `JAVA_HOME`, the `javac` of `PATH`, then the folders where JDKs are installed (Homebrew, `/Library/Java`, `/usr/lib/jvm`, SDKMAN). When
-  `JAVA_HOME` is set, no other is taken.
-- **Running** takes a Java, which the program looks for in the same places, starting with the JDK that built it. It holds its classes and its libraries: it runs from any folder.
-  With no Java, the first call throws `FLET3110`, which says where it looked.
-- The program needs a Java at least as recent as the JDK that built it. `--java-release 17` builds for Java 17 and later, down to 8, and refuses what the JDK of that version does
-  not have.
-- Java shares the process: `System.exit` ends the program. Its shutdown hooks do not run when a Froglet program ends.
-
-### What it costs
-
-On an Apple M2 that was busy with other work, with Java 27: the first call, which starts Java, took 0.09 to 0.15 s. After it, a call of
-`add(int, int)` took 0.3 µs, a method of an object 0.8 µs, a text of 30 characters both ways 1.6 µs, a list of ten numbers 1.8 µs, a record both
-ways 1.8 µs, a call of a Froglet function by Java 1 µs, an exception 3 µs. The classes of a library that a program names are compiled once; `frog`
-follows a class to those its methods name, and to theirs, up to sixty.
+program against the library with `javac --release 8`. They have run on Java 8, 25 and 27.
 
 ## Codes
 

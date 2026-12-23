@@ -47,6 +47,10 @@ public abstract class FObject extends Value {
         throw new IllegalStateException($typeName());
     }
 
+    /** Froglet.release: an object of Java's own has nothing to let go of. */
+    void $letGo() {
+    }
+
     private static List<String> names(String joined) {
         return Arrays.asList(joined.isEmpty() ? new String[0] : joined.split(","));
     }

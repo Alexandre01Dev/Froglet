@@ -15,6 +15,11 @@ fun documented(parts: List<String>, documentation: String?) {
     if (documentation != null) { parts.add(entry("doc", jsonQuote(documentation as String))); }
 }
 
+fun defaultText(value: LibDefault): String {
+    if (value.isCollection) { return "[${value.items.map(fun(item: LibDefault): String => defaultText(item)).join(", ")}]"; }
+    return if (value.isNull) "null" else jsonQuote(value.text);
+}
+
 /// An array whose elements have a line each.
 fun lines(elements: List<String>, indent: String): String {
     return if (elements.length == 0) "[]" else "[\n${indent}  ${elements.join(",\n${indent}  ")}\n${indent}]";
@@ -70,7 +75,7 @@ class DescriptionWriter {
             if (k == 0 && hasSelf) { continue; }
             List<String> value = [entry("name", jsonQuote(p.frogletName)), entry("type", jsonQuote(p.type.type.text())), entry("cross", jsonQuote(this.crossingOf(p.type)))];
             LibDefault? left = exported.defaults.get(p.frogletName);
-            if (left != null) { value.add(entry("default", if (left.isNull) "null" else jsonQuote(left.text))); }
+            if (left != null) { value.add(entry("default", defaultText(left as LibDefault))); }
             given.add("{ ${value.join(", ")} }");
         }
         if (given.length > 0) { parts.add(entry("params", "[${given.join(", ")}]")); }

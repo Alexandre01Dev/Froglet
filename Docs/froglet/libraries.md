@@ -1,4 +1,4 @@
-# A Froglet library for Python, C#, Rust and C++
+# A Froglet library for other languages
 
 Write a module in Froglet, and other languages use it as if it had been written for them: their types, their errors, their
 names, their package manager. The programs of this page are in `Examples/Interop/library/`.
@@ -89,8 +89,9 @@ try {
 }
 ```
 
-TypeScript and the editors know its types, its overloads and its comments. It is for Node 18 or later (tried with 22 and 24), and
-Deno 2 loads it too, with `--allow-ffi --allow-read` (tried with 2.9). Bun should, which was not tried.
+Its types, its overloads and the comments of the Froglet file are there for TypeScript, which was tried with 6.0, and for the
+editors. It is for Node 18 or later (tried with 22 and 24), and Deno 2 loads it too, with `--allow-ffi --allow-read` (tried with
+2.9). Bun loads such packages as well, but this was not tried there.
 
 | Froglet | JavaScript |
 |---|---|
@@ -117,7 +118,8 @@ Deno 2 loads it too, with `--allow-ffi --allow-read` (tried with 2.9). Bun shoul
 - **An object of a class is let go of** some time after its last use, once the program has a moment: a long loop that never waits
   keeps them all, and the engine does not see how much memory the library holds. `using kim = new Card("Kim");` (TypeScript 5.2,
   Node 24), or `kim.dispose()`, does it at once: do so for what is large.
-- **The library gives back the very object that it was given**: `===`, `indexOf` and `Set` work.
+- **The library gives back the very object that it was given**: `===`, `indexOf` and `Set` work. A class of yours may extend one of
+  the library's, which goes on calling its own methods, not those that yours redefines.
 - **A function of yours runs on the thread that gave it.** Elsewhere, in an `Async` call or for another worker, it is the error
   `FLET3108`. It may not be `async`: the library does not wait for a promise.
 - **Workers** (`node:worker_threads`) import the package as the program does. An object stays with the thread that made it: to post
@@ -159,6 +161,66 @@ scoring::Card kim("Kim");
 std::cout << kim.add({120, 30, true}) << "\n";
 ```
 
+### Java and Kotlin
+
+`build/java/` holds `scoring.jar`, which is all that a program needs, and `scoring-sources.jar`, which shows its comments in an editor.
+Whoever uses it needs Java 8 or later, and nothing else (tried with Java 8, 25 and 27, and Kotlin 2.5).
+
+```java
+import dev.froglet.FrogletException;
+import scoring.*;
+
+Card kim = new Card("Kim");
+System.out.println(kim.add(new Jump(120, 30, true)) + " points for " + kim.getPlayer());
+try { kim.add(new Jump(-5, 0, false)); }
+catch (FrogletException foul) { System.out.println(foul.code() + ": " + foul.getMessage()); }
+```
+
+```bash
+javac -cp build/java/scoring.jar Main.java
+java --enable-native-access=ALL-UNNAMED -cp build/java/scoring.jar:. Main        # ; instead of : on Windows
+```
+
+The functions of the module are the static methods of one class, named after the file: `Scoring.podium(cards)`. The names and the types are
+those of [java.md](java.md#a-module-for-java-programs), and so are `--java-package com.acme.games` and `--class Rules`.
+
+**Two jars.** The other one, `frog build --lib --target jvm scoring.flet`, is the library compiled to Java's own classes. Both have the same
+classes, names and signatures: a program changes from one to the other as it is.
+
+| | `--target jvm` | `--for java` |
+|---|---|---|
+| Runs on | every system that has Java | the systems whose library is in the jar |
+| A module that calls C or Rust | refused | yes |
+| A function that computes for long | as fast as Java | as fast as a native program |
+| A call | costs nothing | costs @CALL@, and a list is copied |
+
+When in doubt, take the first.
+
+**In Kotlin** the same jar reads as Kotlin does: `kim.player`, `kim.points = 3`, a lambda for a function. What may be null is `Medal?`, and
+what may not refuses null when the program is compiled. An enum goes in a `when` without an `else`.
+
+```kotlin
+val kim = Card("Kim")
+println("${kim.add(Jump(120, 30, true))} points for ${kim.player}")
+val prize = when (kim.medal()) {
+    Medal.Gold -> "a golden fly"
+    Medal.Silver, Medal.Bronze -> "a fly"
+    null -> "nothing yet"
+}
+```
+
+- **`--enable-native-access=ALL-UNNAMED`** tells Java 24 and later that the program knows of the library: without it they print a warning, and a
+  later Java will refuse. Java 8 to 16 do not know the option: leave it out. The jar of a program can hold it instead, in its manifest:
+  `Enable-Native-Access: ALL-UNNAMED`.
+- **The library is copied out of the jar** by the first call, into the folder where the system keeps what can be made again:
+  `~/Library/Caches/froglet`, `~/.cache/froglet`, `%LOCALAPPDATA%\froglet`. `java -Dfroglet.native=<folder>` names another.
+- **Objects.** One object of the library is one object of Java: `==` finds it again in what a function gives. It is let go of when Java's
+  collector finds that nothing holds it. That can be late for an object that is large in the library and small in Java, an image for
+  instance: `dev.froglet.Froglet.release(image)` lets go of it at once.
+- **Maven** knows the jar by the name that is in it: `mvn install:install-file -Dfile=build/java/scoring.jar` is what it documents for such a
+  jar, then a dependency on `scoring:scoring:0.1.0`. Gradle takes the file: `implementation(files("build/java/scoring.jar"))`. (Neither is on the
+  machine where this was written: these two lines were not tried.)
+
 ### Go
 
 `build/go/scoring/` is a Go module, with the library inside. From the folder of your own module:
@@ -192,7 +254,7 @@ that Go calls in C, for a C compiler. No other module is needed.
 |---|---|
 | `Int`, `Float`, `Float32`, `Int8`... | `int64`, `float64`, `float32`, `int8`... |
 | `String`, `Bool`, `List<UInt8>` | `string`, `bool`, `[]byte` |
-| `Int?`, `String?`, a record or an enum and `?` | a pointer, nil for null. `scoring.Ptr(int64(3))` makes one; from Go 1.26, `new(int64(3))` too |
+| `Int?`, `String?`, a record or an enum and `?` | a pointer, nil for null. A package that is given some has `Ptr` to make one: `club.Ptr(int64(3))` |
 | `List<T>`, `List<T>?` | `[]T`; nil is an empty list, or null where null may be |
 | `Map<K, V>`, `Set<T>` | `map[K]V`, `map[T]bool`. Entries cross in the order of their keys, not in Go's random one |
 | a record | a struct |
@@ -212,21 +274,22 @@ that Go calls in C, for a C compiler. No other module is needed.
   panic. It must return: `runtime.Goexit`, which a test's `t.FailNow` calls, ends the program with a message, since the library would
   wait for ever. Nor may it wait for another goroutine that calls the library.
 - **Default values** are not Go's: the comment of the function says them.
-- **To publish it**, give the module its own name, `go mod edit -module github.com/you/scoring`, commit its folder and tag it. For
-  other systems, build there and copy the folder over this one: each brings its `libscoring_<system>_<processor>.a`. `go mod vendor`
+- **Speed**: a call takes 0.1 µs, one that takes and gives a short text 0.4 µs, one that is given 1,000 numbers 14 µs (Go 1.27, Apple M2).
+- **To publish it**, give the module its own name, `go mod edit -module github.com/you/scoring`, which stays when you build again, commit
+  its folder and tag it. For other systems, build there and put each `libscoring_<system>_<processor>.a` beside this one. `go mod vendor`
   keeps them.
 
 ### Swift
 
-`build/swift/Scoring/` is a Swift package, with the library inside. In the `Package.swift` of your program:
+`build/swift/Scoring/` is a Swift package, with the library inside. From the folder of your own package:
 
-```swift
-let package = Package(
-    name: "Contest",
-    dependencies: [.package(path: "build/swift/Scoring")],
-    targets: [.executableTarget(name: "Contest", dependencies: ["Scoring"])]
-)
+```bash
+swift package add-dependency --type path /path/to/build/swift/Scoring
+swift package add-target-dependency Scoring Contest --package Scoring     # Contest: your target
 ```
+
+Before Swift 6, write it in `Package.swift`: `.package(path: "/path/to/build/swift/Scoring")` in the `dependencies` of the package,
+`"Scoring"` in those of the target.
 
 ```swift
 import Scoring
@@ -260,6 +323,8 @@ on macOS, with `swift build`. It has no unsafe flag, so that any package may dep
   that is not `async`.
 - **A function given to the library** runs on the thread that calls, so it may change what is around it. One that an object keeps is
   called by whoever uses that object: from several threads, make it safe for that. What it throws comes out as itself.
+- **Speed**: a call takes 0.07 µs, one that takes and gives a short text 0.4 µs, one that is given 1,000 numbers 14 µs (Swift 6.4, in
+  release, Apple M2).
 - **To publish it**, commit the package to a repository and tag it. One package holds one processor of macOS, and one of Linux.
 
 ### C, and every other language
@@ -347,7 +412,10 @@ each, built there. So far the packages were tried on macOS only.
 | C# | `runtimes/<system>/native/`: `osx-arm64`, `linux-x64`, `win-x64` |
 | JavaScript | `prebuilds/<system>-<processor>/`: `darwin-arm64`, `linux-x64`, `win32-x64` |
 | Rust | `native/<target>/`: `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` |
+| Go | beside the sources: `libscoring_darwin_arm64.a`, `libscoring_linux_amd64.a` |
+| Swift | `ScoringNative.xcframework/` for macOS, `ScoringNative.artifactbundle/` for Linux |
 | Python | one package for each system: its folder holds one library |
+| Java | in the jar, `scoring/native/<system>/` with its two files: `macos-arm64`, `linux-x86_64`, `windows-x86_64` |
 
 The version in the packages is the one of `project.pad`, or `0.1.0`.
 

@@ -10,7 +10,7 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/.." && pwd)
 out="$root/Jvm/RuntimeClasses.flet"
-sources=("$root"/runtime/dev/froglet/FrogletException.java "$root"/runtime/dev/froglet/rt/*.java)
+sources=("$root"/runtime/dev/froglet/*.java "$root"/runtime/dev/froglet/rt/*.java)
 if command -v sha256sum > /dev/null 2>&1; then sum="sha256sum"; else sum="shasum -a 256"; fi
 stamp=$(cd "$root/runtime" && for file in "${sources[@]#"$root/runtime/"}"; do printf '%s ' "$file"; $sum < "$file"; done | $sum | cut -c1-64)
 if [ "${1:-}" = "--check" ]; then

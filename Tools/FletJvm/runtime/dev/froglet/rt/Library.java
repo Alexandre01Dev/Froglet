@@ -21,12 +21,20 @@ import java.util.Locale;
  * lets go of each one that Java holds no more.
  */
 public abstract class Library {
+    /** What is wrong with an object that the program let go of (bindings/java.template says it too). */
+    static final String GONE = "an object is used after Froglet.release let go of it";
+    /**
+     * Java's collector comes when Java's memory is short, and each of these objects takes little of it, however much it is in the
+     * library: when there are so many, twice as many as it left the last time, it is asked to come.
+     */
+    private static final int MANY = 1 << 20;
     /** The types of the library, by the number they have in a shape (Wire). */
     final Class<?>[] types;
     private final ReferenceQueue<Held> gone = new ReferenceQueue<>();
     /** The objects held, by their identity: a list for each place. */
     private Entry[] table = new Entry[64];
     private int count;
+    private int many = MANY;
 
     protected Library(Class<?>[] types) {
         this.types = types;
@@ -62,6 +70,9 @@ public abstract class Library {
     /** {@code object} stands for what the library just made. */
     final void hold(Held object, long handle) {
         letGo();
+        if (count > many) {
+            collect();
+        }
         Entry entry = new Entry(object, handle, $identity(handle), gone);
         object.$handle = handle;
         synchronized (this) {
@@ -134,10 +145,52 @@ public abstract class Library {
     /** Lets go of the objects that nothing in Java holds any more. Out of the table first: the library may use their place again. */
     public final void letGo() {
         for (Reference<?> one = gone.poll(); one != null; one = gone.poll()) {
-            Entry entry = (Entry) one;
-            remove(entry);
-            $release(entry.handle);
+            letGo((Entry) one);
         }
+    }
+
+    private void letGo(Entry entry) {
+        remove(entry);
+        $release(entry.handle);
+    }
+
+    private void collect() {
+        // One thread asks, and the others go on.
+        synchronized (gone) {
+            if (count <= many) {
+                return;
+            }
+            System.gc();
+            try {
+                Reference<?> first = gone.remove(100);
+                if (first != null) {
+                    letGo((Entry) first);
+                }
+            } catch (InterruptedException stop) {
+                Thread.currentThread().interrupt();
+            }
+            letGo();
+            many = Math.max(MANY, (int) Math.min(2L * count, Integer.MAX_VALUE));
+        }
+    }
+
+    /** Lets go of {@code object} although Java holds it. */
+    final void release(Held object) {
+        Entry entry;
+        synchronized (this) {
+            long handle = object.$handle;
+            if (handle == 0) {
+                return;
+            }
+            object.$handle = 0;
+            entry = table[place($identity(handle))];
+            while (entry.handle != handle) {
+                entry = entry.next;
+            }
+        }
+        // Not told by the queue any more.
+        entry.clear();
+        letGo(entry);
     }
 
     /** How many objects of the library Java holds. */
@@ -207,7 +260,8 @@ public abstract class Library {
         if (raised != null && codeOf(raised).equals(code) && messageOf(raised).equals(message)) {
             return raised;
         }
-        FrogletException failure = new FrogletException(code, message);
+        // A Result's Err may hold something that is no Error, and has no code: it is what throwing it would be.
+        FrogletException failure = new FrogletException(code.isEmpty() ? "FLET4000" : code, message);
         // Its trace starts where the program called the library.
         StackTraceElement[] calls = failure.getStackTrace();
         int first = 0;

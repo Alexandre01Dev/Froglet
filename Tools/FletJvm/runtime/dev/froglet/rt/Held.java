@@ -8,9 +8,25 @@ public abstract class Held extends FObject {
     /** What the library knows it by. The bridge reads it from the instance, which is then in use until the call ends. */
     long $handle;
 
+    protected abstract Library $library();
+
     /** For a constructor: the object that the library made. */
-    protected final void $hold(Library library, long handle) {
-        library.hold(this, handle);
+    protected final void $hold(long handle) {
+        $library().hold(this, handle);
+    }
+
+    @Override
+    final void $letGo() {
+        $library().release(this);
+    }
+
+    /** What the library knows it by, for a call. */
+    final long $lent() {
+        long handle = $handle;
+        if (handle == 0) {
+            throw new IllegalStateException(Library.GONE);
+        }
+        return handle;
     }
 
     @Override

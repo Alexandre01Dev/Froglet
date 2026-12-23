@@ -156,8 +156,8 @@ fun fromBase64(text: String): List<UInt8> {
     return out;
 }
 
-/// Adds the classes of a program, and those of the Java runtime that they use.
-export fun addClasses(jar: JarWriter, classes: List<ClassWriter>) {
+/// Adds the classes of a program, and those of the Java runtime that they use, or that `more` names.
+export fun addClasses(jar: JarWriter, classes: List<ClassWriter>, more: List<String>) {
     List<List<UInt8>> made = [];
     for (writer in classes) {
         made.add(writer.toBytes());
@@ -169,7 +169,7 @@ export fun addClasses(jar: JarWriter, classes: List<ClassWriter>) {
     for (one in runtimeClasses()) {
         known[one.name] = one;
     }
-    List<String> next = [];
+    List<String> next = more[:];
     for (writer in classes) {
         for (key in writer.pool.keys) {
             if (key.startsWith("Cdev/froglet/")) {

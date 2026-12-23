@@ -105,8 +105,8 @@ swift_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its he
     ${without_apple:+never_xcrun} swiftc -parse-as-library -emit-library -emit-clang-header-path "lib$1.h" "$2" -o "lib$1.$ending" ${linker[@]+"${linker[@]}"} 2>&1 | grep -v '^ld64.lld: warning'
 }
 
-never_xcrun() { # <command>: it opens a dialog that asks to install Apple's tools
-    sandbox-exec -p '(version 1) (allow default) (deny process-exec* (literal "/usr/bin/xcrun"))' "$@"
+never_xcrun() { # <command>, which may start none of the empty shells that open a dialog to ask for Apple's tools
+    sandbox-exec -p '(version 1) (allow default) (deny process-exec* (regex #"^/usr/bin/(xcrun|clang|swift|swiftc|ld|ar|libtool|ranlib|strip|dsymutil|install_name_tool|lipo|otool|nm|vtool)$"))' "$@"
 }
 
 without_xcode() { # Swift from Homebrew on a Mac without Apple's tools: an SDK for Swift's own library and C, of zig's macOS headers
@@ -147,4 +147,16 @@ npm_packed() { # <folder>: the files of the package that npm makes of it, a prog
 
 deno_here() { # <arguments>: deno without the network, its files in the folder
     DENO_DIR="$dir/deno" DENO_NO_UPDATE_CHECK=1 NO_COLOR=1 deno "$1" --no-remote --quiet "${@:2}"
+}
+
+java_run() { # <jar> <class> [java's options]: runs a class of the folder `classes` that uses the library of a jar
+    local jar=$1 class=$2 leave=
+    shift 2
+    # Java 24 and later warns of a library that is not Java's unless it is told; Java 8 does not know the option.
+    if java --enable-native-access=ALL-UNNAMED -version > /dev/null 2>&1; then leave=--enable-native-access=ALL-UNNAMED; fi
+    java $leave "-Dfroglet.native=$dir/native" -Xverify:all "$@" -cp "$jar:classes" "$class"
+}
+
+kotlin_jar() { # <jar> <file.kt> <out.jar>: compiles Kotlin that uses the library of a jar, with what Kotlin needs to run
+    kotlinc -cp "$1" "$2" -include-runtime -d "$3"
 }

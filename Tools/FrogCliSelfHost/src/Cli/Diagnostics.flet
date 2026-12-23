@@ -441,7 +441,7 @@ fun explainJavaDiagnostic(c: String): String? {
         return "${c}: frog's back end for Java's machine found a mistake of its own, and wrote nothing.\nThe program is not at fault: please report it with the message, which says where it was. `frog run` without `--target jvm` runs the program natively.";
     }
     if (c == "FLETJ1001") {
-        return "FLETJ1001: An export is not in the Java classes of a library.\n`frog build --lib --target jvm` offers functions, classes, records and enums whose types Java has: numbers, Bool, String, lists, sets and maps of those, functions of at most two parameters, `T?`, a Result as what a function gives. An interface, a struct, a generic function or `Any` has no Java type here. The rest of the library is built; the message says which export is left out and why.";
+        return "FLETJ1001: An export is not in the Java classes of a library.\n`frog build --lib --target jvm` and `--for java` offer functions, classes, interfaces, records and enums whose types Java has: numbers, Bool, String, lists, sets and maps of those, functions of at most four parameters, `T?`, a Result as what a function gives. A struct, a generic function or `Any` has no Java type here. The rest of the library is built; the message says which export is left out and why.";
     }
     if (c == "FLETJ1002") {
         return "FLETJ1002: Two exports would be the same Java method.\nJava tells two methods of one name apart by the types of their parameters, and `Int` and `Int64` are both `long` there. The second is left out: give it another name.";

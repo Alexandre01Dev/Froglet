@@ -1,6 +1,10 @@
 package dev.froglet.rt;
 
+import dev.froglet.Consumer3;
+import dev.froglet.Consumer4;
 import dev.froglet.FrogletException;
+import dev.froglet.Function3;
+import dev.froglet.Function4;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -124,16 +128,27 @@ public final class Bridge {
                 break;
             default:
                 wanted = shape.substring(at + 1, shape.indexOf(';', at)).replace('/', '.');
-                Class<?> one = value.getClass();
-                while (one != null && !one.getName().equals(wanted)) {
-                    one = one.getSuperclass();
-                }
-                is = one != null;
+                is = isOf(value.getClass(), wanted);
         }
         if (!is) {
             throw new ClassCastException(value.getClass().getName() + " where a " + wanted + " is needed");
         }
         return value;
+    }
+
+    /** Whether the class {@code name} is {@code type}, or one that it extends or implements. */
+    private static boolean isOf(Class<?> type, String name) {
+        for (Class<?> one = type; one != null; one = one.getSuperclass()) {
+            if (one.getName().equals(name)) {
+                return true;
+            }
+            for (Class<?> face : one.getInterfaces()) {
+                if (isOf(face, name)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Where the shape that starts at {@code at} ends. */
@@ -258,6 +273,16 @@ public final class Bridge {
             return run(a, b);
         }
 
+        @Override
+        public Object call(Object a, Object b, Object c) {
+            return run(a, b, c);
+        }
+
+        @Override
+        public Object call(Object a, Object b, Object c, Object d) {
+            return run(a, b, c, d);
+        }
+
         private Object run(Object... arguments) {
             int next = at + 2;
             for (int k = 0; k < arguments.length; k++) {
@@ -270,7 +295,7 @@ public final class Bridge {
         }
     }
 
-    /** Calls a function of java.util.function's, which one it is following from what it takes and {@code gives}. */
+    /** Calls a function of java.util.function's, or of ours, which one it is following from what it takes and {@code gives}. */
     @SuppressWarnings("unchecked")
     static Object invoke(Object target, Object[] arguments, char gives) {
         if (arguments.length == 0) {
@@ -287,6 +312,20 @@ public final class Bridge {
             }
             return gives == 'Z' ? (Object) ((Predicate<Object>) target).test(arguments[0])
                 : ((Function<Object, Object>) target).apply(arguments[0]);
+        }
+        if (arguments.length == 3) {
+            if (gives == 'V') {
+                ((Consumer3<Object, Object, Object>) target).accept(arguments[0], arguments[1], arguments[2]);
+                return null;
+            }
+            return ((Function3<Object, Object, Object, Object>) target).apply(arguments[0], arguments[1], arguments[2]);
+        }
+        if (arguments.length == 4) {
+            if (gives == 'V') {
+                ((Consumer4<Object, Object, Object, Object>) target).accept(arguments[0], arguments[1], arguments[2], arguments[3]);
+                return null;
+            }
+            return ((Function4<Object, Object, Object, Object, Object>) target).apply(arguments[0], arguments[1], arguments[2], arguments[3]);
         }
         if (gives == 'V') {
             ((BiConsumer<Object, Object>) target).accept(arguments[0], arguments[1]);
@@ -336,6 +375,14 @@ public final class Bridge {
         if (count == 1) {
             return gives == 'V' ? (Object) (Consumer<Object>) a -> made.run(a)
                 : gives == 'Z' ? (Object) (Predicate<Object>) a -> (Boolean) made.run(a) : (Function<Object, Object>) a -> made.run(a);
+        }
+        if (count == 3) {
+            return gives == 'V' ? (Object) (Consumer3<Object, Object, Object>) (a, b, c) -> made.run(a, b, c)
+                : (Function3<Object, Object, Object, Object>) (a, b, c) -> made.run(a, b, c);
+        }
+        if (count == 4) {
+            return gives == 'V' ? (Object) (Consumer4<Object, Object, Object, Object>) (a, b, c, d) -> made.run(a, b, c, d)
+                : (Function4<Object, Object, Object, Object, Object>) (a, b, c, d) -> made.run(a, b, c, d);
         }
         return gives == 'V' ? (Object) (BiConsumer<Object, Object>) (a, b) -> made.run(a, b)
             : gives == 'Z' ? (Object) (BiPredicate<Object, Object>) (a, b) -> (Boolean) made.run(a, b)
