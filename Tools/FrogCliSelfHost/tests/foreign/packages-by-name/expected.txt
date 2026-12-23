@@ -1,0 +1,43 @@
+$ frog add python tiny-words
+Added python:tiny-words 1.2.0
+  project.pad  "python:tiny-words" = "1.2" (this file is new)
+  frog.lock    its version and the hash of each of its files, one for each system; the same for 1 that it needs: small-numbers 0.3.1
+  A Python package runs inside your program, with your rights.
+  .venv, made with Python 3.x, holds it. git ignores this folder: `frog install` makes it again on another machine.
+  To use it: import python "tiny_words" as tiny_words, or `import tiny_words` in a .py file of the project.
+  What it offers: frog doc python:tiny_words
+$ frog doc python:tiny-words
+// tiny_words, a Python module: 5 names for Froglet.
+// In a program: import python "tiny_words" as tiny_words;
+//
+// Words.
+
+/// `text`, louder.
+fun shout(text: String): String
+
+fun twice(arg1: Any? = null, arg2: Any? = null, arg3: Any? = null, arg4: Any? = null, arg5: Any? = null, arg6: Any? = null, named: Map<String, Any>? = null): Any
+
+/// The module itself, as an object.
+fun pyModule(): PyObject
+
+/// The attribute `name` of the module, whatever it is.
+fun pyAttr(name: String): PyObject
+
+/// Calls the function `name` of the module: `arguments` by their places, a List, then `named` by their names.
+fun pyCall(name: String, arguments: Any? = null, named: Map<String, Any>? = null): PyObject
+$ frog check --no-fix main.flet
+error FLET1302: 'tiny-words' is a package, which is installed; its module is tiny_words: import python "tiny_words".
+  --> <dir>/app/main.flet:1:15
+  |
+1 | import python "tiny-words" as words
+  |               ^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+exit 1
+$ frog add python tiny-wrods
+error: Not installed
+  pip did not choose the packages that tiny-words~=1.2, tiny-wrods takes: what it says is above.
+  → When it finds no version at all, look at the name first: https://pypi.org. A package may also have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
+  project.pad and frog.lock are as they were.
+exit 1
