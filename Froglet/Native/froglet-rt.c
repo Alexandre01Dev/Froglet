@@ -1605,7 +1605,7 @@ static void froglet_set_color(void *cell, uint8_t type, uint8_t color) {
  */
 typedef void (*FrogletVisit)(void *context, void *cell, uint8_t type);
 
-static void froglet_visit_value(FrogletValue value, bool cyclic_only, FrogletVisit visit, void *context) {
+static inline FROGLET_ALWAYS_INLINE void froglet_visit_value(FrogletValue value, bool cyclic_only, FrogletVisit visit, void *context) {
     if (!froglet_is_reference(value))
         return;
     bool cyclic = (value.auxiliary & FROGLET_AUX_CYCLIC) != 0;
@@ -1762,6 +1762,37 @@ static void froglet_visit_children(
                 froglet_visit_value(capture->as.value, cyclic_only, visit, context);
             return;
         }
+    }
+}
+
+/*
+ * The same, written in each pass of the collector with the visit it does: of a record, a list or an object, which nearly all
+ * the cells of a cycle are.
+ */
+static inline FROGLET_ALWAYS_INLINE void froglet_visit_each(
+        void *cell, uint8_t type, bool cyclic_only, FrogletVisit visit, void *context) {
+    if (type == FROGLET_RECORD || type == FROGLET_ENUM) {
+        FrogletRecord *record = (FrogletRecord *)cell;
+        if (record->header.definition->slots != NULL)
+            return;
+        for (int32_t index = 0; index < record->header.field_count; index++)
+            froglet_visit_value(record->fields[index], cyclic_only, visit, context);
+    } else if (type == FROGLET_LIST) {
+        FrogletList *list = (FrogletList *)cell;
+        if (!list->definition->holds_references)
+            return;
+        for (int64_t index = 0; index < list->count; index++)
+            froglet_visit_value(((FrogletValue *)list->items)[index], cyclic_only, visit, context);
+    } else if (type == FROGLET_OBJECT) {
+        FrogletObject *object = (FrogletObject *)cell;
+        const FrogletClassDef *klass = object->klass;
+        for (uint16_t index = 0; index < klass->reference_count; index++) {
+            FrogletValue field;
+            memcpy(&field, (char *)object + klass->reference_offsets[index], sizeof field);
+            froglet_visit_value(field, cyclic_only, visit, context);
+        }
+    } else {
+        froglet_visit_children(cell, type, cyclic_only, visit, context);
     }
 }
 
@@ -1970,10 +2001,12 @@ static uint64_t froglet_collect_some(FrogletWorld *world, size_t limit);
  * cyclic garbage is collected as often as before. Only for a world given no threshold of its own (neither the
  * host's config nor FROGLET_GC_THRESHOLD). The self-hosted compiler's native parse of 4 files: 138 ms -> 124 ms.
  *
- * The threshold also follows the walk: a collection that walked W cells lets at least W / 2 candidates in before
- * the next, whatever it freed, so the walks cost at most two cells per candidate and a program with a large live
- * heap stays linear (FletVm running the self-hosted compiler over 1 200 functions: 87 s at the fixed ceiling of
- * 262 144 roots, 28 s now). The buffer that takes them is at most 8 bytes per cell walked.
+ * The threshold also follows the walk: a collection that walked W cells it did not free lets at least W / 2 candidates
+ * in before the next, so the walks cost at most two live cells per candidate and a program with a large live heap
+ * stays linear (FletVm running the self-hosted compiler over 1 200 functions: 87 s at the fixed ceiling of 262 144
+ * roots, 28 s now). The buffer that takes them is at most 8 bytes per cell walked. The cells it freed do not count:
+ * each is walked once, and a program that only makes cycles of more than two cells would otherwise wait longer after
+ * each collection, and hold a part of all it ever made.
  */
 static void froglet_gc_adapt(FrogletWorld *world, size_t offered, uint64_t freed) {
     if (!world->gc_adaptive)
@@ -1985,9 +2018,10 @@ static void froglet_gc_adapt(FrogletWorld *world, size_t offered, uint64_t freed
         if (live > ceiling)
             live = ceiling;
     }
-    /* Whatever it freed, the next collection waits for half as many candidates as this one walked cells. */
-    if (world->gc_last_walked / 2u > live)
-        live = world->gc_last_walked / 2u;
+    /* The next collection waits for half as many candidates as this one walked cells that are still there. */
+    uint64_t left = world->gc_last_walked > freed ? world->gc_last_walked - freed : 0;
+    if (left / 2u > live)
+        live = left / 2u;
     world->gc_threshold_live = live;
     froglet_gc_threshold_now = live;
 }
@@ -2083,7 +2117,7 @@ typedef struct FrogletPass {
 static FrogletNode froglet_pop(FrogletNodes *nodes) { return nodes->items[--nodes->count]; }
 
 /* Mark gray: every count from inside the subgraph is subtracted, once per edge. */
-static void froglet_gray_child(void *context, void *cell, uint8_t type) {
+static inline void froglet_gray_child(void *context, void *cell, uint8_t type) {
     FrogletPass *pass = (FrogletPass *)context;
     (*froglet_count_of(cell))--;
     if (froglet_color(cell, type) != FROGLET_GRAY) {
@@ -2107,12 +2141,12 @@ static void froglet_mark_gray(FrogletPass *pass, void *cell, uint8_t type) {
     }
     while (work->count > base) {
         FrogletNode node = froglet_pop(work);
-        froglet_visit_children(node.cell, node.type, true, froglet_gray_child, pass);
+        froglet_visit_each(node.cell, node.type, true, froglet_gray_child, pass);
     }
 }
 
 /* Scan black: a cell still counted from outside, and everything it reaches, gets its counts back. */
-static void froglet_black_child(void *context, void *cell, uint8_t type) {
+static inline void froglet_black_child(void *context, void *cell, uint8_t type) {
     FrogletPass *pass = (FrogletPass *)context;
     (*froglet_count_of(cell))++;
     if (froglet_color(cell, type) != FROGLET_BLACK) {
@@ -2132,15 +2166,17 @@ static void froglet_scan_black(FrogletPass *pass, void *cell, uint8_t type) {
     }
     while (work->count > base) {
         FrogletNode node = froglet_pop(work);
-        froglet_visit_children(node.cell, node.type, true, froglet_black_child, pass);
+        froglet_visit_each(node.cell, node.type, true, froglet_black_child, pass);
     }
 }
 
 /* Scan: gray cells with a count left are live; the rest turn white, and so may what they reach. */
 static void froglet_scan_one(FrogletPass *pass, void *cell, uint8_t type);
 
-static void froglet_scan_child(void *context, void *cell, uint8_t type) {
+static inline void froglet_scan_child(void *context, void *cell, uint8_t type) {
     FrogletPass *pass = (FrogletPass *)context;
+    if (froglet_color(cell, type) != FROGLET_GRAY)
+        return;
     if (!froglet_nodes_push(&pass->world->work, cell, type))
         froglet_scan_one(pass, cell, type);
 }
@@ -2154,7 +2190,7 @@ static void froglet_scan_one(FrogletPass *pass, void *cell, uint8_t type) {
     }
     froglet_set_color(cell, type, FROGLET_WHITE);
     pass->whites++;
-    froglet_visit_children(cell, type, true, froglet_scan_child, pass);
+    froglet_visit_each(cell, type, true, froglet_scan_child, pass);
 }
 
 static void froglet_scan(FrogletPass *pass, void *cell, uint8_t type) {
@@ -2174,7 +2210,7 @@ static void froglet_scan(FrogletPass *pass, void *cell, uint8_t type) {
  * garbage list was reserved before this runs, so the push below cannot fail. */
 static void froglet_white_one(FrogletPass *pass, void *cell, uint8_t type);
 
-static void froglet_white_child(void *context, void *cell, uint8_t type) {
+static inline void froglet_white_child(void *context, void *cell, uint8_t type) {
     FrogletPass *pass = (FrogletPass *)context;
     if (!froglet_nodes_push(&pass->world->work, cell, type))
         froglet_white_one(pass, cell, type);
@@ -2189,7 +2225,7 @@ static void froglet_white_one(FrogletPass *pass, void *cell, uint8_t type) {
     garbage->items[garbage->count].cell = cell;
     garbage->items[garbage->count].type = type;
     garbage->count++;
-    froglet_visit_children(cell, type, true, froglet_white_child, pass);
+    froglet_visit_each(cell, type, true, froglet_white_child, pass);
 }
 
 static void froglet_collect_white(FrogletPass *pass, void *cell, uint8_t type) {
@@ -2341,7 +2377,7 @@ static uint64_t froglet_collect_some(FrogletWorld *world, size_t limit) {
     world->releasing = true;
     for (size_t index = 0; index < world->garbage.count; index++) {
         FrogletNode node = world->garbage.items[index];
-        froglet_visit_children(node.cell, node.type, false, froglet_release_acyclic, NULL);
+        froglet_visit_each(node.cell, node.type, false, froglet_release_acyclic, NULL);
     }
     while (world->dying.count > 0) {
         FrogletNode node = froglet_pop(&world->dying);

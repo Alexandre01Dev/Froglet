@@ -7,6 +7,7 @@
 #             that crosses to a worker and back (the machine itself then ends with FLET3001: what comes before counts)
 #   names     an Int of the top-level code that a Float takes, and names of types and cases that are not ASCII
 #   memory    persistent maps, slot maps and sorted maps made and dropped again and again: the program holds no more
+#   knots     cycles of three cells and more made and dropped: the program holds no more for a longer run
 # The members of each collection: Tools/FletLlvm/probes (persistent-maps, slot-maps, ordered-members, wrong-kinds).
 #
 #   Tools/FrogCliSelfHost/tests/NativeValues.sh <frog> <work folder>
@@ -255,5 +256,37 @@ print(first, same, after <= before);
 if (after > before) { print("grew by", after - before); }
 END
 check memory "what the program holds after making and dropping collections" "5210 true true"
+
+cat > "$work/knots.flet" <<'END'
+include std.memory as memory;
+
+enum Shape { dot, named(String, Shape), many(List<Shape>) }
+class Cell {
+    var value: Any;
+    init() { this.value = 0; }
+}
+
+// Two cycles of four and three cells.
+fun knot(): Int {
+    List<Shape> all = [Shape.dot];
+    all.add(Shape.named("s", Shape.many(all)));
+    Cell c = Cell();
+    c.value = [[c]];
+    return all.length;
+}
+fun most(rounds: Int): Int {
+    var top = 0;
+    for (i in 0..rounds) {
+        knot();
+        if (i % 500 == 0 && memory.bytes() > top) { top = memory.bytes(); }
+    }
+    return top;
+}
+Int few = most(20000);
+Int many = most(200000);
+print(many < few * 2);
+if (many >= few * 2) { print("at most", few, "then", many); }
+END
+check knots "what the program holds while it makes cycles and never asks for them to be collected" "true"
 
 exit "$failed"
