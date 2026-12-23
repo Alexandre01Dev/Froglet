@@ -1,0 +1,11 @@
+tokens {
+    color.accent: #e5484d
+    base: 4px
+    page: 8px
+}
+
+style text {
+    color: color.accent
+    padding: page
+    margin: base
+}
