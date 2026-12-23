@@ -1,0 +1,357 @@
+// ignore_for_file: unused_element, unused_field
+/// The native library of this package, and how Dart's values reach it. Nothing here is for others to use.
+@DefaultAsset('package:@PACKAGE@/@PACKAGE@.dart')
+library;
+
+@ASYNC@import 'dart:convert';
+import 'dart:ffi';
+import 'dart:typed_data';
+
+/// A failure of the library.
+final class @ERROR@ implements Exception {
+  /// Which it is: the code of the library's own Error, or one of Froglet's (`FLET2002`, a division by zero).
+  final String code;
+
+  /// What it says.
+  final String message;
+
+  const @ERROR@(this.code, this.message);
+
+  @override
+  String toString() => '@ERROR@($code): $message';
+}
+
+/// A text that the library made, or a value as bytes.
+final class _Text extends Struct {
+  external Pointer<Uint8> utf8;
+  @Size()
+  external int length;
+}
+
+@Native<Int32 Function()>(symbol: '@VERSION@', isLeaf: true)
+external int _version();
+@Native<Pointer<Uint8> Function(Pointer<Void>)>(symbol: '@CODE@', isLeaf: true)
+external Pointer<Uint8> _code(Pointer<Void> line);
+@Native<Pointer<Uint8> Function(Pointer<Void>)>(symbol: '@MESSAGE@', isLeaf: true)
+external Pointer<Uint8> _message(Pointer<Void> line);
+@Native<Void Function(Pointer<Void>)>(symbol: '@FREE@', isLeaf: true)
+external void _freeText(Pointer<Void> text);
+@Native<Pointer<Void> Function()>(symbol: '@NAME@_dart_begin')
+external Pointer<Void> _begin();
+@Native<Void Function(Pointer<Void>)>(symbol: '@NAME@_dart_end')
+external void _end(Pointer<Void> isolate);
+@Native<Pointer<Void> Function(Pointer<Void>)>(symbol: '@NAME@_dart_enter', isLeaf: true)
+external Pointer<Void> _enter(Pointer<Void> isolate);
+@Native<Pointer<Void> Function(Size)>(symbol: '@NAME@_dart_allocate', isLeaf: true)
+external Pointer<Void> _allocate(int size);
+@Native<Void Function(Pointer<Void>)>(symbol: '@NAME@_dart_free', isLeaf: true)
+external void _free(Pointer<Void> memory);
+
+// ── This isolate's line to the library ──
+
+/// Where the calls of this isolate leave their answer and their error, and what they lend. Dart lets go of it when the isolate ends.
+final class _Isolate implements Finalizable {
+  static final _ends = NativeFinalizer(Native.addressOf(_end));
+  final Pointer<Void> native;
+
+  _Isolate() : native = _begin() {
+    if (native == nullptr) throw const OutOfMemoryError();
+    _ends.attach(this, native);
+  }
+}
+
+_Isolate _start() {
+  if (_version() != @ABI@) throw StateError('@PACKAGE@: its Dart files and its native library were not built together.');
+  return _Isolate();
+}
+
+final _isolate = _start();
+
+/// What each call begins with.
+Pointer<Void> get line => _enter(_isolate.native);
+
+/// Where a call puts what it gives, read before the next one.
+final Pointer<Void> answer = _isolate.native;
+
+/// What a function given to the library threw last, and how that was said to the library.
+({Object error, StackTrace stack, String code, String message})? _raised;
+
+String _textAt(Pointer<Uint8> text) {
+  var length = 0;
+  while (text[length] != 0) {
+    length++;
+  }
+  return _decoded(text, length);
+}
+
+String _decoded(Pointer<Uint8> text, int length) => length == 0 ? '' : utf8.decode(text.asTypedList(length), allowMalformed: true);
+
+Never _fail() {
+  final failure = @ERROR@(_textAt(_code(line)), _textAt(_message(line)));
+  final raised = _raised;
+  _raised = null;
+  // What a function given to the library threw comes out as itself.
+  if (raised != null && raised.code == failure.code && raised.message == failure.message) {
+    Error.throwWithStackTrace(raised.error, raised.stack);
+  }
+  throw failure;
+}
+
+/// A call returned.
+void done(int status) {
+  if (status != 0) _fail();
+}
+
+/// `value`, a parameter of the type that goes from `least` to `most`: C would cut it.
+int within(int value, int least, int most, String name) => RangeError.checkValueInInterval(value, least, most, name);
+
+// ── What a call lends ──
+
+final Pointer<Uint8> _lent = _isolate.native.cast<Uint8>() + @ROOM@;
+var _used = 0;
+
+/// Lets go of the functions that the library did: set with the first one it is given.
+void Function()? _forget;
+
+/// What one call lends the library, until it returns.
+final class Call implements Finalizable {
+  final int _before = _used;
+
+  /// The objects whose numbers are in what it lends: Dart keeps them until the end.
+  final List<Object> _held = [];
+  List<Pointer<Void>>? _apart;
+
+  /// What to undo when the library is not called.
+  List<void Function()>? _undo;
+
+  Pointer<Uint8> room(int size) {
+    final at = _used, next = at + (size + 15 & ~15);
+    if (next <= @LENT@) {
+      _used = next;
+      return _lent + at;
+    }
+    final apart = _allocate(size);
+    if (apart == nullptr) throw const OutOfMemoryError();
+    (_apart ??= []).add(apart);
+    return apart.cast();
+  }
+
+  (Pointer<Uint8>, int) _lend(Uint8List bytes) {
+    final at = room(bytes.length);
+    if (bytes.isNotEmpty) at.asTypedList(bytes.length).setAll(0, bytes);
+    return (at, bytes.length);
+  }
+
+  (Pointer<Uint8>, int) text(String value) => _lend(utf8.encode(value));
+
+  (Pointer<Uint8>, int) bytes(void Function(Writer to) write) {
+    final to = Writer(_held);
+    write(to);
+    return _lend(to.written);
+  }
+
+  /// The library was called: from there on it sees to what it was given.
+  void done(int status) {
+    _undo = null;
+    if (status != 0) _fail();
+  }
+
+  void end() {
+    for (final undo in _undo ?? const <void Function()>[]) {
+      undo();
+    }
+    _used = _before;
+    for (final memory in _apart ?? const <Pointer<Void>>[]) {
+      _free(memory);
+    }
+    _forget?.call();
+  }
+}
+
+// ── What the library made ──
+
+String text() {
+  final made = answer.cast<_Text>().ref;
+  try {
+    return _decoded(made.utf8, made.length);
+  } finally {
+    _freeText(answer);
+  }
+}
+
+T taken<T>(T Function(Reader from) read) {
+  final made = answer.cast<_Text>().ref;
+  try {
+    return read(Reader(made.utf8.asTypedList(made.length)));
+  } finally {
+    _freeText(answer);
+  }
+}
+
+// ── Values as bytes (Docs/froglet/c-abi.md of Froglet) ──
+
+final class Reader {
+  final Uint8List _bytes;
+  final ByteData _data;
+  int _at = 0;
+
+  Reader(this._bytes) : _data = ByteData.sublistView(_bytes);
+
+  int whole() {
+    final value = _data.getInt64(_at, Endian.little);
+    _at += 8;
+    return value;
+  }
+
+  double real() {
+    final value = _data.getFloat64(_at, Endian.little);
+    _at += 8;
+    return value;
+  }
+
+  bool truth() => _bytes[_at++] != 0;
+
+  String text() {
+    final length = whole(), start = _at;
+    _at += length;
+    return utf8.decoder.convert(_bytes, start, _at);
+  }
+
+  Uint8List blob() {
+    final length = whole(), start = _at;
+    _at += length;
+    return _bytes.sublist(start, _at);
+  }
+
+  T? maybe<T>(T Function(Reader from) read) => truth() ? read(this) : null;
+
+  List<T> list<T>(T Function(Reader from) read) {
+    final count = whole();
+    return [for (var k = 0; k < count; k++) read(this)];
+  }
+
+  Set<T> set<T>(T Function(Reader from) read) {
+    final count = whole();
+    return {for (var k = 0; k < count; k++) read(this)};
+  }
+
+  Map<K, V> map<K, V>(K Function(Reader from) key, V Function(Reader from) value) {
+    final count = whole();
+    return {for (var k = 0; k < count; k++) key(this): value(this)};
+  }
+}
+
+final class Writer {
+  final List<Object> _held;
+  var _bytes = Uint8List(64);
+  late var _data = ByteData.sublistView(_bytes);
+  var _count = 0;
+  var _depth = 0;
+
+  Writer(this._held);
+
+  Uint8List get written => Uint8List.sublistView(_bytes, 0, _count);
+
+  /// Room for `size` bytes more, and where they go.
+  int _next(int size) {
+    final at = _count;
+    _count += size;
+    if (_count > _bytes.length) {
+      _bytes = Uint8List(_count * 2)..setAll(0, Uint8List.sublistView(_bytes, 0, at));
+      _data = ByteData.sublistView(_bytes);
+    }
+    return at;
+  }
+
+  void whole(int value) {
+    final at = _next(8);
+    _data.setInt64(at, value, Endian.little);
+  }
+
+  void real(double value) {
+    final at = _next(8);
+    _data.setFloat64(at, value, Endian.little);
+  }
+
+  void truth(bool value) {
+    final at = _next(1);
+    _bytes[at] = value ? 1 : 0;
+  }
+
+  void text(String value) => blob(utf8.encode(value));
+
+  void blob(List<int> value) {
+    if (value is! Uint8List) {
+      for (final byte in value) {
+        RangeError.checkValueInInterval(byte, 0, 255, 'a byte');
+      }
+    }
+    whole(value.length);
+    final at = _next(value.length);
+    _bytes.setAll(at, value);
+  }
+
+  void maybe<T>(T? value, void Function(Writer to, T value) write) {
+    truth(value != null);
+    if (value != null) write(this, value);
+  }
+
+  /// The library says so itself, of more than 200: this only ends what has no end.
+  void _enterMany() {
+    if (++_depth > 300) throw ArgumentError('A value holds itself.');
+  }
+
+  void list<T>(Iterable<T> values, void Function(Writer to, T value) write) {
+    _enterMany();
+    // Asked for its elements once, for it may make them as it goes: their count goes before them afterwards.
+    final at = _next(8);
+    var count = 0;
+    for (final value in values) {
+      write(this, value);
+      count++;
+    }
+    _data.setInt64(at, count, Endian.little);
+    _depth--;
+  }
+
+  void map<K, V>(Map<K, V> values, void Function(Writer to, K key) key, void Function(Writer to, V value) value) {
+    _enterMany();
+    whole(values.length);
+    for (final entry in values.entries) {
+      key(this, entry.key);
+      value(this, entry.value);
+    }
+    _depth--;
+  }
+}
+
+// ── What records are made of ──
+
+/// What a field is in a call of copyWith that does not name it.
+const Object unchanged = _Unchanged();
+
+final class _Unchanged {
+  const _Unchanged();
+}
+
+/// Whether two values hold the same: Dart's lists, sets and maps say only whether they are one.
+bool same(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var k = 0; k < a.length; k++) {
+      if (!same(a[k], b[k])) return false;
+    }
+    return true;
+  }
+  if (a is Set && b is Set) return a.length == b.length && a.containsAll(b);
+  if (a is Map && b is Map) return a.length == b.length && a.keys.every((key) => b.containsKey(key) && same(a[key], b[key]));
+  return a == b;
+}
+
+int hash(Object? value) => switch (value) {
+  List() => Object.hashAll(value.map(hash)),
+  Set() => Object.hashAllUnordered(value.map(hash)),
+  Map() => Object.hashAllUnordered(value.entries.map((entry) => Object.hash(hash(entry.key), hash(entry.value)))),
+  _ => value.hashCode,
+};

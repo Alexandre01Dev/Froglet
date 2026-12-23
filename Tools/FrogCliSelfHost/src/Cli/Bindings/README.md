@@ -25,6 +25,9 @@ PHP and Lua go through C too, and share what JavaScript has: `NativeCalls.flet` 
 (`native-calls.template`), and an array of them all; `php-bridge.template` and `lua-module.template` are what is their own.
 `Scripting.flet` holds what the writers of languages without types share.
 
+Dart calls the functions of the library as they are, but one of its own only from the isolate that gave it: `dart-bridge.template` is the C
+that knows which isolate calls, and keeps the functions given to the library.
+
 No other file changes. A writer never looks at the module, the header or the machine: when the description lacks something,
 the description is what must change.
 

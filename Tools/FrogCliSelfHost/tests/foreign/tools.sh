@@ -212,3 +212,7 @@ nim_here() { # <arguments>: nim, its files in the folder, quiet but for warnings
     [ ${#cc[@]} = 0 ] || { printf '#!/bin/sh\nexec %s "$@"\n' "${CC:-zig cc}" > "$dir/cc" && chmod +x "$dir/cc"; }
     nim "$1" --hints:off "--nimcache:$dir/nimcache" ${cc[@]+"${cc[@]}"} "${@:2}"
 }
+
+dart_here() { # <arguments>: dart without the network, its files in the folder, telling nobody. `run` reads the packages by itself
+    PUB_CACHE="$dir/pub" dart --suppress-analytics "$@"
+}

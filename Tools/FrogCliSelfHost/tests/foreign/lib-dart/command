@@ -1,0 +1,14 @@
+build --lib --for dart "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+build --lib --for dart "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-go/words.flet" -o out --quiet
+build --lib --for dart "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-names/names.flet" -o out --quiet
+build --lib --for dart "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-javascript/more.flet" -o out --quiet
+build --lib --for dart "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-workers/pixels.flet" -o out --quiet
+build --lib --for dart "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-javascript/unlucky.flet" -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; dart_here pub get --offline > get.txt 2>&1 || cat get.txt
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; dart_here run main.dart
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; dart_here run odd.dart
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; dart_here run unlucky.dart
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; for package in club words names more; do dart_here analyze out/dart/$package | grep -v "^Analyzing"; done
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; dart_here build cli -t unlucky.dart -o app > build.txt 2>&1 || cat build.txt; mv out moved; ./app/bundle/bin/unlucky; mv moved out
+build --lib --for dart "$FROG_REPO_ROOT/Examples/Interop/library/scoring.flet" -o build --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cp -R "$FROG_REPO_ROOT/Examples/Interop/library/dart" dart && cd dart && dart_here run main.dart
