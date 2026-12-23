@@ -3,7 +3,6 @@ $LOAD_PATH.unshift(*Dir["#{__dir__}/out/ruby/*/lib"])
 require "club"
 require "timeout"
 require "weakref"
-Encoding.default_external = Encoding::UTF_8
 include Club
 
 def refused(what)
