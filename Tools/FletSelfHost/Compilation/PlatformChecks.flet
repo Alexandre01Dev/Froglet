@@ -201,6 +201,8 @@ export class PlatformChecks {
     var targeted: Int;
     /// Whether the project has a `platforms` line: without one the per-target files of §15.3 are not reported.
     var explicitTargets: Bool;
+    /// The pair of a program built for Java's machine, whose file says `target jvm`: no line of the project has to say it too.
+    var ownSlots: Int = 0;
     var items: List<Diagnostic> = [];
     var seen: Set<String>;
     var analyzed: Set<String>;
@@ -301,7 +303,7 @@ export class PlatformChecks {
             }
             if (allKnown) { this.headerSet = commonSlots(this.headerSet, set); }
         }
-        if (headers.length > 0 && commonSlots(this.headerSet, this.fileTargeted) == 0) {
+        if (headers.length > 0 && commonSlots(this.headerSet, joinedSlots(this.fileTargeted, this.ownSlots)) == 0) {
             this.report("FLET4110", "This file is for ${described(this.headerSet)}, which the project does not target ('targets' and 'platforms' " +
                 "lines): it is not checked and not compiled.", headers[0].keyword.span(), 0, true);
         }

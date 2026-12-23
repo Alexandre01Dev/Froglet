@@ -403,6 +403,16 @@ fun placeOfItem(item: MemberItem): ForeignPlace? {
             return shownPlace(one.place);
         }
     }
+    if (d.kind == DeclarationKind.Parameter) {
+        // Its function's place: the last name written before it. The parameter is looked for from there on.
+        ForeignPlace? before = null;
+        for (one in unit.text.places) {
+            if (one.start < d.nameSpan.start) {
+                before = one.place;
+            }
+        }
+        return shownPlace(before);
+    }
     return null;
 }
 

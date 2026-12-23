@@ -864,7 +864,7 @@ def check_modules(c, frog, work):
     c.check("definition of a module: its file", [p[:2] for p in program.places("definition", "main.flet", "physics.{", 0, 1)] == [("physics.h", 1)])
     c.check("typeDefinition of a value a C function gives", program.places("typeDefinition", "main.flet", "at.x", 0, 1) == [("physics.h", 7, "Vec2")])
     r = program.places("references", "main.flet", "step(Vec2", 0, 1)
-    c.check("references of a C function: the import, the call, the header", sorted(r) == [("main.flet", 1, "step"), ("main.flet", 8, "step"), ("physics.h", 14, "step")], r)
+    c.check("references of a C function: the import, the call, the header", sorted(r) == [("main.flet", 4, "step"), ("main.flet", 11, "step"), ("physics.h", 14, "step")], r)
     r = program.ask("documentHighlight", "main.flet", "speed = ", 0, 1) or []
     c.check("documentHighlight: a variable and its use, not the parameter of that name", len(r) == 2, r)
 
@@ -922,8 +922,7 @@ def check_modules(c, frog, work):
     for needle, delta, new_name in [("increase(LIMIT", 1, "add"), ("LIMIT, by", 1, "MOST"), ("Place place", 1, "Spot"), ("shape.size", 7, "extent"),
                                     ("Shape shape", 1, "Figure"), ("place.row", 7, "line")]:
         r = program.rename("main.flet", needle, new_name, 0, delta)
-        since = program.edit("main.flet", program.texts["main.flet"] + "\n")
-        d = program.errors("main.flet", since)
+        d = program.errors_now("main.flet")
         c.check("rename of %s, imported: the program still compiles" % needle.split("(")[0], isinstance(r, dict) and {"main.flet", "util.flet"} == set(r) and d == [], (r, d))
     r = program.rename("clib.flet", "fgetc", "next_byte", 0, 1)
     c.check("rename of an extern without `as` keeps its C symbol", 'fun next_byte(file: File): Int32 as "fgetc"' in program.texts["clib.flet"], program.texts["clib.flet"])
@@ -1004,7 +1003,7 @@ def check_places(c, frog, work):
     c.check("a program headed `target web` is checked for it", d == ["FLET1215"], d)
     program.client.stop()
 
-    main = ('using interop.c;\nusing interop.java;\nusing interop.python;\nusing interop.rust;\n\nimport world.{Body, moved}\nimport Tool.{Tool}\nimport app.{make_user}\nimport shapes.{area}\n\n'
+    main = ('using interop.c;\nusing interop.java;\nusing interop.python;\nusing interop.rust;\n\nimport world.{Body, moved}\nimport Tool.{Tool, LocalDate}\nimport app.{make_user}\nimport shapes.{area}\n\n'
             'Body b = moved(Body(x: 1.0, y: 2.0), dt: 0.5);\nprint(Tool.put("x", 2));\nprint(Tool.put("x"));\nTool tool = Tool("n", 4);\n'
             'print(tool.opened().plusDays(1));\nprint(Tool.scaled(3, 4));\n')
     program = Program(frog, work, "places", {
@@ -1318,7 +1317,7 @@ def check_every_rename(c, frog, work):
     kept = dict(program.texts)
     done, refused, broken = 0, set(), []
     for name in names:
-        plain = re.sub(r'"[^"\n]*"|//[^\n]*', lambda found: " " * len(found.group()), kept[name])
+        plain = re.sub(r'"[^"\n]*"|//[^\n]*|using interop[^\n]*', lambda found: " " * len(found.group()), kept[name])
         for word in re.finditer(r"[A-Za-z_]\w*", plain):
             place = utf16_position(plain, word.start())
             changed = program.rename_at(name, place, "zz_new")

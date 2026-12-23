@@ -270,6 +270,7 @@ fun compilePlatforms(entry: SourceText, host: FletHost, policy: FletSyntaxPolicy
         return compileUnderPolicy(entry, host, policy, validation, modules, null);
     }
     PlatformChecks checks = PlatformChecks(targeted, listed != null);
+    if (host.buildTarget == FletBuildTarget.Jvm) { checks.ownSlots = slotSet("jvm:" + platform); }
     CompiledSource primary = compileUnderPolicy(entry, host, policy, validation, modules, checks);
     checks.addPass(platform, primary.diagnostics, fun(path: String): SourceText? => sourceNamed(path, entry));
     BodyCache? bodies = frontendBodyCache;
