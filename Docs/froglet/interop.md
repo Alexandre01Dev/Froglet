@@ -140,7 +140,8 @@ need, and call that.
   `sqlite3_bind_text`) is a block of C's own, and that parameter disappears.
   A text, or a list that is only read, that C frees, `void eat(char *text) { ...; free(text); }`, or that it keeps in a field that it frees later, is a block of
   C's own too. A function that frees a struct or a list that it writes in is left out.
-  What a struct of the body holds is gone when the body ends that struct (`deflateEnd(&stream)`, `reader_close(&reader)`), and no copy stays for it.
+  What a struct of the body holds is gone with it, under whatever name other functions fill it (`LZ4_stream_t state;`), and so is what a block holds that the body
+  makes and frees: no copy stays for it.
   A library that keeps anything else reads freed memory later: call it through a small C function of yours that gives it a copy. This is also so of a list
   that your C gives to a function that frog cannot read: one of another library, or one called through a pointer, `hooks->write(values, count)`. A text or a
   struct given there stays, as it costs little. A C file of more than 400,000 characters is not read, and every text
