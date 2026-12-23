@@ -1,0 +1,4 @@
+{
+    "id": "book/09-enums-and-match/try-paused",
+    "exercise": { "add": "print(label(Download.Paused));", "prints": "paused" }
+}

@@ -20,7 +20,8 @@ export record Wrong { file: String, line: Int, column: Int, length: Int, code: S
 // What the build knows of a block (tools/examples.mjs, tools/inpage.mjs). An example has its id, its files, what it prints and
 // how it runs in a page: "page", by the compiler and the runtime of the page; "frog", by the command line; or "" when it
 // cannot, with the reason. Code that is only shown (<Code>) has its text and no id. wrong is what an example that is
-// wrong on purpose is told, and ends is the last word of a program that stops.
+// wrong on purpose is told, and ends is the last word of a program that stops. In an exercise, check is what is added to
+// the reader's program, and answer what it must then print.
 export record Block {
     id: String,
     files: List<BlockFile>,
@@ -29,7 +30,9 @@ export record Block {
     way: String,
     reason: String,
     wrong: List<Wrong>,
-    ends: String
+    ends: String,
+    check: String,
+    answer: String
 }
 
 // The class of a kind of word: one letter, a page has thousands (web/site.css gives them Ribbit's colours).
@@ -121,7 +124,7 @@ export fun drawBlock(data: String): Element {
     const lives = block.way != "";
     const output = block.expected != "" || block.ends != "";
     return <figure class={s.bloc} data-drawn="" data-example={if (block.id != "") block.id else null} data-way={if (lives) block.way else null}
-        data-stdin={if (block.stdin != "") block.stdin else null}>
+        data-stdin={if (block.stdin != "") block.stdin else null} data-check={if (block.check != "") block.check else null} data-answer={if (block.answer != "") block.answer else null}>
         {if (block.id != "") <div class={s.blocBar}>
             <div class={s.blocTabs} role={if (block.files.length > 1) "tablist" else null}>
                 {for (file in block.files) key(file.name) <button class={s.blocTab(shown: file.name == block.files[0].name)} type="button" role={if (block.files.length > 1) "tab" else null} data-do="show"

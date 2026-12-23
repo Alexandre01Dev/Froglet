@@ -78,6 +78,15 @@ main details > summary { font-weight: 700; color: var(--lf-ink); }
     .moss-tryIt::after { content: ""; position: absolute; right: 18px; bottom: 0; width: 138px; height: 150px; background: url("drawings/code.svg") center bottom / contain no-repeat; }
 }
 
+/* An exercise: the frog stands on the block. */
+.moss-exerciseAsk { align-self: center; }
+.moss-exerciseAsk > :first-child { margin-top: 0; }
+.moss-exerciseCode { grid-column: 1 / -1; }
+.moss-exerciseCode .moss-bloc { margin-top: 0; }
+.moss-exerciseFrog svg { position: absolute; left: 0; right: 0; bottom: -9px; width: 100%; height: 108%; overflow: visible; }
+[data-exercise-says][data-right] { color: var(--lf-link); }
+html:not([data-js]) [data-exercise-says] { display: none; }
+
 /* The home page is drawn in daylight. */
 [data-light] :is([data-theme-turn], .theme-choice) { display: none; }
 

@@ -11,7 +11,7 @@
 <script>{ const root = document.documentElement; root.dataset.js = ""; try { const theme = localStorage.getItem("theme"); if (theme && !("light" in root.dataset)) root.dataset.theme = theme;{door} } catch { } }</script>
 <link rel="preload" href="{fonts/nunito-latin-wght-normal.woff2}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{site.css}">
-{home}<script defer src="{site.js}" data-froglet="{froglet/}" data-ribbit="{ribbit/}" data-painter="{painter.js}" data-codes="{codes.json}" data-finder="{search.js}" data-index="{index}" data-root="{root}"></script>
+{home}<script defer src="{site.js}" data-froglet="{froglet/}" data-ribbit="{ribbit/}" data-home="{home/}" data-painter="{painter.js}" data-codes="{codes.json}" data-finder="{search.js}" data-index="{index}" data-root="{root}"></script>
 </head>
 <body>{page}
 </body>

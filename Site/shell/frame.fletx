@@ -309,7 +309,8 @@ fun OnPage(page: PageData): Node {
 // What web/bloc.js says around the code that a reader changes, in the language of the page.
 fun CodeWords(): Node {
     return <div hidden="" data-code-words="" data-line={t.codeLine("{line}")} data-loading={t.codeLoading()} data-failed={t.codeFailed()} data-nothing={t.codeNothing()}
-        data-ended={t.codeEnded("{code}")} data-change={t.codeChange("{name}")}></div>;
+        data-ended={t.codeEnded("{code}")} data-change={t.codeChange("{name}")} data-wait={t.exerciseWait()} data-look={t.exerciseLook()}
+        data-not-yet={t.exerciseNotYet()} data-almost={t.exerciseAlmost("{said}")} data-right={t.exerciseRight()}></div>;
 }
 
 // ---- The end of every page

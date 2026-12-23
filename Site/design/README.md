@@ -1,6 +1,6 @@
 # The look of froglet.run
 
-Drawings, not the site yet. Each folder opens in a browser once served over HTTP, for example with `python3 -m http.server` from here.
+The drawings that the site was made from. The site itself is in `content/`, `shell/` and `home/`; the two last folders of the list are still its sources. Each folder opens in a browser once served over HTTP, for example with `python3 -m http.server` from here.
 
 | Folder | What it is |
 |---|---|

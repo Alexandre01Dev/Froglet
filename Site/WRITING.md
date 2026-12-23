@@ -75,6 +75,10 @@ export fun App(): Node {
 | `<Upcoming branch="…">`, `<Planned>` | on a branch that is not merged; decided and not made |
 | `<Lead>`, `<Margin kind="rust">`, `<Recap>`, `<Try>` | in a chapter of the course: its first paragraph; a note under the paragraph that it follows (`rust`, `python`, `js`, `csharp`, `cpp`, `kotlin`, `hood`, `careful`, `style`, `new`); the closing list, and its exercise |
 
+`<Exercise id="page/try-name">` takes the place of `<Try>` when the program can check itself: the reader starts from that
+example, and its `example.json` says what is added to it and what it must then print, last:
+`"exercise": { "add": "print(label(Download.Paused));", "prints": "paused" }`. Chapter 9 has one.
+
 The build refuses a page, an example, a word or a code that does not exist. A new word goes into
 `coverage/glossary.tsv`; `node Site/tools/glossary.mjs` then writes the glossary page. The pages of
 `reference/diagnostics/`, but for `reading`, are written by `Site/tools/diagnostics.mjs`: correct its data.

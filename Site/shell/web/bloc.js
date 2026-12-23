@@ -5,7 +5,7 @@
 {
     // Where things are: page.html writes them on this script. froglet/ and ribbit/ are folders whose name changes with what
     // they hold; painter is the program of bloc.fletx, codes the page of each error code.
-    const { froglet, ribbit, painter, codes, root } = document.currentScript.dataset;
+    const { froglet, ribbit, home, painter, codes, root } = document.currentScript.dataset;
     const words = document.querySelector("[data-code-words]")?.dataset ?? {};
     const place = (address) => new URL(address, document.baseURI).href;
     /** What a function brings is brought once, and asked for again when it could not be. */
@@ -18,6 +18,21 @@
     const desk = once(() => import(place(ribbit + "ribbit-ide.js")));
     const colours = once(() => import(place(painter)));
     const pages = once(async () => (await fetch(place(codes))).json());
+
+    /** The frog of each exercise: it comes when it is about to be seen. */
+    const frogs = new WeakMap();
+    const nearby = new IntersectionObserver((places) => {
+        for (const { target, isIntersecting } of places) {
+            if (!isIntersecting) continue;
+            nearby.unobserve(target);
+            import(place(home + "eleve.js")).then(({ eleve }) => {
+                const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                target.append(svg);
+                frogs.set(target.closest("[data-exercise]"), eleve(svg));
+            }).catch(() => {});
+        }
+    }, { rootMargin: "300px" });
+    if (home) for (const one of document.querySelectorAll("[data-exercise-frog]")) nearby.observe(one);
 
     const blocks = new WeakMap();
     const of = (figure) => { if (!blocks.has(figure)) blocks.set(figure, new Block(figure)); return blocks.get(figure); };
@@ -202,7 +217,10 @@
             this.running?.stop();
             this.running = null;
             await this.say(wrong);
-            if (!made.ok) return this.print("");
+            if (!made.ok) {
+                this.judge("look");
+                return this.print("");
+            }
             const printed = [], screen = made.module.screen ? this.screen() : document.createElement("div");
             if (!made.module.screen) this.figure.querySelector(".block-screen")?.remove();
             const tell = () => { if (mine() || this.running === program) this.print(printed.join("\n")); };
@@ -213,6 +231,31 @@
             this.running = program;
             if (!program.ok) return this.failed(program.problems[0], printed);
             if (printed.length === 0) this.print(made.module.screen ? "" : words.nothing ?? "", true);
+            await this.check(page, mine);
+        }
+        // ---- An exercise (<Exercise>, shell/site.fletx)
+
+        /** Tries the reader's program with the lines that check it: it must then print the answer, last. */
+        async check(page, mine) {
+            const { check, answer } = this.figure.dataset;
+            if (!check) return;
+            if (!this.changed) return this.judge("wait");
+            const [{ name, text }] = this.files, made = await page.compile({ ...this.texts(), [name]: `${text}\n${check}\n` });
+            if (made.cancelled || !mine()) return;
+            const said = [];
+            if (made.ok) page.run(made.module, document.createElement("div"), { onPrint: (line) => said.push(line) }).stop?.();
+            if (!made.ok) this.judge("notYet");
+            else if (said.at(-1) === answer) this.judge("right");
+            else this.judge("almost", said.at(-1) ?? "");
+        }
+        /** Says how far the exercise is, and the frog shows it. */
+        judge(what, said = "") {
+            const place = this.figure.closest("[data-exercise]");
+            if (!place) return;
+            const line = place.querySelector("[data-exercise-says]");
+            line.textContent = (words[what] ?? "").replace("{said}", said);
+            line.toggleAttribute("data-right", what === "right");
+            frogs.get(place)?.est({ wait: "attend", look: "pense", notYet: "pense", almost: "faux", right: "juste" }[what]);
         }
         failed(problem, printed) {
             this.print(printed.join("\n"));
@@ -247,6 +290,7 @@
             this.figure.removeAttribute("aria-busy");
             this.says.innerHTML = this.first.says;
             this.button("repair").hidden = true;
+            this.judge("wait");
             if (this.first.shown) this.print(this.first.output);
             else if (this.output) this.print("");
         }

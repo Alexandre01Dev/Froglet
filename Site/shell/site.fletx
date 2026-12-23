@@ -71,6 +71,20 @@ export fun Try(children: List<Node>): Node {
     return <p class={s.tryIt}><strong class={s.tryLabel}><Words id="recap.try"/>{" "}</strong>{children}</p>;
 }
 
+// An exercise that checks itself, in the place of a <Try>: the reader starts from the program of examples/<id>/, whose
+// example.json says what is added to it and what it must then print ("exercise": { "add": "…", "prints": "…" }). The frog
+// beside it waits, wonders, and jumps when it is right (web/bloc.js).
+export fun Exercise(id: String, children: List<Node>): Node {
+    return <section class={s.exercise} data-exercise="">
+        <div class={s.exerciseAsk}>
+            <p><strong class={s.tryLabel}><Words id="recap.try"/>{" "}</strong>{children}</p>
+            <p class={s.exerciseSays} data-exercise-says="" aria-live="polite"><Words id="exercise.wait"/></p>
+        </div>
+        <div class={s.exerciseFrog} data-exercise-frog="" aria-hidden="true"></div>
+        <div class={s.exerciseCode}><Example id={id}/></div>
+    </section>;
+}
+
 // A link to another page. When that page is planned but not written yet, the build shows the words without the link.
 export fun Xref(page: String, children: List<Node>): Node {
     return <a href={href(page)}>{children}</a>;

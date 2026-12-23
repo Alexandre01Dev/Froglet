@@ -37,13 +37,15 @@ export function exampleBlock(example, answer, address) {
         // What an example that is wrong is told is shown beside its code, in the place of what a terminal would print.
         expected: answer?.wrong ? "" : answer?.printed ?? example.expected, stdin: meta.stdin ?? "", way,
         reason: way ? "" : meta.reason ? `${meta.reason[0].toUpperCase()}${meta.reason.slice(1)}${/[.!?]$/.test(meta.reason) ? "" : "."}` : "",
-        // The same words at the same line are said once.
-        wrong: (answer?.wrong ?? []).filter((one, at, all) => all.findIndex((other) => ["file", "line", "code", "message"].every((name) => other[name] === one[name])) === at).map(({ file, line, column, length, code, message }) => ({ file, line, column: column ?? 0, length: length ?? 0, code, message, address: address(code) })), ends: answer?.ends ?? "",
+        // The same words at the same line are said once: an emoji is two halves for the lexer, and each is unexpected.
+        wrong: (answer?.wrong ?? []).map((one) => ({ ...one, message: one.message.toWellFormed() })).filter((one, at, all) => all.findIndex((other) => ["file", "line", "code", "message"].every((name) => other[name] === one[name])) === at).map(({ file, line, column, length, code, message }) => ({ file, line, column: column ?? 0, length: length ?? 0, code, message, address: address(code) })), ends: answer?.ends ?? "",
+        // An exercise: what is added to the reader's program, and what it must then print (example.json, exercise).
+        check: meta.exercise?.add ?? "", answer: meta.exercise?.prints ?? "",
     };
 }
 
 /** The same for code that is shown and not run: <Code text={"…"}/>. */
-export const codeBlock = (text) => ({ id: "", files: [{ name: "main.flet", text }], expected: "", stdin: "", way: "", reason: "", wrong: [], ends: "" });
+export const codeBlock = (text) => ({ id: "", files: [{ name: "main.flet", text }], expected: "", stdin: "", way: "", reason: "", wrong: [], ends: "", check: "", answer: "" });
 
 const trimmed = (text) => text.replace(/\r\n?/g, "\n").split("\n").map((line) => line.trimEnd()).join("\n").trimEnd();
 

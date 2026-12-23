@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
+import site.{Page, Lead, Example, Code, Margin, Recap, Exercise};
 import site.{Diag, Xref, Term};
 
 export fun App(): Node {
@@ -277,7 +277,10 @@ export fun App(): Node {
                 <li>A match runs the first arm that fits, and the compiler checks that every case is covered.</li>
                 <li>Patterns are literals, <code>_</code>, <code>null</code>, variants, records and types, and they nest.</li>
             </ul>
-            <Try>Add a <code>Paused</code> variant to <code>Download</code> and fix every match the compiler then names.</Try>
         </Recap>
+        <Exercise id="book/09-enums-and-match/try-paused">
+            A download can now be paused. Add a <code>Paused</code> variant to the enum, and the line of the match that
+            answers <code>"paused"</code>.
+        </Exercise>
     </Page>;
 }
