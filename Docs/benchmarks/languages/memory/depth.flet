@@ -1,0 +1,64 @@
+// How deep a structure can be dropped: `depth <shape> <levels>` nests the shape in itself so many times and drops it. A program
+// that runs out of stack ends with a signal; one that does not prints the shape's name.
+include std.cli as cli;
+
+class Link { var next: Any?; init(next: Any?) { this.next = next; } }
+class Typed { var next: Typed?; init(next: Typed?) { this.next = next; } }
+record Pair { left: Any?, right: Int }
+enum Chain { end, link(Chain, Int) }
+
+fun objects(levels: Int) { Typed? at = null; for (i in 0..levels) { at = Typed(at); }; }
+fun anyObjects(levels: Int) { Any? at = null; for (i in 0..levels) { at = Link(at); }; }
+fun records(levels: Int) { Any? at = null; for (i in 0..levels) { at = Pair(left: at, right: i); }; }
+fun enums(levels: Int) { Chain at = Chain.end; for (i in 0..levels) { at = Chain.link(at, i); }; }
+fun lists(levels: Int) { Any at = 0; for (i in 0..levels) { List<Any> next = [at]; at = next; }; }
+fun maps(levels: Int) { Any at = 0; for (i in 0..levels) { Map<Int, Any> next = {}; next[1] = at; at = next; }; }
+fun sets(levels: Int) { Any at = 0; for (i in 0..levels) { Set<Any> next = Set<Any>(); next.add(at); at = next; }; }
+fun deques(levels: Int) { Any at = 0; for (i in 0..levels) { Deque<Any> next = Deque<Any>(); next.pushBack(at); at = next; }; }
+fun queues(levels: Int) { Any at = 0; for (i in 0..levels) { PriorityQueue<Any> next = PriorityQueue<Any>(); next.push(at, 1); at = next; }; }
+fun sortedMaps(levels: Int) { Any at = 0; for (i in 0..levels) { SortedMap<Int, Any> next = SortedMap<Int, Any>(); next[1] = at; at = next; }; }
+fun slots(levels: Int) { Any at = 0; for (i in 0..levels) { SlotMap<Any> next = SlotMap<Any>(); Int slot = next.insert(at); at = next; }; }
+fun persistentLists(levels: Int) { Any at = 0; for (i in 0..levels) { at = PersistentList<Any>().add(at); }; }
+fun persistentMaps(levels: Int) { Any at = 0; for (i in 0..levels) { at = PersistentMap<Int, Any>().set(1, at); }; }
+fun wrap(inner: fun(): Int): fun(): Int { return fun(): Int => inner(); }
+fun closures(levels: Int) { fun(): Int at = fun(): Int => 1; for (i in 0..levels) { at = wrap(at); }; }
+fun futures(levels: Int) { Any at = 0; for (i in 0..levels) { at = Future.resolved(at); }; }
+fun mapsOfObjects(levels: Int) { Any at = 0; for (i in 0..levels) { Map<Int, Any> next = {}; next[1] = Link(at); at = next; }; }
+fun ring(levels: Int) {
+    Typed first = Typed(null);
+    Typed last = first;
+    for (i in 0..levels) { last = Typed(last); };
+    first.next = last;
+}
+fun calls(levels: Int): Int { return if (levels == 0) 0 else 1 + calls(levels - 1) % 7; }
+
+fun number(digits: String): Int {
+    var value = 0;
+    for (i in 0..digits.length) { value = value * 10 + "0123456789".indexOf(digits.substring(i, 1)); };
+    return value;
+}
+
+String shape = cli.args()[0];
+Int levels = number(cli.args()[1]);
+match (shape) {
+    "objects" => objects(levels),
+    "any-objects" => anyObjects(levels),
+    "records" => records(levels),
+    "enums" => enums(levels),
+    "lists" => lists(levels),
+    "maps" => maps(levels),
+    "sets" => sets(levels),
+    "deques" => deques(levels),
+    "queues" => queues(levels),
+    "sorted-maps" => sortedMaps(levels),
+    "slots" => slots(levels),
+    "persistent-lists" => persistentLists(levels),
+    "persistent-maps" => persistentMaps(levels),
+    "closures" => closures(levels),
+    "futures" => futures(levels),
+    "maps-of-objects" => mapsOfObjects(levels),
+    "ring" => ring(levels),
+    "calls" => print(calls(levels)),
+    _ => print("no such shape")
+};
+print(shape);

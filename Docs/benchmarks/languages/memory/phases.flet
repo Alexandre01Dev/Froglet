@@ -1,0 +1,73 @@
+// What a program gives back: `phases <shape>` fills something, empties it, then fills something else, and says at each step
+// "@<name>" and enough lines of filling for ../peak.c to read what it holds. The same shapes are in phases.c.
+include std.cli as cli;
+
+const Int COUNT = 1000000;
+
+class Row { var id: Int; var size: Int; init(id: Int, size: Int) { this.id = id; this.size = size; } }
+class Wide { var a: Int; var b: Int; var c: Int; var d: Int; init(a: Int) { this.a = a; this.b = a; this.c = a; this.d = a; } }
+
+fun mark(name: String) {
+    print("@" + name);
+    for (i in 0..4000) { print("................................................................"); };
+}
+
+fun ints() {
+    List<Int> all = [];
+    for (i in 0..COUNT * 8) { all.add(i); };
+    mark("full");
+    all.clear();
+    mark("cleared");
+}
+fun objects() {
+    List<Row> all = [];
+    for (i in 0..COUNT) { all.add(Row(i, i)); };
+    mark("full");
+    all.clear();
+    mark("cleared");
+    for (i in 0..COUNT) { all.add(Row(i, i)); };
+    mark("refilled");
+}
+fun texts() {
+    List<String> all = [];
+    for (i in 0..COUNT) { all.add("item ${i}"); };
+    mark("full");
+    all.clear();
+    mark("cleared");
+}
+fun map() {
+    Map<Int, Int> all = {};
+    for (i in 0..COUNT) { all[i] = i; };
+    mark("full");
+    for (i in 0..COUNT) { all.remove(i); };
+    mark("removed");
+    all.clear();
+    mark("cleared");
+}
+fun deque() {
+    Deque<Int> all = Deque<Int>();
+    for (i in 0..COUNT * 8) { all.pushBack(i); };
+    mark("full");
+    var sum = 0;
+    for (i in 0..COUNT * 8) { sum += all.popFront() % 2; };
+    mark("removed");
+    if (sum == 0) { print(all.length); };
+}
+fun wide() {
+    List<Wide> all = [];
+    for (i in 0..COUNT) { all.add(Wide(i)); };
+    mark("other");
+}
+
+String shape = cli.args()[0];
+match (shape) {
+    "ints" => ints(),
+    "objects" => objects(),
+    "texts" => texts(),
+    "map" => map(),
+    "deque" => deque(),
+    _ => mark("nothing")
+};
+mark("dropped");
+wide();
+mark("end");
