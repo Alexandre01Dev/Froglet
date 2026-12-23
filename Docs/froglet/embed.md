@@ -5,7 +5,7 @@ fill, listen to and call. The author of the page writes nothing for it: what the
 (`.flet`, no page) is embedded the same way, as one embeds Lua.
 
 This page is for an author first ([what one writes](#what-an-author-writes), [the command](#the-command)), then for whoever
-writes an adapter ([the description](#the-description), [the messages](#the-messages)). Two examples run as they are:
+writes the application ([typed bindings](#typed-bindings)) or an adapter ([the description](#the-description), [the messages](#the-messages)). Two examples run as they are:
 `Examples/Froglet/embed/hud` (a health bar and a bag) and `Examples/Froglet/embed/rules` (the rules of a fight).
 
 ## What an author writes
@@ -100,6 +100,103 @@ in a folder D, it writes:
   and moved into place, so that a program that reads them meanwhile finds the old one or the new one, never half of one;
   a program with an error leaves what the last run wrote.
 - Several pages may share a folder: nothing is written that two of them would write.
+- **`--types csharp,rust,cpp,python`** writes [the program in the application's language](#typed-bindings), beside it or in
+  `--types-out`.
+
+## Typed bindings
+
+`frog embed hud.fletx --types rust` writes `hud.rs`: a type `Hud` that has what the page gives, under names and types
+of Rust's. A value the page has no more, or a text where it takes an `Int`, is then an error of the application's
+compiler (in Python, of the checker), not of a player's evening. The file is made from the description alone, and is
+the only thing to add to an application that has LilyFrame's adapter for its language.
+
+| `--types` | File | What it is |
+|---|---|---|
+| `csharp` | `Hud.cs` | `sealed class Hud` over a `LilyFrame.Embed.Page`, in a namespace of its own, `HudPage` (`RulesScript` for a script). C# 9 and netstandard2.0, without reflection: Unity takes it. |
+| `rust` | `hud.rs` | `struct Hud` over a `lilyframe_embed::Page`: a module, `mod hud;` |
+| `cpp` | `hud.hpp` | `class Hud` over a `lilyframe::Page`, C++17, beside `lilyframe.hpp`; the page's types are inside it: `Hud::Item` |
+| `python` | `hud.py` | `class Hud(lilyframe.Page)`, annotated for a strict checker: a module, `from hud import Hud, Item` |
+
+The page above, from each of them:
+
+```python
+hud = Hud.open("ui/hud.fletx")
+hud.health = 73
+hud.items = [Item("Sword", 1)]
+hud.on_health(lambda health: print(health))     # the page changed it
+now = hud.heal(10)
+hud.use = lambda item: bag.use(item)            # what the page calls; None takes it back
+hud.price = lambda item: 250
+hud.style.color_accent = "#00ff00"
+```
+
+```rust
+let hud = Hud::open("ui/hud.fletx", ViewOptions::default())?;
+hud.set_health(73)?;
+hud.set_items(&[Item { name: "Sword".into(), count: 1 }])?;
+hud.on_health(|health| println!("{health}"));
+let now = hud.heal(10)?;
+hud.define_use(move |item| bag.borrow_mut().take(&item))?;
+hud.define_price(|_| 250)?;                     // hud.page().undefine("price") takes it back
+hud.style().color_accent("#00ff00")?;
+```
+
+```cpp
+Hud hud = Hud::open("ui/hud.fletx");
+hud.set_health(73);
+hud.set_items({{"Sword", 1}});
+hud.on_health([](std::int64_t health) { std::cout << health; });
+std::int64_t now = hud.heal(10);
+hud.define_use([&](const std::string &item) { bag.use(item); });
+hud.define_price([](const std::string &) { return 250; });      // nullptr takes it back
+hud.style().color_accent("#00ff00");
+```
+
+```csharp
+using HudPage;
+
+Hud hud = Hud.Open("ui/hud.fletx");
+hud.Health = 73;
+hud.Items = new[] { new Item("Sword", 1) };
+hud.HealthChanged += health => Console.WriteLine(health);
+long now = hud.Heal(10);
+hud.Use = item => bag.Use(item);                // null takes it back
+hud.Price = item => 250;
+hud.Style.ColorAccent = "#00ff00";
+```
+
+**What the adapter has** stays at hand, for the page's turns, its picture and its events: `hud.page()`, `hud.Page` in
+C#, `hud` itself in Python. A page made in another way is bound the same: `Hud::over(page)` in Rust, `Hud(page)` in
+C++ (which keeps the page, or refers to one that outlives it), `new Hud(page)` in C#, `Hud(width, height)` then `show`
+in Python. That is the way to give functions **before** the page runs, when it calls them as it first shows itself:
+`hud = new Hud(new Page(options))`, `hud.Price = …`, then `hud.Page.Show("ui/hud.fletx")`.
+
+**Names** take the case of the language: `maxHealth` is `max_health` in Rust, C++ and Python, `MaxHealth` in C#. One
+that is a word of the language's, or that is taken already, by the adapter's class or by another name, is followed by
+`_`: a value `text` is `text_` in Python, where every page has a function `text`; a parameter `fn` is `fn_` in Rust;
+and beside `maxHealth`, `max_health` is `max_health_`. A name that starts with a digit has a `_` before it:
+`2048.fletx` gives `_2048`. There is no other rule. The style `color.accent` is `color_accent`, `ColorAccent` in C#.
+
+**Types.** `Int` is 64 bits everywhere, `Float` a double. A list, a map and a record are copies, both ways:
+`hud.items` is read, changed, and set again. `T?` is `Option<T>`, `std::optional<T>`, `T?` and `T | None`; a record
+that holds itself through a `T?` holds a `Box` in Rust and a `std::shared_ptr` in C++. An enum is one of the
+language's. The `///` words of the program are those of the binding.
+
+**Parameters that have a default** may be left out: from the last, in C++ and C#; from the last, by position or by
+name, in Python; as `None` in Rust. `Some(None)` is there the `null` of a `T?`.
+
+**A function that answers later**, `then: fun(List<Item>)`, is given its answer as the language has it: it returns a
+`Task` in C#, a `concurrent.futures.Future` or the answer in Python; in Rust and C++ its last parameter is the answer,
+to be given from any thread (`answer.send(items)`, `answer(items)`).
+
+**The file is frog's**: do not edit it. It is written again when what the program gives changes, and left as it is
+otherwise, date included, so that nothing is built twice. Its first line says what wrote it; a file of that name
+without this line is someone's, and is never written over (FLET1883). Two pages of one name, in two folders, need two
+`--types-out`.
+
+**What it does not do.** Rust: a function that answers later has at most six parameters, and `Hud` holds a page that
+this thread runs, not a `Page<Threaded>`. C#: a function of the application has at most sixteen. A function past these
+is told in a comment of the file, and is given through the adapter.
 
 ## The description
 
