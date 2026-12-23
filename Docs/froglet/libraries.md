@@ -293,9 +293,11 @@ classes, names and signatures: a program changes from one to the other as it is.
 | Runs on | every system that has Java | the systems whose library is in the jar |
 | A module that calls C or Rust | refused | yes |
 | A function that computes for long | as fast as Java | as fast as a native program |
-| A call | costs nothing | costs @CALL@, and a list is copied |
+| A call that adds two numbers | nothing that can be measured | 0.06 µs |
+| A text of 30 letters there and back | 0.001 µs | 0.8 µs |
+| A list of 1,000 numbers there, and their sum | 12 µs | 14 µs |
 
-When in doubt, take the first.
+(Measured with Java 25 on an Apple M2 that was busy with other work.) When in doubt, take the first.
 
 **In Kotlin** the same jar reads as Kotlin does: `kim.player`, `kim.points = 3`, a lambda for a function. What may be null is `Medal?`, and
 what may not refuses null when the program is compiled. An enum goes in a `when` without an `else`.
@@ -312,15 +314,24 @@ val prize = when (kim.medal()) {
 
 - **`--enable-native-access=ALL-UNNAMED`** tells Java 24 and later that the program knows of the library: without it they print a warning, and a
   later Java will refuse. Java 8 to 16 do not know the option: leave it out. The jar of a program can hold it instead, in its manifest:
-  `Enable-Native-Access: ALL-UNNAMED`.
+  `Enable-Native-Access: ALL-UNNAMED`. For a program made of modules, the jar is the module `scoring`, and the option is
+  `--enable-native-access=scoring`.
 - **The library is copied out of the jar** by the first call, into the folder where the system keeps what can be made again:
   `~/Library/Caches/froglet`, `~/.cache/froglet`, `%LOCALAPPDATA%\froglet`. `java -Dfroglet.native=<folder>` names another.
 - **Objects.** One object of the library is one object of Java: `==` finds it again in what a function gives. It is let go of when Java's
   collector finds that nothing holds it. That can be late for an object that is large in the library and small in Java, an image for
   instance: `dev.froglet.Froglet.release(image)` lets go of it at once.
-- **Maven** knows the jar by the name that is in it: `mvn install:install-file -Dfile=build/java/scoring.jar` is what it documents for such a
-  jar, then a dependency on `scoring:scoring:0.1.0`. Gradle takes the file: `implementation(files("build/java/scoring.jar"))`. (Neither is on the
-  machine where this was written: these two lines were not tried.)
+- **To publish it** in a Maven repository, put three files in its folder `scoring/scoring/0.1.0/`: the jar as `scoring-0.1.0.jar`, the other one as
+  `scoring-0.1.0-sources.jar`, and the pom, which is in the jar (`META-INF/maven/scoring/scoring/pom.xml`), as `scoring-0.1.0.pom`. The group is
+  the package, and the version the one of project.pad. (Tried with coursier, the resolver that `frog add java` uses; not with Maven or Gradle.)
+- **Several systems in one jar**: build it on each, then add the folder `native` of one to the other:
+  `jar xf linux/scoring.jar scoring/native && jar uf scoring.jar scoring/native`.
+- **What it cannot do.** A function that calls itself without end ends the whole program without a word, as in a native Froglet program; the other jar
+  throws. Calls can be some 16,000 deep on a thread of Java's usual size, and 500,000 with `java -Xss64m`. A class of Java's own cannot implement an
+  interface of the library.
+
+The other way, a Froglet program uses a library written in Kotlin as one written in Java: `frog add java <group>:<artifact>`, then
+`import java "pond.Frog"` ([java.md](java.md#java-libraries)).
 
 ### C, and every other language
 

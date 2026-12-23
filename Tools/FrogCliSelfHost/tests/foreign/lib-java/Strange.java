@@ -27,5 +27,9 @@ public class Strange {
         System.out.println(Odds.given() + "\n" + Odds.given(1, 2, 3, 4, false, null, null, null, true, 127));
         System.out.println(Odds.same(new Nothing()).equals(new Nothing()) + " " + new Nothing() + " " + Odds.all(Arrays.asList(new Nothing(), null)));
         System.out.println(Odds.name("a", 1, true));
+        System.out.print("Java, ");
+        Odds.say("the library");
+        System.out.println("Java again");
+        Odds.say("and the library");
     }
 }

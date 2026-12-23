@@ -32,7 +32,8 @@ export fun writeProgramPackages(asked: String, program: String, name: String, ab
     List<String> languages = [];
     for (word in wordsAsked(asked)) {
         if (!["all", "javascript", "python"].contains(word)) {
-            cli.eprint("error: this file exports nothing, so it is a program, and --for makes a package of a program for javascript and python only. To make a library of it, write `export` before what ${word} should call.");
+            String instead = if (word == "java") " `frog build --target jvm` makes a jar of a program, for java -jar." else "";
+            cli.eprint("error: this file exports nothing, so it is a program, and --for makes a package of a program for javascript and python only.${instead} To make a library of it, write `export` before what ${word} should call.");
             return false;
         }
         languages.add(word);
