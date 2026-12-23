@@ -155,7 +155,9 @@ export class FletInstalledPackageSet {
         FletPackageMetadata own = manifest.package;
         Int count = own.dependencies.length + own.foreign.length;
         TextSpan firstDependency = if (count == 0) anchor else FletProjectManifestLoader.spanOfLine(manifestSource, if (own.dependencies.length > 0) own.dependencies[0].line else own.foreign[0].line);
-        if (!fileExists(lockPath)) {
+        // `frog check` has one in memory when the folder has none, or an old one (Cli/Install.flet).
+        FileText? file = readAllText(lockPath);
+        if (file == null && !fileExists(lockPath)) {
             if (count == 0) {
                 return FletInstalledPackageSet.empty();
             }
@@ -164,7 +166,6 @@ export class FletInstalledPackageSet {
             return null;
         }
 
-        FileText? file = readAllText(lockPath);
         SourceText lockSource = if (file == null) SourceText.from("", lockPath) else SourceText.fromCodes(file.text, file.codes, lockPath);
         if (file == null) {
             diagnostics.report("FLET1731", "Unable to read ${lockName}: it cannot be read as text.", lockSource, anchor);

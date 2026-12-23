@@ -26,10 +26,10 @@ say(id=3, method="shutdown"); say(method="exit")
 P
 }
 session > ../session
-"$frog" install > /dev/null
 echo "== read, when the machine's own programs write their names: nothing is started"
 for step in "check main.flet" "check --no-fix main.flet" "doc physics.h" "audit" "list" "fix --dry-run main.flet"; do echo "\$ frog $step"; PATH="$dir/traps:$PATH" "$frog" $step > ../said 2>&1; ran; done
 echo "\$ frog lsp"; PATH="$dir/traps:$PATH" "$frog" lsp < ../session | grep -o '"id":2,"result":{"contents"' ; ran
+"$frog" install > /dev/null
 for path in "$PATH:" "$PATH:." ".:$PATH"; do
     case "$path" in *:) echo "== built, with a PATH that ends with :" ;; *:.) echo "== built, with . at the end of PATH" ;; *) echo "== built, with . before all" ;; esac
     for step in "check main.flet" "install" "build --native main.flet -o app"; do
