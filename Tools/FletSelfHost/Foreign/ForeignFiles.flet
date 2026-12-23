@@ -450,7 +450,7 @@ fun rustHome(prefix: String): String {
 }
 
 /// A path between the quotes of a text of Rust: a folder may have a quote in its name.
-fun rustText(path: String): String {
+export fun rustText(path: String): String {
     String plain = if (separator() == "\\") path.replace("\\", "/") else path.replace("\\", "\\\\");
     return plain.replace("\"", "\\\"").replace("\n", "\\n");
 }

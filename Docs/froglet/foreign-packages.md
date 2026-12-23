@@ -60,7 +60,8 @@ The languages are `rust`, `python`, `java`, `csharp` and `c`. `--offline` works 
 modules. A `.rs` file of the project writes `use regex::Regex;`. A generic function has no form of its own in the crate: write the
 one you need in a `.rs` file, and import that. What borrows from the text it was found in, as a match does, is read at once into a record. cargo
 chooses the versions and compiles the crates: it comes with [Rust](https://rustup.rs). The crates that a Cargo package of the
-project asks for, in its own `Cargo.toml`, are pinned by `frog install` with the others.
+project asks for, in its own `Cargo.toml`, are pinned by `frog install` with the others. It takes them from crates.io or from a folder, `{ path = "../shapes" }`:
+one that names a Git repository or another registry is refused, and that address is not asked.
 
 **Python.** `import python "numpy" as np`, or `import numpy` in a `.py` file of the project. The packages go in `.venv`, a virtual environment
 beside `project.pad`, which every program of the project then uses; pip, the one that comes with Python, puts them there. A module may have
@@ -126,15 +127,23 @@ versions, else the error names them.
 
 ## What is trusted, and when
 
-- **Only `frog search`, `add`, `update`, `remove` and `install` use the network** or start a language's package tool. A check, the editor, `frog build`, `run` and `test` never do: a package that
-  is missing is an error, `FLET1733`, and says `frog install`.
-- **What `frog.lock` pins is what is used.** An archive with another hash is refused, whoever gives it. A version that its author withdrew from crates.io or PyPI
-  is not chosen any more.
+- **Only `frog search`, `add`, `update`, `remove` and `install` use the network.** A check, the editor, `frog build`, `run` and `test` never do: a package that
+  is missing is an error, `FLET1733`, and says `frog install`. A build has cargo compile the crates, offline.
+- **What `frog.lock` pins is what a program is built with.** An archive with another hash is refused, whoever gives it. cargo, NuGet and pip then unpack it in folders
+  where anything may write: frog notes the hash of each file of a package there, in `~/.frog/held`, and `frog build`, `run` and `test` refuse a package where one
+  has changed since (`FLET1396`); `frog install` puts it back, or says which folder to delete. A jar is read whole each time.
+  - A crate that was on the machine before is compared with its archive. A NuGet package that was there before is noted as it is found.
+  - Python reads the project's `.venv` when a program runs: it is looked at when the program is built, not each time it starts. A package that a `.venv` had
+    before frog filled it, whatever it says it is, is installed again. What else such a folder holds is not frog's: it runs with the program, as the project's code does.
+  - A check and the editor start nothing, and only look whether a package is there.
+- A version that its author withdrew from crates.io or PyPI is not chosen any more.
 - **When the code of a package runs.** A package runs in your program, with your rights. Before that: a crate may have a build script or macros, which run when the program is built,
   and `frog add` says which do. A Python package is taken as a wheel, which only holds files; one that has none for your machine is
   refused until you accept to build it, `--allow-build <name>`. Nothing of a jar or of a NuGet package runs before the program.
 - **Nothing of the project's folder runs** when its packages are installed. The tools are started outside of it, so that a `.cargo/config.toml` or a `global.json` that came with a
-  folder just cloned has no effect; a `.venv` that came with it is filled by the Python of your machine, and its own never starts.
+  folder just cloned has no effect; a `.venv` that came with it is filled by the Python of your machine, and its own never starts, nor is a module of it
+  imported. One that is a link, or holds a link to a folder, is refused: packages would be written where it leads. Nor does frog ever start a program of the folder
+  that you are in, though your `PATH` has `.` in it.
 - `forbid ffi` in `project.pad` refuses these packages, and `frog audit` lists them.
 - frog itself sends the words of a search, the names of packages and `User-Agent: frog`, nothing about you or your project. cargo, pip, coursier and NuGet send what they always do.
 

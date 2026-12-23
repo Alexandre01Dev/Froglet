@@ -10,7 +10,7 @@ printf 'project clone {\n    version = "0.1.0"\n    include std\n    dependencie
 printf 'project phys {\n    version = "0.1.0"\n    include std\n}\n' > phys/project.pad
 printf 'export fun two(): Int { return 2; }\n' > phys/phys.flet
 printf 'int half(int n);\n' > physics.h && printf '#include "physics.h"\nint half(int n) { return n / 2; }\n' > physics.c
-printf 'import physics.{half}\nimport phys.{two}\n\nprint(half(4) + two());\n' > main.flet
+printf 'using interop.c;\n\nimport physics.{half}\nimport phys.{two}\n\nprint(half(4) + two());\n' > main.flet
 ran() { if [ -e "$dir/ran" ]; then echo "   started: $(sort -u "$dir/ran" | tr '\n' ' ')"; rm "$dir/ran"; else echo "   nothing of these names was started"; fi; }
 session() { # what an editor says: a file is opened, then all is closed
     python3 -I - "$PWD" <<'P'

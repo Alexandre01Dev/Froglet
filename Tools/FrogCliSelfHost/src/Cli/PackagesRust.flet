@@ -4,10 +4,12 @@
 // `remove` let it download; a build runs it offline (Cli/ForeignRust.flet).
 import Cli.PackageJob.{PackageJob, runApart, toolFailed};
 import Cli.Json.{JsonValue, parseJson};
+import Cli.Held.{HeldPackage, noteHeld, changedSince, unlikeArchive, crateArchive};
 import Cli.ForeignTools.{findRustc, programIn};
 import Cli.Registries.{registryAddress, isOfThisMachine};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignKey, isForeignVersion, foreignNameRefusal, foreignInOrder};
 import Foreign.ForeignModel.{foreignRust};
+import Foreign.ForeignFiles.{rustText};
 import Foreign.RustPackage.{RustPackage, rustPackageIn, cargoHome, crateFolder};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{readAllText, FileText, writeAllText, createFolder, listDir, environmentVariable};
@@ -30,7 +32,7 @@ export fun findCargo(rustc: String): String? {
 /// packages by their folders.
 export fun rustManifest(root: String, asked: List<FletForeignDependency>, packages: List<RustPackage>): String {
     List<String> lines = ["# Written by frog, from project.pad.", "[package]", "name = \"${foreignCrate}\"", "version = \"0.0.0\"", "edition = \"2021\"", "", "[lib]",
-        "crate-type = [\"staticlib\"]", "path = \"${root.replace("\\", "/")}\"", "", "[workspace]", "", "[dependencies]"];
+        "crate-type = [\"staticlib\"]", "path = \"${rustText(root)}\"", "", "[workspace]", "", "[dependencies]"];
     for (dependency in asked) {
         List<String> features = [];
         for (feature in dependency.features) {
@@ -40,7 +42,7 @@ export fun rustManifest(root: String, asked: List<FletForeignDependency>, packag
             else "${dependency.name} = { version = \"${dependency.range}\", features = [${features.join(", ")}] }");
     }
     for (package in packages) {
-        lines.add("${package.name} = { path = \"${package.folder.replace("\\", "/").replace("\"", "\\\"")}\" }");
+        lines.add("${package.name} = { path = \"${rustText(package.folder)}\" }");
     }
     return lines.join("\n") + "\n";
 }
@@ -169,13 +171,13 @@ export class CargoPins {
 /// user's own cargo settings, or FROG_CRATES_INDEX. `clang`: frog's C compiler, which links the build scripts and the macros of the
 /// crates, and compiles the C that some hold; "" when nothing is compiled.
 export fun cargoSettings(folder: String, rustc: String, clang: String = ""): List<String> {
-    List<String> lines = ["[build]", "rustc = \"${rustc.replace("\\", "/")}\"", "target-dir = \"${combine(folder, "target").replace("\\", "/")}\""];
-    if (clang != "" && separator() != "\\" && !clang.contains("\"")) {
+    List<String> lines = ["[build]", "rustc = \"${rustText(rustc)}\"", "target-dir = \"${rustText(combine(folder, "target"))}\""];
+    if (clang != "" && separator() != "\\") {
         // The user's own choices come first: a linker for the machine's triple, CC and SDKROOT in the environment.
-        lines.add("[profile.release.build-override]\nstrip = \"none\"\n[target.'cfg(unix)']\nlinker = \"${clang}\"\n[env]\nCC = \"${clang}\"");
+        lines.add("[profile.release.build-override]\nstrip = \"none\"\n[target.'cfg(unix)']\nlinker = \"${rustText(clang)}\"\n[env]\nCC = \"${rustText(clang)}\"");
         if (lacksAppleTools()) {
             // rustc asks xcrun where the system's libraries are, and there it only opens a dialog that asks to install it.
-            lines.add("SDKROOT = \"${folder}\"");
+            lines.add("SDKROOT = \"${rustText(folder)}\"");
         }
     }
     String index = registryAddress("FROG_CRATES_INDEX", "");
@@ -359,6 +361,10 @@ export fun installRust(job: PackageJob) {
         return;
     }
     job.found = pins.crates;
+    putBackCrates(job, cargo, words);
+    if (job.error != null) {
+        return;
+    }
     for (crate in absent) {
         // One that is for another system stays where it is.
         if (crateFolder(crate.name, crate.version) != null) {
@@ -366,6 +372,66 @@ export fun installRust(job: PackageJob) {
         }
     }
     noteCratesThatRun(job, cargo, settings, manifest, target);
+}
+
+/// Those of `pinned` that cargo unpacked on this machine, as Held.flet looks at them.
+fun heldCrates(pinned: List<FletLockedForeign>): List<HeldPackage> {
+    List<HeldPackage> crates = [];
+    for (crate in pinned) {
+        String? folder = crateFolder(crate.name, crate.version);
+        if (folder != null) {
+            crates.add(HeldPackage(crate.key(), crate.hash, folder));
+        }
+    }
+    return crates;
+}
+
+/// Holds the crates that a program is built from to frog.lock: an Error when one was changed since cargo unpacked it.
+export fun holdCrates(pinned: List<FletLockedForeign>) {
+    List<HeldPackage> crates = heldCrates(pinned);
+    Map<String, String> changed = changedSince(crates);
+    List<HeldPackage> unknown = crates.filter(fun(each: HeldPackage): Bool => !each.isNoted());
+    for (crate in unlikeArchive(unknown)) {
+        if (crate.lacksArchive) {
+            throw Error("FLET1396", "${crate.key} cannot be held to frog.lock: its archive is not on this machine, or is not the one that is pinned (${crateArchive(crate.folder)}). `frog install` brings it.");
+        }
+        changed[crate.key] = crate.folder;
+    }
+    for (key in changed) {
+        throw Error("FLET1396", "${key} is no longer the crate that frog.lock pins: ${changed[key]} was changed on this machine. `frog install` puts it back.");
+    }
+    noteHeld(unknown);
+}
+
+/// Has cargo unpack again the crates that are not those of frog.lock, and download those whose archive is not.
+fun putBackCrates(job: PackageJob, cargo: String, words: List<String>) {
+    List<HeldPackage> crates = heldCrates(job.found);
+    Map<String, String> changed = changedSince(crates);
+    List<HeldPackage> unknown = crates.filter(fun(each: HeldPackage): Bool => !each.isNoted() || changed.containsKey(each.key));
+    List<HeldPackage> wrong = unlikeArchive(unknown);
+    if (wrong.length > 0) {
+        List<String> gone = ["-rf"];
+        for (crate in wrong) {
+            gone.add(crate.folder);
+            if (crate.lacksArchive) {
+                gone.add(crateArchive(crate.folder));
+            }
+            if (!job.placed.contains(crate.key)) {
+                job.placed.add(crate.key);
+            }
+        }
+        runTool("rm", gone);
+        if (runApart(job.folder, cargo, words) != 0) {
+            job.refuse(toolFailed("cargo", wrong[0].key), if (job.isOffline) "Without --offline, frog install downloads what is missing." else null);
+            return;
+        }
+        wrong = unlikeArchive(wrong);
+    }
+    if (wrong.length > 0) {
+        job.refuse("${wrong[0].key} is not the crate that frog.lock pins, and cargo does not put it back: ${wrong[0].folder}.", "Delete that folder and ${crateArchive(wrong[0].folder)}, then `frog install`.");
+        return;
+    }
+    noteHeld(unknown);
 }
 
 /// Says which of the new crates have code that runs while they are compiled, as cargo sees it.

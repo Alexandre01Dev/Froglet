@@ -4,7 +4,7 @@ import Llvm.Bytecode.Module.{ShimDef};
 import Cli.ForeignStep.{ForeignStep, quotedPath};
 import Cli.ForeignTools.{findRustc};
 import Cli.BuildCache.{textTag, copyFile};
-import Cli.PackagesRust.{findCargo, rustManifest, rustLock, rustRoots, cargoSettings, CargoPins};
+import Cli.PackagesRust.{holdCrates, findCargo, rustManifest, rustLock, rustRoots, cargoSettings, CargoPins};
 import Foreign.ForeignPackages.{missingCrate};
 import Foreign.ForeignFiles.{rustCrate};
 import Foreign.ForeignModel.{foreignRust};
@@ -84,7 +84,9 @@ fun cargoStep(rustc: String, clang: String, root: String, crate: String, uses: R
     if (missing != null) {
         throw Error("FLET1733", "${missing.key()} is in frog.lock and not on this machine: `frog install` downloads it.");
     }
-    String place = combine(folder, "cargo");
+    holdCrates(uses.pinned);
+    // Named as no program is: the program is beside it.
+    String place = combine(folder, "crate.files");
     // The crates are compiled once for all the programs of a project, each of which is a library of its own name.
     String shared = if (uses.project == "") place else combine(getDirectoryName(folder) ?? folder, "cargo-${textTag(uses.project)}");
     String name = "frog_${textTag(folder)}";
