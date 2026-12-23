@@ -7,6 +7,7 @@ set -euo pipefail
 frog=${FROG:?set FROG to a frog}
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
+export FROG_REPO_ROOT="${FROG_REPO_ROOT:-$(cd "$root/../.." && pwd)}"
 work=${1:-$(mktemp -d)}
 "$root/../FrogCliSelfHost/assemble.sh" "$work/src" > /dev/null
 cp "$here/moss_widths.flet" "$work/src/main.flet"
