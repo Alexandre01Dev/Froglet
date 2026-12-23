@@ -26,7 +26,7 @@ import Cli.ManifestEdit.{newManifest};
 import Cli.Packages.{runAdd, runRemove, runUpdate};
 import Cli.PackageSearch.{runSearch};
 import Cli.TestRunner.{runTests};
-import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
+import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, noteUndone, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
 import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Llvm.Bytecode.Module.{Module, readModule};
@@ -474,6 +474,7 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
         // frog check applies frog fix's certain repairs to the project's files first, printing each change, then
         // reports what is left (Cli.Fix.repairBeforeCheck; --no-fix and project.pad's `fix { auto = off }` turn it off).
         CheckRepairs repairs = repairBeforeCheck(entryPath, compiled.diagnostics, args, host);
+        noteUndone(repairs.undone);
         CompiledSource? again = repairs.compiled;
         if (again != null) {
             compiled = again as CompiledSource;

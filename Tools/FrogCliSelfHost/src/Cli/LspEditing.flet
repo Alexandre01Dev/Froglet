@@ -969,7 +969,7 @@ fun actionJson(title: String, diagnostic: JsonValue, uri: String, edits: List<St
 }
 
 /// The line `frog fix` would write for a diagnostic, its `write`, on the diagnostic's line after its indentation, the
-/// next line emptied when the write joins it: preferred when certain, marked "to check" when frog fix only proposes it.
+/// next line emptied when the write joins it, or on the line that `data` names: preferred when certain, marked "to check" when frog fix only proposes it.
 fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? {
     JsonValue? data = member(diagnostic, "data");
     String? write = stringMember(data, "write");
@@ -979,7 +979,7 @@ fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? 
     // frog fix applies the certain repairs and proposes the others ("to check"): the editor offers both, the certain
     // one preferred, as a person picks the quick fix.
     Bool certain = boolMember(data, "certain") ?? false;
-    Int line = intMember(member(member(diagnostic, "range"), "start"), "line") ?? -1;
+    Int line = intMember(data, "line") ?? intMember(member(member(diagnostic, "range"), "start"), "line") ?? -1;
     SourceText source = file.source;
     if (line < 0 || line >= source.lineCount()) {
         return null;

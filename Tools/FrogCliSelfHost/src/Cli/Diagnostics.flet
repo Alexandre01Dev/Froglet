@@ -7,6 +7,9 @@ import Text.SourceText.{SourceText};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
 import Diagnostics.MossHints.{withMossHints, oneLinePerMossMistake};
 import Diagnostics.ScreenChecks.{withoutScreenRepeats};
+import Diagnostics.FixTable.{isParseCode};
+import Host.FileSystem.{getFullPath};
+import Syntax.SyntaxTree.{SyntaxTree};
 include std.cli as cli;
 
 fun splitSourceLines(text: String): List<String> {
@@ -102,7 +105,7 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
         }
         String? write = d.write;
         if (write != null) {
-            cli.eprint("  = write: ${write}");
+            cli.eprint(d.shownWrite("  = write"));
         }
         cli.eprint("");
     }
@@ -124,9 +127,37 @@ export fun withoutRepeats(diagnostics: List<Diagnostic>): List<Diagnostic> {
     return kept;
 }
 
+/// The repairs that `frog check` tried and undid, "<file>\n<line>": their lines are not proposed again.
+var undoneWrites: List<String> = [];
+
+export fun noteUndone(undone: List<String>) {
+    undoneWrites = undone;
+}
+
 /// The diagnostics with their hints (Diagnostics/Hints.flet), the files read from disk.
 export fun hintedDiagnostics(diagnostics: List<Diagnostic>): List<Diagnostic> {
-    return withMossHints(withHints(diagnostics, fun(path: String): SourceText? => readSource(path)), fun(path: String): SourceText? => readSource(path));
+    List<Diagnostic> hinted = withMossHints(withHints(diagnostics, fun(path: String): SourceText? => readSource(path)), fun(path: String): SourceText? => readSource(path));
+    for (d in hinted) {
+        String? write = d.write;
+        if (write != null && (undoneWrites.contains("${getFullPath(d.filePath)}\n${write}") || breaksFile(d, write))) {
+            d.write = null;
+        }
+    }
+    return hinted;
+}
+
+/// Whether the file of `d`, once it has the line that its hint writes, holds more that cannot be read than now: such a line is not proposed.
+fun breaksFile(d: Diagnostic, write: String): Bool {
+    SourceText? source = if (isParseCode(d.code) || d.writeJoinsNext || !d.filePath.endsWith(".flet")) null else readSource(d.filePath);
+    Int line = if (d.writeLine > 0) d.writeLine else d.position.line;
+    if (source == null || line < 1 || line > source.lineCount()) {
+        return false;
+    }
+    String text = source.toString();
+    Int start = source.getLineStart(line - 1);
+    Int end = source.getLineEnd(line - 1);
+    SourceText changed = SourceText.from("${text.substring(0, start)}${write}${text.substring(end)}", d.filePath);
+    return SyntaxTree.parse(changed).diagnostics.length > SyntaxTree.parse(source).diagnostics.length;
 }
 
 /// The diagnostics as the agent formats print them: hinted, and one line per MOSS mistake (oneLinePerMossMistake).
@@ -166,7 +197,7 @@ export fun printAgentReport(shown: List<Diagnostic>, later: List<Diagnostic>, la
         cli.eprint("${d.filePath}:${d.position.line}:${d.position.column} ${d.code} ${text}");
         String? write = d.write;
         if (write != null) {
-            cli.eprint("  write: ${write}");
+            cli.eprint(d.shownWrite("  write"));
         }
         if (withLines && help == null) {
             var source = "";
