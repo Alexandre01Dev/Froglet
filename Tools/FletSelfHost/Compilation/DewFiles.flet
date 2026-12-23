@@ -1,37 +1,87 @@
 // Where the compiler finds the .dew files that a .dew file imports, by the rules of a Froglet module: from the root of
-// the project or of its package first, then beside the file, then in an installed package.
+// the project or of its package first, then beside the file, then in an installed package. The same for the Slang files:
+// `import fx.cloud.slang.{density}` is fx/cloud.slang.
 import Text.SourceText.{SourceText};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Dew.DewLanguage.{dewExtension};
+import Dew.DewSlangFile.{DewSlangTools, dewNoSlang, slangExtension};
 import Dew.DewChecker.{DewLoader};
 
 export class DewFiles extends DewLoader {
     var root: String;
     var installed: FletInstalledPackageSet?;
+    var manifest: FletSyntaxSettings?;
 
-    init(root: String, installed: FletInstalledPackageSet? = null) {
+    /// `manifest` is the application's, that alone allows a Slang file.
+    init(root: String, installed: FletInstalledPackageSet? = null, manifest: FletSyntaxSettings? = null, slang: DewSlangTools? = null) {
         super();
         this.root = root;
         this.installed = installed;
+        this.manifest = manifest;
+        this.slang = slang;
     }
 
     override fun locate(segments: List<String>, from: String): String? {
-        String own = getFullPath(combine(this.root, combineAll(segments)) + dewExtension);
+        String? path = this.placed(segments, from, dewExtension);
+        if (path == null && segments.length > 1 && segments[segments.length - 1] == slangExtension.substring(1)) {
+            return this.placed(segments[:segments.length - 1], from, slangExtension);
+        }
+        return path;
+    }
+
+    fun placed(segments: List<String>, from: String, extension: String): String? {
+        String own = getFullPath(combine(this.root, combineAll(segments)) + extension);
         if (fileExists(own)) {
             return own;
         }
-        String beside = getFullPath(combine(getDirectoryName(from) ?? "", combineAll(segments)) + dewExtension);
+        String beside = getFullPath(combine(getDirectoryName(from) ?? "", combineAll(segments)) + extension);
         if (fileExists(beside)) {
             return beside;
         }
-        FletInstalledPackage? target = this.installed?.tryGet(segments[0]);
+        FletInstalledPackage? target = this.installed?.ownerOf(segments);
         if (target == null) {
             return null;
         }
-        String theirs = getFullPath(combine(target.rootDirectory, combineAll(segments)) + dewExtension);
+        String theirs = getFullPath(target.pathOf(segments) + extension);
         return if (fileExists(theirs)) theirs else null;
+    }
+
+    /// The package whose folder has `path`, or null for a file of the project.
+    fun ownerOf(path: String): FletInstalledPackage? {
+        FletInstalledPackage? owner = null;
+        FletInstalledPackageSet? installed = this.installed;
+        if (installed == null) {
+            return null;
+        }
+        for (package in installed.packages) {
+            if (path.startsWith(package.rootDirectory + "/") && package.rootDirectory.length > (owner?.rootDirectory?.length ?? 0)) {
+                owner = package;
+            }
+        }
+        return owner;
+    }
+
+    override fun rootOf(path: String): String {
+        return this.ownerOf(path)?.rootDirectory ?? this.manifest?.projectDirectory ?? this.root;
+    }
+
+    override fun slangRefusal(path: String): String {
+        FletSyntaxSettings? manifest = this.manifest;
+        FletInstalledPackage? owner = this.ownerOf(path);
+        String name = owner?.name ?? manifest?.projectName ?? "";
+        if (this.slang == null) {
+            return dewNoSlang;
+        }
+        if (manifest == null || name == "" || !manifest.slangAllowed.contains(name)) {
+            return "a compiler of the user's is started for it only when the project says so: slang = [${if (name == "") "<the project's name>" else name}] in the dew { } of its project.pad";
+        }
+        if (owner != null && !owner.usesSlang) {
+            return "the package ${name} does not say that it has Slang files: slang = [${name}] in the dew { } of its own project.pad";
+        }
+        return "";
     }
 
     override fun read(path: String): SourceText? {

@@ -2,6 +2,7 @@
 // HLSL has too are used, but for the exceptions (`on metal { }`), which become a `__target_switch`.
 import Dew.DewLanguage.{DewField, DewType, DewTypeKind, DewTarget, DewStage, dewConditionHolds, dewName};
 import Dew.DewProgram.{IrVariable, IrOp, IrExpr, IrDo, IrStatement, IrFunction, IrGlsl, IrStage, IrProgram, IrVarying};
+import Dew.DewSyntax.{dewSlangName, DewDef, DewFile};
 import Dew.DewLayout.{DewLayout, DewPlace};
 
 /// The text of the module, and what the language could not carry over: the text is right only when `problems` is empty.
@@ -10,8 +11,10 @@ export class DewSlangModule {
     var problems: List<String> = [];
 }
 
-export fun dewSlang(program: IrProgram, layout: DewLayout, from: String): DewSlangModule {
-    SlangWriter writer = SlangWriter(program, layout);
+/// With a `target`, the text is for frog's own use and not for an engine: the exceptions are chosen, each texture has its
+/// sampler in it, and every place is said, as in the SPIR-V DEW writes (DewSlangFile.flet).
+export fun dewSlang(program: IrProgram, layout: DewLayout, from: String, target: DewTarget? = null): DewSlangModule {
+    SlangWriter writer = SlangWriter(program, layout, target);
     DewSlangModule out = DewSlangModule();
     writer.write(from);
     out.text = writer.lines.join("\n") + "\n";
@@ -34,9 +37,15 @@ const taken = ["AppendStructuredBuffer", "Buffer", "ByteAddressBuffer", "Constan
     "triangleadj", "true", "try", "typealias", "typedef", "typename", "uint", "uniform", "union", "unorm", "using", "vector",
     "vertexMain", "vertexfragment", "virtual", "void", "volatile", "where"];
 
+/// A name of ours starts with `dew` and a capital, which no name of a .dew file does.
+export fun slangName(name: String): String {
+    return if (taken.contains(name)) "dew" + name.substring(0, 1).toUpper() + name.substring(1) else name;
+}
+
 class SlangWriter {
     var program: IrProgram;
     var layout: DewLayout;
+    var target: DewTarget?;
     var stage: IrStage;
     var lines: List<String> = [];
     var indent: String = "";
@@ -46,7 +55,8 @@ class SlangWriter {
     /// The functions Slang has no word for, put before the ones that call them.
     var needed: List<String> = [];
 
-    init(program: IrProgram, layout: DewLayout) {
+    init(program: IrProgram, layout: DewLayout, target: DewTarget?) {
+        this.target = target;
         this.program = program;
         this.layout = layout;
         this.stage = program.vertex;
@@ -59,13 +69,8 @@ class SlangWriter {
 
     // ==== names and types ====
 
-    /// A name of ours starts with `dew` and a capital, which no name of a .dew file does.
-    fun named(name: String): String {
-        return if (taken.contains(name)) "dew" + name.substring(0, 1).toUpper() + name.substring(1) else name;
-    }
-
     fun of(variable: IrVariable): String {
-        return this.named(variable.name);
+        return slangName(variable.name);
     }
 
     fun typeName(type: DewType): String {
@@ -76,12 +81,12 @@ class SlangWriter {
             DewTypeKind.Color => "float4",
             DewTypeKind.Mat3 => "float3x3",
             DewTypeKind.Mat4 => "float4x4",
-            DewTypeKind.Texture => "Texture2D<float4>",
+            DewTypeKind.Texture => if (this.target == null) "Texture2D<float4>" else "Sampler2D<float4>",
             DewTypeKind.Float => "float",
             DewTypeKind.Int => "int",
             DewTypeKind.Bool => "bool",
             DewTypeKind.None => "void",
-            _ => this.named(type.name)
+            _ => slangName(type.name)
         };
     }
 
@@ -95,10 +100,16 @@ class SlangWriter {
     // ==== the module ====
 
     fun write(from: String) {
+        if (this.target == null && this.program.foreign.length > 0) {
+            this.problems.add("it calls ${this.program.foreign[0].name} of ${this.program.foreign[0].file.shortName()}, which your engine can import itself.");
+        }
         this.line("// ${this.program.name}. Written by ${dewName} from ${from}: change that file, not this text.");
         this.line("// The pieces are already merged: each one stands in a scope that has its name.");
         this.line("// A matrix is held with its columns as rows, so mul(v, m) here is m * v there.");
         this.line("");
+        for (def in this.program.foreign) {
+            this.line("import ${dewSlangName(def)};");
+        }
         List<IrStage> stages = [this.program.vertex, this.program.pixel];
         for (stage in stages) {
             for (type in stage.structs) {
@@ -120,7 +131,7 @@ class SlangWriter {
             }
             for (function in stage.functions) {
                 if (this.isNew(function.name)) {
-                    this.function(function, this.named(function.name));
+                    this.function(function, slangName(function.name));
                 }
             }
             this.function(stage.main, if (stage.stage == DewStage.Vertex) "dewVertices" else "dewPixels");
@@ -143,9 +154,9 @@ class SlangWriter {
         if (!this.isNew(type.name)) {
             return;
         }
-        this.line("struct ${this.named(type.name)} {");
+        this.line("struct ${slangName(type.name)} {");
         for (field in type.fields) {
-            this.line("    ${this.declared(field.type, this.named(field.name))};");
+            this.line("    ${this.declared(field.type, slangName(field.name))};");
         }
         this.line("};");
         this.line("");
@@ -153,7 +164,8 @@ class SlangWriter {
 
     fun block(stages: List<IrStage>) {
         if (this.layout.items.length > 0) {
-            this.line("cbuffer Dew {");
+            // For a target, a name that is not the block's own: GLSL would have both.
+            this.line("${this.at("binding", this.layout.blockBinding)}cbuffer ${if (this.target == null) "Dew" else "dewNumbers"} {");
             for (item in this.layout.items) {
                 DewTypeKind kind = item.variable.type.kind;
                 Bool matrix = this.isMatrix(item.variable.type) || (kind == DewTypeKind.Array && this.isMatrix(item.variable.type.element as DewType));
@@ -163,12 +175,19 @@ class SlangWriter {
             this.line("");
         }
         for (texture in this.layout.textures) {
-            this.line("Texture2D<float4> ${this.of(texture)};");
-            this.line("SamplerState ${samplerOf(texture)};");
+            this.line("${this.at("binding", this.layout.textureBinding(texture))}${this.typeName(texture.type)} ${this.of(texture)};");
+            if (this.target == null) {
+                this.line("SamplerState ${samplerOf(texture)};");
+            }
         }
         if (this.layout.textures.length > 0) {
             this.line("");
         }
+    }
+
+    /// `[[vk::binding(2)]] `, in a text for a target.
+    fun at(what: String, place: Int): String {
+        return if (this.target == null) "" else "[[vk::${what}(${place})]] ";
     }
 
     /// What every function of a stage sees, as in the .dew file: the entry points fill it and read it.
@@ -223,7 +242,7 @@ class SlangWriter {
         List<String> parameters = [];
         for (parameter in function.parameters) {
             parameters.add((if (parameter.changed) "inout " else "") + this.declared(parameter.type, this.of(parameter)));
-            if (parameter.type.kind == DewTypeKind.Texture) {
+            if (parameter.type.kind == DewTypeKind.Texture && this.target == null) {
                 parameters.add("SamplerState ${samplerOf(parameter)}");
             }
         }
@@ -245,7 +264,7 @@ class SlangWriter {
     fun entries() {
         this.line("struct DewVertex {");
         for (attribute in this.program.attributes) {
-            this.line("    ${this.declared(attribute.type, this.of(attribute))} : ${attributeSemantic(attribute.name, this.layout.attributePlace(attribute))};");
+            this.line("    ${this.at("location", this.layout.attributePlace(attribute))}${this.declared(attribute.type, this.of(attribute))} : ${attributeSemantic(attribute.name, this.layout.attributePlace(attribute))};");
         }
         if (this.uses("vertexNumber")) {
             this.line("    uint ${this.given("vertexNumber")} : SV_VertexID;");
@@ -259,7 +278,7 @@ class SlangWriter {
         this.line("    float4 dewClip : SV_Position;");
         for (i in 0..this.program.varyings.length) {
             IrVariable variable = this.program.varyings[i].variable;
-            this.line("    ${if (variable.type.isInt()) "nointerpolation " else ""}${this.declared(variable.type, this.of(variable))} : DEW${i};");
+            this.line("    ${this.at("location", i)}${if (variable.type.isInt()) "nointerpolation " else ""}${this.declared(variable.type, this.of(variable))} : DEW${i};");
         }
         this.line("};");
         this.line("");
@@ -382,6 +401,13 @@ class SlangWriter {
     /// `on metal { ... } else { ... }`: Slang chooses when it compiles, by the language it writes. It has no web and no
     /// OpenGL, and one word for the two Direct3D: Direct3D 12 answers for both.
     fun exception(statement: IrStatement) {
+        const target = this.target;
+        if (target != null) {
+            this.line("{");
+            this.body(if (dewConditionHolds(statement.text, target)) statement.body else statement.other);
+            this.line("}");
+            return;
+        }
         if (this.leaves(statement.body) || this.leaves(statement.other)) {
             this.problems.add("a break inside 'on ${statement.text}' would leave the exception and not the loop around it.");
             return;
@@ -452,7 +478,7 @@ class SlangWriter {
             return if (expr.text.startsWith("-") && around > 0) "(${expr.text})" else expr.text;
         }
         if (expr.op == IrOp.Field) {
-            return "${this.expr(expr.args[0], 9)}.${this.named(expr.text)}";
+            return "${this.expr(expr.args[0], 9)}.${slangName(expr.text)}";
         }
         if (expr.op == IrOp.Part) {
             return "${this.expr(expr.args[0], 9)}.${expr.text}";
@@ -490,7 +516,7 @@ class SlangWriter {
             return this.call(expr);
         }
         if (expr.op == IrOp.Invoke) {
-            return "${this.named((expr.function as IrFunction).name)}(${this.arguments(expr.args)})";
+            return "${slangName((expr.function as IrFunction).name)}(${this.arguments(expr.args)})";
         }
         if (expr.op == IrOp.List || (expr.op == IrOp.Make && expr.type.kind == DewTypeKind.Struct)) {
             return this.made(expr);
@@ -520,7 +546,7 @@ class SlangWriter {
         List<String> texts = [];
         for (arg in args) {
             texts.add(this.expr(arg, 0));
-            if (arg.type.kind == DewTypeKind.Texture) {
+            if (arg.type.kind == DewTypeKind.Texture && this.target == null) {
                 texts.add(samplerOf(arg.variable as IrVariable));
             }
         }
@@ -530,11 +556,11 @@ class SlangWriter {
     fun call(expr: IrExpr): String {
         String name = expr.text;
         List<IrExpr> args = expr.args;
-        if (args[0].type.kind == DewTypeKind.Texture) {
+        if (args.length > 0 && args[0].type.kind == DewTypeKind.Texture) {
             String texture = this.expr(args[0], 9);
-            String sampler = samplerOf(args[0].variable as IrVariable);
+            String sampler = if (this.target == null) "${samplerOf(args[0].variable as IrVariable)}, " else "";
             if (name == "textureSize") {
-                this.helper("dewSizeOf", ["float2 dewSizeOf(Texture2D<float4> image) {", "    uint width;", "    uint height;", "    image.GetDimensions(width, height);",
+                this.helper("dewSizeOf", ["float2 dewSizeOf(${this.typeName(args[0].type)} image) {", "    uint width;", "    uint height;", "    image.GetDimensions(width, height);",
                     "    return float2(float(width), float(height));", "}"]);
                 return "dewSizeOf(${texture})";
             }
@@ -542,9 +568,9 @@ class SlangWriter {
                 return "${texture}.Load(int3(int2(${this.expr(args[1], 0)}), ${this.expr(args[2], 0)}))";
             }
             if (name == "textureLod") {
-                return "${texture}.SampleLevel(${sampler}, ${this.expr(args[1], 0)}, ${this.expr(args[2], 0)})";
+                return "${texture}.SampleLevel(${sampler}${this.expr(args[1], 0)}, ${this.expr(args[2], 0)})";
             }
-            return "${texture}.Sample(${sampler}, ${this.expr(args[1], 0)})";
+            return "${texture}.Sample(${sampler}${this.expr(args[1], 0)})";
         }
         if (name == "mod") {
             // fmod keeps the sign of its first number, and mod the sign of its second.
@@ -588,7 +614,7 @@ class SlangWriter {
         } else {
             type = this.typeName(expr.type);
             for (field in expr.type.fields) {
-                String name = this.named(field.name);
+                String name = slangName(field.name);
                 parameters.add(this.declared(field.type, "dewA_${name}"));
                 lines.add("    made.${name} = dewA_${name};");
             }

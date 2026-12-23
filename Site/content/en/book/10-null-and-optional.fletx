@@ -13,7 +13,7 @@ export fun App(): Node {
 
         <h2>Some values may be missing</h2>
         <p>
-            <code>null</code> means "no value". A type <code>T</code> never holds it; the type <code>T?</code> may.
+            <code>null</code> means "no value". Froglet refuses it where a <code>T</code> is needed; a type written <code>T?</code> takes it.
             There is no container to wrap the value in: a <code>String?</code> is a string or <code>null</code>.
         </p>
         <Example id="book/10-null-and-optional/basics"/>
@@ -133,7 +133,7 @@ export fun App(): Node {
 
         <Recap>
             <ul>
-                <li><code>T</code> never holds null and <code>T?</code> may; <code>Any</code> excludes null too.</li>
+                <li>Null is refused where a <code>T</code> or an <code>Any</code> is needed; <code>T?</code> takes it.</li>
                 <li><code>?.</code>, <code>??</code> and <code>??=</code> handle absence, and <code>??</code> replaces only null.</li>
                 <li>A test narrows a local variable or a parameter; copy fields and elements into a local first.</li>
                 <li><code>print</code> refuses a <code>T?</code>: give a fallback or interpolate it.</li>

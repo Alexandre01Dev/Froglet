@@ -1,32 +1,7 @@
 // covers: lang.variables.declarations language.default-initialization-rules language.grammar.variable-decls
 // covers: types.default-initialization
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref, href};
-
-// A diagnostic code, linked to its entry in the generated diagnostics pages.
-fun diag(code: String): Node {
-    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
-}
-
-fun family(code: String): String {
-    if (code.startsWith("FLETC")) { return "native" }
-    if (code.startsWith("FLETIL")) { return "il" }
-    if (code.startsWith("FLETJS")) { return "web" }
-    var two = code.substring(4, 2);
-    if (two == "10" || two == "11") { return "lexical" }
-    if (two == "12") { return "names-types" }
-    if (two == "13") { return "modules" }
-    if (two == "14") { return "declarations" }
-    if (two == "15") { return "project" }
-    if (two == "16") { return "control" }
-    if (two == "17") { return "classes" }
-    if (two == "18") { return "generics" }
-    if (two == "19") { return "markup" }
-    if (two == "40" || two == "41" || two == "42") { return "platforms" }
-    if (two == "50" || two == "90") { return "packages" }
-    if (two == "60") { return "mods" }
-    return "runtime";
-}
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/notation"]}>
@@ -44,7 +19,7 @@ export fun App(): Node {
             <li><code>var name = value</code>, <code>var name: Type = value</code>, <code>var Type name = value</code> and <code>Type name = value</code> declare
                 a variable. With a type, the four check the same way.</li>
             <li><code>const</code> in place of <code>var</code> declares a constant: it must have an initializer
-                ({diag("FLET1234")}) and cannot be assigned again ({diag("FLET1206")}). A type-first constant
+                (<Diag code="FLET1234"/>) and cannot be assigned again (<Diag code="FLET1206"/>). A type-first constant
                 keeps <code>const</code>: <code>const Int top = 99</code>.</li>
             <li>A type may be qualified by a module (<code>models.Player p = …</code>) and generic
                 (<code>{"List<List<Int>>"}</code>).</li>
@@ -59,7 +34,7 @@ export fun App(): Node {
         <h2>Typed and untyped variables</h2>
         <ul>
             <li>With a type, every assignment is checked against it when the program compiles
-                ({diag("FLET1215")}), and a dynamic value is checked when it arrives.</li>
+                (<Diag code="FLET1215"/>), and a dynamic value is checked when it arrives.</li>
             <li>Without a type, the variable may hold a value of any type, and assigning one of another type is
                 allowed. <code>var empty = null</code> is allowed too.</li>
         </ul>
@@ -89,7 +64,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            Every other declaration needs an initializer ({diag("FLET1234")}): a <code>const</code>, a <code>ref</code>, an
+            Every other declaration needs an initializer (<Diag code="FLET1234"/>): a <code>const</code>, a <code>ref</code>, an
             untyped variable, a <code>String</code>, a record, an enum, a function type, and a class whose only
             constructors take arguments (declaring <code>init(id: Int)</code> removes the implicit <code>init()</code>).
         </p>
@@ -100,7 +75,7 @@ export fun App(): Node {
         <h2>Scope</h2>
         <ul>
             <li>Scope is lexical. A variable declared in a block is known from its declaration to the end of the block.</li>
-            <li>A name declared twice in one block is {diag("FLET1201")}. An inner block may declare a variable that hides
+            <li>A name declared twice in one block is <Diag code="FLET1201"/>. An inner block may declare a variable that hides
                 an outer one, and a function body may hide a parameter.</li>
             <li>A variable declared at the top level of a file is a global: functions of the file read and assign it.
                 Top-level statements cannot use it before its declaration
@@ -127,7 +102,7 @@ export fun App(): Node {
         <p>
             <code>ref name = target</code> and <code>ref var name = target</code> make a local alias of a variable, a
             field or an element: reading the alias reads the target, assigning it assigns the target. An alias is
-            allowed only inside a function or an event handler, and never as a constant ({diag("FLET1228")}); it
+            allowed only inside a function or an event handler, and never as a constant (<Diag code="FLET1228"/>); it
             cannot escape through a return, a field, a collection or a global. The full rules
             are in <Xref page="reference/memory/safety">Reference safety</Xref>.
         </p>
@@ -136,13 +111,13 @@ export fun App(): Node {
 
         <h2>Exported variables and modules</h2>
         <p>
-            Variables are not exported between source modules ({diag("FLET1305")}): only the entry file may write <code>export Player player = Player();</code>,
+            Variables are not exported between source modules (<Diag code="FLET1305"/>): only the entry file may write <code>export Player player = Player();</code>,
             a contract for a C# host (<Xref page="reference/items/visibility">Visibility and export</Xref>).
         </p>
-        <Upcoming branch="feat/fletx-moss">
+        <p>
             An imported module may declare variables of its own. They are set before the entry runs, each module after
             those it imports, and they are never exported. See <Xref page="reference/names/modules">Modules, import and include</Xref>.
-        </Upcoming>
+        </p>
 
         <h2>Tiers</h2>
         <ul>

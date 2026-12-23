@@ -1,0 +1,7 @@
+List<Int> seen = [];
+fun fill(n: Int): Int {
+    for (i in 0..n) { seen.add(i); }
+    return seen.length;
+}
+Worker<Int> a = Worker.spawn(fill, 1000);
+Worker<Int> b = Worker.spawn(fill, 1000);

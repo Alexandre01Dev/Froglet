@@ -42,10 +42,8 @@ export fun App(): Node {
         <p>
             Tiers: every function but <code>sleep</code> runs on the virtual machine and on typed IL with the same
             results and the same error codes. <code>sleep</code> needs the virtual machine's scheduler; called from
-            typed IL it is <code>FLET2028</code>. The native C backend emits all of them but <code>sleep</code>,
-            and <code>now</code> only on the branch <code>feat/fletx-moss</code>; its failure messages name values
-            differently (<code>FLET9032</code>). The web build has them all, <code>now</code> from the browser's
-            clock.
+            typed IL it is <code>FLET2028</code>. A native program has them all. A page has them all
+            but <code>sleep</code> and <code>cpuCount</code>, which stop it with <code>FLET3301</code>.
         </p>
 
         <h2>print</h2>

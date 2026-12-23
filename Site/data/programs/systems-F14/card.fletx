@@ -1,0 +1,6 @@
+include std.dom;
+include "card.moss" as s;
+
+export fun App(): Node {
+    return <p class={s.card}>Kero</p>;
+}

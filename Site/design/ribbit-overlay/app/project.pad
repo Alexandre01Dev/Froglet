@@ -1,0 +1,7 @@
+// Ribbit over a page: the workbench in the frame that ../ribbit-ide.js opens. ../build.sh lays Ribbit's sources in
+// src/frogengine/, where `import frogengine.ribbit.…` finds them: not every frog loads the packages of a project yet.
+project ribbit.page {
+    include std
+    sources = "src"
+    site = "dist"
+}

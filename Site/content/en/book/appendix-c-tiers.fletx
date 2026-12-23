@@ -66,10 +66,10 @@ export fun App(): Node {
                 page. <code>readLine()</code> reads the run's input there and only there.</li>
         </ul>
         <p>
-            <Xref page="tools/frog/run">frog run</Xref> lists the options of each tier, and the backends part has a page
-            per tier: <Xref page="backends/vm">VM</Xref>, <Xref page="backends/il">IL</Xref>, <Xref page="backends/native">native
-            C</Xref>, <Xref page="backends/js">JavaScript</Xref>, <Xref page="backends/wasm">WebAssembly</Xref>, and
-            their <Xref page="backends/matrix">full matrix</Xref>.
+            <Xref page="tools/frog/run">frog run</Xref> lists the options of each tier. <Xref page="backends/index">Backends</Xref> presents
+            them all, IL included; <Xref page="backends/vm">the VM</Xref>, <Xref page="backends/native">native
+            programs</Xref>, <Xref page="backends/js">the browser</Xref> and <Xref page="backends/wasm">WebAssembly</Xref> have
+            a page each, and the <Xref page="backends/matrix">support matrix</Xref> compares them.
         </p>
     </Page>;
 }

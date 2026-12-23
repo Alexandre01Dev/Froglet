@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 799" class="froglet-chocolat" role="img" aria-label="Froglet : son chocolat chaud">
+  <title>Froglet : son chocolat chaud</title>
+  <!-- La mascotte de Froglet : son chocolat chaud. Chaque membre est un groupe qui tourne autour de son articulation (transform-origin). -->
+
+  <!-- LES COULEURS. On change un code ici, tout le dessin suit.
+       L            le bleu-vert du L : nénuphar, couverture, petits signes
+       clair        le reflet du bleu-vert
+       fonce        le siège
+       loin         les membres du fond, un vert plus foncé
+       grenouille   la grenouille
+       iris         le jaune de l'œil
+       pupille      le carré de l'œil, les traits foncés
+       reflet       le petit point de lumière
+       tasse        le corail : tasse, ruban, bug, confettis
+       bord         le bord de la tasse
+       chocolat     le chocolat
+       guimauve     les deux guimauves
+       vapeur       la vapeur
+       (Ne rien écrire entre les accolades en dehors des couleurs : macOS afficherait du noir.) -->
+  <style>
+    :root, .froglet-chocolat { --L: #138A7A; --clair: #35C2AE; --fonce: #1E5138; --loin: #6FAE33; --grenouille: #86C440; --iris: #FFD25A; --pupille: #173D2B; --reflet: #FFFFFF; --tasse: #FF6F61; --bord: #E2574A; --chocolat: #6B3F2A; --guimauve: #FFF8EA; --vapeur: #A9D3C9 }
+    .L { fill: var(--L) }
+    .fonce { fill: var(--fonce) }
+    .loin { fill: var(--loin) }
+    .grenouille { fill: var(--grenouille) }
+    .iris { fill: var(--iris) }
+    .pupille { fill: var(--pupille) }
+    .reflet { fill: var(--reflet) }
+    .tasse { fill: var(--tasse) }
+    .bord { fill: var(--bord) }
+    .chocolat { fill: var(--chocolat) }
+    .guimauve { fill: var(--guimauve) }
+    .trait-clair { fill: none; stroke: var(--clair); stroke-linecap: round; stroke-linejoin: round }
+    .trait-pupille { fill: none; stroke: var(--pupille); stroke-linecap: round; stroke-linejoin: round }
+    .trait-vapeur { fill: none; stroke: var(--vapeur); stroke-linecap: round; stroke-linejoin: round }
+  </style>
+
+  <!-- L'ANIMATION. Elle dort. Pour la lancer : ajouter le mot anime à la classe du dessin (class="froglet-chocolat anime"). -->
+  <style>
+    .froglet-chocolat.anime #bras-avant, .froglet-chocolat.anime #bras-arriere, .froglet-chocolat.anime #tasse { animation: chocolat-boit 9s ease-in-out infinite }
+    .froglet-chocolat.anime #tete { animation: chocolat-penche 9s ease-in-out infinite }
+    .froglet-chocolat.anime #vapeur { animation: chocolat-vapeur 2.8s ease-in-out infinite }
+    @keyframes chocolat-boit { 0%, 52%, 86%, 100% { transform: none } 62%, 76% { transform: rotate(-19deg) } }
+    @keyframes chocolat-penche { 0%, 52%, 86%, 100% { transform: none } 62%, 76% { transform: rotate(5deg) } }
+    @keyframes chocolat-vapeur { 0% { opacity: 0; transform: translateY(10px) } 35% { opacity: 1 } 100% { opacity: 0; transform: translateY(-20px) } }
+    @media (prefers-reduced-motion: reduce) { .froglet-chocolat.anime * { animation: none !important } }
+  </style>
+
+  <g id="nenuphar">
+    <path class="L" d="
+      M640,726 C640,743.7 505.7,758 340,758 C174.3,758 40,743.7 40,726 C40,708.3 174.3,694 340,694
+      C505.7,694 640,708.3 640,726 Z
+    "/>
+    <path class="trait-clair" stroke-width="6" d="M376,722.2 L592,712.6"/>
+  </g>
+
+  <rect id="siege" class="fonce" x="126" y="594" width="150" height="112" rx="22"/>
+
+  <g id="personnage">
+    <!-- derrière, tourne autour de la hanche -->
+    <g id="patte-arriere" style="transform-origin: 200px 556px">
+      <path class="loin" d="
+        M185.6,581.2 C252.4,618.1 355.9,587.3 430,585.4 C474.8,584.2 504.3,588 540,614.4
+        C574.3,639.7 595.8,657.6 641.5,657.5 C651.2,657.8 659.2,650.1 659.5,640.5
+        C659.8,630.8 652.1,622.8 642.5,622.5 C607,620.1 591.8,602.9 566.7,581.2
+        C524.5,544.9 485.4,536.1 429.8,535.3 C387.1,534.7 344.9,540.9 302.4,543.2
+        C275.1,544.8 238.5,545.5 214.4,530.8 C200.5,522.9 182.8,527.7 174.8,541.6
+        C166.9,555.5 171.7,573.2 185.6,581.2 Z
+      "/>
+    </g>
+    <!-- le bâton du corps -->
+    <path id="corps" class="grenouille" d="
+      M122.3,255.2 C117.7,288.5 114.1,321.8 112,355.3 C109.8,390.1 108.5,429.3 112.5,463.8
+      C117.4,506.3 131.4,547.9 162.8,578.2 C179.5,594.3 206.1,593.9 222.2,577.2
+      C238.3,560.5 237.9,533.9 221.2,517.8 C204.7,501.8 198.5,476.2 196,454.2
+      C192.5,424.4 195.2,394.6 200.1,365.2 C205.3,334.1 212.8,303.5 219.7,272.8
+      C224.6,245.9 206.7,220.1 179.8,215.3 C152.9,210.4 127.1,228.3 122.3,255.2 Z
+    "/>
+    <!-- tourne autour de la hanche -->
+    <g id="patte-avant" style="transform-origin: 192px 548px">
+      <path class="grenouille" d="
+        M162.9,578.3 C220.5,630.1 329.6,616.3 402.3,618.9 C446.5,620.4 470.9,620.1 505.6,646.4
+        C536.2,669.6 556.6,688.1 597.4,691.8 C608.3,693.3 618.4,685.6 619.8,674.6
+        C621.3,663.7 613.6,653.6 602.6,652.2 C573.1,646.4 558.2,628.2 537.3,608.9
+        C496.2,570.7 463.1,565 407.7,557.4 C366.8,551.9 325.3,550 284.6,543 C266,539.8 233.8,533.2 221.1,517.7
+        C204.4,501.6 177.8,502.2 161.7,518.9 C145.6,535.6 146.2,562.2 162.9,578.3 Z
+      "/>
+    </g>
+    <!-- derrière, tourne autour de l'épaule -->
+    <g id="bras-arriere" style="transform-origin: 176px 346px">
+      <path class="loin" d="
+        M159.7,372.4 C200.3,393.1 261.5,417.2 305.8,428.1 C358,440.9 412.8,443.8 465,428.8
+        C475.4,426.1 481.6,415.4 478.8,405 C476.1,394.6 465.4,388.4 455,391.2
+        C409.4,402.2 361.9,398.4 317.2,385.3 C266.3,370.4 234.4,351 192.3,319.6
+        C177.7,310.6 158.6,315.2 149.6,329.7 C140.6,344.3 145.2,363.4 159.7,372.4 Z
+      "/>
+    </g>
+    <!-- tourne autour du cou -->
+    <g id="tete" style="transform-origin: 171px 264px">
+      <path class="grenouille" d="
+        M122.3,255.4 C131.6,202.2 167.3,140.6 185.7,100.6 C196.9,76.4 222.7,62.4 249.1,66.4 L619.9,121.8
+        C629.2,123.2 636.5,130.2 638.3,139.4 C640.1,148.5 635.9,157.8 627.8,162.5
+        C547.4,208.5 356.7,247.3 234.3,267.3 C225.9,268.6 219.3,275.2 217.8,283.5 L212,291.7
+        C199,311.1 174.1,318.7 152.5,309.9 C130.8,301.1 118.2,278.4 122.3,255.4 Z
+      "/>
+      <g id="oeil">
+        <g id="oeil-ouvert" opacity="0">
+          <circle id="iris" class="iris" cx="332.7" cy="101.6" r="62"/>
+          <g id="regard">
+            <path id="pupille" class="pupille" d="
+              M336.2,75.8 L371.6,82.1 C376.5,82.9 379.8,87.6 378.9,92.5 L372.7,128 C371.8,132.9 367.2,136.1 362.3,135.3
+              L326.8,129 C321.9,128.1 318.6,123.5 319.5,118.6 L325.8,83.1 C326.6,78.2 331.3,75 336.2,75.8 Z
+            "/>
+            <circle id="reflet" class="reflet" cx="364.3" cy="95" r="8.8"/>
+          </g>
+        </g>
+        <g id="paupiere">
+          <circle class="grenouille" cx="332.7" cy="101.6" r="58"/>
+          <path id="cils" class="trait-pupille" stroke-width="11.5" d="M300.7,92.9 C309.6,122.9 347,129.5 366.7,104.6"/>
+        </g>
+      </g>
+    </g>
+    <!-- la tasse suit le bras -->
+    <g id="tasse" style="transform-origin: 163px 338px">
+      <path id="tasse-anse" class="tasse" fill-rule="evenodd" d="
+        M495.5,401.8 C495.5,420.9 480,436.5 460.8,436.5 C441.6,436.5 426.1,420.9 426.1,401.8
+        C426.1,382.6 441.6,367 460.8,367 C480,367 495.5,382.6 495.5,401.8 Z
+        M479.3,401.8 C479.3,412 471,420.2 460.8,420.2 C450.6,420.2 442.3,412 442.3,401.8
+        C442.3,391.6 450.6,383.3 460.8,383.3 C471,383.3 479.3,391.6 479.3,401.8 Z
+      "/>
+      <path id="tasse-corps" class="tasse" d="
+        M469.8,352.5 L586.2,352.5 L584.8,422.7 C584.3,443.4 567.4,460 546.7,460 L509.3,460
+        C488.6,460 471.7,443.4 471.2,422.7 L469.8,352.5 Z
+      "/>
+      <path id="tasse-bord" class="bord" d="
+        M586.2,352.5 C586.2,360.5 560.2,367 528,367 C495.8,367 469.8,360.5 469.8,352.5
+        C469.8,344.4 495.8,337.9 528,337.9 C560.2,337.9 586.2,344.4 586.2,352.5 Z
+      "/>
+      <path id="tasse-chocolat" class="chocolat" d="
+        M576.2,353.6 C576.2,358.9 554.6,363.1 528,363.1 C501.4,363.1 479.8,358.9 479.8,353.6
+        C479.8,348.3 501.4,344.1 528,344.1 C554.6,344.1 576.2,348.3 576.2,353.6 Z
+      "/>
+      <path id="tasse-guimauves" class="guimauve" d="
+        M509.1,338.6 L521.2,336.4 C524.6,335.8 527.8,338.1 528.3,341.4 L529.5,348
+        C530.1,351.4 527.9,354.6 524.5,355.2 L512.4,357.3 C509,357.9 505.8,355.7 505.3,352.3 L504.1,345.7
+        C503.5,342.4 505.7,339.2 509.1,338.6 Z
+        M539.1,340.5 L549,342.4 C552,343 554,345.9 553.4,349 L552.6,353.3 C552,356.4 549,358.4 546,357.8
+        L536.1,355.9 C533.1,355.3 531.1,352.3 531.7,349.3 L532.5,344.9 C533.1,341.9 536.1,339.9 539.1,340.5 Z
+      "/>
+      <!-- deux filets de vapeur -->
+      <g id="vapeur">
+        <path class="trait-vapeur" stroke-width="10" d="M510,326 C496,308 522,292 508,270"/>
+        <path class="trait-vapeur" stroke-width="10" d="M548,330 C534,312 560,294 544,270"/>
+      </g>
+    </g>
+    <!-- tourne autour de l'épaule -->
+    <g id="bras-avant" style="transform-origin: 163px 338px">
+      <path class="grenouille" d="
+        M130,358.8 C168.2,406.8 234,452.8 293.4,468.7 C358.9,486.3 425.2,475.9 482.1,439
+        C492.6,432.3 495.7,418.4 489,407.9 C482.3,397.4 468.4,394.3 457.9,401 C412.1,429.4 359,438 307.3,421.3
+        C252.5,403.4 219.1,369 196,317.2 C184.5,299 160.4,293.5 142.2,305 C124,316.5 118.5,340.6 130,358.8 Z
+      "/>
+    </g>
+  </g>
+</svg>

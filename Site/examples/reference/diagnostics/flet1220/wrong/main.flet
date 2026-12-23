@@ -1,0 +1,4 @@
+fun row(width: Float) {
+    for (i in 0..width) { print(i); }
+}
+row(2.5);

@@ -8,29 +8,27 @@ import site.{Page, Example, Code, Note, Warning, Planned, Xref};
 export fun App(): Node {
     return <Page>
         <p>
-            frog is installed by a setup program on Windows, by a one-line script on Windows, macOS and Linux, or by
-            Homebrew. Each puts the same file in the same place, and each leaves the rest (the language server, the
-            VS Code extension, the package registry) to <code>frog setup</code>. This page describes
-            every installer, the release they read, and how frog is built; installing
-            Froglet is the short version for a first install, and <Xref page="tools/frog/setup">frog setup,
-            doctor and update --self</Xref> what comes after.
+            Froglet cannot be installed yet. The release will come on GitHub.
+        </p>
+        <p>
+            This page describes the installers that are written and not published: those of the frog written in C#. A
+            setup program serves Windows, a script Windows, another one macOS and Linux, and a formula Homebrew. Each
+            puts the same file in the same place, and leaves the rest (the language server, the VS Code extension, the
+            package registry) to <Xref page="tools/frog/setup">frog setup</Xref>. The frog written in Froglet has
+            installers of its own, for npm and without it: <Xref page="tools/for-ai-agents">for AI agents</Xref> says
+            what they do.
         </p>
 
-        <h2>The ways to install</h2>
+        <h2>The installers</h2>
         <table>
-            <thead><tr><th>System</th><th>How</th><th>What it installs</th></tr></thead>
+            <thead><tr><th>System</th><th>Installer</th><th>What it installs</th></tr></thead>
             <tbody>
-                <tr><td>Windows</td><td><code>{"frog-setup-<version>-win-x64.exe"}</code></td><td>frog, and the parts ticked: the registry, the language server, the VS Code extension</td></tr>
-                <tr><td>Windows</td><td><code>{"irm <release>/install.ps1 | iex"}</code></td><td>frog and the registry setting; then offers <code>frog setup</code></td></tr>
-                <tr><td>macOS, Linux</td><td><code>{"curl -fsSL <release>/install.sh | sh"}</code></td><td>frog and the registry setting; then offers <code>frog setup</code></td></tr>
-                <tr><td>macOS, Linux</td><td><code>{"brew install <owner>/frog/frog"}</code></td><td>frog and the language server</td></tr>
+                <tr><td>Windows</td><td>the setup, <code>{"frog-setup-<version>-win-x64.exe"}</code></td><td>frog, and the parts ticked: the registry, the language server, the VS Code extension</td></tr>
+                <tr><td>Windows</td><td>the script <code>install.ps1</code></td><td>frog and the registry setting; then offers <code>frog setup</code></td></tr>
+                <tr><td>macOS, Linux</td><td>the script <code>install.sh</code></td><td>frog and the registry setting; then offers <code>frog setup</code></td></tr>
+                <tr><td>macOS, Linux</td><td>the Homebrew formula <code>frog</code></td><td>frog and the language server</td></tr>
             </tbody>
         </table>
-        <p>
-            <code>{"<release>"}</code> is the download folder of a release: the release <code>{"frog-v<version>"}</code> of
-            the Froglet repository on the project's forge. The scripts find the newest <code>frog-v…</code> release
-            by themselves when they are run from that address.
-        </p>
         <p>
             Everything goes into one folder, <code>~/.frog</code> (<code>%USERPROFILE%\.frog</code> on Windows),
             or the folder <code>FROG_HOME</code> names:
@@ -46,10 +44,9 @@ export fun App(): Node {
         <Code text={"frog new hello\ncd hello\nfrog run"}/>
         <Example id="tools/installers/hello"/>
         <Note>
-            The installers were checked from their sources, not run for this page: they download and install
-            programs. The Windows setup of 0.1.0 was built and installed on Windows 11; the macOS path has not been
-            run on a Mac, no release is published where the public can reach it yet, and the Homebrew tap is not
-            created yet.
+            What this page says of the installers comes from their sources. The Windows setup of 0.1.0 was built and
+            installed on Windows 11. The macOS script has not been run on a Mac, and the Homebrew tap does not exist
+            yet.
         </Note>
 
         <h2>What a release holds</h2>
@@ -70,24 +67,23 @@ export fun App(): Node {
             archives are zips; the others are tarballs, which keep the permission to execute. Each file has a <code>.sha256</code> beside
             it, in the format <code>sha256sum -c</code> and <code>shasum -c</code> read:
         </p>
-        <Code text={"d44ebf9ae0c64465a3008bcae9bbd7dad0c6e01bf587f4e2a19847be25c3bf25  frog-win-x64.zip"}/>
+        <Code text={"<sha256>  frog-win-x64.zip"}/>
         <p>
             <code>release.json</code> names the version, the tag, the full commit, and the SHA-256 of every file
-            except itself, the <code>.sha256</code> files and <code>frog.rb</code>. This is the 0.1.0 release's,
-            shortened:
+            except itself, the <code>.sha256</code> files and <code>frog.rb</code>. Shortened, it looks like this:
         </p>
-        <Code text={"{\n  \"version\": \"0.1.0\",\n  \"tag\": \"frog-v0.1.0\",\n  \"commit\": \"07906f3e432c9fc8bcbff2f16cd07daabd6edff4\",\n  \"files\": {\n    \"frog-linux-arm64.tar.gz\": \"7bbc5076a406001692494e981e70a8471725dffe4280a5b10325a1e0987d7e12\",\n    \"frog-setup-0.1.0-win-x64.exe\": \"c5d7dd88330c259c6d154149edd0701b1b1dd3d06cbb5ebc6fccebcf59242268\",\n    \"frog-win-x64.zip\": \"d44ebf9ae0c64465a3008bcae9bbd7dad0c6e01bf587f4e2a19847be25c3bf25\",\n    \"froglet-language-0.9.0.vsix\": \"600a065db1b91da50c7074a05b78500570911972b4f199283f33e800fd510296\",\n    …\n  }\n}"}/>
+        <Code text={"{\n  \"version\": \"0.1.0\",\n  \"tag\": \"frog-v0.1.0\",\n  \"commit\": \"<commit>\",\n  \"files\": {\n    \"frog-linux-arm64.tar.gz\": \"<sha256>\",\n    \"frog-setup-0.1.0-win-x64.exe\": \"<sha256>\",\n    \"frog-win-x64.zip\": \"<sha256>\",\n    \"froglet-language-0.9.0.vsix\": \"<sha256>\",\n    …\n  }\n}"}/>
         <p>
             <code>frog setup</code> and <code>frog update --self</code> check every file they take against it. The
-            one-line scripts check only the <code>.sha256</code> of the archive they download, which comes from the
-            same server. In that 0.1.0 release, frog's archives weigh 34.5 to 36.7 MB, the language server's 33.6
+            two scripts check only the <code>.sha256</code> of the archive they download, which comes from the
+            same server. In release 0.1.0, frog's archives weigh 34.5 to 36.7 MB, the language server's 33.6
             to 35.8 MB, and the Windows setup, which carries every part, 91 MB.
         </p>
         <p>
-            A release folder works without the forge: give it to the scripts and to frog
-            with <code>FROG_DOWNLOAD_BASE</code> (a folder or an <code>https</code> address),
-            or to <code>frog setup --from</code>. After the Windows setup, <code>~/.frog/share</code> is such a
-            folder. How a release is built and published is in <Xref page="contributing">contributing</Xref>.
+            A release folder works on its own: <code>FROG_DOWNLOAD_BASE</code> gives it to the scripts and to frog (a
+            folder or an <code>https</code> address), and <code>frog setup --from</code> takes it too. After the Windows
+            setup, <code>~/.frog/share</code> is such a folder. How a release is built and published is
+            in <Xref page="contributing">contributing</Xref>.
         </p>
 
         <h2>The standalone frog</h2>
@@ -99,16 +95,9 @@ export fun App(): Node {
             faster on small projects, but weighs 114 MB and was not adopted.
         </p>
         <p>
-            From a checkout, with the .NET SDK, <code>Tools/FrogCli/publish.sh</code> builds it:
-        </p>
-        <Code text={"Tools/FrogCli/publish.sh                           # this machine's platform\nTools/FrogCli/publish.sh osx-arm64 linux-x64 win-x64\nTools/FrogCli/publish.sh all                       # osx-arm64 osx-x64 linux-x64 linux-arm64 win-x64 win-arm64"}/>
-        <p>
-            It writes <code>{"artifacts/frog/<rid>/frog"}</code> (<code>frog.exe</code> on Windows), the archive
-            beside it with its <code>.sha256</code>, and copies the two scripts: <code>artifacts/frog/</code> is then
-            what a release offers for download, and <code>installer/frog/install.sh</code> run inside the checkout
-            installs that build. While working on frog itself, <code>dotnet run --project Tools/FrogCli --
-            {"<command>"}</code> runs it without publishing. A frog compiled to native code without .NET at all is
-            planned once Froglet compiles itself (<Xref page="selfhost/index">Froglet written in Froglet</Xref>).
+            It is built from Froglet's repository, with the .NET SDK, for these platforms: Windows, macOS and Linux, each
+            on x64 and arm64. The frog written in Froglet needs no .NET at all: Froglet compiles itself
+            (<Xref page="selfhost/index">Froglet written in Froglet</Xref>).
         </p>
 
         <h2>The Windows setup</h2>
@@ -146,21 +135,20 @@ export fun App(): Node {
                 the <code>.old</code> and <code>.new</code> files of an update, <code>.installed</code>, the log,
                 the VS Code extension, the <code>Path</code> entry and <code>FROG_HOME</code>. It keeps the user's
                 data: <code>~\.frog\cache</code>, <code>~\.frog\registry</code> and <code>~\.frog\config</code>.</li>
-            <li>Unattended: <code>{"frog-setup-<version>-win-x64.exe /VERYSILENT /COMPONENTS=\"lsp,vscode\""}</code>;
-                frog itself is always installed.</li>
+            <li>Unattended, with <code>/VERYSILENT</code>, it asks
+                nothing; <code>{"/COMPONENTS=\"lsp,vscode\""}</code> names the parts. frog itself is always
+                installed.</li>
         </ul>
         <Warning>
             The setup and <code>frog.exe</code> are not signed yet, so SmartScreen shows "Windows protected your
-            PC": <em>More info</em>, then <em>Run anyway</em>. Do it only for a setup that came from the project's
-            release.
+            PC": <em>More info</em>, then <em>Run anyway</em>. Do it only for a setup that comes from the release on
+            GitHub, once there is one.
         </Warning>
 
         <h2>install.ps1</h2>
-        <Code text={"irm <release>/install.ps1 | iex\n\$env:FROG_YES = '1'; irm <release>/install.ps1 | iex   # add to PATH without asking\n.\\install.ps1 -From frog-win-x64.zip                   # an archive or a frog.exe already downloaded\n.\\install.ps1 -Setup                                   # then frog setup --yes"}/>
         <p>
-            It runs in Windows PowerShell 5.1 and PowerShell 7, and is plain ASCII, so it reads the same piped
-            through <code>irm</code> or run from disk. Piped into <code>iex</code>, a script takes no parameters: each
-            has a variable instead.
+            It runs in Windows PowerShell 5.1 and PowerShell 7, from disk or piped from its address. Piped, a script
+            takes no parameters: each has a variable instead.
         </p>
         <table>
             <thead><tr><th>Parameter</th><th>Variable</th><th>What it does</th></tr></thead>
@@ -187,13 +175,11 @@ export fun App(): Node {
         </p>
         <p>
             An error prints <code>error: …</code> and a hint, and throws instead of exiting, so the window of
-            someone who piped the script into <code>iex</code> stays open. An <code>http</code> address is
-            refused: <code>refused: … is not encrypted.</code> A 401 or 403 answer from the forge suggests
-            setting <code>FROG_DOWNLOAD_TOKEN</code> or <code>FROG_DOWNLOAD_BASE</code>.
+            someone who piped the script stays open. An <code>http</code> address is
+            refused: <code>refused: … is not encrypted.</code>
         </p>
 
         <h2>install.sh</h2>
-        <Code text={"curl -fsSL <release>/install.sh | sh\ncurl -fsSL <release>/install.sh | sh -s -- --yes\nsh install.sh --from frog-osx-arm64.tar.gz\nsh install.sh --setup"}/>
         <p>
             A POSIX <code>sh</code> script for macOS and Linux: no bash needed. Its options have no variables, unlike
             install.ps1's:
@@ -211,8 +197,7 @@ export fun App(): Node {
         </table>
         <p>
             It runs on macOS and Linux, arm64 and x64; a shell under Rosetta on Apple silicon still gets arm64. On
-            Windows shells it says to use install.ps1. Run inside a checkout that
-            holds <code>{"artifacts/frog/<rid>/frog"}</code>, it installs that local build. Otherwise it downloads <code>{"frog-<rid>.tar.gz"}</code> with <code>curl</code> or <code>wget</code> and
+            Windows shells it says to use install.ps1. It downloads <code>{"frog-<rid>.tar.gz"}</code> with <code>curl</code> or <code>wget</code> and
             checks its <code>.sha256</code> with <code>shasum</code> or <code>sha256sum</code>:
             a wrong checksum stops it; a
             missing file or tool is a warning. On macOS it removes the quarantine flag and signs the program ad hoc
@@ -240,37 +225,31 @@ export fun App(): Node {
         </p>
         <Planned>
             musl systems such as Alpine are refused: <code>musl systems (Alpine…) are not supported yet.</code> The
-            release builds link against glibc. On such a machine, build frog there
-            with <code>{"Tools/FrogCli/publish.sh linux-musl-<arch>"}</code>.
+            release builds link against glibc.
         </Planned>
 
         <h2>Homebrew</h2>
-        <Code text={"brew tap <owner>/frog <the tap's repository>\nbrew install <owner>/frog/frog\nbrew upgrade frog"}/>
         <p>
             The formula <code>frog</code> installs frog and the standalone <code>froglet-lsp</code> from the
             release's tarballs, each checked against its SHA-256, for macOS (Apple silicon and Intel) and Linux
             (x64 and arm64), and signs both ad hoc on macOS. Its caveats suggest <code>frog setup --only
-            vscode,registry</code> for the rest; its test runs <code>frog --version --plain</code> and <code>froglet-lsp --version</code>. <code>brew upgrade frog</code> updates
-            it; <code>frog update
-            --self</code> refuses a Homebrew install and says so. The tap is a repository on the project's forge,
-            not on GitHub, and <code>installer/homebrew/update-tap.sh</code> writes each release's formula into it
-            (it refuses a formula with a missing checksum).
+            vscode,registry</code> for the rest; its test runs <code>frog --version --plain</code> and <code>froglet-lsp --version</code>. Homebrew
+            itself updates such an install: <code>frog update --self</code> refuses to, and says so. The tap, the repository
+            that Homebrew reads the formula from, is still to be created.
         </p>
 
-        <h2>When the forge asks for a token</h2>
+        <h2>Variables</h2>
         <p>
-            Until releases are public, the forge that holds them sits behind a proxy that asks for a token. The
-            scripts and frog send <code>FROG_DOWNLOAD_TOKEN</code> (Homebrew: <code>HOMEBREW_FROG_DOWNLOAD_TOKEN</code>)
-            as <code>{"Authorization: token <token>"}</code>, and only to the forge's host, never to another address a
-            variable or <code>--from</code> names. <code>FROG_DOWNLOAD_BASE</code> takes the release from any
-            folder or <code>https</code> address instead. The Windows setup needs neither: it carries its parts.
+            <code>FROG_DOWNLOAD_BASE</code> takes the release from any folder or <code>https</code> address. A token, for
+            a release that asks for one, goes to the host of the release only, never to another address that a variable
+            or <code>--from</code> names. The Windows setup needs neither: it carries its parts.
         </p>
         <table>
             <thead><tr><th>Variable</th><th>Read by</th><th>What it does</th></tr></thead>
             <tbody>
                 <tr><td><code>FROG_HOME</code></td><td>the scripts, frog</td><td>the folder of frog, instead of <code>~/.frog</code></td></tr>
-                <tr><td><code>FROG_DOWNLOAD_BASE</code></td><td>the scripts, <code>frog setup</code>, <code>frog update --self</code></td><td>a release folder or <code>https</code> address instead of the forge's newest release</td></tr>
-                <tr><td><code>FROG_DOWNLOAD_TOKEN</code></td><td>the scripts, frog</td><td>the token sent to the forge</td></tr>
+                <tr><td><code>FROG_DOWNLOAD_BASE</code></td><td>the scripts, <code>frog setup</code>, <code>frog update --self</code></td><td>a release folder or <code>https</code> address instead of the newest release</td></tr>
+                <tr><td><code>FROG_DOWNLOAD_TOKEN</code></td><td>the scripts, frog</td><td>the token sent to the host of the release</td></tr>
                 <tr><td><code>HOMEBREW_FROG_DOWNLOAD_TOKEN</code></td><td>the formula</td><td>the same, for Homebrew</td></tr>
                 <tr><td><code>FROG_REGISTRY</code></td><td>the scripts, frog</td><td>a registry already chosen: the scripts then write no registry line</td></tr>
             </tbody>
@@ -282,7 +261,7 @@ export fun App(): Node {
                 with <code>frog update --self</code> (<Xref page="tools/frog/setup">frog setup, doctor and update --self</Xref>).
                 Running a newer
                 setup or script also works.</li>
-            <li>Homebrew: <code>brew upgrade frog</code>.</li>
+            <li>A frog installed by Homebrew is updated by Homebrew.</li>
             <li>Windows setup: Settings {">"} Apps, as above. The scripts have no uninstaller: what they wrote
                 is <code>~/.frog/bin/frog</code>, the <code>registry</code> line of <code>~/.frog/config</code>, and
                 the <code>PATH</code> line or entry.</li>

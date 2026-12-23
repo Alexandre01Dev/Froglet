@@ -8,8 +8,9 @@ export fun App(): Node {
             <code>std.trace</code> lets a program name instants and phases in the engine's black box (the last 30
             seconds of every thread, written as a report on a slow frame, a crash or on demand), record numbers and
             frames for a profiler, and ask for a report. It needs no capability, and it never fails a program: where
-            nothing listens, every call does nothing. The black box itself, its reports and <code>frog trace</code> are described in <Xref page="perf/black-box">the black box</Xref>; Tracy
-            in <Xref page="perf/profiling">profiling</Xref>.
+            nothing listens, every call does nothing. The black box and its reports belong to LilyFrame, whose host
+            writes them: see <a href="https://lilyframe.dev/">lilyframe.dev</a>. <code>frog trace</code> has <Xref page="tools/frog/trace">a page of its own</Xref>, and Tracy
+            is in <Xref page="perf/profiling">Profiling a program</Xref>.
         </p>
         <Code text={"include std.trace as trace;"}/>
 

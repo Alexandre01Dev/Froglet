@@ -1,1 +1,1 @@
-{ "id": "tools/packages/names/invalid", "expectExit": 1 }
+{ "id": "tools/packages/names/invalid", "expectExit": 1, "run": false, "reason": "the output shown is a run of the frog written in C#" }

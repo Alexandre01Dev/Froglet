@@ -1,31 +1,6 @@
 // covers: lang.diagnostics.analyzers-allow language.analyzers-allow tools.host-analyzers-allow
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Term, Xref, href};
-
-// A diagnostic code, linked to its entry in the generated diagnostics pages.
-fun diag(code: String): Node {
-    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
-}
-
-fun family(code: String): String {
-    if (code.startsWith("FLETC")) { return "native" }
-    if (code.startsWith("FLETIL")) { return "il" }
-    if (code.startsWith("FLETJS")) { return "web" }
-    var two = code.substring(4, 2);
-    if (two == "10" || two == "11") { return "lexical" }
-    if (two == "12") { return "names-types" }
-    if (two == "13") { return "modules" }
-    if (two == "14") { return "declarations" }
-    if (two == "15") { return "project" }
-    if (two == "16") { return "control" }
-    if (two == "17") { return "classes" }
-    if (two == "18") { return "generics" }
-    if (two == "19") { return "markup" }
-    if (two == "40" || two == "41" || two == "42") { return "platforms" }
-    if (two == "50" || two == "90") { return "packages" }
-    if (two == "60") { return "mods" }
-    return "runtime";
-}
+import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/notation"]}>
@@ -39,10 +14,10 @@ export fun App(): Node {
         <h2>General rules</h2>
         <ul>
             <li>An annotation stands on a line of its own; several annotations go on several lines. Two on one line
-                are a syntax error ({diag("FLET1101")}).</li>
-            <li>An annotation that no built-in and no active package declares is {diag("FLET1712")}. A package's
-                annotation on a target it does not allow is {diag("FLET1713")}, with wrong arguments or repeated when
-                it is not repeatable {diag("FLET1714")}. No package may declare <code>allow</code> or <code>platform</code> ({diag("FLET1744")}).
+                are a syntax error (<Diag code="FLET1101"/>).</li>
+            <li>An annotation that no built-in and no active package declares is <Diag code="FLET1712"/>. A package's
+                annotation on a target it does not allow is <Diag code="FLET1713"/>, with wrong arguments or repeated when
+                it is not repeatable <Diag code="FLET1714"/>. No package may declare <code>allow</code> or <code>platform</code> (<Diag code="FLET1744"/>).
                 See <Xref page="workbench/extension-packages">Language-extension packages</Xref>.</li>
         </ul>
         <Example id="reference/items/attributes/unknown"/>
@@ -54,12 +29,12 @@ export fun App(): Node {
         <ul>
             <li><code>@allow(CODE, reason: "…")</code> suppresses the diagnostics with that exact code that a host
                 analyzer reports inside the declaration that follows.</li>
-            <li>The reason is a non-empty string literal ({diag("FLET2721")} without one).</li>
-            <li>It goes directly before a class, a function or a variable declaration ({diag("FLET2722")} anywhere
+            <li>The reason is a non-empty string literal (<Diag code="FLET2721"/> without one).</li>
+            <li>It goes directly before a class, a function or a variable declaration (<Diag code="FLET2722"/> anywhere
                 else, a statement or the end of a file among them).</li>
             <li>It suppresses analyzer diagnostics only. The parser, the project, the linker and the compiler still
                 report their own, even when an allow names their code.</li>
-            <li>An allow that suppresses nothing is the warning {diag("FLET2720")}; the program still runs. Every
+            <li>An allow that suppresses nothing is the warning <Diag code="FLET2720"/>; the program still runs. Every
                 suppression that applied is listed in the compilation's result for tools to show.</li>
         </ul>
         <Example id="reference/items/attributes/allow-unused"/>
@@ -74,7 +49,7 @@ export fun App(): Node {
             module by module in the order of the module graph, during compilation and in the editor's analysis. Each
             receives a detached copy of the syntax and the declarations' types, and returns diagnostics with a
             code, a message, a severity, help, notes and fixes made of text edits; it cannot change what the compiler
-            or another analyzer sees. An analyzer that throws is {diag("FLET2700")}. Codes <code>FLET27xx</code> and
+            or another analyzer sees. An analyzer that throws is <Diag code="FLET2700"/>. Codes <code>FLET27xx</code> and
             above are left to analyzers. <code>frog</code> on its own registers none. See <Xref page="ffi/dotnet">Froglet and .NET</Xref>.
         </p>
 
@@ -83,9 +58,9 @@ export fun App(): Node {
             <code>@platform(name, …)</code> makes a module-level declaration exist only on the platforms named: a
             function, an extern, a variable or a type. Declarations of one name form a group: the one without the
             annotation is the default, and the most precise variant for the platform being built wins. Anywhere other
-            than before a module-level declaration it is {diag("FLET4126")}; an unknown platform
-            is {diag("FLET4101")}; a variant for a platform the project does not target is the
-            warning {diag("FLET4110")}, and is neither checked nor compiled. The full rules
+            than before a module-level declaration it is <Diag code="FLET4126"/>; an unknown platform
+            is <Diag code="FLET4101"/>; a variant for a platform the project does not target is the
+            warning <Diag code="FLET4110"/>, and is neither checked nor compiled. The full rules
             are in <Xref page="platforms/expect-actual">expect, actual and @platform</Xref>.
         </p>
         <Example id="reference/items/attributes/platform"/>
@@ -96,7 +71,7 @@ export fun App(): Node {
             <code>@symbol("name")</code> before an exported function, constructor or method gives it that C symbol
             in a library built by <code>frog build --lib</code>. The VM and IL ignore it. A name that is not a C
             identifier, a target that is not exported, two on one declaration or a collision
-            are {diag("FLETC1516")} (<Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>).
+            are <Diag code="FLETC1516"/> (<Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>).
         </p>
         <Example id="reference/items/attributes/symbol"/>
     </Page>;

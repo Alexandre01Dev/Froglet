@@ -1,0 +1,186 @@
+// The library packages a project reads from a folder of this machine: `dependencies { mylib { path = "../mylib" } }`
+// (Docs/PACKAGES.md, "Folder dependencies"), with those their own manifests name the same way. Each is compiled from its
+// folder as it stands. A package that comes from a registry or a Git repository is not loaded here: this compiler does not
+// read .frog/packages, so an import of one is a missing file, and none of its native code is reached.
+//
+// What a package's code may reach is what its `capabilities` line declares and the project's frog.lock grants
+// (`"packages": { "mylib": { "capabilities": ["ffi"] } }`): `frog install --allow-capability ffi` writes the grant. A folder package that
+// declares no capability needs no lock.
+//
+// A folder package ships no native code: its manifest names the libraries its externs bind (`native x`), and the
+// project that uses it says which file each is (`native x { osx-arm64 = "native/libx.dylib" }`).
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletDependencySetting};
+import ProjectSystem.FletProjectManifest.{FletAutoInclude, FletPackageMetadata, FletProjectFeatureAuthorization, FletProjectManifest};
+import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
+import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletEdition.{FletEdition};
+import Extensions.FletValidationPolicy.{PackageJsonReader, PackageJsonValue};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{fileExists, getFullPath, combine};
+
+/// The most folder packages of one project: a manifest that names itself in a circle stops long before.
+var packageLimit = 256;
+
+/// The folder packages of `project`, direct and transitive. A folder that is not the package it is said to be is
+/// FLET1516; a capability declared and not granted is FLET1737; a frog.lock that cannot be read is FLET1731.
+export fun folderPackagesOf(project: FletSyntaxSettings, diagnostics: DiagnosticBag): FletInstalledPackageSet {
+    String? home = project.projectDirectory;
+    if (home == null || project.folderDependencies.length == 0) {
+        return FletInstalledPackageSet.empty();
+    }
+    Map<String, List<String>> granted = grantsOf(combine(home as String, "frog.lock"), diagnostics);
+    List<FletInstalledPackage> found = [];
+    List<FletSyntaxSettings> pending = [project];
+    Set<String> known = Set<String>();
+    var next = 0;
+    while (next < pending.length && pending.length <= packageLimit) {
+        FletSyntaxSettings user = pending[next];
+        next += 1;
+        for (dependency in user.folderDependencies) {
+            FletSyntaxSettings? manifest = manifestOf(user, dependency, project, diagnostics);
+            if (manifest == null) {
+                continue;
+            }
+            String folder = (manifest as FletSyntaxSettings).projectDirectory as String;
+            if (known.contains(dependency.name)) {
+                for (package in found) {
+                    if (package.name == dependency.name && package.rootDirectory != folder) {
+                        report(user, dependency, diagnostics, "FLET1516", "Package '${dependency.name}' is asked for from two folders, '${package.rootDirectory}' and '${folder}': make every manifest name the same one.");
+                    }
+                }
+                continue;
+            }
+            known.add(dependency.name);
+            FletInstalledPackage package = packageOf(dependency.name, manifest as FletSyntaxSettings, granted.get(dependency.name));
+            List<String> missing = FletCapabilities.missing(package.manifest.package.capabilities, package.grantedCapabilities);
+            if (missing.length > 0) {
+                List<String> why = [];
+                for (capability in missing) {
+                    why.add("'${capability}' (${FletCapabilities.describe(capability)})");
+                }
+                String fix = if (isDownloaded(folder) && missing.contains(FletCapabilities.ffi)) "it is a downloaded copy, whose native code this frog never runs" else "if you trust it, run 'frog install --allow-capability ${missing.join(",")}'";
+                report(user, dependency, diagnostics, "FLET1737", "Package '${dependency.name}' declares ${why.join(", ")}, which frog.lock does not grant it; ${fix}.");
+            }
+            found.add(package);
+            pending.add(manifest as FletSyntaxSettings);
+        }
+    }
+    return FletInstalledPackageSet(found, namesOf(project));
+}
+
+/// What a kept function body depends on of the packages: their folders, their manifests and what they are granted.
+export fun folderPackagesText(packages: FletInstalledPackageSet): String {
+    List<String> parts = [];
+    for (package in packages.packages) {
+        parts.add("${package.name} ${package.rootDirectory} ${package.grantedCapabilities.join(",")}\n${package.manifestText}");
+    }
+    return parts.join("\n");
+}
+
+fun namesOf(manifest: FletSyntaxSettings): List<String> {
+    List<String> names = [];
+    for (dependency in manifest.folderDependencies) {
+        names.add(dependency.name);
+    }
+    return names;
+}
+
+fun report(user: FletSyntaxSettings, dependency: FletDependencySetting, diagnostics: DiagnosticBag, code: String, message: String) {
+    diagnostics.report(code, message, user.source as SourceText, dependency.span);
+}
+
+/// Whether `folder` is where frog unpacks what it downloads.
+export fun isDownloaded(folder: String): Bool {
+    return (folder.replace("\\", "/") + "/").contains("/.frog/");
+}
+
+/// The manifest of the package `dependency` of `user` names, or null after a FLET1516.
+fun manifestOf(user: FletSyntaxSettings, dependency: FletDependencySetting, project: FletSyntaxSettings, diagnostics: DiagnosticBag): FletSyntaxSettings? {
+    if (dependency.folder == "" || dependency.folder.contains("://")) {
+        report(user, dependency, diagnostics, "FLET1516", "'${dependency.name} { path = \"${dependency.folder}\" }' is not a folder of this machine.");
+        return null;
+    }
+    String folder = getFullPath(combine(user.projectDirectory as String, dependency.folder));
+    String path = combine(folder, "project.pad");
+    FileText? file = if (fileExists(path)) readAllText(path) else null;
+    if (file == null) {
+        report(user, dependency, diagnostics, "FLET1516", "Package '${dependency.name}' is said to be in '${folder}', which has no project.pad.");
+        return null;
+    }
+    DiagnosticBag theirs = DiagnosticBag();
+    FletSyntaxSettings manifest = FletSyntaxSettings.parse(SourceText.fromCodes((file as FileText).text, (file as FileText).codes, path), theirs);
+    manifest.projectDirectory = folder;
+    if (manifest.projectName == null || manifest.projectName as String != dependency.name) {
+        report(user, dependency, diagnostics, "FLET1516", "'${folder}' holds the package '${manifest.projectName ?? "(without a name)"}', not '${dependency.name}': the name must be the one its project.pad gives.");
+        return null;
+    }
+    if (folder == project.projectDirectory as String) {
+        report(user, dependency, diagnostics, "FLET1516", "Package '${dependency.name}' is this project itself.");
+        return null;
+    }
+    for (library in manifest.nativeFiles) {
+        report(user, dependency, diagnostics, "FLET1516", "Package '${dependency.name}' is a folder, and a folder package may not ship native code (build it as a registry or Git package instead): its project.pad gives files for '${library}'. Write 'native ${library}' there, and 'native ${library} { osx-arm64 = \"native/<file>\" }' in the project that uses it.");
+        return null;
+    }
+    return manifest;
+}
+
+fun packageOf(name: String, manifest: FletSyntaxSettings, granted: List<String>?): FletInstalledPackage {
+    String folder = manifest.projectDirectory as String;
+    SourceText text = manifest.source as SourceText;
+    FletPackageMetadata metadata = FletPackageMetadata(name, manifest.version, FletCapabilities.normalize(manifest.declaredCapabilities), manifest.declaresCapabilities, manifest.nativeLibraries);
+    // `std`, as for the project's own files (FletProjectSettings.withDefaultStandardLibrary).
+    List<FletAutoInclude> includes = [FletAutoInclude("std", text, TextSpan(0, 0))];
+    List<FletProjectFeatureAuthorization> features = [];
+    FletProjectManifest view = FletProjectManifest(text.filePath, includes, features, null, FletEdition.Gradual, metadata, null);
+    List<String> allowed = [];
+    for (capability in granted ?? allowed) {
+        if (capability != FletCapabilities.ffi || !isDownloaded(folder)) {
+            allowed.add(capability);
+        }
+    }
+    FletInstalledPackage package = FletInstalledPackage(name, manifest.version, folder, namesOf(manifest), view, allowed);
+    package.manifestText = text.toString();
+    package.usesSlang = manifest.slangAllowed.contains(name);
+    return package;
+}
+
+/// The capabilities `path` (a frog.lock, Docs/PACKAGES.md) grants each package; none without one.
+fun grantsOf(path: String, diagnostics: DiagnosticBag): Map<String, List<String>> {
+    Map<String, List<String>> granted = {};
+    if (!fileExists(path)) {
+        return granted;
+    }
+    FileText? file = readAllText(path);
+    if (file == null) {
+        return granted;
+    }
+    PackageJsonReader reader = PackageJsonReader((file as FileText).text);
+    PackageJsonValue root = reader.value();
+    if (reader.error != null || root.kind != 5) {
+        String why = reader.error ?? "it is not an object";
+        diagnostics.report("FLET1731", "frog.lock cannot be read: ${why}. Run 'frog install' to write it again.", SourceText.fromCodes((file as FileText).text, (file as FileText).codes, path), TextSpan(0, 0));
+        return granted;
+    }
+    PackageJsonValue? packages = root.get("packages");
+    if (packages == null) {
+        return granted;
+    }
+    PackageJsonValue table = packages as PackageJsonValue;
+    for (i in 0..table.keys.length) {
+        PackageJsonValue? listed = table.items[i].get("capabilities");
+        List<String> names = [];
+        if (listed != null) {
+            for (item in (listed as PackageJsonValue).items) {
+                if (item.kind == 3) {
+                    names.add(item.text);
+                }
+            }
+        }
+        granted[table.keys[i]] = names;
+    }
+    return granted;
+}

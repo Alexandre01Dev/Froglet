@@ -1,0 +1,30 @@
+// Functions of any type T, used with a text and with an Int, and what a variable keeps of both.
+fun named(n: Int): String {
+    return "text ${n}";
+}
+
+fun same<T>(value: T): T {
+    var held = value;
+    held = value;
+    return held;
+}
+
+fun last<T>(values: List<T>): T {
+    var held = values[0];
+    for (value in values) {
+        held = value;
+    }
+    return held;
+}
+
+fun main() {
+    print(same(3), same(named(6)));
+    var held: Any = same(named(7));
+    held = same(8);
+    print(held);
+    held = last([named(1), named(2)]);
+    held = last([1, 2, 3]);
+    print(held, last([named(1), named(2)]));
+}
+
+main();

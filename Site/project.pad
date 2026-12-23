@@ -4,5 +4,6 @@ project docs {
     sources = "shell"
     include std
     app { title = "Froglet documentation", theme-color = "#F4F0E4", theme-color-dark = "#1C2A22" }
-    dependencies { frogengine.ribbit = "git+file:///C:/Users/Alexandre/develop/ribbit@eccb23675201586c45d9b8470d6b3c23da0df8d3" }
+    // Ribbit, the code blocks: a clone beside this repository. tools/build.mjs names the commit the site is built with.
+    dependencies { frogengine.ribbit { path = "../../ribbit" } }
 }

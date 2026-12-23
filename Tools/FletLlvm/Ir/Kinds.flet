@@ -1576,7 +1576,8 @@ export class Kinds {
             return if (this.first[k] < 0) 0 else ((this.first[k] + 1) * 65536 + this.last[k] - this.first[k] + 1) * 16 + 9;
         }
         Int at = if (base == 4) module.classes.length + k else module.classes.length + module.records.length + k;
-        return (this.orders[at] * 65536 + 1) * 16 + base;
+        // Its number alone: what markPlain says of the type stands above 16 bits (fletllvm_mod_types).
+        return (this.orders[at] % 65536 * 65536 + 1) * 16 + base;
     }
 
     /// The numbers of the module's types, its classes, records and enums in that order: a class's is followed by those

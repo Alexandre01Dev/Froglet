@@ -1,2 +1,0 @@
-use acme.twice;
-print(twice 21);

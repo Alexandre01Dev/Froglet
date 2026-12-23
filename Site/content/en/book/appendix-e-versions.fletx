@@ -5,22 +5,19 @@ import site.{Page, Example, Code, Note, Term, Xref};
 export fun App(): Node {
     return <Page needs={["book/appendix-d-tools"]}>
         <p>
-            This book describes Froglet 0.1.0, the first tagged version: the language, the <code>frog</code> toolchain,
-            the standard library and the bundled tools, as they were on the main line when the tag <code>frog-v0.1.0</code> was
-            made, on 6 December 2026. Work on branches not merged then is not part of 0.1.0; this site marks it
-            "Upcoming" and names its branch.
+            This book describes Froglet as today's <code>frog</code> has it, the one written in Froglet:
         </p>
-        <Code text={"frog --version\nfrog 0.1.0 · Froglet 0.1\nnative runtime: CCMEL (CCMEL's Chocolate Milk Execution Layer)"}/>
+        <Code text={"frog --version\nfrog 0.1.0-selfhost (native Froglet, zero .NET)"}/>
         <p>
-            Two numbers appear: <code>frog 0.1.0</code> is the toolchain's version, and <code>Froglet 0.1</code> the
-            version of the language it implements. The native runtime, CCMEL, is what <code>frog run --native</code> and <code>frog
-            build --lib</code> compile in.
+            The first <code>frog</code> was written in C#. Its versions are 0.1.0, 0.1.1 and 0.1.2, made on 6 and 7
+            December 2026, and it is frozen since. When it alone has something, the page says so. The language has a
+            version of its own, which is 0.1.
         </p>
 
         <h2>Asking for a version</h2>
         <p>
-            A project may say which language version it needs, with the line <code>froglet = "0.1"</code>. A compiler
-            that implements an older one refuses the project instead of compiling it differently:
+            A project may say which language version it needs, with the line <code>froglet = "0.1"</code>. The frog
+            written in C# refuses a project that asks for a newer one. Today's does not read the line yet:
         </p>
         <Example id="book/appendix-e-versions/requires-newer"/>
         <p>
@@ -42,8 +39,9 @@ export fun App(): Node {
         <Example id="book/appendix-e-versions/strict-header"/>
         <p>
             A project chooses it for all its files with <code>edition = strict</code> in its project block
-            (<code>edition strict</code> in the older line format). Strict code also turns an ignored <code>Future</code>,
-            a warning in gradual code, into an error (<code>FLET1961</code>, <Xref page="book/22-async">chapter 15</Xref>):
+            (<code>edition strict</code> in the older line format). Today's frog does not read that line yet: write <code>strict;</code> in
+            each file. Strict code also turns an ignored <code>Future</code>,
+            a warning in gradual code, into an error (<code>FLET1961</code>, <Xref page="book/22-async">chapter 22</Xref>):
         </p>
         <Example id="book/appendix-e-versions/strict-project"/>
         <p>
@@ -56,13 +54,12 @@ export fun App(): Node {
 
         <h2>A short history</h2>
         <p>
-            Froglet was created by Alexandre Taillet. Its first commit, on 13 July 2026, added a language to the
-            studio of a game engine, as its scripting language; 842 commits later, on 6 December 2026,
-            the tag <code>frog-v0.1.0</code> marked the first version. The <Xref page="history/timeline">timeline</Xref> tells
+            Froglet's first commit, on 13 July 2026, added a scripting language to the studio of a game engine. The first
+            version came 842 commits later, on 6 December 2026. The <Xref page="history/timeline">timeline</Xref> tells
             what came when, and <Xref page="history/decisions">the big decisions</Xref> why.
         </p>
         <Note>
-            The manifest changed form before 0.1.0: the older line format (<code>include std</code>, <code>edition strict</code>, one
+            The manifest changed form before the first version: the older line format (<code>include std</code>, <code>edition strict</code>, one
             setting per line) is still read, with the warning <code>FLET1523</code> ("read until 2027-03-31"),
             and <code>frog migrate</code> rewrites it as a project block, comments included
             (<Xref page="tools/frog/migrate">migrate</Xref>).

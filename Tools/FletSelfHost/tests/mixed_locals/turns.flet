@@ -1,0 +1,95 @@
+// One variable that holds texts, objects, lists, numbers and Bools in turn, and what it held is given back each time.
+class Thing {
+    var name: String;
+    var kids: List<Int> = [];
+
+    init(name: String) {
+        this.name = name;
+        this.kids.add(1);
+    }
+}
+
+fun named(n: Int): String {
+    return "text ${n}";
+}
+
+fun anything(n: Int): Any {
+    if (n == 0) { return named(0); }
+    if (n == 1) { return 7; }
+    if (n == 2) { return Thing("two"); }
+    if (n == 3) { return 2.5; }
+    if (n == 4) { return true; }
+    return [named(5), named(6)];
+}
+
+fun shown(value: Any): String {
+    return if (value is Thing) "a thing, ${(value as Thing).name}" else "${value}";
+}
+
+// A text or an object last, then a number: what leaves the function is a number where the code knows of an address.
+fun numberLast(): Any {
+    var held: Any = named(1);
+    held = 3;
+    return held;
+}
+
+fun objectThenBool() {
+    var held: Any = Thing("one");
+    print(shown(held));
+    held = true;
+    print(shown(held));
+}
+
+fun inTurn() {
+    var held: Any = false;
+    for (n in 0..6) {
+        held = anything(n);
+        print(shown(held));
+    }
+}
+
+fun parameter(given: Any): Any {
+    given = named(2);
+    given = 4;
+    return given;
+}
+
+// No type is written: the variable is still one that may hold anything.
+fun inferred() {
+    var up = Thing("up");
+    up = anything(1);
+    print(shown(up));
+    var list = [1, 2];
+    list = anything(4);
+    print(shown(list));
+}
+
+fun fails(n: Int) {
+    var held: Any = named(n);
+    held = n;
+    if (n > 1) {
+        throw Error("mixed", "stopped with ${held}");
+    }
+}
+
+print(numberLast());
+objectThenBool();
+inTurn();
+print(parameter(1), parameter(false));
+inferred();
+try {
+    fails(1);
+    fails(2);
+} catch (error: Error) {
+    print(error.message);
+}
+var total = 0;
+for (n in 0..20000) {
+    var held: Any = named(n);
+    if (n % 2 == 0) {
+        held = Thing("again");
+    }
+    held = n % 3;
+    total += held as Int;
+}
+print(total);

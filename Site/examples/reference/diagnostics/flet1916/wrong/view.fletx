@@ -1,0 +1,4 @@
+include std.dom;
+export fun Names(): Node {
+    return <ul>{for name in ["Ada", "Alan"] <li>{name}</li>}</ul>;
+}

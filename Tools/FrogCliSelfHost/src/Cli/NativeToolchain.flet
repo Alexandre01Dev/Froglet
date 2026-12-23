@@ -2,7 +2,8 @@
 import Host.Files.{writeAllText, writeAllBytes, createFolder, environmentVariable};
 import Host.FileSystem.{fileExists, getDirectoryName, getFileName, combine, getFullPath, currentDirectory};
 import Host.Chars.{codeUnitsOf};
-import Llvm.Bytecode.Module.{Module, readModule};
+import Llvm.Bytecode.Module.{Module, ExternLibrary, ExternUnit, readModule};
+import Cli.ExternUnit.{externSource, externCheckSource, externFile, missingSymbols};
 import Cli.BuildCache.{aloneIn, textTag, cachesDisabled, copyFile, emitterIdentity, slotNumber};
 import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
@@ -97,7 +98,7 @@ fun findRepoRootFrom(start: String?): String? {
 }
 
 /// The folders of PATH, in order; null when PATH cannot be read (a host that does not grant it).
-fun pathFolders(): List<String>? {
+export fun pathFolders(): List<String>? {
     var path = "";
     var readable = true;
     try {
@@ -1940,6 +1941,110 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, flags: String, sour
     return objects;
 }
 
+/// The machine a program is built for, as a manifest's `native` entry names it (osx-arm64, linux-x64); "" for another.
+fun nativePlatform(tc: ToolchainPaths): String {
+    String version = clangVersion(tc);
+    String system = if (version.contains("-apple-darwin")) "osx" else if (version.contains("-linux")) "linux" else "";
+    String machine = if (version.contains("Target: arm64-") || version.contains("Target: aarch64-")) "arm64" else if (version.contains("Target: x86_64-")) "x64" else "";
+    return if (system == "" || machine == "") "" else "${system}-${machine}";
+}
+
+/// The object that calls the program's native libraries (Cli/ExternUnit.flet), scheduled in `cmds`; "" for a program
+/// without externs. Null after an error: a library that is not where its manifest says, or one without a symbol the
+/// program names, is told here, before the program is linked.
+fun externObject(tc: ToolchainPaths, mod: Module, cache: IrObjectCache, flags: String, sources: String?, workDir: String, cmds: List<String>): String? {
+    ExternUnit? known = mod.externs;
+    if (known == null || (known as ExternUnit).count == 0) {
+        return "";
+    }
+    ExternUnit externs = known as ExternUnit;
+    if (isWindowsHost()) {
+        cli.eprint("error CCMEL04: this program calls native libraries with extern, which this frog builds on macOS and Linux only for now.");
+        return null;
+    }
+    if (tc.clang == "") {
+        cli.eprint("error: a program that calls native libraries with extern needs clang, and ${clangMissing()}.");
+        return null;
+    }
+    String platform = nativePlatform(tc);
+    List<String> files = [];
+    List<String> places = [];
+    for (library in externs.libraries) {
+        try {
+            String file = externFile(library, platform);
+            files.add(file);
+            if (file != "") {
+                places.add(file);
+            }
+        } catch (e: Error) {
+            cli.eprint("error ${e.code}: ${e.message}");
+            return null;
+        }
+    }
+    // Checked again when a library's file changes: its symbols are read by the linker, nothing of it runs.
+    List<String> seen = [];
+    for (digest in objectDigests(places, "")) {
+        seen.add(digest ?? "unread");
+    }
+    for (k in 0..externs.libraries.length) {
+        if (!externSymbolsThere(tc, externs.libraries[k], files[k], "${cache.compiler}\n${seen.join("\n")}", combine(workDir, "extern-check-${k}"))) {
+            return null;
+        }
+    }
+    String text = externSource(externs, files);
+    String source = combine(workDir, "extern.c");
+    String object = combine(workDir, "extern.o");
+    if (!writeAllText(source, text)) {
+        cli.eprint("error: cannot write ${source}");
+        return null;
+    }
+    Int before = cache.runtimeReused;
+    String? all = if (sources == null) null else (sources as String) + "\n" + text;
+    Bool scheduled = cache.scheduleRuntime(object, "\"${tc.clang}\" ${flags} -w -I\"${tc.nativeRtDir}\" -I\"${tc.llvmRtDir}\" -c \"${source}\" -o \"${object}\"", all, cmds);
+    cache.runtimeReused = before;
+    return if (scheduled) object else null;
+}
+
+/// Whether `library` (its file `file`; "" for the C library) has every symbol the program calls: a small program naming
+/// them is linked with it, and never run.
+fun externSymbolsThere(tc: ToolchainPaths, library: ExternLibrary, file: String, stamp: String, base: String): Bool {
+    String source = externCheckSource(library);
+    String key = "${stamp}\n${file}\n${source}";
+    String keyPath = base + ".key";
+    try {
+        if (!cachesDisabled() && fileExists(keyPath) && fs.readText(keyPath) == key) {
+            return true;
+        }
+    } catch (e: Error) {
+        // Unreadable: checked again.
+    }
+    if (!writeAllText(base + ".c", source)) {
+        cli.eprint("error: cannot write ${base}.c");
+        return false;
+    }
+    var said = "";
+    try {
+        // The arguments reach clang as they are, never through the script's text.
+        said = process.output("sh", ["-c", "o=\$1; shift; rm -f \"\$o\"; \"\$@\" -o \"\$o\" 2>&1; [ -f \"\$o\" ] && { rm -f \"\$o\"; echo linked; }; true", "sh", base + ".out", tc.clang, "-w", base + ".c", if (file == "") "-lm" else file]);
+    } catch (e: Error) {
+        said = e.message;
+    }
+    if (said.trim().endsWith("linked")) {
+        writeAllText(keyPath, key);
+        return true;
+    }
+    String where = if (file == "") "the C library" else "native library '${library.name}' ('${file}')";
+    List<String> missing = missingSymbols(library, said);
+    if (missing.length == library.symbols.length && said.contains("ignoring file") || missing.length == 0) {
+        cli.eprint("error FLET3102: ${where} cannot be linked with a program for this machine:\n${said.trim()}");
+        return false;
+    }
+    for (symbol in missing) {
+        cli.eprint("error FLET3103: ${where} has no symbol '${symbol}', which an extern function names.");
+    }
+    return false;
+}
+
 fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
     if (chunksPerUnit < 1) {
         cli.eprint("error: --chunks must be positive");
@@ -2063,6 +2168,14 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
     }
 
+    String? extern_ = externObject(tc, mod, cache, rtFlags, rtSources, workDir, cmds);
+    if (extern_ == null) {
+        return false;
+    }
+    if (extern_ != "") {
+        objFiles.add(extern_ as String);
+    }
+
     if (verbose) {
         print("  reused ${cache.runtimeReused} of 2 runtime objects");
         print("  reused ${cache.reused} of ${objFiles.length} LLVM objects (${cache.unwritten} on their key, their IR not written)");
@@ -2102,7 +2215,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     }
     // Windows: /Brepro, a program whose header carries no link time: the same objects give the same bytes; an 8 MB
     // stack, as Linux gives (1 MB by default: a frog whose units are -O0 overflowed it compiling its own tree).
-    String linkExtra = if (isWindowsHost()) "-Wl,/Brepro -Wl,/STACK:8388608" else "-lm -lpthread";
+    String linkExtra = if (isWindowsHost()) "-Wl,/Brepro -Wl,/STACK:8388608" else if (extern_ != "" && forLinux(tc)) "-lm -lpthread -ldl" else "-lm -lpthread";
     // lld when it is installed beside clang (faster on a large program), else clang's default linker.
     String linker = if (lldBesideClang(tc)) "-fuse-ld=lld " else "";
 

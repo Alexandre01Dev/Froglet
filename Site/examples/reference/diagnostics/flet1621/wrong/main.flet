@@ -1,0 +1,6 @@
+class Counter {
+    var count: Int = 0;
+    fun add() { this.count += 1; }
+}
+fun look(readonly counter: Counter) { counter.add(); }
+look(Counter());

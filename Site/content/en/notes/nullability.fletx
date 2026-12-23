@@ -5,7 +5,7 @@ import site.{Page, Example, Xref};
 export fun App(): Node {
     return <Page needs={["notes/variables"]}>
         <p>
-            A type without a question mark never holds null. Writing <code>String?</code> allows it, and the
+            Null is refused where a type has no question mark. Writing <code>String?</code> allows it, and the
             compiler then asks for a check before the value is used as a String.
         </p>
 

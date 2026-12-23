@@ -71,10 +71,10 @@ export fun App(): Node {
         <Code text={"FROG_TRACE_DIR=emptytraces frog trace --list\nerror: No black box report in emptytraces.\n  Only folders holding .frog-trace-report count. The engine writes one on a slow frame,\n  a crash, Ctrl+Alt+F12 or trace.report(), unless the project says 'blackbox off'.\n  → FROG_TRACE_DIR sets the folder the engine writes to and frog trace reads."}/>
         <p>
             What a report holds (<code>resume.md</code>, <code>trace.json</code>, the logs) and how to read it
-            is in <Xref page="perf/black-box">The black box</Xref>. The functions <code>plot</code> and <code>frame</code> feed the Tracy profiler, in <Xref page="perf/profiling">Profiling with Tracy</Xref>.
+            belongs to LilyFrame, whose host writes the reports: see <a href="https://lilyframe.dev/">lilyframe.dev</a>. The functions <code>plot</code> and <code>frame</code> feed the Tracy profiler, in <Xref page="perf/profiling">Profiling a program</Xref>.
         </p>
         <p>
-            More: <Xref page="std/trace">std.trace</Xref>; <Xref page="perf/black-box">The black box</Xref> and <Xref page="perf/profiling">Profiling with Tracy</Xref>; <Xref page="tools/frog/trace">frog trace and frog diagnose</Xref>; <Xref page="notes/profile">Find what is slow</Xref> in the Cookbook.
+            More: <Xref page="std/trace">std.trace</Xref>; <Xref page="perf/profiling">Profiling a program</Xref>; <Xref page="tools/frog/trace">frog trace and frog diagnose</Xref>; <Xref page="notes/profile">Find what is slow</Xref>.
         </p>
     </Page>;
 }

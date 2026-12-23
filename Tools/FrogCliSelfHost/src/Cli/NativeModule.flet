@@ -3,7 +3,8 @@
 // (readModule) in the same process: 3 to 4 s less on the compiler's own tree. It gives what readModule(writeBytecode(m))
 // gives, field for field, with the writer's conventions (string table aside: no reader of the native path uses it):
 // natives numbered in their order of first use, a class's fourth flag (`isError` to the reader) its isExported, a
-// field's isReadOnly its isConst and its isMutable its isReadOnly, and the same refusal of an extern (CCMEL04).
+// field's isReadOnly its isConst and its isMutable its isReadOnly. Its extern functions, which a bytecode file cannot
+// hold, are here the C that calls their libraries (Cli/ExternUnit.flet).
 // FROG_CHECK_NATIVE_MODULE=1 (NativeToolchain) compares the two ways' IR, unit by unit.
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture, FletExportedGlobal, FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
@@ -16,15 +17,16 @@ import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
 import Runtime.FletValue.{FletValue, FletValueKind};
 import Ccmel.ByteSink.{doubleBytes};
 import Ccmel.BytecodeWriter.{opCodeNames, valueKindNames, lengthUnitNames, captureSourceNames, fieldDefaultNames, tagOf, memberName};
+import Cli.ExternUnit.{externUnitOf};
 import Llvm.Bytecode.ByteSource.{hexDigit};
 import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef};
 
 /// The module the IR emitter reads, from the front end's module compiled against `host`.
 export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
-    if (module.externs.length > 0) {
-        throw Error("CCMEL04", "the module declares ${module.externs.length} extern function(s) ('${module.externs[0].name}'): an extern binds a native library of the machine it was compiled on, so it cannot travel in a bytecode file.");
-    }
     Module out = Module();
+    if (module.externs.length > 0) {
+        out.externs = externUnitOf(module.externs);
+    }
     out.hasSourceText = true;
     for (source in module.sources) {
         out.sourcePaths.add(source.filePath);

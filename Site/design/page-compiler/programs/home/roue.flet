@@ -1,0 +1,11 @@
+import std.math.{PI, cos, sin}
+
+/// Les coins d'une roue à n côtés.
+export fun corners(n: Int): String {
+    var points = "";
+    for (i in 0..n) {
+        const a = 2.0 * PI * Float(i) / Float(n);
+        points += "${50.0 * cos(a)},${50.0 * sin(a)} ";
+    }
+    return points;
+}

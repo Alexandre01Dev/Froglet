@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 966 549" class="froglet-dort" role="img" aria-label="Froglet : il dort">
+  <title>Froglet : il dort</title>
+  <!-- La mascotte de Froglet : il dort. Chaque membre est un groupe qui tourne autour de son articulation (transform-origin). -->
+
+  <!-- LES COULEURS. On change un code ici, tout le dessin suit.
+       L            le bleu-vert du L : nénuphar, couverture, petits signes
+       clair        le reflet du bleu-vert
+       loin         les membres du fond, un vert plus foncé
+       grenouille   la grenouille
+       oreiller     l'oreiller
+       iris         le jaune de l'œil
+       pupille      le carré de l'œil, les traits foncés
+       reflet       le petit point de lumière
+       (Ne rien écrire entre les accolades en dehors des couleurs : macOS afficherait du noir.) -->
+  <style>
+    :root, .froglet-dort { --L: #138A7A; --clair: #35C2AE; --loin: #6FAE33; --grenouille: #86C440; --oreiller: #FFE7A3; --iris: #FFD25A; --pupille: #173D2B; --reflet: #FFFFFF }
+    .L { fill: var(--L) }
+    .loin { fill: var(--loin) }
+    .grenouille { fill: var(--grenouille) }
+    .oreiller { fill: var(--oreiller) }
+    .iris { fill: var(--iris) }
+    .pupille { fill: var(--pupille) }
+    .reflet { fill: var(--reflet) }
+    .trait-clair { fill: none; stroke: var(--clair); stroke-linecap: round; stroke-linejoin: round }
+    .trait-pupille { fill: none; stroke: var(--pupille); stroke-linecap: round; stroke-linejoin: round }
+    .trait-L { fill: none; stroke: var(--L); stroke-linecap: round; stroke-linejoin: round }
+  </style>
+
+  <!-- L'ANIMATION. Elle dort. Pour la lancer : ajouter le mot anime à la classe du dessin (class="froglet-dort anime"). -->
+  <style>
+    .froglet-dort.anime #couverture { animation: dort-respire 2.6s ease-in-out infinite alternate }
+    .froglet-dort.anime #z1, .froglet-dort.anime #z2, .froglet-dort.anime #z3 { animation: dort-monte 4.8s ease-in-out infinite }
+    .froglet-dort.anime #z2 { animation-delay: .7s }
+    .froglet-dort.anime #z3 { animation-delay: 1.4s }
+    @keyframes dort-respire { to { transform: scaleY(1.06) } }
+    @keyframes dort-monte { 0% { opacity: 0; transform: translateY(24px) } 25%, 60% { opacity: 1 } 90%, 100% { opacity: 0; transform: translateY(-22px) } }
+    @media (prefers-reduced-motion: reduce) { .froglet-dort.anime * { animation: none !important } }
+  </style>
+
+  <g id="nenuphar">
+    <path class="L" d="
+      M861,479 C861,495.6 690.9,509 481,509 C271.1,509 101,495.6 101,479 C101,462.4 271.1,449 481,449
+      C690.9,449 861,462.4 861,479 Z
+    "/>
+    <path class="trait-clair" stroke-width="6" d="M526.6,475.4 L800.2,466.4"/>
+  </g>
+
+  <g id="personnage">
+    <!-- derrière, tourne autour de la hanche -->
+    <g id="patte-arriere" style="transform-origin: 185px 437px">
+      <path class="loin" d="
+        M186.1,417 C168.6,416.4 147.9,414.9 131.1,409.6 C115.9,404.7 106.4,398.3 103.3,382.1
+        C101.7,372.6 92.7,366.1 83.1,367.7 C73.6,369.3 67.1,378.3 68.7,387.9 C73.2,417.6 91.3,435 118.9,445
+        C139,452.3 162.6,455.4 183.9,457 C194.9,457.6 204.4,449.1 205,438.1 C205.6,427.1 197.1,417.6 186.1,417 Z
+      "/>
+    </g>
+    <!-- tourne autour de la hanche -->
+    <g id="patte-avant" style="transform-origin: 193px 443px">
+      <path class="grenouille" d="
+        M191.2,422.1 C169.1,424.4 145,426 122.9,423.9 C106.6,422.3 83.2,418 74.3,402.3
+        C69.5,393.3 58.3,389.9 49.3,394.7 C40.3,399.5 36.9,410.7 41.7,419.7 C56.5,448.4 88.2,459.1 118.3,463.1
+        C143.2,466.4 169.8,465.7 194.8,463.9 C206.4,462.9 214.9,452.7 213.9,441.2
+        C212.9,429.6 202.7,421.1 191.2,422.1 Z
+      "/>
+    </g>
+    <rect id="oreiller" class="oreiller" x="487" y="411" width="300" height="56" rx="28"/>
+    <!-- le corps, sous la couverture -->
+    <path id="corps" class="grenouille" d="
+      M403.6,361.9 C378.9,351.1 352.3,346.1 325.5,346.4 C299.9,346.7 274.6,351.8 250.7,360.8
+      C227.3,369.7 205.3,382.4 185.8,398.1 C171,408.7 167.6,429.3 178.1,444.2
+      C188.7,459 209.3,462.4 224.2,451.9 C239.3,442.8 255.9,436.1 273.1,432.2
+      C289,428.7 305.7,427.6 321.9,429.8 C336.1,431.8 350.2,436.3 362.4,444.1
+      C385.2,455.5 412.8,446.3 424.1,423.6 C435.5,400.8 426.3,373.2 403.6,361.9 Z
+    "/>
+    <!-- tourne autour du cou -->
+    <g id="tete" style="transform-origin: 390px 397px">
+      <path class="grenouille" d="
+        M344.8,376.9 C366.7,327.5 416.3,276.3 443.8,242 C460.5,221.2 488.9,213.9 513.6,224.1 L860,367.6
+        C868.6,371.2 874,379.8 873.6,389.1 C873.1,398.4 866.8,406.4 857.8,409.1
+        C768.6,434.2 574.2,425.8 450.6,415.5 C442.2,414.8 434.2,419.5 430.7,427.3 L423.1,433.8
+        C405.8,449.4 379.8,450.8 360.9,437 C342,423.3 335.3,398.2 344.8,376.9 Z
+      "/>
+      <g id="oeil">
+        <g id="oeil-ouvert" opacity="0">
+          <circle id="iris" class="iris" cx="586.1" cy="278.5" r="62"/>
+          <g id="regard">
+            <path id="pupille" class="pupille" d="
+              M595.8,254.4 L628.7,269 C633.2,271 635.3,276.4 633.3,280.9 L618.6,313.8
+              C616.6,318.3 611.3,320.4 606.7,318.4 L573.8,303.7 C569.3,301.7 567.3,296.4 569.3,291.8 L583.9,258.9
+              C585.9,254.4 591.3,252.4 595.8,254.4 Z
+            "/>
+            <circle id="reflet" class="reflet" cx="618.4" cy="279.8" r="8.8"/>
+          </g>
+        </g>
+        <g id="paupiere">
+          <circle class="grenouille" cx="586.1" cy="278.5" r="58"/>
+          <path id="cils" class="trait-pupille" stroke-width="11.5" d="M557.2,262.4 C558.6,293.6 593.3,309.1 618.4,289.6"/>
+        </g>
+      </g>
+    </g>
+    <!-- tourne autour de l'épaule -->
+    <g id="bras-avant" style="transform-origin: 417px 419px">
+      <path class="grenouille" d="
+        M392.4,449.2 C419.5,464.2 472.4,479.5 503.6,483.2 C539.7,487.5 576.2,485.2 611.7,477
+        C623.8,474.4 631.6,462.5 629,450.3 C626.4,438.2 614.5,430.4 602.3,433 C572.9,438.6 541,440.7 511.4,434.3
+        C477.8,427.1 461.3,416.6 441.6,388.8 C424.9,375.2 400.4,377.7 386.8,394.4
+        C373.2,411.1 375.7,435.6 392.4,449.2 Z
+      "/>
+    </g>
+    <g id="couverture" style="transform-origin: 274px 474px">
+      <path class="L" d="
+        M124.1,467.9 C112.1,376.1 183.2,310.9 281,307 C355.5,304.1 408.8,341.5 422.2,466.3
+        C422.4,468.2 421.8,470.2 420.5,471.7 C419.1,473.2 417.3,474 415.3,474 L131,474
+        C127.5,474 124.5,471.4 124.1,467.9 Z
+      "/>
+      <path id="pli" class="trait-clair" stroke-width="9" d="M297,327 C357,329 387,373 396,453"/>
+    </g>
+  </g>
+
+  <g id="zzz">
+    <path id="z1" class="trait-L" stroke-width="9" d="M681,193 L715,193 L681,227 L715,227"/>
+    <path id="z2" class="trait-L" stroke-width="9" d="M763,123 L809,123 L763,169 L809,169"/>
+    <path id="z3" class="trait-L" stroke-width="9" d="M863,45 L921,45 L863,103 L921,103"/>
+  </g>
+</svg>

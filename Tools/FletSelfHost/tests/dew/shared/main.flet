@@ -1,0 +1,41 @@
+// A struct of a .dew file is one class: a value goes from a shader or a function of one file to those of another, and
+// arrives whole. Run by the native program, the virtual machine and a page (tests/dew.sh).
+// The places in shared.want were counted by hand: two matrices of 64 bytes, then the rules of std140.
+import graphic.shader.{UniformWriter, Vec3};
+import lamps.{Pair, Spot, Near, brighter};
+import water.{Sea, Water, best, turned, widened};
+
+class Shown extends UniformWriter {
+    var said: List<String> = [];
+
+    init() {
+        super();
+    }
+
+    override fun float(place: Int, value: Float) {
+        this.said.add("${place}:${value.toFixed(2)}");
+    }
+}
+
+fun written(name: String, shown: Shown) {
+    print("${name} ${shown.said.join(" ")}");
+}
+
+const lamps = [Spot(Vec3(1.0, 2.0, 3.0), 0.5), Spot(Vec3(4.0, 5.0, 6.0), 0.25)];
+const near = Near(lamps);
+const both = Pair(lamps[0], lamps[1]);
+const water = Water(sea: Sea(2.0, both));
+water.lamps = near.lamps;
+
+const first = Shown();
+near.write(first);
+written("Near", first);
+const second = Shown();
+water.write(second);
+written("Water", second);
+
+const brightest = best(water.sea.lamps);
+print("${brightest.power.toFixed(2)} ${brighter(brightest, lamps[1]).at.y.toFixed(2)} ${turned(both).one.at.x.toFixed(2)}");
+const wide = widened(water.sea, 1.5);
+print("${wide.wide.toFixed(2)} ${wide.lamps.two.power.toFixed(2)}");
+print("${brightest is Spot} ${wide is Sea} ${wide.lamps is Pair}");

@@ -104,7 +104,7 @@ export fun App(): Node {
         </p>
         <p>
             In VS Code, a test file is run and debugged like any program, with breakpoints, stepping and the variables
-            of each frame (<Xref page="tools/editors/debugger">the debugger</Xref>). Every option is in <Xref page="tools/frog/test">frog test</Xref>, and more examples in <Xref page="notes/testing">By Example: testing</Xref>.
+            of each frame (<Xref page="tools/editors/debugger">the debugger</Xref>). Every option is in <Xref page="tools/frog/test">frog test</Xref>, and more examples in Field Notes, on <Xref page="notes/testing">tests</Xref>.
         </p>
 
         <h2>Where tests go</h2>

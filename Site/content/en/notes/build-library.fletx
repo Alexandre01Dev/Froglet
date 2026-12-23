@@ -7,7 +7,9 @@ export fun App(): Node {
         <p>
             This project builds a three-package graph end to end, tests it with <code>frog test</code>, generates its
             documentation package with <code>frog doc</code>, publishes it to a local <Term id="registry">registry</Term> with <code>frog registry serve</code>,
-            and consumes it from two applications.
+            and consumes it from two applications. It needs the frog written in C#: the one written in Froglet neither
+            publishes nor installs packages, and its <code>frog install</code> replaces your <code>frog.lock</code> by
+            an empty one.
         </p>
         <ul>
             <li><code>text</code> (<code>0.1.0</code>): a leaf library exporting <code>bracket</code> and <code>repeat</code>.</li>

@@ -1,0 +1,4 @@
+include std.dom;
+include "app.css" as css;
+include "badge.html" as Badge;
+export fun Ready(): Node { return <Badge tone="gren"/>; }

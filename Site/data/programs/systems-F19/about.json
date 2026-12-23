@@ -1,0 +1,37 @@
+{
+ "id": "systems-F19",
+ "about": "A misspelt name.",
+ "files": [
+  {
+   "file": "name.flet",
+   "language": "froglet",
+   "command": "frog check name.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1202: Undefined name 'nmae'.\n  --> name.flet:2:23\n  |\n2 |     return \"Hello \" + nmae;\n  |                       ^^^^\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "name.go",
+   "language": "go",
+   "command": "go run name.go",
+   "version": "1.27.5",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "# command-line-arguments\n./name.go:6:20: undefined: nmae",
+   "exit": 1
+  },
+  {
+   "file": "greet.flet",
+   "language": "froglet",
+   "command": "frog check greet.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1216: Argument for parameter 'name' expects 'String', but received 'String?'.\n  --> greet.flet:4:13\n  |\n4 | print(greet(who));\n  |             ^^^\n  = help: who is a 'String?', which may be null; 'name' needs a 'String': add a fallback with '??', or test for null first.\n  = write: print(greet(who ?? \"\"));\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1,
+   "shows": "For some mistakes, Froglet also writes the corrected line."
+  }
+ ]
+}

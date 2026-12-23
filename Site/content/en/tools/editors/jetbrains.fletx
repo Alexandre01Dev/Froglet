@@ -12,10 +12,9 @@ export fun App(): Node {
         <p>The JetBrains plugin (id <code>dev.frogengine.froglet</code>, display name <em>Froglet Language</em>, version 0.9.0, Java 21) targets Rider 2025.3 (IntelliJ Platform build <code>253</code> to <code>253.*</code>). Because it uses JetBrains' native <code>com.intellij.platform.lsp</code> API (and depends on <code>com.intellij.modules.ultimate</code>), it works in commercial IDEs such as Rider and IntelliJ IDEA Ultimate, not in Community editions or Android Studio.</p>
         <Note>The plugin's 86 Gradle tests pass, but it has not been verified interactively in a running Rider window yet. In addition, the plugin's own README still lists older client-side completion, parameter info, documentation, find usages, rename and annotator classes that were deleted when the plugin moved to <code>froglet-lsp</code>; those features now come from the language server.</Note>
 
-        <h2>Installing and building</h2>
-        <p>Build the plugin archive from the repository (pass <code>-PlocalIdePath=&lt;Rider.app&gt;</code> to reuse a local Rider install instead of downloading Rider 2025.3):</p>
-        <Code text={"./gradlew test buildPlugin"}/>
-        <p>In Rider or IntelliJ IDEA Ultimate, open <em>Settings</em> &gt; <em>Plugins</em> &gt; gear icon &gt; <em>Install Plugin from Disk...</em>, select <code>Editors/JetBrains/build/distributions/froglet-jetbrains-0.9.0.zip</code>, and restart the IDE.</p>
+        <h2>Installing</h2>
+        <p>Froglet cannot be installed yet. The release will come on GitHub.</p>
+        <p>The plugin is a <code>.zip</code>: in Rider or IntelliJ IDEA Ultimate, <em>Settings</em> &gt; <em>Plugins</em> &gt; gear icon &gt; <em>Install Plugin from Disk...</em> takes it, and the IDE asks to restart.</p>
 
         <h2>Connecting to froglet-lsp</h2>
         <p><code>FrogletLspServerSupportProvider</code> starts one project-wide <code>froglet-lsp</code> instance from <code>user.home</code> (UTF-8) when you open a served file (<code>.flet</code>, <code>.fleti</code>, <code>.fletx</code>, <code>.pad</code>, <code>project.pad</code>, <code>froglet.fletproj</code>, target variants, <code>.moss</code>, <code>.dlg</code>). The plugin has no settings UI; it locates the server via JVM system properties (<em>Help</em> &gt; <em>Edit Custom VM Options</em>) and the environment:</p>

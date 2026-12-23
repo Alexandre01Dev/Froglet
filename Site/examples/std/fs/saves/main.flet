@@ -1,0 +1,7 @@
+include std.fs as fs;
+
+fs.createFolder("saves")
+fs.writeText("saves/slot1.txt", "level 3")
+print(fs.list("saves"))
+print(fs.readText("saves/slot1.txt"))
+print(fs.exists("saves/slot2.txt"))

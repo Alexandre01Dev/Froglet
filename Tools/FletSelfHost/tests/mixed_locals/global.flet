@@ -1,0 +1,27 @@
+// Variables of the whole program that hold a text then an Int, an object then a Bool.
+class Thing {
+    var name: String = "";
+}
+
+fun named(n: Int): String {
+    return "text ${n}";
+}
+
+var text: Any = named(1);
+var object: Any = Thing();
+
+fun set(n: Int) {
+    text = named(n);
+    text = n;
+    object = Thing();
+    object = n % 2 == 0;
+}
+
+print(text);
+text = 3;
+object = true;
+print(text, object);
+for (n in 0..3) {
+    set(n);
+    print(text, object);
+}

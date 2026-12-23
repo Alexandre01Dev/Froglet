@@ -1,22 +1,20 @@
 // covers: std.http std.http-server std.http~d
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/index"]}>
         <p>
-            The module <code>http</code> is an HTTP/1.1 server whose routes are Froglet functions. Its name has
-            no <code>std.</code> prefix: a file brings it in with <code>include http;</code>, and its names are then
-            unqualified. It runs on the virtual machine and on typed IL (<code>frog run --il</code>); the native C
-            backend and the web build do not have it. A step-by-step server is
-            in <Xref page="notes/http-server">the cookbook</Xref>, and how <code>frog run</code> keeps a server
-            running in <Xref page="tools/frog/run">frog run</Xref>.
+            Only the frog written in C# has this server. The one written in Froglet compiles the program, which then
+            stops at <code>HttpServer()</code> with <code>FLET3001</code>.
         </p>
-        <Code text={"include http;"}/>
-        <Upcoming branch="feat/std-packages">
-            The module becomes the bundled package <code>std.http</code>; <code>include http</code> keeps working as an
-            alias, with no warning.
-        </Upcoming>
+        <p>
+            <code>std.http</code> is an HTTP/1.1 server whose routes are Froglet functions. A file brings it in
+            with <code>include std.http;</code>, and its names are then unqualified. The short form <code>include
+            http;</code> means the same. <Xref page="notes/http-server">Serve HTTP</Xref> builds a server step by step,
+            and <Xref page="tools/frog/run">frog run</Xref> says how it keeps running.
+        </p>
+        <Code text={"include std.http;"}/>
 
         <h2>A server</h2>
         <Example id="std/http/server"/>
@@ -107,14 +105,11 @@ export fun App(): Node {
 
         <h2>Capability</h2>
         <p>
-            <code>http</code> stands for the capability <code>net</code>: a package that reaches it declares it. An
-            application needs no line for it today.
+            <code>std.http</code> stands for the capability <code>net</code>: a package that reaches it declares it. In an
+            application, <code>listen</code> checks the address against the <code>capability net</code> line, such
+            as <code>capability net "localhost:8080"</code>, and fails with <code>FLET3006</code> outside it or without
+            the line, naming what to add. A port imposed by <code>frog run --port</code> is the host's choice: only the
+            address is checked then (<Xref page="security/grants">grants</Xref>).
         </p>
-        <Upcoming branch="feat/caps-grants">
-            <code>listen</code> checks the endpoint against the application's <code>capability net</code> line, such
-            as <code>capability net localhost:8080</code>, and fails with <code>FLET3006</code> outside it, naming the
-            line to add. A port imposed by <code>frog run --port</code> is the host's choice: only the address is
-            checked then (<Xref page="security/grants">grants</Xref>).
-        </Upcoming>
     </Page>;
 }

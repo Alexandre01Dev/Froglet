@@ -26,6 +26,10 @@ import Dew.DewSlang.{DewSlangModule, dewSlang};
 import Ccmel.ByteSink.{ByteSink};
 import Cli.CliArgs.{CliArguments};
 import Cli.Diagnostics.{printDiagnostics};
+import Dew.DewSlangFile.{DewSlangMade};
+import Cli.SlangTools.{SlangTools};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Cli.ProjectManifest.{findProjectRoot};
 
 /// A .dew file read and checked, in a compilation of its own.
@@ -42,7 +46,7 @@ class Read {
 fun readDew(path: String): Read? {
     String full = getFullPath(path);
     String folder = getDirectoryName(full) ?? currentDirectory();
-    DewFiles files = DewFiles(findProjectRoot(folder) ?? folder);
+    DewFiles files = DewFiles(findProjectRoot(folder) ?? folder, null, FletSyntaxSettings.discover(full, DiagnosticBag()), SlangTools());
     SourceText? source = files.read(full);
     if (source == null) {
         cli.eprint("error: cannot read '${path}'.");
@@ -143,6 +147,9 @@ export fun runDew(args: CliArguments): Int {
 fun write(read: Read, def: DewDef, target: DewTarget, folder: String?, engine: String?, slang: Bool): Int {
     Int before = read.all.problems.items.length;
     DewLimits limits = dewLimitsOf(target);
+    if (!slang) {
+        limits.named = [target];
+    }
     if (engine != null) {
         limits.engine = dewEngineNamed(read.all, engine, read.file.source);
     }
@@ -172,8 +179,12 @@ fun write(read: Read, def: DewDef, target: DewTarget, folder: String?, engine: S
             print(file);
             continue;
         }
-        String vertex = dewGlsl(pass.program, pass.program.vertex, target, pass.layout);
-        String pixel = dewGlsl(pass.program, pass.program.pixel, target, pass.layout);
+        DewSlangMade? made = read.all.bySlang(pass.program, pass.layout, target, def);
+        if (show(read.all.problems.items[before:])) {
+            return 1;
+        }
+        String vertex = made?.vertex ?? dewGlsl(pass.program, pass.program.vertex, target, pass.layout);
+        String pixel = made?.pixel ?? dewGlsl(pass.program, pass.program.pixel, target, pass.layout);
         if (folder == null) {
             // Not print: it stops at 16 KiB.
             cli.writeText(vertex + "\n" + pixel + "\n");
@@ -186,12 +197,11 @@ fun write(read: Read, def: DewDef, target: DewTarget, folder: String?, engine: S
             return 1;
         }
         print("${name}.vert, ${name}.frag");
-        // GLSL inside the .dew file has no SPIR-V: frog holds no compiler of GLSL, and starts none.
-        if (target == DewTarget.Web || target == DewTarget.OpenGl || pass.program.hasGlsl) {
+        if (target == DewTarget.Web || target == DewTarget.OpenGl) {
             continue;
         }
-        if (!writeAllBytes(name + ".vert.spv", bytesOf(dewSpirv(pass.program, pass.program.vertex, target, pass.layout))) ||
-            !writeAllBytes(name + ".frag.spv", bytesOf(dewSpirv(pass.program, pass.program.pixel, target, pass.layout)))) {
+        if (!writeAllBytes(name + ".vert.spv", bytesOf(made?.vertexWords ?? dewSpirv(pass.program, pass.program.vertex, target, pass.layout))) ||
+            !writeAllBytes(name + ".frag.spv", bytesOf(made?.pixelWords ?? dewSpirv(pass.program, pass.program.pixel, target, pass.layout)))) {
             cli.eprint("error: cannot write in '${folder}'.");
             return 1;
         }
@@ -245,19 +255,14 @@ fun targetsOf(path: String, first: Read): Int {
             List<String> wrong = [];
             for (each in read.file.defs) {
                 if (each.name == def.name) {
-                    dewBuild(read.all, each, dewLimitsOf(target));
+                    DewLimits limits = dewLimitsOf(target);
+                    limits.named = [target];
+                    for (pass in dewBuild(read.all, each, limits)) {
+                        read.all.bySlang(pass.program, pass.layout, target, each);
+                    }
                     for (problem in read.all.problems.items) {
                         if (problem.isError) {
                             wrong.add(problem.message);
-                        }
-                    }
-                    if (wrong.length == 0 && target != DewTarget.Web && target != DewTarget.OpenGl) {
-                        List<DewDef> own = [];
-                        partsOf(each, own);
-                        for (part in own) {
-                            if (part.hasGlsl) {
-                                wrong.add("the glsl block of ${part.name} needs a compiler of GLSL.");
-                            }
                         }
                     }
                 }
