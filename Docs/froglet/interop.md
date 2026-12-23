@@ -126,6 +126,12 @@ need, and call that.
   comes right after the pointer. frog goes by names, and C can do more than they say: when it writes past what you gave, by 256 bytes
   at most, the program stops with a message that names the function and the parameter (`FLET3105`); farther than that, nothing sees it, as in C.
   For what it only reads, `trace(const double *m, int rows, int columns)`, C is believed: give it as many as it wants.
+- **What you give C** is there until the call returns. When the C files of your project show that C keeps it, in a variable or a field, C is given a
+  copy that stays: of a text, one however often you give it; of a list or a struct, one for each call, which takes memory in a loop. Of a
+  library without its source, frog knows only what the header says: a pointer with the function that frees it (`void (*)(void *)`, as in
+  `sqlite3_bind_text`) is a block of C's own, and that parameter disappears.
+- **A pointer and a length that C gives** make one value too: `const char *first_line(size_t *length)`, a function that takes `const char *part, size_t length`,
+  a struct with `const char *name; size_t name_length;`. Bytes without a length (`const uint8_t *`) are a `Pointer?`, never a text.
 - **A function pointer** takes a Froglet function, and its `void *user` disappears. It may be called until the call that was given
   it ends; or for as long as the program runs, what C does when the process ends (`atexit`) included, when the C function's name says that it is
   kept (`on_`, `set_`, `register_`...).
@@ -138,13 +144,16 @@ need, and call that.
   }                                   // world_free is called here, whatever happened
   ```
 
-  `world.dispose()` and `world_free(world)` do it too. Afterwards the instance holds nothing, and using it is an error
+  What lets it go is a function that takes it alone and whose name says so: `world_free`, `world_destroy`; not `world_is_free`. `world_close` is
+  one only when there is no `free` and nothing opens the same object again. `world.dispose()` and `world_free(world)` do it too. Afterwards the instance holds nothing, and using it is an error
   (`FLET3107`), as is freeing it inside a call that uses it (`FLET3109`). When the header says who frees it, with
   `__attribute__((malloc(world_free, 1)))`, frog does it after the last use.
-- **A `char *` that a function gives** is copied. It is freed too when the header says it is yours (`__attribute__((malloc))`) or when
-  the source shows it, a block from `malloc` or `strdup` that is returned and kept nowhere else. Otherwise it is not: a function that gives you
-  memory without saying it leaks, as it does from C.
-- **NULL.** A pointer that a function gives may be NULL, so its type is `World?` or `String?`, unless the header says `_Nonnull`. A text that a function
+- **A `char *` that a function gives** is copied. It is freed too when that is sure: the header says it is yours (`__attribute__((malloc))`), the
+  source shows a block from `malloc` or `strdup` that is returned and put nowhere else, or the header has a function for it: `greet_free(char *)`
+  frees what `greet_hello` gives, and your program has nothing to call. Otherwise it is not: a function that gives you memory without
+  saying it leaks, as it does from C.
+- **NULL.** A pointer that a function gives may be NULL, so its type is `World?` or `String?`, unless the header says `_Nonnull`: one that gives NULL all the same is an
+  error (`FLET3111`). A text that a function
   takes may be `null`. An object that it takes may not, since most functions of C would stop the program: when yours takes NULL, its header says
   so, `int work(Pool *_Nullable pool, int hours);`, and `work(null, 21)` is right. For a header that is not yours, write a function in one of
   yours, `static inline int work_alone(int hours) { return work(NULL, hours); }`, and import that.

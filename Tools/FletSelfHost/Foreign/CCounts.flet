@@ -128,8 +128,17 @@ fun isVagueCount(name: String): Bool {
     return ["n", "size", "sz", "num", "total"].contains(name.toLower());
 }
 
+/// Whether the number `count` beside the pointer `pointer` says how long it is where C gives both, to a function of the program or in a struct:
+/// `const char *data, size_t size`. `isSize`: it is a size_t.
+export fun isLengthBeside(count: String, isSize: Bool, pointer: String): Bool {
+    if (isTextLength(count, pointer) || isCountOf(count, pointer, true) || (isSize && (count == "" || isVagueCount(count)))) {
+        return true;
+    }
+    return ["data", "buf", "buffer", "bytes", "chunk", "ptr", "block"].contains(lastWord(pointer)) && isPlainCount(count) && isCountName(count);
+}
+
 /// Whether `count` says the length of the text `text`: `len`, `text_length`, `nbytes`; not `size`, `n`, `max_len` or `line_length`.
-fun isTextLength(count: String, text: String): Bool {
+export fun isTextLength(count: String, text: String): Bool {
     List<String> words = smallWords(count);
     if (words.length == 0) {
         return false;
@@ -346,7 +355,11 @@ class CCounter {
         return isCountName(this.name(at)) || (this.name(at) == "" && this.parameters[at].type.isSize);
     }
 
-    fun find(): CCounts {
+    fun pairAll(owned: Map<Int, Int>): CCounts {
+        for (at in owned) {
+            this.found.countOf[at] = owned[at];
+            this.ofOne.add(owned[at]);
+        }
         this.readSaid();
         this.readNames();
         this.readRuns();
@@ -596,6 +609,7 @@ fun isAnswerName(name: String): Bool {
 }
 
 /// Which integer counts each pointer of `function`, whose parameters have these `roles`, and lead to the records `records`.
-export fun countsOf(function: String, parameters: List<CParameter>, roles: List<CRole>, records: List<String>): CCounts {
-    return CCounter(function, parameters, roles, records).find();
+/// `owned`: the pointers whose count is known already.
+export fun countsOf(function: String, parameters: List<CParameter>, roles: List<CRole>, records: List<String>, owned: Map<Int, Int>): CCounts {
+    return CCounter(function, parameters, roles, records).pairAll(owned);
 }

@@ -1,0 +1,28 @@
+// A text, its length and the function that frees it: SQLite is given a copy of its own, and frees it.
+using interop.c;
+
+import c "sqlite3.h" as sqlite
+
+fun prepare(db: sqlite.Sqlite3, text: String): sqlite.Sqlite3Stmt {
+    sqlite.Sqlite3Stmt made = sqlite.Sqlite3Stmt();
+    String? rest = null;
+    if (sqlite.sqlite3_prepare_v2(db, text, made, ref rest) != sqlite.SQLITE_OK) {
+        throw Error("SQL", sqlite.sqlite3_errmsg(db) ?? "");
+    }
+    return made;
+}
+
+sqlite.Sqlite3 db = sqlite.Sqlite3();
+sqlite.sqlite3_open(":memory:", db);
+sqlite.sqlite3_step(prepare(db, "create table people(name text, photo blob)"));
+for (name in ["Ada Lovelace", "Zoë 🐸", "", "Barbara Liskov"]) {
+    using sqlite.Sqlite3Stmt add = prepare(db, "insert into people values (?, ?)") {
+        sqlite.sqlite3_bind_text(add, 1, name);
+        sqlite.sqlite3_bind_blob(add, 2, [1, 0, name.length]);
+        sqlite.sqlite3_step(add);
+    }
+}
+sqlite.Sqlite3Stmt all = prepare(db, "select name, length(name), hex(photo) from people");
+while (sqlite.sqlite3_step(all) == sqlite.SQLITE_ROW) {
+    print("'${sqlite.sqlite3_column_text(all, 0)}' ${sqlite.sqlite3_column_int(all, 1)} ${sqlite.sqlite3_column_text(all, 2)}");
+}

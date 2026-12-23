@@ -1,0 +1,30 @@
+// What a program gives C is gone when the call ends, but for what C keeps: the bodies in log.c show it.
+using interop.c;
+
+import log.*
+
+fun give(): Void {
+    log_prefix_is("[server] of the ".concat("pond"));
+    shop(Item(name: "a very fine teapot", price: 12));
+    shop_by_value(Item(name: "a teapot by value", price: 13));
+    plot([1.0, 2.0, 3.0]);
+    choices(["one", "two", "three and more"]);
+    options_are(Options(title: "a window with a long title", size: 40));
+    after_colon("colour: a green that frogs like");
+    remember("a text that C copies");
+    var heard = 0;
+    each_time(fun(number: Int) {
+        heard += number;
+        print("told ${number}, ${heard} in all");
+    });
+}
+give();
+stir();
+for (k in 0..50) {
+    remember("text ${k}");
+}
+stir();
+print("${log_prefix()} | ${shop_name(0)} | ${shop_name(1)} | ${plot_sum()}");
+print("${choice(0)} ${choice(2)} | ${options_title()} ${options_size()} |${rest()} | ${remembered()}");
+tell(3);
+tell(4);

@@ -29,6 +29,7 @@ FletCall *flet_begin(FletCall *call, void *module, void *status, const char *nam
     call->name = name;
     call->lent = NULL;
     call->used = 0;
+    call->stays = 0;
     call->outer = flet_running;
     flet_running = call;
     return call;
@@ -196,6 +197,81 @@ void flet_check_items(FletCall *call, const void *items, size_t size, const char
         flet_check_guard(call, (const char *)items + size, parameter);
 }
 
+/* A block that stays, before its content: one for each content, so that a text given a thousand times is kept once. */
+typedef struct FletStay {
+    struct FletStay *next;
+    uint64_t hash;
+    size_t size;
+    size_t padding;
+} FletStay;
+
+static FletStay **flet_stays = NULL;
+static size_t flet_stays_room = 0, flet_stays_count = 0;
+static char flet_stays_lock = 0;
+
+static FletStay *flet_find_stay(const void *data, size_t size, uint64_t hash) {
+    FletStay *stay = flet_stays_room == 0 ? NULL : flet_stays[hash & (flet_stays_room - 1)];
+    while (stay != NULL && (stay->hash != hash || stay->size != size || memcmp(stay + 1, data, size) != 0))
+        stay = stay->next;
+    return stay;
+}
+
+static FletStay *flet_make_stay(const void *data, size_t size, uint64_t hash) {
+    if (flet_stays_count >= flet_stays_room) {
+        size_t room = flet_stays_room == 0 ? 64 : flet_stays_room * 2;
+        FletStay **larger = (FletStay **)calloc(room, sizeof *larger);
+        if (larger == NULL)
+            return NULL;
+        for (size_t k = 0; k < flet_stays_room; k++) {
+            for (FletStay *stay = flet_stays[k], *next; stay != NULL; stay = next) {
+                next = stay->next;
+                stay->next = larger[stay->hash & (room - 1)];
+                larger[stay->hash & (room - 1)] = stay;
+            }
+        }
+        free(flet_stays);
+        flet_stays = larger;
+        flet_stays_room = room;
+    }
+    FletStay *made = (FletStay *)malloc(sizeof *made + size);
+    if (made == NULL)
+        return NULL;
+    memcpy(made + 1, data, size);
+    made->hash = hash;
+    made->size = size;
+    made->next = flet_stays[hash & (flet_stays_room - 1)];
+    flet_stays[hash & (flet_stays_room - 1)] = made;
+    flet_stays_count++;
+    return made;
+}
+
+void *flet_stay(FletCall *call, const void *data, size_t size) {
+    if (flet_failed(call) || data == NULL)
+        return NULL;
+    uint64_t hash = 14695981039346656037u;
+    for (size_t k = 0; k < size; k++)
+        hash = (hash ^ ((const unsigned char *)data)[k]) * 1099511628211u;
+    hash ^= hash >> 32;
+    while (__atomic_test_and_set(&flet_stays_lock, __ATOMIC_ACQUIRE))
+        ;
+    FletStay *stay = flet_find_stay(data, size, hash);
+    if (stay == NULL)
+        stay = flet_make_stay(data, size, hash);
+    __atomic_clear(&flet_stays_lock, __ATOMIC_RELEASE);
+    if (stay == NULL)
+        froglet_fail(FLET_STATUS(call), FROGLET_OUT_OF_MEMORY, "Out of memory.");
+    return stay == NULL ? NULL : (void *)(stay + 1);
+}
+
+void *flet_give_away(FletCall *call, const void *data, size_t size) {
+    void *made = data == NULL ? NULL : malloc(size == 0 ? 1 : size);
+    if (made != NULL)
+        memcpy(made, data, size);
+    else if (data != NULL)
+        froglet_fail(FLET_STATUS(call), FROGLET_OUT_OF_MEMORY, "Out of memory.");
+    return made;
+}
+
 /* The virtual machine's message for a value that is not of its contract. */
 static void flet_misfit(FletCall *call, const FletValue *value, const char *type) {
     flet_fail_saying(call, "FLET2005", " expects '%s', but received '%s'.", type,
@@ -274,9 +350,10 @@ const char *flet_to_bytes(FletCall *call, const FletValue *value, size_t *length
     }
     size_t size = 0;
     char *text = flet_utf8_of(given, &size);
-    char *lent = text == NULL ? NULL : (char *)flet_room(call, size + 1);
+    char *lent = text == NULL ? NULL : call->stays ? (char *)flet_stay(call, text, size + 1) : (char *)flet_room(call, size + 1);
     if (lent != NULL) {
-        memcpy(lent, text, size);
+        if (!call->stays)
+            memcpy(lent, text, size);
         *length = size;
     } else if (text == NULL) {
         froglet_fail(FLET_STATUS(call), FROGLET_OUT_OF_MEMORY, "Out of memory.");
@@ -688,6 +765,15 @@ void flet_give_bytes(FletCall *call, FletValue *to, const char *text, size_t len
 
 void flet_give_text(FletCall *call, FletValue *to, const char *text) {
     flet_give_bytes(call, to, text, text == NULL ? 0 : strlen(text));
+}
+
+void flet_give_text_of(FletCall *call, FletValue *to, const char *text, int64_t length) {
+    flet_give_bytes(call, to, text, text == NULL ? 0 : length < 0 ? strlen(text) : (size_t)length);
+}
+
+void flet_not_null(FletCall *call, const void *given) {
+    if (given == NULL)
+        flet_fail_saying(call, "FLET3111", " gave NULL, and its header says that it never does.");
 }
 
 void flet_give_characters(FletCall *call, FletValue *to, const char *text, size_t size) {

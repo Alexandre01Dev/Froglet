@@ -2,7 +2,7 @@
 // variables, and the macros that are constants. Bodies and initial values are skipped. What this reader does not know
 // ends at the next `;` and says so in `problems`: the C compiler, which compiles the real file, has the last word.
 import Foreign.CTokens.{CToken, CTokenKind, CTokens, CMacro, wholeNumber};
-import Foreign.COwnership.{givesNewBlock};
+import Foreign.COwnership.{givesItsOwn, givesNewBlock};
 import Host.Chars.{codeUnitsOf};
 
 export enum CKind { Void, Bool, Int, Float, Pointer, Array, Function, Record, Enum, Unknown }
@@ -138,6 +138,9 @@ export class CParameter {
     var isNonNull: Bool = false;
     /// A `char *` that is only read, though its type does not say so.
     var isText: Bool = false;
+    /// Whether the function keeps it after it returns, as its body shows (Foreign/CKeeping.flet), and the functions its body gives it to.
+    var kept: Int = 0;
+    var givenTo: List<String> = [];
 
     init(name: String, type: CType) {
         this.name = name;
@@ -237,6 +240,11 @@ export class CFunction {
     /// `__attribute__((malloc(engine_free)))`: what it gives is the caller's, who lets it go with this function (`free` without
     /// one); "" when nothing says so.
     var releasedBy: String = "";
+    /// Its body shows that the text it gives stays its own.
+    var givesItsOwn: Bool = false;
+    /// Where its body is in the tokens read; 0 when it is not there.
+    var bodyStart: Int = 0;
+    var bodyEnd: Int = 0;
     /// `int f(a, b) int a; char *b; { ... }`: the C of before 1989.
     var isOldStyle: Bool = false;
 
@@ -554,8 +562,13 @@ export class CReader {
                     function.isDefined = true;
                     Int body = this.at + 1;
                     this.skipBrackets();
-                    if (function.releasedBy == "" && givesText(function.type) && givesNewBlock(this.tokens, body, this.at)) {
-                        function.releasedBy = "free";
+                    function.bodyStart = body;
+                    function.bodyEnd = this.at - 1;
+                    if (givesText(function.type)) {
+                        function.givesItsOwn = givesItsOwn(this.tokens, body, function.bodyEnd);
+                        if (function.releasedBy == "" && givesNewBlock(this.tokens, body, function.bodyEnd)) {
+                            function.releasedBy = "free";
+                        }
                     }
                     return;
                 }
@@ -1556,7 +1569,7 @@ export fun conditionHolds(tokens: List<CToken>, shortLong: Bool): Bool {
     return value != null && value.value != 0;
 }
 
-fun isTypeWord(word: String): Bool {
+export fun isTypeWord(word: String): Bool {
     return ["void", "char", "short", "int", "long", "float", "double", "signed", "unsigned", "_Bool", "bool", "_Complex", "__signed",
         "__signed__", "__unsigned__", "__int128", "__int128_t", "__uint128_t", "_Float16", "_Float32", "_Float64", "_Float128", "__float128",
         "__fp16", "__complex__", "_Decimal32", "_Decimal64", "_Decimal128"].contains(word);

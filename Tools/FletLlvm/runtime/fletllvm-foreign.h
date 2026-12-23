@@ -31,6 +31,7 @@ typedef struct FletCall {
     struct FletCall *outer;
     void *uses[4];      /* the objects it was given, which it keeps until it ends */
     int32_t used;
+    int32_t stays;      /* the texts read now are for C to keep */
 } FletCall;
 /* Rust and C# have their own copy of it: `Call` in fletllvm-foreign.rs and in Foreign/CSharpGlue.flet. */
 typedef char FletCallHasTheSizeOfItsCopies[sizeof(void *) != 8 || sizeof(FletCall) == 80 ? 1 : -1];
@@ -58,6 +59,10 @@ void flet_check_guard(FletCall *call, const void *guard, const char *parameter);
 #define FLET_ONE(TYPE, NAME) struct { TYPE value; unsigned char guard[FLET_GUARD]; } NAME; flet_set_guard(NAME.guard)
 /* Several, in memory of the call; flet_check_items looks at their guard. */
 void *flet_items(FletCall *call, size_t count, size_t size);
+/* What C keeps after the call: a copy that stays for as long as the program runs, once for each content; or one that C frees with
+ * `free`. NULL for NULL. */
+void *flet_stay(FletCall *call, const void *data, size_t size);
+void *flet_give_away(FletCall *call, const void *data, size_t size);
 void flet_check_items(FletCall *call, const void *items, size_t size, const char *parameter);
 
 /* ── Values read. One that is not of the type asked for fails the call (FLET2005). ── */
@@ -143,6 +148,10 @@ void flet_give_real(FletValue *to, double value);
 /* NULL is null. The text is copied. */
 void flet_give_text(FletCall *call, FletValue *to, const char *text);
 void flet_give_bytes(FletCall *call, FletValue *to, const char *text, size_t length);
+/* `length` bytes, or up to the zero when it is negative. */
+void flet_give_text_of(FletCall *call, FletValue *to, const char *text, int64_t length);
+/* Fails when C gives NULL where its header says _Nonnull (FLET3111). */
+void flet_not_null(FletCall *call, const void *given);
 void flet_give_characters(FletCall *call, FletValue *to, const char *text, size_t size);
 void flet_give_address(FletValue *to, const void *address);
 /* These take the values they are given. */

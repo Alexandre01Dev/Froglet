@@ -100,7 +100,9 @@ come last in the list, with their reason.
 - **C writes only where there is room.** Which number counts which pointer is found once for the whole function
   (`Foreign/CCounts.flet`). Lists that share a count are held to one length; a pointer that C writes through and that nothing counts is one value, or
   the function is left out. A guard follows what C writes in: a function that goes past it stops the program with its name.
-- A text that C returns is copied, and freed only when the header or the body of the function shows that it is the caller's.
+- A text that C returns is copied, and freed only when it is sure that it is the caller's: the header says it or has a function that frees it, or the
+  body is an exact list of plain uses (`Foreign/COwnership.flet`). Anything else is a leak, which is not a crash.
+- **What C keeps of what it is given** is found in the C files of the project (`Foreign/CKeeping.flet`), and is a copy that stays. A doubt is a yes.
 - A foreign failure is a Froglet `Error` whose code is its type's name (`ValueError`, `IllegalArgumentException`, `Panic`). None
   crosses C: that would end the process in .NET and Java.
 - A Froglet function given to the other side is known there by a number. One called after it was let go, or from another
