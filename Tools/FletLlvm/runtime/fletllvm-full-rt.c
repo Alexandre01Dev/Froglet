@@ -4483,8 +4483,11 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
 #endif
         return;
     }
-    fprintf(stderr, "[fletllvm] unsupported native function: %s (argc=%d)\n", name, argc);
-    froglet_fail(status, "FLET3001", "Unsupported native function in FletLlvm runtime.");
+    const char *page = strncmp(name, "std.dom.", 8) == 0 ? "std.dom" : strncmp(name, "std.webgl.", 10) == 0 ? "std.webgl" : NULL;
+    if (page != NULL)
+        fletllvm_fail_saying(status, "FLET3301", "%s needs a page: build the logic with frog build --lib (a page host) or frog build --target web.", page);
+    else
+        fletllvm_fail_saying(status, "FLET3001", "A native program has no function '%s'.", name);
 }
 
 /* FLET3004, a property or a method the value has not, as the virtual machine words it. */

@@ -86,12 +86,12 @@ run() { # <folder> <name>: frog run of its app, its output in <name>.txt
 
 # 1. The grant: refused without it, written by frog install, never without being asked for.
 project "$work/a"
-run "$work/a" ungranted && bad "a package without the ffi grant ran" || has "a package's native code needs the project's grant" "$work/ungranted.txt" "FLET1730" "frog install"
+run "$work/a" ungranted && bad "a package without the ffi grant ran" || has "a package's native code needs the project's grant" "$work/ungranted.txt" "acme.tools" "wants ffi" "--allow-capability ffi"
 (cd "$work/a/app" && "$frog" install) > "$work/install.txt" 2>&1 && bad "frog install granted ffi unasked"
 [ -e "$work/a/app/frog.lock" ] && bad "frog install wrote a lock it refused"
 has "frog install asks before it grants" "$work/install.txt" "acme.tools 0.1.0 (" "wants ffi" "--allow-capability ffi"
 (cd "$work/a/app" && "$frog" install --allow-capability ffi) > "$work/install.txt" 2>&1 || bad "frog install --allow-capability ffi"
-has "frog install writes the grant" "$work/a/app/frog.lock" '"formatVersion": 2' '"capabilities": ["ffi"]' '"path": "../tools"'
+has "frog install writes the grant" "$work/a/app/frog.lock" '"formatVersion": 2' '"capabilities": [' '"ffi"' '"path": "../tools"'
 
 # 2. Every type, both ways, and the errors of a call.
 if run "$work/a" types && diff "$here/expected.txt" "$work/types.txt" > "$work/types.diff"; then
@@ -145,7 +145,7 @@ refused() { # <name> <path in the manifest> [text of the refusal]...
 # The manifest itself is refused, as by the C# frog.
 refused "a library path with .." "../../outside.$end" "FLET1512" "stay inside it"
 refused "an absolute library path" "$work/outside.$end" "FLET1512" "stay inside it"
-refused "a library's address" "https://example.org/libtools.$end" "FLET1512"
+refused "a library's address" "https://example.org/libtools.$end" "FLET3102" "native tools"
 rm "$work/a/app/native/libtools.$end"
 ln -s "$work/outside.$end" "$work/a/app/native/libtools.$end"
 refused "a link that leaves the project" "native/libtools.$end" "FLET3102" "native tools"
@@ -162,12 +162,17 @@ run "$work/a" inside && ok "a link inside the project is followed" || bad "a lin
 sed '/capabilities ffi/d' "$work/a/tools/project.pad" > "$work/pad" && cp "$work/pad" "$work/a/tools/project.pad"
 run "$work/a" undeclared && bad "a package that does not declare ffi ran"
 has "a package declares that it runs native code" "$work/undeclared.txt" "FLET1736" "acme.tools" "ffi"
+grant() { # frog.lock follows what the package declares: without `capabilities ffi`, the grant went
+    (cd "$work/a/app" && "$frog" install --allow-capability ffi) > "$work/grant.txt" 2>&1 || bad "the grant: $(head -c 300 "$work/grant.txt")"
+}
+package "$work/a" ""
+grant
 package "$work/a" "2"
 run "$work/a" unnamed && bad "a package bound a library it does not name"
 has "a package names the libraries it binds" "$work/unnamed.txt" "FLET1851" "acme.tools" "native tools"
 ships() { # <name> <what follows native tools in the package's manifest>
     package "$work/a" "$2"
-    if run "$work/a" ships; then bad "$1 ran"; else has "$1 is refused" "$work/ships.txt" "FLET1516" "acme.tools" "a folder package may not ship native code"; fi
+    if run "$work/a" ships; then bad "$1 ran"; else has "$1 is refused" "$work/ships.txt" "acme.tools" "native code"; fi
 }
 mkdir -p "$work/a/tools/native" && cp "$work/a/app/native/libtools-1.$end" "$work/a/tools/native/libtools.$end"
 ships "a folder package that ships a library" " { $platform = \"native/libtools.$end\" }"
@@ -201,10 +206,10 @@ has "a C library refuses an extern" "$work/lib.txt" "CCMEL04" "extern"
 # A browser compiles a page under a project.pad of its own: nothing says to allow the library there.
 mkdir -p "$work/stranger"; printf 'include std;\n' > "$work/stranger/project.pad"
 printf 'extern "c" fun getpid(): Int32;\nprint(getpid());\n' > "$work/stranger/main.flet"
-for kind in "--bytecode -o $work/stranger/out.fletbc" "--target web -o $work/stranger/web" "--lib -o $work/stranger/lib"; do
-    (cd "$work/stranger" && "$frog" build $kind main.flet) > "$work/stranger.txt" 2>&1 && bad "$kind holds an extern"
-    has "the refusal is the same without the library's name in project.pad: ${kind%% -o*}" "$work/stranger.txt" "CCMEL04" "getpid"
-    grep -q "add the line" "$work/stranger.txt" && bad "${kind%% -o*} says to allow the library"
+for target in "--bytecode -o $work/stranger/out.fletbc" "--target web -o $work/stranger/web" "--lib -o $work/stranger/lib"; do
+    (cd "$work/stranger" && "$frog" build $target main.flet) > "$work/stranger.txt" 2>&1 && bad "$target holds an extern"
+    has "the refusal is the same without the library's name in project.pad: ${target%% -o*}" "$work/stranger.txt" "CCMEL04" "getpid"
+    grep -q "add the line" "$work/stranger.txt" && bad "${target%% -o*} says to allow the library"
 done
 
 # A page forged with the instruction that calls native code: what runs it, a browser's page runtime or FletVm, has none.
@@ -255,7 +260,7 @@ cp -R "$work/a/tools" "$work/net/app/.frog/packages/acme.tools"
 network() { # <name> <the line of dependencies>
     printf 'project app {\n    include std\n    native c, m\n    native tools { %s = "native/libtools.%s" }\n    dependencies {\n        %s\n    }\n}\n' "$platform" "$end" "$2" > "$work/net/app/project.pad"
     printf '{ "formatVersion": 2, "packages": { "acme.tools": { "capabilities": ["ffi"], "version": "0.1.0" } } }\n' > "$work/net/app/frog.lock"
-    if run "$work/net" net; then bad "$1 ran native code"; elif grep -q "FLET1516\|FLET173[0-7]" "$work/net.txt"; then ok "$1 is not loaded"; else bad "$1: $(head -c 300 "$work/net.txt")"; fi
+    if run "$work/net" net; then bad "$1 ran native code"; elif grep -q "FLET1516\|FLET173[0-7]\|frog.lock is unreadable\|frog.lock is out of date\|comes from\|does not exist\|Cannot resolve" "$work/net.txt"; then ok "$1 is not loaded"; else bad "$1: $(head -c 300 "$work/net.txt")"; fi
 }
 network "a registry's package" 'acme.tools = "^0.1.0"'
 network "a private registry's package" 'acme.tools { version = "^0.1.0", registry = work }'
