@@ -676,7 +676,9 @@ class CCounter {
         String name = this.shown(at);
         const how = "and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer";
         if (this.parameters[at].countedBy != "") {
-            return "C writes in ${name}, whose length is not one of the parameters but is made from them: write a C function that takes the length";
+            // `out += 4` only says that there are several.
+            Bool isMade = this.parameters[at].countedBy != "?" || this.parameters[at].factors.length > 0;
+            return "C writes in ${name}, ${if (isMade) "whose length is not one of the parameters but is made from them: write a C function that takes the length" else how}";
         }
         if (this.target(at).kind == CKind.Void) {
             return "";

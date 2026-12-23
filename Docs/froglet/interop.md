@@ -102,8 +102,9 @@ need, and call that.
 
 ## C
 
-- **Which files are compiled.** For `physics.h`: `physics.c` beside it, in `src/` or in the folder above; else the files of its
-  folder that define what it declares. Then the same for each header of the project that they include. A source finds the project's
+- **Which files are compiled.** For `physics.h`: `physics.c` beside it, in `src/` or in the folder above, and the files beside that
+  one that define what the header declares and it does not, as `trees.c` for zlib's `deflate.h`; without a `physics.c`, the files of the header's folder that
+  define what it declares. Then the same for each header of the project that they include. A source finds the project's
   headers with `#include "physics.h"`, whichever of these folders each is in. A function that nothing defines stops the build with its name and the places where
   frog looked (`FLET1391`).
 - **A pointer and a length** make one list: `mean(const double *values, int count)` is `mean(values: List<Float>): Float`. The number that

@@ -249,11 +249,31 @@ fun isHarmless(tokens: List<CToken>, start: Int, end: Int, k: Int, name: String)
 /// Whether the body shows that what it gives stays its own: a literal, a part of something, a variable that is not of the body, what one of
 /// `owners` gives, functions that give what is theirs, or what a function gives that is not one of `read`, those whose body was read: `getenv("HOME")`. A doubt
 /// says yes: a text that nobody frees costs its memory, and one freed that is not the caller's ends the program. Without `read` only what shows is said.
-export fun givesItsOwn(tokens: List<CToken>, start: Int, end: Int, owners: Set<String>, read: Set<String>?): Bool {
-    CReturned returned = CReturned(tokens, start, end, owners, read);
+/// `fillers`: those that leave a new block where they are told, `text_read(&text)`.
+export fun givesItsOwn(tokens: List<CToken>, start: Int, end: Int, owners: Set<String>, read: Set<String>?, fillers: Set<String>): Bool {
+    CReturned returned = CReturned(tokens, start, end, owners, read, fillers);
     for (k in start..end) {
         if (tokens[k].kind == CTokenKind.Name && tokens[k].text == "return" && returned.isOwnValue(k + 1, 0)) {
             return true;
+        }
+    }
+    return false;
+}
+
+/// Whether the body leaves a new block where a parameter leads, `*out = malloc(n)`, `*out = made`.
+export fun fillsNew(tokens: List<CToken>, start: Int, end: Int, makers: Set<String>): Bool {
+    Set<String> made = Set<String>();
+    for (k in start..end - 2) {
+        if (tokens[k].kind == CTokenKind.Name && tokens[k + 1].text == "=" && isAllocator(tokens[pastCasts(tokens, k + 2, end)].text, makers)) {
+            made.add(tokens[k].text);
+        }
+    }
+    for (k in start + 1..end - 2) {
+        if (tokens[k].kind == CTokenKind.Name && tokens[k - 1].text == "*" && tokens[k + 1].text == "=") {
+            String value = tokens[pastCasts(tokens, k + 2, end)].text;
+            if (isAllocator(value, makers) || made.contains(value)) {
+                return true;
+            }
         }
     }
     return false;
@@ -297,8 +317,10 @@ class CReturned {
     var end: Int;
     var owners: Set<String>;
     var read: Set<String>?;
+    var fillers: Set<String>;
 
-    init(tokens: List<CToken>, start: Int, end: Int, owners: Set<String>, read: Set<String>?) {
+    init(tokens: List<CToken>, start: Int, end: Int, owners: Set<String>, read: Set<String>?, fillers: Set<String>) {
+        this.fillers = fillers;
         this.tokens = tokens;
         this.start = start;
         this.end = end;
@@ -313,6 +335,15 @@ class CReturned {
             return true;
         }
         return read != null && (isMember || !read.contains(name)) && !soundsMaking(name);
+    }
+
+    /// Whether the function `name`, which is given the place of a text, may leave there what stays its own.
+    fun leavesOwn(name: String, isMember: Bool): Bool {
+        Set<String>? read = this.read;
+        if (name.startsWith("strto") || read == null) {
+            return false;
+        }
+        return !soundsMaking(name) && (isMember || !this.fillers.contains(name));
     }
 
     /// Whether the expression at `from`, up to its `;` or `,`, leads to memory that is not the caller's, as far as it shows.
@@ -389,7 +420,7 @@ class CReturned {
             if (!here && k - 2 > this.start && tokens[k - 1].text == "&" && ["(", ","].contains(tokens[k - 2].text)) {
                 Int open = this.openBefore(k - 2);
                 CToken called = tokens[max(open - 1, this.start)];
-                isOwn = isOwn || (called.kind == CTokenKind.Name && !called.text.startsWith("strto") && this.isOwner(called.text, [".", "->"].contains(tokens[max(open - 2, this.start)].text)));
+                isOwn = isOwn || (called.kind == CTokenKind.Name && this.leavesOwn(called.text, [".", "->"].contains(tokens[max(open - 2, this.start)].text)));
             }
         }
         return isOwn || !isDeclared;

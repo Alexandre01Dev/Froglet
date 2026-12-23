@@ -3,7 +3,7 @@
 // memory, and a wrong no has C read memory that is gone.
 import Foreign.CTokens.{CToken, CTokenKind, CTokens, smallWords};
 import Foreign.CReader.{CDeclarations, CField, CFunction, CGiven, CKind, CLeft, CParameter, CRecord, CType, CTypedef, isTypeWord};
-import Foreign.COwnership.{closeOf, givesItsOwn, givesNewBlock, isAllocation, isNull, openOf, pastCasts, startsStatement};
+import Foreign.COwnership.{closeOf, givesItsOwn, givesNewBlock, fillsNew, isAllocation, isNull, openOf, pastCasts, startsStatement};
 
 /// Of CParameter.kept: C does not keep it; it is given to a function whose body was not read; it is stored.
 export const keptNowhere = 0;
@@ -1617,11 +1617,33 @@ export class CBodies {
         }
     }
 
+    /// The functions that leave a new block where they are told, `text_read(&text)`.
+    fun fillers(): Set<String> {
+        Set<String> makers = Set<String>();
+        Set<String> found = Set<String>();
+        for (unit in this.units) {
+            for (function in unit.declared.functions) {
+                if (function.releasedBy == "free") {
+                    makers.add(function.name);
+                }
+            }
+        }
+        for (unit in this.units) {
+            for (function in unit.declared.functions) {
+                if (hasBody(function) && fillsNew(unit.tokens, function.bodyStart, function.bodyEnd, makers)) {
+                    found.add(function.name);
+                }
+            }
+        }
+        return found;
+    }
+
     /// Whose the texts are that the functions give, those that come from another function of the program included.
     fun settleTexts() {
         var again = true;
         while (again) {
             again = false;
+            Set<String> fillers = this.fillers();
             for (unit in this.units) {
                 Set<String> makers = Set<String>();
                 Set<String> owners = Set<String>();
@@ -1646,7 +1668,7 @@ export class CBodies {
                         function.releasedBy = "free";
                         function.givesItsOwn = false;
                         again = true;
-                    } else if (!function.givesItsOwn && givesItsOwn(unit.tokens, function.bodyStart, function.bodyEnd, owners, read)) {
+                    } else if (!function.givesItsOwn && givesItsOwn(unit.tokens, function.bodyStart, function.bodyEnd, owners, read, fillers)) {
                         function.givesItsOwn = true;
                         again = true;
                     }

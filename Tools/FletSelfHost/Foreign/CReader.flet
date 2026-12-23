@@ -655,7 +655,7 @@ export class CReader {
                         function.type.parameters[k].inBody = declarator.type.parameters[k].name;
                     }
                     if (givesText(function.type)) {
-                        function.givesItsOwn = givesItsOwn(this.tokens, body, function.bodyEnd, Set<String>(), null);
+                        function.givesItsOwn = givesItsOwn(this.tokens, body, function.bodyEnd, Set<String>(), null, Set<String>());
                         if (function.releasedBy == "" && givesNewBlock(this.tokens, body, function.bodyEnd, Set<String>())) {
                             function.releasedBy = "free";
                         }

@@ -6,7 +6,8 @@ import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignPart};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign};
-import Foreign.CTokens.{CTokens, CToken, CMacro};
+import Foreign.CTokens.{CTokens, CToken, CTokenKind, CMacro, readCTokens};
+import Foreign.COwnership.{closeOf};
 import Foreign.CPreprocessor.{CPlatform, preprocessC, headerIn, isStandardHeader, isSystemHeader};
 import Foreign.CReader.{CType, CParameter, CDeclarations, CConstant, CFunction, CRecord, CUnread, readC, givesText};
 import Foreign.CPlan.{CPlan, planC, guardStart};
@@ -773,25 +774,69 @@ fun callsAny(text: String, names: List<String>): Bool {
     return false;
 }
 
+/// Those of `names` that the C text seems to define, as far as its brackets show: `name(…) {`, or a name after them, as in old C and before attributes.
+fun seemDefined(text: String, names: List<String>): Set<String> {
+    Set<String> wanted = Set<String>();
+    for (name in names) {
+        wanted.add(name);
+    }
+    Set<String> found = Set<String>();
+    List<CToken> tokens = readCTokens(text, 0);
+    for (k in 0..tokens.length - 2) {
+        if (tokens[k].kind == CTokenKind.Name && tokens[k + 1].text == "(" && wanted.contains(tokens[k].text)) {
+            Int after = closeOf(tokens, k + 1, tokens.length - 1) + 1;
+            if (after < tokens.length && (tokens[after].text == "{" || tokens[after].kind == CTokenKind.Name)) {
+                found.add(tokens[k].text);
+            }
+        }
+    }
+    return found;
+}
+
+/// Those of `wanted` that the C file at `path` does not define: trees.c has what deflate.h declares and deflate.c only calls.
+fun notDefinedBy(path: String, wanted: List<String>, platform: CPlatform): List<String> {
+    List<String> missing = [];
+    FileText? text = readAllText(path);
+    if (text == null || text.text.length > mostOfSource || seemDefined(text.text, wanted).length == wanted.length) {
+        return missing;
+    }
+    Set<String> defined = Set<String>();
+    for (function in readC(preprocessC(path, platform), platform.shortLong()).functions) {
+        if (function.isDefined) {
+            defined.add(function.name);
+        }
+    }
+    for (name in wanted) {
+        if (!defined.contains(name)) {
+            missing.add(name);
+        }
+    }
+    return missing;
+}
+
 fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: CPlatform): List<String> {
     List<String> found = [];
-    String folder = getDirectoryName(header) ?? "";
+    // The functions it declares and no text read so far defines.
+    var wanted = List<String>();
+    for (function in declared.functions) {
+        if (function.file == number && !function.isDefined && !function.isInline) {
+            wanted.add(function.name);
+        }
+    }
+    var folder = getDirectoryName(header) ?? "";
     String stem = getFileName(header);
     stem = stem.substring(0, stem.length - 2);
     for (place in ["", "src", "../src", ".."]) {
         for (extension in [".c", ".cpp", ".cc", ".cxx"]) {
             String candidate = getFullPath(combine(if (place == "") folder else combine(folder, place), stem + extension));
-            if (fileExists(candidate)) {
+            if (fileExists(candidate) && found.length == 0) {
                 found.add(candidate);
-                return found;
+                wanted = if (extension == ".c") notDefinedBy(candidate, wanted, platform) else List<String>();
+                folder = getDirectoryName(candidate) ?? folder;
             }
         }
-    }
-    // The functions it declares and no text read so far defines.
-    List<String> wanted = [];
-    for (function in declared.functions) {
-        if (function.file == number && !function.isDefined && !function.isInline) {
-            wanted.add(function.name);
+        if (found.length > 0) {
+            break;
         }
     }
     if (wanted.length == 0) {
@@ -805,7 +850,7 @@ fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: 
         }
         String candidate = getFullPath(combine(folder, name));
         FileText? text = readAllText(candidate);
-        if (text == null || !(callsAny(text.text, wanted) || text.text.contains(getFileName(header)))) {
+        if (text == null || found.contains(candidate) || (found.length > 0 && isCppFile(name)) || !(callsAny(text.text, wanted) || text.text.contains(getFileName(header)))) {
             continue;
         }
         if (isCppFile(name)) {
