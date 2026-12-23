@@ -304,7 +304,7 @@ class ForeignTextWriter {
     fun putMember(function: ForeignFunction, target: String, isStatic: Bool) {
         this.put("\n");
         this.putDoc(function.doc, "    ");
-        this.put("    ${if (isStatic) "static " else ""}fun ");
+        this.put("    ${if (isStatic) "static " else if (function.isOverride) "override " else ""}fun ");
         this.putName(function.name, function.place);
         this.put("(");
         this.putParameters(function.parameters);

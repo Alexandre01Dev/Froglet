@@ -105,12 +105,21 @@ class JavaInherited {
     var through: String;
     /// What tells a method from the others that its object has: its name and types (methodKey).
     var key: String = "";
+    /// The class or the interface that declares it first, and the method that this one overrides with a more precise answer.
+    var root: String;
+    var over: JavaInherited? = null;
 
     init(method: JavaMethod, owner: JavaClass, bound: Map<String, JavaType>) {
         this.method = method;
         this.owner = owner;
         this.bound = bound;
         this.through = owner.name;
+        this.root = owner.name;
+    }
+
+    /// What it answers, a type parameter as the class it can only be.
+    fun gives(): JavaType {
+        return firstBound(substituted(this.method.result, this.bound), this);
     }
 }
 
@@ -120,8 +129,10 @@ class JavaLine {
     var interfaces: List<String> = [];
     /// The interfaces it has in Java and not here.
     var others: List<String> = [];
-    /// The methods its instances have, by what tells them apart in Java, each from what declares it first.
+    /// The methods its instances have, by what tells them apart in Java, each from what declares it first, or from what answers
+    /// with a more precise type: `again` are those that this class declares again for that.
     var methods: Map<String, JavaInherited> = {};
+    var again: List<String> = [];
 }
 
 class JavaPlanner {
@@ -671,10 +682,9 @@ class JavaPlanner {
         }
     }
 
-    /// What the class `name` is made from in Froglet. Java lets a method answer with a more precise type than the one it overrides,
-    /// and binds the type parameters of an interface. In Froglet a method keeps the types of what declares it first: a class has
-    /// an interface when that costs it no more than the precision of an answer, and says with a method `as...` that it has the
-    /// others.
+    /// What the class `name` is made from in Froglet. A method takes what the one it overrides takes, and may answer with a more
+    /// precise type, as in Java (BytecodeCompiler.haveMatchingSignatures). An interface whose type parameters a class binds asks
+    /// it for other types, and two may ask for methods of one name: the class then says with a method `as...` that it has it.
     fun lineOf(name: String): JavaLine {
         JavaLine? known = this.lines.get(name);
         if (known != null) {
@@ -752,8 +762,14 @@ class JavaPlanner {
             }
         }
         for (key in own) {
-            if (!line.methods.containsKey(key)) {
+            JavaInherited? inherited = line.methods.get(key);
+            if (inherited == null) {
                 line.methods[key] = own[key];
+            } else if (answersBetter(own[key], inherited)) {
+                own[key].root = inherited.root;
+                own[key].over = inherited;
+                line.methods[key] = own[key];
+                line.again.add(key);
             }
         }
         if (owner == null) {
@@ -778,15 +794,12 @@ class JavaPlanner {
             if (known != "" && known != groupOf(asked, asked[key].method.name)) {
                 return false;
             }
-            JavaInherited? fixed = settled.get(key);
-            JavaInherited? has = if (fixed == null) own.get(key) else fixed;
+            JavaInherited? has = own.get(key) ?? settled.get(key);
             if (has == null || typesKey(has) != typesKey(asked[key])) {
                 return false;
             }
-            JavaType gives = firstBound(substituted(has.method.result, has.bound), has);
-            JavaType wanted = firstBound(substituted(asked[key].method.result, asked[key].bound), asked[key]);
-            // A class that no module declares is no obstacle: a method that gives one crosses nowhere.
-            if (typeKey(gives) != typeKey(wanted) && !(fixed == null && !isPlainJava(wanted.name) && this.isMadeFrom(gives.name, wanted.name, 0))) {
+            String wanted = typeKey(asked[key].gives());
+            if (typeKey(has.gives()) != wanted && !wanted.startsWith("java/lang/Object<") && !this.isMadeFrom(has.gives().name, asked[key].gives().name, 0)) {
                 return false;
             }
         }
@@ -1557,11 +1570,22 @@ class JavaPlanner {
                     wanted.add(given);
                 }
             }
-            if (wanted.length == 0 && (above.containsKey(key) || this.isBrought(line, key))) {
+            Bool isAgain = line.again.contains(key);
+            String? base = inherited.get(key);
+            if (isAgain && base != null) {
+                wanted.add(base);
+            }
+            if (wanted.length == 0 && !isAgain && (above.containsKey(key) || this.isBrought(line, key))) {
                 continue;
             }
             for (given in if (wanted.length == 0) [""] else wanted) {
-                JavaOffer? offer = this.offerJava(line.methods[key], made.name, "${name}.${line.methods[key].method.name}");
+                String label = "${name}.${line.methods[key].method.name}";
+                JavaInherited? over = line.methods[key].over;
+                JavaOffer? offer = this.offerJava(line.methods[key], made.name, label);
+                if (offer == null && over != null) {
+                    // The class it answers with is not public, or too far: the method it overrides says less.
+                    offer = this.offerJava(over, made.name, label);
+                }
                 if (offer == null) {
                     continue;
                 }
@@ -1571,7 +1595,8 @@ class JavaPlanner {
                 }
                 offer.function.place = if (written == null) null else written.method.place;
                 offer.wanted = given;
-                if (isInterface && given != "") {
+                offer.function.isOverride = given != "" && given == base;
+                if (isInterface && given != "" && !isAgain) {
                     brought.add(offer);
                 } else {
                     offers.add(offer);
@@ -1887,13 +1912,21 @@ fun groupOf(methods: Map<String, JavaInherited>, name: String): String {
     for (key in methods) {
         if (methods[key].method.name == name) {
             keys.add(key);
-            if (!owners.contains(methods[key].owner.name)) {
-                owners.add(methods[key].owner.name);
+            if (!owners.contains(methods[key].root)) {
+                owners.add(methods[key].root);
             }
         }
     }
     keys.sort();
     return keys.join(" ") + (if (owners.length < 2) "" else " of ${owners.join(" ")}");
+}
+
+/// Whether `own` answers with a more precise type than `other`, which it overrides. Not with a list, since one of circles is no
+/// list of shapes, nor with what may be null where the other is not.
+fun answersBetter(own: JavaInherited, other: JavaInherited): Bool {
+    JavaType gives = own.gives();
+    JavaType wanted = other.gives();
+    return typeKey(gives) != typeKey(wanted) && wanted.kind != JavaKind.Array && collectionCode(wanted.name, false) == "" && !(gives.isNullable && !wanted.isNullable);
 }
 
 /// A type parameter of `of` or of its class as the class that it can only be: `T extends Shape` is a Shape.
