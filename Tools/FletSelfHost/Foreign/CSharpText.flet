@@ -189,14 +189,68 @@ export fun csharpInteger(text: String): Int? {
     return value;
 }
 
-/// The whole number that a constant expression gives: `1 << 3`, `Read | Write`, `-1`. `named`: the value of a name, null when
-/// it has none that is known.
+/// The value of a constant by its name: what is written, and the type it is declared with.
+export class CSharpConstant {
+    var tokens: List<CSharpToken>;
+    var type: String;
+
+    init(tokens: List<CSharpToken>, type: String) {
+        this.tokens = tokens;
+        this.type = type;
+    }
+}
+
+/// A whole number, and its type in C#, which says how far it goes and what `<<` keeps of it.
+export class CSharpWhole {
+    var value: Int;
+    var type: String;
+
+    init(value: Int, type: String) {
+        this.value = value;
+        this.type = type;
+    }
+
+    /// As an operand: what is narrower than an int is one.
+    fun promoted(): CSharpWhole {
+        return if (["sbyte", "byte", "short", "ushort"].contains(this.type)) CSharpWhole(this.value, "int") else this;
+    }
+}
+
+/// `value` as a `type`; null for one that does not hold it, and for a type that is no whole number.
+export fun wholeAs(value: Int, type: String): CSharpWhole? {
+    Bool fits = match (type) {
+        "sbyte" => value >= -128 && value <= 127,
+        "byte" => value >= 0 && value <= 255,
+        "short" => value >= -32768 && value <= 32767,
+        "ushort" => value >= 0 && value <= 65535,
+        "int" => value >= -2147483648 && value <= 2147483647,
+        "uint" => value >= 0 && value <= 4294967295,
+        "long" => true,
+        "ulong" => value >= 0,
+        _ => false
+    };
+    return if (fits) CSharpWhole(value, type) else null;
+}
+
+/// The type of a number as it is written: the first of int, uint, long and ulong that holds it, its suffix heard.
+fun typeOfNumber(text: String, value: Int): String {
+    String end = text.toLower();
+    Bool isLong = end.endsWith("l") || end.endsWith("lu");
+    Bool isUnsigned = end.endsWith("u") || end.endsWith("ul");
+    if (isLong || value > 4294967295) {
+        return if (isUnsigned) "ulong" else "long";
+    }
+    return if (isUnsigned || value > 2147483647) "uint" else "int";
+}
+
+/// The whole number that a constant expression gives: `1 << 3`, `Read | Write`, `-1`, as C# computes it. `named`: the value of a name,
+/// null when it has none that is known. C# refuses a constant that overflows, but for what `<<` pushes out.
 class CSharpNumber {
     var tokens: List<CSharpToken>;
     var at: Int = 0;
-    var named: fun(String): Int?;
+    var named: fun(String): CSharpWhole?;
 
-    init(tokens: List<CSharpToken>, named: fun(String): Int?) {
+    init(tokens: List<CSharpToken>, named: fun(String): CSharpWhole?) {
         this.tokens = tokens;
         this.named = named;
     }
@@ -214,15 +268,15 @@ class CSharpNumber {
     }
 
     /// `level`: 0 for `|`, 1 `^`, 2 `&`, 3 shifts, 4 sums, 5 products.
-    fun read(level: Int): Int? {
+    fun read(level: Int): CSharpWhole? {
         if (level == 6) {
             return this.readOne();
         }
-        Int? first = this.read(level + 1);
+        CSharpWhole? first = this.read(level + 1);
         if (first == null) {
             return null;
         }
-        var value = first as Int;
+        CSharpWhole value = first;
         while (true) {
             String sign = "";
             for (candidate in [["|"], ["^"], ["&"], ["<", ">"], ["+", "-"], ["*", "/", "%"]][level]) {
@@ -234,38 +288,48 @@ class CSharpNumber {
                 return value;
             }
             this.at += 1;
-            if (level == 3) {
-                // `<<` and `>>` are two signs.
-                this.accepts(sign);
+            if (level == 3 && !this.accepts(sign)) {
+                // `<<` and `>>` are two signs; one is a comparison.
+                return null;
             }
-            Int? other = this.read(level + 1);
-            Int? both = if (other == null) null else combineNumbers(sign, value, other);
+            CSharpWhole? other = this.read(level + 1);
+            CSharpWhole? both = if (other == null) null else combineNumbers(sign, value.promoted(), other.promoted());
             if (both == null) {
                 return null;
             }
-            value = both as Int;
+            value = both;
         }
         return null;
     }
 
-    fun readOne(): Int? {
+    fun readOne(): CSharpWhole? {
         if (this.accepts("-")) {
-            Int? value = this.readOne();
-            return if (value == null) null else 0 - value;
+            if (this.at < this.tokens.length && this.tokens[this.at].text == "2147483648") {
+                this.at += 1;
+                return CSharpWhole(-2147483648, "int");
+            }
+            CSharpWhole? value = this.readOne()?.promoted();
+            return if (value == null || value.type == "ulong") null else wholeAs(0 - value.value, if (value.type == "uint") "long" else value.type);
         }
         if (this.accepts("+")) {
-            return this.readOne();
+            return this.readOne()?.promoted();
         }
         if (this.accepts("~")) {
-            Int? value = this.readOne();
-            return if (value == null) null else 0 - value - 1;
+            CSharpWhole? value = this.readOne()?.promoted();
+            return if (value == null || value.type == "ulong") null else CSharpWhole(if (value.type == "uint") 4294967295 - value.value else -1 - value.value, value.type);
         }
         if (this.accepts("(")) {
-            Int? value = this.read(0);
+            if (this.at + 1 < this.tokens.length && this.tokens[this.at + 1].text == ")" && this.isType(this.tokens[this.at])) {
+                String type = this.tokens[this.at].text;
+                this.at += 2;
+                CSharpWhole? value = this.readOne();
+                return if (value == null) null else wholeAs(value.value, type);
+            }
+            CSharpWhole? value = this.read(0);
             if (!this.accepts(")")) {
                 return null;
             }
-            // `(int)Color.Red`
+            // `(Color)3`
             return if (value == null || (this.at < this.tokens.length && this.tokens[this.at].kind != CSharpTokenKind.Symbol)) this.readOne() else value;
         }
         if (this.at >= this.tokens.length) {
@@ -274,7 +338,8 @@ class CSharpNumber {
         CSharpToken token = this.tokens[this.at];
         this.at += 1;
         if (token.kind == CSharpTokenKind.Number) {
-            return csharpInteger(token.text);
+            Int? value = csharpInteger(token.text);
+            return if (value == null) null else CSharpWhole(value, typeOfNumber(token.text, value));
         }
         if (token.kind != CSharpTokenKind.Name) {
             return null;
@@ -284,45 +349,86 @@ class CSharpNumber {
             name = "${name}.${this.tokens[this.at].text}";
             this.at += 1;
         }
-        return wholeOf(this.named, name);
+        return wholeNamed(this.named, name);
+    }
+
+    /// A word of C# for a type of numbers, before what is made one.
+    fun isType(token: CSharpToken): Bool {
+        return !token.isEscaped && ["sbyte", "byte", "short", "ushort", "int", "uint", "long", "ulong", "nint", "nuint", "char", "float", "double", "decimal"].contains(token.text);
     }
 }
 
-fun wholeOf(named: fun(String): Int?, name: String): Int? {
+fun wholeNamed(named: fun(String): CSharpWhole?, name: String): CSharpWhole? {
     return match (name) {
-        "int.MaxValue" => 2147483647,
-        "int.MinValue" => -2147483648,
-        "long.MaxValue" => 9223372036854775807,
-        "uint.MaxValue" => 4294967295,
-        "short.MaxValue" => 32767,
-        "byte.MaxValue" => 255,
+        "int.MaxValue" => CSharpWhole(2147483647, "int"),
+        "int.MinValue" => CSharpWhole(-2147483648, "int"),
+        "long.MaxValue" => CSharpWhole(9223372036854775807, "long"),
+        "uint.MaxValue" => CSharpWhole(4294967295, "uint"),
+        "short.MaxValue" => CSharpWhole(32767, "short"),
+        "byte.MaxValue" => CSharpWhole(255, "byte"),
         _ => named(name)
     };
 }
 
-fun combineNumbers(sign: String, left: Int, right: Int): Int? {
+/// The type that an operator between two numbers computes in; a constant that is not negative goes with an unsigned one.
+fun sharedType(left: CSharpWhole, right: CSharpWhole): String {
+    for (type in ["ulong", "long", "uint"]) {
+        if (left.type == type || right.type == type) {
+            return if (left.value >= 0 && right.value >= 0) type else if (type == "ulong") "" else "long";
+        }
+    }
+    return "int";
+}
+
+fun combineNumbers(sign: String, left: CSharpWhole, right: CSharpWhole): CSharpWhole? {
+    if (sign == "<" || sign == ">") {
+        return if (right.type != "int") null else shiftNumber(sign, left, right.value);
+    }
+    String type = sharedType(left, right);
+    Int a = left.value;
+    Int b = right.value;
     if (sign == "+" || sign == "-") {
-        return if (sign == "+") left + right else left - right;
+        return wholeAs(if (sign == "+") a + b else a - b, type);
     }
     if (sign == "*") {
-        return left * right;
+        return wholeAs(a * b, type);
     }
     if (sign == "/" || sign == "%") {
-        return if (right == 0) null else if (sign == "/") left / right else left % right;
+        return if (b == 0) null else wholeAs(if (sign == "/") a / b else a % b, type);
     }
-    if (left < 0 || right < 0) {
+    if (type != "int" && (a < 0 || b < 0)) {
         return null;
     }
-    if (sign == "<" || sign == ">") {
-        var value = left;
-        for (step in 0..right) {
-            if (sign == "<" && value > 4611686018427387903) {
-                return null;
-            }
-            value = if (sign == "<") value * 2 else value / 2;
+    // The bits of a negative int are those of the number 2^32 above it.
+    Int bits = combineBits(sign, if (a < 0) a + 4294967296 else a, if (b < 0) b + 4294967296 else b);
+    return wholeAs(if (type == "int" && bits > 2147483647) bits - 4294967296 else bits, type);
+}
+
+/// C# takes 5 bits of how far an int goes, 6 for a long, and drops what leaves on the left.
+fun shiftNumber(sign: String, left: CSharpWhole, by: Int): CSharpWhole? {
+    Bool isLong = left.type == "long" || left.type == "ulong";
+    Int width = if (isLong) 64 else 32;
+    Int count = (by % width + width) % width;
+    var value = left.value;
+    for (step in 0..count) {
+        if (sign == ">") {
+            value = if (value < 0) (value - 1) / 2 else value / 2;
+            continue;
         }
-        return value;
+        if (isLong && (value > 4611686018427387903 || value < -4611686018427387904)) {
+            return null;
+        }
+        value = value * 2;
+        if (left.type == "uint") {
+            value = value % 4294967296;
+        } else if (left.type == "int") {
+            value = if (value > 2147483647) value - 4294967296 else if (value < -2147483648) value + 4294967296 else value;
+        }
     }
+    return CSharpWhole(value, left.type);
+}
+
+fun combineBits(sign: String, left: Int, right: Int): Int {
     var value = 0;
     var bit = 1;
     var a = left;
@@ -342,15 +448,35 @@ fun combineNumbers(sign: String, left: Int, right: Int): Int? {
     return value;
 }
 
-export fun csharpWhole(tokens: List<CSharpToken>, named: fun(String): Int?): Int? {
+export fun csharpWhole(tokens: List<CSharpToken>, named: fun(String): CSharpWhole?): CSharpWhole? {
     CSharpNumber reader = CSharpNumber(tokens, named);
     try {
-        Int? value = reader.read(0);
+        CSharpWhole? value = reader.read(0);
         return if (reader.at < tokens.length) null else value;
     } catch (e: Error) {
         // Larger than an Int.
         return null;
     }
+}
+
+/// The value of a constant of its own type, whose names are not looked for.
+export fun wholeOfConstant(constant: CSharpConstant): CSharpWhole? {
+    CSharpWhole? value = csharpWhole(constant.tokens, fun(other: String): CSharpWhole? => null);
+    return if (value == null) null else wholeAs(value.value, constant.type);
+}
+
+/// The word of C# for a type of numbers of Froglet.
+fun wordOf(type: ForeignType): String {
+    return match (type.name) {
+        "Int8" => "sbyte",
+        "UInt8" => "byte",
+        "Int16" => "short",
+        "UInt16" => "ushort",
+        "Int32" => "int",
+        "UInt32" => "uint",
+        "UInt64" => "ulong",
+        _ => "long"
+    };
 }
 
 /// `text`, a literal of C#, as one of Froglet; null when Froglet writes no such text.
@@ -377,7 +503,7 @@ fun textLiteral(text: String, quote: String): String? {
 
 /// The value written in `tokens`, as Froglet writes one of `type`; null when it cannot: C# works it out. `named`: the tokens
 /// of a constant, by its name.
-export fun csharpLiteral(tokens: List<CSharpToken>, type: ForeignType, named: fun(String): List<CSharpToken>?): String? {
+export fun csharpLiteral(tokens: List<CSharpToken>, type: ForeignType, named: fun(String): CSharpConstant?): String? {
     if (type.kind == ForeignKind.Option) {
         if (tokens.length == 1 && (tokens[0].text == "null" || tokens[0].text == "default")) {
             return "null";
@@ -389,8 +515,8 @@ export fun csharpLiteral(tokens: List<CSharpToken>, type: ForeignType, named: fu
     }
     CSharpToken first = tokens[0];
     if (first.kind == CSharpTokenKind.Name && tokens.length == 1 && !["default", "null", "true", "false"].contains(first.text)) {
-        List<CSharpToken>? value = named(first.text);
-        return if (value == null) null else csharpLiteral(value, type, fun(name: String): List<CSharpToken>? => null);
+        CSharpConstant? value = named(first.text);
+        return if (value == null) null else csharpLiteral(value.tokens, type, fun(name: String): CSharpConstant? => null);
     }
     Bool plain = tokens.length == 1 && first.text == "default";
     if (type.kind == ForeignKind.Any) {
@@ -413,12 +539,12 @@ export fun csharpLiteral(tokens: List<CSharpToken>, type: ForeignType, named: fu
         // Whether `1 / Two` is a division of whole numbers is for C# to say.
         return null;
     }
-    Int? whole = if (plain) 0 else csharpWhole(tokens, fun(name: String): Int? {
-        List<CSharpToken>? value = named(name);
-        return if (value == null) null else csharpWhole(value, fun(other: String): Int? => null);
+    CSharpWhole? whole = if (plain) CSharpWhole(0, "int") else csharpWhole(tokens, fun(name: String): CSharpWhole? {
+        CSharpConstant? value = named(name);
+        return if (value == null) null else wholeOfConstant(value);
     });
     if (type.kind == ForeignKind.Int || whole != null) {
-        return if (whole == null || (whole < 0 && type.name.startsWith("U"))) null else if (type.kind == ForeignKind.Int) str(whole) else "${whole}.0";
+        return if (whole == null) null else if (type.kind == ForeignKind.Float) "${whole.value}.0" else if (wholeAs(whole.value, wordOf(type)) == null) null else str(whole.value);
     }
     String sign = if (first.text == "-") "-" else "";
     Int at = if (sign == "") 0 else 1;

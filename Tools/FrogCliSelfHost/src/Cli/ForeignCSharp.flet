@@ -217,6 +217,12 @@ export fun csharpSteps(shims: List<ShimDef>, clang: String, runtime: String, fol
     if (prefixes.length == 0) {
         return steps;
     }
+    for (source in sources) {
+        if (source.contains("\"")) {
+            // Its compiler takes every quote out of a path, and has no way to write one.
+            throw Error("FLET1393", "the C# compiler takes no file whose path holds a \", as that of ${getFileName(source)} does: rename the folder or the file.");
+        }
+    }
     if (platform.name() == "windows") {
         throw Error("FLET1395", "${if (sources.length == 0) "A type of .NET" else getFileName(sources[0])} cannot be called from a program built on Windows yet.");
     }

@@ -9,7 +9,7 @@ fun attempt(name: String, call: fun(): Any) {
 }
 
 // A constructor that runs while the list is read, and empties it.
-List<Nosy> all = [Nosy(Name: "a"), Nosy(Name: "b"), Nosy(Name: "c")];
+List<Nosy> all = [Nosy(Name: "a", Order: 1), Nosy(Name: "b", Order: 2), Nosy(Name: "c", Order: 3)];
 Keep(fun() { all.clear(); });
 attempt("a constructor that calls back", fun(): Any => Count(all));
 print("the list is whole ${all.length}");

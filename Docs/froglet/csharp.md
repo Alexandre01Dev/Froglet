@@ -79,6 +79,10 @@ public static string Add(string a, string b) => a + b;          // Add
 public static double Add(double a, double b) => a + b;          // Add_double_double
 ```
 
+**Base classes.** Froglet calls the method of the object's own class, whatever the type of the variable; C# does so only for `virtual` ones. A member that
+hides one of the class above (`new`, or the same name without a word) is thus another here, named as in the example: for `new string Kind()` in `Dog`,
+`dog.Kind()` is that of `Animal` and `dog.Kind_()` that of `Dog`. A default that an `override` changes is used as in C#: by the type of the variable.
+
 A second constructor that Froglet cannot tell apart is `Counter.from_double(2.5)`. When a class has a method of one name on its
 objects and on itself, the second is `Regex.IsMatch_static`. The documentation of each shows its C# form. For a type of .NET,
 which often has a method for every kind of number, the `double` one has the plain name, the `long` one is `Max_long_long`, and
@@ -100,7 +104,7 @@ Values are copied. What C# does to its copy of a list stays in C#: give the list
 | `HashSet<T>`, `Dictionary<K, V>`, and their interfaces | `Set<T>`, `Map<K, V>` |
 | `(string Name, int Age)` | a record named after the method, `OldestResult`, with these fields |
 | a `record`, or a `struct` whose fields are all public | a record |
-| an `enum` | an enum; one marked `[Flags]`, an `Int` and constants, `Access_Read` |
+| an `enum` | an enum; the second name of one value is a function, `Status_RateLimited()`; one marked `[Flags]`, an `Int` and constants, `Access_Read` |
 | any other class or struct, an interface | a class, an interface |
 | `Func<...>`, `Action<...>`, `Predicate<T>`, a `delegate` | a function |
 | `Task<T>`, `ValueTask<T>`, `IAsyncEnumerable<T>` | `T`, or a `List<T>`: the program waits |
@@ -121,7 +125,8 @@ same without it, since C# then calls that one. A `CancellationToken` is not aske
 
 **Records.** The methods of a C# record are functions of the module that take it first: `point.Distance(other)` is
 `Point_Distance(point, other)`. A record that has an interface or a base class from the files is a class instead, since it is
-used through them.
+used through them. So is one that is `IDisposable`, and a record or a struct that makes another value of what it is given, in a constructor that does more than put each
+parameter in its field and refuse some, in a `set` or an `init` with a body, or in `public double Amount { get; init; } = Amount * 1.2;`: copied, it would be changed twice.
 
 **Classes.** Base classes and interfaces of the files are those of Froglet: a `Diesel` goes where an `Engine` is asked for,
 and `engine is Diesel` works on what C# gives. Two instances that hold one object of C# are equal, and `print` shows what
@@ -235,6 +240,7 @@ The files are compiled as `dotnet run` compiles one: with nullable types on, and
 - An `IEnumerable<T>` is read to its end: one that has none never comes back.
 - A function added to an event stays there as long as the object: there is no `-=`.
 - All the C# files of a program are one assembly: two classes of one name need two namespaces.
+- A folder whose name holds a `"` is refused (`FLET1393`): the C# compiler takes none.
 - A `.csproj` is not read. A file whose code starts at its top, without a class, is not a module.
 - A class of Froglet cannot take the place of a C# interface: C# takes only objects it made.
 - A type of a package stays in the C# file: a method that gives one is left out. Native libraries inside a package are not

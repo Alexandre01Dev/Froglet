@@ -83,10 +83,13 @@ export class CSharpMember {
     var isWritten: Bool = false;
     var isInit: Bool = false;
     var isRequired: Bool = false;
-    /// A property without a body: it is what it holds.
+    /// A property without a body: it is what it holds. `isChanged`: it holds a value, which its body may make another of.
     var isStored: Bool = false;
-    /// Constant: its value, in tokens.
+    var isChanged: Bool = false;
+    /// Constant: its value, in tokens. Another field, or a property: what it starts with.
     var value: List<CSharpToken> = [];
+    /// Constructor: it only puts each parameter in the field or property of its name.
+    var isPlain: Bool = false;
     var attributes: List<String> = [];
     var doc: String = "";
     var place: ForeignPlace;
@@ -686,6 +689,18 @@ class CSharpCondition {
     }
 }
 
+/// Whether `value` is what is called `name`, whatever its first letter, or a refusal of it: `name ?? throw new ArgumentNullException()`.
+export fun isValueOf(value: List<CSharpToken>, name: String): Bool {
+    if (value.length == 0 || value[0].text.toLower() != name.toLower()) {
+        return false;
+    }
+    var k = 1;
+    while (k < value.length && (value[k].text == "?" || value[k].text == "??")) {
+        k += 1;
+    }
+    return k == value.length || (k > 1 && value[k].text == "throw");
+}
+
 /// The words before a declaration.
 class CSharpModifiers {
     var words: List<String> = [];
@@ -1187,10 +1202,12 @@ class CSharpParser {
         if (first.text == owner.name && this.isWord(this.ahead(1), "(")) {
             this.skipOne();
             made.parameters = this.readParameters("(", ")");
-            if (this.accepts(":")) {
+            Bool passes = this.accepts(":");
+            if (passes) {
                 this.skipOne();
                 this.skipBrackets();
             }
+            made.isPlain = !passes && this.isPlainBody();
             this.skipBody();
             // A static one makes nothing.
             if (!made.isStatic) {
@@ -1276,10 +1293,7 @@ class CSharpParser {
             made.isStored = true;
             made.isWritten = !isConstant && !modifiers.has("readonly");
             if (this.accepts("=")) {
-                List<CSharpToken> value = this.readValue(";");
-                if (isConstant) {
-                    made.value = value;
-                }
+                made.value = this.readValue(";");
             }
             this.keepMember(owner, made, isHidden);
             if (!this.accepts(",")) {
@@ -1314,6 +1328,7 @@ class CSharpParser {
         }
         this.accepts("{");
         made.isStored = true;
+        var holds = false;
         while (!this.atEnd() && !this.sees("}")) {
             Int before = this.at;
             this.readAttributes();
@@ -1326,17 +1341,108 @@ class CSharpParser {
                 made.isWritten = open;
                 this.skipOne();
             }
+            Int from = this.at;
             if (this.skipBody()) {
                 made.isStored = false;
+                for (k in from..this.at) {
+                    holds = holds || this.tokens[k].text == "field";
+                }
+            } else {
+                holds = true;
             }
             if (this.at == before) {
                 this.skipOne();
             }
         }
         this.accepts("}");
+        made.isChanged = holds && !made.isStored;
         if (this.accepts("=")) {
+            made.value = this.readValue(";");
             this.skipToEnd();
         }
+    }
+
+    /// The end of the statement at `from`, after its `;` or its `}`.
+    fun statementEnd(from: Int): Int {
+        var depth = 0;
+        var k = from;
+        while (k < this.tokens.length) {
+            String word = this.tokens[k].text;
+            depth += if (["(", "[", "{"].contains(word)) 1 else if ([")", "]", "}"].contains(word)) -1 else 0;
+            k += 1;
+            if (depth <= 0 && (word == ";" || word == "}")) {
+                break;
+            }
+        }
+        return k;
+    }
+
+    /// Where a statement at `k` that only refuses values ends, `if (from > to) throw ...;`, `ArgumentNullException.ThrowIfNull(name);`; `k` for another.
+    fun refusalEnd(k: Int): Int {
+        if (this.tokens[k].text != "if") {
+            Bool refuses = k + 2 < this.tokens.length && this.tokens[k + 1].text == "." && this.tokens[k + 2].text.startsWith("ThrowIf");
+            return if (refuses) this.statementEnd(k) else k;
+        }
+        var depth = 0;
+        var at = k + 1;
+        while (at < this.tokens.length) {
+            String word = this.tokens[at].text;
+            depth += if (word == "(") 1 else if (word == ")") -1 else 0;
+            at += 1;
+            if (depth == 0) {
+                break;
+            }
+        }
+        Bool isBlock = at < this.tokens.length && this.tokens[at].text == "{";
+        Int first = if (isBlock) at + 1 else at;
+        if (first >= this.tokens.length || this.tokens[first].text != "throw") {
+            return k;
+        }
+        Int end = this.statementEnd(first);
+        return if (!isBlock) end else if (end < this.tokens.length && this.tokens[end].text == "}") end + 1 else k;
+    }
+
+    /// Whether the body here only puts each value in its place, `X = x;`, `this.X = x ?? throw ...;`, `=> (X, Y) = (x, y);`, and refuses some.
+    fun isPlainBody(): Bool {
+        var k = this.at;
+        Bool isShort = this.sees("=>");
+        if (!isShort && !this.sees("{")) {
+            return false;
+        }
+        k += 1;
+        if (isShort && this.tokens[k].text == "(") {
+            List<String> names = [];
+            List<String> values = [];
+            var isValue = false;
+            while (k < this.tokens.length && this.tokens[k].text != ";") {
+                CSharpToken token = this.tokens[k];
+                isValue = isValue || token.text == "=";
+                if (token.kind == CSharpTokenKind.Name && token.text != "this") {
+                    (if (isValue) values else names).add(token.text.toLower());
+                } else if (!["(", ")", ",", "=", ".", "this"].contains(token.text)) {
+                    return false;
+                }
+                k += 1;
+            }
+            return names.join(",") == values.join(",");
+        }
+        while (k + 3 < this.tokens.length && this.tokens[k].text != "}") {
+            Int refused = this.refusalEnd(k);
+            if (refused > k) {
+                k = refused;
+                continue;
+            }
+            k += if (this.tokens[k].text == "this" && this.tokens[k + 1].text == ".") 2 else 0;
+            Int end = this.statementEnd(k);
+            if (this.tokens[k].kind != CSharpTokenKind.Name || this.tokens[k + 1].text != "=" || end < k + 3 || !isValueOf(this.tokens[k + 2:end - 1], this.tokens[k].text)) {
+                return false;
+            }
+            k = end;
+            if (isShort) {
+                return true;
+            }
+        }
+        return true;
     }
 
     fun readParameters(open: String, close: String): List<CSharpParameter> {
