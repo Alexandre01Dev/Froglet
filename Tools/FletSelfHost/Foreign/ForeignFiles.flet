@@ -427,12 +427,7 @@ fun readOwners(declared: CDeclarations, tokens: CTokens, platform: CPlatform): L
             parameter.isFreed = shown.isFreed;
             parameter.isIndexed = shown.isIndexed;
             parameter.isProduct = shown.isProduct;
-            for (other in 0..min(function.type.parameters.length, body.type.parameters.length)) {
-                // By its name in the header.
-                if (shown.endsAt != "" && body.type.parameters[other].name == shown.endsAt) {
-                    parameter.endsAt = function.type.parameters[other].name;
-                }
-            }
+            parameter.endsAt = shown.endsAt;
         }
     }
     return sources;

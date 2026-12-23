@@ -129,7 +129,7 @@ static const char *the_owner;
 void owner_is(const char *name) { free((void *)the_owner); the_owner = name; }
 const char *owner(void) { return the_owner; }
 
-int flags_sum(Flags flags) { return flags.mode * 100 + flags.level * 10 + flags.on; }
+int flags_sum(Flags flags) { return flags.mode * 100 + flags.level * 10 + flags.lit; }
 int fixed_sum(Fixed fixed) { return fixed.pair[0] + fixed.pair[1] + fixed.one + (int)strlen(fixed.name); }
 double trace(const double *matrix, int n) {
     double sum = 0;

@@ -545,7 +545,7 @@ class CPlanner {
             return;
         }
         // A field that is const is filled all the same: the struct is new.
-        out.add("${indent}${if (type.isConst) "*(${type.written().replace("const ", "")} *)(void *)&${to}" else to} = ${this.readText(type, from)};");
+        out.add("${indent}${if (type.isConst) "*(${withoutConst(type)} *)(void *)&${to}" else to} = ${this.readText(type, from)};");
     }
 
     /// The C expression that reads a scalar, a text or an address.
@@ -937,7 +937,9 @@ class CPlanner {
             CType target = if (parameters[k].type.kind == CKind.Pointer) parameters[k].type.target as CType else CType(CKind.Void);
             CRecord? record = this.pointedRecord(parameters[k].type);
             Bool isObject = record != null && this.isHeld(record) && this.counts.countOf[k] < 0;
-            Bool isAddress = target.kind == CKind.Void && this.counts.countOf[k] < 0;
+            // `Node **node`: an instance, whose object C lets go and replaces.
+            Bool isPlace = target.kind == CKind.Pointer && !(target.target as CType).isChar;
+            Bool isAddress = isPlace || (target.kind == CKind.Void && this.counts.countOf[k] < 0);
             if (parameters[k].isFreed && role != CRole.Text && !isObject && !isAddress && (parameters[k].type.kind == CKind.Record || record != null || role != CRole.Values || !target.isConst)) {
                 return "C frees `${frogletName(parameters[k].name, k)}`, and Froglet gives a copy that is not C's to free: write a C function that takes a copy of its own";
             }
@@ -1646,6 +1648,15 @@ export fun guardStart(header: String): String {
         "    const char *code = name != nullptr ? name : type;\n" +
         "    for (const char *at = code; *at != '\\0' && *at != '<'; at++)\n        if (at[0] == ':' && at[1] == ':') code = at + 2;\n" +
         "    flet_fail(fletCall, code, message);\n    std::free(name);\n}\n";
+}
+
+/// A type without the `const` of its own: `char *` for `char *const`.
+fun withoutConst(type: CType): String {
+    String text = type.written();
+    if (type.kind != CKind.Pointer) {
+        return text.replace("const ", "");
+    }
+    return if (text.endsWith("const")) text.substring(0, text.length - 5).trim() else text;
 }
 
 /// How many bytes a value of the scalar `type` has, as C writes it.

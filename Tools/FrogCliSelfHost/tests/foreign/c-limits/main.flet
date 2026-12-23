@@ -24,7 +24,7 @@ fun keeping(): Void {
 }
 keeping();
 stir();
-print(kept());
+print(kept() ?? "nothing");
 print("${curve_sum()}");
 tell_all(3);
 tell_all(4);
@@ -49,8 +49,8 @@ for (name in ["Ada", "Grace", "Edith"]) {
 stir();
 print(owner() ?? "nobody");
 
-print("${flags_sum(Flags(mode: 5, level: -8, on: true))} ${fixed_sum(Fixed(pair: [1, 2], name: "four", one: 5))}");
-for (flags in [Flags(mode: 9, level: 1, on: false), Flags(mode: 1, level: 12, on: false)]) {
+print("${flags_sum(Flags(mode: 5, level: -8, lit: true))} ${fixed_sum(Fixed(pair: [1, 2], name: "four", one: 5))}");
+for (flags in [Flags(mode: 9, level: 1, lit: false), Flags(mode: 1, level: 12, lit: false)]) {
     try {
         print(flags_sum(flags));
     } catch (error) {
@@ -62,7 +62,7 @@ print("${trace([1.0, 2.0, 3.0, 4.0], 2)} ${are_aligned([Wide(x: 1.0, y: 2.0, z: 
 print("${state(1)} ${result(41)} ${call("four")}");
 print(given(fun(number: Int) { print("back with ${number}"); }));
 
-Pool pool = pool_create(3);
+Pool pool = pool_create(3) ?? throw Error("no pool");
 pool_take(pool);
 print("${pool_free(pool)} are free, and ${pool_free(pool)} still");
 pool_destroy(pool);

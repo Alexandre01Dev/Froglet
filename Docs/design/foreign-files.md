@@ -103,6 +103,8 @@ come last in the list, with their reason.
 - A text that C returns is copied, and freed only when it is sure that it is the caller's: the header says it or has a function that frees it, or the
   body is an exact list of plain uses (`Foreign/COwnership.flet`). Anything else is a leak, which is not a crash.
 - **What C keeps of what it is given** is found in the C files of the project (`Foreign/CKeeping.flet`), and is a copy that stays. A doubt is a yes.
+  Each parameter is followed through its body, by the name it has there and not the header's: into variables, fields, copies by `memcpy`, and the
+  functions that it is given to, in whatever file they are. The same reading says what C frees, and what is several values where the header shows one pointer.
 - A foreign failure is a Froglet `Error` whose code is its type's name (`ValueError`, `IllegalArgumentException`, `Panic`). None
   crosses C: that would end the process in .NET and Java.
 - **frog reads C without a compiler, and the compiler checks it.** The glue holds one `_Static_assert` for each constant, struct and scalar name that was

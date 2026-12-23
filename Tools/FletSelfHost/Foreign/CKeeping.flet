@@ -89,7 +89,7 @@ class CFollower {
     var isFreed: Bool = false;
     var isIndexed: Bool = false;
     var isProduct: Bool = false;
-    var endsAt: String = "";
+    var endsAt: Int;
     var isGivenBack: Bool = false;
     var leavesIn: List<Int> = [];
 
@@ -102,6 +102,7 @@ class CFollower {
         this.typeNames = unit.typeNames;
         this.parameters = function.type.parameters;
         this.own = own;
+        this.endsAt = -1;
         this.readLocals();
     }
 
@@ -212,10 +213,11 @@ class CFollower {
         // while (first != last) total += *first++;
         List<String> orders = ["-", "<", ">", "<=", ">="];
         String other = if (orders.contains(after) || after == "!=") this.text(at + 2) else if (orders.contains(before) || before == "!=") this.text(at - 2) else "";
-        for (parameter in this.parameters) {
-            if (other != "" && !isRead && parameter.name == other && parameter.name != this.own.name && parameter.type.kind == CKind.Pointer &&
+        for (k in 0..this.parameters.length) {
+            CParameter parameter = this.parameters[k];
+            if (other != "" && !isRead && parameter.inBody == other && parameter.inBody != this.own.inBody && parameter.type.kind == CKind.Pointer &&
                     leadsTo(parameter.type).kind == target.kind && leadsTo(parameter.type).name == target.name && (orders.contains(after) || orders.contains(before) || this.moves(this.text(at)))) {
-                this.endsAt = other;
+                this.endsAt = k;
             }
         }
     }
@@ -228,7 +230,7 @@ class CFollower {
                 return false;
             }
             for (parameter in this.parameters) {
-                found = found || (this.text(k) == "*" && parameter.type.kind == CKind.Int && (this.text(k - 1) == parameter.name || this.text(k + 1) == parameter.name));
+                found = found || (this.text(k) == "*" && parameter.type.kind == CKind.Int && (this.text(k - 1) == parameter.inBody || this.text(k + 1) == parameter.inBody));
             }
         }
         return found;
@@ -251,7 +253,7 @@ class CFollower {
             return false;
         }
         for (parameter in this.parameters) {
-            if (parameter.name == name) {
+            if (parameter.inBody == name) {
                 return parameter.type.kind == CKind.Pointer;
             }
         }
@@ -447,7 +449,7 @@ class CFollower {
         Bool isOwn = this.locals.containsKey(name);
         for (k in 0..this.parameters.length) {
             CParameter parameter = this.parameters[k];
-            if (parameter.name == name && !declares) {
+            if (parameter.inBody == name && !declares) {
                 CType type = parameter.type;
                 if (this.text(at - 1) == "*" && this.isUnary(at - 1)) {
                     // *rest = text + 3: a program has it copied as soon as the call ends; another function of C may have given a place that stays.
@@ -528,7 +530,7 @@ class CFollower {
         }
         String name = if (this.tokens[open - 1].kind == CTokenKind.Name && ![".", "->"].contains(this.text(open - 2))) this.text(open - 1) else "";
         for (parameter in this.parameters) {
-            if (parameter.name == name) {
+            if (parameter.inBody == name) {
                 // A function of the program: it is given a copy.
                 return null;
             }
@@ -705,11 +707,11 @@ export class CBodies {
                 function.isLook = looksOnly(unit.tokens, function);
                 for (parameter in function.type.parameters) {
                     Bool isAsked = callees == null || parameter.givenTo.any(fun(given: CGiven): Bool => (callees as Set<String>).contains(given.name));
-                    if (parameter.name == "" || !carries(parameter.type) || !isAsked) {
+                    if (parameter.inBody == "" || !carries(parameter.type) || !isAsked) {
                         continue;
                     }
                     CFollower follower = CFollower(this, unit, function, parameter);
-                    follower.followName(parameter.name, parameter.type);
+                    follower.followName(parameter.inBody, parameter.type);
                     if (follower.isGivenBack && !parameter.isGivenBack) {
                         changed.add(function.name);
                     }
