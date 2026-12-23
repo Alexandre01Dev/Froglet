@@ -1372,16 +1372,15 @@ class FullWriter {
         List<Bool> tag = [];
         List<Bool> real = [];
         List<Bool> mixed = [];
+        List<Bool> bare = [];
         List<Int> counted = [];
-        // The locals that also hold a number or a Bool.
-        List<Bool> plain = [];
         for (k in 0..size) {
             bits.add(false);
             tag.add(false);
             real.add(false);
             mixed.add(false);
+            bare.add(false);
             counted.add(0);
-            plain.add(false);
         }
         List<Int> ops = this.module.ops;
         List<Int> operands = this.module.operands;
@@ -1415,7 +1414,7 @@ class FullWriter {
                     Int one = kind % 32 + 32;
                     counted[k] = if (counted[k] == 0 || counted[k] == one) one else 47;
                 } else if (kind != 32) {
-                    plain[k] = true;
+                    bare[k] = true;
                 }
             }
         }
@@ -1427,8 +1426,8 @@ class FullWriter {
             if (counted[k] > 0) {
                 bits[k] = true;
                 tag[k] = true;
-                if (plain[k]) {
-                    // `var x: Any = "a"; x = 3;`: a release that only looks for null would take 3 for an address.
+                if (bare[k]) {
+                    // It holds a number or a Bool too, which has no cell to release.
                     counted[k] = 47;
                 }
             }

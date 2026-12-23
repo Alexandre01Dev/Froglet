@@ -11,7 +11,9 @@ persistent map false true
 slots false true
 full true false
 deque false true
-nan false true
+infinity true false
+nan true false
+a Float known as one a List known as one a Map known as one
 text 3
 list 1
 map 0
