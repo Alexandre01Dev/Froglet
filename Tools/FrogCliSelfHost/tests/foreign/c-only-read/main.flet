@@ -1,0 +1,10 @@
+// Records that only C makes: the program never writes `Line(...)`, and reads their fields all the same.
+import made.{line, Line}
+
+Line edge = line(3);
+print("${edge.name} ${edge.width + 1} ${edge.to.x - edge.from.x} ${edge.to.y * 2.0}");
+var total = 0.0;
+for (k in 0..1000) {
+    total += line(k).to.y;
+}
+print(total);

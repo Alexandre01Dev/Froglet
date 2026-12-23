@@ -1,0 +1,42 @@
+"""@ABOUT@
+
+`@COMMAND@` in a terminal, once this package is installed; `python3 -m @NAME@`; or, from Python:
+
+    import @NAME@
+    @NAME@.run("a", "b")                                       # what subprocess.run gives
+    @NAME@.run("a", capture_output=True, text=True).stdout     # what it prints
+"""
+
+import importlib.metadata
+import os
+import subprocess
+import sys
+
+__version__ = @PACKAGE_VERSION@
+__all__ = ["program", "run"]
+
+_FILE = "@COMMAND@" + (".exe" if os.name == "nt" else "")
+
+
+def program():
+    """The path of the program."""
+    # Beside this file when the package is used where frog made it; else where pip wrote that it put it.
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin", _FILE)
+    if os.path.isfile(path):
+        return path
+    for file in importlib.metadata.files(@DISTRIBUTION@) or ():
+        if file.name == _FILE:
+            return os.path.normpath(file.locate())
+    raise FileNotFoundError(f"{_FILE}, the program of this package, is missing: install the package again")
+
+
+def run(*arguments, **options):
+    """Runs the program with these arguments. The options are those of `subprocess.run`, and so is what it gives."""
+    return subprocess.run([program(), *(os.fspath(argument) if isinstance(argument, os.PathLike) else str(argument) for argument in arguments)], **options)
+
+
+def _main():
+    command = [program(), *sys.argv[1:]]
+    if os.name == "nt":
+        sys.exit(subprocess.run(command).returncode)
+    os.execv(command[0], command)

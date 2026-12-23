@@ -1,6 +1,8 @@
 // One thing a build makes for the files of other languages a program calls: a text frog writes, the command that compiles it,
 // what comes out. A step runs again when its text, its command or one of its inputs has changed.
 import Host.Files.{readAllText, FileText};
+import Diagnostics.FixTable.{splitOn};
+include std.platform as platform;
 
 export class ForeignStep {
     /// The file the text is written to, and the one the command makes.
@@ -12,6 +14,8 @@ export class ForeignStep {
     var isLinked: Bool = true;
     /// Libraries of the machine that the program is linked with because of it.
     var links: List<String> = [];
+    /// Libraries of the project, compiled elsewhere, that the program calls: a change of one makes another program.
+    var built: List<String> = [];
     /// The files it depends on besides its text; when they are not known yet, the step runs.
     var inputs: List<String> = [];
     var knowsInputs: Bool = true;
@@ -26,7 +30,28 @@ export class ForeignStep {
     }
 }
 
-/// `path` as a command line writes it.
+/// `path` as one word of a build command, as shellWord of Cli/NativeToolchain.flet writes it: sh runs nothing that a file's name holds.
 export fun quotedPath(path: String): String {
+    return if (platform.name() == "windows") "\"${path}\"" else "'" + path.replace("'", "'\\''") + "'";
+}
+
+/// `path` as a line of a file of options, which no shell reads.
+export fun answerPath(path: String): String {
     return "\"${path}\"";
+}
+
+/// The files that a compiler wrote it read in the list at `path`, one a line, when it last ran; null when it has not.
+export fun inputsListed(path: String): List<String>? {
+    FileText? text = readAllText(path);
+    if (text == null) {
+        return null;
+    }
+    List<String> files = [];
+    for (line in splitOn(text.text, "\n")) {
+        String file = line.trim();
+        if (file != "") {
+            files.add(file);
+        }
+    }
+    return if (files.length == 0) null else files;
 }

@@ -1,0 +1,11 @@
+ana at 1.5 cm: 50
+bo at 9 cm: 30
+ana at 4.2 cm: 40
+{ana: 90, bo: 30}
+ana at 1.5 cm: 50
+bo at 9 cm: 30
+ana at 4.2 cm: 40
+{ana: 90, bo: 30}
+{ana=90, bo=30}
+ana wins with 120
+DISTANCE: a distance is not below 0: -1

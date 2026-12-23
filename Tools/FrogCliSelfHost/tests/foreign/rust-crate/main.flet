@@ -1,0 +1,6 @@
+import shapes.{square_area, Square}
+
+print(square_area(1.0));
+Square square = Square(1.0);
+square.grow(1.0);
+print(square.area());

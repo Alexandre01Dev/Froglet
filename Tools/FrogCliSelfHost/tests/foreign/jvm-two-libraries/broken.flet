@@ -1,0 +1,5 @@
+// The top-level code fails: each call of the library says why, not only the first.
+fun setting(): Int { throw Error("SETTING", "the setting is missing"); }
+Int value = setting();
+
+export fun read(): Int { return value; }

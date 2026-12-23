@@ -1,0 +1,160 @@
+// What frog itself asks a registry: the answers to a search and what a package is, small JSON texts, through curl, which is on macOS,
+// Windows and nearly every Linux and knows the machine's proxies and certificates. https only, but for a registry on this machine;
+// each request bounded in time and in size; nothing goes out but the words of the search and `User-Agent: frog`. Packages are
+// downloaded by each language's own tool, never here.
+//
+// An answer is not trusted: what is shown of it goes through shownText, and a name through its registry's own rules
+// (ProjectSystem/FletForeignPackages.flet) before it reaches a file or a command line.
+import Host.Files.{readAllText, FileText, createFolder};
+import Host.FileSystem.{combine, separator, fileExists};
+import Host.Chars.{utf8Bytes, codeUnitsOf, stringFromUtf8};
+import Foreign.CTokens.{wholeNumber};
+import Cli.Json.{JsonValue, parseJson};
+include std.process as process;
+include std.env as env;
+
+/// One address asked, and what it gave.
+export class Answer {
+    var url: String;
+    var text: String = "";
+    var status: Int = 0;
+    /// Why there is no answer, in a few words; "" when there is one.
+    var problem: String = "";
+
+    init(url: String) {
+        this.url = url;
+    }
+
+    fun json(): JsonValue? {
+        return if (this.problem == "") parseJson(this.text) else null;
+    }
+}
+
+/// The most seconds and kilobytes of one answer: PyPI's of numpy is 3.8 MB.
+const longestAnswer = 20;
+const largestAnswer = 12000;
+
+/// `text` as one word of an address.
+export fun urlWord(text: String): String {
+    List<UInt8> bytes = utf8Bytes(text);
+    List<String> parts = [];
+    for (k in 0..bytes.length) {
+        Int code = bytes[k];
+        Bool plain = (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 45 || code == 46 || code == 95 || code == 126;
+        parts.add(if (plain) stringFromUtf8(bytes, k, k + 1) else "%" + hexDigits.substring(code / 16, 1) + hexDigits.substring(code % 16, 1));
+    }
+    return parts.join("");
+}
+
+const hexDigits = "0123456789ABCDEF";
+
+/// The script that runs one curl for each address after the folder, all at once: `<k>` is what the k-th gave, `<k>.status` its HTTP
+/// status, `<k>.error` what curl says, `<k>.exit` its exit code. The addresses are arguments: none is a part of the script. The system
+/// stops a file that grows past the limit, since an old curl does not count what a server does not announce.
+fun fetchScript(): String {
+    return "folder=\$1; shift; ulimit -f ${largestAnswer * 2}; k=0\n" +
+        "for url in \"\$@\"; do\n" +
+        "  case \"\$url\" in https:*) proto='=https' ;; *) proto='=http' ;; esac\n" +
+        "  { curl --proto \"\$proto\" --proto-redir \"\$proto\" --location --max-redirs 3 --connect-timeout 10 --max-time ${longestAnswer} --max-filesize ${largestAnswer}000 " +
+        "--silent --show-error --compressed --user-agent frog --header 'Accept: application/json' --output \"\$folder/\$k\" --write-out '%{http_code}' \"\$url\" " +
+        "> \"\$folder/\$k.status\" 2> \"\$folder/\$k.error\"; echo \$? > \"\$folder/\$k.exit\"; } &\n" +
+        "  k=\$((k + 1))\n" +
+        "done\nwait\n";
+}
+
+fun fetchedText(path: String): String {
+    FileText? text = if (fileExists(path)) readAllText(path) else null;
+    return if (text == null) "" else text.text.trim();
+}
+
+/// What each of `urls` answers, all asked at once.
+export fun fetchAll(urls: List<String>): List<Answer> {
+    List<Answer> answers = [];
+    for (url in urls) {
+        answers.add(Answer(url));
+    }
+    if (urls.length == 0) {
+        return answers;
+    }
+    Bool windows = separator() == "\\";
+    try {
+        String folder = if (windows) combine(env.get("TEMP") ?? ".", "frog-fetch") else process.output("mktemp", ["-d"]).trim();
+        createFolder(folder);
+        if (windows) {
+            for (k in 0..urls.length) {
+                String proto = if (urls[k].startsWith("https:")) "=https" else "=http";
+                answers[k].status = 200;
+                if (process.run("curl", ["--proto", proto, "--proto-redir", proto, "--location", "--max-redirs", "3", "--connect-timeout", "10", "--max-time", "${longestAnswer}",
+                        "--max-filesize", "${largestAnswer}000", "--silent", "--show-error", "--fail", "--user-agent", "frog", "--output", combine(folder, "${k}"), urls[k]]) != 0) {
+                    answers[k].problem = "it did not answer";
+                }
+            }
+        } else {
+            List<String> arguments = ["-c", fetchScript(), "frog-fetch", folder];
+            for (url in urls) {
+                arguments.add(url);
+            }
+            process.run("sh", arguments);
+            for (k in 0..urls.length) {
+                noteAnswer(answers[k], fetchedText(combine(folder, "${k}.exit")), fetchedText(combine(folder, "${k}.status")), fetchedText(combine(folder, "${k}.error")));
+            }
+        }
+        for (k in 0..urls.length) {
+            FileText? text = if (answers[k].problem == "") readAllText(combine(folder, "${k}")) else null;
+            answers[k].text = if (text == null) "" else text.text;
+            if (answers[k].problem == "" && text == null) {
+                answers[k].problem = "its answer is not text";
+            }
+        }
+        process.run(if (windows) "cmd" else "rm", if (windows) ["/d", "/c", "rmdir", "/s", "/q", folder] else ["-rf", folder]);
+    } catch (error: Error) {
+        for (answer in answers) {
+            answer.problem = if (answer.text == "") "curl, which asks it, could not be started" else answer.problem;
+        }
+    }
+    return answers;
+}
+
+fun noteAnswer(answer: Answer, exit: String, status: String, said: String) {
+    answer.status = wholeNumber(status) ?? 0;
+    if (exit == "0" && answer.status >= 200 && answer.status < 300) {
+        return;
+    }
+    if (exit == "0") {
+        answer.problem = if (answer.status == 404) "it has no such page" else "it answered with the error ${answer.status}";
+        return;
+    }
+    // curl: (6) Could not resolve host: crates.io
+    Int from = said.indexOf(") ");
+    String why = if (from < 0) said else said.substring(from + 2);
+    answer.problem = if (exit == "28") "it did not answer in time" else if (["23", "25", "63", "153"].contains(exit)) "its answer is larger than frog reads"
+        else if (exit == "127") "curl, which asks it, is not installed" else if (why == "") "it did not answer" else shownText(why, 100);
+}
+
+/// `text` of a registry as one line of a terminal: no control character, no mark that changes the direction of writing or takes no
+/// room, at most `longest` characters.
+export fun shownText(text: String, longest: Int): String {
+    List<Int> codes = codeUnitsOf(text);
+    List<String> parts = [];
+    var blank = false;
+    for (k in 0..codes.length) {
+        Int code = codes[k];
+        if (code <= 32 || (code >= 127 && code <= 160) || (code >= 8203 && code <= 8207) || (code >= 8232 && code <= 8238) || (code >= 8288 && code <= 8303) || code == 65279) {
+            blank = parts.length > 0;
+            continue;
+        }
+        if (blank) {
+            parts.add(" ");
+            blank = false;
+        }
+        parts.add(text.substring(k, 1));
+    }
+    if (parts.length <= longest) {
+        return parts.join("");
+    }
+    String shown = parts.join("");
+    List<Int> units = codeUnitsOf(shown);
+    // A character of two units is not cut in its middle.
+    Int end = if (units[longest - 2] >= 55296 && units[longest - 2] < 56320) longest - 2 else longest - 1;
+    return shown.substring(0, end).trim() + "…";
+}

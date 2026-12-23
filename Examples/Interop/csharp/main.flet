@@ -1,0 +1,16 @@
+// Tools.cs is a module: nothing else to write, here or in project.pad. Run it with `frog run main.flet`.
+import Tools.{MostUsed, ParsePort, Counter}
+
+for (count in MostUsed("the frog saw the fly and the fly saw the frog", 3)) {
+    print("${count.Word}: ${count.Times}");
+}
+
+Counter walk = Counter(10);
+walk.Add(5);
+print("${walk.Value()} steps");
+
+try {
+    print(ParsePort("80a"));
+} catch (error: Error) {
+    print("${error.code}: ${error.message}");
+}

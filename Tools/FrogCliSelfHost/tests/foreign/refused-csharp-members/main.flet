@@ -1,0 +1,14 @@
+import Shelf.{Shelf}
+import csharp "System.Text.StringBuilder"
+import csharp "System.Text.RegularExpressions.Regex"
+
+Shelf shelf = Shelf(3);
+shelf.Put("a book");
+shelf.All();
+shelf.Sorted();
+shelf.Listed();
+Shelf.Largest(shelf);
+Regex("a").Match("a");
+Regex.IsMatch("abc", "^b");
+shelf.Nowhere();
+Shelf("three");

@@ -1,0 +1,10 @@
+// greet.go is made into a library first, which Go writes with its header, libgreet.h:
+//
+//     go build -buildmode=c-shared -o libgreet.dylib greet.go     (libgreet.so on Linux, libgreet.dll on Windows)
+//     frog run main.flet
+//
+// The header beside the program is a module, and frog finds the library by its name.
+import libgreet.{Greet, Fib}
+
+print(Greet("ada") ?? "");
+print("the 50th number of Fibonacci: ${Fib(50)}");

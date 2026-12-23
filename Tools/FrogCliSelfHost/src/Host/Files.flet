@@ -1,7 +1,7 @@
 // Pure Froglet filesystem & environment helpers (zero extern "c", uses std.fs / std.env).
 import Host.Chars.{codeUnitsOf};
-import Host.InputLog.{noteInput, noteUnsafeInput, inputLogRecording};
-import Host.FileSystem.{getFullPath, separator};
+import Host.InputLog.{noteInput, noteUnsafeInput, inputTextWanted, observedNames, observedText, Observation};
+import Host.FileSystem.{getFullPath, separator, fileExists, isDirectory};
 include std.fs as fs;
 include std.env as env;
 
@@ -26,15 +26,18 @@ export fun readAllBytes(path: String): List<UInt8>? {
     }
 }
 
-/// The bytes of a file that an installer wrote, a library or a module of a language, where only its presence is an input of the
-/// build: it changes with the installation, not with the program. Empty when it cannot be read.
-export fun readInstalledBytes(path: String): List<UInt8> {
-    List<UInt8> none = [];
-    noteInput("exists", path, if (fs.exists(path)) "1" else "0");
+/// The bytes of a file that is installed on the machine, a JDK's archive or a downloaded library: known to the build by its
+/// path alone, since what changes it is another version, installed elsewhere or beside a file that says so.
+export fun readInstalledBytes(path: String): List<UInt8>? {
+    Bool found = fs.exists(path);
+    noteInput("exists", path, if (found) "1" else "0");
+    if (!found) {
+        return null;
+    }
     try {
         return fs.readBytes(path);
     } catch (error: Error) {
-        return none;
+        return null;
     }
 }
 
@@ -83,13 +86,20 @@ export fun openTextOf(path: String): FileText? {
 
 export fun readAllText(path: String): FileText? {
     FileText? open = openTextOf(path);
+    String? text = readTextAlone(path);
+    return if (text == null) null else open ?? FileText(text, codeUnitsOf(text));
+}
+
+/// The text readAllText gives, without its code units: they take longer to make than the file to read.
+export fun readTextAlone(path: String): String? {
+    FileText? open = openTextOf(path);
     if (open != null) {
-        noteInput("read", path, "T" + (open as FileText).text);
-        return open;
+        noteInput("read", path, if (inputTextWanted()) "T" + open.text else "");
+        return open.text;
     }
     String? instead = readInstead.get(path);
     if (instead != null) {
-        return FileText(instead, codeUnitsOf(instead));
+        return instead;
     }
     // Each branch notes what it saw as Host/InputLog.observedText would (Cli/BuildCache.flet).
     if (!fs.exists(path)) {
@@ -98,13 +108,25 @@ export fun readAllText(path: String): FileText? {
     }
     try {
         String text = fs.readText(path);
-        if (inputLogRecording()) {
-            noteInput("read", path, "T" + text);
-        }
-        return FileText(text, codeUnitsOf(text));
+        noteInput("read", path, if (inputTextWanted()) "T" + text else "");
+        return text;
     } catch (error: Error) {
-        noteInput("read", path, "U");
+        noteInput("read", path, if (inputTextWanted()) observedText(path) else "");
         return null;
+    }
+}
+
+/// Whether an editor holds `path` with a text that is not the disk's. Nothing is noted: a reading depends on the text it
+/// was given, not on where that text is.
+export fun isUnsaved(path: String): Bool {
+    FileText? open = openTextOf(path);
+    if (open == null) {
+        return false;
+    }
+    try {
+        return !fs.exists(path) || fs.readText(path) != open.text;
+    } catch (error: Error) {
+        return true;
     }
 }
 
@@ -146,8 +168,51 @@ export fun listDir(path: String): List<String>? {
     }
 }
 
+/// The names of the files of `folder` that end with one of `endings` (`.c`, in lower case), sorted; empty when it cannot be
+/// read. Files of other kinds are not looked at: one more of them changes nothing of what was observed.
+export fun filesNamed(folder: String, endings: List<String>): List<String> {
+    String asked = endings.join("|") + "|" + folder;
+    String names = observedNames(asked);
+    noteInput("names", asked, names);
+    List<String> found = [];
+    var rest = if (names.length < 2) "" else names.substring(1) + "\n";
+    while (rest != "") {
+        Int end = rest.indexOf("\n");
+        found.add(rest.substring(0, end));
+        rest = rest.substring(end + 1);
+    }
+    return found;
+}
+
 export fun environmentVariable(name: String): String? {
     String? value = env.get(name);
     noteInput("env", name, if (value == null) "U" else "T" + (value as String));
     return value;
+}
+
+/// Whether observing the same thing again gives what `before` holds.
+export fun observesTheSame(before: Observation): Bool {
+    String kind = before.kind;
+    if (kind == "read") {
+        String? text = readTextAlone(before.path);
+        if (text == null) {
+            return !before.value.startsWith("T");
+        }
+        return before.value.length == text.length + 1 && before.value.endsWith(text);
+    }
+    if (kind == "exists") {
+        return fileExists(before.path) == (before.value == "1");
+    }
+    if (kind == "dir") {
+        return isDirectory(before.path) == (before.value == "1");
+    }
+    if (kind == "list") {
+        List<String>? names = listDir(before.path);
+        return if (names == null) before.value == "U" else before.value == "T" + names.join("\n");
+    }
+    if (kind == "names") {
+        return before.value == observedNames(before.path);
+    }
+    String? value = environmentVariable(before.path);
+    return if (value == null) before.value == "U" else before.value == "T" + value;
 }

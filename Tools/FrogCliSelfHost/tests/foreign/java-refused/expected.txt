@@ -1,0 +1,111 @@
+error FLET1391: `secret` (Things.java:5) cannot be used from Froglet: it is not public.
+  --> <dir>/hidden.flet:1:1
+  |
+1 | import Things.{secret, inPackage, explain, take};
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1391: `inPackage` (Things.java:6) cannot be used from Froglet: it is not public.
+  --> <dir>/hidden.flet:1:1
+  |
+1 | import Things.{secret, inPackage, explain, take};
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1391: `explain` (Things.java:8) cannot be used from Froglet: its parameter `error` is a `IllegalStateException`: `IllegalStateException` is an exception, and crosses only when it is thrown.
+  --> <dir>/hidden.flet:1:1
+  |
+1 | import Things.{secret, inPackage, explain, take};
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1391: `take` (Things.java:9) cannot be used from Froglet: its parameter `what` is a `Missing`: `Missing` is not in the project, in a jar it depends on, nor in the JDK.
+  --> <dir>/hidden.flet:1:1
+  |
+1 | import Things.{secret, inPackage, explain, take};
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 4 error(s)
+help: Froglet's rules in one page: frog brief
+error FLET1306: Module 'Things' does not export 'thrice'.
+  --> <dir>/absent.flet:1:1
+  |
+1 | import Things.{thrice};
+  | ^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+error FLET1216: Argument for parameter 'n' expects 'Int32', but received 'String'.
+  --> <dir>/types.flet:3:13
+  |
+3 | print(twice("a"));
+  |             ^^^
+
+error FLET1205: Function 'twice' expects 1 argument(s), but received 2.
+  --> <dir>/types.flet:4:7
+  |
+4 | print(twice(1, 2));
+  |       ^^^^^^^^^^^
+
+error FLET1391: `Thing.hidden` (Things.java:12) cannot be used from Froglet: it is not public.
+  --> <dir>/types.flet:6:10
+  |
+6 | print(it.hidden());
+  |          ^^^^^^
+
+error FLET1205: Method 'seen' expects 0 argument(s), but received 1.
+  --> <dir>/types.flet:7:7
+  |
+7 | print(it.seen(1));
+  |       ^^^^^^^^^^
+
+error FLET1215: Cannot assign a value of type 'Int' to variable 'text' of type 'String'.
+  --> <dir>/types.flet:8:15
+  |
+8 | String text = it.seen();
+  |               ^^^^^^^^^
+
+error: Compilation failed: 5 error(s)
+help: Froglet's rules in one page: frog brief
+error FLET1306: Module 'Empty' does not export 'nothing'.
+  --> <dir>/names.flet:3:1
+  |
+3 | import Empty.{nothing};
+  | ^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1302: 'java.lang.Maths' is not in the JDK (<jdk>). A class is written with its package, `java.util.UUID`; one of a library needs the library: `frog add java <group>:<artifact>`.
+  --> <dir>/names.flet:1:13
+  |
+1 | import java "java.lang.Maths" as math;
+  |             ^^^^^^^^^^^^^^^^^
+
+error FLET1302: 'StringBuilder' is not in the JDK (<jdk>): the class is `java.lang.StringBuilder`.
+  --> <dir>/names.flet:2:13
+  |
+2 | import java "StringBuilder";
+  |             ^^^^^^^^^^^^^^^
+
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief
+error FLET1739: This project imports module 'java.lang.Math', which needs the 'ffi' capability (native code through extern, which can do anything the program can), but the project forbids it (line 5 of project.pad ('forbid ffi')): remove that code, or lift the ban by editing that line. No command-line option overrides a 'forbid'.
+  --> <dir>/forbidden/main.flet:1:1
+  |
+1 | import java "java.lang.Math" as math;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+error FLET1736: Package 'capped' reaches native code (java.lang.Math), which needs the 'ffi' capability (native code through extern, which can do anything the program can), but its project.pad does not declare it; add 'ffi' to its 'capabilities' line.
+  --> <dir>/capped/main.flet:1:1
+  |
+1 | import java "java.lang.Math" as math;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+<dir>/Broken.java:3: error: cannot find symbol
+        return text.size();
+                   ^
+  symbol:   method size()
+  location: variable text of type String
+1 error
+error: a compiler of this program failed with exit code 1: what it says is above.
+error FLET1392: building a program that calls Java takes a JDK, and JAVA_HOME is <dir>/no-jdk, which holds no JDK: correct it, or unset it.
+OK main.flet

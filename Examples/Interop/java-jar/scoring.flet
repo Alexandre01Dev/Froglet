@@ -1,0 +1,34 @@
+/// The points of a game of darts.
+
+/// Where a dart landed: how far from the middle, in centimetres.
+export record Dart { player: String, distance: Float }
+
+/// What a dart is worth: 50 in the middle, 5 less for each 2 cm.
+export fun points(dart: Dart): Int {
+    if dart.distance < 0.0 { throw Error("DISTANCE", "a distance is not below 0: ${dart.distance}"); }
+    Int lost = Int(dart.distance / 2.0) * 5;
+    return if (lost > 50) 0 else 50 - lost;
+}
+
+/// The points of each player.
+export fun totals(darts: List<Dart>): Map<String, Int> {
+    Map<String, Int> totals = {};
+    for (dart in darts) {
+        totals[dart.player] = (totals.get(dart.player) ?? 0) + points(dart);
+    }
+    return totals;
+}
+
+/// The board of a game that goes on.
+export class Board {
+    readonly goal: Int;
+    var points: Int = 0;
+
+    init(goal: Int) { this.goal = goal; }
+
+    /// Adds a dart; `won` is told once the goal is reached.
+    fun add(dart: Dart, won: fun(Int): Void) {
+        this.points += points(dart);
+        if this.points >= this.goal { won(this.points); }
+    }
+}

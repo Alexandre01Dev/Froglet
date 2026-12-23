@@ -1,0 +1,43 @@
+// The shim of every header named in a file (ForeignHeaders.sh): all its functions, not only those a program calls.
+//   foreign_headers <file of names> <folder>: writes h<n>.c, and h<n>.args, the folders of headers it was read with
+import Foreign.CPreprocessor.{CPlatform};
+import Foreign.ForeignFiles.{loadForeignUnit, foreignHeader, foreignLibraryOf};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignPart, ForeignLibrary};
+import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignProblem};
+import Cli.ForeignTools.{foreignMachine};
+import Foreign.ForeignModuleText.{ForeignText};
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{readAllText, writeAllText, FileText};
+include std.cli as cli;
+
+fun readOne(number: Int, name: String, path: String, machine: CPlatform, out: String): Void {
+    List<String> none = [];
+    ForeignLibrary library = foreignLibraryOf(name, path, none);
+    var started = now();
+    ForeignUnit unit = loadForeignUnit("c", path, "h${number}", machine, library) as ForeignUnit;
+    ForeignModule module = unit.module;
+    ForeignText made = unit.text;
+    var text = unit.shim;
+    for (part in unit.parts) { text += part.text + "\n"; }
+    writeAllText("${out}/h${number}.c", text);
+    writeAllText("${out}/h${number}.flet", made.text);
+    writeAllText("${out}/h${number}.args", machine.includes.join("\n"));
+    List<String> left = [];
+    for (each in module.skipped) { left.add("${each.name}\t${each.reason}"); }
+    writeAllText("${out}/h${number}.left", left.join("\n"));
+    print("${number}\t${name}\t${module.functions.length} functions\t${module.skipped.length} left out\t${module.records.length} records\t${module.classes.length} classes\t${module.problems.length} problems\t${library.name}${if (library.file == null) "" else "*"}\t${(now() - started)}");
+}
+
+String out = cli.args()[1];
+FileText names = readAllText(cli.args()[0]) as FileText;
+var number = 0;
+for (name in splitOn(names.text.trim(), "\n")) {
+    CPlatform machine = foreignMachine();
+    String? path = foreignHeader(name, machine);
+    number += 1;
+    if (path == null) {
+        print("${number}\t${name}\tnot found");
+        continue;
+    }
+    readOne(number, name, path ?? "", machine, out);
+}

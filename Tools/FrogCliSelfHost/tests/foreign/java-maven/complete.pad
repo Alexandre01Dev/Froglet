@@ -1,0 +1,5 @@
+name words
+version 1.0.0
+include std
+dependency maven:com.acme:words 1.0
+dependency maven:com.acme:text 2.1

@@ -35,13 +35,19 @@ Copy-Item -Force (Join-Path $ccmelSrc 'Host\Numbers.flet') (Join-Path $buildSrc 
 # 3. Copy FletLlvm reader + full LLVM IR emitter under Llvm/ namespace (rewriting internal Bytecode.*/Ir.* imports)
 $llvmDir = Join-Path $RepoRoot 'Tools\FletLlvm'
 New-Item -ItemType Directory -Force -Path (Join-Path $buildSrc 'Llvm\Bytecode'), (Join-Path $buildSrc 'Llvm\Ir') | Out-Null
-foreach ($rel in @('Bytecode\ByteSource.flet', 'Bytecode\Module.flet', 'Bytecode\OpCode.flet', 'Ir\FullEmitter.flet', 'Ir\UnitShares.flet', 'Ir\ExternCalls.flet')) {
+foreach ($rel in @('Bytecode\ByteSource.flet', 'Bytecode\Module.flet', 'Bytecode\OpCode.flet', 'Ir\Kinds.flet', 'Ir\FullEmitter.flet', 'Ir\UnitShares.flet', 'Ir\ExternCalls.flet')) {
     $srcPath = Join-Path $llvmDir $rel
     $dstPath = Join-Path $buildSrc ("Llvm\" + $rel)
     $text = [System.IO.File]::ReadAllText($srcPath, [System.Text.UTF8Encoding]::new($false))
     $text = $text -replace 'import Bytecode\.', 'import Llvm.Bytecode.'
     $text = $text -replace 'import Ir\.', 'import Llvm.Ir.'
     [System.IO.File]::WriteAllText($dstPath, $text, [System.Text.UTF8Encoding]::new($false))
+}
+
+# 3b. Copy FletJvm's full back end under Jvm/ (assemble.sh says why)
+New-Item -ItemType Directory -Force -Path (Join-Path $buildSrc 'Jvm') | Out-Null
+foreach ($name in @('Asm', 'ClassFile', 'Code', 'FullBody', 'FullClasses', 'FullEmitter', 'FullFlow', 'FullNatives', 'FullOps', 'FullPlan', 'FullTypes', 'JavaApi', 'JavaTypes', 'RuntimeClasses')) {
+    Copy-Item -Force (Join-Path $RepoRoot "Tools\FletJvm\Jvm\$name.flet") (Join-Path $buildSrc "Jvm\$name.flet")
 }
 
 # 4. Overlay Tools/FrogCliSelfHost/src (replaces Host/Files.flet, Host/FileSystem.flet, project.pad, main.flet, Cli/*)

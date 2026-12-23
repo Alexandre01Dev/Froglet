@@ -44,12 +44,14 @@ fun isValueOption(name: String): Bool {
            name == "runtime" || name == "chunks" || name == "template" ||
            name == "skip" || name == "only" || name == "report" ||
            name == "runs" || name == "seed" || name == "fletvm" || name == "to" || name == "engine" ||
-           name == "allow-capability" || name == "max-seconds";
+           name == "allow-capability" || name == "max-seconds" || name == "for" ||
+           name == "java-release" || name == "java-package" || name == "class" ||
+           name == "allow-build" || name == "features";
 }
 
 fun isKnownFlag(name: String): Bool {
     return name == "help" || name == "version" || name == "native" || name == "ccmel" ||
-           name == "llvm" || name == "vm" || name == "bytecode" || name == "lib" ||
+           name == "llvm" || name == "vm" || name == "bytecode" || name == "lib" || name == "java" ||
            name == "static" || name == "shared" || name == "dev" || name == "release" ||
            name == "plain" || name == "no-color" || name == "verbose" || name == "quiet" ||
            name == "dump" || name == "ast" || name == "ir" || name == "warnings" ||
@@ -58,7 +60,7 @@ fun isKnownFlag(name: String): Bool {
            name == "no-fix" || name == "contracts" || name == "no-contracts" || name == "compare" ||
            name == "check" || name == "hook" || name == "no-agent-files" || name == "strict" || name == "update" ||
             name == "watch" || name == "replay-check" || name == "no-cache" || name == "clang" ||
-            name == "targets" || name == "slang" || name == "allow-new" || name == "frozen";
+            name == "targets" || name == "slang" || name == "allow-new" || name == "frozen" || name == "offline";
 }
 
 fun remember(parsed: CliArguments, name: String, value: String) {

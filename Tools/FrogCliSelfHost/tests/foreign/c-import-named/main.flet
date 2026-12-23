@@ -1,0 +1,5 @@
+import c "physics.h" as raw
+
+raw.Vec2 speed = raw.Vec2(x: 3.0, y: 0.0);
+print(raw.step(raw.Vec2(x: 0.0, y: 100.0), ref speed, 1.0));
+print(raw.GRAVITY);

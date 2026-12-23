@@ -1,0 +1,245 @@
+// The C of the addon by which JavaScript calls a library (Cli/Bindings/JavaScript.flet): its functions, each with one that hands
+// it what JavaScript gave, between the parts of javascript-addon.template. frog compiles it, with the library in it.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundClass, isReal};
+import Cli.Bindings.Files.{BindingTarget};
+import Cli.Bindings.JavaScriptShape.{ScriptShape, isBig, isBytesPart};
+import Cli.LibTypes.{LibType};
+
+export class ScriptAddon extends ScriptShape {
+    init(library: BoundLibrary) {
+        super(library);
+    }
+
+    fun cNumber(type: LibType): String {
+        if (this.library.boundEnum(type.name) != null) { return "int32_t"; }
+        return match (type.name) {
+            "Bool" => "bool",
+            "Float" => "double",
+            "Float64" => "double",
+            "Float32" => "float",
+            "Int" => "int64_t",
+            _ => if (type.name.startsWith("U")) "uint${type.name.substring(4)}_t" else "int${type.name.substring(3)}_t"
+        };
+    }
+
+    /// How C calls the struct of a record of numbers.
+    fun cStruct(type: LibType): String {
+        for (k in 0..this.library.records.length) {
+            if (this.library.records[k].name == type.name) { return "S${k}"; }
+        }
+        return "";
+    }
+
+    /// How many bytes a record of numbers takes when it crosses as bytes.
+    fun bytesOfRecord(record: BoundRecord): Int {
+        var size = 0;
+        for (field in record.fields) {
+            BoundRecord? inner = this.library.boundRecord(field.type.name);
+            size += if (inner != null) this.bytesOfRecord(inner) else if (field.type.name == "Bool") 1 else 8;
+        }
+        return size;
+    }
+
+    /// The C struct of a record of numbers, and what reads one from bytes and writes one.
+    fun writeStructCode(record: BoundRecord) {
+        String name = this.cStruct(LibType(record.name));
+        List<String> members = [];
+        List<String> reads = [];
+        List<String> writes = [];
+        for (k in 0..record.fields.length) {
+            LibType type = record.fields[k].type;
+            if (this.library.boundRecord(type.name) != null) {
+                String inner = this.cStruct(type);
+                members.add("${inner} f${k};");
+                reads.add("next_${inner}(from, &to->f${k});");
+                writes.add("put_${inner}(to, &from->f${k});");
+            } else {
+                String way = if (type.name == "Bool") "truth" else if (isReal(type)) "real" else "word";
+                members.add("${this.cNumber(type)} f${k};");
+                reads.add("to->f${k} = (${this.cNumber(type)})next_${way}(from);");
+                writes.add("put_${way}(to, ${if (way == "word") "(uint64_t)" else ""}from->f${k});");
+            }
+        }
+        this.out.add("typedef struct ${name} { ${members.join(" ")} } ${name};");
+        this.out.add("");
+        this.out.add("static inline void next_${name}(const char **from, ${name} *to) {");
+        for (line in reads) { this.out.add("    ${line}"); }
+        this.out.add("}");
+        this.out.add("");
+        this.out.add("static inline void put_${name}(char **to, const ${name} *from) {");
+        for (line in writes) { this.out.add("    ${line}"); }
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    /// The function of the library, and the one of the addon that calls it with parts.
+    fun writeRunCode(function: BoundFunction, hasSelf: Bool, at: Int) {
+        List<String> types = ["void *"];
+        List<String> given = ["runtime"];
+        List<String> before = [];
+        if (hasSelf) {
+            types.add("void *");
+            given.add("(void *)(uintptr_t)p[0].whole");
+        }
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            String part = "p[${k + (if (hasSelf) 1 else 0)}]";
+            if (p.cross == "text" || p.cross == "bytes") {
+                types.add("const char *, size_t");
+                given.add("${part}.bytes.at, ${part}.bytes.length");
+            } else if (p.cross == "struct") {
+                String name = this.cStruct(p.type);
+                types.add("const ${name} *");
+                before.add("const char *b${k} = ${part}.bytes.at;");
+                before.add("${name} s${k};");
+                before.add("if (${part}.bytes.length != ${this.bytesOfRecord(this.library.boundRecord(p.type.name) as BoundRecord)})");
+                before.add("    return UNFIT;");
+                before.add("next_${name}(&b${k}, &s${k});");
+                given.add("&s${k}");
+            } else if (p.cross == "object") {
+                types.add("void *");
+                given.add("(void *)(uintptr_t)${part}.whole");
+            } else if (p.cross == "function") {
+                types.add("const LibFunction *");
+                given.add("&${part}.function");
+            } else {
+                String cType = this.cNumber(p.type);
+                types.add(cType);
+                given.add(if (p.type.name == "Bool") "${part}.truth" else if (isReal(p.type)) "(${cType})${part}.real" else "(${cType})${part}.whole");
+            }
+        }
+        List<String> after = [];
+        if (function.returns != null) {
+            BoundValue returns = function.returns as BoundValue;
+            if (returns.cross == "text" || returns.cross == "bytes") {
+                types.add("Text *");
+                given.add("&made->text");
+            } else if (returns.cross == "struct") {
+                String name = this.cStruct(returns.type);
+                types.add("${name} *");
+                before.add("${name} given;");
+                before.add("char *to = made->room;");
+                before.add("memset(&given, 0, sizeof given);");
+                given.add("&given");
+                after.add("put_${name}(&to, &given);");
+                after.add("made->text.length = ${this.bytesOfRecord(this.library.boundRecord(returns.type.name) as BoundRecord)};");
+            } else {
+                Bool isObject = returns.cross == "object";
+                String cType = if (isObject) "void *" else this.cNumber(returns.type);
+                types.add(if (isObject) "void **" else "${cType} *");
+                before.add("${cType}${if (isObject) "" else " "}given = 0;");
+                given.add("&given");
+                after.add(if (isObject) "made->whole = (int64_t)(uintptr_t)given;" else if (isReal(returns.type)) "made->real = given;" else "made->whole = (int64_t)given;");
+            }
+        }
+        this.out.add("int32_t ${function.link}(${types.join(", ")});");
+        this.out.add("static int32_t run_${at}(void *runtime, const Part *p, Made *made) {");
+        if (function.params.length == 0 && !hasSelf) { this.out.add("    (void)p;"); }
+        if (function.returns == null) { this.out.add("    (void)made;"); }
+        for (line in before) { this.out.add("    ${line}"); }
+        String call = "${function.link}(${given.join(", ")})";
+        if (after.length == 0) {
+            this.out.add("    return ${call};");
+        } else {
+            this.out.add("    int32_t outcome = ${call};");
+            for (line in after) { this.out.add("    ${line}"); }
+            this.out.add("    return outcome;");
+        }
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    /// The letters of a function's row (`Function`, in javascript-addon.template).
+    fun lettersTaken(function: BoundFunction, hasSelf: Bool): String {
+        var letters = if (hasSelf) "w" else "";
+        for (p in function.params) {
+            letters += if (p.cross == "function") "f" else if (p.cross == "text") "t" else if (isBytesPart(p)) "y" else
+                if (p.type.name == "Bool") "b" else if (isReal(p.type)) "r" else "w";
+        }
+        return letters;
+    }
+
+    fun letterGiven(function: BoundFunction): String {
+        if (function.returns == null) { return "0"; }
+        BoundValue returns = function.returns as BoundValue;
+        String letter = if (returns.cross == "text") "t" else if (returns.cross == "bytes") "y" else if (returns.cross == "struct") "s" else
+            if (returns.cross == "object") "o" else if (returns.type.name == "Bool") "b" else if (isReal(returns.type)) "r" else if (isBig(returns.type)) "n" else "w";
+        return "'${letter}'";
+    }
+
+    fun addonCode(target: BindingTarget, built: String): List<String> {
+        this.out = List<String>();
+        List<String> rows = [];
+        var parts = 1;
+        var values = 1;
+        var room = 1;
+        for (record in this.library.records) {
+            if (record.isStruct) {
+                this.writeStructCode(record);
+                Int size = this.bytesOfRecord(record);
+                if (size > room) { room = size; }
+            }
+        }
+        var takesFunctions = false;
+        for (klass in this.library.classes) {
+            for (member in klass.members) { this.writeRow(member, member.role != "new" && !member.isStatic, rows); }
+        }
+        for (function in this.library.functions) { this.writeRow(function, false, rows); }
+        for (function in this.library.everyFunction()) {
+            String letters = this.lettersTaken(function, true);
+            var count = letters.length;
+            for (k in 0..letters.length) {
+                if (letters.substring(k, 1) == "y") { count += 1; }
+            }
+            if (letters.length > parts) { parts = letters.length; }
+            if (count > values) { values = count; }
+            takesFunctions = takesFunctions || function.givenFunctions().length > 0;
+        }
+        this.out.add("static const Function functions[] = {");
+        for (row in rows) { this.out.add("    ${row}"); }
+        this.out.add("    { NULL, NULL, 0, false, NULL }");
+        this.out.add("};");
+        this.out.add("#define COUNT (sizeof functions / sizeof functions[0])");
+        this.out.add("");
+        this.writeObjectCode();
+        return [target.template("javascript-addon", this.library, {
+            "FUNCTIONS": this.out.join("\n"),
+            "PARTS": "${parts}",
+            "VALUES": "${values}",
+            "ROOM": "${room}",
+            "TAKES": if (takesFunctions) "1" else "0",
+            "BUILT": built
+        })];
+    }
+
+    fun writeRow(function: BoundFunction, hasSelf: Bool, rows: List<String>) {
+        this.writeRunCode(function, hasSelf, rows.length);
+        rows.add("{ \"${function.link}\", \"${this.lettersTaken(function, hasSelf)}\", ${this.letterGiven(function)}, ${this.waits(function)}, run_${rows.length} },");
+    }
+
+    /// What lets go of an object, whichever class it is of, and what says which one it is, and of which.
+    fun writeObjectCode() {
+        String type = this.library.own["type"];
+        String identity = this.library.own["identity"];
+        Bool hasClasses = this.library.classes.length > 0;
+        if (hasClasses) {
+            this.out.add("int32_t ${type}(const void *);");
+            this.out.add("int64_t ${identity}(const void *);");
+        }
+        for (klass in this.library.classes) { this.out.add("void ${klass.release}(void *);"); }
+        this.out.add("static int32_t type_of(void *object) {");
+        this.out.add("    return ${if (hasClasses) "${type}(object)" else "object == NULL ? 0 : -1"};");
+        this.out.add("}");
+        this.out.add("");
+        this.out.add("static int64_t identity_of(void *object) {");
+        this.out.add("    return ${if (hasClasses) "${identity}(object)" else "(int64_t)(uintptr_t)object"};");
+        this.out.add("}");
+        this.out.add("");
+        this.out.add("static void let_go_of(void *object) {");
+        this.out.add("    switch (type_of(object)) {");
+        for (klass in this.library.classes) { this.out.add("    case ${klass.number}: ${klass.release}(object); break;"); }
+        this.out.add("    default: break;");
+        this.out.add("    }");
+        this.out.add("}");
+    }
+}

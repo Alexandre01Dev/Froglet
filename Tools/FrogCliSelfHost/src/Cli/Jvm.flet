@@ -1,0 +1,470 @@
+// `--target jvm`: a program as a jar that `java -jar` runs, or with `--lib` a module as a jar that Java programs use
+// (Docs/froglet/java.md). The module the front end compiled goes to the JVM back end in memory (Tools/FletJvm/Jvm/FullEmitter.flet), and the jar is written here: no JDK is needed to build, a
+// Java 17 or later (8 or later with --java-release 8) to run.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.Instruction.{Instruction};
+import Hosting.FletHost.{FletHost};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Syntax.SyntaxTree.{SyntaxTree};
+import CompileDriver.{compileSource, CompiledSource};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Llvm.Bytecode.Module.{Module, Function, Parameter, ClassDef, RecordDef, RecordFieldDef, EnumDef, EnumVariantDef};
+import Cli.Diagnostics.{printDiagnostics};
+import Cli.LibExports.{LibExports, LibExport, LibProblem, readExports, readTypeComments, sourceName};
+import Cli.LibTypes.{LibType, readLibType};
+import Cli.NativeModule.{nativeModuleOf};
+import Cli.Jar.{JarWriter, addClasses};
+import Cli.ForeignTools.{programIn};
+import Cli.JvmJava.{planJava, addJavaClasses, hasJavaFiles};
+import Cli.NativeToolchain.{toolchainCacheDir, ownProcessId, isWindowsHost};
+import Jvm.ClassFile.{ClassWriter, setJavaRelease};
+import Jvm.FullTypes.{shownTypeName};
+import Jvm.FullPlan.{JvmTarget, capitalised, javaWord, javaName};
+import Jvm.FullEmitter.{FullEmitter, compileProgram};
+import Jvm.JavaApi.{JavaApi, JavaMember, JavaRole};
+import Jvm.JavaTypes.{libraryClassName};
+import Host.Files.{writeAllBytes, readAllText, FileText, createFolder, environmentVariable, listDir};
+import Host.FileSystem.{combine, getDirectoryName, getFileNameWithoutExtension, fileExists, getFileName};
+include std.cli as cli;
+include std.platform as platform;
+include std.process as process;
+
+/// The files of the module and where each instruction is in them.
+fun placesOf(module: BytecodeModule, target: JvmTarget) {
+    for (source in module.sources) {
+        target.files.add(source.filePath);
+    }
+    for (instruction in module.instructions) {
+        Int file = instruction.sourceIndex;
+        target.fileOf.add(file);
+        target.lineOf.add(if (instruction.span.length > 0) module.sources[file].getPosition(instruction.span.start).line else 0);
+    }
+}
+
+/// A folder of frog's cache that this process alone uses.
+export fun ownFolder(name: String): String {
+    return combine(combine(toolchainCacheDir(), "jvm"), "${name}-${ownProcessId()}");
+}
+
+/// Removes a folder that `ownFolder` named.
+export fun removeOwnFolder(folder: String) {
+    if (isWindowsHost()) {
+        process.run("cmd", ["/c", "rd", "/s", "/q", folder]);
+    } else {
+        process.run("rm", ["-rf", folder]);
+    }
+}
+
+/// The classes of the program's own Java files, compiled in a folder that is removed once they are in the jar.
+fun addJavaFiles(module: BytecodeModule, release: Int, jar: JarWriter) {
+    if (!hasJavaFiles(module)) {
+        return;
+    }
+    String folder = ownFolder("classes");
+    removeOwnFolder(folder);
+    try {
+        addJavaClasses(module, release, jar, folder);
+    } catch (error: Error) {
+        removeOwnFolder(folder);
+        throw error;
+    }
+    removeOwnFolder(folder);
+}
+
+/// `--java-release`: 17, the default, or 8; 0 for anything else.
+export fun javaRelease(asked: String?): Int {
+    return match (asked ?? "17") {
+        "17" => 17,
+        "8" => 8,
+        _ => 0
+    };
+}
+
+/// Writes the program as the jar `path`; false, with the reason printed, when it cannot be.
+export fun writeProgramJar(module: BytecodeModule, host: FletHost, entry: String?, release: Int, path: String): Bool {
+    JvmTarget target = JvmTarget();
+    placesOf(module, target);
+    target.mainName = capitalised(javaWord(getFileNameWithoutExtension(target.files[0])));
+    try {
+        Module native = nativeModuleOf(module, host);
+        var start = -1;
+        for (id in 0..native.functions.length) {
+            if (entry != null && native.functions[id].name == entry && native.functions[id].parameters.length == 0) {
+                start = id;
+                target.entries.add(id);
+            }
+        }
+        planJava(module, native, target);
+        setJavaRelease(release);
+        List<ClassWriter> classes = compileProgram(native, target, start);
+        JarWriter jar = JarWriter(["Manifest-Version: 1.0", "Main-Class: ${classes[0].name}", "Created-By: frog"]);
+        List<String> none = [];
+        addClasses(jar, classes, none);
+        addJavaFiles(module, release, jar);
+        return writeJar(path, jar);
+    } catch (error: Error) {
+        cli.eprint("error ${error.code}: ${error.message}");
+        return false;
+    }
+}
+
+/// The words of a dotted name.
+fun dottedWords(name: String): List<String> {
+    List<String> words = [];
+    var from = 0;
+    for (k in 0..name.length + 1) {
+        if (k == name.length || name.substring(k, 1) == ".") {
+            words.add(name.substring(from, k - from));
+            from = k + 1;
+        }
+    }
+    return words;
+}
+
+/// Whether `name` is a Java package, or a class when it has no dot: words of Java, none of which it keeps for itself.
+export fun isJavaName(name: String): Bool {
+    for (word in dottedWords(name)) {
+        if (word == "" || javaName(word) != word) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// What a library for Java is built with: `--java-package`, `--class`, `--java-release`, `-o` and the names they have without.
+export class JavaLibrary {
+    var package: String;
+    var className: String;
+    var release: Int;
+    var path: String;
+
+    init(package: String, className: String, release: Int, path: String) {
+        this.package = package;
+        this.className = className;
+        this.release = release;
+        this.path = path;
+    }
+}
+
+/// The types of the program called `name`, by their place among its classes, records and enums.
+fun typesNamed(module: Module, name: String): Int {
+    var count = 0;
+    for (c in module.classes) {
+        count += if (shownTypeName(c.name) == name) 1 else 0;
+    }
+    for (r in module.records) {
+        count += if (shownTypeName(r.name) == name) 1 else 0;
+    }
+    for (e in module.enums) {
+        count += if (shownTypeName(e.name) == name) 1 else 0;
+    }
+    return count;
+}
+
+/// The names of the types that a library exports.
+fun typesOf(exports: LibExports): List<String> {
+    List<String> names = exports.classes[:];
+    for (name in exports.types) {
+        names.add(name);
+    }
+    return names;
+}
+
+/// The types that Java gets: the exported ones, and those of the program's other modules that an export takes or gives.
+fun offeredTypes(module: Module, exports: LibExports, warnings: List<String>): List<String> {
+    List<String> offered = [];
+    for (name in typesOf(exports)) {
+        if (typesNamed(module, name) == 1) {
+            offered.add(name);
+        } else {
+            warnings.add("FLETJ1001: '${name}' is left out of the Java classes: the program has several types of that name");
+        }
+    }
+    for (one in exports.all()) {
+        Int id = functionNamed(module, one.calls ?? one.name);
+        if (id >= 0 && !one.isGeneric && (one.owner == null || offered.contains(one.owner ?? ""))) {
+            Function f = module.functions[id];
+            for (p in f.parameters) {
+                offerType(module, p.typeName ?? "", offered);
+            }
+            offerType(module, f.returnTypeName ?? "", offered);
+        }
+    }
+    for (name in offered[:]) {
+        offerParts(module, name, offered);
+    }
+    return offered;
+}
+
+/// Adds to `offered` the records, enums and classes that the type `text` names, and those that they hold.
+fun offerType(module: Module, text: String, offered: List<String>) {
+    List<LibType> types = [readLibType(text)];
+    while (types.length > 0) {
+        LibType type = types.pop();
+        for (part in type.parts) {
+            types.add(part);
+        }
+        String name = shownTypeName(type.name);
+        if (!offered.contains(name) && typesNamed(module, name) == 1 && name != "Result") {
+            offered.add(name);
+            offerParts(module, name, offered);
+        }
+    }
+}
+
+fun offerParts(module: Module, name: String, offered: List<String>) {
+    for (r in module.records) {
+        if (shownTypeName(r.name) == name) {
+            for (field in r.fields) {
+                offerType(module, field.typeName, offered);
+            }
+        }
+    }
+    for (e in module.enums) {
+        if (shownTypeName(e.name) == name) {
+            for (variant in e.variants) {
+                for (payload in variant.payloadTypes) {
+                    offerType(module, payload, offered);
+                }
+            }
+        }
+    }
+}
+
+/// Those of `offered` that are enums whose variants carry nothing.
+fun plainEnums(module: Module, offered: List<String>): List<String> {
+    List<String> plain = [];
+    for (e in module.enums) {
+        var isPlain = offered.contains(shownTypeName(e.name));
+        for (variant in e.variants) {
+            isPlain = isPlain && variant.payloadTypes.length == 0;
+        }
+        if (isPlain) {
+            plain.add(shownTypeName(e.name));
+        }
+    }
+    return plain;
+}
+
+fun functionNamed(module: Module, name: String): Int {
+    for (id in 0..module.functions.length) {
+        if (module.functions[id].name == name) {
+            return id;
+        }
+    }
+    return -1;
+}
+
+/// The members Java gets, each with the function that was compiled for it.
+fun membersOf(module: Module, exports: LibExports, offered: List<String>, warnings: List<String>): List<JavaMember> {
+    List<JavaMember> members = [];
+    for (f in exports.functions) {
+        String why = if (f.isGeneric) "it is generic, and a Java method has one signature" else if (f.isExtern) "it is a function of another language" else if (f.calls == null) "a parameter is 'ref', or has no declared type" else "";
+        String shown = "the function '${f.name}'";
+        if (why != "") {
+            warnings.add("FLETJ1001: ${shown} (line ${f.line}) is left out of the Java classes: ${why}");
+            continue;
+        }
+        JavaMember member = JavaMember(JavaRole.Function, sourceName(f.name), functionNamed(module, f.calls ?? f.name), shown);
+        member.documentation = f.documentation;
+        member.isShorter = f.isShorter;
+        member.line = f.line;
+        members.add(member);
+    }
+    for (m in exports.members) {
+        // The runtime shows, compares and files an instance through its class's own toString, equals and hashCode already.
+        Bool isHook = m.role == "" && !m.isStatic && ["toString", "equals", "hashCode"].contains(m.plainName);
+        if (!offered.contains(m.owner ?? "") || isHook) {
+            continue;
+        }
+        JavaRole role = match (m.role) {
+            "new" => JavaRole.Constructor,
+            "get" => JavaRole.Getter,
+            "set" => JavaRole.Setter,
+            _ => JavaRole.Method
+        };
+        // The constructor without a name of its own is called `new` in the description.
+        String name = if (role == JavaRole.Constructor && m.plainName == "new") "" else m.plainName;
+        JavaMember member = JavaMember(role, name, functionNamed(module, m.name), m.description ?? m.name);
+        member.owner = m.owner ?? "";
+        member.isStatic = m.isStatic || role == JavaRole.Constructor;
+        member.isShorter = m.isShorter;
+        for (name in m.fills) {
+            member.fills.add(functionNamed(module, name));
+        }
+        member.documentation = m.documentation;
+        member.line = m.line;
+        members.add(member);
+    }
+    return members;
+}
+
+/// A message of Cli/LibExports.flet, which speaks of the C library.
+fun forJava(message: String): String {
+    String placed = message.replace("is not in the C library", "is left out of the Java classes");
+    String reasoned = placed.replace("a C symbol has one signature", "a Java method has one signature");
+    return reasoned.replace("from C", "from Java").replace("no C counterpart", "no Java counterpart");
+}
+
+/// Builds the module `entryPath` as a jar for Java programs: its exports are the public members of Java classes
+/// (Tools/FletJvm/Jvm/JavaApi.flet). `asked` gives the library's names once its exports are read; null, the reason printed,
+/// when it cannot be built.
+export fun buildJavaLibrary(entryPath: String, host: FletHost, asked: JavaLibrary): JavaLibrary? {
+    FileText? read = readAllText(entryPath);
+    if (read == null) {
+        cli.eprint("error: cannot read '${entryPath}'.");
+        return null;
+    }
+    FileText text = read as FileText;
+    SourceText source = SourceText.fromCodes(text.text, text.codes, entryPath);
+    LibExports exports = readExports(SyntaxTree.parse(source), isForJava: true);
+    CompiledSource compiled = compileSource(if (exports.glue.length > 0) source.append("\n" + exports.glue) else source, host);
+    // A mistake in the file is told once: not again for the functions written after it.
+    Int lines = source.lineCount();
+    List<Diagnostic> own = [];
+    for (diagnostic in compiled.diagnostics) {
+        if (diagnostic.position.line <= lines) {
+            own.add(diagnostic);
+        }
+    }
+    Int errors = printDiagnostics(if (own.length > 0) own else compiled.diagnostics, false);
+    if (compiled.module == null || errors > 0) {
+        cli.eprint("error: Compilation failed: ${if (errors > 0) errors else 1} error(s)");
+        return null;
+    }
+    for (other in (compiled.module as BytecodeModule).sources) {
+        if (other.filePath != entryPath && other.filePath.endsWith(".flet")) {
+            readTypeComments(SyntaxTree.parse(other), exports);
+        }
+    }
+    String module = getFileNameWithoutExtension(entryPath);
+    JavaLibrary library = JavaLibrary(if (asked.package == "") javaName(module.toLower()) else asked.package,
+        if (asked.className == "") libraryClassName(module, typesOf(exports)) else asked.className, asked.release, asked.path);
+    List<String> warnings = [];
+    for (problem in exports.leftOut) {
+        warnings.add("FLETJ1001: ${forJava(problem.message)}");
+    }
+    try {
+        BytecodeModule made = compiled.module as BytecodeModule;
+        Module native = nativeModuleOf(made, host);
+        JvmTarget target = JvmTarget();
+        placesOf(made, target);
+        // The functions written for the members have no line of the file.
+        for (k in 0..target.lineOf.length) {
+            if (target.fileOf[k] == 0 && target.lineOf[k] > lines) {
+                target.lineOf[k] = 0;
+            }
+        }
+        target.package = library.package.replace(".", "/") + "/";
+        target.mainName = library.className + "\$Code";
+        target.hidden = library.className + "\$";
+        target.offered = offeredTypes(native, exports, warnings);
+        target.plainEnums = plainEnums(native, target.offered);
+        List<JavaMember> members = membersOf(native, exports, target.offered, warnings);
+        for (member in members) {
+            target.entries.add(member.function);
+            for (fill in member.fills) {
+                target.entries.add(fill);
+            }
+        }
+        if (members.length == 0 && target.offered.length == 0) {
+            printJavaWarnings(warnings);
+            cli.eprint("error: '${getFileName(entryPath)}' exports nothing Java can use: write 'export' before a function, a class, a record or an enum.");
+            return null;
+        }
+        planJava(made, native, target);
+        setJavaRelease(library.release);
+        FullEmitter emitter = FullEmitter(native, target);
+        emitter.writeCode();
+        JavaApi api = JavaApi(emitter, library.className, exports.moduleDocumentation, exports.typeDocumentation);
+        for (warning in warnings) {
+            api.warnings.add(warning);
+        }
+        writeJavaApi(api, native, target.offered, members);
+        emitter.writeTypes();
+        printJavaWarnings(api.warnings);
+        JarWriter jar = JarWriter(["Manifest-Version: 1.0", "Created-By: frog"]);
+        addClasses(jar, emitter.classes, ["dev/froglet/Froglet"]);
+        addJavaFiles(made, library.release, jar);
+        JarWriter sources = JarWriter(["Manifest-Version: 1.0", "Created-By: frog"]);
+        Map<String, String> files = api.sourceFiles(getFileName(entryPath));
+        for (name in files) {
+            sources.text(name, files[name]);
+        }
+        return if (writeJar(library.path, jar) && writeJar(sourcesPath(library.path), sources)) library else null;
+    } catch (error: Error) {
+        cli.eprint("error ${error.code}: ${error.message}");
+        return null;
+    }
+}
+
+fun writeJavaApi(api: JavaApi, module: Module, offered: List<String>, members: List<JavaMember>) {
+    for (k in 0..module.classes.length) {
+        if (offered.contains(shownTypeName(module.classes[k].name))) {
+            api.addClass(shownTypeName(module.classes[k].name));
+        }
+    }
+    for (r in 0..module.records.length) {
+        if (offered.contains(shownTypeName(module.records[r].name))) {
+            api.addRecord(r);
+        }
+    }
+    for (e in 0..module.enums.length) {
+        if (offered.contains(shownTypeName(module.enums[e].name))) {
+            api.addEnum(e);
+        }
+    }
+    for (member in members) {
+        api.add(member);
+    }
+}
+
+fun printJavaWarnings(warnings: List<String>) {
+    for (warning in warnings) {
+        cli.eprint("warning ${warning}${if (warning.endsWith(".")) "" else "."}");
+    }
+}
+
+/// `scoring.jar` has its sources, what an editor shows of it, in `scoring-sources.jar`.
+fun sourcesPath(path: String): String {
+    return (if (path.endsWith(".jar")) path.substring(0, path.length - 4) else path) + "-sources.jar";
+}
+
+fun writeJar(path: String, jar: JarWriter): Bool {
+    String? folder = getDirectoryName(path);
+    if (folder != null) {
+        createFolder(folder);
+    }
+    if (writeAllBytes(path, jar.toBytes())) {
+        return true;
+    }
+    cli.eprint("error: cannot write '${path}'.");
+    return false;
+}
+
+/// The JDK's or JRE's program `name`: JAVA_HOME's, then PATH's (never the one of a Mac that only asks to install Java), then
+/// where installers put it.
+export fun javaProgram(name: String): String? {
+    String file = if (platform.name() == "windows") name + ".exe" else name;
+    String? home = environmentVariable("JAVA_HOME");
+    if (home != null && home != "" && fileExists(combine(combine(home, "bin"), file))) {
+        return combine(combine(home, "bin"), file);
+    }
+    List<String> folders = [];
+    List<String> none = [];
+    for (holder in ["/opt/homebrew/opt", "/usr/local/opt"]) {
+        for (one in ["openjdk", "openjdk@25", "openjdk@21", "openjdk@17"]) {
+            folders.add(combine(combine(holder, one), "bin"));
+        }
+    }
+    for (machine in listDir("/Library/Java/JavaVirtualMachines") ?? none) {
+        folders.add("/Library/Java/JavaVirtualMachines/${getFileName(machine)}/Contents/Home/bin");
+    }
+    for (machine in listDir("/usr/lib/jvm") ?? none) {
+        folders.add("/usr/lib/jvm/${getFileName(machine)}/bin");
+    }
+    String? found = programIn(name, folders);
+    return if (found == "/usr/bin/${name}" && platform.name() == "macos") null else found;
+}

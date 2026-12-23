@@ -1,0 +1,13 @@
+build --target jvm native.flet; echo "status $?"; ls build 2> /dev/null
+build --target jvm drops.flet; echo "status $?"
+run --target jvm unused.flet
+build --native headed.flet; echo "status $?"
+build --lib headed.flet; echo "status $?"
+run headed.flet
+build --lib --target jvm silent.flet; echo "status $?"
+build --target jvm --java-release 11 unused.flet; echo "status $?"
+build --lib --target jvm --java-package com.acme.new unused.flet; echo "status $?"
+build --target jvm --engine embedded unused.flet; echo "status $?"
+check --no-fix java.flet; echo "status $?"
+run descriptor.flet; echo "status $?"
+build --target jvm newer.flet; echo "status $?"

@@ -1,0 +1,5 @@
+started: 0
+squares: 0 333833500
+4 threads: 0 wrong answers
+squares again: 0 333833500
+333833500 [1, 2]

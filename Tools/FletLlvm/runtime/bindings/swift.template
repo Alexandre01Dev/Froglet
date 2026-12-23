@@ -1,0 +1,207 @@
+// Written by `frog build --lib --for swift` from @SOURCE@: change that file and build again.
+//
+// How Swift's values reach the native library. Nothing here is for others to use, but the error. What is Swift's own is
+// written in full, `Swift.String`: the library may have a type of that name.
+import @CMODULE@
+
+/// A failure of the library: an Error of its own code, or one of Froglet's (`FLET2002`, a division by zero).
+public struct @ERROR@: Swift.Error, Swift.Hashable, Swift.Sendable, Swift.CustomStringConvertible {
+    /// Which failure it is: compare this, not the message.
+    public let code: Swift.String
+    public let message: Swift.String
+
+    /// For a function given to the library, which may fail with a code of its own.
+    public init(code: Swift.String, message: Swift.String) {
+        self.code = code
+        self.message = message
+    }
+
+    public var description: Swift.String { code.isEmpty ? message : "\(code): \(message)" }
+}
+
+/// Something the library holds, which is known by a number.
+protocol FletObject: Swift.AnyObject {
+    var fletNumber: Swift.UInt { get }
+}
+
+enum Flet {
+    /// Calls the library on this thread's line to it, and reads the error at once: nothing in between moves to another thread.
+    static func call(_ function: (Swift.UInt) -> Swift.Int32) throws {
+        let own = swift_@NAME@_own()!
+        if function(own.pointee.runtime) != 0 { throw failure(own) }
+    }
+
+    /// The same for what cannot fail, a property: only a library that did not start gives an error there.
+    static func sure(_ function: (Swift.UInt) -> Swift.Int32) {
+        do { try call(function) } catch { Swift.fatalError("\(error)") }
+    }
+
+    private static func failure(_ own: Swift.UnsafeMutablePointer<swift_@NAME@_thread>) -> any Swift.Error {
+        let said = @ERROR@(code: Swift.String(cString: @CODE@(own.pointee.runtime)), message: Swift.String(cString: @MESSAGE@(own.pointee.runtime)))
+@FAIL@
+    }
+
+    /// The text the library made, which is freed.
+    static func text(_ made: inout swift_@NAME@_text) -> Swift.String {
+        defer { @FREE@(&made) }
+        return Swift.String(decoding: Swift.UnsafeRawBufferPointer(start: made.utf8, count: made.length), as: Swift.UTF8.self)
+    }
+
+    /// The value whose bytes the library made, which are freed.
+    static func take<T>(_ made: inout swift_@NAME@_text, _ crossing: FletCrossing<T>) -> T {
+        defer { @FREE@(&made) }
+        var reader = FletReader(bytes: Swift.UnsafeRawBufferPointer(start: made.utf8, count: made.length))
+        return crossing.read(&reader)
+    }
+
+    static func bytes<T>(_ crossing: FletCrossing<T>, _ value: T) -> [Swift.UInt8] {
+        var writer = FletWriter()
+        crossing.write(value, &writer)
+        return writer.bytes
+    }
+
+    /// What the library knows an object by; 0 for none, and for one that is not the library's.
+    static func number(_ object: Swift.AnyObject?) -> Swift.UInt {
+        (object as? any FletObject)?.fletNumber ?? 0
+    }
+}
+
+// Values as bytes (Docs/froglet/c-abi.md of Froglet).
+
+/// How a value of one type goes to the library, and comes from it.
+struct FletCrossing<T> {
+    let write: (T, inout FletWriter) -> Swift.Void
+    let read: (inout FletReader) -> T
+}
+
+struct FletWriter {
+    var bytes: [Swift.UInt8] = []
+
+    mutating func word(_ value: Swift.Int) {
+        Swift.withUnsafeBytes(of: value.littleEndian) { bytes.append(contentsOf: $0) }
+    }
+
+    mutating func truth(_ value: Swift.Bool) {
+        bytes.append(value ? 1 : 0)
+    }
+
+    mutating func text(_ value: Swift.String) {
+        let utf8 = value.utf8
+        word(utf8.count)
+        bytes.append(contentsOf: utf8)
+    }
+}
+
+struct FletReader {
+    var bytes: Swift.UnsafeRawBufferPointer
+
+    mutating func take(_ count: Swift.Int) -> Swift.UnsafeRawBufferPointer {
+        let taken = Swift.UnsafeRawBufferPointer(rebasing: bytes[..<count])
+        bytes = Swift.UnsafeRawBufferPointer(rebasing: bytes[count...])
+        return taken
+    }
+
+    mutating func word() -> Swift.Int {
+        Swift.Int(littleEndian: take(8).loadUnaligned(as: Swift.Int.self))
+    }
+
+    mutating func truth() -> Swift.Bool {
+        take(1)[0] != 0
+    }
+
+    mutating func text() -> Swift.String {
+        let count = word()
+        return Swift.String(decoding: take(count), as: Swift.UTF8.self)
+    }
+}
+
+extension Flet {
+    static var whole: FletCrossing<Swift.Int> { .init(write: { $1.word($0) }, read: { $0.word() }) }
+    static var truth: FletCrossing<Swift.Bool> { .init(write: { $1.truth($0) }, read: { $0.truth() }) }
+    static var text: FletCrossing<Swift.String> { .init(write: { $1.text($0) }, read: { $0.text() }) }
+    static var real: FletCrossing<Swift.Double> {
+        .init(write: { $1.word(Swift.Int(Swift.Int64(bitPattern: $0.bitPattern))) }, read: { Swift.Double(bitPattern: Swift.UInt64(bitPattern: Swift.Int64($0.word()))) })
+    }
+    static var single: FletCrossing<Swift.Float> { .init(write: { real.write(Swift.Double($0), &$1) }, read: { Swift.Float(real.read(&$0)) }) }
+
+    /// A number outside Froglet's becomes one that the library refuses.
+    static func number<N: Swift.FixedWidthInteger>(_ type: N.Type) -> FletCrossing<N> {
+        .init(write: { $1.word(Swift.Int(truncatingIfNeeded: $0)) }, read: { N(truncatingIfNeeded: $0.word()) })
+    }
+
+    static func raw<E: Swift.RawRepresentable>(_ type: E.Type) -> FletCrossing<E> where E.RawValue == Swift.Int32 {
+        .init(write: { $1.word(Swift.Int($0.rawValue)) }, read: { E(rawValue: Swift.Int32($0.word()))! })
+    }
+
+    static func object<T>(_ make: @escaping (Swift.UInt) -> T) -> FletCrossing<T> {
+        .init(write: { $1.word(Swift.Int(bitPattern: Flet.number($0 as Swift.AnyObject))) }, read: { make(Swift.UInt(bitPattern: $0.word())) })
+    }
+
+    /// An object that may be nil is told by its number, not by a byte before it.
+    static func objectOrNil<T>(_ make: @escaping (Swift.UInt) -> T) -> FletCrossing<T?> {
+        .init(write: { $1.word($0 == nil ? 0 : Swift.Int(bitPattern: Flet.number($0! as Swift.AnyObject))) }, read: { reader in
+            let number = Swift.UInt(bitPattern: reader.word())
+            return number == 0 ? nil : make(number)
+        })
+    }
+
+    static func optional<T>(_ of: FletCrossing<T>) -> FletCrossing<T?> {
+        .init(write: { value, writer in
+            writer.truth(value != nil)
+            if let value { of.write(value, &writer) }
+        }, read: { $0.truth() ? of.read(&$0) : nil })
+    }
+
+    static func list<T>(_ of: FletCrossing<T>) -> FletCrossing<[T]> {
+        .init(write: { values, writer in
+            writer.word(values.count)
+            for value in values { of.write(value, &writer) }
+        }, read: { reader in
+            let count = reader.word()
+            var values: [T] = []
+            values.reserveCapacity(count)
+            for _ in 0..<count { values.append(of.read(&reader)) }
+            return values
+        })
+    }
+
+    /// A list of what is its own bytes: bytes, `Int`, `Double`.
+    static func plain<T>(_ type: T.Type) -> FletCrossing<[T]> {
+        .init(write: { values, writer in
+            writer.word(values.count)
+            values.withUnsafeBytes { writer.bytes.append(contentsOf: $0) }
+        }, read: { reader in
+            let count = reader.word()
+            let taken = reader.take(count * Swift.MemoryLayout<T>.stride)
+            return [T](unsafeUninitializedCapacity: count) { values, made in
+                Swift.UnsafeMutableRawBufferPointer(values).copyMemory(from: taken)
+                made = count
+            }
+        })
+    }
+
+    /// The order the library is given: always the same, when Swift's own changes from one run to the next.
+    private static func ordered<T, K>(_ values: some Swift.Collection<T>, by key: (T) -> K, _ of: FletCrossing<K>, _ less: ((K, K) -> Swift.Bool)?) -> [T] {
+        if let less { return values.sorted { less(key($0), key($1)) } }
+        return values.sorted { bytes(of, key($0)).lexicographicallyPrecedes(bytes(of, key($1))) }
+    }
+
+    static func set<T: Swift.Hashable>(_ of: FletCrossing<T>, _ less: ((T, T) -> Swift.Bool)? = nil) -> FletCrossing<Swift.Set<T>> {
+        .init(write: { list(of).write(ordered($0, by: { $0 }, of, less), &$1) }, read: { Swift.Set(list(of).read(&$0)) })
+    }
+
+    static func map<K: Swift.Hashable, V>(_ key: FletCrossing<K>, _ value: FletCrossing<V>, _ less: ((K, K) -> Swift.Bool)? = nil) -> FletCrossing<[K: V]> {
+        .init(write: { pairs(key, value).write(ordered($0, by: { $0.key }, key, less).map { ($0.key, $0.value) }, &$1) },
+              read: { Swift.Dictionary(pairs(key, value).read(&$0), uniquingKeysWith: { $1 }) })
+    }
+
+    static func pairs<K, V>(_ key: FletCrossing<K>, _ value: FletCrossing<V>) -> FletCrossing<[(K, V)]> {
+        list(FletCrossing(write: { pair, writer in
+            key.write(pair.0, &writer)
+            value.write(pair.1, &writer)
+        }, read: { reader in
+            let first = key.read(&reader)
+            return (first, value.read(&reader))
+        }))
+    }
+}

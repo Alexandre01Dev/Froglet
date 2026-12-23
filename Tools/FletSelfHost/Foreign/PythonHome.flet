@@ -146,19 +146,25 @@ fun settingOf(text: String, name: String): String? {
     return null;
 }
 
-/// The virtual environment in `folder`, with the Python it was made from; null when it is not one, or that Python is gone.
-fun environmentIn(folder: String): PythonHome? {
+/// The installation that the virtual environment in `folder` was made with, as it says; null when `folder` is none, or that Python is gone.
+export fun environmentBase(folder: String): PythonHome? {
     FileText? settings = if (folder == "") null else readAllText(combine(folder, "pyvenv.cfg"));
     if (settings == null) {
         return null;
     }
     String base = getDirectoryName(settingOf(settings.text, "home") ?? "") ?? "";
     List<String> version = splitOn(settingOf(settings.text, "version_info") ?? settingOf(settings.text, "version") ?? "", ".");
-    Int minor = if (version.length > 1) wholeNumber(version[1]) ?? 0 else 0;
-    PythonHome? found = homeIn(base, minor);
-    if (found == null) {
+    return homeIn(base, if (version.length > 1) wholeNumber(version[1]) ?? 0 else 0);
+}
+
+/// The virtual environment in `folder`, with the Python it was made from; null when it is not one, or that Python is gone.
+export fun environmentIn(folder: String): PythonHome? {
+    FileText? settings = if (folder == "") null else readAllText(combine(folder, "pyvenv.cfg"));
+    PythonHome? found = environmentBase(folder);
+    if (settings == null || found == null) {
         return null;
     }
+    Int minor = found.minor;
     PythonHome made = PythonHome(found.library, combine(folder, "bin/python"), minor);
     // The packages of the installation are seen only when the environment was made so.
     Bool shares = (settingOf(settings.text, "include-system-site-packages") ?? "") == "true";

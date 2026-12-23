@@ -11,8 +11,9 @@ import Runtime.FletTypeFacts.{FletTypeFacts};
 import Host.Files.{readAllText, FileText};
 import Host.Ordinal.{orderByOrdinal};
 import Host.Chars.{codeUnitsOf};
+import Foreign.ForeignUnit.{ForeignUnitSource};
 
-export enum FletBuildTarget { Native, Web }
+export enum FletBuildTarget { Native, Web, Jvm }
 
 export enum NativeMemberKind { Property, Method }
 
@@ -270,6 +271,18 @@ export class FletHost {
     /// Folders with one folder per installed package, whose `include` is looked in last.
     var foreignPackages: List<String> = [];
     var processor: String = "";
+    /// The folder of this machine's JDK, or "": looked for by the first program that names a Java class.
+    var findJava: fun(): String;
+    /// Where those files come from read, when something keeps them between compiles; null: each compile reads them.
+    var foreignUnits: ForeignUnitSource? = null;
+    /// Finds the reference assemblies of .NET, "" when there are none; asked only by a program that names a type of .NET.
+    var findDotnet: Optional<fun(): String> = null;
+    /// The libraries of packages of NuGet, `Name@1.2.3` each, by their paths.
+    var dotnetLibraries: fun(List<String>): List<String>;
+    /// Where `frog install` keeps the jars of Maven dependencies.
+    var mavenFolder: String = "";
+    /// The Java version the program's classes are compiled for and may use the JDK of (`--java-release 8`); 0: this machine's.
+    var javaRelease: Int = 0;
     /// Whether the build is for a page: a .dew file then carries no SPIR-V. Only the self-hosted `frog` sets it; its
     /// buildTarget stays Native, which chooses `name.native.flet` and the glue.
     var isForPage: Bool = false;
@@ -288,6 +301,8 @@ export class FletHost {
 
     init() {
         this.buildTarget = FletBuildTarget.Native;
+        this.findJava = fun(): String => "";
+        this.dotnetLibraries = fun(asked: List<String>): List<String> => List<String>();
     }
 
     fun tryResolveFunction(name: String): NativeFunctionDescriptor? {

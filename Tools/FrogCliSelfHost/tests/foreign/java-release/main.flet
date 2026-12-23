@@ -1,0 +1,5 @@
+// `--java-release 8`: classes that Java 8 runs, checked against the JDK that Java 8 has.
+import Release.{target, greeted, lengths};
+import java "java.lang.Math" as math;
+
+print("${target() == 8} ${greeted(fun(name) => "<${name}>", ["frog"])} ${lengths(["a", "bcd"], fun(word) => word.length)} ${math.floorMod(-1, 3)}");

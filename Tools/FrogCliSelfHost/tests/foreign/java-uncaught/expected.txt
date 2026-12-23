@@ -1,0 +1,5 @@
+42
+NumberFormatException: For input string: "frog"
+NumberFormatException: For input string: "newt"
+  at Parser.number (Parser.java:4)
+exit 2

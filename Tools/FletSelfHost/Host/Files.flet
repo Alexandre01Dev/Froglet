@@ -43,6 +43,11 @@ export fun readAllBytes(path: String): List<UInt8>? {
     return all;
 }
 
+/// The bytes of a file that is installed on the machine, a JDK's archive or a downloaded library.
+export fun readInstalledBytes(path: String): List<UInt8>? {
+    return readAllBytes(path);
+}
+
 /// File.ReadAllText(path, Encoding.UTF8): a UTF-8 byte order mark is dropped, ill-formed bytes become U+FFFD.
 /// A file holding a zero byte cannot become a String through the C runtime and is refused (null).
 export fun readAllText(path: String): FileText? {

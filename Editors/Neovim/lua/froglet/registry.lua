@@ -5,6 +5,8 @@ return {
   lsp_filetypes = { "dialogue", "fletx", "froglet", "fletproj", "froglet-workbench", "moss" },
   -- Every filetype the plugin knows; a language froglet/languages reports outside it is one a package brought.
   known_filetypes = { "dialogue", "fletx", "froglet", "fletproj", "froglet-workbench", "moss" },
+  -- The files of other languages that a program can name (physics.h, words.rs, page.html).
+  named_files = { "c", "cs", "css", "dew", "h", "htm", "html", "java", "moss", "py", "rs" },
   token_types = {
     { id = "styleName", super_type = "class" },
     { id = "designToken", super_type = "variable" },

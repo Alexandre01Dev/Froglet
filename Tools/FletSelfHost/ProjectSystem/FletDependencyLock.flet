@@ -6,14 +6,19 @@
 //   what each package may reach.
 // - A lock is written from what this frog resolves, folder packages only (Cli/Install.flet), or from what it read:
 //   every field is kept, an entry this frog never makes (a registry package's integrity, signer, natives) included.
+// - What this frog adds, `foreign`, pins the packages of other languages (FletForeignPackages.flet): the C# frog knows no such
+//   dependency, and refuses the manifest that names one.
 // - The nested locks of `tools` are kept as they are written (their text, re-indented by the writer), and checked for
 //   their shape only: nothing here runs a tool.
 import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignLanguageIn, foreignNameRefusal, isForeignVersion, foreignInOrder, foreignKey, plainForeignName};
+import Host.Files.{readAllText, FileText};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectDependency, FletPackageMetadata};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import Host.Chars.{codeUnitsOf, stringFromUtf8};
+import Host.JsonEscapes.{jsonQuoted};
 import Host.Ordinal.{orderByOrdinal};
 import Host.FileSystem.{combine, getFullPath, fileExists};
 
@@ -362,6 +367,10 @@ export class FletDependencyLock {
     var registries: Map<String, String> = {};
     /// The `tools` object as read, or null.
     var tools: LockJson? = null;
+    /// What the project and its folder packages ask of other languages' registries, `rust:regex` to what the line says, and every
+    /// package that brings, in the order of FletLockedForeign.key.
+    var foreignRequires: Map<String, String> = {};
+    var foreign: List<FletLockedForeign> = [];
 
     static fun lockPath(projectDirectory: String): String {
         return combine(projectDirectory, FletDependencyLock.fileName);
@@ -554,7 +563,147 @@ export class FletDependencyLock {
                 return "required package '${required}' is not pinned";
             }
         }
-        return this.fillTools(root.get("tools"), sources);
+        return this.fillForeign(root.get("foreign")) ?? this.fillTools(root.get("tools"), sources);
+    }
+
+    /// `foreign`: the packages of other languages. Their names and versions reach files and command lines of those languages' tools:
+    /// one that its registry could not have written refuses the lock.
+    fun fillForeign(value: LockJson?): String? {
+        if (value == null) {
+            return null;
+        }
+        LockJson? requires = value.get("requires");
+        LockJson? packages = value.get("packages");
+        if (requires == null || packages == null || requires.kind != "object" || packages.kind != "object") {
+            return "'foreign' must hold two objects, 'requires' and 'packages'";
+        }
+        String? twice = FletDependencyLock.repeatedKey(packages) ?? FletDependencyLock.repeatedKey(requires);
+        if (twice != null) {
+            return "'${twice}' is pinned twice";
+        }
+        for (k in 0..requires.keys.length) {
+            String key = requires.keys[k];
+            String? wrong = FletDependencyLock.foreignError(key);
+            if (wrong != null || requires.items[k].kind != "string" || hasControlCharacter(requires.items[k].text)) {
+                return "invalid package '${key}': ${wrong ?? "what is asked of it is no text"}";
+            }
+            this.foreignRequires[key] = requires.items[k].text;
+        }
+        for (k in 0..packages.keys.length) {
+            String key = packages.keys[k];
+            Int space = key.indexOf(" ");
+            String name = if (space < 0) key else key.substring(0, space);
+            String version = if (space < 0) "" else key.substring(space + 1);
+            String? wrong = FletDependencyLock.foreignError(name);
+            if (wrong != null || !isForeignVersion(version)) {
+                return "invalid package '${key}': ${wrong ?? "it has no version"}";
+            }
+            FletLockedForeign package = FletLockedForeign(foreignLanguageIn(name), name.substring(name.indexOf(":") + 1), version);
+            String? problem = FletDependencyLock.fillForeignPackage(package, packages.items[k]);
+            if (problem != null) {
+                return "'${key}' ${problem}";
+            }
+            this.foreign.add(package);
+        }
+        return this.unpinnedForeign();
+    }
+
+    /// What this lock asks for, or one of its packages needs, without pinning it; null when it is whole.
+    fun unpinnedForeign(): String? {
+        Set<String> names = Set<String>();
+        Set<String> versions = Set<String>();
+        for (package in this.foreign) {
+            names.add(foreignKey(package.language, plainForeignName(package.language, package.name)));
+            versions.add("${package.language}:${package.name} ${package.version}");
+        }
+        for (key in this.foreignRequires) {
+            String language = foreignLanguageIn(key);
+            if (!names.contains(foreignKey(language, plainForeignName(language, key.substring(key.indexOf(":") + 1))))) {
+                return "it asks for '${key}' and pins no version of it";
+            }
+        }
+        for (package in this.foreign) {
+            for (need in package.needs) {
+                if (!versions.contains("${package.language}:${need}")) {
+                    return "'${package.key()}' needs '${need}', which is not pinned";
+                }
+            }
+        }
+        return null;
+    }
+
+    static fun foreignError(key: String): String? {
+        String language = foreignLanguageIn(key);
+        String? refusal = if (language == "") null else foreignNameRefusal(language, key.substring(key.indexOf(":") + 1));
+        // The sentence it is put in has its own period.
+        return if (language == "") "it names no language that frog knows" else if (refusal == null) null else refusal.substring(0, refusal.length - 1);
+    }
+
+    static fun fillForeignPackage(package: FletLockedForeign, entry: LockJson): String? {
+        LockJson? hash = entry.get("hash");
+        LockJson? files = entry.get("files");
+        LockJson? needs = entry.get("needs");
+        if (hash != null) {
+            package.hash = hash.text;
+        }
+        if (files != null) {
+            for (k in 0..files.keys.length) {
+                String name = files.keys[k];
+                String digest = files.items[k].text;
+                if (!FletDependencyLock.isForeignHash(digest) || name.length == 0 || name.contains("/") || name.contains("\\") || hasControlCharacter(name)) {
+                    return "has a file without a hash";
+                }
+                package.files[name] = digest;
+            }
+        }
+        if (package.files.length == 0 && !FletDependencyLock.isForeignHash(package.hash)) {
+            return "has no hash";
+        }
+        for (need in if (needs == null) List<LockJson>() else needs.items) {
+            Int space = need.text.indexOf(" ");
+            if (space < 1 || foreignNameRefusal(package.language, need.text.substring(0, space)) != null || !isForeignVersion(need.text.substring(space + 1))) {
+                return "needs '${need.text}', which names no package";
+            }
+            package.needs.add(need.text);
+        }
+        return null;
+    }
+
+    /// `sha256:` and 64 hexadecimal digits, or `sha512:` and its 88 characters of base 64, as NuGet writes it.
+    static fun isForeignHash(text: String): Bool {
+        return FletDependencyLock.isIntegrity(text) || (text.length == 95 && text.startsWith("sha512:") && text.endsWith("==") &&
+            madeOf(text.substring(7, 86), asciiLetters() + asciiDigits() + "+/"));
+    }
+
+    /// The packages of `language` that are asked for, and all those pinned for them.
+    fun askedOf(language: String): List<FletForeignDependency> {
+        List<FletForeignDependency> asked = [];
+        for (key in this.foreignRequires) {
+            if (foreignLanguageIn(key) == language) {
+                asked.add(FletForeignDependency.recorded(key, this.foreignRequires[key]));
+            }
+        }
+        return orderByOrdinal(asked, fun(each: FletForeignDependency): String => each.name);
+    }
+
+    fun pinnedOf(language: String): List<FletLockedForeign> {
+        return this.foreign.filter(fun(each: FletLockedForeign): Bool => each.language == language);
+    }
+
+    /// The lock of the project in `folder`, or null when it has none that reads.
+    static fun of(folder: String): FletDependencyLock? {
+        FileText? text = readAllText(FletDependencyLock.lockPath(folder));
+        return if (text == null) null else FletDependencyLock.read(text.text).lock;
+    }
+
+    /// The package that `needs` names `memchr 2.8.4` in a package of `language`, or null.
+    fun foreignNamed(language: String, need: String): FletLockedForeign? {
+        for (package in this.foreign) {
+            if (package.language == language && "${package.name} ${package.version}" == need) {
+                return package;
+            }
+        }
+        return null;
     }
 
     fun fillRegistries(value: LockJson?, sources: Bool): String? {
@@ -852,10 +1001,38 @@ export class FletDependencyLock {
         if (this.tools != null && (this.tools as LockJson).keys.length > 0) {
             FletDependencyLock.put(root, "tools", this.tools as LockJson);
         }
+        if (this.foreign.length > 0 || this.foreignRequires.length > 0) {
+            LockJson foreign = LockJson("object");
+            FletDependencyLock.put(foreign, "requires", FletDependencyLock.sortedTexts(this.foreignRequires));
+            LockJson pinned = LockJson("object");
+            for (package in foreignInOrder(this.foreign)) {
+                FletDependencyLock.put(pinned, package.key(), FletDependencyLock.foreignJson(package));
+            }
+            FletDependencyLock.put(foreign, "packages", pinned);
+            FletDependencyLock.put(root, "foreign", foreign);
+        }
         List<String> parts = [];
         FletDependencyLock.write(root, "", parts);
         parts.add("\n");
         return parts.join("");
+    }
+
+    static fun foreignJson(package: FletLockedForeign): LockJson {
+        LockJson entry = LockJson("object");
+        if (package.hash != "") {
+            FletDependencyLock.put(entry, "hash", FletDependencyLock.literal("string", package.hash));
+        }
+        if (package.files.length > 0) {
+            FletDependencyLock.put(entry, "files", FletDependencyLock.sortedTexts(package.files));
+        }
+        if (package.needs.length > 0) {
+            LockJson needs = LockJson("array");
+            for (need in orderByOrdinal(package.needs, fun(need: String): String => need)) {
+                needs.items.add(FletDependencyLock.literal("string", need));
+            }
+            FletDependencyLock.put(entry, "needs", needs);
+        }
+        return entry;
     }
 
     static fun packageJson(package: FletLockedLibrary): LockJson {
@@ -926,7 +1103,7 @@ export class FletDependencyLock {
     /// Utf8JsonWriter's indented form.
     static fun write(value: LockJson, indent: String, parts: List<String>) {
         if (value.kind == "string") {
-            parts.add(FletDependencyLock.quoted(value.text));
+            parts.add(jsonQuoted(value.text));
             return;
         }
         if (value.kind != "object" && value.kind != "array") {
@@ -943,17 +1120,11 @@ export class FletDependencyLock {
             parts.add(if (i == 0) "\n" else ",\n");
             parts.add(indent + "  ");
             if (isObject) {
-                parts.add(FletDependencyLock.quoted(value.keys[i]) + ": ");
+                parts.add(jsonQuoted(value.keys[i]) + ": ");
             }
             FletDependencyLock.write(value.items[i], indent + "  ", parts);
         }
         parts.add("\n" + indent + (if (isObject) "}" else "]"));
-    }
-
-    /// JavaScriptEncoder.UnsafeRelaxedJsonEscaping: the quote, the backslash and the control characters.
-    static fun quoted(text: String): String {
-        var s = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
-        return "\"" + s + "\"";
     }
 }
 
@@ -1038,4 +1209,11 @@ export class FletPathDependencies {
         }
         return if (parts.length == 0) "." else parts.join("/");
     }
+}
+
+/// Where the jar of `name` is under `cache`, a folder laid out as a Maven repository.
+export fun mavenJar(cache: String, name: String, version: String): String {
+    Int colon = name.indexOf(":");
+    String artifact = name.substring(colon + 1);
+    return combine(cache, "${name.substring(0, colon).replace(".", "/")}/${artifact}/${version}/${artifact}-${version}.jar");
 }

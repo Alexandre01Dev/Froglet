@@ -1,0 +1,4 @@
+// An edit of a Java file is seen by the next run, also when no import names the file.
+import Words.{word};
+
+print(word());

@@ -36,6 +36,12 @@ for rel in Bytecode/ByteSource.flet Bytecode/Module.flet Bytecode/OpCode.flet Ir
         "$root/Tools/FletLlvm/$rel" > "$out/Llvm/$rel"
 done
 
+# 3b. FletJvm's full back end under Jvm/: it reads FletLlvm's module (Llvm/Bytecode), made in memory by Cli/NativeModule.flet.
+mkdir -p "$out/Jvm"
+for name in Asm ClassFile Code FullBody FullClasses FullEmitter FullFlow FullNatives FullOps FullPlan FullTypes JavaApi JavaTypes RuntimeClasses; do
+    cp "$root/Tools/FletJvm/Jvm/$name.flet" "$out/Jvm/$name.flet"
+done
+
 # 4. Tools/FrogCliSelfHost/src on top (Host/Files.flet, Host/FileSystem.flet, Host/System.flet, project.pad, main.flet,
 #    Cli/).
 cp -R "$here/src/." "$out/"

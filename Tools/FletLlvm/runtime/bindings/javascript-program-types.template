@@ -1,0 +1,33 @@
+/** What the program left when it ended. */
+export interface Ended {
+    /** Its exit code: 0 when all went well, null when a signal ended it. */
+    readonly status: number | null;
+    /** The signal that ended it, `"SIGTERM"`, or null. */
+    readonly signal: string | null;
+    /** What it printed. */
+    readonly stdout: string;
+    /** What it printed of its errors. */
+    readonly stderr: string;
+}
+
+/** How to run it: these, and the other options of `spawnSync` in `node:child_process`. */
+export interface Options {
+    /** The folder it runs in. */
+    readonly cwd?: string;
+    /** Its environment variables, instead of this program's. */
+    readonly env?: { readonly [name: string]: string | undefined };
+    /** What it reads from its input. */
+    readonly input?: string | Uint8Array;
+    /** How many milliseconds it may take. */
+    readonly timeout?: number;
+    readonly [other: string]: unknown;
+}
+
+/** The path of the program, to start it another way. */
+export declare const program: string;
+
+/** Runs the program with these arguments, and waits for its end. */
+export declare function run(given?: readonly (string | number)[], options?: Options): Ended;
+
+/** The same, while this program goes on. */
+export declare function runAsync(given?: readonly (string | number)[], options?: Options): Promise<Ended>;

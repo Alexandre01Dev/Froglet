@@ -58,7 +58,8 @@ fun moduleIn(folder: String, name: String, minor: Int): PythonFound? {
         return null;
     }
     found.isBinary = true;
-    found.text = signaturesIn(readInstalledBytes(found.path));
+    List<UInt8> unread = [];
+    found.text = signaturesIn(readInstalledBytes(found.path) ?? unread);
     return found;
 }
 

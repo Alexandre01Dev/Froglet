@@ -1,0 +1,722 @@
+// Where a Java class is found by its name: the project's sources, the jars it depends on, the JDK. The JDK is read from
+// lib/ct.sym, the archive of signatures that every JDK has had since version 9 for `javac --release`, else from its jmods or,
+// for Java 8, rt.jar. Nothing here starts a program.
+//
+// What the language and the libraries most programs name (`String`, `java.util.List`, `Function`...) is known without a JDK, so
+// that a file which uses nothing else is read the same on a machine that has none.
+import Foreign.ForeignModel.{ForeignProblem};
+import Foreign.JavaModel.{JavaClass, JavaForm, JavaMethod, JavaField, JavaParameter, JavaType, JavaKind, JavaVariable, primitiveLetter, javaPackageOf, simpleJavaName, javaClassType};
+import Foreign.JavaReader.{JavaSource, JavaImport, readJava};
+import Foreign.ClassReader.{readClassFile, readSignatureOf};
+import Foreign.Zip.{ZipFile, ZipEntry};
+import Diagnostics.FixTable.{splitOn};
+import Foreign.CTokens.{wholeNumber};
+import Host.Files.{readAllText, FileText, filesNamed, readInstalledBytes};
+import Host.FileSystem.{combine, fileExists, getDirectoryName, getFileName, getFullPath};
+
+/// The classes a source may name without anything of the machine being read, by package.
+fun knownJavaNames(): List<String> {
+    return ["java/lang Object String CharSequence Integer Long Short Byte Character Boolean Double Float Number Void Class Iterable Comparable Runnable " +
+            "AutoCloseable Throwable Exception RuntimeException Error IllegalArgumentException IllegalStateException NullPointerException " +
+            "IndexOutOfBoundsException ArithmeticException UnsupportedOperationException NumberFormatException ClassCastException InterruptedException " +
+            "CloneNotSupportedException Math System Thread StringBuilder Enum Record Override Deprecated SafeVarargs FunctionalInterface SuppressWarnings Cloneable",
+        "java/util List ArrayList LinkedList Map HashMap LinkedHashMap TreeMap SortedMap NavigableMap Set HashSet LinkedHashSet TreeSet SortedSet NavigableSet " +
+            "Collection Queue Deque ArrayDeque PriorityQueue Iterator Optional OptionalInt OptionalLong OptionalDouble Comparator Arrays Collections Objects " +
+            "Random Scanner UUID Date Locale NoSuchElementException",
+        "java/util/concurrent Callable ConcurrentHashMap ConcurrentMap",
+        "java/io IOException UncheckedIOException Closeable Serializable File InputStream OutputStream",
+        "java/time LocalDate LocalDateTime LocalTime Instant Duration", "java/math BigInteger BigDecimal", "java/util/stream Stream Collectors IntStream"];
+}
+
+/// The functional interfaces of the JDK, each as a class's signature, its method's name and its method's signature.
+fun knownJavaFunctions(): List<String> {
+    return ["java/lang/Runnable run ()V", "java/util/concurrent/Callable<V> call ()TV;", "java/util/Comparator<T> compare (TT;TT;)I",
+        "java/util/function/Function<T,R> apply (TT;)TR;", "java/util/function/BiFunction<T,U,R> apply (TT;TU;)TR;", "java/util/function/Supplier<T> get ()TT;",
+        "java/util/function/Consumer<T> accept (TT;)V", "java/util/function/BiConsumer<T,U> accept (TT;TU;)V", "java/util/function/Predicate<T> test (TT;)Z",
+        "java/util/function/BiPredicate<T,U> test (TT;TU;)Z", "java/util/function/UnaryOperator<T> apply (TT;)TT;", "java/util/function/BinaryOperator<T> apply (TT;TT;)TT;",
+        "java/util/function/IntFunction<R> apply (I)TR;", "java/util/function/IntPredicate test (I)Z", "java/util/function/IntConsumer accept (I)V",
+        "java/util/function/IntSupplier getAsInt ()I", "java/util/function/IntUnaryOperator applyAsInt (I)I", "java/util/function/IntBinaryOperator applyAsInt (II)I",
+        "java/util/function/IntToLongFunction applyAsLong (I)J", "java/util/function/IntToDoubleFunction applyAsDouble (I)D",
+        "java/util/function/LongFunction<R> apply (J)TR;", "java/util/function/LongPredicate test (J)Z", "java/util/function/LongConsumer accept (J)V",
+        "java/util/function/LongSupplier getAsLong ()J", "java/util/function/LongUnaryOperator applyAsLong (J)J", "java/util/function/LongBinaryOperator applyAsLong (JJ)J",
+        "java/util/function/LongToIntFunction applyAsInt (J)I", "java/util/function/LongToDoubleFunction applyAsDouble (J)D",
+        "java/util/function/DoubleFunction<R> apply (D)TR;", "java/util/function/DoublePredicate test (D)Z", "java/util/function/DoubleConsumer accept (D)V",
+        "java/util/function/DoubleSupplier getAsDouble ()D", "java/util/function/DoubleUnaryOperator applyAsDouble (D)D",
+        "java/util/function/DoubleBinaryOperator applyAsDouble (DD)D", "java/util/function/DoubleToIntFunction applyAsInt (D)I",
+        "java/util/function/DoubleToLongFunction applyAsLong (D)J", "java/util/function/BooleanSupplier getAsBoolean ()Z",
+        "java/util/function/ToIntFunction<T> applyAsInt (TT;)I", "java/util/function/ToLongFunction<T> applyAsLong (TT;)J",
+        "java/util/function/ToDoubleFunction<T> applyAsDouble (TT;)D", "java/util/function/ToIntBiFunction<T,U> applyAsInt (TT;TU;)I",
+        "java/util/function/ToLongBiFunction<T,U> applyAsLong (TT;TU;)J", "java/util/function/ToDoubleBiFunction<T,U> applyAsDouble (TT;TU;)D",
+        "java/util/function/ObjIntConsumer<T> accept (TT;I)V", "java/util/function/ObjLongConsumer<T> accept (TT;J)V",
+        "java/util/function/ObjDoubleConsumer<T> accept (TT;D)V"];
+}
+
+/// The methods of the JDK that give null as an answer, which its class files do not say: a class, then its methods, `/1` after
+/// one that has another form with that number of parameters.
+fun nullableJava(): List<String> {
+    return ["java/lang/System getProperty getenv/1 console", "java/util/Properties getProperty", "java/io/File getParent getParentFile list listFiles",
+        "java/io/BufferedReader readLine", "java/io/LineNumberReader readLine", "java/io/Console readLine readPassword", "java/nio/file/Path getParent getFileName getRoot",
+        "java/net/URI getScheme getHost getPath getQuery getFragment getUserInfo getAuthority getRawPath getRawQuery getRawFragment getRawAuthority",
+        "java/net/URL getQuery getRef getUserInfo getAuthority", "java/util/regex/Matcher group", "java/util/regex/MatchResult group", "java/lang/Class getResource getResourceAsStream getPackage",
+        "java/lang/ClassLoader getResource getResourceAsStream", "java/util/zip/ZipFile getEntry getComment", "java/util/zip/ZipInputStream getNextEntry", "java/util/zip/ZipEntry getComment",
+        "java/util/jar/JarFile getEntry getJarEntry getManifest", "java/util/jar/Attributes getValue", "java/util/prefs/Preferences get",
+        "java/sql/ResultSet getString getObject getDate getTime getTimestamp getBytes", "org/w3c/dom/Node getNodeValue getFirstChild getLastChild getNextSibling getPreviousSibling getParentNode getAttributes",
+        "org/w3c/dom/Document getElementById getDocumentElement getDoctype", "org/w3c/dom/NodeList item", "java/net/HttpURLConnection getErrorStream getHeaderField",
+        "java/net/URLConnection getHeaderField getContentType getContentEncoding", "java/util/logging/Logger getParent getLevel"];
+}
+
+/// The classes of the jars and of the JDK, which stay what they are while a program is written: `frog lsp` keeps what it read.
+export class JavaArchives {
+    var home: String;
+    var release: Int;
+    var jars: List<String>;
+    var read: Map<String, JavaClass?> = {};
+    var archives: List<ZipFile> = [];
+    var isOpen: Bool = false;
+    var signatures: Map<String, ZipEntry> = {};
+    var signatureFile: ZipFile? = null;
+
+    init(home: String, release: Int, jars: List<String>) {
+        this.home = home;
+        this.release = release;
+        this.jars = jars;
+    }
+
+    fun areOf(home: String, release: Int, jars: List<String>): Bool {
+        return this.home == home && this.release == release && this.jars.join("\n") == jars.join("\n");
+    }
+
+    fun openArchives() {
+        if (this.isOpen) {
+            return;
+        }
+        this.isOpen = true;
+        for (jar in this.jars) {
+            List<UInt8>? bytes = readInstalledBytes(jar);
+            if (bytes != null) {
+                this.archives.add(ZipFile(bytes));
+            }
+        }
+    }
+
+    /// The class of this JVM name, or null.
+    fun findInArchives(name: String): JavaClass? {
+        JavaClass? known = this.read.get(name);
+        if (known == null && !this.read.containsKey(name)) {
+            known = this.readFromArchives(name);
+            this.read[name] = known;
+        }
+        return known;
+    }
+
+    fun readFromArchives(name: String): JavaClass? {
+        this.openArchives();
+        for (archive in this.archives) {
+            ZipEntry? entry = archive.entryNamed(name + ".class");
+            List<UInt8>? bytes = if (entry == null) null else archive.read(entry);
+            JavaClass? made = if (bytes == null) null else readClassFile(bytes);
+            if (made != null) {
+                return made;
+            }
+        }
+        return this.findInJdk(name);
+    }
+
+    fun findInJdk(name: String): JavaClass? {
+        if (this.home == "") {
+            return null;
+        }
+        if (this.signatureFile == null) {
+            this.openJdk();
+        }
+        ZipFile? file = this.signatureFile;
+        ZipEntry? entry = this.signatures.get(name);
+        if (file == null || entry == null) {
+            return null;
+        }
+        List<UInt8>? bytes = file.read(entry);
+        JavaClass? made = if (bytes == null) null else readClassFile(bytes);
+        for (row in nullableJava()) {
+            if (made != null && row.startsWith(name + " ")) {
+                List<String> methods = splitOn(row, " ");
+                for (method in made.methods) {
+                    if (method.result.kind != JavaKind.Primitive && (methods.contains(method.name) || methods.contains("${method.name}/${method.parameters.length}"))) {
+                        method.result.isNullable = true;
+                    }
+                }
+            }
+        }
+        return made;
+    }
+
+    fun openJdk() {
+        // rt.jar has the classes themselves; Java 8 has no archive of signatures by version.
+        for (place in ["jre/lib/rt.jar", "lib/rt.jar"]) {
+            String path = combine(this.home, place);
+            if (fileExists(path)) {
+                this.openSignatures(path, ".class", 0);
+                return;
+            }
+        }
+        Int own = javaVersionOf(this.home);
+        this.openSignatures(combine(this.home, "lib/ct.sym"), ".sig", if (this.release > 0) this.release else own);
+    }
+
+    /// Finds every class of the archive at `path`. In ct.sym the first folder of a name lists the versions of Java that have
+    /// the class so, a character each (8, 9, A for 10, B for 11...), and the second one may be its module.
+    fun openSignatures(path: String, extension: String, version: Int) {
+        List<UInt8>? bytes = readInstalledBytes(path);
+        if (bytes == null) {
+            return;
+        }
+        ZipFile file = ZipFile(bytes);
+        this.signatureFile = file;
+        String letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        String wanted = if (version > 0 && version < letters.length) letters.substring(version, 1) else "";
+        Map<String, ZipEntry> found = this.signatures;
+        // The newest version of each class that is not newer than the one asked for.
+        Map<String, Int> ages = {};
+        file.entriesEnding(extension, fun(entry: ZipEntry) {
+            var name = entry.name.substring(0, entry.name.length - extension.length);
+            if (wanted != "") {
+                Int slash = name.indexOf("/");
+                String versions = if (slash < 0) "" else name.substring(0, slash);
+                var age = -1;
+                if (versions.contains(wanted)) {
+                    age = version;
+                } else {
+                    for (k in 0..versions.length) {
+                        Int each = letters.indexOf(versions.substring(k, 1));
+                        age = if (each > age && each < version) each else age;
+                    }
+                }
+                if (age < 0) {
+                    return;
+                }
+                name = name.substring(slash + 1);
+                Int second = name.indexOf("/");
+                if (second > 0 && name.substring(0, second).contains(".")) {
+                    name = name.substring(second + 1);
+                }
+                if ((ages.get(name) ?? -1) >= age) {
+                    return;
+                }
+                ages[name] = age;
+            }
+            found[name] = entry;
+        });
+    }
+}
+
+export class JavaPath {
+    /// The JDK's folder, or "".
+    var home: String;
+    /// The Java version the project asks for, or 0: the JDK's own.
+    var release: Int;
+    var jars: List<String>;
+    /// What the build is told of them, a line each: `jar <SHA-256> <path>`.
+    var needs: List<String> = [];
+    /// Whether a jar is missing, which is said already.
+    var lacksJars: Bool = false;
+    var known: Map<String, Bool> = {};
+    var functions: Map<String, JavaClass> = {};
+    var classes: Map<String, JavaClass> = {};
+    var absent: Map<String, Bool> = {};
+    /// The project's files read so far, by path.
+    var sources: Map<String, JavaSource> = {};
+    var folders: Map<String, List<String>> = {};
+    var archives: JavaArchives;
+
+    init(archives: JavaArchives) {
+        this.archives = archives;
+        this.home = archives.home;
+        this.release = archives.release;
+        this.jars = archives.jars;
+        for (row in knownJavaNames()) {
+            List<String> words = splitOn(row, " ");
+            for (k in 1..words.length) {
+                this.known["${words[0]}/${words[k]}"] = true;
+            }
+        }
+        this.known["java/util/Map\$Entry"] = true;
+        for (row in knownJavaFunctions()) {
+            JavaClass made = functionRow(row);
+            this.functions[made.name] = made;
+            this.known[made.name] = true;
+        }
+    }
+
+    /// Whether there is a class of this JVM name.
+    fun hasJavaClass(name: String): Bool {
+        return this.known.containsKey(name) || this.findJavaClass(name) != null;
+    }
+
+    /// The class of this JVM name, or null. One of the JDK is known by name only when there is no JDK.
+    fun findJavaClass(name: String): JavaClass? {
+        JavaClass? found = this.classes.get(name);
+        if (found != null || this.absent.containsKey(name)) {
+            return found;
+        }
+        found = this.findInSources(name);
+        if (found == null) {
+            found = this.archives.findInArchives(name);
+        }
+        if (found == null) {
+            this.absent[name] = true;
+        } else {
+            this.classes[name] = found;
+        }
+        return found;
+    }
+
+    /// The interface `name` with its one method, when it is one of the JDK that every program knows.
+    fun knownFunction(name: String): JavaClass? {
+        return this.functions.get(name);
+    }
+
+    // ── The project ──
+
+    /// The class of a source file that is known, or that stands where a known one of its package says.
+    fun findInSources(name: String): JavaClass? {
+        String top = if (name.contains("\$")) name.substring(0, name.indexOf("\$")) else name;
+        String package = javaPackageOf(top);
+        String file = simpleJavaName(top) + ".java";
+        List<String> paths = [];
+        for (path in this.sources) {
+            JavaSource source = this.sources[path];
+            String own = source.package.replace(".", "/");
+            String folder = getDirectoryName(path) ?? "";
+            String root = sourceRootOf(folder, own);
+            if (own == package) {
+                paths.add(combine(folder, file));
+            }
+            if (root != "") {
+                paths.add(combine(if (package == "") root else combine(root, package), file));
+            }
+        }
+        for (path in paths) {
+            if (!this.sources.containsKey(path) && this.namesIn(getDirectoryName(path) ?? "").contains(file)) {
+                this.readJavaSource(path);
+            }
+        }
+        return this.classes.get(name);
+    }
+
+    /// The .java files of a folder.
+    fun namesIn(folder: String): List<String> {
+        List<String>? known = this.folders.get(folder);
+        if (known != null) {
+            return known;
+        }
+        List<String> names = filesNamed(folder, [".java"]);
+        this.folders[folder] = names;
+        return names;
+    }
+
+    /// Reads the source at `path` and gives every type of it its class. Null when it cannot be read.
+    fun readJavaSource(path: String): JavaSource? {
+        JavaSource? known = this.sources.get(path);
+        if (known != null) {
+            return known;
+        }
+        FileText? text = readAllText(path);
+        if (text == null) {
+            return null;
+        }
+        JavaSource source = readJava(text.text, path);
+        this.sources[path] = source;
+        for (made in source.classes) {
+            if (!this.classes.containsKey(made.name)) {
+                this.classes[made.name] = made;
+            }
+        }
+        for (made in source.classes) {
+            this.resolveJavaClass(made, source);
+        }
+        return source;
+    }
+
+    /// The project's files that the file at `path` may need, itself first: those its words name.
+    fun filesNeeded(path: String): List<String> {
+        List<String> files = [path];
+        var at = 0;
+        while (at < files.length) {
+            JavaSource? source = this.readJavaSource(files[at]);
+            at += 1;
+            if (source == null) {
+                continue;
+            }
+            String folder = getDirectoryName(source.path) ?? "";
+            String root = sourceRootOf(folder, source.package.replace(".", "/"));
+            this.addNeeded(source, folder, files);
+            for (asked in source.imports) {
+                if (root == "") {
+                    continue;
+                }
+                String name = asked.name.replace(".", "/");
+                if (asked.isAll && !asked.isStatic) {
+                    this.addNeeded(source, combine(root, name), files);
+                    continue;
+                }
+                // `import com.acme.Shape;`, `import com.acme.Shape.Kind;`, `import static com.acme.Shape.area;`
+                while (name.contains("/")) {
+                    String file = combine(root, name + ".java");
+                    if (this.namesIn(getDirectoryName(file) ?? "").contains(getFileName(file)) && !files.contains(file)) {
+                        files.add(file);
+                    }
+                    name = javaPackageOf(name);
+                }
+            }
+        }
+        return files;
+    }
+
+    fun addNeeded(source: JavaSource, folder: String, files: List<String>) {
+        for (name in this.namesIn(folder)) {
+            String file = combine(folder, name);
+            if (source.words.contains(name.substring(0, name.length - 5)) && !files.contains(file)) {
+                files.add(file);
+            }
+        }
+    }
+
+    // ── Names of a source ──
+
+    fun resolveJavaClass(made: JavaClass, source: JavaSource) {
+        List<JavaVariable> variables = this.variablesOf(made, source);
+        for (variable in made.variables) {
+            this.resolveAll(variable.bounds, made, source, variables);
+        }
+        JavaType? base = made.superclass;
+        if (base != null) {
+            this.resolveJavaType(base, made, source, variables);
+        } else if (made.form != JavaForm.Interface && made.form != JavaForm.Annotation) {
+            made.superclass = javaClassType(match (made.form) { JavaForm.Enum => "java/lang/Enum", JavaForm.Record => "java/lang/Record", _ => "java/lang/Object" });
+        }
+        this.resolveAll(made.interfaces, made, source, variables);
+        for (component in made.components) {
+            this.resolveJavaType(component.type, made, source, variables);
+        }
+        for (field in made.fields) {
+            this.resolveJavaType(field.type, made, source, variables);
+        }
+        for (constant in made.constants) {
+            constant.type = javaClassType(made.name);
+        }
+        for (method in made.methods) {
+            List<JavaVariable> all = [];
+            for (variable in method.variables) {
+                all.add(variable);
+            }
+            for (variable in variables) {
+                all.add(variable);
+            }
+            for (variable in method.variables) {
+                this.resolveAll(variable.bounds, made, source, all);
+            }
+            this.resolveJavaType(method.result, made, source, all);
+            // The object an inner class's is made in comes first.
+            List<String> given = [if (method.name == "<init>" && !made.isStatic) "L${outerJavaName(made.name)};" else ""];
+            for (parameter in method.parameters) {
+                this.resolveJavaType(parameter.type, made, source, all);
+                given.add(descriptorOf(parameter.type, all));
+            }
+            method.descriptor = "(${given.join("")})${descriptorOf(method.result, all)}";
+            for (k in 0..method.throws.length) {
+                method.throws[k] = this.resolveJavaName(method.throws[k], made, source) ?? method.throws[k];
+            }
+        }
+    }
+
+    /// The type parameters a member of `made` may name: its own, and those of the classes it is declared in.
+    fun variablesOf(made: JavaClass, source: JavaSource): List<JavaVariable> {
+        List<JavaVariable> all = [];
+        var name = made.name;
+        while (true) {
+            for (other in source.classes) {
+                if (other.name == name) {
+                    for (variable in other.variables) {
+                        all.add(variable);
+                    }
+                }
+            }
+            if (!name.contains("\$")) {
+                return all;
+            }
+            name = outerJavaName(name);
+        }
+        return all;
+    }
+
+    fun resolveAll(types: List<JavaType>, made: JavaClass, source: JavaSource, variables: List<JavaVariable>) {
+        for (type in types) {
+            this.resolveJavaType(type, made, source, variables);
+        }
+    }
+
+    fun resolveJavaType(type: JavaType, made: JavaClass, source: JavaSource, variables: List<JavaVariable>) {
+        // A record's part is its reader's result too: one that is done names a class of the JVM.
+        if (type.isResolved) {
+            return;
+        }
+        type.isResolved = true;
+        this.resolveAll(type.parts, made, source, variables);
+        if (type.kind != JavaKind.Class) {
+            return;
+        }
+        for (variable in variables) {
+            if (variable.name == type.name) {
+                type.kind = JavaKind.Variable;
+                return;
+            }
+        }
+        String? name = this.resolveJavaName(type.name, made, source);
+        if (name == null) {
+            type.kind = JavaKind.Unknown;
+        } else {
+            type.name = name;
+        }
+    }
+
+    /// The type `first` declared in a class or an interface that the class `name` is made from: `Entry`, in one that is a Map.
+    fun inheritedType(name: String, first: String, depth: Int): String? {
+        JavaClass? made = if (depth > 16) null else this.classes.get(name);
+        if (made == null) {
+            return null;
+        }
+        List<JavaType> bases = [];
+        JavaType? up = made.superclass;
+        if (up != null) {
+            bases.add(up);
+        }
+        for (base in made.interfaces) {
+            bases.add(base);
+        }
+        for (base in bases) {
+            String own = "${base.name}\$${first}";
+            JavaClass? above = if (base.name == "" || base.name == "java/lang/Object") null else this.findJavaClass(base.name);
+            if (this.known.containsKey(own) || (above != null && above.nested.contains(own))) {
+                return own;
+            }
+            String? found = if (above == null) null else this.inheritedType(base.name, first, depth + 1);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /// The JVM name of what a file calls `written` in the class `made`, as the language looks for it (JLS 6.5.5).
+    fun resolveJavaName(written: String, made: JavaClass, source: JavaSource): String? {
+        List<String> parts = splitOn(written, ".");
+        String first = parts[0];
+        String? found = null;
+        // Declared in this class or in one it is in, or inherited by it.
+        var place = made.name;
+        while (found == null) {
+            if (this.classes.containsKey("${place}\$${first}")) {
+                found = "${place}\$${first}";
+            } else if (simpleJavaName(place) == first) {
+                found = place;
+            } else {
+                found = this.inheritedType(place, first, 0);
+            }
+            if (!place.contains("\$")) {
+                break;
+            }
+            place = outerJavaName(place);
+        }
+        String package = source.package.replace(".", "/");
+        String prefix = if (package == "") "" else package + "/";
+        for (asked in source.imports) {
+            if (found == null && !asked.isAll && asked.name.endsWith("." + first)) {
+                found = this.dottedClass(asked.name);
+            }
+        }
+        if (found == null && (this.classes.containsKey(prefix + first) || this.findInSources(prefix + first) != null)) {
+            found = prefix + first;
+        }
+        if (found == null && this.hasJavaClass("java/lang/" + first)) {
+            found = "java/lang/" + first;
+        }
+        for (asked in source.imports) {
+            if (found == null && asked.isAll) {
+                String? outer = if (asked.isStatic) this.dottedClass(asked.name) else null;
+                String candidate = if (outer == null) "${asked.name.replace(".", "/")}/${first}" else "${outer}\$${first}";
+                found = if (this.hasJavaClass(candidate)) candidate else null;
+            }
+        }
+        if (found == null) {
+            return if (parts.length > 1) this.dottedClass(written) else null;
+        }
+        String name = found;
+        for (k in 1..parts.length) {
+            name = "${name}\$${parts[k]}";
+        }
+        return if (parts.length == 1 || this.hasJavaClass(name)) name else null;
+    }
+
+    /// The class a full name with points stands for: `java.util.Map.Entry` is `java/util/Map$Entry`.
+    fun dottedClass(written: String): String? {
+        List<String> parts = splitOn(written, ".");
+        for (package in 0..parts.length) {
+            // The shortest package whose class exists.
+            String name = parts[0:(package + 1)].join("/");
+            if (package + 1 < parts.length) {
+                name = "${name}\$${parts[(package + 1):].join("\$")}";
+            }
+            String top = parts[package];
+            if (top.substring(0, 1).toLower() != top.substring(0, 1) || package == parts.length - 1) {
+                if (this.hasJavaClass(name)) {
+                    return name;
+                }
+            }
+        }
+        return null;
+    }
+
+    // ── Functions ──
+
+    /// The method of a functional interface: the only one a class would have to write. Null when there is none, or several.
+    fun functionOf(name: String): JavaMethod? {
+        JavaClass? known = this.knownFunction(name);
+        if (known != null) {
+            return known.methods[0];
+        }
+        JavaClass? made = this.findJavaClass(name);
+        if (made == null || made.form != JavaForm.Interface) {
+            return null;
+        }
+        List<JavaMethod> found = [];
+        this.gatherAbstract(made, found, 0);
+        return if (found.length == 1) found[0] else null;
+    }
+
+    fun gatherAbstract(made: JavaClass, found: List<JavaMethod>, depth: Int) {
+        for (method in made.methods) {
+            Bool ofObject = (method.name == "equals" && method.parameters.length == 1) || ((method.name == "hashCode" || method.name == "toString") && method.parameters.length == 0);
+            if (!method.isAbstract || method.isStatic || ofObject) {
+                continue;
+            }
+            var isNew = true;
+            for (other in found) {
+                isNew = isNew && !(other.name == method.name && other.parameters.length == method.parameters.length);
+            }
+            if (isNew) {
+                found.add(method);
+            }
+        }
+        for (base in made.interfaces) {
+            JavaClass? inherited = if (depth < 16) this.findJavaClass(base.name) else null;
+            if (inherited != null) {
+                this.gatherAbstract(inherited, found, depth + 1);
+            }
+        }
+    }
+}
+
+/// `java/util/function/Function<T,R> apply (TT;)TR;` as a class.
+fun functionRow(row: String): JavaClass {
+    List<String> words = splitOn(row, " ");
+    Int angle = words[0].indexOf("<");
+    JavaClass made = JavaClass(if (angle < 0) words[0] else words[0].substring(0, angle), JavaForm.Interface);
+    if (angle >= 0) {
+        for (name in splitOn(words[0].substring(angle + 1, words[0].length - angle - 2), ",")) {
+            made.variables.add(JavaVariable(name));
+        }
+    }
+    made.isPublic = true;
+    made.methods.add(readSignatureOf(words[1], words[2]));
+    return made;
+}
+
+/// `java/util/Map` of `java/util/Map$Entry`.
+export fun outerJavaName(name: String): String {
+    return name.substring(0, name.length - simpleJavaName(name).length - 1);
+}
+
+/// The folder the package `package` (`com/acme`) starts from, when `folder` ends with it; "" when it does not.
+export fun sourceRootOf(folder: String, package: String): String {
+    if (package == "") {
+        return folder;
+    }
+    String plain = folder.replace("\\", "/");
+    return if (plain.endsWith("/" + package)) folder.substring(0, plain.length - package.length - 1) else "";
+}
+
+/// `Ljava/util/List;` for `List<String>`: what is left of a type in the JVM. A type parameter is its first bound.
+export fun descriptorOf(type: JavaType, variables: List<JavaVariable>, depth: Int = 0): String {
+    if (type.kind == JavaKind.Primitive) {
+        return primitiveLetter(type.name);
+    }
+    if (type.kind == JavaKind.Array) {
+        return "[" + descriptorOf(type.parts[0], variables, depth);
+    }
+    if (type.kind == JavaKind.Variable) {
+        for (variable in variables) {
+            if (variable.name == type.name && variable.bounds.length > 0 && depth < 16) {
+                return descriptorOf(variable.bounds[0], variables, depth + 1);
+            }
+        }
+        return "Ljava/lang/Object;";
+    }
+    return "L${type.name};";
+}
+
+/// The version of the Java in `home`: 25, 8 for 1.8; 0 when its `release` file does not say.
+export fun javaVersionOf(home: String): Int {
+    FileText? text = readAllText(combine(home, "release"));
+    if (text == null) {
+        return 0;
+    }
+    for (line in splitOn(text.text, "\n")) {
+        if (line.startsWith("JAVA_VERSION=")) {
+            List<String> parts = splitOn(line.substring(13).replace("\"", "").replace("-", ".").trim(), ".");
+            Int? number = wholeNumber(if (parts[0] == "1" && parts.length > 1) parts[1] else parts[0]);
+            return number ?? 0;
+        }
+    }
+    return 0;
+}
+
+/// Why `import java "name"` finds no class.
+export fun missingJavaClass(path: JavaPath, name: String): ForeignProblem {
+    String root = if (name.contains(".")) splitOn(name, ".")[0] else "";
+    if (path.home == "" && (root == "java" || root == "javax" || root == "jdk")) {
+        return ForeignProblem("FLET1392", "'${name}' is a class of the JDK, and this machine has none that frog finds: install one, or set JAVA_HOME to where it is.");
+    }
+    List<String> words = splitOn(name.replace("/", "."), ".");
+    String simple = words[words.length - 1];
+    String jdk = if (path.release > 0) "in Java ${path.release}, which this build is for (--java-release)" else "in the JDK (${path.home})";
+    String where = if (path.jars.length == 0) jdk else "in a Java library of this project, nor ${jdk}";
+    for (package in ["java/lang", "java/util", "java/io", "java/time", "java/math", "java/net", "java/nio/file", "java/text", "java/util/function", "java/util/concurrent",
+            "java/util/regex", "java/util/stream", "java/util/concurrent/atomic", "java/security", "java/sql", "java/net/http"]) {
+        if (path.findJavaClass("${package}/${simple}") != null) {
+            return ForeignProblem("FLET1302", "'${name}' is not ${where}: the class is `${package.replace("/", ".")}.${simple}`.");
+        }
+    }
+    return ForeignProblem("FLET1302", "'${name}' is not ${where}. A class is written with its package, `java.util.UUID`; one of a library needs the library: " +
+        "`frog add java <group>:<artifact>`.");
+}
+
+/// The public classes of the library at `jar`, as a program names them, in order; those declared in another are left to its page.
+export fun classesOfJar(jar: String): List<String> {
+    List<String> names = [];
+    List<UInt8>? bytes = readInstalledBytes(jar);
+    if (bytes == null) {
+        return names;
+    }
+    ZipFile file = ZipFile(bytes);
+    file.entriesEnding(".class", fun(entry: ZipEntry) {
+        if (entry.name.contains("\$") || entry.name.contains("-info.") || entry.name.startsWith("META-INF/")) {
+            return;
+        }
+        List<UInt8>? code = file.read(entry);
+        JavaClass? made = if (code == null) null else readClassFile(code);
+        if (made != null && made.isPublic) {
+            names.add(made.name.replace("/", "."));
+        }
+    });
+    names.sort();
+    return names;
+}

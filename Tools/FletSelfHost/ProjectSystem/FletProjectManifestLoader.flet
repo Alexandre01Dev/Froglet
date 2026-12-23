@@ -4,11 +4,13 @@
 //
 // Read here: what the module graph, the bytecode compiler, the installed packages and frog install use, that is
 // `name`, `version`, `froglet`, `include`, `startup`, `edition` (gradual, strict), `sources`, `api`, `platforms`,
-// `capabilities`, `native`, `dependencies`, `registries`, `tools`, `interop`, `forbid`, and `pack` with its `packages`.
+// `capability`, `capabilities`, `native`, `dependencies`, `registries`, `tools`, `interop`, `forbid`, and `pack` with its
+// `packages`.
 // Every other setting C# knows is skipped, unchecked: its own reader checks it (ProjectSystem/FletSyntaxSettings.flet:
 // `syntax`, `syntax.deny`, `features`, `extensions`, `contracts`, the dated editions, the `capability` lines), or
 // nothing written in Froglet reads it (FletManifestSyntax.flet's header; `targets`, `site`, `public`, `bundled`…).
 // A word nobody knows is FLET1501 in the project's own manifest and skipped in a dependency's, as in C#.
+import Text.TextPosition.{TextPosition};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -16,9 +18,11 @@ import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, foreignLanguageIn, foreignWordRefusal, foreignNameRefusal, foreignRangeRefusal, isSameForeign};
 import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
 import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord};
-import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectStartup, FletAutoInclude, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid, FletForbidKind};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectStartup, FletAutoInclude, FletCapabilityRequest, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid, FletForbidKind};
+import Foreign.ForeignModel.{foreignRust, foreignPython};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{getFullPath, getDirectoryName, getFileName, isPathRooted};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
@@ -53,9 +57,8 @@ export class FletProjectManifestLoader {
     var registryUses: List<FletProjectDependency> = [];
     var registrySpans: List<TextSpan> = [];
     var packMembers: Int = 0;
-    /// The `capability` lines that stand (one withdrawn by `capability <name> off` is not here): their names and lines.
-    var grants: List<FletManifestWord> = [];
-    var grantLines: List<Int> = [];
+    /// The `capability` lines that stand (one withdrawn by `capability <name> off` is not here).
+    var requests: List<FletCapabilityRequest> = [];
 
     init(source: SourceText, tolerant: Bool) {
         this.source = source;
@@ -134,6 +137,7 @@ export class FletProjectManifestLoader {
         manifest.interop = this.interop;
         manifest.apiModules = api;
         manifest.forbids = FletProjectForbids(this.forbids);
+        manifest.capabilityRequests = this.requests;
         result.manifest = manifest;
         return result;
     }
@@ -280,6 +284,10 @@ export class FletProjectManifestLoader {
             return true;
         }
         String name = entry.words[1].text;
+        if (name.contains(":")) {
+            this.report("FLET1749", "A pack brings packages of Froglet only: '${name}' belongs in the package that uses it.", entry.words[1].span);
+            return false;
+        }
         if (!FletPackageNaming.isQualified(name)) {
             this.report("FLET1749", "A pack names each package in full, owner first ('frogengine.${name}' rather than '${name}'): an old " +
                 "name is an alias that will go away.", entry.words[1].span);
@@ -297,28 +305,37 @@ export class FletProjectManifestLoader {
         return true;
     }
 
-    /// A `capability <name> …` line, as far as a `forbid` line may contradict it: FletSyntaxSettings reads what it grants.
+    /// A `capability <name> …` line (FletProjectPlatformsReader.ReadCapabilities). What a device capability's reason and
+    /// options may be is not checked.
     fun readGrant(entry: FletManifestEntry) {
         List<FletManifestWord> words = entry.words;
         if (words.length < 2) {
             this.report("FLET4206", "Expected 'capability <name> [\"<why the application uses it>\"] [options]'.", words[0].span);
             return;
         }
+        String name = words[1].text;
         if (words.length == 3 && words[2].text == "off" && !words[2].quoted) {
-            List<FletManifestWord> kept = [];
-            List<Int> lines = [];
-            for (i in 0..this.grants.length) {
-                if (this.grants[i].text != words[1].text) {
-                    kept.add(this.grants[i]);
-                    lines.add(this.grantLines[i]);
+            List<FletCapabilityRequest> kept = [];
+            for (request in this.requests) {
+                if (request.name != name) {
+                    kept.add(request);
                 }
             }
-            this.grants = kept;
-            this.grantLines = lines;
+            this.requests = kept;
             return;
         }
-        this.grants.add(words[1]);
-        this.grantLines.add(entry.line);
+        List<String> rest = [];
+        for (i in 2..words.length) {
+            rest.add(words[i].text);
+        }
+        for (request in this.requests) {
+            if (request.name == name) {
+                this.report("FLET4206", "'capability ${name}' is already requested by an earlier line; withdraw it with " +
+                    "'capability ${name} off' or keep one line.", words[1].span);
+                return;
+            }
+        }
+        this.requests.add(FletCapabilityRequest(name, rest, entry.line));
     }
 
     fun readInclude(entry: FletManifestEntry) {
@@ -686,6 +703,10 @@ export class FletProjectManifestLoader {
             return;
         }
         String name = words[1].text;
+        if (name.contains(":") && code == "FLET1516") {
+            this.readForeign(entry, nameSpan);
+            return;
+        }
         String? refusal = FletPackageNaming.refusal(name);
         if (refusal != null) {
             this.report(code, "Invalid dependency name '${name}': ${refusal}", nameSpan);
@@ -754,6 +775,53 @@ export class FletProjectManifestLoader {
             this.registryUses.add(dependency);
             this.registrySpans.add(entry.span);
         }
+    }
+
+    /// `dependency rust:serde 1.0 features derive rc`: a package of another language, by the name its registry gives it.
+    fun readForeign(entry: FletManifestEntry, nameSpan: TextSpan) {
+        String written = entry.words[1].text;
+        Int colon = written.indexOf(":");
+        String name = written.substring(colon + 1);
+        String language = foreignLanguageIn(written);
+        String? refusal = if (language == "") foreignWordRefusal(written.substring(0, colon), name) else foreignNameRefusal(language, name);
+        if (refusal != null) {
+            this.report("FLET1516", "Invalid dependency name '${written}': ${refusal}", nameSpan);
+            return;
+        }
+        List<String> versions = [];
+        List<String> features = [];
+        var named = false;
+        for (k in 2..entry.words.length) {
+            String word = entry.words[k].text;
+            if (word == "features" && !named) {
+                named = true;
+            } else if (!named) {
+                versions.add(word);
+            } else if (!madeOf(word, asciiLetters() + asciiDigits() + "_-+.") || word.length == 0) {
+                this.report("FLET1516", "Invalid feature '${word}' of '${written}': letters, digits, '-', '_', '+' and '.'.", entry.words[k].span);
+                return;
+            } else {
+                features.add(word);
+            }
+        }
+        FletForeignDependency dependency = FletForeignDependency(language, name, versions.join(" "), this.source.getPosition(nameSpan.start).line, written);
+        dependency.features = features;
+        String? wrong = foreignRangeRefusal(language, dependency.range);
+        if (wrong != null) {
+            this.report("FLET1516", "Invalid version of '${written}': ${wrong}", entry.words[if (entry.words.length > 2) 2 else 1].span);
+            return;
+        }
+        if (features.length > 0 && language != foreignRust && language != foreignPython) {
+            this.report("FLET1516", "'${written}' has no features: they are a crate's, or a Python package's extras.", entry.span);
+            return;
+        }
+        for (existing in this.package.foreign) {
+            if (existing.language == language && isSameForeign(language, existing.name, name)) {
+                this.report("FLET1516", "Dependency '${written}' is already declared.", nameSpan);
+                return;
+            }
+        }
+        this.package.foreign.add(dependency);
     }
 
     /// `capabilities net fs?`: what the package's own code may reach.
@@ -917,12 +985,12 @@ export class FletProjectManifestLoader {
             return;
         }
         // A 'capability' line grants at run time what a 'forbid' line refuses everywhere: one of them is a mistake.
-        for (i in 0..this.grants.length) {
-            String name = this.grants[i].text;
+        for (request in this.requests) {
+            String name = request.name;
             String capability = if (name == "fs-read") FletCapabilities.fs else name;
             FletForbid? forbid = set.capability(capability);
             if (forbid != null) {
-                this.report("FLET1526", "The manifest forbids '${capability}' and line ${this.grantLines[i]} grants it ('capability ${name}'): " +
+                this.report("FLET1526", "The manifest forbids '${capability}' and line ${request.line} grants it ('capability ${name}'): " +
                     "remove one of the two.", FletProjectManifestLoader.spanOfLine(this.source, forbid.line));
             }
         }
@@ -939,6 +1007,11 @@ export class FletProjectManifestLoader {
                 this.report("FLET1526", "The manifest forbids package '${dependency.name}' and line ${dependency.line} depends on it: remove one " +
                     "of the two.", FletProjectManifestLoader.spanOfLine(this.source, forbid.line));
             }
+        }
+        FletForbid? noForeign = set.capability(FletCapabilities.ffi);
+        if (noForeign != null && this.package.foreign.length > 0) {
+            this.report("FLET1526", "The manifest forbids '${FletCapabilities.ffi}' and line ${this.package.foreign[0].line} depends on ${this.package.foreign[0].key()}, " +
+                "whose code is not Froglet's: remove one of the two.", FletProjectManifestLoader.spanOfLine(this.source, noForeign.line));
         }
         for (include_ in this.includes) {
             FletForbid? forbid = set.module(include_.moduleName);

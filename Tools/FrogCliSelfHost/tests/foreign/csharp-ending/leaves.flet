@@ -1,0 +1,10 @@
+import Busy.{Call, Exit}
+include std.cli as cli
+
+print("before");
+if (cli.args().length > 0) {
+    Call(fun(x: Int): Int { Exit(3); return x; });
+} else {
+    Exit(4);
+}
+print("not reached");

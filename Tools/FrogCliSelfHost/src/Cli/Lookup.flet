@@ -4,6 +4,7 @@
 import Host.Files.{readAllBytes, readAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText};
 import Host.FileSystem.{fileExists, isDirectory, combine, lastIndexOf};
 import Host.Chars.{stringFromUtf8, codeUnitsOf};
+import Cli.ForeignDoc.{foreignPage, ForeignPage};
 import Cli.AgentFiles.{agentsText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeAgentFiles};
 
 /// What a lookup prints and the exit code it gives; `toError` sends the text to standard error.
@@ -624,8 +625,12 @@ fun codeText(pack: String, code: String, all: Bool): LookupAnswer {
     return LookupAnswer(out.join("\n"), 0);
 }
 
-/// `frog doc <Type | package | Type.member | FLETnnnn> [--all]`.
+/// `frog doc <Type | package | Type.member | FLETnnnn | physics.h [word]> [--all]`.
 export fun lookupDoc(query: String, all: Bool): LookupAnswer {
+    ForeignPage? foreign = foreignPage(query, all);
+    if (foreign != null) {
+        return LookupAnswer(foreign.text, foreign.code);
+    }
     String root = aiHome();
     String pack = combine(root, "pack");
     LookupAnswer? missing = missingAnswer(root, combine(pack, "types"));
@@ -634,7 +639,7 @@ export fun lookupDoc(query: String, all: Bool): LookupAnswer {
     }
     String name = query.trim();
     if (name.length == 0) {
-        return LookupAnswer("usage: frog doc <Type | package | Type.member | FLETnnnn> [--all]   (e.g. frog doc List, frog doc std.math, frog doc List.sort)", 2);
+        return LookupAnswer("usage: frog doc <Type | package | Type.member | FLETnnnn | file.h> [--all]   (e.g. frog doc List, frog doc std.math, frog doc List.sort, frog doc physics.h)", 2);
     }
     if (isCode(name)) {
         return codeText(pack, name, all);

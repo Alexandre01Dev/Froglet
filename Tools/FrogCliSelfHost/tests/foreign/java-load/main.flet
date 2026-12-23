@@ -1,0 +1,37 @@
+// A hundred thousand calls hold no more memory than ten thousand, values as long as one likes cross, and every thread calls.
+import Load.*
+import memory.{resident};
+include std.parallel as parallel;
+
+fun round(k: Int): Int {
+    var sum = shout("frog ${k}").length;
+    Pair made = pair(Pair(name: "n${k}", numbers: [k, k + 1, k + 2]));
+    sum += made.numbers[2] + made.name.length;
+    sum += held().size();
+    sum += applied(fun(x) => x + k, 1);
+    try { fail(k); } catch (e) { sum += e.message.length; }
+    return sum;
+}
+
+var all = 0;
+for (k in 0..20000) { all += round(k); }
+Int before = resident();
+for (k in 0..20000) { all += round(k); }
+Int grown = resident() - before;
+print("${all} ${if (before > 0 && grown < 16000) "and no leak" else "from ${before} KB, ${grown} more"}");
+
+String long = "grenouille 🐸 é ".repeat(200000);
+print("${characters(long)} ${long.length} ${echo(long) == long} ${characters(echo(""))}");
+print("${half()} ${half().length}");
+List<Int> many = counted(300000);
+print("${many.length} ${many[299999]} ${summed(many)} ${doubles([1.0, 3.0])}");
+
+// The threads of the program call at once, each with functions and errors of its own.
+Int apart = parallel.sumBlocking(400, fun(i: Int): Int {
+    var sum = hashed("text ${i}", 50) + applied(fun(x) => x + i, 1);
+    try { fail(i); } catch (e) { sum += e.message.length; }
+    return sum;
+});
+var together = 0;
+for (i in 0..400) { together += hashed("text ${i}", 50) + 1 + i + "no ${i}".length; }
+print(apart == together);

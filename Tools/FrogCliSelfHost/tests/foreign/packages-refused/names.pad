@@ -1,0 +1,12 @@
+project names {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    dependencies {
+        "rust:evil; touch pwned" = "1.0"
+        "rust:../../etc" = "1.0"
+        "python:-r" = "1.0"
+        "java:guava" = "33.0"
+        "cobol:thing" = "1.0"
+    }
+}

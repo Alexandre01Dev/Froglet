@@ -17,6 +17,44 @@ java -cp <runtime>;…/classes …            (the runtime: dev.froglet.FrogletE
 max_locals and frame count. `FLETJVM_RELEASE=8` writes Java 8 class files (below). No jar is written:
 `jar cf m.jar -C classes .` makes one.
 
+
+Two back ends live here. The one this page describes from the next section on compiles a part of the language from a `.fletbc`,
+for the frozen C# frog (`main.flet`, `Jvm/Emitter.flet`, `Jvm/Analysis.flet`, `Jvm/ClassEmitter.flet`). The full one is what
+`frog build --target jvm` runs.
+
+## The full back end
+
+`Jvm/Full*.flet` compiles any program. It is part of `frog` (`Tools/FrogCliSelfHost/assemble.sh` copies it to `Jvm/`), and reads
+the module that `Cli/NativeModule.flet` makes in memory, the one the native back end reads.
+
+| File | What it does |
+|---|---|
+| `FullFlow.flet` | follows every function until nothing changes: the types on the stack before and after each instruction, those of the locals, the variables that closures share, the tries |
+| `FullTypes.flet` | the types, by number, and how each is held: `long`, `double`, `boolean`, or an object |
+| `FullPlan.flet` | the names of the classes and the methods, what is reachable, the methods called by their name; what a build asks for (`JvmTarget`) |
+| `FullBody.flet` | the instructions of one function |
+| `FullClasses.flet`, `FullEmitter.flet` | the classes of the program's types and closures; the whole program |
+| `JavaApi.flet` | the public members of a library, and their source for editors |
+| `JavaTypes.flet` | what each of its types is to Java, its enums and the source for editors: shared with the jar that keeps the library compiled for the machine (`Tools/FrogCliSelfHost/src/Cli/Bindings/Java.flet`), so that both have the same classes, names and signatures. `tests/foreign/lib-java` compares them |
+| `FullNatives.flet` | which method of the runtime each function of the standard modules is |
+| `RuntimeClasses.flet` | the runtime (`runtime/dev/froglet/rt`, Java 8), compiled and deflated: written by `scripts/embed-runtime.sh`, checked by `--check` |
+
+- **A function is a static method**, a method of a class too: `this` is its first parameter, and the cells a closure captured
+  come before all. A call whose target is known is an `invokestatic`; the others go through a virtual method that each class has.
+- **Types are an optimisation.** A value typed `Any`, or that the analysis lost, is an object, and is checked where a type is
+  needed: a mistake of the analysis is a slower program or a refusal, not a wrong result.
+- **The JVM checks the rest.** Every class has its stack map frames, and the tests run with `-Xverify:all`.
+- **What it cannot compile is refused** with the function and the line (`Plan.refusal`, FLETJVM1001), and only when it is
+  reachable. A failure of its own checks is FLETJVM9xxx, and writes nothing.
+- **Threads.** A worker is a Java thread with an event loop of its own (`Loop`). It shares the static fields of the program: the
+  front end refuses a worker whose code reaches one that changes (FLET1983).
+- **Java of the program** (`Cli/JvmJava.flet`): the plans of `Tools/FletSelfHost/Foreign/JavaPlan.flet` say how each method is
+  reached; a shape, a few letters, says how each value crosses (`runtime/dev/froglet/rt/Java.java`, and `Bridge.java` for the
+  callers of a library).
+
+To work on it without building frog: `frog build --target jvm` compiles the back end itself, and that jar compiles programs on
+any Java.
+
 ## ABI (Docs/froglet/java.md)
 
 - Every function of the module is a `public static` method of `FLETJVM_CLASS`, called or not (the wrapper of

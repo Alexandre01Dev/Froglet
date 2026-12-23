@@ -1,0 +1,8 @@
+project packed {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    dependencies {
+        "rust:regex" { version = "1.13", features = ["x\"]\nbuild = 1"] }
+    }
+}

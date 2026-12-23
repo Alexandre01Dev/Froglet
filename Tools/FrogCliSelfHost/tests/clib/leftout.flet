@@ -13,8 +13,8 @@ export class Tally {
         return this.total;
     }
 
-    /// Takes a nullable: no C mapping, so left out.
-    fun maybe(x: Int?): Int {
-        return x ?? 0;
+    /// Takes anything: no C mapping, so left out.
+    fun maybe(x: Any): Int {
+        return 0;
     }
 }

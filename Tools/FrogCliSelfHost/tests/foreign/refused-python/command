@@ -1,2 +1,2 @@
-$ "$frog" check --no-fix main.flet 2>&1 | sed 's| of /[^ ]*, nor in .*\. Install| of <its python>, nor in <its packages>. Install|'
+$ "$frog" check --no-fix main.flet 2>&1 | sed 's| of /[^ ]*, nor in [^ ]*\. | of <its python>, nor in <its packages>. |'
 build --target web page.flet -o out

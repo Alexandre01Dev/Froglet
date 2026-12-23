@@ -1,0 +1,6 @@
+build --lib sea.flet -o out --quiet
+build --lib lake.flet -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; c main.c out/libsea.a out/liblake.a -Iout -lm -lpthread -o main && ./main
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; exported out/libsea.*
+build --lib --for rust sea.flet -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cargo_run --manifest-path app/Cargo.toml

@@ -1,0 +1,5 @@
+import rust "tiny-words" as tiny
+
+export fun greet(name: String): String {
+    return tiny.shout("hello " + name);
+}

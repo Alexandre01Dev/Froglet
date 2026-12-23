@@ -1,0 +1,37 @@
+made 2 nobody null 0
+  changed: front, 1
+  changed: small, 2
+then 🐸 3 small
+notes low
+found front true null
+  front weighs 1.5, FRONT!
+  small weighs 0.5, SMALL!
+turned 95, the machine's own 95
+of a class that is not offered: secret SECRET!
+total 4
+open 1
+brrr at 160, simply; 160; engine 160; 5 7
+wooosh at 300, loudly true true false
+no engine null
+the same one true false true
+found by its object mine
+a struct 5 105 false
+a record with an interface Bolt { Name = b, Size = 1 } true 1
+all let go 0
+held, and what it holds 2
+one 1
+none 0
+after the function 0
+using 1
+and disposed 0
+its own exception: BrokenPartException 'axle' is broken.
+in LINQ: DivideByZeroException Attempted to divide by zero.
+an argument: ArgumentException A part has a name. (Parameter 'part')
+an index: ArgumentOutOfRangeException Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index')
+a constructor: FormatException The input string 'many' was not in a correct format.
+dispose() that throws: InvalidOperationException The shared machine stays.
+after dispose(): FLET3107 'Machine.Count' was given a 'Machine' that holds nothing: it was disposed, or never filled.
+twice: accepted
+given after dispose(): FLET3107 'Total' was given a 'Machine' that holds nothing: it was disposed, or never filled.
+an object of the program: FLET3107 'Machine.Add' takes an object of C# that is a IPart: what it was given was disposed, or is of a class of the program.
+shared still here all

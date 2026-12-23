@@ -20,6 +20,7 @@ import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletP
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage, FletInstalledPackageSet};
 import Compilation.SourceModuleGraph.{SourceModuleGraph, SourceModule, SourceModuleGraphBuilder, SourceModuleGraphResult, EmptyExtensionPipeline, DefaultPlatformSelection};
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
+import Compilation.ForeignUse.{keepUsedForeign};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletBuildTarget};
 import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
@@ -34,6 +35,8 @@ import Css.CssReferences.{cssCheckReferences};
 export class CompiledSource {
     var module: BytecodeModule? = null;
     var diagnostics: List<Diagnostic> = [];
+    /// The header of the entry file, `target jvm`, when it names another target than the host's: nothing of it was compiled.
+    var leftOut: String? = null;
 
     init(module: BytecodeModule?, diagnostics: List<Diagnostic>) {
         this.module = module;
@@ -182,7 +185,7 @@ fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, s
 /// The settings of the project `source` belongs to: its manifest and the packages its frog.lock pins, or the default
 /// standard library for a file of no project. Null after diagnostics: a manifest or an install that is not right stops
 /// the compile before any module is read, as in C#.
-fun projectSettingsOf(source: SourceText, diagnostics: DiagnosticBag): FletProjectSettings? {
+export fun projectSettingsOf(source: SourceText, diagnostics: DiagnosticBag): FletProjectSettings? {
     String path = source.filePath;
     if (path.length == 0 || path.startsWith("<")) {
         return FletProjectSettings.withDefaultStandardLibrary(source);
@@ -238,18 +241,19 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     FletProjectSettings settings = project;
     if (policy.settings.source != null) {
         settings.ownManifest = policy.settings;
-        settings.manifest = settings.manifest ?? policy.settings.consent();
     }
     SyntaxTree parsed = SyntaxTree.parse(source);
     if (parsed.diagnostics.length > 0) {
         return CompiledSource(null, parsed.diagnostics);
     }
 
-    DefaultPlatformSelection selection = DefaultPlatformSelection.forPlatform(host.platform);
+    Bool isForJvm = host.buildTarget == FletBuildTarget.Jvm;
+    DefaultPlatformSelection selection = if (isForJvm) DefaultPlatformSelection.forJvm(host.platform) else DefaultPlatformSelection.forPlatform(host.platform);
     EmptyExtensionPipeline pipeline = EmptyExtensionPipeline();
     pipeline.syntaxPolicy = policy;
     DiagnosticBag loweringDiagnostics = DiagnosticBag();
     source = selection.select(source, fun(text: SourceText): SyntaxTree => parsed);
+    String? leftOut = selection.leftOut;
     // ReparseAndLowerEntry: with no installed extension, the parsed tree unless it holds extension nodes.
     SyntaxTree entryTree = pipeline.parseAndLower(source, loweringDiagnostics);
     if (entryTree.diagnostics.length > 0) {
@@ -288,10 +292,13 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         // A failed graph still says what the profiles find in the entry (FletCompilation.CompilePlatform).
         return CompiledSource(null, withWarnings(pipeline.withAllows(graph.diagnostics), validation.checkSyntax(validationTree)));
     }
+    if (host.foreignUnits != null) {
+        keepUsedForeign(graph.graph as SourceModuleGraph);
+    }
     FletProjectManifest? manifest = settings.manifest;
     FletEdition edition = if (manifest == null) FletEdition.Gradual else manifest.edition;
     BytecodeCompiler compiler = BytecodeCompiler(graph.graph as SourceModuleGraph, host, edition);
-    compiler.selectedPlatform = selection.platform;
+    compiler.selectedPlatform = if (isForJvm) "jvm:" + selection.platform else selection.platform;
     compiler.reportProgress = compileProgress;
     compiler.bytecodeBackend = bytecodeBackend;
     compiler.syntaxPolicy = policy;
@@ -335,7 +342,9 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         return CompiledSource(null, pipeline.withAllows(insertedInOrder(diagnostics, screen)));
     }
     phaseTimes.add("checks of styles, pages and screens: ${now() - phaseStart}");
-    return CompiledSource(result.module, pipeline.withAllows(diagnostics));
+    CompiledSource compiled = CompiledSource(result.module, pipeline.withAllows(diagnostics));
+    compiled.leftOut = leftOut;
+    return compiled;
 }
 
 /// `diagnostics` with each of `added` placed before the first diagnostic of its file that starts after it (after the

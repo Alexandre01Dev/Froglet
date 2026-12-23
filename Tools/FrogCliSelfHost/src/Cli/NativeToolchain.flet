@@ -3,13 +3,14 @@ import Host.Files.{writeAllText, writeAllBytes, createFolder, environmentVariabl
 import Host.FileSystem.{fileExists, getDirectoryName, getFileName, combine, getFullPath, currentDirectory};
 import Host.Chars.{codeUnitsOf};
 import Host.InputLog.{noteToolInput, noteUnknownInputs};
-import Llvm.Bytecode.Module.{Module, readModule};
+import Llvm.Bytecode.Module.{Module, Function, readModule};
+import Llvm.Ir.Kinds.{Facts};
 import Cli.BuildCache.{aloneIn, textTag, cachesDisabled, copyFile, emitterIdentity, slotNumber};
 import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.ExternCalls.{externFile};
 import Llvm.Bytecode.Module.{ExternDef, ShimDef, isShimHandle};
-import Cli.ForeignStep.{ForeignStep};
+import Cli.ForeignStep.{ForeignStep, quotedPath};
 import Cli.ForeignBuild.{foreignSteps};
 include std.cli as cli;
 include std.fs as fs;
@@ -279,7 +280,13 @@ export fun toolchainCacheDir(): String {
 /// second terminal), the first free one of `…-2`, `…-3`…: never the same files at once, and each keeps its units.
 /// Elsewhere buildNativeFromModule takes a lock.
 export fun workFolder(tc: ToolchainPaths, kind: String, name: String, entryPath: String): String {
-    String folder = combine(tc.cacheDir, "${kind}_${name}-${textTag(entryPath)}");
+    // The hash tells two programs apart; of the name, what any tool takes in a path.
+    var plain = "";
+    for (i in 0..(if (name.length > 64) 64 else name.length)) {
+        String c = name.substring(i, 1);
+        plain = plain + (if ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-".contains(c)) c else "_");
+    }
+    String folder = combine(tc.cacheDir, "${kind}_${plain}-${textTag(entryPath)}");
     if (aloneIn(folder)) {
         return folder;
     }
@@ -436,6 +443,24 @@ fun environmentLines(tc: ToolchainPaths): List<String> {
         }
     }
     return bat;
+}
+
+/// `path` as one word of a build command: in double quotes on Windows, in single quotes elsewhere, where sh would run the
+/// `$(...)` or the backquotes of a file's name between double ones.
+export fun shellWord(path: String): String {
+    return if (isWindowsHost()) "\"${path}\"" else "'" + path.replace("'", "'\\''") + "'";
+}
+
+/// `path` as a line of a linker's response file, where a backslash starts an escape: a separator on Windows, written `/`.
+fun responseLine(path: String): String {
+    return "\"" + (if (isWindowsHost()) path.replace("\\", "/") else path.replace("\\", "\\\\").replace("\"", "\\\"")) + "\"";
+}
+
+/// Writes the commands xargs -0 reads: a path may hold a line end, not a zero byte.
+fun writeCommandList(listPath: String, commands: List<String>): Bool {
+    List<UInt8> zero = [0];
+    String end = fromUtf8(zero);
+    return writeAllText(listPath, commands.join(end) + end);
 }
 
 export fun runBuildBatch(tc: ToolchainPaths, commands: List<String>, workDir: String): Int {
@@ -608,10 +633,10 @@ export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: L
         return runBuildBatch(tc, finals, workDir);
     }
     String listPath = combine(workDir, "compiles.txt");
-    if (!writeAllText(listPath, lines.join("\n") + "\n")) {
+    if (!writeCommandList(listPath, lines)) {
         return 1;
     }
-    // One command a line; xargs -0 takes no quote from them, and each runs as `sh -c <line>`.
+    // xargs -0 takes no quote from the commands, and each runs as `sh -c <command>`.
     List<String> sh = [];
     sh.add("#!/bin/sh");
     sh.add("set -e");
@@ -626,7 +651,7 @@ export fun runParallelBuild(tc: ToolchainPaths, compiles: List<String>, sizes: L
     sh.add("    if [ \"\$fit\" -lt \"\$max\" ]; then max=\$fit; fi");
     sh.add("fi");
     if (compiles.length > 0) {
-        sh.add("tr '\\n' '\\000' < \"${listPath}\" | xargs -0 -n 1 -P \"\$max\" sh -c");
+        sh.add("xargs -0 -n 1 -P \"\$max\" sh -c < ${shellWord(listPath)}");
     }
     for (cmd in finals) {
         sh.add(cmd);
@@ -654,13 +679,13 @@ fun digitsValue(text: String): Int {
 
 /// Runs independent compiles in one child process, `jobs` at a time.
 fun runCompileGroup(lines: List<String>, jobs: Int, listPath: String, shPath: String): Int {
-    if (!writeAllText(listPath, lines.join("\n") + "\n")) {
+    if (!writeCommandList(listPath, lines)) {
         return 1;
     }
     List<String> sh = [];
     sh.add("#!/bin/sh");
     sh.add("set -e");
-    sh.add("tr '\\n' '\\000' < \"${listPath}\" | xargs -0 -n 1 -P ${jobs} sh -c");
+    sh.add("xargs -0 -n 1 -P ${jobs} sh -c < ${shellWord(listPath)}");
     if (!writeAllText(shPath, sh.join("\n") + "\n")) {
         return 1;
     }
@@ -1036,7 +1061,7 @@ export class IrObjectCache {
 
     /// clang's command for one unit.
     fun unitCommand(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String): String {
-        return "\"${tc.clang}\" ${optFlag} -Wno-override-module -c \"${llPath}\" -o \"${objPath}\"";
+        return "${shellWord(tc.clang)} ${optFlag} -Wno-override-module -c ${shellWord(llPath)} -o ${shellWord(objPath)}";
     }
 
     /// The stamp of a unit's object: what compiled it. With the code writer, its tag and clang's command for a unit it
@@ -1056,7 +1081,7 @@ export class IrObjectCache {
     /// command, the compiler and the runtime's sources (`tag`; it includes one of its headers) are those of the last build.
     fun scheduleExterns(tc: ToolchainPaths, cPath: String, objPath: String, text: String, tag: String?, cmds: List<String>): Bool {
         String stamp = objPath + ".key";
-        return this.scheduleC(cPath, objPath, "\"${tc.clang}\" -std=c11 -O2 -ffreestanding -I\"${tc.llvmRtDir}\" -c \"${cPath}\" -o \"${objPath}\"", text, tag, cmds);
+        return this.scheduleC(cPath, objPath, "${shellWord(tc.clang)} -std=c11 -O2 -ffreestanding -I${shellWord(tc.llvmRtDir)} -c ${shellWord(cPath)} -o ${shellWord(objPath)}", text, tag, cmds);
     }
 
     /// `text`, a C file frog writes at `cPath`, compiled by `cmd`: reused when its text, the command, the compiler and `tag`,
@@ -1475,7 +1500,7 @@ fun unitWriterProgram(tc: ToolchainPaths, tag: String, workDir: String): String?
     String source = combine(tc.llvmRtDir, "fletobj.c");
     List<String> steps = if (isWindowsHost())
         ["\"${tc.clang}\" -std=c11 -O2 -D_CRT_SECURE_NO_WARNINGS \"${source}\" -o \"${made}\"", "move /y \"${made}\" \"${program}\" >nul 2>&1 || del \"${made}\""]
-        else ["\"${tc.clang}\" -std=c11 -O2 \"${source}\" -lpthread -o \"${made}\"", "mv -f \"${made}\" \"${program}\""];
+        else ["${shellWord(tc.clang)} -std=c11 -O2 ${shellWord(source)} -lpthread -o ${shellWord(made)}", "mv -f ${shellWord(made)} ${shellWord(program)}"];
     // The one that is there is right whoever put it: Windows refuses to replace a program that another frog runs.
     runBuildBatch(tc, steps, workDir);
     if (!fileExists(program)) {
@@ -1921,7 +1946,7 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, flags: String, sour
         }
         String object = runtimeInCache(tc, name, tag, flags);
         String source = combine(if (name == "froglet-rt") tc.nativeRtDir else tc.llvmRtDir, "${name}.c");
-        if (!cache.scheduleRuntime(object, "\"${tc.clang}\" ${flags} -I\"${tc.nativeRtDir}\" -c \"${source}\" -o \"${object}\"", sources, cmds)) {
+        if (!cache.scheduleRuntime(object, "${shellWord(tc.clang)} ${flags} -I${shellWord(tc.nativeRtDir)} -c ${shellWord(source)} -o ${shellWord(object)}", sources, cmds)) {
             return null;
         }
         objects.add(object);
@@ -1942,11 +1967,49 @@ fun filesTag(files: List<String>): String? {
     return textTag(texts.join("\n"));
 }
 
+/// The functions of the shims that the code of `units` calls: a function nothing reaches is not written.
+fun shimsOfUnits(units: FullUnits): Set<String> {
+    Module mod = units.module;
+    Set<String> called = Set<String>();
+    Facts facts = units.facts;
+    for (f in 0..mod.functions.length) {
+        Function function = mod.functions[f];
+        Int call = function.entryPoint + function.parameters.length;
+        if (facts.reached[f] && call < mod.ops.length && mod.ops[call] == callExtern) {
+            called.add(mod.externs[mod.operands[call]].handle);
+        }
+    }
+    return called;
+}
+
+const callExtern = 74;
+
+/// The same for a module in one unit, whose IR declares each.
+export fun shimsOfText(ir: String): Set<String> {
+    const start = "declare void @";
+    Set<String> called = Set<String>();
+    for (line in splitOn(ir, "\n")) {
+        if (line.startsWith(start)) {
+            Int end = line.indexOf("(");
+            called.add(line.substring(start.length, (if (end < 0) line.length else end) - start.length));
+        }
+    }
+    return called;
+}
+
 /// The files of other languages the program calls (Cli/ForeignBuild.flet): each step compiled when what it is made from has
-/// changed, and its product linked.
-fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<ShimDef>, workDir: String, runtimeTag: String?, objects: List<String>, cmds: List<String>): Bool {
+/// changed, and its product linked. `extra`: more options for those clang compiles.
+export fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<ShimDef>, called: Set<String>, workDir: String, runtimeTag: String?, objects: List<String>, cmds: List<String>, extra: String = ""): Bool {
     if (shims.length == 0) {
         return true;
+    }
+    for (shim in shims) {
+        for (k in 0..shim.partNames.length) {
+            if (called.contains(shim.partNames[k])) {
+                shim.text += shim.partTexts[k] + "\n";
+                shim.beside += shim.partsBeside[k];
+            }
+        }
     }
     List<ForeignStep> steps = [];
     try {
@@ -1963,9 +2026,14 @@ fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<ShimDef>
         } else {
             noteUnknownInputs();
         }
+        for (library in step.built) {
+            noteToolInput(library);
+        }
         String? own = if (step.knowsInputs) filesTag(step.inputs) else null;
         String? tag = if (own == null || runtimeTag == null) null else "${own}\n${runtimeTag}\n${step.needs}";
-        if (!cache.scheduleC(step.path, step.product, step.command, step.text, tag, cmds)) {
+        String clang = quotedPath(tc.clang);
+        String command = if (step.command.startsWith(clang)) clang + extra + step.command.substring(clang.length) else step.command;
+        if (!cache.scheduleC(step.path, step.product, command, step.text, tag, cmds)) {
             return false;
         }
         if (step.isLinked) {
@@ -2031,16 +2099,23 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     List<String> objFiles = [];
     // The externs' object, when the program has any.
     List<String> externObjects = [];
+    Set<String> calledShims = Set<String>();
     if (mod.functions.length <= chunksPerUnit) {
         String llPath = combine(workDir, "module.ll");
         String objPath = combine(workDir, "module.o");
         String ir = emitFullModule(mod, entryFuncName, false, factsChecked(), collector);
+        if (mod.shims.length > 0) {
+            calledShims = shimsOfText(ir);
+        }
         if (!cache.schedule(tc, optFlag, llPath, objPath, ir, cmds)) {
             return false;
         }
         objFiles.add(objPath);
     } else {
         FullUnits units = FullUnits(mod, chunksPerUnit, entryFuncName);
+        if (mod.shims.length > 0) {
+            calledShims = shimsOfUnits(units);
+        }
         units.collectorThreshold(collector);
         if (factsChecked()) {
             units.checkFacts();
@@ -2102,7 +2177,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
     }
 
-    if (!scheduleShims(tc, cache, mod.shims, workDir, rtTag, externObjects, cmds)) {
+    if (!scheduleShims(tc, cache, mod.shims, calledShims, workDir, rtTag, externObjects, cmds)) {
         return false;
     }
     var callsLibraries = false;
@@ -2126,13 +2201,13 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     // Write linker response file (@objs.rsp) so even 50+ object files never hit command-line length limits.
     List<String> rspLines = [];
     for (o in objFiles) {
-        rspLines.add("\"${o.replace("\\", "/")}\"");
+        rspLines.add(responseLine(o));
     }
     for (o in externObjects) {
-        rspLines.add("\"${o.replace("\\", "/")}\"");
+        rspLines.add(responseLine(o));
     }
     for (o in rtObjs) {
-        rspLines.add("\"${o.replace("\\", "/")}\"");
+        rspLines.add(responseLine(o));
     }
     String rspPath = combine(workDir, "link.rsp");
     if (!writeAllText(rspPath, rspLines.join("\n") + "\n")) {
@@ -2179,7 +2254,8 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         clangUsed(tc);
         Int rc = runParallelBuild(tc, cmds, cache.sizes, [], workDir);
         if (rc != 0) {
-            cli.eprint("error: clang failed with exit code ${rc}");
+            // javac, rustc and the others run among the compiles.
+            cli.eprint(if (mod.shims.length > 0) "error: a compiler of this program failed with exit code ${rc}: what it says is above." else "error: clang failed with exit code ${rc}");
             return false;
         }
     }
@@ -2216,7 +2292,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
             }
         }
         for (k in 0..2) {
-            rspLines[rspLines.length - 2 + k] = "\"${(other as List<String>)[k].replace("\\", "/")}\"";
+            rspLines[rspLines.length - 2 + k] = responseLine((other as List<String>)[k]);
         }
         rtObjs = other as List<String>;
         if (!writeAllText(rspPath, rspLines.join("\n") + "\n")) {
@@ -2246,7 +2322,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
             }
             linked = process.run(combine(getDirectoryName(tc.clang) ?? "", "lld-link.exe"), ["@" + linkerRsp]);
         } else {
-            linked = runBuildBatch(tc, ["\"${tc.clang}\" ${optFlag} ${linker}@\"${rspPath}\" ${linkExtra} -o \"${outputExePath}\""], workDir);
+            linked = runBuildBatch(tc, ["${shellWord(tc.clang)} ${optFlag} ${linker}@${shellWord(rspPath)} ${linkExtra} -o ${shellWord(outputExePath)}"], workDir);
         }
         if (linked != 0) {
             cli.eprint("error: the link failed with exit code ${linked}");

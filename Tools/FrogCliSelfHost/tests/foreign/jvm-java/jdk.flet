@@ -1,0 +1,16 @@
+// Classes of the JDK, by their name: objects, functions given to Java, an exception.
+import java "java.lang.StringBuilder";
+import java "java.util.Collections" as collections;
+import java "java.time.LocalDate";
+import java "java.math.BigDecimal";
+
+StringBuilder text = StringBuilder("frog");
+text.append(" and ");
+text.append(42);
+print(text, text.length());
+List<String> words = ["pond", "a", "frog"];
+collections.sort(words, fun(a, b) => a.length - b.length);
+print(words, BigDecimal("0.1").add(BigDecimal("0.2")));
+LocalDate day = LocalDate.of(2026, 12, 22);
+print(day.plusDays(10), day.isLeapYear(), day == LocalDate.of(2026, 12, 22));
+try { LocalDate.of(2026, 13, 1); } catch (e) { print("${e.code}: ${e.message}"); }

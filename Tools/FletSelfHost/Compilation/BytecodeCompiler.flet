@@ -9,7 +9,7 @@ import Bytecode.FletExternFunction.{FletExternFunction, FletExternScalar, FletEx
 import Foreign.ForeignModuleText.{foreignLibrary};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Foreign.ForeignModel.{ForeignModule, ForeignSkipped};
-import Host.FileSystem.{lastIndexOf};
+import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
 import Bytecode.FletFunction.{FletCaptureSource, FletCapture, FletEnumDefinition, FletEnumVariantDefinition, FletEventHandler, FletExportedGlobal, FletFunction, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition};
 import Bytecode.Instruction.{Instruction};
 import Bytecode.OpCode.{OpCode};
@@ -24,6 +24,7 @@ import Compilation.SourceModuleGraph.{ConstantModuleBinding, ResolvedModuleImpor
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticEdit, FletDiagnosticFix, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf, fieldNameHint, nearestNames, deniedShortcutHint, lateFailureHint, rewriteLine};
+import Host.FileSystem.{getFileName, lastIndexOf};
 import Host.Chars.{codeUnitsOf, isLetterOrDigit, isLetter};
 import Host.IntroSort.{introSort, introSortInts};
 import Host.Ordinal.{compareOrdinal, orderByOrdinal};
@@ -3522,6 +3523,18 @@ export class BytecodeCompiler {
             return true;
         }
 
+        // A class, an interface or an enum is one, whatever each module calls it: `Shape` where it is declared, `shapes.Shape` in a
+        // class of another module that has the interface.
+        ClassBuilder? leftClass = leftModule.classes.get(leftType);
+        ClassBuilder? rightClass = rightModule.classes.get(rightType);
+        if (leftClass != null && rightClass != null) {
+            return leftClass == rightClass;
+        }
+        EnumBuilder? leftEnum = leftModule.enums.get(leftType);
+        EnumBuilder? rightEnum = rightModule.enums.get(rightType);
+        if (leftEnum != null && rightEnum != null) {
+            return leftEnum == rightEnum;
+        }
         return leftType == rightType;
     }
 
@@ -5094,7 +5107,12 @@ export class BytecodeCompiler {
             return;
         }
 
+        if (this.reportLeftOut(name.identifierToken.text, name.span())) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), name.span());
+            return;
+        }
         this.report("FLET1202", "Undefined name '${name.identifierToken.text}'.", name.span());
+        this.hintForeignName("FLET1202", name.identifierToken.text, name.span());
         this.tryHintUndefinedName(name.identifierToken.text, name.span());
         this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), name.span());
     }
@@ -7793,9 +7811,7 @@ export class BytecodeCompiler {
             return;
         }
         Bool isVariable = qualifiedName != null && this.tryLookupVariable(qualifiedName.substring(0, qualifiedName.length - memberAccess.nameToken.text.length - 1)) != null;
-        String? unknown = if (qualifiedName == null || isVariable) null else this.foreignReason(qualifiedName);
-        if (unknown != null) {
-            this.report("FLET1391", unknown, memberAccess.nameToken.span());
+        if (qualifiedName != null && !isVariable && this.reportForeignMember(qualifiedName, memberAccess)) {
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), memberAccess.span());
             return;
         }
@@ -7872,7 +7888,7 @@ export class BytecodeCompiler {
             RecordBuilder recordBuilder = resolvedRecord;
             Int? fieldIndex = this.tryGetRecordField(recordBuilder, memberAccess.nameToken.text);
             if (fieldIndex == null) {
-                this.report("FLET1271", "Record '${recordBuilder.name}' has no field '${memberAccess.nameToken.text}'.",
+                this.report("FLET1271", "Record '${recordBuilder.name}' has no field '${memberAccess.nameToken.text}'." + this.foreignRecordNote(memberAccess.receiver, memberAccess.nameToken.text),
                     memberAccess.nameToken.span());
                 this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), memberAccess.span());
                 return;
@@ -8107,6 +8123,10 @@ export class BytecodeCompiler {
 
     fun compileObjectMethodCall(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax, classBuilder: ClassBuilder) {
         List<MethodBuilder> methods = classBuilder.methodsNamed(memberAccess.nameToken.text);
+        if (methods.length == 0 && this.reportLeftOutMember(classBuilder, memberAccess.nameToken)) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
+            return;
+        }
         if (methods.length == 0) {
             this.report("FLET1403", "Class '${classBuilder.name}' has no method '${memberAccess.nameToken.text}'" + this.narrowingNote(memberAccess.receiver) + "." +
                 this.foreignMemberNote(classBuilder, memberAccess.nameToken.text, "call"), memberAccess.nameToken.span());
@@ -8125,6 +8145,17 @@ export class BytecodeCompiler {
         this.compileOverloadedCall(call, "${classBuilder.name}.${memberAccess.nameToken.text}", candidates, memberAccess.receiver, fun(boundCall: CallExpressionSyntax, receiver: ExpressionSyntax?, candidate: OverloadCandidate) {
             this.compileObjectMethodCallTo(boundCall, receiver as ExpressionSyntax, classBuilder, candidate.callee as MethodBuilder, memberAccess.nameToken.text);
         });
+    }
+
+    /// A method that the foreign file of a class declares, and that Froglet cannot use: the error says why.
+    fun reportLeftOutMember(classBuilder: ClassBuilder, name: SyntaxToken): Bool {
+        ForeignUnit? unit = classBuilder.module.source.foreign;
+        String? reason = if (unit == null) null else leftOutReason(unit.module, "${classBuilder.name}.${name.text}", false);
+        if (reason == null) {
+            return false;
+        }
+        this.report("FLET1391", reason, name.span());
+        return true;
     }
 
     fun compileObjectMethodCallTo(call: CallExpressionSyntax, receiver: ExpressionSyntax, classBuilder: ClassBuilder, method: MethodBuilder, methodName: String) {
@@ -8155,6 +8186,10 @@ export class BytecodeCompiler {
             return;
         }
         MethodBuilder? method = if (staticMethods.length > 0) staticMethods[0] else null;
+        if (method == null && this.reportLeftOutMember(classBuilder, memberAccess.nameToken)) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
+            return;
+        }
         if (method == null || method.implementation == null) {
             this.report("FLET1438", "Type '${classBuilder.name}' has no static method or named constructor " + "'${memberAccess.nameToken.text}'.", memberAccess.nameToken.span());
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
@@ -8263,29 +8298,11 @@ export class BytecodeCompiler {
     fun leavesOutForeignType(importValue: ResolvedModuleImport, name: String): Bool {
         SourceModule? target = importValue.sourceModule;
         ForeignUnit? unit = if (target == null || !importValue.localName.contains(".")) null else target.foreign;
-        if (unit != null) {
+        // An editor keeps the unit from one check to the next.
+        if (unit != null && leftOutReason(unit.module, name, false) == null) {
             unit.module.skipped.add(ForeignSkipped(name, "this file also imports another type named `${name}`, and Froglet tells types by their names: import one of the two modules in another file", null));
         }
         return unit != null;
-    }
-
-    /// Why the foreign module that `name`, `alias.name`, says has nothing of that name; null when it is no foreign module's.
-    fun foreignReason(name: String): String? {
-        Int dot = lastIndexOf(name, ".");
-        for (importValue in this.currentModule.source.imports) {
-            SourceModule? target = importValue.sourceModule;
-            ForeignUnit? unit = if (target == null || dot <= 0) null else target.foreign;
-            if (unit != null && importValue.localName.startsWith(name.substring(0, dot + 1))) {
-                return unit.reasonFor(name.substring(dot + 1));
-            }
-        }
-        return null;
-    }
-
-    /// FLET1204, or, for a name of a foreign file that Froglet cannot use, FLET1391 with the reason.
-    fun reportUndefinedFunction(name: String, span: TextSpan) {
-        String? reason = this.foreignReason(name);
-        this.report(if (reason == null) "FLET1204" else "FLET1391", reason ?? "Undefined function '${name}'.", span);
     }
 
     /// What more is said of a member that a class of a foreign file has not: how a program writes it, or why it was left out.
@@ -8300,7 +8317,15 @@ export class BytecodeCompiler {
             }
             return if (classBuilder.methodsNamed("set_${name}").length > 0) " It is changed by a call: `set_${name}(...)`." else "";
         }
-        String? reason = unit.reasonFor("${classBuilder.name}.${name}", false);
+        String? reason = leftOutReason(unit.module, "${classBuilder.name}.${name}", false);
+        return if (reason == null) "" else " " + reason;
+    }
+
+    /// Why a record of a foreign file has no member `name`, or "".
+    fun foreignRecordNote(receiver: ExpressionSyntax, name: String): String {
+        RecordBuilder? record = this.tryResolveReceiverRecord(receiver);
+        ForeignUnit? unit = if (record == null) null else record.module.source.foreign;
+        String? reason = if (record == null || unit == null) null else leftOutReason(unit.module, "${record.name}.${name}", false);
         return if (reason == null) "" else " " + reason;
     }
 
@@ -8784,13 +8809,13 @@ export class BytecodeCompiler {
         String receiverType = this.inferExpressionType(memberAccess.receiver);
         Bool memberExists = this.getMemberCandidates(memberName, kind).length > 0;
         if (receiverType != FletTypeFacts.any && memberExists) {
-            this.report("FLET1218", "Type '${receiverType}' has no ${displayKind} '${memberName}'" + this.narrowingNote(memberAccess.receiver) + ".", memberAccess.nameToken.span());
+            this.report("FLET1218", "Type '${receiverType}' has no ${displayKind} '${memberName}'" + this.narrowingNote(memberAccess.receiver) + "." + this.foreignRecordNote(memberAccess.receiver, memberName), memberAccess.nameToken.span());
             this.noteReceiver("FLET1218", memberAccess, receiverType, kind == NativeMemberKind.Method);
             this.tryHintMissingMember("FLET1218", memberName, kind, memberAccess, receiverType);
             return;
         }
 
-        this.report("FLET1213", "Undefined native ${displayKind} '${memberName}'.", memberAccess.nameToken.span());
+        this.report("FLET1213", "Undefined native ${displayKind} '${memberName}'." + this.foreignRecordNote(memberAccess.receiver, memberName), memberAccess.nameToken.span());
         this.noteReceiver("FLET1213", memberAccess, receiverType, kind == NativeMemberKind.Method);
         this.tryHintMissingMember("FLET1213", memberName, kind, memberAccess, receiverType);
     }
@@ -9096,6 +9121,59 @@ export class BytecodeCompiler {
         last.writeIsCertain = hint.certain;
     }
 
+    /// The files of other languages where `written` may be declared: the one behind its alias (`sqlite.sqlite3_stmt`), else
+    /// each one this module names.
+    fun foreignModulesOf(written: String): List<ForeignModule> {
+        List<ForeignModule> modules = [];
+        Map<String, ForeignUnit> named = this.currentModule.source.foreignNamed;
+        Int dot = lastIndexOf(written, ".");
+        for (alias in named) {
+            if (if (dot < 0) alias.startsWith("/") else alias == written.substring(0, dot)) {
+                modules.add(named[alias].module);
+            }
+        }
+        return modules;
+    }
+
+    /// A name that such a file declares and that Froglet cannot use: the error gives the reason, FLET1391. False for another.
+    fun reportLeftOut(written: String, span: TextSpan): Bool {
+        for (module in this.foreignModulesOf(written)) {
+            String? reason = leftOutReason(module, written.substring(lastIndexOf(written, ".") + 1), written.contains("."));
+            if (reason != null) {
+                this.report("FLET1391", reason, span);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// After an error about `written`: how such a file's module writes it, `Sqlite3Stmt` for `sqlite3_stmt`.
+    fun hintForeignName(code: String, written: String, span: TextSpan) {
+        for (module in this.foreignModulesOf(written)) {
+            this.attachHint(code, span, foreignNameHint(module, written, this.currentModule.source.syntaxTree.text, span.start));
+        }
+    }
+
+    fun reportUndefinedFunction(name: String, span: TextSpan) {
+        if (!this.reportLeftOut(name, span)) {
+            this.report("FLET1204", "Undefined function '${name}'.", span);
+            this.hintForeignName("FLET1204", name, span);
+        }
+    }
+
+    /// `sqlite.SQLITE_NOTHING`, where the module behind the alias is such a file and has no such name.
+    fun reportForeignMember(written: String, memberAccess: MemberAccessExpressionSyntax): Bool {
+        List<ForeignModule> modules = this.foreignModulesOf(written);
+        if (modules.length == 0) {
+            return false;
+        }
+        if (!this.reportLeftOut(written, memberAccess.nameToken.span())) {
+            this.report("FLET1306", "${getFileName(modules[0].path)} has no '${memberAccess.nameToken.text}'.", memberAccess.nameToken.span());
+            this.attachHint("FLET1306", memberAccess.nameToken.span(), foreignNameHint(modules[0], memberAccess.nameToken.text, this.currentModule.source.syntaxTree.text, memberAccess.nameToken.span().start));
+        }
+        return true;
+    }
+
     static fun formatExpectedArguments(candidates: List<NativeMemberDescriptor>): String {
         // Min and Max over a non-empty list (C#'s Min throws on an empty one; callers never pass one).
         Int minimum = candidates[0].minimumArguments;
@@ -9137,7 +9215,11 @@ export class BytecodeCompiler {
 
         String baseName = typeReference.baseName();
         if (baseName.length > 0 && !this.host.isKnownType(baseName) && !this.currentModule.classes.containsKey(baseName) && !this.currentModule.records.containsKey(baseName) && !this.currentModule.newtypes.containsKey(baseName) && this.tryResolveEnum(baseName) == null) {
+            if (this.reportLeftOut(baseName, typeReference.nameToken.span())) {
+                return;
+            }
             this.report("FLET1214", "Unknown type '${baseName}'.", typeReference.nameToken.span());
+            this.hintForeignName("FLET1214", baseName, typeReference.nameToken.span());
             this.tryHintUnknownType(baseName, typeReference.nameToken.span());
         }
 
@@ -10180,7 +10262,7 @@ export class BytecodeCompiler {
                 if (chosenConstructor == null) {
                     return FletTypeFacts.any;
                 }
-                return this.inferConstructorValueType(staticType, chosenConstructor);
+                return this.inferConstructorValueType(this.writtenClassName(memberAccess.receiver, staticType), chosenConstructor);
             }
         }
         ClassBuilder? staticFieldType = this.tryResolveTypeReceiver(memberAccess.receiver);
@@ -10284,7 +10366,7 @@ export class BytecodeCompiler {
         }
         ClassBuilder? constructedType = this.tryResolveTypeReceiver(memberAccess.receiver);
         if (constructedType != null && constructedType.namedConstructors.containsKey(memberAccess.nameToken.text)) {
-            return constructedType.name;
+            return this.writtenClassName(memberAccess.receiver, constructedType);
         }
         ClassBuilder? staticType = this.tryResolveTypeReceiver(memberAccess.receiver);
         if (staticType != null) {
@@ -14647,7 +14729,13 @@ export class BytecodeCompiler {
     }
 
     /// The function type of a named constructor used as a value: `fun(Float, Float): Point`.
-    fun inferConstructorValueType(classBuilder: ClassBuilder, constructor: FunctionBuilder): String {
+    /// The name this file has for the class that `receiver` names: `tiny.Bag`, of a module that has an alias.
+    fun writtenClassName(receiver: ExpressionSyntax, classBuilder: ClassBuilder): String {
+        String? qualified = if (receiver is MemberAccessExpressionSyntax written) this.tryGetQualifiedModuleMemberName(written) else null;
+        return qualified ?? classBuilder.name;
+    }
+
+    fun inferConstructorValueType(className: String, constructor: FunctionBuilder): String {
         for (parameter in constructor.parameters) {
             if (parameter.type == null || parameter.isReference()) {
                 return FletTypeFacts.any;
@@ -14657,7 +14745,7 @@ export class BytecodeCompiler {
         for (parameter in constructor.parameters) {
             parameterTypes.add(this.resolveVisibleTypeName(constructor.module, (parameter.type as TypeReferenceSyntax).name()));
         }
-        return FletTypeFacts.makeFunctionType(parameterTypes, classBuilder.name);
+        return FletTypeFacts.makeFunctionType(parameterTypes, className);
     }
     // ==== Froglet/Compilation/BytecodeCompiler.DebugInfo.cs ====
 
@@ -17525,14 +17613,16 @@ export class BytecodeCompiler {
             FletEnumVariantDefinition armVariant = variant as FletEnumVariantDefinition;
             this.validateNestedPatterns(variantPattern, armEnum, armVariant, subjectType);
             String patternKey = BytecodeCompiler.getPatternKey(armEnum, variantPattern);
-            if (!seenPatternKeys.add(patternKey) || coveredVariants.contains(variantIndex)) {
+            // An open subject may be matched by several enums: a variant is covered in its own (C# goes by its rank alone).
+            Int coverage = armEnum.id * 65536 + variantIndex;
+            if (!seenPatternKeys.add(patternKey) || coveredVariants.contains(coverage)) {
                 this.report("FLET1255", "Enum variant '${armEnum.name}.${armVariant.name}' is matched more than once or " + "is unreachable after a covering arm.", arm.span());
             }
             if (variantPattern.payloadPatterns.length != armVariant.payloadTypes.length) {
                 this.report("FLET1256", "Pattern '${armVariant.name}' expects ${armVariant.payloadTypes.length} payload pattern(s), " + "but received ${variantPattern.payloadPatterns.length}.", arm.span());
             }
             if (this.patternCoversWholeVariant(variantPattern, armEnum, armVariant, subjectType)) {
-                coveredVariants.add(variantIndex);
+                coveredVariants.add(coverage);
             }
         }
 
@@ -17554,7 +17644,7 @@ export class BytecodeCompiler {
                 List<String> missing = [];
                 EnumBuilder missingEnum = subjectEnumBuilder as EnumBuilder;
                 for (index in 0..missingEnum.variants.length) {
-                    if (!coveredVariants.contains(index)) {
+                    if (!coveredVariants.contains(missingEnum.id * 65536 + index)) {
                         missing.add(missingEnum.variants[index].name);
                     }
                 }
@@ -17695,12 +17785,9 @@ export class BytecodeCompiler {
                     EnumBuilder? bindingEnum = bindingFound.enumBuilder;
                     FletEnumVariantDefinition? bindingVariant = bindingFound.variant;
                     if (bindingEnum != null && bindingVariant != null) {
+                        // C# tests an open subject's pattern here once more, with jumps it never patches: the value has just
+                        // passed the same tests, and a native program has no place for such a jump.
                         bound = true;
-                        if (!unconditional && !hasEnum) {
-                            List<MatchPathStep> testPath = [];
-                            List<Int> discardedFailures = [];
-                            this.compileEnumPatternTests(bindingPattern, bindingEnum as EnumBuilder, subjectType, testPath, discardedFailures, arm.span());
-                        }
                         List<MatchPathStep> bindPath = [];
                         this.bindEnumPattern(bindingPattern, bindingEnum as EnumBuilder, bindingVariant as FletEnumVariantDefinition, subjectType, bindPath, arm.span());
                     }
@@ -22112,7 +22199,7 @@ export class BytecodeCompiler {
             for (name in unit.recordNames) {
                 records.add(-1);
                 for (record in this.recordBuilders) {
-                    if (record.name == name && record.module.source == source) {
+                    if (unit.namesType(name, record.name, record.module.source.sourceIndex)) {
                         records[records.length - 1] = record.id;
                     }
                 }
@@ -22121,7 +22208,7 @@ export class BytecodeCompiler {
             for (name in unit.classNames) {
                 classes.add(-1);
                 for (held in this.classBuilders) {
-                    if (held.name == name && held.module.source == source) {
+                    if (unit.namesType(name, held.name, held.module.source.sourceIndex)) {
                         classes[classes.length - 1] = held.id;
                     }
                 }
@@ -22130,7 +22217,7 @@ export class BytecodeCompiler {
             for (name in unit.enumNames) {
                 enums.add(-1);
                 for (enumeration in this.enumBuilders) {
-                    if (enumeration.name == name && (enumeration.isBuiltInResult || enumeration.module.source == source)) {
+                    if (if (enumeration.isBuiltInResult) enumeration.name == name else unit.namesType(name, enumeration.name, enumeration.module.source.sourceIndex)) {
                         enums[enums.length - 1] = enumeration.id;
                     }
                 }
@@ -26543,7 +26630,7 @@ class ParseResult {
 
 /// The languages an `extern` may bind besides C (FROGLET_SPEC.md §15.4.15): Kotlin (or Java) on android, through
 /// JNI, and Swift on the apple systems, through a shim exported to the C ABI.
-class FletForeignLanguages {
+export class FletForeignLanguages {
     static var java: String = "java";
 
     static fun displayName(language: String): String {

@@ -1,0 +1,9 @@
+// A Froglet program as a jar: `frog run --target jvm main.flet`, or `frog build --target jvm main.flet` and then
+// `java -jar build/main.jar`. Building it takes no JDK, running it a Java 17 or later (8 with `--java-release 8`).
+import scoring.{Dart, points, totals}
+
+List<Dart> game = [Dart(player: "ana", distance: 1.5), Dart(player: "bo", distance: 9.0), Dart(player: "ana", distance: 4.2)];
+for (dart in game) {
+    print("${dart.player} at ${dart.distance} cm: ${points(dart)}");
+}
+print(totals(game));

@@ -14,6 +14,10 @@ export fun App(): Node {
 
         <h2>Calling native libraries from Froglet</h2>
         <ul>
+            <li><Xref page="ffi/files">Files of other languages</Xref> — a C, C++, Rust, Python, Java or C# file beside a
+                program is a module, with nothing to declare. Start here.</li>
+            <li><Xref page="ffi/foreign-packages">Packages of other languages</Xref> — a crate, a module of PyPI, a library of
+                Maven or of NuGet, found and added by <code>frog</code>.</li>
             <li><Xref page="ffi/extern-blocks">extern blocks</Xref> — grouping a library's functions, constants and
                 handles, and renaming symbols with <code>as</code>.</li>
             <li><Xref page="ffi/types">Type mapping across the boundary</Xref> — the complete table of Froglet types and
@@ -33,6 +37,8 @@ export fun App(): Node {
 
         <h2>Calling Froglet from another language</h2>
         <ul>
+            <li><Xref page="ffi/packages-for">A library for other languages</Xref> — a package for Python, C#, Java,
+                JavaScript, Go, Rust or C++ that reads as if it had been written there.</li>
             <li><Xref page="ffi/c-library">Building a C library from Froglet</Xref> — compiling a module with <code>frog build --lib</code> and calling it from C, C++, Python, Rust, Go and Swift.</li>
             <li><Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref> — the ABI version 2 contract: statuses,
                 strings, handles, classes, <code>@symbol</code>, runtime lifecycle, memory controls and the DOM page

@@ -1,0 +1,11 @@
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; static_library libpond.a made/pond.c -DSCALE=1
+check main.flet
+run main.flet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; static_library libpond.a made/pond.c -DSCALE=10
+run main.flet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; rm libpond.a; shared_library pond made/pond.c -DSCALE=100
+run main.flet
+$ "$frog" build main.flet -o out/app | sed 's/libpond\.\(so\|dylib\|dll\)/libpond.<shared>/'
+$ "$frog" build main.flet -o again/app | sed 's/libpond\.\(so\|dylib\|dll\)/libpond.<shared>/'
+$ rm libpond.*; mv out moved; moved/app; again/app
+$ rm moved/libpond.*; moved/app 2>&1 | head -1 | cut -c1-90

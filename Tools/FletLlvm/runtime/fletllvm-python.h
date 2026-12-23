@@ -876,6 +876,11 @@ static PyObject *flet_py_called(PyObject *capsule, PyObject *const *args, Py_ssi
         py.Py_DecRef(raised);
         py.Py_DecRef(answer);
         answer = NULL;
+    } else if (flet_failed(call)) {
+        /* What no program may catch, memory that ran out for one: Python unwinds, and the call stays failed. */
+        py.PyErr_SetString(py_known.runtime_error, "the Froglet program is stopping");
+        py.Py_DecRef(answer);
+        answer = NULL;
     }
     if (had_failed)
         flet_throw(call, &before);

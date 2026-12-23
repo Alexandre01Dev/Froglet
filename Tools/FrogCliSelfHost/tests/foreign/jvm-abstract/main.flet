@@ -1,0 +1,18 @@
+target jvm
+
+/// Its method is never run: every class below has its own.
+abstract class Animal {
+    fun sound(): String { return "nothing"; }
+    fun twice(): String { return "${this.sound()} ${this.sound()}"; }
+}
+
+class Dog extends Animal {
+    fun sound(): String { return "woof"; }
+}
+
+class Cat extends Animal {
+    fun sound(): String { return "meow"; }
+}
+
+List<Animal> pets = [Dog(), Cat()];
+for (pet in pets) { print("${pet.sound()}, ${pet.twice()}"); }

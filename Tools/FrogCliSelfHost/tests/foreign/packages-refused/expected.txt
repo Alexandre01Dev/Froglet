@@ -1,0 +1,137 @@
+frog add: 'evil; touch pwned': a crate's name is letters, digits, '-' and '_', starting with a letter.
+exit 2
+frog add: '../../etc/passwd': a crate's name is letters, digits, '-' and '_', starting with a letter.
+exit 2
+frog: unknown option '--config'.
+Help: frog help
+exit 2
+frog add: '$(touch pwned)': a crate's name is letters, digits, '-' and '_', starting with a letter.
+exit 2
+frog add: 'regex@1.0; touch pwned': '1.0; touch pwned' is not what cargo reads as versions: 1.13, =1.13.2, >=1.2, <1.5, or * for any.
+exit 2
+frog add: 'numpy`touch pwned`': a Python package's name is letters, digits, '.', '-' and '_', starting and ending with a letter or a digit.
+exit 2
+frog add: 'numpy@git+https://example.org/evil': 'git+https://example.org/evil' is not what pip reads as versions: 2.5, ==2.5.5, >=2.1, <3, or * for any.
+exit 2
+frog add: 'guava': a Java library is <group>:<artifact>, for example com.google.code.gson:gson.
+exit 2
+frog add: 'com.google.guava:guava/../../x': a Java library is <group>:<artifact>, for example com.google.code.gson:gson.
+exit 2
+frog add: 'com.google.guava:guava@[1.0,2.0)': give one version, as Maven Central writes it (2.11.0), or * for the newest one: Maven's ranges are not read.
+exit 2
+frog add: 'Human&izer': a NuGet package's name is letters, digits, '.', '-' and '_', starting and ending with a letter or a digit.
+exit 2
+frog add: 'sqlite;x': a library's name is letters, digits, '.', '-', '_', '+' and '@', starting with a letter or a digit.
+exit 2
+frog add: say the language, then the package: frog add rust cobol. The languages: rust, python, java, csharp, c. A library written in Froglet is a folder, a line of project.pad: cobol { path = "../cobol" }.
+exit 2
+frog add: name the package: frog add rust <package>. frog search rust <words> finds one.
+exit 2
+error: no project.pad found in '<dir>'.
+exit 1
+made here: ''
+== names.pad
+error FLET1516: Invalid dependency name 'rust:evil; touch pwned': a crate's name is letters, digits, '-' and '_', starting with a letter.
+  --> <dir>/try-names/project.pad:6:9
+  |
+6 |         "rust:evil; touch pwned" = "1.0"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1516: Invalid dependency name 'rust:../../etc': a crate's name is letters, digits, '-' and '_', starting with a letter.
+  --> <dir>/try-names/project.pad:7:9
+  |
+7 |         "rust:../../etc" = "1.0"
+  |         ^^^^^^^^^^^^^^^^
+
+error FLET1516: Invalid dependency name 'python:-r': a Python package's name is letters, digits, '.', '-' and '_', starting and ending with a letter or a digit.
+  --> <dir>/try-names/project.pad:8:9
+  |
+8 |         "python:-r" = "1.0"
+  |         ^^^^^^^^^^^
+
+error FLET1516: Invalid dependency name 'java:guava': a Java library is <group>:<artifact>, for example com.google.code.gson:gson.
+  --> <dir>/try-names/project.pad:9:9
+  |
+9 |         "java:guava" = "33.0"
+  |         ^^^^^^^^^^^^
+
+error FLET1516: Invalid dependency name 'cobol:thing': frog installs packages of rust, python, java, csharp: 'cobol' is none of them.
+  --> <dir>/try-names/project.pad:10:9
+   |
+10 |         "cobol:thing" = "1.0"
+   |         ^^^^^^^^^^^^^
+
+error: Compilation failed: 5 error(s)
+help: Froglet's rules in one page: frog brief
+exit 1
+== versions.pad
+error FLET1516: Invalid version of 'rust:regex': '1.0; touch pwned' is not what cargo reads as versions: 1.13, =1.13.2, >=1.2, <1.5, or * for any.
+  --> <dir>/try-versions/project.pad:6:24
+  |
+6 |         "rust:regex" = "1.0; touch pwned"
+  |                        ^^^^^^^^^^^^^^^^^^
+
+error FLET1516: Invalid version of 'python:numpy': 'git+https://example.org/evil' is not what pip reads as versions: 2.5, ==2.5.5, >=2.1, <3, or * for any.
+  --> <dir>/try-versions/project.pad:7:26
+  |
+7 |         "python:numpy" = "git+https://example.org/evil"
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1516: Invalid version of 'java:com.google.guava:guava': give one version, as Maven Central writes it (2.11.0), or * for the newest one: Maven's ranges are not read.
+  --> <dir>/try-versions/project.pad:8:41
+  |
+8 |         "java:com.google.guava:guava" = "[1.0,2.0)"
+  |                                         ^^^^^^^^^^^
+
+error FLET1516: Invalid version of 'csharp:Humanizer.Core': '$(id)' is not what NuGet reads as versions: 3.0.10, [3.0.10], [3.0, 4.0), or * for any.
+  --> <dir>/try-versions/project.pad:9:35
+  |
+9 |         "csharp:Humanizer.Core" = "$(id)"
+  |                                   ^^^^^^^
+
+error: Compilation failed: 4 error(s)
+help: Froglet's rules in one page: frog brief
+exit 1
+== twice.pad
+error FLET1516: Dependency 'rust:tiny_words' is already declared.
+  --> <dir>/try-twice/project.pad:7:9
+  |
+7 |         "rust:tiny_words" = "1.1"
+  |         ^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+exit 1
+== forbidden.pad
+error FLET1526: The manifest forbids 'ffi' and line 7 depends on rust:regex, whose code is not Froglet's: remove one of the two.
+  --> <dir>/try-forbidden/project.pad:5:1
+  |
+5 |     forbid ffi
+  | ^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+exit 1
+== packed.pad
+error FLET1516: Invalid feature 'x"]
+build = 1' of 'rust:regex': letters, digits, '-', '_', '+' and '.'.
+  --> <dir>/try-packed/project.pad:6:54
+  |
+6 |         "rust:regex" { version = "1.13", features = ["x\"]\nbuild = 1"] }
+  |                                                      ^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+exit 1
+== a program is checked, and nothing is started
+error FLET1730: The project declares 1 dependency but has no frog.lock; run 'frog install'.
+  --> <dir>/plain/project.pad:6:1
+  |
+6 |         "rust:regex" = "1.13"
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+exit 1
+main.flet
+project.pad
