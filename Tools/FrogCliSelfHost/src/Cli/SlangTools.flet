@@ -9,7 +9,7 @@ import Diagnostics.FixTable.{splitOn};
 import Dew.DewLanguage.{DewTarget};
 import Dew.DewSlangFile.{DewSlangJob, DewSlangMade, DewSlangTools};
 import Cli.NativeToolchain.{isWindowsHost, pathFolders, toolchainCacheDir};
-import Cli.Sha256.{sha256Hex, sha256OfText};
+import Cli.Sha256.{sha256Hex, sha256OfTexts};
 
 /// Froglet has no time limit nor an empty environment for a program it starts: this one, fixed, gives both. It says
 /// "ok", "late" or "wrong", then the start of what the command wrote; a file over 8 MB is wrong too.
@@ -66,7 +66,7 @@ export class SlangTools extends DewSlangTools {
     var slangc: String = "";
     var cross: String = "";
     var validator: String = "";
-    /// What the two programs say they are; "" before they were asked.
+    /// A hash of what the two programs say they are; "" before they were asked.
     var versions: String = "";
 
     init() {
@@ -87,7 +87,7 @@ export class SlangTools extends DewSlangTools {
         if (this.slangc == "" || this.cross == "") {
             return "${if (this.slangc == "") "slangc" else "spirv-cross"} is neither in \$VULKAN_SDK/bin nor in a folder of PATH; the Vulkan SDK has it";
         }
-        this.versions = [this.slangc, run([this.slangc, "-v"]), this.cross, run([this.cross, "--revision"]), this.validator].join("\n");
+        this.versions = sha256OfTexts([this.slangc, run([this.slangc, "-v"]), this.cross, run([this.cross, "--revision"]), this.validator]);
         return "";
     }
 
@@ -102,11 +102,12 @@ export class SlangTools extends DewSlangTools {
             DewTarget.OpenGl => ["--no-es", "--version", "330", "--no-420pack-extension"],
             _ => ["--no-es", "--version", "450", "--vulkan-semantics"]
         };
-        List<String> key = ["1", this.versions, flavour.join(" "), job.module, job.roots.join("\n")];
+        List<String> key = both(["2", this.versions, flavour.join(" "), job.module, str(job.roots.length)], job.roots);
         for (name, text in job.others) {
-            key.add(name + "\n" + text);
+            key.add(name);
+            key.add(text);
         }
-        String folder = combine(combine(toolchainCacheDir(), "slang"), sha256OfText(key.join("\n\n")).substring(0, 32));
+        String folder = combine(combine(toolchainCacheDir(), "slang"), sha256OfTexts(key).substring(0, 32));
         if (!isSame(combine(folder, "made.txt"))) {
             createFolder(folder);
             made.error = this.build(job, folder, flavour);
@@ -168,6 +169,9 @@ export class SlangTools extends DewSlangTools {
         }
         List<String> lines = [];
         for (path in both(read, [combine(folder, "vertex.spv"), combine(folder, "vertex.glsl"), combine(folder, "fragment.spv"), combine(folder, "fragment.glsl")])) {
+            if (path.contains("\n")) {
+                return "the path of ${path} has a line break: what is kept of it could not be read back";
+            }
             lines.add("${hashOf(path)} ${path}");
         }
         return if (writeAllText(combine(folder, "made.txt"), lines.join("\n")) && written) "" else "'${folder}' cannot be written";

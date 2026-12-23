@@ -7,7 +7,7 @@
 #   Tools/FletSelfHost/tests/dew.sh <native frog> <work folder> [parser]
 #
 # <native frog>: a frog built from Tools/FrogCliSelfHost (selfcompile.sh's frog-next). <work folder>: a new folder.
-# With `parser`, only the parser and the checker. glslc, spirv-val, spirv-cross, dxc and slangc are references of the
+# With `parser`, only the parser and the checker. $FLETVM: a FletVm that runs the file named by FLETVM_FILE. glslc, spirv-val, spirv-cross, dxc and slangc are references of the
 # tests, never tools of frog: they are looked for on PATH and in $VULKAN_SDK/bin, and without one its checks are skipped,
 # and said. One `FAIL` line per failing check, then `N of M checks passed`; exit 0 when all do.
 set -u
@@ -17,6 +17,7 @@ usage="usage: dew.sh <native frog> <work folder> [parser]"
 frog=${1:?$usage}
 work=${2:?$usage}
 only=${3:-}
+fletvm=${FLETVM:-}
 frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
 mkdir -p "$work/home"; work=$(cd "$work" && pwd)
 export FROG_REPO_ROOT=$root HOME=$work/home
@@ -238,12 +239,39 @@ FLET
     mkdir -p "$work/functions"; cp "$here/dew/functions.dew" "$here/dew/calls.flet" "$examples/project.pad" "$work/functions/"
     (cd "$work/functions" && timeout 300 "$frog" run calls.flet > "$work/functions.got" 2>&1)
     check froglet-functions "$work/functions.got" "$here/dew/functions.want"
+    # A struct of one file is one class for all: its values go from the shaders of a file to those of another.
+    mkdir -p "$work/shared"; cp "$here"/dew/shared/*.dew "$here/dew/shared/main.flet" "$examples/project.pad" "$work/shared/"
+    (cd "$work/shared" && timeout 300 "$frog" run main.flet > "$work/shared.got" 2>&1)
+    check struct-of-two-files "$work/shared.got" "$here/dew/shared.want"
+    if [ -n "$fletvm" ]; then
+        (cd "$work/shared" && timeout 300 "$frog" build --bytecode main.flet -o "$work/shared/main.fletbc" > "$work/shared-build.log" 2>&1)
+        FLETVM_FILE=$work/shared/main.fletbc timeout 30 "$fletvm" > "$work/shared-vm.got" 2>&1 < /dev/null
+        check struct-of-two-files-bytecode "$work/shared-vm.got" "$here/dew/shared.want"
+    else
+        echo "skip struct-of-two-files-bytecode: \$FLETVM names no FletVm binary"
+    fi
+    mkdir -p "$work/circle"; cp "$examples/project.pad" "$work/circle/"
+    printf 'import two.{Two}\nexport struct One { a: Float }\nexport shader Left(two: Two) { pixel { color = vec4(two.b) } }\n' > "$work/circle/one.dew"
+    printf 'import one.{One}\nexport struct Two { b: Float }\nexport shader Right(one: One) { pixel { color = vec4(one.a) } }\n' > "$work/circle/two.dew"
+    printf 'import one.{One};\nprint(One(1.0).a);\n' > "$work/circle/main.flet"
+    (cd "$work/circle" && timeout 60 "$frog" check --no-fix main.flet 2>&1) | grep -o "FLET1303\|put these structs in a file of their own" | sort -u > "$work/circle.got"
+    printf 'FLET1303\nput these structs in a file of their own\n' > "$work/circle.want"
+    check structs-in-a-circle "$work/circle.got" "$work/circle.want"
+    mkdir -p "$work/twice"; cp "$examples/project.pad" "$here/dew/shared/lamps.dew" "$work/twice/"
+    printf 'import lamps.{Pair as Lamps}\nexport struct Pair { a: Float }\nexport shader Left(lamps: Lamps, pair: Pair) {\n    pixel { color = vec4(lamps.one.power * pair.a) }\n}\n' > "$work/twice/two.dew"
+    printf 'import two.{Left};\nprint(Left.name);\n' > "$work/twice/main.flet"
+    (cd "$work/twice" && timeout 60 "$frog" check --no-fix main.flet 2>&1) | grep -o "FLET1381\|'Pair' is a struct of two.dew\|two.dew:2:15" | sort > "$work/twice.got"
+    printf "'Pair' is a struct of two.dew\nFLET1381\ntwo.dew:2:15\n" | sort > "$work/twice.want"
+    check structs-of-one-name "$work/twice.got" "$work/twice.want"
     # The same on a page: std.math is in its runtime, and it carries no SPIR-V.
     if command -v node > /dev/null; then
         mkdir -p "$work/page" "$work/world-page"
         (cd "$work/functions" && timeout 300 "$frog" build --target web calls.flet -o "$work/page" > "$work/page.log" 2>&1)
         timeout 30 node "$here/shortcuts_web.mjs" "$(script "$work/page")" > "$work/page.got" 2>&1
         check page-functions "$work/page.got" "$here/dew/functions.want"
+        (cd "$work/shared" && timeout 300 "$frog" build --target web main.flet -o "$work/shared/page" > "$work/shared-page.log" 2>&1)
+        timeout 30 node "$here/shortcuts_web.mjs" "$(script "$work/shared/page")" > "$work/shared-page.got" 2>&1
+        check page-struct-of-two-files "$work/shared-page.got" "$here/dew/shared.want"
         mkdir -p "$work/classes"; cp "$here/dew/animals.flet" "$here/dew/classes.flet" "$examples/project.pad" "$work/classes/"
         (cd "$work/classes" && timeout 300 "$frog" build --target web classes.flet -o "$work/classes/page" > "$work/classes.log" 2>&1)
         timeout 30 node "$here/shortcuts_web.mjs" "$(script "$work/classes/page")" > "$work/classes.got" 2>&1

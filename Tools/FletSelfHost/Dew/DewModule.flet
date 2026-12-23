@@ -30,6 +30,8 @@ export class DewModuleResult {
     var source: String? = null;
     /// The .dew files read.
     var files: List<String> = [];
+    /// The path of each file `source` imports a struct from, by the name it has there.
+    var homes: Map<String, String> = {};
 
     init() {
     }
@@ -104,7 +106,7 @@ export fun dewLoadModule(source: SourceText, loader: DewLoader, targets: List<De
         if (engine != "" && !forPage) {
             limits.engine = dewEngineNamed(all, engine, source);
         }
-        String text = dewFroglet(all, file, limits, forPage);
+        String text = dewFroglet(all, file, limits, forPage, result.homes);
         if (!all.problems.hasErrors()) {
             result.source = text;
         }

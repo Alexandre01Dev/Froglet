@@ -175,6 +175,7 @@ fun loadHost(args: CliArguments): FletHost {
     // And .css files (Tools/FletSelfHost/Css): `include "app.css" as css;` gives one style per class of the file.
     chosen.cssProvider = true;
     chosen.isForPage = args.getValue("target") == "web";
+    chosen.takesExtern = args.command != "build" || !(chosen.isForPage || args.hasFlag("bytecode") || args.hasFlag("lib"));
     if (!args.hasFlag("bytecode")) {
         DewSlangTools none = DewSlangTools();
         DewSlangTools tools = SlangTools();

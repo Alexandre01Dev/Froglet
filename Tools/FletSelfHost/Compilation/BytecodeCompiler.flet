@@ -15461,7 +15461,7 @@ export class BytecodeCompiler {
             governing = (own.source as SourceText).filePath;
             authorized = own.nativeLibraries;
         }
-        if (library != null && governing != null && !foreign && !authorized.contains(library)) {
+        if (this.host.takesExtern && library != null && governing != null && !foreign && !authorized.contains(library)) {
             String fileName = BytecodeCompiler.pathGetFileName(governing as String);
             String authorizationMessage = if (package != null) "Package '${package.name}' binds native library '${library}' without declaring it; its " +
                 "${fileName} needs the line 'native ${library}'." else "Native library '${library}' is not authorized by ${fileName}; " +

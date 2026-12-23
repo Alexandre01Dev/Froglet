@@ -188,7 +188,10 @@ dew { slang = [game, acme.water] }
 
 A package that has Slang files names itself in the same way in its own `project.pad`. Without both, or without the
 compiler, the import is an error that says what is missing. A bytecode file never takes one, so a page of a server never
-starts a compiler. As in a `glsl` block, nobody checks that a loop of the Slang file ends. macOS and Linux only for now.
+starts a compiler. As in a `glsl` block, nobody checks that a loop of the Slang file ends.
+
+macOS and Linux only for now, and in no folder that has a quotation mark or a line break in its name: Slang has no way to
+write it in an import.
 
 In this repository it is `Tools/FletSelfHost/Dew/DewSlangFile.flet` and `Tools/FrogCliSelfHost/src/Cli/SlangTools.flet`,
 and its test is `Tools/FrogCliSelfHost/tests/SlangImport.sh`.
@@ -226,6 +229,10 @@ world.time = 1.5;                        // no new program
 
 Its class takes the parameters that have no value first, then the others, a texture and an array included: a texture
 starts as null, an array empty. Give them by name.
+
+An exported struct is a class: `import lamps.{Lamp}`, then `Lamp(...)`. It is that of the file that has the struct, for
+the shaders of every other file too, so one list of lamps goes to all of them. Two files may not take a struct from each
+other: put these structs in a file of their own. What a file exports never uses two structs of one name.
 
 `World` extends `Shader`, of the library `graphic.shader`. That library draws nothing itself: a binding does. It asks for
 `passes()`, the programs, which are the same objects each time, and calls `write` for each draw.
