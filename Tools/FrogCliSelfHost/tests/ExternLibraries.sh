@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# `extern` in a native program (FROGLET_SPEC.md §14.6, Cli/ExternUnit.flet, Tools/FletLlvm/runtime/fletllvm-extern.h),
-# with a library this script compiles: every type that crosses, the errors of a call, whose library is found and whose
-# is refused, and the targets that hold no native code. Needs clang.
+# Which file a native library of a program is (FROGLET_SPEC.md §14.6, Cli/ExternLibraries.flet, fletllvm_is_given in
+# Tools/FletLlvm/runtime/fletllvm-full-rt.c), with a library this script compiles: the grant of a package's native code,
+# every type that crosses by it, whose library is found and whose is refused, and the targets that hold no native code.
+# The calls themselves, and a library looked for by its name: Extern.sh. Needs clang.
 #
-#   Tools/FrogCliSelfHost/tests/Extern.sh <frog> <work folder>
+#   Tools/FrogCliSelfHost/tests/ExternLibraries.sh <frog> <work folder>
 #
-# FLETVM, a FletVm of this checkout (frog build --native Tools/FletVm/main.flet), also runs a forged file when set. Exit 0 when every check passes.
+# extern/expected.txt is what the C# frog prints, the library put beside the package, where it looks for it. FLETVM, a FletVm
+# of this checkout (frog build --native Tools/FletVm/main.flet), also runs a forged file when set. Exit 0 when every check
+# passes.
 set -u
-frog=${1:?usage: Extern.sh <frog> <work folder>}
-work=${2:?usage: Extern.sh <frog> <work folder>}
+frog=${1:?usage: ExternLibraries.sh <frog> <work folder>}
+work=${2:?usage: ExternLibraries.sh <frog> <work folder>}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 here="$root/Tools/FrogCliSelfHost/tests/extern"
 rm -rf "$work"
@@ -83,10 +86,10 @@ run() { # <folder> <name>: frog run of its app, its output in <name>.txt
 
 # 1. The grant: refused without it, written by frog install, never without being asked for.
 project "$work/a"
-run "$work/a" ungranted && bad "a package without the ffi grant ran" || has "a package's native code needs the project's grant" "$work/ungranted.txt" "FLET1737" "acme.tools" "--allow-capability ffi"
+run "$work/a" ungranted && bad "a package without the ffi grant ran" || has "a package's native code needs the project's grant" "$work/ungranted.txt" "FLET1730" "frog install"
 (cd "$work/a/app" && "$frog" install) > "$work/install.txt" 2>&1 && bad "frog install granted ffi unasked"
 [ -e "$work/a/app/frog.lock" ] && bad "frog install wrote a lock it refused"
-has "frog install asks before it grants" "$work/install.txt" "acme.tools 0.1.0 wants ffi" "--allow-capability ffi"
+has "frog install asks before it grants" "$work/install.txt" "acme.tools 0.1.0 (" "wants ffi" "--allow-capability ffi"
 (cd "$work/a/app" && "$frog" install --allow-capability ffi) > "$work/install.txt" 2>&1 || bad "frog install --allow-capability ffi"
 has "frog install writes the grant" "$work/a/app/frog.lock" '"formatVersion": 2' '"capabilities": ["ffi"]' '"path": "../tools"'
 
@@ -133,20 +136,23 @@ has "a file that is no library is told when building" "$work/text.txt" "FLET3102
 
 # 5. A library outside the project's folder: by .., by an absolute path, by a link, by an address.
 library "$work/outside.$end"
-refused() { # <name> <path in the manifest>
+refused() { # <name> <path in the manifest> [text of the refusal]...
+    local name="$1"
     manifest "$work/a" "$2"
-    if run "$work/a" outside; then bad "$1 ran"; else has "$1 is refused" "$work/outside.txt" "FLET3102" "native tools"; fi
+    shift 2
+    if run "$work/a" outside; then bad "$name ran"; else has "$name is refused" "$work/outside.txt" "$@"; fi
 }
-refused "a library path with .." "../../outside.$end"
-refused "an absolute library path" "$work/outside.$end"
-refused "a library's address" "https://example.org/libtools.$end"
+# The manifest itself is refused, as by the C# frog.
+refused "a library path with .." "../../outside.$end" "FLET1512" "stay inside it"
+refused "an absolute library path" "$work/outside.$end" "FLET1512" "stay inside it"
+refused "a library's address" "https://example.org/libtools.$end" "FLET1512"
 rm "$work/a/app/native/libtools.$end"
 ln -s "$work/outside.$end" "$work/a/app/native/libtools.$end"
-refused "a link that leaves the project" "native/libtools.$end"
+refused "a link that leaves the project" "native/libtools.$end" "FLET3102" "native tools"
 rm "$work/a/app/native/libtools.$end"
 mkdir -p "$work/elsewhere" && cp "$work/outside.$end" "$work/elsewhere/libtools.$end"
 ln -s "$work/elsewhere" "$work/a/app/linked"
-refused "a linked folder that leaves the project" "linked/libtools.$end"
+refused "a linked folder that leaves the project" "linked/libtools.$end" "FLET3102" "native tools"
 library "$work/a/app/native/libtools-1.$end"
 ln -s "libtools-1.$end" "$work/a/app/native/libtools.$end"
 manifest "$work/a"
@@ -241,7 +247,7 @@ else
     echo "--   a forged page in FletVm: FLETVM is not set"
 fi
 
-# 8. A package reached through the network: none is loaded, whatever its manifest or a copy on the disk says.
+# 8. A package of the network that frog install did not put there: none is loaded, whatever a copy on the disk says.
 mkdir -p "$work/net/app/.frog/packages" "$work/net/app/native"
 cp "$work/a/app/main.flet" "$work/net/app/"
 library "$work/net/app/native/libtools.$end"
@@ -249,7 +255,7 @@ cp -R "$work/a/tools" "$work/net/app/.frog/packages/acme.tools"
 network() { # <name> <the line of dependencies>
     printf 'project app {\n    include std\n    native c, m\n    native tools { %s = "native/libtools.%s" }\n    dependencies {\n        %s\n    }\n}\n' "$platform" "$end" "$2" > "$work/net/app/project.pad"
     printf '{ "formatVersion": 2, "packages": { "acme.tools": { "capabilities": ["ffi"], "version": "0.1.0" } } }\n' > "$work/net/app/frog.lock"
-    if run "$work/net" net; then bad "$1 ran native code"; elif grep -q "FLET1302\|FLET1516\|FLET1737" "$work/net.txt"; then ok "$1 is not loaded"; else bad "$1: $(head -c 300 "$work/net.txt")"; fi
+    if run "$work/net" net; then bad "$1 ran native code"; elif grep -q "FLET1516\|FLET173[0-7]" "$work/net.txt"; then ok "$1 is not loaded"; else bad "$1: $(head -c 300 "$work/net.txt")"; fi
 }
 network "a registry's package" 'acme.tools = "^0.1.0"'
 network "a private registry's package" 'acme.tools { version = "^0.1.0", registry = work }'
@@ -257,15 +263,16 @@ network "a Git package" 'acme.tools = "git+https://example.org/acme/tools@v0.1.0
 network "a package at an address" 'acme.tools { path = "https://example.org/tools" }'
 network "a downloaded copy named as a folder" 'acme.tools { path = ".frog/packages/acme.tools" }'
 
-# 9. The types this frog does not carry: refused by name when building.
+# 9. A narrow integer, a list of bytes and an address that may be null.
 mkdir -p "$work/kinds"
-kind_refused() { # <declaration> <what the message names>
-    printf 'extern "c" fun odd(%s\nprint("never");\nif (false) { %s }\n' "$1" "$3" > "$work/kinds/main.flet"
-    if (cd "$work/kinds" && "$frog" run main.flet) > "$work/kind.txt" 2>&1; then bad "odd($1 ran"; else has "odd($1 is refused" "$work/kind.txt" "CCMEL04" "$2"; fi
+kind() { # <declaration> <call> <what it prints>
+    printf 'extern "c" fun odd(%s\n%s\n' "$1" "$2" > "$work/kinds/main.flet"
+    (cd "$work/kinds" && "$frog" run main.flet) > "$work/kind.txt" 2>&1
+    if [ "$(cat "$work/kind.txt")" = "$3" ]; then ok "odd($1"; else bad "odd($1: $(head -c 300 "$work/kind.txt")"; fi
 }
-kind_refused 'x: Int8): Int as "abs"' "'x'" 'odd(1);'
-kind_refused 'x: List<UInt8>): Int as "abs"' "'x'" 'odd([]);'
-kind_refused 'x: Pointer?): Int as "abs"' "'x'" 'odd(null);'
+kind 'x: Int8): Int32 as "abs"' 'print(odd(-5));' 5
+kind 'x: List<UInt8>): Int as "strlen"' 'print(odd([65, 66, 0]));' 2
+kind 'x: Pointer?) as "free"' 'odd(null); print("freed");' freed
 
 # 10. The example a user reads (Examples/Froglet/extern_package).
 cp -R "$root/Examples/Froglet/extern_package" "$work/example"
