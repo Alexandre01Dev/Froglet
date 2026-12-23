@@ -15363,7 +15363,11 @@ export class BytecodeCompiler {
         this.validateParameterDefaults(function.parameters, true);
         this.validateTypeReference(function.returnType);
 
-        FletExternFunction? declaration = if (refused) null else this.tryCreateExtern(function);
+        Bool ofApplication = function.isAppExtern();
+        if (ofApplication) {
+            this.checkAppExtern(function);
+        }
+        FletExternFunction? declaration = if (refused || ofApplication) null else this.tryCreateExtern(function);
         Int externId = if (declaration != null) this.addExtern(declaration, function) else -1;
 
         FunctionBuilder builder = FunctionBuilder(this.functionBuilders.length, name, function.parameters, BytecodeCompiler.syntheticExternBody(function), this.currentModule, function.returnType);
@@ -15376,6 +15380,29 @@ export class BytecodeCompiler {
             return;
         }
         this.functionBuilders.add(builder);
+    }
+
+    /// `extern "app" fun`: a function of the application that shows the page. `frog embed` writes its body
+    /// (Tools/FrogCliSelfHost, Cli/EmbedBridge.flet); compiled alone, as `frog check` does, it does nothing and answers
+    /// null. What its types may be is said after the compile (Embed/AppTypes.flet).
+    fun checkAppExtern(function: FunctionDeclarationSyntax) {
+        String name = function.identifier.text;
+        if (!this.host.takesApp) {
+            String file = BytecodeCompiler.pathGetFileName(this.sourceGraph.entry.syntaxTree.text.filePath);
+            this.report("FLET1880", "'${name}' is a function of the application that shows this program, and there is none here: " +
+                "make the program with 'frog embed ${file}'.", function.externHeaderSpan());
+        }
+        if (function.externSymbol != null || function.externFreeSymbol != null) {
+            SyntaxToken clause = (function.externSymbol ?? function.externFreeSymbol) as SyntaxToken;
+            this.report("FLET1881", "A function of the application is called by its own name and gives no memory to free: write " +
+                "'${name}' without 'as' or 'free'.", clause.span());
+        }
+        for (parameter in function.parameters) {
+            if (parameter.isReference() || parameter.countType != null) {
+                this.report("FLET1881", "Parameter '${parameter.identifier.text}' of a function of the application is sent as a copy: " +
+                    "write it without 'ref' or 'count'.", parameter.span());
+            }
+        }
     }
 
     /// The extern's declaration, or null where C# returns false.

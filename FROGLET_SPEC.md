@@ -2376,6 +2376,11 @@ scope (`FLET1854`), a `ref` parameter of a type no pointer can stand for (`FLET1
 signatures (`FLET1856`), and a `free` clause on a result that is not a String (`FLET1857`). Their runtime
 counterparts are `FLET3101`–`FLET3105`.
 
+`FLET1880`–`FLET1885` belong to `frog embed` and `extern "app"` (§14.6.10): a program that calls its application and is
+made without one (`FLET1880`), a type that cannot cross to it (`FLET1881`), a value or a function that is not given to it
+(`FLET1882`, a note), a program that cannot be embedded (`FLET1883`), and, when the program runs, a message it does not
+take (`FLET1884`) and a function of the application that failed or is not there (`FLET1885`).
+
 ### Host analyzers and allow annotations (FLET27xx)
 
 Hosts may register `IFletAnalyzer` instances explicitly with `FletHostBuilder.AddAnalyzer`. An analyzer receives a
@@ -3272,6 +3277,22 @@ Records with nested fields, structs passed by pointer and records holding a `Str
 written back through `char **`, and calling conventions other than the platform's C one. `Docs/froglet/ffi-ownership.md` says what each of these needs. Extern calls are not checked by the real-time validator: an extern called from a
 real-time callback is trusted to be real-time safe.
 
+#### 14.6.10 A function of the application: `extern "app"`
+
+```froglet
+extern "app" fun use(item: String);
+extern "app" fun price(item: String): Int;
+extern "app" fun search(text: String, then: fun(List<Item>));
+```
+
+`"app"` names no library: it is the program that shows this page or runs this script, and `frog embed` makes what that
+program opens (`Docs/froglet/embed.md`). No native code is loaded, no capability is asked, and §14.6.2's types do not
+apply. What crosses is a copy: `Bool`, `Int`, `Float`, `String`, `T?`, `List<T>`, `Map<String, T>`, and the records and
+enums of the project's files. A function with a result type is answered at once, or throws `FLET1885`; one whose last
+parameter is a function gives it the answer, one value, when it comes. `as`, `free`, `ref` and `count` have no meaning
+there, and a type that does not cross is an error (`FLET1881`). `frog check` accepts the declaration; the commands that
+make or run a program with no application around it (`frog build`, `frog run`, `frog test`) refuse it (`FLET1880`).
+
 ### 14.7 Native Functions with Type Parameters
 
 Froglet generics are erased (§16.4). That is right for Froglet code. It is wrong for a native that must build a value
@@ -3480,7 +3501,8 @@ Every feature authorization grants `declarative`; the other independent permissi
 The C# host installs versioned `FletFeatureManifest` values. A source module activates one with `use`. Activation fails
 when the manifest is unknown, unauthorized, requests an ungranted permission, lacks a required `include`, conflicts
 with another active feature, or is activated twice. `use` is legal only at module scope, emits no bytecode, and cannot
-download or execute an unregistered plugin. Embedded source trusts manifests explicitly registered by its host.
+download or execute an unregistered plugin. It is this directive's word only where a name follows it on its line; anywhere
+else (`use(item)`, `fun use(item: String)`) it is an ordinary name. Embedded source trusts manifests explicitly registered by its host.
 
 `FletCompilationResult.Features` exposes the immutable union of successfully activated manifests.
 

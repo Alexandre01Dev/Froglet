@@ -266,6 +266,9 @@ export class FletHost {
     /// Whether what is built can hold an extern. When it cannot, the command refuses it with the whole reason, and
     /// nobody is told to allow the library first. Only the self-hosted `frog` sets it.
     var takesExtern: Bool = true;
+    /// Whether a program may have `extern "app"` functions, which only `frog embed` can answer: false for the commands
+    /// that make or run a program without an application around it. Only the self-hosted `frog` sets it.
+    var takesApp: Bool = true;
     /// The user's Slang compiler, for a .dew file that imports a Slang file. Null, and such a file is refused, but where
     /// a command of the self-hosted `frog` says otherwise.
     var slang: DewSlangTools? = null;

@@ -28,11 +28,14 @@ import Driver.{processList};
 import Syntax.CcmelLanguage.{enableCcmelExtensions, ccmelExtensions, takeNewHelperRequests, withCcmelHelpers};
 import Diagnostics.ScreenChecks.{screenDiagnostics};
 import Css.CssReferences.{cssCheckReferences};
+import Embed.AppTypes.{appExternProblems};
 
 /// What compileSource gives: the module, or null when a diagnostic stopped the compilation, and the diagnostics.
 export class CompiledSource {
     var module: BytecodeModule? = null;
     var diagnostics: List<Diagnostic> = [];
+    /// The program's files as they were read and parsed, when it compiled: what `frog embed` reads the declarations in.
+    var graph: SourceModuleGraph? = null;
 
     init(module: BytecodeModule?, diagnostics: List<Diagnostic>) {
         this.module = module;
@@ -282,7 +285,16 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         return CompiledSource(null, pipeline.withAllows(insertedInOrder(diagnostics, screen)));
     }
     phaseTimes.add("checks of styles, pages and screens: ${now() - phaseStart}");
-    return CompiledSource(result.module, pipeline.withAllows(diagnostics));
+    if (result.module != null) {
+        // What the functions of the application (`extern "app"`) take and give.
+        List<Diagnostic> application = appExternProblems(result.module as BytecodeModule, graph.graph as SourceModuleGraph);
+        if (application.length > 0) {
+            return CompiledSource(null, pipeline.withAllows(insertedInOrder(diagnostics, application)));
+        }
+    }
+    CompiledSource compiled = CompiledSource(result.module, pipeline.withAllows(diagnostics));
+    compiled.graph = graph.graph;
+    return compiled;
 }
 
 /// `diagnostics` with each of `added` placed before the first diagnostic of its file that starts after it (after the

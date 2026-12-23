@@ -50,7 +50,7 @@ fun nodeEnd(node: SyntaxNode?): Int? {
 }
 
 /// `token?.Value as string`.
-fun tokenString(token: SyntaxToken?): String? {
+export fun tokenString(token: SyntaxToken?): String? {
     if (token == null) {
         return null;
     }
@@ -1506,6 +1506,10 @@ export class FunctionDeclarationSyntax extends StatementSyntax {
 
     /// The decoded library name of an extern function.
     fun externLibraryName(): String? { return tokenString(this.externLibrary); }
+
+    /// Whether this is `extern "app" fun`: a function of the application that shows the page (Docs/froglet/embed.md),
+    /// and no native code.
+    fun isAppExtern(): Bool { return this.externLibraryName() == "app"; }
 
     /// The C symbol an extern function binds to: the `as` literal, or the Froglet name.
     fun externSymbolName(): String? {

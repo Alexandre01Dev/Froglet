@@ -80,6 +80,7 @@ export fun buildForDebugging(entryPath: String): DebugBuild {
     setBytecodeBackend(false);
     FletHost host = defaultHost();
     host.isForPage = false;
+    host.takesApp = false;
     host.slang = SlangTools();
     CompiledSource compiled = compileSource(SourceText.fromCodes(read.text, read.codes, entryPath), host);
     List<String> lines = [];
