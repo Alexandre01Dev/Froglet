@@ -1,0 +1,68 @@
+// Every type that crosses, both ways, and what does not.
+include std.dom;
+include "look.moss" as s;
+include "shared/parts.fletx" as parts;
+
+/// A place, and what is said of it.
+export record Place { x: Float, y: Float, note: String? }
+
+export class Hidden { var n: Int = 0; }
+
+store {
+    /// How many.
+    /// On two lines.
+    count: Int = 9007199254740993
+    ratio: Float = 0.5
+    lit: Bool = false
+    title: String = "a \"quoted\" \\ text\né🐸"
+    maybe: Int? = null
+    marks: List<Int> = [1, 2]
+    scores: Map<String, Int> = {"a": 1}
+    place: Place? = null
+    ranks: List<parts.Rank> = []
+    grid: List<List<parts.Badge>> = []
+    hidden: Hidden = Hidden()
+}
+
+store var plain: Int = 5;
+
+extern "app" {
+    /// Says it.
+    fun shout(words: String, times: Int);
+    fun lookup(name: String, then: fun(parts.Badge?));
+}
+export extern "app" fun half(value: Int): Float;
+extern "app" fun nothing();
+
+export fun twice(value: Int): Int { return value * 2; }
+export fun echo(place: Place?, ranks: List<parts.Rank>, table: Map<String, List<Float>>): Place? { return place; }
+export fun optional(first: Int, second: Int = 10, third: String = "x"): String { return "${first} ${second} ${third}"; }
+export fun fails(kind: Int): Int {
+    setCount(1);
+    if (kind == 0) { return 1 / kind; }
+    throw Error("MINE", "it \"failed\"");
+}
+export fun asks(): Float { return half(7); }
+export fun asksSoftly(): String {
+    try { return "${half(7)}"; } catch (error: Error) { return error.code + " " + error.message; }
+}
+export fun talk() {
+    shout("hey", 2);
+    nothing();
+    lookup("gold", fun(badge: parts.Badge?): Void { setTitle(if (badge == null) "none" else badge.label); });
+}
+export fun many() { for (i in 1..4) { setCount(i); }; plain = 50; }
+export fun badge(rank: parts.Rank): parts.Badge { return parts.Badge(label: parts.nameOf(rank), rank: rank, next: null); }
+export fun left(one: Hidden) { }
+export fun Piece(): Node { return <i></i>; }
+fun mine() { }
+
+export fun App(): Node {
+    onMessage(fun(channel: String, payload: String): Void {
+        if (channel == "own") { plain = 7; send("own", payload + "!"); }
+    });
+    return <main class={s.box}>
+        <button id="more" onClick={fun(e: Event): Void { setCount(count() + 1); shout("clicked", 1); }}>{count()}</button>
+        <parts.Line text={title()} />
+    </main>;
+}
