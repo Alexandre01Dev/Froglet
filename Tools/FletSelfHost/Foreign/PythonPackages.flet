@@ -34,6 +34,21 @@ export fun packagesIn(home: PythonHome): List<String> {
     return found;
 }
 
+/// The list that pip keeps of the files of `package`, or null when `home` does not have that version of it.
+export fun recordOf(home: PythonHome, package: FletLockedForeign): String? {
+    List<String> none = [];
+    for (folder in home.folders) {
+        for (entry in if (folder.endsWith("-packages") && isDirectory(folder)) listDir(folder) ?? none else none) {
+            String name = getFileName(entry);
+            Int dash = name.indexOf("-");
+            if (dash > 0 && name.endsWith("-${package.version}.dist-info") && isSameForeign(foreignPython, name.substring(0, dash), package.name)) {
+                return combine(combine(folder, name), "RECORD");
+            }
+        }
+    }
+    return null;
+}
+
 /// Whether `packages`, a list of packagesIn, has `package` in its version.
 export fun hasPackage(packages: List<String>, package: FletLockedForeign): Bool {
     for (one in packages) {
@@ -52,28 +67,20 @@ export fun modulesOf(home: PythonHome, package: FletLockedForeign): List<String>
     List<String> modules = [];
     List<String> others = [];
     List<String> none = [];
-    for (folder in home.folders) {
-        for (entry in if (folder.endsWith("-packages") && isDirectory(folder)) listDir(folder) ?? none else none) {
-            String name = getFileName(entry);
-            Int dash = name.indexOf("-");
-            if (!name.endsWith("-${package.version}.dist-info") || dash < 1 || !isSameForeign(foreignPython, name.substring(0, dash), package.name)) {
-                continue;
-            }
-            FileText? record = readAllText(combine(combine(folder, name), "RECORD"));
-            for (line in splitOn(if (record == null) "" else record.text, "\n")) {
-                String path = splitOn(line, ",")[0];
-                Int slash = path.indexOf("/");
-                String module = if (slash > 0 && path == path.substring(0, slash) + "/__init__.py") path.substring(0, slash)
-                    else if (slash < 0 && path.endsWith(".py")) path.substring(0, path.length - 3) else "";
-                if (module == "" || module.startsWith("_") || module.contains(".") || modules.contains(module) || others.contains(module)) {
-                    continue;
-                }
-                if (isSameForeign(foreignPython, module, package.name)) {
-                    modules.add(module);
-                } else {
-                    others.add(module);
-                }
-            }
+    String? record = recordOf(home, package);
+    FileText? text = if (record == null) null else readAllText(record);
+    for (line in splitOn(if (text == null) "" else text.text, "\n")) {
+        String path = splitOn(line, ",")[0];
+        Int slash = path.indexOf("/");
+        String module = if (slash > 0 && path == path.substring(0, slash) + "/__init__.py") path.substring(0, slash)
+            else if (slash < 0 && path.endsWith(".py")) path.substring(0, path.length - 3) else "";
+        if (module == "" || module.startsWith("_") || module.contains(".") || modules.contains(module) || others.contains(module)) {
+            continue;
+        }
+        if (isSameForeign(foreignPython, module, package.name)) {
+            modules.add(module);
+        } else {
+            others.add(module);
         }
     }
     for (module in others) {

@@ -1,0 +1,8 @@
+error FLET1302: '../phys-private/secret.h' is not beside this file, nor a header of a library that is installed.
+  --> <dir>/app/phys/phys.flet:1:10
+  |
+1 | import c "../phys-private/secret.h" as s
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

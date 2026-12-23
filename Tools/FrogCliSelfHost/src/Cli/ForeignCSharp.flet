@@ -1,9 +1,12 @@
 // The step of a program's C# files: one assembly, made by the compiler of the .NET SDK from the files, their glue and what the
 // glue is written with, then put inside the program by the C that starts .NET (Tools/FletLlvm/runtime/fletllvm-dotnet.h).
 import Llvm.Bytecode.Module.{ShimDef};
-import Cli.ForeignStep.{ForeignStep, answerPath, quotedPath};
+import Cli.ForeignStep.{ForeignStep, answerPath, quotedPath, refuseQuotedPath};
 import Cli.BuildCache.{textTag};
 import Cli.DotnetPackages.{packageLibraries};
+import Cli.Held.{HeldPackage, noteHeld, changedSince};
+import Foreign.ForeignPackages.{nugetPlace};
+import ProjectSystem.FletForeignPackages.{FletLockedForeign};
 import Foreign.CSharpGlue.{csharpSupport};
 import Foreign.CSharpPlan.{CSharpAssembly, csharpAssembly};
 import Foreign.CSharpReader.{csharpSymbols};
@@ -191,6 +194,29 @@ fun compilerLines(sdk: DotnetSdk, library: String, packages: List<String>, sourc
     return lines;
 }
 
+/// Holds the packages `asked` that frog.lock pins, `Name@1.2.3@sha512:...`, to what they were when they came: an Error when one was changed.
+/// The hash of the lock is that of the archive before nuget.org signed it, so the archive on the disk cannot be compared with it: a package that
+/// was there before frog asked for it is noted as it is found.
+fun holdNugetPackages(asked: List<String>) {
+    List<HeldPackage> packages = [];
+    for (one in asked) {
+        List<String> words = splitOn(one, "@");
+        if (words.length == 3) {
+            packages.add(heldNuget(words[0], words[1], words[2]));
+        }
+    }
+    Map<String, String> changed = changedSince(packages);
+    for (key in changed) {
+        throw Error("FLET1396", "${key} is no longer the package that frog.lock pins: ${changed[key]} was changed on this machine. Delete the package's folder, then `frog install` downloads it again.");
+    }
+    noteHeld(packages.filter(fun(each: HeldPackage): Bool => !each.isNoted()));
+}
+
+/// The package of NuGet `name` as Held.flet looks at it.
+export fun heldNuget(name: String, version: String, hash: String): HeldPackage {
+    return HeldPackage("csharp:${name} ${version}", hash, nugetPlace(FletLockedForeign(foreignCSharp, name, version)));
+}
+
 export fun csharpSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: String): List<ForeignStep> {
     List<ForeignStep> steps = [];
     List<String> prefixes = [];
@@ -205,6 +231,7 @@ export fun csharpSteps(shims: List<ShimDef>, clang: String, runtime: String, fol
         glues.add(shim.text);
         for (file in shim.files) {
             if (!sources.contains(file)) {
+                refuseQuotedPath(file, "C#");
                 sources.add(file);
             }
         }
@@ -236,6 +263,7 @@ export fun csharpSteps(shims: List<ShimDef>, clang: String, runtime: String, fol
         texts.add(if (text == null) "" else text.text);
     }
     List<String> packages = packageLibraries(asked, sdk.major, sdk.references);
+    holdNugetPackages(asked);
     String options = compilerLines(sdk, library, packages, compiled).join("\n") + "\n";
     String tag = textTag("${csharpSupport()}\n${glues.join("\n")}\n${options}\n${texts.join("\n")}");
     CSharpAssembly program = csharpAssembly(prefixes, glues, library, packages, sdk.major, sdk.root, tag);

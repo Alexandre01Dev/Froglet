@@ -1,0 +1,2 @@
+$ RUSTC="$dir/proxy/rustc" "$frog" run main.flet
+$ RUSTC="$dir/proxy/rustc" RUSTUP_HOME="$dir/none" PATH="$dir/proxy:$PATH" "$frog" run none.flet

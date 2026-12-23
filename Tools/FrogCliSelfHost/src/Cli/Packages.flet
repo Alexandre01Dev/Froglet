@@ -23,7 +23,7 @@ import Foreign.RustPackage.{RustPackage, rustPackageIn, crateFolder};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.Diagnostic.{Diagnostic};
-import Host.Files.{readAllText, writeAllText, FileText};
+import Host.Files.{readAllBytes, readAllText, writeAllBytes, writeAllText, FileText};
 import Host.FileSystem.{combine, currentDirectory, getFileName};
 include std.cli as cli;
 
@@ -201,6 +201,12 @@ class PackageChange {
     fun install(args: CliArguments): Bool {
         FletProjectManifest? manifest = this.project.manifest();
         if (manifest == null) {
+            return false;
+        }
+        // frog.lock is written first: it must not say what project.pad then cannot.
+        List<UInt8>? there = readAllBytes(this.project.path);
+        if (there != null && !writeAllBytes(this.project.path, there)) {
+            cli.eprint("error: ${this.project.path} cannot be written: nothing was changed.");
             return false;
         }
         this.manifest = manifest;
