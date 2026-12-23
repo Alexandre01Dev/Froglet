@@ -71,7 +71,7 @@ show(pixels.squares(1000), pixels.halves({ 2, 4 }), pixels.told({ 1, 2, 3 }, fun
 refused("a half on another core", pixels.halves, { 1 })
 show(pixels.Counter.new():add({ 1, 2 }))
 for _ = 1, 2 do refused("a library that cannot start", unlucky.luck) end
-show("Lua's own name", require("string_library").twice(4), require("string") == string)
+show("Lua's own name", require("io_library").twice(4), require("io") == io)
 
 -- A second state, which LuaJIT can make by itself: the library is one, their functions are their own.
 local went, ffi = pcall(require, "ffi")

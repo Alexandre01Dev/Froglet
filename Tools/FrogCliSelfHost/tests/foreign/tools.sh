@@ -162,7 +162,7 @@ kotlin_jar() { # <jar> <file.kt> <out.jar>: compiles Kotlin that uses the librar
 }
 
 every_ruby() { # <arguments>: runs them with each Ruby of this machine, and prints once what they all print. macOS has 2.6, Homebrew one of its own.
-    with_every "$(command -v ruby)" /opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby -- -w "$@"
+    with_every "$(command -v ruby)" /opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby -- -w -E UTF-8 "$@"
 }
 
 every_lua() { # <arguments>: the same with each Lua, and LuaJIT

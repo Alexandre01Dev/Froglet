@@ -4,8 +4,7 @@ require "more"
 require "names"
 require "pixels"
 require "unlucky"
-require "string_library"
-Encoding.default_external = Encoding::UTF_8
+require "io_library"
 
 def refused(what)
   puts "#{what}: #{yield.inspect}, which should have been refused"
@@ -50,4 +49,4 @@ counter = Pixels::Counter.new
 puts Array.new(4) { Thread.new { counter.add([1, 2]) } }.map(&:value).max
 
 3.times { refused("a library that cannot start") { Unlucky.luck } }
-puts "Ruby's own name: #{StringLibrary.twice(4)}"
+puts "Ruby's own name: #{IoLibrary.twice(4)}"
