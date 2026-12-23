@@ -26,7 +26,8 @@ print("${at}, ${mean([1.0, 2.0, 6.0])}, g = ${GRAVITY}");
 
 C, C++ and Rust are on this page, with what is the same for all. [Python](python.md), [Java](java.md) and [C#](csharp.md) have
 theirs. What is on crates.io, PyPI, Maven Central and NuGet is one command away, `frog add rust regex`: see [packages of other
-languages](foreign-packages.md). To write in Froglet a library that other languages use, see [libraries](libraries.md).
+languages](foreign-packages.md). To write in Froglet a library that other languages use, see [libraries](libraries.md). Everything that Froglet talks
+with, formats too, is in [one table](languages.md).
 
 ## Saying which language
 

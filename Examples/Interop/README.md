@@ -1,5 +1,7 @@
 # Froglet with other languages
 
+Everything that Froglet talks with, formats too, in one table: [Docs/froglet/languages.md](../../Docs/froglet/languages.md).
+
 Each folder is a small program to read in a minute. `cd` into it and type the command: nothing else is to be set up, but the
 language's own tools.
 
