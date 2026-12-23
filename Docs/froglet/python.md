@@ -147,8 +147,9 @@ Any date = day(2026, 12, 22);
 print("${date.year} ${date.isoformat()} ${date.replace(year: 2027)}");   // 2026 2026-12-22 2027-12-22
 ```
 
-Operators (`+ - * / %`, the comparisons) and slices are Python's too, as soon as one side is such an object. Nothing of it is
-checked before the program runs: a wrong name is Python's own `AttributeError` then. A `str` that Python gave is a Froglet String,
+Operators (`+ - * / %`, the comparisons) and slices are Python's too, as soon as one side is such an object. A comparison gives a
+`Bool`: numpy's, which compare element by element, are functions, `np.greater(a, 2)`. Nothing of it is checked before the program
+runs: a wrong name is Python's own `AttributeError` then. A `str` that Python gave is a Froglet String,
 with a String's methods.
 
 That is how the objects of most packages are used, those of numpy for one, once it is installed in the project's environment:
@@ -225,8 +226,8 @@ What Python prints and what Froglet prints come out in the order of the calls, o
   others in, and a program that waits in Froglet does not hold it.
 - Ctrl-C and the other signals are the program's: Python does not take them, and Ctrl-C ends the program at once, without a
   `KeyboardInterrupt`. Python code that writes to a connection the other side has closed gets its `BrokenPipeError`, as it expects.
-- A call that does nothing takes about 0.13 µs, one that adds two numbers 0.23 µs, one that takes and gives a short text 0.4 µs
-  (processor time, Apple M2).
+- A call that does nothing takes about 0.15 µs, one that adds two numbers 0.25 µs, one that takes and gives a short text 0.45 µs
+  (processor time, Apple M2). A method of an `Any`, found by its name when the program runs, takes about 0.25 µs more.
 
 ### What a built program holds
 
