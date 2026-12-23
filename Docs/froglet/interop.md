@@ -125,6 +125,7 @@ need, and call that.
   is left out (`FLET1391`): it could write past what you give it. Say it in the header, `double values[count]`, or write a small C function whose count
   comes right after the pointer. frog goes by names, and C can do more than they say: when it writes past what you gave, by 256 bytes
   at most, the program stops with a message that names the function and the parameter (`FLET3105`); farther than that, nothing sees it, as in C.
+  Nor does anything watch a `List<UInt8>` that has a count of its own, `int read(uint8_t *to, size_t size)`: C is given the list itself, without a copy.
   For what it only reads, `trace(const double *m, int rows, int columns)`, C is believed: give it as many as it wants.
 - **What you give C** is there until the call returns. When the C files of your project show that C keeps it, in a variable or a field, C is given a
   copy that stays: of a text, one however often you give it; of a list or a struct, one for each call, which takes memory in a loop. Of a
