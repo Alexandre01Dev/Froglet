@@ -4,7 +4,7 @@ frog add: '../../etc/passwd': a crate's name is letters, digits, '-' and '_', st
 exit 2
 frog: unknown option '--config'.
 Help: frog help
-exit 2
+exit 64
 frog add: '$(touch pwned)': a crate's name is letters, digits, '-' and '_', starting with a letter.
 exit 2
 frog add: 'regex@1.0; touch pwned': '1.0; touch pwned' is not what cargo reads as versions: 1.13, =1.13.2, >=1.2, <1.5, or * for any.
@@ -12,6 +12,10 @@ exit 2
 frog add: 'numpy`touch pwned`': a Python package's name is letters, digits, '.', '-' and '_', starting and ending with a letter or a digit.
 exit 2
 frog add: 'numpy@git+https://example.org/evil': 'git+https://example.org/evil' is not what pip reads as versions: 2.5, ==2.5.5, >=2.1, <3, or * for any.
+exit 2
+frog add: 'numpy@1.0 --index-url x': '1.0 --index-url x' is not what pip reads as versions: 2.5, ==2.5.5, >=2.1, <3, or * for any.
+exit 2
+frog add: 'regex@1.0 --config x': '1.0 --config x' is not what cargo reads as versions: 1.13, =1.13.2, >=1.2, <1.5, or * for any.
 exit 2
 frog add: 'guava': a Java library is <group>:<artifact>, for example com.google.code.gson:gson.
 exit 2
@@ -29,6 +33,9 @@ frog add: name the package: frog add rust <package>. frog search rust <words> fi
 exit 2
 error: no project.pad found in '<dir>'.
 exit 1
+error: <dir>/kept/project.pad cannot be written: nothing was changed.
+exit 1
+project.pad
 made here: ''
 == names.pad
 error FLET1516: Invalid dependency name 'rust:evil; touch pwned': a crate's name is letters, digits, '-' and '_', starting with a letter.
