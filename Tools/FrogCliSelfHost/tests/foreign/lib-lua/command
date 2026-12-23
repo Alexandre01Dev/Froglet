@@ -1,0 +1,11 @@
+build --lib --for lua "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+build --lib --for lua "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-javascript/more.flet" -o out --quiet
+build --lib --for lua "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-names/names.flet" -o out --quiet
+build --lib --for lua "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-workers/pixels.flet" -o out --quiet
+build --lib --for lua "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-javascript/unlucky.flet" -o out --quiet
+build --lib --for lua "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-lua/string.flet" -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; every_lua main.lua
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; every_lua numbers.lua
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; every_lua packed.lua out/lua
+build --lib --for lua "$FROG_REPO_ROOT/Examples/Interop/library/scoring.flet" -o build --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cp -R "$FROG_REPO_ROOT/Examples/Interop/library/lua" lua && every_lua lua/main.lua

@@ -1,5 +1,5 @@
 /*
- * @NAME@.so: what `require "@NAME@"` loads, the library with it. Written and compiled by `frog build --lib --for lua`.
+ * @MODULE@.so: what `require "@MODULE@"` loads, the library with it. Written and compiled by `frog build --lib --for lua`.
  *
  * It needs no header and no library of Lua: the functions of Lua are those of the program that loads it, whichever Lua that is,
  * 5.1 to 5.5 or LuaJIT. Every function of the library is a row of `functions`, and `call` is what they all go through: it reads
@@ -1695,14 +1695,14 @@ static void put_type(lua_State *L, int state, int module, const Type *type) {
     put_field(L, module, name);
 }
 
-SHOWN int luaopen_@NAME@(lua_State *L) {
+SHOWN int luaopen_@MODULE@(lua_State *L) {
     const char *missing = find_lua();
     if (missing != NULL) {
-        fprintf(stderr, "@NAME@: %s is not among the functions of the program that loads it: Lua 5.1 to 5.5 or LuaJIT is needed.\n", missing);
+        fprintf(stderr, "@MODULE@: %s is not among the functions of the program that loads it: Lua 5.1 to 5.5 or LuaJIT is needed.\n", missing);
         return 0;
     }
     if (@VERSION@() != @ABI@ || !lua_checkstack(L, 30)) {
-        lua_pushstring(L, "@NAME@ was not built with its library");
+        lua_pushstring(L, "@MODULE@ was not built with its library");
         return lua_error(L);
     }
     push_kept(L, &module_key);
@@ -1748,7 +1748,7 @@ SHOWN int luaopen_@NAME@(lua_State *L) {
 
     lua_createtable(L, 0, 16);
     int module = lua_gettop(L);
-    int meta = new_metatable(L, "@NAME@.@ERROR@");
+    int meta = new_metatable(L, "@MODULE@.@ERROR@");
     push_function(L, own, show_error, NULL);
     put_field(L, meta, "__tostring");
     keep(L, &error_key);

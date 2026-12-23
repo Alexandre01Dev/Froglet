@@ -920,8 +920,11 @@ module @MODULE@::Native_
     private
 
     def enter(line, arguments)
-      raise line.failure unless @function.call(*arguments).zero?
-
+      unless @function.call(*arguments).zero?
+        wrong = line.failure
+        line.back
+        raise wrong
+      end
       made = @given && @given.result(line)
       line.back
       made

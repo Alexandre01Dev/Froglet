@@ -188,7 +188,8 @@ final class Native
 
     public static function release(Hold $hold): void
     {
-        if ((self::$known[$hold->identity] ?? null)?->get() === null) {
+        // Its object is gone, or was constructed again.
+        if ((self::$known[$hold->identity] ?? null)?->get()?->hold_ !== $hold) {
             unset(self::$known[$hold->identity]);
         }
         self::$library->@NAME@_php_release($hold->number);

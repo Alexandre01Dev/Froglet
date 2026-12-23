@@ -7,10 +7,20 @@ import Cli.Bindings.NativeCalls.{NativeCalls, NativeCall, nativeCallsOf};
 import Cli.Bindings.Scripting.{ScriptingShape, withoutEmptyEnd};
 import Cli.LibTypes.{LibType, readLibType};
 
+fun luaWords(): List<String> {
+    return ["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "global", "goto", "if", "in", "local", "nil", "not", "or", "repeat",
+        "return", "then", "true", "until", "while"];
+}
+
 fun luaName(name: String): String {
     String snake = snakeCase(name);
-    return if (["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "global", "goto", "if", "in", "local", "nil", "not", "or", "repeat",
-        "return", "then", "true", "until", "while"].contains(snake)) snake + "_" else snake;
+    return if (luaWords().contains(snake)) snake + "_" else snake;
+}
+
+/// What `require` finds: the library's name, unless Lua has a module, or a word, of that name.
+fun luaModule(library: BoundLibrary): String {
+    Bool isTaken = luaWords().contains(library.name) || ["bit", "bit32", "coroutine", "debug", "ffi", "io", "jit", "math", "os", "package", "string", "table", "utf8"].contains(library.name);
+    return if (isTaken) library.name + "_library" else library.name;
 }
 
 /// A text in the quotes of C and of Lua: what is not ASCII stays as it is.
@@ -23,10 +33,12 @@ class LuaWriter extends ScriptingShape {
     /// The types that are written already, by what Froglet calls them, and their C.
     var places: Map<String, Int> = {};
     var bodies: List<String> = [];
+    var name: String;
 
     init(library: BoundLibrary, target: BindingTarget) {
         super(library);
         this.target = target;
+        this.name = luaModule(library);
     }
 
     fun luaError(): String {
@@ -85,7 +97,7 @@ class LuaWriter extends ScriptingShape {
 
     fun typeBody(type: LibType, place: Int): String {
         List<String> none = [];
-        String own = "${this.library.name}.${type.name}";
+        String own = "${this.name}.${type.name}";
         Int klass = this.placeOfClass(type.name);
         if (klass >= 0) { return this.bodyOf(place, "o", own, "${klass}", if (type.isNullable) "1" else "0", none, none, 0); }
         if (type.isNullable) { return this.bodyOf(place, "n", "nil", "0", "0", [this.typeInC(type.present())], none, 1); }
@@ -175,7 +187,7 @@ class LuaWriter extends ScriptingShape {
                 }
             }
             this.out.add("static const int32_t is_${k}[] = { ${shown.join(", ")}, -1 };");
-            classes.add("{ ${quotedText("${this.library.name}.${klass.name}")}, ${klass.number}, is_${k}, ${text} }");
+            classes.add("{ ${quotedText("${this.name}.${klass.name}")}, ${klass.number}, is_${k}, ${text} }");
         }
         if (classes.length == 0) { classes.add("{ NULL, -2, NULL, -1 }"); }
         this.out.add("static const Class classes[] = { ${classes.join(", ")} };");
@@ -224,6 +236,7 @@ class LuaWriter extends ScriptingShape {
             "FUNCTIONS": text.join("\n"),
             "PARTS": "${native.mostParts()}",
             "CLASSES": classCount,
+            "MODULE": this.name,
             "ERROR": this.luaError(),
             "PACKAGE_VERSION": this.target.version
         });
@@ -236,7 +249,7 @@ class LuaWriter extends ScriptingShape {
         String core = if (isWhole(type)) "integer" else if (isReal(type)) "number" else if (type.name == "Bool") "boolean" else if (type.name == "String" || type.isBytes()) "string" else
             if (type.name == "List") "${this.annotationOf(type.parts[0], true)}[]" else if (type.name == "Set") "table<${this.annotationOf(type.parts[0], true)}, true>" else
             if (type.name == "Map") "table<${this.annotationOf(type.parts[0], true)}, ${this.annotationOf(type.parts[1], true)}>" else
-            if (type.name == "fun") this.functionAnnotation(type) else "${this.library.name}.${type.name}";
+            if (type.name == "fun") this.functionAnnotation(type) else "${this.name}.${type.name}";
         if (!type.isNullable) { return core; }
         return if (isInside) "(${core}|lightuserdata)" else core + "?";
     }
@@ -265,7 +278,7 @@ class LuaWriter extends ScriptingShape {
             this.out.add("---@param ${luaName(p.name)}${if (isLeftOut) "?" else ""} ${shown}${if (p.isOptional && p.given != null) " ${given} when it is left out" else ""}");
         }
         if (function.returns != null) { this.out.add("---@return ${this.annotationOf((function.returns as BoundValue).type, false)}${if (function.isResult) "?" else ""}"); }
-        if (function.isResult) { this.out.add("---@return ${this.library.name}.${this.luaError()}? why there is none"); }
+        if (function.isResult) { this.out.add("---@return ${this.name}.${this.luaError()}? why there is none"); }
         this.out.add("function ${name}(${names.join(", ")}) end");
         this.out.add("");
     }
@@ -275,7 +288,7 @@ class LuaWriter extends ScriptingShape {
     }
 
     fun annotationFile(): List<String> {
-        String name = this.library.name;
+        String name = this.name;
         this.out = ["---@meta ${name}", "", "-- The types of the module ${name}, for the editors (lua-language-server): it is not loaded.", "-- Written by `frog build --lib --for lua` from ${this.library.source}.", ""];
         this.writeComment(this.library.doc, "---");
         for (line in ["---@class ${name}", "local ${name} = {}", "", "---What null is in a table, which holds no nil: the `null` of cjson too.", "---@type lightuserdata", "${name}.null = nil", "",
@@ -373,19 +386,19 @@ class LuaWriter extends ScriptingShape {
         String about = if (this.library.doc == "") "The Froglet library ${this.library.name}." else docLines(this.library.doc)[0];
         return ["-- For LuaRocks, in this folder: `luarocks make`.",
             "rockspec_format = \"3.0\"",
-            "package = ${quotedText(this.library.name)}",
+            "package = ${quotedText(this.name)}",
             "version = ${quotedText("${this.target.version}-1")}",
-            "source = { url = \"git+https://example.com/${this.library.name}.git\" }",
+            "source = { url = \"git+https://example.com/${this.name}.git\" }",
             "description = { summary = ${quotedText(about)} }",
             "dependencies = { \"lua >= 5.1, < 5.6\" }",
-            "build = { type = \"none\", install = { lib = { ${this.library.name} = ${quotedText(file)} } } }"];
+            "build = { type = \"none\", install = { lib = { ${this.name} = ${quotedText(file)} } } }"];
     }
 }
 
 /// The Lua module of `library`.
 export fun luaPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
     BindingPackage made = BindingPackage();
-    String name = library.name;
+    String name = luaModule(library);
     // What Lua looks for, on macOS too.
     String file = if (target.system == "windows") "${name}.dll" else "${name}.so";
     made.bridge = BindingBridge(LuaWriter(library, target).moduleCode(), ["luaopen_${name}"], fun(bytes: List<UInt8>) { made.data(file, bytes); });

@@ -21,6 +21,17 @@ fun rubyMethod(name: String): String {
         "singleton_class", "superclass"].contains(snake)) snake + "_" else snake;
 }
 
+/// What `require` finds, and the gem's name: the library's, unless Ruby has a file or a class of that name.
+fun rubyGem(library: BoundLibrary): String {
+    Bool isTaken = ["abbrev", "array", "base64", "benchmark", "bigdecimal", "binding", "bundler", "cgi", "class", "comparable", "complex", "coverage", "csv", "data", "date", "delegate",
+        "digest", "dir", "encoding", "english", "enumerable", "enumerator", "erb", "etc", "exception", "fcntl", "fiber", "fiddle", "file", "find", "float", "forwardable", "gc", "gem",
+        "hash", "integer", "io", "irb", "json", "kernel", "logger", "marshal", "math", "matrix", "method", "minitest", "module", "monitor", "mutex", "net", "numeric", "object", "observer",
+        "openssl", "open3", "optparse", "ostruct", "pathname", "prime", "proc", "process", "pstore", "psych", "pty", "queue", "ractor", "rake", "random", "range", "rational", "rbs",
+        "readline", "refinement", "regexp", "reline", "resolv", "ripper", "ruby", "rubygems", "securerandom", "set", "shellwords", "signal", "singleton", "socket", "string", "stringio",
+        "strscan", "struct", "symbol", "syslog", "tempfile", "thread", "time", "timeout", "tmpdir", "tsort", "uri", "warning", "weakref", "yaml", "zlib"].contains(library.name.toLower());
+    return if (isTaken) library.name + "_library" else library.name;
+}
+
 /// A text in Ruby's quotes, where `#{` would be read.
 fun rubyText(text: String): String {
     return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("#", "\\#").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"";
@@ -33,14 +44,16 @@ fun rubyConstant(name: String): String {
 
 class RubyWriter extends ScriptingShape {
     var target: BindingTarget;
+    var gem: String;
 
     init(library: BoundLibrary, target: BindingTarget) {
         super(library);
         this.target = target;
+        this.gem = rubyGem(library);
     }
 
     fun rubyModule(): String {
-        return pascalCase(this.library.name);
+        return pascalCase(this.gem);
     }
 
     fun rubyError(): String {
@@ -278,7 +291,7 @@ class RubyWriter extends ScriptingShape {
         if (this.library.doc != "") { this.out.add("#"); }
         this.out.add("# Written by `frog build --lib --for ruby` from ${this.library.source}: change that file and build again.");
         this.out.add("");
-        this.out.add("require_relative \"${this.library.name}/library\"");
+        this.out.add("require_relative \"${this.gem}/library\"");
         this.out.add("");
         this.writeComment(this.library.doc, "# ");
         this.out.add("module ${this.rubyModule()}");
@@ -357,7 +370,7 @@ class RubyWriter extends ScriptingShape {
     }
 
     fun signatureFile(): List<String> {
-        this.out = ["# The types of the gem ${this.library.name}, for Steep, RubyMine and other tools that read RBS.", "# Written by `frog build --lib --for ruby`.", "", "module ${this.rubyModule()}", "  VERSION: String", "",
+        this.out = ["# The types of the gem ${this.gem}, for Steep, RubyMine and other tools that read RBS.", "# Written by `frog build --lib --for ruby`.", "", "module ${this.rubyModule()}", "  VERSION: String", "",
             "  class ${this.rubyError()} < StandardError", "    def code: () -> String", "    def initialize: (?String code, ?String message) -> void", "  end", ""];
         for (one in this.library.enums) {
             this.writeComment(one.doc, "  # ");
@@ -420,14 +433,14 @@ class RubyWriter extends ScriptingShape {
         String system = if (this.target.system == "macos") "darwin" else if (this.target.system == "windows") "mingw-ucrt" else "linux";
         String processor = if (this.target.processor == "arm64" && this.target.system == "linux") "aarch64" else if (this.target.processor == "x86_64" && this.target.system == "windows") "x64" else this.target.processor;
         return ["# frozen_string_literal: true", "", "Gem::Specification.new do |spec|",
-            "  spec.name = ${rubyText(this.library.name)}",
+            "  spec.name = ${rubyText(this.gem)}",
             "  spec.version = ${rubyText(this.target.version)}",
             "  spec.summary = ${rubyText(about)}",
-            "  spec.authors = [${rubyText(this.library.name)}]",
-            "  # The native library in lib/${this.library.name} is for this system only.",
+            "  spec.authors = [${rubyText(this.gem)}]",
+            "  # The native library in lib/${this.gem} is for this system only.",
             "  spec.platform = Gem::Platform.new(\"${processor}-${system}\")",
             "  spec.required_ruby_version = \">= 2.6\"",
-            "  spec.files = [\"lib/${this.library.name}.rb\", \"lib/${this.library.name}/library.rb\", \"lib/${this.library.name}/${this.target.sharedFile}\", \"sig/${this.library.name}.rbs\"]",
+            "  spec.files = [\"lib/${this.gem}.rb\", \"lib/${this.gem}/library.rb\", \"lib/${this.gem}/${this.target.sharedFile}\", \"sig/${this.gem}.rbs\"]",
             "  # It comes with Ruby.",
             "  spec.add_dependency \"fiddle\"",
             "end"];
@@ -437,7 +450,7 @@ class RubyWriter extends ScriptingShape {
 /// The Ruby gem of `library`.
 export fun rubyPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
     BindingPackage made = BindingPackage();
-    String name = library.name;
+    String name = rubyGem(library);
     made.add("${name}/lib/${name}.rb", RubyWriter(library, target).rubyFile());
     made.add("${name}/lib/${name}/library.rb", RubyWriter(library, target).rubyLibrary());
     made.add("${name}/sig/${name}.rbs", RubyWriter(library, target).signatureFile());
