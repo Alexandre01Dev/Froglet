@@ -3523,6 +3523,18 @@ export class BytecodeCompiler {
             return true;
         }
 
+        // A class, an interface or an enum is one, whatever each module calls it: `Shape` where it is declared, `shapes.Shape` in a
+        // class of another module that has the interface.
+        ClassBuilder? leftClass = leftModule.classes.get(leftType);
+        ClassBuilder? rightClass = rightModule.classes.get(rightType);
+        if (leftClass != null && rightClass != null) {
+            return leftClass == rightClass;
+        }
+        EnumBuilder? leftEnum = leftModule.enums.get(leftType);
+        EnumBuilder? rightEnum = rightModule.enums.get(rightType);
+        if (leftEnum != null && rightEnum != null) {
+            return leftEnum == rightEnum;
+        }
         return leftType == rightType;
     }
 
@@ -9874,28 +9886,11 @@ export class BytecodeCompiler {
         }
     }
 
-    /// Whether the module being compiled includes a style or a page, or names a foreign module with variables: their members read
+    /// Whether the module being compiled includes a style, a page or a foreign module that has variables, whose members read
     /// differently as callees.
     fun readsStyles(): Bool {
         SourceModule source = this.currentModule.source;
-        return source.styleAliases.length > 0 || source.pageAliases.length > 0 || this.readsVariables(source);
-    }
-
-    /// The modules that name a foreign one with variables (ForeignModule.readers), or not: asked at every call.
-    var variableReaders: Map<Int, Bool> = {};
-
-    fun readsVariables(source: SourceModule): Bool {
-        Bool? known = this.variableReaders.get(source.sourceIndex);
-        if (known != null) {
-            return known;
-        }
-        var reads = false;
-        for (importValue in source.imports) {
-            ForeignUnit? unit = importValue.sourceModule?.foreign;
-            reads = reads || (unit != null && unit.module.readers.length > 0);
-        }
-        this.variableReaders[source.sourceIndex] = reads;
-        return reads;
+        return source.styleAliases.length > 0 || source.pageAliases.length > 0 || this.currentModule.readsForeignVariables();
     }
 
     /// The types of the calls and member accesses inferred during the outermost inferExpressionType still running, by
@@ -10267,7 +10262,7 @@ export class BytecodeCompiler {
                 if (chosenConstructor == null) {
                     return FletTypeFacts.any;
                 }
-                return this.inferConstructorValueType(staticType, chosenConstructor);
+                return this.inferConstructorValueType(this.writtenClassName(memberAccess.receiver, staticType), chosenConstructor);
             }
         }
         ClassBuilder? staticFieldType = this.tryResolveTypeReceiver(memberAccess.receiver);
@@ -10371,9 +10366,7 @@ export class BytecodeCompiler {
         }
         ClassBuilder? constructedType = this.tryResolveTypeReceiver(memberAccess.receiver);
         if (constructedType != null && constructedType.namedConstructors.containsKey(memberAccess.nameToken.text)) {
-            // As this file names the class: `tiny.Bag`, of a module that has an alias.
-            String? qualified = if (memberAccess.receiver is MemberAccessExpressionSyntax written) this.tryGetQualifiedModuleMemberName(written) else null;
-            return qualified ?? constructedType.name;
+            return this.writtenClassName(memberAccess.receiver, constructedType);
         }
         ClassBuilder? staticType = this.tryResolveTypeReceiver(memberAccess.receiver);
         if (staticType != null) {
@@ -14736,7 +14729,13 @@ export class BytecodeCompiler {
     }
 
     /// The function type of a named constructor used as a value: `fun(Float, Float): Point`.
-    fun inferConstructorValueType(classBuilder: ClassBuilder, constructor: FunctionBuilder): String {
+    /// The name this file has for the class that `receiver` names: `tiny.Bag`, of a module that has an alias.
+    fun writtenClassName(receiver: ExpressionSyntax, classBuilder: ClassBuilder): String {
+        String? qualified = if (receiver is MemberAccessExpressionSyntax written) this.tryGetQualifiedModuleMemberName(written) else null;
+        return qualified ?? classBuilder.name;
+    }
+
+    fun inferConstructorValueType(className: String, constructor: FunctionBuilder): String {
         for (parameter in constructor.parameters) {
             if (parameter.type == null || parameter.isReference()) {
                 return FletTypeFacts.any;
@@ -14746,7 +14745,7 @@ export class BytecodeCompiler {
         for (parameter in constructor.parameters) {
             parameterTypes.add(this.resolveVisibleTypeName(constructor.module, (parameter.type as TypeReferenceSyntax).name()));
         }
-        return FletTypeFacts.makeFunctionType(parameterTypes, classBuilder.name);
+        return FletTypeFacts.makeFunctionType(parameterTypes, className);
     }
     // ==== Froglet/Compilation/BytecodeCompiler.DebugInfo.cs ====
 
@@ -25670,10 +25669,27 @@ class ModuleState {
     var temporaryCounter: Int = 0;
     var asyncNameCounter: Int = 0;
     var futureCompleterCounter: Int = 0;
+    var foreignVariables: Bool? = null;
 
     init(source: SourceModule, recordsBySignatureName: Map<String, RecordBuilder>) {
         this.source = source;
         this.records = RecordScope(recordsBySignatureName);
+    }
+
+    /// Whether it has, under an alias, a foreign module whose variables are read without a call; looked for once.
+    fun readsForeignVariables(): Bool {
+        Bool? known = this.foreignVariables;
+        if (known != null) {
+            return known;
+        }
+        var found = false;
+        for (importValue in this.source.imports) {
+            SourceModule? target = importValue.sourceModule;
+            ForeignUnit? unit = if (target == null) null else target.foreign;
+            found = found || (unit != null && unit.module.readers.length > 0);
+        }
+        this.foreignVariables = found;
+        return found;
     }
 }
 

@@ -1,6 +1,6 @@
 // `python/<module>.fleti`: the types a project gives to a Python module, which win over what is read in it. A line is
 // `module math;`, a `///` comment, `native fun f(a: T): R;` or `native let name: T;`; `/// @python name` calls another name.
-import Foreign.PythonReader.{PythonFunction, PythonField, PythonParameter, PythonType};
+import Foreign.PythonReader.{isName, PythonFunction, PythonField, PythonParameter, PythonType};
 import Foreign.ForeignModel.{ForeignPlace, ForeignProblem};
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{readAllText, FileText};
@@ -98,18 +98,6 @@ fun annotationOf(text: String): PythonType? {
         _ => ""
     };
     return if (plain == "") null else written(plain, text, none);
-}
-
-fun isName(text: String): Bool {
-    if (text == "" || "0123456789".contains(text.substring(0, 1))) {
-        return false;
-    }
-    for (k in 0..text.length) {
-        if (!"abcdefghijklmnopqrstuvwxyz_0123456789".contains(text.substring(k, 1).toLower())) {
-            return false;
-        }
-    }
-    return true;
 }
 
 class ContractReader {

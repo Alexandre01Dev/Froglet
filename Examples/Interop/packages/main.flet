@@ -1,0 +1,12 @@
+// A package of another language, by its name. `frog add rust regex` wrote the line of project.pad that asks for it, and frog.lock,
+// which pins it. A machine that does not have it yet gets it with `frog install`. Then: frog run main.flet
+import rust "regex" as regex
+
+match (regex.Regex.new("[a-z]+@[a-z]+\\.org")) {
+    Ok(pattern) => {
+        for (found in pattern.find_iter("write to ann@example.org or bob@example.org")) {
+            print("${found.as_str} from ${found.start} to ${found.end}");
+        }
+    },
+    Err(error) => print("wrong pattern: ${error}")
+}

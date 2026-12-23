@@ -1,12 +1,14 @@
 // What `frog add`, `install`, `update` and `remove` ask of the tool of one language, and what it gives back. Each language has its own
 // file, PackagesRust.flet and its like; Packages.flet has what is common to them.
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign, foreignKey};
+import Cli.BuildCache.{textTag};
 import Host.Files.{environmentVariable};
-import Host.FileSystem.{combine};
+import Host.FileSystem.{combine, getFullPath, separator};
+include std.process as process;
 
 export class PackageJob {
     var language: String;
-    /// The project's folder, and frog's own for that language's packages in it.
+    /// The project's folder, and the one where frog works for it.
     var project: String;
     var folder: String;
     /// What project.pad and the folder packages ask for, and what frog.lock pins now.
@@ -66,9 +68,23 @@ export class PackageJob {
     }
 }
 
-/// Where frog keeps what it makes for the packages of `language` in a project: all of it can be made again from frog.lock.
+/// Where frog works for the packages of `language` in a project: in its own folder of this machine, and not in the project's, since a folder
+/// just cloned may hold files that the tools read there. All of it can be made again.
 export fun packageFolder(project: String, language: String): String {
-    return combine(combine(combine(project, ".frog"), "foreign"), language);
+    return combine(combine(packageStore("cache"), "packages-${textTag(getFullPath(project))}"), language);
+}
+
+/// Runs a tool in `folder`, one of packageFolder's: its exit code. Started in the project, cargo would read its .cargo/config.toml, dotnet its
+/// global.json and rustup its rust-toolchain.toml, which name programs to run.
+export fun runApart(folder: String, program: String, arguments: List<String>): Int {
+    if (separator() == "\\") {
+        return process.run(program, arguments);
+    }
+    List<String> words = ["-c", "cd \"\$1\" && shift && exec \"\$@\"", "frog", folder, program];
+    for (word in arguments) {
+        words.add(word);
+    }
+    return process.run("sh", words);
 }
 
 /// Where this machine keeps what it downloaded for every project, when the language's tool has no such folder of its own: ~/.frog/<name>.

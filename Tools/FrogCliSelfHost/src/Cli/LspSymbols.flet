@@ -274,6 +274,9 @@ export class ModuleUse {
     /// The name everything it brings is behind, or null when it comes under its own names; whether it is written after `as`.
     var alias: String? = null;
     var isAliasWritten: Bool = false;
+    /// The class that `import java "java.util.UUID"` names itself, as its module calls it: the alias is then that class, no
+    /// module's name. "" for any other import, and until the module is known (LspModules.moduleNamed).
+    var single: String = "";
     /// The names asked for one by one, or every name.
     var names: List<SyntaxToken> = [];
     var bringsAll: Bool = false;
@@ -286,8 +289,10 @@ export class ModuleUse {
 
     /// Whether `name`, written alone, is one it brings.
     fun brings(name: String): Bool {
-        if (this.alias != null) {
-            return false;
+        String? alias = this.alias;
+        if (alias != null) {
+            // With the functions named after it: `Vector2`, `Vector2_Dot`.
+            return this.single != "" && (name == alias || name.startsWith(alias + "_"));
         }
         if (this.bringsAll) {
             return true;
@@ -298,6 +303,12 @@ export class ModuleUse {
             }
         }
         return false;
+    }
+
+    /// What its module calls `name`, which it brings.
+    fun calledThere(name: String): String {
+        String? alias = this.alias;
+        return if (alias == null) name else this.single + name.substring(alias.length);
     }
 }
 

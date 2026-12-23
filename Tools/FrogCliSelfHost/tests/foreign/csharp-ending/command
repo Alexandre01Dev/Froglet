@@ -1,0 +1,4 @@
+run main.flet
+build --native leaves.flet -o leaves
+$ ./leaves; echo "exit $?"
+$ ./leaves inside; echo "exit $?"

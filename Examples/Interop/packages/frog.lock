@@ -1,0 +1,41 @@
+{
+  "formatVersion": 1,
+  "requires": {},
+  "packages": {},
+  "foreign": {
+    "requires": {
+      "rust:regex": "1.13"
+    },
+    "packages": {
+      "rust:aho-corasick 1.1.5": {
+        "hash": "sha256:c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba",
+        "needs": [
+          "memchr 2.8.4"
+        ]
+      },
+      "rust:memchr 2.8.4": {
+        "hash": "sha256:4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+      },
+      "rust:regex 1.13.2": {
+        "hash": "sha256:9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857",
+        "needs": [
+          "aho-corasick 1.1.5",
+          "memchr 2.8.4",
+          "regex-automata 0.4.19",
+          "regex-syntax 0.8.12"
+        ]
+      },
+      "rust:regex-automata 0.4.19": {
+        "hash": "sha256:41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158",
+        "needs": [
+          "aho-corasick 1.1.5",
+          "memchr 2.8.4",
+          "regex-syntax 0.8.12"
+        ]
+      },
+      "rust:regex-syntax 0.8.12": {
+        "hash": "sha256:d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+      }
+    }
+  }
+}

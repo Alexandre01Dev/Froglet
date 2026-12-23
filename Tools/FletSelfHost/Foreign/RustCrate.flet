@@ -9,20 +9,24 @@ import Diagnostics.FixTable.{splitOn};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath, fileExists};
 
-/// The most text of a crate that is read: its modules past it are not followed. An editor asks at every key.
+/// The most text of a crate that is read, and the most modules one in the other: those past it are not followed. An editor asks at every key,
+/// and a module may name a file that it is in.
 const mostOfCrate = 3000000;
+const mostNested = 40;
 
 class CrateModule {
     /// `regex::string`; "" for the root.
     var path: String;
     var file: RustFile;
     var parent: CrateModule?;
+    var depth: Int;
     var children: Map<String, CrateModule> = {};
 
     init(path: String, file: RustFile, parent: CrateModule?) {
         this.path = path;
         this.file = file;
         this.parent = parent;
+        this.depth = (parent?.depth ?? 0) + 1;
     }
 }
 
@@ -83,7 +87,8 @@ export class RustCrate {
     // ── Modules ──
 
     fun moduleAt(path: String, name: String, parent: CrateModule?): CrateModule? {
-        FileText? text = if (fileExists(path) && this.size < mostOfCrate) readAllText(path) else null;
+        Bool isNear = this.size < mostOfCrate && (parent?.depth ?? 0) < mostNested;
+        FileText? text = if (isNear && fileExists(path)) readAllText(path) else null;
         if (text == null) {
             return null;
         }

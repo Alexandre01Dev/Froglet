@@ -585,6 +585,7 @@ def run_checks(frog, repo, work):
     check_modules(c, frog, work)
     check_life(c, frog, work)
     check_languages(c, frog, work)
+    check_named(c, frog, work)
     check_every_rename(c, frog, work)
     check_long_header(c, frog, work)
     print("%d of %d checks pass" % (c.passed, c.total))
@@ -1033,6 +1034,49 @@ def check_languages(c, frog, work):
                 d == [] and "fun %s(area: Float): Float" % function in h and "The side of a square." in h and p == [(file, line, function)]
                 and items[:1] == [(function, "(area: Float): Float")] and gone == ["FLET1306"] and back == [], (d, h, p, items[:2], gone, back))
         program.client.stop()
+
+
+# What a language has without a file of the project: the program, a member that it calls, what is said of the member, what is
+# typed, and a member that is then offered.
+NAMED = {
+    "Java": ('import java "java.util.UUID";\nimport java "java.time.LocalDate";\n\nvar id = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");\n'
+             "print(id.version());\nprint(LocalDate.of(2026, 12, 22).plusDays(10).toString());\n", "plusDays", "fun plusDays(", "LocalDate.of(2026, 1, 1)", "plusWeeks"),
+    "C#": ('import csharp "System.Text.StringBuilder";\n\nvar made = StringBuilder();\nmade.Append("x");\nprint(made.ToString());\n',
+           "Append", "fun Append(", "made", "Insert"),
+    "Python": ('import python "math";\n\nprint(math.sqrt(4.0));\n', "sqrt", "fun sqrt(", "math", "floor"),
+}
+
+
+def children_time():
+    """What the programs started here, and ended, took of the processor, in ms (0 on Windows, which does not tell)."""
+    now = os.times()
+    return (now.children_user + now.children_system) * 1000
+
+
+def check_named(c, frog, work):
+    """A class of the JDK, a type of .NET, a module of Python: read once, however often the program that names it is checked."""
+    for language, (text, member, signature, value, offered) in NAMED.items():
+        def server(edits):
+            """What the server says of the program, then of each edit of it, and what it took of the processor."""
+            before = children_time()
+            program = Program(frog, work, "named in " + language.replace("#", "sharp"), {"main.flet": text})
+            said = [program.errors("main.flet", program.open("main.flet"), 120)]
+            hover = program.hover("main.flet", member, 0, 1)
+            for k in range(edits):
+                said.append(program.errors("main.flet", program.edit("main.flet", text + "// %d\n" % k), 120))
+            items = labels(program.complete("main.flet", text + value + ".|;\n", "."))
+            program.client.stop()
+            return said, hover, items, children_time() - before
+        said, hover, items, opened = server(1)
+        if said[0] and set(said[0]) == {"FLET1392"}:
+            print("     skip %s: it is not on this machine" % language)
+            continue
+        c.check("%s: errors, hover and completion of what the language has itself" % language,
+                said == [[], []] and signature in hover and offered in items, (said, hover, items[:20]))
+        said, _, _, edited = server(11)
+        used = (edited - opened) / 10
+        print("     a program that names %s of %s: of the processor, %.0f ms from the start to the first edit, %.0f ms for an edit" % (member, language, opened, used), flush=True)
+        c.check("%s: an edit of the program takes less than 150 ms of the processor" % language, said == [[]] * 12 and used < 150, (said, used))
 
 
 RENAMED_MAIN = """import physics.{step, Vec2, GRAVITY}

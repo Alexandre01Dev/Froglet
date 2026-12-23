@@ -1,0 +1,7 @@
+// A type of a NuGet package by its name, and a .cs file of the project that uses the package.
+import csharp "Tiny.Words"
+import Loud.{Greet}
+
+print(Words.Shout("hello"));
+print(Words.Twice(21));
+print(Greet("frog"));

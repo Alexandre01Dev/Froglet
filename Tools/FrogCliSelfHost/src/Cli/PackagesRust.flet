@@ -2,15 +2,16 @@
 // gives it a Cargo.toml made from project.pad and a Cargo.lock made from frog.lock, and reads the Cargo.lock it leaves: what
 // frog.lock pins is what is compiled, each crate checked by cargo against its SHA-256. Only `frog add`, `install`, `update` and
 // `remove` let it download; a build runs it offline (Cli/ForeignRust.flet).
-import Cli.PackageJob.{PackageJob, toolFailed};
+import Cli.PackageJob.{PackageJob, runApart, toolFailed};
 import Cli.ForeignTools.{findRustc, programIn};
 import Cli.Registries.{registryAddress, isOfThisMachine};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignKey, isForeignVersion, foreignNameRefusal, foreignInOrder};
 import Foreign.ForeignModel.{foreignRust};
 import Foreign.RustPackage.{RustPackage, rustPackageIn, cargoHome, crateFolder};
 import Diagnostics.FixTable.{splitOn};
-import Host.Files.{readAllText, FileText, writeAllText, createFolder, listDir};
-import Host.FileSystem.{combine, fileExists, isDirectory, getFileName, getDirectoryName};
+import Host.Files.{readAllText, FileText, writeAllText, createFolder, listDir, environmentVariable};
+import Host.FileSystem.{combine, fileExists, isDirectory, getFileName, getDirectoryName, separator};
+import Host.System.{hostSystem};
 include std.process as process;
 
 /// The name of the crate that a program's Rust files are compiled in.
@@ -164,9 +165,18 @@ export class CargoPins {
 }
 
 /// The settings that every cargo of frog's is started with: `--config` and the file that holds them. The registry is the one of the
-/// user's own cargo settings, or FROG_CRATES_INDEX.
-export fun cargoSettings(folder: String, rustc: String): List<String> {
+/// user's own cargo settings, or FROG_CRATES_INDEX. `clang`: frog's C compiler, which links the build scripts and the macros of the
+/// crates, and compiles the C that some hold; "" when nothing is compiled.
+export fun cargoSettings(folder: String, rustc: String, clang: String = ""): List<String> {
     List<String> lines = ["[build]", "rustc = \"${rustc.replace("\\", "/")}\"", "target-dir = \"${combine(folder, "target").replace("\\", "/")}\""];
+    if (clang != "" && separator() != "\\" && !clang.contains("\"")) {
+        // The user's own choices come first: a linker for the machine's triple, CC and SDKROOT in the environment.
+        lines.add("[profile.release.build-override]\nstrip = \"none\"\n[target.'cfg(unix)']\nlinker = \"${clang}\"\n[env]\nCC = \"${clang}\"");
+        if (lacksAppleTools()) {
+            // rustc asks xcrun where the system's libraries are, and there it only opens a dialog that asks to install it.
+            lines.add("SDKROOT = \"${folder}\"");
+        }
+    }
     String index = registryAddress("FROG_CRATES_INDEX", "");
     if (index != "" && (index.startsWith("https://") || isOfThisMachine(index)) && !index.contains("\"") && !index.contains("\\")) {
         lines.add("[source.crates-io]\nreplace-with = \"frog\"\n[source.frog]\nregistry = \"sparse+${index}/\"");
@@ -174,6 +184,16 @@ export fun cargoSettings(folder: String, rustc: String): List<String> {
     String path = combine(folder, "config.toml");
     writeAllText(path, lines.join("\n") + "\n");
     return ["--config", path];
+}
+
+/// Whether this is a Mac without Apple's command line tools: its /usr/bin/cc, xcrun and git are not the programs of these names.
+fun lacksAppleTools(): Bool {
+    for (place in ["/Library/Developer/CommandLineTools", "/Applications/Xcode.app"]) {
+        if (isDirectory(place)) {
+            return false;
+        }
+    }
+    return hostSystem() == "macos" && !fileExists("/var/db/xcode_select_link") && (environmentVariable("DEVELOPER_DIR") ?? "") == "";
 }
 
 /// The machine rustc compiles for, `aarch64-apple-darwin`: only its crates are downloaded.
@@ -227,7 +247,6 @@ export fun installRust(job: PackageJob) {
         return;
     }
     List<RustPackage> packages = ownCargoPackages(job.project);
-    createFolder(job.folder);
     String root = combine(job.folder, "lib.rs");
     String manifest = combine(job.folder, "Cargo.toml");
     String lock = combine(job.folder, "Cargo.lock");
@@ -255,7 +274,7 @@ export fun installRust(job: PackageJob) {
                 }
             }
         }
-        if (process.run(cargo, words) != 0) {
+        if (runApart(job.folder, cargo, words) != 0) {
             job.refuse("cargo did not update ${shown}: what it says is above.");
             return;
         }
@@ -274,7 +293,7 @@ export fun installRust(job: PackageJob) {
     if (!job.mayChoose && packages.length == 0) {
         words.add("--locked");
     }
-    if (process.run(cargo, words) != 0) {
+    if (runApart(job.folder, cargo, words) != 0) {
         job.refuse(toolFailed("cargo", shown), if (job.isOffline) "Without --offline, frog install downloads what is missing." else null);
         return;
     }

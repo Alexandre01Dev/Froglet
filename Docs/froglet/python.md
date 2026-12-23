@@ -151,7 +151,8 @@ Operators (`+ - * / %`, the comparisons) and slices are Python's too, as soon as
 checked before the program runs: a wrong name is Python's own `AttributeError` then. A `str` that Python gave is a Froglet String,
 with a String's methods.
 
-That is how the objects of most packages are used, those of numpy for one, once it is installed in the project's environment:
+That is how the objects of most packages are used, those of numpy for one. `frog add python numpy` puts it in the project's
+environment and pins it ([packages of other languages](foreign-packages.md)):
 
 ```froglet
 import python "numpy" as np
@@ -161,6 +162,8 @@ print("${a.sum()} ${a.shape} ${a * 2} ${a[0:2]}");     // 6 [3] [2 4 6] [1 2]
 Any m = np.arange(6).reshape(2, 3);
 print("${m[1]} ${np.zeros([2, 2], dtype: "int8")[0]}");  // [3 4 5] [0 0]
 ```
+
+pandas' tables, Pillow's pictures and lxml's trees are used in the same way.
 
 A module written in C has no annotations: what its library says of its functions is read (`math.sqrt(x)` takes and gives any value).
 A name that no text of an installed module says is reached with `pyCall`, `pyAttr` and `pyModule`, which every one of them has. They give

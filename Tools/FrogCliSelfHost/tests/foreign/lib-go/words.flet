@@ -1,0 +1,97 @@
+/// Names that languages with one place for all names, or the code frog writes in them, have a use for.
+///
+/// ```
+/// print("code \");   // */ """ with a backslash \
+/// ```
+
+export record Score { points: Int, userId: String, user_id: Int }
+export record Error_ { code: Int, message: String? }
+export record Empty {}
+export record Cell { row: Int8, column: Int16 }
+export record Grid { corners: Map<Cell, String>, marks: Set<Cell>, seen: Set<Empty>?, by: Map<Bool, List<Cell?>> }
+export record String_ { string: String, Int: Int, bytes: List<UInt8>?, lines: List<String>? }
+export enum Type { type, Self, self, Protocol, none }
+/// What happened, or nothing.
+export enum Result_ { ok, err(Error_), none(Int?, String?), Optional(Result_?) }
+
+export interface Closer {
+    fun close(): Void;
+    fun code(): Int;
+}
+/// A file has something to do when it is closed.
+export class File : Closer {
+    readonly url: String = "";
+    var isOpen: Bool = true;
+    static var openFiles: Int = 0;
+
+    init(url: String) {
+        this.url = url;
+        File.openFiles += 1;
+    }
+    fun close(): Void {
+        if (!this.isOpen) { throw Error("CLOSED", "It is closed already."); }
+        this.isOpen = false;
+        File.openFiles -= 1;
+    }
+    fun code(): Int { return 7; }
+    fun string(): String { return "the string ${this.url}"; }
+    /// Two of one name, told apart by what they take.
+    fun read(count: Int): String { return this.url.substring(0, count); }
+    fun read(from: Int, count: Int): String { return this.url.substring(from, count); }
+    fun toString(): String {
+        if (!this.isOpen) { throw Error("CLOSED", "It has no text."); }
+        return "file ${this.url}";
+    }
+}
+/// It says nothing of `close` and `code` itself.
+export class Socket extends File {
+    var file: Int = 3;
+    init(url: String) { super(url); }
+    fun fletHeld(held: Int, result: Int, rt: Int): Int { return held + result + rt; }
+}
+/// One that only the library makes.
+class Hidden : Closer {
+    fun close(): Void {}
+    fun code(): Int { return 99; }
+}
+
+export fun score(score: Score): Score { return Score(points: score.points + 1, userId: "${score.user_id}", user_id: score.userId.length); }
+export fun error(error: Error_, err: Int): Error_ { return Error_(code: error.code + err, message: error.message); }
+export fun newFile(func: String): File { return File(func); }
+export fun typeProtocol(type: Type, range: Int, switch_: Int, len: String, nil: Bool, unsafe: Int, runtime: Int, C: Int): Type {
+    return if (nil && len.length + range + switch_ + unsafe + runtime + C == 15) Type.self else type;
+}
+export fun ptr(string: String, int64: Int): String { return string + "${int64}"; }
+export fun empty(a: Empty, self_: List<Empty>): Empty { return a; }
+export fun grid(grid: Grid): Grid {
+    Map<Cell, String> corners = {};
+    for (cell in grid.corners) { corners[Cell(row: cell.row + 1, column: cell.column)] = grid.corners[cell] + "!"; }
+    return Grid(corners: corners, marks: grid.marks, seen: grid.seen, by: grid.by);
+}
+export fun order(map: Map<String, Int>, set: Set<Int>): String {
+    var text = "";
+    for (key in map) { text = text + key; }
+    for (n in set) { text = text + "${n}"; }
+    return text;
+}
+export fun strings(it: String_): String_ { return String_(string: it.string + it.string, Int: it.Int, bytes: it.bytes, lines: it.lines); }
+export fun result(result: Result_): Result_ { return Result_.Optional(result); }
+export fun closers(): List<Closer> {
+    List<Closer> made = [File("a"), Hidden(), Socket("b")];
+    return made;
+}
+export fun closeAll(closers: List<Closer>, then: fun(Closer): Closer?): Int {
+    var sum = 0;
+    for (one in closers) {
+        Closer? other = then(one);
+        if (other != null) { sum += other.code(); }
+    }
+    return sum;
+}
+export fun call(call: fun(Int): Int, given: fun(): String): String { return "${call(2)} ${given()}"; }
+export fun rows(cells: Set<Cell>, names: Map<Cell, String>): String {
+    var text = "";
+    for (cell in cells) { text = "${text}${cell.row}.${cell.column} "; }
+    for (cell in names) { text = text + names[cell]; }
+    return text;
+}

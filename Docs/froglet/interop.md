@@ -1,6 +1,6 @@
 # Files of other languages in a Froglet program
 
-Put a C, C++ or Rust file beside your program and call what is in it. There is nothing to declare, no line to add to
+Put a file in C, C++, Rust, Python, Java or C# beside your program and call what is in it. There is nothing to declare, no line to add to
 `project.pad`, and no binding to generate: frog reads the file, checks your calls against it, compiles it with your program and
 keeps the result until something changes.
 
@@ -22,8 +22,9 @@ print("${at}, ${mean([1.0, 2.0, 6.0])}, g = ${GRAVITY}");
 
 `frog run main.flet` is all. The complete programs are in [`Examples/Interop`](../../Examples/Interop).
 
-Each language has its page: [Python](python.md), [Java](java.md), [C#](csharp.md). C, C++ and Rust are on this one. To write in
-Froglet a library that other languages use, see [libraries](libraries.md).
+C, C++ and Rust are on this page, with what is the same for all. [Python](python.md), [Java](java.md) and [C#](csharp.md) have
+theirs. What is on crates.io, PyPI, Maven Central and NuGet is one command away, `frog add rust regex`: see [packages of other
+languages](foreign-packages.md). To write in Froglet a library that other languages use, see [libraries](libraries.md).
 
 ## Naming the file
 
@@ -34,7 +35,7 @@ Froglet a library that other languages use, see [libraries](libraries.md).
 | `include physics as p;` | every name, behind yours: `p.step(...)` |
 | `include "csrc/physics.h" as p;` | the same, for a file you name by its path |
 | `import c "physics.h" as p` | the same, when a `physics.rs` is there too and frog has to be told which one |
-| `import c "sqlite3.h" as sqlite` | a library installed on the machine, by its header |
+| `import c "sqlite3.h" as sqlite` | what is not a file of yours, by the name its language gives it: a library of the machine by its header, `import rust "regex" as regex`, `import python "math"`, `import java "java.util.UUID"`, `import csharp "System.Text.StringBuilder"` |
 
 `import physics` looks for `physics.flet`, then `physics.dew`, then a file of another language with that name.
 
@@ -126,15 +127,22 @@ import libgreet.{Greet, Fib}
 print(Greet("ada") ?? "");
 ```
 
+In Swift, from 6.3, where `@c` before a function gives it the name and the types of C (`Examples/Interop/swift/`):
+
+```bash
+swiftc -parse-as-library -emit-library -emit-clang-header-path libgreet.h greet.swift -o libgreet.dylib
+```
+
 A static library (`.a`) is linked into your program. A shared one is found where it is while you work; `frog build` copies it beside the
 program, and the two travel together. Its functions are looked up when they are first called: one that is missing is `FLET3102`, with the
 places where frog looked.
 
 ## Rust
 
-- `words.rs` alone is a module of a crate that frog makes: the standard library is there, other crates are not.
+- `words.rs` alone is a module of a crate that frog makes: the standard library is there, and the crates that the project has
+  (`frog add rust regex`, then `use regex::Regex;`).
 - A Cargo package is a folder beside the program: `import shapes.{area}` finds `shapes/Cargo.toml` and offers what the first file of its
-  library declares `pub`. cargo compiles it, with the crates it depends on, which it downloads the first time as it always does.
+  library declares `pub`. cargo compiles it, with the crates that its `Cargo.toml` asks for: `frog install` pins them in `frog.lock` and downloads them.
 - `Result<T, E>` is `Result<T, E>`: `match` it. An error type that has parts is an enum with the same parts; another one is an `Error`
   whose code is the type's name and whose message is what it displays.
 - A panic is an `Error` whose code is `Panic`. A failure with a file has its kind as its code: `NotFound`, `PermissionDenied`.

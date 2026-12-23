@@ -67,6 +67,71 @@ catch (ScoringException foul) { Console.WriteLine($"{foul.Code}: {foul.Message}"
 
 The functions of the module are in the class `ScoringLibrary`: `using static Scoring.ScoringLibrary;` lets you leave it out.
 
+### JavaScript and TypeScript
+
+`frog build --lib --for javascript scoring.flet` makes `build/javascript/scoring/`, an npm package. It needs no other package, and
+whoever installs it compiles nothing:
+
+```bash
+npm install ./build/javascript/scoring
+```
+
+```js
+import { Card, podium } from "scoring";       // or: const { Card, podium } = require("scoring");
+
+const kim = new Card("Kim"), lou = new Card("Lou");
+console.log(kim.add({ distance: 120, height: 30, clean: true }), "points for", kim.player, kim.medal());
+console.log("the best first:", podium([lou, kim]));
+try {
+    lou.add({ distance: -5, height: 0, clean: false });
+} catch (foul) {
+    console.log(foul.code, foul.message);     // FOUL A frog does not jump backwards.
+}
+```
+
+TypeScript and the editors know its types, its overloads and its comments. It is for Node 18 or later (tried with 22 and 24), and
+Deno 2 loads it too, with `--allow-ffi --allow-read` (tried with 2.9). Bun should, which was not tried.
+
+| Froglet | JavaScript |
+|---|---|
+| `Int`, `Int8`... `UInt32`, `Float`, `Float32` | `number` |
+| `Int64`, `UInt64` | `bigint`; a parameter takes a `number` too |
+| `Bool`, `String` | `boolean`, `string` |
+| `T?` | `T`, or `null`; what is given may be `undefined`, or missing |
+| `List<T>` | an array; a parameter takes anything that `for (... of ...)` does |
+| `List<UInt8>` | a `Uint8Array`, which a `Buffer` of Node is |
+| `Map<K, V>`, `Set<T>` | a `Map`, a `Set`; where the keys are texts, a parameter takes `{ kim: 3 }` too |
+| a record | an object: `{ distance: 120, height: 30, clean: true }` |
+| an enum | a text: `Medal.Gold` is `"Gold"` |
+| an enum that holds something | an object with a `kind`, for `switch`: `Move.Run(2.5)` is `{ kind: "Run", value: 2.5 }` |
+| a class, an interface | a class, and `instanceof` knows both |
+| `fun(A): B`, as a parameter | a function |
+| an `Error` thrown, an `Err` | a `ScoringError`: an `Error` with a `code` |
+
+- **Whole numbers are never rounded.** An `Int` has 64 bits and a `number` holds 53 of them. One that does not fit, given or
+  received, is a `RangeError`. Where such numbers are usual, identifiers or hashes, write `Int64` in the Froglet file: it is a
+  `bigint` here.
+- **What takes long has a second form**, `podiumAsync(cards)`, which works on another thread and gives a promise. These calls run
+  one after the other, in their order. The library does one thing at a time: a call without `Async` made meanwhile waits, and the
+  program with it. A function that is given a function has no such form.
+- **An object of a class is let go of** some time after its last use, once the program has a moment: a long loop that never waits
+  keeps them all, and the engine does not see how much memory the library holds. `using kim = new Card("Kim");` (TypeScript 5.2,
+  Node 24), or `kim.dispose()`, does it at once: do so for what is large.
+- **The library gives back the very object that it was given**: `===`, `indexOf` and `Set` work.
+- **A function of yours runs on the thread that gave it.** Elsewhere, in an `Async` call or for another worker, it is the error
+  `FLET3108`. It may not be `async`: the library does not wait for a promise.
+- **Workers** (`node:worker_threads`) import the package as the program does. An object stays with the thread that made it: to post
+  it to another is an error (before Node 22.10, it arrives empty).
+
+To publish it: `npm publish build/javascript/scoring`. The package has the library's name, `my_lib` as `my-lib`. For several
+systems, put in its folder `prebuilds/` what each one built: `darwin-arm64/`, `linux-x64/`, `win32-x64/`.
+
+A call that adds two numbers takes 0.1 microsecond on an Apple M2, one that takes and gives a short text 0.4, and one that is
+given a list of 1,000 numbers 20.
+
+The other way round, JavaScript makes no library that Froglet could load. Run the script as a program instead:
+`process.output("node", ["words.js", "ada"])`, of [std.process](../../Bundled/std.process/README.md), gives what it prints.
+
 ### Rust
 
 `build/rust/scoring/` is a crate without dependencies: `cargo add --path build/rust/scoring`. It asks for Rust 1.85 or later, and
@@ -93,6 +158,109 @@ c++ -std=c++17 -Ibuild/cpp/include main.cpp build/cpp/lib/libscoring.a -o main  
 scoring::Card kim("Kim");
 std::cout << kim.add({120, 30, true}) << "\n";
 ```
+
+### Go
+
+`build/go/scoring/` is a Go module, with the library inside. From the folder of your own module:
+
+```bash
+go mod edit -replace example.com/scoring=/path/to/build/go/scoring
+go get example.com/scoring
+```
+
+```go
+import "example.com/scoring"
+
+kim, err := scoring.NewCard("Kim")
+if err != nil {
+	return err
+}
+defer kim.Close()
+points, err := kim.Add(scoring.Jump{Distance: 120, Height: 30, Clean: true})   // 360
+
+_, err = kim.Add(scoring.Jump{Distance: -5})
+var foul *scoring.Error
+if errors.As(err, &foul) {
+	fmt.Println(foul.Code)                                                     // FOUL
+}
+```
+
+It asks for Go 1.18 or later (it was tried with 1.27, and calls nothing of Go's library that is newer than 1.18) and, as everything
+that Go calls in C, for a C compiler. No other module is needed.
+
+| Froglet | Go |
+|---|---|
+| `Int`, `Float`, `Float32`, `Int8`... | `int64`, `float64`, `float32`, `int8`... |
+| `String`, `Bool`, `List<UInt8>` | `string`, `bool`, `[]byte` |
+| `Int?`, `String?`, a record or an enum and `?` | a pointer, nil for null. `scoring.Ptr(int64(3))` makes one; from Go 1.26, `new(int64(3))` too |
+| `List<T>`, `List<T>?` | `[]T`; nil is an empty list, or null where null may be |
+| `Map<K, V>`, `Set<T>` | `map[K]V`, `map[T]bool`. Entries cross in the order of their keys, not in Go's random one |
+| a record | a struct |
+| an enum `Medal` | a type with `MedalGold`, `MedalSilver`..., which prints its name |
+| an enum that holds something | an interface, and a struct for each case, for `switch move := move.(type)` |
+| a class | a struct behind a pointer: `NewCard`, methods, `Player()` and `SetPoints(3)` for its fields |
+| a class that extends another | a struct that embeds it: give `&timed.Game` where a `*Game` is asked, and ask `game.AsTimed()` |
+| an interface | an interface, which only objects of the library implement |
+| `fun(A): B`, as a parameter | `func(A) (B, error)` |
+| an `Error` thrown, an `Err` | the last result, a `*scoring.Error`: `errors.Is(err, &scoring.Error{Code: "FOUL"})` |
+
+- **Every call gives an error**, but a property: `Player()` of a card that was closed panics, as a nil pointer does.
+- **`Close()`** lets go of an object at once. Without it, Go's collector does, when it runs: it does not see the memory of the
+  library, so close what is large.
+- **Any goroutine may call.** One is in the library at a time, and the others wait as they do for a mutex, without a thread each.
+- **A function given to the library** returns its error, which comes out as itself: `errors.Is(err, io.EOF)` holds. So does a
+  panic. It must return: `runtime.Goexit`, which a test's `t.FailNow` calls, ends the program with a message, since the library would
+  wait for ever. Nor may it wait for another goroutine that calls the library.
+- **Default values** are not Go's: the comment of the function says them.
+- **To publish it**, give the module its own name, `go mod edit -module github.com/you/scoring`, commit its folder and tag it. For
+  other systems, build there and copy the folder over this one: each brings its `libscoring_<system>_<processor>.a`. `go mod vendor`
+  keeps them.
+
+### Swift
+
+`build/swift/Scoring/` is a Swift package, with the library inside. In the `Package.swift` of your program:
+
+```swift
+let package = Package(
+    name: "Contest",
+    dependencies: [.package(path: "build/swift/Scoring")],
+    targets: [.executableTarget(name: "Contest", dependencies: ["Scoring"])]
+)
+```
+
+```swift
+import Scoring
+
+let kim = try Card(player: "Kim")
+print(try kim.add(jump: Jump(distance: 120, height: 30, clean: true)), "points for", kim.player)   // 360 points for Kim
+do {
+    try kim.add(jump: Jump(distance: -5, height: 0, clean: false))
+} catch let foul as ScoringError where foul.code == "FOUL" {
+    print(foul)
+}
+```
+
+It asks for Swift 5.9 or later, on macOS; on Linux for 6.2, the first whose packages take a static library there. It was tried with 6.4
+on macOS, with `swift build`. It has no unsafe flag, so that any package may depend on it.
+
+| Froglet | Swift |
+|---|---|
+| `Int`, `Float`, `Float32`, `Int8`... | `Int`, `Double`, `Float`, `Int8`... |
+| `T?`, `List<T>`, `Map<K, V>`, `Set<T>` | `T?`, `[T]`, `[K: V]`, `Set<T>` |
+| a record | a struct, `Hashable` and `Sendable` |
+| an enum, one that holds something | an enum: `.gold`, `.win("Kim")`, for `switch` |
+| a class, one that extends another | a class, its subclass: `game as? Timed` |
+| an interface | a protocol, which only objects of the library may be given as |
+| `fun(A): B`, as a parameter | `(A) throws -> B`, after the call too: `try each(names: names) { $0.count }` |
+| an `Error` thrown, an `Err` | `throws`, a `ScoringError` with its `code` |
+
+- **Arguments have the names of the Froglet parameters**, `podium(cards: [lou, kim])`, and overloads and default values are Swift's own.
+- **An object is let go of with its last use**, as every object of Swift, whatever thread that is on.
+- **Any thread or task may call**; one is in the library at a time. What takes long blocks the thread of its task, as any function
+  that is not `async`.
+- **A function given to the library** runs on the thread that calls, so it may change what is around it. One that an object keeps is
+  called by whoever uses that object: from several threads, make it safe for that. What it throws comes out as itself.
+- **To publish it**, commit the package to a repository and tag it. One package holds one processor of macOS, and one of Linux.
 
 ### Java and Kotlin
 
@@ -237,16 +405,17 @@ each, built there. So far the packages were tried on macOS only.
 | Language | Where each library goes |
 |---|---|
 | C# | `runtimes/<system>/native/`: `osx-arm64`, `linux-x64`, `win-x64` |
+| JavaScript | `prebuilds/<system>-<processor>/`: `darwin-arm64`, `linux-x64`, `win32-x64` |
 | Rust | `native/<target>/`: `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` |
 | Python | one package for each system: its folder holds one library |
 | Java | in the jar, `scoring/native/<system>/` with its two files: `macos-arm64`, `linux-x86_64`, `windows-x86_64` |
 
 The version in the packages is the one of `project.pad`, or `0.1.0`.
 
-## A whole program, for pip
+## A whole program, for pip or npm
 
-A file that exports nothing is a program, and `--for python` makes a package of the program itself: a command that anybody installs
-with pip, without frog.
+A file that exports nothing is a program, and `--for python` or `--for javascript` makes a package of the program itself: a command
+that anybody installs with pip or npm, without frog.
 
 ```bash
 frog build --for python jump-count.flet
@@ -258,6 +427,22 @@ The program in it is the native one: Python is not started when the command runs
 `jump_count.run("one", "two")`, which gives what `subprocess.run` does, and `python3 -m jump_count` works too. The name is the one of
 the file or of the project, `-` included; `description` and `version` come from `project.pad`. A package is for one system, as above.
 With `--native`, a file that has exports is packaged as a program too.
+
+```bash
+frog build --for javascript jump-count.flet
+npm install -g ./build/javascript/jump-count      # or without -g, in a project, then: npx jump-count one two
+jump-count one two
+```
+
+Here too the command is the native program, and Node is not started for it. npm refuses to install it on another system. From
+JavaScript, `run` waits for its end, and `runAsync` gives a promise:
+
+```js
+import { run, runAsync } from "jump-count";
+
+console.log(run(["one", "two"]).stdout);
+const { status, stdout, stderr } = await runAsync(["one"], { input: "a text for its input" });
+```
 
 ## What does not cross
 

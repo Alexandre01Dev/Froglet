@@ -195,8 +195,19 @@ export fun elementTypeOf(typeText: String): String? {
 /// The module that `alias` stands for in `file`, or null.
 export fun moduleBehind(file: ParsedFile, alias: String, workspace: LspWorkspace): NamedModule? {
     for (one in modulesNamedBy(file, workspace)) {
-        if (one.named.alias == alias) {
+        if (one.named.alias == alias && one.named.single == "") {
             return one;
+        }
+    }
+    return null;
+}
+
+/// The class that `import java "java.util.UUID"` names `alias`; null when `alias` is a module's name.
+export fun classBehind(file: ParsedFile, alias: String, workspace: LspWorkspace): MemberItem? {
+    for (one in modulesNamedBy(file, workspace)) {
+        ParsedFile? module = one.module;
+        if (one.named.alias == alias && one.named.single != "" && module != null) {
+            return offeredBy(module, one.named.single);
         }
     }
     return null;
@@ -258,6 +269,10 @@ export fun detailOf(d: Declaration, file: ParsedFile, workspace: LspWorkspace): 
 fun receiverOfDeclaration(d: Declaration, file: ParsedFile, step: ChainStep, workspace: LspWorkspace): Receiver? {
     Receiver r = Receiver();
     if (d.kind == DeclarationKind.Import) {
+        MemberItem? named = classBehind(file, d.name, workspace);
+        if (named != null) {
+            return receiverOfItem(named, step, workspace);
+        }
         NamedModule? behind = moduleBehind(file, d.name, workspace);
         if (behind == null || (behind.module == null && behind.library == null)) {
             return null;
@@ -343,7 +358,7 @@ export fun broughtName(file: ParsedFile, name: String, workspace: LspWorkspace):
             continue;
         }
         ParsedFile? module = one.module;
-        MemberItem? found = if (module == null) null else offeredBy(module, name);
+        MemberItem? found = if (module == null) null else offeredBy(module, one.named.calledThere(name));
         String? library = one.library;
         if (found == null && library != null) {
             LibraryEntry? entry = workspace.qualifiedFunctions.get(library + "." + name);
@@ -419,6 +434,10 @@ export fun typeDeclaration(file: ParsedFile, typeName: String, workspace: LspWor
         files = if (behind == null) List<ParsedFile>() else [behind];
         name = name.substring(dot + 1);
     } else {
+        MemberItem? named = classBehind(file, name, workspace);
+        if (named != null) {
+            return named;
+        }
         for (module in modulesSeenBy(file, workspace)) {
             files.add(module);
         }

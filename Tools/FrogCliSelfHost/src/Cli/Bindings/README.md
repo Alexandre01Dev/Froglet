@@ -17,6 +17,10 @@ To add one, three things:
 Give the methods of your class names of their own: a thread of frog finds a method by its name and its number of parameters, and
 one named as a method of the compiler's gives `FLET1983`, far from your file.
 
+A language that calls C through functions of a shape of its own (Java's native methods, Node's addons) gets them in C: the writer
+gives `made.bridge`, a `BindingBridge` with that C, the names its loader looks for, and what to do with the shared library frog
+makes of it and of the objects of the library, usually `made.data(path, bytes)`. The user needs no C compiler.
+
 No other file changes. A writer never looks at the module, the header or the machine: when the description lacks something,
 the description is what must change.
 
@@ -51,6 +55,10 @@ program of ten lines there that calls `readDescription` and the writer runs with
   have. `tests/foreign/lib-names` is full of such names.
 - **Give it functions**, when `library.takesFunctions()`: below.
 - **Say what is missing**: `library.skipped`, in a comment.
+- **Notice a new build of the library**, when the tools of the language do not: `go build` keeps the program it linked with the old
+  file. `target.buildNumber()`, written in a source, is another number when the static library is.
+- **Give a map's entries in one order**, when the language has none: the library keeps the order it is given, and two runs of one
+  program would answer differently.
 
 ## How a value crosses
 

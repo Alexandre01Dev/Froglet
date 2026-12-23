@@ -1,0 +1,38 @@
+// What an import gives of a file or a name of another language, outside a program: for the page of `frog doc` and for what the
+// editor asks of a class that no program was checked with. Read as a check reads it, from the folder of a program: no process starts.
+import CompileDriver.{projectSettingsOf};
+import Compilation.SourceModuleGraph.{SourceModule, SourceModuleGraph, SourceModuleGraphBuilder, SourceModuleGraphResult, ResolvedModuleImport};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Foreign.ForeignUnit.{ForeignUnit};
+import Host.FileSystem.{combine};
+import Hosting.FletHost.{FletHost};
+import ProjectSystem.FletProjectSettings.{FletProjectSettings};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+
+export class ForeignAnswer {
+    var unit: ForeignUnit? = null;
+    /// Why there is none.
+    var problems: List<Diagnostic> = [];
+}
+
+/// What `import <language> "<name>" as it;` gives a program of `folder`.
+export fun foreignAsked(language: String, name: String, folder: String, host: FletHost): ForeignAnswer {
+    ForeignAnswer answer = ForeignAnswer();
+    SourceText source = SourceText.from("import ${language} \"${name}\" as it;\n", combine(folder, "frog-asked.flet"));
+    DiagnosticBag problems = DiagnosticBag();
+    FletProjectSettings? settings = projectSettingsOf(source, problems);
+    answer.problems = problems.toArray();
+    if (settings == null || answer.problems.length > 0) {
+        return answer;
+    }
+    SourceModuleGraphResult built = SourceModuleGraphBuilder.build(SyntaxTree.parse(source), host, settings);
+    answer.problems = built.diagnostics;
+    SourceModuleGraph? graph = built.graph;
+    List<ResolvedModuleImport> none = [];
+    for (bound in if (graph == null) none else graph.entry.imports) {
+        answer.unit = bound.sourceModule?.foreign ?? answer.unit;
+    }
+    return answer;
+}

@@ -69,9 +69,17 @@ export fun missingCrate(asked: List<FletForeignDependency>, pinned: List<FletLoc
 /// The first package of `language` that a program of the project in `project` needs and does not find, or null.
 export fun missingForeign(language: String, project: String, asked: List<FletForeignDependency>, pinned: List<FletLockedForeign>, jars: String): FletLockedForeign? {
     List<FletForeignDependency> direct = asked.filter(fun(each: FletForeignDependency): Bool => each.language == language);
-    List<FletLockedForeign> all = pinned.filter(fun(each: FletLockedForeign): Bool => each.language == language);
     if (direct.length == 0) {
         return null;
+    }
+    // Those the project names come first: one of them is what a developer knows.
+    List<FletLockedForeign> all = [];
+    for (isNamed in [true, false]) {
+        for (package in pinned) {
+            if (package.language == language && direct.any(fun(each: FletForeignDependency): Bool => isSameForeign(language, each.name, package.name)) == isNamed) {
+                all.add(package);
+            }
+        }
     }
     if (language == foreignPython) {
         return missingPackage(findPython(project), direct, all);

@@ -103,6 +103,8 @@ def crates(changed, other):
         "small-numbers": [(v, {}, crate("small-numbers", v, {}, SMALL + mark)) for v in ("0.3.0", "0.3.1")],
         "tiny-words": [(v, {"small-numbers": "^0.3"}, tiny(v)) for v in ("1.0.0", "1.1.0", "1.2.0")],
         "built": [("1.0.0", {}, crate("built", "1.0.0", {}, "pub fn one() -> i32 { 1 }", "fn main() {}"))],
+        # A module that is the file it is in: rustc refuses it, and a reader must not follow it for ever.
+        "looped": [("1.0.0", {}, crate("looped", "1.0.0", {}, "#[path = \"lib.rs\"] pub mod again;\n#[path = \"lib.rs\"] pub mod more;\npub fn one() -> i32 { 1 }\n"))],
     }
 
 
@@ -123,12 +125,38 @@ def wheel(name, version, needs, files, inside=None):
     return out.getvalue()
 
 
+BACKEND = '''"""Builds the package that it is in. What it prints shows that it ran."""
+import sys, zipfile
+def build_wheel(folder, config_settings=None, metadata_directory=None):
+    name = "source_only-1.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(folder + "/" + name, "w") as wheel:
+        wheel.writestr("source_only.py", "def built() -> str:\\n    return 'built here'\\n")
+        wheel.writestr("source_only-1.0.0.dist-info/METADATA", "Metadata-Version: 2.1\\nName: source-only\\nVersion: 1.0.0\\n")
+        wheel.writestr("source_only-1.0.0.dist-info/WHEEL", "Wheel-Version: 1.0\\nGenerator: backend\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n")
+        wheel.writestr("source_only-1.0.0.dist-info/RECORD", "source_only.py,,\\nsource_only-1.0.0.dist-info/METADATA,,\\nsource_only-1.0.0.dist-info/WHEEL,,\\nsource_only-1.0.0.dist-info/RECORD,,\\n")
+    return name
+'''
+
+
+def sdist():
+    """source-only 1.0.0, a package that has no wheel: its own backend builds it, and needs nothing else."""
+    files = {"PKG-INFO": "Metadata-Version: 2.1\nName: source-only\nVersion: 1.0.0\n", "backend.py": BACKEND,
+             "pyproject.toml": '[build-system]\nrequires = []\nbuild-backend = "backend"\nbackend-path = ["."]\n'}
+    out = io.BytesIO()
+    with gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as packed, tarfile.open(fileobj=packed, mode="w") as tar:
+        for path, text in files.items():
+            entry = tarfile.TarInfo(f"source_only-1.0.0/{path}")
+            entry.size = len(text.encode())
+            tar.addfile(entry, io.BytesIO(text.encode()))
+    return out.getvalue()
+
+
 def wheels(changed, other):
     mark = "\n# changed\n" if changed else ""
     tiny = {"__init__.py": '"""Words."""\nfrom small_numbers import twice\n\n\ndef shout(text: str) -> str:\n    """`text`, louder."""\n    return text.upper() + "!"\n' + mark, "py.typed": ""}
     small = {"__init__.py": "def twice(n: int) -> int:\n    return n * 2\n" + mark, "py.typed": ""}
     return {
-        "small-numbers": [("0.3.1", wheel("small-numbers", "0.3.1", [], small))],
+        "small-numbers": [(v, wheel("small-numbers", v, [], small)) for v in ("0.3.0", "0.3.1")],
         "tiny-words": [(v, wheel("tiny-words", v, ["small-numbers>=0.3", 'nothing-here; extra == "more"'], tiny, "other-package" if other else None)) for v in ("1.0.0", "1.1.0", "1.2.0")],
     }
 
@@ -231,6 +259,13 @@ class Registry(http.server.BaseHTTPRequestHandler):
             return self.answer(corrupt(next(data for v, _, data in held[rest[1]] if v == rest[2])), "application/gzip")
 
         # PyPI: what a package is, and pip's index.
+        if rest == ["simple", "source-only", ""] or rest == ["simple", "source-only"]:
+            return self.answer(f'<!DOCTYPE html><html><body><a href="{base}/sdist/source_only-1.0.0.tar.gz#sha256={hex256(sdist())}">source_only-1.0.0.tar.gz</a></body></html>', "text/html")
+        if rest[:1] == ["sdist"]:
+            return self.answer(sdist(), "application/gzip")
+        if rest[:2] == ["pypi", "source-only"]:
+            return self.answer({"info": {"name": "source-only", "version": "1.0.0", "summary": "A package without a wheel."},
+                                "urls": [{"packagetype": "sdist", "filename": "source_only-1.0.0.tar.gz", "digests": {"sha256": hex256(sdist())}}]})
         if rest[:1] == ["pypi"]:
             versions = python.get(re.sub("[-_.]+", "-", rest[1].lower()))
             if versions is None:
@@ -296,10 +331,16 @@ class Registry(http.server.BaseHTTPRequestHandler):
         self.answer({"error": "not found"}, status=404)
 
 
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        """A tool that hangs up before the end is no failure of the test."""
+
+
 def main():
     Registry.folder = os.path.abspath(sys.argv[1])
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
-    server.daemon_threads = True
+    server = Server(("127.0.0.1", 0), Registry)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = f"http://127.0.0.1:{server.server_address[1]}"
     good = address + "/good"

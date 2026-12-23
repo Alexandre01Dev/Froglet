@@ -1,0 +1,496 @@
+// The npm package of a library, for JavaScript and TypeScript: `index.cjs`, which `index.mjs` offers to who writes `import`, with
+// the types and comments of both in `index.d.cts` (JavaScriptTypes.flet), over `library.cjs`, which calls the library through an
+// addon that frog compiles (Node-API, JavaScriptAddon.flet). Whoever installs it compiles nothing and needs no other package.
+// Node 18 and later. The files say by their names which kind of module they are: Deno looks at no package.json for a file that is
+// imported by its path.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, pascalCase, docLines, isWhole, isReal, rangeOf};
+import Cli.Bindings.Files.{BindingPackage, BindingTarget, BindingBridge};
+import Cli.Bindings.JavaScriptAddon.{ScriptAddon};
+import Cli.Bindings.JavaScriptShape.{ScriptShape, scriptName, memberNameOf, packageName, nodeModules, casesOf, isBig, isBytesPart};
+import Cli.Bindings.JavaScriptTypes.{ScriptTypes};
+import Cli.BuildCache.{textTag};
+import Cli.Json.{jsonQuote};
+import Cli.LibTypes.{LibType};
+import Diagnostics.FixTable.{splitOn};
+
+/// What the function that holds a module's code names itself: such a name goes by another in it.
+fun localName(name: String): String {
+    return if (["require", "module", "exports", "__filename", "__dirname"].contains(name)) name + "$" else name;
+}
+
+/// What index.cjs writes for itself has a `$` in its name, which no name of a library has.
+class ScriptIndex extends ScriptShape {
+    /// What the package exports.
+    var names: List<String> = [];
+
+    init(library: BoundLibrary) {
+        super(library);
+    }
+
+    // ───────────────────────────── values ─────────────────────────────
+
+    /// The end of a call that checks a whole number: `, -128, 127`, or nothing for an Int.
+    fun limits(type: LibType): String {
+        if (isBig(type)) { return if (type.name == "UInt64") ", 0n" else ""; }
+        return if (type.name == "Int") "" else ", ${rangeOf(type).join(", ")}";
+    }
+
+    /// Whether `type` has functions of its own in index.cjs, `$put...` and `$take...`.
+    fun hasOwnCode(type: LibType): Bool {
+        BoundEnum? one = this.library.boundEnum(type.name);
+        return this.library.boundRecord(type.name) != null || (one != null && !one.isPlain);
+    }
+
+    /// The call that writes `value` in bytes; `name` is what an error calls it, as JavaScript writes it.
+    fun putting(type: LibType, out: String, value: String, name: String): String {
+        String given = "${out}, ${value}, ${name}";
+        String own = pascalCase(type.name);
+        if (this.library.boundClass(type.name) != null) { return "$.put${if (type.isNullable) "Maybe" else ""}Object(${given}, ${own})"; }
+        if (type.isNullable) { return "$.putMaybe(${given}, ${this.putter(type.present())})"; }
+        if (isWhole(type)) { return "$.put${if (isBig(type)) "Big" else "Whole"}(${given}${this.limits(type)})"; }
+        if (this.isPlainEnum(type)) { return "$.putCase(${given}, $${own}, ${jsonQuote(own)})"; }
+        if (type.name == "Set" || (type.name == "List" && !type.isBytes())) { return "$.putMany(${given}, ${this.putter(type.parts[0])})"; }
+        if (type.name == "Map") {
+            return "$.put${if (this.isNamed(type)) "Names" else "Map"}(${given}, ${this.putter(type.parts[0])}, ${this.putter(type.parts[1])})";
+        }
+        return "${this.putter(type)}(${given})";
+    }
+
+    /// The function that writes one: `(out, value, name)`.
+    fun putter(type: LibType): String {
+        if (!type.isNullable) {
+            if (this.hasOwnCode(type)) { return "$put${pascalCase(type.name)}"; }
+            if (type.name == "Int") { return "$.putWhole"; }
+            if (type.name == "Int64") { return "$.putBig"; }
+            if (type.name == "Float32") { return "$.putSingle"; }
+            if (isReal(type)) { return "$.putReal"; }
+            if (type.name == "Bool") { return "$.putTruth"; }
+            if (type.name == "String") { return "$.putText"; }
+            if (type.isBytes()) { return "$.putData"; }
+        }
+        return "(out, value, name) => ${this.putting(type, "out", "value", "name")}";
+    }
+
+    /// The call that reads one.
+    fun taking(type: LibType): String {
+        String own = pascalCase(type.name);
+        if (this.library.boundClass(type.name) != null) { return "$.takeObject(${own})"; }
+        if (type.isNullable) { return "$.takeMaybe(${this.taker(type.present())})"; }
+        if (this.isPlainEnum(type)) { return "$${own}[$.takeWhole()]"; }
+        if (type.name == "List" && !type.isBytes()) { return "$.takeMany(${this.taker(type.parts[0])})"; }
+        if (type.name == "Set") { return "$.takeSet(${this.taker(type.parts[0])})"; }
+        if (type.name == "Map") { return "$.takeMap(${this.taker(type.parts[0])}, ${this.taker(type.parts[1])})"; }
+        return "${this.taker(type)}()";
+    }
+
+    /// The function that reads one.
+    fun taker(type: LibType): String {
+        if (!type.isNullable) {
+            if (this.hasOwnCode(type)) { return "$take${pascalCase(type.name)}"; }
+            if (isWhole(type)) { return "$.take${if (isBig(type)) "Big" else "Whole"}"; }
+            if (isReal(type)) { return "$.takeReal"; }
+            if (type.name == "Bool") { return "$.takeTruth"; }
+            if (type.name == "String") { return "$.takeText"; }
+            if (type.isBytes()) { return "$.takeData"; }
+        }
+        return "() => ${this.taking(type)}";
+    }
+
+    fun writeFields(fields: List<BoundValue>, indent: String) {
+        for (field in fields) {
+            String name = memberNameOf(field.name);
+            this.out.add("${indent}${this.putting(field.type, "out", "value.${name}", jsonQuote(name))};");
+        }
+    }
+
+    /// The fields as they are read, one after the other: the order of an object's members is the order they are written in.
+    fun fieldReads(fields: List<BoundValue>): String {
+        List<String> reads = [];
+        for (field in fields) { reads.add("${memberNameOf(field.name)}: ${this.taking(field.type)}"); }
+        return reads.join(", ");
+    }
+
+    fun writeRecordCode(record: BoundRecord) {
+        String name = pascalCase(record.name);
+        this.out.add("function $put${name}(out, value, name) {");
+        this.out.add("    $.record(value, name, ${jsonQuote(name)});");
+        // A record of nothing is a byte.
+        if (record.fields.length == 0) { this.out.add("    $.putTruth(out, false, name);"); }
+        this.writeFields(record.fields, "    ");
+        this.out.add("}");
+        this.out.add("");
+        this.out.add("function $take${name}() {");
+        if (record.fields.length == 0) { this.out.add("    $.takeTruth();"); }
+        this.out.add("    return {${if (record.fields.length == 0) "" else " ${this.fieldReads(record.fields)} "}};");
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    fun writeEnumCode(one: BoundEnum) {
+        String name = pascalCase(one.name);
+        if (one.isPlain) {
+            List<String> names = [];
+            for (caseName in casesOf(one)) { names.add(jsonQuote(caseName)); }
+            this.out.add("const $${name} = [${names.join(", ")}];");
+            this.out.add("const ${name} = $.cases($${name});");
+            this.out.add("");
+            return;
+        }
+        this.out.add("const ${name} = $.freeze({");
+        for (case in one.cases) {
+            List<String> given = [];
+            for (field in case.fields) { given.add(field.name); }
+            String shown = "{ kind: ${jsonQuote(pascalCase(case.name))}${if (given.length == 0) "" else ", ${given.join(", ")}"} }";
+            this.out.add("    ${pascalCase(case.name)}: ${if (given.length == 0) "$.freeze(${shown})" else "(${given.join(", ")}) => (${shown})"},");
+        }
+        this.out.add("});");
+        this.out.add("");
+        this.out.add("function $put${name}(out, value, name) {");
+        this.out.add("    switch ($.record(value, name, ${jsonQuote(name)}).kind) {");
+        for (case in one.cases) {
+            this.out.add("        case ${jsonQuote(pascalCase(case.name))}:");
+            this.out.add("            $.putWhole(out, ${case.value}, name);");
+            this.writeFields(case.fields, "            ");
+            this.out.add("            break;");
+        }
+        this.out.add("        default:");
+        this.out.add("            throw $.noCase(value, name, ${jsonQuote(name)});");
+        this.out.add("    }");
+        this.out.add("}");
+        this.out.add("");
+        this.out.add("function $take${name}() {");
+        this.out.add("    switch ($.takeWhole()) {");
+        for (case in one.cases) {
+            String caseName = pascalCase(case.name);
+            this.out.add("        case ${case.value}: return ${if (case.fields.length == 0) "${name}.${caseName}" else "{ kind: ${jsonQuote(caseName)}, ${this.fieldReads(case.fields)} }"};");
+        }
+        this.out.add("    }");
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    // ───────────────────────────── functions ─────────────────────────────
+
+    fun namesGiven(function: BoundFunction): String {
+        List<String> shown = [];
+        for (p in function.params) { shown.add(scriptName(p.name) + (if (p.isOptional) " = ${this.defaultText(p)}" else "")); }
+        return shown.join(", ");
+    }
+
+    /// What the addon is given for a parameter that is not bytes.
+    fun checked(p: BoundValue): String {
+        String name = scriptName(p.name);
+        String given = "${name}, ${jsonQuote(name)}";
+        String own = pascalCase(p.type.name);
+        if (p.cross == "function") {
+            Int last = p.type.parts.length - 1;
+            List<String> takes = [];
+            for (k in 0..last) { takes.add(this.taking(p.type.parts[k])); }
+            return "$.given(${given}, () => [${takes.join(", ")}]${if (p.type.parts[last].name == "Void") "" else ", ${this.putter(p.type.parts[last])}"})";
+        }
+        if (p.cross == "object") { return "$.${if (p.type.isNullable) "maybeHeld" else "held"}(${given}, ${own})"; }
+        if (this.isPlainEnum(p.type)) { return "$.place(${given}, $${own}, ${jsonQuote(own)})"; }
+        if (isWhole(p.type)) { return "$.${if (isBig(p.type)) "big" else "whole"}(${given}${this.limits(p.type)})"; }
+        return "$.${if (p.cross == "text") "text" else if (p.type.name == "Bool") "truth" else if (p.type.name == "Float32") "single" else "real"}(${given})";
+    }
+
+    /// The body of `function`. `self`: the class of its object, or ""; `shape`: "new" for a constructor's, "number" for what gives
+    /// it its object's number; `later`: its other form, which gives a promise.
+    fun writeScriptBody(function: BoundFunction, self: String, indent: String, shape: String, later: Bool) {
+        List<String> given = [];
+        // The objects that the library is to find when the promise's call runs.
+        List<String> used = [];
+        var usesMore = false;
+        if (self != "") {
+            given.add("$.held(this, \"this\", ${self})");
+            used.add("this");
+        }
+        for (p in function.params) {
+            if (p.cross == "object") { used.add(scriptName(p.name)); }
+            usesMore = usesMore || (isBytesPart(p) && this.library.holdsObject(p.type));
+        }
+        if (later && usesMore) { this.out.add("${indent}const $used = [${used.join(", ")}];"); }
+        for (p in function.params) {
+            String name = scriptName(p.name);
+            if (isBytesPart(p)) {
+                this.out.add("${indent}const $${name} = $.open(${if (later && this.library.holdsObject(p.type)) "$used" else ""});");
+                this.out.add("${indent}${this.putting(p.type, "$${name}", name, jsonQuote(name))};");
+                given.add("$${name}.shut()");
+                given.add("$${name}.at");
+            } else {
+                given.add(this.checked(p));
+            }
+        }
+        String call = "${if (later) "$later" else "$call"}.${function.link}(${given.join(", ")})";
+        if (later) { call = "await $.later(${call}${if (usesMore) ", $used" else if (used.length > 0) ", [${used.join(", ")}]" else ""})"; }
+        if (function.returns == null || shape != "") {
+            this.out.add("${indent}${if (shape == "new") "return $.create(new.target, ${call})" else if (shape == "number") "return ${call}" else call};");
+            return;
+        }
+        BoundValue returns = function.returns as BoundValue;
+        LibType type = returns.type;
+        String own = pascalCase(type.name);
+        if (isBytesPart(returns)) {
+            this.out.add("${indent}$.read(${call});");
+            this.out.add("${indent}return $.done(${this.taking(type)});");
+        } else if (returns.cross == "object") {
+            this.out.add("${indent}return $.${if (type.isNullable) "maybe" else "adopt"}(${own}, ${call});");
+        } else if (this.isPlainEnum(type)) {
+            this.out.add("${indent}return $${own}[${call}];");
+        } else {
+            this.out.add("${indent}return ${if (type.name == "Int") "$.fits(${call})" else call};");
+        }
+    }
+
+    /// What tells whether a value given is of `type`, among the overloads that share a name.
+    fun testOf(type: LibType): String {
+        if (type.isNullable) { return "$.is.maybe(${this.testOf(type.present())})"; }
+        BoundEnum? one = this.library.boundEnum(type.name);
+        if (one != null) {
+            List<String> names = [];
+            for (name in casesOf(one as BoundEnum)) { names.add(jsonQuote(name)); }
+            return if (one.isPlain) "(value) => $${pascalCase(type.name)}.includes(value)" else "$.is.case(${names.join(", ")})";
+        }
+        if (this.library.boundRecord(type.name) != null) {
+            List<String> names = [];
+            for (name in this.fieldsNeeded(type)) { names.add(jsonQuote(name)); }
+            return "$.is.record(${names.join(", ")})";
+        }
+        if (this.library.boundClass(type.name) != null) { return "(value) => value instanceof ${pascalCase(type.name)}"; }
+        return "$.is.${if (isBig(type)) "bigint" else if (this.isNumber(type)) "number" else if (type.name == "Bool") "boolean" else if (type.name == "String") "string" else if (type.isBytes()) "data" else if (type.name == "fun") "function" else type.name.toLower()}";
+    }
+
+    /// Overloads that share a name, each a function of its own, and the function that calls the one that is meant.
+    fun writeForms(forms: List<BoundFunction>, name: String, shown: String, self: String, shape: String, later: Bool) {
+        List<String> rows = [];
+        for (form in forms) {
+            if (later && !this.waits(form)) { continue; }
+            String own = "${name}$${rows.length + 1}";
+            this.out.add("${if (later) "async " else ""}function ${own}(${this.namesGiven(form)}) {");
+            this.writeScriptBody(form, self, "    ", shape, later);
+            this.out.add("}");
+            this.out.add("");
+            List<String> row = [own, "${this.leastOf(form)}", jsonQuote(this.parameterTexts(form))];
+            for (p in form.params) { row.add(this.testOf(p.type)); }
+            rows.add("    [${row.join(", ")}],");
+        }
+        this.out.add("const ${name} = $.overloaded${if (later) "Later" else ""}(${jsonQuote(shown)}, [");
+        for (row in rows) { this.out.add(row); }
+        this.out.add("]);");
+        this.out.add("");
+    }
+
+    /// Writes `function`, with the overloads that share its name; the names to export.
+    fun writeFunctionCode(function: BoundFunction): List<String> {
+        List<BoundFunction> all = this.library.functions;
+        List<BoundFunction> forms = this.formsShown(function, all);
+        List<String> names = [];
+        if (forms[0] != function) { return names; }
+        for (name in [this.nameAmong(function, all, false), this.laterName(function, all, false)]) {
+            if (name == "") { continue; }
+            Bool later = names.length > 0;
+            names.add(name);
+            if (forms.length > 1) {
+                this.writeForms(forms, localName(name), name, "", "", later);
+                continue;
+            }
+            this.out.add("${if (later) "async " else ""}function ${localName(name)}(${this.namesGiven(function)}) {");
+            this.writeScriptBody(function, "", "    ", "", later);
+            this.out.add("}");
+            this.out.add("");
+        }
+        return names;
+    }
+
+    // ───────────────────────────── classes ─────────────────────────────
+
+    fun writeClassCode(klass: BoundClass) {
+        String name = pascalCase(klass.name);
+        BoundClass? above = this.classAbove(klass);
+        List<BoundFunction> constructors = this.constructorsOf(klass);
+        this.out.add("class ${name} extends ${if (above == null) "$.Held" else pascalCase((above as BoundClass).name)} {");
+        if (constructors.length == 1) {
+            this.out.add("    constructor(${this.namesGiven(constructors[0])}) {");
+            this.writeScriptBody(constructors[0], "", "        ", "new", false);
+        } else {
+            this.out.add("    constructor(${if (constructors.length == 0) "" else "...given"}) {");
+            this.out.add("        ${if (constructors.length == 0) "throw $.notNew(${jsonQuote(name)})" else "return $.create(new.target, ${name}$new(...given))"};");
+        }
+        this.out.add("    }");
+        List<BoundFunction> members = this.membersWritten(klass);
+        // Those of several forms are put in the class after it.
+        List<BoundFunction> several = [];
+        for (member in members) {
+            List<BoundFunction> forms = this.formsShown(member, members);
+            if (constructors.contains(member) || forms[0] != member) { continue; }
+            if (forms.length > 1) { several.add(member); } else { this.writeMemberCode(name, member, members); }
+        }
+        this.out.add("}");
+        this.out.add("");
+        if (constructors.length > 1) { this.writeForms(constructors, "${name}$new", "new ${name}", "", "number", false); }
+        for (member in several) {
+            Bool isStatic = this.isOfClass(member);
+            String own = this.nameAmong(member, members, true);
+            String later = this.laterName(member, members, true);
+            for (called in [own, later]) {
+                if (called == "") { continue; }
+                String local = "${name}$${if (isStatic) "$" else ""}${called}";
+                this.writeForms(this.formsShown(member, members), local, called, if (isStatic) "" else name, "", called == later);
+                this.out.add("$.overload(${name}${if (isStatic) "" else ".prototype"}, ${jsonQuote(called)}, ${local});");
+                this.out.add("");
+            }
+        }
+    }
+
+    /// Whether a member is called on the class itself.
+    fun isOfClass(member: BoundFunction): Bool {
+        return member.isStatic || member.role == "new";
+    }
+
+    fun writeMemberCode(klass: String, member: BoundFunction, members: List<BoundFunction>) {
+        String self = if (this.isOfClass(member)) "" else klass;
+        String kind = (if (self == "") "static " else "") + (if (member.role == "get" || member.role == "set") member.role + " " else "");
+        this.out.add("");
+        this.out.add("    ${kind}${this.nameAmong(member, members, true)}(${this.namesGiven(member)}) {");
+        this.writeScriptBody(member, self, "        ", "", false);
+        this.out.add("    }");
+        String later = this.laterName(member, members, true);
+        if (later == "") { return; }
+        this.out.add("");
+        this.out.add("    ${kind}async ${later}(${this.namesGiven(member)}) {");
+        this.writeScriptBody(member, self, "        ", "", true);
+        this.out.add("    }");
+    }
+
+    fun indexCode(): List<String> {
+        // Deno looks for no types beside a file that is imported by its path, unless the file names them.
+        this.out = ["// @ts-self-types=\"./index.d.cts\"", this.writtenBy(), "\"use strict\";", "", "const $ = require(\"./library.cjs\"), $call = $.native.calls, $later = $.native.later;", ""];
+        this.names = [this.errorType()];
+        for (one in this.library.enums) {
+            this.writeEnumCode(one);
+            this.names.add(pascalCase(one.name));
+        }
+        for (record in this.library.records) { this.writeRecordCode(record); }
+        for (klass in this.classesInOrder()) {
+            this.writeClassCode(klass);
+            this.names.add(pascalCase(klass.name));
+        }
+        List<BoundClass> below = [];
+        for (klass in this.library.classes) {
+            List<String> named = [pascalCase(klass.name)];
+            for (other in this.library.below(klass.name)) {
+                named.add(pascalCase(other.name));
+                if (!other.isInterface && !below.contains(other)) { below.add(other); }
+            }
+            if (klass.isInterface) { this.out.add("$.isInterface(${named.join(", ")});"); }
+        }
+        for (klass in below) { this.out.add("$.kinds.set(${klass.number}, ${pascalCase(klass.name)});"); }
+        if (this.out[this.out.length - 1] != "") { this.out.add(""); }
+        for (function in this.library.functions) {
+            for (name in this.writeFunctionCode(function)) { this.names.add(name); }
+        }
+        for (name in this.names) {
+            // Deno looks for these names here, and writes a module of them that has a `mod` and a `require` of its own.
+            String key = if (name == "mod" || name == "require") "[\"\" + ${jsonQuote(name)}]" else ".${name}";
+            this.out.add("exports${key} = ${if (name == this.errorType()) "$.${name}" else localName(name)};");
+        }
+        return this.out;
+    }
+}
+
+// ───────────────────────────── the package ─────────────────────────────
+
+/// library.cjs, whose names index.cjs finds behind `$`.
+fun libraryCode(library: BoundLibrary, target: BindingTarget, error: String, built: String): List<String> {
+    List<String> code = [target.template("javascript", library, {"ERROR": error, "PACKAGE": packageName(library.name), "BUILT": built}), ""];
+    List<String> names = [error, "Held", "adopt", "big", "cases", "create", "done", "fits", "freeze", "held", "is", "isInterface", "kinds", "later",
+        "maybe", "maybeHeld", "native", "noCase", "notNew", "open", "overload", "overloaded", "overloadedLater", "place", "putBig",
+        "putCase", "putData", "putMany", "putMap", "putMaybe", "putMaybeObject", "putNames", "putObject", "putReal", "putSingle", "putText",
+        "putTruth", "putWhole", "read", "real", "record", "single", "takeBig", "takeData", "takeMany", "takeMap", "takeMaybe",
+        "takeObject", "takeReal", "takeSet", "takeText", "takeTruth", "takeWhole", "text", "truth", "whole"];
+    if (library.takesFunctions()) {
+        code.add(target.template("javascript-functions", library, {}));
+        code.add("");
+        names.add("given");
+    }
+    code.add("module.exports = { ${names.join(", ")} };");
+    return code;
+}
+
+/// What a comment says in one line, for package.json.
+fun aboutText(library: BoundLibrary): String {
+    return if (library.doc == "") "The Froglet library ${library.name}." else docLines(library.doc)[0];
+}
+
+/// The folder of a machine's library, as Node calls the machine.
+export fun nodeMachine(target: BindingTarget): String {
+    return "${if (target.system == "macos") "darwin" else if (target.system == "windows") "win32" else "linux"}-${if (target.processor == "arm64") "arm64" else "x64"}";
+}
+
+/// package.json. `more`: what this package has besides, one member a line.
+fun packageFile(name: String, about: String, target: BindingTarget, more: List<String>): List<String> {
+    List<String> lines = ["{", "  \"name\": ${jsonQuote(name)},", "  \"version\": ${jsonQuote(target.version)},", "  \"description\": ${jsonQuote(about)},",
+        "  \"main\": \"index.cjs\",", "  \"types\": \"index.d.cts\",",
+        "  \"exports\": {", "    \".\": {", "      \"import\": { \"types\": \"./index.d.mts\", \"default\": \"./index.mjs\" },",
+        "      \"require\": { \"types\": \"./index.d.cts\", \"default\": \"./index.cjs\" }", "    },", "    \"./package.json\": \"./package.json\"", "  },"];
+    for (line in more) { lines.add("  ${line},"); }
+    lines.add("  \"engines\": { \"node\": \">=18\" }");
+    lines.add("}");
+    return lines;
+}
+
+/// The two files by which `import` finds `names`, which index.cjs exports.
+fun addModule(made: BindingPackage, folder: String, names: List<String>, written: String) {
+    made.add("${folder}/index.mjs", ["// @ts-self-types=\"./index.d.mts\"", written, "import library from \"./index.cjs\";", "", "export const {", "    ${names.join(",\n    ")},", "} = library;"]);
+    made.add("${folder}/index.d.mts", [written, "export * from \"./index.cjs\";"]);
+}
+
+/// The npm package of `library`.
+export fun javascriptPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    ScriptIndex writer = ScriptIndex(library);
+    String folder = packageName(library.name);
+    List<String> index = writer.indexCode();
+    // The JavaScript of one build never runs with the library of another, on whichever machine each was built.
+    String built = textTag(index.join("\n") + ScriptAddon(library).addonCode(target, "").join("\n"));
+    made.add("${folder}/package.json", packageFile(folder, aboutText(library), target, []));
+    addModule(made, folder, writer.names, writer.writtenBy());
+    made.add("${folder}/index.cjs", index);
+    made.add("${folder}/index.d.cts", ScriptTypes(library).typesText());
+    made.add("${folder}/library.cjs", libraryCode(library, target, writer.errorType(), built));
+    made.bridge = BindingBridge(ScriptAddon(library).addonCode(target, built).join("\n") + "\n", ["napi_register_module_v1"], fun(addon: List<UInt8>): Void {
+        made.data("${folder}/prebuilds/${nodeMachine(target)}/${library.name}.node", addon);
+    });
+    made.tryIt = ["npm install {}/${folder}"];
+    return made;
+}
+
+/// What npm takes as the name of a package: `Jump Count` is `jump-count`.
+fun npmName(name: String): String {
+    var made = "";
+    for (k in 0..name.length) {
+        String c = name.toLower().substring(k, 1);
+        made += if ("abcdefghijklmnopqrstuvwxyz0123456789".contains(c) || ("-_.".contains(c) && made != "")) c else if (made == "") "" else "-";
+    }
+    return if (made == "") "program" else if (nodeModules().contains(made)) made + "-program" else made;
+}
+
+/// The npm package of a program, whose command is the program itself, the file `command`: npm starts it without Node.
+export fun javascriptProgram(command: String, about: String, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    BoundLibrary library = BoundLibrary();
+    String folder = npmName(command);
+    String file = if (target.system == "windows") command + ".exe" else command;
+    String written = "// Written by `frog build --for javascript`: change the Froglet program and build again.";
+    Map<String, String> words = { "COMMAND": command, "FILE": file, "PACKAGE": folder };
+    // One program for one machine, which npm looks at before it installs it.
+    List<String> machine = splitOn(nodeMachine(target), "-");
+    made.add("${folder}/package.json", packageFile(folder, about, target, ["\"bin\": { ${jsonQuote(command)}: ${jsonQuote("bin/${file}")} }",
+        "\"os\": [${jsonQuote(machine[0])}]", "\"cpu\": [${jsonQuote(machine[1])}]"]));
+    addModule(made, folder, ["program", "run", "runAsync"], written);
+    made.add("${folder}/index.cjs", ["// @ts-self-types=\"./index.d.cts\"", written, "", target.template("javascript-program", library, words)]);
+    made.add("${folder}/index.d.cts", [written, "", target.template("javascript-program-types", library, words)]);
+    made.copy(file, "${folder}/bin/${file}");
+    made.tryIt = ["npm install -g {}/${folder}"];
+    return made;
+}

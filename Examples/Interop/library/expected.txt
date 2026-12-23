@@ -13,3 +13,6 @@ FOUL: A frog does not jump backwards.
 360 points for Kim Some(Gold)
 the best first: ["Kim", "Lou"]
 FOUL: A frog does not jump backwards.
+360 points for Kim Gold
+the best first: [ 'Kim', 'Lou' ]
+FOUL: A frog does not jump backwards.

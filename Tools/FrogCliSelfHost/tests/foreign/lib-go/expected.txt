@@ -1,0 +1,74 @@
+9 10 9.5
+hello hello Zoé 🐸! (ça va) | hello you
+{From:{Row:2 Seat:2} Open:true Size:3}
+Beginner nil 4 nil
+KIM Master 1000 <nil> [Zoé Lou the club] map[a:2 b:3 promoted:1]
+2 1000 true map[Club:true Master:true]
+2
+a draw; Zoé won; score 3 0.5; 2 games: a draw; Kim won; a draw, then Club; 
+2 games: a draw; x won, then nothing
+a/ 2 a true true
+[0 2 1] 0 12 4
+false true 1.5 timed t1
+[timed t1: - game blitz 5: fast]
+true g0
+4 50 2
+clock 2 timed clock timed clock
+clock
+a move back: NO_WAY_BACK: A move is not taken back.
+<nil> <nil>
+a game let go: FLETC1517: The object was closed.
+a game let go, in a list: FLETC1517: Parameter 'entries' of 'labels' is not the bytes of a List<Entry>: an object in them is not a live one of its type.
+a game let go, as a parameter: FLETC1517: Parameter 'named' of 'labelOf' is not a live club_Named handle of this runtime.
+its title: panic: FLETC1517: The object was closed.
+its seconds changed: panic: FLETC1517: The object was closed.
+a 0
+Zoé 🐸 1
+3
+t1 t3 2
+5 -1
+it went well | errors.errorString: EOF | EMPTY: There is no number. | panic: no way
+a: unexpected EOF true
+"MINE: with\x00zero and \xff" true
+a function that panics: panic: a is wrong
+then a call as usual: EMPTY: There is no number.
+a nil function: FLETC1517: say is nil.
+[1 2]
+100000 100000
+4
+no number: EMPTY: There is no number.
+a UInt64 above the greatest Int: FLETC1517: Parameter 'd' of 'widths' is above 9223372036854775807, the greatest number that Froglet holds.
+half a letter: FLETC1517: Parameter 'name' of 'greeting' is not UTF-8 (or is NULL with a length).
+a level of 3: FLETC1517: Parameter 'level' of 'next' is not the bytes of a Level?: an enum has no such variant.
+a level of 3 in a member: FLETC1517: Parameter 'member' of 'promote' is not the bytes of a Member: an enum has no such variant.
+a nil game: FLETC1517: named is nil.
+a nil game of a type: FLETC1517: Parameter 'named' of 'labelOf' is not a live club_Named handle of this runtime.
+a nil game in a list: FLETC1517: Parameter 'entries' of 'labels' is not the bytes of a List<Entry>: an object in them is not a live one of its type.
+a nil ending: FLETC1517: Parameter 'ending' of 'told' is not the bytes of a Ending: an enum has no such variant.
+a nil in a list: FLETC1517: Parameter 'ending' of 'told' is not the bytes of a Ending: an enum has no such variant.
+its code: true true false
+true 1000000 Level(7)
+true true
+64 goroutines: 0 wrong answers
+{2 9 3}
+42 text n5 {}
+self self
+a! b! map[{5 0}:true] true 1 true {7 0}
+map[{}:true] 0 true
+abcdé-2310 true
+"xx" 1 [] true []; "" 0 [] false []; "" 0 [97 98] false ["" "l"]; 
+1 true
+file a; what the library keeps to itself 99; a socket b 3; 2
+106 1
+CLOSED: It is closed already. | %!v(CLOSED: It has no text.) | the string a a true
+<nil> %!v(FLETC1517: The object was closed.)
+true 6
+4 given
+100000 games dropped, left: 0
+functions and lists of games dropped, left: 0
+[Beginner Master]
+club: formatted, and nothing for go vet to say
+words: formatted, and nothing for go vet to say
+360 points for Kim Gold
+the best first: [Kim Lou]
+FOUL: A frog does not jump backwards.

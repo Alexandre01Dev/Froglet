@@ -90,6 +90,7 @@ fun printHelp() {
     print("  build --target jvm [file]    Build a jar that java -jar runs; no JDK is needed to build it (--java-release 8: for Java 8)");
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
     print("  build --lib --for <language> The same, as that language expects a library: ${bindingNames()}, all (or several: python,rust)");
+    print("  build --for <python|javascript> A program, a file that exports nothing, as a package whose command pip or npm installs");
     print("  build --lib --target jvm     Build a jar for Java programs: the file's exports as Java classes (--java-package, --class)");
     print("  run [file] [-- args...]      Compile and run natively (--native / --llvm)");
     print("  test [path…] [--filter text]  Run the test… functions of the *_test.flet files, each in a process of its own;");
@@ -99,7 +100,8 @@ fun printHelp() {
     print("  new <name> --template <s>    Create a project as a copy of a starter (--template alone lists them)");
     print("  example <word|id>            Examples for a word, or one example: its code and output");
     print("  doc <Type|package|T.member>  A type or package: its members (--all: the whole page); FLETnnnn too");
-    print("  doc <physics.h> [word]       What a C, Rust... file offers to Froglet as a module, and what it cannot, with the reason");
+    print("  doc <physics.h> [word]       What a C, Rust... file offers to Froglet as a module, and what it cannot, with the reason;");
+    print("                               rust:regex, python:numpy, java:java.util.UUID, csharp:System.Math: the same by a name");
     print("  brief [--lines]              The rules to read before writing Froglet (--lines: lines for AGENTS.md)");
     print("  init                         Initialize a Froglet project in the current folder");
     print("  ai skills [folder] [--user]  Write a project's agent skill and its sheets (one per structure), AGENTS.md, CLAUDE.md,");
@@ -109,8 +111,13 @@ fun printHelp() {
     print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (runtime, clang, MSVC/vcvars)");
-    print("  install [--allow-capability <c>] [--frozen]   Write frog.lock for the folder dependencies of project.pad, and fetch");
-    print("                               the jars of its Java libraries (dependency maven:group:artifact 1.2.3)");
+    print("  search [language] <words>    Packages of rust, python, java, csharp or c, in crates.io, PyPI, Maven Central, NuGet, Homebrew");
+    print("  add <language> <name>[@<version>]   Add a package to project.pad and frog.lock, with that language's own tool");
+    print("                               (--features a,b; --offline; --allow-build <name>: its code may run while it is installed)");
+    print("  remove <language> <name>     Take a package out, with what only it needed");
+    print("  update [<language> [<name>]] Move packages to the newest versions that project.pad allows");
+    print("  install [--frozen] [--offline] [--allow-capability <c>]   Bring exactly the packages that frog.lock pins, and write it");
+    print("                               for what project.pad asks for anew (--frozen: refuse to change it)");
     print("  list                         The dependency tree frog.lock pins, with the capabilities granted");
     print("  facts [file] | api [file]    Print compiled module facts or exported function API");
     print("  version | help               Print version or this help");
@@ -481,7 +488,7 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
     if (leftOut != null) {
         cli.eprint("error FLET4110: '${getFileName(entryPath)}' is headed '${leftOut}', and this ${args.command} is for ${args.getValue("target") ?? "native"}: nothing of it is compiled.");
         if (leftOut.startsWith("target ")) {
-            cli.eprint("hint: frog ${args.command} --target ${leftOut.substring(7)} ${getFileName(entryPath)}");
+            cli.eprint("hint: frog ${args.command}${if (args.hasFlag("lib")) " --lib" else ""} --target ${leftOut.substring(7)} ${getFileName(entryPath)}");
         }
         errors += 1;
     }
@@ -542,6 +549,11 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
     if (release == 0) {
         return 1;
     }
+    String? java = if (runs) javaProgram("java") else "";
+    if (java == null) {
+        cli.eprint("error FLET1392: no Java is found to run the program: set JAVA_HOME, or put java on PATH.");
+        return 1;
+    }
     FrontendResult res = compileEntry(target.entryPath, args);
     if (res.module == null || res.errorCount > 0) {
         return 1;
@@ -563,11 +575,6 @@ fun jvmProgram(args: CliArguments, target: ResolvedTarget, runs: Bool): Int {
             print("Built the Java program: ${path} (java -jar, Java ${release} or later)");
         }
         return 0;
-    }
-    String? java = javaProgram("java");
-    if (java == null) {
-        cli.eprint("error FLET1392: no Java is found to run the program: set JAVA_HOME, or put java on PATH.");
-        return 1;
     }
     List<String> words = ["-jar", path];
     for (argument in args.passthrough) {

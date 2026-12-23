@@ -3,7 +3,9 @@
 import Foreign.ForeignModel.{ForeignModule, foreignPython};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.CPreprocessor.{CPlatform};
+import Foreign.JavaPath.{JavaArchives};
 import Syntax.SyntaxTree.{SyntaxTree};
+import Text.TextSpan.{TextSpan};
 
 /// A library of the machine: the name the system finds it by, and its file when it is known.
 export class ForeignLibrary {
@@ -32,6 +34,21 @@ export class ForeignPart {
     init(name: String, text: String) {
         this.name = name;
         this.text = text;
+    }
+}
+
+/// A statement of a generated module, or a member of a class of it: the name it declares, "" for what is always there, and the
+/// words it writes. A class's are those before its members.
+export class ForeignPiece {
+    var name: String;
+    var span: TextSpan;
+    var words: Set<String>? = null;
+    var members: List<ForeignPiece> = [];
+    var holder: ForeignPiece? = null;
+
+    init(name: String, span: TextSpan) {
+        this.name = name;
+        this.span = span;
     }
 }
 
@@ -77,11 +94,14 @@ export class ForeignUnit {
     var namedBeside: List<String> = [];
     /// The generated module's number in the program (SourceModule.sourceIndex).
     var sourceIndex: Int;
+    /// Which one it is of those that a ForeignUnitSource keeps, from 1 on.
+    var number: Int = 0;
     /// The text parsed, once: a program checked again with the same unit does not parse it again.
     var tree: SyntaxTree? = null;
-    /// Which of its statements declares each name, and those that each one needs (Compilation/ForeignUse.flet).
-    var statementOf: Map<String, Int> = {};
-    var needsOf: Map<Int, List<Int>> = {};
+    /// Its statements and the members of its classes, by the names they declare, for a check that compiles only those a program
+    /// uses (Compilation/ForeignUse.flet).
+    var pieces: List<ForeignPiece> = [];
+    var pieceNamed: Map<String, List<ForeignPiece>> = {};
 
     init(module: ForeignModule, prefix: String) {
         this.module = module;
@@ -109,9 +129,16 @@ export class ForeignUnit {
 /// Where a compile gets the units of the foreign files it reads. A host that names none reads them (ForeignFiles.flet);
 /// `frog lsp`, which checks a program at every edit, keeps them (Cli/LspForeign.flet).
 export abstract class ForeignUnitSource {
+    /// The JDK and the jars that the last program with Java asked for.
+    var javaArchives: JavaArchives? = null;
+
     /// As ForeignFiles.loadForeignUnit.
     abstract fun foreignUnitAt(language: String, path: String, name: String, platform: CPlatform, library: ForeignLibrary?): ForeignUnit?
 
     /// As ForeignFiles.loadForeignNamed.
     abstract fun foreignUnitNamed(language: String, name: String, folder: String): ForeignUnit?
+
+    /// What `read` gives for `name`, a file's path or what an import asks for, in a language that reads it with more than that: the
+    /// names and the libraries of `beside`, and the units that the program has so far.
+    abstract fun foreignUnitBeside(language: String, name: String, beside: List<String>, earlier: List<ForeignUnit>, read: fun(): ForeignUnit?): ForeignUnit?
 }

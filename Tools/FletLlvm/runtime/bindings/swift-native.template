@@ -1,0 +1,22 @@
+// Written by `frog build --lib --for swift` from @SOURCE@: change that file and build again.
+//
+// The functions of the native library, as Swift calls them. An object and a runtime are known by a number, never by an address.
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct { char *utf8; size_t length; } swift_@NAME@_text;
+
+// What one thread has of its own: where its calls leave their error, and what a function given to the library threw last.
+typedef struct {
+    uintptr_t runtime;
+    void *raised;
+    void (*drop)(void *raised);
+} swift_@NAME@_thread;
+
+swift_@NAME@_thread *swift_@NAME@_own(void);
+
+const char *@CODE@(uintptr_t runtime);
+const char *@MESSAGE@(uintptr_t runtime);
+void @FREE@(swift_@NAME@_text *text);

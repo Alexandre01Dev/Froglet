@@ -1,0 +1,6 @@
+// A Python package by its name, and a .py file of the project that uses it.
+import python "tiny_words" as tiny
+import tools.{greet}
+
+print(tiny.shout("hello"));
+print(greet("frog", 2));

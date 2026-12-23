@@ -327,7 +327,7 @@ export fun readDescription(json: String): BoundLibrary? {
 
 // ───────────────────────────── names ─────────────────────────────
 
-fun isUpper(character: String): Bool {
+export fun isUpper(character: String): Bool {
     return "ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(character);
 }
 
@@ -374,13 +374,13 @@ export fun docLines(doc: String): List<String> {
     return if (doc == "") none else splitOn(doc, "\n");
 }
 
-/// Whether `type` is a number that Froglet writes whole.
+/// Whether `type` is a number that Froglet writes whole. By its whole name: a library may have an Interval.
 export fun isWhole(type: LibType): Bool {
-    return type.name.startsWith("Int") || type.name.startsWith("UInt");
+    return ["Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64"].contains(type.name);
 }
 
 export fun isReal(type: LibType): Bool {
-    return type.name.startsWith("Float");
+    return type.name == "Float" || type.name == "Float32" || type.name == "Float64";
 }
 
 /// The least and the greatest a whole number of `type` can be, as a language's literal writes them: Froglet holds no number

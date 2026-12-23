@@ -1,4 +1,4 @@
-OK main.flet (1 functions, 6 instructions)
+OK main.flet
 FLET3110: 'here' is Python, and FROG_PYTHON names /nowhere/python, where there is no Python 3.9 or later with its library.
 error FLET1392: 'json' is a module of Python, and FROG_PYTHON names /nowhere/python, where there is no Python 3.9 or later with its library.
   --> <dir>/installed.flet:1:15

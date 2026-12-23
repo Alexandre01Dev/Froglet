@@ -1,0 +1,931 @@
+// The Swift package of a library: no dependency, the static library inside as a binary target, which any package may depend
+// on since it asks for no unsafe flag. Swift 5.9 and later, on macOS; 6.2 on Linux, whose static libraries SwiftPM takes since then.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, pascalCase, camelCase, docLines, isWhole, isReal, isUpper};
+import Cli.Bindings.Files.{BindingPackage, BindingTarget};
+import Cli.LibTypes.{LibType};
+
+/// The words that Swift keeps: between two ` they are names all the same.
+fun swiftWords(): List<String> {
+    return ["Any", "Protocol", "Self", "Type", "as", "associatedtype", "await", "break", "case", "catch", "class", "continue",
+        "default", "defer", "deinit", "do", "else", "enum", "extension", "fallthrough", "false", "fileprivate", "for", "func",
+        "guard", "if", "import", "in", "init", "inout", "internal", "is", "let", "nil", "operator", "precedencegroup", "private",
+        "protocol", "public", "repeat", "rethrows", "return", "self", "static", "struct", "subscript", "super", "switch", "throw",
+        "throws", "true", "try", "typealias", "var", "where", "while"];
+}
+
+/// The types of Swift's library that a package names, and that a type of the library may be called as.
+fun swiftTypes(): List<String> {
+    return ["AnyObject", "Bool", "CaseIterable", "CustomStringConvertible", "Double", "Error", "Float", "Hashable", "Int", "Int8", "Int16",
+        "Int32", "Int64", "Sendable", "Set", "String", "UInt", "UInt8", "UInt16", "UInt32", "UInt64"];
+}
+
+fun swiftQuoted(name: String): String {
+    return if (swiftWords().contains(name)) "`${name}`" else name;
+}
+
+/// The label of an argument, where Swift takes nearly every word it keeps.
+fun swiftLabel(name: String): String {
+    return if (["inout", "let", "var"].contains(name)) "`${name}`" else name;
+}
+
+/// What Swift reads as something else after a dot, `value.self`: no member is called so.
+fun swiftTaken(): List<String> {
+    return ["init", "self"];
+}
+
+/// A name as Swift writes what is no type: `URLPath` is urlPath, and `parseURL` stays.
+fun swiftLower(name: String): String {
+    if (name.contains("_")) { return camelCase(name); }
+    var upper = 0;
+    while (upper < name.length && isUpper(name.substring(upper, 1))) { upper += 1; }
+    // The last capital of several begins the next word.
+    Int small = if (upper > 1 && upper < name.length) upper - 1 else upper;
+    return name.substring(0, small).toLower() + name.substring(small);
+}
+
+fun swiftUpper(name: String): String {
+    return if (name.contains("_")) pascalCase(name) else name.substring(0, 1).toUpper() + name.substring(1);
+}
+
+/// A text in Swift's quotes.
+fun swiftText(text: String): String {
+    return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"";
+}
+
+/// `toString`, which is Swift's `description`.
+fun isSwiftText(member: BoundFunction): Bool {
+    if (member.name != "toString" || member.role != "" || member.isStatic || member.params.length > 0) { return false; }
+    return if (member.returns is BoundValue returns) returns.type.text() == "String" else false;
+}
+
+class SwiftWriter {
+    var library: BoundLibrary;
+    var target: BindingTarget;
+    /// The name of the module, and the prefix of the C names that are this package's.
+    var own: String;
+    var prefix: String;
+    var errorName: String;
+    var out: List<String> = [];
+    /// What each thing is called, by what has the name: a type of the library, `Medal.Gold`, the symbol of a function.
+    var names: Map<String, String> = {};
+
+    init(library: BoundLibrary, target: BindingTarget) {
+        this.library = library;
+        this.target = target;
+        this.prefix = "swift_" + library.name;
+        List<String> taken = [];
+        for (name in library.typeNames()) { this.names[name] = this.uniqueName(swiftUpper(name), taken); }
+        // Swift finds nothing by the name of a module once a type in it has that name too, nor two modules of one name.
+        String own = swiftUpper(library.name);
+        this.own = this.uniqueName(if (["Combine", "Darwin", "Dispatch", "Foundation", "Glibc", "Musl", "Network", "Swift", "Testing"].contains(own)) own + "Library" else own, taken);
+        this.errorName = this.uniqueName(swiftUpper(library.name) + "Error", taken);
+        this.nameMembers();
+    }
+
+    // ───────────────────────────── names ─────────────────────────────
+
+    /// `wanted`, or the first name after it that `taken` has not.
+    fun uniqueName(wanted: String, taken: List<String>): String {
+        var free = wanted;
+        while (taken.contains(free)) { free = free + "_"; }
+        taken.add(free);
+        return free;
+    }
+
+    fun nameMembers() {
+        for (one in this.library.enums) {
+            List<String> cases = swiftTaken();
+            for (case in one.cases) { this.names["${one.name}.${case.name}"] = this.uniqueName(swiftLower(case.name), cases); }
+        }
+        List<String> functions = [];
+        for (function in this.library.functions) { this.nameFunction(function, swiftLower(function.name), functions); }
+        for (klass in this.library.classes) {
+            List<String> members = swiftTaken();
+            List<String> inits = [];
+            for (member in klass.members) {
+                if (isSwiftText(member)) { this.names[member.link] = this.uniqueName("description", members); }
+            }
+            for (member in klass.members) {
+                if (isSwiftText(member) || member.role == "set") { continue; }
+                if (member.role == "get") {
+                    this.names[member.link] = this.uniqueName(swiftLower(member.name), members);
+                } else if (member.role == "new" && member.name == "new") {
+                    this.nameFunction(member, "init", inits);
+                } else {
+                    this.nameFunction(member, swiftLower(member.name), members);
+                }
+            }
+        }
+    }
+
+    /// Two functions of one name are told apart by what they take, and only two that take the same get different names.
+    fun nameFunction(function: BoundFunction, wanted: String, taken: List<String>) {
+        var free = wanted;
+        // A property has the name alone.
+        while (taken.contains(free) || taken.contains(free + this.labelsOf(function))) { free = free + "_"; }
+        taken.add(free + this.labelsOf(function));
+        this.names[function.link] = free;
+    }
+
+    fun labelsOf(function: BoundFunction): String {
+        List<String> shown = [];
+        for (p in function.params) { shown.add("${swiftLower(p.name)}: ${this.swiftType(p.type)}"); }
+        return "(${shown.join(", ")})";
+    }
+
+    /// What Swift tells a member from the others by.
+    fun swiftShape(member: BoundFunction): String {
+        return this.names[member.link] + (if (member.role == "get" || isSwiftText(member)) "" else this.labelsOf(member));
+    }
+
+    fun swiftNamed(name: String): String {
+        return swiftQuoted(this.names[name]);
+    }
+
+    /// One of Swift's own types, by its whole name when the library has one of that name.
+    fun standard(name: String): String {
+        for (own in this.library.typeNames()) {
+            if (this.names[own] == name) { return "Swift." + name; }
+        }
+        return name;
+    }
+
+    /// Labels as the body of a function calls them. The words that Swift keeps stay labels only.
+    fun bodyNames(labels: List<String>): List<String> {
+        List<String> taken = swiftWords()[:];
+        taken.add("result");
+        List<String> found = [];
+        for (label in labels) { found.add(this.uniqueName(label, taken)); }
+        return found;
+    }
+
+    fun labelsGiven(function: BoundFunction): List<String> {
+        List<String> found = [];
+        for (p in function.params) { found.add(swiftLower(p.name)); }
+        return found;
+    }
+
+    fun fieldNamesOf(fields: List<BoundValue>): List<String> {
+        List<String> taken = swiftTaken();
+        List<String> found = [];
+        for (field in fields) { found.add(this.uniqueName(swiftLower(field.name), taken)); }
+        return found;
+    }
+
+    /// A parameter, `left` when a call leaves it out: `name: Type`, or `label name: Type` for a word that Swift keeps.
+    fun oneParameter(label: String, name: String, type: String, left: String): String {
+        return "${if (label == name) "" else swiftLabel(label) + " "}${name}: ${type}${left}";
+    }
+
+    // ───────────────────────────── types ─────────────────────────────
+
+    fun swiftNumber(type: LibType): String {
+        return this.standard(match (type.name) {
+            "Float" => "Double",
+            "Float64" => "Double",
+            "Float32" => "Float",
+            _ => type.name
+        });
+    }
+
+    fun isPlainEnum(type: LibType): Bool {
+        BoundEnum? one = this.library.boundEnum(type.name);
+        return one != null && one.isPlain;
+    }
+
+    fun isProtocol(type: LibType): Bool {
+        BoundClass? klass = this.library.boundClass(type.name);
+        return klass != null && klass.isInterface;
+    }
+
+    /// Whether Swift compares two values of `type` and hashes them: not objects, nor what holds one.
+    fun isHashed(type: LibType): Bool {
+        return !this.library.holdsObject(type);
+    }
+
+    fun swiftType(type: LibType): String {
+        if (type.name == "fun") {
+            List<String> takes = [];
+            for (k in 0..type.parts.length - 1) { takes.add(this.swiftType(type.parts[k])); }
+            LibType gives = type.parts[type.parts.length - 1];
+            return "(${takes.join(", ")}) throws -> ${if (gives.name == "Void") "Void" else this.swiftType(gives)}";
+        }
+        String core = if (isWhole(type) || isReal(type) || type.name == "Bool" || type.name == "String") this.swiftNumber(type) else
+            if (type.name == "List") "[${this.swiftType(type.parts[0])}]" else
+            if (type.name == "Set") (if (this.isHashed(type.parts[0])) "${this.standard("Set")}<${this.swiftType(type.parts[0])}>" else "[${this.swiftType(type.parts[0])}]") else
+            if (type.name == "Map") (if (this.isHashed(type.parts[0])) "[${this.swiftType(type.parts[0])}: ${this.swiftType(type.parts[1])}]" else "[(${this.swiftType(type.parts[0])}, ${this.swiftType(type.parts[1])})]") else
+            if (this.isProtocol(type)) (if (type.isNullable) "(any ${this.swiftNamed(type.name)})" else "any ${this.swiftNamed(type.name)}") else this.swiftNamed(type.name);
+        return core + (if (type.isNullable) "?" else "");
+    }
+
+    /// How keys are put in order, as an argument more: "" for those that Swift has no order for.
+    fun orderOf(type: LibType): String {
+        if (type.isNullable) { return ""; }
+        if (type.name == "Bool") { return ", { !$0 && $1 }"; }
+        if (this.isPlainEnum(type)) { return ", { $0.rawValue < $1.rawValue }"; }
+        return if (isWhole(type) || isReal(type) || type.name == "String") ", <" else "";
+    }
+
+    /// The FletCrossing of `type`.
+    fun crossingText(type: LibType): String {
+        if (this.library.boundClass(type.name) != null) { return "Flet.object${if (type.isNullable) "OrNil" else ""}(Flet.make${this.names[type.name]})"; }
+        if (type.isNullable) { return "Flet.optional(${this.crossingText(type.present())})"; }
+        if (type.name == "Int") { return "Flet.whole"; }
+        if (isWhole(type)) { return "Flet.number(${this.swiftNumber(type)}.self)"; }
+        if (isReal(type)) { return if (type.name == "Float32") "Flet.single" else "Flet.real"; }
+        if (type.name == "Bool") { return "Flet.truth"; }
+        if (type.name == "String") { return "Flet.text"; }
+        if (type.name == "List") {
+            LibType of = type.parts[0];
+            // Its bytes are what a list of these is in memory.
+            Bool isPlain = !of.isNullable && ["Int", "Int64", "UInt8", "Float", "Float64"].contains(of.name);
+            return if (isPlain) "Flet.plain(${this.swiftType(of)}.self)" else "Flet.list(${this.crossingText(of)})";
+        }
+        if (type.name == "Set" || type.name == "Map") {
+            List<String> parts = [];
+            for (part in type.parts) { parts.add(this.crossingText(part)); }
+            Bool hashed = this.isHashed(type.parts[0]);
+            String way = if (type.name == "Set") (if (hashed) "set" else "list") else if (hashed) "map" else "pairs";
+            return "Flet.${way}(${parts.join(", ")}${if (hashed) this.orderOf(type.parts[0]) else ""})";
+        }
+        return if (this.isPlainEnum(type)) "Flet.raw(${this.swiftNamed(type.name)}.self)" else "Flet.of${this.names[type.name]}";
+    }
+
+    // ───────────────────────────── comments ─────────────────────────────
+
+    fun docComment(doc: String, indent: String) {
+        for (line in docLines(doc)) { this.out.add(if (line == "") "${indent}///" else "${indent}/// ${line}"); }
+    }
+
+    fun throwsComment(function: BoundFunction, indent: String) {
+        this.docComment(function.doc, indent);
+        if (function.doc != "") { this.out.add("${indent}///"); }
+        // An object may call what it was given earlier.
+        Bool calls = function.givenFunctions().length > 0 || (indent != "" && this.library.takesFunctions());
+        this.out.add("${indent}/// - Throws: ``${this.errorName}``${if (calls) ", or what a function given to the library throws" else ""}.");
+    }
+
+    // ───────────────────────────── records and enums ─────────────────────────────
+
+    /// Whether a value of `type` holds one of the record `owner` with nothing between: Swift asks for something between.
+    fun holdsItself(type: LibType, owner: String, seen: List<String>, throughEnums: Bool): Bool {
+        if (type.name == owner) { return true; }
+        if (type.name == "List" || type.name == "Map" || type.name == "Set" || seen.contains(type.name)) { return false; }
+        seen.add(type.name);
+        BoundRecord? record = this.library.boundRecord(type.name);
+        BoundEnum? one = this.library.boundEnum(type.name);
+        List<BoundValue> fields = [];
+        if (record != null) { fields = record.fields; }
+        if (one != null && throughEnums) {
+            for (case in one.cases) {
+                for (field in case.fields) { fields.add(field); }
+            }
+        }
+        for (field in fields) {
+            if (this.holdsItself(field.type, owner, seen, throughEnums)) { return true; }
+        }
+        return false;
+    }
+
+    fun recordText(record: BoundRecord) {
+        List<String> fields = this.fieldNamesOf(record.fields);
+        List<String> inside = this.bodyNames(fields);
+        LibType own = LibType(record.name);
+        this.docComment(record.doc, "");
+        this.out.add("public struct ${this.swiftNamed(record.name)}: ${if (this.isHashed(own)) "${this.standard("Hashable")}, " else ""}${this.standard("Sendable")} {");
+        List<String> given = [];
+        for (k in 0..fields.length) {
+            BoundValue field = record.fields[k];
+            String type = this.swiftType(field.type);
+            String name = swiftQuoted(fields[k]);
+            given.add(this.oneParameter(fields[k], inside[k], type, if (field.type.isNullable) " = nil" else ""));
+            this.docComment(field.doc, "    ");
+            List<String> seen = [];
+            if (this.holdsItself(field.type, record.name, seen, false)) {
+                // A list of none or one: a struct cannot hold one of its own kind itself.
+                this.out.add("    public var ${name}: ${type} {");
+                this.out.add("        get { _${fields[k]}.first }");
+                this.out.add("        set { _${fields[k]} = newValue.map { [$0] } ?? [] }");
+                this.out.add("    }");
+                this.out.add("    private var _${fields[k]}: [${this.swiftType(field.type.present())}]");
+            } else {
+                this.out.add("    public var ${name}: ${type}");
+            }
+        }
+        if (fields.length > 0) { this.out.add(""); }
+        this.out.add("    public init(${given.join(", ")}) {");
+        for (k in 0..fields.length) {
+            List<String> seen = [];
+            this.out.add(if (this.holdsItself(record.fields[k].type, record.name, seen, false)) "        _${fields[k]} = ${inside[k]}.map { [$0] } ?? []" else "        self.${swiftQuoted(fields[k])} = ${inside[k]}");
+        }
+        this.out.add("    }");
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    fun enumText(one: BoundEnum) {
+        String name = this.swiftNamed(one.name);
+        this.docComment(one.doc, "");
+        if (one.isPlain) {
+            this.out.add("public enum ${name}: ${this.standard("Int32")}, ${this.standard("CaseIterable")}, ${this.standard("Sendable")} {");
+        } else {
+            var isIndirect = false;
+            for (case in one.cases) {
+                for (field in case.fields) {
+                    List<String> seen = [];
+                    isIndirect = isIndirect || this.holdsItself(field.type, one.name, seen, true);
+                }
+            }
+            this.out.add("public ${if (isIndirect) "indirect " else ""}enum ${name}: ${if (this.isHashed(LibType(one.name))) "${this.standard("Hashable")}, " else ""}${this.standard("Sendable")} {");
+        }
+        for (case in one.cases) {
+            this.docComment(case.doc, "    ");
+            List<String> holds = [];
+            for (field in case.fields) { holds.add(this.swiftType(field.type)); }
+            this.out.add("    case ${swiftQuoted(this.names["${one.name}.${case.name}"])}${if (one.isPlain) " = ${case.value}" else if (holds.length == 0) "" else "(${holds.join(", ")})"}");
+        }
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    // ───────────────────────────── functions ─────────────────────────────
+
+    fun parameterText(function: BoundFunction): String {
+        List<String> shown = [];
+        List<String> labels = this.labelsGiven(function);
+        List<String> names = this.bodyNames(labels);
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            String type = (if (p.type.name == "fun") "@escaping " else "") + this.swiftType(p.type);
+            String left = if (!p.isOptional) "" else if (p.given == null) " = nil" else if (p.type.name == "String") " = ${swiftText(p.given ?? "")}" else " = ${p.given ?? ""}";
+            shown.add(this.oneParameter(labels[k], names[k], type, left));
+        }
+        return shown.join(", ");
+    }
+
+    fun resultType(function: BoundFunction): String {
+        return if (function.returns == null) "" else " -> ${this.swiftType((function.returns as BoundValue).type)}";
+    }
+
+    /// The lines that call `function` and give its result; `call`: how, "try Flet.call" or "Flet.sure". `made`: what takes the
+    /// result in place of `return`, for an init.
+    fun bodyLines(function: BoundFunction, hasSelf: Bool, call: String, made: String): List<String> {
+        List<String> lines = [];
+        List<String> names = this.bodyNames(this.labelsGiven(function));
+        List<String> locals = names[:];
+        locals.add("result");
+        List<String> given = ["$0"];
+        if (hasSelf) { given.add("fletNumber"); }
+        BoundValue? returns = function.returns;
+        if (returns != null) { lines.add("var result${this.emptyText(returns)}"); }
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            // A property that is set has its value from Swift.
+            String name = if (function.role == "set") "newValue" else names[k];
+            if (p.cross == "text") {
+                given.add(name);
+                given.add("${name}.utf8.count");
+            } else if (p.cross == "bytes") {
+                String bytes = this.uniqueName(names[k] + "Bytes", locals);
+                lines.add("let ${bytes} = Flet.bytes(${this.crossingText(p.type)}, ${name})");
+                given.add(bytes);
+                given.add("${bytes}.count");
+            } else if (p.cross == "struct") {
+                String raw = this.uniqueName(names[k] + "Struct", locals);
+                lines.add("var ${raw} = ${name}.fletStruct");
+                given.add("&${raw}");
+            } else if (p.cross == "object") {
+                given.add(if (this.isProtocol(p.type)) "Flet.number(${name})" else if (p.type.isNullable) "${name}?.fletNumber ?? 0" else "${name}.fletNumber");
+            } else if (p.cross == "function") {
+                String function = this.uniqueName(names[k] + "Given", locals);
+                this.givenText(lines, p.type, name, function);
+                given.add("&${function}");
+            } else {
+                given.add(if (this.isPlainEnum(p.type)) "${name}.rawValue" else name);
+            }
+        }
+        if (returns != null) { given.add("&result"); }
+        lines.add("${call} { ${function.link}(${given.join(", ")}) }");
+        if (returns != null) { lines.add("${made} ${this.madeText(returns)}"); }
+        return lines;
+    }
+
+    /// What `result` is before the library writes there: its type and value.
+    fun emptyText(returns: BoundValue): String {
+        LibType type = returns.type;
+        if (returns.cross == "text" || returns.cross == "bytes") { return " = ${this.prefix}_text()"; }
+        if (returns.cross == "struct") { return " = ${this.prefix}_${this.names[type.name]}()"; }
+        if (returns.cross == "object") { return ": ${this.standard("UInt")} = 0"; }
+        if (this.isPlainEnum(type)) { return ": ${this.standard("Int32")} = 0"; }
+        return ": ${this.swiftType(type)} = ${if (type.name == "Bool") "false" else "0"}";
+    }
+
+    /// What `result` is in Swift.
+    fun madeText(returns: BoundValue): String {
+        LibType type = returns.type;
+        if (returns.cross == "text") { return "Flet.text(&result)"; }
+        if (returns.cross == "bytes") { return "Flet.take(&result, ${this.crossingText(type)})"; }
+        if (returns.cross == "struct") { return "${this.swiftNamed(type.name)}(fletStruct: result)"; }
+        if (returns.cross == "object") { return "${if (type.isNullable) "result == 0 ? nil : " else ""}Flet.make${this.names[type.name]}(result)"; }
+        return if (this.isPlainEnum(type)) "${this.swiftNamed(type.name)}(rawValue: result)!" else "result";
+    }
+
+    /// `made`: the function `name` as the library calls it, with bytes.
+    fun givenText(lines: List<String>, type: LibType, name: String, made: String) {
+        List<String> reads = [];
+        for (k in 0..type.parts.length - 1) { reads.add("${this.crossingText(type.parts[k])}.read(&reader)"); }
+        LibType gives = type.parts[type.parts.length - 1];
+        lines.add("var ${made} = Flet.given { ${if (reads.length == 0) "_" else "reader"}, ${if (gives.name == "Void") "_" else "writer"} in");
+        if (gives.name == "Void") {
+            lines.add("    try ${name}(${reads.join(", ")})");
+            lines.add("    return nil");
+        } else {
+            lines.add("    let answer = try ${name}(${reads.join(", ")})");
+            lines.add("    ${this.crossingText(gives)}.write(answer, &writer)");
+            lines.add("    return ${if (this.library.holdsObject(gives)) "answer" else "nil"}");
+        }
+        lines.add("}");
+    }
+
+    /// `lead`: what comes before `func`; "" for a member of a class that is this file's own, which nobody reads.
+    fun functionText(function: BoundFunction, indent: String, lead: String, hasSelf: Bool) {
+        if (lead != "") { this.throwsComment(function, indent); }
+        // A method is often called for what it does.
+        if (hasSelf && lead != "" && function.returns != null) { this.out.add("${indent}@discardableResult"); }
+        this.out.add("${indent}${lead}func ${swiftQuoted(this.names[function.link])}(${this.parameterText(function)}) throws${this.resultType(function)} {");
+        for (line in this.bodyLines(function, hasSelf, "try Flet.call", "return")) { this.out.add("${indent}    ${line}"); }
+        this.out.add("${indent}}");
+        this.out.add("");
+    }
+
+    // ───────────────────────────── classes ─────────────────────────────
+
+    fun setterFor(klass: BoundClass, read: BoundFunction): BoundFunction? {
+        for (member in klass.members) {
+            if (member.role == "set" && member.name == read.name) { return member; }
+        }
+        return null;
+    }
+
+    fun propertyText(klass: BoundClass, read: BoundFunction, lead: String) {
+        BoundFunction? written = this.setterFor(klass, read);
+        if (lead != "") { this.docComment(read.doc, "    "); }
+        this.out.add("    ${lead}var ${swiftQuoted(this.names[read.link])}: ${this.swiftType((read.returns as BoundValue).type)} {");
+        String indent = if (written == null) "        " else "            ";
+        if (written != null) { this.out.add("        get {"); }
+        for (line in this.bodyLines(read, !read.isStatic, "Flet.sure", "return")) { this.out.add(indent + line); }
+        if (written != null) {
+            this.out.add("        }");
+            this.out.add("        set {");
+            for (line in this.bodyLines(written as BoundFunction, !read.isStatic, "Flet.sure", "")) { this.out.add(indent + line); }
+            this.out.add("        }");
+        }
+        this.out.add("    }");
+        this.out.add("");
+    }
+
+    fun textProperty(member: BoundFunction, shown: String, lead: String) {
+        if (lead != "") { this.docComment(member.doc, "    "); }
+        this.out.add("    ${lead}var ${this.names[member.link]}: ${this.standard("String")} {");
+        List<String> lines = this.bodyLines(member, true, "try Flet.call", "return");
+        this.out.add("        do {");
+        for (line in lines) { this.out.add("            ${line}"); }
+        this.out.add("        } catch {");
+        this.out.add("            return \"${shown}(\\(error))\"");
+        this.out.add("        }");
+        this.out.add("    }");
+        this.out.add("");
+    }
+
+    fun memberText(klass: BoundClass, member: BoundFunction, shown: String, lead: String) {
+        if (isSwiftText(member)) {
+            this.textProperty(member, shown, lead);
+        } else if (member.role == "get") {
+            this.propertyText(klass, member, lead);
+        } else {
+            this.functionText(member, "    ", lead, !member.isStatic && member.role != "new");
+        }
+    }
+
+    fun classAbove(klass: BoundClass): BoundClass? {
+        for (base in klass.bases) {
+            BoundClass? above = this.library.boundClass(base);
+            if (above != null && !above.isInterface && !klass.isInterface) { return above; }
+        }
+        return null;
+    }
+
+    /// The member of a class above `klass` that has the shape of `member`, or null.
+    fun sameAbove(klass: BoundClass, member: BoundFunction): BoundFunction? {
+        BoundClass? above = this.classAbove(klass);
+        if (above == null) { return null; }
+        for (other in above.members) {
+            if (other.role != "set" && this.belongsToClass(other) == this.belongsToClass(member) && this.swiftShape(other) == this.swiftShape(member)) { return other; }
+        }
+        return this.sameAbove(above as BoundClass, member);
+    }
+
+    /// Whether a member is the class's own, not each object's.
+    fun belongsToClass(member: BoundFunction): Bool {
+        return member.isStatic || member.role == "new";
+    }
+
+    /// Whether a call of it on the class above goes to the object's own already.
+    fun comesFromAbove(klass: BoundClass, member: BoundFunction): Bool {
+        if (this.belongsToClass(member)) { return false; }
+        return if (this.sameAbove(klass, member) is BoundFunction other) this.resultType(other) == this.resultType(member) else false;
+    }
+
+    /// What Swift writes before a member of `klass`.
+    fun leadOf(klass: BoundClass, member: BoundFunction): String {
+        String again = if (this.sameAbove(klass, member) == null) "" else "override ";
+        if (!this.belongsToClass(member) || this.names[member.link] == "init") { return again + "public "; }
+        return "${again}public ${if (this.extendsNothing(klass) && again == "") "static " else "class "}";
+    }
+
+    fun extendsNothing(klass: BoundClass): Bool {
+        for (other in this.library.classes) {
+            if (other.bases.contains(klass.name)) { return false; }
+        }
+        return true;
+    }
+
+    /// The members a protocol asks for, those of the protocols it is included.
+    fun requirementsOf(klass: BoundClass): List<BoundFunction> {
+        List<BoundFunction> found = [];
+        for (member in klass.members) {
+            if (!member.isStatic && member.role != "new" && member.role != "set") { found.add(member); }
+        }
+        for (base in klass.bases) {
+            BoundClass? above = this.library.boundClass(base);
+            if (above == null) { continue; }
+            for (member in this.requirementsOf(above as BoundClass)) {
+                var isKnown = false;
+                for (other in found) { isKnown = isKnown || this.swiftShape(other) == this.swiftShape(member); }
+                if (!isKnown) { found.add(member); }
+            }
+        }
+        return found;
+    }
+
+    fun protocolText(klass: BoundClass) {
+        String name = this.names[klass.name];
+        List<String> above = [];
+        for (base in klass.bases) { above.add(this.swiftNamed(base)); }
+        if (above.length == 0) { above = [this.standard("AnyObject"), this.standard("Sendable")]; }
+        this.docComment(klass.doc, "");
+        if (klass.doc != "") { this.out.add("///"); }
+        this.out.add("/// Only an object of the library may be given to it as one.");
+        this.out.add("public protocol ${this.swiftNamed(klass.name)}: ${above.join(", ")} {");
+        for (member in klass.members) {
+            if (member.role == "new" || member.role == "set" || member.isStatic) { continue; }
+            this.docComment(member.doc, "    ");
+            if (isSwiftText(member) || member.role == "get") {
+                this.out.add("    var ${swiftQuoted(this.names[member.link])}: ${this.swiftType((member.returns as BoundValue).type)} { get${if (member.role == "get" && this.setterFor(klass, member) != null) " set" else ""} }");
+            } else {
+                List<String> shown = [];
+                for (p in member.params) { shown.add("${swiftLabel(swiftLower(p.name))}: ${if (p.type.name == "fun") "@escaping " else ""}${this.swiftType(p.type)}"); }
+                if (member.returns != null) { this.out.add("    @discardableResult"); }
+                this.out.add("    func ${swiftQuoted(this.names[member.link])}(${shown.join(", ")}) throws${this.resultType(member)}");
+            }
+        }
+        this.out.add("}");
+        this.out.add("");
+        this.out.add("/// An object of which the library says only that it is a ${name}.");
+        this.out.add("private final class Flet_${name}: ${this.swiftNamed(klass.name)}, FletObject, @unchecked ${this.standard("Sendable")} {");
+        this.out.add("    let fletNumber: ${this.standard("UInt")}");
+        this.out.add("    init(fletNumber: ${this.standard("UInt")}) { self.fletNumber = fletNumber }");
+        this.out.add("    deinit { ${klass.release}(fletNumber) }");
+        this.out.add("");
+        for (member in this.requirementsOf(klass)) { this.memberText(klass, member, name, ""); }
+        this.endBlock("");
+        this.makerText(klass, "Flet_" + name);
+    }
+
+    /// The end of a block, no empty line before it.
+    fun endBlock(indent: String) {
+        while (this.out[this.out.length - 1] == "") { this.out.pop(); }
+        this.out.add("${indent}}");
+        this.out.add("");
+    }
+
+    /// What is given as one class may be of another that extends it.
+    fun makerText(klass: BoundClass, plain: String) {
+        String made = this.names[klass.name];
+        String type = if (klass.isInterface) "any " + this.swiftNamed(klass.name) else this.swiftNamed(klass.name);
+        this.out.add("extension Flet {");
+        this.out.add("    static func make${made}(_ number: ${this.standard("UInt")}) -> ${type} {");
+        List<String> cases = [];
+        for (other in this.library.below(klass.name)) {
+            if (!other.isInterface) { cases.add("        case ${other.number}: return ${this.swiftNamed(other.name)}(fletNumber: number)"); }
+        }
+        if (cases.length == 0) {
+            this.out.add("        ${swiftQuoted(plain)}(fletNumber: number)");
+        } else {
+            this.out.add("        switch ${this.library.own["type"]}(number) {");
+            for (line in cases) { this.out.add(line); }
+            this.out.add("        default: return ${swiftQuoted(plain)}(fletNumber: number)");
+            this.out.add("        }");
+        }
+        this.out.add("    }");
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    fun classText(klass: BoundClass) {
+        if (klass.isInterface) {
+            this.protocolText(klass);
+            return;
+        }
+        String name = this.swiftNamed(klass.name);
+        BoundClass? above = this.classAbove(klass);
+        List<String> is_ = [];
+        if (above != null) { is_.add(this.swiftNamed(above.name)); }
+        for (base in klass.bases) {
+            if (above == null || base != above.name) { is_.add(this.swiftNamed(base)); }
+        }
+        for (member in klass.members) {
+            if (isSwiftText(member) && !this.comesFromAbove(klass, member)) { is_.add(this.standard("CustomStringConvertible")); }
+        }
+        if (above == null) { is_.add("FletObject"); }
+        is_.add("@unchecked ${this.standard("Sendable")}");
+        this.docComment(klass.doc, "");
+        this.out.add("public ${if (this.extendsNothing(klass)) "final " else ""}class ${name}: ${is_.join(", ")} {");
+        String number = this.standard("UInt");
+        if (above == null) {
+            this.out.add("    let fletNumber: ${number}");
+            this.out.add("");
+            this.out.add("    init(fletNumber: ${number}) { self.fletNumber = fletNumber }");
+            this.out.add("");
+            // On whatever thread that is, and without waiting: the library sees to it.
+            this.out.add("    deinit { ${klass.release}(fletNumber) }");
+        } else {
+            this.out.add("    override init(fletNumber: ${number}) { super.init(fletNumber: fletNumber) }");
+        }
+        this.out.add("");
+        for (member in klass.members) {
+            if (member.role != "new") { continue; }
+            if (this.names[member.link] == "init") {
+                this.throwsComment(member, "    ");
+                this.out.add("    ${this.leadOf(klass, member)}init(${this.parameterText(member)}) throws {");
+                List<String> lines = this.bodyLines(member, false, "try Flet.call", "");
+                lines.pop();
+                for (line in lines) { this.out.add("        ${line}"); }
+                this.out.add(if (above == null) "        fletNumber = result" else "        super.init(fletNumber: result)");
+                this.out.add("    }");
+                this.out.add("");
+            } else {
+                this.memberText(klass, member, "", this.leadOf(klass, member));
+            }
+        }
+        for (member in klass.members) {
+            if (member.role != "new" && member.role != "set" && !this.comesFromAbove(klass, member)) { this.memberText(klass, member, this.names[klass.name], this.leadOf(klass, member)); }
+        }
+        this.fromProtocols(klass);
+        this.endBlock("");
+        this.makerText(klass, this.names[klass.name]);
+    }
+
+    /// What an interface of `klass` has and the class does not say again: Swift asks for every member, whoever wrote it.
+    fun fromProtocols(klass: BoundClass) {
+        List<String> has = [];
+        for (member in klass.members) {
+            if (member.role != "set" && !this.belongsToClass(member)) { has.add(this.swiftShape(member) + this.resultType(member)); }
+        }
+        for (base in klass.bases) {
+            BoundClass? above = this.library.boundClass(base);
+            if (above == null || !above.isInterface) { continue; }
+            for (member in this.requirementsOf(above as BoundClass)) {
+                String asked = this.swiftShape(member) + this.resultType(member);
+                if (has.contains(asked) || this.comesFromAbove(klass, member)) { continue; }
+                has.add(asked);
+                this.memberText(above as BoundClass, member, this.names[klass.name], "public ");
+            }
+        }
+    }
+
+    // ───────────────────────────── the files ─────────────────────────────
+
+    fun headLines(): List<String> {
+        return ["// Written by `frog build --lib --for swift` from ${this.library.source}: change that file and build again.", "import C${this.own}", ""];
+    }
+
+    fun moduleFile(): List<String> {
+        this.out = List<String>();
+        for (line in this.headLines()) { this.out.add(line); }
+        for (one in this.library.enums) { this.enumText(one); }
+        for (record in this.library.records) { this.recordText(record); }
+        for (klass in this.library.classes) { this.classText(klass); }
+        for (function in this.library.functions) { this.functionText(function, "", "public ", false); }
+        if (this.library.skipped.length > 0) { this.out.add("// Exported by ${this.library.source}, but not here:"); }
+        for (reason in this.library.skipped) { this.out.add("// - ${reason.replace("\n", " ")}"); }
+        while (this.out[this.out.length - 1] == "") { this.out.pop(); }
+        return this.out;
+    }
+
+    /// How the records and the enums that hold something cross.
+    fun valuesFile(): List<String> {
+        this.out = List<String>();
+        for (line in this.headLines()) { this.out.add(line); }
+        for (record in this.library.records) { this.recordCrossing(record); }
+        for (one in this.library.enums) {
+            if (!one.isPlain) { this.enumCrossing(one); }
+        }
+        while (this.out[this.out.length - 1] == "") { this.out.pop(); }
+        return this.out;
+    }
+
+    fun recordCrossing(record: BoundRecord) {
+        String name = this.swiftNamed(record.name);
+        List<String> fields = this.fieldNamesOf(record.fields);
+        List<String> reads = [];
+        this.out.add("extension Flet {");
+        this.out.add("    static var of${this.names[record.name]}: FletCrossing<${name}> {");
+        this.out.add("        .init(write: { ${if (fields.length == 0) "_" else "value"}, writer in");
+        for (k in 0..fields.length) {
+            this.out.add("            ${this.crossingText(record.fields[k].type)}.write(value.${swiftQuoted(fields[k])}, &writer)");
+            reads.add("${swiftLabel(fields[k])}: ${this.crossingText(record.fields[k].type)}.read(&reader)");
+        }
+        if (fields.length == 0) { this.out.add("            writer.truth(false)"); }
+        this.out.add("        }, read: { reader in");
+        if (fields.length == 0) { this.out.add("            _ = reader.truth()"); }
+        this.out.add("            ${if (fields.length == 0) "return " else ""}${name}(${reads.join(", ")})");
+        this.out.add("        })");
+        this.out.add("    }");
+        this.out.add("}");
+        this.out.add("");
+        if (!record.isStruct) { return; }
+        List<String> given = [];
+        List<String> made = [];
+        for (k in 0..fields.length) {
+            Bool isInner = this.library.boundRecord(record.fields[k].type.name) != null;
+            String field = swiftQuoted(fields[k]);
+            given.add("f${k}: ${field}${if (isInner) ".fletStruct" else ""}");
+            made.add("${swiftLabel(fields[k])}: ${if (isInner) "${this.swiftNamed(record.fields[k].type.name)}(fletStruct: made.f${k})" else "made.f${k}"}");
+        }
+        String raw = "${this.prefix}_${this.names[record.name]}";
+        this.out.add("extension ${name} {");
+        this.out.add("    /// The C struct it crosses as.");
+        this.out.add("    var fletStruct: ${raw} { ${raw}(${given.join(", ")}) }");
+        this.out.add("    init(fletStruct made: ${raw}) { self.init(${made.join(", ")}) }");
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    fun enumCrossing(one: BoundEnum) {
+        String name = this.swiftNamed(one.name);
+        List<String> reads = [];
+        this.out.add("extension Flet {");
+        this.out.add("    static var of${this.names[one.name]}: FletCrossing<${name}> {");
+        this.out.add("        .init(write: { value, writer in");
+        this.out.add("            switch value {");
+        for (case in one.cases) {
+            String own = swiftQuoted(this.names["${one.name}.${case.name}"]);
+            List<String> bound = [];
+            List<String> parts = [];
+            for (k in 0..case.fields.length) {
+                bound.add("let value${k}");
+                parts.add("${this.crossingText(case.fields[k].type)}.read(&reader)");
+            }
+            this.out.add("            case .${own}${if (bound.length == 0) "" else "(${bound.join(", ")})"}:");
+            this.out.add("                writer.word(${case.value})");
+            for (k in 0..case.fields.length) { this.out.add("                ${this.crossingText(case.fields[k].type)}.write(value${k}, &writer)"); }
+            reads.add("            case ${case.value}: return .${own}${if (parts.length == 0) "" else "(${parts.join(", ")})"}");
+        }
+        this.out.add("            }");
+        this.out.add("        }, read: { reader in");
+        this.out.add("            switch reader.word() {");
+        for (read in reads) { this.out.add(read); }
+        this.out.add("            default: Swift.fatalError(${swiftText("${this.names[one.name]} has no such case")})");
+        this.out.add("            }");
+        this.out.add("        })");
+        this.out.add("    }");
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    /// C's name for a number: `intptr_t` for Froglet's Int, which is Swift's Int.
+    fun rawType(type: LibType): String {
+        if (this.library.boundEnum(type.name) != null) { return "int32_t"; }
+        return if (type.name == "Int") "intptr_t" else if (type.name == "Bool") "bool" else if (type.name == "Float32") "float" else if (isReal(type)) "double" else type.name.toLower() + "_t";
+    }
+
+    fun declarationText(function: BoundFunction, hasSelf: Bool): String {
+        List<String> parameters = ["uintptr_t runtime"];
+        if (hasSelf) { parameters.add("uintptr_t self"); }
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            if (p.cross == "text" || p.cross == "bytes") {
+                parameters.add("const ${if (p.cross == "text") "char" else "void"} *p${k}");
+                parameters.add("size_t n${k}");
+            } else {
+                parameters.add(if (p.cross == "struct") "const ${this.prefix}_${this.names[p.type.name]} *p${k}" else if (p.cross == "object") "uintptr_t p${k}" else if (p.cross == "function") "const ${this.prefix}_function *p${k}" else "${this.rawType(p.type)} p${k}");
+            }
+        }
+        if (function.returns is BoundValue returns) {
+            parameters.add("${if (returns.cross == "text" || returns.cross == "bytes") "${this.prefix}_text" else if (returns.cross == "struct") "${this.prefix}_${this.names[returns.type.name]}" else if (returns.cross == "object") "uintptr_t" else this.rawType(returns.type)} *result");
+        }
+        return "int32_t ${function.link}(${parameters.join(", ")});";
+    }
+
+    fun headerText(): List<String> {
+        List<String> lines = [this.target.template("swift-native", this.library, this.swiftValues()), ""];
+        if (this.library.takesFunctions()) {
+            lines.add(this.target.template("swift-native-functions", this.library, this.swiftValues()));
+            lines.add("");
+        }
+        // Those that hold no other come first in the description.
+        for (record in this.library.records) {
+            if (!record.isStruct) { continue; }
+            List<String> fields = [];
+            for (k in 0..record.fields.length) {
+                LibType type = record.fields[k].type;
+                fields.add("${if (this.library.boundRecord(type.name) != null) "${this.prefix}_${this.names[type.name]}" else this.rawType(type)} f${k};");
+            }
+            lines.add("typedef struct { ${fields.join(" ")} } ${this.prefix}_${this.names[record.name]};");
+        }
+        lines.add("");
+        for (function in this.library.functions) { lines.add(this.declarationText(function, false)); }
+        for (klass in this.library.classes) {
+            for (member in klass.members) { lines.add(this.declarationText(member, member.role != "new" && !member.isStatic)); }
+            lines.add("void ${klass.release}(uintptr_t object);");
+        }
+        if (this.library.classes.length > 0) { lines.add("int32_t ${this.library.own["type"]}(uintptr_t object);"); }
+        return lines;
+    }
+
+    fun swiftValues(): Map<String, String> {
+        return {"SOURCE": this.library.source, "ERROR": this.errorName, "CMODULE": "C" + this.own,
+            "FAIL": "        return ${if (this.library.takesFunctions()) "raised(own, said)" else "said"}"};
+    }
+
+    fun manifestFile(): List<String> {
+        String own = this.own;
+        String about = if (this.library.doc == "") "The library ${this.library.source}." else docLines(this.library.doc)[0];
+        return ["// swift-tools-version:5.9", "// ${about}", "// Written by `frog build --lib --for swift` from ${this.library.source}.", "import PackageDescription", "",
+            "// The compiled library: what Apple's systems take, and what Linux takes since Swift 6.2.",
+            "#if os(Linux)",
+            "let native = Target.binaryTarget(name: \"${own}Native\", path: \"${own}Native.artifactbundle\")",
+            "#else",
+            "let native = Target.binaryTarget(name: \"${own}Native\", path: \"${own}Native.xcframework\")",
+            "#endif", "",
+            "let package = Package(",
+            "    name: ${swiftText(own)},",
+            "    products: [.library(name: ${swiftText(own)}, targets: [${swiftText(own)}])],",
+            "    targets: [",
+            "        .target(name: ${swiftText(own)}, dependencies: [\"C${own}\"]),",
+            "        .target(name: \"C${own}\", dependencies: [\"${own}Native\"], linkerSettings: [",
+            "            .linkedLibrary(\"m\", .when(platforms: [.linux])), .linkedLibrary(\"pthread\", .when(platforms: [.linux]))",
+            "        ]),",
+            "        native,",
+            "    ]",
+            ")"];
+    }
+}
+
+/// The property list that says what is in an XCFramework: one static library, for one processor.
+fun frameworkFile(target: BindingTarget): List<String> {
+    String processor = if (target.processor == "arm64") "arm64" else "x86_64";
+    return ["<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
+        "<plist version=\"1.0\">", "<dict>", "\t<key>AvailableLibraries</key>", "\t<array>", "\t\t<dict>",
+        "\t\t\t<key>LibraryIdentifier</key>", "\t\t\t<string>macos-${processor}</string>",
+        "\t\t\t<key>LibraryPath</key>", "\t\t\t<string>${target.staticFile}</string>",
+        "\t\t\t<key>SupportedArchitectures</key>", "\t\t\t<array>", "\t\t\t\t<string>${processor}</string>", "\t\t\t</array>",
+        "\t\t\t<key>SupportedPlatform</key>", "\t\t\t<string>macos</string>", "\t\t</dict>", "\t</array>",
+        "\t<key>CFBundlePackageType</key>", "\t<string>XFWK</string>",
+        "\t<key>XCFrameworkFormatVersion</key>", "\t<string>1.0</string>", "</dict>", "</plist>"];
+}
+
+/// The same for Linux (Swift's proposal SE-0482).
+fun bundleFile(target: BindingTarget, own: String, triple: String): List<String> {
+    return ["{", "  \"schemaVersion\": \"1.0\",", "  \"artifacts\": {", "    \"${own}Native\": {", "      \"type\": \"staticLibrary\",",
+        "      \"version\": ${swiftText(target.version)},", "      \"variants\": [",
+        "        { \"path\": \"${triple}/${target.staticFile}\", \"supportedTriples\": [\"${triple}\"], \"staticLibraryMetadata\": { \"headerPaths\": [] } }",
+        "      ]", "    }", "  }", "}"];
+}
+
+/// The Swift package of `library`.
+export fun swiftPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    SwiftWriter writer = SwiftWriter(library, target);
+    String own = writer.own;
+    Map<String, String> words = writer.swiftValues();
+    made.add("${own}/Package.swift", writer.manifestFile());
+    made.add("${own}/Sources/${own}/${own}.swift", writer.moduleFile());
+    made.add("${own}/Sources/${own}/FletValues.swift", writer.valuesFile());
+    made.add("${own}/Sources/${own}/FletLibrary.swift", [target.template("swift", library, words)]);
+    if (library.takesFunctions()) { made.add("${own}/Sources/${own}/FletFunctions.swift", [target.template("swift-functions", library, words)]); }
+    made.add("${own}/Sources/C${own}/include/C${own}.h", writer.headerText());
+    made.add("${own}/Sources/C${own}/C${own}.c", [target.template("swift-threads", library, words)]);
+    if (target.system == "linux") {
+        String triple = (if (target.processor == "arm64") "aarch64" else "x86_64") + "-unknown-linux-gnu";
+        made.add("${own}/${own}Native.artifactbundle/info.json", bundleFile(target, own, triple));
+        made.copy(target.staticFile, "${own}/${own}Native.artifactbundle/${triple}/${target.staticFile}");
+    } else {
+        made.add("${own}/${own}Native.xcframework/Info.plist", frameworkFile(target));
+        made.copy(target.staticFile, "${own}/${own}Native.xcframework/macos-${if (target.processor == "arm64") "arm64" else "x86_64"}/${target.staticFile}");
+    }
+    made.tryIt = ["in the Package.swift of your program: .package(path: \"{full}/${own}\"), and \"${own}\" where its target says what it depends on"];
+    return made;
+}

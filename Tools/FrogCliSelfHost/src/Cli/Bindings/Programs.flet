@@ -1,10 +1,11 @@
-// `frog build --for python hello.flet`, when hello.flet exports nothing: the program itself as a package of that language's
-// installer, `pip install` then `hello`. The package holds the native program; whoever installs it needs no frog.
-import Cli.Bindings.Bindings.{writePackage};
+// `frog build --for python,javascript hello.flet`, when hello.flet exports nothing: the program itself as a package of that
+// language's installer, `pip install` or `npm install`, then `hello`. The package holds the native program: whoever installs it needs
+// no frog.
+import Cli.Bindings.Bindings.{wordsAsked, writePackage};
 import Cli.Bindings.Description.{BoundLibrary};
 import Cli.Bindings.Files.{BindingTarget, BindingPackage};
+import Cli.Bindings.JavaScript.{javascriptProgram};
 import Cli.Bindings.Python.{pythonText, pythonWheel};
-import Diagnostics.FixTable.{splitOn};
 import Host.FileSystem.{combine, getDirectoryName, getFileName};
 include std.cli as cli;
 
@@ -28,11 +29,17 @@ export fun writeProgramPackages(asked: String, program: String, name: String, ab
     String file = getFileName(program);
     String command = if (file.toLower().endsWith(".exe")) file.substring(0, file.length - 4) else file;
     String shown = if (about == "") "The program ${command}." else about;
-    for (word in splitOn(asked.toLower().replace(" ", ""), ",")) {
-        if (word != "python" && word != "all") {
-            cli.eprint("error: this file exports nothing, so it is a program, and --for makes a package of a program for python only. To make a library of it, write `export` before what ${word} should call.");
+    List<String> languages = [];
+    for (word in wordsAsked(asked)) {
+        if (!["all", "javascript", "python"].contains(word)) {
+            cli.eprint("error: this file exports nothing, so it is a program, and --for makes a package of a program for javascript and python only. To make a library of it, write `export` before what ${word} should call.");
             return false;
         }
+        languages.add(word);
     }
-    return writePackage(pythonProgram(name, command, shown, target), folder, "python", "the program for pip", quiet);
+    Bool all = languages.contains("all");
+    if ((all || languages.contains("javascript")) && !writePackage(javascriptProgram(command, shown, target), folder, "javascript", "the program for npm", quiet)) {
+        return false;
+    }
+    return !(all || languages.contains("python")) || writePackage(pythonProgram(name, command, shown, target), folder, "python", "the program for pip", quiet);
 }
