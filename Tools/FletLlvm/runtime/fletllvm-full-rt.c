@@ -1735,8 +1735,10 @@ static bool fletllvm_slot_set(const FrogletValue *slots, const FrogletValue *han
     FrogletValue *at = fletllvm_slot_value(slots, handle);
     if (at == NULL)
         return false;
-    froglet_assign(at, *value);
+    FrogletValue old = *at;
+    *at = froglet_retain(*value);
     froglet_version_touch(&froglet_as_slots(*slots)->version);
+    froglet_release(&old);
     return true;
 }
 
@@ -3726,6 +3728,30 @@ void fletllvm_get_index(const FrogletValue *container, const FrogletValue *index
         fletllvm_fail_kind(status, container, "does not support indexing.");
 }
 
+/* Puts `value` in a slot of a collection, then lets the old one go. An object of another language may call the program when it
+ * goes, and the program may add to that very collection: the slot is not read after that. */
+static inline void fletllvm_replace(FrogletValue *slot, FrogletValue value) {
+    FrogletValue old = *slot;
+    *slot = froglet_retain(value);
+    froglet_release(&old);
+}
+
+/* Cuts a List to `length`, then lets go what was past it, for the same reason. */
+static void fletllvm_list_cut(FrogletList *list, int64_t length, FrogletStatus *status) {
+    int64_t gone = list->count - length;
+    FrogletValue *tail = (FrogletValue *)malloc((size_t)gone * sizeof(FrogletValue));
+    if (tail == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory.");
+        return;
+    }
+    memcpy(tail, (FrogletValue *)list->items + length, (size_t)gone * sizeof(FrogletValue));
+    list->count = length;
+    list->version++;
+    for (int64_t i = 0; i < gone; i++)
+        froglet_release(&tail[i]);
+    free(tail);
+}
+
 void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index, const FrogletValue *val, FrogletStatus *status) {
     if (container->kind == FROGLET_LIST) {
         if (index->kind != FROGLET_INTEGER) {
@@ -3743,14 +3769,14 @@ void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index
         if (list->definition->element_kind == FROGLET_SLOT_UINT8 && !list->definition->holds_references)
             ((uint8_t *)list->items)[i] = (uint8_t)froglet_as_i64(*val);
         else
-            froglet_assign(&((FrogletValue *)list->items)[i], *val);
+            fletllvm_replace(&((FrogletValue *)list->items)[i], *val);
         list->version++;
         return;
     }
     if (container->kind == FROGLET_DEQUE) {
         FrogletValue *element = fletllvm_deque_slot(container, index, status);
         if (element != NULL) {
-            froglet_assign(element, *val);
+            fletllvm_replace(element, *val);
             froglet_as_deque(*container)->version++;
         }
         return;
@@ -3769,7 +3795,7 @@ void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index
             return;
         FletLlvmMapEntry *e = (FletLlvmMapEntry *)(void *)froglet_map_entry_of(map, &fletllvm_any_map_def, slot);
         fletllvm_map_note(map, *val);
-        froglet_assign(&e->value, *val);
+        fletllvm_replace(&e->value, *val);
         /* Every store moves the version, a replaced value included (FletMap.Set), so a loop over the map fails. */
         froglet_map_touch(map);
         return;
@@ -4795,10 +4821,10 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             fletllvm_list_append_val(list, args[0], status);
             froglet_move(out, froglet_null());
         } else if (id == FLETLLVM_M_clear && argc == 0) {
-            for (int64_t i = 0; i < list->count; i++)
-                froglet_release(&((FrogletValue *)list->items)[i]);
-            list->count = 0;
-            list->version++;
+            if (list->count > 0)
+                fletllvm_list_cut(list, 0, status);
+            else
+                list->version++;
             froglet_move(out, froglet_null());
         } else if (id == FLETLLVM_M_pop && argc == 0) {
             if (list->count == 0) froglet_fail(status, FROGLET_LIST_EMPTY, "pop() requires a non-empty List.");
@@ -4857,10 +4883,11 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             }
             FrogletValue *items = (FrogletValue *)list->items;
             if (found >= 0 && found < list->count && !froglet_failed(status)) {
-                froglet_release(&items[found]);
+                FrogletValue gone = items[found];
                 memmove(&items[found], &items[found + 1], (size_t)(list->count - found - 1) * sizeof(FrogletValue));
                 list->count--;
                 list->version++;
+                froglet_release(&gone);
                 froglet_move(out, froglet_from_bool(true));
             } else {
                 froglet_move(out, froglet_from_bool(false));
@@ -4876,11 +4903,7 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             if (new_len < 0) {
                 froglet_fail(status, "FLET3002", "truncate length cannot be negative.");
             } else if (new_len < list->count) {
-                FrogletValue *items = (FrogletValue *)list->items;
-                for (int64_t i = new_len; i < list->count; i++)
-                    froglet_release(&items[i]);
-                list->count = new_len;
-                list->version++;
+                fletllvm_list_cut(list, new_len, status);
             }
             froglet_move(out, froglet_null());
         } else if (id == FLETLLVM_M_resize && (argc == 1 || argc == 2)) {
@@ -4889,11 +4912,7 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             if (new_len < 0) {
                 froglet_fail(status, "FLET3002", "resize length cannot be negative.");
             } else if (new_len < list->count) {
-                FrogletValue *items = (FrogletValue *)list->items;
-                for (int64_t i = new_len; i < list->count; i++)
-                    froglet_release(&items[i]);
-                list->count = new_len;
-                list->version++;
+                fletllvm_list_cut(list, new_len, status);
             } else {
                 while (list->count < new_len && !froglet_failed(status))
                     fletllvm_list_append_val(list, fill, status);
