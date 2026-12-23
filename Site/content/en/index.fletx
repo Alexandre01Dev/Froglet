@@ -51,8 +51,8 @@ export fun App(): Node {
           <div class="danse-tete envers2">
             <svg id="cirque" role="img" aria-label="The frog keeps its balance on a wheel that rolls one turn"></svg>
             <div>
-              <h2>Keep your Java, your Rust and your Python.</h2>
-              <p>Put your file beside the program and import it: Froglet takes its types and its documentation. The other way round, your other programs call your Froglet like a library of their own.</p>
+              <h2>Keep the code you already have.</h2>
+              <p>Java, Rust, Python, C# or C: put the file next to your program and import it. C++, Go and Swift too, with one more line. Froglet picks up the types and the documentation. The other way round, those languages and JavaScript call your Froglet like a library of their own.</p>
               <div class="sens" role="group" aria-label="Which way"><button type="button" data-sens="in">Their code in Froglet</button><button type="button" data-sens="out">Froglet in their code</button></div>
               <div class="pastilles" id="langages" role="tablist" aria-label="Language"></div>
             </div>

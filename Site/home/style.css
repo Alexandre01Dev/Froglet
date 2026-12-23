@@ -49,7 +49,7 @@ p code{font-size:.875em;background:var(--creux);padding:.12em .35em;border-radiu
 .volet pre,.volet textarea{margin:0;padding:14px 16px 14px 50px;font:inherit;white-space:pre;tab-size:4;border:0;min-width:100%;width:max-content}
 .volet .defile{overflow-x:auto;position:relative}
 .volet textarea{position:absolute;inset:0;width:100%;height:100%;resize:none;overflow:hidden;background:none;color:transparent;caret-color:var(--acc);outline:0}
-.volet textarea::selection{background:#24402F}
+.volet:has(textarea) pre{position:relative;z-index:1;pointer-events:none}.volet textarea::selection{background:#2F5C47;color:transparent}
 .volet .num{position:absolute;left:0;top:14px;width:36px;text-align:right;color:#5E5E65;user-select:none;white-space:pre;z-index:2;background:var(--pan)}
 .volet:has(textarea:focus){box-shadow:inset 0 0 0 1px #33553F}
 .volet-texte{margin:0;padding:15px 18px;color:#C8C8C6;white-space:pre;overflow-x:auto}.volet-texte b{color:var(--clair);font-weight:600}.volet-texte i{font-style:normal;color:var(--acc)}
@@ -136,7 +136,8 @@ main>.bloc{width:min(1120px,100% - 48px);margin-inline:auto}
 .choisir{border-bottom:1px dotted #E7A8CB;cursor:pointer}
 .noeud{width:142px}.toile.libre .noeud,.toile.libre .fils{opacity:.35}
 .n-pas label>span:first-child{display:none}.n-pas .choix{width:100%;text-align:left}.n-si label{padding-inline:9px 8px;font-size:13.5px;white-space:nowrap;gap:5px}.n-si .choix{padding:5px 19px 5px 8px}.n-si .choix::after{right:7px}
-.atelier{position:absolute;left:0;top:0;width:120px;height:120px;visibility:hidden;pointer-events:none;overflow:hidden}
+.atelier .froglet-root{display:block!important;width:fit-content}:where(.atelier .froglet-root>:not(hr)){width:fit-content}.porte{line-height:1.3}
+.atelier{line-height:1.3;color:#173D2B;position:absolute;left:0;top:0;width:120px;height:120px;visibility:hidden;pointer-events:none;overflow:hidden}
 #coffre{display:block;width:100%;height:310px;overflow:visible}.danse-tete p+p{margin-top:8px}.plein:disabled{opacity:.45;cursor:default;transform:none}@media (max-width:900px){#coffre{height:260px}}
 .envers2{grid-template-columns:minmax(0,430px) minmax(0,1fr)}#cirque{display:block;width:100%;height:330px;overflow:visible}
 .pastilles{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}.pastilles button{font-weight:800;font-size:16px;padding:10px 17px;border-radius:12px;background:var(--creux);color:var(--encre)}.pastilles button:hover{background:#DCEBCF}.pastilles button[aria-selected=true]{background:#138A7A;color:#fff}

@@ -17,11 +17,239 @@
     "home.link": [
         "17e3cbda"
     ],
+    "home.wheelFile": [
+        "530d4eba"
+    ],
+    "home.wheelDoc": [
+        "528cc437"
+    ],
+    "home.wheel3": [
+        "a3b5647f"
+    ],
+    "home.wheel4": [
+        "e2bc2054"
+    ],
+    "home.wheel6": [
+        "3cacab46"
+    ],
+    "home.wheel10": [
+        "40d029fb"
+    ],
+    "home.wheel20": [
+        "5e77a88c"
+    ],
+    "home.wheel60": [
+        "1a818f02"
+    ],
+    "home.wheelLost": [
+        "92b8f89b"
+    ],
+    "home.wheelLow": [
+        "4e9c84fc"
+    ],
+    "home.wheelSlides": [
+        "afde35ea"
+    ],
+    "home.wheelNone": [
+        "6e7ed025"
+    ],
+    "home.wheelEmpty": [
+        "4c5fadf3"
+    ],
+    "home.choices": [
+        "64571ee1"
+    ],
+    "home.needsSvg": [
+        "5fd5ec07"
+    ],
+    "home.onlySvg": [
+        "bf2fa35a"
+    ],
+    "home.wheelStuck": [
+        "2d717a7c"
+    ],
+    "home.ok": [
+        "9b4395a7"
+    ],
+    "home.line": [
+        "23bfbdc2"
+    ],
+    "home.fileLine": [
+        "242b068d"
+    ],
+    "home.try": [
+        "610964ee"
+    ],
+    "home.try30": [
+        "8703d202"
+    ],
+    "home.try100": [
+        "ea973c2d"
+    ],
+    "home.tryRound": [
+        "297995f1"
+    ],
+    "home.missing": [
+        "f2395ca6"
+    ],
+    "home.didYouMean": [
+        "7b366086"
+    ],
+    "home.remove": [
+        "2b6e7cab"
+    ],
+    "home.theirFile": [
+        "1b163e62"
+    ],
+    "home.withHeader": [
+        "db4d1256"
+    ],
+    "home.madeLibrary": [
+        "14d7211e"
+    ],
+    "home.yourFroglet": [
+        "485c9c6f"
+    ],
+    "home.wrong": [
+        "dae3296f"
+    ],
+    "home.putBack": [
+        "6de9bb9d"
+    ],
+    "home.habit": [
+        "71b80cdb"
+    ],
+    "home.reads": [
+        "f245bb9d"
+    ],
+    "home.again": [
+        "5b98852e"
+    ],
+    "home.repaired": [
+        "6ad3e318"
+    ],
+    "home.isFroglet": [
+        "a088066c"
+    ],
+    "home.nothing": [
+        "4bb60e9b"
+    ],
+    "home.terminalHello": [
+        "98c527f9"
+    ],
+    "home.terminalHelp": [
+        "1e4e1e25"
+    ],
+    "home.terminalOnly": [
+        "f1900331"
+    ],
+    "home.terminalLoading": [
+        "e189ab07"
+    ],
+    "home.terminalFailed": [
+        "40476146"
+    ],
+    "home.terminalStopped": [
+        "80fa1fba"
+    ],
+    "home.terminalNoFile": [
+        "464e60f1"
+    ],
+    "home.terminalNoFolder": [
+        "1ac9f51e"
+    ],
+    "home.terminalEmpty": [
+        "f8706f14"
+    ],
+    "home.terminalCommand": [
+        "32e8e3f2"
+    ],
+    "home.terminalStop": [
+        "728f6b43"
+    ],
+    "home.asProgram": [
+        "a122cab1"
+    ],
+    "home.asPage": [
+        "37fd33bd"
+    ],
+    "home.asC": [
+        "1d1fd269"
+    ],
+    "home.asPython": [
+        "1f3188ef"
+    ],
+    "home.pond": [
+        "9443bfac"
+    ],
+    "home.editable": [
+        "a3a40be1"
+    ],
+    "home.bookJson": [
+        "8589fb51"
+    ],
+    "home.bookList": [
+        "81bd375d"
+    ],
+    "home.bookText": [
+        "aee29bf2"
+    ],
+    "home.bookSet": [
+        "77e25ba6"
+    ],
+    "home.bookSortedMap": [
+        "483b2927"
+    ],
+    "home.bookPriorityQueue": [
+        "016d02d5"
+    ],
+    "home.bookEnum": [
+        "2c834fcb"
+    ],
+    "home.bookMath": [
+        "1c98d0bd"
+    ],
+    "home.bookTime": [
+        "36bd94bc"
+    ],
+    "home.bookSleep": [
+        "3f10c421"
+    ],
+    "home.bookStreams": [
+        "c3a636fd"
+    ],
+    "home.bookSync": [
+        "5deed3ac"
+    ],
+    "home.bookActors": [
+        "083e3d5b"
+    ],
+    "home.bookDom": [
+        "06ef06c9"
+    ],
+    "home.bookFs": [
+        "fd4d66ef"
+    ],
+    "home.bookCli": [
+        "5e60f1a8"
+    ],
+    "home.bookTest": [
+        "87f9f4e3"
+    ],
+    "home.bookContracts": [
+        "c1589498"
+    ],
+    "home.bookDew": [
+        "1b60df18"
+    ],
     "menu.label": [
         "e9bafdea"
     ],
     "menu.button": [
         "240997d9"
+    ],
+    "menu.skip": [
+        "69b1115f"
     ],
     "menu.learn": [
         "f197807d"
@@ -182,6 +410,9 @@
     "theme.dark": [
         "d6a2e683"
     ],
+    "theme.turn": [
+        "82021bc7"
+    ],
     "margin.from": [
         "13b75d05"
     ],
@@ -205,6 +436,66 @@
     ],
     "recap.try": [
         "9f5fe35b"
+    ],
+    "code.run": [
+        "f05cd00c"
+    ],
+    "code.reset": [
+        "5d6d4bae"
+    ],
+    "code.repair": [
+        "7945ac72"
+    ],
+    "code.ribbit": [
+        "587ad511"
+    ],
+    "code.prints": [
+        "23eb8798"
+    ],
+    "code.line": [
+        "00df0cd8"
+    ],
+    "code.change": [
+        "89e19459"
+    ],
+    "code.choices": [
+        "64571ee1"
+    ],
+    "code.loading": [
+        "02ab7aee"
+    ],
+    "code.failed": [
+        "26e0497f"
+    ],
+    "code.nothing": [
+        "1c359680"
+    ],
+    "code.ended": [
+        "95a14d04"
+    ],
+    "code.asCode": [
+        "6c11ad3f"
+    ],
+    "code.asNodes": [
+        "f5af77f5"
+    ],
+    "code.noNodes": [
+        "61fd9ad5"
+    ],
+    "exercise.wait": [
+        "775911ee"
+    ],
+    "exercise.look": [
+        "90afbeea"
+    ],
+    "exercise.notYet": [
+        "c78b29a1"
+    ],
+    "exercise.almost": [
+        "56a0976e"
+    ],
+    "exercise.right": [
+        "808b31f4"
     ],
     "warning.label": [
         "6ba46101"
@@ -534,7 +825,8 @@
         "0ac3458b"
     ],
     "page/book/01-hello": [
-        "04e9b2f1"
+        "04e9b2f1",
+        "53863547"
     ],
     "page/book/02-guessing-game": [
         "5e69127c"
@@ -558,10 +850,12 @@
         "637cc612"
     ],
     "page/book/09-enums-and-match": [
-        "0ef67e1f"
+        "0ef67e1f",
+        "b80792e4"
     ],
     "page/book/10-null-and-optional": [
-        "b7186c7d"
+        "b7186c7d",
+        "ee154100"
     ],
     "page/book/11-collections": [
         "d54e179a"
@@ -570,7 +864,8 @@
         "56977184"
     ],
     "page/book/13-iterators": [
-        "5b7b998c"
+        "5b7b998c",
+        "1553c319"
     ],
     "page/book/14-shared-or-copied": [
         "693eb711"
@@ -594,7 +889,8 @@
         "9b4374c6"
     ],
     "page/book/21-frog-and-frogpkg": [
-        "227620f8"
+        "227620f8",
+        "7bd13641"
     ],
     "page/book/22-async": [
         "d2facafb"
@@ -609,7 +905,8 @@
         "c967b7c1"
     ],
     "page/book/26-capabilities": [
-        "6a28ae1f"
+        "6a28ae1f",
+        "1048d0a3"
     ],
     "page/book/27-final-project": [
         "c735fee3"
