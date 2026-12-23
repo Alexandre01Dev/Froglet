@@ -1448,7 +1448,10 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     if (!windows) {
         // One object, every symbol but the header's made local: two Froglet libraries never share or clash.
         cmds.add("${quoted(tc.clang)} -r -nostdlib ${quotedObjects.join(" ")} -o ${quoted(allObj)}");
-        cmds.add("if command -v llvm-objcopy >/dev/null 2>&1; then llvm-objcopy --keep-global-symbols=${quoted(symbolsPath)} ${quoted(allObj)}; elif command -v objcopy >/dev/null 2>&1; then objcopy --keep-global-symbols=${quoted(symbolsPath)} ${quoted(allObj)}; else echo \"warning: no objcopy: the library's internal symbols stay global\" >&2; fi");
+        // (A Mac's names start with '_', and nmedit takes only the names the object has.)
+        String here = quoted("${symbolsPath}.here");
+        String hideOnMac = "nm -gUj ${quoted(allObj)} | grep -Fx \"$(sed 's/^/_/' ${quoted(symbolsPath)})\" > ${here} && nmedit -s ${here} ${quoted(allObj)}";
+        cmds.add("if [ \"$(uname)\" = Darwin ]; then ${hideOnMac}; elif command -v llvm-objcopy >/dev/null 2>&1; then llvm-objcopy --keep-global-symbols=${quoted(symbolsPath)} ${quoted(allObj)}; elif command -v objcopy >/dev/null 2>&1; then objcopy --keep-global-symbols=${quoted(symbolsPath)} ${quoted(allObj)}; else echo \"warning: no objcopy: the library's internal symbols stay global\" >&2; fi");
     }
     if (wantShared) {
         if (windows) {
@@ -1467,7 +1470,8 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         } else {
             String staticOut = combine(outDir, "lib${name}.a");
             cmds.add("rm -f ${quoted(staticOut)}");
-            cmds.add("if command -v llvm-ar >/dev/null 2>&1; then llvm-ar rcD ${quoted(staticOut)} ${linkInputs}; else ar rcD ${quoted(staticOut)} ${linkInputs}; fi");
+            // (The ar of a Mac takes no D, which writes no dates: a variable of its own says it.)
+            cmds.add("if [ \"$(uname)\" = Darwin ]; then ZERO_AR_DATE=1 ar rc ${quoted(staticOut)} ${linkInputs}; elif command -v llvm-ar >/dev/null 2>&1; then llvm-ar rcD ${quoted(staticOut)} ${linkInputs}; else ar rcD ${quoted(staticOut)} ${linkInputs}; fi");
         }
     }
     // build/src: what builds the library elsewhere, beside the module's IR and the wrappers.
