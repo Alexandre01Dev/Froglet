@@ -2,6 +2,10 @@
  * (fletllvm-collections.h), and every property and method by its name, whatever holds the values. Included once by
  * fletllvm-full-rt.c. */
 
+/* A function whose callees are written in it, so that the definition it gives them, a constant, is known in their code:
+ * the sizes and the kinds it holds are then no loads, copies are moves and tests are made by the compiler. */
+#define FLETLLVM_FLAT __attribute__((flatten))
+
 /* ── Definitions ─────────────────────────────────────────────────────────────────────────────────────────────────── */
 
 /* The elements of a collection other than a List, by form. */
@@ -87,7 +91,7 @@ static bool fletllvm_int_key(FrogletValue key, int64_t *number) {
 
 /* ── Maps and sets ───────────────────────────────────────────────────────────────────────────────────────────────── */
 
-int64_t fletllvm_table_insert(uint64_t cell, int32_t form, uint64_t key, FrogletStatus *status) {
+FLETLLVM_FLAT int64_t fletllvm_table_insert(uint64_t cell, int32_t form, uint64_t key, FrogletStatus *status) {
     FrogletMap *map = fletllvm_table_of(cell);
     if (FLETLLVM_KEY(form) == 1)
         return froglet_map_insert_slot(map, &fletllvm_tables[form], froglet_hash_i64((int64_t)key), (int64_t)key, froglet_null(), status);
@@ -98,7 +102,7 @@ int64_t fletllvm_table_insert(uint64_t cell, int32_t form, uint64_t key, Froglet
 void fletllvm_table_compact(uint64_t cell) { froglet_map_compact(fletllvm_table_of(cell)); }
 
 /* `remove`: whether the key was there. */
-bool fletllvm_table_remove(uint64_t cell, int32_t form, uint64_t key) {
+FLETLLVM_FLAT bool fletllvm_table_remove_any(uint64_t cell, int32_t form, uint64_t key) {
     FrogletMap *map = fletllvm_table_of(cell);
     if (FLETLLVM_KEY(form) != 1)
         return froglet_map_remove(map, froglet_map_find_text(map, map->definition, fletllvm_key_of(form, key)));
@@ -262,7 +266,7 @@ static inline FROGLET_ALWAYS_INLINE void fletllvm_queue_put(FrogletPriorityQueue
 }
 
 /* push(item, priority), the item held as the form says. */
-void fletllvm_queue_push(uint64_t cell, int32_t form, uint64_t bits, uint64_t tag, double priority, FrogletStatus *status) {
+FLETLLVM_FLAT void fletllvm_queue_push_any(uint64_t cell, int32_t form, uint64_t bits, uint64_t tag, double priority, FrogletStatus *status) {
     FrogletPriorityQueue *queue = (FrogletPriorityQueue *)(uintptr_t)cell;
     FrogletValue item = fletllvm_whole(bits, tag);
     if (!froglet_queue_priority_ok(priority, status))
@@ -274,7 +278,7 @@ void fletllvm_queue_push(uint64_t cell, int32_t form, uint64_t bits, uint64_t ta
 }
 
 /* pop(), or peek() without `take`: the item of the lowest priority, the earliest of those, with a count of its own. */
-void fletllvm_queue_first(uint64_t cell, int32_t form, bool take, FrogletValue *out, FrogletStatus *status) {
+FLETLLVM_FLAT void fletllvm_queue_first_any(uint64_t cell, int32_t form, bool take, FrogletValue *out, FrogletStatus *status) {
     FrogletPriorityQueue *queue = (FrogletPriorityQueue *)(uintptr_t)cell;
     if (queue->count == 0) {
         fletllvm_fail_empty(status, take ? 2 : 3);
@@ -300,7 +304,7 @@ void fletllvm_fail_vector_index(FrogletStatus *status) {
 
 /* `add`, or `set` at an index, below 0 from the end: the new list, with a count of its own. `last`: the receiver is given back
  * right after, so what it alone holds is written in place (froglet_vector_set_reuse). */
-uint64_t fletllvm_vector_add(uint64_t cell, int32_t form, uint64_t bits, uint64_t tag, bool last, FrogletStatus *status) {
+FLETLLVM_FLAT uint64_t fletllvm_vector_add(uint64_t cell, int32_t form, uint64_t bits, uint64_t tag, bool last, FrogletStatus *status) {
     FrogletPersistentList *list = (FrogletPersistentList *)(uintptr_t)cell;
     FrogletValue whole = froglet_collection_value(list, FROGLET_PERSISTENT_LIST), item = fletllvm_whole(bits, tag);
     if (form == 0) {
@@ -318,7 +322,7 @@ uint64_t fletllvm_vector_add(uint64_t cell, int32_t form, uint64_t bits, uint64_
     return froglet_vector_add(list, list->definition, &item, status).payload.bits;
 }
 
-uint64_t fletllvm_vector_set(uint64_t cell, int32_t form, int64_t index, uint64_t bits, uint64_t tag, bool last, FrogletStatus *status) {
+FLETLLVM_FLAT uint64_t fletllvm_vector_set(uint64_t cell, int32_t form, int64_t index, uint64_t bits, uint64_t tag, bool last, FrogletStatus *status) {
     FrogletPersistentList *list = (FrogletPersistentList *)(uintptr_t)cell;
     FrogletValue whole = froglet_collection_value(list, FROGLET_PERSISTENT_LIST), item = fletllvm_whole(bits, tag);
     if (index < 0)
@@ -377,7 +381,7 @@ static inline FROGLET_ALWAYS_INLINE uint64_t fletllvm_champ_drop(FrogletPersiste
     }
 
 /* `set`: the new map, with a count of its own; `last` as in fletllvm_vector_add. */
-uint64_t fletllvm_champ_set(uint64_t cell, int32_t form, uint64_t word, uint64_t bits, uint64_t tag, bool last, FrogletStatus *status) {
+FLETLLVM_FLAT uint64_t fletllvm_champ_set(uint64_t cell, int32_t form, uint64_t word, uint64_t bits, uint64_t tag, bool last, FrogletStatus *status) {
     FrogletPersistentMap *map = (FrogletPersistentMap *)(uintptr_t)cell;
     FrogletValue key = fletllvm_key_of(form, word), value = fletllvm_whole(bits, tag);
     FLETLLVM_BY_CHAMP(form, return fletllvm_champ_put(map, LAYOUT, &key, &value, last, status));
@@ -385,7 +389,7 @@ uint64_t fletllvm_champ_set(uint64_t cell, int32_t form, uint64_t word, uint64_t
 }
 
 /* `remove`, the same. */
-uint64_t fletllvm_champ_remove(uint64_t cell, int32_t form, uint64_t word, bool last, FrogletStatus *status) {
+FLETLLVM_FLAT uint64_t fletllvm_champ_remove(uint64_t cell, int32_t form, uint64_t word, bool last, FrogletStatus *status) {
     FrogletPersistentMap *map = (FrogletPersistentMap *)(uintptr_t)cell;
     FrogletValue key = fletllvm_key_of(form, word);
     FLETLLVM_BY_CHAMP(form, return fletllvm_champ_drop(map, LAYOUT, &key, last, status));
@@ -393,7 +397,7 @@ uint64_t fletllvm_champ_remove(uint64_t cell, int32_t form, uint64_t word, bool 
 }
 
 /* The place of a key's value, or NULL. */
-void *fletllvm_champ_find(uint64_t cell, int32_t form, uint64_t word) {
+FLETLLVM_FLAT void *fletllvm_champ_find(uint64_t cell, int32_t form, uint64_t word) {
     const FrogletPersistentMap *map = (const FrogletPersistentMap *)(uintptr_t)cell;
     FrogletValue key = fletllvm_key_of(form, word);
     char *entry = NULL;
@@ -479,20 +483,20 @@ static bool fletllvm_champ_method(const FrogletValue *receiver, const char *m, c
 static inline FrogletSortedTree *fletllvm_tree(uint64_t cell) { return (FrogletSortedTree *)(uintptr_t)cell; }
 
 /* The place of a key's value in a map, or NULL. */
-void *fletllvm_sorted_find(uint64_t cell, int32_t form, uint64_t word) {
+FLETLLVM_FLAT void *fletllvm_sorted_find_any(uint64_t cell, int32_t form, uint64_t word) {
     FrogletValue key = fletllvm_key_of(form, word);
     FLETLLVM_BY_SORTED(form, return froglet_sorted_lookup(fletllvm_tree(cell), LAYOUT, &key));
     return NULL;
 }
 
-bool fletllvm_sorted_has(uint64_t cell, int32_t form, uint64_t word) {
+FLETLLVM_FLAT bool fletllvm_sorted_has_any(uint64_t cell, int32_t form, uint64_t word) {
     FrogletValue key = fletllvm_key_of(form, word);
     FLETLLVM_BY_SORTED(form, return froglet_sorted_contains(fletllvm_tree(cell), LAYOUT, &key));
     return false;
 }
 
 /* A key and its value stored in a map; a key added to a set, whether it is new. */
-bool fletllvm_sorted_put(uint64_t cell, int32_t form, uint64_t word, uint64_t bits, uint64_t tag, FrogletStatus *status) {
+FLETLLVM_FLAT bool fletllvm_sorted_put_any(uint64_t cell, int32_t form, uint64_t word, uint64_t bits, uint64_t tag, FrogletStatus *status) {
     FrogletValue key = fletllvm_key_of(form, word), value = fletllvm_whole(bits, tag);
     if (FLETLLVM_VALUE(form) == 3) {
         FLETLLVM_BY_SORTED_KEY(3, FLETLLVM_KEY(form), return froglet_sorted_set_add(fletllvm_tree(cell), LAYOUT, &key, status) > 0);
@@ -510,14 +514,14 @@ bool fletllvm_sorted_put(uint64_t cell, int32_t form, uint64_t word, uint64_t bi
     return false;
 }
 
-bool fletllvm_sorted_remove(uint64_t cell, int32_t form, uint64_t word) {
+FLETLLVM_FLAT bool fletllvm_sorted_remove_any(uint64_t cell, int32_t form, uint64_t word) {
     FrogletValue key = fletllvm_key_of(form, word);
     FLETLLVM_BY_SORTED(form, return froglet_sorted_remove(fletllvm_tree(cell), LAYOUT, &key));
     return false;
 }
 
 /* The place of the greatest key not above `key`, or with `up` the least not below it, or NULL. */
-void *fletllvm_sorted_near(uint64_t cell, int32_t form, uint64_t word, bool up) {
+FLETLLVM_FLAT void *fletllvm_sorted_near_any(uint64_t cell, int32_t form, uint64_t word, bool up) {
     FrogletValue key = fletllvm_key_of(form, word);
     if (up)
         FLETLLVM_BY_SORTED(form, return froglet_sorted_ceiling(fletllvm_tree(cell), LAYOUT, &key));
@@ -526,7 +530,7 @@ void *fletllvm_sorted_near(uint64_t cell, int32_t form, uint64_t word, bool up) 
 }
 
 /* The place of the key at a position within bounds. */
-void *fletllvm_sorted_nth(uint64_t cell, int32_t form, int64_t position) {
+FLETLLVM_FLAT void *fletllvm_sorted_nth(uint64_t cell, int32_t form, int64_t position) {
     FLETLLVM_BY_SORTED(form, return froglet_sorted_key_at(fletllvm_tree(cell), LAYOUT, position));
     return NULL;
 }
@@ -656,9 +660,9 @@ static bool fletllvm_sorted_method(const FrogletValue *receiver, const char *m, 
 /* ── SlotMap ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
 
 /* `insert`: the new value's handle. */
-int64_t fletllvm_slots_insert(uint64_t cell, int32_t form, uint64_t bits, uint64_t tag, FrogletStatus *status) {
+FLETLLVM_FLAT int64_t fletllvm_slots_insert_any(uint64_t cell, int32_t form, uint64_t bits, uint64_t tag, FrogletStatus *status) {
     FrogletSlotMap *slots = (FrogletSlotMap *)(uintptr_t)cell;
-    int64_t handle = froglet_slots_insert(slots, slots->definition, status);
+    int64_t handle = form == 0 ? froglet_slots_insert(slots, &fletllvm_wholes, status) : froglet_slots_insert(slots, &fletllvm_words, status);
     if (froglet_failed(status))
         return 0;
     if (form != 0)
@@ -668,7 +672,7 @@ int64_t fletllvm_slots_insert(uint64_t cell, int32_t form, uint64_t bits, uint64
     return handle;
 }
 
-bool fletllvm_slots_remove(uint64_t cell, int32_t form, int64_t handle) {
+FLETLLVM_FLAT bool fletllvm_slots_remove_any(uint64_t cell, int32_t form, int64_t handle) {
     return froglet_slots_remove((FrogletSlotMap *)(uintptr_t)cell, form == 0 ? &fletllvm_wholes : &fletllvm_words, handle);
 }
 

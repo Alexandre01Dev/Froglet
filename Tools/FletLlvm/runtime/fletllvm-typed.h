@@ -131,6 +131,9 @@ void fletllvm_list_room(uint64_t list, FrogletStatus *status) {
     froglet_list_grow((FrogletList *)(uintptr_t)list, status);
 }
 
+/* The definition of the lists of the form `form`, the same all along. */
+const FrogletListDef *fletllvm_list_form(FletLlvmModule *mod, int32_t form) { return fletllvm_list_def(mod, form); }
+
 /* A new list of the form `form` whose `count` elements the code writes next. */
 uint64_t fletllvm_new_list(FletLlvmModule *mod, int32_t form, int64_t count, FrogletStatus *status) {
     FrogletValue made = froglet_list_new(fletllvm_list_def(mod, form), count, status);
@@ -178,15 +181,16 @@ void fletllvm_box_record(FletLlvmModule *mod, int32_t record, uint64_t tag, cons
         froglet_move(out, fletllvm_make_record_with_fields(&mod->records[record].rt_def, fields, count, status));
 }
 
-/* The same of an enum value, whose variant its tag tells: the parts past that variant's own are not there. */
+/* The same of an enum value, whose tag is one more than its variant, or 0 for null: the parts past that variant's own are
+ * not there. */
 void fletllvm_box_enum(FletLlvmModule *mod, int32_t enum_id, uint64_t tag, const FrogletValue *parts, int32_t width,
     FrogletValue *out, FrogletStatus *status) {
     (void)width;
-    if ((uint8_t)tag == FROGLET_NULL) {
+    if (tag == 0) {
         froglet_move(out, froglet_null());
         return;
     }
-    int32_t variant = (int32_t)(tag >> 16);
+    int32_t variant = (int32_t)tag - 1;
     FletLlvmEnumDesc *e = &mod->enums[enum_id];
     int32_t count = e->arities != NULL ? e->arities[variant] : 0;
     if (count == 0) {

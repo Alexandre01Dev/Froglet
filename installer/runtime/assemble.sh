@@ -7,8 +7,9 @@
 # <destination> is the `runtime` folder beside the install's `bin` folder (~/.frog/runtime for ~/.frog/bin/frog): the
 # frog looks for it at <folder of frog>/../runtime when neither --runtime nor FROG_REPO_ROOT is given. It gets
 #   native/  froglet-rt.c and every .h of Froglet/Native
-#   llvm/    fletllvm-full-rt.c, fletllvm-lib.c (frog build --lib), fletobj.c (what writes and
-#            links the programs of frog build on Windows) and every .h of Tools/FletLlvm/runtime
+#   llvm/    fletllvm-full-rt.c, fletllvm-inline.c (the short functions clang writes in a program's own code),
+#            fletllvm-lib.c (frog build --lib), fletobj.c (what writes and links the programs of frog build on
+#            Windows) and every .h of Tools/FletLlvm/runtime
 # (the files NativeToolchain.flet's runtimeSources keys the cached objects with, and fletobj.c). Files of an earlier
 # layout in those two folders are replaced; nothing else in <destination> is touched. Prints each file with its size.
 #
@@ -29,7 +30,7 @@ done
 mkdir -p "$dst/native" "$dst/llvm"
 rm -f "$dst"/native/*.c "$dst"/native/*.h "$dst"/llvm/*.c "$dst"/llvm/*.h
 cp "$native/froglet-rt.c" "$native"/*.h "$dst/native/"
-cp "$llvm/fletllvm-full-rt.c" "$llvm/fletllvm-lib.c" "$llvm/fletobj.c" "$llvm"/*.h "$dst/llvm/"
+cp "$llvm/fletllvm-full-rt.c" "$llvm/fletllvm-inline.c" "$llvm/fletllvm-lib.c" "$llvm/fletobj.c" "$llvm"/*.h "$dst/llvm/"
 if [ -n "$frog" ]; then
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT

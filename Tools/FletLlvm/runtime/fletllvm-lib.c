@@ -35,8 +35,10 @@ static void fletllvm_lib_reset_caught(void) {
 static void fletllvm_lib_release_globals(void) {
     FletLlvmModule *mod = fletllvm_lib_mod;
     fletllvm_lib_reset_caught();
+    fletllvm_keep_thrown(froglet_null());
     if (mod == NULL)
         return;
+    fletllvm_free_made_errors(mod);
     for (int32_t i = 0; i < mod->global_count; i++)
         froglet_release(&mod->globals[i]);
     for (int32_t i = 0; i < mod->const_count; i++)

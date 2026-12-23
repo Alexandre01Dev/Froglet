@@ -198,6 +198,8 @@ struct FletLlvmModule {
      * (fletllvm_method_id). */
     uint8_t *native_ids;
     uint8_t *method_ids;
+    /* Per string constant, the Error whose message it is (fletllvm_made_error). */
+    struct FletLlvmMadeError *made_errors;
     /* A worker's: every descriptor is the main thread's. */
     bool shared;
 };
@@ -268,6 +270,7 @@ static const FrogletListDef fletllvm_u8_list_def = {
 };
 
 #include "fletllvm-collections.h"
+#include "fletllvm-texts.h"
 
 /* A map of values that are never part of a cycle (fletllvm_create_plain_map), held as any. */
 static const FrogletMapDef fletllvm_plain_map_def = FLETLLVM_TABLE("Map<Any, Any>", FROGLET_MAP_ANY, 16, FROGLET_MAP_ANY, 16, false);
@@ -522,7 +525,13 @@ void fletllvm_mod_set_const_f64(FletLlvmModule *mod, int32_t index, double value
 
 void fletllvm_mod_set_const_str(FletLlvmModule *mod, int32_t index, const char *utf8, int64_t byte_len, FrogletStatus *status) {
     if (index >= 0 && index < mod->const_count)
-        mod->consts[index] = froglet_text_from_utf8((const uint8_t *)utf8, (size_t)byte_len, status);
+    {
+        FrogletValue text = froglet_text_from_utf8((const uint8_t *)utf8, (size_t)byte_len, status);
+        /* Nothing writes it, and it lasts as long as the code: a String of the frame may be a view of it (froglet_text_range). */
+        if (text.kind == FROGLET_STRING && byte_len > 0)
+            froglet_as_text(text)->static_units = 1;
+        mod->consts[index] = text;
+    }
 }
 
 void fletllvm_mod_set_const_length(FletLlvmModule *mod, int32_t index, double value, int32_t unit) {
@@ -994,35 +1003,69 @@ void fletllvm_op_add(const FrogletValue *a, const FrogletValue *b, FrogletValue 
 }
 
 /* a + b of two Strings, by their cells: a new one, or one of them with a count more. */
-uint64_t fletllvm_text_join(uint64_t a, uint64_t b, FrogletStatus *status) {
-    return fletllvm_word(froglet_text_concat(fletllvm_value_of_words(a, FROGLET_STRING), fletllvm_value_of_words(b, FROGLET_STRING), NULL, status));
+uint64_t fletllvm_text_join(uint64_t a, uint64_t b, FrogletTextBuffer *into, FrogletStatus *status) {
+    return fletllvm_word(froglet_text_concat(fletllvm_value_of_words(a, FROGLET_STRING), fletllvm_value_of_words(b, FROGLET_STRING), into, status));
+}
+
+/* The same of a String and an Int's digits. */
+uint64_t fletllvm_text_join_int_any(uint64_t a, int64_t value, FrogletTextBuffer *into, FrogletStatus *status) {
+    return fletllvm_word(froglet_text_concat_i64(fletllvm_value_of_words(a, FROGLET_STRING), value, into, status));
+}
+
+/* Where `length` units that begin with those of `text`, which no one else has, go: there when there is room, else a new block
+ * with its units in it. */
+static inline FrogletString *fletllvm_text_room(FrogletString *text, int64_t length, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
+    if (length <= text->capacity)
+        return text;
+    int64_t room = spare ? length + (length >> 1) : length;
+    FrogletString *moved = froglet_text_allocate_in(room > FROGLET_TEXT_MAX_LENGTH ? length : room, text->wide, into, status);
+    if (moved != NULL)
+        froglet_text_copy(moved, 0, text, 0, text->length);
+    return moved;
 }
 
 /* The same, for the count the caller has of a, which it keeps when this fails: b's units go after a's where they are
  * when no one else has a and there is room, else into a block with room for more (half as much again when `spare` is
  * 2: a text that grows in a loop is then moved a logarithmic number of times). */
-uint64_t fletllvm_text_append(uint64_t a, uint64_t b, int64_t spare, FrogletStatus *status) {
+uint64_t fletllvm_text_append(uint64_t a, uint64_t b, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = (FrogletString *)(uintptr_t)a, *more = (FrogletString *)(uintptr_t)b;
-    if (more->length == 0)
+    if (more->length == 0 && !text->on_stack)
         return a;
     if (text->references == 1 && text != more && text->wide >= more->wide) {
-        int64_t length = text->length + more->length;
-        FrogletString *into = text;
-        if (length > text->capacity) {
-            int64_t room = spare ? length + (length >> 1) : length;
-            into = froglet_text_allocate(room > FROGLET_TEXT_MAX_LENGTH ? length : room, text->wide, status);
-            if (into == NULL)
-                return a;
-            froglet_text_copy(into, 0, text, 0, text->length);
-        }
-        froglet_text_copy(into, text->length, more, 0, more->length);
-        if (into != text)
+        FrogletString *target = fletllvm_text_room(text, text->length + more->length, spare, into, status);
+        if (target == NULL)
+            return a;
+        froglet_text_copy(target, text->length, more, 0, more->length);
+        target->length = text->length + more->length;
+        target->hash = 0;
+        if (target != text)
             froglet_release_text(text);
-        into->length = length;
-        into->hash = 0;
-        return (uint64_t)(uintptr_t)into;
+        return (uint64_t)(uintptr_t)target;
     }
-    uint64_t joined = fletllvm_text_join(a, b, status);
+    uint64_t joined = fletllvm_text_join(a, b, into, status);
+    if (froglet_failed(status))
+        return a;
+    FrogletValue left = fletllvm_value_of_words(a, FROGLET_STRING);
+    froglet_release(&left);
+    return joined;
+}
+
+uint64_t fletllvm_text_append_int_any(uint64_t a, int64_t value, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
+    FrogletString *text = (FrogletString *)(uintptr_t)a;
+    if (text->references == 1 && !text->wide) {
+        char digits[24];
+        int start = froglet_format_i64(value, digits);
+        FrogletString *target = fletllvm_text_room(text, text->length + 24 - start, spare, into, status);
+        if (target == NULL)
+            return a;
+        memcpy(froglet_text_bytes(target) + text->length, digits + start, (size_t)(24 - start));
+        target->length = text->length + 24 - start;
+        target->hash = 0;
+        if (target != text)
+            froglet_release_text(text);
+        return (uint64_t)(uintptr_t)target;
+    }
+    uint64_t joined = fletllvm_text_join_int_any(a, value, into, status);
     if (froglet_failed(status))
         return a;
     FrogletValue left = fletllvm_value_of_words(a, FROGLET_STRING);
@@ -1140,7 +1183,57 @@ static inline FrogletValue fletllvm_unit_text(uint16_t unit) {
     return froglet_from_text(&cell->text);
 }
 
-static inline FrogletString *fletllvm_text_cell(uint64_t payload) { return (FrogletString *)(uintptr_t)payload; }
+#if defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
+#define FLETLLVM_LANES 1
+typedef uint8x16_t FletLlvmLanes;
+#define FLETLLVM_LANES_OF(UNIT) vdupq_n_u8(UNIT)
+#define FLETLLVM_LANES_AT(AT) vld1q_u8(AT)
+/* Four bits for each of the sixteen lanes, set where `a` equals `b` and `c` equals `d`. */
+static inline uint64_t fletllvm_lanes_both(FletLlvmLanes a, FletLlvmLanes b, FletLlvmLanes c, FletLlvmLanes d) {
+    uint8x16_t both = vandq_u8(vceqq_u8(a, b), vceqq_u8(c, d));
+    return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(both), 4)), 0);
+}
+#define FLETLLVM_LANE_BITS 4
+#elif defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#define FLETLLVM_LANES 1
+typedef __m128i FletLlvmLanes;
+#define FLETLLVM_LANES_OF(UNIT) _mm_set1_epi8((char)(UNIT))
+#define FLETLLVM_LANES_AT(AT) _mm_loadu_si128((const __m128i *)(const void *)(AT))
+static inline uint64_t fletllvm_lanes_both(FletLlvmLanes a, FletLlvmLanes b, FletLlvmLanes c, FletLlvmLanes d) {
+    return (uint32_t)_mm_movemask_epi8(_mm_and_si128(_mm_cmpeq_epi8(a, b), _mm_cmpeq_epi8(c, d)));
+}
+#define FLETLLVM_LANE_BITS 1
+#endif
+
+/* froglet_text_find, `from` being within the text. In units of one byte, sixteen places at a time: those where the first and the
+ * last unit of `needle` both are, which are then compared whole. */
+static int64_t fletllvm_text_search(const FrogletString *text, const FrogletString *needle, int64_t from) {
+#ifdef FLETLLVM_LANES
+    int64_t count = needle->length, last = text->length - count;
+    if (count > 0 && last - from >= 15 && !text->wide && !needle->wide) {
+        const uint8_t *units = froglet_text_bytes(text), *wanted = froglet_text_bytes(needle);
+        const FletLlvmLanes first = FLETLLVM_LANES_OF(wanted[0]), final = FLETLLVM_LANES_OF(wanted[count - 1]);
+        int64_t at = from;
+        while (true) {
+            uint64_t found = fletllvm_lanes_both(FLETLLVM_LANES_AT(units + at), first, FLETLLVM_LANES_AT(units + at + count - 1), final);
+            while (found != 0) {
+                int32_t bit = __builtin_ctzll(found);
+                int64_t place = at + bit / FLETLLVM_LANE_BITS;
+                if (count <= 2 || memcmp(units + place + 1, wanted + 1, (size_t)count - 2) == 0)
+                    return place;
+                found &= ~(((UINT64_C(1) << FLETLLVM_LANE_BITS) - 1) << bit);
+            }
+            if (at == last - 15)
+                return -1;
+            /* The last sixteen places, some of which were looked at already. */
+            at = at + 16 > last - 15 ? last - 15 : at + 16;
+        }
+    }
+#endif
+    return froglet_text_find(text, needle, from);
+}
 
 /* The units [from, from + count) of a text, within it. */
 static inline FrogletValue fletllvm_text_range(const FrogletString *text, int64_t from, int64_t count, FrogletStatus *status) {
@@ -1152,14 +1245,14 @@ static inline FrogletValue fletllvm_text_range(const FrogletString *text, int64_
     return froglet_text_range(text, from, count, NULL, status);
 }
 
-static inline FrogletValue fletllvm_text_substring(FrogletString *text, int64_t from, bool counted, int64_t count, FrogletStatus *status) {
+static inline FrogletValue fletllvm_text_substring(FrogletString *text, int64_t from, bool counted, int64_t count, FrogletTextBuffer *into, FrogletStatus *status) {
     if (counted && count == 1 && from >= 0 && from < text->length && text->length > 1 && from <= INT32_MAX)
         return fletllvm_text_range(text, from, 1, status);
-    return froglet_text_substring(froglet_from_text(text), from, counted, count, NULL, status);
+    return froglet_text_substring(froglet_from_text(text), from, counted, count, into, status);
 }
 
 bool fletllvm_text_has(uint64_t text, uint64_t part) {
-    return froglet_text_find(fletllvm_text_cell(text), fletllvm_text_cell(part), 0) >= 0;
+    return fletllvm_text_search(fletllvm_text_cell(text), fletllvm_text_cell(part), 0) >= 0;
 }
 
 bool fletllvm_text_has_start(uint64_t text, uint64_t part) {
@@ -1174,7 +1267,7 @@ bool fletllvm_text_has_end(uint64_t text, uint64_t part) {
 
 int64_t fletllvm_text_find(uint64_t text, uint64_t part, int64_t from) {
     const FrogletString *a = fletllvm_text_cell(text);
-    return from < 0 || from > a->length ? -1 : froglet_text_find(a, fletllvm_text_cell(part), from);
+    return from < 0 || from > a->length ? -1 : fletllvm_text_search(a, fletllvm_text_cell(part), from);
 }
 
 int64_t fletllvm_text_unit(uint64_t text, int64_t at, FrogletStatus *status) {
@@ -1186,16 +1279,88 @@ int64_t fletllvm_text_unit(uint64_t text, int64_t at, FrogletStatus *status) {
     return (int64_t)froglet_text_unit(a, at);
 }
 
-int64_t fletllvm_text_part(uint64_t text, int64_t from, int64_t count, FrogletStatus *status) {
-    return (int64_t)fletllvm_text_substring(fletllvm_text_cell(text), from, true, count, status).payload.bits;
+int64_t fletllvm_text_part(uint64_t text, int64_t from, int64_t count, FrogletTextBuffer *into, FrogletStatus *status) {
+    return (int64_t)fletllvm_text_substring(fletllvm_text_cell(text), from, true, count, into, status).payload.bits;
 }
 
-int64_t fletllvm_text_rest(uint64_t text, int64_t from, FrogletStatus *status) {
-    return (int64_t)fletllvm_text_substring(fletllvm_text_cell(text), from, false, 0, status).payload.bits;
+int64_t fletllvm_text_rest(uint64_t text, int64_t from, FrogletTextBuffer *into, FrogletStatus *status) {
+    return (int64_t)fletllvm_text_substring(fletllvm_text_cell(text), from, false, 0, into, status).payload.bits;
 }
 
-int64_t fletllvm_text_trim(uint64_t text, FrogletStatus *status) {
-    return (int64_t)froglet_text_trim(froglet_from_text(fletllvm_text_cell(text)), NULL, status).payload.bits;
+uint64_t fletllvm_text_shown_any(uint64_t text, FrogletStatus *status) {
+    return fletllvm_word(froglet_text_display(froglet_from_text(fletllvm_text_cell(text)), status));
+}
+
+int64_t fletllvm_text_trim(uint64_t text, FrogletTextBuffer *into, FrogletStatus *status) {
+    return (int64_t)froglet_text_trim(froglet_from_text(fletllvm_text_cell(text)), into, status).payload.bits;
+}
+
+/* toUpper or toLower. A text whose units are all below 128 eight at a time: the letters of the other case are those whose 0x20
+ * changes. Any other goes through the tables of every letter. */
+int64_t fletllvm_text_cased(uint64_t text, int32_t upper, FrogletTextBuffer *into, FrogletStatus *status) {
+    FrogletString *a = fletllvm_text_cell(text);
+    const uint64_t each = UINT64_C(0x0101010101010101), high = each << 7;
+    const uint64_t below = each * (0x80 - (upper ? 'a' : 'A')), above = each * (0x7F - (upper ? 'z' : 'Z'));
+    int64_t length = a->length;
+    if (length > 0 && !a->wide && a->capacity >= ((length + 7) & ~7)) {
+        FrogletString *made = froglet_text_allocate_in(length, 0, into, status);
+        if (made == NULL)
+            return 0;
+        const uint8_t *from = froglet_text_bytes(a);
+        uint8_t *to = froglet_text_bytes(made);
+        uint64_t other = 0;
+        for (int64_t at = 0; at < length; at += 8) {
+            uint64_t units;
+            memcpy(&units, from + at, 8);
+            if (at + 8 > length)
+                units &= ~UINT64_C(0) >> (8 * (at + 8 - length)); /* what follows the text's own is not its own */
+            other |= units;
+            uint64_t letters = ((units & ~high) + below) & ~((units & ~high) + above) & high;
+            units ^= letters >> 2;
+            memcpy(to + at, &units, 8);
+        }
+        if ((other & high) == 0) {
+            made->length = length;
+            return (int64_t)(uintptr_t)made;
+        }
+        if (!made->on_stack)
+            froglet_release_text(made);
+    }
+    return (int64_t)froglet_text_change_case(froglet_from_text(a), false, upper ? &flet_case_upper : &flet_case_lower, into, status).payload.bits;
+}
+
+/* replace(search, replacement): froglet_text_replace, for units of one byte. */
+int64_t fletllvm_text_replaced(uint64_t text, uint64_t search, uint64_t replacement, FrogletTextBuffer *into, FrogletStatus *status) {
+    FrogletString *a = fletllvm_text_cell(text), *old = fletllvm_text_cell(search), *with = fletllvm_text_cell(replacement);
+    int64_t places[16], count = 0;
+    if (old->length == 0 || a->wide || with->wide)
+        return (int64_t)froglet_text_replace(froglet_from_text(a), froglet_from_text(old), froglet_from_text(with), into, status).payload.bits;
+    int64_t at = fletllvm_text_search(a, old, 0);
+    while (at >= 0 && count < 16) {
+        places[count++] = at;
+        at = fletllvm_text_search(a, old, at + old->length);
+    }
+    if (count == 0)
+        return (int64_t)froglet_text_share(froglet_from_text(a), into, status).payload.bits;
+    int64_t length = a->length + count * (with->length - old->length);
+    if (at >= 0 || length == 0 || length > FROGLET_TEXT_MAX_LENGTH)
+        return (int64_t)froglet_text_replace(froglet_from_text(a), froglet_from_text(old), froglet_from_text(with), into, status).payload.bits;
+    FrogletString *made = froglet_text_allocate_in(length, 0, into, status);
+    if (made == NULL)
+        return 0;
+    const uint8_t *from = froglet_text_bytes(a), *put = froglet_text_bytes(with);
+    uint8_t *to = froglet_text_bytes(made);
+    int64_t read = 0;
+    for (int64_t k = 0; k < count; k++) {
+        froglet_copy_bytes(to, from + read, (size_t)(places[k] - read));
+        to += places[k] - read;
+        froglet_copy_bytes(to, put, (size_t)with->length);
+        to += with->length;
+        read = places[k] + old->length;
+    }
+    froglet_copy_bytes(to, from + read, (size_t)(a->length - read));
+    made->length = length;
+    return (int64_t)(uintptr_t)made;
 }
 
 int64_t fletllvm_text_at(uint64_t text, int64_t at, FrogletStatus *status) {
@@ -1207,10 +1372,10 @@ int64_t fletllvm_text_at(uint64_t text, int64_t at, FrogletStatus *status) {
     return (int64_t)fletllvm_text_range(a, at, 1, status).payload.bits;
 }
 
-int64_t fletllvm_text_of_int(int64_t value, FrogletStatus *status) {
+int64_t fletllvm_text_of_int(int64_t value, FrogletTextBuffer *into, FrogletStatus *status) {
     if (value >= 0 && value <= 9)
         return (int64_t)fletllvm_unit_text((uint16_t)('0' + value)).payload.bits;
-    return (int64_t)froglet_text_display_value(froglet_from_i64(value), status).payload.bits;
+    return (int64_t)froglet_text_from_i64(value, into, status).payload.bits;
 }
 
 static const FrogletValue fletllvm_no_value = { { 0 }, FROGLET_NULL, 0 };
@@ -1715,6 +1880,64 @@ void fletllvm_create_error(const FrogletValue *args, int32_t argc, FrogletValue 
     froglet_error_texts_release(err.texts);
 }
 
+/* An Error of constant texts: one cell for every time the code makes it, with the two Strings, its module's constants, that
+ * who reads its texts gets (fletllvm_error_text). */
+typedef struct FletLlvmConstantError {
+    FrogletErrorCell cell;
+    FrogletValue code;
+    FrogletValue message;
+} FletLlvmConstantError;
+static const FrogletRecordDef fletllvm_constant_error_def = {
+    "Error", 0, froglet_error_checks, (uint16_t)sizeof(FletLlvmConstantError), NULL
+};
+struct FletLlvmMadeError {
+    int32_t code; /* the number of its code's constant plus 2: 1 for none, 0 while nothing is made */
+    FrogletValue error;
+};
+
+/* The Error of constants `code` (-1: none) and `message`, borrowed from the module; or, when another of the same message is
+ * there, a new one in `own`, which the caller gives back. NULL when it failed. */
+static const FrogletValue *fletllvm_made_error(FletLlvmModule *mod, int32_t code, int32_t message, FrogletValue *own, FrogletStatus *status) {
+    if (mod->made_errors == NULL)
+        mod->made_errors = (struct FletLlvmMadeError *)calloc((size_t)mod->const_count, sizeof *mod->made_errors);
+    struct FletLlvmMadeError *made = mod->made_errors != NULL ? &mod->made_errors[message] : NULL;
+    if (made != NULL && made->code == code + 2)
+        return &made->error;
+    FrogletValue args[2] = { code >= 0 ? mod->consts[code] : froglet_null(), mod->consts[message] };
+    fletllvm_create_error(code >= 0 ? args : args + 1, code >= 0 ? 2 : 1, own, status);
+    if (froglet_failed(status) || made == NULL || made->code != 0)
+        return froglet_failed(status) ? NULL : own;
+    FrogletValue value = froglet_record_new_bare(&fletllvm_constant_error_def, status);
+    if (froglet_failed(status))
+        return NULL;
+    value.kind = FROGLET_ERROR;
+    FletLlvmConstantError *cell = (FletLlvmConstantError *)value.payload.reference;
+    cell->cell.error = ((const FrogletErrorCell *)own->payload.reference)->error;
+    if (cell->cell.error.texts != NULL)
+        cell->cell.error.texts->references++;
+    cell->code = args[0];
+    cell->message = args[1];
+    made->error = value;
+    made->code = code + 2;
+    return &made->error;
+}
+
+void fletllvm_constant_error(FletLlvmModule *mod, int32_t code, int32_t message, FrogletValue *out, FrogletStatus *status) {
+    FrogletValue own = froglet_null();
+    const FrogletValue *error = fletllvm_made_error(mod, code, message, &own, status);
+    if (error != NULL)
+        *out = froglet_retain(*error);
+    froglet_release(&own);
+}
+
+static void fletllvm_free_made_errors(FletLlvmModule *mod) {
+    for (int32_t i = 0; mod->made_errors != NULL && i < mod->const_count; i++)
+        if (mod->made_errors[i].code != 0)
+            froglet_release(&mod->made_errors[i].error);
+    free(mod->made_errors);
+    mod->made_errors = NULL;
+}
+
 /* An Error just made for a throw alone. */
 static void fletllvm_throw_made(froglet_error_value error, FrogletStatus *status) {
     if (froglet_failed(status))
@@ -1724,11 +1947,25 @@ static void fletllvm_throw_made(froglet_error_value error, FrogletStatus *status
     froglet_error_texts_release(error.texts);
 }
 
+/* The Error thrown last, when a value was: the handler that receives it gets this very one (fletllvm_catch). It holds the texts
+ * the status names, as froglet_thrown_error does for an Error that is no value. */
+static FROGLET_RT_TLS FrogletValue fletllvm_thrown;
+
+static inline void fletllvm_keep_thrown(FrogletValue error) {
+    FrogletValue before = fletllvm_thrown;
+    fletllvm_thrown = error;
+    if (before.kind != FROGLET_NULL)
+        froglet_release(&before);
+}
+
 void fletllvm_throw(const FrogletValue *val, FrogletStatus *status) {
     if (val->kind == FROGLET_ERROR) {
-        froglet_error_value err = froglet_error_unbox(*val, status);
-        if (!froglet_failed(status))
-            froglet_throw(status, err);
+        if (froglet_failed(status))
+            return;
+        const froglet_error_value *error = &((const FrogletErrorCell *)val->payload.reference)->error;
+        froglet_fail(status, error->code, error->message);
+        fletllvm_keep_thrown(froglet_retain(*val));
+        froglet_thrown_pending = false;
         return;
     }
     if (val->kind == FROGLET_OBJECT) {
@@ -1742,6 +1979,29 @@ void fletllvm_throw(const FrogletValue *val, FrogletStatus *status) {
     if (!froglet_failed(status))
         fletllvm_throw_made(froglet_error_of_text(FROGLET_THROWN_VALUE, display, -1, 0, 0, status), status);
     froglet_release(&display);
+}
+
+void fletllvm_throw_constant(FletLlvmModule *mod, int32_t code, int32_t message, FrogletStatus *status) {
+    FrogletValue own = froglet_null();
+    const FrogletValue *error = fletllvm_made_error(mod, code, message, &own, status);
+    if (error != NULL)
+        fletllvm_throw(error, status);
+    froglet_release(&own);
+}
+
+/* `code` (`which` 1) or `message` (2), the constant `name`, of a value the code knows to be an Error or an instance of a class
+ * that extends it. */
+void fletllvm_error_text(FletLlvmModule *mod, uint64_t payload, uint64_t tag, int32_t name, int32_t which, FrogletValue *out, FrogletStatus *status) {
+    FrogletValue error = fletllvm_value_of_words(payload, tag);
+    if (error.kind == FROGLET_ERROR && froglet_as_record(error)->header.definition == &fletllvm_constant_error_def) {
+        const FletLlvmConstantError *cell = (const FletLlvmConstantError *)error.payload.reference;
+        FrogletValue text = which == 1 ? cell->code : cell->message;
+        if (text.kind == FROGLET_STRING) {
+            *out = froglet_retain(text);
+            return;
+        }
+    }
+    fletllvm_get_native_prop(mod, &error, name, out, status);
 }
 
 /* The errors the running handlers caught, innermost last, as the virtual machine's caught-error stack: a bare
@@ -1777,21 +2037,45 @@ void fletllvm_rethrow(FrogletStatus *status) {
     froglet_release(&error);
 }
 
-void fletllvm_catch_status(FletLlvmModule *mod, int32_t catch_type_const, FrogletStatus *status, FrogletValue *out, bool *matched) {
-    froglet_error_value caught = froglet_catch(status);
-    FrogletStatus box_status = FROGLET_OK;
-    FrogletValue boxed = froglet_error_box(caught, &box_status);
-    char *expected = fletllvm_const_cstr(mod, catch_type_const);
-    bool ok = expected == NULL || expected[0] == '\0' || fletllvm_matches_type_name(mod, &boxed, expected);
-    if (ok) {
-        fletllvm_push_caught(boxed);
-        froglet_move(out, boxed);
-        *matched = true;
-    } else {
-        froglet_release(&boxed);
-        froglet_throw(status, caught);
-        *matched = false;
+/* What a handler for the type constant `type` (-1: any Error) receives of the failure in `status`, which is then clean again;
+ * false when it is none of its own, and the failure goes on. `kept`: a bare throw can ask for it again. */
+bool fletllvm_catch(FletLlvmModule *mod, int32_t type, int32_t kept, FrogletStatus *status, FrogletValue *out) {
+    bool same = false;
+    if (!froglet_thrown_pending && fletllvm_thrown.kind == FROGLET_ERROR) {
+        const froglet_error_value *thrown = &((const FrogletErrorCell *)fletllvm_thrown.payload.reference)->error;
+        same = status->code == thrown->code && status->message == thrown->message;
     }
+    froglet_error_value caught;
+    FrogletValue error;
+    if (same) {
+        status->code = NULL;
+        status->message = NULL;
+        error = fletllvm_thrown;
+        fletllvm_thrown = froglet_null();
+        if (type < 0 && kept == 0) {
+            *out = error;
+            return true;
+        }
+        caught = ((const FrogletErrorCell *)error.payload.reference)->error;
+    } else {
+        FrogletStatus boxing = FROGLET_OK;
+        caught = froglet_catch(status);
+        error = froglet_error_box(caught, &boxing);
+    }
+    char *expected = type >= 0 ? fletllvm_const_cstr(mod, type) : NULL;
+    if (expected != NULL && expected[0] != '\0' && !fletllvm_matches_type_const(mod, &error, type, expected)) {
+        if (error.kind == FROGLET_ERROR) {
+            fletllvm_throw(&error, status);
+        } else {
+            froglet_throw(status, caught);
+        }
+        froglet_release(&error);
+        return false;
+    }
+    if (kept != 0)
+        fletllvm_push_caught(error);
+    *out = error;
+    return true;
 }
 
 /* ── References ──────────────────────────────────────────────────────────────────────────────────────────── */
@@ -1824,11 +2108,11 @@ void fletllvm_ref_global(FletLlvmModule *mod, int32_t slot, FrogletValue *out, F
         r->slot_ptr = &mod->globals[slot];
 }
 
-void fletllvm_ref_upvalue(FletLlvmClosure *env, int32_t index, FrogletValue *out, FrogletStatus *status) {
-    FrogletClosure *cl = (FrogletClosure *)env;
+/* A reference to a captured variable, by its cell. */
+void fletllvm_ref_upvalue(FrogletCell *cell, FrogletValue *out, FrogletStatus *status) {
     FletLlvmRefCell *r = fletllvm_alloc_ref(FLETLLVM_REF_CELL, out, status);
-    if (r != NULL && cl != NULL && index >= 0 && index < cl->definition->capture_count)
-        r->upvalue_cell = cl->captures[index];
+    if (r != NULL)
+        r->upvalue_cell = cell;
 }
 
 void fletllvm_ref_field(FletLlvmModule *mod, const FrogletValue *obj, int32_t field_idx, int32_t class_id, FrogletValue *out, FrogletStatus *status) {
@@ -1845,7 +2129,8 @@ void fletllvm_ref_index(const FrogletValue *container, const FrogletValue *index
     FletLlvmRefCell *r = fletllvm_alloc_ref(FLETLLVM_REF_INDEX, out, status);
     if (r != NULL) {
         froglet_assign(&r->target, *container);
-        froglet_assign(&r->key, *index);
+        /* A String of the caller's frame does not last as long as the reference may. */
+        r->key = froglet_map_keep_key(*index, status);
     }
 }
 
@@ -2055,18 +2340,9 @@ void fletllvm_fail_call(FrogletStatus *status) {
     froglet_fail(status, "FLET2005", "Value is not callable.");
 }
 
-void fletllvm_load_upvalue(FletLlvmClosure *env, int32_t index, FrogletValue *out) {
-    FrogletClosure *cl = (FrogletClosure *)env;
-    if (cl != NULL && index >= 0 && index < cl->definition->capture_count)
-        fletllvm_load_cell(&cl->captures[index]->as.value, out);
-    else
-        froglet_move(out, froglet_null());
-}
-
-void fletllvm_store_upvalue(FletLlvmClosure *env, int32_t index, const FrogletValue *val) {
-    FrogletClosure *cl = (FrogletClosure *)env;
-    if (cl != NULL && index >= 0 && index < cl->definition->capture_count)
-        fletllvm_store_cell(&cl->captures[index]->as.value, val);
+/* A captured variable stored, by its cell. */
+void fletllvm_store_upvalue(FrogletCell *cell, const FrogletValue *val) {
+    fletllvm_store_cell(&cell->as.value, val);
 }
 
 void fletllvm_call_value(FletLlvmModule *mod, const FrogletValue *callee,
@@ -2996,9 +3272,11 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     if (id == FLETLLVM_N_std_print) {
         for (int32_t i = 0; i < argc; i++) {
             if (i > 0) froglet_print_space();
-            FrogletValue disp = args[i].kind == FROGLET_STRING
-                ? froglet_retain(args[i])
-                : froglet_text_display_value(args[i], status);
+            if (args[i].kind == FROGLET_STRING) {
+                froglet_print_text(args[i]);
+                continue;
+            }
+            FrogletValue disp = froglet_text_display_value(args[i], status);
             if (!froglet_failed(status))
                 froglet_print_whole_text(disp);
             froglet_release(&disp);
@@ -3010,7 +3288,7 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     }
     if ((id == FLETLLVM_N_std_String || id == FLETLLVM_N_std_str) && argc == 1) {
         FrogletValue disp = args[0].kind == FROGLET_STRING
-            ? froglet_retain(args[0])
+            ? froglet_text_display(args[0], status)
             : froglet_text_display_value(args[0], status);
         froglet_move(out, disp);
         return;
@@ -3587,7 +3865,7 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
     if (receiver->kind == FROGLET_STRING) {
         if (id == FLETLLVM_M_substring && (argc == 1 || argc == 2)) {
             froglet_move(out, fletllvm_text_substring(froglet_as_text(*receiver), froglet_as_i64(args[0]), argc == 2,
-                argc == 2 ? froglet_as_i64(args[1]) : 0, status));
+                argc == 2 ? froglet_as_i64(args[1]) : 0, NULL, status));
         } else if (id == FLETLLVM_M_trim && argc == 0) {
             froglet_move(out, froglet_text_trim(*receiver, NULL, status));
         } else if (id == FLETLLVM_M_replace && argc == 2) {
@@ -3602,7 +3880,7 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             int64_t from = argc == 2 ? froglet_as_i64(args[1]) : 0;
             const FrogletString *hay = froglet_as_text(*receiver);
             const FrogletString *ndl = froglet_as_text(args[0]);
-            int64_t pos = from < 0 || from > hay->length ? -1 : froglet_text_find(hay, ndl, from);
+            int64_t pos = from < 0 || from > hay->length ? -1 : fletllvm_text_search(hay, ndl, from);
             froglet_move(out, froglet_from_i64(pos));
         } else if (id == FLETLLVM_M_lastIndexOf && (argc == 1 || argc == 2)) {
             const FrogletString *hay = froglet_as_text(*receiver);
@@ -3667,7 +3945,7 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
                 } else {
                     int64_t pos = 0;
                     while (!froglet_failed(status)) {
-                        int64_t at = froglet_text_find(hay, sep, pos);
+                        int64_t at = fletllvm_text_search(hay, sep, pos);
                         int64_t end = at < 0 ? hay->length : at;
                         FrogletValue part = froglet_text_range(hay, pos, end - pos, NULL, status);
                         fletllvm_list_append_val(l, part, status);
@@ -4015,6 +4293,8 @@ static void fletllvm_worker_release(void) {
             froglet_release(&mod->own_classes[c].fields[i].default_value);
         free(mod->own_classes[c].fields);
     }
+    fletllvm_free_made_errors(mod);
+    fletllvm_keep_thrown(froglet_null());
     froglet_error_objects_release();
     froglet_error_texts_release(froglet_thrown_error.texts);
     froglet_thrown_error.texts = NULL;
@@ -4091,6 +4371,8 @@ int main(int argc, char **argv) {
     }
     /* What the program still holds goes with the process; a counted build gives it back first, to show what leaks. */
 #ifdef FROGLET_TRACK_ALLOCATIONS
+    fletllvm_free_made_errors(&mod);
+    fletllvm_keep_thrown(froglet_null());
     for (int32_t i = 0; i < mod.global_count; i++)
         froglet_release(&mod.globals[i]);
     for (int32_t i = 0; i < mod.const_count; i++)
