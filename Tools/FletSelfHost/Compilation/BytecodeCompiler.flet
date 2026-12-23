@@ -7826,6 +7826,10 @@ export class BytecodeCompiler {
             this.compileEnumMember(memberAccess, enumBuilder, enumVariantIndex);
             return;
         }
+        if (this.reportLeftOutVariant(memberAccess)) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), memberAccess.span());
+            return;
+        }
         String? qualifiedName = this.tryGetQualifiedModuleMemberName(memberAccess);
         FunctionBuilder? function = null;
         if (qualifiedName != null) {
@@ -8198,6 +8202,24 @@ export class BytecodeCompiler {
             return false;
         }
         this.report("FLET1391", reason, name.span());
+        return true;
+    }
+
+    /// A value that the foreign file of an enum names, and that Froglet's enum has not: the error says why.
+    fun reportLeftOutVariant(member: MemberAccessExpressionSyntax): Bool {
+        String? enumName = null;
+        if (member.receiver is MemberAccessExpressionSyntax qualified) {
+            enumName = this.tryGetQualifiedModuleMemberName(qualified);
+        } else if (member.receiver is NameExpressionSyntax named) {
+            enumName = named.identifierToken.text;
+        }
+        EnumBuilder? found = if (enumName == null) null else this.tryResolveEnum(enumName);
+        ForeignUnit? unit = if (found == null) null else found.module.source.foreign;
+        String? reason = if (found == null || unit == null) null else leftOutReason(unit.module, "${found.name}.${member.nameToken.text}", false);
+        if (reason == null) {
+            return false;
+        }
+        this.report("FLET1391", reason, member.nameToken.span());
         return true;
     }
 
