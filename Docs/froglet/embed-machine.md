@@ -124,13 +124,13 @@ time of several rounds). A call is one from C into a small exported function, a 
 
 | | A call | With the collector left to the host | Ten million turns |
 |---|---|---|---|
-| a library of `frog build --lib` | 18 ns | 18 ns | 9 ms |
-| the same code in `libfletvm_embed` | 9.2 µs | 1.9 µs | 1043 ms |
-| the same, with both limits | 9.3 µs | 2.0 µs | 1052 to 1071 ms |
-| an event of a page in `libfletvm_dom` | 275 µs | 2.5 µs | |
-| LuaJIT, its JIT on, then off | 30 ns, 29 ns | | 16 ms, 147 ms |
+| a library of `frog build --lib` | 17 ns | 17 ns | 9 ms |
+| the same code in `libfletvm_embed` | 8.4 µs | 1.9 µs | 918 ms |
+| the same, with both limits | 8.3 µs | 2.0 µs | 900 ms |
+| an event of a page in `libfletvm_dom` | 273 µs | 2.6 µs | |
+| LuaJIT, its JIT on, then off | 30 ns, 29 ns | | 16 ms, 139 ms |
 
-What the counting of steps costs a program that sets no limit: 1.5% of the processor cycles over 32 programs
+What the counting of steps costs a program that sets no limit: 1.6% of the processor cycles over 32 programs
 (geometric mean; 0.7% more instructions), and up to 6% on loops that do nothing but call a member of a short String.
 
 A call returns after the collector has walked what the runtime keeps, when that is small ([memory.md](memory.md), "The
