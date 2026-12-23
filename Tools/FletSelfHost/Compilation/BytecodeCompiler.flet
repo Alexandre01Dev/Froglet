@@ -4078,7 +4078,8 @@ export class BytecodeCompiler {
             } else {
                 this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), function.body.closeBraceToken.span());
             }
-            this.emitOp(OpCode.Return, function.body.closeBraceToken.span());
+            // Where a function that declares a result ends without one: see compileReturnStatement.
+            this.emitOp(OpCode.Return, if (function.isConstructor || function.returnType == null) 0 else 1, function.body.closeBraceToken.span());
         }
 
         function.localCount = function.nextLocalSlot;
@@ -4125,6 +4126,7 @@ export class BytecodeCompiler {
             return;
         }
 
+        var untyped = false;
         if (returnExpression == null) {
             this.validateReturnType(FletTypeFacts.nullType, returnStatement.span());
             this.observeReturnType(FletTypeFacts.void);
@@ -4132,6 +4134,7 @@ export class BytecodeCompiler {
         } else {
             this.noteExpectedType(returnExpression, this.currentReturnTypeName());
             String expressionType = this.inferExpressionType(returnExpression);
+            untyped = FletTypeFacts.getNonNullableTypeName(expressionType) == FletTypeFacts.any;
             this.validateReturnType(expressionType, returnExpression.span());
             this.observeReturnType(expressionType);
             this.compileExpression(returnExpression, this.currentReturnTypeName());
@@ -4141,7 +4144,9 @@ export class BytecodeCompiler {
 
         this.emitDeferredScopes(0);
         this.emitFinallyScopes(0);
-        this.emitOp(OpCode.Return, returnStatement.span());
+        // The virtual machine tests every result against the declared type. Native code tests one only where this operand
+        // is 1: what is returned may be anything (FletLlvm's nameResults).
+        this.emitOp(OpCode.Return, if (untyped && this.currentReturnTypeName() != null) 1 else 0, returnStatement.span());
     }
 
     /// `_currentFunction.ReturnType?.Name`, read afresh at each use as C# does.

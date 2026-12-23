@@ -19,7 +19,7 @@
 //   large self-hosted programs.
 import Bytecode.Module.{Module, isFloatName, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef};
 import Bytecode.ByteSource.{hexDigit};
-import Ir.Kinds.{Facts, afterDot, enumVariantArity, opPops, opPushes, originsOf, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals};
+import Ir.Kinds.{Facts, afterDot, enumVariantArity, opPops, opPushes, originsOf, resultTested, resultMark, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals};
 import Ir.Frames.{factsOf};
 
 class StringPool {
@@ -678,7 +678,7 @@ export class UnitRefs {
 fun operandTable(op: Int, second: Bool): String {
     if (!second) {
         return match (op) {
-            0 => "c", 8 => "c", 13 => "c", 14 => "c", 34 => "c", 54 => "c", 55 => "c", 80 => "c",
+            0 => "c", 8 => "c", 13 => "c", 14 => "c", 34 => "c", 54 => "c", 55 => "c", 56 => "c", 80 => "c",
             1 => "g", 2 => "g", 6 => "g", 66 => "g",
             35 => "n", 36 => "k", 60 => "f", 67 => "e", 68 => "e", 70 => "r",
             _ => ""
@@ -2912,6 +2912,9 @@ class FullWriter {
             return this.jumpIfFalse(ip, op1);
         }
         if (op == 56) {
+            if (op1 >= 0 && !this.checkResult(ip, op1)) {
+                return true;
+            }
             if (this.resultFloat && canBeInt(this.top(0).kind)) {
                 VEntry made = this.madeFloat(this.top(0));
                 this.forget(1);
@@ -5461,6 +5464,47 @@ class FullWriter {
     /// tested in place, any other by the class or definition that last passed at this site, which passes again
     /// (fletllvm_matches_type_const's answer depends only on it); anything else is fletllvm_check_type's, which turns
     /// an Int into the Float a Float type wants.
+    /// A Return's value against the type its function declares, where the compiler could not tell; false: it never passes,
+    /// and nothing follows.
+    fun checkResult(ip: Int, said: Int): Bool {
+        VEntry e = this.top(0);
+        if (this.flagAt(ip) == 1) {
+            this.pin();
+            this.lend(e, 0);
+            this.line("call void @fletllvm_check_result(ptr %mod, ptr %s0, i32 ${this.tableRef("c", said)}, ptr %status)");
+            this.line("br label %${this.failure("", false)}");
+            this.forget(this.vs.length);
+            return false;
+        }
+        String wanted = resultTested(this.module.constants[said]);
+        Int test = typeTestKind(Constant(5, 0, wanted));
+        Bool nullable = wanted.endsWith("?");
+        Bool number = test == 100 || test == 101;
+        Int base = e.kind % 32;
+        if (test == 0 || ((base == test || (number && (base == 2 || base == 3 || base == 10))) && (e.kind < 32 || nullable))) {
+            return true;
+        }
+        String join = this.freshLabel("result");
+        String slow = this.freshLabel("slow");
+        if (number || (test > 0 && test < 100)) {
+            var pass = if (number) this.op("or i1 ${this.isKind(e, 2)}, ${this.isKind(e, 3)}") else this.isKind(e, test);
+            if (nullable && e.kind >= 32) {
+                pass = this.op("or i1 ${pass}, ${this.op("icmp eq i64 ${e.tag}, 0")}");
+            }
+            this.likely(pass, join, slow);
+        } else {
+            this.line("br label %${slow}");
+        }
+        List<String> hot = this.aside(slow);
+        this.lend(e, 0);
+        this.line("call void @fletllvm_check_result(ptr %mod, ptr %s0, i32 ${this.tableRef("c", said)}, ptr %status)");
+        this.checkStatus(false);
+        this.line("br label %${join}");
+        this.back(hot);
+        this.label(join);
+        return true;
+    }
+
     fun checkType(ip: Int, typeConst: Int, kind: Int) {
         if (this.flagAt(ip) == 1) {
             this.boundBy(this.entryAt(0), meet(this.entryAt(0).fact(), kind));
@@ -6749,6 +6793,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare ptr @fletllvm_global_cell(ptr, i32, ptr)");
     out.add("declare ptr @fletllvm_callee(i64, i64, i32, ptr)");
     out.add("declare void @fletllvm_fail_call(ptr)");
+    out.add("declare void @fletllvm_check_result(ptr, ptr, i32, ptr)");
     out.add("declare void @fletllvm_list_as(ptr, ptr, i32, ptr)");
     for (name in ["has", "has_start", "has_end"]) {
         out.add("declare i1 @fletllvm_text_${name}(i64, i64)");
@@ -7507,6 +7552,7 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
 export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0): String {
     StringPool pool = StringPool();
     FullWriter w = FullWriter(module, pool);
+    nameResults(module, functionRegionEnds(module));
     Facts? facts = if (library) null else factsOf(module, functionRegionEnds(module), entryFunctions(module, entryFuncName));
     if (facts != null) {
         (facts as Facts).check = check;
@@ -7559,6 +7605,36 @@ export fun emitFullModuleUnits(module: Module, funcsPerUnit: Int, entryFuncName:
 
 /// The end of each function's code, by function index: the next entry point after its own, else the end of the code
 /// (regionEnd), found with one sort instead of a scan of every function for each function.
+/// The operand of each Return: where the compiler marked it (BytecodeCompiler.compileReturnStatement), the constant of
+/// what is tested there, the type as the runtime names it, as the program does, and the function's name; -1 elsewhere.
+fun nameResults(module: Module, ends: List<Int>) {
+    if (module.resultsNamed) {
+        return;
+    }
+    module.resultsNamed = true;
+    Map<Int, Int> marked = {};
+    for (fi in 0..module.functions.length) {
+        Function f = module.functions[fi];
+        var said = -1;
+        for (ip in f.entryPoint..ends[fi]) {
+            if (module.ops[ip] != 56 || module.operands[ip] != 1) {
+                continue;
+            }
+            if (said < 0 && f.returnTypeName != null) {
+                said = module.constants.length;
+                String shown = f.returnTypeName as String;
+                module.constants.add(Constant(5, 0, "${f.runtimeReturnTypeName ?? shown}${resultMark()}${shown}${resultMark()}${f.name}"));
+            }
+            marked[ip] = said;
+        }
+    }
+    for (ip in 0..module.ops.length) {
+        if (module.ops[ip] == 56) {
+            module.operands[ip] = marked.get(ip) ?? -1;
+        }
+    }
+}
+
 fun functionRegionEnds(module: Module): List<Int> {
     List<Int> starts = [];
     for (f in module.functions) {
@@ -7916,6 +7992,7 @@ export class FullUnits {
         this.entryFuncName = entryFuncName;
         this.ends = functionRegionEnds(module);
         this.symbols = stableSymbols(module, this.ends);
+        nameResults(module, this.ends);
         this.facts = factsOf(module, this.ends, entryFunctions(module, entryFuncName));
         UnitRefs top = UnitRefs("@flet_refs_top");
         scanRefs(module, top, -1, 0, regionEnd(module, 0), this.facts);
@@ -8193,6 +8270,10 @@ export class FullUnits {
                     // CheckType: what its type constant lets the code test inline (FullWriter.checkType).
                     Constant type = this.module.constants[op1];
                     code.add("${op} ${a} ${b} t${typeTestKind(type)} ${type.text.endsWith("?")}${this.testText(table, op1)} ${widthOf(type)}");
+                } else if (op == 56 && op1 >= 0) {
+                    // Return: what the type it tests lets the code test inline (FullWriter.checkResult).
+                    String type = resultTested(this.module.constants[op1]);
+                    code.add("${op} ${a} t${typeTestKind(Constant(5, 0, type))} ${type.endsWith("?")}");
                 } else if (op == 80 && op1 >= 0 && op1 < this.module.constants.length) {
                     code.add("${op} ${a} ${b} ${this.module.constants[op1].text.endsWith("?")}${this.testText(table, op1)}");
                 } else if (op == 14 && op1 >= 0 && op1 < this.module.constants.length) {

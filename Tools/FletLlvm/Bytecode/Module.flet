@@ -388,6 +388,8 @@ export class Module {
     var ops: List<Int> = [];
     var operands: List<Int> = [];
     var operands2: List<Int> = [];
+    // Whether the operand of each Return is the constant of what it tests (Ir.FullEmitter.nameResults).
+    var resultsNamed: Bool = false;
     var globalNames: List<String> = [];
     var exportedGlobals: List<ExportedGlobal> = [];
     var functions: List<Function> = [];

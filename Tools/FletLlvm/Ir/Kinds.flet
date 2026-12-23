@@ -98,6 +98,22 @@ fun withoutNull(fact: Int): Int {
     return if (fact % 64 >= 32) fact - 32 else fact;
 }
 
+/// U+001D, between the parts of what a Return tests: no name holds it.
+export fun resultMark(): String {
+    List<UInt8> mark = [29];
+    return fromUtf8(mark);
+}
+
+/// The type a Return tests, from the constant that is its operand (FullEmitter.nameResults).
+export fun resultTested(said: Constant): String {
+    return said.text.substring(0, said.text.indexOf(resultMark()));
+}
+
+export fun resultMayBeNull(said: Constant): Bool {
+    String type = resultTested(said);
+    return type.endsWith("?") || type == "Any" || type == "Null" || type == "Void" || type.startsWith("Optional<");
+}
+
 /// Whether function `id` declares a Float as its result.
 export fun givesFloat(module: Module, id: Int): Bool {
     return id >= 0 && id < module.functions.length && isFloatName(module.functions[id].runtimeReturnTypeName ?? module.functions[id].returnTypeName);
@@ -2345,6 +2361,11 @@ export class Kinds {
             }
             Int given = this.drop();
             this.set(ip, given);
+            // Nothing is given where a result is wanted: the function fails there (FullWriter.checkResult).
+            this.flags[ip] = if (given == NULL() && a >= 0 && !resultMayBeNull(this.module.constants[a])) 1 else 0;
+            if (this.flags[ip] == 1) {
+                return false;
+            }
             Int fact = if (givesFloat(this.module, this.current)) takenAsFloat(given) else given;
             if (refers(fact)) {
                 this.escape(fact);
