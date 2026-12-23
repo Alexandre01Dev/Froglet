@@ -1178,6 +1178,8 @@ static void flet_py_take_text(FletCall *call, const FletPythonType *type, PyObje
     const char *given = flet_py_utf8(object, &length, &held);
     if (given == NULL)
         flet_py_misfit(call, type, object);
+    else if (held != NULL)
+        flet_py_fail_saying(call, "FLET2005", "'%s' gave a text that is not valid Unicode, as Python reads a file name of other bytes: give the bytes, with os.fsencode().", call->name);
     else
         flet_give_bytes(call, to, given, (size_t)length);
     py.Py_DecRef(held);

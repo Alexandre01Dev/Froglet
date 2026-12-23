@@ -20,7 +20,7 @@ attempt("a List in itself", fun(): Any => deep(own));
 String long = "é🐸".repeat(100000);
 print("${size(long)} ${echo(long) == long} ${echo("")} ${size("")}");
 print("${echo(with_nul()).length} ${size(with_nul())}");
-print(surrogate());
+attempt("surrogate", fun(): Any => surrogate());
 print("${maybe()} ${maybe(3)} ${maybe(null)}");
 List<Int> many = [];
 for (k in 0..200000) { many.add(k); }

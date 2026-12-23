@@ -94,6 +94,7 @@ is an Error, `FLET2005: 'lies' says it gives 'int', and gave 'str'`.
 - Overloads that take different things in one place, as numpy's `arange(stop)` and `arange(start, stop)`, show `arg1`, `arg2`... for what
   is given by its place, then every name: `np.arange(6)`, `np.arange(1, 6)`, `np.arange(1, 6, step: 2)`.
 - A type may come from a `.pyi` beside the file, or in the package: it is read instead of the `.py`.
+- A `str` that is no text, a file name of other bytes as `os.listdir` gives it, is an Error, `FLET2005`: `os.fsencode` gives its bytes.
 
 ### Classes
 
