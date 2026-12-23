@@ -353,7 +353,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         }
     }
     // build/src: what builds the library elsewhere, beside the module's IR and the wrappers. Every header of the runtime
-    // goes, whichever its two C files include.
+    // goes, whichever its two C files include, but a page's to a library without one.
     for (runtimeFile in ["fletllvm-lib.c", "fletllvm-full-rt.c"]) {
         cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)}");
     }

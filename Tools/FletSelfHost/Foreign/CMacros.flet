@@ -93,6 +93,7 @@ export class CMacros {
         }
         hidden.pop();
         if (out.length > before) {
+            out[before].touches = token.touches;
             // What is written at the macro's place: its comment, and the one beside its last bracket.
             if (token.doc != "" && out[before].doc == "") {
                 out[before].doc = token.doc;
@@ -117,13 +118,13 @@ export class CMacros {
             Int parameter = if (token.kind == CTokenKind.Name) macro.parameters.indexOf(token.text) else -1;
             if (token.text == "#" && at + 1 < body.length && macro.parameters.contains(body[at + 1].text)) {
                 Int named = macro.parameters.indexOf(body[at + 1].text);
-                List<String> words = [];
+                var words = "";
                 if (named < given.length) {
                     for (word in given[named]) {
-                        words.add(word.text);
+                        words += (if (words == "" || word.touches) "" else " ") + word.text;
                     }
                 }
-                out.add(CToken(CTokenKind.Text, "\"${words.join(" ").replace("\\", "\\\\").replace("\"", "\\\"")}\"", site.file, site.line));
+                out.add(CToken(CTokenKind.Text, "\"${words.replace("\\", "\\\\").replace("\"", "\\\"")}\"", site.file, site.line));
                 at += 1 + 1;
                 continue;
             }
@@ -168,9 +169,10 @@ export class CMacros {
                 }
                 at += 3;
             }
-            for (part in parts) {
-                CToken placed = CToken(part.kind, part.text, site.file, site.line);
-                placed.touches = part.touches;
+            for (k in 0..parts.length) {
+                CToken placed = CToken(parts[k].kind, parts[k].text, site.file, site.line);
+                // `MAJOR.MINOR` becomes 1.11: what comes first is where the name was.
+                placed.touches = if (k == 0) token.touches else parts[k].touches;
                 out.add(placed);
             }
             at += 1;

@@ -129,19 +129,30 @@ need, and call that.
   For what it only reads, `trace(const double *m, int rows, int columns)`, C is believed: give it as many as it wants.
 - **What the body shows.** When the C file is in your project, its body says more than the names. `m[i * n + j]` shows that `n` is the side of a table and not how
   many values it has: `trace(const double *m, int n)` is `trace(m: List<Float>, n: Int32)`. `bins[letter]++` shows that `int *bins` is several values, and
-  `while (first != last)` that `last` is where the values of `first` end: these two are left out, with the reason.
+  `while (first != last)` that `last` is where the values of `first` end: these two are left out, with the reason. `points[2 * i]`, `bits[i / 8]` and
+  `size / sizeof(int)` show that the number beside the list is not its length: you give both, `path_length(points: List<Float>, count: Int32)`. And `*out = 3`,
+  the only thing that is done with `out`, that it is one value, `ref`.
+- **A block that only C can make.** `free((size_t *)block - 2)` and `text[-1]` reach what comes before the memory that they are given, as the strings of sds have their
+  length there. What Froglet gives has nothing there: such a function is left out, with the reason.
 - **What you give C** is there until the call returns. When the C files of your project show that C keeps it, in a variable or a field, C is given a
   copy that stays for as long as the program runs, one however often you give the same: values that change at each call take memory each time. Of a
   library without its source, frog knows only what the header says: a pointer with the function that frees it (`void (*)(void *)`, as in
   `sqlite3_bind_text`) is a block of C's own, and that parameter disappears.
   A text, or a list that is only read, that C frees, `void eat(char *text) { ...; free(text); }`, or that it keeps in a field that it frees later, is a block of
   C's own too. A function that frees a struct or a list that it writes in is left out.
-  A library that keeps anything else reads freed memory later: call it through a small C function of yours that gives it a copy.
+  What a struct of the body holds is gone when the body ends that struct (`deflateEnd(&stream)`, `reader_close(&reader)`), and no copy stays for it.
+  A library that keeps anything else reads freed memory later: call it through a small C function of yours that gives it a copy. This is also so of a list
+  that your C gives to a function that frog cannot read: one of another library, or one called through a pointer, `hooks->write(values, count)`. A text or a
+  struct given there stays, as it costs little. A C file of more than 400,000 characters is not read, and every text
+  given to its functions stays; SQLite's are the exception, as they say in their parameters what they keep.
 - **A pointer and a length that C gives** make one value too: `const char *first_line(size_t *length)`, a function that takes `const char *part, size_t length`,
   a struct with `const char *name; size_t name_length;`. Bytes without a length (`const uint8_t *`) are a `Pointer?`, never a text.
   The names have to say it, `text` and `length`, `data` and `size`, `name` and `name_length`: `const char *title; int length;` of a song, or `const char *name; size_t size;`
   of a file, are a text that ends at its zero, and a number. Where they leave a doubt, `const char *name, size_t length`, the text ends at the length or at a zero, whichever comes first.
   A `const unsigned char *` without a length is a text, as SQLite means it: say `const uint8_t *` for bytes.
+- **A `char *` that C gives** is copied, then freed when it is yours: the header has a function that frees it, `text_free` for `text_join`, or the body gives what it
+  has just allocated. It stays C's when the body gives a literal, a part of something, or what it was given by a function that frog cannot read, `getenv("HOME")`,
+  unless the name of that one says that it makes something (`strdup`, `text_new`): the worst is then a text that nobody frees.
 - **A function pointer** takes a Froglet function, and its `void *user` disappears. It may be called until the call that was given
   it ends; or for as long as the program runs, what C does when the process ends (`atexit`) included, when the C function's name says that it is
   kept (`on_`, `set_`, `register_`...) or its source shows it. Without a `void *user`, a C function can keep 64 of them: one more is an error (`FLET2005`).

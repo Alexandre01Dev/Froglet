@@ -10,7 +10,7 @@ import Foreign.CTokens.{CTokens, CToken, CMacro};
 import Foreign.CPreprocessor.{CPlatform, preprocessC, headerIn, isStandardHeader, isSystemHeader};
 import Foreign.CReader.{CType, CParameter, CDeclarations, CConstant, CFunction, CRecord, CUnread, readC, givesText};
 import Foreign.CPlan.{CPlan, planC, guardStart};
-import Foreign.CKeeping.{CBodies};
+import Foreign.CKeeping.{CBodies, keptPerhaps};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, RustPart, planRust, rustShimModule};
 import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf, rustPackageNamed, rustPackageAround, rustModuleFile, crateFolder};
@@ -334,6 +334,7 @@ fun loadCUnit(path: String, name: String, platform: CPlatform, installed: Foreig
     unit.recordNames = plan.recordNames;
     unit.classNames = plan.classNames;
     unit.parts = plan.parts;
+    unit.asks = plan.asks;
     if (hasCpp) {
         unit.beside = guardStart(path);
     }
@@ -381,6 +382,7 @@ fun readOwners(declared: CDeclarations, tokens: CTokens, platform: CPlatform): L
     // A source in `src/` includes its header without saying where it is.
     List<String> folders = [];
     var length = 0;
+    var isPartial = false;
     while (pending.length > 0) {
         CDeclarations read = pending.pop();
         for (k in 0..read.files.length) {
@@ -396,7 +398,11 @@ fun readOwners(declared: CDeclarations, tokens: CTokens, platform: CPlatform): L
             }
             for (source in cSourcesFor(file, k, read, platform)) {
                 FileText? text = readAllText(source);
-                if (text == null || text.text.length > mostOfSource || length > mostOfSources || sources.contains(source) || declared.files.contains(source) || isCppFile(source)) {
+                if (text == null || sources.contains(source) || declared.files.contains(source) || isCppFile(source)) {
+                    continue;
+                }
+                if (text.text.length > mostOfSource || length > mostOfSources) {
+                    isPartial = true;
                     continue;
                 }
                 sources.add(source);
@@ -411,6 +417,12 @@ fun readOwners(declared: CDeclarations, tokens: CTokens, platform: CPlatform): L
     bodies.settle();
     for (function in declared.functions) {
         CFunction? body = bodies.shared.get(function.name);
+        if (body == null && isPartial && !function.isDefined && !declared.system[function.file] && !function.name.startsWith("sqlite3_")) {
+            // Its body is in a file too long to be read: a text stays, as it may be kept. SQLite says in its parameters what it keeps.
+            for (parameter in function.type.parameters) {
+                parameter.kept = max(parameter.kept, keptPerhaps);
+            }
+        }
         if (body == null || function.isDefined || declared.system[function.file]) {
             continue;
         }
@@ -427,6 +439,11 @@ fun readOwners(declared: CDeclarations, tokens: CTokens, platform: CPlatform): L
             parameter.isFreed = shown.isFreed;
             parameter.isIndexed = shown.isIndexed;
             parameter.isProduct = shown.isProduct;
+            parameter.factors = shown.factors;
+            parameter.inBody = shown.inBody;
+            parameter.isPart = shown.isPart;
+            parameter.isOne = shown.isOne;
+            parameter.isByteCount = shown.isByteCount;
             parameter.endsAt = shown.endsAt;
         }
     }

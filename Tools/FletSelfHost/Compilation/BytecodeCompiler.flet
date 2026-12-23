@@ -9,7 +9,7 @@ import Bytecode.FletDebugInfo.{FletDebugInfo, FletLocalVariableInfo, FletSequenc
 import Bytecode.FletExternFunction.{FletExternFunction, FletExternScalar, FletExternType};
 import Foreign.ForeignModel.{foreignJava, foreignMaker};
 import Foreign.ForeignModuleText.{foreignLibrary};
-import Foreign.ForeignUnit.{ForeignUnit};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignPart};
 import Foreign.PythonBridge.{pythonBridgeName};
 import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignFunction, noConstructor, foreignC, foreignPython};
 import Foreign.ForeignNames.{leftOutReason, foreignNameHint};
@@ -19,6 +19,7 @@ import Bytecode.OpCode.{OpCode};
 import Compilation.AsyncLowerer.{AsyncLowerer};
 import Compilation.BodyRecords.{BodyCache, ModuleBodyRecord, FunctionBodyRecord, RecordedInstruction, RecordedEvent, RecordedLocal, RecordedValuePoint, RecordedFunctionState, TextHash, copyDiagnostic, operandKinds, operandLiteral, operandConstant, operandFunction, operandClass, operandEnum, operandRecord, operandGlobal, operandJump, operandIsValue, operandIsEvent};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis, GluePlan, GlueProblem, GlueHandleEntry};
+import Compilation.ForeignUse.{programWords};
 import Compilation.ImportEdits.{ImportEdit, importOf};
 import Compilation.Semantics.ControlFlowAnalyzer.{ConstructorFlow, ControlFlowAnalyzer};
 import Compilation.Semantics.FletNarrowingAnalysis.{FletLostNarrowing, FletNarrowingAnalysis, FletNarrowingFact};
@@ -22631,6 +22632,7 @@ export class BytecodeCompiler {
     /// Gives each foreign unit of the program the numbers its records, classes and enums have here, which its shim makes them
     /// by.
     fun numberForeignUnits(module: BytecodeModule) {
+        Set<String>? words = null;
         for (source in this.sourceGraph.modules) {
             ForeignUnit? unit = source.foreign;
             if (unit == null) {
@@ -22663,6 +22665,15 @@ export class BytecodeCompiler {
                     }
                 }
             }
+            List<ForeignPart> wanted = [];
+            for (ask in unit.asks) {
+                Set<String> written = words ?? programWords(this.sourceGraph);
+                words = written;
+                if (written.contains(ask.name)) {
+                    wanted.add(ask);
+                }
+            }
+            unit.wanted = wanted;
             unit.recordIds = records;
             unit.classIds = classes;
             unit.enumIds = enums;

@@ -18,6 +18,7 @@ fun readOne(number: Int, name: String, path: String, machine: CPlatform, out: St
     ForeignModule module = unit.module;
     ForeignText made = unit.text;
     var text = unit.shim;
+    for (ask in unit.asks) { text += ask.text + "\n"; }
     for (part in unit.parts) { text += part.text + "\n"; }
     writeAllText("${out}/h${number}.c", text);
     writeAllText("${out}/h${number}.flet", made.text);

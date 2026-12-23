@@ -5,8 +5,8 @@
 // The rules are `frog bind`'s (FROGLET_SPEC.md §14.6.8), and more: a struct crosses by pointer too, a struct may hold
 // structs, texts and arrays, and a function pointer takes a Froglet function.
 import Foreign.CReader.{cName, integerText, widthNamed, functionTypeText, CDeclarations, CFunction, CType, CKind, CParameter, CRecord, CField, CEnum, CEnumerator, CConstant, CVariable, CTypedef, CUnread};
-import Foreign.CTokens.{CMacro};
-import Foreign.CCounts.{CCounts, CRole, countsOf, isContent, isCountName, isLengthBeside, isOutName, isTextLength, lengthAtMost, lengthBeside, lengthExactly, lengthOfNothing, seemsMany, smallWords, wordsOf};
+import Foreign.CTokens.{CMacro, smallWords, wordsOf};
+import Foreign.CCounts.{CCounts, CRole, countsOf, isContent, isCountName, isLengthBeside, isOutName, isTextLength, lengthAtMost, lengthBeside, lengthExactly, lengthOfNothing, seemsMany};
 import Foreign.CKeeping.{keptNowhere, keptPerhaps, keptStored};
 import Foreign.ForeignUnit.{ForeignLibrary, ForeignPart};
 import Foreign.ForeignModel.{ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignClass, ForeignConstant, ForeignSkipped, ForeignProblem, ForeignPlace, foreignOption, foreignList, frogletName, symbolText, foreignC};
@@ -127,6 +127,7 @@ export class CPlan {
     /// The shim: a C file, but for the lines that include the file it is about, and for `parts`, one per function.
     var shim: String = "";
     var parts: List<ForeignPart> = [];
+    var asks: List<ForeignPart> = [];
     /// The records and the classes of the module, in the order the shim numbers them.
     var recordNames: List<String> = [];
     var classNames: List<String> = [];
@@ -167,6 +168,17 @@ fun contextIn(called: CType): Int {
         }
     }
     return context;
+}
+
+/// Whether the parameter `at` is where the memory of another ends, `(const int *first, const int *last)`: what comes before it is that memory.
+fun isEndOf(parameters: List<CParameter>, at: Int): Bool {
+    for (parameter in parameters) {
+        if (parameter.endsAt == at) {
+            return true;
+        }
+    }
+    List<String> words = smallWords(parameters[at].name);
+    return words.length > 0 && ["end", "last", "stop", "limit"].contains(words[words.length - 1]);
 }
 
 /// Whether C may write through the pointer `parameter`: `T *`, and a `T **` whose name says so, or whose texts are not const.
@@ -316,7 +328,7 @@ class CPlanner {
             this.leaveOut(name, "Froglet does not write the smallest Int as a number", file, line);
             return;
         }
-        this.asked.add("FLET_READS_${if (type == "String") "TEXT" else if (type == "Float") "REAL" else "INTEGER"}(${name}, ${written})");
+        this.plan.asks.add(ForeignPart(name, "FLET_READS_${if (type == "String") "TEXT" else if (type == "Float") "REAL" else "INTEGER"}(${name}, ${written})"));
         ForeignConstant constant = ForeignConstant(name, type, literal, this.placeOf(file, line, name));
         constant.doc = doc;
         this.module.constants.add(constant);
@@ -1053,7 +1065,8 @@ class CPlanner {
                 this.stay(parameter, true, before);
                 before.add("    flet_in_${copied}(fletCall, ${from}, &${local});");
                 this.stay(parameter, false, before);
-                given[at] = if (parameter.kept == keptStored) "(void *)flet_stay(fletCall, &${local}, sizeof ${local})" else "&${local}";
+                // It is small, so a doubt has it stay too.
+                given[at] = if (parameter.kept != keptNowhere) "(void *)flet_stay(fletCall, &${local}, sizeof ${local})" else "&${local}";
                 return "";
             }
             before.add("    FLET_ONE(${record.spelling()}, ${local});");

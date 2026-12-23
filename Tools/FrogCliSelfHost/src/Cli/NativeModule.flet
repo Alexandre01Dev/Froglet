@@ -72,7 +72,11 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
         out.events.add(EventHandlerDef(handler.eventName, handler.functionId, handler.parameterCount));
     }
     for (unit in module.foreignUnits) {
-        ShimDef shim = ShimDef(unit.prefix, unit.shim, unit.module.language, unit.module.path);
+        var text = unit.shim;
+        for (ask in unit.wanted) {
+            text += ask.text + "\n";
+        }
+        ShimDef shim = ShimDef(unit.prefix, text, unit.module.language, unit.module.path);
         shim.files = copyStrings(unit.module.files);
         shim.needs = copyStrings(unit.needs);
         shim.beside = unit.beside;

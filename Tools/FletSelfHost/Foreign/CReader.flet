@@ -131,19 +131,44 @@ export fun cName(name: String): String {
     };
 }
 
-/// A call to which the body of a function gives one of its parameters, or a part of it.
+/// A call of a body that is given a parameter of it, or what holds one: `strlen(text)`, `reader_size(&reader, size)`.
 export class CGiven {
     var name: String;
     /// The place of the argument.
     var place: Int;
-    /// The arguments that lead out of the body: what the function called leaves there stays after the call.
-    var outside: List<Int> = [];
+    /// What of the parameter it is given (CHeld.origins), itself; and the fields of a struct that hold it, when it is given that struct.
+    var isWhole: Bool = false;
+    var origins: Set<String>;
+    var fields: Set<String>;
+    /// The struct is a variable of the body, whose address is worth nothing after it; and the body ends it, `deflateEnd(&stream)`.
+    var isLocal: Bool = true;
+    var isEnded: Bool = true;
+    /// It is a place inside the block that the parameter leads to: `text - header`.
+    var isMoved: Bool = false;
+    /// The arguments that lead out of the body: what the function called leaves there stays after the call. And those that are a parameter
+    /// of the body, with its place.
+    var outside: Set<Int>;
+    var passed: Map<Int, Int> = {};
     /// What it lets go would be the caller's: more than an address that C gave.
     var isItself: Bool = false;
 
     init(name: String, place: Int) {
         this.name = name;
         this.place = place;
+        this.origins = Set<String>();
+        this.fields = Set<String>();
+        this.outside = Set<Int>();
+    }
+}
+
+/// `reader->text = text;`: what a body leaves in the struct that its parameter `place` leads to.
+export class CLeft {
+    var place: Int;
+    var field: String;
+
+    init(place: Int, field: String) {
+        this.place = place;
+        this.field = field;
     }
 }
 
@@ -165,15 +190,28 @@ export class CParameter {
     /// body gives it to.
     var kept: Int = 0;
     var givenTo: List<CGiven> = [];
-    /// C frees it, or has it for good and frees it later.
+    /// What of it C keeps, and what of it C frees: "" for itself, the name of a field of the record that it leads to, "*" for what it leads to.
+    var keptOf: Set<String>;
+    var freedOf: Set<String>;
+    /// The structs of its caller that it is left in; and it is given to a function whose body was not read.
+    var leftIn: List<CLeft> = [];
+    var isGivenUnread: Bool = false;
+    /// C frees it, or has it for good and frees it later. Or it frees, or reads, the block that it is a part of: `free(text - header)`, `text[-1]`.
     var isFreed: Bool = false;
-    /// C takes more than the first value that it leads to; and a place in it is a product, `m[i * n + j]`, so `n` is not how many there are.
+    var isPart: Bool = false;
+    /// C takes more than the first value that it leads to; or only the first, `*count = 3`.
     var isIndexed: Bool = false;
+    var isOne: Bool = false;
+    /// A place in it is a product, `m[i * n + j]`, or a part of an element, `bits[i / 8]`: no number that the function is given is how many there are.
+    /// The numbers that it is a product of.
     var isProduct: Bool = false;
+    var factors: Set<String>;
+    /// Of a number: it counts bytes, `size / sizeof(int)`.
+    var isByteCount: Bool = false;
     /// The place of `last` in `(const int *first, const int *last)`, the pointer that it is compared with; or -1.
     var endsAt: Int;
-    /// What the function gives may be it again; and the parameters by which it is left: `*slot = text`.
-    var isGivenBack: Bool = false;
+    /// What of it the function gives, as `keptOf` says it, "." for a struct that holds it; and the parameters by which it is left: `*slot = text`.
+    var givenBack: Set<String>;
     var leavesIn: List<Int> = [];
 
     init(name: String, type: CType) {
@@ -181,6 +219,10 @@ export class CParameter {
         this.type = type;
         this.count = -1;
         this.endsAt = -1;
+        this.keptOf = Set<String>();
+        this.freedOf = Set<String>();
+        this.factors = Set<String>();
+        this.givenBack = Set<String>();
     }
 }
 
@@ -590,16 +632,12 @@ export class CReader {
             if (start.isTypedef) {
                 this.defineType(declarator, first, start.type);
             } else if (declarator.type.kind == CKind.Function) {
+                Bool isKnown = this.functionPlaces.containsKey(declarator.name);
                 CFunction function = this.keepFunction(declarator, start, first);
                 if (declarator.isOldStyle) {
-                    function.isOldStyle = true;
-                    while (!this.atEnd() && !this.sees("{") && !this.sees(";")) {
-                        this.skipOne();
-                        // The declarations of the parameters end with `;` before the body.
-                        if (this.sees(";") && this.tokenAfter(1).text != "") {
-                            this.skipOne();
-                        }
-                    }
+                    // A declaration before it, as in its header, says how it is called.
+                    function.isOldStyle = !isKnown || function.type.parameters.length != declarator.type.parameters.length;
+                    this.readOldTypes(declarator.type.parameters);
                 }
                 if (this.sees("{")) {
                     function.isDefined = true;
@@ -611,7 +649,7 @@ export class CReader {
                         function.type.parameters[k].inBody = declarator.type.parameters[k].name;
                     }
                     if (givesText(function.type)) {
-                        function.givesItsOwn = givesItsOwn(this.tokens, body, function.bodyEnd, Set<String>());
+                        function.givesItsOwn = givesItsOwn(this.tokens, body, function.bodyEnd, Set<String>(), null);
                         if (function.releasedBy == "" && givesNewBlock(this.tokens, body, function.bodyEnd, Set<String>())) {
                             function.releasedBy = "free";
                         }
@@ -638,6 +676,33 @@ export class CReader {
         if (!this.accepts(";")) {
             this.unread(this.token(), this.token().text, "Froglet expected `;` here");
             this.skipDeclaration();
+        }
+    }
+
+    /// The types that `int open(path, mode) const char *path; int mode; {` gives its parameters, up to the body.
+    fun readOldTypes(parameters: List<CParameter>) {
+        while (!this.atEnd() && !this.sees("{")) {
+            Int before = this.at;
+            CStart start = this.readStart();
+            while (!start.isEmpty && !this.atEnd() && !this.sees(";") && !this.sees("{")) {
+                CDeclarator declarator = this.readDeclarator(start.type);
+                for (parameter in parameters) {
+                    if (parameter.name == declarator.name) {
+                        parameter.type = declarator.type;
+                        if (declarator.type.kind == CKind.Array) {
+                            parameter.type = CType(CKind.Pointer);
+                            parameter.type.target = declarator.type.target;
+                        }
+                    }
+                }
+                if (!this.accepts(",")) {
+                    break;
+                }
+            }
+            this.accepts(";");
+            if (this.at == before) {
+                this.skipOne();
+            }
         }
     }
 
@@ -1299,6 +1364,11 @@ export class CReader {
         if (this.token().kind == CTokenKind.Name && !this.startsType(this.token().text) && (this.tokenAfter(1).text == "," || this.tokenAfter(1).text == ")")) {
             declarator.isOldStyle = true;
             while (!this.atEnd() && !this.accepts(")")) {
+                if (this.token().kind == CTokenKind.Name) {
+                    CType plain = CType(CKind.Int);
+                    plain.name = "Int32";
+                    function.parameters.add(CParameter(this.token().text, plain));
+                }
                 this.skipOne();
             }
             return;
