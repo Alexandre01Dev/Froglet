@@ -32,6 +32,8 @@
     "home.missing": "{type} has no {name}",
     "home.didYouMean": "{sentence}. Did you mean {name}?",
     "home.remove": "Remove {name}",
+    "home.addStep": "Add a node",
+    "home.findNode": "Find a node",
     "home.theirFile": "your file, as it is",
     "home.withHeader": "your file, with its {name}",
     "home.madeLibrary": "your file, made into a library",

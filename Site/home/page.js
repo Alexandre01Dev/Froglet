@@ -156,7 +156,7 @@ dd.zone.addEventListener('click', () => {                                       
   const code = $('danse').querySelector('code'), w = document.createTreeWalker(code, 4), deb = m.index + m[1].length + 1; let n, k = 0; while ((n = w.nextNode()) && k + n.data.length <= deb) k += n.data.length; if (!n) return; const r = document.createRange(); r.selectNodeContents(n)
   menu(r.getBoundingClientRect(), ENUMS[m[1]], m[2], { titre: m[1], choisir: o => { const z = dd.zone; z.value = v.slice(0, deb) + o + v.slice(deb + m[2].length); z.selectionStart = z.selectionEnd = deb + o.length; z.dispatchEvent(new Event('input')) }, survole: m[1] === 'Music' ? null : o => { td.arrete(); piste.fait(m[1] === 'Move' ? 'dance' : 'drink', o) } })
 })
-$('lance').onclick = () => { libre++; $('toile').classList.contains('libre') ? libreDanse(dd.zone.value) : td.lance() }; for (const b of document.querySelectorAll('[data-ajoute]')) b.onclick = () => td.ajoute(b.dataset.ajoute)
+$('lance').onclick = () => { libre++; $('toile').classList.contains('libre') ? libreDanse(dd.zone.value) : td.lance() }
 addEventListener('resize', () => { piste.cadre(largeurPiste()); td.range() }); td.range()
 // ---------- les autres langages, dans les deux sens : la meme fonction, un fichier qui la donne et un programme qui s'en sert
 const li = $('langages'), piste2 = cirque($('cirque')); piste2.fige(.9); piste2.demarre(); let lg = 0, trompe = false, sens = q.get('sens') === 'out' ? 'out' : 'in'; const fil = lien($('fenetres'))
@@ -212,10 +212,18 @@ $('corrige').onclick = async () => {
 }
 // ---------- l'IA : le vrai frog, dans un terminal de la page
 const machine = robot($('robot')); machine.fige(.9); machine.demarre()
-const term = terminal($('terminal'), { module: vraiFrog, fichiers: { 'main.flet': 'let frogs = ["Kero", "Lily", "Moss"];\nfor (const frog of frogs) {\n    console.log("Coâ, " + frog);\n}\n' }, humeur: h => machine.est(h) })
-term.ecris(phrase('terminalHello'), 't-gris')
-for (const c of document.querySelectorAll('[data-commande]')) c.onclick = () => term.tape(c.dataset.commande)
+const questions = [...document.querySelectorAll('[data-commande]')]
+const term = terminal($('terminal'), {
+  module: vraiFrog, fichiers: { 'main.flet': 'let frogs = ["Kero", "Lily", "Moss"];\nfor (const frog of frogs) {\n    console.log("Coâ, " + frog);\n}\n' }, humeur: h => machine.est(h),
+  fini(cmd) { const i = questions.findIndex(q => q.dataset.commande === cmd); if (i < 0) return; questions[i].classList.add('fait'); const suite = questions.slice(i + 1).concat(questions).find(q => !q.classList.contains('fait')); term.propose(suite ? suite.dataset.commande : 'frog help') },
+})
+async function demande(q, moi = true) {                                          // le robot pose la question, frog repond
+  for (const x of questions) x.setAttribute('aria-pressed', x === q); machine.dit(q.querySelector('b').textContent); const avant = q.dataset.avant
+  if (avant && !term.disque[q.dataset.commande.replace(/^\S+ /, '')]) await term.tape(avant, moi); await term.tape(q.dataset.commande, moi)
+}
+term.propose(questions[0].dataset.commande); for (const q of questions) q.onclick = () => demande(q)
 $('terminal').addEventListener('pointerenter', () => vraiFrog().then(m => m.charge({ files: term.disque, cwd: '/pond' })).catch(() => {}), { once: true })
+if (!navigator.connection?.saveData) { const guet = new IntersectionObserver(e => { if (!e[e.length - 1].isIntersecting) return; guet.disconnect(); if (!questions.some(q => q.getAttribute('aria-pressed') === 'true')) demande(questions[0], false) }, { threshold: .7 }); guet.observe($('terminal')) } // la premiere question se pose toute seule
 // ---------- les sorties : un seul fichier, quatre usages
 const lc = $('cibles'), mage = magie($('magie')); mage.fige(.9); mage.demarre(); const fil2 = lien($('fenetres2')); let cb = 0
 volet($('roueFlet'), SORTIES.wheel, { apres: h => h.replace('<span class="fn">turn</span>', '<span class="fn relie">turn</span>') })

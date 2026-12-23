@@ -32,6 +32,8 @@
     "home.missing": "{type} n’a pas de {name}",
     "home.didYouMean": "{sentence}. Vouliez-vous dire {name} ?",
     "home.remove": "Enlever {name}",
+    "home.addStep": "Ajouter un nœud",
+    "home.findNode": "Chercher un nœud",
     "home.theirFile": "votre fichier, tel quel",
     "home.withHeader": "votre fichier, avec son {name}",
     "home.madeLibrary": "votre fichier, transformé en bibliothèque",

@@ -30,7 +30,7 @@ export fun App(): Node {
           <div class="danse-tete">
             <div>
               <h2>Make it dance, in code or with nodes.</h2>
-              <p>Pick the steps in the nodes, or pull a wire to change their order: the code writes itself beside them. Change the code, and the nodes follow. It is one program, and the tool is called Tadpole.</p>
+              <p>Pick the steps in the nodes. Pull a wire into the empty space, and a menu offers what comes next. Pull it onto a node, and the order changes. The code writes itself beside them; change the code, and the nodes follow. It is one program, and the tool is called Tadpole.</p>
               <p class="gestes"><button class="plein" type="button" id="lance">Play</button></p>
             </div>
             <svg id="piste" role="img" aria-label="The frog, headphones on, dances on a record"></svg>
@@ -43,7 +43,6 @@ export fun App(): Node {
             </div>
             <div>
               <div class="toile" id="toile"></div>
-              <p class="ajoute"><span>Add</span><button type="button" data-ajoute="dance">dance</button><button type="button" data-ajoute="drink">drink</button></p>
             </div>
           </div>
         </section>
@@ -100,11 +99,22 @@ export fun App(): Node {
             <svg id="robot" role="img" aria-label="A robot types code while the frog drinks its chocolate in a deck chair"></svg>
             <div>
               <h2>Your AI already writes it.</h2>
-              <p><code>frog new</code> puts the rules of the language in the project, beside the code. When your AI hesitates, it asks <code>frog</code>, which reads the code again, explains and repairs.</p>
-              <div class="pastilles commandes"><button type="button" data-commande="frog new shop">frog new shop</button><button type="button" data-commande="frog check main.flet">frog check main.flet</button><button type="button" data-commande="frog run main.flet">frog run main.flet</button><button type="button" data-commande="frog explain FLET1204">frog explain FLET1204</button><button type="button" data-commande="frog doc std.json">frog doc std.json</button></div>
+              <p><code>frog new</code> puts the rules of the language in the project, beside the code. When your AI hesitates, it asks <code>frog</code>, which reads the code again, explains and repairs. Ask it something yourself.</p>
             </div>
           </div>
-          <div class="ribbit term"><div class="onglets"><span class="puce">Terminal</span></div><div class="terminal2" id="terminal"></div></div>
+          <div class="ribbit term"><div class="onglets"><span class="puce">Terminal</span></div>
+            <div class="demande">
+              <div class="questions" role="group" aria-label="What your AI asks">
+                <button type="button" data-commande="frog new shop"><b>Let's start a shop.</b><code>frog new shop</code></button>
+                <button type="button" data-commande="cat shop/AGENTS.md" data-avant="frog new shop"><b>Which rules do I follow?</b><code>cat shop/AGENTS.md</code></button>
+                <button type="button" data-commande="frog doc std.json"><b>How do I read JSON?</b><code>frog doc std.json</code></button>
+                <button type="button" data-commande="frog check main.flet"><b>Read my code and repair it.</b><code>frog check main.flet</code></button>
+                <button type="button" data-commande="frog explain FLET1103"><b>What does FLET1103 mean?</b><code>frog explain FLET1103</code></button>
+                <button type="button" data-commande="frog run main.flet"><b>Run it.</b><code>frog run main.flet</code></button>
+              </div>
+              <div class="terminal2" id="terminal"></div>
+            </div>
+          </div>
         </section>
         <section class="bloc" id="reflexes">
           <h2>Old habits? frog takes care of them.</h2>
