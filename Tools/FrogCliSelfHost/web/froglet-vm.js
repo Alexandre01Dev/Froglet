@@ -406,6 +406,9 @@ if(n<o.length)return $lt(o,n);if(n>o.length){while(o.length<n)o.push(v);$V(o)}re
 // machine's native members of these types), found by the value's kind when the page runs. An Error is froglet-lib.js's
 // {c, m, e: 1} ($er): its code and message are c and m.
 const $cmp=(a,b)=>a instanceof $Y&&b instanceof $Y?a.u!==b.u?$E("FLET2001","Length comparison requires matching units."):a.f<b.f?-1:a.f>b.f?1:0:typeof a=="string"&&typeof b=="string"?(a<b?-1:a>b?1:0):$C("<",a,b)?-1:$C(">",a,b)?1:$C("==",a,b)?0:NaN;
+// Upper and lower case letter by letter, as the virtual machine: JavaScript makes two letters of some, and I and S of ı and ſ.
+const $vc=(f,g)=>s=>s.replace(/[A-Za-z]+|[^\0-\x7f]/gu,c=>{const u=f(c);return u.length==c.length&&c!="ı"&&c!="ſ"?u:g(c,c.charCodeAt(0))});
+const $vu=$vc(c=>c.toUpperCase(),(c,k)=>k>8063&&k<8112?String.fromCharCode(k|8):k==8115||k==8131||k==8179?String.fromCharCode(k+9):c),$vl=$vc(c=>c.toLowerCase(),c=>c);
 const $mem=(o,n,a,prop)=>{
 if(typeof o=="string")switch(n){
 case"length":return o.length;case"isEmpty":return o.length===0;case"value":return o;
@@ -414,7 +417,7 @@ case"contains":return o.includes($sa(a[0],"contains expects a String argument.")
 case"endsWith":return o.endsWith(a[0]);case"indexOf":return o.indexOf(a[0]);case"lastIndexOf":return o.lastIndexOf(a[0]);
 case"substring":return $ss(o,a[0],a[1]);case"replace":return $sr(o,a[0],a[1]);case"trim":return $st(o);
 case"trimStart":return o.replace(/^\s+/,"");case"trimEnd":return o.replace(/\s+$/,"");
-case"toUpper":return $su(o);case"toLower":return $sl(o);case"split":return o.split(a[0]);
+case"toUpper":return $vu(o);case"toLower":return $vl(o);case"split":return o.split(a[0]);
 // `s * n` reaches here as `s.repeat(n)`, lowered by the compiler; a negative count is FLET3002 on every backend.
 case"repeat":return a[0]<0?$E("FLET3002","repeat expects a count of zero or more."):o.repeat(Number(a[0]));
 case"padStart":return o.padStart(Number(a[0]),a[1]===undefined?" ":a[1]);

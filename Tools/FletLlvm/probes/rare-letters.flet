@@ -1,0 +1,2 @@
+print("ı".toUpper(), "ſ".toUpper(), "aıſz".toUpper(), "ǅ".toUpper(), "ǆ".toUpper(), "µ".toUpper(), "ẞ".toLower(), "K".toLower(), "Ω".toLower())
+print("ȿ".toUpper(), "ᲊ".toUpper(), "ꟁ".toUpper(), "𐐨".toUpper(), "ͅ".toUpper().length, "ŉ".toUpper(), "ᾳ".toUpper(), "Ϲ".toLower())

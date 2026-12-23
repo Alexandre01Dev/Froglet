@@ -543,6 +543,8 @@ fun pageRuntimePart4(out: List<String>) {
     out.add("const \$lz=(o,n,v)=>{if(!\$I(n)||n<0||n>2147483591)\$E(\"FLET3002\",\"resize expects a length from 0 to 2147483591.\");");
     out.add("if(n<o.length)return \$lt(o,n);if(n>o.length){while(o.length<n)o.push(v);\$V(o)}return null};");
     out.add("const \$cmp=(a,b)=>a instanceof \$Y&&b instanceof \$Y?a.u!==b.u?\$E(\"FLET2001\",\"Length comparison requires matching units.\"):a.f<b.f?-1:a.f>b.f?1:0:typeof a==\"string\"&&typeof b==\"string\"?(a<b?-1:a>b?1:0):\$C(\"<\",a,b)?-1:\$C(\">\",a,b)?1:\$C(\"==\",a,b)?0:NaN;");
+    out.add("const \$vc=(f,g)=>s=>s.replace(/[A-Za-z]+|[^\\0-\\x7f]/gu,c=>{const u=f(c);return u.length==c.length&&c!=\"ı\"&&c!=\"ſ\"?u:g(c,c.charCodeAt(0))});");
+    out.add("const \$vu=\$vc(c=>c.toUpperCase(),(c,k)=>k>8063&&k<8112?String.fromCharCode(k|8):k==8115||k==8131||k==8179?String.fromCharCode(k+9):c),\$vl=\$vc(c=>c.toLowerCase(),c=>c);");
     out.add("const \$mem=(o,n,a,prop)=>{");
     out.add("if(typeof o==\"string\")switch(n){");
     out.add("case\"length\":return o.length;case\"isEmpty\":return o.length===0;case\"value\":return o;");
@@ -551,7 +553,7 @@ fun pageRuntimePart4(out: List<String>) {
     out.add("case\"endsWith\":return o.endsWith(a[0]);case\"indexOf\":return o.indexOf(a[0]);case\"lastIndexOf\":return o.lastIndexOf(a[0]);");
     out.add("case\"substring\":return \$ss(o,a[0],a[1]);case\"replace\":return \$sr(o,a[0],a[1]);case\"trim\":return \$st(o);");
     out.add("case\"trimStart\":return o.replace(/^\\s+/,\"\");case\"trimEnd\":return o.replace(/\\s+\$/,\"\");");
-    out.add("case\"toUpper\":return \$su(o);case\"toLower\":return \$sl(o);case\"split\":return o.split(a[0]);");
+    out.add("case\"toUpper\":return \$vu(o);case\"toLower\":return \$vl(o);case\"split\":return o.split(a[0]);");
     out.add("case\"repeat\":return a[0]<0?\$E(\"FLET3002\",\"repeat expects a count of zero or more.\"):o.repeat(Number(a[0]));");
     out.add("case\"padStart\":return o.padStart(Number(a[0]),a[1]===undefined?\" \":a[1]);");
     out.add("case\"padEnd\":return o.padEnd(Number(a[0]),a[1]===undefined?\" \":a[1]);case\"charAt\":return o.charAt(a[0]);");
@@ -608,10 +610,10 @@ fun pageRuntimePart4(out: List<String>) {
     out.add("const G=[];for(let i=0;i<M.globals;i++)G.push({v:null});");
     out.add("const RD=M.records.map(r=>({n:r[0],f:r[1],fl:r[2],k:r[3]}));");
     out.add("const ED=M.enums.map(e=>({n:e[0],k:e[1]}));");
-    out.add("RESULT=ED.find(e=>e.n==\"Result\")||RESULT;");
-    out.add("const FN=M.funcs.map(f=>{const cell=new Uint8Array(Math.max(f[3],1));for(const s of f[4])cell[s]=1;");
 }
 fun pageRuntimePart5(out: List<String>) {
+    out.add("RESULT=ED.find(e=>e.n==\"Result\")||RESULT;");
+    out.add("const FN=M.funcs.map(f=>{const cell=new Uint8Array(Math.max(f[3],1));for(const s of f[4])cell[s]=1;");
     out.add("return{n:f[0],e:f[1],p:f[2],l:f[3],cap:f[4],caps:f[5],pt:f[6],rt:f[7],pn:f[8],cell}});");
     out.add("const TY=M.types.map(t=>({t,ok:t==\"Int\"||t==\"Int64\"?\$I:t==\"String\"?v=>typeof v==\"string\":t==\"Bool\"?v=>typeof v==\"boolean\":v=>\$is(v,t),f:t.startsWith(\"Float\")}));");
     out.add("const CD=M.classes.map(c=>({n:c[0],a:c[1],fn:c[2].map(x=>x[0]),fd:c[2],m:Object.create(null),s:c[4]}));");
