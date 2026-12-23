@@ -1,6 +1,18 @@
 11
 8 3 2
-error FLET1399: `calc.c` is a C file: say so above the imports of this file, `using interop.c;`, or in project.pad for the whole project.
+2 3 Rust 6 6
+10
+error FLET1399: `calc.c` is a C file: say so above the imports of this file, `using interop.c;`, on this import alone, `include calc using interop.c as again;`, or in project.pad for the whole project.
+  --> <dir>/one.flet:5:1
+  |
+5 | include calc as again;
+  | ^^^^^^^^^^^^^^^^^^^^^
+  = write line 2: using interop.c;
+                  import calc2.{thrice} using interop.rust;
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+error FLET1399: `calc.c` is a C file: say so above the imports of this file, `using interop.c;`, on this import alone, `import calc.{twice} using interop.c;`, or in project.pad for the whole project.
   --> <dir>/none.flet:1:1
   |
 1 | import calc.{twice}
@@ -8,7 +20,7 @@ error FLET1399: `calc.c` is a C file: say so above the imports of this file, `us
   = write line 1: using interop.c;
                   import calc.{twice}
 
-error FLET1399: `calc2.rs` is a Rust file: say so above the imports of this file, `using interop.rust;`, or in project.pad for the whole project.
+error FLET1399: `calc2.rs` is a Rust file: say so above the imports of this file, `using interop.rust;`, on this import alone, `import calc2.{thrice} using interop.rust;`, or in project.pad for the whole project.
   --> <dir>/none.flet:2:1
   |
 2 | import calc2.{thrice}

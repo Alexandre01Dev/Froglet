@@ -35,7 +35,7 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
-import Compilation.InteropLines.{InteropLine, interopLine};
+import Compilation.InteropLines.{InteropLine, interopLine, announcedAlone};
 import Foreign.ForeignModel.{foreignReader, isPlainName, ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
@@ -4709,7 +4709,7 @@ export class SourceModuleGraphBuilder {
             return true;
         }
         this.report("FLET1399", "`${getFileName(path)}` is a ${language.shown} file: say so above the imports of this file, `using interop.${language.name};`, " +
-            "or in project.pad for the whole project.", module, span);
+            "on this import alone, ${announcedAlone(module.syntaxTree.text.getText(span), language.name)}, or in project.pad for the whole project.", module, span);
         InteropLine? line = interopLine(module.syntaxTree, language.name);
         if (line != null) {
             // Nothing else is missing: `frog fix` and `frog check` write it.

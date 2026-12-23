@@ -1,5 +1,8 @@
 run file.flet
 run line.flet
+run forms.flet
+run bare.flet
+check --no-fix one.flet
 check --no-fix none.flet
 check --no-fix wrong.flet
 check --no-fix late.flet

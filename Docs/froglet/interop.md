@@ -40,7 +40,8 @@ Who opens a Froglet file sees at once that it is not all Froglet. The languages 
 | `using interop.c` | in `project.pad` | every file of the project |
 | `import physics.{step} using interop.c;` | on the line, `include "physics.h" using interop.c as p;` too | that line |
 
-Without any, `FLET1399` gives the line to write, and `frog check` and `frog fix` write it for you; so does the editor. A name that has its language before it needs
+Without any, `FLET1399` gives the line to write, and `frog check` and `frog fix` write it for you; so does the editor, which
+also offers the languages after `using`. On one line, it is for that import alone: another file of the same language says it again. A name that has its language before it needs
 no more: `import python "math"`. A project that wants it on every line has the Flint rule `explicit-interop`
 ([Packages/flint](../../Packages/flint/README.md)).
 

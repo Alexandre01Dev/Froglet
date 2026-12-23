@@ -8,10 +8,11 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.TextPosition.{TextPosition};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, InteropDirectiveSyntax};
-import Host.FileSystem.{getDirectoryName, getFullPath, combine, endsWithIgnoreCase, separator, lastIndexOf, getFileName};
+import Host.FileSystem.{getDirectoryName, getFullPath, combine, endsWithIgnoreCase, separator, lastIndexOf, getFileName, fileExists};
 import Host.Files.{listDir, readTextAlone};
 import Diagnostics.FixTable.{splitOn, isWordChar};
 import Dew.DewLanguage.{dewExtension};
+import Workbench.Catalog.{dataLanguages};
 import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf, foreignMaker, foreignRust};
 import Foreign.ForeignNames.{bareName};
 import Foreign.RustPackage.{RustPackage, rustPackageIn};
@@ -170,12 +171,14 @@ export fun isCompletionWanted(text: String, offset: Int, trigger: String): Bool 
     if (trigger != " " && trigger != "{") {
         return true;
     }
-    return importAt(text, if (offset > text.length) text.length else offset) != null;
+    Int at = if (offset > text.length) text.length else offset;
+    return importAt(text, at) != null || (trigger == " " && announcementAt(text, at) != null);
 }
 
 /// The completion list at `offset` (Ctrl+Space as well as a trigger character). By what precedes the word under the
 /// caret:
 /// - in a comment, nothing; in a string, nothing, but the files an `include "…"` or an `import c "…"` can name;
+/// - after `using`, at the end of an import or above them, the languages that a file can be in (languagesAnnounced);
 /// - in an import or an include, the modules, the languages, or the names the module offers (importNames);
 /// - after a dot, the members of what the chain before it is (Cli/LspTypes.flet): an included page's elements, a
 ///   module's names, a type's fields and methods, a library type's members;
@@ -198,6 +201,13 @@ export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace
     if (context == 1) {
         filesInString(file, workspace, found, trimmedLine);
         return found.json();
+    }
+    AnnouncementWritten? announced = announcementAt(text, start);
+    if (announced != null) {
+        languagesAnnounced(file, found, announced);
+        if (announced.isNamed || announced.importing != "") {
+            return found.json();
+        }
     }
     ImportWritten? written = importAt(text, start);
     if (written != null) {
@@ -249,6 +259,72 @@ class ImportWritten {
     var module: String = "";
     var inBraces: Bool = false;
     var isDone: Bool = false;
+}
+
+/// The `using` that is written before an offset, where the name of a language goes: the import that it ends, or "" when it is above them,
+/// and whether `interop.` is written too.
+class AnnouncementWritten {
+    var importing: String = "";
+    var isNamed: Bool = false;
+}
+
+/// `import physics.{step} using `, `using interop.`: what is before the name of a language at `start`, or null where none goes.
+fun announcementAt(text: String, start: Int): AnnouncementWritten? {
+    AnnouncementWritten written = AnnouncementWritten();
+    String line = lineBefore(text, start);
+    written.isNamed = line.endsWith("interop.");
+    if (written.isNamed) {
+        line = line.substring(0, line.length - 8);
+    }
+    if (line.trim() == "using") {
+        // The one of a resource, `using File f = ...`, is in a function: a line of its own.
+        return if (line.startsWith("using")) written else null;
+    }
+    if (!line.trim().endsWith(" using") || line.contains("//")) {
+        return null;
+    }
+    written.importing = trimStart(line);
+    if (importKeyword(written.importing) == "") {
+        // The end of a list between braces that began above.
+        Int open = lastOf(text, "{", start);
+        written.importing = if (open < 0 || lastOf(text, ";", start) > open) "" else trimStart(lineBefore(text, open));
+    }
+    return if (importKeyword(written.importing) == "") null else written;
+}
+
+/// The languages that `using` may name there: those that Froglet calls, that of the file which the import asks for first; and those of
+/// data for an include, which has a file of theirs as a module.
+fun languagesAnnounced(file: ParsedFile, found: Completions, written: AnnouncementWritten) {
+    String start = if (written.isNamed) "" else "interop.";
+    String rest = written.importing.substring(importKeyword(written.importing).length);
+    List<String> stems = [];
+    String quoted = if (rest.startsWith("\"")) splitOn(rest, "\"")[1] else "";
+    if (rest != "" && quoted == "") {
+        String name = splitOn(splitOn(rest, " ")[0], "{")[0];
+        name = if (name.endsWith(".")) name.substring(0, name.length - 1) else name;
+        stems.add(name.replace(".", "/"));
+        if (name.contains(".")) {
+            // `import physics.step`
+            stems.add(name.substring(0, lastIndexOf(name, ".")).replace(".", "/"));
+        }
+    }
+    String folder = getDirectoryName(file.path) ?? ".";
+    for (language in foreignLanguages()) {
+        var isIts = foreignLanguageOf(quoted)?.name == language.name;
+        for (stem in stems) {
+            for (extension in language.extensions) {
+                isIts = isIts || fileExists(combine(folder, stem + extension));
+            }
+        }
+        String what = if (written.importing == "") "The files of ${language.shown} that this file imports." else "What is imported here is a file of ${language.shown}.";
+        found.add(start + language.name, 14, language.shown, what, (if (isIts) "0" else "1") + language.name);
+    }
+    if (written.importing.startsWith("include ")) {
+        for (name in dataLanguages()) {
+            String short = name.substring(8);
+            found.add(start + short, 14, "data", "The file is read as ${short} when compiling, and is a module.", (if (quoted.endsWith("." + short)) "0" else "2") + short);
+        }
+    }
 }
 
 /// The keyword an import or an include starts with, or "".

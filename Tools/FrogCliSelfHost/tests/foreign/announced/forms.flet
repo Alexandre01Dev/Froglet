@@ -1,0 +1,9 @@
+// Every way to write an import, each with its own language.
+import calc.twice using interop.c;
+import calc2.* using interop.rust;
+import both.{
+    made_in
+} using interop.rust;
+include calc2 using interop.rust as r;
+include "calc.c" using interop.c as c;
+print("${twice(1)} ${thrice(1)} ${made_in()} ${r.thrice(2)} ${c.twice(3)}");
