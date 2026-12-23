@@ -204,6 +204,56 @@ export fun App(): Node {
 `Examples/Froglet/moss-names` is this example, whole. A sheet of your own that has no layer wins over the classes of a `.moss`
 file, whatever its selector: they are in layers.
 
+### Live tokens
+
+A token is written into each rule as its value: `background: accent` gives `background:#e5484d`. With `--moss-tokens live`
+(or `FROGLET_MOSS_TOKENS=live`) the rule reads the token's custom property, and setting that property on the root element
+restyles the running page, whatever the values are used for:
+
+```fletx
+document.documentElement.style.setProperty("--lf-accent", "#2f9e44");
+document.documentElement.style.removeProperty("--lf-accent");    // the value of the .moss file again
+```
+
+| In the `.moss` file | In the page |
+| --- | --- |
+| `tokens { accent: #e5484d; space: 8px }` | `:root{--lf-accent:#e5484d;--lf-space:8px;}` (`color.accent` is `--lf-color-accent`) |
+| `edge: 1px solid line` in `tokens` | `--lf-edge:1px solid var(--lf-line);` |
+| `padding: space (space * 2)` | `padding:var(--lf-space) calc(var(--lf-space) * 2)` |
+| `color: rgba(red, 0, 0, 0.5)` | `color:rgba(var(--lf-red), 0, 0, 0.5)` |
+
+Values are checked when the page is built, as without the option, and the page looks the same until a property is set. The
+build names other classes: the pages of one build, their modules and their sheets go together.
+
+**Themes.** `--lf-ink` set on the root is the token's value in every theme. To set one theme's alone, set `--lf-ink--dark` or
+`--lf-ink--light`; they exist for the tokens that `tokens @dark` or `tokens @light` restates, and `--lf-ink` wins over them.
+When only `@dark` restates a token, `--lf-ink--light` is its value outside the dark theme.
+
+**What stays as built.** The build says each place that keeps a token's value, and why (FLET1354):
+
+- a width in `breakpoints { }`, `ellipsis`, `max-width: auto`, and a token that holds `inherit`, `initial` or `unset`;
+- a calculation in `fr`, or of a length divided by a length;
+- a token that MOSS writes otherwise than CSS: an outline with its `offset`, a whole `animation` (its frames have another name
+  in the page), a gradient's angle without a unit, `translate(pair)` where `pair` holds two lengths. The tokens it is made of
+  are read: `outline: ring` with `ring: 2px solid accent offset 2px` follows `accent`;
+- a calculation in `opacity`, `radius`, `outline`, `outline-offset`, `transition` and `animation`, and in the arguments of a
+  gradient, `color-mix()`, `cubic-bezier()` and `steps()`, where LilyFrame reads no `calc()`. Give the place a token that holds
+  the whole value: `r.big: 12px` and `radius: r.big` rather than `radius: r * 2`.
+
+In a `@keyframes`, a token that a theme restates keeps its plain value under that theme, as without the option, and does not
+follow `--lf-ink` there. LilyFrame reads the tokens of a `@keyframes` when an animation starts: one that is running keeps the
+values it started with, and one that starts with the page has those of the sheet. `s.tokens()` gives the values of the build.
+
+A value set from outside is not checked. One that CSS cannot use where the token is read gives that property its initial or
+inherited value, so keep the kind of the token: `0px`, not `0`, for a length that a calculation reads.
+
+Two sheets of a page that give a token of one name the same value share its property. When the values differ, the sheet included
+last has `--lf-ink`, and the other's is named after its file, `--lf-ink--in-card` for `card.moss`. `mossPageOf` (Cli/PageWriter.flet)
+lists a page's tokens with their properties, and whether a rule reads each.
+
+A sheet with live tokens is up to a fifth longer (5 to 6 % once compressed, on the three largest of this repository), and lays
+out in the same time. `Examples/Froglet/moss-tokens` is a page whose button changes a token.
+
 MOSS itself is LilyFrame's `docs/moss.md`.
 
 ## Modules
