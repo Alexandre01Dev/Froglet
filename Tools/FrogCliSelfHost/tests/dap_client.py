@@ -347,6 +347,14 @@ def main():
         check.equal("system: arguments, a program's output, files; an empty input", session.text("stdout"), "args a+b\nfrom echo\nline none\nprice 12 24\n")
         check.equal("system: the error output", session.text("stderr"), "to the errors\n")
         session.close()
+        program("event/project.pad", 'project event {\n    version = "0.1.0"\n    include std\n    startup { file = "main.flet", event = opened }\n}\n')
+        told = program("event/main.flet", 'print("top");\non opened() {\n    print("first");\n}\non opened() {\n    print("second");\n}\n')
+        for launched, printed, name in ((told.parent, "top\nfirst\nsecond\n", "project event (main.flet, then event opened)"), (told, "top\n", "main.flet")):
+            session = start(launched)
+            session.until("exited")
+            check.equal(f"startup event: {name}", session.text("stdout"), printed)
+            check.true(f"startup event: {name}, said", f"Froglet: {name} runs" in session.text("console"), session.text("console"))
+            session.close()
         text = program("text.flet", 'String word = "frog";\nprint(word[0] + word[3]);\nfun maker(): fun(Int): Int {\n    return fun(n) { return n + 1; };\n}\nvar add = maker();\nprint(add(1));\n')
         session = start(text, [2])
         if session.launched["success"]:

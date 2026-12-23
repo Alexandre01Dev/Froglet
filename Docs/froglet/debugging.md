@@ -35,7 +35,7 @@ says why.
 
 | Name | Meaning |
 |---|---|
-| `program` | A `.flet` file, a `project.pad`, or a project's folder. A project's `startup` function runs after the file |
+| `program` | A `.flet` file, a `project.pad`, or a project's folder. A project's `startup` function or event runs after the file |
 | `cwd` | Where the relative paths of `program`, and of the program itself, start |
 | `args` | The program's arguments (`std.cli.args()`) |
 | `stopOnEntry` | Stop before the first statement |

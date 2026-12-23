@@ -11,13 +11,15 @@ import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.AnalysisSession.{defaultHost};
 import Cli.SlangTools.{SlangTools};
 import Cli.Diagnostics.{hintedDiagnostics};
-import Cli.ProjectManifest.{ProjectManifest, loadProjectManifest, findProjectRoot};
+import Cli.ProjectManifest.{ProjectManifest, loadProjectManifest};
 
 /// What a launch runs. `problem` says why there is nothing to run.
 export class DebugTarget {
     var entryPath: String = "";
-    /// The function called after the top level (project.pad's `startup`), or null.
+    /// What project.pad's `startup` starts after the top level, a function or an event, or null. As with `frog run`, only
+    /// when the project is what is launched: a file given by its path runs alone.
     var startup: String? = null;
+    var startupEvent: String? = null;
     /// How the console names the program.
     var name: String = "";
     var problem: String? = null;
@@ -31,12 +33,19 @@ export fun findDebugTarget(program: String, folder: String?): DebugTarget {
         String root = if (isManifest) getDirectoryName(path) ?? path else path;
         ProjectManifest? project = loadProjectManifest(root);
         var entry = "main.flet";
+        var after = "";
         if (project != null) {
             entry = project.startupFile ?? entry;
             target.startup = project.startupFunction;
+            target.startupEvent = project.startupEvent;
+            if (target.startup != null) {
+                after = ", then function ${target.startup as String}()";
+            } else if (target.startupEvent != null) {
+                after = ", then event ${target.startupEvent as String}";
+            }
         }
         target.entryPath = combine(root, entry);
-        target.name = "project " + getFileName(root) + " (" + entry + ")";
+        target.name = "project " + getFileName(root) + " (" + getFileName(entry) + after + ")";
         if (project == null && !fileExists(target.entryPath)) {
             target.problem = "'" + root + "' contains neither project.pad nor main.flet.";
         } else if (!fileExists(target.entryPath)) {
@@ -50,12 +59,6 @@ export fun findDebugTarget(program: String, folder: String?): DebugTarget {
         target.problem = "The file '" + path + "' does not exist.";
     } else if (!endsWithIgnoreCase(path, ".flet")) {
         target.problem = "The program must be a .flet file, a project.pad, or a project folder.";
-    } else {
-        String? root = findProjectRoot(getDirectoryName(path) ?? path);
-        ProjectManifest? project = if (root == null) null else loadProjectManifest(root);
-        if (project != null) {
-            target.startup = project.startupFunction;
-        }
     }
     return target;
 }

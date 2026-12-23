@@ -16,6 +16,7 @@ import Cli.DebugHost.{DebugHostModule};
 import Vm.Bytecode.BytecodeModule.{BytecodeModule, FletSourceText};
 import Vm.Bytecode.DebugTable.{DebugTable};
 import Vm.Bytecode.FletFunction.{FletFunction};
+import Vm.Bytecode.FletEnum.{FletEventHandler};
 import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecodeForDebugger};
 import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
 import Vm.Runtime.Values.{FletRuntimeError};
@@ -82,8 +83,9 @@ export class DebugSession : DebugClient {
 
     var vm: FletVirtualMachine? = null;
     var debugger: Debugger? = null;
-    /// The index of the function to call after the top level, and the most instructions to run; -1: none.
-    var startupFunction: Int;
+    /// The indexes of the functions to call after the top level: the entry function, or the handlers of the startup event.
+    var started: List<Int> = [];
+    /// The most instructions to run; -1: no bound.
     var budget: Int;
     var isDebugging: Bool = true;
     var isConfigured: Bool = false;
@@ -105,7 +107,6 @@ export class DebugSession : DebugClient {
 
     init(channel: WorkerChannel<String>) {
         this.channel = channel;
-        this.startupFunction = -1;
         this.budget = -1;
     }
 
@@ -255,9 +256,12 @@ export class DebugSession : DebugClient {
         debugger.executionStarts();
         FletExecutionResult result = vm.executeWithBudget(this.budget);
         var exitCode = 0;
-        if (result.isSuccess && this.startupFunction >= 0) {
+        for (function in this.started) {
+            if (!result.isSuccess) {
+                break;
+            }
             debugger.executionStarts();
-            result = vm.executeFunction(this.startupFunction);
+            result = vm.executeFunction(function);
             Any? value = result.value;
             if (value is Int code) {
                 exitCode = code;
@@ -387,9 +391,20 @@ export class DebugSession : DebugClient {
         if (startup != null) {
             for (index in 0..module.functions.length) {
                 if (module.functions[index].name == startup && module.functions[index].parameters.length == 0) {
-                    this.startupFunction = index;
+                    this.started.add(index);
                     break;
                 }
+            }
+        } else if (target.startupEvent != null) {
+            for (handler in module.eventHandlers) {
+                if (handler.eventName != target.startupEvent) {
+                    continue;
+                }
+                if (handler.parameterCount != 0) {
+                    this.refuse(request, "FLET4002: Event '" + handler.eventName + "' expects " + str(handler.parameterCount) + " argument(s), but received 0.");
+                    return;
+                }
+                this.started.add(handler.functionId);
             }
         }
         Debugger debugger = Debugger(vm, table, this);
