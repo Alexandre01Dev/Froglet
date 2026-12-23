@@ -2,13 +2,15 @@
 // (`include "counter.html" as page;`), with the module's <script> added and its local stylesheets copied beside it, or
 // else a minimal index.html; the module (<name>.js) and the runtime (froglet-vm.js) are written by
 // Cli/PageWriter.flet's writePageModule, as for a screen: one module format and one runtime for both kinds of page.
+// Either page holds the templates of the screens the program imports, and the style sheets of the .moss files its
+// modules include are written beside it, as for a site's page.
 import Host.Files.{writeAllText, createFolder, readAllText, readAllBytes, writeAllBytes, FileText};
 import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath, fileExists, lastIndexOf};
 import Text.SourceText.{SourceText};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, parseHtml};
 import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
-import Cli.PageWriter.{writePageModule, writePageRuntime};
+import Cli.PageWriter.{writePageModule, writePageRuntime, mossSheetsOf, templatesHtml, templatesOfModule};
 import Cli.PageShake.{PageUsage};
 
 /// The HTML page the entry file includes (`include "page.html" as page;`), if one of its includes is a document: its
@@ -75,14 +77,33 @@ fun withModuleScript(html: String, script: String): String {
     return html.substring(0, at) + script + "\n" + html.substring(at, html.length - at);
 }
 
-/// Writes the page: the source HTML with the module's script added, and the local stylesheets it links.
-fun emitPage(pagePath: String, moduleFile: String, outDir: String): Bool {
+/// Where the block of templates a build wrote in a page starts, and where the text after it does; null without one.
+fun templateBlock(html: String): List<Int>? {
+    Int start = html.indexOf("<!--fletx-templates-->");
+    if (start < 0) { return null; }
+    Int length = html.substring(start).indexOf("<!--/fletx-templates-->");
+    if (length < 0) { return null; }
+    var end = start + length + 23;
+    if (end < html.length && html.substring(end, 1) == "\n") { end += 1; }
+    List<Int> block = [start, end];
+    return block;
+}
+
+/// `html` without that block: this build writes its own.
+fun withoutTemplates(html: String): String {
+    const block = templateBlock(html);
+    return if (block == null) html else html.substring(0, block[0]) + html.substring(block[1]);
+}
+
+/// Writes the page: the source HTML with the templates and the module's script added, and the local stylesheets it
+/// links.
+fun emitPage(pagePath: String, moduleFile: String, outDir: String, templates: String): Bool {
     FileText? read = readAllText(pagePath);
     if (read == null) {
         return false;
     }
     FileText file = read as FileText;
-    String html = withModuleScript(file.text, "<script type=\"module\" src=\"./${moduleFile}\"></script>");
+    String html = withModuleScript(withoutTemplates(file.text), templates + "<script type=\"module\" src=\"./${moduleFile}\"></script>");
     if (!writeAllText(combine(outDir, getFileName(pagePath)), html)) {
         return false;
     }
@@ -126,10 +147,21 @@ export fun emitWebBuild(mod: BytecodeModule, host: FletHost, name: String, outDi
         return failure;
     }
     String moduleFile = "${name}.js";
-    if (pagePath != null) {
-        return if (emitPage(pagePath as String, moduleFile, outDir)) null else "cannot write the page ${getFileName(pagePath as String)}";
+    const found = templatesOfModule(mod);
+    const templates = if (found.length > 0) templatesHtml(found) else "";
+    const sheets = mossSheetsOf(mod);
+    List<String> links = [];
+    for (sheet in sheets) {
+        if (!writeAllText(combine(outDir, sheet), sheets[sheet])) { return "cannot write ${sheet}"; }
+        links.add("<link rel=\"stylesheet\" href=\"${sheet}\">");
     }
-    String html = "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>${name}</title></head>\n<body><script type=\"module\" src=\"./${moduleFile}\"></script></body></html>\n";
+    if (pagePath != null) {
+        return if (emitPage(pagePath as String, moduleFile, outDir, templates)) null else "cannot write the page ${getFileName(pagePath as String)}";
+    }
+    links.sort();
+    const body = (if (templates == "") "" else "\n" + templates) + "<script type=\"module\" src=\"./${moduleFile}\"></script>";
+    // Concatenated: an interpolated value past 16 KB is cut (Cli/PageWriter.flet, moduleJson).
+    String html = "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>${name}</title>" + links.join("") + "</head>\n<body>" + body + "</body></html>\n";
     return if (writeAllText(combine(outDir, "index.html"), html)) null else "cannot write index.html";
 }
 
@@ -215,24 +247,10 @@ export fun frogletScripts(html: String): List<FrogletScript> {
 export fun sitePageHtml(html: String, scripts: List<FrogletScript>, modules: List<String>, templates: Map<String, String>): String {
     var text = html;
     // A native build writes the templates into the page between these marks; this build writes its own.
-    Int blockStart = text.indexOf("<!--fletx-templates-->");
-    Int blockEndRel = if (blockStart < 0) -1 else text.substring(blockStart).indexOf("<!--/fletx-templates-->");
-    var shift = 0;
-    if (blockStart >= 0 && blockEndRel >= 0) {
-        Int blockEnd = blockStart + blockEndRel + 23;
-        if (blockEnd < text.length && text.substring(blockEnd, 1) == "\n") { blockEnd += 1; }
-        text = text.substring(0, blockStart) + text.substring(blockEnd);
-        shift = blockEnd - blockStart;
-    }
-    List<String> ids = [];
-    for (id in templates) { ids.add(id); }
-    ids.sort();
-    List<String> block = [];
-    if (ids.length > 0) {
-        block.add("<!--fletx-templates-->");
-        for (id in ids) { block.add("<template id=\"" + id + "\">" + templates[id] + "</template>"); }
-        block.add("<!--/fletx-templates-->");
-    }
+    const old = templateBlock(text);
+    Int blockStart = if (old == null) -1 else old[0];
+    Int shift = if (old == null) 0 else old[1] - old[0];
+    text = withoutTemplates(text);
     List<String> out = [];
     var at = 0;
     for (i in 0..scripts.length) {
@@ -240,7 +258,7 @@ export fun sitePageHtml(html: String, scripts: List<FrogletScript>, modules: Lis
         Int start = if (blockStart >= 0 && script.start > blockStart) script.start - shift else script.start;
         Int end = if (blockStart >= 0 && script.end > blockStart) script.end - shift else script.end;
         out.add(text.substring(at, start - at));
-        if (i == 0 && block.length > 0) { out.add(block.join("\n") + "\n"); }
+        if (i == 0 && templates.length > 0) { out.add(templatesHtml(templates)); }
         out.add("<script type=\"module\" src=\"" + modules[i] + "\"></script>");
         at = end;
     }

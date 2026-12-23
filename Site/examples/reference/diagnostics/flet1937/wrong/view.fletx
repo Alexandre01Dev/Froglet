@@ -1,0 +1,4 @@
+include std.dom;
+export fun Hello(): Node {
+    <p>Hello</p>;
+}

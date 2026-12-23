@@ -1,0 +1,3 @@
+class Counter { var count: Int = 0; }
+fun copyOf(readonly counter: Counter): Counter { return counter.clone(); }
+print(copyOf(Counter()).count);

@@ -1,6 +1,6 @@
 // covers: manifest.startup manifest.startup~c toolchain-cli.startup-args
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref, Diag};
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["reference/items/functions", "reference/items/events"]}>
@@ -63,10 +63,10 @@ export fun App(): Node {
             its event handlers are refused too: only the entry module handles events.
         </p>
         <Example id="reference/runtime/startup/module-statement"/>
-        <Upcoming branch="feat/fletx-moss">
-            An imported module may declare variables, initialised before the code of the modules that import it.
-            On the 0.1.0 release a variable in an imported module is <Diag code="FLET1307"/> as well.
-        </Upcoming>
+        <p>
+            An imported module may declare variables. They get their values before the code of the modules that import
+            it runs.
+        </p>
         <Example id="reference/runtime/startup/module-variables"/>
 
         <h2>The manifest's startup entry</h2>

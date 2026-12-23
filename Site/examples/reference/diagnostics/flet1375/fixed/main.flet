@@ -1,0 +1,10 @@
+import std.contracts.* with syntax;
+
+fun size(text: String): Int
+    ensures result >= 0
+{
+    var n = 0;
+    try { n = text.length; } catch (e: Error) { n = 0; }
+    return n;
+}
+print(size("frog"));

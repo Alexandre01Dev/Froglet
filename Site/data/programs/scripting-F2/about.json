@@ -1,0 +1,46 @@
+{
+ "id": "scripting-F2",
+ "about": "A null, then a forgotten case.",
+ "files": [
+  {
+   "file": "name.flet",
+   "language": "froglet",
+   "command": "frog check name.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1245: Optional receiver 'String?' requires '?.' or a non-null check.\n  --> name.flet:7:14\n  |\n7 | print(nick(2).length);\n  |              ^\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "name.js",
+   "language": "javascript",
+   "command": "node name.js",
+   "version": "Node.js 22.24.0",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "looking for number 2\nname.js:7\nconsole.log(nick(2).length);\n                   ^\n\nTypeError: Cannot read properties of null (reading 'length')\n    at Object.<anonymous> (name.js:7:20)\n    at Module._compile (node:internal/modules/cjs/loader:1781:14)\n    at Module._extensions..js (node:internal/modules/cjs/loader:1913:10)\n    at Module.load (node:internal/modules/cjs/loader:1505:32)\n    at Module._load (node:internal/modules/cjs/loader:1309:12)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)\n    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)\n    at node:internal/main/run_main_module:36:49\n\nNode.js v22.24.0",
+   "exit": 1
+  },
+  {
+   "file": "area.flet",
+   "language": "froglet",
+   "command": "frog check area.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1254: Match on 'Shape' is not exhaustive; missing: Square.\n  --> area.flet:4:12\n  |\n4 |     return match (shape) {\n  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "area.js",
+   "language": "javascript",
+   "command": "node area.js",
+   "version": "Node.js 22.24.0",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "undefined",
+   "exit": 0
+  }
+ ]
+}

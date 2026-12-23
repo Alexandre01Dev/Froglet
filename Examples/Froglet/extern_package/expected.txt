@@ -1,0 +1,3 @@
+mean 10.5, high
+[4, 17, 30]
+TallyEmpty: The mean of no value.

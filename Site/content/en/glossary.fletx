@@ -9,119 +9,150 @@ export fun App(): Node {
             Every word this site uses with a meaning of its own, in alphabetical order. A word in a page that links
             here is defined below; the page named after it explains it in full.
         </p>
-        <p><a href="#letter-A">A</a> <a href="#letter-B">B</a> <a href="#letter-C">C</a> <a href="#letter-D">D</a> <a href="#letter-E">E</a> <a href="#letter-F">F</a> <a href="#letter-G">G</a> <a href="#letter-I">I</a> <a href="#letter-K">K</a> <a href="#letter-L">L</a> <a href="#letter-M">M</a> <a href="#letter-N">N</a> <a href="#letter-O">O</a> <a href="#letter-P">P</a> <a href="#letter-R">R</a> <a href="#letter-S">S</a> <a href="#letter-T">T</a> <a href="#letter-V">V</a> <a href="#letter-W">W</a> <a href="#letter-Y">Y</a></p>
+        <p><a href="#letter-A">A</a> <a href="#letter-B">B</a> <a href="#letter-C">C</a> <a href="#letter-D">D</a> <a href="#letter-E">E</a> <a href="#letter-F">F</a> <a href="#letter-G">G</a> <a href="#letter-H">H</a> <a href="#letter-I">I</a> <a href="#letter-K">K</a> <a href="#letter-L">L</a> <a href="#letter-M">M</a> <a href="#letter-N">N</a> <a href="#letter-O">O</a> <a href="#letter-P">P</a> <a href="#letter-Q">Q</a> <a href="#letter-R">R</a> <a href="#letter-S">S</a> <a href="#letter-T">T</a> <a href="#letter-U">U</a> <a href="#letter-V">V</a> <a href="#letter-W">W</a> <a href="#letter-Y">Y</a></p>
         <h2 id="letter-A">A</h2>
         <section id="actor">
             <h3>{"actor"}</h3>
             <p>{"An async loop over its own mailbox, with private state, from std.actors; it handles one message at a time."}</p>
-            <p>Explained in <Xref page="book/23-workers-and-actors">{"Workers, actors and threads"}</Xref>.</p>
+            <p>Explained in <Xref page="book/23-workers-and-actors">{"Workers and actors"}</Xref>.</p>
         </section>
         <section id="algorithm">
             <h3>{"algorithm"}</h3>
             <p>{"A precise method for solving a problem, step by step, such as binary search."}</p>
-            <p>Explained in {"Project: a guessing game"}.</p>
+        </section>
+        <section id="alias">
+            <h3>{"alias"}</h3>
+            <p>{"A second name for one thing: "}<code>{"ref var"}</code>{" for a variable, "}<code>{"include … as m"}</code>{" for a module."}</p>
         </section>
         <section id="annotation">
             <h3>{"annotation"}</h3>
-            <p>{"A line starting with "}<code>{"@"}</code>{" before a declaration, such as "}<code>{"@allow(...)"}</code>{", that tells the compiler or a tool something about it."}</p>
+            <p>{"A line starting with "}<code>{"@"}</code>{" before a declaration, such as "}<code>{"@platform(windows)"}</code>{", that tells the compiler something about it."}</p>
             <p>Explained in <Xref page="reference/items/attributes">{"Attributes and annotations"}</Xref>.</p>
         </section>
         <section id="argument">
             <h3>{"argument"}</h3>
             <p>{"A value given to a function when it is called, received by one of its parameters."}</p>
-            <p>Explained in {"Functions: naming a piece of work"}.</p>
         </section>
         <section id="assignment">
             <h3>{"assignment"}</h3>
             <p>{"Storing a new value in an existing variable, written "}<code>{"name = value"}</code>{"."}</p>
-            <p>Explained in {"Naming things: variables"}.</p>
         </section>
         <section id="async-function">
             <h3>{"async function"}</h3>
             <p>{"A function that awaits, or is declared async; its callers receive a Future of its result."}</p>
             <p>Explained in <Xref page="book/22-async">{"async and await"}</Xref>.</p>
         </section>
+        <section id="attribute">
+            <h3>{"attribute"}</h3>
+            <p>{"In markup, a name and its value inside a tag, such as "}<code>{"class"}</code>{". In DEW, a value that the drawn object gives for each point."}</p>
+        </section>
         <h2 id="letter-B">B</h2>
+        <section id="b-plus-tree">
+            <h3>{"B+tree"}</h3>
+            <p>{"A sorted structure whose nodes hold many keys each, so that finding, adding and walking in order stay fast."}</p>
+        </section>
+        <section id="backend">
+            <h3>{"backend"}</h3>
+            <p>{"What turns a checked program into something that runs: a native program, a page for a browser, or bytecode for FletVm."}</p>
+        </section>
+        <section id="backpressure">
+            <h3>{"backpressure"}</h3>
+            <p>{"Making whoever sends wait when whoever receives is late, instead of piling up what was sent."}</p>
+        </section>
+        <section id="binding">
+            <h3>{"binding"}</h3>
+            <p>{"Code that joins two worlds: the Froglet declarations of a C library, or what hands a shader and its values to one graphics API."}</p>
+        </section>
         <section id="block">
             <h3>{"block"}</h3>
             <p>{"Lines between braces "}<code>{"{ }"}</code>{" that belong together, such as the body of an "}<code>{"if"}</code>{", a loop or a function."}</p>
-            <p>Explained in {"Making decisions: if and else"}.</p>
         </section>
         <section id="bool">
             <h3>{"bool"}</h3>
             <p>{"The type "}<code>{"Bool"}</code>{", whose only values are "}<code>{"true"}</code>{" and "}<code>{"false"}</code>{"."}</p>
-            <p>Explained in {"Values: numbers, text, true and false"}.</p>
         </section>
         <section id="bug">
             <h3>{"bug"}</h3>
             <p>{"A mistake in a program."}</p>
-            <p>Explained in {"When things go wrong: reading errors"}.</p>
+        </section>
+        <section id="bytecode">
+            <h3>{"bytecode"}</h3>
+            <p>{"The compact form in which the compiler writes a checked program, before it becomes a native program or part of a page. Its file ends in .fletbc."}</p>
         </section>
         <h2 id="letter-C">C</h2>
+        <section id="csharp-frog">
+            <h3>{"C# frog"}</h3>
+            <p>{"The first frog, written in C#. It is frozen, and it is the one of the installers 0.1.0 to 0.1.2. A page names it where it alone has something."}</p>
+        </section>
         <section id="call">
             <h3>{"call"}</h3>
             <p>{"Running a function by writing its name followed by parentheses holding its arguments."}</p>
-            <p>Explained in {"Functions: naming a piece of work"}.</p>
         </section>
         <section id="capability">
             <h3>{"capability"}</h3>
-            <p>{"A permission a project must state before its program may reach something outside it, such as files or the network."}</p>
-            <p>Explained in {"Reading input and files"}; also used in {"Where to go next"}, <Xref page="book/19-modules-and-projects">{"Projects, packages and visibility"}</Xref>, <Xref page="book/26-capabilities">{"Capabilities: what a program may do"}</Xref>, <Xref page="tools/frog/packages">{"frog add, remove, install, update, list, search"}</Xref>.</p>
+            <p>{"A permission that a project writes in project.pad before its code may use something outside it, such as files or other programs."}</p>
+            <p>Explained in <Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>; also used in <Xref page="book/26-capabilities">{"Capabilities: what a program may do"}</Xref>, <Xref page="tools/frog/packages">{"frog add, remove, install, update, list, search"}</Xref>.</p>
         </section>
         <section id="capture-cell">
             <h3>{"capture cell"}</h3>
             <p>{"The shared storage a captured variable lives in, so that the enclosing function and its closures read and write one variable."}</p>
-            <p>Explained in <Xref page="book/12-lambdas">{"Closures and function values"}</Xref>.</p>
+            <p>Explained in <Xref page="book/12-lambdas">{"Lambdas: s -> s * 2"}</Xref>.</p>
+        </section>
+        <section id="ccmel">
+            <h3>{"CCMEL"}</h3>
+            <p>{"The C runtime that every native program carries: its values, its collections, its errors and its memory. Codes that start with CCMEL come from the part of frog that writes bytecode files."}</p>
+        </section>
+        <section id="chain">
+            <h3>{"chain"}</h3>
+            <p>{"Several steps written one after the other on a collection, such as "}<code>{"xs.filter(…).map(…).toList()"}</code>{". Nothing runs until the last one asks."}</p>
         </section>
         <section id="class">
             <h3>{"class"}</h3>
             <p>{"A type whose values are objects with an identity and fields that can change; variables share an object rather than copy it."}</p>
             <p>Explained in <Xref page="reference/items/classes">{"Classes"}</Xref>.</p>
         </section>
+        <section id="clone">
+            <h3>{"clone"}</h3>
+            <p>{"A new object with the same fields, made by "}<code>{"clone()"}</code>{". "}<code>{"deepClone()"}</code>{" copies what the fields hold too."}</p>
+        </section>
         <section id="closure">
             <h3>{"closure"}</h3>
             <p>{"A function value together with the variables it captured from the code around it, which it shares with that code."}</p>
-            <p>Explained in <Xref page="book/12-lambdas">{"Closures and function values"}</Xref>.</p>
+            <p>Explained in <Xref page="book/12-lambdas">{"Lambdas: s -> s * 2"}</Xref>.</p>
         </section>
         <section id="command">
             <h3>{"command"}</h3>
             <p>{"One line typed in a terminal and confirmed with Enter."}</p>
-            <p>Explained in {"Installing Froglet"}; also used in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>.</p>
+            <p>Explained in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>.</p>
         </section>
         <section id="command-line-option">
             <h3>{"command line option"}</h3>
-            <p>{"A word that starts with -- (or one -) given to a command to change what it does: a flag such as --plain, or an option with a value such as --port 8080."}</p>
+            <p>{"A word that starts with "}<code>{"--"}</code>{" (or one "}<code>{"-"}</code>{") given to a command to change what it does: a flag such as "}<code>{"--verbose"}</code>{", or an option with a value such as "}<code>{"--entry main"}</code>{"."}</p>
             <p>Explained in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>.</p>
         </section>
         <section id="comment">
             <h3>{"comment"}</h3>
             <p>{"A note for people in a program, starting with "}<code>{"//"}</code>{", which the computer skips."}</p>
-            <p>Explained in {"Your first program"}.</p>
         </section>
         <section id="compile-error">
             <h3>{"compile error"}</h3>
-            <p>{"A mistake the compiler finds before the program runs; nothing runs, and its code starts with FLET1."}</p>
-            <p>Explained in {"When things go wrong: reading errors"}.</p>
+            <p>{"A mistake that the compiler finds before the program runs, with its place in the file; nothing runs. Most of these codes start with FLET1."}</p>
         </section>
         <section id="compiler">
             <h3>{"compiler"}</h3>
             <p>{"The part of "}<code>{"frog"}</code>{" that reads and checks the whole program before it runs."}</p>
-            <p>Explained in {"What a program is"}.</p>
         </section>
         <section id="component">
             <h3>{"component"}</h3>
-            <p>{"In a .fletx file, a function that returns a Node, written as a tag whose name starts with a capital letter."}</p>
-            <p>Explained in {"Building a user interface with fletx and MOSS"}.</p>
+            <p>{"In a .fletx file, a function that returns a Node, written as a tag whose name starts with a capital letter, such as "}<code>{"<Badge label=\"new\"/>"}</code>{"."}</p>
         </section>
         <section id="condition">
             <h3>{"condition"}</h3>
             <p>{"A question whose answer is a Bool, such as "}<code>{"age >= 18"}</code>{", that decides what an "}<code>{"if"}</code>{" or a "}<code>{"while"}</code>{" does."}</p>
-            <p>Explained in {"Making decisions: if and else"}.</p>
         </section>
         <section id="constant">
             <h3>{"constant"}</h3>
             <p>{"A name declared with "}<code>{"const"}</code>{", whose value cannot change."}</p>
-            <p>Explained in {"Naming things: variables"}.</p>
         </section>
         <section id="contextual-word">
             <h3>{"contextual word"}</h3>
@@ -130,70 +161,90 @@ export fun App(): Node {
         </section>
         <section id="contract">
             <h3>{"contract"}</h3>
-            <p>{"A type written on a variable, parameter, result or field, which every value reaching that place is checked against, when the program compiles and, for a value of unknown type, when it runs."}</p>
+            <p>{"A type written on a variable, a parameter, a result or a field, which the values given to that place must have. The library std.contracts uses the same word for the conditions that a function states, such as "}<code>{"requires"}</code>{"."}</p>
             <p>Explained in <Xref page="reference/types/numbers">{"Numeric types"}</Xref>.</p>
         </section>
         <section id="cooldown">
             <h3>{"cooldown"}</h3>
-            <p>{"The 24 hours during which frog does not let a version range pick a version newly published on an HTTP registry, so that a version published from a hijacked account can be noticed and yanked first."}</p>
-            <p>Explained in <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>; also used in <Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>.</p>
+            <p>{"The 24 hours during which a version range does not pick a version newly published on an HTTP registry, so that one published from a stolen account can be noticed and withdrawn first."}</p>
+            <p>Explained in <Xref page="notes/build-library">{"Build and publish a library"}</Xref>; also used in <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>, <Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>.</p>
+        </section>
+        <section id="covariance">
+            <h3>{"covariance"}</h3>
+            <p>{"The rule that lets a read-only list of frogs stand where a read-only list of animals is wanted."}</p>
+        </section>
+        <section id="cycle">
+            <h3>{"cycle"}</h3>
+            <p>{"Values that lead back to themselves, such as an object whose list holds the object. Counting references alone never frees them."}</p>
         </section>
         <h2 id="letter-D">D</h2>
         <section id="declaration">
             <h3>{"declaration"}</h3>
             <p>{"The line that creates a name, such as "}<code>{"var score = 0"}</code>{" or "}<code>{"fun greet() { }"}</code>{"."}</p>
-            <p>Explained in {"Naming things: variables"}.</p>
+        </section>
+        <section id="derived-value">
+            <h3>{"derived value"}</h3>
+            <p>{"A value worked out from states, declared with "}<code>{"derived"}</code>{", and computed when it is read."}</p>
+        </section>
+        <section id="dew">
+            <h3>{"DEW"}</h3>
+            <p>{"The language of .dew files, in which shaders are written as small pieces put together."}</p>
         </section>
         <section id="diagnostic">
             <h3>{"diagnostic"}</h3>
-            <p>{"A message from the compiler or the runtime with a severity, a stable code such as FLET1202, a position in the source and an explanation."}</p>
-            <p>Explained in <Xref page="book/01-hello">{"Hello, world"}</Xref>.</p>
+            <p>{"A message from the compiler or from a running program, with a stable code such as FLET1202 and an explanation. One from the compiler also says where in the source."}</p>
+            <p>Explained in <Xref page="book/01-hello">{"Installing Froglet and saying hello"}</Xref>.</p>
         </section>
         <section id="diagnostic-code">
             <h3>{"diagnostic code"}</h3>
             <p>{"The code at the start of an error message, such as "}<code>{"FLET1202"}</code>{", which names the kind of mistake."}</p>
-            <p>Explained in {"When things go wrong: reading errors"}.</p>
         </section>
         <h2 id="letter-E">E</h2>
         <section id="edition">
             <h3>{"edition"}</h3>
-            <p>{"The set of rules a file is checked under: gradual, the default, or strict."}</p>
+            <p>{"The year whose rules a project follows, written "}<code>{"edition = 2026"}</code>{" in project.pad. A form of the language changes only from one edition to the next: a project keeps its own until "}<code>{"frog migrate"}</code>{" moves it, and one that is too old is refused."}</p>
             <p>Explained in <Xref page="book/22-async">{"async and await"}</Xref>; also used in <Xref page="book/appendix-e-versions">{"Appendix E: versions and editions"}</Xref>, <Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>.</p>
+        </section>
+        <section id="effect">
+            <h3>{"effect"}</h3>
+            <p>{"In a screen, a block of code that runs again each time a state it reads changes. In DEW, a shader that changes a picture already drawn."}</p>
         </section>
         <section id="element">
             <h3>{"element"}</h3>
-            <p>{"One of the values held in a list."}</p>
-            <p>Explained in {"Lists of things"}.</p>
+            <p>{"One of the values held in a list. In a page, a tag and what it holds, such as "}<code>{"<p>…</p>"}</code>{"."}</p>
         </section>
         <section id="enum">
             <h3>{"enum"}</h3>
             <p>{"A type whose values are one of a closed list of named cases, its variants, declared with "}<code>{"enum"}</code>{"."}</p>
-            <p>Explained in <Xref page="book/09-enums-and-match">{"Enums"}</Xref>.</p>
+            <p>Explained in <Xref page="book/09-enums-and-match">{"Enums and match"}</Xref>; also used in <Xref page="notes/build-cli-tool">{"Build a command-line tool, end to end"}</Xref>.</p>
         </section>
         <section id="environment-variable">
             <h3>{"environment variable"}</h3>
             <p>{"A named text value the operating system hands to every program it starts, such as PATH or NO_COLOR. A program reads it to change how it behaves without a command-line option."}</p>
             <p>Explained in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>; also used in <Xref page="tools/frog/env">{"Environment variables"}</Xref>.</p>
         </section>
+        <section id="erasure">
+            <h3>{"erasure"}</h3>
+            <p>{"Said of type arguments, which are gone once the program runs: a "}<code>{"List<Int>"}</code>{" is then a List."}</p>
+        </section>
         <section id="escape">
             <h3>{"escape"}</h3>
             <p>{"A backslash and a character inside a String that stand for a special character, such as "}<code>{"\\n"}</code>{" for a line break."}</p>
-            <p>Explained in {"Reading input and files"}.</p>
         </section>
         <section id="event">
             <h3>{"event"}</h3>
-            <p>{"A typed signal declared with event, sent with emit, and received by every on handler for it."}</p>
-            <p>Explained in <Xref page="book/19-modules-and-projects">{"Modules, import and include"}</Xref>; also used in <Xref page="book/12-lambdas">{"Events and handlers"}</Xref>.</p>
+            <p>{"A typed signal declared with "}<code>{"event"}</code>{", sent with "}<code>{"emit"}</code>{", and received by every "}<code>{"on"}</code>{" handler for it. In a page, what a click or a key sends to the program."}</p>
+            <p>Explained in <Xref page="book/12-lambdas">{"Lambdas: s -> s * 2"}</Xref>; also used in <Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>, <Xref page="notes/build-cli-tool">{"Build a command-line tool, end to end"}</Xref>.</p>
         </section>
         <section id="exhaustive">
             <h3>{"exhaustive"}</h3>
             <p>{"Said of a match that has an arm for every value its subject can have, which the compiler checks."}</p>
-            <p>Explained in <Xref page="book/09-enums-and-match">{"Pattern matching with match"}</Xref>.</p>
+            <p>Explained in <Xref page="book/09-enums-and-match">{"Enums and match"}</Xref>.</p>
         </section>
         <section id="exit-code">
             <h3>{"exit code"}</h3>
             <p>{"The number a program gives back to whatever started it when it ends: 0 when it succeeded, another number to say what went wrong. Shells show it as \$? (or \$LASTEXITCODE in PowerShell)."}</p>
-            <p>Explained in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>; also used in <Xref page="tools/frog/exit-codes">{"Exit codes"}</Xref>.</p>
+            <p>Explained in <Xref page="notes/build-cli-tool">{"Build a command-line tool, end to end"}</Xref>; also used in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>, <Xref page="tools/frog/exit-codes">{"Exit codes"}</Xref>.</p>
         </section>
         <section id="extern">
             <h3>{"extern"}</h3>
@@ -203,22 +254,35 @@ export fun App(): Node {
         <h2 id="letter-F">F</h2>
         <section id="field">
             <h3>{"field"}</h3>
-            <p>{"One named value inside a record, such as the "}<code>{"name"}</code>{" of a "}<code>{"Pet"}</code>{"."}</p>
-            <p>Explained in {"Grouping data: records"}.</p>
+            <p>{"One named value inside a record, a class or a struct, such as the "}<code>{"name"}</code>{" of a "}<code>{"Pet"}</code>{"."}</p>
+        </section>
+        <section id="fletvm">
+            <h3>{"FletVm"}</h3>
+            <p>{"The machine, written in Froglet, that runs a program's bytecode one instruction after the other. "}<code>{"frog debug"}</code>{" uses it."}</p>
         </section>
         <section id="float">
             <h3>{"float"}</h3>
             <p>{"The type "}<code>{"Float"}</code>{": a number written with a decimal point, such as "}<code>{"3.5"}</code>{"."}</p>
-            <p>Explained in {"Values: numbers, text, true and false"}.</p>
         </section>
         <section id="footprint">
             <h3>{"footprint"}</h3>
             <p>{"The memory a process holds as its system charges it: what it wrote, plus what was compressed or swapped out (Activity Monitor's Memory column on macOS; private bytes and GPU memory on Windows)."}</p>
         </section>
+        <section id="fragment">
+            <h3>{"fragment"}</h3>
+            <p>{"An HTML file with one root element, which a program includes as a component."}</p>
+        </section>
+        <section id="frog">
+            <h3>{"frog"}</h3>
+            <p>{"The command that checks, repairs, builds and runs Froglet programs. The one developed today is written in Froglet."}</p>
+        </section>
+        <section id="frog-audit">
+            <h3>{"frog audit"}</h3>
+            <p>{"The command that lists what a project trusts without a check: foreign code, native libraries, permissions, checks that were turned off."}</p>
+        </section>
         <section id="function">
             <h3>{"function"}</h3>
             <p>{"A piece of work that has a name, run by calling it."}</p>
-            <p>Explained in {"Your first program"}; also used in {"Functions: naming a piece of work"}.</p>
         </section>
         <section id="future">
             <h3>{"future"}</h3>
@@ -226,26 +290,44 @@ export fun App(): Node {
             <p>Explained in <Xref page="book/22-async">{"async and await"}</Xref>.</p>
         </section>
         <h2 id="letter-G">G</h2>
+        <section id="generational-handle">
+            <h3>{"generational handle"}</h3>
+            <p>{"A number that names a place and how often it was used again. Once the value is removed the old handle finds nothing, even if the place holds another value."}</p>
+        </section>
+        <section id="glsl">
+            <h3>{"GLSL"}</h3>
+            <p>{"The shading language of WebGL and OpenGL."}</p>
+        </section>
         <section id="gradual-typing">
             <h3>{"gradual typing"}</h3>
             <p>{"A type system in which a variable or parameter may be declared with a type, checked at compile time, or without one, its value then checked at run time where it is used."}</p>
-            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/02-guessing-game">{"Programming a guessing game"}</Xref>, <Xref page="book/03-values">{"Variables, constants and scope"}</Xref>, <Xref page="reference/types/overview">{"The type system"}</Xref>, <Xref page="reference/types/any">{"Any and dynamic values"}</Xref>.</p>
+            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/02-guessing-game">{"A guessing game"}</Xref>, <Xref page="book/03-values">{"Values, var and const"}</Xref>, <Xref page="reference/types/overview">{"The type system"}</Xref>, <Xref page="reference/types/any">{"Any and dynamic values"}</Xref>.</p>
+        </section>
+        <section id="grammar">
+            <h3>{"grammar"}</h3>
+            <p>{"The rules that say how the words of a language follow each other. A project can write one of its own in a .fgram file."}</p>
+        </section>
+        <section id="grant">
+            <h3>{"grant"}</h3>
+            <p>{"What a project lets a running program reach: these folders, these addresses, these variables."}</p>
+        </section>
+        <h2 id="letter-H">H</h2>
+        <section id="hole">
+            <h3>{"hole"}</h3>
+            <p>{"The braces "}<code>{"{…}"}</code>{" in markup: the place of a value, or of an "}<code>{"if"}</code>{", a "}<code>{"for"}</code>{" or a "}<code>{"match"}</code>{"."}</p>
         </section>
         <h2 id="letter-I">I</h2>
         <section id="index">
             <h3>{"index"}</h3>
             <p>{"The position of an element in a list, counted from 0."}</p>
-            <p>Explained in {"Lists of things"}.</p>
         </section>
         <section id="input">
             <h3>{"input"}</h3>
             <p>{"Data that comes into a program from outside: what a person types, a file, the command line."}</p>
-            <p>Explained in {"Reading input and files"}.</p>
         </section>
         <section id="int">
             <h3>{"int"}</h3>
             <p>{"The type "}<code>{"Int"}</code>{": a whole number, such as "}<code>{"42"}</code>{" or "}<code>{"-7"}</code>{"."}</p>
-            <p>Explained in {"Values: numbers, text, true and false"}.</p>
         </section>
         <section id="integrity">
             <h3>{"integrity"}</h3>
@@ -255,23 +337,29 @@ export fun App(): Node {
         <section id="interface">
             <h3>{"interface"}</h3>
             <p>{"A named set of method signatures without bodies, which classes and structs declare that they implement."}</p>
-            <p>Explained in <Xref page="book/20-generics-and-interfaces">{"Interfaces"}</Xref>; also used in <Xref page="reference/items/interfaces">{"Interfaces"}</Xref>.</p>
+            <p>Explained in <Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>; also used in <Xref page="reference/items/interfaces">{"Interfaces"}</Xref>.</p>
         </section>
         <section id="interpolation">
             <h3>{"interpolation"}</h3>
             <p>{"Putting the value of an expression inside a String, written "}<code>{"\${expression}"}</code>{"."}</p>
-            <p>Explained in {"Values: numbers, text, true and false"}; also used in <Xref page="reference/lexical/strings">{"String literals and interpolation"}</Xref>.</p>
+            <p>Explained in <Xref page="reference/lexical/strings">{"String literals and interpolation"}</Xref>.</p>
+        </section>
+        <section id="interpreter">
+            <h3>{"interpreter"}</h3>
+            <p>{"A program that runs another one by reading its instructions. In a built page it is "}<code>{"froglet-vm.js"}</code>{"."}</p>
         </section>
         <section id="iteration">
             <h3>{"iteration"}</h3>
             <p>{"One pass through the block of a loop."}</p>
-            <p>Explained in {"Repeating: loops"}.</p>
+        </section>
+        <section id="iterator">
+            <h3>{"iterator"}</h3>
+            <p>{"What gives the elements of a collection one after the other, without making a new collection."}</p>
         </section>
         <h2 id="letter-K">K</h2>
         <section id="key">
             <h3>{"key"}</h3>
             <p>{"What a map looks a value up by."}</p>
-            <p>Explained in {"Looking things up: maps"}.</p>
         </section>
         <section id="keyword">
             <h3>{"keyword"}</h3>
@@ -279,10 +367,13 @@ export fun App(): Node {
             <p>Explained in <Xref page="reference/lexical/tokens">{"Tokens, identifiers and keywords"}</Xref>.</p>
         </section>
         <h2 id="letter-L">L</h2>
+        <section id="library-syntax">
+            <h3>{"library syntax"}</h3>
+            <p>{"Words that belong to a library, such as "}<code>{"requires"}</code>{" of std.contracts. They are off until a project or a file asks for them."}</p>
+        </section>
         <section id="list">
             <h3>{"list"}</h3>
             <p>{"A value holding other values in order, written "}<code>{"[1, 2, 3]"}</code>{"."}</p>
-            <p>Explained in {"Lists of things"}.</p>
         </section>
         <section id="literal">
             <h3>{"literal"}</h3>
@@ -292,54 +383,77 @@ export fun App(): Node {
         <section id="local-variable">
             <h3>{"local variable"}</h3>
             <p>{"A variable declared inside a function or a block, which exists only there."}</p>
-            <p>Explained in {"Functions: naming a piece of work"}.</p>
         </section>
         <section id="lock-file">
             <h3>{"lock file"}</h3>
-            <p>{"Frog.lock: the exact version, integrity hash and granted capabilities of every package a project uses, committed with the project."}</p>
-            <p>Explained in <Xref page="book/21-frog-and-frogpkg">{"More about frog and frogpkg"}</Xref>; also used in <Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>.</p>
+            <p>{"The file "}<code>{"frog.lock"}</code>{": the exact version, the checksum and the accepted permissions of every package a project uses, kept with its sources."}</p>
+            <p>Explained in <Xref page="book/21-frog-and-frogpkg">{"frog and frogpkg"}</Xref>; also used in <Xref page="notes/build-library">{"Build and publish a library"}</Xref>, <Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>.</p>
         </section>
         <section id="loop">
             <h3>{"loop"}</h3>
             <p>{"A part of a program that runs again and again, written with "}<code>{"while"}</code>{" or "}<code>{"for"}</code>{"."}</p>
-            <p>Explained in {"Repeating: loops"}.</p>
         </section>
         <h2 id="letter-M">M</h2>
         <section id="manifest">
             <h3>{"manifest"}</h3>
-            <p>{"The project.pad file at the root of a project, which names the project, its version, the modules it includes and its settings."}</p>
-            <p>Explained in <Xref page="book/01-hello">{"Hello, project: frog new and project.pad"}</Xref>; also used in <Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>.</p>
+            <p>{"The file "}<code>{"project.pad"}</code>{" at the root of a project, which names the project, its version, the modules it includes and its settings."}</p>
+            <p>Explained in <Xref page="book/01-hello">{"Installing Froglet and saying hello"}</Xref>; also used in <Xref page="notes/build-library">{"Build and publish a library"}</Xref>, <Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>.</p>
         </section>
         <section id="map">
             <h3>{"map"}</h3>
             <p>{"A value holding key and value pairs, which finds a value by its key."}</p>
-            <p>Explained in {"Looking things up: maps"}.</p>
+        </section>
+        <section id="markup">
+            <h3>{"markup"}</h3>
+            <p>{"Tags such as "}<code>{"<p>…</p>"}</code>{" written in a .fletx file, as a value of the program."}</p>
         </section>
         <section id="mcp">
-            <h3>{"mcp"}</h3>
+            <h3>{"MCP"}</h3>
             <p>{"Model Context Protocol: the way an AI agent such as Claude Code starts a server and calls the tools it offers, as JSON-RPC messages on its standard input and output."}</p>
-            <p>Explained in {"The inspector for agents: endpoint, protocol and MCP tools"}.</p>
         </section>
         <section id="method">
             <h3>{"method"}</h3>
             <p>{"A function that belongs to a value and is called after it and a dot, such as "}<code>{"list.add(3)"}</code>{"."}</p>
-            <p>Explained in {"Lists of things"}.</p>
         </section>
         <section id="module">
             <h3>{"module"}</h3>
             <p>{"One source file of a program; its declarations are private to it unless marked export."}</p>
-            <p>Explained in <Xref page="book/19-modules-and-projects">{"Modules, import and include"}</Xref>.</p>
+            <p>Explained in <Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>.</p>
+        </section>
+        <section id="module-script">
+            <h3>{"module script"}</h3>
+            <p>{"A script that a page loads as an ES module, "}<code>{"<script type=\"module\">"}</code>{". A browser loads one over HTTP only, not from a file opened from the disk."}</p>
+        </section>
+        <section id="monotonic">
+            <h3>{"monotonic"}</h3>
+            <p>{"Said of a clock that only goes forward, even when the date of the computer is changed. It is the one for measuring time."}</p>
+        </section>
+        <section id="moss">
+            <h3>{"MOSS"}</h3>
+            <p>{"The language of .moss files, in which the styles of a screen are written and checked. It belongs to LilyFrame."}</p>
+        </section>
+        <section id="move">
+            <h3>{"move"}</h3>
+            <p>{"To give a mutable List, Map or Set to another worker, with the word "}<code>{"move"}</code>{". Whoever gave it can no longer use it."}</p>
         </section>
         <h2 id="letter-N">N</h2>
         <section id="named-constructor">
             <h3>{"named constructor"}</h3>
             <p>{"A constructor with its own name, declared "}<code>{"init name(...)"}</code>{" and called as "}<code>{"Type.name(...)"}</code>{"."}</p>
-            <p>Explained in <Xref page="book/20-generics-and-interfaces">{"Overloads and named constructors"}</Xref>.</p>
+            <p>Explained in <Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>.</p>
+        </section>
+        <section id="narrowing">
+            <h3>{"narrowing"}</h3>
+            <p>{"What the compiler learns from a test: after "}<code>{"if (name != null)"}</code>{", "}<code>{"name"}</code>{" holds a value inside the block."}</p>
+        </section>
+        <section id="native-program">
+            <h3>{"native program"}</h3>
+            <p>{"A program made of the processor's own instructions, which the system runs by itself. "}<code>{"frog run"}</code>{" and "}<code>{"frog build"}</code>{" make one."}</p>
         </section>
         <section id="newtype">
             <h3>{"newtype"}</h3>
             <p>{"A distinct type declared as "}<code>{"type Name = Underlying"}</code>{", holding a value of the underlying type that the checker never mixes with other types."}</p>
-            <p>Explained in <Xref page="book/20-generics-and-interfaces">{"Generic types and functions"}</Xref>; also used in <Xref page="reference/items/type-aliases">{"Type aliases and newtypes"}</Xref>.</p>
+            <p>Explained in <Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>; also used in <Xref page="reference/items/type-aliases">{"Type aliases and newtypes"}</Xref>.</p>
         </section>
         <section id="nullable">
             <h3>{"nullable"}</h3>
@@ -347,114 +461,197 @@ export fun App(): Node {
             <p>Explained in <Xref page="reference/types/nullable">{"Nullable types"}</Xref>.</p>
         </section>
         <h2 id="letter-O">O</h2>
+        <section id="ordinal">
+            <h3>{"ordinal"}</h3>
+            <p>{"Said of comparing two texts by the numbers of their letters, the same way whatever the language."}</p>
+        </section>
         <section id="output">
             <h3>{"output"}</h3>
             <p>{"What a program shows or writes when it runs."}</p>
-            <p>Explained in {"What a program is"}.</p>
         </section>
         <section id="overload">
             <h3>{"overload"}</h3>
             <p>{"One of several functions, methods or constructors that share a name and differ in parameters so that no call fits two of them."}</p>
-            <p>Explained in <Xref page="book/20-generics-and-interfaces">{"Overloads and named constructors"}</Xref>; also used in <Xref page="reference/items/functions">{"Functions"}</Xref>.</p>
+            <p>Explained in <Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>; also used in <Xref page="reference/items/functions">{"Functions"}</Xref>.</p>
+        </section>
+        <section id="ownership">
+            <h3>{"ownership"}</h3>
+            <p>{"Who must give a resource back, Froglet or the C library. Each extern declaration says it."}</p>
         </section>
         <h2 id="letter-P">P</h2>
         <section id="package">
             <h3>{"package"}</h3>
             <p>{"A project published to a registry under a name and a version, which other projects can depend on and import."}</p>
-            <p>Explained in <Xref page="book/19-modules-and-projects">{"Projects, packages and visibility"}</Xref>; also used in <Xref page="tools/packages/overview">{"Packages"}</Xref>.</p>
+            <p>Explained in <Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>; also used in <Xref page="tools/packages/overview">{"Packages"}</Xref>.</p>
+        </section>
+        <section id="page">
+            <h3>{"page"}</h3>
+            <p>{"What a browser opens: an HTML file with its scripts and its style sheets."}</p>
+        </section>
+        <section id="page-handle">
+            <h3>{"page handle"}</h3>
+            <p>{"A member of an included HTML page, one for each "}<code>{"id"}</code>{", through which a program reads and changes that element."}</p>
         </section>
         <section id="parameter">
             <h3>{"parameter"}</h3>
             <p>{"A name in a function's declaration that receives an argument when the function is called."}</p>
-            <p>Explained in {"Functions: naming a piece of work"}.</p>
+        </section>
+        <section id="pass">
+            <h3>{"pass"}</h3>
+            <p>{"One drawing of a shader over the whole picture. An effect may need several."}</p>
         </section>
         <section id="path">
-            <h3>{"path"}</h3>
-            <p>{"The list of folders where the terminal looks for commands such as "}<code>{"frog"}</code>{" (written PATH)."}</p>
-            <p>Explained in {"Installing Froglet"}.</p>
+            <h3>{"PATH"}</h3>
+            <p>{"The list of folders where the terminal looks for commands such as "}<code>{"frog"}</code>{"."}</p>
         </section>
         <section id="pattern">
             <h3>{"pattern"}</h3>
             <p>{"The left side of a match arm: a shape a value is tested against, which can bind parts of the value to names."}</p>
-            <p>Explained in <Xref page="book/09-enums-and-match">{"Pattern matching with match"}</Xref>.</p>
+            <p>Explained in <Xref page="book/09-enums-and-match">{"Enums and match"}</Xref>.</p>
+        </section>
+        <section id="piece">
+            <h3>{"piece"}</h3>
+            <p>{"A shader used inside another."}</p>
+        </section>
+        <section id="pixel-stage">
+            <h3>{"pixel stage"}</h3>
+            <p>{"The part of a shader that runs once for each pixel and gives its color."}</p>
+        </section>
+        <section id="platform">
+            <h3>{"platform"}</h3>
+            <p>{"The system a program is compiled for, such as windows, macos, linux, android or ios."}</p>
+        </section>
+        <section id="pool">
+            <h3>{"pool"}</h3>
+            <p>{"A group of workers made once and used again, which share out the turns of a loop."}</p>
         </section>
         <section id="program">
             <h3>{"program"}</h3>
             <p>{"A list of instructions for a computer, written in a file."}</p>
-            <p>Explained in {"What a program is"}.</p>
         </section>
         <section id="programming-language">
             <h3>{"programming language"}</h3>
             <p>{"A written language with strict rules in which people write programs."}</p>
-            <p>Explained in {"What a program is"}.</p>
+        </section>
+        <h2 id="letter-Q">Q</h2>
+        <section id="qos">
+            <h3>{"QoS"}</h3>
+            <p>{"Quality of service: the class of importance that macOS gives to a thread, from which it chooses the kind of core."}</p>
         </section>
         <h2 id="letter-R">R</h2>
         <section id="range">
             <h3>{"range"}</h3>
             <p>{"The numbers from a start up to an end left out, written "}<code>{"1..5"}</code>{", used by "}<code>{"for"}</code>{" loops."}</p>
-            <p>Explained in {"Repeating: loops"}; also used in <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>.</p>
+            <p>Explained in <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>.</p>
         </section>
         <section id="record">
             <h3>{"record"}</h3>
             <p>{"A value that groups named fields describing one thing, declared with "}<code>{"record"}</code>{"."}</p>
-            <p>Explained in {"Grouping data: records"}; also used in <Xref page="reference/items/records">{"Records"}</Xref>.</p>
+            <p>Explained in <Xref page="reference/items/records">{"Records"}</Xref>.</p>
+        </section>
+        <section id="reference-count">
+            <h3>{"reference count"}</h3>
+            <p>{"How many places hold a value. When there is none left, the memory of the value is given back."}</p>
         </section>
         <section id="registry">
             <h3>{"registry"}</h3>
-            <p>{"A place packages are published to and downloaded from: a frogpkg server reached over HTTP, or a folder. frog picks one with --registry, FROG_REGISTRY, the manifest, ~/.frog/config, or the local folder ~/.frog/registry."}</p>
-            <p>Explained in <Xref page="tools/packages/overview">{"Packages"}</Xref>; also used in <Xref page="tools/frogpkg/overview">{"frogpkg"}</Xref>.</p>
+            <p>{"A place where packages are published and downloaded: a frogpkg server reached over HTTP, or a folder."}</p>
+            <p>Explained in <Xref page="notes/build-library">{"Build and publish a library"}</Xref>; also used in <Xref page="tools/packages/overview">{"Packages"}</Xref>, <Xref page="tools/frogpkg/overview">{"frogpkg"}</Xref>.</p>
         </section>
         <section id="runtime-error">
             <h3>{"runtime error"}</h3>
-            <p>{"A mistake found while the program runs; the program stops at that line, and its code starts with FLET2 or higher."}</p>
-            <p>Explained in {"When things go wrong: reading errors"}.</p>
+            <p>{"A mistake found while the program runs. Unless a "}<code>{"catch"}</code>{" takes it, the program stops with one line, a code and a message. These codes start with FLET2 or higher."}</p>
         </section>
         <h2 id="letter-S">S</h2>
+        <section id="scheduler">
+            <h3>{"scheduler"}</h3>
+            <p>{"The part of a running program that decides which waiting async function goes on next, on one thread."}</p>
+        </section>
         <section id="scope">
             <h3>{"scope"}</h3>
             <p>{"The part of a program where a name can be used."}</p>
-            <p>Explained in {"Functions: naming a piece of work"}.</p>
+        </section>
+        <section id="screen">
+            <h3>{"screen"}</h3>
+            <p>{"A .fletx file that exports "}<code>{"App"}</code>{", the function that builds what one sees."}</p>
         </section>
         <section id="semver">
             <h3>{"semver"}</h3>
             <p>{"Semantic Versioning: a version written major.minor.patch (1.4.2), with an optional pre-release after a - (1.5.0-beta.1) and build metadata after a +."}</p>
-            <p>Explained in <Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>; also used in <Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>, <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>.</p>
+            <p>Explained in <Xref page="notes/build-library">{"Build and publish a library"}</Xref>; also used in <Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>, <Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>, <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>.</p>
+        </section>
+        <section id="shader">
+            <h3>{"shader"}</h3>
+            <p>{"A small program that runs on the graphics card and places points or colors pixels."}</p>
         </section>
         <section id="signing-key">
             <h3>{"signing key"}</h3>
-            <p>{"An Ed25519 key pair a publisher makes with frog key generate: the private half signs each published version, the public half lets the registry and frog check the signature."}</p>
-            <p>Explained in <Xref page="tools/frogpkg/signing">{"Signatures and keys"}</Xref>.</p>
+            <p>{"An Ed25519 key pair that a publisher makes: the private half signs each published version, the public half lets the registry, and whoever installs it, check the signature."}</p>
+            <p>Explained in <Xref page="notes/build-library">{"Build and publish a library"}</Xref>; also used in <Xref page="tools/frogpkg/signing">{"Signatures and keys"}</Xref>.</p>
+        </section>
+        <section id="slang">
+            <h3>{"Slang"}</h3>
+            <p>{"A shading language that several engines read. "}<code>{"frog dew --slang"}</code>{" writes it."}</p>
+        </section>
+        <section id="slot">
+            <h3>{"slot"}</h3>
+            <p>{"The place that a component or a shader leaves open for what its user puts there."}</p>
         </section>
         <section id="source-code">
             <h3>{"source code"}</h3>
             <p>{"The text of a program as a person writes it."}</p>
-            <p>Explained in {"What a program is"}.</p>
+        </section>
+        <section id="spir-v">
+            <h3>{"SPIR-V"}</h3>
+            <p>{"The binary form of a shader that Vulkan reads."}</p>
+        </section>
+        <section id="state">
+            <h3>{"state"}</h3>
+            <p>{"A value that a screen follows, declared with "}<code>{"state"}</code>{": when it changes, the parts of the screen that read it are written again."}</p>
+        </section>
+        <section id="store">
+            <h3>{"store"}</h3>
+            <p>{"A file whose values several screens share, declared with "}<code>{"store { }"}</code>{"."}</p>
         </section>
         <section id="string">
             <h3>{"string"}</h3>
             <p>{"A piece of text, written between double quotes."}</p>
-            <p>Explained in {"Your first program"}; also used in {"Values: numbers, text, true and false"}.</p>
         </section>
         <section id="struct">
             <h3>{"struct"}</h3>
-            <p>{"A type whose values are copied at every assignment, argument and return, with fields, methods and static members like a class."}</p>
+            <p>{"A type whose values are copied at every assignment, argument and result, with fields, methods and static members like a class."}</p>
             <p>Explained in <Xref page="reference/items/structs">{"Structs"}</Xref>.</p>
         </section>
+        <section id="style">
+            <h3>{"style"}</h3>
+            <p>{"What gives an element its look: a style of an included MOSS file, or a class of an included CSS file."}</p>
+        </section>
+        <section id="surface">
+            <h3>{"surface"}</h3>
+            <p>{"The values that the pieces of a shader hand from one to the next: position, normal, uv, color and the others."}</p>
+        </section>
         <h2 id="letter-T">T</h2>
+        <section id="target">
+            <h3>{"target"}</h3>
+            <p>{"What a program is built for: "}<code>{"native"}</code>{", "}<code>{"web"}</code>{" or "}<code>{"jvm"}</code>{"."}</p>
+        </section>
         <section id="terminal">
             <h3>{"terminal"}</h3>
             <p>{"A window where you type commands instead of clicking."}</p>
-            <p>Explained in {"Learn Froglet: programming from zero"}.</p>
         </section>
         <section id="test">
             <h3>{"test"}</h3>
-            <p>{"A function whose name starts with test in a file whose name ends in _test.flet; frog test runs it, and it fails when it throws."}</p>
-            <p>Explained in <Xref page="book/18-testing">{"Writing tests with frog test"}</Xref>.</p>
+            <p>{"A function whose name starts with "}<code>{"test"}</code>{", in a file whose name ends in "}<code>{"_test.flet"}</code>{", that tries a piece of a program: it fails when it throws."}</p>
+            <p>Explained in <Xref page="book/18-testing">{"Testing"}</Xref>.</p>
+        </section>
+        <section id="texture">
+            <h3>{"texture"}</h3>
+            <p>{"A picture that a shader reads."}</p>
         </section>
         <section id="tier">
             <h3>{"tier"}</h3>
-            <p>{"One of the ways a Froglet program can run: the virtual machine, typed IL, native C or the web build, each with its own speed and limits."}</p>
-            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/01-hello">{"Installation"}</Xref>, <Xref page="book/01-hello">{"Hello, world"}</Xref>, <Xref page="book/14-shared-or-copied">{"Values, references and memory"}</Xref>, <Xref page="tools/frog/run">{"frog run"}</Xref>.</p>
+            <p>{"Another word for backend: one of the ways a Froglet program can run, each with its own limits."}</p>
+            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/01-hello">{"Installing Froglet and saying hello"}</Xref>, <Xref page="book/14-shared-or-copied">{"Shared or copied?"}</Xref>, <Xref page="tools/frog/run">{"frog run"}</Xref>.</p>
         </section>
         <section id="token">
             <h3>{"token"}</h3>
@@ -463,45 +660,63 @@ export fun App(): Node {
         </section>
         <section id="truthiness">
             <h3>{"truthiness"}</h3>
-            <p>{"Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true."}</p>
+            <p>{"Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true. In native programs an empty collection counts as true today."}</p>
             <p>Explained in <Xref page="reference/types/bool">{"Bool"}</Xref>; also used in <Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>.</p>
         </section>
         <section id="type">
             <h3>{"type"}</h3>
             <p>{"The kind of a value, such as "}<code>{"Int"}</code>{", "}<code>{"String"}</code>{" or "}<code>{"Bool"}</code>{", which decides what can be done with it."}</p>
-            <p>Explained in {"Values: numbers, text, true and false"}.</p>
         </section>
         <section id="type-parameter">
             <h3>{"type parameter"}</h3>
             <p>{"A name such as T, declared between angle brackets by a generic function, record or enum, that stands for a type each use supplies."}</p>
-            <p>Explained in <Xref page="book/20-generics-and-interfaces">{"Generic types and functions"}</Xref>.</p>
+            <p>Explained in <Xref page="book/20-generics-and-interfaces">{"Generics and interfaces"}</Xref>.</p>
+        </section>
+        <h2 id="letter-U">U</h2>
+        <section id="uniform">
+            <h3>{"uniform"}</h3>
+            <p>{"A value given to a shader that is the same for all its points and pixels, such as the time."}</p>
         </section>
         <h2 id="letter-V">V</h2>
         <section id="value">
             <h3>{"value"}</h3>
             <p>{"A piece of data a program works on, such as "}<code>{"42"}</code>{", "}<code>{"\"frog\""}</code>{" or "}<code>{"true"}</code>{"."}</p>
-            <p>Explained in {"Values: numbers, text, true and false"}.</p>
         </section>
         <section id="variable">
             <h3>{"variable"}</h3>
             <p>{"A name that holds a value, declared with "}<code>{"var"}</code>{"."}</p>
-            <p>Explained in {"Naming things: variables"}.</p>
         </section>
         <section id="variant">
             <h3>{"variant"}</h3>
             <p>{"One of the named cases of an enum, such as "}<code>{"Direction.North"}</code>{", possibly carrying a payload of values."}</p>
-            <p>Explained in <Xref page="book/09-enums-and-match">{"Enums"}</Xref>.</p>
+            <p>Explained in <Xref page="book/09-enums-and-match">{"Enums and match"}</Xref>.</p>
+        </section>
+        <section id="vary">
+            <h3>{"vary"}</h3>
+            <p>{"In DEW, a value worked out for each point and handed, blended, to the pixels between them."}</p>
+        </section>
+        <section id="vertex-stage">
+            <h3>{"vertex stage"}</h3>
+            <p>{"The part of a shader that runs once for each point and places it."}</p>
+        </section>
+        <section id="view">
+            <h3>{"view"}</h3>
+            <p>{"A value through which one reads an object or a collection and cannot change it, such as a "}<code>{"ReadList"}</code>{" or a "}<code>{"Read<T>"}</code>{"."}</p>
         </section>
         <h2 id="letter-W">W</h2>
+        <section id="webgl2">
+            <h3>{"WebGL2"}</h3>
+            <p>{"What a browser offers a page to draw with the graphics card."}</p>
+        </section>
         <section id="worker">
             <h3>{"worker"}</h3>
             <p>{"A thread running a Froglet runtime of its own, started with Worker.spawn; workers share no mutable memory and pass values to each other."}</p>
-            <p>Explained in <Xref page="book/23-workers-and-actors">{"Workers, actors and threads"}</Xref>.</p>
+            <p>Explained in <Xref page="book/23-workers-and-actors">{"Workers and actors"}</Xref>.</p>
         </section>
         <h2 id="letter-Y">Y</h2>
         <section id="yank">
             <h3>{"yank"}</h3>
-            <p>{"To withdraw a published version of a package: version ranges and frog add no longer pick it, but a project whose lock file holds it still installs it. Nothing is deleted."}</p>
+            <p>{"To withdraw a published version of a package: version ranges no longer pick it, but a project whose lock file holds it still installs it. Nothing is deleted."}</p>
             <p>Explained in <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>; also used in <Xref page="tools/frogpkg/rules">{"Names, reservations, look-alikes, yanks and cooldown"}</Xref>.</p>
         </section>
     </Page>;

@@ -1,0 +1,1 @@
+export fun open(): Int { return 1; }

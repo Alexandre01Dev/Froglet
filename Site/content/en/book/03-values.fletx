@@ -267,8 +267,8 @@ export fun App(): Node {
             casts such as <code>(Int) x</code> do not exist.
         </p>
         <p>
-            <code>null</code> is the absence of a value. A type <code>T</code> never holds it; the
-            type <code>T?</code> does. <code>?.</code> reads a member only if the value is present, <code>??</code> supplies
+            <code>null</code> is the absence of a value. Froglet refuses it where a <code>T</code> is needed; a
+            type written <code>T?</code> takes it. <code>?.</code> reads a member only if the value is present, <code>??</code> supplies
             a fallback, and <code>??=</code> assigns only when the variable is null. <code>typeOf(value)</code> names
             the run-time type of any value, <code>null</code> included. <Xref page="book/10-null-and-optional">Nullability</Xref> is
             the chapter on them.

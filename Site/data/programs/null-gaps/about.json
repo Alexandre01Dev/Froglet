@@ -1,0 +1,46 @@
+{
+ "id": "null-gaps",
+ "about": "Four ways a null still reaches a type without `?`. All four compile.",
+ "files": [
+  {
+   "file": "half.flet",
+   "language": "froglet",
+   "command": "frog run half.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "list",
+   "prints": "null",
+   "exit": 0
+  },
+  {
+   "file": "tested-then-emptied.flet",
+   "language": "froglet",
+   "command": "frog run tested-then-emptied.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "list",
+   "prints": "Hello null",
+   "exit": 0
+  },
+  {
+   "file": "read-before-its-line.flet",
+   "language": "froglet",
+   "command": "frog run read-before-its-line.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "name: null",
+   "exit": 0
+  },
+  {
+   "file": "read-before-init-sets-it.flet",
+   "language": "froglet",
+   "command": "frog run read-before-init-sets-it.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "name: null",
+   "exit": 0
+  }
+ ]
+}

@@ -1,4 +1,0 @@
-North
-North Direction
-true false
-now facing West

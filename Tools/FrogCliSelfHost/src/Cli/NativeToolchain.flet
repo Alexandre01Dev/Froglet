@@ -3,13 +3,13 @@ import Host.Files.{writeAllText, writeAllBytes, createFolder, environmentVariabl
 import Host.FileSystem.{fileExists, getDirectoryName, getFileName, combine, getFullPath, currentDirectory};
 import Host.Chars.{codeUnitsOf};
 import Host.InputLog.{noteToolInput, noteUnknownInputs};
-import Llvm.Bytecode.Module.{Module, Function, readModule};
+import Llvm.Bytecode.Module.{Module, Function, ExternDef, ShimDef, isShimHandle, readModule};
 import Llvm.Ir.Kinds.{Facts};
+import Cli.ExternLibraries.{GivenLibrary, givenLibraries, givenFile, externCheckSource, missingSymbols};
 import Cli.BuildCache.{aloneIn, textTag, cachesDisabled, copyFile, emitterIdentity, slotNumber};
 import Llvm.Ir.FullEmitter.{emitFullModule, FullUnits};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.ExternCalls.{externFile};
-import Llvm.Bytecode.Module.{ExternDef, ShimDef, isShimHandle};
 import Cli.ForeignStep.{ForeignStep, quotedPath};
 import Cli.ForeignBuild.{foreignSteps};
 include std.cli as cli;
@@ -103,7 +103,7 @@ export fun findRepoRootFrom(start: String?): String? {
 }
 
 /// The folders of PATH, in order; null when PATH cannot be read (a host that does not grant it).
-fun pathFolders(): List<String>? {
+export fun pathFolders(): List<String>? {
     var path = "";
     var readable = true;
     try {
@@ -2048,6 +2048,82 @@ export fun scheduleShims(tc: ToolchainPaths, cache: IrObjectCache, shims: List<S
     return true;
 }
 
+/// The machine a program is built for, as a manifest's `native` entry names it (osx-arm64, linux-x64); "" for another.
+fun nativePlatform(tc: ToolchainPaths): String {
+    String version = clangVersion(tc);
+    String system = if (version.contains("-apple-darwin")) "osx" else if (version.contains("-linux")) "linux" else if (version.contains("-windows")) "win" else "";
+    String machine = if (version.contains("Target: arm64-") || version.contains("Target: aarch64-")) "arm64" else if (version.contains("Target: x86_64-")) "x64" else "";
+    return if (system == "" || machine == "") "" else "${system}-${machine}";
+}
+
+/// Gives the externs of a library that the project places their file (Cli/ExternLibraries.flet). False after an error: a
+/// library that is not where project.pad says, or one without a symbol the program names, is told before the program is
+/// linked.
+fun placeLibraries(tc: ToolchainPaths, externs: List<ExternDef>, compiler: String, workDir: String): Bool {
+    List<GivenLibrary> given = givenLibraries(externs);
+    String platform = if (given.length > 0) nativePlatform(tc) else "";
+    for (k in 0..given.length) {
+        GivenLibrary library = given[k];
+        var file = "";
+        try {
+            file = givenFile(library, platform, isWindowsHost());
+        } catch (e: Error) {
+            cli.eprint("error ${e.code}: ${e.message}");
+            return false;
+        }
+        // On Windows a program is linked with a library's import file, which the manifest does not name.
+        if (!isWindowsHost() && !symbolsThere(tc, library, file, compiler, combine(workDir, "extern-check-${k}"))) {
+            return false;
+        }
+        for (function in externs) {
+            if (function.place != null && function.library == library.name) {
+                function.file = file;
+            }
+        }
+    }
+    return true;
+}
+
+/// Whether `file` has every symbol of `library` the program calls: a small program naming them is linked with it, and
+/// never run. Asked again when the file changes.
+fun symbolsThere(tc: ToolchainPaths, library: GivenLibrary, file: String, compiler: String, base: String): Bool {
+    String source = externCheckSource(library);
+    String key = "${compiler}\n${objectDigests([file], "")[0] ?? "unread"}\n${file}\n${source}";
+    String keyPath = base + ".key";
+    try {
+        if (!cachesDisabled() && fileExists(keyPath) && fs.readText(keyPath) == key) {
+            return true;
+        }
+    } catch (e: Error) {
+        // Unreadable: checked again.
+    }
+    if (!writeAllText(base + ".c", source)) {
+        cli.eprint("error: cannot write ${base}.c");
+        return false;
+    }
+    var said = "";
+    try {
+        // The arguments reach clang as they are, never through the script's text.
+        said = process.output("sh", ["-c", "o=\$1; shift; rm -f \"\$o\"; \"\$@\" -o \"\$o\" 2>&1; [ -f \"\$o\" ] && { rm -f \"\$o\"; echo linked; }; true", "sh", base + ".out", tc.clang, "-w", base + ".c", file]);
+    } catch (e: Error) {
+        said = e.message;
+    }
+    if (said.trim().endsWith("linked")) {
+        writeAllText(keyPath, key);
+        return true;
+    }
+    String where = "native library '${library.name}' ('${file}')";
+    List<String> missing = missingSymbols(library, said);
+    if (missing.length == library.symbols.length && said.contains("ignoring file") || missing.length == 0) {
+        cli.eprint("error FLET3102: ${where} cannot be linked with a program for this machine:\n${said.trim()}");
+        return false;
+    }
+    for (symbol in missing) {
+        cli.eprint("error FLET3103: ${where} has no symbol '${symbol}', which an extern function names.");
+    }
+    return false;
+}
+
 fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
     if (chunksPerUnit < 1) {
         cli.eprint("error: --chunks must be positive");
@@ -2185,6 +2261,9 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         callsLibraries = callsLibraries || !isShimHandle(definition.handle);
     }
     if (callsLibraries) {
+        if (!placeLibraries(tc, mod.externs, cache.compiler, workDir)) {
+            return false;
+        }
         String externObject = combine(workDir, "externs.o");
         if (!cache.scheduleExterns(tc, combine(workDir, "externs.c"), externObject, externFile(mod.externs), rtTag, cmds)) {
             return false;

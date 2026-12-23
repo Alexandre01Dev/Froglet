@@ -1,0 +1,2 @@
+extern "java:java.lang.Math" fun abs(x: Int32): Int32;
+print("ready");

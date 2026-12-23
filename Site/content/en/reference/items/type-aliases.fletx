@@ -1,31 +1,6 @@
 // covers: language.grammar.newtype-decl types.newtypes types.newtypes~d
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Term, Xref, href};
-
-// A diagnostic code, linked to its entry in the generated diagnostics pages.
-fun diag(code: String): Node {
-    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
-}
-
-fun family(code: String): String {
-    if (code.startsWith("FLETC")) { return "native" }
-    if (code.startsWith("FLETIL")) { return "il" }
-    if (code.startsWith("FLETJS")) { return "web" }
-    var two = code.substring(4, 2);
-    if (two == "10" || two == "11") { return "lexical" }
-    if (two == "12") { return "names-types" }
-    if (two == "13") { return "modules" }
-    if (two == "14") { return "declarations" }
-    if (two == "15") { return "project" }
-    if (two == "16") { return "control" }
-    if (two == "17") { return "classes" }
-    if (two == "18") { return "generics" }
-    if (two == "19") { return "markup" }
-    if (two == "40" || two == "41" || two == "42") { return "platforms" }
-    if (two == "50" || two == "90") { return "packages" }
-    if (two == "60") { return "mods" }
-    return "runtime";
-}
+import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/notation"]}>
@@ -46,14 +21,14 @@ export fun App(): Node {
         <ul>
             <li><code>type</code> is a contextual word: it starts a declaration only at the start of a statement,
                 followed by a name and <code>=</code>.</li>
-            <li>A newtype is declared at the top level of a module ({diag("FLET1288")} inside a function).</li>
+            <li>A newtype is declared at the top level of a module (<Diag code="FLET1288"/> inside a function).</li>
             <li>The underlying type is any non-nullable type: a number, a <code>String</code>, a collection, a record,
                 a class, another newtype. A nullable type, <code>Null</code>, <code>Void</code> or <code>Never</code> as the underlying
-                type is {diag("FLET1288")}; write <code>UserId?</code> where absence is allowed instead.</li>
+                type is <Diag code="FLET1288"/>; write <code>UserId?</code> where absence is allowed instead.</li>
             <li>The name cannot be a built-in type or a name already declared, and the underlying type cannot lead
-                back to the newtype itself ({diag("FLET1288")}).</li>
+                back to the newtype itself (<Diag code="FLET1288"/>).</li>
             <li>A newtype has no type parameters: <code>{"type Box<T> = List<T>"}</code> is a syntax error, and type
-                arguments on a newtype are {diag("FLET1225")}.</li>
+                arguments on a newtype are <Diag code="FLET1225"/>.</li>
         </ul>
         <Example id="reference/items/type-aliases/declare"/>
         <Example id="reference/items/type-aliases/records"/>
@@ -67,9 +42,9 @@ export fun App(): Node {
         <h2>Building and reading</h2>
         <ul>
             <li><code>UserId(x)</code> builds a value from exactly one positional argument, checked against the
-                underlying type; another count is {diag("FLET1288")}.</li>
+                underlying type; another count is <Diag code="FLET1288"/>.</li>
             <li><code>.value</code> is the only member, and gives the underlying value. It cannot be assigned: build a
-                new value instead. Any other member, even one of the underlying type, is {diag("FLET1288")}.</li>
+                new value instead. Any other member, even one of the underlying type, is <Diag code="FLET1288"/>.</li>
         </ul>
         <Example id="reference/items/type-aliases/arity"/>
         <Example id="reference/items/type-aliases/value-only"/>
@@ -78,14 +53,14 @@ export fun App(): Node {
         <h2>Typing</h2>
         <ul>
             <li>A newtype value is assignable to the newtype, to its nullable form and to <code>Any</code>. It is not
-                assignable to or from its underlying type or another newtype over the same type ({diag("FLET1215")} in
-                a declaration, {diag("FLET1216")} as an argument).</li>
+                assignable to or from its underlying type or another newtype over the same type (<Diag code="FLET1215"/> in
+                a declaration, <Diag code="FLET1216"/> as an argument).</li>
             <li>Operators do not see through it: <code>a + b</code> on two <code>UserId</code> values
-                is {diag("FLET1224")}. Use <code>.value</code>.</li>
+                is <Diag code="FLET1224"/>. Use <code>.value</code>.</li>
             <li><code>==</code>, hashing and display use the underlying value, so newtype values are map keys; a value
                 displays as its underlying value, and <code>typeOf</code> gives the underlying type.</li>
-            <li>The type cannot be tested when the program runs: <code>x is UserId</code> is {diag("FLET1279")},
-                and <code>id as Int</code> is {diag("FLET1470")}, a cast that can never succeed.</li>
+            <li>The type cannot be tested when the program runs: <code>x is UserId</code> is <Diag code="FLET1279"/>,
+                and <code>id as Int</code> is <Diag code="FLET1470"/>, a cast that can never succeed.</li>
         </ul>
         <Example id="reference/items/type-aliases/mix"/>
         <Example id="reference/items/type-aliases/operators"/>

@@ -7,6 +7,7 @@ import Dew.DewProgram.{IrProgram};
 import Diagnostics.FixTable.{splitOn};
 import Dew.DewParser.{dewParse};
 import Text.TextSpan.{TextSpan};
+import Dew.DewSpirv.{dewGlslStays};
 import Dew.DewMerge.{dewMerge};
 import Dew.DewFlow.{dewFlow};
 import Dew.DewLayout.{DewLayout};
@@ -29,6 +30,8 @@ export class DewModuleResult {
     var source: String? = null;
     /// The .dew files read.
     var files: List<String> = [];
+    /// The path of each file `source` imports a struct from, by the name it has there.
+    var homes: Map<String, String> = {};
 
     init() {
     }
@@ -55,6 +58,9 @@ export fun dewBuild(all: DewCompilation, def: DewDef, limits: DewLimits): List<D
             return none;
         }
         dewFlow(program, all.problems);
+        if (limits.named.length > 0) {
+            dewGlslStays(program, limits.named, all.problems);
+        }
         passes.add(DewPass(program, DewLayout(program)));
     }
     return passes;
@@ -96,10 +102,11 @@ export fun dewLoadModule(source: SourceText, loader: DewLoader, targets: List<De
     DewFile file = all.check(source.filePath, source);
     if (!all.problems.hasErrors()) {
         DewLimits limits = dewLeast(targets);
+        limits.named = targets;
         if (engine != "" && !forPage) {
             limits.engine = dewEngineNamed(all, engine, source);
         }
-        String text = dewFroglet(all, file, limits, forPage);
+        String text = dewFroglet(all, file, limits, forPage, result.homes);
         if (!all.problems.hasErrors()) {
             result.source = text;
         }

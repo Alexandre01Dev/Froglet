@@ -1,0 +1,9 @@
+from	to	why
+web/dom	notes/dom	the six short programs of notes/dom are the tour that was planned
+perf/black-box	https://lilyframe.dev/	the reports are written by the host of LilyFrame, which documents them
+perf/allocators	perf/memory	a section there: the frog written in Froglet offers no choice of allocator
+perf/frog-gpu	perf/gpu	one page for both
+backends/il	backends/index	a paragraph there: frozen, and in the C# frog only
+internals/07-il	internals/01-overview	a sentence there, for the same reason
+platforms/components	platforms/index	a line under "planned": nothing is built yet
+workbench/translators	workbench/lowering	a paragraph under "planned": its three features are plans

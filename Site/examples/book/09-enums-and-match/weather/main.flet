@@ -1,0 +1,5 @@
+enum Weather { Sun, Rain(Int), Storm }
+
+const today = Weather.Rain(12);
+print(today);
+print(today == Weather.Rain(12), today == Weather.Sun);

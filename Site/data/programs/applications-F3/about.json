@@ -1,0 +1,40 @@
+{
+ "id": "applications-F3",
+ "about": "Two million objects, two by two, each holding the other.",
+ "files": [
+  {
+   "file": "friends.flet",
+   "language": "froglet",
+   "command": "frog build --native friends.flet -o friends && ./friends",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "list",
+   "prints": "made 2000000 objects, two by two, each holding the other",
+   "exit": 0,
+   "mostMemory": 2375680
+  },
+  {
+   "file": "friends.swift",
+   "language": "swift",
+   "command": "swift-frontend -c -O friends.swift, linked with zig cc",
+   "version": "6.4.4",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "made 2000000 objects, two by two, each holding the other",
+   "exit": 0,
+   "mostMemory": 98041856
+  },
+  {
+   "file": "friends-weak.swift",
+   "language": "swift",
+   "command": "swift-frontend -c -O friends-weak.swift, linked with zig cc",
+   "version": "6.4.4",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "made 2000000 objects, two by two, each holding the other",
+   "exit": 0,
+   "shows": "The same program, with one `weak`.",
+   "mostMemory": 1441792
+  }
+ ]
+}

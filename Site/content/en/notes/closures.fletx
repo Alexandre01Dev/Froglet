@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Upcoming, Xref};
+import site.{Page, Example, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/functions"]}>
@@ -52,13 +52,11 @@ export fun App(): Node {
         </p>
 
         <h2>A comparator</h2>
-        <Upcoming branch="feat/fletx-moss">
-            <Example id="notes/closures/sort-with-comparator"/>
-            <p>
-                The method <code>sort</code> of a List takes a function that compares two elements and answers a
-                negative number, zero or a positive number. Released Froglet 0.1.0 has no <code>sort</code>.
-            </p>
-        </Upcoming>
+        <Example id="notes/closures/sort-with-comparator"/>
+        <p>
+            The method <code>sort</code> of a List takes a function that compares two elements. It answers a negative
+            number when the first goes before, a positive one when it goes after, and zero for a tie.
+        </p>
 
         <h2>No defaults</h2>
         <Example id="notes/closures/no-default-oops"/>

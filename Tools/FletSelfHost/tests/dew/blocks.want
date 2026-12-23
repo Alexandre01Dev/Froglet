@@ -1,0 +1,29 @@
+Grain web: exit 0
+Grain opengl: exit 0
+Grain vulkan: exit 1 FLET1388: Grain holds a glsl block Grain cannot be made for Vulkan
+Grain metal: exit 1 FLET1388: Grain holds a glsl block Grain cannot be made for Metal
+Grain d3d12: exit 1 FLET1388: Grain holds a glsl block Grain cannot be made for Direct3D 12
+Paper web: exit 0
+Paper opengl: exit 0
+Paper vulkan: exit 1 FLET1388: Grain holds a glsl block Paper cannot be made for Vulkan
+Paper metal: exit 1 FLET1388: Grain holds a glsl block Paper cannot be made for Metal
+Paper d3d12: exit 1 FLET1388: Grain holds a glsl block Paper cannot be made for Direct3D 12
+Sided web: exit 0
+Sided opengl: exit 0
+Sided vulkan: exit 0
+Sided metal: exit 0
+Sided d3d12: exit 0
+Half web: exit 0
+Half opengl: exit 0
+Half vulkan: exit 0
+Half metal: exit 1 FLET1388: Half holds a glsl block Half cannot be made for Metal
+Half d3d12: exit 0
+main, targets none: exit 0 warning FLET1389: Grain holds a glsl block Grain cannot be made for Vulkan, Metal, Direct3D 11, Direct3D 12
+other, targets none: exit 1 error FLET1388: Half holds a glsl block Half cannot be made for Metal
+main, targets vulkan: exit 1 error FLET1388: Grain holds a glsl block Grain cannot be made for Vulkan
+other, targets vulkan: exit 0
+main, targets web, opengl: exit 0
+other, targets web, opengl: exit 0
+true
+true
+true

@@ -1,0 +1,2 @@
+import ruby "json"
+print("ready")

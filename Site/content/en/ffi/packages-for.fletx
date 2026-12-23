@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Code, Note, Xref};
 
 export fun App(): Node {
-    return <Page upcoming="claude/interop-zero-config-e4e5f1">
+    return <Page>
         <p>
             Write a module in Froglet, and other languages use it as if it had been written for them: their types, their errors, their names, their package manager. Whoever installs the package needs no frog.
         </p>

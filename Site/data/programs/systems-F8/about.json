@@ -1,0 +1,38 @@
+{
+ "id": "systems-F8",
+ "about": "A reference into a list that is then emptied.",
+ "files": [
+  {
+   "file": "stale.flet",
+   "language": "froglet",
+   "command": "frog check stale.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1241: 'scores.clear()' resizes 'scores' while the ref alias 'best' still points into it, and 'best' is used again on line 4.\n  --> stale.flet:3:5\n  |\n3 |     scores.clear();\n  |     ^^^^^^^^^^^^^^\n  = help: A ref alias names storage inside its container: once the container is resized or replaced, the alias would point at a stale element. Use 'best' before the change, or declare the alias again after it.\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "hidden.flet",
+   "language": "froglet",
+   "command": "frog run hidden.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "FLET2501: List index must be an Int within bounds.",
+   "exit": 2,
+   "shows": "Another function empties the list: the program compiles, then stops."
+  },
+  {
+   "file": "stale.cpp",
+   "language": "cpp",
+   "command": "zig c++ -std=c++23 -Wall -Wextra -O0 -fno-sanitize=all stale.cpp -o program && ./program",
+   "version": "clang 22.1.8",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "",
+   "exit": 0,
+   "shows": "It compiles without a word, runs, and says nothing."
+  }
+ ]
+}

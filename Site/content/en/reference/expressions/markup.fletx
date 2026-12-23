@@ -1,13 +1,10 @@
 // covers: ui.fletx.attributes ui.fletx.control-flow ui.fletx.elements ui.fletx.events ui.fletx.fragments
 // covers: ui.fletx.holes ui.fletx.markup-position ui.fletx.text
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref, Diag};
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["reference/expressions/overview", "std/dom"]}>
-        <Upcoming branch="feat/fletx-moss">
-            Everything on this page is on the branch <code>feat/fletx-moss</code>. <code>frog</code> 0.1.0 does not read <code>.fletx</code> files: importing one is <Diag code="FLET1302"/>.
-        </Upcoming>
         <p>
             In a <code>.fletx</code> file an expression may be markup: HTML elements, components and values, written
             as in JSX. A markup expression builds a <code>Node</code> of <code>std.dom</code>. Components, state

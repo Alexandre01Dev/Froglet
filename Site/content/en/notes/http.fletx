@@ -1,14 +1,18 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Diag, Code, Note, Upcoming, Xref};
+import site.{Page, Example, Diag, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/closures", "notes/json"]}>
         <p>
             The module <code>http</code> is an HTTP/1.1 server whose routes are Froglet functions. A file brings it
-            in with <code>include http</code>, without <code>std.</code>, and its names are then unqualified. The
+            in with <code>include http</code>, short for <code>std.http</code>, and its names are then unqualified. The
             standard library has no HTTP client: a program calls an HTTP API through a program such as curl, or
             through a C library.
+        </p>
+        <p>
+            Only the frog written in C# has this server. With the one written in Froglet, a program stops
+            at <code>HttpServer()</code> with <Diag code="FLET3001"/>.
         </p>
         <Note>
             A server listens on a port until it is stopped, which a page cannot do. Each server below was run
@@ -63,15 +67,17 @@ export fun App(): Node {
             before anything listens, so this program runs in the page.
         </p>
 
-        <Upcoming branch="feat/caps-grants">
-            <code>listen</code> checks the address against a line such as <code>capability net localhost:8085</code> of <code>project.pad</code>, and fails with <Diag code="FLET3006"/> outside it.
-        </Upcoming>
+        <p>
+            With the frog written in C#, <code>listen</code> checks the address against the
+            line <code>capability net "localhost:8085"</code> of <code>project.pad</code>, and fails
+            with <Diag code="FLET3006"/> outside it.
+        </p>
         <p>
             Every member of HttpServer, HttpRequest and HttpResponse, and the requests the server refuses on its
             own, are in <Xref page="std/http">std.http</Xref>.
         </p>
         <p>
-            More: <Xref page="notes/web-server">Final project: a multi-threaded web server</Xref> in the Book; <Xref page="std/http">std.http</Xref>; <Xref page="notes/http-server">Serve HTTP</Xref> and <Xref page="notes/http-client">Call an HTTP API</Xref> in the Cookbook; <Xref page="tools/frog/run">frog run</Xref>.
+            More: <Xref page="notes/web-server">A multi-threaded web server</Xref>; <Xref page="std/http">std.http</Xref>; <Xref page="notes/http-server">Serve HTTP</Xref> and <Xref page="notes/http-client">Call an HTTP API</Xref>; <Xref page="tools/frog/run">frog run</Xref>.
         </p>
     </Page>;
 }

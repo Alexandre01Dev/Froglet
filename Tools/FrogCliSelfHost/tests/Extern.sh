@@ -274,6 +274,10 @@ mv "$work/moved/libdeep$library" "$work/elsewhere/"
 check "a library in the current folder is not loaded" "FLET3102" "$(cd "$work/elsewhere" && "$work/moved/program" 2>&1)"
 
 says "a bytecode file refuses externs" "CCMEL04" "$("$frog" build --bytecode -o "$work/lazy.fletbc" lazy.flet 2>&1)"
+mkdir -p given/native; cp "$work/made/libdeep$library" given/native/ 2>/dev/null || cp "$work/moved/libdeep$library" given/native/ 2>/dev/null || cp "$work/elsewhere/libdeep$library" given/native/
+printf 'project given {\n    include std\n    native deep { osx-arm64 = "native/libdeep%s", linux-x64 = "native/libdeep%s", linux-arm64 = "native/libdeep%s" }\n}\n' "$library" "$library" "$library" > given/project.pad
+printf 'extern "deep" fun answer(): Int32;\nexport fun depth(): Int {\n    return Int(answer());\n}\n' > given/given.flet
+says "a C library refuses a file of the project" "CCMEL04" "$("$frog" build --lib --shared -o "$work/given-lib" given/given.flet 2>&1)"
 says "a web page refuses externs" "CCMEL04" "$("$frog" build --target web -o "$work/web" lazy.flet 2>&1)"
 
 # frog build --lib leaves the library's sources, to build it on another system (Docs/froglet/c-abi.md).

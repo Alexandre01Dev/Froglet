@@ -1,0 +1,3 @@
+include std.dom;
+include "page.html" as page;
+page.more.onClick(fun(e: Event) { print("more"); });

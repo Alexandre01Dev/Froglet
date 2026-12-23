@@ -1,6 +1,6 @@
 // covers: toolchain-cli.build-lib toolchain-cli.frog-build-lib
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/build"]}>
@@ -89,20 +89,18 @@ export fun App(): Node {
         </p>
         <Code text={"error: 'scoring.flet' cannot be built as a C library\n  …\n  → frog explain FLETC1515 says why; Docs/froglet/c-abi.md lists what crosses the C ABI."}/>
 
-        <Upcoming branch="feat/fletx-moss">
-            <p>
-                The input may be a <code>.fletx</code> file, and the build writes the page beside the
-                library: <code>frog build --lib app.fletx --shared --name app -o site/.lily/froglet --cc
-                compiler</code> also writes <code>app.html</code> and the style sheets its MOSS modules
-                make. <code>--page page.html</code> names an existing page to receive the templates its components
-                clone. In a project with a site folder, the library goes where the host loads it
-                (<code>site/.lily/froglet</code>), named after the application's file, and the project's public folder
-                is copied into the site. Building MOSS needs a frog compiled with the MOSS compiler,
-                else <code>FLET1280</code>. With MinGW's gcc a library may need <code>-static-libgcc</code> through
-                a <code>--cc</code> wrapper. <Xref page="web/page-logic">Page logic</Xref> and fletx describe
-                what the page holds.
-            </p>
-        </Upcoming>
+        <h2>A library with its page</h2>
+        <p>
+            Only the frog written in C# does this. The input may be a <code>.fletx</code> file, and the build writes the
+            page beside the library: <code>frog build --lib app.fletx --shared --name app -o site/.lily/froglet --cc
+            compiler</code> also writes <code>app.html</code> and the style sheets its MOSS modules
+            make. <code>--page page.html</code> names an existing page to receive the templates its components
+            clone. In a project with a site folder, the library goes where the host loads it
+            (<code>site/.lily/froglet</code>), named after the application's file, and the project's public folder
+            is copied into the site. Building MOSS needs a frog compiled with the MOSS compiler,
+            else <code>FLET1280</code>. With MinGW's gcc a library may need <code>-static-libgcc</code> through
+            a <code>--cc</code> wrapper. <Xref page="web/page-logic">Page logic</Xref> describes what the page holds.
+        </p>
         <Note>
             <Xref page="backends/native">The native backend</Xref> describes the C the compiler emits,
             and <Xref page="ffi/embedding">embedding</Xref> how a host calls the library.

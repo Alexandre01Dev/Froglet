@@ -1,105 +1,100 @@
 // covers:
 include std.dom;
-import site.{Page, Code, Note, Upcoming, Xref};
+import site.{Page, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/packages"]}>
         <p>
-            <code>frog bind</code> writes a Froglet package for a C or C++ library, from its headers, without touching
-            the library. It is on the <code>claude/frog-bind-96f1ad</code> branch: the frog of main and the frog this
-            site is built with answer <code>unknown command 'bind'.</code> with exit code
-            64. <Xref page="ffi/bind">Binding a C library</Xref> is the guide; this page is the command.
+            Only the frog written in C# has this command. <code>frog bind</code> writes a Froglet package for a C or C++
+            library, from its headers, without touching the library. <Xref page="ffi/bind">Binding a C library</Xref> is
+            the guide; this page is the command.
         </p>
 
-        <Upcoming branch="claude/frog-bind-96f1ad">
-            <h2>Synopsis</h2>
-            <Code text={"frog bind <header…> --lang c|c++ --lib <name> --out <folder> [--package owner.name] [--prefix p_]\n          [--rules bind.rules] [-I dir]… [-D X=1]… [--clang path]\nfrog bind --out <folder>\nfrog bind --check --out <folder>"}/>
+        <h2>Synopsis</h2>
+        <Code text={"frog bind <header…> --lang c|c++ --lib <name> --out <folder> [--package owner.name] [--prefix p_]\n          [--rules bind.rules] [-I dir]… [-D X=1]… [--clang path]\nfrog bind --out <folder>\nfrog bind --check --out <folder>"}/>
 
-            <h2>What it writes</h2>
-            <table>
-                <thead><tr><th>File</th><th>What it is</th></tr></thead>
-                <tbody>
-                    <tr><td><code>project.pad</code></td><td>the package's manifest, with its <code>native</code> settings</td></tr>
-                    <tr><td><code>lib_raw.flet</code></td><td>one extern block for the whole library; regenerated on every run</td></tr>
-                    <tr><td><code>lib.flet</code></td><td>the facade over the raw layer, written once: from then on it is yours</td></tr>
-                    <tr><td><code>bind.rules</code></td><td>the settings, your overrides, and every decision frog bind made, commented</td></tr>
-                    <tr><td><code>abi_check.c</code></td><td>static assertions on every type, constant and signature, compiled against the headers</td></tr>
-                    <tr><td><code>shim/shim.c</code>, <code>shim/shim.cpp</code></td><td>exported wrappers, when needed: header-only libraries, <code>static inline</code> functions, macros, C++ classes</td></tr>
-                </tbody>
-            </table>
-            <p>
-                Headers are read through clang (its JSON syntax tree and its preprocessor output). Only the package's
-                author needs clang; its users do not.
-            </p>
+        <h2>What it writes</h2>
+        <table>
+            <thead><tr><th>File</th><th>What it is</th></tr></thead>
+            <tbody>
+                <tr><td><code>project.pad</code></td><td>the package's manifest, with its <code>native</code> settings</td></tr>
+                <tr><td><code>lib_raw.flet</code></td><td>one extern block for the whole library; regenerated on every run</td></tr>
+                <tr><td><code>lib.flet</code></td><td>the facade over the raw layer, written once: from then on it is yours</td></tr>
+                <tr><td><code>bind.rules</code></td><td>the settings, your overrides, and every decision frog bind made, commented</td></tr>
+                <tr><td><code>abi_check.c</code></td><td>static assertions on every type, constant and signature, compiled against the headers</td></tr>
+                <tr><td><code>shim/shim.c</code>, <code>shim/shim.cpp</code></td><td>exported wrappers, when needed: header-only libraries, <code>static inline</code> functions, macros, C++ classes</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Headers are read through clang (its JSON syntax tree and its preprocessor output). Only the package's
+            author needs clang; its users do not.
+        </p>
 
-            <h2>Options</h2>
-            <table>
-                <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
-                <tbody>
-                    <tr><td><code>header…</code></td><td>a path, or <code>{"<name.h>"}</code> for a header clang finds on its include path, so that the package names no folder of your machine</td><td>from <code>bind.rules</code></td></tr>
-                    <tr><td><code>--lang c|c++</code></td><td>the headers' language; <code>rust</code> is refused (below)</td><td>from <code>bind.rules</code></td></tr>
-                    <tr><td><code>--lib name</code></td><td>the library's name, used for the files and the <code>native</code> entry</td><td>from <code>bind.rules</code></td></tr>
-                    <tr><td><code>--out folder</code></td><td>the package folder, created if missing</td><td>the current folder for <code>--check</code> or a run with no settings</td></tr>
-                    <tr><td><code>--package owner.name</code></td><td>the package's name in <code>project.pad</code></td><td>the <code>--lib</code> name</td></tr>
-                    <tr><td><code>--prefix p_</code></td><td>binds only the names that start with it, and drops it from the type names; for C++, a namespace</td><td>every name the headers declare</td></tr>
-                    <tr><td><code>--rules file</code></td><td>another rules file</td><td>the folder's <code>bind.rules</code></td></tr>
-                    <tr><td><code>-I dir</code>, <code>-D X=1</code></td><td>include folders and macros, passed to clang</td><td></td></tr>
-                    <tr><td><code>--clang path</code></td><td>the clang that reads the headers</td><td><code>FROGLET_CLANG</code>, else clang on the <code>PATH</code></td></tr>
-                    <tr><td><code>--check</code></td><td>regenerates in memory and fails when a committed file is out of date, or when <code>abi_check.c</code> or the shim no longer compiles against the headers; for CI</td><td></td></tr>
-                </tbody>
-            </table>
-            <p>
-                Run again with only <code>--out</code>, it reads its settings back from <code>bind.rules</code>; a
-                setting given on the command line replaces the file's. <code>--check</code> takes no other setting.
-            </p>
+        <h2>Options</h2>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>header…</code></td><td>a path, or <code>{"<name.h>"}</code> for a header clang finds on its include path, so that the package names no folder of your machine</td><td>from <code>bind.rules</code></td></tr>
+                <tr><td><code>--lang c|c++</code></td><td>the headers' language; <code>rust</code> is refused (below)</td><td>from <code>bind.rules</code></td></tr>
+                <tr><td><code>--lib name</code></td><td>the library's name, used for the files and the <code>native</code> entry</td><td>from <code>bind.rules</code></td></tr>
+                <tr><td><code>--out folder</code></td><td>the package folder, created if missing</td><td>the current folder for <code>--check</code> or a run with no settings</td></tr>
+                <tr><td><code>--package owner.name</code></td><td>the package's name in <code>project.pad</code></td><td>the <code>--lib</code> name</td></tr>
+                <tr><td><code>--prefix p_</code></td><td>binds only the names that start with it, and drops it from the type names; for C++, a namespace</td><td>every name the headers declare</td></tr>
+                <tr><td><code>--rules file</code></td><td>another rules file</td><td>the folder's <code>bind.rules</code></td></tr>
+                <tr><td><code>-I dir</code>, <code>-D X=1</code></td><td>include folders and macros, passed to clang</td><td></td></tr>
+                <tr><td><code>--clang path</code></td><td>the clang that reads the headers</td><td><code>FROGLET_CLANG</code>, else clang on the <code>PATH</code></td></tr>
+                <tr><td><code>--check</code></td><td>regenerates in memory and fails when a committed file is out of date, or when <code>abi_check.c</code> or the shim no longer compiles against the headers; for CI</td><td></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Run again with only <code>--out</code>, it reads its settings back from <code>bind.rules</code>; a
+            setting given on the command line replaces the file's. <code>--check</code> takes no other setting.
+        </p>
 
-            <h2>bind.rules</h2>
-            <p>
-                The rules file holds the settings, then your rules, then, under a marker line, the decisions frog bind
-                took, each commented with why. To change a decision, copy it above the marker and edit it. From the
-                SQLite example on the branch:
-            </p>
-            <Code text={"lang c\nlib sqlite3\nheader <sqlite3.h>\n# The two owned objects the facade uses; sqlite3 has three release-like functions, so frog bind asks.\nhandle sqlite3 Connection close sqlite3_close_v2\nhandle sqlite3_stmt Prepared close sqlite3_finalize\n# The destructor argument is SQLITE_TRANSIENT, a sentinel address, never a Froglet function.\nparam sqlite3_bind_text arg5 Pointer\n# Strings SQLite allocates and the caller frees.\nfree sqlite3_expanded_sql sqlite3_free\n\n# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───\n# handle sqlite3_blob Sqlite3Blob close sqlite3_blob_close  # default: the one function that takes a sqlite3_blob * and is named like a release\n# borrowed sqlite3_db_handle  # default: not named like an owner, so its sqlite3 * stays a Pointer (a handle would release it)\n# param sqlite3_db_status pCur ref Int32  # default: a int * is an out-parameter\n…"}/>
-            <table>
-                <thead><tr><th>Rule</th><th>Meaning</th></tr></thead>
-                <tbody>
-                    <tr><td><code>handle ctype Name close fn</code></td><td>a pointer type becomes a handle class, released by that function</td></tr>
-                    <tr><td><code>owned fn</code>, <code>borrowed fn</code></td><td>whether a function's returned pointer is a new handle or one the library keeps</td></tr>
-                    <tr><td><code>param fn p Type</code>, <code>param fn p ref Type</code></td><td>the Froglet type of a parameter, or an out-parameter</td></tr>
-                    <tr><td><code>free fn release</code></td><td>a returned string that the caller frees with that function</td></tr>
-                </tbody>
-            </table>
-            <p>
-                C++ is bound through a guarded shim: classes become
-                handles, <code>std::string</code>, <code>string_view</code>, <code>vector</code> and <code>span</code> a
-                pointer and a length, and exceptions are caught and returned through <code>lib_take_error</code>.
-            </p>
+        <h2>bind.rules</h2>
+        <p>
+            The rules file holds the settings, then your rules, then, under a marker line, the decisions frog bind
+            took, each commented with why. To change a decision, copy it above the marker and edit it. For SQLite:
+        </p>
+        <Code text={"lang c\nlib sqlite3\nheader <sqlite3.h>\n# The two owned objects the facade uses; sqlite3 has three release-like functions, so frog bind asks.\nhandle sqlite3 Connection close sqlite3_close_v2\nhandle sqlite3_stmt Prepared close sqlite3_finalize\n# The destructor argument is SQLITE_TRANSIENT, a sentinel address, never a Froglet function.\nparam sqlite3_bind_text arg5 Pointer\n# Strings SQLite allocates and the caller frees.\nfree sqlite3_expanded_sql sqlite3_free\n\n# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───\n# handle sqlite3_blob Sqlite3Blob close sqlite3_blob_close  # default: the one function that takes a sqlite3_blob * and is named like a release\n# borrowed sqlite3_db_handle  # default: not named like an owner, so its sqlite3 * stays a Pointer (a handle would release it)\n# param sqlite3_db_status pCur ref Int32  # default: a int * is an out-parameter\n…"}/>
+        <table>
+            <thead><tr><th>Rule</th><th>Meaning</th></tr></thead>
+            <tbody>
+                <tr><td><code>handle ctype Name close fn</code></td><td>a pointer type becomes a handle class, released by that function</td></tr>
+                <tr><td><code>owned fn</code>, <code>borrowed fn</code></td><td>whether a function's returned pointer is a new handle or one the library keeps</td></tr>
+                <tr><td><code>param fn p Type</code>, <code>param fn p ref Type</code></td><td>the Froglet type of a parameter, or an out-parameter</td></tr>
+                <tr><td><code>free fn release</code></td><td>a returned string that the caller frees with that function</td></tr>
+            </tbody>
+        </table>
+        <p>
+            C++ is bound through a guarded shim: classes become
+            handles, <code>std::string</code>, <code>string_view</code>, <code>vector</code> and <code>span</code> a
+            pointer and a length, and exceptions are caught and returned through <code>lib_take_error</code>.
+        </p>
 
-            <h2>Rust</h2>
-            <Code text={"frog bind lib.rs --lang rust --lib x --out x\nerror: Invalid command\n  frog bind reads C and C++ headers; a Rust crate is bound through its extern \"C\" wrapper crate, written by hand and declared with native <lib> cargo <folder> (Examples/Froglet/interop/rust).\n  → Help: frog help bind"}/>
+        <h2>Rust</h2>
+        <Code text={"frog bind lib.rs --lang rust --lib x --out x\nerror: Invalid command\n  frog bind reads C and C++ headers; a Rust crate is bound through its extern \"C\" wrapper crate, written by hand and declared with native <lib> cargo <folder> (Examples/Froglet/interop/rust).\n  → Help: frog help bind"}/>
 
-            <h2>Output and exit codes</h2>
-            <p>
-                A run ends with <code>Bound lib into folder</code>, the number of functions, handles, constants and
-                records bound and skipped (the skipped ones are listed in <code>lib_raw.flet</code>), and each file
-                written. <code>--check</code> ends with <code>The binding is current</code>, or <code>The binding no
-                longer matches the library</code> and the files out of date.
-            </p>
-            <table>
-                <thead><tr><th>Code</th><th>When</th></tr></thead>
-                <tbody>
-                    <tr><td>0</td><td>the package was written, or <code>--check</code> found it current</td></tr>
-                    <tr><td>1</td><td>clang failed or is missing, <code>bind.rules</code> has errors, or <code>--check</code> found a file out of date or a check that no longer compiles</td></tr>
-                    <tr><td>64</td><td><code>--lang rust</code> or an unknown language, an invalid package name, an option without its value, an unknown option, no <code>--out</code> when settings are given, settings with <code>--check</code></td></tr>
-                </tbody>
-            </table>
-            <p>
-                This machine has no clang and no frog built from the branch, so the outputs above are taken from the
-                sources and from the branch's SQLite example. The branch's known gaps (06/12): arrays of records by
-                pointer and count, records with non-scalar fields, C callbacks, and a manifest written in the old line
-                format.
-            </p>
-        </Upcoming>
+        <h2>Output and exit codes</h2>
+        <p>
+            A run ends with <code>Bound lib into folder</code>, the number of functions, handles, constants and
+            records bound and skipped (the skipped ones are listed in <code>lib_raw.flet</code>), and each file
+            written. <code>--check</code> ends with <code>The binding is current</code>, or <code>The binding no
+            longer matches the library</code> and the files out of date.
+        </p>
+        <table>
+            <thead><tr><th>Code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>the package was written, or <code>--check</code> found it current</td></tr>
+                <tr><td>1</td><td>clang failed or is missing, <code>bind.rules</code> has errors, or <code>--check</code> found a file out of date or a check that no longer compiles</td></tr>
+                <tr><td>64</td><td><code>--lang rust</code> or an unknown language, an invalid package name, an option without its value, an unknown option, no <code>--out</code> when settings are given, settings with <code>--check</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            It does not bind everything yet. C callbacks, arrays of records, structs given by pointer and records with
+            fields other than numbers are left to you: <Xref page="ffi/bind">the guide</Xref> says what to do. The
+            outputs on this page are taken from the sources of the command, not from a run.
+        </p>
         <Note>
             Without <code>frog bind</code>, an extern block is written by
             hand: <Xref page="ffi/extern-blocks">extern blocks</Xref>.

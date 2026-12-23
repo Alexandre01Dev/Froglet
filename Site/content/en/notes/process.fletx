@@ -55,7 +55,7 @@ export fun App(): Node {
             are in <Xref page="std/process">std.process</Xref>.
         </p>
         <p>
-            More: <Xref page="book/26-capabilities">Capabilities</Xref> and <Xref page="notes/several-platforms">Writing for several platforms</Xref> in the Book; <Xref page="std/process">std.process</Xref>; <Xref page="notes/processes">Run another program</Xref> in the Cookbook; <Xref page="platforms/when-platform">when platform</Xref>.
+            More: <Xref page="book/26-capabilities">Capabilities</Xref> in the Book; <Xref page="notes/several-platforms">Writing for several platforms</Xref>; <Xref page="std/process">std.process</Xref>; <Xref page="notes/processes">Run another program</Xref>; <Xref page="platforms/when-platform">when platform</Xref>.
         </p>
     </Page>;
 }

@@ -7,6 +7,7 @@ import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes};
+import Dew.DewSlangFile.{DewSlangTools};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.AnalysisSession.{machinePlatform};
 import Cli.ForeignTools.{claimForeignFiles};
@@ -27,6 +28,7 @@ export fun checkHost(): FletHost {
     // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
     claimForeignFiles(host);
     host.foreignUnits = KeptForeignUnits(host);
+    host.slang = DewSlangTools();
     return host;
 }
 

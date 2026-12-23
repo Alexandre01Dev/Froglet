@@ -1,0 +1,2 @@
+fun add(a: Int, a: Int): Int { return a + a; }
+print(add(1, 2));

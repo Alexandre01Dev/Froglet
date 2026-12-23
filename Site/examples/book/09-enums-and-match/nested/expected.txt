@@ -1,6 +1,0 @@
-a dot at the origin
-a dot at 2,3
-a line from the origin to Point(4, 4)
-a line
-a circle of radius 0
-a circle of radius 5 around Point(1, 1)

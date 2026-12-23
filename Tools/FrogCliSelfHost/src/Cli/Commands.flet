@@ -5,6 +5,7 @@ import Host.Numbers.{tryParseInt};
 import Text.SourceText.{SourceText};
 import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletExternFunction.{FletExternFunction};
 import Bytecode.FletFunction.{FletFunction};
 import Dump.ModuleDump.{writeModuleDump};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setContractChecks, setBytecodeBackend, setBodyCache};
@@ -15,6 +16,8 @@ import Cli.Jvm.{writeProgramJar, buildJavaLibrary, JavaLibrary, javaProgram, jav
 import Compilation.BodyRecords.{BodyCache};
 import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import Cli.SlangTools.{SlangTools};
+import Dew.DewSlangFile.{DewSlangTools};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest, warnOldManifest};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
@@ -32,7 +35,7 @@ import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled, placeLibraries};
 import Host.InputLog.{inputLogIndex};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
-import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesHtml, templatesOfModule};
+import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax, FileSelectionHeader};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -56,6 +59,7 @@ import Cli.Dew.{runDew};
 import Cli.ForeignTools.{claimForeignFiles, foreignMachine};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.CTokens.{wholeNumber};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Cli.Watch.{runCheckWatch};
 import Cli.Languages.{runLower};
 import Cli.CommandNames.{canonicalCommand, refuseCommand, refuseOption, unportedOptions};
@@ -265,6 +269,12 @@ fun loadHost(args: CliArguments): FletHost {
     String? release = args.getValue("java-release");
     chosen.javaRelease = if (target == "jvm") javaRelease(release) else wholeNumber(release ?? "") ?? 0;
     chosen.isForPage = args.getValue("target") == "web";
+    chosen.takesExtern = args.command != "build" || !(chosen.isForPage || args.hasFlag("bytecode"));
+    if (!args.hasFlag("bytecode")) {
+        DewSlangTools none = DewSlangTools();
+        DewSlangTools tools = SlangTools();
+        chosen.slang = if (["build", "run", "check", "test"].contains(args.command)) tools else none;
+    }
     return chosen;
 }
 
@@ -1080,12 +1090,20 @@ fun cmdBuild(args: CliArguments): Int {
     var compiled = now();
     // The bytecode file is written only when one is asked for (--bytecode, or FROG_KEEP_BYTECODE=1 for the copy a
     // native build keeps beside its units): a native build hands the module to the LLVM back end in memory.
-    // A module with an extern is refused as bytecode (CCMEL04), so for the web too: a native program and a C library call
-    // externs, and keep no copy.
+    // A native program and a C library call externs, and keep no copy.
     Bool nativeProgram = wantNative && !wantWeb && !wantLib;
     Bool keepBytecode = wantBytecode || (nativeProgram && mod.externs.length == 0 && keepBytecodeAsked());
+    if (mod.externs.length > 0) {
+        // A page runs in a browser or from its bytecode, wherever it comes from. A C library calls externs, but for those of a
+        // file of this project (Cli/LibBuild.flet).
+        String refused = if (wantBytecode) "a bytecode file" else if (wantWeb) "a page" else "";
+        if (refused != "") {
+            cli.eprint("error CCMEL04: ${refused} holds no native code: '${mod.externs[0].name}' is a function of the native library '${mod.externs[0].library}' (extern), which only a native program calls (frog build, frog run).");
+            return 1;
+        }
+    }
     List<UInt8> bcBytes = [];
-    if (keepBytecode || (mod.externs.length > 0 && !nativeProgram && !wantLib)) {
+    if (keepBytecode) {
         bcBytes = writeBytecode(mod, res.host);
     }
     if (args.hasFlag("verbose")) {
@@ -1103,12 +1121,13 @@ fun cmdBuild(args: CliArguments): Int {
             cli.eprint("error: cannot write '${fullOut}'.");
             return 1;
         }
-        // The screens' templates, for whoever puts the program in a page. (Not kept: a build reused gives one file.)
-        const templates = templatesOfModule(mod);
-        if (templates.length > 0) {
+        // The screens' style sheets and templates, for whoever puts the program in a page. (Not kept: a build reused gives
+        // one file.)
+        String? parts = partsOfModule(mod);
+        if (parts != null) {
             const beside = getFileNameWithoutExtension(fullOut) + ".templates.html";
             const written = if (parent == null) beside else combine(parent as String, beside);
-            if (!writeAllText(written, templatesHtml(templates))) {
+            if (!writeAllText(written, parts)) {
                 cli.eprint("error: cannot write '${written}'.");
                 return 1;
             }
@@ -1200,7 +1219,9 @@ fun cmdBuild(args: CliArguments): Int {
         if (!ok) {
             return 1;
         }
-        cache.store(outPath);
+        if (!placesLibrary(mod)) {
+            cache.store(outPath);
+        }
         String placed = placeLibraries(inputLogIndex(), outPath);
         if (!args.hasFlag("quiet")) {
             print("Built native executable: ${outPath}${exeAdded}${placed}");
@@ -1256,6 +1277,17 @@ fun keepBytecodeAsked(): Bool {
     } catch (e: Error) {
         return false;
     }
+}
+
+/// Whether project.pad says which file a native library of the program is. That file is no part of what a kept build
+/// observes: it is looked at again each time (NativeToolchain.placeLibraries).
+fun placesLibrary(mod: BytecodeModule): Bool {
+    for (function in mod.externs) {
+        if (function.libraryFiles.length > 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// FROG_CHECK_NATIVE_MODULE=1: checks that the module made in memory (Cli/NativeModule.flet) gives, unit by unit, the
@@ -1393,7 +1425,9 @@ fun cmdRun(args: CliArguments): Int {
     if (!buildNativeFromModule(tc, native, null, binPath, entry.name, dev, chunks, workDir, args.hasFlag("verbose"))) {
         return 1;
     }
-    cache.store(binPath);
+    if (!placesLibrary(res.module as BytecodeModule)) {
+        cache.store(binPath);
+    }
     return process.run(binPath, args.passthrough);
 }
 

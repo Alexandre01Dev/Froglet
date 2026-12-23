@@ -1,0 +1,13 @@
+project tallies {
+    version = "0.1.0"
+    include std
+    dependencies {
+        tally { path = "../tally" }
+    }
+    native tally {
+        osx-arm64 = "native/libtally.dylib"
+        osx-x64 = "native/libtally.dylib"
+        linux-x64 = "native/libtally.so"
+        linux-arm64 = "native/libtally.so"
+    }
+}

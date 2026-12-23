@@ -1,0 +1,16 @@
+{
+ "id": "applications-F9",
+ "about": "A project that reads a file, a variable of the system and a program, and declares none of the three.",
+ "files": [
+  {
+   "file": "main.flet",
+   "language": "froglet",
+   "command": "frog check main.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET4202: 'std.fs' needs the 'fs' capability (reading and writing files), which project.pad does not grant, so every call fails when it runs (FLET3006): add 'capability fs \"<folder>\"' (or 'capability fs-read \"<folder>\"' to read only) to project.pad.\n  --> main.flet:1:1\n  |\n1 | include std.fs as fs;\n  | ^^^^^^^^^^^^^^^^^^^^\n\nerror FLET4202: 'std.env' needs the 'env' capability (reading environment variables), which project.pad does not grant, so every call fails when it runs (FLET3006): add 'capability env \"<VARIABLE>\"' to project.pad.\n  --> main.flet:2:1\n  |\n2 | include std.env as env;\n  | ^^^^^^^^^^^^^^^^^^^^^^\n\nerror FLET4202: 'std.process' needs the 'process' capability (starting programs), which project.pad does not grant, so the project must request it: add 'capability process \"<why your app uses it>\"' to project.pad.\n  --> main.flet:3:1\n  |\n3 | include std.process as process;\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nerror: Compilation failed: 3 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  }
+ ]
+}

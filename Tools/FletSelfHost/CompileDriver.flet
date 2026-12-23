@@ -197,7 +197,8 @@ fun withWarnings(diagnostics: List<Diagnostic>, warnings: List<Diagnostic>): Lis
 /// What a function body's compile reads of the project's settings: the manifest's text and where it is, the checks
 /// of contracts, the validation rules and syntax (BodyRecords.flet: part of every module's key).
 /// The platform the program is selected for and what each installed package is granted and declares count too: a
-/// module's text alone says neither which file stands for a module it imports, nor what its externs may bind.
+/// module's text alone says neither which file stands for a module it imports, nor what its externs may bind. So does
+/// whether the forms FletVm lacks are refused: a body kept by a plain `frog check` says nothing of them.
 fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, settings: FletProjectSettings, host: FletHost): String {
     SourceText? manifest = policy.settings.source;
     String manifestText = if (manifest != null) (manifest as SourceText).toString() else "";

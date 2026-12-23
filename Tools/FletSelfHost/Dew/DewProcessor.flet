@@ -19,6 +19,9 @@ fun whyOnlyOnCard(def: DewDef, seen: List<DewDef>): String {
         return "";
     }
     seen.add(def);
+    if (def.slangOf != "") {
+        return "it is written in Slang";
+    }
     if (def.readsSurface) {
         return "it reads the surface";
     }

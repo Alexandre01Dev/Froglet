@@ -1,0 +1,46 @@
+{
+ "id": "systems-F10",
+ "about": "A null where a text is needed, then a forgotten case.",
+ "files": [
+  {
+   "file": "greet.flet",
+   "language": "froglet",
+   "command": "frog check greet.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1216: Argument for parameter 'name' expects 'String', but received 'String?'.\n  --> greet.flet:4:13\n  |\n4 | print(greet(who));\n  |             ^^^\n  = help: who is a 'String?', which may be null; 'name' needs a 'String': add a fallback with '??', or test for null first.\n  = write: print(greet(who ?? \"\"));\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "greet.c",
+   "language": "c",
+   "command": "zig cc -std=c23 -Wall -Wextra -O0 -fno-sanitize=all greet.c -o program && ./program",
+   "version": "clang 22.1.8",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "Segmentation fault",
+   "exit": 139
+  },
+  {
+   "file": "area.flet",
+   "language": "froglet",
+   "command": "frog check area.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1254: Match on 'Shape' is not exhaustive; missing: Point.\n  --> area.flet:4:12\n  |\n4 |     return match (shape) {\n  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "area.c",
+   "language": "c",
+   "command": "zig cc -std=c23 -Wall -Wextra -O0 -fno-sanitize=all area.c -o program && ./program",
+   "version": "clang 22.1.8",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "area.c:7:13: warning: enumeration value 'POINT' not handled in switch [-Wswitch]\n    7 |     switch (s) {\n      |             ^\n1 warning generated.\n0",
+   "exit": 0
+  }
+ ]
+}

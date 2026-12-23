@@ -1250,6 +1250,8 @@ export class SourceModuleGraphBuilder {
     var generatedModules: Set<Int>;
     /// _generatedModuleNames, by SourceModule.sourceIndex.
     var generatedModuleNames: Map<Int, String> = {};
+    /// Of the module of a .dew file, by SourceModule.sourceIndex: DewModuleResult.homes.
+    var dewHomes: Map<Int, Map<String, String>> = {};
     var extensions: EmptyExtensionPipeline? = null;
     var platforms: DefaultPlatformSelection? = null;
     /// What resolveModulePath answered for each module path it resolved: every import of a module asks for the same
@@ -3922,7 +3924,8 @@ export class SourceModuleGraphBuilder {
         SourceModule? existing = this.modulesByPath.get(key);
         if (existing != null) {
             if (this.visitStates.get(key) == VisitState.Visiting) {
-                this.report("FLET1303", "Import cycle detected through '${modulePath}'.", importingModule, importValue.span());
+                String why = if (this.dewHomes.containsKey(importingModule.sourceIndex)) " Two .dew files take a struct from each other: put these structs in a file of their own." else "";
+                this.report("FLET1303", "Import cycle detected through '${modulePath}'.${why}", importingModule, importValue.span());
             }
             return existing;
         }
@@ -4180,7 +4183,7 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         String root = if (package == null) this.sourceRoot as String else package.rootDirectory;
-        DewFiles files = DewFiles(root, this.projectSettings.installedPackages);
+        DewFiles files = DewFiles(root, this.projectSettings.installedPackages, this.projectSettings.ownManifest, this.host.slang);
         SourceText? source = files.read(modulePath);
         if (source == null) {
             this.report("FLET1302", "Unable to read imported module '${modulePath}'.", importer, place);
@@ -4218,6 +4221,7 @@ export class SourceModuleGraphBuilder {
             this.dewFailed.add(key);
             return null;
         }
+        Bool isHome = this.dewHomes.get(importer.sourceIndex)?.containsKey(moduleName) ?? false;
         SyntaxTree tree = this.parseModuleTree(FileText(generated, codeUnitsOf(generated)), "<" + getFileName(modulePath) + ">");
         if (tree.diagnostics.length > 0) {
             this.diagnostics.addRange(tree.diagnostics);
@@ -4226,7 +4230,8 @@ export class SourceModuleGraphBuilder {
         }
         SourceModule module = this.createModule(tree, false, package);
         this.generatedModules.add(module.sourceIndex);
-        this.generatedModuleNames[module.sourceIndex] = moduleName;
+        this.generatedModuleNames[module.sourceIndex] = if (isHome) getFileNameWithoutExtension(modulePath) else moduleName;
+        this.dewHomes[module.sourceIndex] = result.homes;
         this.modulesByPath[key] = module;
         this.visitModule(module, key);
         return module;
@@ -4559,6 +4564,11 @@ export class SourceModuleGraphBuilder {
     fun tryLocateModule(module: SourceModule, segments: List<String>, span: TextSpan, pathSpan: TextSpan? = null): LocateModuleResult? {
         TextSpan givenPathSpan = pathSpan ?? TextSpan(0, 0);
         TextSpan reportSpan = if (givenPathSpan.length > 0) givenPathSpan else span;
+        String? home = this.dewHomes.get(module.sourceIndex)?.get(segments[0]);
+        if (home != null) {
+            // The .dew file was read by the rules of DewFiles: this is the same one again.
+            return LocateModuleResult(home, DewFiles("", this.projectSettings.installedPackages).ownerOf(home));
+        }
         FletInstalledPackage? owner = module.package;
         String root = "";
         if (owner != null) {

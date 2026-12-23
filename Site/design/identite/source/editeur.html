@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L'atelier du logo Froglet</title>
+<style>
+  :root { --page-papier: #F8FBF3; --page-encre: #1E5138; --page-filet: #D5DFCD; --page-vert: #86C440 }
+  * { box-sizing: border-box }
+  body { margin: 0; background: var(--page-papier); color: var(--page-encre); font: 500 16px/1.45 "Avenir Next", "Nunito Sans", system-ui, sans-serif }
+  button, select, input { font: inherit; color: inherit }
+  h1 { font-size: 24px; margin: 0; letter-spacing: -.01em }
+  h2 { font-size: 17px; margin: 0 0 8px }
+  .atelier { display: grid; grid-template-columns: minmax(0, 1fr) 372px; min-height: 100vh }
+  .vue { padding: 20px clamp(14px, 2.6vw, 40px) 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; height: 100vh; overflow: auto }
+  .choix { display: flex; flex-wrap: wrap; gap: 6px }
+  .choix button { width: 92px; border: 2px solid transparent; border-radius: 12px; background: none; padding: 6px 4px 4px; cursor: pointer; font-size: 12.5px; line-height: 1.2; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-height: 84px }
+  .choix button:hover { background: #E9F2DC }
+  .choix button[aria-pressed="true"] { border-color: var(--page-encre) }
+  .choix svg { height: 46px; max-width: 80px; width: 100% }
+  .grand { flex: 1 0 300px; position: relative; border-radius: 18px; display: flex; align-items: center; justify-content: center; padding: clamp(14px, 3vw, 40px); background: #fff; transition: background .2s }
+  .grand svg { position: absolute; inset: clamp(14px, 3vh, 40px); width: calc(100% - 2 * clamp(14px, 3vh, 40px)); height: calc(100% - 2 * clamp(14px, 3vh, 40px)); overflow: visible }
+  .essais { display: flex; flex-wrap: wrap; gap: 12px }
+  .essai { border-radius: 14px; padding: 12px 18px; display: flex; align-items: center; gap: 20px; min-height: 100px }
+  .essai.clair { background: #fff } .essai.nuit { background: #16382A }
+  .essai img { display: block }
+  .essai figure { margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; font-size: 12px; min-height: 78px }
+  aside { border-left: 2px solid var(--page-filet); padding: 22px 24px 28px; display: flex; flex-direction: column; gap: 22px; max-height: 100vh; position: sticky; top: 0; overflow: auto }
+  .reglage { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 5px 0 }
+  .reglage output { font-variant-numeric: tabular-nums; font-size: 14px; opacity: .75 }
+  .reglage input { grid-column: 1 / -1; width: 100%; accent-color: #2F7A4F; margin: 3px 0 }
+  .bouts { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 12.5px; opacity: .75; margin-top: -2px }
+  .palettes { display: flex; gap: 6px; margin-bottom: 10px }
+  .palettes button, .petit { border: 2px solid var(--page-encre); background: none; border-radius: 10px; padding: 5px 12px; font-weight: 600; font-size: 15px; cursor: pointer }
+  .palettes button[aria-pressed="true"] { background: var(--page-encre); color: var(--page-papier) }
+  .couleur { display: flex; align-items: center; gap: 12px; padding: 4px 0; font-size: 15px }
+  .couleur input { width: 44px; height: 32px; padding: 0; border: 2px solid var(--page-filet); border-radius: 9px; background: none; cursor: pointer; flex: none }
+  .couleur input::-webkit-color-swatch-wrapper { padding: 2px } .couleur input::-webkit-color-swatch { border: 0; border-radius: 5px }
+  .couleur code { margin-left: auto; font: 500 13px ui-monospace, Menlo, monospace; opacity: .75 }
+  .fin { margin-top: auto; display: grid; gap: 8px; position: sticky; bottom: -28px; background: var(--page-papier); padding: 14px 0 28px }
+  .enregistrer { background: var(--page-encre); color: #fff; border: 0; border-radius: 13px; padding: 13px; font-weight: 700; font-size: 17px; cursor: pointer }
+  .enregistrer:hover { background: #17402C }
+  .deux { display: flex; gap: 8px } .deux .petit { flex: 1; padding: 8px 6px; font-size: 14px }
+  .petit:hover, .palettes button:not([aria-pressed="true"]):hover { background: #E9F2DC }
+  .bouge { display: flex; align-items: center; gap: 10px; font-weight: 600 } .bouge input { width: 19px; height: 19px; accent-color: #2F7A4F }
+  .avis { font-size: 14px; min-height: 20px; margin: 0 }
+  :focus-visible { outline: 3px solid #FFB400; outline-offset: 2px }
+  [hidden] { display: none !important }
+  @media (max-width: 900px) { .atelier { grid-template-columns: minmax(0, 1fr) } aside { border-left: 0; border-top: 2px solid var(--page-filet); max-height: none; position: static } .vue { height: auto; overflow: visible } .grand { flex: none; height: 38vh; min-height: 250px; position: sticky; top: 0; z-index: 1; border: 2px solid var(--page-filet) } .choix { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px } .choix button { flex: none } .fin { position: static } }
+</style>
+</head>
+<body>
+<div class="atelier">
+  <div class="vue">
+    <h1>L'atelier du logo Froglet</h1>
+    <div class="choix" id="choix" role="group" aria-label="Le dessin à régler"></div>
+    <div class="grand" id="grand"></div>
+    <div class="essais">
+      <div class="essai clair" id="essaiClair"></div>
+      <div class="essai nuit" id="essaiNuit"></div>
+    </div>
+  </div>
+  <aside>
+    <label class="bouge" id="ligneBouge" hidden><input type="checkbox" id="bouge"> Animer</label>
+    <section id="sOeil"><h2>L'œil</h2><div id="rOeil"></div></section>
+    <section id="sTrait"><h2>Le L, la flèche, la pente</h2><div id="rTrait"></div></section>
+    <section><h2>Les couleurs</h2><div class="palettes" id="palettes"></div><div id="couleurs"></div></section>
+    <div class="fin">
+      <button class="enregistrer" id="enregistrer">Enregistrer le SVG</button>
+      <div class="deux"><button class="petit" id="figma" title="Le même dessin, couleurs écrites en dur">Pour Figma, Illustrator</button><button class="petit" id="depart">Revenir au départ</button></div>
+      <p class="avis" id="avis" role="status"></p>
+    </div>
+  </aside>
+</div>
+<script>
+// ---------- le moteur de tracé : les mêmes modules que pro/source/, mis bout à bout
+/*MODULES*/
+// ---------- les vignettes, déjà dessinées
+const VIGNETTES = /*VIGNETTES*/
+</script>
+<script>
+const $ = i => document.getElementById(i)
+const { elsMarque, elsMot, elsBras, elsF, elsPetitF, oeilEls, oeilUni, incliner, page, cadreEls, pourPetit, JOUR_SOMBRE, COUL, COULM, AIDE, AIDEM } = MODULES.elements
+const { fichier } = MODULES.export, { POSES, REGL } = MODULES.marionnette
+
+// ---------- ce qu'on peut régler
+const DEPART = { oeil: 100, pup: 54, rond: 0, regard: 0, fleche: 100, epais: 100, jeu: 13, pente: 0 }
+const REGLAGES = [
+  ['rOeil', 'oeil', "Taille de l'œil", 74, 122, 1, '%'],
+  ['rOeil', 'pup', 'Taille de la pupille', 34, 66, 1, '', ['petite', 'grande']],
+  ['rOeil', 'rond', 'Forme de la pupille', 0, 100, 1, '', ['carrée', 'ronde']],
+  ['rOeil', 'regard', 'Regard', -30, 8, 1, '', ['vers le dos', 'vers le nez']],
+  ['rTrait', 'fleche', 'Taille de la flèche', 70, 135, 1, '%'],
+  ['rTrait', 'epais', 'Épaisseur du L', 80, 120, 1, '%'],
+  ['rTrait', 'jeu', 'Espace entre la grenouille et le L', 8, 20, .5, ''],
+  ['rTrait', 'pente', 'Pente', -8, 10, .5, '°', ['redressée', 'penchée']]]
+const LOGOS = [
+  { id: 'marque', nom: 'La marque', cls: 'froglet-marque', note: 'La marque FL. La grenouille (le F) tient le L par la corde de sa boucle.', marge: 44, fait: (u, o) => elsMarque(u, o) },
+  { id: 'mot', nom: 'Le mot', cls: 'froglet-mot', note: 'Le mot FROGLET.', marge: 40, fait: (u, o) => elsMot(u, false, { ...o, s: .5 * o.s }) },
+  { id: 'mot-chocolat', nom: 'Avec le chocolat', cls: 'froglet-mot-chocolat', note: 'Le mot FROGLET, avec le chocolat chaud.', marge: 40, sansUni: true, fait: (u, o) => elsMot(false, true, { ...o, s: .5 * o.s }) },
+  { id: 'mot-bras', nom: 'Bras allongé', cls: 'froglet-mot-bras', note: "Le mot FROGLET, le bras allongé : une seule ligne, de l'épaule à la flèche.", marge: 40, fait: (u, o) => elsBras(u, { ...o, s: .5 * o.s }) },
+  { id: 'f', nom: 'Le F seul', cls: 'froglet-f', note: 'Le F seul : la grenouille debout.', marge: 56, haut: 80, carre: true, sansTrait: true, sansUni: true, fait: (u, o) => elsF(o) }]
+const DESSINS = [...LOGOS, ...POSES.map(p => ({ id: p.id, nom: p.nom, pose: p, cls: 'froglet-' + p.id.toLowerCase(), note: 'La mascotte de Froglet : ' + p.nom.toLowerCase() + '.', sansTrait: true, sansUni: true, sansOeil: ['chocolat', 'dort', 'ca-marche'].includes(p.id) }))]
+const UNI = { encre: '#111111', fond: '#FFFFFF' }
+
+let d = DESSINS[0], r = { ...DEPART }, palette = 'clair', couleurs = {}, bouge = false
+const options = () => ({ oeil: 62 * r.oeil / 100, pup: r.pup, rond: r.rond / 100, regard: r.regard, s: r.fleche / 100, epais: r.epais / 100, jeu: r.jeu * (palette === 'sombre' ? JOUR_SOMBRE / 13 : 1) })
+const base = () => palette === 'uni' ? UNI : (d.pose ? COULM : COUL)[palette]
+const teintes = () => ({ ...base(), ...couleurs })
+
+// ---------- le dessin : la géométrie n'est refaite que si elle change ; l'œil, la pente et les couleurs sont immédiats
+const garde = new Map()
+const remplace = (els, id, neuf) => els.map(e => e.id === id ? neuf : e.g ? { ...e, g: remplace(e.g, id, neuf) } : e)
+function elements() {
+  if (d.pose) { Object.assign(REGL, { taille: r.oeil / 100, pup: r.pup, rond: r.rond / 100, regard: r.regard }); return d.pose.f() }
+  const o = options(), u = palette === 'uni', cle = [d.id, u, o.s, o.epais, o.jeu, u ? o.oeil : ''].join()
+  if (!garde.has(cle)) { if (garde.size > 40) garde.clear(); garde.set(cle, d.fait(u, o).els) }
+  return incliner(remplace(garde.get(cle), 'oeil', (u ? oeilUni : oeilEls)(o)), r.pente)
+}
+function fiche(els) {
+  const b = cadreEls(els), p = d.pose ? { vb: [0, 0, Math.ceil(b[2] - b[0] + 80), Math.ceil(b[3] - b[1] + 80)], dx: Math.round(40 - b[0]), dy: Math.round(40 - b[1]) } : page(b, d.marge, d.haut ?? null, d.carre)
+  return { titre: d.pose ? 'Froglet : ' + d.nom.toLowerCase() : 'Froglet', note: d.note, cls: d.cls, aide: d.pose ? AIDEM : AIDE, coul: teintes(), els, css: d.pose && d.pose.css, ...p }
+}
+const adresse = s => 'data:image/svg+xml,' + encodeURIComponent(s)
+function essais(f) {
+  const vb = f.vb, prop = vb[2] / vb[3], im = (s, h, t, w = h * prop) => `<figure><img alt="" src="${adresse(s)}" width="${Math.round(w)}" height="${Math.round(h)}"><span>${t}</span></figure>`
+  const nuit = palette === 'uni' ? { encre: '#FFFFFF', fond: '#16382A' } : { ...(d.pose ? COULM : COUL).sombre, ...(palette === 'sombre' ? couleurs : {}) }, jour = palette === 'sombre' ? (d.pose ? COULM : COUL).clair : teintes()
+  const J = fichier({ ...f, coul: jour }, true), N = fichier({ ...f, coul: nuit }, true)
+  const petit = d.pose ? null : elsPetitF({ rond: r.rond / 100 }).els, pf = c => fichier({ titre: '', cls: 'p', aide: AIDE, coul: palette === 'uni' ? { grenouille: c.encre, iris: c.fond, pupille: c.encre } : c, els: petit, vb: [0, 0, 160, 160], dx: 0, dy: 0 }, true)
+  const petitJour = c => palette === 'uni' ? c : { ...c, grenouille: pourPetit(c.grenouille) }
+  const suite = c => petit ? [32, 24, 16].map(h => im(pf(c), h, h + ' px', h)).join('') : ''
+  const H = prop > 1.6 ? 44 : 64, tailles = d.pose ? [64, 48, 32] : [H]
+  $('essaiClair').innerHTML = tailles.map(h => im(J, h, prop > 1.6 ? Math.round(h * prop) + ' px de large' : h + ' px')).join('') + suite(petitJour(jour))
+  $('essaiNuit').innerHTML = tailles.map(h => im(N, h, '')).join('') + (petit ? [32, 24, 16].map(h => im(pf(nuit), h, '', h)).join('') : '')
+}
+let attente = 0
+function dessine() { cancelAnimationFrame(attente); attente = requestAnimationFrame(maintenant) }
+let plusTard = 0
+function maintenant() {
+  const f = fiche(elements())
+  $('grand').innerHTML = fichier({ ...f, anime: bouge && !!d.pose })
+  $('grand').style.background = palette === 'sombre' ? '#16382A' : '#FFFFFF'
+  clearTimeout(plusTard); plusTard = setTimeout(() => essais(f), 90)
+}
+
+// ---------- les commandes
+for (const [ou, cle, nom, min, max, pas, unite, bouts] of REGLAGES) {
+  const l = document.createElement('label'); l.className = 'reglage'
+  l.innerHTML = `<span>${nom}</span><output></output><input type="range" min="${min}" max="${max}" step="${pas}" data-cle="${cle}">` + (bouts ? `<span class="bouts" aria-hidden="true"><span>${bouts[0]}</span><span>${bouts[1]}</span></span>` : '')
+  const i = l.querySelector('input'), s = l.querySelector('output')
+  l.montre = () => { i.value = r[cle]; s.textContent = bouts ? '' : String(r[cle]).replace('.', ',') + (unite === '%' ? ' %' : unite) }
+  i.oninput = () => { r[cle] = +i.value; l.montre(); dessine() }
+  $(ou).append(l)
+}
+const noms = els => [...new Set((function f(a) { return a.flatMap(e => e.g ? f(e.g) : [e.c || e.t]) })(els))]
+const COURT = { grenouille: 'La grenouille', L: 'Le L', lettres: 'Les lettres', iris: "Le jaune de l'œil", pupille: 'La pupille', reflet: 'La lumière', tasse: 'La tasse', bord: 'Le bord de la tasse', chocolat: 'Le chocolat', guimauve: 'Les guimauves', vapeur: 'La vapeur', encre: 'La marque', fond: 'Le carré de la pupille', loin: 'Les membres du fond', ombre: "L'ombre", clair: 'Les reflets', fonce: 'Le siège', objet: "L'objet", eau: 'Les lignes', papier: 'Le blanc', carton: 'Le carton', rabat: 'Le rabat', oreiller: "L'oreiller" }
+function commandes() {
+  document.querySelectorAll('.reglage').forEach(l => l.montre())
+  $('sTrait').hidden = !!d.sansTrait; $('sOeil').hidden = !!d.sansOeil; $('ligneBouge').hidden = !d.pose; $('bouge').checked = bouge
+  document.querySelectorAll('#choix button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === d.id))
+  $('palettes').innerHTML = ''
+  for (const [k, n] of [['clair', 'Jour'], ['sombre', 'Nuit'], ['uni', 'Une couleur']]) { if (k === 'uni' && d.sansUni) continue
+    const b = document.createElement('button'); b.textContent = n; b.setAttribute('aria-pressed', palette === k); b.onclick = () => { palette = k; couleurs = {}; tout() }; $('palettes').append(b) }
+  $('couleurs').innerHTML = ''; const T = teintes()
+  for (const n of noms(elements())) { const l = document.createElement('label'), c = document.createElement('code'), i = document.createElement('input'); l.className = 'couleur'; i.type = 'color'; i.value = T[n]; c.textContent = T[n]
+    i.oninput = () => { couleurs[n] = i.value.toUpperCase(); c.textContent = couleurs[n]; dessine() }; l.append(i, COURT[n] || n, c); $('couleurs').append(l) }
+}
+function tout() { if (palette === 'uni' && d.sansUni) palette = 'clair'; commandes(); dessine() }
+for (const x of DESSINS) { const b = document.createElement('button'); b.dataset.id = x.id; b.innerHTML = VIGNETTES[x.id] + `<span>${x.nom}</span>`; b.onclick = () => { d = x; couleurs = Object.fromEntries(Object.entries(couleurs).filter(([n]) => n in base())); tout(); $('avis').textContent = '' }; $('choix').append(b) }
+$('bouge').onchange = () => { bouge = $('bouge').checked; dessine() }
+$('depart').onclick = () => { r = { ...DEPART }; palette = 'clair'; couleurs = {}; bouge = false; tout(); $('avis').textContent = 'Tous les réglages sont revenus au départ.' }
+function enregistre(fixe) {
+  const f = fiche(elements()), nom = d.cls + (palette === 'sombre' ? '-sombre' : palette === 'uni' ? '-une-couleur' : '') + (fixe ? '-figma' : bouge && d.pose ? '-anime' : '') + '.svg'
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([fichier({ ...f, anime: bouge && !!d.pose }, fixe)], { type: 'image/svg+xml' })); a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+  $('avis').textContent = 'Enregistré : ' + nom
+}
+$('enregistrer').onclick = () => enregistre(false); $('figma').onclick = () => enregistre(true)
+tout()
+</script>
+</body>
+</html>

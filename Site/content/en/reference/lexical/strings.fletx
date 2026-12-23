@@ -1,31 +1,6 @@
 // covers: lang.literals.interpolation lang.literals.strings language.grammar.string-literals language.string-interpolation
 include std.dom;
-import site.{Page, Example, Code, Note, Term, Xref, href};
-
-// A diagnostic code, linked to its entry in the generated diagnostics pages.
-fun diag(code: String): Node {
-    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
-}
-
-fun family(code: String): String {
-    if (code.startsWith("FLETC")) { return "native" }
-    if (code.startsWith("FLETIL")) { return "il" }
-    if (code.startsWith("FLETJS")) { return "web" }
-    var two = code.substring(4, 2);
-    if (two == "10" || two == "11") { return "lexical" }
-    if (two == "12") { return "names-types" }
-    if (two == "13") { return "modules" }
-    if (two == "14") { return "declarations" }
-    if (two == "15") { return "project" }
-    if (two == "16") { return "control" }
-    if (two == "17") { return "classes" }
-    if (two == "18") { return "generics" }
-    if (two == "19") { return "markup" }
-    if (two == "40" || two == "41" || two == "42") { return "platforms" }
-    if (two == "50" || two == "90") { return "packages" }
-    if (two == "60") { return "mods" }
-    return "runtime";
-}
+import site.{Page, Example, Code, Diag, Note, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/lexical/literals"]}>
@@ -49,7 +24,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <ul>
-            <li>Any other backslash sequence is {diag("FLET1003")}. There is no <code>\u</code> or <code>\x</code> escape:
+            <li>Any other backslash sequence is <Diag code="FLET1003"/>. There is no <code>\u</code> or <code>\x</code> escape:
                 write the character itself, since a file is UTF-8.</li>
             <li>A <code>$</code> not followed by <code>{"{"}</code> is an ordinary character.</li>
             <li>An escape is one character of the value: <code>"a\tb".length</code> is 3.</li>
@@ -60,8 +35,8 @@ export fun App(): Node {
         <h2>One line only</h2>
         <p>
             A string literal ends on the line it starts: a line break before the closing quote
-            is {diag("FLET1004")}, and so is the end of the file. Froglet has no multi-line string, no raw string,
-            no single-quoted string and no character literal (a <code>'</code> is {diag("FLET1001")}). Longer text
+            is <Diag code="FLET1004"/>, and so is the end of the file. Froglet has no multi-line string, no raw string,
+            no single-quoted string and no character literal (a <code>'</code> is <Diag code="FLET1001"/>). Longer text
             is built with <code>\n</code> and <code>+</code>, an operator after which the expression goes on to the
             next line.
         </p>
@@ -80,7 +55,7 @@ export fun App(): Node {
                 they print, and an object through its <code>toString()</code> method when its class declares one.
                 Unlike <code>print</code>, interpolation accepts a nullable value.</li>
             <li>The expression and its closing <code>{"}"}</code> must be on the line where <code>{"\${"}</code> is.</li>
-            <li><code>{"\${}"}</code> with nothing inside is {diag("FLET1109")}; a missing <code>{"}"}</code> is {diag("FLET1006")}.</li>
+            <li><code>{"\${}"}</code> with nothing inside is <Diag code="FLET1109"/>; a missing <code>{"}"}</code> is <Diag code="FLET1006"/>.</li>
         </ul>
         <Example id="reference/lexical/strings/interpolation"/>
         <Example id="reference/lexical/strings/order"/>

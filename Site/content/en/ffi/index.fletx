@@ -14,7 +14,7 @@ export fun App(): Node {
 
         <h2>Calling native libraries from Froglet</h2>
         <ul>
-            <li><Xref page="ffi/files">Files of other languages</Xref> — a C, C++, Rust, Python, Java or C# file beside a
+            <li><Xref page="ffi/foreign-files">Files of other languages</Xref> — a C, C++, Rust, Python, Java or C# file beside a
                 program is a module, with nothing to declare. Start here.</li>
             <li><Xref page="ffi/foreign-packages">Packages of other languages</Xref> — a crate, a module of PyPI, a library of
                 Maven or of NuGet, found and added by <code>frog</code>.</li>
@@ -31,8 +31,8 @@ export fun App(): Node {
                 what exists today.</li>
             <li><Xref page="ffi/native-libraries">Linking native libraries</Xref> — host and manifest opt-in, library
                 search order, C++ shims and Windows MinGW runtimes.</li>
-            <li><Xref page="ffi/bind">Generating bindings with frog bind</Xref> — the upcoming binding generator for C
-                and C++ headers.</li>
+            <li><Xref page="ffi/bind">Generating bindings with frog bind</Xref> — declarations written from the headers
+                of a C or C++ library, with the frog written in C#.</li>
         </ul>
 
         <h2>Calling Froglet from another language</h2>

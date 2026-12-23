@@ -3,32 +3,7 @@
 // covers: language.objects-delivered language.static-members language.studio.classes-interfaces-abstract
 // covers: language.studio.readonly-private-const language.value-hooks types.classes
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Term, Xref, href};
-
-// A diagnostic code, linked to its entry in the generated diagnostics pages.
-fun diag(code: String): Node {
-    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
-}
-
-fun family(code: String): String {
-    if (code.startsWith("FLETC")) { return "native" }
-    if (code.startsWith("FLETIL")) { return "il" }
-    if (code.startsWith("FLETJS")) { return "web" }
-    var two = code.substring(4, 2);
-    if (two == "10" || two == "11") { return "lexical" }
-    if (two == "12") { return "names-types" }
-    if (two == "13") { return "modules" }
-    if (two == "14") { return "declarations" }
-    if (two == "15") { return "project" }
-    if (two == "16") { return "control" }
-    if (two == "17") { return "classes" }
-    if (two == "18") { return "generics" }
-    if (two == "19") { return "markup" }
-    if (two == "40" || two == "41" || two == "42") { return "platforms" }
-    if (two == "50" || two == "90") { return "packages" }
-    if (two == "60") { return "mods" }
-    return "runtime";
-}
+import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/items/functions", "reference/items/variables"]}>
@@ -64,21 +39,21 @@ export fun App(): Node {
             <thead><tr><th>Declared</th><th>Written by</th></tr></thead>
             <tbody>
                 <tr><td><code>var name: Type</code>, <code>Type name</code></td><td>any code</td></tr>
-                <tr><td><code>readonly name: Type</code></td><td>the class's own constructors and methods ({diag("FLET1412")} elsewhere)</td></tr>
-                <tr><td><code>const name: Type = literal</code></td><td>nobody: its declaration gives its value ({diag("FLET1404")})</td></tr>
-                <tr><td><code>private var name: Type</code></td><td>read and written only inside the class ({diag("FLET1411")} elsewhere)</td></tr>
+                <tr><td><code>readonly name: Type</code></td><td>the class's own constructors and methods (<Diag code="FLET1412"/> elsewhere)</td></tr>
+                <tr><td><code>const name: Type = literal</code></td><td>nobody: its declaration gives its value (<Diag code="FLET1404"/>)</td></tr>
+                <tr><td><code>private var name: Type</code></td><td>read and written only inside the class (<Diag code="FLET1411"/> elsewhere)</td></tr>
                 <tr><td><code>static var</code>, <code>static const</code></td><td>one value per class (below)</td></tr>
             </tbody>
         </table>
         <ul>
-            <li>A field's initial value must be a literal or an empty collection ({diag("FLET1405")}); anything
+            <li>A field's initial value must be a literal or an empty collection (<Diag code="FLET1405"/>); anything
                 computed is assigned in a constructor.</li>
             <li>A field without an initial value starts at its type's default when the type is a number, a Bool, a
                 nullable type or a collection. Any other field, a String, a struct or an object among them, must be
-                assigned by every constructor on every path ({diag("FLET1433")}), across <code>try</code>, <code>catch</code>, <code>finally</code> and
+                assigned by every constructor on every path (<Diag code="FLET1433"/>), across <code>try</code>, <code>catch</code>, <code>finally</code> and
                 early returns. Unlike a variable, a field of a struct or class type gets no default value.</li>
             <li>Inside the class, a field or a method is always reached through <code>this.</code>; a bare name is a
-                local, a parameter or a global ({diag("FLET1202")}, {diag("FLET1204")}).</li>
+                local, a parameter or a global (<Diag code="FLET1202"/>, <Diag code="FLET1204"/>).</li>
             <li><code>private</code> applies to fields only. There is no <code>protected</code> and
                 no <code>public</code>: members are public unless private.</li>
         </ul>
@@ -94,13 +69,13 @@ export fun App(): Node {
         <ul>
             <li><code>init(...)</code> is the unnamed constructor. A class may have several when their parameter types
                 are disjoint, as overloads (<Xref page="reference/items/functions">Functions</Xref>); two with the same
-                types are {diag("FLET1402")}.</li>
+                types are <Diag code="FLET1402"/>.</li>
             <li><code>init name(...)</code> declares a named constructor, called <code>Type.name(...)</code>. A class
                 may have any number. Each is a full constructor: it assigns the required fields, may write readonly
                 fields, takes defaults and named arguments.</li>
             <li>Named constructors, static methods and static fields share one namespace per class, which instance
-                members also may not reuse ({diag("FLET1402")}).</li>
-            <li>A constructor returns the new object: <code>return</code> alone ends it early, <code>return value</code> is {diag("FLET1408")}.</li>
+                members also may not reuse (<Diag code="FLET1402"/>).</li>
+            <li>A constructor returns the new object: <code>return</code> alone ends it early, <code>return value</code> is <Diag code="FLET1408"/>.</li>
             <li>A class without any constructor has an implicit <code>init()</code>. Declaring a constructor with
                 parameters removes it, so such a class has no default value.</li>
             <li><code>Type.name</code> without a call is a function value of type <code>fun(...): Type</code>.</li>
@@ -113,19 +88,19 @@ export fun App(): Node {
         <ul>
             <li><code>class B extends A</code> makes <code>B</code> a subclass of one class <code>A</code>; it inherits
                 fields and methods. A struct cannot extend anything (<Xref page="reference/items/structs">Structs</Xref>).</li>
-            <li>Constructors are not inherited: a subclass declares its own ({diag("FLET1205")} for a call that only
+            <li>Constructors are not inherited: a subclass declares its own (<Diag code="FLET1205"/> for a call that only
                 the base accepts).</li>
             <li>The first statement of a constructor may be <code>super(...)</code>, which runs the base's unnamed
                 constructor on this object, or <code>super.name(...)</code>, a named one. Elsewhere, in a class
-                without a base, or naming a missing constructor, it is {diag("FLET1446")}. Without it no base
+                without a base, or naming a missing constructor, it is <Diag code="FLET1446"/>. Without it no base
                 constructor runs; the base's field defaults still apply.</li>
             <li>A method with the name and parameter types of an inherited one overrides it; calls through the base
-                type reach the override. Its result type must match ({diag("FLET1425")}). <code>override</code> is optional,
-                but checked: on a method that overrides nothing it is {diag("FLET1430")}.</li>
+                type reach the override. Its result type must match (<Diag code="FLET1425"/>). <code>override</code> is optional,
+                but checked: on a method that overrides nothing it is <Diag code="FLET1430"/>.</li>
             <li><code>super.method(...)</code> calls the base version directly.</li>
-            <li><code>abstract class</code> cannot be instantiated ({diag("FLET1428")}). It may declare <code>abstract fun</code> methods
-                without a body, which only an abstract class may have ({diag("FLET1418")}) and every concrete
-                subclass must define ({diag("FLET1426")}).</li>
+            <li><code>abstract class</code> cannot be instantiated (<Diag code="FLET1428"/>). It may declare <code>abstract fun</code> methods
+                without a body, which only an abstract class may have (<Diag code="FLET1418"/>) and every concrete
+                subclass must define (<Diag code="FLET1426"/>).</li>
             <li><code>is</code> and <code>as</code> test and convert along the hierarchy
                 (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
         </ul>
@@ -142,7 +117,7 @@ export fun App(): Node {
         <p>
             The types after <code>:</code>, after the base class if there is one, are interfaces the class
             implements: <code>class Lake extends Water : Named, Sized</code>. The checker verifies that every
-            method is there with its signature ({diag("FLET1426")}). See <Xref page="reference/items/interfaces">Interfaces</Xref>.
+            method is there with its signature (<Diag code="FLET1426"/>). See <Xref page="reference/items/interfaces">Interfaces</Xref>.
         </p>
 
         <h2>Value hooks</h2>
@@ -156,9 +131,9 @@ export fun App(): Node {
             </tbody>
         </table>
         <ul>
-            <li>A hook with another signature is {diag("FLET1409")}; a hook cannot be overloaded ({diag("FLET1444")}).</li>
-            <li><code>equals</code> and <code>hashCode</code> are declared together ({diag("FLET1410")}). Once a base class
-                declares them, no subclass may declare them again ({diag("FLET1439")}): a hierarchy has one
+            <li>A hook with another signature is <Diag code="FLET1409"/>; a hook cannot be overloaded (<Diag code="FLET1444"/>).</li>
+            <li><code>equals</code> and <code>hashCode</code> are declared together (<Diag code="FLET1410"/>). Once a base class
+                declares them, no subclass may declare them again (<Diag code="FLET1439"/>): a hierarchy has one
                 equality.</li>
             <li><code>toString</code> stays overridable, and <code>super.toString()</code> reaches the base's.</li>
             <li>Hooks should be deterministic and without side effects. Changing a field that <code>equals</code> or <code>hashCode</code> reads
@@ -172,9 +147,9 @@ export fun App(): Node {
         <ul>
             <li><code>static var</code>, <code>static const</code> and <code>static fun</code> belong to the class and
                 are reached through its name, <code>Type.member</code>, inside the class too. An instance does not
-                reach them ({diag("FLET1403")}), and a missing static member is {diag("FLET1438")}.</li>
+                reach them (<Diag code="FLET1403"/>), and a missing static member is <Diag code="FLET1438"/>.</li>
             <li>A static method has no <code>this</code>, is not inherited, and cannot be abstract or override
-                ({diag("FLET1437")}).</li>
+                (<Diag code="FLET1437"/>).</li>
             <li>Static storage belongs to one Froglet runtime, not to the process: two runtimes in one host each have
                 their own.</li>
         </ul>
@@ -186,9 +161,9 @@ export fun App(): Node {
             <li>Creating an object allocates, so it is refused in real-time callbacks; existing objects and bounded
                 methods can be used there (<Xref page="reference/runtime/realtime">Real-time rules</Xref>).</li>
             <li>VM and IL: the same dispatch, statics and hooks; differential tests hold them equal.</li>
-            <li>native C: classes compile, with limits reported as {diag("FLETC1502")}, such as a struct held in a class
+            <li>native C: classes compile, with limits reported as <Diag code="FLETC1502"/>, such as a struct held in a class
                 field or the display of an object whose class has no <code>toString</code>. A map key
-                under <code>equals</code> and <code>hashCode</code> is {diag("FLETC1511")} where the backend cannot reproduce the
+                under <code>equals</code> and <code>hashCode</code> is <Diag code="FLETC1511"/> where the backend cannot reproduce the
                 VM's hashing. In <code>frog build --lib</code> an exported class is a handle type
                 (<Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>).</li>
             <li>web: classes are refused (<Xref page="reference/diagnostics/web">FLETJS002</Xref>); a page uses records

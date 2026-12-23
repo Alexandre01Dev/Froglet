@@ -149,8 +149,8 @@ export fun App(): Node {
             else is refused by the web build, with the codes <code>FLETJS020</code> to <code>FLETJS023</code>.
         </p>
         <Margin kind="hood">
-            <code>compute</code> is a contextual word, valid only before <code>fun</code> at the top of a module;
-            <code>@compute</code> on the line above means the same. A page compares both versions with <code>globalThis.frogletCompute.wasm = false</code>, which sends every compute function to its
+            <code>compute</code> is a contextual word, valid only before <code>fun</code> at the top of a
+            module; <code>@compute</code> on the line above means the same. A page compares both versions with <code>globalThis.frogletCompute.wasm = false</code>, which sends every compute function to its
             JavaScript version.
         </Margin>
 
@@ -168,8 +168,8 @@ export fun App(): Node {
             how to go about <Xref page="web/embed">embedding it</Xref> in a page.
         </p>
         <p>
-            The reference covers <Xref page="web/build">the web build</Xref>, <Xref page="web/dom">std.dom</Xref>,
-            and <Xref page="backends/js">the JavaScript backend</Xref>.
+            To go further: <Xref page="web/build">building for the web</Xref>, <Xref page="notes/dom">the DOM</Xref> in
+            short programs, and <Xref page="backends/js">how a browser runs Froglet</Xref>.
         </p>
 
         <Recap>

@@ -1,4 +1,0 @@
-Running(40, 100) Done(frog.zip) Waiting
-true
-false
-Download

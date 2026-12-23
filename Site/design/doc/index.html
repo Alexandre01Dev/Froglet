@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Une valeur parmi plusieurs cas — Apprendre Froglet</title>
+<link rel="icon" href="../accueil/f-petit.svg">
+<link rel="stylesheet" href="../accueil/style.css?v=47">
+<link rel="stylesheet" href="doc.css?v=48">
+</head>
+<body class="doc">
+<a class="saut" href="#contenu">Aller au contenu</a>
+<header class="barre"><div>
+  <a class="marque" href="../accueil/index.html"><img src="../accueil/mot.svg" alt="Froglet"></a>
+  <nav aria-label="Documentation"><a href="#" aria-current="true">Apprendre</a><a href="#">Référence</a><a href="#">Bibliothèque</a><a href="#">Outils</a><a href="#">Guides</a></nav>
+  <button class="cherche" type="button"><span>Rechercher</span><kbd>/</kbd></button>
+  <button class="nu" type="button">Français</button>
+</div></header>
+<div class="page">
+  <aside class="parcours" id="parcours" aria-label="Le parcours"></aside>
+  <main id="contenu">
+    <p class="ou">Étape 9 sur 27</p>
+    <h1>Une valeur parmi plusieurs cas</h1>
+    <p class="chapeau">Un pas de danse est un saut, une pirouette ou un grand écart. Un seul à la fois, et rien d’autre. Cette petite liste, vous l’avez déjà en tête : un enum l’écrit une fois pour toutes, et <code>frog</code> vérifie ensuite que vous n’oubliez aucun cas.</p>
+
+    <h2 id="liste">Écrire la liste</h2>
+    <p>On écrit <code>enum</code>, un nom, puis les cas entre accolades. Pour en choisir un, on passe par le nom de la liste : <code>Move.Spin</code>.</p>
+    <div class="exemple danseur" id="ex-danse"><div class="cadre"></div><svg id="piste" role="img" aria-label="La grenouille danse le pas choisi"></svg></div>
+    <p>Changez <code>Spin</code> pour un autre pas, dans le code ou dans les nœuds. Un nom qui n’est pas dans la liste est refusé avant même que le programme démarre.</p>
+
+    <h2 id="porter">Un cas peut porter des valeurs</h2>
+    <p>Quand il pleut, on veut savoir combien. On met le type de ces valeurs entre parenthèses après le nom du cas, et on les donne en construisant la valeur.</p>
+    <div class="exemple" id="ex-pluie"><div class="cadre"></div></div>
+
+    <h2 id="oublier">Ne rien oublier</h2>
+    <p>Un <code>match</code> choisit la bonne ligne selon le cas, et sort la valeur qu’il porte. Celui-ci en oublie un, exprès.</p>
+    <div class="exemple" id="ex-oubli"><div class="cadre"></div></div>
+    <aside class="note"><b>Pourquoi c’est utile</b> Le jour où vous ajoutez un cas à la liste, <code>frog</code> vous montre tous les endroits du programme à compléter.</aside>
+
+    <h2 id="vous">À vous</h2>
+    <div class="exercice">
+      <div><p>Moss veut dormir. Ajoutez un cas <code>Snow</code> à la liste, et la ligne du <code>match</code> qui répond <code>"stay in bed"</code>.</p><p class="verdict" id="verdictEx" aria-live="polite">Quand c’est juste, elle vous le dira.</p></div>
+      <svg id="eleve" aria-hidden="true"></svg>
+    </div>
+    <div class="exemple" id="ex-vous"><div class="cadre"></div></div>
+
+    <h2 id="retenir">En bref</h2>
+    <ul class="bref"><li>Un <code>enum</code> est une liste de cas : une valeur en est toujours un seul.</li><li>Un cas peut porter des valeurs, <code>Rain(12)</code>.</li><li>Un <code>match</code> traite tous les cas, et <code>frog</code> le vérifie.</li></ul>
+    <nav class="suite" aria-label="Étapes voisines"><a href="#"><span>Avant</span>Les classes</a><a href="#"><span>Ensuite</span>Quand il n’y a rien</a></nav>
+  </main>
+  <nav class="ici" aria-label="Sur cette page"><p>Sur cette page</p><a href="#liste">Écrire la liste</a><a href="#porter">Un cas peut porter des valeurs</a><a href="#oublier">Ne rien oublier</a><a href="#vous">À vous</a><a href="#retenir">En bref</a></nav>
+</div>
+<script type="module" src="doc.js?v=50"></script>
+</body>
+</html>

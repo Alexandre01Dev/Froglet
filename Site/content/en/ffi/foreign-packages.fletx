@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Code, Note, Warning, Xref};
 
 export fun App(): Node {
-    return <Page upcoming="claude/interop-zero-config-e4e5f1" needs={["ffi/files"]}>
+    return <Page needs={["ffi/foreign-files"]}>
         <p>
             What is on crates.io, PyPI, Maven Central and NuGet can be called from a Froglet program. <code>frog</code> finds a package, adds it to your project, and the program imports it by its name: there is no binding to write, and none to generate.
         </p>
@@ -39,6 +39,6 @@ export fun App(): Node {
             <li><code>frog add python</code> and <code>frog add csharp</code> do not run on Windows yet.</li>
             <li>A program for the web takes none of these packages.</li>
         </ul>
-        <p>For a file of your own in another language, see <Xref page="ffi/files">files of other languages</Xref>.</p>
+        <p>For a file of your own in another language, see <Xref page="ffi/foreign-files">files of other languages</Xref>.</p>
     </Page>;
 }
