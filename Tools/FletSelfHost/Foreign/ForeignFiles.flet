@@ -12,10 +12,11 @@ import Foreign.CReader.{CType, CParameter, CDeclarations, CFunction, CRecord, re
 import Foreign.CPlan.{CPlan, planC, guardStart};
 import Foreign.RustReader.{RustFile, readRust};
 import Foreign.RustPlan.{RustPlan, RustPart, planRust, rustShimModule};
-import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf, crateFolder};
+import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf, rustPackageNamed, rustPackageAround, rustModuleFile, crateFolder};
 import Foreign.RustCrate.{RustCrate, cargoFeatures, splitPath};
 import Foreign.PythonPlan.{loadPythonUnit, loadPythonModule, loadPythonBridge};
 import Foreign.CSharpPlan.{loadCSharpUnit};
+import Foreign.ForeignNeeds.{missingCrates};
 import Host.Files.{readAllText, FileText, listDir, filesNamed};
 import Host.FileSystem.{getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, combine, fileExists, isDirectory};
 import Host.System.{hostSystem};
@@ -61,8 +62,15 @@ export fun loadForeignBridge(name: String): ForeignUnit? {
     return loadPythonBridge();
 }
 
-/// The files of other languages that could stand for the module `stem`, one per language: `physics.h` before `physics.c`.
+/// The files of other languages that could stand for the module `stem`, one per language: `physics.h` before `physics.c`. A name of a file
+/// may have a `-`, which a name of Froglet has not: `my_lib` is my-lib.h too.
 export fun foreignFilesFor(stem: String): List<String> {
+    List<String> found = filesNamedAs(stem);
+    String name = getFileName(stem);
+    return if (found.length > 0 || !name.contains("_")) found else filesNamedAs(combine(getDirectoryName(stem) ?? "", name.replace("_", "-")));
+}
+
+fun filesNamedAs(stem: String): List<String> {
     List<String> found = [];
     for (language in foreignLanguages()) {
         for (extension in language.extensions) {
@@ -76,6 +84,11 @@ export fun foreignFilesFor(stem: String): List<String> {
     if (package != null && fileExists(package.root)) {
         // A folder with a Cargo.toml: its library.
         found.add(package.root);
+    }
+    String? inside = if (found.length == 0) rustModuleFile(stem) else null;
+    if (inside != null) {
+        // `shapes.solid`, a module of the library of the folder `shapes`.
+        found.add(inside);
     }
     String python = combine(stem, "__init__.py");
     if (found.length == 0 && fileExists(python)) {
@@ -367,14 +380,59 @@ const mostOfSource = 400000;
 /// The unit of the Rust file at `path`, the module `name`: a file alone, or the root of a Cargo package's library. Its shim is a
 /// part of the crate that the program's Rust files are compiled in (rustCrate).
 fun loadRustUnit(path: String, name: String, platform: CPlatform): ForeignUnit {
-    FileText? text = readAllText(path);
     String prefix = "fletf_${symbolText(name)}";
-    RustPlan plan = planRust(readRust(if (text == null) "" else text.text, path, platform.system, platform.processor), prefix, rustHome(prefix));
-    RustPackage? package = rustPackageOf(path);
+    RustPackage? package = rustPackageAround(getFullPath(path));
     if (package != null) {
-        plan.module.files.add(combine(package.folder, "Cargo.toml"));
+        RustCrate crate = RustCrate(package, platform.system, platform.processor, cargoFeatures(package.folder, List<String>()));
+        String? inside = crate.publicModuleAt(getFullPath(path));
+        if (inside != null) {
+            return rustPackageUnit(crate, inside, prefix);
+        }
     }
-    return rustUnit(plan, prefix, "");
+    FileText? text = readAllText(path);
+    String written = if (text == null) "" else text.text;
+    ForeignUnit unit = rustUnit(planRust(readRust(written, path, platform.system, platform.processor), prefix, rustHome(prefix)), prefix, "");
+    String project = projectAbove(getDirectoryName(getFullPath(path)) ?? "");
+    FletDependencyLock? lock = if (project == "") null else FletDependencyLock.of(project);
+    List<String> crates = [];
+    for (asked in if (lock == null) List<FletForeignDependency>() else lock.askedOf(foreignRust)) {
+        String? place = null;
+        for (pinned in (lock as FletDependencyLock).pinnedOf(foreignRust)) {
+            place = if (isSameForeign(foreignRust, pinned.name, asked.name)) crateFolder(pinned.name, pinned.version) else place;
+        }
+        // Rust may call it otherwise than its package is named: md-5 is md5.
+        crates.add((if (place == null) null else rustPackageIn(place))?.crate ?? asked.name.replace("-", "_"));
+    }
+    for (problem in missingCrates(path, written, crates)) {
+        unit.module.problems.add(problem);
+    }
+    return unit;
+}
+
+/// The unit of a package that is a folder of the project, or of its module `inside`, `solid`: what its crate offers to others.
+fun rustPackageUnit(crate: RustCrate, inside: String, prefix: String): ForeignUnit {
+    crate.isOwn = true;
+    RustFile? file = crate.asFile(inside);
+    RustPlan plan = planRust(file ?? RustFile(crate.package.root), prefix, rustHome(prefix));
+    if (file == null) {
+        plan.module.problems.add(ForeignProblem("FLET1302", "the crate ${crate.package.name} has no module '${inside}'."));
+    }
+    plan.module.files = crate.files[:];
+    plan.module.files.add(combine(crate.package.folder, "Cargo.toml"));
+    return rustUnit(plan, prefix, if (inside == "") "" else "pub use ::${crate.package.crate}::${inside} as ${rustHome(prefix)};\n");
+}
+
+/// The file that `import rust "my-shapes"`, or `"shapes::solid"`, names when it is a folder of the project with a Cargo.toml, looked for
+/// in `folders`; null for a crate of a registry, and for a module that is no file of its own (loadRustCrate).
+export fun ownRustFile(written: String, folders: List<String>): String? {
+    List<String> words = splitPath(written);
+    for (folder in folders) {
+        RustPackage? package = if (words.length == 0) null else rustPackageNamed(words[0], folder);
+        if (package != null) {
+            return if (words.length == 1) package.root else rustModuleFile(combine(package.folder, words[1:].join("/")));
+        }
+    }
+    return null;
 }
 
 /// The unit of what `plan` has; `first` goes before its shim.
@@ -407,6 +465,10 @@ fun loadRustCrate(written: String, folder: String): ForeignUnit {
     FletLockedForeign? pinned = null;
     for (crate in if (lock == null) List<FletLockedForeign>() else lock.pinnedOf(foreignRust)) {
         pinned = if (asked != null && isSameForeign(foreignRust, crate.name, asked.name)) crate else pinned;
+    }
+    RustPackage? own = if (asked == null) rustPackageNamed(name, folder) else null;
+    if (own != null) {
+        return rustPackageUnit(RustCrate(own, hostSystem(), hostProcessor(), cargoFeatures(own.folder, List<String>())), words[1:].join("::"), prefix);
     }
     String? place = if (pinned == null) null else crateFolder(pinned.name, pinned.version);
     RustPackage? package = if (place == null) null else rustPackageIn(place);

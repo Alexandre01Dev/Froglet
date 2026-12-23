@@ -2,7 +2,7 @@
 // the project uses crates of crates.io (project.pad) or one of the files is the library of a Cargo package.
 import Llvm.Bytecode.Module.{ShimDef};
 import Cli.ForeignStep.{ForeignStep, quotedPath};
-import Cli.ForeignTools.{findRustc};
+import Cli.ForeignTools.{findRustc, noRustc};
 import Cli.BuildCache.{textTag, copyFile};
 import Cli.PackagesRust.{findCargo, rustManifest, rustLock, rustRoots, cargoSettings, CargoPins};
 import Foreign.ForeignPackages.{missingCrate};
@@ -173,7 +173,8 @@ export fun rustSteps(shims: List<ShimDef>, clang: String, runtime: String, folde
             texts.add(shim.text);
             uses.readLock(shim.needs);
             RustPackage? package = rustPackageOf(shim.path);
-            if (package != null && !isInRegistry(package.folder)) {
+            // Two modules of one package are two shims.
+            if (package != null && !isInRegistry(package.folder) && !uses.packages.any(fun(known: RustPackage): Bool => known.folder == package?.folder)) {
                 uses.packages.add(package);
             }
         }
@@ -183,7 +184,7 @@ export fun rustSteps(shims: List<ShimDef>, clang: String, runtime: String, folde
     }
     String? rustc = findRustc();
     if (rustc == null) {
-        throw Error("FLET1392", "${getFileName(paths[0])} is compiled by rustc, which is not installed: https://rustup.rs installs it, or set RUSTC to where it is.");
+        throw Error("FLET1392", "${getFileName(paths[0])} is compiled by rustc: ${noRustc()}");
     }
     String root = combine(folder, "foreign.rs");
     String crate = rustCrate(prefixes, paths, texts, runtime);

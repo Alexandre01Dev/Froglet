@@ -1,0 +1,3 @@
+import tools.{twice};
+
+print("no compiler can make this: ${twice(4)}");

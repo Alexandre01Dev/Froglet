@@ -251,7 +251,7 @@ class RustPlanner {
 
     /// A struct that is only its fields: all pub, of types that cross, and without a method.
     fun isRecord(struct_: RustStruct): Bool {
-        if (struct_.isTuple || struct_.fields.length == 0 || (this.isCrate && struct_.derives.contains("non_exhaustive"))) {
+        if (struct_.isTuple || struct_.fields.length == 0 || struct_.derives.contains("non_exhaustive")) {
             return false;
         }
         for (function in struct_.functions) {
@@ -672,7 +672,7 @@ class RustPlanner {
             RustParameter parameter = function.parameters[k];
             RustGiven? given = this.give(parameter.type, k, "unsafe { &*args.add(${k + shift}) }", function.name, owner);
             if (given == null) {
-                this.leaveOut(shown, "its parameter `${if (parameter.name == "") str(k + 1) else parameter.name}` is a `${parameter.type.written}`", function.place);
+                this.leaveOut(shown, "its parameter `${if (parameter.name == "") str(k + 1) else parameter.name}` is a `${parameter.type.written}`${this.wayOut(parameter.type)}", function.place);
                 return null;
             }
             made.parameters.add(ForeignParameter(frogletName(parameter.name, k), given.type, given.isRef));
@@ -686,7 +686,7 @@ class RustPlanner {
         }
         String gives = this.planResult(function, owner, held, made);
         if (gives == "") {
-            this.leaveOut(shown, "it gives a `${function.result.written}`", function.place);
+            this.leaveOut(shown, "it gives a `${function.result.written}`${this.wayOut(function.result)}", function.place);
             return null;
         }
         this.openShim(made.glue, function.name);
@@ -709,6 +709,25 @@ class RustPlanner {
         this.out.add("    });");
         this.out.add("}");
         return made;
+    }
+
+    /// What to write instead of a type that does not cross, or "".
+    fun wayOut(type: RustType): String {
+        var inside = "";
+        var isTuple = type.kind == RustKind.Tuple && type.parts.length > 0;
+        var isDuration = type.name == "Duration";
+        List<RustType> pending = type.parts[:];
+        while (pending.length > 0) {
+            RustType part = pending.pop();
+            isTuple = isTuple || (part.kind == RustKind.Tuple && part.parts.length > 0);
+            isDuration = isDuration || part.name == "Duration";
+            inside = if (part.kind == RustKind.Path && this.classes.containsKey(part.name)) part.name else inside;
+            for (more in part.parts) {
+                pending.add(more);
+            }
+        }
+        return if (isTuple) ": a struct whose fields are `pub` crosses, a tuple does not" else if (isDuration) ": give a number, of seconds or milliseconds"
+            else if (inside != "") ": an object crosses alone, `&${inside}`, or in a Vec that is given back; ${this.writing("a function that takes one `${inside}` a call")}" else "";
     }
 
     /// The class of a struct, by its name in Rust; `Self` is `owner`.

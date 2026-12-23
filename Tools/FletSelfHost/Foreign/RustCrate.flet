@@ -70,6 +70,8 @@ export class RustCrate {
     var system: String;
     var processor: String;
     var features: List<String>;
+    /// The package is a folder of the project, which an import names as the folder is.
+    var isOwn: Bool = false;
     var all: List<CrateModule> = [];
     /// The names offered, and the item of each; then the name of each item offered, by its key.
     var offered: Map<String, CrateItem> = {};
@@ -370,6 +372,27 @@ export class RustCrate {
         }
     }
 
+    /// The path of the module whose file is `path`, when a program outside of the crate can name it: `solid`; "" for the root, null for no other.
+    fun publicModuleAt(path: String): String? {
+        for (module in this.all) {
+            if (module.file.path != path) {
+                continue;
+            }
+            var at = module;
+            var above = module.parent;
+            while (above != null) {
+                CrateModule holder = above;
+                if (!holder.file.modules.any(fun(declared: RustModule): Bool => declared.isPublic && holder.children.get(declared.name) == at)) {
+                    return null;
+                }
+                at = holder;
+                above = holder.parent;
+            }
+            return module.path;
+        }
+        return null;
+    }
+
     /// The crate, or its module `path` (`bytes`), as one file whose items are those it offers, each by the name it is offered by; null
     /// when it has no such module.
     fun asFile(path: String): RustFile? {
@@ -412,7 +435,9 @@ export class RustCrate {
         for (declared in asked.file.modules) {
             if (declared.isPublic && !declared.isHidden) {
                 String inner = if (path == "") declared.name else "${path}::${declared.name}";
-                file.unread.add(RustUnread(declared.name, "it is a module of the crate: import rust \"${this.package.name}::${inner}\" as ${declared.name}", declared.place));
+                String written = if (this.isOwn && declared.inside == null) "import ${getFileName(this.package.folder).replace("-", "_")}.${inner.replace("::", ".")}.{...}"
+                    else "import rust \"${if (this.isOwn) getFileName(this.package.folder) else this.package.name}::${inner}\" as ${declared.name}";
+                file.unread.add(RustUnread(declared.name, "it is a module of the crate: ${written}", declared.place));
             }
         }
         for (module in this.all) {
