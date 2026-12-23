@@ -35,3 +35,8 @@ rm -rf build
 "$frog" build --target jvm main.flet 2>&1 | quiet
 "$frog" run --target jvm main.flet 2>&1 | quiet
 if [ -e build/main.jar ]; then echo "a jar was made"; else echo "no jar was made"; fi
+echo "== frog install says which file to delete, then brings it"
+"$frog" install 2>&1 | quiet
+rm "$USERPROFILE/.frog/maven/$library/words-1.0.jar"
+FROG_MAVEN_URL="file://$dir/repository" "$frog" install 2>&1 | grep -v downloaded
+"$frog" run --target jvm main.flet 2>&1 | quiet

@@ -4,6 +4,7 @@
 // `remove` let it download; a build runs it offline (Cli/ForeignRust.flet).
 import Cli.PackageJob.{PackageJob, runApart, toolFailed};
 import Cli.Json.{JsonValue, parseJson};
+import Cli.Held.{HeldPackage, noteHeld, changedSince, unlikeArchive, crateArchive};
 import Cli.ForeignTools.{findRustc, programIn};
 import Cli.Registries.{registryAddress, isOfThisMachine};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignKey, isForeignVersion, foreignNameRefusal, foreignInOrder};
@@ -359,6 +360,10 @@ export fun installRust(job: PackageJob) {
         return;
     }
     job.found = pins.crates;
+    putBackCrates(job, cargo, words);
+    if (job.error != null) {
+        return;
+    }
     for (crate in absent) {
         // One that is for another system stays where it is.
         if (crateFolder(crate.name, crate.version) != null) {
@@ -366,6 +371,66 @@ export fun installRust(job: PackageJob) {
         }
     }
     noteCratesThatRun(job, cargo, settings, manifest, target);
+}
+
+/// Those of `pinned` that cargo unpacked on this machine, as Held.flet looks at them.
+fun heldCrates(pinned: List<FletLockedForeign>): List<HeldPackage> {
+    List<HeldPackage> crates = [];
+    for (crate in pinned) {
+        String? folder = crateFolder(crate.name, crate.version);
+        if (folder != null) {
+            crates.add(HeldPackage(crate.key(), crate.hash, folder));
+        }
+    }
+    return crates;
+}
+
+/// Holds the crates that a program is built from to frog.lock: an Error when one was changed since cargo unpacked it.
+export fun holdCrates(pinned: List<FletLockedForeign>) {
+    List<HeldPackage> crates = heldCrates(pinned);
+    Map<String, String> changed = changedSince(crates);
+    List<HeldPackage> unknown = crates.filter(fun(each: HeldPackage): Bool => !each.isNoted());
+    for (crate in unlikeArchive(unknown)) {
+        if (crate.lacksArchive) {
+            throw Error("FLET1396", "${crate.key} cannot be held to frog.lock: its archive is not on this machine, or is not the one that is pinned (${crateArchive(crate.folder)}). `frog install` brings it.");
+        }
+        changed[crate.key] = crate.folder;
+    }
+    for (key in changed) {
+        throw Error("FLET1396", "${key} is no longer the crate that frog.lock pins: ${changed[key]} was changed on this machine. `frog install` puts it back.");
+    }
+    noteHeld(unknown);
+}
+
+/// Has cargo unpack again the crates that are not those of frog.lock, and download those whose archive is not.
+fun putBackCrates(job: PackageJob, cargo: String, words: List<String>) {
+    List<HeldPackage> crates = heldCrates(job.found);
+    Map<String, String> changed = changedSince(crates);
+    List<HeldPackage> unknown = crates.filter(fun(each: HeldPackage): Bool => !each.isNoted() || changed.containsKey(each.key));
+    List<HeldPackage> wrong = unlikeArchive(unknown);
+    if (wrong.length > 0) {
+        List<String> gone = ["-rf"];
+        for (crate in wrong) {
+            gone.add(crate.folder);
+            if (crate.lacksArchive) {
+                gone.add(crateArchive(crate.folder));
+            }
+            if (!job.placed.contains(crate.key)) {
+                job.placed.add(crate.key);
+            }
+        }
+        runTool("rm", gone);
+        if (runApart(job.folder, cargo, words) != 0) {
+            job.refuse(toolFailed("cargo", wrong[0].key), if (job.isOffline) "Without --offline, frog install downloads what is missing." else null);
+            return;
+        }
+        wrong = unlikeArchive(wrong);
+    }
+    if (wrong.length > 0) {
+        job.refuse("${wrong[0].key} is not the crate that frog.lock pins, and cargo does not put it back: ${wrong[0].folder}.", "Delete that folder and ${crateArchive(wrong[0].folder)}, then `frog install`.");
+        return;
+    }
+    noteHeld(unknown);
 }
 
 /// Says which of the new crates have code that runs while they are compiled, as cargo sees it.

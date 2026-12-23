@@ -13,9 +13,11 @@ import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForei
 import ProjectSystem.FletVersions.{splitText, madeOf, asciiDigits, asciiLetters};
 import Foreign.ForeignModel.{foreignPython};
 import Foreign.PythonHome.{findPython, environmentIn, environmentBase, PythonHome};
-import Foreign.PythonPackages.{projectEnvironment, packagesIn, hasPackage};
+import Foreign.PythonPackages.{projectEnvironment, packagesIn, recordOf};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock};
+import Cli.Held.{HeldPackage, noteHeld, changedSince};
 import Host.Files.{readAllText, FileText, writeAllText, createFolder, listDir};
-import Host.FileSystem.{combine, fileExists, getFileName, getFullPath, separator};
+import Host.FileSystem.{combine, fileExists, getDirectoryName, getFileName, getFullPath, separator};
 import Cli.Tools.{runTool, toolOutput};
 include std.cli as cli;
 
@@ -312,9 +314,60 @@ fun addOtherFiles(job: PackageJob, chosen: List<String>) {
     }
 }
 
-/// Puts what is found in the environment, each file held by pip to its hash; what is there already stays.
+/// `packages` as they are in the environment of `home`, as Held.flet looks at them: the files that pip's list of each one names. Those that
+/// the environment does not have are left out.
+fun heldPython(home: PythonHome, packages: List<FletLockedForeign>): List<HeldPackage> {
+    List<HeldPackage> held = [];
+    for (package in packages) {
+        String? record = recordOf(home, package);
+        FileText? text = if (record == null) null else readAllText(record);
+        if (record == null || text == null) {
+            continue;
+        }
+        List<String> pins = [];
+        for (file in package.files) {
+            pins.add(package.files[file]);
+        }
+        pins.sort();
+        HeldPackage one = HeldPackage(package.key(), pins.join(" "), getDirectoryName(getDirectoryName(record) ?? "") ?? "");
+        for (line in splitText(text.text, "\n")) {
+            String file = splitText(line.trim(), ",")[0];
+            // A program that is installed is beside the packages, and `.pyc` files are Python's to write.
+            if (file != "" && !file.startsWith("\"") && !file.startsWith("/") && !file.startsWith("..") && !file.endsWith(".pyc")) {
+                one.files.add(file);
+            }
+        }
+        held.add(one);
+    }
+    return held;
+}
+
+/// Holds the Python packages of the project in `project` to frog.lock, for a program that will use the Python `executable`: an Error when one
+/// is not as frog put it in the project's environment. Another Python, that FROG_PYTHON names, is not frog's to fill.
+export fun holdPythonPackages(project: String, executable: String) {
+    String place = projectEnvironment(project);
+    PythonHome? home = if (place == "") null else environmentIn(place);
+    FletDependencyLock? lock = FletDependencyLock.of(project);
+    if (home == null || lock == null || home.executable != executable || lock.askedOf(foreignPython).length == 0) {
+        return;
+    }
+    List<HeldPackage> held = heldPython(home, lock.pinnedOf(foreignPython));
+    Map<String, String> changed = changedSince(held);
+    for (one in held) {
+        if (!one.isNoted()) {
+            throw Error("FLET1396", "${one.key} is in ${place}, and frog did not put it there from what frog.lock pins: `frog install` does.");
+        }
+        if (changed.containsKey(one.key)) {
+            throw Error("FLET1396", "${one.key} is no longer the package that frog.lock pins: ${changed[one.key]} was changed on this machine. `frog install` puts it back.");
+        }
+    }
+}
+
+/// Puts what is found in the environment, each file held by pip to its hash; what frog put there stays, unless it was changed since. A package
+/// that came with the environment, whatever it says it is, is put there again.
 fun placePackages(job: PackageJob, place: String, python: String, home: PythonHome) {
-    List<String> here = packagesIn(home);
+    List<HeldPackage> held = heldPython(home, job.found);
+    Map<String, String> changed = changedSince(held);
     String store = packageStore("wheels");
     List<String> kept = [];
     for (entry in listDir(store) ?? List<String>()) {
@@ -324,7 +377,7 @@ fun placePackages(job: PackageJob, place: String, python: String, home: PythonHo
     List<String> sources = [];
     var isStored = true;
     for (package in job.found) {
-        if (hasPackage(here, package)) {
+        if (held.any(fun(each: HeldPackage): Bool => each.key == package.key() && each.isNoted() && !changed.containsKey(each.key))) {
             continue;
         }
         List<String> hashes = [];
@@ -381,13 +434,16 @@ fun placePackages(job: PackageJob, place: String, python: String, home: PythonHo
             return;
         }
     }
-    List<String> install = ["install", "--no-index", "--find-links", store];
+    List<String> install = ["install", "--force-reinstall", "--no-index", "--find-links", store];
     for (word in words) {
         install.add(word);
     }
     if (runPip(job, place, python, install) != 0) {
-        job.refuse("pip did not install the packages that frog.lock pins: what it says is above.");
+        job.refuse("pip did not install the packages that frog.lock pins: what it says is above.",
+            if (packagesIn(home).length > 0) "When it cannot take out what was there, delete ${place}: `frog install` makes it again." else null);
+        return;
     }
+    noteHeld(heldPython(home, job.found).filter(fun(each: HeldPackage): Bool => job.placed.contains(each.key)));
 }
 
 /// Takes out of the environment what frog put there and frog.lock no longer pins.
