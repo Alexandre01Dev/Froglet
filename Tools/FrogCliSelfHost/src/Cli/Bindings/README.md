@@ -21,6 +21,10 @@ A language that calls C through functions of a shape of its own (Java's native m
 gives `made.bridge`, a `BindingBridge` with that C, the names its loader looks for, and what to do with the shared library frog
 makes of it and of the objects of the library, usually `made.data(path, bytes)`. The user needs no C compiler.
 
+PHP and Lua go through C too, and share what JavaScript has: `NativeCalls.flet` writes one `run` for each function, which takes parts
+(`native-calls.template`), and an array of them all; `php-bridge.template` and `lua-module.template` are what is their own.
+`Scripting.flet` holds what the writers of languages without types share.
+
 No other file changes. A writer never looks at the module, the header or the machine: when the description lacks something,
 the description is what must change.
 

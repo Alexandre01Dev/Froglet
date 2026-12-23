@@ -1,0 +1,58 @@
+/* A copy of `bytes`, in memory that the library frees, as its own string_set makes one; false, and nothing, when there is no room. */
+static bool put_text(Text *to, const char *bytes, size_t length) {
+    @FREE@(to);
+    char *copy = length <= INT32_MAX ? (char *)malloc(length + 1) : NULL;
+    if (copy == NULL)
+        return false;
+    if (length > 0)
+        memcpy(copy, bytes, length);
+    copy[length] = '\0';
+    *to = (Text){ copy, length };
+    return true;
+}
+
+/* An error as the library reads and writes one: two texts, a code and a message. */
+static void put_error(Text *to, const char *code, const char *message) {
+    size_t first = strlen(code), second = strlen(message);
+    char *said = (char *)malloc(16 + first + second), *at = said;
+    if (said == NULL)
+        return;
+    put_word(&at, first);
+    memcpy(at, code, first);
+    at += first;
+    put_word(&at, second);
+    memcpy(at, message, second);
+    put_text(to, said, 16 + first + second);
+    free(said);
+}
+
+/* ── One line to the library for each thread ──
+ * Where its calls leave their error: made by its first call, let go of when it ends. */
+
+static _Thread_local void *thread_line;
+#if !defined(_WIN32)
+static pthread_key_t line_key;
+static pthread_once_t line_once = PTHREAD_ONCE_INIT;
+static void make_line_key(void) {
+    pthread_key_create(&line_key, @DESTROY@);
+}
+#endif
+
+/* The line of this thread, or NULL, with why in `error` and how that ended in `outcome`. */
+static void *line_of_thread(Text *error, int32_t *outcome) {
+    if (thread_line != NULL)
+        return thread_line;
+    void *line = NULL;
+    *outcome = @SHARED@(&line);
+    if (*outcome != 0) {
+        put_error(error, line != NULL ? @CODE@(line) : "FLET9030", line != NULL ? @MESSAGE@(line) : "The library could not start: there is no more memory.");
+        @DESTROY@(line);
+        return NULL;
+    }
+    thread_line = line;
+#if !defined(_WIN32)
+    pthread_once(&line_once, make_line_key);
+    pthread_setspecific(line_key, line);
+#endif
+    return line;
+}
