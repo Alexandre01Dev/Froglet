@@ -2,7 +2,7 @@
 // adapter reads to know the page's files, its values, functions, types and styles, and what the typed bindings are made
 // from (Cli/EmbedTypes.flet).
 import Embed.AppTypes.{AppFunction, AppParameter, AppDeclared, AppField, AppType};
-import Moss.MossResolver.{MossResolvedSheet, MossResolvedToken};
+import Moss.MossPage.{MossPageToken};
 import Moss.MossMarks.{mossTokenProperty};
 import Cli.EmbedBridge.{Binding, AppValue, documentationOver};
 import Cli.PageWriter.{jsonText};
@@ -21,7 +21,8 @@ export record EmbedValue { name: String, type: String, doc: String }
 export record EmbedFunction { name: String, parameters: List<EmbedField>, returns: String, answers: String?, doc: String }
 /// A record has `fields`, an enum `options`.
 export record EmbedType { name: String, isEnum: Bool, fields: List<EmbedField>, options: List<String> }
-export record EmbedStyle { name: String, property: String, value: String }
+/// `live`: `property` set on the root element changes the page.
+export record EmbedStyle { name: String, property: String, value: String, live: Bool }
 /// `path` is from the program's folder, `modified` in milliseconds since 1970.
 export record EmbedSource { path: String, size: Int, modified: Int }
 
@@ -55,17 +56,13 @@ fun functionOf(function: AppFunction): EmbedFunction {
         answers: if (answers == null) null else (answers as AppType).text(), doc: documentationOver(function.module.syntaxTree.text, at.start));
 }
 
-/// The tokens of the sheets, by the CSS property that carries each; one of two sheets that name the same is said once.
-export fun stylesOf(sheets: List<MossResolvedSheet>): List<EmbedStyle> {
+/// The tokens of a page's sheets, a name once: `ink` of card.moss, which a sheet included later gives another value, is
+/// `ink--in-card`, as its property is.
+export fun stylesOf(tokens: List<MossPageToken>): List<EmbedStyle> {
     List<EmbedStyle> styles = [];
-    Set<String> seen = Set<String>();
-    for (sheet in sheets) {
-        for (token in sheet.tokens) {
-            String property = mossTokenProperty(token.name);
-            if (seen.contains(property)) { continue; }
-            seen.add(property);
-            styles.add(EmbedStyle(name: token.name, property: property, value: token.cssText));
-        }
+    for (token in tokens) {
+        String own = token.property.substring(mossTokenProperty(token.name).length);
+        styles.add(EmbedStyle(name: token.name + own, property: token.property, value: token.value, live: token.live));
     }
     return styles;
 }
@@ -134,7 +131,7 @@ export fun descriptionJson(description: EmbedDescription): String {
     out.add("\"types\":${listJson(types)}");
     if (isPage) {
         List<String> styles = [];
-        for (style in description.styles) { styles.add("{\"name\":${jsonText(style.name)},\"property\":${jsonText(style.property)},\"value\":${jsonText(style.value)}}"); }
+        for (style in description.styles) { styles.add("{\"name\":${jsonText(style.name)},\"property\":${jsonText(style.property)},\"value\":${jsonText(style.value)},\"live\":${style.live}}"); }
         out.add("\"styles\":${listJson(styles)}");
     }
     return "{" + out.join(",\n ") + "}\n";

@@ -19,9 +19,8 @@ import Host.Files.{FileText, readAllText, writeAllText, writeAllBytes, createFol
 import Host.FileSystem.{combine, currentDirectory, fileExists, getDirectoryName, getExtension, getFileName, getFileNameWithoutExtension, getFullPath, isDirectory, separator};
 import Host.InputLog.{startInputLog, stopInputLog, inputLogIndex};
 import Hosting.FletHost.{FletHost};
-import Moss.MossResolver.{MossResolvedSheet};
-import Moss.MossCss.{mossCss};
 import Moss.MossLive.{useLiveTokens};
+import Moss.MossPage.{MossPageToken};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ParameterSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -39,7 +38,7 @@ import Cli.EmbedTypesModel.{TypedFile};
 import Cli.LibEmitter.{buildLibraryOf, normalizeLibraryName};
 import Cli.LibExports.{LibExport, LibExports};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, isWindowsHost};
-import Cli.PageWriter.{jsonText, mossFilesOf, resolvedMossSheet, templatesHtml, templatesOfModule};
+import Cli.PageWriter.{PageStyles, jsonText, mossPageOf, templatesHtml, templatesOfModule};
 
 /// The size of a file and when it was written, in milliseconds since 1970.
 class FileFacts {
@@ -255,7 +254,7 @@ class Embedding {
         if (identity == null) { return null; }
         List<String> parts = ["frog embed 1", identity as String, this.frog, this.target.entry, this.target.root, "release ${this.release}", "types ${this.languages.join(",")} ${this.typesFolder()}"];
         for (name in ["FROG_LIB_OPT", "FROG_REPO_ROOT"]) { parts.add("${name}=${environmentVariable(name) ?? ""}"); }
-        for (name in ["cc", "runtime", "surface"]) { parts.add("${name}=${this.args.getValue(name) ?? ""}"); }
+        for (name in ["cc", "runtime", "surface", "moss-tokens"]) { parts.add("${name}=${this.args.getValue(name) ?? ""}"); }
         return parts.join("|").replace("\n", " ");
     }
 
@@ -294,22 +293,25 @@ class Embedding {
         SyntaxTree tree = SyntaxTree.parse(source);
         if (tree.diagnostics.length == 0 && this.target.isPage && !this.showsSomething(tree)) { return false; }
         setBytecodeBackend(true);
-        useLiveTokens(true);
+        // The application may set any token, unless --moss-tokens fixed said otherwise (Commands.flet, chooseMossTokens).
+        if (this.args.getValue("moss-tokens") == null) { useLiveTokens(true); }
         String probes = if (tree.diagnostics.length == 0) probesOf(tree) else "";
         CompiledSource alone = compileSource(if (probes == "") source else source.append("\n" + probes), this.host);
         if (!this.takeDiagnostics(alone.diagnostics, source.length()) || alone.module == null || alone.graph == null) { return false; }
         Binding binding = readBinding(alone.module as BytecodeModule, alone.graph as SourceModuleGraph, this.target.isPage);
         for (note in binding.notes) { this.problems.add(note); }
 
-        Map<String, String> sheetFiles = mossFilesOf(alone.module as BytecodeModule);
-        List<MossResolvedSheet> sheets = [];
-        for (sheet in sheetFiles) {
-            MossResolvedSheet? resolved = resolvedMossSheet(sheetFiles[sheet]);
-            if (resolved != null) { sheets.add(resolved as MossResolvedSheet); }
+        PageStyles look = mossPageOf(alone.module as BytecodeModule);
+        for (kept in look.fixed) {
+            kept.severity = FletDiagnosticSeverity.Information;
+            this.problems.add(kept);
         }
-        List<EmbedStyle> styles = stylesOf(sheets);
+        List<EmbedStyle> styles = stylesOf(look.tokens);
         List<String> properties = [];
-        for (style in styles) { properties.add(style.property); }
+        for (token in look.tokens) {
+            properties.add(token.property);
+            for (theme in token.themes) { properties.add("${token.property}--${theme}"); }
+        }
 
         BytecodeModule? bridged = this.withBridge(binding, bridgedTexts(binding, properties, usesTimers(binding.graph)));
         if (bridged == null) { return false; }
@@ -323,7 +325,7 @@ class Embedding {
         String own = inputLogIndex() + "\n";
         Publication files = Publication(made);
         files.putBytes(bytecode, combine(logic, this.target.prefix + ".fletbc"));
-        if (this.target.isPage) { files.putText(this.pageText(program, sheets), this.target.page()); }
+        if (this.target.isPage) { files.putText(this.pageText(program, look.sheets), this.target.page()); }
         Map<String, String> native = {};
         if (this.release && !this.buildNative(program, files, native)) {
             files.discard();
@@ -480,11 +482,11 @@ class Embedding {
         return true;
     }
 
-    fun pageText(program: BytecodeModule, sheets: List<MossResolvedSheet>): String {
+    fun pageText(program: BytecodeModule, sheets: Map<String, String>): String {
         String title = this.target.name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
         List<String> out = [this.target.mark(), "<html>", "<head>", "<meta charset=\"utf-8\">", "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">", "<title>${title}</title>"];
         for (sheet in includedSheets(program, this.target.folder)) { out.add("<link rel=\"stylesheet\" href=\"${sheet.replace("&", "&amp;").replace("\"", "&quot;")}\">"); }
-        for (sheet in sheets) { out.add("<style>\n" + mossCss(sheet).replace("</", "<\\/") + "\n</style>"); }
+        for (sheet in sheets) { out.add("<style>\n" + sheets[sheet].replace("</", "<\\/") + "\n</style>"); }
         out.add("</head>");
         out.add("<body>");
         Map<String, String> templates = templatesOfModule(program);

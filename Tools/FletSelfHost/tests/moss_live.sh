@@ -60,4 +60,20 @@ printf 'tokens { space: 8px; ink: #112233 }\nstyle a { padding: space * ink; col
 check "a wrong value is a mistake with live tokens too" "$(mistakes "$work/wrong.moss" "")" "$(mistakes "$work/wrong.moss" 1)"
 check "and there are some" "4" "$(mistakes "$work/wrong.moss" 1 | wc -l | tr -d ' ')"
 
+# Two sheets of a page: a token of one value is one property; of two values, or of two under a theme, the last has the name.
+printf 'tokens { ink: #111111; gap: 4px; line: #333333; edge: 1px solid line; lone: 2px }\ntokens @dark { line: #444444 }\nstyle a { color: ink; gap: gap; border: edge }\n' > "$work/one.moss"
+printf 'tokens { ink: #222222; gap: 4px; line: #333333 }\ntokens @dark { line: #555555 }\nstyle b { color: ink; border: 1px solid line }\n' > "$work/two.moss"
+page() { MOSS_LIVE=$1 MOSS_FILE=$work/one.moss MOSS_PAGE=$work/two.moss "$program"; }
+check "the tokens of a page" "\
+edge --lf-edge = 1px solid #333333, dark 1px solid #444444
+gap --lf-gap = 4px
+ink --lf-ink = #222222
+ink --lf-ink--in-first = #111111
+line --lf-line = #333333, dark #555555
+line --lf-line--in-first = #333333, dark #444444
+lone --lf-lone = 2px, fixed" "$(page 1 | grep '^[a-z]* --lf-')"
+check "an earlier sheet reads its own" "color:var(--lf-ink--in-first) color:var(--lf-ink)" "$(page 1 | grep -o '{color:var([^)]*)' | tr -d '{' | paste -s -d ' ' -)"
+check "its tokens too" ":root{--lf-edge:1px solid var(--lf-line--in-first)" "$(page 1 | grep -o ':root{--lf-edge:[^;]*' | head -1)"
+check "without live tokens they are listed as fixed, under their names" "0" "$(page "" | grep '^[a-z]* --lf-' | grep -v -c ', fixed$' || true)"
+
 exit $failed

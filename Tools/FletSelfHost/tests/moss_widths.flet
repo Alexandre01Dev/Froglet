@@ -1,17 +1,25 @@
 // Prints the CSS of the .moss file named by MOSS_FILE, and what is wrong in it; with MOSS_MODULE, the Froglet module it is
 // instead (moss_widths.sh). With MOSS_LIVE its tokens are live (Moss/MossLive.flet), and with MOSS_LIST its tokens and
-// what does not follow them are printed instead (moss_live.sh).
+// what does not follow them are printed instead; with MOSS_PAGE, a second file, the tokens of the page that includes the
+// two (moss_live.sh).
 import Host.Files.{readAllText, FileText};
 import Moss.MossText.{MossDiagnosticBag, MossDiagnostic};
 import Moss.MossParser.{mossParse};
 import Moss.MossResolver.{mossResolve, MossResolvedSheet, MossResolvedToken, MossLiveNote};
 import Moss.MossLive.{useLiveTokens};
+import Moss.MossPage.{mossPage, MossPage, MossPageToken};
 import Moss.MossCss.{mossCss};
 import Moss.MossModule.{mossLoadModule, MossModuleResult};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
 include std.env as env;
+
+fun sheetOf(path: String): MossResolvedSheet {
+    FileText text = readAllText(path) as FileText;
+    MossDiagnosticBag diagnostics = MossDiagnosticBag();
+    return mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, path), diagnostics), diagnostics);
+}
 
 fun main(): Int {
     String path = env.get("MOSS_FILE") ?? "";
@@ -21,6 +29,17 @@ fun main(): Int {
     useLiveTokens((env.get("MOSS_LIVE") ?? "") != "");
     if ((env.get("MOSS_MODULE") ?? "") != "") {
         print(mossLoadModule(SourceText.fromCodes(text.text, text.codes, path)).source ?? "no module");
+        return 0;
+    }
+    String second = env.get("MOSS_PAGE") ?? "";
+    if (second != "") {
+        MossPage page = mossPage(["first", "second"], [sheetOf(path), sheetOf(second)]);
+        for (token in page.tokens) {
+            var themes = "";
+            for (theme, value in token.themes) { themes = themes + ", " + theme + " " + value; }
+            print(token.name + " " + token.property + " = " + token.value + themes + (if (token.live) "" else ", fixed"));
+        }
+        for (css in page.css) { print(css); }
         return 0;
     }
     MossDiagnosticBag diagnostics = MossDiagnosticBag();

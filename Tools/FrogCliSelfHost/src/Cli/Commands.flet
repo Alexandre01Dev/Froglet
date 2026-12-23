@@ -26,7 +26,8 @@ import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
-import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
+import Moss.MossLive.{useLiveTokens, tokensAreLive};
+import Cli.PageWriter.{mossPageOf, PageStyles, writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
 import Cli.PageBeside.{PagePlace, isApplicationFile, nativeEntry, pagePlaceOf};
 import Cli.PageShake.{PageUsage};
 import Cli.LibEmitter.{buildCLibrary};
@@ -117,6 +118,8 @@ fun printHelp() {
     print("  --runtime <folder>           Froglet runtime: an install's runtime folder or a checkout (default: FROG_REPO_ROOT,");
     print("                               then <folder of frog>/../runtime, then a checkout above frog or the current folder)");
     print("  --chunks <n>                 Functions per LLVM IR unit (default: 16, one unit up to 128 functions)");
+    print("  --moss-tokens live|fixed     live: the page's rules read the tokens of its .moss files (var(--lf-color-accent)), so that");
+    print("                               setting one on the root element restyles it; fixed (the default): their values");
     print("  --warnings                   Display warnings in addition to errors");
     print("  -v, --version | -h, --help   Version / help");
 }
@@ -221,6 +224,37 @@ fun diagnosticFormat(args: CliArguments): String {
         return "human";
     }
     return "human";
+}
+
+/// `--moss-tokens`, else $FROGLET_MOSS_TOKENS, else fixed. What is chosen is kept as the option's value, which the build
+/// cache's key holds. What is wrong with it, or null.
+fun chooseMossTokens(args: CliArguments): String? {
+    String? given = args.getValue("moss-tokens");
+    if (given == null) {
+        try {
+            given = environmentVariable("FROGLET_MOSS_TOKENS");
+        } catch (error: Error) {
+            given = null;
+        }
+        if (given == null || given == "") { return null; }
+        args.values["moss-tokens"] = given as String;
+    }
+    if (given != "live" && given != "fixed") {
+        return "--moss-tokens '${given as String}': live (the page's rules read the tokens) or fixed (their values, the default).";
+    }
+    useLiveTokens(given == "live");
+    return null;
+}
+
+/// With live tokens, what does not follow them in the sheets of a page: said without --warnings too, for whoever asked
+/// for them to know.
+fun tellFixedTokens(modules: List<BytecodeModule>, args: CliArguments) {
+    if (!tokensAreLive() || args.hasFlag("quiet")) { return; }
+    List<Diagnostic> fixed = [];
+    for (mod in modules) {
+        for (one in mossPageOf(mod).fixed) { fixed.add(one); }
+    }
+    printDiagnostics(withoutRepeats(fixed), true, diagnosticFormat(args));
 }
 
 /// After a failed build, run or test: which command applies the `write:` lines (DESIGN-ZERO-CONFIG.md). frog build and
@@ -635,6 +669,9 @@ fun buildScreens(args: CliArguments, input: String): Int {
     if (failed) {
         return 1;
     }
+    List<BytecodeModule> modules = [];
+    for (res in results) { modules.add(res.module as BytecodeModule); }
+    tellFixedTokens(modules, args);
     // One runtime for the whole build: the union of what its screens use, written once after every module.
     PageUsage usage = PageUsage(args.hasFlag("keep-all"));
     for (index in 0..screens) {
@@ -825,6 +862,7 @@ fun cmdBuild(args: CliArguments): Int {
         return 1;
     }
     BytecodeModule mod = res.module as BytecodeModule;
+    if (wantWeb || wantBytecode || wantLib) { tellFixedTokens([mod], args); }
     var compiled = now();
     // The bytecode file is written only when one is asked for (--bytecode, or FROG_KEEP_BYTECODE=1 for the copy a
     // native build keeps beside its units): a native build hands the module to the LLVM back end in memory.
@@ -1436,6 +1474,11 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.hasFlag("help") || args.command.length == 0 || args.command == "help") {
         printHelp();
         return 0;
+    }
+    String? tokensProblem = chooseMossTokens(args);
+    if (tokensProblem != null) {
+        cli.eprint("frog: ${tokensProblem as String}");
+        return 2;
     }
     // Contracts (DESIGN-CONTRACTS.md): checked unless --no-contracts; tests drawn from them; two engines compared.
     setContractChecks(!args.hasFlag("no-contracts"));
