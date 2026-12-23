@@ -487,9 +487,10 @@ class Embedding {
                 return false;
             }
             TypeReferenceSyntax? shown = function.returnType;
-            String type = if (shown == null) "Void" else (shown as TypeReferenceSyntax).name();
+            // Without a type written, what it returns is known when it runs alone: nothing is said against it.
+            String type = if (shown == null) "" else (shown as TypeReferenceSyntax).name();
             if (name == "App" && ["Void", "Int", "Float", "Bool", "String"].contains(type)) {
-                TextSpan at = if (shown == null) function.identifier.span() else (shown as TypeReferenceSyntax).span();
+                TextSpan at = (shown as TypeReferenceSyntax).span();
                 Diagnostic problem = Diagnostic("FLET1883", "App is what the page shows, a Node, and this one ${if (type == "Void") "returns nothing" else "returns a value of type " + type}.", tree.text.filePath, at, tree.text.getPosition(at.start));
                 problem.help = "Write: export fun App(): Node { return <main></main>; }";
                 this.problems.add(problem);

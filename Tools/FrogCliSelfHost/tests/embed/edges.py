@@ -65,10 +65,12 @@ def author():
     check("a token two sheets have, each by its own name", ([told(p, "lf:style", [name, "red"]) for name in ("--lf-ink", "--lf-ink--in-look")], p.root.style), ([[], []], {"--lf-ink": "red", "--lf-ink--in-look": "red"}))
     p.close()
 
-    for at, name in ((folder + "/ui", "nostore"), (folder + "/ui", "emptystore"), (folder + "/ui", "list"), (folder, "bare"), (folder, "nothing"), (folder, "hello"), (folder, "mainy")):
+    for at, name in ((folder + "/ui", "nostore"), (folder + "/ui", "untyped"), (folder + "/ui", "emptystore"), (folder + "/ui", "list"), (folder, "bare"), (folder, "nothing"), (folder, "hello"), (folder, "mainy")):
         p = host.open_program(at, name, runner)
         first = p.take()
         check(f"{name}: a program with little to give opens, and refuses what it does not have", (first[0][0], told(p, "lf:call", [1, "x", []])), ("lf:ready", [("lf:throw", [1, "FLET1884", 'there is no function "x" in this program', "", 0])]))
+        if name == "untyped":
+            check("an App with no type written is shown", p.find("#shown").words(), "shown")
         if name == "mainy":
             check("a script's own main is a function as another, and prints to the console", (told(p, "lf:call", [2, "main", []]), p.logged), ([("lf:return", [2, None])], [("log", "main ran")]))
         p.close()

@@ -40,7 +40,7 @@ drive() { # drive <name> <arguments of edges.py>: its lines are checks of this s
 }
 
 # An author's pages.
-for page in ui/screens/everything.fletx ui/keywords.fletx ui/list.fletx ui/nostore.fletx ui/emptystore.fletx twosheets.fletx wrong.fletx mainy.flet nothing.flet hello.flet bare.flet; do
+for page in ui/screens/everything.fletx ui/keywords.fletx ui/list.fletx ui/untyped.fletx ui/nostore.fletx ui/emptystore.fletx twosheets.fletx wrong.fletx mainy.flet nothing.flet hello.flet bare.flet; do
     "$frog" embed "edges/$page" --release > said.txt 2>&1
     check "$page has nothing to say" said.txt eval '[ "$(wc -l < said.txt)" -eq 1 ] && grep -q "^Embedded" said.txt'
 done
