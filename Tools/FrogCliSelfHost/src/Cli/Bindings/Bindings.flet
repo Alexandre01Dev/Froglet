@@ -7,6 +7,7 @@ import Cli.Bindings.CSharp.{csharpPackage};
 import Cli.Bindings.Go.{goPackage};
 import Cli.Bindings.Java.{javaPackage};
 import Cli.Bindings.JavaScript.{javascriptPackage};
+import Cli.Bindings.Nim.{nimPackage};
 import Cli.Bindings.Python.{pythonPackage};
 import Cli.Bindings.Rust.{rustPackage};
 import Cli.Bindings.Swift.{swiftPackage};
@@ -41,6 +42,7 @@ fun bindingLanguages(): List<BindingLanguage> {
         BindingLanguage("go", "Go", true, goPackage),
         BindingLanguage("java", "Java and Kotlin", true, javaPackage),
         BindingLanguage("javascript", "JavaScript and TypeScript", false, javascriptPackage),
+        BindingLanguage("nim", "Nim", true, nimPackage),
         BindingLanguage("python", "Python", false, pythonPackage),
         BindingLanguage("rust", "Rust", true, rustPackage),
         BindingLanguage("swift", "Swift", true, swiftPackage),

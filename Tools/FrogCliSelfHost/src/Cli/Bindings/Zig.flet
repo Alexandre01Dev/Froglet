@@ -474,7 +474,7 @@ class ZigWriter {
     /// call already.
     fun givenFunctionLines(type: LibType, name: String, made: String, before: List<String>) {
         LibType gives = type.parts[type.parts.length - 1];
-        this.out.add("const ${made} = library.give(${name}_context, ${gives.name != "Void" && this.library.holdsObject(gives)}, struct {");
+        this.out.add("const ${made} = ${if (before.length == 0) "try " else ""}library.give(${name}_context, ${gives.name != "Void" && this.library.holdsObject(gives)}, struct {");
         this.out.add("    fn run(flet_context: @TypeOf(${name}_context), flet_from: *library.Reader, flet_out: *library.Writer) anyerror!void {");
         List<String> given = ["flet_context"];
         if (gives.name != "Void" && this.needsMemory(gives)) { given.add("flet_from.allocator"); }
@@ -491,7 +491,7 @@ class ZigWriter {
         }
         this.out.add("    }");
         if (before.length == 0) {
-            this.out.add("}.run) catch |flet_failure| return flet_failure;");
+            this.out.add("}.run);");
         } else {
             this.out.add("}.run) catch |flet_failure| {");
             for (other in before) { this.out.add("    library.drop(${other});"); }

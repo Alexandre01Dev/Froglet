@@ -133,6 +133,13 @@ In Swift, from 6.3, where `@c` before a function gives it the name and the types
 swiftc -parse-as-library -emit-library -emit-clang-header-path libgreet.h greet.swift -o libgreet.dylib
 ```
 
+Zig and Nim give the functions, and a few lines of C the header, `libgreet.h` (`Examples/Interop/zig/`, `Examples/Interop/nim/`):
+
+```bash
+zig build-lib -dynamic -O ReleaseSafe --name greet greet.zig        # export fn fib(n: i64) i64
+nim c --app:lib -d:release greet.nim                                # proc fib(n: int64): int64 {.exportc, dynlib, cdecl.}
+```
+
 A static library (`.a`) is linked into your program. A shared one is found where it is while you work; `frog build` copies it beside the
 program, and the two travel together. Its functions are looked up when they are first called: one that is missing is `FLET3102`, with the
 places where frog looked.

@@ -1,0 +1,11 @@
+// greet.nim is made into a library first:
+//
+//     nim c --app:lib -d:release greet.nim
+//     frog run main.flet
+//
+// The header beside the program is a module, and frog finds the library, libgreet.dylib (.so on Linux), by its name. Nim writes a
+// header too (`--header`), but one that includes its own nimbase.h and does not say that a text is only read.
+import libgreet.{greet, fib}
+
+print(greet("Ada") ?? "");
+print("the 50th number of Fibonacci: ${fib(50)}");

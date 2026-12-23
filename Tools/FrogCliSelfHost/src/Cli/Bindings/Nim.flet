@@ -1,0 +1,705 @@
+// The nimble package of a library: no dependency, the static library inside. src/<name>.nim is what a program imports, and
+// src/<name>/private/library.nim what calls the library. Nim 2.0 and later, for both of its ways to manage memory.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, camelCase, pascalCase, docLines, isWhole, isReal};
+import Cli.Bindings.Files.{BindingPackage, BindingTarget};
+import Cli.Json.{JsonValue};
+import Cli.LibTypes.{LibType};
+
+fun nimWords(): List<String> {
+    return ["addr", "and", "as", "asm", "bind", "block", "break", "case", "cast", "concept", "const", "continue", "converter", "defer",
+        "discard", "distinct", "div", "do", "elif", "else", "end", "enum", "except", "export", "finally", "for", "from", "func", "if",
+        "import", "in", "include", "interface", "is", "isnot", "iterator", "let", "macro", "method", "mixin", "mod", "nil", "not",
+        "notin", "object", "of", "or", "out", "proc", "ptr", "raise", "ref", "return", "shl", "shr", "static", "template", "try",
+        "tuple", "type", "using", "var", "when", "while", "xor", "yield"];
+}
+
+/// A function or a parameter by its name in Nim: one that has the name of a type of Nim's would hide it from what follows.
+fun nimApart(name: String): String {
+    Bool hides = ["bool", "byte", "float", "float32", "float64", "int", "int8", "int16", "int32", "int64", "pointer", "result", "self", "seq",
+        "string", "typedesc", "uint8", "uint16", "uint32", "uint64"].contains(nimKey(name));
+    return if (hides) name + "Value" else name;
+}
+
+/// How Nim tells names apart: by their first letter, and by the others whatever their case, without `_`.
+fun nimKey(name: String): String {
+    return if (name == "") "" else name.substring(0, 1) + name.substring(1).toLower().replace("_", "");
+}
+
+/// The types that a module of Nim's library shows: one of the library's of the same name is what a program means.
+fun nimExports(module: String): List<String> {
+    return match (module) {
+        "options" => ["Option", "UnpackDefect"],
+        "sets" => ["HashSet", "OrderedSet", "SomeSet"],
+        _ => ["Table", "TableRef", "OrderedTable", "OrderedTableRef", "CountTable", "CountTableRef"]
+    };
+}
+
+/// A name as Nim reads it: one of its words is between two `.
+fun nimName(name: String): String {
+    return if (nimWords().contains(nimKey(name))) "`${name}`" else name;
+}
+
+/// The name of a symbol of the library, for Nim, where no name has two `_` together or one at its end.
+fun nimSymbol(link: String): String {
+    var name = "fletC_" + link;
+    while (name.contains("__")) { name = name.replace("__", "_"); }
+    while (name.endsWith("_")) { name = name.substring(0, name.length - 1); }
+    return name;
+}
+
+/// A text in Nim's quotes.
+fun nimText(text: String): String {
+    return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"";
+}
+
+class NimWriter {
+    var library: BoundLibrary;
+    var target: BindingTarget;
+    var out: List<String> = [];
+    /// What each thing is called, by what has the name: a type of the library, `Medal.Gold`, the symbol of a function.
+    var names: Map<String, String> = {};
+    /// What each symbol of the library is called in the file.
+    var symbols: Map<String, String> = {};
+    /// The keys of the types' names, and those of the functions with their parameters' types.
+    var types: List<String> = [];
+    var callables: List<String> = [];
+    var errorName: String;
+
+    init(library: BoundLibrary, target: BindingTarget) {
+        this.library = library;
+        this.target = target;
+        this.errorName = pascalCase(library.name) + "Error";
+        this.nameNim();
+    }
+
+    // ───────────────────────────── names ─────────────────────────────
+
+    /// `wanted`, or the first name after it whose key `taken` has not: Nim lets no name end with a `_`.
+    fun nimUnique(wanted: String, taken: List<String>): String {
+        var free = wanted;
+        var next = 2;
+        while (taken.contains(nimKey(free))) {
+            free = "${wanted}${next}";
+            next += 1;
+        }
+        taken.add(nimKey(free));
+        return free;
+    }
+
+    fun nameNim() {
+        for (name in this.library.typeNames()) { this.names[name] = this.nimUnique(pascalCase(name), this.types); }
+        this.errorName = this.nimUnique(this.errorName, this.types);
+        for (one in this.library.enums) {
+            if (!one.isPlain) { this.names[one.name + "."] = this.nimUnique(this.names[one.name] + "Kind", this.types); }
+            List<String> cases = [];
+            for (case in one.cases) { this.names["${one.name}.${case.name}"] = this.nimUnique(camelCase(case.name), cases); }
+        }
+        List<String> symbols = [];
+        for (function in this.library.everyFunction()) { this.symbols[function.link] = this.nimUnique(nimSymbol(function.link), symbols); }
+        for (klass in this.library.classes) {
+            this.symbols[klass.release] = this.nimUnique(nimSymbol(klass.release), symbols);
+            for (member in klass.members) {
+                String own = this.names[klass.name];
+                String wanted = if (member.role == "new") "new" + own + (if (member.name == "new") "" else pascalCase(member.name)) else nimApart(camelCase(member.name));
+                this.names[member.link] = this.nimCallable(wanted, member, if (member.role == "new") "" else if (member.isStatic) "typedesc[${own}]" else own);
+            }
+        }
+        for (function in this.library.functions) { this.names[function.link] = this.nimCallable(nimApart(camelCase(function.name)), function, ""); }
+    }
+
+    /// The name of a function: Nim has overloads, so only one of the same name with the same types needs another.
+    fun nimCallable(wanted: String, function: BoundFunction, receiver: String): String {
+        List<String> takes = [receiver];
+        for (p in function.params) { takes.add(p.type.text()); }
+        var free = wanted;
+        while (this.callables.contains("${nimKey(free)}${function.role == "set"}(${takes.join(",")})")) { free = free + "Of"; }
+        this.callables.add("${nimKey(free)}${function.role == "set"}(${takes.join(",")})");
+        return free;
+    }
+
+    fun nimTypeName(name: String): String {
+        return this.names[name];
+    }
+
+    /// One of the types of Nim's library, by its module when the library has a type of that name.
+    fun nimStandard(name: String): String {
+        for (one in this.library.typeNames()) {
+            if (this.names[one] == name) { return this.nimModule(name) + "." + name; }
+        }
+        return name;
+    }
+
+    fun nimModule(name: String): String {
+        return if (name == "Option") "fletOptions" else if (name == "HashSet") "fletSets" else "fletTables";
+    }
+
+    fun nimFieldNames(fields: List<BoundValue>): List<String> {
+        List<String> found = [];
+        List<String> taken = ["flet"];
+        for (field in fields) { found.add(this.nimUnique(camelCase(field.name), taken)); }
+        return found;
+    }
+
+    /// The names of what a case holds, which no other case of the enum has.
+    fun nimCaseFields(one: BoundEnum, case: BoundCase): List<String> {
+        List<String> found = [];
+        for (k in 0..case.fields.length) { found.add("${this.names["${one.name}.${case.name}"]}Value${if (case.fields.length == 1) "" else "${k + 1}"}"); }
+        return found;
+    }
+
+    fun nimParameters(function: BoundFunction): List<String> {
+        List<String> found = [];
+        List<String> taken = [];
+        for (p in function.params) { found.add(this.nimUnique(nimApart(camelCase(p.name)), taken)); }
+        return found;
+    }
+
+    // ───────────────────────────── types ─────────────────────────────
+
+    fun nimNumber(type: LibType): String {
+        return match (type.name) {
+            "Int" => "int",
+            "Float" => "float",
+            "Float64" => "float",
+            "UInt8" => "byte",
+            _ => type.name.toLower()
+        };
+    }
+
+    fun isNimNumber(type: LibType): Bool {
+        return isWhole(type) || isReal(type) || type.name == "Bool";
+    }
+
+    fun isNimPlainEnum(type: LibType): Bool {
+        BoundEnum? one = this.library.boundEnum(type.name);
+        return one != null && one.isPlain;
+    }
+
+    /// Whether a value of `type` is behind a `ref` in `owner`, the record or enum that has it: one that may hold itself.
+    fun isNimBoxed(type: LibType, owner: String): Bool {
+        return owner != "" && this.library.boundClass(type.name) == null && this.library.holdsWithin(type, owner);
+    }
+
+    /// `owner`: the record or enum it is a field of, or "".
+    fun nimType(type: LibType, owner: String = ""): String {
+        if (type.name == "fun") {
+            List<String> takes = [];
+            for (k in 0..type.parts.length - 1) { takes.add("a${k + 1}: ${this.nimType(type.parts[k])}"); }
+            LibType gives = type.parts[type.parts.length - 1];
+            return "proc (${takes.join(", ")})${if (gives.name == "Void") "" else ": " + this.nimType(gives)}";
+        }
+        if (this.library.boundClass(type.name) != null) { return this.nimTypeName(type.name); }
+        if (this.isNimBoxed(type, owner)) { return "ref " + this.nimTypeName(type.name); }
+        if (type.isNullable) { return "${this.nimStandard("Option")}[${this.nimType(type.present())}]"; }
+        if (this.isNimNumber(type) || type.name == "String") { return this.nimNumber(type); }
+        if (type.name == "List") { return "seq[${this.nimType(type.parts[0])}]"; }
+        if (type.name == "Set") { return "${this.nimStandard("HashSet")}[${this.nimType(type.parts[0])}]"; }
+        if (type.name == "Map") { return "${this.nimStandard("OrderedTable")}[${this.nimType(type.parts[0])}, ${this.nimType(type.parts[1])}]"; }
+        return this.nimTypeName(type.name);
+    }
+
+    /// The end of what writes and reads a field: one that is behind a `ref` is named, the others are told by their type.
+    fun nimWay(type: LibType, owner: String): String {
+        return if (!this.isNimBoxed(type, owner)) "" else if (type.isNullable) "MaybeOne" else "One";
+    }
+
+    // ───────────────────────────── default values ─────────────────────────────
+
+    /// What `p` is when a call leaves it out, after its type; "" when every call gives it.
+    fun nimDefault(p: BoundValue): String {
+        if (p.givenMany != null) { return " = " + this.nimMany(p.givenMany as JsonValue, p.type); }
+        if (!p.isOptional) { return ""; }
+        if (p.given == null) { return if (this.library.boundClass(p.type.name) != null || p.type.name == "fun") " = nil" else " = ${this.nimType(p.type)}()"; }
+        String one = this.nimOne(p.given ?? "", p.type);
+        return " = " + (if (p.type.isNullable) "fletSome(${one})" else one);
+    }
+
+    fun nimOne(text: String, type: LibType): String {
+        if (type.name == "String") { return nimText(text); }
+        if (this.isNimPlainEnum(type)) {
+            for (case in (this.library.boundEnum(type.name) as BoundEnum).cases) {
+                if (case.name == text || text.endsWith("." + case.name)) { return "${this.nimTypeName(type.name)}.${nimName(this.names["${type.name}.${case.name}"])}"; }
+            }
+        }
+        // A number of another width is not read as one by itself in a list.
+        return if (type.name == "Bool" || type.name == "Int" || type.name == "Float") text else "${this.nimNumber(type)}(${text})";
+    }
+
+    fun nimMany(value: JsonValue, type: LibType): String {
+        if (value.kind != 4) { return if (value.kind == 0) "${this.nimType(type)}()" else if (type.isNullable) "fletSome(${this.nimOne(value.text, type)})" else this.nimOne(value.text, type); }
+        List<String> parts = [];
+        if (type.name == "Map") {
+            for (k in 0..value.items.length / 2) { parts.add("(${this.nimMany(value.items[2 * k], type.parts[0])}, ${this.nimMany(value.items[2 * k + 1], type.parts[1])})"); }
+        } else {
+            for (item in value.items) { parts.add(this.nimMany(item, type.parts[0])); }
+        }
+        if (parts.length == 0) { return "${this.nimType(type)}()"; }
+        return if (type.name == "Map") "toOrderedTable([${parts.join(", ")}])" else if (type.name == "Set") "toHashSet([${parts.join(", ")}])" else "@[${parts.join(", ")}]";
+    }
+
+    // ───────────────────────────── comments ─────────────────────────────
+
+    fun nimComment(doc: String, indent: String) {
+        for (line in docLines(doc)) { this.out.add(if (line == "") indent + "##" else "${indent}## ${line.replace("\t", "    ").replace("\r", "")}"); }
+    }
+
+    // ───────────────────────────── types of the library ─────────────────────────────
+
+    fun nimTypeLines() {
+        if (this.library.typeNames().length == 0) { return; }
+        this.out.add("type");
+        for (one in this.library.enums) {
+            String name = this.nimTypeName(one.name);
+            String cases = if (one.isPlain) name else this.names[one.name + "."];
+            this.out.add("  ${cases}* {.pure${if (one.isPlain) ", size: 4" else ""}.} = enum");
+            this.nimComment(if (one.isPlain) one.doc else "Which case it is.", "    ");
+            for (case in one.cases) {
+                this.out.add("    ${nimName(this.names["${one.name}.${case.name}"])} = ${case.value}");
+                this.nimComment(case.doc, "      ");
+            }
+            if (one.isPlain) { continue; }
+            this.out.add("  ${name}* = object");
+            this.nimComment(one.doc, "    ");
+            this.out.add("    case kind*: ${cases}");
+            for (case in one.cases) {
+                List<String> fields = this.nimCaseFields(one, case);
+                this.out.add("    of ${cases}.${nimName(this.names["${one.name}.${case.name}"])}:${if (fields.length == 0) " discard" else ""}");
+                for (k in 0..fields.length) { this.out.add("      ${fields[k]}*: ${this.nimType(case.fields[k].type, one.name)}"); }
+            }
+        }
+        for (record in this.library.records) {
+            List<String> names = this.nimFieldNames(record.fields);
+            this.out.add("  ${this.nimTypeName(record.name)}* = object");
+            this.nimComment(record.doc, "    ");
+            for (k in 0..names.length) {
+                this.out.add("    ${nimName(names[k])}*: ${this.nimType(record.fields[k].type, record.name)}");
+                this.nimComment(record.fields[k].doc, "      ");
+            }
+        }
+        for (klass in this.library.classes) {
+            BoundClass? above = this.nimAbove(klass);
+            this.out.add("  ${this.nimTypeName(klass.name)}* = ref object of ${if (above == null) "FletObject" else this.nimTypeName(above.name)}");
+            this.nimComment(klass.doc, "    ");
+        }
+        this.out.add("");
+        List<String> checks = [];
+        for (record in this.library.records) {
+            if (!record.isStruct) { continue; }
+            String name = this.nimTypeName(record.name);
+            List<String> names = this.nimFieldNames(record.fields);
+            checks.add("  doAssert sizeof(${name}) == ${record.size}");
+            for (k in 1..names.length) { checks.add("  doAssert offsetOf(${name}, ${nimName(names[k])}) == ${record.offsets[k]}"); }
+        }
+        if (checks.length == 0) { return; }
+        this.out.add("# A record of numbers goes to the library as it is in memory.");
+        this.out.add("static:");
+        for (check in checks) { this.out.add(check); }
+        this.out.add("");
+    }
+
+    fun nimAbove(klass: BoundClass): BoundClass? {
+        for (base in klass.bases) {
+            BoundClass? above = this.library.boundClass(base);
+            if (above != null && !above.isInterface && !klass.isInterface) { return above; }
+        }
+        return null;
+    }
+
+    // ───────────────────────────── what the library exports ─────────────────────────────
+
+    fun nimSymbolLines() {
+        this.out.add("{.push cdecl, gcsafe, raises: [].}");
+        for (function in this.library.functions) { this.out.add(this.nimPrototype(function, false)); }
+        for (klass in this.library.classes) {
+            for (member in klass.members) { this.out.add(this.nimPrototype(member, member.role != "new" && !member.isStatic)); }
+            this.out.add("proc ${this.symbols[klass.release]}(handle: pointer) {.importc: ${nimText(klass.release)}.}");
+        }
+        this.out.add("{.pop.}");
+        this.out.add("");
+    }
+
+    fun nimPrototype(function: BoundFunction, hasSelf: Bool): String {
+        List<String> takes = ["runtime: pointer"];
+        if (hasSelf) { takes.add("self: pointer"); }
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            if (p.cross == "text" || p.cross == "bytes") {
+                takes.add("p${k}: pointer");
+                takes.add("n${k}: csize_t");
+            } else {
+                takes.add("p${k}: ${if (p.cross == "number") (if (this.isNimPlainEnum(p.type)) "int32" else this.nimNumber(p.type)) else "pointer"}");
+            }
+        }
+        if (function.returns != null) { takes.add("answer: pointer"); }
+        return "proc ${this.symbols[function.link]}(${takes.join(", ")}): int32 {.importc: ${nimText(function.link)}.}";
+    }
+
+    // ───────────────────────────── values as bytes ─────────────────────────────
+
+    fun nimMaker(klass: BoundClass): String {
+        return "fletMake" + this.nimTypeName(klass.name);
+    }
+
+    fun nimObjectLines(klass: BoundClass) {
+        String name = this.nimTypeName(klass.name);
+        this.out.add("proc ${this.nimMaker(klass)}(handle: pointer): ${name} =");
+        this.out.add("  if handle == nil: return nil");
+        this.out.add("  let held = fletHold(handle, ${this.symbols[klass.release]})");
+        List<String> ways = [];
+        for (other in this.library.below(klass.name)) {
+            // An object given as an interface is one of that: only a class has those that extend it.
+            if (!other.isInterface && !klass.isInterface) { ways.add("  of ${other.number}: ${this.nimTypeName(other.name)}(fletHeld: held)"); }
+        }
+        if (ways.length == 0) {
+            this.out.add("  ${name}(fletHeld: held)");
+        } else {
+            this.out.add("  case fletTypeOf(handle)");
+            for (way in ways) { this.out.add(way); }
+            this.out.add("  else: ${name}(fletHeld: held)");
+        }
+        this.out.add("");
+        this.out.add("proc fletRead(r: var FletReader, value: var ${name}) =");
+        this.out.add("  value = ${this.nimMaker(klass)}(cast[pointer](fletWhole(r)))");
+        this.out.add("");
+    }
+
+    fun nimConverterHeads() {
+        for (name in this.nimHeld()) {
+            this.out.add("proc fletWrite(w: var FletWriter, value: ${name})");
+            this.out.add("proc fletRead(r: var FletReader, value: var ${name})");
+            this.out.add("func `==`*(a, b: ${name}): bool");
+            this.out.add("func hash*(value: ${name}): int");
+        }
+        this.out.add("");
+    }
+
+    /// The types that Nim has to be told how to write: records, and enums whose cases hold something.
+    fun nimHeld(): List<String> {
+        List<String> found = [];
+        for (one in this.library.enums) {
+            if (!one.isPlain) { found.add(this.nimTypeName(one.name)); }
+        }
+        for (record in this.library.records) { found.add(this.nimTypeName(record.name)); }
+        return found;
+    }
+
+    fun nimRecordConverters(record: BoundRecord) {
+        String name = this.nimTypeName(record.name);
+        List<String> names = this.nimFieldNames(record.fields);
+        Bool isEmpty = names.length == 0;
+        this.out.add("proc fletWrite(w: var FletWriter, value: ${name}) =");
+        if (isEmpty) { this.out.add("  fletWrite(w, false)"); }
+        for (k in 0..names.length) { this.out.add("  fletWrite${this.nimWay(record.fields[k].type, record.name)}(w, value.${nimName(names[k])})"); }
+        this.out.add("");
+        this.out.add("proc fletRead(r: var FletReader, value: var ${name}) =");
+        if (isEmpty) {
+            this.out.add("  var nothing: bool");
+            this.out.add("  fletRead(r, nothing)");
+        }
+        for (k in 0..names.length) { this.out.add("  fletRead${this.nimWay(record.fields[k].type, record.name)}(r, value.${nimName(names[k])})"); }
+        this.out.add("");
+        List<String> same = [];
+        List<String> hashes = [];
+        for (k in 0..names.length) { this.nimCompare(record.fields[k].type, record.name, nimName(names[k]), same, hashes); }
+        this.out.add("func `==`*(a, b: ${name}): bool =");
+        this.out.add("  ${if (isEmpty) "true" else same.join(" and ")}");
+        this.out.add("");
+        this.out.add("func hash*(value: ${name}): int =");
+        this.out.add("  fletHashes(${hashes.join(", ")})");
+        this.out.add("");
+    }
+
+    fun nimCompare(type: LibType, owner: String, field: String, same: List<String>, hashes: List<String>) {
+        Bool isBoxed = this.isNimBoxed(type, owner);
+        same.add(if (isBoxed) "fletSame(a.${field}, b.${field})" else "a.${field} == b.${field}");
+        hashes.add(if (isBoxed) "fletHash(value.${field})" else "hash(value.${field})");
+    }
+
+    fun nimEnumConverters(one: BoundEnum) {
+        String name = this.nimTypeName(one.name);
+        String kinds = this.names[one.name + "."];
+        List<String> writes = [];
+        List<String> reads = [];
+        List<String> same = [];
+        List<String> hashes = [];
+        for (case in one.cases) {
+            String kind = "${kinds}.${nimName(this.names["${one.name}.${case.name}"])}";
+            List<String> fields = this.nimCaseFields(one, case);
+            List<String> compared = [];
+            List<String> hashed = ["${case.value}"];
+            writes.add("  of ${kind}:${if (fields.length == 0) " discard" else ""}");
+            reads.add("  of ${case.value}:");
+            reads.add("    value = ${name}(kind: ${kind})");
+            for (k in 0..fields.length) {
+                String way = this.nimWay(case.fields[k].type, one.name);
+                writes.add("    fletWrite${way}(w, value.${fields[k]})");
+                reads.add("    fletRead${way}(r, value.${fields[k]})");
+                this.nimCompare(case.fields[k].type, one.name, fields[k], compared, hashed);
+            }
+            same.add("  of ${kind}: ${if (fields.length == 0) "true" else compared.join(" and ")}");
+            hashes.add("  of ${kind}: fletHashes(${hashed.join(", ")})");
+        }
+        this.out.add("proc fletWrite(w: var FletWriter, value: ${name}) =");
+        this.out.add("  fletWrite(w, value.kind)");
+        this.out.add("  case value.kind");
+        for (line in writes) { this.out.add(line); }
+        this.out.add("");
+        this.out.add("proc fletRead(r: var FletReader, value: var ${name}) =");
+        this.out.add("  case fletWhole(r)");
+        for (line in reads) { this.out.add(line); }
+        this.out.add("  else: discard");
+        this.out.add("");
+        this.out.add("func `==`*(a, b: ${name}): bool =");
+        this.out.add("  if a.kind != b.kind: return false");
+        this.out.add("  case a.kind");
+        for (line in same) { this.out.add(line); }
+        this.out.add("");
+        this.out.add("func hash*(value: ${name}): int =");
+        this.out.add("  case value.kind");
+        for (line in hashes) { this.out.add(line); }
+        this.out.add("");
+        for (case in one.cases) { this.nimCaseMaker(one, case, name, kinds); }
+    }
+
+    /// `Ending.win("Kim")`.
+    fun nimCaseMaker(one: BoundEnum, case: BoundCase, name: String, kinds: String) {
+        String shown = nimName(this.names["${one.name}.${case.name}"]);
+        List<String> fields = this.nimCaseFields(one, case);
+        List<String> takes = ["_: typedesc[${name}]"];
+        List<String> gives = ["kind: ${kinds}.${shown}"];
+        for (k in 0..fields.length) {
+            LibType type = case.fields[k].type;
+            String given = "value" + (if (fields.length == 1) "" else "${k + 1}");
+            // One that may be missing stays a `ref`.
+            Bool boxes = this.isNimBoxed(type, one.name) && !type.isNullable;
+            takes.add("${given}: ${this.nimType(type, if (boxes) "" else one.name)}");
+            gives.add("${fields[k]}: ${if (boxes) "fletBox(${given})" else given}");
+        }
+        this.out.add("proc ${shown}*(${takes.join(", ")}): ${name} =");
+        this.nimComment(case.doc, "  ");
+        this.out.add("  ${name}(${gives.join(", ")})");
+        this.out.add("");
+    }
+
+    // ───────────────────────────── functions ─────────────────────────────
+
+    /// The lines that make `made` of the function `name`, one of the library's of one of Nim's.
+    fun nimGivenLines(type: LibType, name: String, made: String) {
+        LibType gives = type.parts[type.parts.length - 1];
+        Bool keeps = gives.name != "Void" && this.library.holdsObject(gives);
+        List<String> given = [];
+        this.out.add("if ${name} == nil: fletRefuse(\"FLETC1517\", ${nimText(name.replace("`", "") + " is nil.")})");
+        // The library reads the objects of an answer after the function returned.
+        if (keeps) { this.out.add("var ${made}Answer: ${this.nimType(gives)}"); }
+        this.out.add("let ${made} = fletGive(proc (fletR: var FletReader, fletW: var FletWriter) =");
+        for (k in 0..type.parts.length - 1) {
+            this.out.add("  var flet${k + 1}: ${this.nimType(type.parts[k])}");
+            this.out.add("  fletRead(fletR, flet${k + 1})");
+            given.add("flet${k + 1}");
+        }
+        String call = "${name}(${given.join(", ")})";
+        if (keeps) { this.out.add("  ${made}Answer = ${call}"); }
+        this.out.add("  ${if (gives.name == "Void") call else "fletWrite(fletW, ${if (keeps) "${made}Answer" else call})"})");
+    }
+
+    /// `receiver`: how its object is a parameter, `self: Card` or `_: typedesc[Card]`, or "".
+    fun nimFunction(function: BoundFunction, receiver: String) {
+        String name = this.names[function.link];
+        List<String> names = [];
+        for (one in this.nimParameters(function)) { names.add(nimName(one)); }
+        List<String> takes = [];
+        List<String> given = ["fletThread()"];
+        List<String> lent = [];
+        if (receiver != "") { takes.add(receiver); }
+        if (receiver.startsWith("self")) { given.add("fletHandle(self)"); }
+        for (k in 0..names.length) { takes.add("${names[k]}: ${this.nimType(function.params[k].type)}${this.nimDefault(function.params[k])}"); }
+        BoundValue? returns = function.returns;
+        // What an action answers may be of no use to who asks for it.
+        String pragma = if (returns != null && function.role == "" && receiver != "") " {.discardable.}" else "";
+        this.out.add("proc ${if (function.role == "set") "`${name}=`" else nimName(name)}*(${takes.join(", ")})${if (returns == null) "" else ": " + this.nimType(returns.type)}${pragma} =");
+        this.nimComment(function.doc, "  ");
+        Int start = this.out.length;
+        for (k in 0..names.length) {
+            if (function.params[k].cross != "bytes") { continue; }
+            this.out.add("var fletP${k}: FletWriter");
+            this.out.add("fletWrite(fletP${k}, ${names[k]})");
+        }
+        for (k in 0..names.length) {
+            BoundValue p = function.params[k];
+            if (p.cross == "function") {
+                this.nimGivenLines(p.type, names[k], "fletP${k}");
+                lent.add(names[k]);
+                given.add("addr fletP${k}");
+            } else if (p.cross == "text") {
+                given.add("fletChars(${names[k]})");
+                given.add("fletLength(${names[k]})");
+            } else if (p.cross == "bytes") {
+                given.add("fletAt(fletP${k})");
+                given.add("fletCount(fletP${k})");
+            } else {
+                given.add(if (p.cross == "struct") "addr ${names[k]}" else if (p.cross == "object") "fletHandle(${names[k]})" else if (this.isNimPlainEnum(p.type)) "fletCase(${names[k]})" else names[k]);
+            }
+        }
+        String asked = if (lent.length > 0) "fletAnswered" else "fletDone";
+        if (returns == null) {
+            this.out.add("${asked} ${this.symbols[function.link]}(${given.join(", ")})");
+        } else {
+            Bool isDirect = returns.cross == "number" || returns.cross == "struct";
+            if (!isDirect) { this.out.add("var fletAnswer: ${if (returns.cross == "object") "pointer" else "FletBytes"}"); }
+            given.add(if (isDirect) "addr result" else "addr fletAnswer");
+            this.out.add("${asked} ${this.symbols[function.link]}(${given.join(", ")})");
+            if (returns.cross == "object") {
+                this.out.add("${this.nimMaker(this.library.boundClass(returns.type.name) as BoundClass)}(fletAnswer)");
+            } else if (returns.cross == "text") {
+                this.out.add("fletText(fletAnswer)");
+            } else if (returns.cross == "bytes") {
+                this.out.add("fletTake(fletAnswer, result)");
+            }
+        }
+        for (k in start..this.out.length) { this.out[k] = "  " + this.out[k]; }
+        this.out.add("");
+    }
+
+    // ───────────────────────────── classes ─────────────────────────────
+
+    fun nimClassLines(klass: BoundClass) {
+        String name = this.nimTypeName(klass.name);
+        var hasClose = false;
+        for (member in klass.members) {
+            this.nimFunction(member, if (member.role == "new") "" else if (member.isStatic) "_: typedesc[${name}]" else "self: ${name}");
+            if (member.name == "toString" && member.role == "" && !member.isStatic && member.params.length == 0 && member.returns != null && (member.returns as BoundValue).type.text() == "String") {
+                this.out.add("proc `$`*(self: ${name}): string =");
+                this.out.add("  if self.isNil: \"nil\" else: ${nimName(this.names[member.link])}(self)");
+                this.out.add("");
+            }
+        }
+        if (this.nimAbove(klass) == null) { this.nimRootLines(klass, name); }
+        for (other in this.library.classes) {
+            if (other.name == klass.name || !other.isInterface || !this.library.isBelow(klass, other.name)) { continue; }
+            BoundClass? above = this.nimAbove(klass);
+            if (above != null && this.library.isBelow(above as BoundClass, other.name)) { continue; }
+            String wanted = this.nimTypeName(other.name);
+            this.out.add("converter as${wanted}*(self: ${name}): ${wanted} =");
+            this.out.add("  ## The same object, where a ${wanted} is asked: Nim does it by itself.");
+            this.out.add("  if self.isNil: nil else: ${wanted}(fletHeld: self.fletHeld)");
+            this.out.add("");
+        }
+        if (!klass.isInterface) { return; }
+        for (other in this.library.below(klass.name)) {
+            if (other.isInterface) { continue; }
+            String wanted = this.nimTypeName(other.name);
+            this.out.add("proc as${wanted}*(self: ${name}): ${wanted} =");
+            this.out.add("  ## The same object as the ${wanted} it is, or nil when it is none.");
+            this.out.add("  if self.isNil: return nil");
+            this.out.add("  case fletTypeOf(fletHandle(self))");
+            this.out.add("  of ${other.number}: ${wanted}(fletHeld: self.fletHeld)");
+            for (lower in this.library.below(other.name)) { this.out.add("  of ${lower.number}: ${this.nimTypeName(lower.name)}(fletHeld: self.fletHeld)"); }
+            this.out.add("  else: nil");
+            this.out.add("");
+        }
+    }
+
+    /// What a class and those that extend it have from Nim's side.
+    fun nimRootLines(klass: BoundClass, name: String) {
+        this.out.add("func `==`*(a, b: ${name}): bool =");
+        this.out.add("  ## Whether both are one object of the library, which gives a new `ref` each time.");
+        this.out.add("  fletIsSame(a, b)");
+        this.out.add("");
+        this.out.add("func hash*(value: ${name}): int =");
+        this.out.add("  fletObjectHash(value)");
+        this.out.add("");
+        var closer = "close";
+        for (other in this.library.classes) {
+            if (other.name != klass.name && !this.library.isBelow(other, klass.name)) { continue; }
+            for (member in other.members) {
+                if (this.names[member.link] == "close" && member.params.length == 0) { closer = "letGo"; }
+            }
+        }
+        this.out.add("proc ${closer}*(self: ${name}) =");
+        this.out.add("  ## Lets go of the object at once: any use of it is then an error. Without it, that happens once nothing uses it any more.");
+        this.out.add("  fletClose(self)");
+        this.out.add("");
+    }
+
+    // ───────────────────────────── the files ─────────────────────────────
+
+    fun publicNim(): List<String> {
+        this.out = List<String>();
+        this.nimComment(if (this.library.doc == "") "The library ${this.library.source}." else this.library.doc, "");
+        this.out.add("##");
+        this.out.add("## Written by `frog build --lib --for nim` from ${this.library.source}: a change here is lost with the next build.");
+        this.out.add("");
+        Int start = this.out.length;
+        this.nimTypeLines();
+        this.nimSymbolLines();
+        for (klass in this.library.classes) {
+            if (this.nimAbove(klass) == null) {
+                this.out.add("func `==`*(a, b: ${this.nimTypeName(klass.name)}): bool");
+                this.out.add("func hash*(value: ${this.nimTypeName(klass.name)}): int");
+            }
+        }
+        for (klass in this.library.classes) { this.nimObjectLines(klass); }
+        this.nimConverterHeads();
+        for (one in this.library.enums) {
+            if (!one.isPlain) { this.nimEnumConverters(one); }
+        }
+        for (record in this.library.records) { this.nimRecordConverters(record); }
+        for (klass in this.library.classes) { this.nimClassLines(klass); }
+        for (function in this.library.functions) { this.nimFunction(function, ""); }
+        if (this.library.skipped.length > 0) { this.out.add("# Exported by ${this.library.source}, but not here:"); }
+        for (reason in this.library.skipped) { this.out.add("#   - ${reason.replace("\n", " ")}"); }
+        while (this.out[this.out.length - 1] == "") { this.out.pop(); }
+        List<String> all = this.out[:start];
+        String text = this.out[start:].join("\n");
+        List<String> given = [];
+        all.add("import std/hashes");
+        for (one in [["options", "Option", "Option["], ["sets", "HashSet", "HashSet["], ["tables", "OrderedTable", "OrderedTable["]]) {
+            if (!text.contains(one[2])) { continue; }
+            Bool isApart = this.nimStandard(one[1]) != one[1];
+            all.add("import std/${one[0]}${if (isApart) " as " + this.nimModule(one[1]) else ""}");
+            List<String> hidden = [];
+            for (name in this.library.typeNames()) {
+                if (nimExports(one[0]).contains(this.names[name])) { hidden.add(this.names[name]); }
+            }
+            given.add("export ${if (isApart) this.nimModule(one[1]) else one[0]}${if (hidden.length == 0) "" else " except " + hidden.join(", ")}");
+        }
+        all.add("import ./${this.library.name}/private/library");
+        all.add("");
+        all.add("export library.${this.errorName}");
+        for (line in given) { all.add(line); }
+        all.add("");
+        for (line in this.out[start:]) { all.add(line); }
+        return all;
+    }
+
+    fun nativeNim(): List<String> {
+        Map<String, String> words = {"ERROR": this.errorName};
+        List<String> lines = [this.target.template("nim", this.library, words)];
+        if (this.library.classes.length > 0) {
+            lines.add("");
+            lines.add(this.target.template("nim-objects", this.library, words));
+        }
+        if (this.library.takesFunctions()) {
+            lines.add("");
+            lines.add(this.target.template("nim-functions", this.library, words));
+        }
+        return lines;
+    }
+}
+
+/// The nimble package of `library`.
+export fun nimPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    NimWriter writer = NimWriter(library, target);
+    String name = library.name;
+    String about = if (library.doc == "") "The Froglet library ${name}." else docLines(library.doc)[0];
+    String system = "${if (target.system == "macos") "macosx" else target.system}-${if (target.processor == "arm64") "arm64" else "amd64"}";
+    made.add("${name}/src/${name}.nim", writer.publicNim());
+    made.add("${name}/src/${name}/private/library.nim", writer.nativeNim());
+    made.copy(target.staticFile, "${name}/src/${name}/private/${name}-${system}${if (target.system == "windows") ".lib" else ".a"}");
+    made.addOnce("${name}/${name}.nimble", ["# Say who you are and which license you give: this file stays as it is when the library is built again.",
+        "version = ${nimText(target.version)}", "author = ${nimText("the author of ${name}")}", "description = ${nimText(about)}", "license = \"not chosen yet\"", "srcDir = \"src\"", "",
+        "requires \"nim >= 2.0.0\""]);
+    made.tryIt = ["nimble install {}/${name}", "or without it: nim c -r --path:{}/${name}/src main.nim"];
+    return made;
+}
