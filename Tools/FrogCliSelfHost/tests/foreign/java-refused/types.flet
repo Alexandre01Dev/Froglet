@@ -1,3 +1,5 @@
+using interop.java;
+
 import Things.{twice, thing, Thing};
 
 print(twice("a"));

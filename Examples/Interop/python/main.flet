@@ -1,4 +1,6 @@
-// tools.py is a module: nothing else to write, here or in project.pad. Run it with `frog run main.flet`.
+// tools.py is a module; the next line says its language. Run it with `frog run main.flet`.
+using interop.python;
+
 import tools.{greet, mean}
 
 print(greet("Ada"));

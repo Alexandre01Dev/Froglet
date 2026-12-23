@@ -1,3 +1,5 @@
+using interop.rust;
+
 import words.{who}
 
 print(who());

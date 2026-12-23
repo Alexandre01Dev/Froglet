@@ -1,3 +1,5 @@
 // plain.pyi says the types of plain.py.
+using interop.python;
+
 import plain.{split, bigger, LEVELS}
 print("${split("a,b").length} ${split("a b", at: " ")} ${bigger(1.5, 2.0) + 1.0} ${LEVELS()[1].length}");

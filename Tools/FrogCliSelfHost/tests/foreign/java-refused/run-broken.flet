@@ -1,3 +1,5 @@
+using interop.java;
+
 import Broken.{length};
 
 print(length("a"));

@@ -275,6 +275,9 @@ fun explainForeignDiagnostic(c: String): String? {
     if (c == "FLET1397") {
         return "FLET1397: A C file includes a header that is not found.\n`#include \"vec.h\"` is looked for beside the file, `#include <zlib.h>` among the libraries installed on this machine. What the missing header declares is unknown here, so a function that uses it is left out of the module. Put the header beside the file, or install the library it comes with (`brew install zlib`, `apt install zlib1g-dev`).";
     }
+    if (c == "FLET1399" || c == "FLINT1007") {
+        return "${c}: A file of another language is used without saying so.\nWho reads a program sees at once that it is not all Froglet. Say it once, where it suits you:\n\n    using interop.c;                          // above the imports of a file, for this file alone\n    using interop.c                           // in project.pad, for the whole project\n    import physics.{step} using interop.c;    // on the line\n\nThe languages are c (C++ behind a header too), rust, python, java and csharp. `frog check` and `frog fix` write the first form. `import python \"math\"` names its language already. In a project whose Flint profile has the rule `explicit-interop`, every import says it on its own line.";
+    }
     if (c == "FLET1398") {
         return "FLET1398: A Java file cannot be used as it is.\nEither it declares no class, and what others call must be in one: `public class Tools { ... }` in Tools.java; or javac refuses it, and its own messages are printed above; or a library of Java cannot be read, and `frog install` brings it again.";
     }

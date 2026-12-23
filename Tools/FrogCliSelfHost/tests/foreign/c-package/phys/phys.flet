@@ -1,3 +1,5 @@
+using interop.c;
+
 import work.{squares}
 
 export fun cubes(n: Int): Int {

@@ -1,3 +1,5 @@
+using interop.c;
+
 import c "physics.h" as raw
 import physics.{Vec2}
 

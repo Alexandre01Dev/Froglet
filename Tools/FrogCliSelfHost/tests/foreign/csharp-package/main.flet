@@ -1,3 +1,5 @@
+using interop.csharp;
+
 import Greeter.{Greet}
 
 print(Greet("frog"));

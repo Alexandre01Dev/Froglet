@@ -1,0 +1,4 @@
+project whole {
+    include std
+    using interop.c
+}

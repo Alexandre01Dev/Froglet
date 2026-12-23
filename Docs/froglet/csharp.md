@@ -1,6 +1,6 @@
 # Calling C# from Froglet
 
-Put a C# file beside a program and import from it. There is no project file to write, and no line in `project.pad`.
+Put a C# file beside a program, say `using interop.csharp;` ([why](interop.md#saying-which-language)), and import from it. There is no project file to write.
 
 ```csharp
 // Tools.cs
@@ -13,6 +13,8 @@ public static class Tools
 
 ```froglet
 // main.flet
+using interop.csharp;
+
 import Tools.{ParsePort}
 
 print(ParsePort("8080") + 1);

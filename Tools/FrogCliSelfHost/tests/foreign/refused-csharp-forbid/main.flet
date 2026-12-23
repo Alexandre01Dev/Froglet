@@ -1,3 +1,5 @@
+using interop.csharp;
+
 import One.{Value}
 
 print(Value());

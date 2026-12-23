@@ -39,6 +39,11 @@ export fun foreignLanguages(): List<ForeignLanguage> {
     ];
 }
 
+/// The language that `using interop.c` names, or null: one of data, or none.
+export fun foreignReader(name: String?): ForeignLanguage? {
+    return if (name == null || !name.startsWith("interop.")) null else foreignLanguageNamed(name.substring(8));
+}
+
 export fun foreignLanguageNamed(name: String): ForeignLanguage? {
     for (language in foreignLanguages()) {
         if (language.name == name) {

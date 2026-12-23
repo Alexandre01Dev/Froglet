@@ -1,4 +1,6 @@
 // Four threads of the program call C# at once, its functions given and its tasks waited for on each.
+using interop.csharp;
+
 import Sums.{Upto, Started, Later, Keep, KeepOwn, CallKept, Collect}
 
 fun work(seed: Int): String {
