@@ -33,6 +33,12 @@ export class ProjectManifest {
     var nativeLibs: List<String> = [];
     var targets: List<String> = [];
     var siteFolder: String? = null;
+    /// The folder whose files a site is given as they are.
+    var publicFolder: String? = null;
+    /// What is wrong with a `site` or a `public` line (FLET1526), whose folder is then not taken; null when both are right.
+    var folderProblem: String? = null;
+    /// The `app` settings (`app title "Notes"`, or a line of an `app { … }` block), by their key.
+    var app: Map<String, String> = {};
 
     fun hasCapability(cap: String): Bool {
         for (c in this.capabilities) {
@@ -50,6 +56,34 @@ fun stripQuotes(text: String): String {
         return t.substring(1, t.length - 2);
     }
     return t;
+}
+
+/// The folder a `site` or a `public` line names, relative and inside the project; else null, and the manifest says why.
+fun projectFolder(m: ProjectManifest, key: String, value: String): String? {
+    String folder = value.replace("\\", "/");
+    String bounded = if (folder.endsWith("/")) "/${folder}" else "/${folder}/";
+    Bool inside = folder.indexOf(":") < 0 && bounded.indexOf("//") < 0 && bounded.indexOf("/./") < 0 && bounded.indexOf("/../") < 0;
+    if (inside) { return folder; }
+    m.folderProblem = "FLET1526: `${key}` in ${m.filePath} names a folder inside the project, such as `${key} = \"${if (key == "site") "dist" else "public"}\"`, not '${value}'.";
+    return null;
+}
+
+/// The settings of an `app { … }` block, or of the part of it one line holds: `key = value`, parted by commas.
+fun readAppSettings(m: ProjectManifest, text: String) {
+    var rest = text;
+    while (rest.trim() != "") {
+        Int eq = rest.indexOf("=");
+        if (eq < 0) { return; }
+        String key = rest.substring(0, eq).replace(",", "").trim();
+        String after = rest.substring(eq + 1).trim();
+        var end = after.indexOf(",");
+        if (after.startsWith("\"")) {
+            Int close = after.substring(1).indexOf("\"");
+            end = if (close < 0) -1 else close + 2;
+        }
+        m.app[key] = stripQuotes(if (end < 0) after else after.substring(0, end));
+        rest = if (end < 0) "" else after.substring(end);
+    }
 }
 
 fun stripLineComment(line: String): String {
@@ -125,8 +159,15 @@ export fun parseProjectManifest(text: String, filePath: String, rootDir: String)
     m.filePath = filePath;
     m.rootDir = rootDir;
     List<String> lines = splitLines(text);
+    var inApp = false;
     for (raw in lines) {
         String line = stripLineComment(raw).trim();
+        if (inApp || (line.startsWith("app") && line.substring(3).trim().startsWith("{"))) {
+            String held = if (inApp) line else line.substring(line.indexOf("{") + 1);
+            inApp = !held.endsWith("}");
+            readAppSettings(m, if (inApp) held else held.substring(0, held.length - 1));
+            continue;
+        }
         if (line.length == 0 || line == "{" || line == "}") {
             continue;
         }
@@ -140,14 +181,15 @@ export fun parseProjectManifest(text: String, filePath: String, rootDir: String)
             continue;
         }
         Int eq = line.indexOf("=");
-        if (eq > 0 && !line.startsWith("dependency ") && !line.startsWith("capability ") && !line.startsWith("include ")) {
+        if (eq > 0 && !line.startsWith("app ") && !line.startsWith("dependency ") && !line.startsWith("capability ") && !line.startsWith("include ")) {
             String key = line.substring(0, eq).trim();
             String val = stripQuotes(line.substring(eq + 1));
             if (key == "version") { m.version = val; }
             else if (key == "froglet") { m.froglet = val; }
             else if (key == "description") { m.description = val; }
             else if (key == "license") { m.license = val; }
-            else if (key == "site") { m.siteFolder = val; }
+            else if (key == "site") { m.siteFolder = projectFolder(m, key, val); }
+            else if (key == "public") { m.publicFolder = projectFolder(m, key, val); }
             else if (key == "startup") {
                 if (val.endsWith(".flet")) { m.startupFile = val; }
                 else { m.startupFunction = val; }
@@ -168,6 +210,14 @@ export fun parseProjectManifest(text: String, filePath: String, rootDir: String)
         } else if (head == "dependency" && parts.length >= 2) {
             String spec = if (parts.length >= 3) stripQuotes(parts[2]) else "*";
             m.dependencies.add(ProjectDependency(stripQuotes(parts[1]), spec));
+        } else if (head == "site" && parts.length == 2) {
+            m.siteFolder = projectFolder(m, head, stripQuotes(parts[1]));
+        } else if (head == "public" && parts.length == 2) {
+            m.publicFolder = projectFolder(m, head, stripQuotes(parts[1]));
+        } else if (head == "app" && parts.length >= 3) {
+            List<String> words = [];
+            for (k in 2..parts.length) { words.add(stripQuotes(parts[k])); }
+            m.app[parts[1]] = words.join(" ");
         } else if (head == "targets" && parts.length >= 2) {
             for (k in 1..parts.length) {
                 m.targets.add(stripQuotes(parts[k]).replace(",", ""));

@@ -23,6 +23,7 @@ import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.TestRunner.{runTests};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
+import Cli.NativeNames.{missingFromRuntime};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
 import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Llvm.Bytecode.Module.{Module, readModule};
@@ -31,9 +32,7 @@ import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
-import Syntax.SyntaxTree.{SyntaxTree};
-import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax};
-import Syntax.SyntaxToken.{SyntaxToken};
+import Cli.PageBeside.{PagePlace, isApplicationFile, nativeEntry, pagePlaceOf};
 import Cli.PageShake.{PageUsage};
 import Cli.LibEmitter.{buildCLibrary};
 import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, uiFletxText, uiMossText, writeIfAbsent, writeMcpEntry, writeClaudeEntry, writeClaudeSettings, writeAgentFiles, writeProjectSkills, writeUserSkill, noteCompileFailure, briefHintAfter};
@@ -520,41 +519,6 @@ fun cmdCheck(args: CliArguments): Int {
     return 0;
 }
 
-/// Whether the .fletx file at `path` is an application, as the C# frog's site build decides it (FletPage.IsApplication):
-/// it exports App, and every parameter of App has a default. A file that does not parse counts as one, so that the
-/// build compiles it and says what is wrong with it.
-fun isApplicationFile(path: String): Bool {
-    FileText? read = readAllText(path);
-    if (read == null) {
-        return false;
-    }
-    SyntaxTree tree = SyntaxTree.parse(SourceText.fromCodes((read as FileText).text, (read as FileText).codes, path));
-    if (tree.diagnostics.length > 0) {
-        return true;
-    }
-    CompilationUnitSyntax unit = tree.root;
-    List<StatementSyntax> statements = unit.statements;
-    for (statement in statements) {
-        if (statement is ExportDeclarationSyntax exported) {
-            StatementSyntax declaration = exported.declaration;
-            if (declaration is FunctionDeclarationSyntax function) {
-                SyntaxToken identifier = function.identifier;
-                if (identifier.text == "App") {
-                    List<ParameterSyntax> parameters = function.parameters;
-                    for (parameter in parameters) {
-                        ParameterSyntax one = parameter;
-                        if (one.defaultValue == null) {
-                            return false;
-                        }
-                    }
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
-}
-
 /// What a folder built as a site holds, as the C# frog's site build sorts it (FletWebSite.Build), paths relative to
 /// the folder, in order: its applications (applicationsUnder), its pages (an .html file frog did not write: each
 /// Froglet script it names is built, the page written with the modules in their place) and the files copied as they
@@ -753,7 +717,7 @@ fun buildScreens(args: CliArguments, input: String): Int {
             written.add("${name}.js (no App: no page)");
             continue;
         }
-        String? css = screenCss(built, getDirectoryName(file) ?? folder);
+        String? css = screenCss(built);
         String? sheet = null;
         if (css != null) {
             createFolder(pageDir);
@@ -871,6 +835,7 @@ fun cmdBuild(args: CliArguments): Int {
     Bool wantBytecode = args.hasFlag("bytecode");
     Bool wantLib = args.hasFlag("lib");
     Bool wantNative = args.hasFlag("native") || args.hasFlag("ccmel") || args.hasFlag("llvm") || (!wantWeb && !wantBytecode && !wantLib);
+    if (wantLib) { target.entryPath = nativeEntry(target.entryPath); }
 
     ProjectManifest? proj = target.project;
     String baseName = if (proj != null && proj.name.length > 0) proj.name else getFileNameWithoutExtension(target.entryPath);
@@ -998,12 +963,21 @@ fun cmdBuild(args: CliArguments): Int {
     }
 
     if (wantLib) {
+        if (proj != null && (proj as ProjectManifest).folderProblem != null) {
+            cli.eprint("error ${(proj as ProjectManifest).folderProblem as String}");
+            return 1;
+        }
+        PagePlace? place = pagePlaceOf(target.entryPath, proj, args.getValue("page"));
         // The C library of Docs/froglet/c-abi.md (Cli/LibEmitter.flet): it compiles the module again with the glue of
         // its exported classes, and names the library after --name, else the project or the file.
-        String outDir = getFullPath(args.getValue("output") ?? defaultOutDir);
+        // An application's library is named after its page, and goes where the page's host looks for it.
+        Bool own = place != null && args.getValue("page") == null;
+        String libraryName = if (own) (place as PagePlace).name() else baseName;
+        String outDir = getFullPath(args.getValue("output") ??
+            (if (own && proj != null && (proj as ProjectManifest).siteFolder != null) combine((place as PagePlace).folder(), ".lily/froglet") else defaultOutDir));
         Bool wantStatic = args.hasFlag("static") || !args.hasFlag("shared");
         Bool wantShared = args.hasFlag("shared") || !args.hasFlag("static");
-        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), baseName, outDir, wantStatic, wantShared, args.hasFlag("dev"), args.hasFlag("quiet"))) {
+        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), libraryName, outDir, wantStatic, wantShared, args.hasFlag("dev"), args.hasFlag("quiet"), place)) {
             return 1;
         }
         if (!args.hasFlag("quiet")) {
@@ -1021,6 +995,7 @@ fun cmdBuild(args: CliArguments): Int {
         }
         String? entryFn = entry.name;
         Int chunks = chunksFor(args, mod.functions.length);
+        warnOfRuntime(mod, res.host, entryFn);
         String workDir = workFolder(tc, "work", baseName, target.entryPath);
         var converted = now();
         Module? made = nativeModuleOrNull(mod, res.host);
@@ -1062,6 +1037,11 @@ fun nativeModuleOrNull(module: BytecodeModule, host: FletHost): Module? {
         cli.eprint("error ${error.code}: ${error.message}");
         return null;
     }
+}
+
+/// Says, without `--warnings` too, what the program may ask of the runtime of native code and that it does not have.
+fun warnOfRuntime(mod: BytecodeModule, host: FletHost, entryFn: String?) {
+    printDiagnostics(missingFromRuntime(mod, host, entryFn), true);
 }
 
 /// FROG_KEEP_BYTECODE=1: a native build also writes its bytecode, kept beside its LLVM units as module.fletbc
@@ -1206,6 +1186,7 @@ fun cmdRun(args: CliArguments): Int {
         cli.eprint("error ${entry.error}");
         return 1;
     }
+    warnOfRuntime(res.module as BytecodeModule, res.host, entry.name);
     Module? native = nativeModuleOrNull(res.module as BytecodeModule, res.host);
     if (native == null) {
         return 1;

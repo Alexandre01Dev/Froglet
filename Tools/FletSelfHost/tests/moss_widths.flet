@@ -1,9 +1,11 @@
-// Prints the CSS of the .moss file named by MOSS_FILE, and what is wrong in it (moss_widths.sh).
+// Prints the CSS of the .moss file named by MOSS_FILE, and what is wrong in it; with MOSS_MODULE, the Froglet module it is
+// instead (moss_widths.sh).
 import Host.Files.{readAllText, FileText};
 import Moss.MossText.{MossDiagnosticBag, MossDiagnostic};
 import Moss.MossParser.{mossParse};
 import Moss.MossResolver.{mossResolve};
 import Moss.MossCss.{mossCss};
+import Moss.MossModule.{mossLoadModule, MossModuleResult};
 import Text.SourceText.{SourceText};
 include std.env as env;
 
@@ -12,6 +14,10 @@ fun main(): Int {
     FileText? loaded = readAllText(path);
     if (loaded == null) { print("cannot read ${path}"); return 2; }
     FileText text = loaded as FileText;
+    if ((env.get("MOSS_MODULE") ?? "") != "") {
+        print(mossLoadModule(SourceText.fromCodes(text.text, text.codes, path)).source ?? "no module");
+        return 0;
+    }
     MossDiagnosticBag diagnostics = MossDiagnosticBag();
     print(mossCss(mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, path), diagnostics), diagnostics)));
     for (i in 0..diagnostics.items.length) {

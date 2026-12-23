@@ -22,8 +22,10 @@ import Bytecode.FletFunction.{FletFunction};
 import Bytecode.Instruction.{Instruction};
 import Cli.CliArgs.{CliArguments};
 import Cli.Contracts.{runCaptured, CapturedRun};
+import Cli.Diagnostics.{printDiagnostics};
 import Cli.Install.{installIfNeeded};
 import Cli.NativeModule.{nativeModuleOf};
+import Cli.NativeNames.{missingFromRuntime};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, ownProcessId};
 import Cli.ProjectManifest.{findProjectRoot, warnOldManifest};
 import Diagnostics.FixTable.{splitOn};
@@ -349,6 +351,7 @@ export fun runTests(args: CliArguments, host: FletHost, compile: fun(String): By
         for (test in declared) {
             entries.add("${test.index}");
         }
+        printDiagnostics(missingFromRuntime(compiled, host, null), true);
         var built = false;
         try {
             built = buildNativeFromModule(tc, nativeModuleOf(compiled, host), null, program, "#" + entries.join(","), true, 128, workDir, args.hasFlag("verbose"));

@@ -95,9 +95,12 @@ class ExportsReader {
     var result: LibExports;
     var glueCount: Int = 0;
     var glue: List<String> = [];
+    /// The entry is a page's application: its App, which gives a Node to `start`, does not cross to C.
+    var application: Bool;
 
-    init(text: SourceText) {
+    init(text: SourceText, application: Bool) {
         this.text = text;
+        this.application = application;
         this.result = LibExports();
     }
 
@@ -217,7 +220,7 @@ class ExportsReader {
             var symbolUsed = false;
             Int line = this.lineAt(statement.span().start);
             if (declaration is FunctionDeclarationSyntax function) {
-                if (exported) {
+                if (exported && !(this.application && function.identifier.text == "App")) {
                     String name = if ((declared.get(function.identifier.text) ?? 0) > 1) overloadName(function) else function.identifier.text;
                     LibExport entry = LibExport(name, documentation, line);
                     entry.isGeneric = function.typeParameters != null;
@@ -574,9 +577,9 @@ export fun readableIdentifier(name: String): String {
     return if (tail == null) source else "${source}_${tail}";
 }
 
-/// The exports of the module `tree` is the syntax of.
-export fun readExports(tree: SyntaxTree): LibExports {
-    ExportsReader reader = ExportsReader(tree.text);
+/// The exports of the module `tree` is the syntax of. `application`: it is a page's (Cli/PageBeside.flet).
+export fun readExports(tree: SyntaxTree, application: Bool = false): LibExports {
+    ExportsReader reader = ExportsReader(tree.text, application);
     reader.read(tree.root.statements);
     reader.result.moduleDocumentation = reader.moduleDocumentation();
     reader.result.glue = reader.glue.join("");

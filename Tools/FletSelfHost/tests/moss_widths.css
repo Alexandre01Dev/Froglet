@@ -1,20 +1,24 @@
-@layer lf-base{.moss-box{padding:8px;}
-[data-platform=macos] .moss-box{gap:5px;}
-[data-platform-version=windows11] .moss-box{gap:6px;}
-[data-form-factor=mobile] .moss-box{gap:4px;}
-@media (prefers-reduced-motion:reduce){:root .moss-box{opacity:1;}}
-@media print{:root .moss-box{display:none;}}
-@media (min-width: 768px) and (max-width: 1199.98px){.moss-box{padding:16px;}}
-@media (min-width: 768px) and (max-width: 1199.98px){.moss-box:hover{padding:18px;}}
-@media (min-width: 1200px){.moss-box{padding:24px;}}
-.moss-card{padding:8px;}
-.moss-card{padding:10px;}
-[data-platform=macos] .moss-card{gap:5px;}
-[data-platform-version=windows11] .moss-card{gap:6px;}
-[data-form-factor=mobile] .moss-card{gap:4px;}
-@media (prefers-reduced-motion:reduce){:root .moss-card{opacity:1;}}
-@media print{:root .moss-card{display:none;}}
-.moss-card:hover{padding:12px;}
-@media (min-width: 768px) and (max-width: 1199.98px){.moss-card{padding:16px;}}
-@media (min-width: 768px) and (max-width: 1199.98px){.moss-card:hover{padding:18px;}}
-@media (min-width: 1200px){.moss-card{padding:24px;}}}
+@layer lf-page,lf-elements,lf-base,lf-variants,lf-combos;
+@layer lf-base{
+.lf-4c9762b6143e{padding:10px;}
+.lf-19d733a4080d{padding:8px;}
+[data-platform=macos] .lf-7484d882103d{gap:5px;}
+[data-platform-version=windows11] .lf-1493b4845260{gap:6px;}
+[data-form-factor=mobile] .lf-cbee67bffdc9{gap:4px;}
+@media (prefers-reduced-motion:reduce){
+:root .lf-60c7260c9226{opacity:1;}
+}
+@media print{
+:root .lf-2b1d9209d852{display:none;}
+}
+.lf-5affb4acbfdd:hover{padding:12px;}
+@media (min-width: 768px) and (max-width: 1199.98px){
+.lf-db97572f43ab{padding:16px;}
+}
+@media (min-width: 768px) and (max-width: 1199.98px){
+.lf-e06fa6378152:hover{padding:18px;}
+}
+@media (min-width: 1200px){
+.lf-76df7e59ea80{padding:24px;}
+}
+}
