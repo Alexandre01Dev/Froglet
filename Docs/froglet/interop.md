@@ -125,10 +125,14 @@ need, and call that.
   is left out (`FLET1391`): it could write past what you give it. Say it in the header, `double values[count]`, or write a small C function whose count
   comes right after the pointer. frog goes by names, and C can do more than they say: when it writes past what you gave, by 256 bytes
   at most, the program stops with a message that names the function and the parameter (`FLET3105`); farther than that, nothing sees it, as in C.
+  Nor does anything watch a `List<UInt8>` that has a count of its own, `int read(uint8_t *to, size_t size)`: C is given the list itself, without a copy.
   For what it only reads, `trace(const double *m, int rows, int columns)`, C is believed: give it as many as it wants.
+- **What you give C is there until the call returns**: a text, a list, a struct. A C function that keeps the pointer reads freed memory later:
+  have it copy what it keeps, or call it through a small C function of yours that does.
 - **A function pointer** takes a Froglet function, and its `void *user` disappears. It may be called until the call that was given
   it ends; or for as long as the program runs, what C does when the process ends (`atexit`) included, when the C function's name says that it is
-  kept (`on_`, `set_`, `register_`...).
+  kept (`on_`, `set_`, `register_`...). Without a `void *user`, C calls the last function you gave it, whichever it wanted, and a function called
+  inside its own call is refused (`FLET3108`). A struct or an object that C hands to your function must not be NULL.
 - **An object** (`typedef struct World World;`) is an instance of a class. C does not say who frees what, so frog never frees one
   on its own: do as the library's documentation says.
 
@@ -142,8 +146,9 @@ need, and call that.
   (`FLET3107`), as is freeing it inside a call that uses it (`FLET3109`). When the header says who frees it, with
   `__attribute__((malloc(world_free, 1)))`, frog does it after the last use.
 - **A `char *` that a function gives** is copied. It is freed too when the header says it is yours (`__attribute__((malloc))`) or when
-  the source shows it, a block from `malloc` or `strdup` that is returned and kept nowhere else. Otherwise it is not: a function that gives you
-  memory without saying it leaks, as it does from C.
+  the source shows it, a block from `malloc` or `strdup` that is returned and kept nowhere else. frog does not see all the ways to keep one: a function that
+  also keeps the block through a cast, or gives it to a function pointer, must return a copy. Otherwise it is not freed: a function that gives you
+  memory without saying it leaks, as it does from C. A text ends at its first zero, even when C also gives its length.
 - **NULL.** A pointer that a function gives may be NULL, so its type is `World?` or `String?`, unless the header says `_Nonnull`. A text that a function
   takes may be `null`. An object that it takes may not, since most functions of C would stop the program: when yours takes NULL, its header says
   so, `int work(Pool *_Nullable pool, int hours);`, and `work(null, 21)` is right. For a header that is not yours, write a function in one of
