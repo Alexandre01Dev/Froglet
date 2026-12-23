@@ -173,7 +173,11 @@ export fun dotnetLibraries(asked: List<String>): List<String> {
 /// What the compiler is told, a line each: as the SDK does for a C# file run alone, but for the kind of what it makes.
 fun compilerLines(sdk: DotnetSdk, library: String, packages: List<String>, sources: List<String>): List<String> {
     List<String> lines = ["/nologo", "/nostdlib+", "/target:library", "/unsafe+", "/nullable:enable", "/optimize+", "/deterministic+", "/debug:embedded", "/warn:0", "/utf8output",
-        "/fullpaths", "/preferreduilang:en", "/features:FileBasedProgram", "/define:${csharpSymbols().join(";")}", "/out:${answerPath(library)}"];
+        "/fullpaths", "/features:FileBasedProgram", "/define:${csharpSymbols().join(";")}", "/out:${answerPath(library)}"];
+    // .NET without the cultures, as in many containers, speaks English and knows no other name for it: the compiler would warn.
+    if (!["1", "true"].contains((environmentVariable("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT") ?? "").toLower())) {
+        lines.add("/preferreduilang:en");
+    }
     List<String> none = [];
     List<String> names = [];
     for (entry in listDir(sdk.references) ?? none) {
