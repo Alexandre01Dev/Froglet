@@ -226,6 +226,9 @@ fun explainDewDiagnostic(c: String): String? {
     if (c == "FLET1389") {
         return "FLET1389: A warning: something is written and never seen, or a glsl block keeps a shader from Vulkan, Metal and Direct3D.\nThe shader still works. Use the value, or remove what computes it. Write the block in DEW, or say `dew { targets = [web, opengl] }` in project.pad.";
     }
+    if (c == "FLET1390") {
+        return "FLET1390: A Slang file that is not allowed, not compiled, or has not what DEW can call.\nThe message says which. Your own Slang compiler is started for such a file, so the project names itself, and each package it allows, in project.pad, and a package names itself in its own:\n\n    dew { slang = [game, acme.water] }\n\nslangc and spirv-cross are looked for in \$VULKAN_SDK/bin, then in the folders of PATH. DEW calls a public function that takes and gives float, int, bool, float2 to float4, float3x3 or float4x4.";
+    }
     return null;
 }
 

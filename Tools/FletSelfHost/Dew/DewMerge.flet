@@ -9,7 +9,7 @@ import Host.Chars.{codeUnitsOf};
 import Host.Numbers.{tryParseInt};
 import Dew.DewLanguage.{DewEngine, DewProblems, DewStage, DewType, DewTypeKind, DewField, DewShape, DewBuiltin, DewShared, DewLimits, dewFloat, dewInt, dewBool, dewVec2, dewVec3, dewVec4, dewColor, dewMat3, dewMat4, dewTexture, dewNone, dewVectorOf, dewSharedNamed, dewSurfaceFields, dewStageName, dewMaxDepth};
 import Text.SourceText.{SourceText};
-import Dew.DewSyntax.{DewGlslDef, DewFile, DewDef, DewDefKind, DewItem, DewItemKind, DewSlotBody, DewStatement, DewStatementKind, DewExpr, DewExprKind, DewVariable, DewVariableKind, DewParameter};
+import Dew.DewSyntax.{dewSlangName, DewGlslDef, DewFile, DewDef, DewDefKind, DewItem, DewItemKind, DewSlotBody, DewStatement, DewStatementKind, DewExpr, DewExprKind, DewVariable, DewVariableKind, DewParameter};
 import Dew.DewChecker.{DewCompilation};
 import Dew.DewInPlace.{dewInPlace};
 import Dew.DewUnit.{dewUnitOnce};
@@ -784,10 +784,30 @@ class Merge {
             frame.known[variable.id] = irVariable(made);
         }
         frame.statements(def.statements);
+        if (def.slangOf != "") {
+            this.foreign(def, function);
+        }
         this.chain.removeAt(this.chain.length - 1);
         this.values[def.id] = function;
         this.stage.functions.add(function);
         return function;
+    }
+
+    /// A function of a Slang file: its body hands its values over. There a matrix is held by its rows, and here by its
+    /// columns.
+    fun foreign(def: DewDef, function: IrFunction) {
+        List<IrExpr> args = [];
+        for (parameter in function.parameters) {
+            IrExpr value = irVariable(parameter);
+            args.add(if (parameter.type.isMatrix()) irCall("transpose", parameter.type, [value]) else value);
+        }
+        IrExpr result = irCall(dewSlangName(def), def.result, args);
+        IrStatement back = IrStatement(IrDo.Return);
+        back.value = if (def.result.isMatrix()) irCall("transpose", def.result, [result]) else result;
+        function.body.add(back);
+        if (!this.program.foreign.contains(def)) {
+            this.program.foreign.add(def);
+        }
     }
 
     fun valueName(def: DewDef): String {

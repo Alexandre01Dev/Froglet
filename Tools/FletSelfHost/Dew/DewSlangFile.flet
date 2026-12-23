@@ -1,0 +1,287 @@
+// `import fx.cloud.slang.{density}` in a .dew file. The Slang file is read here for the names and the types of its
+// functions, no more. A program that calls one of them is written whole in Slang (DewSlang.flet); the user's own Slang
+// compiler makes its SPIR-V, and spirv-cross its GLSL. Nothing here starts them: DewSlangTools does, which only
+// Cli/SlangTools.flet implements, so that whatever else compiles Froglet refuses the import.
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Dew.DewLanguage.{DewStage, DewTarget};
+import Dew.DewSyntax.{dewSlangName, DewDef, DewDefKind, DewFile, DewParameter, DewTypeName};
+import Dew.DewProgram.{IrProgram, IrStage, IrVariable, IrVarying};
+import Dew.DewLayout.{DewLayout, DewPlace};
+import Dew.DewSlang.{dewSlang, DewSlangModule};
+
+export const slangExtension = ".slang";
+
+export const dewNoSlang = "a Slang file is compiled by frog run, build, test, check and dew, and never for a bytecode file, which is what a page of a server is";
+
+/// One program to make for one target.
+export class DewSlangJob {
+    /// The text of the program, and of the modules it imports, by name.
+    var module: String = "";
+    var others: Map<String, String> = {};
+    var target: DewTarget;
+    /// The folders whose files the Slang files may import, and how many values go from stage to stage.
+    var roots: List<String> = [];
+    var varyings: Int = 0;
+
+    init(target: DewTarget) {
+        this.target = target;
+    }
+}
+
+/// What came of it: right only when `error` is empty.
+export class DewSlangMade {
+    var error: String = "";
+    var isSkipped: Bool = false;
+    var vertex: String = "";
+    var pixel: String = "";
+    var vertexWords: List<Int> = [];
+    var pixelWords: List<Int> = [];
+}
+
+/// The user's own Slang compiler. This one starts none: an editor's, that wants the problems and not the program.
+export class DewSlangTools {
+    init() {
+    }
+
+    fun make(job: DewSlangJob): DewSlangMade {
+        DewSlangMade none = DewSlangMade();
+        none.isSkipped = true;
+        return none;
+    }
+}
+
+// ==== the functions of a file ====
+
+fun isWordCode(code: Int): Bool {
+    return (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || (code >= 48 && code <= 57) || code == 95;
+}
+
+/// The words and the signs of the text, without its comments, its strings and the lines of its preprocessor.
+fun slangTokens(source: SourceText): List<String> {
+    String text = source.toString();
+    List<Int> codes = source.codeUnits();
+    List<String> tokens = [];
+    var at = 0;
+    while (at < codes.length) {
+        Int code = codes[at];
+        String two = if (at + 1 < codes.length) text.substring(at, 2) else "";
+        Int start = at;
+        at += 1;
+        if (code == 35 || two == "//") {
+            while (at < codes.length && codes[at] != 10) {
+                at += if (codes[at] == 92) 2 else 1;
+            }
+        } else if (two == "/*") {
+            at += 3;
+            while (at <= codes.length && text.substring(at - 2, 2) != "*/") {
+                at += 1;
+            }
+        } else if (code == 34) {
+            while (at < codes.length && codes[at] != 34) {
+                at += if (codes[at] == 92) 2 else 1;
+            }
+            at += 1;
+        } else if (isWordCode(code)) {
+            while (at < codes.length && isWordCode(codes[at])) {
+                at += 1;
+            }
+            tokens.add(text.substring(start, at - start));
+        } else if (code > 32) {
+            tokens.add(text.substring(start, 1));
+        }
+    }
+    return tokens;
+}
+
+/// The place after the sign that closes the one at `from`.
+fun closing(tokens: List<String>, from: Int): Int {
+    String close = match (tokens[from]) { "(" => ")", "[" => "]", "{" => "}", _ => ">" };
+    var depth = 0;
+    for (i in from..tokens.length) {
+        if (tokens[i] == tokens[from]) {
+            depth += 1;
+        } else if (tokens[i] == close) {
+            depth -= 1;
+        }
+        if (depth == 0) {
+            return i + 1;
+        }
+    }
+    return tokens.length;
+}
+
+/// The DEW name of a type of Slang that DEW has too.
+fun dewTypeOfSlang(words: List<String>): String? {
+    return match (words.join(" ")) {
+        "float" => "Float",
+        "int" => "Int",
+        "bool" => "Bool",
+        "float2" => "Vec2",
+        "float3" => "Vec3",
+        "float4" => "Vec4",
+        "float3x3" => "Mat3",
+        "float4x4" => "Mat4",
+        _ => null
+    };
+}
+
+/// The file as one of DEW whose functions have no body. A function that DEW cannot call is in `why`, with the reason.
+export fun dewSlangFile(path: String, source: SourceText): DewFile {
+    DewFile file = DewFile(path, source);
+    List<String> tokens = slangTokens(source);
+    List<String> words = [];
+    var at = 0;
+    while (at < tokens.length) {
+        String sign = tokens[at];
+        Bool isHead = words.length > 1 && !words.contains("=");
+        Int end = if (sign == "(" || sign == "{" || sign == "[" || (sign == "<" && isHead)) closing(tokens, at) else at + 1;
+        if (sign == "(" && isHead) {
+            slangFunction(file, words, tokens[at:end], tokens.contains("public"));
+        }
+        if (sign == "{" || sign == ";") {
+            words = List<String>();
+        } else if (sign == "<" && end > at + 1) {
+            file.why[words[words.length - 1]] = "it is generic";
+        } else if (sign != "[" && sign != "(" && !["static", "inline", "export", "no_diff"].contains(sign)) {
+            words.add(sign);
+        }
+        at = end;
+    }
+    return file;
+}
+
+/// `words` stand before the parenthesis: whether the function is public, its type and its name. `inside` has the
+/// parentheses too.
+fun slangFunction(file: DewFile, words: List<String>, inside: List<String>, needsPublic: Bool) {
+    String name = words[words.length - 1];
+    if (file.why.containsKey(name)) {
+        return;
+    }
+    if (file.defNames.containsKey(name)) {
+        file.why[name] = "it is there more than once";
+        return;
+    }
+    TextSpan none = TextSpan(0, 0);
+    DewDef def = DewDef(DewDefKind.Function, name, none, file);
+    def.exported = true;
+    def.slangOf = file.path;
+    Bool isPublic = words[0] == "public";
+    List<String> type = words[(if (isPublic) 1 else 0):words.length - 1];
+    var why = if (needsPublic && !isPublic) "it is not public" else "";
+    String? result = dewTypeOfSlang(type);
+    if (result == null && why == "") {
+        why = "it gives '${type.join(" ")}'";
+    }
+    def.resultName = DewTypeName(result ?? "Float", none);
+    // What another module calls it by: the types as they are written, the name to come.
+    List<String> taken = [];
+    List<String> given = [];
+    var parameter: List<String> = [];
+    var hasValue = false;
+    var at = 1;
+    while (at < inside.length && inside.length > 2) {
+        String sign = inside[at];
+        Int end = if (["(", "[", "{", "<"].contains(sign)) closing(inside, at) else at + 1;
+        if (sign == "," || end == inside.length) {
+            if (parameter.length == 0) {
+                parameter = ["?"];
+            }
+            String? known = dewTypeOfSlang(parameter[:parameter.length - 1]);
+            if (known == null && why == "") {
+                why = "it takes '${parameter.join(" ")}'";
+            }
+            def.parameters.add(DewParameter("a${given.length}", none, DewTypeName(known ?? "Float", none)));
+            taken.add("${parameter.join(" ")}_");
+            given.add("${parameter[parameter.length - 1]}_");
+            parameter = List<String>();
+            hasValue = false;
+        } else if (sign == "=") {
+            hasValue = true;
+        } else if (!hasValue && !["in", "const", "no_diff"].contains(sign)) {
+            parameter.add(sign);
+        }
+        at = end;
+    }
+    def.slangCall = ["public ${type.join(" ")} ", "(${taken.join(", ")}) { return ${name}(${given.join(", ")}); }"];
+    if (why != "") {
+        file.why[name] = why;
+    }
+    file.defNames[name] = def;
+    file.defs.add(def);
+}
+
+// ==== a program that calls them ====
+
+/// The program for `target`, made by `tools`: `from` is the .dew file, `roots` as in DewSlangJob.
+export fun dewSlangMade(program: IrProgram, layout: DewLayout, target: DewTarget, from: String, tools: DewSlangTools?, roots: List<String>): DewSlangMade {
+    DewSlangModule module = dewSlang(program, layout, from, target);
+    DewSlangMade refused = DewSlangMade();
+    if (tools == null || module.problems.length > 0) {
+        refused.error = if (tools == null) dewNoSlang else module.problems[0];
+        return refused;
+    }
+    DewSlangJob job = DewSlangJob(target);
+    job.module = module.text;
+    job.roots = roots;
+    job.varyings = program.varyings.length;
+    // One module for each function: the names of two files, and the program's, never meet.
+    for (def in program.foreign) {
+        job.others[dewSlangName(def)] = "import \"${def.slangOf}\";\n${def.slangCall[0]}${dewSlangName(def)}${def.slangCall[1]}\n";
+    }
+    DewSlangMade made = tools.make(job);
+    if (made.error == "" && !made.isSkipped) {
+        made.error = differs(made.vertexWords, program.vertex, layout) ?? differs(made.pixelWords, program.pixel, layout) ?? "";
+    }
+    return made;
+}
+
+/// What the words of a stage do not have as the program says it, or null: the stage, the place of each number of the
+/// block, the bindings, and nothing a card of ours may lack.
+fun differs(words: List<Int>, stage: IrStage, layout: DewLayout): String? {
+    if (words.length < 5 || words[0] != 119734787) {
+        return "the compiler gave no SPIR-V";
+    }
+    List<Int> bindings = [layout.blockBinding];
+    for (texture in layout.textures) {
+        bindings.add(layout.textureBinding(texture));
+    }
+    Set<Int> blocks = Set<Int>();
+    Set<Int> misplaced = Set<Int>();
+    var entries = 0;
+    var at = 5;
+    while (at < words.length) {
+        Int size = words[at] / 65536;
+        if (size == 0 || at + size > words.length) {
+            return "the SPIR-V is cut";
+        }
+        List<Int> given = words[at + 1:at + size];
+        Int code = words[at] % 65536;
+        // OpCapability: Matrix, Shader, ImageQuery, DerivativeControl.
+        if (code == 17 && ![0, 1, 50, 51].contains(given[0])) {
+            return "it needs something of the card that is not on every target (SPIR-V capability ${given[0]})";
+        }
+        if (code == 15) {
+            entries += 1;
+            if (given[0] != (if (stage.stage == DewStage.Vertex) 0 else 4)) {
+                return "its stage is another one";
+            }
+        }
+        if (code == 71 && given[1] == 33 && !bindings.contains(given[2])) {
+            return "it reads a value of its own, at binding ${given[2]}: a function takes all it needs as parameters";
+        }
+        if (code == 71 && given[1] == 2) {
+            blocks.add(given[0]);
+        }
+        if (code == 72 && given[2] == 35 && (given[1] >= layout.items.length || given[3] != layout.items[given[1]].offset)) {
+            misplaced.add(given[0]);
+        }
+        at += size;
+    }
+    for (block in blocks) {
+        if (misplaced.contains(block)) {
+            return "a number of the program is not at the place the program gives it";
+        }
+    }
+    return if (entries == 1) null else "it has ${entries} entry points";
+}

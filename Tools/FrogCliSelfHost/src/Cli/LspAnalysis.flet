@@ -6,6 +6,7 @@ import Host.Files.{readAllText, FileText};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
+import Dew.DewSlangFile.{DewSlangTools};
 import CompileDriver.{compileSource, CompiledSource};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.Diagnostics.{hintedDiagnostics, withoutRepeats};
@@ -20,6 +21,7 @@ export fun checkHost(): FletHost {
     host.mossProvider = true;
     host.htmlProvider = true;
     host.cssProvider = true;
+    host.slang = DewSlangTools();
     return host;
 }
 

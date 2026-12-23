@@ -3324,7 +3324,7 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         String root = if (package == null) this.sourceRoot as String else package.rootDirectory;
-        DewFiles files = DewFiles(root, this.projectSettings.installedPackages);
+        DewFiles files = DewFiles(root, this.projectSettings.installedPackages, this.projectSettings.ownManifest, this.host.slang);
         SourceText? source = files.read(modulePath);
         if (source == null) {
             this.report("FLET1302", "Unable to read imported module '${modulePath}'.", importer, place);

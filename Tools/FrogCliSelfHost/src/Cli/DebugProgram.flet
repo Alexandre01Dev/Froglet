@@ -9,6 +9,7 @@ import Hosting.FletHost.{FletHost};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.AnalysisSession.{defaultHost};
+import Cli.SlangTools.{SlangTools};
 import Cli.Diagnostics.{hintedDiagnostics};
 import Cli.ProjectManifest.{ProjectManifest, loadProjectManifest, findProjectRoot};
 
@@ -79,6 +80,7 @@ export fun buildForDebugging(entryPath: String): DebugBuild {
     setBytecodeBackend(false);
     FletHost host = defaultHost();
     host.isForPage = false;
+    host.slang = SlangTools();
     CompiledSource compiled = compileSource(SourceText.fromCodes(read.text, read.codes, entryPath), host);
     List<String> lines = [];
     for (diagnostic in hintedDiagnostics(compiled.diagnostics)) {

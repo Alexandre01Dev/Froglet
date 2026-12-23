@@ -144,6 +144,7 @@ fun packageOf(name: String, manifest: FletSyntaxSettings, granted: List<String>?
     }
     FletInstalledPackage package = FletInstalledPackage(name, manifest.version, folder, namesOf(manifest), view, allowed);
     package.manifestText = text.toString();
+    package.usesSlang = manifest.slangAllowed.contains(name);
     return package;
 }
 
