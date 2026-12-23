@@ -304,3 +304,9 @@ the program's `lf:value` is then the last word.
 | FLET1886 | a note: the program calls a native library, so it is built as one |
 
 `frog explain FLET1881` says more of each.
+
+## Tests
+
+`Tools/FrogCliSelfHost/tests/Embed.sh <frog> <work folder> [libfletvm_dom]` (the command and the messages), `EmbedEdges.sh`, with the
+same arguments (pages of every kind, an application that sends anything, files saved at bad times, native libraries), and
+`EmbedTypes.sh <frog> <work folder> [bindings]` (the four languages).
