@@ -125,7 +125,9 @@ fun homeMethods(w: ClassWriter, plan: Plan, place: Int) {
         invokeVirtual(call.code, w.pool, selector.home, selector.method, "(${letters})${result}");
         giveBack(call.code, plan, selector.result);
         call.end(accPublic() + accStatic() + accSynthetic(), selector.method, "(${objectLetter}${letters})${result}");
-        if (place < 0 || plan.flow.methodOf(place, selector.selector.name) < 0) {
+        Int own = if (place < 0) -1 else plan.flow.methodOf(place, selector.selector.name);
+        // One that nothing runs is not compiled: every class below, of an abstract class for instance, has its own.
+        if (own < 0 || !plan.isReachable[own]) {
             SmallMethod none = SmallMethod(w, plan, false, repsOf(plan.types, selector.parameters));
             none.self();
             pushText(none.code, w.pool, selector.selector.name);
