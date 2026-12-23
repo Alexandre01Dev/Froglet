@@ -1621,7 +1621,7 @@ class CPlanner {
 fun guardHeader(function: CFunction, name: String): String {
     List<String> takes = ["FletCall *fletCall"];
     for (k in 0..function.type.parameters.length) {
-        takes.add(declared(function.type.parameters[k].type, "p${k}"));
+        takes.add(declared(function.type.parameters[k].type, "fletGiven${k}"));
     }
     return declared(function.type.target as CType, "${name}(${takes.join(", ")})");
 }
@@ -1629,13 +1629,13 @@ fun guardHeader(function: CFunction, name: String): String {
 fun guardText(function: CFunction, name: String): String {
     List<String> given = [];
     for (k in 0..function.type.parameters.length) {
-        given.add("p${k}");
+        given.add("fletGiven${k}");
     }
     CType result = function.type.target as CType;
     Bool gives = result.kind != CKind.Void;
     return "extern \"C\" ${guardHeader(function, name)} {\n    try {\n        ${if (gives) "return " else ""}${function.name}(${given.join(", ")});\n" +
         "    } catch (const std::exception &error) {\n        flet_say_thrown(fletCall, typeid(error).name(), error.what());\n" +
-        "    } catch (...) {\n        flet_say_thrown(call, abi::__cxa_current_exception_type()->name(), \"it is not a std::exception: C++ says no more.\");\n    }\n" +
+        "    } catch (...) {\n        flet_say_thrown(fletCall, abi::__cxa_current_exception_type()->name(), \"it is not a std::exception: C++ says no more.\");\n    }\n" +
         "${if (gives) "    ${declared(result, "nothing")} = {};\n    return nothing;\n" else ""}}\n";
 }
 
