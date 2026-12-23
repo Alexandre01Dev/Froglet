@@ -3,7 +3,6 @@ import { scene } from './marche.js'
 import { tadpole, ENUMS } from './tadpole.js'
 import { danse } from './danse.js'
 import { coffre } from './coffre.js'
-import { cirque } from './cirque.js'
 import { lien, mot as mot_ } from './lien.js'
 import { filet } from './filet.js'
 import { DE } from './langues-du-de.js'
@@ -15,7 +14,7 @@ import { rayon } from './rayon.js'
 import { SORTIES, LIVRES } from './sorties.js'
 import { joueFrog, range } from './livre-frog.js'
 import { etapes } from './etapes.js'
-import { INTEROP, ROUE_FLET } from './interop.js'
+import { languages } from './languages.js'
 import { ech, teinte, volet } from './code.js'
 import { menu } from './menu.js'
 import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js'
@@ -58,9 +57,9 @@ let c0 = cadre()
 const mare = ligneDeau(tete, () => { const { f, t, ligne } = mesures(); return { ligne, falaise: f.right - t.left } })
 const quand = (nom, x, force) => { const px = mesures().f.left - tete.getBoundingClientRect().left + x * c0.s; if (nom === 'image') return; else if (nom === 'plouf') mare.tape(px, force); else mare.bulles(px) }
 const sc = scene($('route'), { fondDecor: $('decor'), quand, ...c0 })
-const mot = n => phrase(n < 3.6 ? 'wheel3' : n < 4.5 ? 'wheel4' : n < 7 ? 'wheel6' : n < 12 ? 'wheel10' : n < 30 ? 'wheel20' : n <= 60.5 ? 'wheel60' : 'wheelLost')
+const mot = n => phrase(n < 3.6 ? 'wheel3' : n < 4.5 ? 'wheel4' : n < 7 ? 'wheel6' : n < 12 ? 'wheel10' : n < 29.5 ? 'wheel20' : n <= 60.5 ? 'wheel60' : 'wheelLost')
 const verdict = () => sc.glisse ? phrase('wheelSlides') : sc.basse ? phrase('wheelLow') : mot(sc.n)
-const ok = $('hero').querySelector('.ok'), dureeRoue = n => n < 4.5 ? 5.6 : n < 30 ? 9 : 11.5
+const ok = $('hero').querySelector('.ok'), dureeRoue = n => n < 4.5 ? 5.6 : n < 29.5 ? 9 : 11.5
 const dit = f => { ok.className = f ? 'ok non' : 'ok'; ok.textContent = f || phrase('ok') }
 // la page lit le nombre tout de suite, puis le vrai compilateur dessine la roue du programme, quelle qu'elle soit
 const lisNombre = t => { const m = t.match(/state\s+sides\s*=\s*(\d+)\s*;/); return m ? +m[1] : 0 }
@@ -158,22 +157,8 @@ dd.zone.addEventListener('click', () => {                                       
 })
 $('lance').onclick = () => { libre++; $('toile').classList.contains('libre') ? libreDanse(dd.zone.value) : td.lance() }
 addEventListener('resize', () => { piste.cadre(largeurPiste()); td.range() }); td.range()
-// ---------- les autres langages, dans les deux sens : la meme fonction, un fichier qui la donne et un programme qui s'en sert
-const li = $('langages'), piste2 = cirque($('cirque')); piste2.fige(.9); piste2.demarre(); let lg = 0, trompe = false, sens = q.get('sens') === 'out' ? 'out' : 'in'; const fil = lien($('fenetres'))
-const relie = anime => { const e = INTEROP[lg][sens]; fil.trace(mot_($('etranger').querySelector('code'), (sens === 'in' ? e.mot : 'turn') + '('), mot_($('importe').querySelector('code'), sens === 'in' ? e.mot : e.mot + '('), anime) }
-const marque = (h, m, s = 'fn') => h.replace(`<span class="${s}">${m}</span>`, `<span class="${s} relie">${m}</span>`)
-function montre(i, anime = true) {
-  lg = i; const L = INTEROP[i], e = L[sens], dedans = sens === 'in', faux = dedans && trompe && e.faux; $('nomEtranger').textContent = dedans ? e.fichier : 'wheel.flet'; $('noteEtranger').textContent = phrase(!dedans ? 'yourFroglet' : e.entete ? 'withHeader' : e.prepare ? 'madeLibrary' : 'theirFile', { name: e.entete }); $('nomPropre').textContent = dedans ? 'main.flet' : e.fichier
-  volet($('etranger'), dedans ? e.code : ROUE_FLET, { langue: dedans ? L.langue : 'froglet', apres: h => marque(h, dedans ? e.mot : 'turn') })
-  volet($('importe'), dedans ? (faux ? e.faux : e.main) : e.code, { langue: dedans ? 'froglet' : L.langue, apres: h => dedans ? (faux ? h.replace('<span class="st">"0.3"</span>', '<span class="st fautif">"0.3"</span>') : h).replace(`{</span>${e.mot}<`, `{</span><span class="relie">${e.mot}</span><`) : marque(h, e.mot) })
-  $('fiche').hidden = !dedans && !e.commande; $('fiche').innerHTML = dedans ? `<b>${teinte(e.signature, 'froglet')}</b><span>${ech(e.doc)}</span>` : `<b>$ ${ech(e.commande || '')}</b>`; $('sortie').textContent = faux ? e.faute.replace(/^Ligne (\d+) : (.*)$/s, (_, line, message) => phrase('line', { line, message })) : (!dedans && e.lance ? `$ ${e.lance}\n` : dedans && e.prepare ? `$ ${e.prepare}\n$ frog run main.flet\n` : '') + e.sortie; $('sortie').classList.toggle('rouge', !!faux); $('trompe').hidden = !dedans || !e.faux; $('trompe').textContent = phrase(trompe ? 'putBack' : 'wrong')
-  ;[...li.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); if (anime) piste2.langage(dedans ? L.nom : 'Froglet'); relie(anime)
-}
-INTEROP.forEach((L, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = L.nom; b.onclick = () => montre(i); li.append(b) })
-function tourneVers(s, anime = true) { sens = s; for (const b of document.querySelectorAll('[data-sens]')) b.setAttribute('aria-pressed', b.dataset.sens === s); [...li.children].forEach((b, i) => { b.hidden = !INTEROP[i][s] }); if (!INTEROP[lg][s]) lg = INTEROP.findIndex(L => L[s]); montre(lg, anime) }
-for (const b of document.querySelectorAll('[data-sens]')) b.onclick = () => tourneVers(b.dataset.sens); lg = Math.max(0, +q.get('langage') || 0); tourneVers(sens, false); piste2.langage(sens === 'in' ? INTEROP[lg].nom : 'Froglet')
-$('trompe').onclick = () => { trompe = !trompe; montre(lg, false) }; addEventListener('resize', () => relie(false)); document.fonts.ready.then(() => relie(false))
-new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); relie(true) } }, { threshold: .5 }).observe($('fenetres'))
+// ---------- les autres langages, dans les deux sens : languages.js
+const others = languages(q)
 // ---------- votre propre syntaxe : une phrase par face du de. Le compilateur de la page lit la grammaire, le fichier et le programme pour de vrai
 const LD = DE[q.get('langue') || langue] || DE.en, PROG_DE = LD['main.flet'].trim(), avecDe = (t, n) => t.replace(/(const dice = )\d+/, '$1' + n)
 let faceDe = 6, essaiDe = 0
@@ -260,5 +245,5 @@ function prends(l, direct) {
 prends(LIVRES[0], true); addEventListener('resize', () => biblio.cadre()); document.fonts.ready.then(() => { biblio.cadre(); biblio.va(ouvertL.b.offsetLeft + ouvertL.b.offsetWidth / 2, true) })
 etapes(document.querySelector('.etapes'))
 // ---------- le defilement tire un peu sur l'eau et sur les personnages
-const tire = (s, d = 0) => { const r = document.documentElement.style; r.setProperty('--tire', s.toFixed(2) + 'px'); r.setProperty('--pli', (s / 10).toFixed(3)); sc.tire(s / 8, d); piste.tire(s / 8, d); caisse.tire(s / 8, d); piste2.tire(s / 8, d); chasseur.tire(s / 8, d); machine.tire(s / 8, d); mage.tire(s / 8, d) }
+const tire = (s, d = 0) => { const r = document.documentElement.style; r.setProperty('--tire', s.toFixed(2) + 'px'); r.setProperty('--pli', (s / 10).toFixed(3)); sc.tire(s / 8, d); piste.tire(s / 8, d); caisse.tire(s / 8, d); others.tire(s / 8, d); chasseur.tire(s / 8, d); machine.tire(s / 8, d); mage.tire(s / 8, d); biblio.tire(s / 8, d) }
 ressort((s, d, dt) => { mare.tire(d * dt); tire(s, d) }); if (q.get('tire')) setTimeout(() => tire(+q.get('tire')), 700); if (q.get('saut')) { sc.tire(-1, -2400); sc.simule(.05); sc.tire(-1); sc.simule(+q.get('saut')) }
