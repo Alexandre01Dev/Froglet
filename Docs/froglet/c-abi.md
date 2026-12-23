@@ -498,8 +498,8 @@ makes the library, and the page that uses it:
   is `FLET1526`. **On Windows links are not looked for**: the site is given what one leads to, and the build says so
   (this path was tried on macOS only, never on Windows). Elsewhere `/usr/bin/perl` says where a link leads: without it, a
   public folder that holds links is refused, and one that holds none is copied.
-- `project.pad` gives the title and the colors: `app title`, `app theme-color`, `app theme-color-dark`, `app window-radius`,
-  `app window-border` and its variants, one line each or in an `app { … }` block.
+- `project.pad` gives the title and the colors in `app { … }` blocks: `title`, `theme-color`, `theme-color-dark`,
+  `window-radius`, `window-border` and its variants (`app title "…"` is the older line format's, FROGLET_SPEC.md §15.1).
 
 What the four functions are given is checked: a runtime of another library, a listener the library never handed or let
 go, text that is not UTF-8 or has no address, an event given to a listener that takes a message. Each gives
