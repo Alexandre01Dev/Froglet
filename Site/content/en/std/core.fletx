@@ -28,7 +28,7 @@ export fun App(): Node {
                 <tr><td><code>substring(start: Int, length?: Int): String</code></td><td>the <em>length</em> code units from <em>start</em>, or the rest</td><td>unsafe</td></tr>
                 <tr><td><code>replace(search: String, replacement: String): String</code></td><td>every occurrence replaced</td><td>unsafe</td></tr>
                 <tr><td><code>trim(): String</code></td><td>without the whitespace at both ends</td><td>unsafe</td></tr>
-                <tr><td><code>toUpper(): String</code>, <code>toLower(): String</code></td><td>in upper or lower case, by the invariant culture</td><td>unsafe</td></tr>
+                <tr><td><code>toUpper(): String</code>, <code>toLower(): String</code></td><td>in upper or lower case, the same in every language</td><td>unsafe</td></tr>
             </tbody>
         </table>
         <Example id="std/core/string-members"/>
@@ -50,15 +50,14 @@ export fun App(): Node {
         </p>
         <Example id="std/core/length-units"/>
         <p>
-            Strings have no <code>split</code>, no indexing (<code>s[i]</code> is planned) and no parsing of numbers
-            yet: loop with <code>indexOf</code> and <code>substring</code>,
+            Strings have no <code>split</code> and no parsing of numbers yet: loop with <code>indexOf</code> and <code>substring</code>,
             as <Xref page="book/03-values">the Book's chapter on strings</Xref> shows.
         </p>
 
         <h2>toFixed</h2>
         <p>
             <code>Int.toFixed(digits)</code> and <code>Float.toFixed(digits)</code> write the number with exactly that
-            many digits after the point, from 0 to 20, rounding half away from zero. They exist on every tier.
+            many digits after the point, from 0 to 20, rounding half away from zero.
         </p>
         <Example id="std/core/tofixed"/>
 
@@ -90,32 +89,27 @@ export fun App(): Node {
         <p>
             <code>min(a, b)</code> and <code>max(a, b)</code> compare two Ints exactly and return an Int; otherwise both
             become Floats, so <code>min(1, 2.5)</code> is the Float 1. A NaN gives NaN, and -0.0 counts as below
-            0.0, as in IEEE 754-2019's minimum and maximum (and .NET's <code>Math.Min</code>), not
+            0.0, as in IEEE 754-2019's minimum and maximum, not
             C's <code>fmin</code>. The static type follows arithmetic: two Int32 give an Int32, a Number or an Any gives
             a Number.
         </p>
         <Example id="std/core/min-max"/>
         <p>
-            With one argument, <code>min(values)</code> and <code>max(values)</code> fold a List, a read-only List
-            view, a Set or a Deque of numbers, and return the element type. An empty collection
-            is <code>FLET2507</code>. A Map, a PriorityQueue or a single number is <code>FLET1216</code> at compile
-            time (<code>FLET3002</code> at run time).
+            With one argument, <code>min(values)</code> and <code>max(values)</code> give the smallest and the largest
+            number of a List. Look at its length first: for an empty List, a page fails with <code>FLET2507</code>, and a
+            native program answers null. A Map, a PriorityQueue or a single number is <code>FLET1216</code> at compile
+            time. A Set and a Deque work in a page; a native program does not take them yet (<code>FLET3001</code>).
         </p>
         <Example id="std/core/min-max-list"/>
         <Example id="std/core/min-empty"/>
         <p>
-            <code>clamp(value, minimum, maximum)</code> is <code>min(max(value, minimum), maximum)</code>, once the
-            bounds are checked: a NaN bound or a minimum above the maximum is <code>FLET3002</code>. A non-numeric
-            argument is <code>FLET1216</code> (<code>FLET3002</code> at run time). All three are real-time safe and
-            allocate nothing; typed IL compares typed numbers without boxing them.
+            <code>clamp(value, minimum, maximum)</code> is <code>min(max(value, minimum), maximum)</code>. Give the
+            bounds in this order, and no NaN: a page refuses anything else with <code>FLET3002</code>, and a native
+            program does not check. A non-numeric argument is <code>FLET1216</code>. All three are real-time safe and
+            allocate nothing.
         </p>
         <Example id="std/core/clamp"/>
         <Example id="std/core/clamp-bad-bounds"/>
 
-        <h2>From .NET</h2>
-        <p>
-            A host written in .NET adds members to these types through its module builder; static members such
-            as <code>Int.parse</code> are a plan described in <Xref page="ffi/dotnet">.NET interop</Xref>.
-        </p>
     </Page>;
 }

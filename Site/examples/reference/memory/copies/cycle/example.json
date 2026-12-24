@@ -1,0 +1,7 @@
+{
+  "id": "reference/memory/copies/cycle",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET2013"
+  ]
+}

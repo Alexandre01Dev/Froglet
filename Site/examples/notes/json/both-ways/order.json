@@ -1,0 +1,12 @@
+{
+    "id": 7,
+    "customer": {
+        "name": "Ana",
+        "phone": null
+    },
+    "items": [
+        { "name": "fly", "price": 2.5 },
+        { "name": "moth", "price": 4 }
+    ],
+    "paid": true
+}

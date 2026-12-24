@@ -3,5 +3,6 @@ error FLET1442: Function 'half(n: Float)' overlaps 'half(n: Int)' (line 1): a ca
   |
 2 | fun half(n: Float): Float { return n / 2.0 }    // Int and Float overlap: a number fits both
   |     ^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1442 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

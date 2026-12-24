@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Xref};
+import site.{Page, Example, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/23-workers-and-actors", "book/26-capabilities"]}>
@@ -9,10 +9,10 @@ export fun App(): Node {
             number, and splits each count across four workers, so a request uses four cores. On the way it uses
             modules, <code>Result</code> errors, tests, async functions, workers and the <code>http</code> module.
         </p>
-        <p>
-            Only the frog written in C# has that module. With the one written in Froglet, the server stops
-            at <code>HttpServer()</code> with <code>FLET3001</code>.
-        </p>
+        <Note>
+            The <code>http</code> module is not in <code>frog</code> yet: the server stops at <code>HttpServer()</code> with <code>FLET3001</code>.
+            The rest of the page runs.
+        </Note>
         <Code text={"curl \"http://127.0.0.1:8080/primes?limit=1000000\"\n78498 primes below 1000000, counted by 4 workers"}/>
         <p>
             A server runs until it is stopped, which a page cannot show running. So the program is built the way the
@@ -59,37 +59,27 @@ export fun App(): Node {
         </ul>
 
         <h2>Running it</h2>
-        <Code text={"frog run main.flet\nup: http://127.0.0.1:8080\nGET /primes?limit=1000000 -> 200 (4915.0 ms)\nGET /primes?limit=12x -> 400 (1.7 ms)\nGET /nothing -> 404 (0.5 ms)"}/>
+        <Code text={"frog run main.flet\nup: http://127.0.0.1:8080"}/>
         <p>
-            <code>frog run</code> keeps the program alive after the top-level code has called <code>listen</code>, logs
-            each request with its status and time, and stops on Ctrl+C. <code>frog run main.flet --port 9000</code> takes
-            another port, whatever the program asks: <code>frog run</code> passes no other arguments to a program, so
-            this is how a server is told its port. From another terminal:
+            <code>frog run</code> keeps the program alive after the top-level code has called <code>listen</code>, and
+            stops on Ctrl+C. From another terminal:
         </p>
         <Code text={"curl -i \"http://127.0.0.1:8080/primes?limit=12x\"\nHTTP/1.1 400 Bad Request\nContent-Type: text/plain; charset=utf-8\nDate: Sun, 06 Dec 2026 05:10:54 GMT\nServer: Froglet\nX-Content-Type-Options: nosniff\nContent-Length: 22\nConnection: keep-alive\n\n'12x' is not a number"}/>
 
         <h2>Where the threads are</h2>
         <ul>
-            <li>Connections are accepted and read on the host's thread pool.</li>
             <li>Every handler runs on the program's one Froglet thread, one at a time, so handlers share the
                 program's variables without a lock.</li>
             <li>Each count runs on four workers, each a thread with its own runtime; the numbers they are given and
                 the counts they return cross by copy, so nothing is shared.</li>
         </ul>
-        <Warning>
-            The host finishes one handler, its futures included, before it runs the next one: a
-            request sent while a count of two million was running was answered only when that count ended, nine
-            seconds later instead of a few milliseconds. Each request uses four cores, but requests are served one
-            after the other. Keep limits bounded, as <code>parseLimit</code> does.
-        </Warning>
 
         <h2>What it may reach</h2>
         <p>
             A server needs the capability <code>net</code> (<Xref page="book/26-capabilities">chapter 26</Xref>). The
             application states the addresses it may use, and <code>listen</code> checks them: with the
             line <code>capability net "localhost:8080"</code> in the project block, listening anywhere else fails
-            with <code>FLET3006</code>, whose message names the line to add. A port given
-            by <code>frog run --port</code> is the host's choice, so only the address is checked then. A package that
+            with <code>FLET3006</code>, whose message names the line to add. A package that
             serves HTTP declares <code>capabilities net</code>, and the project that uses it grants it.
         </p>
 
@@ -103,17 +93,8 @@ export fun App(): Node {
         </ul>
         <p>
             <Xref page="notes/http-server">Serve HTTP</Xref> and <Xref page="notes/http">HTTP client and
-            server</Xref> show more of the module; <Xref page="std/http">its reference</Xref> lists every member.
-        </p>
-
-        <h2>The end of the book</h2>
-        <p>
-            You have seen the whole language and its tools: values and types, records and classes, enums and match,
-            modules and projects, errors and tests, generics and closures, async code and workers, user interfaces,
-            the web, platforms, C, and capabilities. The appendices that follow are for looking things up: the
-            keywords, the operators, the tiers, the tools and the versions. From here, <Xref page="notes/index">Field
-            Notes</Xref> shows short programs for each feature, and three longer projects: this server,
-            a <Xref page="notes/build-cli-tool">command-line tool</Xref> and
+            server</Xref> show more of the module; <Xref page="std/http">its reference</Xref> lists every member. Two
+            other projects are built from start to end: a <Xref page="notes/build-cli-tool">command-line tool</Xref> and
             a <Xref page="notes/build-library">library</Xref>.
         </p>
     </Page>;

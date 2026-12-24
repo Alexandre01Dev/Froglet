@@ -3,5 +3,6 @@ error FLET1260: Event contract 'scored' is already declared.
   |
 2 | event scored(points: Int, by: String)
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

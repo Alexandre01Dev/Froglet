@@ -1,3 +1,5 @@
 {
-  "id": "std/fory/enum-union"
+  "id": "std/fory/enum-union",
+  "run": false,
+  "reason": "the module is not in frog yet"
 }

@@ -3,5 +3,6 @@ error FLET1288: A newtype value is immutable; build a new one with UserId(value)
   |
 3 | id.value = 2
   |    ^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -3,5 +3,6 @@ error FLET1474: 'names' is never null here ('List<Int>'): remove the '?'. In a f
   |
 2 | for (n in names?) { print(n) }                 // names is never null: nothing to skip
   |           ^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1474 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

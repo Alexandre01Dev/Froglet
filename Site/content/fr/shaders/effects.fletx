@@ -1,0 +1,80 @@
+// from: 6fb46b39
+include std.dom;
+import site.{Page, Example, Live, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index", "shaders/composing"]}>
+        <p>
+            Un <Term id="effect">effet</Term> change une image déjà dessinée : un flou, une ondulation, l’obscurité de la nuit. Il
+            peut lire n’importe quel endroit de cette image, ce qu’un shader ne peut pas faire. Ici, l’étang est d’abord dessiné,
+            plat et immobile, puis l’effet <code>Ripple</code> le fait onduler :
+        </p>
+        <Live example="shaders/effects/ripple-live"/>
+        <Example id="shaders/effects/ripple"/>
+        <p>
+            <code>picture(at)</code> donne la couleur de l’image finie à un endroit, de (0, 0) en haut à gauche jusqu’à (1, 1).
+            Pour chaque pixel, <code>ripple.dew</code> la lit un peu à côté. Remplacez <code>uv + push * strength</code> par un
+            simple <code>uv</code>, et l’étang redevient immobile. Avec <code>floor(uv * 40.0) / 40.0</code>, il se change en gros
+            carrés.
+        </p>
+
+        <h2>De quoi se compose un effet</h2>
+        <ul>
+            <li>Avant le premier morceau, <code>color</code> est l’image finie. <code>{"pixel { color.r = 1.0 }"}</code> est déjà un
+                effet.</li>
+            <li>Il n’a que l’étape des pixels : ni <code>vertex</code>, ni <code>vary</code>, ni <code>attribute</code> (<Diag code="FLET1384"/>).
+                Il n’a pas d’emplacement non plus.</li>
+            <li>Il peut se servir d’autres effets, et des shaders qui n’ont pas d’étape des sommets. Un shader ne peut pas se
+                servir d’un effet.</li>
+            <li><code>opacity</code>, <code>blend</code> et <code>mask</code> ne sont pas pour les effets. Pour garder la moitié d’un
+                effet, terminez son <code>{"pixel { }"}</code> par <code>color = mix(picture(uv), color, 0.5)</code>. Dans un bloc
+                à part, cette ligne commencerait une nouvelle passe, et lirait une image déjà changée.</li>
+        </ul>
+        <p>
+            Les autres fautes donnent <Diag code="FLET1387"/>, et le message dit quoi écrire. Dans un shader, par
+            exemple : <code>picture() reads the finished picture: write 'effect', not 'shader'.</code>
+        </p>
+
+        <h2>Un seul effet, plusieurs passes</h2>
+        <p>
+            Un bon flou se fait en deux fois : un premier le long des lignes, puis un second le long des colonnes, sur le résultat
+            du premier. Il faut au second une image finie, et la carte doit donc dessiner entre les deux. Chacun de ces dessins est
+            une <Term id="pass">passe</Term>. Vous écrivez un seul effet, et frog le découpe en passes :
+        </p>
+        <Live example="shaders/effects/passes-live"/>
+        <Example id="shaders/effects/passes"/>
+        <p>
+            <code>Night</code> a trois morceaux et deux passes : <code>Moon</code> ne touche qu’à <code>color</code>, et reste donc
+            avec le second flou. Dans <code>night.dew</code>, déplacez <code>Moon()</code> avant les deux flous. Le premier flou
+            doit alors lire ce que la lune a dessiné, et un troisième nom s’affiche. Donnez ensuite la valeur <code>8.0</code> à <code>radius</code>.
+        </p>
+        <ul>
+            <li>Un morceau qui lit l’image commence une passe, sauf si rien n’a été dessiné depuis la dernière.</li>
+            <li>Les passes s’appellent <code>Night_1</code>, <code>Night_2</code>. Un effet d’une seule passe garde son nom.</li>
+            <li>Une constante qui lit <code>color</code> ne peut pas servir dans une passe suivante (<Diag code="FLET1387"/>).
+                Lisez-y plutôt <code>picture(uv)</code>.</li>
+            <li>Un morceau qui lit l’image ne peut se trouver sous un <code>if</code> que s’il vient en premier. Sinon, mettez
+                le <code>if</code> dans son <code>{"pixel { }"}</code>.</li>
+        </ul>
+
+        <h2>Ce que le programme en fait</h2>
+        <p>
+            Le programme qui dessine met la première image dans une <Term id="texture">texture</Term>. À chaque passe, il donne la
+            dernière image à l’effet et dessine un rectangle qui couvre tout. La dernière passe va à l’écran.
+            Dans <code>main.flet</code>, c’est la boucle sur <code>passes</code>.
+        </p>
+        <table>
+            <thead><tr><th>En Froglet</th><th>Ce qu’on obtient</th></tr></thead>
+            <tbody>
+                <tr><td><code>night.passes()</code></td><td>les programmes, dans l’ordre</td></tr>
+                <tr><td><code>night.write(writer, 1)</code></td><td>les valeurs du deuxième. Chaque passe a les siennes</td></tr>
+                <tr><td><code>program.readsPicture</code></td><td>vrai quand il lui faut l’image, qu’il appelle <code>dewImage</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une image que la carte a dessinée est à l’envers dans sa mémoire. <code>picture</code> la remet à l’endroit sur toutes
+            les cibles, et le programme la laisse donc comme elle est. Tout ce que savent faire <code>passes</code> et <code>write</code> est
+            dans <Xref page="std/graphic-shader">graphic.shader</Xref>.
+        </p>
+    </Page>;
+}

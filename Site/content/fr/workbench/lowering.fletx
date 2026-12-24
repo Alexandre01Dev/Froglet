@@ -1,0 +1,109 @@
+// from: 9fd60799
+include std.dom;
+import site.{Page, Example, Code, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["workbench/grammars"]}>
+        <p>
+            « Lowering », c’est l’étape qui change un texte de votre langage en Froglet. Pour chaque règle de la
+            grammaire, <code>lower</code> a un morceau de Froglet avec des trous. Ce langage fabrique une fonction avec chaque
+            panneau :
+        </p>
+        <Example id="workbench/lowering/signs"/>
+        <p>À gauche ce que quelqu’un écrit, à droite ce que frog compile :</p>
+        <table>
+            <thead><tr><th><code>pond.signs</code></th><th>Froglet</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><code>{"sign welcome: Please do not feed the \"frogs\"."}</code></td>
+                    <td><code>{"export fun welcome(): String { return \"Please do not feed the \\\"frogs\\\".\"; }"}</code></td>
+                </tr>
+                <tr>
+                    <td><code>sign closed: Back when the rain stops.</code></td>
+                    <td><code>{"export fun closed(): String { return \"Back when the rain stops.\"; }"}</code></td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            Ajoutez un panneau dans <code>pond.signs</code>, puis affichez-le depuis <code>main.flet</code>.
+        </p>
+
+        <h2>Les trous</h2>
+        <table>
+            <thead><tr><th>Dans un morceau</th><th>Ce qui s’écrit là</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"{name}"}</code></td><td>ce que l’étiquette <code>name</code> est devenue</td></tr>
+                <tr><td><code>{"{each signs sep \", \"}"}</code></td><td>tous, avec ce texte entre deux</td></tr>
+                <tr><td><code>{"{each signs sep \", \" or \"none\"}"}</code></td><td>de même, et <code>none</code> quand il n’y en a aucun</td></tr>
+                <tr><td><code>{"{test: Bool}"}</code></td><td>comme <code>{"{test}"}</code>, et ce doit être un <code>Bool</code></td></tr>
+                <tr><td><code>{"{name:pascal}"}</code>, <code>{"{name:camel}"}</code></td><td>avec une majuscule au début, ou une minuscule</td></tr>
+                <tr><td><code>{"{text}"}</code></td><td>le mot lui-même, dans le morceau d’une sorte de mot</td></tr>
+                <tr><td><code>{"{escape(text)}"}</code></td><td>le mot, rendu sans danger entre guillemets</td></tr>
+                <tr><td><code>{"{unescape(text)}"}</code></td><td>le mot, où <code>\n</code> et <code>\"</code> sont devenus ce qu’ils représentent</td></tr>
+                <tr><td><code>{"{Sign.name}"}</code></td><td>le <code>name</code> du <code>Sign</code> où l’on se trouve</td></tr>
+                <tr><td><code>{"{file.name}"}</code></td><td>le nom du fichier, sans sa fin : <code>pond</code></td></tr>
+                <tr><td><code>{"{local.name}"}</code></td><td>un nom différent à chaque endroit, pour que deux morceaux n’utilisent jamais le même</td></tr>
+                <tr><td><code>{"{runtime}"}</code></td><td>le chemin du fichier <code>runtime</code>, pour un <code>include</code>, quand le langage a <Xref page="workbench/editor">un dossier à lui</Xref></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Un morceau s’écrit entre guillemets, ou entre <code>{"\"\"\""}</code> quand il a plusieurs lignes.</li>
+            <li>Le morceau de la règle <code>start</code> est le module entier.</li>
+            <li>Une règle sans morceau s’écrit comme ses parties, l’une après l’autre. Un mot sans morceau s’écrit tel quel.</li>
+            <li>Pour une grammaire nommée dans <code>project.pad</code>, <code>{"{runtime}"}</code> donne un chemin faux (<Diag code="FLET1302"/>). Écrivez-le vous-même, tel qu’on le voit depuis le texte lu : <code>{"include \"runtime/pads.flet\""}</code>.</li>
+        </ul>
+        <Warning>
+            Mettez <code>escape</code> sur tout texte qui finit entre guillemets. Enlevez-le de l’exemple, et les guillemets
+            autour de <code>frogs</code> ferment le texte trop tôt : le programme est refusé. Un texte pourrait même faire entrer
+            du code par là.
+        </Warning>
+
+        <h2>Donner un type à un trou</h2>
+        <p>
+            Quand on peut écrire du Froglet dans votre langage, dites à chaque trou ce qu’il attend. Les lots du tutoriel peuvent
+            avoir une condition, <code>{"6 wins a crown if {gold >= 10}"}</code>, et son trou
+            est <code>{"{test: Bool}"}</code>. Celui qui écrit <code>{"{gold + 10}"}</code> voit alors l’erreur au bon endroit,
+            dans son propre fichier :
+        </p>
+        <Code text={"frog run main.flet\nerror FLET1216: Argument for parameter 'value' expects 'Bool', but received 'Int'.\n  --> chest.prizes:1:20\n  |\n1 | 6 wins a crown if {gold + 10}\n  |                    ^^^^^^^^^"}/>
+        <p>
+            Sans type dans le trou, l’erreur couvre toute la ligne et parle d’un code qu’il n’a pas écrit. Un nom que Froglet garde
+            pour lui, comme un panneau appelé <code>class</code>, donne <code>FLW1103</code>.
+        </p>
+
+        <h2>Regarder le résultat</h2>
+        <p>
+            <Xref page="tools/frog/lower">frog lower</Xref> affiche le Froglet d’un fichier. C’est la première chose à faire quand
+            quelque chose ne va pas :
+        </p>
+        <Code text={"frog lower pond.signs\nexport fun welcome(): String { return \"Please do not feed the \\\"frogs\\\".\"; }\nexport fun closed(): String { return \"Back when the rain stops.\"; }"}/>
+        <p>
+            frog se souvient de l’origine de chaque caractère. C’est ainsi qu’une erreur dans le Froglet est montrée dans le texte,
+            et que l’éditeur s’y retrouve. <code>frog lower --map</code> affiche cette liste.
+        </p>
+
+        <h2>Utiliser un fichier de ce langage</h2>
+        <Code text={"include \"pond.signs\" as signs;"}/>
+        <p>
+            Le chemin part du fichier où est écrit l’<code>include</code>. Les fonctions et les types du module se trouvent sous le
+            nom court, <code>signs.welcome()</code>, et sont vérifiés comme les autres. Un tel fichier est un module, et ne peut pas
+            être le programme lui-même.
+        </p>
+        <p>frog reconnaît le langage d’un fichier à la fin de son nom. Il cherche dans cet ordre :</p>
+        <ol>
+            <li>le bloc <code>languages</code> de <code>project.pad</code>, comme dans les exemples de ce guide ;</li>
+            <li>le dossier <code>.froglet/languages/</code> du projet, que l’<Xref page="workbench/editor">éditeur</Xref> lit aussi ;</li>
+            <li>les paquets installés qui ont un dossier <code>languages/</code> ;</li>
+            <li>les dossiers de la variable <code>FROGLET_LANGUAGES</code> ;</li>
+            <li>les langages livrés avec frog.</li>
+        </ol>
+
+        <Planned>
+            <ul>
+                <li>Un traducteur écrit en Froglet, avec <code>std.lang</code>, pour ce que des morceaux à trous ne savent pas faire. Il
+                    tournerait enfermé, sans fichiers ni réseau, et seulement dans les projets qui le permettent.</li>
+                <li>Autre chose que du Froglet à l’arrivée : un shader, une feuille de style.</li>
+            </ul>
+        </Planned>
+    </Page>;
+}

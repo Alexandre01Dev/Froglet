@@ -1,0 +1,8 @@
+error FLET1738: Package 'moss.clock' includes "../keys.flet", which is outside the package folder; a package may only include its own files.
+  --> clock/clock.flet:1:9
+  |
+1 | include "../keys.flet" as keys;
+  |         ^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

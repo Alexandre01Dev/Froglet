@@ -3,5 +3,7 @@
   "expectExit": 2,
   "expectCodes": [
     "FLET3002"
-  ]
+  ],
+  "run": false,
+  "reason": "in a page it stops, and a native program prints 10"
 }

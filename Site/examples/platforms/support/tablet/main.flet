@@ -1,0 +1,4 @@
+@platform(tablet)
+fun columns(): Int { return 3; }
+
+print("The pond is drawn.");

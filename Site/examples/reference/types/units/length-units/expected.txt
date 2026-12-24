@@ -3,5 +3,6 @@ error FLET1246: Length operations require matching units, but found 'px' and 'em
   |
 1 | Length w = 10px + 2em
   |            ^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

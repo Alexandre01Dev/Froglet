@@ -1,12 +1,12 @@
 // covers: toolchain-cli.exit-codes
 include std.dom;
-import site.{Page, Example, Code, Note, Term, Xref, Diag};
+import site.{Page, Example, Code, Term, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/run"]}>
         <p>
             Every frog command ends with an <Term id="exit-code">exit code</Term>, so that a script or a CI job knows
-            how it went. frog uses four, and passes on a fifth kind: the code a native program returns.
+            how it went.
         </p>
 
         <h2>The codes</h2>
@@ -14,16 +14,12 @@ export fun App(): Node {
             <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
             <tbody>
                 <tr><td>0</td><td>the command did what was asked, or found nothing to do</td></tr>
-                <tr><td>1</td><td>it could not: the code does not compile, a test failed, a package was refused, a file is missing, a part is missing, the user pressed Ctrl+C</td></tr>
-                <tr><td>2</td><td>the program <code>frog run</code> started stopped on a runtime error</td></tr>
-                <tr><td>64</td><td>the command line is wrong: an unknown command or option, a missing or invalid argument, options that exclude each other</td></tr>
-                <tr><td>the program's</td><td>a native program, or the program <code>frog diagnose</code> measures, returns its own code, which frog passes on</td></tr>
+                <tr><td>1</td><td>it could not: the code does not compile, a test failed, a package was refused, a file is missing</td></tr>
+                <tr><td>2</td><td>the program that <code>frog run</code> started stopped on an error. A command also gives 2 when a name it needs is missing, as in <code>frog new</code></td></tr>
+                <tr><td>64</td><td>an unknown command or option</td></tr>
+                <tr><td>the program's</td><td>the Int that the entry function returns: <Xref page="tools/frog/run">frog run</Xref> passes it on</td></tr>
             </tbody>
         </table>
-        <p>
-            64 is the code BSD's <code>sysexits.h</code> names <code>EX_USAGE</code>. A script can tell "fix the
-            command" (64) from "fix the code" (1) and "the program failed" (2).
-        </p>
 
         <h2>0, 1 and 2</h2>
         <p>
@@ -31,89 +27,48 @@ export fun App(): Node {
         </p>
         <Example id="tools/frog/exit-codes/success"/>
         <p>
-            A program that does not compile does not start: nothing is printed but the diagnostics, and the code is 1.
+            A program that does not compile does not start: only the errors are printed, and the code is 1.
             Here <Diag code="FLET1215"/>:
         </p>
         <Example id="tools/frog/exit-codes/compile-error"/>
         <p>
-            A program that fails while it runs has printed what it printed until then, and the code is 2.
-            Here <Diag code="FLET2501"/>:
+            A program that fails while it runs keeps what it had printed until then, and the code is 2. The error
+            goes to the standard error. Here <Diag code="FLET2501"/>:
         </p>
         <Example id="tools/frog/exit-codes/runtime-error"/>
-        <p>
-            A loop that runs out of the budget <code>--max-instructions</code> sets is a runtime error
-            too, <Diag code="FLET5001"/>, titled <code>The instruction budget ran out</code>. A program built
-            by <code>frog run --native</code> that ends with code 2 after writing <code>FLETxxxx: message</code> on
-            its standard error is reported the same way; any other code it returns is passed on unchanged.
-        </p>
 
         <h2>64</h2>
+        <Code text={"$ frog run --frob\nfrog: unknown option '--frob'.\nHelp: frog help\n$ echo $?\n64"}/>
         <p>
-            A wrong command line is found either while the arguments are read, before the command starts, or by the
-            command itself. Both exit with 64:
+            An option that only another command has is not refused, it does nothing: <code>--filter</code> belongs
+            to <code>frog test</code>, and <code>frog run --filter x</code> runs the program.
         </p>
-        <Code text={"frog run --frob\nfrog: unknown option '--frob'.\nHelp: frog help"}/>
-        <Code text={"frog new\nerror: Invalid command\n  give the project a name: frog new hello  (or frog new hello --template web)\n  → Help: frog help new"}/>
-        <p>
-            An option that takes a value is accepted by every command and ignored by those that do not use it
-            (<code>frog run --target android</code> runs as <code>frog run</code>). A flag a command does not know is
-            an error only if no command knows it.
-        </p>
-
-        <h2>How a failure is titled</h2>
-        <p>
-            A failure (1) starts with <code>error:</code> and a title that says what kind it is, then the details and
-            a line starting with <code>→</code> that says what to do:
-        </p>
-        <table>
-            <thead><tr><th>Title</th><th>When</th></tr></thead>
-            <tbody>
-                <tr><td><code>Compilation failed: n errors</code>, <code>n errors in m files</code></td><td>the code does not compile (<code>run</code>, <code>check</code>)</td></tr>
-                <tr><td><code>Runtime error</code>, <code>The instruction budget ran out</code></td><td>the program failed (code 2)</td></tr>
-                <tr><td><code>k of n tests failed</code></td><td><code>frog test</code></td></tr>
-                <tr><td><code>Cannot resolve the dependencies</code></td><td>no versions satisfy the ranges, or a package does not exist</td></tr>
-                <tr><td><code>New capabilities need your approval</code></td><td>a package would reach more than the lock grants</td></tr>
-                <tr><td><code>Publishing refused</code></td><td>the registry refused a publish</td></tr>
-                <tr><td><code>File access error</code></td><td>a file could not be read or written</td></tr>
-                <tr><td><code>Interrupted</code></td><td>Ctrl+C</td></tr>
-                <tr><td><code>Failed</code></td><td>any other failure</td></tr>
-            </tbody>
-        </table>
 
         <h2>Command by command</h2>
         <table>
             <thead><tr><th>Command</th><th>0</th><th>1</th><th>Other</th></tr></thead>
             <tbody>
-                <tr><td><code>new</code>, <code>init</code></td><td>project written</td><td>the folder exists and is not empty</td><td>64: no name</td></tr>
-                <tr><td><code>migrate</code></td><td>converted, or already current</td><td><code>--check</code> found an old manifest; one could not be converted; none found</td><td></td></tr>
-                <tr><td><code>run</code></td><td>the program ended</td><td>it does not compile; nothing to run; install or native build failed</td><td>2: runtime error; native: the program's code</td></tr>
-                <tr><td><code>build</code></td><td>files written</td><td>does not compile or cannot cross the C ABI; no C compiler; a web rule broken</td><td></td></tr>
-                <tr><td><code>check</code></td><td>compiles, with or without warnings</td><td>an error; nothing to check</td><td>64: a folder or a file that is not <code>.flet</code></td></tr>
-                <tr><td><code>test</code></td><td>every test passed, or none found</td><td>a test failed, or a test file does not compile</td><td></td></tr>
-                <tr><td><code>fmt</code></td><td><code>--help</code> only</td><td>always: not available yet</td><td></td></tr>
-                <tr><td><code>explain</code></td><td>explained, or listed</td><td>a code Froglet does not emit</td><td>64: not a code, or several</td></tr>
-                <tr><td><code>lower</code></td><td>printed</td><td>no language claims the file; errors</td><td>64: no file</td></tr>
-                <tr><td><code>debug</code></td><td>the session ended</td><td></td><td>64: an argument</td></tr>
-                <tr><td><code>trace</code></td><td>printed or listed</td><td>no report; no readable <code>resume.md</code></td><td>64: two applications</td></tr>
-                <tr><td><code>diagnose</code></td><td></td><td>Tracy or its tools could not be made; nothing recorded</td><td>the program's code (0 when <code>--seconds</code> stopped it)</td></tr>
-                <tr><td><code>add</code>, <code>remove</code>, <code>install</code>, <code>update</code></td><td>done, or up to date</td><td>resolution, capability, <code>--frozen</code>, download or build refused or failed; not a dependency</td><td>64: an invalid name or capability</td></tr>
-                <tr><td><code>list</code>, <code>search</code></td><td>printed, even with no match</td><td>no project (<code>list</code>)</td><td></td></tr>
-                <tr><td><code>publish</code>, <code>yank</code>, <code>key</code>, <code>doc</code></td><td>done</td><td>refused by a check, a rule or the registry; the version exists; no key, or one exists already</td><td>64: an unknown <code>key</code> action, <code>yank</code> without a version</td></tr>
-                <tr><td><code>registry</code></td><td>served until Ctrl+C; token added, listed, removed</td><td>port in use; an owner without a token</td><td>64: no subcommand</td></tr>
-                <tr><td><code>mcp</code></td><td>the client closed the session</td><td></td><td></td></tr>
-                <tr><td><code>ai skills</code></td><td>written, or current</td><td>a file could not be written</td><td>64: <code>frog ai</code> alone</td></tr>
-                <tr><td><code>doctor</code></td><td>nothing needed is missing</td><td>a needed part is missing</td><td></td></tr>
-                <tr><td><code>setup</code>, <code>update --self</code></td><td>done, skipped or current</td><td>a part failed; a plain <code>http</code> source; a frog from a build or Homebrew</td><td>64: an unknown part</td></tr>
-                <tr><td><code>help</code>, <code>--version</code></td><td>always; <code>frog help</code> with an unknown command prints the general help</td><td></td><td></td></tr>
+                <tr><td><code>run</code></td><td>the program ended</td><td>it does not compile, nothing to run, or packages refused</td><td>2: the program stopped on an error; else the program's code</td></tr>
+                <tr><td><code>build</code></td><td>files written</td><td>it does not compile, or something it needs to build is missing</td><td></td></tr>
+                <tr><td><code>check</code></td><td>it compiles, with or without warnings</td><td>an error is left, or nothing to check</td><td></td></tr>
+                <tr><td><code>fix</code></td><td>every file compiles at the end</td><td>errors are left, or a file was refused</td><td>2: no file</td></tr>
+                <tr><td><code>test</code></td><td>every test passed</td><td>a test failed, a test file does not compile, or no test ran</td><td>2: <code>--max-seconds</code> without a number</td></tr>
+                <tr><td><code>new</code>, <code>init</code></td><td>project written</td><td>a project is already there (<code>init</code>)</td><td>2: no name (<code>new</code>)</td></tr>
+                <tr><td><code>migrate</code></td><td>moved, or nothing to move</td><td>the project could not be moved</td><td>2: an edition that does not exist</td></tr>
+                <tr><td><code>install</code>, <code>list</code></td><td>done, or up to date</td><td>no project, or a package refused</td><td></td></tr>
+                <tr><td><code>config</code></td><td>read, or changed</td><td>an unknown setting</td><td>64: an unknown action</td></tr>
+                <tr><td><code>audit</code></td><td>the list is printed</td><td><code>--strict</code> found something that <code>audit.lock</code> does not list</td><td></td></tr>
+                <tr><td><code>explain</code></td><td>explained, or listed</td><td>a code that frog does not give</td><td>64: not a code</td></tr>
+                <tr><td><code>doc</code>, <code>example</code></td><td>found</td><td>nothing of that name</td><td></td></tr>
+                <tr><td><code>trace</code></td><td>printed, or listed</td><td>no report</td><td></td></tr>
+                <tr><td><code>doctor</code></td><td>nothing is missing</td><td>something needed to build is missing</td><td></td></tr>
+                <tr><td><code>examples check</code></td><td>every example prints what it should</td><td>one does not</td><td></td></tr>
+                <tr><td><code>ai</code>, <code>bundled</code></td><td>done</td><td>a file could not be written</td><td>64: an unknown action</td></tr>
+                <tr><td><code>fmt</code></td><td></td><td>always: there is no formatter yet</td><td></td></tr>
             </tbody>
         </table>
         <p>
-            Every command also exits with 64 on an unknown option, and with 1 on Ctrl+C. Each command's page gives its
-            cases in full.
+            The page of each command gives its cases in full.
         </p>
-        <Note>
-            The benchmark suite, a separate tool, has its own code 4 for a failed column
-            (benchmarks).
-        </Note>
     </Page>;
 }

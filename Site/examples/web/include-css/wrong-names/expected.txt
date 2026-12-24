@@ -1,0 +1,23 @@
+error FLET1343: `css.laef`: pond.css has no class that gives the member `laef`.
+  --> main.fletx:7:23
+  |
+7 |         <p class={css.laef}>{sky()}</p>
+  |                       ^^^^
+  = help: the nearest classes of pond.css: `css.leaf` (.leaf).
+  = write: <p class={css.leaf}>{sky()}</p>
+
+error FLET1344: `css.leaf` has no parameter `damp`: the class .leaf of pond.css has no variant or choice that gives it.
+  --> main.fletx:8:28
+  |
+8 |         <p class={css.leaf(damp: true)}>{sky()}</p>
+  |                            ^^^^
+  = help: `css.leaf` takes `wet: Bool` (.wet), `size: LeafSize` ([data-size]).
+
+error FLET1345: `LeafSize` has no option `huge`: the choice [data-size] of the class .leaf takes "small", "big".
+  --> main.fletx:9:43
+  |
+9 |         <p class={css.leaf(size: LeafSize.huge)}>{sky()}</p>
+  |                                           ^^^^
+  = help: the nearest options: `LeafSize.big`, `LeafSize.small`.
+
+error: Compilation failed: 3 error(s)

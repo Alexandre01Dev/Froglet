@@ -1,0 +1,126 @@
+// from: 5b8dbfe8
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview"]}>
+        <p>
+            Un agent IA qui utilise une bibliothèque devine le nom de ses fonctions, et se trompe souvent. Une fiche
+            (« skill » en anglais) est une page de Markdown, livrée avec le paquet, qui dit à l’agent quelle fonction appeler pour
+            quoi faire. C’est aussi un texte écrit par un inconnu et lu par un programme qui peut lancer des commandes sur votre ordinateur. Toute fiche est donc
+            éteinte tant que vous ne l’avez pas lue et acceptée :
+        </p>
+        <Code text={"frog ai list\nAI skills\n  acme.json 1.4.0\n    streaming (hand-written) off\n      Parse large JSON files with acme.json's streaming reader instead of loading them whole.\n…"}/>
+        <Note>
+            <code>frog ai show</code> et <code>frog ai enable</code>, qui font lire une fiche et l’acceptent, ne sont pas encore
+            dans <code>frog</code>, ni <code>frog publish</code>. D’ici là, toute nouvelle fiche reste éteinte.
+        </Note>
+
+        <h2>Dans votre projet</h2>
+        <table>
+            <thead><tr><th>Commande</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog ai list</code></td><td>les fiches des paquets installés, et lesquelles sont actives</td></tr>
+                <tr><td><code>frog ai show acme.json</code></td><td>leur texte, avec les caractères invisibles rendus visibles, et ce que les contrôles ont trouvé</td></tr>
+                <tr><td><code>frog ai enable acme.json/streaming</code></td><td>accepte le texte exactement comme il a été montré</td></tr>
+                <tr><td><code>frog ai export</code></td><td>écrit les fiches acceptées là où vos agents les cherchent. <code>--check</code> n’écrit rien et échoue quand un fichier n’est plus à jour</td></tr>
+                <tr><td><code>frog ai disable acme.json</code></td><td>retire votre accord et enlève les fichiers exportés</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>frog.lock</code> garde l’empreinte (SHA-256) du texte que vous avez accepté. Quand une mise à jour change ce
+            texte, <code>frog ai list</code> dit <code>changed: needs review</code>, et l’export suivant retire la fiche.
+        </p>
+        <p>
+            <code>frog ai export --to claude,cursor</code> choisit les
+            agents : <code>agents</code>, <code>claude</code>, <code>agents-md</code>, <code>cursor</code>, <code>copilot</code>.
+            Sans <code>--to</code>, frog reprend ceux de la dernière fois. Autour du texte, frog écrit son propre avertissement à
+            l’agent : ceci vient d’un tiers, sers-t’en pour ce paquet seulement, et demande à l’utilisateur avant toute autre
+            chose.
+        </p>
+        <Warning>
+            Les contrôles cherchent des ruses connues, et un agent peut suivre une phrase qu’aucun d’eux n’a repérée. Lisez une
+            fiche avant de l’accepter, comme vous liriez un script avant de le lancer.
+        </Warning>
+
+        <h2>En écrire une pour votre paquet</h2>
+        <p>
+            Quand vous publiez une bibliothèque qui a des commentaires de documentation, frog en tire une première
+            fiche, <code>ai-skills/generated/api.md</code>. Pour aller plus loin, ajoutez un fichier
+            comme <code>ai-skills/streaming.md</code>. Un agent lit son en-tête pour savoir si la suite lui est utile :
+        </p>
+        <Code text={"---\nname: streaming\ndescription: Parse large JSON files with acme.json's streaming reader instead of loading them whole.\napplies-to: **/*.flet\n---\n\n# Streaming large files\n\nUse `json.reader(path)` and call `next()` until it returns `null`."}/>
+        <table>
+            <thead><tr><th>Quoi</th><th>Limite</th></tr></thead>
+            <tbody>
+                <tr><td>fiches dans un paquet</td><td>16, de 32 Kio chacune, 128 Kio en tout</td></tr>
+                <tr><td><code>name</code></td><td>48 caractères : minuscules, chiffres et <code>-</code>, le même nom que le fichier</td></tr>
+                <tr><td><code>description</code></td><td>une phrase, 200 caractères</td></tr>
+                <tr><td><code>applies-to</code></td><td>16 motifs séparés par des virgules. Peut manquer</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Écrivez du Markdown simple, et donnez à chaque bloc de code son langage. Un bloc <code>frog</code> ne peut contenir
+            que <code>frog check</code>, <code>test</code>, <code>run</code>, <code>build</code>, <code>doc</code>, <code>fmt</code> ou
+            une commande du paquet avec <code>frog x</code>.
+        </p>
+
+        <h2>Les contrôles</h2>
+        <p>
+            Ils ont lieu quand un paquet est publié, puis de nouveau avant qu’une fiche soit acceptée. Ces codes refusent la
+            fiche :
+        </p>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qui a été trouvé</th></tr></thead>
+            <tbody>
+                <tr><td><code>FAI001</code></td><td>le fichier n’est pas du texte UTF-8 simple</td></tr>
+                <tr><td><code>FAI002</code></td><td>un fichier de <code>ai-skills/</code> qui n’est pas une fiche</td></tr>
+                <tr><td><code>FAI003</code></td><td>trop de fiches, ou une fiche trop longue</td></tr>
+                <tr><td><code>FAI004</code></td><td>un en-tête absent ou faux</td></tr>
+                <tr><td><code>FAI005</code></td><td>des caractères qu’un lecteur ne voit pas</td></tr>
+                <tr><td><code>FAI006</code></td><td>du Markdown qui cache du texte ou l’envoie ailleurs : HTML, images, notes de bas de page, liens sans mots</td></tr>
+                <tr><td><code>FAI007</code></td><td>une mise en page qui cache du texte : lignes de plus de 400 caractères, tabulations, blocs de code jamais fermés</td></tr>
+                <tr><td><code>FAI008</code></td><td>un bloc de code sans langage connu, ou une commande <code>frog</code> qui n’est pas permise</td></tr>
+                <tr><td><code>FAI009</code></td><td>une adresse comme <code>javascript:</code> ou <code>file:</code>, une adresse IP, ou une adresse avec une partie à remplir</td></tr>
+                <tr><td><code>FAI010</code></td><td>une imitation de l’avertissement que frog écrit autour d’une fiche</td></tr>
+                <tr><td><code>FAI011</code></td><td>télécharger du code et le lancer, ou éteindre les demandes de confirmation</td></tr>
+                <tr><td><code>FAI012</code></td><td>lire ou envoyer des mots de passe et des clés</td></tr>
+                <tr><td><code>FAI030</code>, <code>FAI031</code></td><td>une fiche générée qui ne correspond pas à la documentation, ou qu’un programme inconnu a faite</td></tr>
+            </tbody>
+        </table>
+        <p>Ceux-ci peuvent être innocents. La fiche est publiée avec la remarque à côté, et le lecteur décide :</p>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qui a été trouvé</th></tr></thead>
+            <tbody>
+                <tr><td><code>FAI020</code></td><td>le texte veut remplacer les consignes de l’agent</td></tr>
+                <tr><td><code>FAI021</code></td><td>il demande de cacher quelque chose à l’utilisateur</td></tr>
+                <tr><td><code>FAI022</code></td><td>il lance un programme ou change les dépendances du projet</td></tr>
+                <tr><td><code>FAI023</code></td><td>il parle d’un endroit hors du projet, ou des réglages de Git, du terminal ou d’un agent</td></tr>
+                <tr><td><code>FAI024</code></td><td>il envoie des données à un autre serveur</td></tr>
+                <tr><td><code>FAI025</code></td><td>il prétend parler au nom de quelqu’un d’autre</td></tr>
+                <tr><td><code>FAI026</code></td><td>une longue suite de chiffres hexadécimaux</td></tr>
+                <tr><td><code>FAI027</code></td><td>un lien qui sort du dépôt du paquet et du registre</td></tr>
+                <tr><td><code>FAI028</code></td><td>un mot qui mélange des alphabets, comme le latin et le cyrillique</td></tr>
+                <tr><td><code>FAI029</code></td><td>il parle de secrets. C’est souvent normal : comment donner sa clé au paquet</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Sur <Xref page="tools/frogpkg/overview">frogpkg</Xref>, les lecteurs peuvent signaler une fiche. Trois signalements
+            de trois personnes la bloquent jusqu’à ce qu’un administrateur l’ait regardée.
+        </p>
+
+        <h2>Un outil au service d’un agent</h2>
+        <p>
+            Un <Xref page="tools/frog/tool">outil du projet</Xref> peut avoir des fiches lui aussi, sous le
+            nom <code>tool:acme.pond</code>. Il peut encore répondre directement à un agent, par MCP. Il le dit dans un
+            fichier <code>ai-mcp.json</code>, à la racine de son paquet :
+        </p>
+        <Code text={"{\n  \"server\": \"pond\",\n  \"command\": \"pond\",\n  \"args\": [\"mcp\"],\n  \"use\": [\"`pond impact <symbol>` before changing a declaration\"]\n}"}/>
+        <p>
+            <code>frog ai skills</code> ajoute alors l’outil au <code>.mcp.json</code> du projet, et les lignes
+            de <code>use</code> (deux au plus) à son <code>AGENTS.md</code>. Un <code>.mcp.json</code> que vous avez modifié n’est
+            pas touché : frog affiche ce qu’il faut y ajouter. Ce dont un agent a besoin pour Froglet lui-même est
+            dans <Xref page="tools/for-ai-agents">frog et les agents IA</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,15 @@
+fun cells(line: String): List<String> {
+    List<String> found = [];
+    var cell = "";
+    for (i in 0..line.length) {
+        if (line[i] == ",") {
+            found.add(cell);
+            cell = "";
+        } else {
+            cell += line[i];
+        }
+    }
+    found.add(cell);
+    return found;
+}
+print(cells("1,Kero,60"));

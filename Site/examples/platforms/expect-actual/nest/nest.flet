@@ -1,0 +1,5 @@
+export const material = "leaves";
+
+export fun build(eggs: Int): String {
+    return "A nest for ${eggs} eggs.";
+}

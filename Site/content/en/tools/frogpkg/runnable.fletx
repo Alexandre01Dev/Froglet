@@ -14,6 +14,9 @@ export fun App(): Node {
             one fails or prints something else, so the output a page shows is the output the code gives. The
             registry itself never runs package code.
         </p>
+        <Note>
+            <code>frog publish</code> is not in <code>frog</code> yet.
+        </Note>
 
         <h2>Writing one</h2>
         <Code text={"```froglet run\nimport pond.{Pond, total};\nprint(total([Pond(name: \"a\", frogs: 1), Pond(name: \"b\", frogs: 2)]));\n```\n\n```output\n3\n```"}/>
@@ -33,17 +36,14 @@ export fun App(): Node {
         <h2>What frog publish checks</h2>
         <p>
             Every runnable fence of the root <code>README.md</code> and of <code>docs/**/*.md</code> is compiled and
-            run on the VM against the package as it is about to be published, with a budget of 100,000,000
-            instructions each. Any failure stops the publish, with the page and line:
+            run against the package as it is about to be published. Any failure stops the publish, with the page, the
+            line, what was expected and what was printed.
         </p>
-        <Code text={"frog publish --dry-run\nerror: Failed\n  The runnable example at README.md:5 prints something else than its ```output block; nothing was published.\n    expected: 10\n    printed:  9⏎\n  → Update the ```output block, or the example."}/>
         <ul>
             <li>The examples of a package the browser cannot run, one that declares a capability or native libraries,
                 are shown without Run and not checked.</li>
             <li>The dependencies come from frog's cache, at the versions the lock pins; when one is missing the
-                message says <code>Run frog install, then publish again</code>.</li>
-            <li>The README is also the page <code>docs/index.md</code>, so its examples are counted twice in the
-                line <code>2 runnable examples checked</code>.</li>
+                message says so.</li>
         </ul>
 
         <h2>The workspace an example runs in</h2>
@@ -82,23 +82,18 @@ export fun App(): Node {
             <li>A page view loads nothing more. A bar under each example says "Runs in your browser, isolated from
                 this site. Nothing is downloaded until you run or edit.", and the Run button says what the first run
                 downloads.</li>
-            <li>Run, Edit or a click in the code loads, once for the page: the code editor, the runtime frame, the
-                .NET runtime with the compiler, the VM, the standard library and the language server (about 1.9 MB
-                compressed, once for the whole site), and the version's closure. One runtime serves every example
+            <li>Run, Edit or a click in the code loads, once for the page: the code editor, the frame that runs the
+                program, the compiler, the standard library, and the version's closure. One frame serves every example
                 of the page; Stop or a time limit replaces it.</li>
-            <li>Runs keep the playground's budgets: instructions, 5 seconds, a cap on the output. The output appears
-                under the block; the author's block is labelled "Expected output".</li>
+            <li>The output appears under the block; the author's block is labelled "Expected output".</li>
             <li>After a run, each line shows in grey the value it assigned: the last one and the number of passes in a
                 loop, all of them on a click. An edit marks them stale; <code>values=off</code> turns them off.</li>
-            <li>Edit turns the block itself into an editor: line numbers, Tab and Shift+Tab, indentation, closing
-                brackets, undo, Ctrl+Enter to run, errors underlined, completion, hovers and signature help from the
-                language server. One editor at a time.</li>
+            <li>Edit turns the block itself into an editor: Ctrl+Enter runs, and errors are underlined. One editor at a
+                time.</li>
         </ul>
         <p>
-            The page and the frames speak the versioned protocol <code>froglet-embed/1</code>:
-            messages <code>init</code>, <code>run</code>, <code>stop</code> and <code>lsp</code>, a single
-            file <code>main.flet</code> of at most 64 KiB, LSP messages of at most 256 KiB. Other sites can embed
-            the same runtime (<Xref page="web/embed">embedding Froglet</Xref>).
+            The page and the frame that runs the program talk through messages. <Xref page="web/embed">How an example
+            runs on the page of a package</Xref> has them, with the limits of a run.
         </p>
 
         <h2>Hosting the runtime</h2>
@@ -108,10 +103,10 @@ export fun App(): Node {
         </p>
         <ul>
             <li>from <code>/run/b/build/…</code>, where <code>build</code> is 16 hexadecimal digits of a hash of every
-                file's path, size and date, cached for a year; and from <code>/run/path</code> at a stable address
-                for embedding sites, cached five minutes (a day for <code>_framework/</code>);</li>
-            <li>with paths checked segment by segment, only the types <code>.html .js .mjs .json .wasm .dat .css
-                .ttf .woff2 .svg</code>, no symbolic link, Brotli files sent when the reader accepts them.</li>
+                file's path, size and date, cached for a year; and from <code>/run/path</code>, cached five
+                minutes;</li>
+            <li>with paths checked segment by segment, only the types a page needs, no symbolic link, Brotli files sent
+                when the reader accepts them.</li>
         </ul>
         <p>
             The runtime frame comes from a run origin, another host than the registry's, so the registry's cookies,
@@ -134,16 +129,10 @@ export fun App(): Node {
 
         <Planned>
             <ul>
-                <li>A preview surface: a third sandboxed frame showing a WebGL2 canvas,
-                    with events beyond text (<code>froglet-embed/2</code>), runs of several files, and runs as one
-                    types.</li>
-                <li>Running an example without the compiler: compiled at publish time through the C backend and
-                    Emscripten into a few kilobytes of WebAssembly. It waits for the C backend's coverage and for
-                    value tracing in the C runtime (<Xref page="backends/wasm">WebAssembly</Xref>).</li>
+                <li>A preview: a frame that shows a WebGL2 canvas beside the text.</li>
+                <li>Running an example without the compiler: compiled at publish time into a few kilobytes
+                    of <Xref page="backends/wasm">WebAssembly</Xref>.</li>
             </ul>
         </Planned>
-        <Note>
-            The playground of this site works the same way (<Xref page="web/playground">the playground</Xref>).
-        </Note>
     </Page>;
 }

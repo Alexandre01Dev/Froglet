@@ -1,0 +1,93 @@
+// covers: backends.c.fletx-gaps backends.native-c backends.native-c-branch-fixes backends.native-c-collections backends.native-c-refusals-from-spec backends.native-c-whole-function-refusal backends.native-c~d tools.native-coverage tools.native-coverage~d backends.native.llvm backends.hybrid
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["backends/index"]}>
+        <p>
+            A native program is one file that the computer runs directly. You can send it to somebody who has never heard
+            of Froglet, and they have nothing to install. <code>frog build</code> makes one. <code>frog run</code> makes one too,
+            and starts it at once. Save this as <code>hello.flet</code>.
+        </p>
+        <Example id="backends/native/hello"/>
+        <Code text={"$ frog build hello.flet\n$ ./build/hello Moss"}/>
+        <p>
+            It says <code>Moss jumps in.</code> The words that follow the name of the program are in <code>cli.args()</code>. While
+            you write the program, <code>frog run hello.flet -- Moss</code> does both steps.
+        </p>
+
+        <h2>From your file to the program</h2>
+        <ol>
+            <li>frog checks the file and writes it as <Term id="bytecode">bytecode</Term>, as for every backend.</li>
+            <li>
+                It works out what each value can be, over the whole program. An Int that is always an Int is kept as a number
+                of the machine, and nothing has to check what it is each time it is used.
+            </li>
+            <li>
+                It writes the program in LLVM IR, a language close to machine code that several compilers share. A large
+                program is cut into pieces. After a small change, only the pieces that changed are compiled again.
+            </li>
+            <li>
+                <code>clang</code> turns each piece into machine code. On Windows, on the usual x86-64 processors, frog does
+                it itself.
+            </li>
+            <li>
+                The pieces are joined with Froglet's runtime, a library in C that takes care of texts, lists, maps and
+                memory. It goes into the file.
+            </li>
+        </ol>
+        <p>
+            On 22 December 2026, on a PC with Windows 11 and a Ryzen 7 H 255, a program of three lines was built in 0.19
+            seconds after a change, and in 0.05 when nothing had changed. Its file weighed 124 KB.
+        </p>
+
+        <h2>Build fast, or build to give</h2>
+        <table>
+            <thead><tr><th></th><th>How it is compiled</th><th>For</th></tr></thead>
+            <tbody>
+                <tr><td><code>--dev</code></td><td>sooner ready, a little slower to run</td><td>working. <code>frog run</code> does this when you say nothing</td></tr>
+                <tr><td><code>--release</code></td><td>longer to build, faster to run</td><td>the program that you give away. <code>frog build</code> does this when you say nothing</td></tr>
+            </tbody>
+        </table>
+        <p>
+            On Windows, where frog writes the machine code itself, the two give the same program. The other options are
+            in <Xref page="tools/frog/build">frog build</Xref>.
+        </p>
+
+        <h2>What a native program does not have</h2>
+        <p>
+            <code>std.dom</code> and <code>std.webgl</code> are for pages only, and <code>std.http</code> is not in the native
+            runtime yet. A program that uses one of them is built all the same, with a warning that gives the
+            name and the line (<Diag code="FLETC1502"/>). It runs, and stops if it gets to that line:
+        </p>
+        <Code text={"FLET3001 A native program has no std.http.escapeHtml."}/>
+        <p>
+            Use something else there, or catch the failure with <code>try</code>.
+        </p>
+        <p>
+            On macOS and Linux, a program can call libraries written in C with <code>extern</code>.
+            See <Xref page="ffi/index">FFI and embedding</Xref>.
+        </p>
+
+        <h2>What may surprise you</h2>
+        <p>
+            This function promises an Int, and can end without <code>return</code>. frog accepts it, the function
+            gives <code>null</code>, and the program goes on with it.
+        </p>
+        <Example id="backends/native/no-return"/>
+        <p>Add <code>return 1;</code> as the last line of <code>depth</code>.</p>
+        <table>
+            <thead><tr><th>In a native program</th><th>What to do</th></tr></thead>
+            <tbody>
+                <tr><td>Printing an object whose class has no <code>toString</code> stops the program, with <Diag code="FLET9032"/></td><td>Give the class a <code>toString</code>, or print its fields</td></tr>
+                <tr><td>In a project, reading a file outside the folders that <code>project.pad</code> grants fails, with <Diag code="FLET3006"/>. The same goes for a variable of the system</td><td>Add the folder or the name to <code>project.pad</code>: <Xref page="book/26-capabilities">capabilities</Xref></td></tr>
+                <tr><td>A file that you run alone, with no <code>project.pad</code>, has no such limit. It reaches every file that you can open</td><td>Read it before you run it, when somebody else wrote it</td></tr>
+                <tr><td>Nothing stops a loop that never ends</td><td>Stop the program with Ctrl+C</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Next: <Xref page="backends/c-compilers">what frog needs to build a program</Xref>, or <Xref page="perf/native">fast
+            native code</Xref>.
+        </p>
+    </Page>;
+}

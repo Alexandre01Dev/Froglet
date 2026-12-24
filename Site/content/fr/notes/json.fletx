@@ -1,0 +1,122 @@
+// from: 73dd7c37
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+// Two files side by side where the page is wide enough for both, one under the other elsewhere. The letters are a little smaller
+// than in the other blocks, so that more pairs fit.
+fun Pair(children: List<Node>): Node {
+    return <div style="display: flex; flex-wrap: wrap; gap: 0 14px; zoom: .88">{children}</div>;
+}
+
+// A file with its name above it. Its text is copied from the program that was run.
+fun File(name: String, text: String): Node {
+    return <div style="flex: 1 1 auto; min-width: 0; max-width: 100%">
+        <p style="margin-bottom: -12px">{if (name.contains(".")) <code>{name}</code> else <strong>{name}</strong>}</p>
+        <Code text={text}/>
+    </div>;
+}
+
+export fun App(): Node {
+    return <Page needs={["notes/records", "notes/nullability"]}>
+        <p>
+            Les services web, les fichiers de réglages et bien d’autres programmes échangent leurs données en JSON. En
+            Froglet, vous écrivez des records de la même forme que le texte : un appel change le texte en records, un
+            autre fait le chemin inverse.
+        </p>
+        <Pair>
+            <File name="order.json" text={"{\n    \"id\": 7,\n    \"customer\": {\n        \"name\": \"Ana\",\n        \"phone\": null\n    },\n    \"items\": [\n        { \"name\": \"fly\", \"price\": 2.5 },\n        { \"name\": \"moth\", \"price\": 4 }\n    ],\n    \"paid\": true\n}"}/>
+            <File name="Ses records" text={"record Order {\n    id: Int,\n    customer: Customer,\n    items: List<Item>,\n    paid: Bool\n}\nrecord Customer {\n    name: String,\n    phone: String?\n}\nrecord Item {\n    name: String,\n    price: Float\n}"}/>
+        </Pair>
+        <p>
+            Chaque nom du texte est un champ d’un record : des accolades sont un record, des crochets
+            une <code>List</code>, et ce qui peut être <code>null</code> a un type qui finit par <code>?</code>. Le
+            programme lit le fichier, s’en sert, puis l’écrit à nouveau :
+        </p>
+        <Example id="notes/json/both-ways"/>
+        <p>
+            Un membre qui n’est dans aucun record est ignoré. <code>encode</code> écrit sans espaces, dans l’ordre des
+            champs.
+        </p>
+
+        <h2>Il manque un champ</h2>
+        <Example id="notes/json/missing-field"/>
+        <table>
+            <thead><tr><th>Le texte</th><th>Ce qu’en fait <code>{"decode<Customer>"}</code></th></tr></thead>
+            <tbody>
+                <tr><td><code>{"{ \"name\": \"Ana\", \"phone\": \"555-0100\" }"}</code></td><td><code>Customer(Ana, 555-0100)</code></td></tr>
+                <tr><td><code>{"{ \"name\": \"Bo\", \"phone\": null }"}</code></td><td><code>Customer(Bo, null)</code></td></tr>
+                <tr><td><code>{"{ \"name\": \"Cy\" }"}</code></td><td><code>Customer(Cy, null)</code></td></tr>
+                <tr><td><code>{"{ \"phone\": \"555-0100\" }"}</code></td><td>une erreur : $.name is missing</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un <code>String?</code> peut valoir <code>null</code> dans le texte, ou ne pas y être : vous recevez null
+            dans les deux cas, et <code>??</code> donne la valeur à prendre à la place. Un <code>String</code> tout
+            court doit être là. S’il manque, <code>decode</code> lance l’erreur <Diag code="FLET2010"/>, dont le message
+            nomme le membre. Dans ce nom, <code>$</code> est le texte entier.
+        </p>
+
+        <h2>Une valeur n’a pas le bon type</h2>
+        <Example id="notes/json/wrong-type"/>
+        <p>
+            Le message donne l’endroit, ce qui était attendu et ce qui a été trouvé. Voici d’autres changements
+            dans <code>order.json</code> :
+        </p>
+        <table>
+            <thead><tr><th>Dans le texte</th><th>Ce que répond <code>{"decode<Order>"}</code></th></tr></thead>
+            <tbody>
+                <tr><td><code>"price": 2</code></td><td>accepté : un nombre entier est aussi un <code>Float</code></td></tr>
+                <tr><td><code>"id": 7.5</code></td><td>at $.id: expected an Int, found the number 7.5</td></tr>
+                <tr><td><code>"id": "7"</code></td><td>at $.id: expected an Int, found a String</td></tr>
+                <tr><td><code>{"\"items\": {}"}</code></td><td>at $.items: expected an array, found an object</td></tr>
+                <tr><td><code>id: 7</code>, sans guillemets</td><td>Not JSON: a name expected at 6 (<Diag code="FLET3303"/>)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Rien n’est arrondi ni converti à votre insu. Après une erreur, vous n’avez pas de commande du tout, même si
+            le reste du texte était juste.
+        </p>
+
+        <h2>Des noms que vous ne connaissez pas d’avance</h2>
+        <p>
+            Quand les noms sont eux-mêmes des données, des joueurs par exemple, lisez l’objet comme
+            une <code>{"Map<String, T>"}</code>. Elle garde l’ordre du texte.
+        </p>
+        <Example id="notes/json/map-of-lists"/>
+
+        <h2>Un arbre</h2>
+        <p>Un record peut contenir des records de la même sorte, si bien qu’un seul appel construit tout un arbre.</p>
+        <Example id="notes/json/tree"/>
+
+        <h2>Se promener sans records</h2>
+        <p>
+            Pour une seule valeur dans un grand texte, ou pour un texte dont vous ignorez la
+            forme, <code>json.parse</code> donne un <code>Json</code> que l’on parcourt.
+        </p>
+        <Example id="notes/json/safe-walk"/>
+        <p>
+            <code>get</code> prend un membre et <code>at</code> un élément. Les deux donnent null pour ce qui n’existe
+            pas : tout un chemin tient donc sur une ligne avec <code>?.</code>, et une valeur de secours
+            après <code>??</code>.
+        </p>
+
+        <h2>Écrire une liste, un dictionnaire ou un texte</h2>
+        <Example id="notes/json/encode-escapes"/>
+        <p>
+            Pour un record du fichier, <code>json.encode(order)</code> suffit. Pour une liste ou un dictionnaire,
+            écrivez le type entre chevrons. Les guillemets, les fins de ligne et les tabulations sont échappés pour
+            vous, et les accents et les emoji restent tels quels.
+        </p>
+
+        <h2>Parler à un autre programme</h2>
+        <p>
+            Froglet peut <Xref page="ffi/foreign-files#another-program-with-json-between-them">lancer un programme écrit
+            dans un autre langage</Xref>, lui donner un record en JSON et lire sa réponse.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="notes/json-tasks">Des tâches en JSON</Xref>, pour les besoins courants,
+            ou <Xref page="std/json">std.json</Xref>, pour toutes les fonctions et leurs limites.
+        </p>
+    </Page>;
+}

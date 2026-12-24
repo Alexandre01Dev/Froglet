@@ -86,12 +86,5 @@ export fun App(): Node {
         <Example id="reference/statements/overview/block-scope"/>
         <Example id="reference/statements/overview/redeclare"/>
         <Example id="reference/statements/overview/shadowing"/>
-
-        <h2>Tiers</h2>
-        <p>
-            Separators, blocks and scopes are the same on every tier. What each statement compiles to, and which tier
-            refuses it, is on its own page: the web build refuses <code>try</code>, and the native C and web builds
-            refuse <code>await</code> and <code>for await</code>.
-        </p>
     </Page>;
 }

@@ -1,0 +1,129 @@
+// from: 7a8e8047
+include std.dom;
+import site.{Page, Example, Live, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index", "shaders/composing"]}>
+        <p>
+            Un shader travaille sur une surface : où sont ses points, de quelle couleur sont ses pixels. DEW donne un nom à
+            chacune de ces choses, et tous les morceaux lisent et changent les mêmes. Cette page en fait la liste. Pour voir une
+            valeur, transformez-la en couleur. Ici, le rouge est <code>uv.x</code> et le vert est <code>uv.y</code>. La ligne
+            blanche passe là où <code>uv.x</code> a la valeur d’une horloge qui va de 0 à 1 en cinq secondes.
+        </p>
+        <Live example="shaders/stages/uv-live"/>
+        <Example id="shaders/stages/uv"/>
+        <p>
+            Dans <code>uv.dew</code>, donnez à <code>color</code> la valeur <code>vec4(vec3(uv.x), 1.0)</code>, puis
+            écrivez <code>fract(uv.x * 10.0)</code> à la place de ce <code>uv.x</code>. On cherche aussi les fautes d’un shader de
+            cette façon, puisque la carte n’a pas de <code>print</code>.
+        </p>
+
+        <h2>Les noms d’une surface</h2>
+        <table>
+            <thead><tr><th>Nom</th><th>Type</th><th>vertex</th><th>pixel</th><th>Ce que c’est, et sa valeur au départ</th></tr></thead>
+            <tbody>
+                <tr><td><code>position</code></td><td>Vec3</td><td>changer</td><td></td><td>le point, dans l’espace de l’objet</td></tr>
+                <tr><td><code>normal</code></td><td>Vec3</td><td>changer</td><td>changer</td><td>vers où la surface est tournée. À l’étape des pixels, la normale a tourné avec l’objet, et sa longueur est 1</td></tr>
+                <tr><td><code>uv</code></td><td>Vec2</td><td>changer</td><td>changer</td><td>l’endroit sur l’image, (0, 0) en haut à gauche</td></tr>
+                <tr><td><code>pointSize</code></td><td>Float</td><td>changer</td><td></td><td>la taille d’un point en pixels, quand on dessine des points. 1 au départ</td></tr>
+                <tr><td><code>color</code></td><td>Color</td><td></td><td>changer</td><td>blanche au départ. Dans un <Xref page="shaders/effects">effet</Xref>, c’est l’image finie</td></tr>
+                <tr><td><code>alpha</code></td><td>Float</td><td></td><td>changer</td><td>la quatrième partie de <code>color</code>. 0 est complètement transparent</td></tr>
+                <tr><td><code>roughness</code></td><td>Float</td><td></td><td>changer</td><td>à quel point la surface est rugueuse. 0.5 au départ</td></tr>
+                <tr><td><code>metalness</code></td><td>Float</td><td></td><td>changer</td><td>à quel point elle ressemble à du métal. 0 au départ</td></tr>
+                <tr><td><code>glow</code></td><td>Color</td><td></td><td>changer</td><td>la lumière que la surface émet elle-même. Noire au départ</td></tr>
+                <tr><td><code>world</code></td><td>Vec3</td><td></td><td>lire</td><td>le point, dans le monde</td></tr>
+                <tr><td><code>view</code></td><td>Vec3</td><td></td><td>lire</td><td>la direction du point vers l’œil, de longueur 1</td></tr>
+                <tr><td><code>size</code></td><td>Vec2</td><td>lire</td><td>lire</td><td>la taille de l’image, en pixels</td></tr>
+                <tr><td><code>pixelAt</code></td><td>Vec2</td><td></td><td>lire</td><td>ce pixel, compté depuis le coin en haut à gauche</td></tr>
+                <tr><td><code>front</code></td><td>Bool</td><td></td><td>lire</td><td>vrai sur la face avant de la surface</td></tr>
+                <tr><td><code>instance</code></td><td>Int</td><td>lire</td><td></td><td>le numéro de la copie, quand une forme est dessinée plusieurs fois</td></tr>
+                <tr><td><code>vertexNumber</code></td><td>Int</td><td>lire</td><td></td><td>le numéro du point</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Il n’y a pas de nom pour le temps : un shader qui bouge prend un paramètre <code>time: Float</code>.</li>
+            <li>Un shader peut avoir plusieurs blocs <code>{"vertex { }"}</code> et <code>{"pixel { }"}</code>, avant, entre et après
+                ses morceaux. <code>return</code> quitte le bloc, et le shader continue.</li>
+            <li>Un shader qui donne une valeur lit ces noms et n’en change aucun. Une <code>fun</code> ne les voit pas : donnez-lui
+                ce qu’il lui faut.</li>
+            <li>Un paramètre ne peut pas prendre l’un de ces noms, et rien de ce qu’on déclare dans un shader non
+                plus (<Diag code="FLET1381"/>). Évitez-les aussi pour une constante du fichier : frog l’accepte, mais les shaders
+                lisent la valeur de la surface.</li>
+        </ul>
+
+        <h2>Des points aux pixels</h2>
+        <p>
+            Les pixels ne voient pas ce que l’étape des sommets a calculé. <code>vary</code> leur transmet une valeur : l’étape
+            des sommets la donne à chaque point, et la carte calcule toutes celles qui se trouvent entre les points.
+        </p>
+        <Live example="shaders/stages/swell-live"/>
+        <Example id="shaders/stages/swell"/>
+        <p>
+            Dans <code>swell.dew</code>, remplacez <code>0.08</code> par <code>0.2</code>, ou donnez à la surface la
+            couleur <code>vec4(uv, height, 1.0)</code>.
+        </p>
+        <p>
+            Un <code>vary</code> est un Float, un vecteur, une Color ou un Int, et il vaut 0 tant que l’étape des sommets ne lui a
+            rien donné. Pour un Int, la carte ne calcule rien entre les points. Un morceau employé deux fois a deux
+            fois ses <code>vary</code> : deux <code>Swell</code> ne mélangent pas leurs hauteurs.
+        </p>
+
+        <h2>Une valeur à vous pour chaque point</h2>
+        <p>
+            Une forme peut transporter autre chose qu’une position, une normale et un <code>uv</code>. Pour des roseaux, chaque
+            point peut dire de combien il plie. Le shader demande cette valeur avec <code>attribute</code> :
+        </p>
+        <Example id="shaders/stages/attributes"/>
+        <p>
+            Le programme qui dessine lit cette liste pour savoir quoi envoyer : <code>bend</code> est un seul nombre, à la place
+            3. La position, la normale et <code>uv</code> ont les places 0, 1 et 2. Un <code>attribute</code> est un Float, un
+            vecteur ou une Color, et seule l’étape des sommets le lit. Deux morceaux qui demandent le même nom lisent les mêmes
+            valeurs.
+        </p>
+
+        <h2>Ce qui n’existe que dans une étape</h2>
+        <p>
+            Quand on place les points, la couleur n’existe pas encore :
+        </p>
+        <Example id="shaders/stages/one-stage"/>
+        <p>
+            Une valeur donnée à un morceau est calculée dans chaque étape où le morceau la lit. Si elle a besoin
+            de <code>color</code> et que le morceau la lit dans <code>{"vertex { }"}</code>, l’erreur est la même.
+        </p>
+        <p>
+            <code>dFdx</code>, <code>dFdy</code> et <code>fwidth</code> comparent un pixel à ses voisins. Dans un <code>if</code> où
+            seuls certains pixels entrent, les voisins sont peut-être restés dehors, et frog
+            refuse : <code>Only some pixels run this fwidth(), and it compares a pixel with its neighbours: compute it before the if.</code>
+        </p>
+        <p>
+            <code>texture()</code> les compare aussi, pour choisir la taille de son image. Dans un <code>if</code> de ce genre, elle
+            lit l’image en taille réelle et frog vous avertit (<Diag code="FLET1389"/>). Prenez la valeur avant
+            le <code>if</code>, ou appelez <code>textureLod</code> avec la taille que vous voulez. Un <code>if</code> sur un
+            paramètre est le même pour tous les pixels, et ne change rien ici.
+        </p>
+
+        <h2>Après le dernier morceau</h2>
+        <p>
+            frog termine le programme de cette façon :
+        </p>
+        <ul>
+            <li>le point : la matrice du modèle, puis celle de la caméra, sont appliquées à <code>position</code> ;</li>
+            <li>la lumière de la surface : <code>glow.rgb * glow.a</code> s’ajoute à la couleur, quand un morceau se sert
+                de <code>glow</code> ;</li>
+            <li>la transparence : le rouge, le vert et le bleu sont multipliés par <code>alpha</code>. Un moteur qui les veut tels
+                quels le dit dans <Xref page="shaders/engine-rules">ses règles</Xref>.</li>
+        </ul>
+        <p>
+            DEW n’éclaire rien lui-même. <code>roughness</code> et <code>metalness</code> ne font rien tant qu’un de vos morceaux
+            ne les lit pas pour éclairer la surface. Les couleurs ne sont pas converties : <code>#f00</code> vaut
+            exactement <code>(1, 0, 0, 1)</code>.
+        </p>
+
+        <h2>Où mettre les déclarations</h2>
+        <p>
+            Écrivez <code>vary</code>, <code>attribute</code> et <code>texture</code> directement dans le corps d’un shader, ou dans
+            ce qui remplit un emplacement. À l’intérieur d’un <code>if</code> ou d’un <code>for</code>, frog les laisse tomber sans
+            un mot. L’erreur vient plus bas, à la ligne qui se sert du nom : il n’existe pas.
+        </p>
+    </Page>;
+}

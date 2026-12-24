@@ -1,0 +1,23 @@
+include std.fs as fs;
+
+fun read(path: String): Void {
+    try {
+        print("read", path, "-", fs.readText(path).trim());
+    } catch (error) {
+        print("read", path, "-", error.code);
+    }
+}
+
+fun write(path: String): Void {
+    try {
+        fs.writeText(path, "la la la");
+        print("write", path, "- done");
+    } catch (error) {
+        print("write", path, "-", error.code);
+    }
+}
+
+write("diary/monday.txt");
+read("songs/moss.txt");
+write("songs/moss.txt");
+read("letters/lily.txt");

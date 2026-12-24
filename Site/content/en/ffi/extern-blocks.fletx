@@ -13,9 +13,7 @@ export fun App(): Node {
 
         <h2>One function or a block</h2>
         <p>
-            A single function is written on one line: <code>extern "m" fun cos(x: Float): Float</code>. On the VM it
-            compiles to a single <code>CallExtern</code> instruction; typed IL and native C emit direct calls to the same
-            symbol (<Xref page="internals/15-ffi">FFI glue</Xref>). An extern behaves like any other Froglet function: it
+            A single function is written on one line: <code>extern "m" fun cos(x: Float): Float</code>. An extern behaves like any other Froglet function: it
             supports named arguments, constant default parameters, compile-time and runtime contract checks, and use as a
             function value.
         </p>
@@ -26,8 +24,8 @@ export fun App(): Node {
         </p>
         <Example id="ffi/extern-blocks/math-block"/>
         <p>
-            Every project with a <code>project.pad</code> manifest must list each library it calls with a <code>native</code> line (<code>native m</code> above), or the compiler refuses the declaration with <Diag code="FLET1851"/>. See <Xref page="ffi/native-libraries">Linking native libraries</Xref> for host and
-            package opt-in rules.
+            Every project with a <code>project.pad</code> manifest must list each library it calls with a <code>native</code> line (<code>native m</code> above), or the compiler refuses the declaration with <Diag code="FLET1851"/>. See <Xref page="ffi/native-libraries">Linking native libraries</Xref> for the
+            rules that packages follow.
         </p>
 
         <h2>Renaming symbols with as</h2>
@@ -65,8 +63,7 @@ export fun App(): Node {
 
         <h2>Crossing records and lists</h2>
         <p>
-            Records whose fields are all scalar numbers or <code>Bool</code> cross by value as C structs, and exact-width <code>{"List<T>"}</code> parameters cross as two C arguments (pointer and <code>size_t</code> count) on
-            every backend. For the full type table, see <Xref page="ffi/types">Type mapping across the boundary</Xref>.
+            Records whose fields are all scalar numbers or <code>Bool</code> cross by value as C structs, and exact-width <code>{"List<T>"}</code> parameters cross as two C arguments (pointer and <code>size_t</code> count). For the full type table, see <Xref page="ffi/types">Type mapping across the boundary</Xref>.
         </p>
         <Note>
             Keep the raw <code>extern</code> block private inside one module and expose a small Froglet facade on top:

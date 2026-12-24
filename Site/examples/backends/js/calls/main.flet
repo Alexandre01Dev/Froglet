@@ -1,0 +1,13 @@
+export fun jump(height: Int): Int {
+    return height * 3;
+}
+
+export fun best(jumps: List<Int>): Int {
+    var most = 0;
+    for (one in jumps) {
+        most = max(most, one);
+    }
+    return most;
+}
+
+print("Kero is ready.");

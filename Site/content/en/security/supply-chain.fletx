@@ -1,0 +1,77 @@
+// covers: packages.archive-extraction packages.capability-grants packages.cooldown registry.new-version-cooldown security.archive-safety security.name-confusables security.no-install-code security.source-scan security.supply-chain toolchain-cli.allow-new security.supply-chain.defences
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/packages", "security/capabilities"]}>
+        <p>
+            Somebody steals the account of a person who writes a package you use, and publishes a new version with
+            something hidden in it. This page follows that version, and says what stops it on the way to your machine.
+        </p>
+
+        <h2>The compiler</h2>
+        <p>
+            This clock has only to say "ding". Since its last version, it looks for a password in the variables of the
+            system:
+        </p>
+        <Example id="security/supply-chain/curious-package"/>
+        <p>
+            Nor can a package include a file of the project around it. frog looks at the path as it is written, so a
+            symbolic link in the package's folder does lead out. Look for one before you trust a folder.
+        </p>
+        <Example id="security/supply-chain/leaves-its-folder"/>
+
+        <h2>Your yes</h2>
+        <p>
+            The thief writes <code>capabilities env</code> in the package, and its code compiles. frog then stops before the
+            new version is installed, and leaves <code>frog.lock</code> as it was:
+        </p>
+        <Code text={"frog install\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • moss.clock 0.2.0 → 0.2.1 now wants env (reading environment variables)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability env."}/>
+        <p>
+            Why would a clock read variables? Ask its author, by another way than the package itself. To refuse for good,
+            write <Xref page="security/forbid"><code>forbid env</code></Xref>.
+        </p>
+
+        <h2>While it runs</h2>
+        <p>
+            Suppose you say yes without reading. The program is still held to
+            the <Xref page="security/grants"><code>capability</code> lines</Xref> of your own project. Here it asks for no
+            variable, and stops when the clock wants one:
+        </p>
+        <Code text={"frog run\nFLET3006: the environment (REGISTRY_TOKEN) is not granted: add 'capability env REGISTRY_TOKEN' to project.pad."}/>
+
+        <h2>Installing</h2>
+        <p>
+            A package cannot ask for a command to be run when it is installed. frog reads its files, and runs nothing of
+            them.
+        </p>
+
+        <h2>With a registry</h2>
+        <Note>Not in <code>frog</code> yet. Today, packages come from folders on your machine.</Note>
+        <table>
+            <thead><tr><th>What the thief tries</th><th>What stops it</th></tr></thead>
+            <tbody>
+                <tr><td>a version published an hour ago</td><td>a range such as <code>^1.2.0</code> waits for 24 hours, so that people have time to notice a bad version. A version that you name exactly does not wait, and neither does anything under <code>--allow-new</code></td></tr>
+                <tr><td>an archive changed on the way, or in the registry</td><td>its fingerprint (SHA-256) must be the one in <code>frog.lock</code></td></tr>
+                <tr><td>a stolen password</td><td>once your lock knows the key of the author, a version signed with another one, or with none, is refused (<Xref page="tools/frogpkg/signing">signing packages</Xref>)</td></tr>
+                <tr><td>a name one letter away, <code>js0n</code> for <code>json</code></td><td>the registry refuses to publish it (<Xref page="tools/frogpkg/rules">rules on names</Xref>). It lets a look-alike of a short word through, as <code>path</code> and <code>math</code></td></tr>
+                <tr><td>a small archive that fills the disk, or writes elsewhere</td><td>50 MiB packed, 200 MiB unpacked, 10,000 files, and no name that leaves the package's folder</td></tr>
+                <tr><td>new C code in a package that already had <code>ffi</code></td><td>nothing. <code>frog update</code> names the C functions that the last version did not call, and goes on</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>frog add</code> will grant a new package all that it asks for, and print it: that is the line to read. One
+            kind of package runs code of its own when it is installed, a Rust crate with a <code>build.rs</code>. frog will
+            build it only if you added this package by its name.
+        </p>
+
+        <h2>What nobody checks</h2>
+        <ul>
+            <li>The first version of a package can already be bad. frog compares what it asks for with what you accepted, and
+                nothing more.</li>
+            <li>A package with <code>ffi</code> can do everything that you can do.</li>
+            <li>Neither frog nor a registry reads the code of a package to say whether it is honest. <Xref page="tools/frog/audit">frog
+                audit</Xref>, started in the folder of the package, shows you where to look.</li>
+        </ul>
+    </Page>;
+}

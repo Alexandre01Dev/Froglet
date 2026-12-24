@@ -17,9 +17,10 @@ error FLET1966: A constructor cannot await: it must return the new object, not a
   |                 ^^^^^
 
 error FLET1963: await cannot be used inside a trailing child block; await the value before the call.
-   --> main.flet:13:22
+  --> main.flet:13:22
    |
 13 |     print(column() { await ready() })     // not in a child block
    |                      ^^^^^
-error: Compilation failed: 4 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 4 error(s)
+help: Froglet's rules in one page: frog brief

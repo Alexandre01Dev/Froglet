@@ -1,1 +1,1 @@
-{"id":"reference/statements/return/runtime-check","expectExit":2,"expectCodes":["FLET2006"]}
+{"id":"reference/statements/return/runtime-check","expectExit":2,"expectCodes":["FLET2012"]}

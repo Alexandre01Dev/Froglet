@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Xref};
+import site.{Page, Example, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/web-server"]}>
@@ -62,8 +62,8 @@ export fun App(): Node {
         <p>
             The specification reserves <code>yield</code>, <code>task</code>, <code>wait</code>, <code>after</code>, <code>every</code>,
             and <code>at</code>, <code>budget</code>, <code>persist</code>, <code>state</code>, <code>goto</code> and <code>public</code> for
-            future constructs. The compiler of Froglet 0.1 accepts all of them as names. Avoid them in new code: a
-            later version may take them.
+            future constructs. frog accepts all of them as names. Avoid them all the same: the language may need
+            them one day.
         </p>
         <p>
             A package that adds syntax to the language may not start it with a keyword, nor with <code>async</code>, <code>await</code>, <code>extern</code>, <code>match</code>, <code>record</code>, <code>step</code>, <code>strict</code>, <code>type</code>, <code>with</code>,

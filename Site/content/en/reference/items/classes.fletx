@@ -150,26 +150,18 @@ export fun App(): Node {
                 reach them (<Diag code="FLET1403"/>), and a missing static member is <Diag code="FLET1438"/>.</li>
             <li>A static method has no <code>this</code>, is not inherited, and cannot be abstract or override
                 (<Diag code="FLET1437"/>).</li>
-            <li>Static storage belongs to one Froglet runtime, not to the process: two runtimes in one host each have
-                their own.</li>
+            <li>Static storage belongs to one thread of the program: a worker has its own
+                (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
         </ul>
         <Example id="reference/items/classes/statics"/>
         <Example id="reference/items/classes/static-through-instance"/>
 
-        <h2>Limits and tiers</h2>
+        <h2>Limits</h2>
         <ul>
-            <li>Creating an object allocates, so it is refused in real-time callbacks; existing objects and bounded
-                methods can be used there (<Xref page="reference/runtime/realtime">Real-time rules</Xref>).</li>
-            <li>VM and IL: the same dispatch, statics and hooks; differential tests hold them equal.</li>
-            <li>native C: classes compile, with limits reported as <Diag code="FLETC1502"/>, such as a struct held in a class
-                field or the display of an object whose class has no <code>toString</code>. A map key
-                under <code>equals</code> and <code>hashCode</code> is <Diag code="FLETC1511"/> where the backend cannot reproduce the
-                VM's hashing. In <code>frog build --lib</code> an exported class is a handle type
+            <li>Printing an object whose class has no <code>toString</code> stops a native program
+                with <Diag code="FLET9032"/>: write a <code>toString</code> for the classes you print.</li>
+            <li>In a library made by <code>frog build --lib</code>, an exported class is a handle type
                 (<Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>).</li>
-            <li>web: classes are refused (<Xref page="reference/diagnostics/web">FLETJS002</Xref>); a page uses records
-                and functions.</li>
-            <li>An exported class of the entry module is also the contract a C# host binds to
-                (<Xref page="ffi/dotnet">Froglet and .NET</Xref>).</li>
         </ul>
     </Page>;
 }

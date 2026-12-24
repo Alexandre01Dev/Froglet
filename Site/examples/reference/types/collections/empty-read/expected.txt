@@ -1,6 +1,1 @@
-error FLET2507: front requires a non-empty Deque.
-  --> main.flet:2:7
-  |
-2 | print(queue.front)
-  |       ^^^^^^^^^^^
-error: Runtime error
+FLET2507: front requires a non-empty Deque.

@@ -1,3 +1,8 @@
-error: Failed
-  The project.pad manifest is invalid:
-    project.pad:2 This project requires Froglet 0.2, but this compiler implements Froglet 0.1.
+error FLET1515: This project requires Froglet 0.2, but this compiler implements Froglet 0.1.
+  --> project.pad:2:15
+  |
+2 |     froglet = "0.2"
+  |               ^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

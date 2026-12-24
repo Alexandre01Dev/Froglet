@@ -1,0 +1,15 @@
+import std.contracts.* with syntax;
+
+contract Between(cm: Int, low: Int, high: Int) {
+    requires low <= high
+    ensures low <= cm && cm <= high
+}
+
+fun keep(cm: Int, low: Int, high: Int): Int
+    uses Between(result, low, high)
+{
+    return max(low, min(cm, high));
+}
+
+print(keep(420, 0, 300));
+print(keep(420, 300, 0));

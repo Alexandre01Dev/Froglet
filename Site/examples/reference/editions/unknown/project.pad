@@ -1,0 +1,4 @@
+project pond {
+    edition = 2030
+    include std
+}

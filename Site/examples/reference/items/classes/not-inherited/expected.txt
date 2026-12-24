@@ -3,5 +3,6 @@ error FLET1205: Constructor 'Derived' expects 0 argument(s), but received 1.
   |
 6 | var d = Derived(5)                  // constructors are not inherited
   |         ^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1205 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

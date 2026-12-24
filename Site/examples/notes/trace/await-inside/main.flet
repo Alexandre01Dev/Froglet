@@ -1,0 +1,9 @@
+include std.trace as trace;
+
+// The phase ends at the first await of its body.
+trace.measure("load", fun() {
+    print("before the await: measured")
+    await sleep(100ms)
+    print("after the await: not measured")
+})
+print("measure returned")

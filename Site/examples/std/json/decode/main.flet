@@ -1,15 +1,20 @@
 include std.json as json;
 
 record Item { name: String, price: Float }
-record Order { id: Int, items: List<Item>, paid: Bool, note: String?, tags: Map<String, Int> }
-
-var order = json.decode<Order>("{\"id\": 7, \"items\": [{\"name\": \"fly\", \"price\": 2}], \"paid\": true, \"tags\": {\"rush\": 1}, \"extra\": 0}")
-print(order.id, order.items[0].name, order.items[0].price, order.paid, "note: ${order.note}", order.tags)
-
-var doc = json.parse("{\"order\": {\"id\": 8, \"items\": [], \"paid\": false, \"tags\": {}}}")
-var part = doc.get("order")
-if (part != null) {
-    var inner = json.decode<Order>(part)
-    print(inner.id, inner.items.length)
+record Order {
+    id: Int,
+    items: List<Item>,
+    note: String?,
+    tags: Map<String, Int>
 }
-print(json.decode<List<Int>>("[1, 2, 3]"))
+
+const text = "{\"id\": 7, \"items\": [{\"name\": \"fly\", " +
+    "\"price\": 2}], \"tags\": {\"rush\": 1}, \"extra\": 0}";
+Order order = json.decode<Order>(text);
+print(order.id, order.items[0].name, order.items[0].price);
+print("note: ${order.note}, tags: ${order.tags}");
+
+// The value may also come from a Json, or be a list or a map.
+Json doc = json.parse("{\"jumps\": [120, 145]}");
+print(json.decode<Map<String, List<Int>>>(doc));
+print(json.decode<List<Int>>("[1, 2, 3]"));

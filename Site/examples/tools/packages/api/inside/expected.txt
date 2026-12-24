@@ -1,0 +1,14 @@
+error FLET1311: 'tooWet' of module 'weather' is internal to package 'weather': only that package's own modules can import it. Use the package's exported API.
+  --> main.flet:1:1
+  |
+1 | import weather.{plan, tooWet};
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1312: Module 'weather.sky' is not part of package 'weather''s API: its manifest's 'api' block lists weather.
+  --> main.flet:2:8
+  |
+2 | import weather.sky.{rainToday};
+  |        ^^^^^^^^^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

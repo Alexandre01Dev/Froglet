@@ -1,0 +1,26 @@
+error FLET1759: Shortcut 'if jumps.length > 3 {' (shortcuts.bare-condition) is denied by line 3 of project.pad ('syntax.deny = [shortcuts]'). Write 'if (jumps.length > 3) {' or change the restriction.
+  --> main.flet:4:1
+  |
+4 | if jumps.length > 3 {
+  | ^^^^^^^^^^^^^^^^^^^
+  = help: Bare conditions are denied here: the header goes in parentheses.
+  = write: if (jumps.length > 3) {
+
+error FLET1759: Shortcut '"-" * 12' (shortcuts.repeat) is denied by line 3 of project.pad ('syntax.deny = [shortcuts]'). Write '"-".repeat(12)' or change the restriction.
+  --> main.flet:2:7
+  |
+2 | print("-" * 12);
+  |       ^^^^^^^^
+  = help: String repetition is denied here: call repeat(n).
+  = write: print("-".repeat(12));
+
+error FLET1759: Shortcut 'jumps[1:3]' (shortcuts.slice) is denied by line 3 of project.pad ('syntax.deny = [shortcuts]'). Write 'jumps.skip(1).take(2)' or change the restriction.
+  --> main.flet:3:7
+  |
+3 | print(jumps[1:3]);
+  |       ^^^^^^^^^^
+  = help: Slices are denied here: take and skip are lazy stages where a slice copies at once, and a String's slice fails when run; check the result.
+  = write: print(jumps.skip(1).take(2));
+
+error: Compilation failed: 3 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.

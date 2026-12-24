@@ -1,0 +1,6 @@
+// Where each lily pad floats. The screen itself is in main.fletx.
+export record Spot { x: Int, y: Int }
+
+export fun spot(i: Int): Spot {
+    return Spot(x: 24 + i * 41 % 252, y: 24 + i * 29 % 52);
+}

@@ -1,0 +1,7 @@
+{
+  "id": "reference/memory/copies/readonly",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1289"
+  ]
+}

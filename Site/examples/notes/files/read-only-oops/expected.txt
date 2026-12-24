@@ -1,7 +1,2 @@
 The Frog Game
-error FLET3006: 'assets/title.txt' may only be read: it is in a 'capability fs-read' folder; add 'capability fs "<folder>"' to project.pad to change it.
-  --> main.flet:4:1
-  |
-4 | fs.writeText("assets/title.txt", "changed")
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Runtime error
+FLET3006: 'assets/title.txt' may only be read: it is in a 'capability fs-read' folder; add 'capability fs "<folder>"' to project.pad to change it.

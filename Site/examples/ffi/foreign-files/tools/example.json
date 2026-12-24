@@ -1,0 +1,1 @@
+{"id": "ffi/foreign-files/tools", "run": false, "reason": "it compiles C#, which a page cannot do; what it prints comes from a run with frog"}

@@ -1,0 +1,4 @@
+project pond {
+    include std
+    dependencies { moss.clock { path = "clock" } }
+}

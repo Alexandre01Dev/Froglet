@@ -1,0 +1,4 @@
+a square has 4 sides, and this one 9 m²
+the path is 9 m long
+its high points: [Point(3, 4)]
+IllegalArgumentException: a side cannot be -1.0

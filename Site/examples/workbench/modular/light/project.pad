@@ -1,0 +1,4 @@
+project light {
+    include std
+    profile = shader
+}

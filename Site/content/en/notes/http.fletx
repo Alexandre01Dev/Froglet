@@ -4,6 +4,10 @@ import site.{Page, Example, Diag, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/closures", "notes/json"]}>
+        <Note>
+            Not in <code>frog</code> yet. A program that uses this module compiles, then stops at the first call to it
+            with <Diag code="FLET3001"/>.
+        </Note>
         <p>
             The module <code>http</code> is an HTTP/1.1 server whose routes are Froglet functions. A file brings it
             in with <code>include http</code>, short for <code>std.http</code>, and its names are then unqualified. The
@@ -11,15 +15,9 @@ export fun App(): Node {
             through a C library.
         </p>
         <p>
-            Only the frog written in C# has this server. With the one written in Froglet, a program stops
-            at <code>HttpServer()</code> with <Diag code="FLET3001"/>.
+            A server listens on a port until it is stopped. Under each program is what it prints, then what it answers
+            to curl.
         </p>
-        <Note>
-            A server listens on a port until it is stopped, which a page cannot do. Each server below was run
-            with <code>frog run</code> and asked with curl; its output is what it printed, and the curl session
-            under it is what it answered. While it runs, <code>frog run</code> also writes one line per request,
-            such as <code>{"POST /votes/lily -> 201 (0.3 ms)"}</code>.
-        </Note>
 
         <h2>State, methods and JSON</h2>
         <Example id="notes/http/vote-api"/>
@@ -52,7 +50,7 @@ export fun App(): Node {
         <h2>Calling an API</h2>
         <Example id="notes/http/client-with-curl"/>
         <p>
-            This client ran while the server <code>vote-api</code> above was listening. It
+            This client asks the server <code>vote-api</code> above. It
             starts <code>curl</code> through <Xref page="notes/process">std.process</Xref>, which needs
             the capability line of its <code>project.pad</code>, and decodes the answer
             with <code>json.decode</code>. With <code>-f</code>, curl fails on the 404, and so
@@ -64,11 +62,11 @@ export fun App(): Node {
         <Example id="notes/http/route-not-slash-oops"/>
         <p>
             A route's path starts with a slash. The error, <Diag code="FLET3002"/>, comes when the route is added,
-            before anything listens, so this program runs in the page.
+            before anything listens.
         </p>
 
         <p>
-            With the frog written in C#, <code>listen</code> checks the address against the
+            <code>listen</code> checks the address against the
             line <code>capability net "localhost:8085"</code> of <code>project.pad</code>, and fails
             with <Diag code="FLET3006"/> outside it.
         </p>

@@ -1,7 +1,8 @@
 error FLET4120: storage.mobile.flet does not export 'separator', which storage.flet, the module's contract, exports.
-  --> device\storage.mobile.flet:1:1
+  --> device/storage.mobile.flet:1:1
   |
 1 | export fun root(): String { return "the app's sandbox" }
   | ^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

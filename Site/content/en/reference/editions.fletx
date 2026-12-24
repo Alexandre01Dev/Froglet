@@ -1,0 +1,79 @@
+// covers: language.editions
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Froglet will change, and your old programs must keep working. So a project says which year of the language
+            it was written for. That year is its edition, and frog reads the project by the rules of that year.
+        </p>
+        <Example id="reference/editions/project"/>
+        <p>
+            The line <code>edition = 2026</code> is in <code>project.pad</code>. There is one edition so far, and no
+            form of the language has changed yet. Ask for another year and frog lists those it knows.
+        </p>
+        <Example id="reference/editions/unknown"/>
+
+        <h2>Which edition a file has</h2>
+        <table>
+            <thead><tr><th>The file is</th><th>Its edition</th></tr></thead>
+            <tbody>
+                <tr><td>in a project that says <code>edition = 2026</code></td><td>2026</td></tr>
+                <tr><td>in a project that says nothing</td><td>2026. It stays so when a new edition comes.</td></tr>
+                <tr><td>outside any project</td><td>the current one</td></tr>
+                <tr><td>in a package you use</td><td>the one that package states</td></tr>
+                <tr><td>in the standard library</td><td>the current one</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A project has one year. Two of them are an error (<Diag code="FLET1510"/>).
+        </p>
+
+        <h2>When a new edition comes</h2>
+        <p>
+            A new edition may give up a form of the language. There, frog refuses it (<Diag code="FLET1759"/>) and
+            says what to write in its place. Projects of the edition before may use it for twelve more months, and
+            during that time <code>frog check --warnings</code> gives you the last day (<Diag code="FLET1509"/>).
+            After that day, a new version of frog refuses the project until you move it.
+        </p>
+        <p>
+            <code>frog migrate</code> moves a project to the current edition, even one that is refused. It rewrites a
+            line only when the new text does exactly the same. If it cannot be sure of one place, it changes nothing
+            at all and shows you that place.
+        </p>
+        <Code text={"frog migrate\nnothing to migrate: the project is in edition 2026.\n\nfrog migrate --list\nEditions, oldest first:\n  2026  current\nA project that states no edition is in edition 2026; a file outside any project in the current one.\nChanges: none yet; no form of the language has changed."}/>
+        <p>
+            <code>--check</code> shows what would change and writes nothing. <code>--to</code> chooses another edition
+            than the current one. See <Xref page="tools/frog/migrate">frog migrate</Xref> for the rest.
+        </p>
+
+        <h2>Strict code</h2>
+        <p>
+            A file that starts with <code>strict;</code> asks frog for two more checks. The first is for
+            an <code>if</code> that gives a value: its condition must be a Bool.
+        </p>
+        <Example id="reference/editions/strict"/>
+        <p>
+            Without <code>strict;</code>, 3 counts as true. Or keep it and say what you mean:
+        </p>
+        <Example id="reference/editions/strict-fixed"/>
+        <p>
+            An <code>if</code> that only acts, such as <code>{"if (flies) { … }"}</code>, still takes a number.
+        </p>
+        <p>
+            The second is for an async function that nobody waits for: its errors would be lost. In strict code it is
+            an error to forget one, and a warning elsewhere.
+        </p>
+        <Example id="reference/editions/strict-future"/>
+        <p>
+            For every file of a project at once,
+            write <code>edition = [2026, strict]</code> in <code>project.pad</code>. The other
+            word, <code>gradual</code>, is what you have when you write neither.
+        </p>
+        <p>
+            Next: <Xref page="reference/library-syntax">Turning syntax on and off</Xref>, for a project that wants to
+            refuse a form today, without waiting for an edition.
+        </p>
+    </Page>;
+}

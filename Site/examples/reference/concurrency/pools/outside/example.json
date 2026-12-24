@@ -1,0 +1,7 @@
+{
+  "id": "reference/concurrency/pools/outside",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1982"
+  ]
+}

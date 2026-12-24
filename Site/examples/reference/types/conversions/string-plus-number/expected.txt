@@ -3,5 +3,9 @@ error FLET1224: Operator '+' requires two numbers or two Strings, but found 'Str
   |
 2 | print("score: " + score)
   |       ^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+  = help: Froglet's '+' joins two Strings only: write the text as one string, with each value in "${...}".
+  = write: print("score: ${score}")
+
+error: Compilation failed: 1 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

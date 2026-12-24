@@ -1,122 +1,160 @@
 // covers: std.json std.json-bounds std.json.decode std.json.encode std.json.encode~e std.json~d
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Xref};
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+// Two files side by side where the page is wide enough for both, one under the other elsewhere. The letters are a little smaller
+// than in the other blocks, so that more pairs fit.
+fun Pair(children: List<Node>): Node {
+    return <div style="display: flex; flex-wrap: wrap; gap: 0 14px; zoom: .88">{children}</div>;
+}
+
+// A file with its name above it. Its text is copied from the program that was run.
+fun File(name: String, text: String): Node {
+    return <div style="flex: 1 1 auto; min-width: 0; max-width: 100%">
+        <p style="margin-bottom: -12px">{if (name.contains(".")) <code>{name}</code> else <strong>{name}</strong>}</p>
+        <Code text={text}/>
+    </div>;
+}
 
 export fun App(): Node {
     return <Page needs={["std/prelude"]}>
         <p>
-            <code>std.json</code> reads JSON text in two ways: as a <code>Json</code> value a program walks member by
-            member, or straight into Froglet records, lists and maps with <code>{"json.decode<T>"}</code>. It also
-            writes a String as a JSON string literal. Every host that offers <code>std</code> offers it; it needs no
-            capability.
+            <code>std.json</code> turns a JSON text into records, lists and maps, and writes them back as text. It can
+            also give the text as a <code>Json</code>, a value you walk member by member. It needs no capability, and
+            works in a page and in a native program.
         </p>
-        <Warning>
-            Today <code>std.json</code> works in a page, and with the frog written in C#. A native program compiles, then
-            stops at its first call with <code>FLET3001</code>.
-        </Warning>
-        <Code text={"include std.json as json;      // json.parse, json.decode<T>…\ninclude std.json;              // parse, decode<T>… unqualified"}/>
-        <Example id="std/json/alias-only"/>
+        <Pair>
+            <File name="The JSON text" text={"{\n    \"x\": 1,\n    \"y\": 2.5,\n    \"label\": null\n}"}/>
+            <File name="The record" text={"record Point {\n    x: Int,\n    y: Float,\n    label: String?\n}"}/>
+        </Pair>
+        <Code text={"include std.json as json;\n\nPoint point = json.decode<Point>(text);   // text to record\nString again = json.encode(point);        // and back"}/>
+        <p>If JSON is new to you, start with <Xref page="notes/json">the page that goes step by step</Xref>.</p>
 
         <h2>Functions</h2>
         <table>
-            <thead><tr><th>Signature</th><th>Returns</th><th>Fails</th></tr></thead>
+            <thead><tr><th>Function</th><th>Gives</th><th>Fails</th></tr></thead>
             <tbody>
-                <tr><td><code>{"parse(text: String): Json"}</code></td><td>the document</td><td><code>FLET3303</code> when the text is not JSON or is past a bound</td></tr>
-                <tr><td><code>{"quote(text: String): String"}</code></td><td>the text as a JSON string, quotes included, as JavaScript's <code>JSON.stringify</code> writes it</td><td>never</td></tr>
-                <tr><td><code>{"decode<T>(text: String | Json): T"}</code></td><td>a Froglet value of type T</td><td><code>FLET2010</code> naming the path of the first wrong member</td></tr>
-                <tr><td><code>{"tryParse(text: String): Json?"}</code></td><td>the document, or null where <code>parse</code> would fail with <code>FLET3303</code></td><td>never on a text</td></tr>
-                <tr><td><code>{"encode<T>(value: T): String"}</code></td><td>the value as compact JSON text</td><td><code>FLET3306</code> when compiling, for a type it cannot write</td></tr>
+                <tr><td><code>{"decode<T>(text: String | Json): T"}</code></td><td>a value of type T</td><td><Diag code="FLET2010"/>, with the place of the first wrong value; <Diag code="FLET3303"/> when the text is not JSON; <Diag code="FLET3306"/> before the program runs, for a type it cannot read</td></tr>
+                <tr><td><code>{"encode<T>(value: T): String"}</code></td><td>the value as JSON, without spaces</td><td><Diag code="FLET3306"/> before the program runs, for a type it cannot write; <Diag code="FLET2010"/> past 256 levels</td></tr>
+                <tr><td><code>{"parse(text: String): Json"}</code></td><td>the document</td><td><Diag code="FLET3303"/> when the text is not JSON or is past a limit</td></tr>
+                <tr><td><code>{"tryParse(text: String): Json?"}</code></td><td>the document, or null where <code>parse</code> would fail</td><td>never</td></tr>
+                <tr><td><code>{"quote(text: String): String"}</code></td><td>the text as a JSON string, quotes included</td><td>never</td></tr>
             </tbody>
         </table>
+        <p>
+            <code>include std.json;</code> without a name gives the functions
+            bare: <code>parse(text)</code>, <code>quote(text)</code>.
+        </p>
+        <Example id="std/json/alias-only"/>
 
-        <h2>Walking a Json</h2>
+        <h2>decode</h2>
+        <Example id="std/json/decode"/>
+        <p>The type between angle brackets is required. It is made of these:</p>
         <table>
-            <thead><tr><th>Member</th><th>Returns</th></tr></thead>
+            <thead><tr><th>Type</th><th>Reads</th></tr></thead>
             <tbody>
-                <tr><td><code>{"get(name: String): Json?"}</code></td><td>an object's member, null when absent or not an object; with a repeated name, the last one</td></tr>
-                <tr><td><code>{"has(name: String): Bool"}</code></td><td>whether an object has the member</td></tr>
-                <tr><td><code>{"at(index: Int): Json?"}</code></td><td>an array's element, null when out of range or not an array</td></tr>
-                <tr><td><code>{"keys(): List<String>"}</code></td><td>an object's member names in the text's order, each once; empty otherwise</td></tr>
-                <tr><td><code>{"items(): List<Json>"}</code></td><td>an array's elements; empty otherwise</td></tr>
-                <tr><td><code>length: Int</code></td><td>an array's or object's count, a string's length in UTF-16 units, else 0</td></tr>
-                <tr><td><code>text: String</code></td><td>a string's text; a number, <code>true</code>, <code>false</code> or <code>null</code> as written; empty for an array or object</td></tr>
-                <tr><td><code>int: Int</code></td><td>a number's integer part, exact for any 64-bit integer text; 0 past the range or for anything else</td></tr>
-                <tr><td><code>float: Float</code></td><td>the Float nearest the number's text (an infinity past the range); 0 for anything else</td></tr>
+                <tr><td><code>Int</code></td><td>a whole number within 64 bits. <code>1.5</code>, <code>1e3</code> and <code>9223372036854775808</code> are refused</td></tr>
+                <tr><td><code>Float</code></td><td>any number</td></tr>
+                <tr><td><code>Bool</code>, <code>String</code></td><td><code>true</code> and <code>false</code>, a string</td></tr>
+                <tr><td><code>T?</code></td><td><code>null</code>, or what <code>T</code> reads. In a record, the member may also be missing</td></tr>
+                <tr><td><code>{"List<T>"}</code></td><td>an array</td></tr>
+                <tr><td><code>{"Map<String, T>"}</code></td><td>an object, in the order of the text. The last of a repeated name wins</td></tr>
+                <tr><td>a record</td><td>an object, field by field. Members that it has no field for are ignored</td></tr>
+                <tr><td><code>Json</code></td><td>anything, kept as it is</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A record must be declared in the same file and have no type parameters. It may refer to itself. Any other
+            type is refused before the program runs:
+        </p>
+        <Example id="std/json/decode-unsupported"/>
+        <h3>A missing member</h3>
+        <Example id="std/json/decode-missing"/>
+        <h3>A value of the wrong type</h3>
+        <Example id="std/json/decode-wrong"/>
+        <p>
+            The place starts at <code>$</code>, the whole document. Names that start
+            with <code>__jd</code> and <code>__jw</code> are kept for the code that frog writes
+            for <code>decode</code> and <code>encode</code>.
+        </p>
+
+        <h2>encode</h2>
+        <Example id="std/json/encode-kinds"/>
+        <table>
+            <thead><tr><th>Type</th><th>Written as</th></tr></thead>
+            <tbody>
+                <tr><td><code>Int</code></td><td>its digits</td></tr>
+                <tr><td><code>Float</code></td><td>the shortest number that reads back as the same Float: <code>2</code>, <code>0.1</code>, <code>1E+20</code>. NaN and the infinities are <code>null</code></td></tr>
+                <tr><td><code>Bool</code>, <code>String</code></td><td><code>true</code> or <code>false</code>, the string with its escapes</td></tr>
+                <tr><td><code>T?</code></td><td><code>null</code>, or what <code>T</code> writes. A null field is written too</td></tr>
+                <tr><td><code>{"List<T>"}</code></td><td>an array</td></tr>
+                <tr><td><code>{"Map<String, T>"}</code></td><td>an object, in the order of the map</td></tr>
+                <tr><td>a record</td><td>an object with every field, in the order of the declaration</td></tr>
+                <tr><td><code>Json</code></td><td>the same value, its numbers digit for digit, without the spaces</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>decode</code> gives back what <code>encode</code> wrote, except NaN and the infinities. You may leave
+            out the type for an <code>Int</code>, a <code>Float</code>, a <code>Bool</code>, a <code>String</code>,
+            a <code>Json</code> and a record of the file. A list or a map needs it:
+        </p>
+        <Example id="std/json/encode-refused"/>
+        <p>
+            Values nested deeper than 256 levels are the error <Diag code="FLET2010"/>. That also stops a list that
+            holds itself.
+        </p>
+
+        <h2>Walk a Json</h2>
+        <Example id="std/json/parse-walk"/>
+        <table>
+            <thead><tr><th>Member</th><th>Gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"get(name: String): Json?"}</code></td><td>a member of an object, or null. The last one of a repeated name</td></tr>
+                <tr><td><code>{"has(name: String): Bool"}</code></td><td>whether the object has the member</td></tr>
+                <tr><td><code>{"at(index: Int): Json?"}</code></td><td>an element of an array, or null</td></tr>
+                <tr><td><code>{"keys(): List<String>"}</code></td><td>the names of an object, in the order of the text, each once</td></tr>
+                <tr><td><code>{"items(): List<Json>"}</code></td><td>the elements of an array</td></tr>
+                <tr><td><code>length: Int</code></td><td>the elements of an array, the names of an object, or the UTF-16 units of a string</td></tr>
+                <tr><td><code>text: String</code></td><td>the text of a string. A number, <code>true</code>, <code>false</code> or <code>null</code> as written</td></tr>
+                <tr><td><code>int: Int</code></td><td>the whole part of a number, exact for 64 bits, 0 past them</td></tr>
+                <tr><td><code>float: Float</code></td><td>the Float nearest to the number, an infinity past the range</td></tr>
                 <tr><td><code>bool: Bool</code></td><td>whether the value is <code>true</code></td></tr>
                 <tr><td><code>isNull</code>, <code>isString</code>, <code>isNumber</code>, <code>isArray</code>, <code>isObject</code></td><td>the kind of the value</td></tr>
             </tbody>
         </table>
-        <Example id="std/json/parse-walk"/>
+        <p>
+            On a value of another kind, a member gives something empty: 0, <code>false</code>, an empty text, an empty
+            list, or null. When <code>get</code> or <code>at</code> gave null, the next call stops the program:
+            write <code>?.</code> where something may be missing, as in <code>doc.get("lake")?.text</code>.
+        </p>
         <Example id="std/json/kinds"/>
         <p>
-            Numbers are kept as their text, so <code>int</code> reads a 64-bit integer exactly where <code>float</code> would round it. <code>int</code> truncates a fraction toward zero and gives 0 for a number past the Int
-            range; a string that holds digits is not a number.
+            A number is kept as its text, so <code>int</code> reads 9007199254740993 exactly,
+            where <code>float</code> rounds it.
         </p>
         <Example id="std/json/numbers"/>
 
-        <h2>Bounds and failures</h2>
+        <h2>Text that may not be JSON</h2>
+        <Example id="std/json/try-parse"/>
         <p>
-            <code>parse</code> reads at most 32 MiB of text, 256 levels of nesting and a million values. Past a bound,
-            or on text that is not JSON (a trailing comma, a name without quotes), it fails
-            with <code>FLET3303</code>: it never answers part of a document. A lone <code>\u</code> surrogate escape
-            becomes U+FFFD.
+            <code>parse</code> fails with <Diag code="FLET3303"/> on such a text. A comma after the last element, or a
+            name without quotes, is enough:
         </p>
         <Example id="std/json/parse-error"/>
         <p>
-            Natively (a library built with <code>frog build --lib</code>), a <code>Json</code> is a handle into the
-            document the runtime parsed. It stays valid until the call from the host that parsed it returns; a handle
-            kept longer and read later is <code>FLET3302</code>, so keep what you need as Froglet values. The documents
-            one call parses hold at most 256 MiB and 4 million values together (the environment
-            variable <code>FROGLET_JSON_MAX_HELD_BYTES</code> changes the bytes), and fail closed
-            with <code>FLET3303</code> past them. On the virtual machine and the web, a <code>Json</code> is an object
-            that lives as long as it is referenced. <code>keys()</code> and <code>length</code> take linear time on
-            every tier. The codes are listed with the other run-time ones
-            in <Xref page="reference/diagnostics/runtime">the diagnostics</Xref>.
+            <code>parse</code> takes at most 32 MiB of text, 256 levels and a million values. It reads the whole text or
+            fails. The words of the message, after "Not JSON", depend on where the program runs: compare the code.
         </p>
 
         <h2>quote</h2>
+        <p>
+            <code>quote</code> writes one string, for a text you put together yourself. <code>encode</code> does it for
+            a whole value.
+        </p>
         <Example id="std/json/quote"/>
-
-        <h2>Typed decoding: decode</h2>
         <p>
-            <code>{"json.decode<T>(source)"}</code> reads a JSON text, or a <code>Json</code> already parsed, into a
-            value of type T. The type argument is required. T may be:
+            Read next: <Xref page="notes/json-tasks">JSON tasks</Xref>, and <Xref page="std/fs">std.fs</Xref> to read
+            the text from a file.
         </p>
-        <ul>
-            <li><code>Int</code> (integer text within 64 bits; <code>1.5</code>, <code>1e3</code> and <code>9223372036854775808</code> are refused), <code>Float</code> (any number), <code>Bool</code>, <code>String</code>, and <code>Json</code> (the value kept as it is);</li>
-            <li><code>T?</code>: null, or a member that is missing;</li>
-            <li><code>{"List<T>"}</code>, and <code>{"Map<String, T>"}</code> (in the text's order, the last of a
-                repeated name kept);</li>
-            <li>a record declared in the same file, without type parameters: members by field name, extra members
-                ignored; a record may refer to itself.</li>
-        </ul>
-        <Example id="std/json/decode"/>
-        <p>
-            A value of the wrong shape fails with <code>FLET2010</code> and a message that names the path from the
-            root, such as <code>$.items[0].price</code>. Any other T (Any, a generic record, a Set, a Map whose keys
-            are not Strings, a function type, a record of another file) is <code>FLET3306</code> at compile time.
-        </p>
-        <Example id="std/json/decode-missing"/>
-        <Example id="std/json/decode-wrong"/>
-        <Example id="std/json/decode-unsupported"/>
-        <Note>
-            The compiler writes a decoder for each type a program decodes, as Froglet functions over <code>parse</code> and the <code>Json</code> members, so that every backend decodes alike. Names starting
-            with <code>__jd</code> are reserved for them. A run-time failure inside one is reported at a line of that
-            generated code, past the end of your file, as above.
-        </Note>
-
-        <h2>Typed encoding: encode</h2>
-        <p>
-            <code>{"json.encode<T>(value)"}</code> is the mirror of <code>decode</code>: it writes records, lists, maps,
-            optional values and primitives as compact JSON. A NaN or an infinity is written <code>null</code>.
-        </p>
-        <Example id="std/json/encode"/>
-
-        <h2>tryParse</h2>
-        <p>
-            <code>{"json.tryParse(text: String): Json?"}</code> answers null where <code>parse</code> would fail
-            with <code>FLET3303</code>; any other failure stays one.
-        </p>
-        <Code text={"include std.json as json;\n\nvar doc = json.tryParse(\"{oops}\")\nprint(doc == null)     // true"}/>
     </Page>;
 }

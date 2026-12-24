@@ -1,0 +1,13 @@
+// Clock.cs is the module.
+using interop.csharp;
+
+import Clock.{Clock}
+
+Clock clock = Clock();
+var heard = 0;
+clock.OnTick(fun(now: Int) {
+    heard += 1;
+    print("tick ${now}");
+});
+clock.Run(3);
+print("${heard} ticks heard");

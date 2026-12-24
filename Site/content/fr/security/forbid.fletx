@@ -1,0 +1,72 @@
+// from: 84dfb976
+include std.dom;
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["security/capabilities"]}>
+        <p>
+            <code>forbid</code> dit ce qu’un projet ne veut jamais, dans son propre code et dans tous les paquets dont
+            il se sert. La ligne s’écrit dans <code>project.pad</code>.
+        </p>
+        <Example id="security/forbid/quiet"/>
+        <p>
+            Ce projet avait demandé <code>process</code>, et l’interdiction du module l’emporte quand même. Enlevez les
+            deux lignes <code>forbid</code>, et frog compile le programme. Cette page ne peut toujours pas le lancer,
+            parce qu’il appelle du C.
+        </p>
+
+        <h2>Ce qu’on peut interdire</h2>
+        <table>
+            <thead><tr><th>Ligne</th><th>Ce qu’elle refuse</th></tr></thead>
+            <tbody>
+                <tr><td><code>forbid net, ffi</code></td><td>des capacités, par les noms de <Xref page="security/capabilities">leur liste</Xref></td></tr>
+                <tr><td><code>forbid module std.process</code></td><td>un module fourni avec Froglet</td></tr>
+                <tr><td><code>forbid package left_pad</code></td><td>un paquet, d’où qu’il vienne</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>forbid ffi</code> refuse toutes les fonctions C. <code>forbid process</code> a sa place dans la
+            plupart des projets : un programme qui peut en lancer d’autres peut faire tout ce que vous pouvez faire
+            vous-même.
+        </p>
+        <p>
+            On peut répéter la ligne. Un mot qui n’est rien de tout cela donne <Diag code="FLET1526"/>. C’est la même
+            erreur quand un manifeste demande une chose et l’interdit :
+        </p>
+        <Example id="security/forbid/contradiction"/>
+
+        <h2>Les paquets</h2>
+        <p>
+            Le réveil de Moss note dans un fichier l’heure de sa dernière sonnerie, et il le dit. Ce projet ne veut pas
+            qu’on touche aux fichiers.
+        </p>
+        <Example id="security/forbid/package"/>
+        <p>
+            Un paquet amené par un autre est refusé de la même façon.
+            Ici, <code>moss.clock</code> demande <code>left_pad</code>, et le projet a la
+            ligne <code>forbid package left_pad</code> :
+        </p>
+        <Code text={"frog install\nerror: Failed\n  Package 'left_pad' is forbidden by this project (line 3 of project.pad ('forbid package left_pad')).\n    How it comes in: your project → moss.clock 0.2.0 → left_pad 0.1.0\n  → Only editing line 3 of project.pad lifts the ban; no option does."}/>
+        <p>
+            Si vous interdisez un paquet déjà installé, votre éditeur montre <Diag code="FLET1747"/> sur la
+            ligne <code>forbid</code>. Seules les lignes de votre propre projet comptent. Celles d’un paquet valent
+            quand on construit ce paquet tout seul.
+        </p>
+        <Note>
+            Pas encore
+            dans <code>frog</code> : <code>frog add</code>, <code>frog update</code> et <code>frog search</code>.
+        </Note>
+        <p>
+            Ces commandes lisent la ligne, elles aussi. <code>frog add</code> refuse un nom interdit avant de rien
+            télécharger. Pour une capacité interdite, elle prend la version la plus récente qui ne la demande pas, et
+            elle le dit. <code>frog search</code> cache ce que vous ne pourriez pas ajouter.
+        </p>
+
+        <h2>Lever une interdiction</h2>
+        <p>
+            Aucune option ne le fait, et <code>--allow-capability</code> ne peut rien contre une
+            ligne <code>forbid</code>. Il faut que quelqu’un la modifie, et ceux qui lisent l’historique du projet le
+            voient.
+        </p>
+    </Page>;
+}

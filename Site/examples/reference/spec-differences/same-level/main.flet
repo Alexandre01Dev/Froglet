@@ -1,0 +1,4 @@
+fun open(gate: Bool?): Bool {
+    return gate ?? false || true;
+}
+print(open(false), open(null));

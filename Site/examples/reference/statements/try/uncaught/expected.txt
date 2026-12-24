@@ -1,7 +1,2 @@
 finally still runs
-error BOOM: not a network error
-  --> main.flet:3:11
-  |
-3 |     throw Error("BOOM", "not a network error")
-  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Runtime error
+BOOM: not a network error

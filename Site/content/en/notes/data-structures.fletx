@@ -8,8 +8,7 @@ export fun App(): Node {
             Ten collections are built into Froglet, with no import. Each recipe below is a problem one of them
             solves well. The members of each are in <Xref page="std/collections">collections</Xref>; what each
             operation costs and how much memory an element takes are in <Xref page="perf/memory">memory in
-            practice</Xref>, with the chooser and the tables of complexity. Every program here gives the same output
-            on the virtual machine and with <code>frog run --il</code>.
+            practice</Xref>, with the chooser and the tables of complexity.
         </p>
 
         <h2>Which one</h2>
@@ -85,9 +84,7 @@ export fun App(): Node {
             The repository has one longer program per collection
             in <code>Examples/Froglet/data_structures</code>: undo and redo in an editor, a maze and a sliding window,
             word counts and stop words, Dijkstra's shortest routes and a timer scheduler, a race's checkpoints and
-            leaderboard, enemies held by handle, a document's history. Each gives the same output on the virtual
-            machine and on typed IL, checked by the test corpus; the native C backend runs the first, and names the
-            construct it does not compile yet for the others.
+            leaderboard, enemies held by handle, a document's history.
         </Note>
     </Page>;
 }

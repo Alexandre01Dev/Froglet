@@ -1,0 +1,7 @@
+error FLET1725: Module 'std.csv' ships with Froglet in package 'std.csv', but the host compiling this program does not provide it (a native build for linux).
+  --> main.flet:1:9
+  |
+1 | include std.csv as csv;
+  |         ^^^^^^^
+
+error: Compilation failed: 1 error(s)

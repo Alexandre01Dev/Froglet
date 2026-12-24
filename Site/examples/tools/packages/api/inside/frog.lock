@@ -1,0 +1,13 @@
+{
+  "formatVersion": 2,
+  "requires": {
+    "weather": "path:weather"
+  },
+  "packages": {
+    "weather": {
+      "version": "1.4.0",
+      "dependencies": {},
+      "path": "weather"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+// covers: backends.wasm backends.wasm-route2-native-c web.wasm-route2 language.functions.compute-fun backends.wasm.two-things
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["backends/index"]}>
+        <p>
+            WebAssembly is a kind of machine code that browsers run, fast. frog does not write any: a page built
+            with <code>frog build --target web</code> is <Xref page="backends/js">a list of steps that a small machine
+            reads</Xref>.
+        </p>
+
+        <h2>compute fun</h2>
+        <p>
+            You may meet the word <code>compute</code> before <code>fun</code>. It marks a function that only calculates with
+            numbers, the kind of work that people give to WebAssembly.
+        </p>
+        <Example id="backends/wasm/spread"/>
+        <p>
+            frog builds it like any other function, for a computer and for a page. Take the word out: the result is the same, and
+            so is the time it takes. Write it when you want to tell the reader what kind of function it is.
+        </p>
+
+        <h2>For a long calculation in a page</h2>
+        <p>
+            When the same calculation is done for thousands of points, <Xref page="web/webgl">a shader</Xref> gives it to the
+            graphics card. When it can be done elsewhere, do it in a <Xref page="backends/native">native program</Xref> and let
+            the page show the result.
+        </p>
+        <p>Next: <Xref page="backends/js">how a browser runs Froglet</Xref>.</p>
+    </Page>;
+}

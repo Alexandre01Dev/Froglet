@@ -1,6 +1,6 @@
 // covers: examples.frogpackages.walkthrough.add examples.frogpackages.walkthrough.lock
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Note, Warning, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/19-modules-and-projects"]}>
@@ -51,8 +51,8 @@ export fun App(): Node {
         </p>
         <Code text={"dependencies {\n    moss.lamp { path = \"lamp\" }\n    lily.battery { path = \"battery\" }\n}"}/>
         <p>
-            The message speaks of <code>frog add</code>, which writes that line for you. The frog of this page does not have it
-            yet. It does have <code>frog list</code>, which shows who borrows what:
+            The message speaks of <code>frog add</code>, which will write that line for you. It is not
+            in <code>frog</code> yet. <code>frog list</code> is there, and shows who borrows what:
         </p>
         <Code text={"frog list\nkero.trip 0.1.0\n└── moss.lamp 1.0.0\n    └── lily.battery 0.3.0\n1 direct dependency, 1 indirect"}/>
 
@@ -62,13 +62,10 @@ export fun App(): Node {
             a <Term id="registry">registry</Term>, a place where packages are kept. The one of Froglet
             is <Xref page="tools/frogpkg/overview">frogpkg</Xref>. It is not open yet, and a team can have its own.
         </p>
-        <Warning>
-            There are two programs called frog. The older one, written in C#, speaks to registries, and the outputs from here to
-            the end of the chapter are its own. Today's frog, written in Froglet, knows folders only. Do not run
-            its <code>frog install</code> on a project that borrows from a registry. The frog of this page refuses and changes
-            nothing, but the one of the main branch replaces your <code>frog.lock</code> with an empty one. If yours is in
-            Git, <code>git checkout frog.lock</code> brings it back.
-        </Warning>
+        <Note>
+            Not in <code>frog</code> yet: the commands from here to the end of the chapter. Until they
+            come, <code>frog install</code> refuses a project that borrows from a registry, and changes nothing in it.
+        </Note>
         <Code text={"frog add json"}/>
         <p>
             This finds the package <code>json</code>, writes it in your <code>project.pad</code>, downloads it with what
@@ -79,8 +76,8 @@ export fun App(): Node {
         <p>
             In place of a folder there is a version. <code>^1.0.0</code> means 1.0.0 or a later one, and never 2.0.0: a new
             first number says that something has changed for those who use the package. The other ways to write it are
-            in <Xref page="tools/manifest/dependencies">Dependencies and version ranges</Xref>. A name without an owner,
-            like <code>json</code>, dates from before owners, and still works.
+            in <Xref page="tools/manifest/dependencies">Dependencies and version ranges</Xref>. Some names, like <code>json</code>, have
+            no owner.
         </p>
         <Note>
             <strong>Does it run code?</strong> A package has no script that runs when it is installed. There is one way in: a

@@ -30,7 +30,7 @@ export fun App(): Node {
                 that could make room.</li>
             <li><strong>Errors land somewhere.</strong> A handler's error goes to the actor's supervisor, to the caller
                 of the <code>call</code> whose message failed, or to whoever awaits <code>exited(actor)</code>. If none of
-                them exists, the run fails with <Diag code="FLET2032"/> at the place of the throw.</li>
+                them exists, the run fails with <Diag code="FLET2032"/>.</li>
         </ul>
         <Example id="reference/concurrency/actors/one-at-a-time"/>
         <Example id="reference/concurrency/actors/forgotten-variant"/>
@@ -64,13 +64,5 @@ export fun App(): Node {
             supervisors, restart limits per actor, links and monitors between actors, and actors on other machines
             are not done.
         </p>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: everything on this page.</li>
-            <li>typed IL: as on the VM. A module that also spawns a worker stays on the VM (<Diag code="FLETIL1407"/>).</li>
-            <li>native C: refused, with async code (<Diag code="FLETC1502"/>, <Diag code="FLETC1503"/>).</li>
-            <li>web: refused, with async code (<Diag code="FLETJS010"/>).</li>
-        </ul>
     </Page>;
 }

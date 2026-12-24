@@ -1,7 +1,0 @@
-fun next(a: UInt64): UInt64 {
-    UInt64 one = 1
-    return a + one
-}
-
-UInt64 top = 9223372036854775807
-print(next(top) > top)

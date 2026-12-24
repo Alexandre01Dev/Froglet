@@ -3,5 +3,5 @@ error FLET1472: 'as' does not convert numbers: a 'Float' never becomes an 'Int' 
   |
 2 | var whole = price as Int;
   |             ^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1472 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

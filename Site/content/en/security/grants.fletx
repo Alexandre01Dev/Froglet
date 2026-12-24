@@ -1,0 +1,83 @@
+// covers: manifest.grant security.capability-grants security.grants
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Diag, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["security/capabilities"]}>
+        <p>
+            A native program is held to the <code>capability</code> lines of its project while it runs. It opens the
+            folders and the variables that they name, and nothing else, whether <code>frog run</code>, <code>frog
+            test</code> or <code>frog build</code> made it. This one may write in one folder and read in another:
+        </p>
+        <Example id="security/grants/four-doors"/>
+        <p>
+            The songs may only be read, and no line names the letters, so frog refuses the last two when the program gets
+            there. The example has no Run button: a page keeps its files in memory, and has no folder to close.
+        </p>
+
+        <h2>What to write</h2>
+        <Code text={"project pond {\n    include std\n    capability fs \"saves\"\n    capability fs-read \"assets\", \"config\"\n    capability env HOME, \"FROG_*\"\n}"}/>
+        <table>
+            <thead><tr><th>Line</th><th>Values</th><th>Without a value</th></tr></thead>
+            <tbody>
+                <tr><td><code>fs</code></td><td>folders to read and write, with what is under them</td><td>the folder of <code>project.pad</code></td></tr>
+                <tr><td><code>fs-read</code></td><td>folders to read only</td><td>the folder of <code>project.pad</code></td></tr>
+                <tr><td><code>env</code></td><td>names of variables. A <code>*</code> at the end stands for any ending</td><td>every variable</td></tr>
+                <tr><td><code>net</code></td><td><code>"localhost:8080"</code>, <code>"*:443"</code>, <code>"*.example.com:443"</code>, or a host without a port for all its ports</td><td>every address</td></tr>
+            </tbody>
+        </table>
+        <Note>Not in <code>frog</code> yet: the server that <code>net</code> is for. Only the form of its values is checked.</Note>
+        <Warning>
+            Always name a folder. With <code>capability fs</code> alone, the program can also
+            change <code>project.pad</code>, and open the whole disk for itself the next time you run it with frog.
+        </Warning>
+        <p>
+            Folders are counted from <code>project.pad</code>, wherever you start the program. They can be outside the
+            project: <code>"../photos"</code>, <code>"/etc"</code>, or <code>"/"</code>, which is the whole disk. When the
+            project comes from somebody else, read these lines before you run it.
+        </p>
+
+        <h2>A refusal</h2>
+        <p>The program gets <Diag code="FLET3006"/>, which <code>try</code> can catch. The message says what to add:</p>
+        <Code text={"'songs/moss.txt' may only be read: it is in a 'capability fs-read' folder; add 'capability fs \"<folder>\"' to project.pad to change it."}/>
+        <p>
+            Outside the folders, asking whether a file exists is refused as well. So is a variable that is not in the list,
+            whether it is set or not. A path with <code>..</code> and a symbolic link are followed to where they lead before
+            the check. Devices such as <code>/dev/null</code> are always refused.
+        </p>
+
+        <h2>Programs that you give away</h2>
+        <p>
+            The folder of <code>project.pad</code> is written in the program when frog builds it. On another machine, the
+            program still looks for its files there, and stops with <Diag code="FLET3005"/> when it finds nothing.
+        </p>
+        <p>
+            A command that works on any file needs another line:
+        </p>
+        <Code text={"capability fs\ncapability froglet-native \"It sorts the photos of any folder.\""}/>
+        <p>
+            With <code>froglet-native</code>, the program reaches everything that the person who starts it can reach, and
+            counts its paths from the folder where it is started. A package cannot ask for it.
+        </p>
+
+        <h2>What is not held</h2>
+        <ul>
+            <li>a file that belongs to no project;</li>
+            <li>a program under <code>frog debug</code>, and a library made with <code>frog build --lib</code>;</li>
+            <li>C code called with <code>extern</code>;</li>
+            <li>a program started with <Xref page="std/process">std.process</Xref>, which reaches everything you can reach. The
+                line <code>forbid process</code> refuses it;</li>
+            <li>a hard link to a file outside, or a link that another program swaps between the check and the opening.</li>
+        </ul>
+        <p>
+            For a program that you do not trust, see <Xref page="security/sandboxes">sandboxes</Xref>. The refusals of this page
+            were tried on macOS on 23 December 2026, and not on Linux or Windows.
+        </p>
+        <Planned>
+            <p>
+                A statement for each right, such as <code>grant net "localhost:8080"</code>, is proposed to replace these
+                lines.
+            </p>
+        </Planned>
+    </Page>;
+}

@@ -1,0 +1,18 @@
+const MOST = 8
+
+export struct Firefly {
+    at: Vec2
+    light: Float
+}
+
+export shader Night(flies: Firefly[MOST], count: Int = 0) {
+    pixel {
+        color = mix(#050b1a, #12343b, uv.y)
+        const wide = vec2(size.x / size.y, 1.0)
+        for i in 0..MOST {
+            if i >= count { break }
+            const far = distance(uv * wide, flies[i].at * wide)
+            color.rgb += vec3(0.9, 1.0, 0.4) * flies[i].light * exp(-far * 30.0)
+        }
+    }
+}

@@ -1,0 +1,7 @@
+{
+    "id": "security/guarantees/lost-future",
+    "expectCodes": [
+        "FLET2032"
+    ],
+    "expectExit": 2
+}

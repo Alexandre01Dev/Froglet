@@ -3,5 +3,6 @@ error FLET1201: Pattern binding 'n' is already declared.
   |
 2 | print(match (Pair.Two(1, 2)) { .Two(n, n) => n })
   |                                        ^
-error: Compilation failed: 1 error
-  → frog explain FLET1201 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

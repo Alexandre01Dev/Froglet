@@ -1,0 +1,7 @@
+{
+    "id": "security/guarantees/from-any",
+    "expectCodes": [
+        "FLET2005"
+    ],
+    "expectExit": 2
+}

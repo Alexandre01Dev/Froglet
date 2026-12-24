@@ -1,0 +1,7 @@
+error FLET1759: 'while' is disabled by line 3 of project.pad ('syntax.deny = [while]').
+  --> main.flet:2:1
+  |
+2 | while (flies > 0) {
+  | ^^^^^
+
+error: Compilation failed: 1 error(s)

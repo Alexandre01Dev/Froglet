@@ -1,0 +1,11 @@
+var pond = [1, 2, 3];
+try {
+    for (frog in pond) {
+        if (frog == 2) {
+            pond.add(9);
+        }
+    }
+    print("no error", pond);
+} catch (e: Error) {
+    print("caught", e.code, e.message);
+}

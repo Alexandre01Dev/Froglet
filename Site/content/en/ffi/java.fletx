@@ -1,0 +1,178 @@
+// covers: ffi.java.from-java ffi.java.from-froglet
+include std.dom;
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+// Two files side by side where the page is wide enough for both, one under the other elsewhere. The letters are a little smaller
+// than in the other blocks, so that more pairs fit.
+fun Pair(children: List<Node>): Node {
+    return <div style="display: flex; flex-wrap: wrap; gap: 0 14px; zoom: .88">{children}</div>;
+}
+
+// A file with its name above it. Its text is copied from the program that was run.
+fun File(name: String, text: String): Node {
+    return <div style="flex: 1 1 auto; min-width: 0; max-width: 100%">
+        <p style="margin-bottom: -12px"><code>{name}</code></p>
+        <Code text={text}/>
+    </div>;
+}
+
+export fun App(): Node {
+    return <Page needs={["ffi/foreign-files"]}>
+        <p>
+            A Froglet program can call your Java files, the classes of the JDK and the libraries of Maven Central. Here
+            is a Java file beside a program:
+        </p>
+        <Pair>
+            <File name="Words.java" text={"import java.util.List;\n\npublic class Words {\n    /** A greeting. */\n    public static String greet(String name) { return \"hello \" + name; }\n\n    public static int longest(List<String> words) {\n        return words.stream().mapToInt(String::length).max().orElse(0);\n    }\n}"}/>
+            <File name="main.flet" text={"using interop.java;\n\nimport Words.{greet, longest}\n\nprint(greet(\"frog\"));\nprint(longest([\"a\", \"pond\", \"fly\"]));"}/>
+        </Pair>
+        <Code text={"$ frog run main.flet\nhello frog\n4"}/>
+        <p>
+            frog reads <code>Words.java</code> to check your calls, and Java starts at the first one, in the same
+            process. The class that has the file's name is the module: its public static methods are functions of
+            Froglet, and its constants are constants.
+        </p>
+        <p>
+            In the other direction, a Java program can <Xref page="ffi/java#froglet-from-java">call Froglet from a
+            jar</Xref>, and a whole Froglet program can <Xref page="ffi/java#a-whole-program-as-a-jar">become a
+            jar</Xref> that <code>java -jar</code> runs.
+        </p>
+        <Note>
+            A web page cannot run the programs of this page. They need a JDK, and Froglet on your machine. Froglet cannot be
+            installed yet. The release will come on GitHub.
+        </Note>
+
+        <h2>Records, objects and lambdas</h2>
+        <p>
+            Here Java has a record, an object that keeps its points from one call to the next, and a method that takes
+            a <code>Predicate</code>.
+        </p>
+        <Example id="ffi/java/geometry"/>
+        <p>
+            A Froglet function goes wherever Java asks for an interface of one method. An exception is
+            an <code>Error</code>, and its code is the name of the class. An object that
+            is <code>AutoCloseable</code> is closed by <code>dispose()</code>, or by <code>using</code>. Without them,
+            nothing closes it.
+        </p>
+
+        <h2>Classes of the JDK</h2>
+        <p>
+            Name the class as Java does, with its package. No <code>using</code> line is needed: the import says that it
+            is Java.
+        </p>
+        <Example id="ffi/java/jdk"/>
+        <p>
+            <code>LocalDate</code> has objects, so it is a class. <code>Math</code> has none, so it is a module,
+            and <code>as math</code> names it.
+        </p>
+        <p>
+            Java often has several methods of one name. When their types are far apart, Froglet has them all. When only
+            the kind of number differs, one keeps the name and the other says its type: <code>max</code> for whole
+            numbers, <code>maxFloat</code> for the others. The comment that your editor shows says which method of Java
+            it is.
+        </p>
+
+        <h2>Null</h2>
+        <p>
+            Java does not say which references may be null, so Froglet believes the declaration:
+            a <code>String</code> result is a <code>String</code>. If null comes anyway, the call fails
+            with <code>FLET3111</code> and the name of the method. Say it in the Java file, and the result is
+            a <code>String?</code>:
+        </p>
+        <Code text={"public static Optional<String> find(String word) { ... }\npublic static @Nullable String last(String word) { ... }"}/>
+        <p>
+            Java has no <code>@Nullable</code> of its own. Take the one of a library, or declare it in one
+            line: <code>{"@interface Nullable {}"}</code>.
+        </p>
+
+        <h2>Libraries</h2>
+        <p>
+            <code>frog add java com.google.guava:guava</code> adds a library to the project, by the name Maven gives it,
+            with the libraries it needs. Then its classes are imported like those of the JDK:
+        </p>
+        <Code text={"import java \"com.google.common.base.Splitter\"\n\nprint(Splitter.on_(\",\").trimResults().splitToList(\"a fly, a pond , a frog\"));\n// [a fly, a pond, a frog]"}/>
+        <p>
+            <code>on</code> is a word of Froglet, so it gets a <code>_</code>. <code>frog.lock</code> holds the hash of
+            each jar, and a jar with another content is refused.
+        </p>
+
+        <h2>What each type becomes</h2>
+        <table>
+            <thead><tr><th>Java</th><th>Froglet</th></tr></thead>
+            <tbody>
+                <tr><td><code>byte</code>, <code>short</code>, <code>int</code>, <code>long</code>, and their boxes</td><td><code>Int</code>; a number that does not fit is an error</td></tr>
+                <tr><td><code>float</code>, <code>double</code>, <code>boolean</code></td><td><code>Float</code>, <code>Bool</code></td></tr>
+                <tr><td><code>String</code>, <code>char</code>, <code>char[]</code></td><td><code>String</code></td></tr>
+                <tr><td>arrays, <code>List</code>, <code>Collection</code>, <code>Iterable</code></td><td><code>List</code>, a copy. What Java changes in it, a sort for example, is in yours after the call</td></tr>
+                <tr><td><code>Set</code>, <code>Map</code></td><td><code>Set</code>, <code>Map</code>, copies. What Java changes in them stays in Java</td></tr>
+                <tr><td>a record, an enum</td><td>a record, an enum</td></tr>
+                <tr><td>a class, an interface</td><td>a class, an interface; a field <code>name</code> is <code>name()</code> and <code>setName(value)</code></td></tr>
+                <tr><td><code>Function</code>, <code>Predicate</code>, <code>Runnable</code>…</td><td>a function</td></tr>
+                <tr><td><code>Object</code>, a type parameter</td><td><code>Any</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            A class written in Froglet is no object of Java: where Java wants one, give functions. Java calls a function
+            that you gave only on the thread that gave it.
+        </p>
+
+        <h2>Which Java</h2>
+        <p>
+            Building takes a JDK, 8 or later: the one of <code>JAVA_HOME</code>, else the <code>javac</code> of
+            your <code>PATH</code>, else one found where JDKs are installed. The program holds its classes and its
+            libraries, and looks for a Java when it runs, at least as recent as the JDK that built it. To run on an
+            older one, build with <code>--java-release 17</code>, down to 8. With no Java at all, the first call is the
+            error <code>FLET3110</code>.
+        </p>
+
+        <h2>Froglet from Java</h2>
+        <p>This module exports a record, two functions and a class. <code>frog build --lib</code> makes a jar of it.</p>
+        <File name="scoring.flet" text={"/// The points of a game of darts.\n\n/// Where a dart landed: how far from the middle, in centimetres.\nexport record Dart { player: String, distance: Float }\n\n/// What a dart is worth: 50 in the middle, 5 less for each 2 cm.\nexport fun points(dart: Dart): Int {\n    if dart.distance < 0.0 {\n        throw Error(\"DISTANCE\", \"a distance is not below 0: \${dart.distance}\");\n    }\n    Int lost = Int(dart.distance / 2.0) * 5;\n    return if (lost > 50) 0 else 50 - lost;\n}\n\n/// The points of each player.\nexport fun totals(darts: List<Dart>): Map<String, Int> {\n    Map<String, Int> totals = {};\n    for (dart in darts) {\n        totals[dart.player] = (totals.get(dart.player) ?? 0) + points(dart);\n    }\n    return totals;\n}\n\n/// The board of a game that goes on.\nexport class Board {\n    readonly goal: Int;\n    var points: Int = 0;\n\n    init(goal: Int) { this.goal = goal; }\n\n    /// Adds a dart; `won` is told once the goal is reached.\n    fun add(dart: Dart, won: fun(Int): Void) {\n        this.points += points(dart);\n        if this.points >= this.goal { won(this.points); }\n    }\n}"}/>
+        <File name="Main.java" text={"import dev.froglet.FrogletException;\nimport java.util.Arrays;\nimport java.util.List;\nimport scoring.Board;\nimport scoring.Dart;\nimport scoring.Scoring;\n\npublic class Main {\n    public static void main(String[] args) {\n        List<Dart> game = Arrays.asList(\n            new Dart(\"ana\", 1.5), new Dart(\"bo\", 9), new Dart(\"ana\", 4.2));\n        System.out.println(Scoring.totals(game));\n\n        Board board = new Board(100);\n        for (Dart dart : game) {\n            board.add(dart, points ->\n                System.out.println(dart.getPlayer() + \" wins with \" + points));\n        }\n\n        try {\n            Scoring.points(game.get(0).withDistance(-1));\n        } catch (FrogletException error) {\n            System.out.println(error.code() + \": \" + error.getMessage());\n        }\n    }\n}"}/>
+        <Code text={"$ frog build --lib --target jvm scoring.flet\n$ javac -cp build/scoring.jar Main.java\n$ java -cp build/scoring.jar:. Main\n{ana=90, bo=30}\nana wins with 120\nDISTANCE: a distance is not below 0: -1"}/>
+        <p>
+            On Windows, write <code>;</code> instead of <code>:</code> in the last command. The functions are static
+            methods of a class that has the file's name, <code>Scoring</code>. A record
+            has <code>getDistance()</code> and <code>withDistance(value)</code>. An error of Froglet is
+            a <code>FrogletException</code>, whose <code>code()</code> is yours. A second
+            jar, <code>scoring-sources.jar</code>, shows your <code>///</code> comments in an editor.
+        </p>
+        <p>
+            <code>frog build --lib --for java</code> makes the other kind of jar. It has the same classes and the same
+            names, so a program can go from one to the other without a change.
+        </p>
+        <table>
+            <thead><tr><th></th><th><code>--target jvm</code></th><th><code>--for java</code></th></tr></thead>
+            <tbody>
+                <tr><td>What is in it</td><td>classes of Java</td><td>a native library</td></tr>
+                <tr><td>Runs on</td><td>every system that has Java</td><td>the system that built it</td></tr>
+                <tr><td>A module that calls C or Rust</td><td>refused</td><td>yes</td></tr>
+                <tr><td>A call</td><td>costs nothing that can be measured</td><td>0.06 µs for two numbers, 0.8 µs for a short text</td></tr>
+                <tr><td>Several threads</td><td>at the same time; you guard what they share</td><td>one at a time</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Measured on 23 December 2026 with Java 25, on an Apple M2 that was busy with other work. When nothing
+            decides, take the first. The second needs the option <code>--enable-native-access=ALL-UNNAMED</code> from
+            Java 24 on, or Java prints a warning.
+        </p>
+        <p>
+            Kotlin uses both jars as they are: <code>board.points</code>, a lambda for a function, and a type that ends
+            with <code>?</code> for what may be null.
+        </p>
+
+        <h2>A whole program as a jar</h2>
+        <Code text={"$ frog build --target jvm main.flet\n$ java -jar build/main.jar"}/>
+        <p>
+            The jar runs on every system that has Java 17 or later, or Java 8 or later when you
+            add <code>--java-release 8</code>. It holds nothing native: of the files in other languages, only Java's
+            work there, and a call to one is an ordinary call of
+            Java. <code>std.json</code>, <code>std.http</code> and <code>std.trace</code> are not in it yet: a program
+            that uses one is refused when it is built (<code>FLETJVM1001</code>).
+        </p>
+        <p>
+            Read next: <Xref page="ffi/foreign-files">Files in other languages</Xref>,
+            or <Xref page="notes/json">JSON</Xref>, to keep the two programs apart and let them exchange texts.
+        </p>
+    </Page>;
+}

@@ -231,3 +231,6 @@ html:not([data-js]) .moss-blocPane[hidden] { display: block; margin-top: 7px; }
 .moss-menuButton { display: flex; align-items: center; }
 .moss-railLink:has(> .moss-railNumber) { display: flex; }
 .moss-railNumber { flex: none; }
+
+/* A narrow phone has no room for the number in the bar: the word stays. */
+@media (max-width: 419px) { [data-version] > b { display: none; } }

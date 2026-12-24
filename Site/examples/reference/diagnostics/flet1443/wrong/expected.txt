@@ -3,5 +3,5 @@ error FLET1443: 'show' has several overloads, so a reference to it needs an expe
   |
 7 | var f = show
   |         ^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1443 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,9 @@
+fun visit(): String {
+    defer print("defer");
+    try {
+        return "done";
+    } finally {
+        print("finally");
+    }
+}
+print(visit());

@@ -1,0 +1,5 @@
+project weather {
+    version = "1.4.0"
+    include std
+    api { modules = ["weather"] }
+}

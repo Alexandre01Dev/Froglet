@@ -1,0 +1,20 @@
+/// Dark where it is deep, light near the bank.
+shader Water() {
+    pixel { color = mix(#0b3c49, #3fa796, uv.y) }
+}
+
+/// A drop that falls at `place` every two seconds, and the ring it makes.
+shader Drop(time: Float, place: Vec2) {
+    pixel {
+        const age = fract(time * 0.5)
+        const far = abs(distance(uv, place) - age * 0.4)
+        const ring = 1.0 - smoothstep(0.0, 0.02, far)
+        color = mix(color, white, ring * (1.0 - age))
+    }
+}
+
+export shader Rain(time: Float) {
+    Water()
+    Drop(time: time, place: vec2(0.3, 0.4))
+    Drop(time: time + 0.7, place: vec2(0.7, 0.6))
+}

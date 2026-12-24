@@ -1,0 +1,130 @@
+// covers: language.pools.pool-for language.pools.pool-together language.pools.worker-fun
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/concurrency/workers"]}>
+        <p>
+            Your computer has several cores, and an ordinary loop uses one. Write <code>pool</code> before the loop,
+            and all of them share the turns.
+        </p>
+        <Example id="reference/concurrency/pools/first"/>
+        <p>
+            The results come back in the order of the list, whichever core was first. It is worth it when a turn takes
+            long. Short work goes faster in an ordinary <code>for</code>, so below 256 turns frog does them one after
+            the other. This race has three turns, and <code>sequential: false</code> asks for the cores all the same.
+        </p>
+        <Note>
+            A page cannot use several cores. The programs that do are shown here with
+            what <code>frog run</code> printed.
+        </Note>
+
+        <h2>The same work on many values</h2>
+        <p>
+            <code>pool for</code> goes over a list, or over numbers with <code>0..100</code>. When you want its
+            results, it is a <Xref page="reference/concurrency/async">Future</Xref>, so
+            write <code>await</code> before it, in a function. You get a <code>List&lt;Any&gt;</code> with the last
+            value of each turn.
+        </p>
+        <p>
+            Without results, it is a loop like another. The program goes on when the last turn is done.
+        </p>
+        <Code text={"pool for (name in guests) {\n    greet(name);\n}"}/>
+
+        <h2>Different work at the same time</h2>
+        <p>
+            In <code>pool together</code>, each line is a task. After the block, all the tasks are done and you can
+            read the variables they made.
+        </p>
+        <Example id="reference/concurrency/pools/together"/>
+        <p>
+            Put a line break or a <code>;</code> between two tasks. A comma is refused.
+        </p>
+
+        <h2>What a turn may touch</h2>
+        <p>
+            Each core works in a <Xref page="reference/concurrency/workers">worker</Xref> with a memory of its own. A
+            turn may read its value and what a <code>const</code> holds. It cannot change a variable outside:
+        </p>
+        <Example id="reference/concurrency/pools/outside"/>
+        <p>
+            Let each turn give a value, and add the values
+            afterwards. <Xref page="std/parallel">std.parallel</Xref> has <code>sum</code> for that.
+        </p>
+        <Warning>
+            Write the <code>const</code> that a turn reads at the top of the file, above the first <code>pool</code>.
+            Lower down, it may have no value yet for the other cores. Inside a function, it stops the program
+            with <Diag code="FLET2046"/>.
+        </Warning>
+        <p>
+            A turn cannot give back a list that changes. Give a number, a text, a record or
+            a <code>PersistentList</code>. A <code>List</code> stops the program with <Diag code="FLET2040"/>, and
+            only when the cores really work: you may not see it while your list is short.
+        </p>
+        <p>
+            In a turn, <code>return</code> ends the turn and not the function, and there is
+            no <code>break</code> (<Diag code="FLET1222"/>). Do not <code>await</code> there: the loop does not wait
+            for it, and your program goes on too early.
+        </p>
+        <p>
+            When a turn fails, no new one starts, and you get the error of the first value that failed. Catch it
+            with <code>try</code> around the whole loop.
+        </p>
+
+        <h2>Choose how many</h2>
+        <p>
+            A number after <code>pool</code> says how many cores may work. Options with a name follow it.
+        </p>
+        <Code text={"pool(4) for (name in guests) { greet(name); }\npool(2, chunk: 1) for (i in 0..4) { greet(\"guest \${i}\"); }"}/>
+        <p>
+            They are the options of <Xref page="std/parallel">std.parallel</Xref>, and that page lists them.
+        </p>
+        <p>
+            To look for a mistake, start your program with <code>FROGLET_THREADS=1</code> in front of the command.
+            Every pool then does one turn after the other, and the results are the same.
+        </p>
+
+        <h2>What each form means</h2>
+        <p>
+            Each form is short for a function of <code>std.parallel</code>.
+        </p>
+        <table>
+            <thead><tr><th>You write</th><th>Frog reads</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"pool for (x in xs) { … }"}</code></td><td><code>parallel.forEachBlocking(xs, …)</code>, or <code>await parallel.forEach(xs, …)</code> in an async function</td></tr>
+                <tr><td><code>{"pool for (i in a..b) { … }"}</code></td><td><code>parallel.rangeBlocking(b, …, from: a)</code>, or <code>await parallel.range</code></td></tr>
+                <tr><td><code>{"await pool for (x in xs) { … }"}</code></td><td><code>await parallel.map(xs, …)</code></td></tr>
+                <tr><td><code>{"pool together { … }"}</code></td><td><code>parallel.allBlocking([…])</code>, or <code>await parallel.all</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>pool for await</code> does not exist (<Diag code="FLET1752"/>). A project can refuse the word
+            with <code>syntax.deny = [std.parallel]</code> and keep the functions
+            (<Xref page="reference/library-syntax">Turning syntax on and off</Xref>). A variable may still be
+            called <code>pool</code>.
+        </p>
+
+        <h2>Your own function that uses another core</h2>
+        <p>
+            A parameter of type <code>worker fun</code> receives a function that another core may run. Whoever calls
+            yours must then give a function that is safe there, and frog checks it as it checks the body of
+            a <code>pool for</code>.
+        </p>
+        <Example id="reference/concurrency/pools/worker-fun"/>
+        <p>
+            Give it a function of the file, or a lambda written right there. A function kept in a variable is refused,
+            because frog no longer sees what it holds:
+        </p>
+        <Example id="reference/concurrency/pools/worker-fun-variable"/>
+        <p>
+            Only a parameter can have this type, alone or in a list
+            as <code>tasks: List&lt;worker fun(): Int&gt;</code> (<Diag code="FLET1992"/> elsewhere). Your function
+            can call what it received, hand it to another <code>worker fun</code> parameter, or give it
+            to <code>Worker.spawn</code>.
+        </p>
+        <p>
+            Next: <Xref page="std/parallel">std.parallel</Xref>, with the functions behind <code>pool</code>,
+            and <Xref page="std/workers">std.workers</Xref> to run a worker yourself.
+        </p>
+    </Page>;
+}

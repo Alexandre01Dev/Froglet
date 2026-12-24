@@ -1,0 +1,130 @@
+// covers: std.parallel std.parallel.pools
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/concurrency/pools"]}>
+        <p>
+            You have a long calculation to do on each value of a list. <code>std.parallel</code> shares the values
+            among the cores of the computer, and gives you the results in the order of the list.
+        </p>
+        <Example id="std/parallel/first"/>
+        <p>
+            For a loop, the word <Xref page="reference/concurrency/pools">pool</Xref> says the same in fewer words.
+            The functions of this page can also add up, go on after a failure and stop early.
+        </p>
+        <p>
+            Below 256 values, everything is done in turn, because short work goes faster on one core. This list has
+            three, so the example asks for the cores with <code>sequential: false</code>.
+        </p>
+        <Note>
+            A page cannot use several cores. The programs that do are shown here with
+            what <code>frog run</code> printed.
+        </Note>
+
+        <h2>Wait, or not</h2>
+        <p>
+            Each function exists twice. <code>mapBlocking</code> holds your program until the
+            end. <code>map</code> gives a <Xref page="reference/concurrency/async">Future</Xref>, and your program
+            goes on until you write <code>await</code>.
+        </p>
+        <Example id="std/parallel/await"/>
+        <p>
+            <code>await</code> needs a function around it, and <code>.detach()</code> starts that function. At the top
+            of a file, use the <code>Blocking</code> form.
+        </p>
+        <Example id="std/parallel/top-await"/>
+
+        <h2>The functions</h2>
+        <table>
+            <thead><tr><th>Function</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>map(xs, f)</code></td><td>a list of what <code>f</code> gives for each value</td></tr>
+                <tr><td><code>forEach(xs, f)</code></td><td>nothing: it only calls <code>f</code></td></tr>
+                <tr><td><code>range(n, f, from: 0)</code></td><td>a list of what <code>f</code> gives for each number, <code>n</code> not included</td></tr>
+                <tr><td><code>sum(n, f, from: 0)</code></td><td>the total of what <code>f</code> gives for the same numbers, as an Int</td></tr>
+                <tr><td><code>all(tasks)</code></td><td>a list of what each function of the list gives</td></tr>
+                <tr><td><code>mapResults(xs, f)</code>, <code>allResults(tasks)</code></td><td>the same as <code>map</code> and <code>all</code>, with a <code>Result</code> for each</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Add <code>Blocking</code> to any of these names to wait on the spot. This adds up the squares from 1 to
+            1,000:
+        </p>
+        <Example id="std/parallel/sum"/>
+        <p>
+            Two calculations at the same time, whatever their size:
+        </p>
+        <Example id="std/parallel/all"/>
+
+        <h2>The function you give</h2>
+        <p>
+            It follows the rules of a <Xref page="reference/concurrency/pools">pool</Xref>. Give a function of the
+            file, or a lambda written in the call. It may read its value and the <code>const</code> at the top of the
+            file, and what it gives back cannot be a list that changes (<Diag code="FLET2040"/>).
+        </p>
+        <p>
+            When the values are records, write the type of the lambda's parameter. Without it, frog does not know the
+            fields:
+        </p>
+        <Example id="std/parallel/untyped"/>
+        <p>
+            Write <code>(j: Jump) -&gt; j.cm * 10</code>.
+        </p>
+
+        <h2>When one fails</h2>
+        <p>
+            <code>map</code> stops when a value fails, and gives you its error. <code>mapResults</code> does them all,
+            and tells you what happened to each.
+        </p>
+        <Example id="std/parallel/results"/>
+
+        <h2>Options</h2>
+        <p>
+            Every function takes these, by name, except where the table says so.
+        </p>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>sequential: false</code></td><td>uses the cores even for a short list. With <code>true</code>, everything is done in turn. Not for <code>all</code>, which always uses the cores.</td></tr>
+                <tr><td><code>limit: 2</code></td><td>uses two cores at most</td></tr>
+                <tr><td><code>chunk: 16</code></td><td>hands out the values sixteen at a time. Without it, each core gets about four portions. Not for <code>all</code>.</td></tr>
+                <tr><td><code>order: parallel.Order.Completion</code></td><td>puts first the results that are ready first. Not for <code>forEach</code> and <code>sum</code>.</td></tr>
+                <tr><td><code>timeout: 10ms</code></td><td>gives up after that time, with an error whose code is <code>Timeout</code></td></tr>
+                <tr><td><code>cancel: token</code></td><td>lets you stop it, as below. The error's code is <code>Cancelled</code>.</td></tr>
+                <tr><td><code>on: files</code></td><td>uses a pool of your own</td></tr>
+            </tbody>
+        </table>
+        <Example id="std/parallel/cancel"/>
+        <p>
+            A value that has begun is always finished. When all of them have
+            begun, <code>timeout</code> and <code>cancel</code> come too late, and you get the results.
+        </p>
+
+        <h2>A pool of your own</h2>
+        <p>
+            All calls share one group of workers, as many as the computer has cores. If your program also waits for
+            slow files, keep a second group for them.
+        </p>
+        <Code text={"const files = parallel.pool(2);\nconst sizes = parallel.mapBlocking(names, sizeOf, on: files);\nparallel.shutdown(files);"}/>
+        <table>
+            <thead><tr><th>Function</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>pool(n)</code></td><td>a new group of <code>n</code> workers, at least one</td></tr>
+                <tr><td><code>poolOf(n)</code></td><td>the group of <code>n</code> workers, always the same one for the same <code>n</code></td></tr>
+                <tr><td><code>shutdown(pool)</code></td><td>stops its workers. You may leave them: they end with the program.</td></tr>
+                <tr><td><code>threads(n)</code></td><td>the size of the shared group. 0 means as many as there are cores.</td></tr>
+                <tr><td><code>cancelToken()</code>, <code>cancel(token)</code>, <code>isCancelled(token)</code></td><td>makes something to stop a call with, stops it, asks if it was stopped</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A group does one call at a time. A call made from inside another one, or while the group is busy, is done
+            in turn where it is. With <code>FROGLET_THREADS=1</code> in front of the command, everything is done in
+            turn, with the same results.
+        </p>
+        <p>
+            Next: <Xref page="std/workers">std.workers</Xref>, when the work is not a list of values but something
+            that goes on beside your program.
+        </p>
+    </Page>;
+}

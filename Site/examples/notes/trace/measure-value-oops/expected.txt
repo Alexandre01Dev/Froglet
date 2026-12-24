@@ -3,11 +3,6 @@ error FLET1202: Undefined name 'trace'.
   |
 3 | var timed = trace.measure
   |             ^^^^^
+  = help: 'trace' is the module std.trace: add 'include std.trace as trace;' at the top of the file.
 
-error FLET1213: Undefined native property 'measure'.
-  --> main.flet:3:19
-  |
-3 | var timed = trace.measure
-  |                   ^^^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1202 shows why, with an example and its fix.
+error: Compilation failed: 1 error(s)

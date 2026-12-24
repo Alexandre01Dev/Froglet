@@ -1,0 +1,10 @@
+page { }
+
+style pad {
+    background: #2e8b57;
+    color: #ffffff;
+    padding: 16px;
+    radius: 12px;
+
+    variant wet { background: #4682b4 }
+}

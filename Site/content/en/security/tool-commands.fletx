@@ -1,0 +1,43 @@
+// covers: security.tool-commands
+include std.dom;
+import site.{Page, Code, Note, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/tool", "security/capabilities"]}>
+        <p>
+            A package can bring a command, a formatter for example, that you install for your whole account. It will then run
+            in all your projects. This page says what frog asks before it installs one, and what holds the command when it
+            runs. The commands themselves are in <Xref page="tools/frog/tool">frog tool and frog x</Xref>.
+        </p>
+        <Note>Not in <code>frog</code> yet.</Note>
+
+        <h2>What a tool may reach</h2>
+        <p>The package says it in its <code>project.pad</code>. This one counts the letters of a file:</p>
+        <Code text={"project moss.flycount {\n    version = \"0.1.0\"\n    include std\n    capabilities fs, env\n    commands { flycount = main }\n    sandbox { fs = [cwd], env = [\"NO_COLOR\"] }\n}"}/>
+        <p>
+            <code>capabilities</code> says what kind of thing, and <code>sandbox</code> says which ones: here the folder
+            where you call the command, and one variable. frog shows both before it installs anything, and waits for your yes.
+            When the tool reaches for something else, it is stopped with <Diag code="FLET3006"/>.
+        </p>
+
+        <h2>No tool starts another program</h2>
+        <p>
+            A tool that declares <code>process</code> is not installed, and no option allows it. The program that it starts
+            would be outside the sandbox: <code>git</code> or <code>sh</code> could then touch every file.
+        </p>
+
+        <h2>A tool with C code</h2>
+        <p>
+            C code is outside the sandbox as well, so such a tool has all your rights. frog says so in a question of its own,
+            with the list of the native files. You answer on the terminal, or
+            with <code>--allow-native-tool moss.flycount</code>. The question comes back when one of these files changes.
+        </p>
+
+        <h2>Where your answers are kept</h2>
+        <p>
+            They are in <code>~/.frog/tools</code>, with the fingerprint of the files that you accepted. They are never in the
+            project, where a clone could bring a yes that you did not give. For the same reason, a folder of tools that
+            arrives with a clone is not used: frog installs the tools again from <code>frog.lock</code>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,6 @@
+strict;
+
+async fun call(name: String) {
+    print("${name}!");
+}
+call("Moss");

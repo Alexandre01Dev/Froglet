@@ -1,0 +1,7 @@
+/// Sky above the line, water below, and the line moves.
+export shader Water(time: Float, height: Float = 0.06) {
+    pixel {
+        const line = 0.45 + sin(uv.x * 14.0 + time) * height
+        color = mix(#cef, #078, smoothstep(line, line + 0.01, uv.y))
+    }
+}

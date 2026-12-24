@@ -1,0 +1,7 @@
+error FLET1255: This match arm is unreachable after a type pattern that matches every value.
+  --> main.flet:6:9
+  |
+6 |         null => "nobody"
+  |         ^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

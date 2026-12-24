@@ -1,0 +1,8 @@
+error FLET4120: 'build' is 'export fun build(eggs: String): String' here and 'export fun build(eggs: Int): String' in nest.flet: every file of a module exports the same declarations.
+  --> nest.web.flet:3:12
+  |
+3 | export fun build(eggs: String): String {
+  |            ^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

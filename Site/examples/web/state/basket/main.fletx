@@ -1,0 +1,14 @@
+include std.dom;
+import main.{price};
+
+export fun App(): Node {
+    state flies = 1;
+    derived total = price(flies);
+    derived tooMuch = total > 20;
+    fun more() { flies += 1; }
+    return <main>
+        <p>Flies: {flies}. To pay: {total} coins.</p>
+        <button disabled={tooMuch} onClick={more}>One more</button>
+        {if (tooMuch) <p>Lily has only 20 coins.</p>}
+    </main>;
+}

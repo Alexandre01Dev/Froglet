@@ -1,0 +1,11 @@
+import std.contracts.* with syntax;
+
+fun best(jumps: List<Int>): Int
+    requires NonEmpty(jumps)
+    ensures result >= jumps[0]
+{
+    return jumps.max() ?? 0;
+}
+
+print(best([42, 60]));
+print(best([]));

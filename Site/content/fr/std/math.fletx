@@ -1,0 +1,104 @@
+// from: cc96f831
+// covers: std.math
+include std.dom;
+import site.{Page, Example, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["std/prelude"]}>
+        <p>
+            Kero saute 30 cm en avant et 40 cm vers le haut. À quelle distance est-il de son point de
+            départ ? <code>std.math</code> a les fonctions d’une calculatrice de poche : racines, puissances, sinus,
+            arrondis.
+        </p>
+        <Example id="std/math/first"/>
+        <p>
+            Vous pouvez aussi ne prendre que les noms dont vous avez besoin, et ne plus
+            écrire <code>math.</code> devant.
+        </p>
+        <Example id="std/math/names"/>
+
+        <h2>Arrondir un nombre</h2>
+        <p>
+            <code>floor</code> descend, <code>ceil</code> monte, et <code>round</code> va au nombre entier le plus
+            proche. Une moitié s’éloigne de zéro : −2,5 donne −3.
+        </p>
+        <Example id="std/math/rounding"/>
+        <p>
+            Le résultat est encore un Float, comme presque tout dans <code>std.math</code>. Un nombre de nénuphars est
+            un Int, et ceci est donc refusé :
+        </p>
+        <Example id="std/math/whole"/>
+        <p>
+            Mettez <code>Int(…)</code> autour :
+        </p>
+        <Example id="std/math/whole-fixed"/>
+
+        <h2>Les angles</h2>
+        <p>
+            Les angles sont en radians : un demi-tour vaut <code>PI</code>. Pour en lire un en degrés, multipliez par
+            180 et divisez par <code>PI</code>. Pour en donner un
+            à <code>sin</code>, <code>cos</code> ou <code>tan</code>, faites l’inverse.
+        </p>
+        <Example id="std/math/angles"/>
+        <p>
+            <code>atan2(y, x)</code> donne la direction d’un point, avec <code>y</code> en premier.
+            Un <code>Angle</code> comme <code>90deg</code> n’est pas un nombre ici : <code>sin(90deg)</code> est
+            refusé (<Diag code="FLET1216"/>).
+        </p>
+        <p>
+            Pour <code>atan(x)</code>, écrivez <code>atan2(x, 1)</code>. Les deux autres qui manquent
+            sont <code>asin</code> et <code>acos</code> :
+        </p>
+        <Example id="std/math/inverse"/>
+
+        <h2>Quand il n’y a pas de réponse</h2>
+        <p>
+            Une fonction de <code>std.math</code> n’arrête jamais le programme. La racine de −1 est <code>NaN</code>,
+            ce qui veut dire « pas un nombre », et presque tout calcul fait avec lui donne
+            encore <code>NaN</code>. <code>isNaN</code> vous le dit.
+        </p>
+        <Example id="std/math/nothing"/>
+        <p>
+            Le programme s’arrête plus tard, quand vous voulez en tirer un Int :
+        </p>
+        <Example id="std/math/nothing-int"/>
+
+        <h2>Tout ce qu’il y a</h2>
+        <table>
+            <thead><tr><th>Nom</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>sqrt(x)</code></td><td>la racine carrée</td></tr>
+                <tr><td><code>pow(x, y)</code></td><td><code>x</code> à la puissance <code>y</code></td></tr>
+                <tr><td><code>exp(x)</code></td><td><code>E</code> à la puissance <code>x</code></td></tr>
+                <tr><td><code>log(x)</code>, <code>log10(x)</code></td><td>le logarithme, naturel ou en base 10</td></tr>
+                <tr><td><code>hypot(x, y)</code></td><td>le grand côté d’un triangle rectangle</td></tr>
+                <tr><td><code>sin(x)</code>, <code>cos(x)</code>, <code>tan(x)</code></td><td>pour un angle en radians</td></tr>
+                <tr><td><code>atan2(y, x)</code></td><td>un angle entre <code>-PI</code> et <code>PI</code></td></tr>
+                <tr><td><code>abs(x)</code></td><td>le nombre sans son signe</td></tr>
+                <tr><td><code>floor(x)</code>, <code>ceil(x)</code>, <code>round(x)</code></td><td>un nombre entier, sous forme de Float</td></tr>
+                <tr><td><code>isNaN(x)</code>, <code>isFinite(x)</code></td><td>un Bool</td></tr>
+                <tr><td><code>PI</code>, <code>E</code></td><td>3.141592653589793 et 2.718281828459045</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Toutes prennent des Float, et un Int qu’on leur donne devient un Float.
+        </p>
+        <Note>
+            <code>sqrt</code>, <code>abs</code>, <code>floor</code>, <code>ceil</code> et <code>round</code> donnent
+            exactement la même chose sur tous les ordinateurs et dans une page. Pour les autres, le dernier chiffre
+            peut différer : ne comparez pas deux de leurs résultats avec <code>==</code>.
+        </Note>
+        <p>
+            <code>min</code>, <code>max</code> et <code>clamp</code>, qui garde un nombre entre deux autres, sont
+            dans <Xref page="std/core">std</Xref>. Vous les avez sans rien inclure, et un Int y reste un Int.
+        </p>
+        <Example id="std/math/globals"/>
+        <p>
+            Pour des nombres au hasard et pour les très grands nombres, voyez le
+            paquet <Xref page="canon/math">canon.math</Xref>. À lire
+            ensuite : <Xref page="reference/types/numbers">Types numériques</Xref>, pour ce que peuvent contenir un
+            Int et un Float, et <Xref page="reference/types/units">Unités</Xref>,
+            pour <code>90deg</code> et <code>2s</code>.
+        </p>
+    </Page>;
+}

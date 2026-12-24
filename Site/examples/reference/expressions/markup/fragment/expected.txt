@@ -51,5 +51,6 @@ error FLET1102: Expected an expression, found '>'.
   |
 3 |     return <><p>one</p><p>two</p></>;
   |                                    ^
-error: Compilation failed: 9 errors
-  → frog explain FLET1102 shows why, with an example and its fix.
+
+error: Compilation failed: 9 error(s)
+help: Froglet's rules in one page: frog brief

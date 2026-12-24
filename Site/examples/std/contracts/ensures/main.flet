@@ -1,0 +1,11 @@
+import std.contracts.* with syntax;
+
+fun grow(cm: Int): Int
+    requires cm >= 0
+    ensures result > cm
+{
+    return cm * 2;
+}
+
+print(grow(3));
+print(grow(0));

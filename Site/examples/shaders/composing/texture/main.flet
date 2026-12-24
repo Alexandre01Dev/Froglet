@@ -1,0 +1,6 @@
+import graphic.shader.{Program, TextureSlot};
+import grass.{Grass};
+
+for (one in Grass().program().textures) {
+    print("${one.name} ${one.binding} ${one.path}");
+}

@@ -1,0 +1,10 @@
+include std.dom;
+include parts as parts;
+import parts.{Badge};
+
+export fun App(): Node {
+    return <main>
+        <p>Kero <Badge label="far"/></p>
+        <p>Lily <parts.Badge label="quick"/></p>
+    </main>;
+}

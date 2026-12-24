@@ -5,7 +5,7 @@ fun testWith(n: Int) {
     assert(n > 0)
 }
 
-// A loop that never ends fails on the budget instead of hanging the run.
+// A loop that never ends fails when the time of the test is over; the run goes on.
 fun testForever() {
     while (true) {}
 }

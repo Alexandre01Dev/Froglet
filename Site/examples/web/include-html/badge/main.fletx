@@ -1,0 +1,10 @@
+include std.dom;
+include "badge.html" as Badge;
+import main.{news};
+
+export fun App(): Node {
+    return <main>
+        <Badge name="Kero" tone="green">{news("Kero")}</Badge>
+        <Badge name="Moss">{news("Moss")}</Badge>
+    </main>;
+}

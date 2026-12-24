@@ -3,5 +3,6 @@ error FLET1856: Extern function 'cosine' declares symbol 'cos' as 'double cos(in
   |
 2 | extern "m" fun cosine(x: Int): Float as "cos"
   |                ^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

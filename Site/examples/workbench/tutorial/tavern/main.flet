@@ -1,0 +1,4 @@
+include "tavern.dlg" as tavern;
+
+var ada = tavern.Tavern("Ada", 7);
+ada.run(tavern.TavernScene.intro, [0, 0]);

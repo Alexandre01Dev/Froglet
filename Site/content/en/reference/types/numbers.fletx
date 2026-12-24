@@ -7,7 +7,7 @@ export fun App(): Node {
         <p>
             Froglet has eight integer types, two floating-point types and <code>Number</code>, the type of any number.
             This page gives their ranges, how they combine in arithmetic, when one converts to another without a call,
-            and what each tier does at the edges. Numeric literals are
+            and what happens at the edges. Numeric literals are
             in <Xref page="reference/lexical/literals">Literals</Xref>, the operators
             in <Xref page="reference/expressions/operators">Operators and precedence</Xref>, the conversion
             functions in <Xref page="reference/types/conversions">Conversions</Xref>.
@@ -25,9 +25,9 @@ export fun App(): Node {
                 <tr><td><code>Byte</code>, <code>UInt8</code></td><td>0 to 255</td></tr>
                 <tr><td><code>UInt16</code></td><td>0 to 65535</td></tr>
                 <tr><td><code>UInt32</code></td><td>0 to 4294967295</td></tr>
-                <tr><td><code>UInt64</code></td><td>0 to 18446744073709551615 (on the VM, only up to 9223372036854775807: below)</td></tr>
+                <tr><td><code>UInt64</code></td><td>0 to 9223372036854775807, the largest Int (below)</td></tr>
                 <tr><td><code>Float</code>, <code>Float64</code></td><td>IEEE 754 binary64: NaN, the infinities and -0 included</td></tr>
-                <tr><td><code>Float32</code></td><td>IEEE 754 binary32</td></tr>
+                <tr><td><code>Float32</code></td><td>the range of IEEE 754 binary32, with the precision of a <code>Float</code></td></tr>
                 <tr><td><code>Number</code></td><td>any value of the types above</td></tr>
             </tbody>
         </table>
@@ -37,9 +37,8 @@ export fun App(): Node {
                 numeric type is expected where it stands; it then takes that type and its value is checked when the
                 program compiles (<Diag code="FLET1234"/> for a literal out of range). A negative value is the
                 operator <code>-</code> on a literal, checked when it runs.</li>
-            <li>The largest literal is 9223372036854775807 (<Diag code="FLET1002"/> beyond), so a <code>UInt64</code> above it can
-                only be computed.</li>
-            <li><code>CLong</code> and <code>CULong</code> exist for <code>extern</code> declarations only: C's <code>long</code> and <code>unsigned long</code>, 32 bits on Windows and 64 elsewhere
+            <li>The largest literal is 9223372036854775807 (<Diag code="FLET1002"/> beyond).</li>
+            <li><code>CLong</code> and <code>CULong</code> are meant for <code>extern</code> declarations: C's <code>long</code> and <code>unsigned long</code>, 32 bits on Windows and 64 elsewhere
                 (<Xref page="reference/items/extern">extern blocks</Xref>).</li>
         </ul>
         <Example id="reference/types/numbers/widths"/>
@@ -48,9 +47,11 @@ export fun App(): Node {
         <h2>Width contracts</h2>
         <p>
             A sized type is a <Term id="contract">contract</Term> on the places that declare it: a typed variable,
-            parameter, result, field or element. A value is checked against the range when it reaches such a place,
-            and a value out of range stops the program with <Diag code="FLET2005"/>, or <Diag code="FLET2006"/> for a
-            result. Between two such places a value is not narrowed: <code>a * b % m</code> on <code>Int32</code> values
+            parameter, result, field or element. A value is checked against the range when it is put in a typed
+            variable, in a field or at an index, as in <code>levels[i] = n</code>, and a value out of range stops the
+            program with <Diag code="FLET2005"/>. A list literal and <code>add</code> do not check it, and a native
+            program does not check a parameter or a result either: put the value in a typed variable first. Between
+            two such places a value is not narrowed: <code>a * b % m</code> on <code>Int32</code> values
             may go past the Int32 range in the middle.
         </p>
         <Example id="reference/types/numbers/contract"/>
@@ -109,16 +110,22 @@ export fun App(): Node {
         <Example id="reference/types/numbers/number"/>
         <Example id="reference/types/numbers/number-narrow"/>
         <p>
-            An Int stored in a place declared <code>Float</code> or <code>Float32</code> (a local, a global, a
-            parameter, a result, a field and its default, a record field, an enum payload) is stored as the Float it
-            widens to, on every tier: <code>Float ratio = 3</code> holds 3.0, <code>ratio / 2</code> is 1.5, and
-            its <code>typeOf</code> is Float.
+            An Int put in a variable, a record or a payload declared <code>Float</code> or <code>Float32</code> is
+            stored as the Float it widens to: <code>Float ratio = 3</code> holds 3.0, <code>ratio / 2</code> is 1.5,
+            and its <code>typeOf</code> is Float.
         </p>
-        <Example id="reference/types/numbers/int-to-float-vm"/>
-        <Example id="reference/types/numbers/int-to-float-il"/>
+        <Example id="reference/types/numbers/int-to-float"/>
         <Warning>
-            The VM does not widen the elements of a collection yet: <code>{"List<Float> xs = [1, 2]"}</code> holds two
-            Ints there, and two Floats on typed IL. Write <code>[1.0, 2.0]</code> where Floats are meant.
+            Some places keep the Int. The elements of a collection do: <code>{"List<Float> xs = [1, 2]"}</code> holds two
+            Ints, and <code>xs[0] / 2</code> is 0. So does a generic record built without its type
+            arguments: <code>{"Box<Float> b = Box(v: 3)"}</code> holds the Int 3, and <code>{"Box<Float>(v: 3)"}</code> a Float. In a native program, a parameter, a result and the default of a
+            field do too: after <code>{"fun half(x: Float): Float { return x / 2 }"}</code>, <code>half(3)</code> is 1,
+            where a page gives 1.5. Write <code>3.0</code> where a Float is meant.
+        </Warning>
+        <Warning>
+            In a native program, a top-level variable that holds an Int and is put straight into a Float place, as
+            in <code>Float g = n</code> or <code>xs[0] = n</code>, gives a wrong number.
+            Write <code>Float(n)</code>.
         </Warning>
 
         <h2>Floats</h2>
@@ -127,8 +134,8 @@ export fun App(): Node {
                 undefined operation such as <code>Infinity - Infinity</code> gives NaN.</li>
             <li><code>NaN == NaN</code> is true in Froglet, unlike IEEE 754: equality of floats compares their
                 values as map keys do. <code>&lt;</code> and the other comparisons are false with a NaN.</li>
-            <li>They display in the shortest form that reads back as the same value, as .NET's
-                round-trip format writes it: <code>2</code> for 2.0, <code>1E+17</code>, <code>1E-05</code>, <code>-0</code>, <code>NaN</code>, <code>Infinity</code>, <code>-Infinity</code>.</li>
+            <li>They display in the shortest form that reads back as the same
+                value: <code>2</code> for 2.0, <code>1E+17</code>, <code>1E-05</code>, <code>-0</code>, <code>NaN</code>, <code>Infinity</code>, <code>-Infinity</code>.</li>
             <li><code>Int(x)</code> of a NaN, an infinity or a float outside the Int range
                 is <Diag code="FLET2009"/> (<Xref page="reference/types/conversions">Conversions</Xref>).</li>
         </ul>
@@ -142,29 +149,19 @@ export fun App(): Node {
             says <code>Number</code>. A declaration of type <code>Number</code> needs an initializer.
         </p>
 
-        <h2>Tiers</h2>
-        <table>
-            <thead><tr><th>Tier</th><th>Integers</th><th>Floats</th></tr></thead>
-            <tbody>
-                <tr><td>VM</td><td>every integer is held in 64 bits, signed; a sized type is checked at its contracts only. A <code>UInt64</code> above 9223372036854775807 cannot be made (<Diag code="FLET2003"/>). Ints beyond 2<sup>53</sup> are compared exactly.</td><td>every float is a 64-bit double: a <code>Float32</code> keeps its full precision; an Int stored in a Float place becomes a Float, but not an Int element of a <code>{"List<Float>"}</code></td></tr>
-                <tr><td>typed IL</td><td>each type is the CLR type of its width. Arithmetic is done at the promoted width and checked there: two <code>Int32</code> values whose sum leaves the Int32 range are <Diag code="FLET2003"/>, where the VM gives the Int and fails only at an Int32 contract. <code>UInt64</code> has its full range in typed code.</td><td><code>Float32</code> is a CLR <code>float</code>, rounded to 24 bits</td></tr>
-                <tr><td>native C</td><td>each type is stored at its C width; arithmetic is done in 64 bits, as on the VM, and narrowed at a typed place with <Diag code="FLET2005"/></td><td><code>Float32</code> is a C <code>float</code></td></tr>
-                <tr><td>web</td><td>an Int is a JavaScript number while it is a safe integer and a BigInt beyond, exact and compared exactly; the sized types are refused (<Diag code="FLETJS003"/>)</td><td>a JavaScript number; NaN equals NaN as on the VM</td></tr>
-                <tr><td>WebAssembly</td><td colspan="2">the native C output compiled to wasm32</td></tr>
-            </tbody>
-        </table>
+        <h2>At the edges</h2>
+        <ul>
+            <li>Every integer is held in 64 bits, signed. The sum of two <code>Int32</code> values may pass the Int32
+                range: it is an Int, and it is refused only when a variable written <code>Int32</code> takes
+                it.</li>
+            <li>A <code>UInt64</code> goes no further than an Int: arithmetic past 9223372036854775807
+                is <Diag code="FLET2003"/>.</li>
+            <li>Every float is held in 64 bits. A <code>Float32</code> is checked for its range and is not rounded.</li>
+            <li>Two Ints compare exactly, even beyond 2<sup>53</sup>, where a Float no longer holds every integer.</li>
+        </ul>
         <Example id="reference/types/numbers/overflow-int32"/>
-        <Example id="reference/types/numbers/overflow-int32-il"/>
-        <Example id="reference/types/numbers/uint64-vm"/>
-        <Example id="reference/types/numbers/uint64-il"/>
-        <Example id="reference/types/numbers/float32-vm"/>
-        <Example id="reference/types/numbers/float32-il"/>
+        <Example id="reference/types/numbers/uint64"/>
+        <Example id="reference/types/numbers/float32"/>
         <Example id="reference/types/numbers/big-compare"/>
-        <Example id="reference/types/numbers/big-compare-il"/>
-        <p>
-            Narrow types do not yet make collections smaller on the VM: a <code>{"List<UInt8>"}</code> holds 64-bit values. An
-            exact-width List or record field crosses an <code>extern</code> call as a C array or struct of that width
-            (<Xref page="ffi/c-abi">The C ABI</Xref>).
-        </p>
     </Page>;
 }

@@ -1,0 +1,101 @@
+// covers: manifest.app-and-platform-settings manifest.app-identity manifest.capability manifest.capability-line manifest.manifest-lines manifest.platform-settings-lines manifest.platforms manifest.platforms-line platforms.capability-to-native-files platforms.native-file-fragments platforms.system-files platforms.windows-exe-manifest-linux-metadata
+include std.dom;
+import site.{Page, Example, Note, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/manifest/project-pad", "platforms/index"]}>
+        <p>
+            <code>project.pad</code> says on which platforms an application works, what it asks of the device, and what each
+            system must know about it: its identifier, its title, its icon.
+        </p>
+        <Example id="platforms/manifest/frogcam"/>
+        <p>
+            Nobody is asked yet, and the answer is always <code>granted</code>. Remove the line <code>capability camera</code>,
+            and the program is refused (<Diag code="FLET4205"/>).
+        </p>
+
+        <h2>platforms</h2>
+        <p>
+            One line, with the names and families of <Xref page="platforms/support">platform support</Xref>. Every compilation
+            checks the program for each of them. Without the line, the project has one platform, the one it is compiled for.
+        </p>
+        <p>frog knows the words of this page, and proposes the nearest one:</p>
+        <Example id="platforms/manifest/mistakes"/>
+
+        <h2>capability</h2>
+        <p>
+            A device is asked for with a reason, a sentence for the person who will be asked. macOS and iOS want one, and so
+            does frog when the project targets them:
+        </p>
+        <Example id="platforms/manifest/no-reason"/>
+        <table>
+            <thead><tr><th>Name</th><th>What it reaches</th><th>Options after the reason</th></tr></thead>
+            <tbody>
+                <tr><td><code>camera</code></td><td>the cameras</td><td></td></tr>
+                <tr><td><code>microphone</code></td><td>the microphone</td><td></td></tr>
+                <tr><td><code>location</code></td><td>where the device is, while the application is in use</td><td><code>approximate</code></td></tr>
+                <tr><td><code>location-background</code></td><td>the same in the background</td><td><code>approximate</code></td></tr>
+                <tr><td><code>photos</code></td><td>the person's photos, to read</td><td></td></tr>
+                <tr><td><code>photos-add</code></td><td>the photos, to add some only</td><td></td></tr>
+                <tr><td><code>notifications</code></td><td>notifications made by the application</td><td></td></tr>
+                <tr><td><code>push</code></td><td>notifications sent by a server</td><td><code>development</code></td></tr>
+                <tr><td><code>bluetooth</code></td><td>Bluetooth devices</td><td></td></tr>
+                <tr><td><code>contacts</code></td><td>the address book, to read</td><td></td></tr>
+                <tr><td><code>background-audio</code></td><td>sound while the application is in the background</td><td></td></tr>
+                <tr><td><code>background-tasks</code></td><td>work that the system starts later</td><td>the names of the tasks, <code>org.example.frogcam.sort</code></td></tr>
+                <tr><td><code>local-network</code></td><td>the devices of the local network</td><td>service types, <code>_ipp._tcp</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            An option that is not in the table, or a name asked for twice, is <Diag code="FLET4206"/>. The other
+            names, <code>fs</code>, <code>env</code>, <code>process</code>, are
+            in <Xref page="security/capabilities">Capabilities</Xref>, and a program asks the person
+            with <Xref page="std/permissions">std.permissions</Xref>.
+        </p>
+
+        <h2>app</h2>
+        <table>
+            <thead><tr><th>Key</th><th>What to write</th></tr></thead>
+            <tbody>
+                <tr><td><code>id</code></td><td>the identifier in the stores, <code>"org.example.frogcam"</code></td></tr>
+                <tr><td><code>title</code></td><td>the name that people see</td></tr>
+                <tr><td><code>build</code></td><td>a whole number that grows with each upload</td></tr>
+                <tr><td><code>icon</code></td><td>the path of a square PNG or of an SVG</td></tr>
+                <tr><td><code>orientation</code></td><td><code>portrait</code>, <code>landscape</code>, or a list of both</td></tr>
+                <tr><td><code>scheme</code></td><td><code>pond</code>, for the links <code>pond://</code> that open the application. One or a list</td></tr>
+                <tr><td><code>link</code></td><td>a web address that opens the application, <code>"https://example.org"</code>. One or a list</td></tr>
+                <tr><td><code>theme-color</code>, <code>theme-color-dark</code></td><td>the color around the application, <code>"#2f855a"</code>, by day and by night</td></tr>
+                <tr><td><code>window-radius</code></td><td>the corners of the window, <code>"12px"</code></td></tr>
+                <tr><td><code>window-border</code>, <code>window-border-dark</code>, <code>window-border-inactive</code>, <code>window-border-inactive-dark</code></td><td>the color of its edge</td></tr>
+            </tbody>
+        </table>
+
+        <h2>One system</h2>
+        <p>Each system has a block of its own, <code>{"ios { min-os = \"26.0\" }"}</code>.</p>
+        <table>
+            <thead><tr><th>Block</th><th>Keys and values</th></tr></thead>
+            <tbody>
+                <tr><td><code>ios</code></td><td><code>min-os</code>; <code>team</code>, the ten characters that Apple gives you; <code>devices</code>, <code>phone</code> and <code>tablet</code>; <code>status-bar</code>, <code>default</code>, <code>light</code>, <code>dark</code> or <code>hidden</code>; <code>encryption</code>, <code>exempt</code> or <code>non-exempt</code></td></tr>
+                <tr><td><code>android</code></td><td><code>min-os</code> and <code>target-sdk</code>, API levels such as <code>30</code>; <code>abis</code>, some of <code>arm64-v8a</code>, <code>x86_64</code>, <code>armeabi-v7a</code>, <code>x86</code>; <code>backup</code>, <code>on</code> or <code>off</code></td></tr>
+                <tr><td><code>macos</code></td><td><code>min-os</code>; <code>team</code>; <code>category</code>, <code>"public.app-category.photography"</code>; <code>sandbox</code>, <code>on</code> or <code>off</code></td></tr>
+                <tr><td><code>windows</code></td><td><code>package</code>, <code>exe</code> or <code>msix</code>; <code>min-os</code>, <code>"10.0.17763"</code>; <code>publisher</code>, <code>"CN=Pond"</code>; <code>dpi</code>, <code>per-monitor-v2</code>, <code>system</code> or <code>unaware</code>; <code>long-paths</code> and <code>utf8</code>, <code>on</code> or <code>off</code></td></tr>
+                <tr><td><code>linux</code></td><td><code>package</code>, <code>flatpak</code>, <code>deb</code>, <code>appimage</code> or <code>tar</code>; <code>categories</code>, a list such as <code>[Graphics]</code>; <code>runtime</code>, for Flatpak</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A key set twice is <Diag code="FLET4212"/>. <code>frog check --warnings</code> also shows a block for a platform that
+            the project does not name (<Diag code="FLET4110"/>), and a capability that a Flatpak cannot
+            declare, <code>push</code> or <code>contacts</code> (<Diag code="FLET4207"/>).
+        </p>
+
+        <h2>The files of the systems</h2>
+        <Note>Not in <code>frog</code> yet.</Note>
+        <p>
+            frog checks the device names, the <code>app</code> block and the blocks of the systems, and makes nothing of them.
+            They are there for the files that each system wants beside a program: <code>Info.plist</code> and the entitlements for
+            Apple, <code>AndroidManifest.xml</code>, the manifest of a Windows program, the desktop entry of a Linux one. frog
+            will write these files from <code>project.pad</code>. What the lines cannot say, you will add in a file of the same
+            name, in <code>platforms/ios</code>, <code>platforms/android</code> and so on.
+        </p>
+    </Page>;
+}

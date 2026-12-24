@@ -9,5 +9,6 @@ error FLET1001: Unexpected character '''.
   |
 1 | var letter = 'a'        // strings use double quotes only
   |                ^
-error: Compilation failed: 2 errors
-  → frog explain FLET1001 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,8 @@
+{
+    "id": "web/include-html/wrong-name",
+    "expectCodes": [
+        "FLET1771",
+        "FLET1775"
+    ],
+    "expectExit": 1
+}

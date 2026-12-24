@@ -1,0 +1,6 @@
+Int columns = when platform {
+    mobile => 1
+    desktop => 3
+    web => "two"
+};
+print(columns);

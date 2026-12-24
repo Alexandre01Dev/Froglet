@@ -1,9 +1,9 @@
 include std.process as process;
 
-// A program that cannot be started throws FLET3005; one that starts and fails returns its exit code.
+// output throws FLET3005 when the program cannot be started, and when it fails.
 fun available(program: String): Bool {
     try {
-        process.run(program, ["--version"])
+        process.output(program, ["--version"])
         return true
     } catch (e: Error) {
         return false

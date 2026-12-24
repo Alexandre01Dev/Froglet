@@ -1,0 +1,61 @@
+// from: 74bf90c4
+include std.dom;
+import site.{Page, Example, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["backends/index"]}>
+        <p>
+            Cherchez ce dont votre programme se sert, puis lisez la ligne. Là où une chose ne marche pas, le tableau dit non, ou
+            donne le code de l’erreur. FletVm est la machine de <Xref page="tools/frog/debug"><code>frog debug</code></Xref> : sa
+            colonne dit ce que vous pouvez suivre dans le débogueur.
+        </p>
+        <table>
+            <thead><tr><th>Votre programme se sert de</th><th><Xref page="backends/native">Natif</Xref></th><th><Xref page="backends/js">Page</Xref></th><th><Xref page="backends/vm">FletVm</Xref></th></tr></thead>
+            <tbody>
+                <tr><td>Nombres, textes, records, enums, classes, interfaces, génériques, <code>try</code>, <code>async</code>, <code>std.math</code></td><td>oui</td><td>oui</td><td>oui</td></tr>
+                <tr><td><code>List</code>, <code>Map</code>, <code>Set</code>, <code>Deque</code>, <code>PriorityQueue</code>, <code>SlotMap</code>, collections triées et persistantes</td><td>oui</td><td>oui</td><td>oui</td></tr>
+                <tr><td>Afficher un objet dont la classe n’a pas de <code>toString</code></td><td><Diag code="FLET9032"/></td><td>oui</td><td>oui</td></tr>
+                <tr><td>Une fonction qui s’appelle elle-même, sur 10 000 niveaux</td><td>oui</td><td><Diag code="FLET2027"/></td><td>oui</td></tr>
+                <tr><td>Workers, <code>std.parallel</code></td><td>oui</td><td><Diag code="FLET3301"/></td><td>non</td></tr>
+                <tr><td><code>std.json</code>, <code>std.trace</code>, <code>std.memory</code></td><td>oui</td><td>oui</td><td>non</td></tr>
+                <tr><td>Fichiers, variables du système, autres programmes</td><td>oui</td><td>refusé à la construction, <Diag code="FLET1725"/></td><td>oui</td></tr>
+                <tr><td><code>std.http</code></td><td>un avertissement à la construction, <Diag code="FLETC1502"/>, puis s’arrête là</td><td><Diag code="FLET3301"/></td><td>non</td></tr>
+                <tr><td>Écrans et dessins : <code>std.dom</code>, <code>std.ui</code>, <code>std.webgl</code></td><td>le même avertissement, puis s’arrête là</td><td>oui</td><td>non</td></tr>
+                <tr><td>Shaders dans des fichiers <code>.dew</code>, <code>graphic.shader</code></td><td>oui</td><td>oui, sans <Term id="spir-v">SPIR-V</Term></td><td>oui</td></tr>
+                <tr><td>Bibliothèques C, avec <code>extern</code></td><td>sur macOS et Linux</td><td>refusé à la construction, <Diag code="CCMEL04"/>. Dans un écran, s’arrête à l’appel, <Diag code="FLET3301"/></td><td>non</td></tr>
+                <tr><td><strong>Sur 244 petits programmes, ceux qui donnent la réponse attendue</strong></td><td>240</td><td>235</td><td>239</td></tr>
+            </tbody>
+        </table>
+
+        <h2>La dernière ligne du tableau</h2>
+        <p>
+            Froglet a 244 petits programmes qui essaient chacun une seule chose. Celui-ci ajoute à une liste pendant qu’une boucle
+            la parcourt :
+        </p>
+        <Example id="backends/matrix/probe"/>
+        <p>
+            Chacun a une réponse connue, et un backend gagne un point quand il affiche la même. Voici les points qui manquent.
+        </p>
+        <ul>
+            <li>FletVm, 5 : ces programmes se servent de workers.</li>
+            <li>
+                Natif, 4. L’un affiche un objet sans <code>toString</code>. Les trois autres prennent une lettre d’un texte, comme
+                dans <code>text[5]</code>, ou donnent une fonction sans ses types. La réponse notée est un refus, car
+                FletVm <Xref page="backends/vm#compare-it-with-a-native-program">toute seule</Xref> est plus stricte que le
+                débogueur. Un programme natif sait faire les deux.
+            </li>
+            <li>
+                Page, 9 : les trois mêmes, les cinq qui ont des workers, et un où une fonction s’appelle elle-même
+                sur 10 000 niveaux.
+            </li>
+        </ul>
+        <p>
+            La page a été mesurée le 23 décembre 2026 sur un Mac, avec Node à la place d’un navigateur. Les deux autres l’ont été
+            le 17 décembre 2026 sous Linux.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="backends/index">choisir un backend</Xref>, ou <Xref page="web/build">Construire pour le
+            web</Xref>, qui dit quoi faire quand une chose manque à une page.
+        </p>
+    </Page>;
+}

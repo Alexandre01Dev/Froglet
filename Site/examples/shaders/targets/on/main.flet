@@ -1,0 +1,8 @@
+import graphic.shader.{Program, Target};
+import tint.{Tint};
+
+const program = Tint(0.5).program();
+for (target in [Target.Web, Target.OpenGl]) {
+    const text = program.pixel(target);
+    print("${target}: ${if (text.contains("color.r =")) "red" else "green"}");
+}

@@ -1,6 +1,1 @@
-error FLET2501: List index must be an Int within bounds.
-  --> main.flet:2:7
-  |
-2 | print(scores[5]);
-  |       ^^^^^^^^^
-error: Runtime error
+FLET2501: List index must be an Int within bounds.

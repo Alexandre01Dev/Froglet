@@ -9,7 +9,7 @@ export fun App(): Node {
             exported. Inside a class or a struct, members are public unless a field is <code>private</code>. How
             modules are found, imported and included is in <Xref page="reference/names/modules">Modules, import and include</Xref>.
         </p>
-        <Code text={"exportedDecl = \"export\" ( functionDecl | recordDecl | enumDecl | classDecl | structDecl\n                      | interfaceDecl | newtypeDecl | eventDecl | externDecl ) ;\nentryExport  = \"export\" typeFirstDecl ;   (* entry module only *)"}/>
+        <Code text={"exportedDecl  = \"export\" ( functionDecl | recordDecl | enumDecl | classDecl | structDecl\n                       | interfaceDecl | newtypeDecl | eventDecl | externDecl ) ;\nexportedConst = \"export\" \"const\" ( IDENT [ \":\" typeRef ] | typeRef IDENT ) \"=\" constantLiteral ;\nentryExport   = \"export\" typeFirstDecl ;   (* entry module only *)"}/>
 
         <h2>Module exports</h2>
         <ul>
@@ -22,8 +22,8 @@ export fun App(): Node {
                 same type. Another module names it as imported, or qualified by an
                 alias: <code>models.Player</code> after <code>include player as models</code>.</li>
             <li>An extern block exports all its members with <code>export extern</code>, or one member
-                with <code>export</code> before it; its constants stay private
-                (<Xref page="reference/items/extern">extern blocks</Xref>).</li>
+                with <code>export</code> before it (<Xref page="reference/items/extern">extern blocks</Xref>). A constant of the block is then imported by its
+                name, <code>import lib.LIMIT</code>: an alias does not reach it.</li>
         </ul>
         <Example id="reference/items/visibility/kinds"/>
         <Example id="reference/items/visibility/qualified"/>
@@ -37,17 +37,17 @@ export fun App(): Node {
             (<Diag code="FLET1307"/>), and a variable is not exported between modules (<Diag code="FLET1305"/>).
         </p>
         <Example id="reference/items/visibility/module-statement"/>
-        <Example id="reference/items/visibility/module-variable"/>
         <p>
             An imported module may declare variables of its own, set before the entry runs. They are never exported. A
-            constant can be, with its value written out: <code>export const LIMIT: Int = 10</code>.
+            constant can be, when its value is an Int, a Float, a String or a Bool written out:
         </p>
+        <Example id="reference/items/visibility/exported-constant"/>
 
         <h2>Exported variables of the entry module</h2>
         <p>
             The entry module may export typed variables, <code>export Player player = Player()</code>. Froglet code
-            uses them as ordinary globals; the export is the contract a C# host reads and writes through the compiled
-            module (<Xref page="ffi/dotnet">Froglet and .NET</Xref>).
+            uses them as ordinary globals. A library made by <code>frog build --lib</code> leaves them out, with the
+            warning <Diag code="FLETC1518"/>: export a function that returns the value.
         </p>
         <Example id="reference/items/visibility/entry-export"/>
 
@@ -64,13 +64,5 @@ export fun App(): Node {
         <p>
             Examples of each are in <Xref page="reference/items/classes">Classes</Xref>.
         </p>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM, IL and native C link modules the same way; private names never leave their module.</li>
-            <li><code>frog build --lib</code> turns a module's exported functions and types into the C library's symbols
-                (<Xref page="ffi/c-library">Building a C library from Froglet</Xref>); <code>frog build --target web</code> makes
-                the entry's exported functions callable from the page.</li>
-        </ul>
     </Page>;
 }

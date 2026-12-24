@@ -1,0 +1,2 @@
+const names = ["Kero", "Lily"];
+print(names.enumerate().map((place, name) -> "${place}: ${name}").toList());

@@ -1,6 +1,1 @@
-error FLET3004: Type 'Int' has no property 'length'.
-  --> main.flet:2:7
-  |
-2 | print(value.length)
-  |       ^^^^^^^^^^^^
-error: Runtime error
+FLET3004: Type 'Int' has no property 'length'.

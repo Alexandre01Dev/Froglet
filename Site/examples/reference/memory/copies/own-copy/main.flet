@@ -1,0 +1,13 @@
+class Frog {
+    var name: String;
+    init(name: String) { this.name = name; }
+}
+
+fun rename(readonly frog: Frog): Frog {
+    const mine = frog.deepClone();
+    mine.name = "Moss";
+    return mine;
+}
+
+const lily = Frog("Lily");
+print(rename(lily).name, lily.name);

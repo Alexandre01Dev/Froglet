@@ -1,0 +1,7 @@
+{
+  "id": "reference/concurrency/pools/worker-fun-variable",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1981"
+  ]
+}

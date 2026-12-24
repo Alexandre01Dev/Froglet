@@ -1,0 +1,8 @@
+const jumps = [42, 18, 35];
+
+fun total(): Int {
+    var sum = 0;
+    pool for (cm in jumps) { sum += cm; }
+    return sum;
+}
+print(total());

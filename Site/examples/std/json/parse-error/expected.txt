@@ -1,7 +1,2 @@
 FLET3303
-error FLET3303: Not JSON: The JSON array contains a trailing comma at the end which is not supported in this mode. Change the reader options. LineNumber: 0 | BytePositionInLine: 6.
-  --> main.flet:8:11
-  |
-8 | var doc = json.parse("[1, 2,]")
-  |           ^^^^^^^^^^^^^^^^^^^^^
-error: Runtime error
+FLET3303: Not JSON: a value expected at 6.

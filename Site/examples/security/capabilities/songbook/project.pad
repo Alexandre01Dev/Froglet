@@ -1,0 +1,4 @@
+project songbook {
+    include std
+    capability fs "songs"
+}

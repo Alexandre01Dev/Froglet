@@ -1,0 +1,14 @@
+fun distance(push: Int): Int {
+    var cm = 0;
+    for (step in 0..push) { cm += step % 7; }
+    return cm;
+}
+
+fun race() {
+    const pushes = [4000, 2500, 3100];
+    const jumps = await pool(sequential: false) for (push in pushes) {
+        distance(push)
+    };
+    print(jumps);
+}
+race().detach();

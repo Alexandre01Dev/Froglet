@@ -1,4 +1,4 @@
-var task = "load level"              // task, after, every, wait, budget, at: still names
+var task = "load level"              // task, after, every, wait, budget, at: ordinary names
 var every = 3
 var after = 2
 print(task, every + after)

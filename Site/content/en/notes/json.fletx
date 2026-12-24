@@ -1,87 +1,119 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Diag, Note, Xref};
+import site.{Page, Example, Code, Diag, Xref};
+
+// Two files side by side where the page is wide enough for both, one under the other elsewhere. The letters are a little smaller
+// than in the other blocks, so that more pairs fit.
+fun Pair(children: List<Node>): Node {
+    return <div style="display: flex; flex-wrap: wrap; gap: 0 14px; zoom: .88">{children}</div>;
+}
+
+// A file with its name above it. Its text is copied from the program that was run.
+fun File(name: String, text: String): Node {
+    return <div style="flex: 1 1 auto; min-width: 0; max-width: 100%">
+        <p style="margin-bottom: -12px">{if (name.contains(".")) <code>{name}</code> else <strong>{name}</strong>}</p>
+        <Code text={text}/>
+    </div>;
+}
 
 export fun App(): Node {
     return <Page needs={["notes/records", "notes/nullability"]}>
         <p>
-            The module <code>std.json</code> reads JSON as a value to walk, or straight into records, lists and
-            maps. Every program here starts with <code>include std.json as json</code>. Inside a Froglet string, a
-            quote of the JSON text is written <code>\"</code>.
+            Web services, settings files and other programs exchange data as JSON. In Froglet you write records of the
+            same shape as the text: one call turns the text into them, and another writes them back.
         </p>
-        <Note>
-            Today these programs run in a page, or with the frog written in C#. A native program stops at its first call
-            to <code>std.json</code>, with <Diag code="FLET3001"/>.
-        </Note>
+        <Pair>
+            <File name="order.json" text={"{\n    \"id\": 7,\n    \"customer\": {\n        \"name\": \"Ana\",\n        \"phone\": null\n    },\n    \"items\": [\n        { \"name\": \"fly\", \"price\": 2.5 },\n        { \"name\": \"moth\", \"price\": 4 }\n    ],\n    \"paid\": true\n}"}/>
+            <File name="Its records" text={"record Order {\n    id: Int,\n    customer: Customer,\n    items: List<Item>,\n    paid: Bool\n}\nrecord Customer {\n    name: String,\n    phone: String?\n}\nrecord Item {\n    name: String,\n    price: Float\n}"}/>
+        </Pair>
+        <p>
+            Each name of the text is a field of a record: braces are a record, brackets are a <code>List</code>, and
+            what may be <code>null</code> has a type that ends with <code>?</code>. The program reads the file, uses it,
+            and writes it again:
+        </p>
+        <Example id="notes/json/both-ways"/>
+        <p>
+            A member that no record has is ignored. <code>encode</code> writes without spaces, in the order of the
+            fields.
+        </p>
 
-        <h2>Walking safely</h2>
+        <h2>A field is missing</h2>
+        <Example id="notes/json/missing-field"/>
+        <table>
+            <thead><tr><th>The text</th><th>What <code>{"decode<Customer>"}</code> makes of it</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"{ \"name\": \"Ana\", \"phone\": \"555-0100\" }"}</code></td><td><code>Customer(Ana, 555-0100)</code></td></tr>
+                <tr><td><code>{"{ \"name\": \"Bo\", \"phone\": null }"}</code></td><td><code>Customer(Bo, null)</code></td></tr>
+                <tr><td><code>{"{ \"name\": \"Cy\" }"}</code></td><td><code>Customer(Cy, null)</code></td></tr>
+                <tr><td><code>{"{ \"phone\": \"555-0100\" }"}</code></td><td>an error: $.name is missing</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A <code>String?</code> may be <code>null</code> or missing in the text: you get null in both cases,
+            and <code>??</code> gives the value to use instead. A plain <code>String</code> must be there. Without
+            it, <code>decode</code> throws the error <Diag code="FLET2010"/>, whose message names the member. In that
+            name, <code>$</code> is the whole text.
+        </p>
+
+        <h2>A value has the wrong type</h2>
+        <Example id="notes/json/wrong-type"/>
+        <p>
+            The message gives the place, what was expected and what was found. Here are other changes
+            to <code>order.json</code>:
+        </p>
+        <table>
+            <thead><tr><th>In the text</th><th>What <code>{"decode<Order>"}</code> answers</th></tr></thead>
+            <tbody>
+                <tr><td><code>"price": 2</code></td><td>accepted: a whole number is a <code>Float</code> too</td></tr>
+                <tr><td><code>"id": 7.5</code></td><td>at $.id: expected an Int, found the number 7.5</td></tr>
+                <tr><td><code>"id": "7"</code></td><td>at $.id: expected an Int, found a String</td></tr>
+                <tr><td><code>{"\"items\": {}"}</code></td><td>at $.items: expected an array, found an object</td></tr>
+                <tr><td><code>id: 7</code>, without quotes</td><td>Not JSON: a name expected at 6 (<Diag code="FLET3303"/>)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Nothing is rounded or converted for you. After an error you have no order at all, even when the rest of the
+            text was right.
+        </p>
+
+        <h2>Names you do not know in advance</h2>
+        <p>
+            When the names are data, players for example, read the object as a <code>{"Map<String, T>"}</code>. It keeps
+            the order of the text.
+        </p>
+        <Example id="notes/json/map-of-lists"/>
+
+        <h2>A tree</h2>
+        <p>A record may hold records of its own kind, so one call builds a whole tree.</p>
+        <Example id="notes/json/tree"/>
+
+        <h2>Look around without records</h2>
+        <p>
+            For one value in a large text, or a text whose shape you do not know, <code>json.parse</code> gives
+            a <code>Json</code> that you walk.
+        </p>
         <Example id="notes/json/safe-walk"/>
         <p>
-            The methods <code>get</code> and <code>at</code> answer null for a member or an element that is not
-            there. With <code>?.</code> and <code>??</code>, a whole path reads in one expression, with a
-            fallback for any missing step.
+            <code>get</code> takes a member and <code>at</code> an element. Both give null for what is not there, so a
+            whole path fits in one line with <code>?.</code> and a fallback after <code>??</code>.
         </p>
 
-        <h2>Missing and null members</h2>
-        <Example id="notes/json/optional-members"/>
-        <p>
-            A field of type <code>String?</code> takes a JSON null and a missing member alike. A field that is not
-            nullable makes both an error.
-        </p>
-
-        <h2>A tree in one call</h2>
-        <Example id="notes/json/tree"/>
-        <p>
-            A record may refer to itself, so <code>json.decode</code> builds a whole tree of folders at once.
-        </p>
-
-        <h2>Maps of lists</h2>
-        <Example id="notes/json/map-of-lists"/>
-        <p>
-            A JSON object decodes into a <code>{"Map<String, T>"}</code>, here with lists as values. The map keeps
-            the members in the order of the text.
-        </p>
-
-        <h2>Where decoding failed</h2>
-        <Example id="notes/json/error-path"/>
-        <p>
-            A value of the wrong shape throws <Diag code="FLET2010"/>, and the message gives the path to it from
-            the root: the second team, its second score.
-        </p>
-
-        <h2>Escapes and Unicode</h2>
-        <Example id="notes/json/unicode"/>
-        <p>
-            JSON's escapes, <code>é</code> and the like, are decoded by <code>parse</code>. The frog is
-            outside the 16-bit range, so it is two UTF-16 units, and <code>length</code> counts them. The
-            function <code>quote</code> escapes the tab and leaves the accent and the frog as they are.
-        </p>
-
-        <h2>Writing JSON by hand</h2>
-        <Example id="notes/json/build-by-hand"/>
-        <p>
-            The function <code>quote</code> escapes a string and puts it between quotes, and the program joins the
-            parts. For a whole value, use <code>encode</code>.
-        </p>
-
-        <h2>encode</h2>
-        <Example id="notes/json/encode-round-trip"/>
-        <p>
-            The function <code>{"json.encode<T>"}</code> writes compact JSON that <code>decode</code> reads
-            back: the second encoding is the same text. A null field is written <code>null</code>.
-        </p>
+        <h2>Write a list, a map or a text</h2>
         <Example id="notes/json/encode-escapes"/>
         <p>
-            A map keeps its order, a Float with no fraction is written as an integer, and strings are escaped
-            as in JavaScript's <code>JSON.stringify</code>.
+            For a record of the file, <code>json.encode(order)</code> is enough. For a list or a map, write the type
+            between angle brackets. Quotes, line ends and tabs are escaped for you, and accents and emoji stay as they
+            are.
         </p>
 
+        <h2>Talk to another program</h2>
         <p>
-            Every member of <code>Json</code>, the bounds of <code>parse</code> and the types <code>decode</code> accepts are
-            in <Xref page="std/json">std.json</Xref>, with typed decoding and encoding.
+            Froglet can <Xref page="ffi/foreign-files#another-program-with-json-between-them">start a program written in
+            another language</Xref>, give it a record as JSON and read its answer.
         </p>
         <p>
-            More: <Xref page="std/json">std.json</Xref>; <Xref page="notes/json-tasks">JSON tasks</Xref>; <Xref page="reference/types/nullable">Nullable types</Xref> and <Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref> in the Reference.
+            Read next: <Xref page="notes/json-tasks">JSON tasks</Xref>, for frequent needs,
+            or <Xref page="std/json">std.json</Xref>, for every function and its limits.
         </p>
     </Page>;
 }

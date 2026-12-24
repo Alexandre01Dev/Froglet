@@ -7,7 +7,7 @@ fun saveGame(): Void {
 }
 
 on runtime.error(error: Error) {
-    // This observes uncaught Froglet and VM errors without hiding the original failure.
+    // This observes uncaught errors without hiding the original failure.
     print("Unhandled error:", error.code, error.message);
 }
 

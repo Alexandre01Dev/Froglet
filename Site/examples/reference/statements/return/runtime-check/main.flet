@@ -1,5 +1,5 @@
 fun lookup(): Any { return 1 }
 fun name(): String {
-    return lookup()                          // an Any: checked when it returns
+    return lookup() as String                // an Any: the cast checks it
 }
 print(name())

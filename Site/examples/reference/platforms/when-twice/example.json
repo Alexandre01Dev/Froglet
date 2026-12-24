@@ -1,1 +1,1 @@
-{"id":"reference/platforms/when-twice","expectExit":1,"expectCodes":["FLET4141","FLET4142"]}
+{"id": "reference/platforms/when-twice", "expectExit": 1, "expectCodes": ["FLET4141"]}

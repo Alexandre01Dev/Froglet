@@ -1,0 +1,10 @@
+class Frog {
+    var name: String;
+    init(name: String) { this.name = name; }
+}
+
+const kero = Frog("Kero");
+const other = kero;
+const twin = kero.clone();
+other.name = "Lily";
+print(kero.name, twin.name);

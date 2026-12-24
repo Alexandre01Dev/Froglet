@@ -33,7 +33,7 @@ export record BookPart { numeral: String, title: String, blurb: String, chapters
 export record Command { system: String, text: String }
 export record Release { address: String, date: String, commands: List<Command> }
 
-// language is the one of the menus and of the words around a page, and version what the top bar says of Froglet.
+// language is the one of the menus and of the words around a page, and version the number of the frog that built the site, which the top bar shows.
 export record Site { language: String, version: String, entries: List<Entry>, book: List<BookPart>, release: Release }
 
 // A section of the page: its <h2>, and the address it has.
@@ -97,7 +97,7 @@ fun label(page: PageLink): String {
 
 // ---- The top of every page
 
-// The five entries of the menu, in their order: the name each has in coverage/entries.tsv, its words, and the page it
+// The entries of the menu, in their order: the name each has in coverage/entries.tsv, its words, and the page it
 // opens. An entry whose page is not written yet is shown as any planned page is.
 record Door { entry: String, title: String, page: String }
 
@@ -132,11 +132,12 @@ fun ThemeButton(): Node {
     </button>;
 }
 
-// The site's top: the brand, the five entries, the way to the search, the languages, the theme.
+// The site's top: the brand, the entries, the way to the search, the languages, the theme.
 fun TopBar(page: PageData): Node {
     return <header class={s.topbar}>
         <div class={s.topbarInner}>
             <a class={s.brand} href={href("index")} aria-label={t.homeLink()}></a>
+            <span class={s.experimental} title={t.siteStageNote()} data-version=""><b class={s.versionNumber}>{version}</b>{t.siteStage()}</span>
             <nav class={s.doors} aria-label={t.menuLabel()}>
                 {for (door in doors()) key(door.entry) <a class={s.door(current: door.entry == page.entry)} href={href(door.page)}>{door.title}</a>}
             </nav>
@@ -318,13 +319,13 @@ fun CodeWords(): Node {
 // The buttons of the theme are for web/site.js: without a script they are not shown, and a page follows the reader's system.
 fun Footer(): Node {
     return <footer class={s.footer}>
-        <span>{t.footerExamples()}</span>
+        <span>{t.footerAuthor()} {t.footerExamples()}</span>
         <span class="theme-choice" role="group" aria-label={t.themeLabel()}>
             <button type="button" data-theme-choice="auto">{t.themeAuto()}</button>
             <button type="button" data-theme-choice="light">{t.themeLight()}</button>
             <button type="button" data-theme-choice="dark">{t.themeDark()}</button>
         </span>
-        <span>{t.footerWritten()} <a href={href("glossary")}>{t.footerGlossary()}</a></span>
+        <span>{t.footerWritten()} {t.footerAlso()} <a href="https://lilyframe.dev">LilyFrame</a>. <a href={href("glossary")}>{t.footerGlossary()}</a></span>
     </footer>;
 }
 

@@ -1,0 +1,5 @@
+Int flies = "three";
+String? friend = null;
+String name = friend;
+print(name.size());
+print(flies / 0);

@@ -1,0 +1,17 @@
+// Two buttons choose the size of the leaf. The page is pond.html, its style sheet pond.css.
+include std.dom;
+include std.ui;
+include "pond.html" as page;
+include "pond.css" as css;
+
+var size = LeafSize.small;
+
+fun choose(next: LeafSize) {
+    page.leaf.removeStyle(css.leaf(size: size));
+    size = next;
+    page.leaf.addStyle(css.leaf(size: size));
+}
+
+page.small.onClick(fun() { choose(LeafSize.small); });
+page.big.onClick(fun() { choose(LeafSize.big); });
+choose(LeafSize.small);

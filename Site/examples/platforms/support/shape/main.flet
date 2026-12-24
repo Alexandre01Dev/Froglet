@@ -1,0 +1,11 @@
+include std.platform as platform;
+
+fun columns(): Int {
+    return match (platform.form()) {
+        "mobile" => 1,
+        "tablet" => 2,
+        _ => 3
+    };
+}
+
+print("The songs are in", columns(), "columns.");

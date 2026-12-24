@@ -1,0 +1,19 @@
+include std.parallel as parallel;
+
+fun distance(day: Int): Int {
+    var cm = 0;
+    for (step in 0..3000000) { cm += (step + day) % 7; }
+    return cm;
+}
+
+fun race() {
+    const token = parallel.cancelToken();
+    const days = parallel.range(1000, distance, cancel: token);
+    parallel.cancel(token);
+    try {
+        print((await days).length);
+    } catch (error) {
+        print(error.code);
+    }
+}
+race().detach();

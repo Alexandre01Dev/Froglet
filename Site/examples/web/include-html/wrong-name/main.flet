@@ -1,0 +1,6 @@
+// Wrong on purpose, twice: two names do not match the page.
+include std.dom;
+include "pond.html" as page;
+
+page.cuont.setText("3 flies in the jar");
+page.count.text = "4 flies in the jar";

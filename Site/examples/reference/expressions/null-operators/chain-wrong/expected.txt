@@ -3,5 +3,6 @@ error FLET1245: Optional receiver 'Inner?' requires '?.' or a non-null check.
   |
 4 | print(o?.inner.v)                     // o?.inner is an Inner?: read it with ?. again
   |               ^
-error: Compilation failed: 1 error
-  → frog explain FLET1245 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

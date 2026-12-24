@@ -3,5 +3,5 @@ error FLET1442: Function 'area(size: Float)' overlaps 'area(size: Int)' (line 1)
   |
 4 | fun area(size: Float): Int {
   |     ^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1442 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

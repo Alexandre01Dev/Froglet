@@ -3,5 +3,6 @@ error FLET1259: 'add' returns a new PersistentList and leaves this one unchanged
   |
 2 | history.add("move")
   | ^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

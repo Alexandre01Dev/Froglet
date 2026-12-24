@@ -1,0 +1,7 @@
+{
+  "id": "std/data/wrong-key",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1284"
+  ]
+}

@@ -1,0 +1,4 @@
+// What one says of a frog. The screen is in main.fletx, its piece of HTML in badge.html.
+export fun news(name: String): String {
+    return if (name == "Moss") "is asleep" else "is on the big leaf";
+}

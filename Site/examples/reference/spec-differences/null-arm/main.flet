@@ -1,0 +1,9 @@
+class Frog { }
+
+fun describe(guest: Frog?): String {
+    return match (guest) {
+        Frog frog => "a frog",
+        null => "nobody"
+    };
+}
+print(describe(null));

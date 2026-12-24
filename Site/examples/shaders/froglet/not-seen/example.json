@@ -1,0 +1,7 @@
+{
+    "id": "shaders/froglet/not-seen",
+    "expectCodes": [
+        "FLET1306"
+    ],
+    "expectExit": 1
+}

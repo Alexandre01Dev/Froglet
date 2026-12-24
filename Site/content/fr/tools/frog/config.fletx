@@ -1,0 +1,83 @@
+// from: be1eb245
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/manifest/project-pad"]}>
+        <p>
+            <code>frog config</code> change un réglage de votre projet sans que vous ouvriez le <code>project.pad</code>. Il écrit
+            la ligne au bon endroit, garde vos commentaires, et refuse une valeur que le compilateur n’accepterait pas.
+        </p>
+        <Code text={"frog config add forbid process\nSaved ~/pond/project.pad\n  forbid                  net, process"}/>
+        <p>Le fichier avant, puis après :</p>
+        <Code text={"// The pond.\nproject pond {\n    version = \"0.1.0\"\n    license = \"MIT\"\n    include std\n    // Nothing here needs the network.\n    forbid net\n}"}/>
+        <Code text={"// The pond.\nproject pond {\n    version = \"0.1.0\"\n    license = \"MIT\"\n    include std\n    // Nothing here needs the network.\n    forbid net, process\n}"}/>
+
+        <h2>Voir les réglages et les changer</h2>
+        <table>
+            <thead><tr><th>Vous tapez</th><th>Ce que cela fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog config list</code></td><td>tous les réglages et leur valeur. <code>--advanced</code> ajoute les plus rares. <code>frog config</code> tout court fait la même chose</td></tr>
+                <tr><td><code>frog config get license</code></td><td>une seule valeur</td></tr>
+                <tr><td><code>frog config set version 0.2.0</code></td><td>change une valeur. Une liste s’écrit avec des virgules : <code>set targets native,web</code></td></tr>
+                <tr><td><code>frog config unset license</code></td><td>enlève la ligne : la valeur par défaut revient</td></tr>
+                <tr><td><code>frog config add forbid net</code></td><td>ajoute un élément à une liste, et <code>remove</code> en retire un</td></tr>
+                <tr><td><code>frog config add languages toy</code></td><td>commence un <Xref page="workbench/editor">langage à vous</Xref>, dans <code>.froglet/languages/toy</code></td></tr>
+                <tr><td><code>frog config schema --json</code></td><td>tous les réglages qui existent, avec leurs choix et leur aide</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Ajoutez <code>--root dossier</code> pour un projet qui est ailleurs. <code>frog project</code> est la même commande
+            sous un autre nom.
+        </p>
+        <Code text={"frog config list\nProject pond  ~/pond/project.pad\n\nGeneral\n  name                    pond\n  version                 0.1.0\n  description             (not set)\n  license                 MIT\n…\nBuild\n  …\n  platforms               (not set)\n  startup                 (not set)\n  include                 std\n\nSafety\n  forbid                  net\n…"}/>
+        <table>
+            <thead><tr><th>Section</th><th>Ce qu’on y trouve</th></tr></thead>
+            <tbody>
+                <tr><td>General</td><td>nom, version, description, licence, auteurs, adresses, mots-clés</td></tr>
+                <tr><td>Build</td><td>cibles, plateformes, <code>startup</code>, <code>include</code>. Avancés : <code>edition</code>, <code>froglet</code></td></tr>
+                <tr><td>Safety</td><td><code>forbid</code>. Avancés : <code>forbid.module</code>, <code>forbid.package</code>, <code>capabilities</code>, <code>grant</code></td></tr>
+                <tr><td>Dependencies</td><td>les paquets</td></tr>
+                <tr><td>Application</td><td><code>app.id</code>, titre, icône, orientation, couleurs. Avancés : un groupe par système, comme <code>ios.team</code> ou <code>windows.dpi</code></td></tr>
+                <tr><td>Advanced</td><td>bibliothèques natives, extensions, langages, registre</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Le sens de chaque réglage est dans <Xref page="tools/manifest/directives">les directives de project.pad</Xref>.
+        </p>
+
+        <h2>Ce qu’il refuse</h2>
+        <p>
+            Avant d’enregistrer, frog relit le nouveau texte comme le ferait le compilateur. Si quelque chose ne va pas, le fichier
+            reste comme il était, et le code de sortie est 1 :
+        </p>
+        <Code text={"frog config set version one\nerror: Failed\n  'one' is not a valid version.\n  → The project's version, SemVer (1.2.0).\n\nfrog config set grant net api.example.org:443\nerror: Failed\n  the manifest would not read: line 7, FLET1526: The manifest forbids 'net' and line 8 grants it ('capability net'): remove one of the two."}/>
+        <p>
+            <code>grant</code> prend les capacités l’une après l’autre, chacune avec ce qu’elle
+            permet : <code>set grant net api.example.org:443 env HOME</code>. Un nom seul permet tout.
+        </p>
+        <Note>
+            Ajouter un paquet, avec <code>frog config add dependencies acme.json@^1.2.0</code>, n’est pas encore
+            dans <code>frog</code>. Écrivez-le dans les <Xref page="tools/manifest/dependencies">dépendances</Xref>.
+        </Note>
+
+        <h2>Depuis un script ou un autre outil</h2>
+        <p>
+            <code>frog config list --json</code> donne les réglages avec leur valeur, et <code>frog config apply</code> lit des
+            changements sur son entrée standard. Si l’un d’eux est refusé, aucun n’est fait :
+        </p>
+        <Code text={"{\n  \"changes\": [\n    { \"id\": \"license\", \"op\": \"set\", \"value\": { \"text\": \"Apache-2.0\" } },\n    { \"id\": \"forbid\", \"op\": \"add\", \"item\": \"process\" }\n  ]\n}"}/>
+        <Code text={"$ frog config apply < changes.json\nSaved ~/pond/project.pad\n  license                 Apache-2.0\n  forbid                  net, process"}/>
+        <p>
+            <code>op</code> vaut <code>set</code>, <code>unset</code>, <code>add</code> ou <code>remove</code>. Un champ que frog
+            ne connaît pas est refusé, tout comme plus de 256 changements ou de 64 Kio d’un coup.
+        </p>
+        <p>
+            <code>frog new --from-json</code> crée un projet à partir d’un objet comme celui-ci. Seul le nom est obligatoire :
+        </p>
+        <Code text={"{ \"name\": \"ada.pond\", \"kind\": \"game\", \"targets\": [\"native\"], \"ui\": true, \"forbid\": [\"net\"], \"license\": \"MIT\" }"}/>
+        <p>
+            Chaque champ est aussi une option de <Xref page="tools/frog/new">frog new</Xref>.
+        </p>
+    </Page>;
+}

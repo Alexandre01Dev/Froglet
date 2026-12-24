@@ -1,0 +1,3 @@
+import shore.{Beach};
+
+print(Beach().passes().length);

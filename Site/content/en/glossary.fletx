@@ -82,10 +82,6 @@ export fun App(): Node {
             <p>{"The compact form in which the compiler writes a checked program, before it becomes a native program or part of a page. Its file ends in .fletbc."}</p>
         </section>
         <h2 id="letter-C">C</h2>
-        <section id="csharp-frog">
-            <h3>{"C# frog"}</h3>
-            <p>{"The first frog, written in C#. It is frozen, and it is the one of the installers 0.1.0 to 0.1.2. A page names it where it alone has something."}</p>
-        </section>
         <section id="call">
             <h3>{"call"}</h3>
             <p>{"Running a function by writing its name followed by parentheses holding its arguments."}</p>
@@ -276,7 +272,7 @@ export fun App(): Node {
         </section>
         <section id="frog">
             <h3>{"frog"}</h3>
-            <p>{"The command that checks, repairs, builds and runs Froglet programs. The one developed today is written in Froglet."}</p>
+            <p>{"The command that checks, repairs, builds and runs Froglet programs."}</p>
         </section>
         <section id="frog-audit">
             <h3>{"frog audit"}</h3>
@@ -640,7 +636,7 @@ export fun App(): Node {
         <h2 id="letter-T">T</h2>
         <section id="target">
             <h3>{"target"}</h3>
-            <p>{"What a program is built for: "}<code>{"native"}</code>{", "}<code>{"web"}</code>{" or "}<code>{"jvm"}</code>{"."}</p>
+            <p>{"What a program is built for: "}<code>{"native"}</code>{" or "}<code>{"web"}</code>{"."}</p>
         </section>
         <section id="terminal">
             <h3>{"terminal"}</h3>
@@ -659,7 +655,7 @@ export fun App(): Node {
         <section id="tier">
             <h3>{"tier"}</h3>
             <p>{"Another word for backend: one of the ways a Froglet program can run, each with its own limits."}</p>
-            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="tools/frog/run">{"frog run"}</Xref>.</p>
+            <p>Explained in <Xref page="reference/tiers">{"Behaviour per tier"}</Xref>.</p>
         </section>
         <section id="token">
             <h3>{"token"}</h3>
@@ -668,7 +664,7 @@ export fun App(): Node {
         </section>
         <section id="truthiness">
             <h3>{"truthiness"}</h3>
-            <p>{"Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true. In native programs an empty collection counts as true today."}</p>
+            <p>{"Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true."}</p>
             <p>Explained in <Xref page="reference/types/bool">{"Bool"}</Xref>; also used in <Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>.</p>
         </section>
         <section id="type">

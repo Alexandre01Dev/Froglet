@@ -3,5 +3,6 @@ error FLET1472: 'as' does not convert numbers: a 'Duration' never becomes a 'Flo
   |
 2 | Float seconds = wait as Float
   |                 ^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1472 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

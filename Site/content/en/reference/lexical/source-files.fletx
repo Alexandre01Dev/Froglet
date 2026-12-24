@@ -15,21 +15,22 @@ export fun App(): Node {
             <tbody>
                 <tr><td><code>.flet</code></td><td>a source module: declarations and, in the entry file, statements</td></tr>
                 <tr><td><code>.fletx</code></td><td>a component module: the same, plus markup expressions (<Xref page="reference/expressions/markup">Markup expressions</Xref>)</td></tr>
-                <tr><td><code>.fleti</code></td><td>an interface file: the declarations of a native module written in C# or C, without bodies (<Xref page="ffi/dotnet">Froglet and .NET</Xref>)</td></tr>
+                <tr><td><code>.fleti</code></td><td>an interface file: the declarations, without their bodies, of functions that are not written in Froglet</td></tr>
                 <tr><td><code>name.&lt;platform&gt;.flet</code></td><td>the module <code>name</code> for one platform, chosen instead of <code>name.flet</code> when building for it (<Xref page="reference/platforms">Platform conditions</Xref>)</td></tr>
                 <tr><td><code>project.pad</code></td><td>the manifest of a project, not Froglet source (<Xref page="tools/manifest/project-pad">project.pad</Xref>)</td></tr>
             </tbody>
         </table>
         <p>
             Extensions are compared without regard to case. A module is named by its path without the extension, with
-            dots for folders: <code>models/player.flet</code> is the module <code>models.player</code> (see <Xref page="reference/names/modules">Modules, import and include</Xref>). Other extensions can be read only
-            through a host's source module provider; otherwise including one is <Diag code="FLET1280"/>.
+            dots for folders: <code>models/player.flet</code> is the module <code>models.player</code> (see <Xref page="reference/names/modules">Modules, import and include</Xref>). A
+            style sheet or an HTML file can be included too, as that page says. A file that nothing reads
+            is <Diag code="FLET1280"/>.
         </p>
 
         <h2>Encoding</h2>
         <ul>
-            <li>A file is read as UTF-8. A byte order mark at its start is allowed and skipped; with one, UTF-16 and
-                UTF-32 files are read too.</li>
+            <li>A file is read as UTF-8. A byte order mark at its start is allowed and skipped. A file in UTF-16 is
+                not read (<Diag code="FLET1001"/>): save it as UTF-8.</li>
             <li>Bytes that are not valid UTF-8 are read as the replacement character U+FFFD. In a string or a comment
                 it stays as it is; anywhere else it is an unexpected character, <Diag code="FLET1001"/>.</li>
             <li>Identifiers may use any Unicode letter (<Xref page="reference/lexical/tokens">Tokens</Xref>), and
@@ -81,10 +82,10 @@ export fun App(): Node {
         <h2>The strict header</h2>
         <p>
             A file may start with <code>strict;</code>, before any declaration or statement; only comments and blank
-            lines may come before it. It puts the file in the strict edition, as the manifest's <code>edition strict</code> line
-            does for a whole project (<Xref page="book/appendix-e-versions">Versions and editions</Xref>). Today the
-            only difference is that the condition of an <code>if</code> expression must be a Bool
-            (<Diag code="FLET1801"/>).
+            lines may come before it. It makes the file strict, as <code>edition = [2026, strict]</code> does in the manifest for
+            a whole project (<Xref page="reference/editions">Editions</Xref>). In strict code the condition of
+            an <code>if</code> expression must be a Bool (<Diag code="FLET1801"/>), and a Future that nothing awaits is
+            an error (<Diag code="FLET1961"/>).
         </p>
         <Example id="reference/lexical/source-files/strict"/>
         <p>
@@ -92,10 +93,5 @@ export fun App(): Node {
             header is an undefined name:
         </p>
         <Example id="reference/lexical/source-files/strict-late"/>
-
-        <h2>Tiers</h2>
-        <p>
-            Every tier compiles the same files with the same front end, so this page holds on all of them.
-        </p>
     </Page>;
 }
