@@ -5,7 +5,7 @@
 #ifndef FLETLLVM_TEXTS_H
 #define FLETLLVM_TEXTS_H
 
-_Static_assert(sizeof(FrogletTextBuffer) == 104, "the generated code makes that room");
+_Static_assert(sizeof(FrogletTextBuffer) == 112, "the generated code makes that room");
 
 static inline FrogletString *fletllvm_text_cell(uint64_t payload) { return (FrogletString *)(uintptr_t)payload; }
 
@@ -19,7 +19,7 @@ static const char fletllvm_pairs[201] =
  * any other from there. */
 typedef struct FletLlvmUnitText {
     FrogletString text;
-    uint8_t unit[8];
+    uint8_t unit[16];
 } FletLlvmUnitText;
 extern FROGLET_RT_TLS FletLlvmUnitText fletllvm_unit_texts[256];
 void fletllvm_unit_first(uint8_t unit);
@@ -30,7 +30,7 @@ static inline FletLlvmUnitText *fletllvm_unit_cell(uint8_t unit) {
     FletLlvmUnitText *cell = &fletllvm_unit_texts[unit];
     if (FROGLET_UNLIKELY(cell->text.references <= 0))
         fletllvm_unit_first(unit);
-    if (cell->text.references <= 0 || cell->text.length != 1 || cell->text.wide != 0 || cell->text.units != (void *)cell->unit || cell->unit[0] != unit)
+    if (cell->text.references <= 0 || cell->text.length != 1 || cell->text.wide != 0 || cell->unit[0] != unit)
         __builtin_unreachable();
     cell->text.references++;
     return cell;
@@ -96,12 +96,12 @@ int64_t fletllvm_text_part(uint64_t text, int64_t from, int64_t count, FrogletTe
 uint64_t fletllvm_text_append_any(uint64_t a, uint64_t b, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status);
 
 /* a + b, for the count the caller has of a, which it keeps when this fails. Eight units or fewer go after those of a text no
- * one else has as one word, when both blocks have room for one. */
+ * one else has as one word, when there is room for one: every block of units has sixteen bytes to read. */
 uint64_t fletllvm_text_append(uint64_t a, uint64_t b, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = fletllvm_text_cell(a);
     const FrogletString *more = fletllvm_text_cell(b);
     int64_t length = text->length, count = more->length;
-    if (text->references != 1 || text->wide || more->wide || count > 8 || more->capacity < 8 || length + 8 > text->capacity)
+    if (text->references != 1 || text->wide || more->wide || count > 8 || length + 8 > froglet_text_capacity(text))
         return fletllvm_text_append_any(a, b, spare, into, status);
     uint64_t units;
     memcpy(&units, froglet_text_bytes(more), 8);
@@ -119,7 +119,7 @@ uint64_t fletllvm_text_append_int_any(uint64_t a, int64_t value, int64_t spare, 
 uint64_t fletllvm_text_append_int(uint64_t a, int64_t value, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = fletllvm_text_cell(a);
     int64_t length = text->length;
-    if (text->references != 1 || text->wide || (uint64_t)value >= 100 || length + 2 > text->capacity)
+    if (text->references != 1 || text->wide || (uint64_t)value >= 100 || length + 2 > froglet_text_capacity(text))
         return fletllvm_text_append_int_any(a, value, spare, into, status);
     uint8_t *end = froglet_text_bytes(text) + length;
     if (value < 10) {
@@ -133,16 +133,16 @@ uint64_t fletllvm_text_append_int(uint64_t a, int64_t value, int64_t spare, Frog
     return a;
 }
 
-/* The same in a new String. In the frame, for units of one byte that fit there whatever the number: eight at a time, a
- * String's block having room for whole words. */
+/* The same in a new String. In the frame, for units of one byte that fit there whatever the number: sixteen at a time, what a
+ * String's units have room for being a multiple of it. */
 uint64_t fletllvm_text_join_int(uint64_t a, int64_t value, FrogletTextBuffer *into, FrogletStatus *status) {
     const FrogletString *text = fletllvm_text_cell(a);
     int64_t length = text->length;
-    if (into == NULL || text->wide || (uint64_t)value >= 10000 || length > 48 || text->capacity < ((length + 7) & ~7))
+    if (into == NULL || text->wide || (uint64_t)value >= 10000 || length > FROGLET_TEXT_BUFFER_BYTES - 8)
         return fletllvm_text_join_int_any(a, value, into, status);
     const uint8_t *from = froglet_text_bytes(text);
-    for (int64_t at = 0; at < length; at += 8)
-        memcpy(into->units + at, from + at, 8);
+    for (int64_t at = 0; at < length; at += 16)
+        memcpy(into->units + at, from + at, 16);
     uint8_t *end = into->units + length;
     uint32_t number = (uint32_t)value;
     if (number >= 100) {
@@ -162,15 +162,8 @@ uint64_t fletllvm_text_join_int(uint64_t a, int64_t value, FrogletTextBuffer *in
         *end++ = (uint8_t)('0' + number);
     }
     FrogletString *made = &into->header;
-    made->references = FROGLET_TEXT_IMMORTAL;
-    made->hash = 0;
-    made->length = end - into->units;
-    made->units = into->units;
-    made->capacity = FROGLET_TEXT_BUFFER_BYTES;
-    made->wide = 0;
-    made->on_stack = 1;
-    made->static_units = 0;
-    made->spare = 0;
+    froglet_text_begin(made, FROGLET_TEXT_IMMORTAL, FROGLET_TEXT_BUFFER_BYTES, 0, 1);
+    made->length = (int32_t)(end - into->units);
     return (uint64_t)(uintptr_t)made;
 }
 

@@ -750,11 +750,7 @@ void fletllvm_mod_set_const_f64(FletLlvmModule *mod, int32_t index, double value
 void fletllvm_mod_set_const_str(FletLlvmModule *mod, int32_t index, const char *utf8, int64_t byte_len, FrogletStatus *status) {
     if (index >= 0 && index < mod->const_count)
     {
-        FrogletValue text = froglet_text_from_utf8((const uint8_t *)utf8, (size_t)byte_len, status);
-        /* Nothing writes it, and it lasts as long as the code: a String of the frame may be a view of it (froglet_text_range). */
-        if (text.kind == FROGLET_STRING && byte_len > 0)
-            froglet_as_text(text)->static_units = 1;
-        mod->consts[index] = text;
+        mod->consts[index] = froglet_text_from_utf8((const uint8_t *)utf8, (size_t)byte_len, status);
     }
 }
 
@@ -1160,7 +1156,8 @@ _Static_assert(FROGLET_BOOL == 1 && FROGLET_INTEGER == 2 && FROGLET_FLOAT == 3 &
     offsetof(FrogletList, version) == 4 && offsetof(FrogletList, count) == 8 &&
     offsetof(FrogletList, capacity) == 16 && offsetof(FrogletList, items) == 24 &&
     offsetof(FrogletList, definition) == 32 && offsetof(FrogletMap, version) == 4 && offsetof(FrogletMap, count) == 8 &&
-    sizeof(((FrogletMap *)0)->count) == 8 && offsetof(FrogletString, length) == 8 && sizeof(((FrogletString *)0)->length) == 8 &&
+    sizeof(((FrogletMap *)0)->count) == 8 && offsetof(FrogletString, length) == 8 && sizeof(((FrogletString *)0)->length) == 4 &&
+    sizeof(FrogletString) == 16 &&
     FROGLET_NULL == 0 && FROGLET_ENUM == 8 && FROGLET_FUNCTION == 10 && offsetof(FrogletListDef, holds_references) == 24 &&
     offsetof(FrogletRecordHeader, definition) == 8 && offsetof(FrogletRecord, fields) == 16 &&
     offsetof(FrogletRecordDef, field_count) == 8,
@@ -1257,7 +1254,7 @@ uint64_t fletllvm_text_join_int_any(uint64_t a, int64_t value, FrogletTextBuffer
 /* Where `length` units that begin with those of `text`, which no one else has, go: there when there is room, else a new block
  * with its units in it. */
 static inline FrogletString *fletllvm_text_room(FrogletString *text, int64_t length, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
-    if (length <= text->capacity)
+    if (length <= froglet_text_capacity(text))
         return text;
     int64_t room = spare ? length + (length >> 1) : length;
     FrogletString *moved = froglet_text_allocate_in(room > FROGLET_TEXT_MAX_LENGTH ? length : room, text->wide, into, status);
@@ -1681,11 +1678,8 @@ FROGLET_RT_TLS FletLlvmUnitText fletllvm_unit_texts[256];
 
 void fletllvm_unit_first(uint8_t unit) {
     FletLlvmUnitText *cell = &fletllvm_unit_texts[unit];
-    cell->text.references = FROGLET_TEXT_IMMORTAL;
+    froglet_text_begin(&cell->text, FROGLET_TEXT_IMMORTAL, sizeof cell->unit, 0, 0);
     cell->text.length = 1;
-    cell->text.units = cell->unit;
-    cell->text.capacity = 8;
-    cell->text.static_units = 1;
     cell->unit[0] = unit;
 }
 
@@ -1813,7 +1807,7 @@ int64_t fletllvm_text_cased(uint64_t text, int32_t upper, FrogletTextBuffer *int
     const uint64_t each = UINT64_C(0x0101010101010101), high = each << 7;
     const uint64_t below = each * (0x80 - (upper ? 'a' : 'A')), above = each * (0x7F - (upper ? 'z' : 'Z'));
     int64_t length = a->length;
-    if (length > 0 && !a->wide && a->capacity >= ((length + 7) & ~7)) {
+    if (length > 0 && !a->wide) {
         FrogletString *made = froglet_text_allocate_in(length, 0, into, status);
         if (made == NULL)
             return 0;
@@ -3657,9 +3651,9 @@ static FrogletValue fletllvm_text_pad(FrogletValue receiver, int64_t width, cons
         if (fill != NULL) {
             froglet_text_copy(text, pad_at + done, fill, 0, piece);
         } else if (text->wide) {
-            ((uint16_t *)text->units)[pad_at + done] = ' ';
+            froglet_text_wide_units(text)[pad_at + done] = ' ';
         } else {
-            ((uint8_t *)text->units)[pad_at + done] = ' ';
+            froglet_text_bytes(text)[pad_at + done] = ' ';
         }
     }
     froglet_text_copy(text, at_start ? need : 0, s, 0, s->length);

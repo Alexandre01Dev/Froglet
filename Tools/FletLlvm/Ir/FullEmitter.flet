@@ -1706,9 +1706,8 @@ class FullWriter {
             return this.op("fcmp une double ${e.real}, 0.0");
         }
         if (e.kind >= 5 && e.kind <= 7) {
-            // A List, a String or a Map: its count is at 8.
-            String count = this.op("load i64, ptr ${this.at(this.cell(e), 8)}${memoryNote(if (e.kind == 6) 11 else 5)}");
-            return this.op("icmp ne i64 ${count}, 0");
+            // A List, a String or a Map.
+            return this.op("icmp ne i64 ${this.countOf(e, 8)}, 0");
         }
         if (e.kind == 32) {
             return "false";
@@ -3567,13 +3566,13 @@ class FullWriter {
     }
 
     /// Where what instruction `ip` makes, a String, is built: in the frame when nothing has it after the function (Facts.flags),
-    /// else the heap. A FrogletTextBuffer: the String's cell and 72 bytes; a longer one goes to the heap.
+    /// else the heap. A FrogletTextBuffer: the String's cell and 96 bytes; a longer one goes to the heap.
     fun textRoom(ip: Int): String {
         if (this.flagAt(ip) < 4) {
             return "ptr null";
         }
         String place = "%room${ip - this.base}";
-        this.framePlaces.add("${place} = alloca [13 x i64]");
+        this.framePlaces.add("${place} = alloca [14 x i64]");
         return "ptr ${place}";
     }
 
@@ -4947,7 +4946,23 @@ class FullWriter {
         if (place == 0) {
             return this.op("call i64 @fletllvm_sorted_length(i64 ${c.bits})");
         }
-        return this.op("load i64, ptr ${this.at(this.cell(c), place)}${memoryNote(if (base == 6) 11 else 5)}");
+        return this.countOf(c, place);
+    }
+
+    /// How many values `c` holds, or units: the number at `place` in its cell, 8 bytes, but a String's 4. The kind of `c` may
+    /// only be known when the program runs.
+    fun countOf(c: VEntry, place: Int): String {
+        String from = this.at(this.cell(c), place);
+        Int base = c.kind % 32;
+        if (base == 6) {
+            return this.op("zext i32 ${this.op("load i32, ptr ${from}${memoryNote(11)}")} to i64");
+        }
+        if (base == 5 || base == 7 || base >= 16) {
+            return this.op("load i64, ptr ${from}${memoryNote(5)}");
+        }
+        String count = this.op("load i64, ptr ${from}");
+        String units = this.op("and i64 ${count}, 4294967295");
+        return this.op("select i1 ${this.isKind(c, 6)}, i64 ${units}, i64 ${count}");
     }
 
     /// Whether `c` is a collection whose version and count a loop reads in place.
@@ -5278,7 +5293,7 @@ class FullWriter {
     }
 
     fun lengthOf(e: VEntry, property: Int): VEntry {
-        String count = if (e.kind >= 16 && e.kind <= 23) this.lengthIn(e) else this.op("load i64, ptr ${this.at(this.cell(e), 8)}${memoryNote(if (e.kind == 6) 11 else 5)}");
+        String count = if (e.kind >= 16 && e.kind <= 23) this.lengthIn(e) else this.countOf(e, 8);
         return if (property == 1) this.intEntry(count) else this.boolEntry(this.op("icmp eq i64 ${count}, 0"));
     }
 
@@ -7059,11 +7074,11 @@ fun emitValueHelpers(out: List<String>) {
     out.add("lengths:");
     out.add("  %p = inttoptr i64 %a to ptr");
     out.add("  %pl = getelementptr inbounds i8, ptr %p, i64 8");
-    out.add("  %x = load i64, ptr %pl, !tbaa !21");
+    out.add("  %x = load i32, ptr %pl, !tbaa !21");
     out.add("  %q = inttoptr i64 %b to ptr");
     out.add("  %ql = getelementptr inbounds i8, ptr %q, i64 8");
-    out.add("  %y = load i64, ptr %ql, !tbaa !21");
-    out.add("  %l = icmp eq i64 %x, %y");
+    out.add("  %y = load i32, ptr %ql, !tbaa !21");
+    out.add("  %l = icmp eq i32 %x, %y");
     out.add("  br i1 %l, label %units, label %no");
     out.add("units:");
     out.add("  %s = call i1 @fletllvm_same_text(i64 %a, i64 %b)");
@@ -7097,8 +7112,8 @@ fun emitValueHelpers(out: List<String>) {
     out.add("text:");
     out.add("  %p = inttoptr i64 %b to ptr");
     out.add("  %pl = getelementptr inbounds i8, ptr %p, i64 8");
-    out.add("  %n = load i64, ptr %pl, !tbaa !21");
-    out.add("  %t = icmp ne i64 %n, 0");
+    out.add("  %n = load i32, ptr %pl, !tbaa !21");
+    out.add("  %t = icmp ne i32 %n, 0");
     out.add("  ret i1 %t");
     out.add("rest:");
     out.add("  %r = call i1 @fletllvm_truth(i64 %b, i64 %k)");

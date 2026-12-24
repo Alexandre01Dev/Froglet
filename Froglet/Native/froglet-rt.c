@@ -3774,7 +3774,7 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
         case FROGLET_STRING: {
             const FrogletString *text = froglet_as_text(value);
             return froglet_write_i64(writer, text->length) && froglet_write_u8(writer, text->wide) &&
-                froglet_write(writer, text->units, (size_t)text->length << text->wide);
+                froglet_write(writer, froglet_text_units(text), (size_t)text->length << text->wide);
         }
         case FROGLET_RECORD:
         case FROGLET_ENUM: {
@@ -4142,7 +4142,7 @@ static FrogletValue froglet_read_value(FrogletReader *reader, FrogletStatus *sta
             if (text == NULL)
                 return froglet_null();
             FrogletValue value = froglet_from_text(text);
-            if (!froglet_read(reader, text->units, (size_t)length << wide)) {
+            if (!froglet_read(reader, froglet_text_units(text), (size_t)length << wide)) {
                 froglet_release(&value);
                 goto malformed;
             }
