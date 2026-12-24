@@ -712,6 +712,8 @@ class FullWriter {
     var out: List<String> = [];
     var cold: List<String> = [];
     var extraGlobals: List<String> = [];
+    /// The natives' own functions that the unit calls, each declared once (nativeSymbol).
+    var calledNatives: Map<String, Bool> = {};
     // What the program's values can be (Kinds.flet), or null for a module other code may call (a library): every value
     // is then anything.
     var facts: Facts? = null;
@@ -6657,7 +6659,28 @@ class FullWriter {
         }
         this.lendTop(argc);
         String number = this.tableRef("n", native);
-        this.finish(argc, this.asHeld("call void @fletllvm_call_native(ptr %mod, i32 ${number}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)", kind));
+        this.finish(argc, this.asHeld("call void @${this.nativeSymbol(name)}(ptr %mod, i32 ${number}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)", kind));
+    }
+
+    /// The runtime's function that does what the native `name` does and nothing else (FLETLLVM_NATIVE), so that the program
+    /// holds no other; the one that finds a native by its name for those the runtime does not have.
+    fun nativeSymbol(name: String): String {
+        String short = name.substring(name.indexOf(".") + 1);
+        var symbol = "";
+        if (name.startsWith("nativemath.")) {
+            symbol = if (" sqrt sin cos tan atan2 exp log log10 pow hypot abs floor ceil round isNaN isFinite ".contains(" ${short} ")) "math_${short}" else "";
+        } else if (runtimeNatives().contains(" ${name} ")) {
+            symbol = if (name.startsWith("std.trace.")) "trace_" + afterDot(name).replace("__", "") else name.replace(".", "_").replace("\$", "");
+        }
+        if (symbol == "") {
+            return "fletllvm_call_native";
+        }
+        symbol = "fletllvm_native_" + symbol;
+        if (!this.calledNatives.containsKey(symbol)) {
+            this.calledNatives[symbol] = true;
+            this.extraGlobals.add("declare void @${symbol}(ptr, i32, ptr, i32, ptr, ptr)");
+        }
+        return symbol;
     }
 
     /// The result of the runtime call `text`, a list among others: the runtime makes its own of values of any kind, and
@@ -6760,6 +6783,21 @@ fun frameCount(): Int {
 /// The same of the cell of a captured variable, which can hold any value (FrogletCell.dynamic).
 fun frameCellHeader(): Int {
     return 1100585369599;
+}
+
+/// The natives of the runtime but nativemath's: as in its FLETLLVM_NATIVE_NAMES.
+fun runtimeNatives(): String {
+    return " std.print std.String std.str std.len std.abs std.min std.max std.fromCharCode std.Int std.Float std.Bool std.assert std.panic " +
+        "std.Error std.typeOf std.clamp std.range std.cpuCount std.Worker std.WorkerChannel std.Set std.sleep std.now std.toUtf8 std.fromUtf8 " +
+        "nativememory.collect nativememory.collectFor nativememory.bytes nativememory.underPressure nativeplatform.name nativeplatform.form " +
+        "nativesystem.available nativeproject.available nativeunbound.available nativesystem.ask nativeproject.ask nativeunbound.ask " +
+        "std.cli.args std.cli.eprint std.cli.readLine std.cli.readAll std.cli.readText std.cli.writeText std.cli.isTerminal std.cli.frogPath " +
+        "std.env.get std.fs.readText std.fs.writeText std.fs.exists std.fs.list std.fs.readBytes std.fs.writeBytes std.fs.createFolder " +
+        "std.process.run std.process.output std.platform.name std.json.decode std.json.encode std.json.parse std.json.tryParse std.json.quote " +
+        "std.json.\$Json.get std.json.\$Json.at std.json.\$Json.has std.json.\$Json.keys std.json.\$Json.items std.json.\$Json.length " +
+        "std.json.\$Json.text std.json.\$Json.int std.json.\$Json.float std.json.\$Json.bool std.json.\$Json.isNull std.json.\$Json.isString " +
+        "std.json.\$Json.isNumber std.json.\$Json.isArray std.json.\$Json.isObject std.trace.mark std.trace.measure std.trace.__measureBegin " +
+        "std.trace.__measureEnd std.trace.plot std.trace.frame std.trace.report ";
 }
 
 /// What a load or a store says of the memory it reads or writes, for the code writers to keep what they read across the

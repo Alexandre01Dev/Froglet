@@ -4035,14 +4035,10 @@ int64_t fletllvm_int_of_real(double d, FrogletStatus *status) {
 #include "fletllvm-dom.h"
 #endif
 
-void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
+/* A call of the native function `name`, whose number is `id`. It is written once in each native's own function below, where
+ * both are known and only what that native does is left: a program holds the natives it names and no other. */
+static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule *mod, int32_t native_idx, const char *name, uint8_t id,
     const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
-    if (native_idx < 0 || native_idx >= mod->native_count) {
-        froglet_fail(status, "FLET3001", "Unknown native function.");
-        return;
-    }
-    const char *name = mod->natives[native_idx];
-    uint8_t id = mod->native_ids != NULL ? mod->native_ids[native_idx] : fletllvm_native_number(name);
 #ifdef FLETLLVM_PAGE
     if (fletllvm_page_call(mod, native_idx, id, args, argc, out, status))
         return;
@@ -4516,6 +4512,31 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     }
     fletllvm_fail_with(status, "FLET3001", message);
 }
+
+/* Any native, by its place in the module: of a program that an older frog wrote, and one the runtime does not have. */
+void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
+    const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
+    if (native_idx < 0 || native_idx >= mod->native_count) {
+        froglet_fail(status, "FLET3001", "Unknown native function.");
+        return;
+    }
+    const char *name = mod->natives[native_idx];
+    uint8_t id = mod->native_ids != NULL ? mod->native_ids[native_idx] : fletllvm_native_number(name);
+    fletllvm_native(mod, native_idx, name, id, args, argc, out, status);
+}
+
+/* Each native's own function, which the code calls (FullWriter.nativeSymbol). */
+#define FLETLLVM_NATIVE(SYMBOL, TEXT, ID) \
+    void fletllvm_native_##SYMBOL(FletLlvmModule *mod, int32_t native_idx, const FrogletValue *args, int32_t argc, \
+        FrogletValue *out, FrogletStatus *status) { \
+        fletllvm_native(mod, native_idx, TEXT, ID, args, argc, out, status); \
+    }
+#define X(NAME, TEXT) FLETLLVM_NATIVE(NAME, TEXT, FLETLLVM_N_##NAME)
+FLETLLVM_NATIVE_NAMES(X)
+#undef X
+#define X(NAME) FLETLLVM_NATIVE(math_##NAME, "nativemath." #NAME, FLETLLVM_N_OTHER)
+X(sqrt) X(sin) X(cos) X(tan) X(atan2) X(exp) X(log) X(log10) X(pow) X(hypot) X(abs) X(floor) X(ceil) X(round) X(isNaN) X(isFinite)
+#undef X
 
 /* FLET3004, a property or a method the value has not, as the virtual machine words it. */
 static void fletllvm_fail_member(FrogletStatus *status, const FrogletValue *receiver, const char *what, const char *name) {
