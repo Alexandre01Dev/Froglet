@@ -1,0 +1,77 @@
+// Speed, numbers: whole ones (a sieve, Collatz's sequences, a hash) and Floats (Mandelbrot's set, a product of matrices).
+// speed.mjs reads the time between a line "begin" and the line "end" after it.
+fun primes(n: Int): Int {
+    List<Bool> crossed = [];
+    for (i in 0..n) { crossed.add(false); }
+    var found = 0;
+    for (i in 2..n) {
+        if (crossed[i]) { continue; }
+        found += 1;
+        var k = i * i;
+        while (k < n) { crossed[k] = true; k += i; }
+    }
+    return found;
+}
+
+fun longest(limit: Int): Int {
+    var best = 0;
+    var of = 0;
+    for (start in 1..limit) {
+        var n = start;
+        var steps = 0;
+        while (n != 1) {
+            if (n % 2 == 0) { n = Int(n / 2); } else { n = 3 * n + 1; }
+            steps += 1;
+        }
+        if (steps > best) { best = steps; of = start; }
+    }
+    return of * 1000 + best;
+}
+
+fun hash(rounds: Int): Int {
+    var h = 5381;
+    for (i in 0..rounds) { h = (h * 33 + i % 251) % 4294967296; }
+    return h;
+}
+
+fun inside(width: Int, height: Int, limit: Int): Int {
+    var total = 0;
+    for (py in 0..height) {
+        for (px in 0..width) {
+            const cx = px * 3.0 / width - 2.2;
+            const cy = py * 2.4 / height - 1.2;
+            var x = 0.0;
+            var y = 0.0;
+            var n = 0;
+            while (n < limit && x * x + y * y < 4.0) {
+                const next = x * x - y * y + cx;
+                y = 2.0 * x * y + cy;
+                x = next;
+                n += 1;
+            }
+            total += n;
+        }
+    }
+    return total;
+}
+
+fun product(size: Int): Float {
+    List<Float> a = [];
+    List<Float> b = [];
+    List<Float> c = [];
+    for (i in 0..size * size) { a.add(i * 0.5); b.add(1.0 / (i + 1)); c.add(0.0); }
+    for (i in 0..size) {
+        for (j in 0..size) {
+            var sum = 0.0;
+            for (k in 0..size) { sum += a[i * size + k] * b[k * size + j]; }
+            c[i * size + j] = sum;
+        }
+    }
+    return c[size * size - 1];
+}
+
+for (turn in 0..3) {
+    print("begin");
+    const said = "${primes(9000)} ${longest(500)} ${hash(20000)} ${inside(40, 30, 40)} ${product(18)}";
+    print("end", said);
+}

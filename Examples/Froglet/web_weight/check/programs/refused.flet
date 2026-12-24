@@ -1,0 +1,3 @@
+// A library that a page cannot have: the build says so and writes no page.
+include std.fs as fs;
+print(fs.exists("main.flet"));

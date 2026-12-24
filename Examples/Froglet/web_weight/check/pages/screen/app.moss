@@ -1,0 +1,28 @@
+tokens {
+    color.text: #1b2130
+    color.accent: #3d63dd
+}
+
+style page {
+    padding: 12px
+}
+
+style row {
+    padding: 4px 8px
+    color: color.text
+    variant selected {
+        color: color.accent
+        font-weight: 600
+    }
+    variant size: small | default medium | large {
+        small { font-size: 11px }
+        large { font-size: 15px }
+    }
+    :hover {
+        color: color.accent
+    }
+}
+
+style unused {
+    gap: 6px
+}

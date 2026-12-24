@@ -51,9 +51,11 @@ const exec=(fid,args,cs)=>{if(!IN)return enter(FN[fid],args,cs);$tk();return fra
   swap("case 31:ip=a;break;", "case 31:if(a<ip)$tk();ip=a;break;");
   swap("case 32:if(!$tb(S.pop()))ip=a;break;", "case 32:if(!$tb(S.pop())){if(a<ip)$tk();ip=a}break;");
   swap("catch(x){if(!H||!H.length)throw x;", "catch(x){if(x!==null&&typeof x==\"object\"&&!x.at){const p=env.at(ip-1,F.e);if(p)x.at=p}if(x instanceof $Stop||x&&x.uncaught||!H||!H.length)throw x;");
-  swap("const fail=x=>{console.error(\"froglet: \"+$msg($te(x)));throw x};\ntry{frame({", "try{enter({");
+  // The error that ends the program: its runtime.error handlers are told first, but not of a program that was stopped.
+  swap('catch{}console.error("froglet: "+(e instanceof $O&&$is(e,"Error")?$S($mem(e,"code",[],true))+": "+$S($mem(e,"message",[],true)):$msg(e)));throw x};\ntry{frame({', "catch{}$no0(x)};\ntry{enter({");
+  swap("const fail=x=>{const e=$te(x);", "const fail=x=>{if(x instanceof $Stop||x&&x.uncaught)return $no0(x);const e=$te(x);");
   swap("[],[])}catch(x){fail(x)}\ntry{if(M.start>=0)exec(M.start,[],[]);else if(M.app>=0)$fl.append(document.body,exec(M.app,[],[]))}catch(x){fail(x)}",
-    "[],[]);if(M.start>=0)exec(M.start,[],[]);else if(M.app>=0)$fl.append(document.body,exec(M.app,[],[]))}catch(x){$no0(x)}");
+    "[],[]);if(M.start>=0)exec(M.start,[],[]);else if(M.app>=0)$fl.append(document.body,exec(M.app,[],[]))}catch(x){fail(x)}");
   swap("const report=x=>console.error(x&&x.code?x.message:String(x));", "const report=x=>$no0(x);");
   swap('const $gc=(f,...a)=>{try{f(...a.slice(0,f.length))}catch(x){console.error("froglet: "+$msg($te(x)))}};', "const $gc=(f,...a)=>{try{f(...a.slice(0,f.length))}catch(x){$no0(x)}};");
   swap('const $wt=(g,r)=>queueMicrotask(()=>{try{g(r)}catch(x){console.error("froglet: "+$msg($te(x)));throw x}});', "const $wt=(g,r)=>queueMicrotask(()=>{try{g(r)}catch(x){$no0(x)}});");

@@ -1,0 +1,3 @@
+started
+! froglet: FLET2032: A Future failed and nothing awaited it: LOST: nobody waits
+[a task stopped]

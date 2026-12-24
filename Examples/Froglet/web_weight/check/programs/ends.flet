@@ -1,0 +1,7 @@
+// A program that stops on an error: what was printed before it, the handlers of runtime.error, and what the console says.
+class SaveError extends Error { String slot = ""; }
+on runtime.error(error: Error) { print("first", error is SaveError, error.code, error.message); try { throw Error("INNER", "caught in the handler"); } catch (inner: Error) { print(inner.code); } }
+on runtime.error(error: Error) { print("second", error.message); throw Error("HANDLER", "a handler that fails"); }
+on runtime.error(error: Error) { print("never told"); }
+fun load(slot: Int) { throw SaveError("saves/slot-" + str(slot) + ".json"); }
+print("before"); load(3); print("after");

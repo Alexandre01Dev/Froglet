@@ -1,0 +1,43 @@
+// The members of List and its iterator chains, slices, places from the end, what is refused, and a list changed while a loop
+// goes through it.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+List<Int> l = [5, 3, 9, 1];
+print(l, l.length, l.last, l[0], l[-1], l.contains(9), l.contains(8), l.indexOf(9), l.indexOf(7), len(l));
+l.add(4); l.add(7); print(l, l.removeAt(1), l.removeAt(-1), l);
+print(l[1:3], l[:2], l[2:], l[::2], l[::-1], l[-2:], l[5:1], l[10:], l);
+l.sort(); print(l, l.pop(), l.length);
+l.truncate(2); l.resize(4, -1); print(l, l == [1, 4, -1, -1], [1, 2] == [1, 2]); l.clear(); print(l, l.length);
+fun twice(v: Int): Int { return v * 2; }
+print([3, 1, 2].map(twice).collect(), [3, 1, 2].filter(fun(v: Int): Bool => v > 1).collect(), [1, 2, 3].sum(), [1.5, 2.5].sum(), [3, 1, 2].count());
+print([3, 1, 2].any(fun(v: Int): Bool => v > 2), [3, 1, 2].all(fun(v: Int): Bool => v > 2), [4, 5, 6].zip([1, 2, 3]).map((a, b) -> a * b).sum(), [4, 5, 6].take(2).collect());
+print(range(0, 100).map(i -> i * i).filter(i -> i % 2 == 0).sum(), "${[3, 1, 2].find(v -> v < 3)}", "${[3].find(v -> v > 3)}");
+[3, 1].forEach(fun(v: Int) { print("each", v); });
+List<String> words = ["pear", "Apple", "fig", "apple"]; words.sort(); print(words, words.join(" "), words.join());
+List<Float> floats = [2.5, 1, -0.5]; floats.sort(); print(floats, floats[1], typeOf(floats[1]), floats.indexOf(1.0));
+List<List<Int>> grid = [[1, 2], [3, 4]]; grid[1][0] = 9; grid[0].add(5); print(grid, grid[1], grid.length);
+List<Int> alias = grid[0]; alias[0] = 77; print(grid, alias == grid[0]);
+List<Any?> mixed = [1, "a", null, 2.5, [1], true]; print(mixed, mixed.length, mixed.indexOf("a"), mixed.contains([1]));
+for (work in [fun(): Any? => [1, 2][2], fun(): Any? => [1, 2][-3], fun(): Any? { List<Int> e = []; return e.last; }, fun(): Any? { List<Int> e = []; return e.pop(); },
+    fun(): Any? { List<Int> e = [1]; e.removeAt(4); return e; }, fun(): Any? { List<Int> e = [1]; e[3] = 1; return e; }]) { say("refused", work); }
+Any place = "one"; say("a place that is no Int", fun(): Any? { Any list = [1, 2]; return list[place]; });
+
+// Changed while a loop goes through it: by each member that changes one, and by what does not.
+fun changing(label: String, change: fun(List<Int>): Void) {
+    say(label, fun(): Any? { List<Int> v = [1, 2, 3]; var turns = 0; for (x in v) { turns += 1; change(v); }
+        return "${turns} turns, ${v}"; });
+}
+changing("add", fun(v: List<Int>) { v.add(1); });
+changing("removeAt", fun(v: List<Int>) { v.removeAt(0); });
+changing("clear", fun(v: List<Int>) { v.clear(); });
+changing("pop", fun(v: List<Int>) { v.pop(); });
+changing("sort", fun(v: List<Int>) { v.sort(); });
+changing("truncate", fun(v: List<Int>) { v.truncate(1); });
+changing("a place set", fun(v: List<Int>) { v[0] = 9; });
+changing("resize", fun(v: List<Int>) { v.resize(5, 0); });
+changing("nothing", fun(v: List<Int>) { v.indexOf(1); });
+for (x in [1, 2, 3]) { if (x == 2) { break; }; print("before", x); }
+for (i in 0..grid.length) { for (x in grid[i]) { if (x == 9) { continue; }; print(i, x); } }
+List<Int>? maybe = null; for (x in maybe?) { print("never", x); }; maybe = [6]; for (x in maybe?) { print("once", x); }
+print(range(0, 5), range(3, 0, -1));

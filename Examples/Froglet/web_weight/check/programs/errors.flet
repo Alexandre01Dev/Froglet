@@ -1,0 +1,29 @@
+// try and catch: an Error's code and message, by type, thrown again, from a loop, a call, a closure and a constructor; panic and
+// assert; Error extended; the errors of the runtime through values whose type is known when they run.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+class Broken extends Error { var part: String = "wheel"; }
+class Refuses { init() { throw Error("NEW", "no"); } }
+fun fail(n: Int): Int { if (n == 0) { throw Error("ZERO", "nothing"); }; if (n == 1) { throw Broken("the wheel is broken"); }; return n; }
+for (n in 0..3) { try { print("got", fail(n)); } catch (e: Broken) { print("broken", e.part, e.code, e.message); } catch (e: Error) { print("error", e.code, e.message); } }
+fun again(): Int { try { return fail(0); } catch (e: Error) { throw Error("AGAIN", e.message + ", again"); } }; say("thrown again", fun(): Any? => again());
+fun nested(): String { var out = ""; try { out += "a"; try { fail(1); out += "never"; } catch (e: Broken) { out += "b"; fail(0); out += "never"; } } catch (e: Error) { out += e.code; }; return out + "."; }; print(nested());
+fun leaves(n: Int): String { for (i in 0..5) { try { if (i == n) { return "returned ${i}"; }; if (i == 1) { continue; }; if (i == 3) { break; }; fail(i); } catch (e: Error) { print("in the loop", i, e.code); } }; return "went through"; }; print(leaves(2), leaves(9));
+var count = 0; while (true) { count += 1; try { if (count < 3) { throw Error("N", str(count)); }; break; } catch (e: Error) { print(e.message); } }; print(count);
+fun deep(n: Int): Int { if (n == 0) { throw Error("DEEP", "bottom"); }; return deep(n - 1) + 1; }; say("from below", fun(): Any? => deep(20));
+say("panic", fun(): Any? { panic("stop"); return 0; }); say("assert", fun(): Any? { assert(1 == 2, "not equal"); return 0; }); say("assert alone", fun(): Any? { assert(1 == 2); return 0; }); assert(true, "fine");
+say("from a constructor", fun(): Any? => Refuses()); say("from a closure", fun(): Any? { const f = fun(): Int { return fail(0); }; return f(); });
+try { try { throw Error("A", "a"); } catch (e: Broken) { print("not this one"); } } catch (e: Error) { print("passed on", e.code); }
+Any text = "t"; Any five = 5; Any list = [1]; Any? none = null; Any yes = true;
+say("-t", fun(): Any? => -text); say("t * t", fun(): Any? => text * text);
+say("a place of null", fun(): Any? { Any map = {"k": null}; return map["k"][0]; }); say("length of 5", fun(): Any? => five.length); say("a loop over 5", fun(): Any? { for (x in five) { print(x); }; return 0; });
+say("a List's place by a text", fun(): Any? => list[text]); say("an Error's own", fun(): Any? { Any e = Error("C", "m"); return [e.code, e.message, e is Error, str(e)]; });
+say("an argument", fun(): Any? { fun f(n: Int): Int { return n; }; Any f2 = f; return f2(text); }); say("a result", fun(): Any? { fun f(v: Any): Int { return v as Int; }; return f(text); });
+Error kept = Error("KEPT", "for later"); say("kept", fun(): Any? { throw kept; }); print(kept, [kept], kept.code, kept is Error); say("a class of its own", fun(): Any? { throw Broken("door"); }); print(Broken("lid").message);
+fun after(): String { try { fail(5); } catch (e: Error) { return "the catch of a try already left"; }; fail(0); return "never"; }; say("thrown after a try", fun(): Any? => after());
+fun left(): String { for (i in 0..2) { try { if (i == 0) { continue; }; break; } catch (e: Error) { return "left by a jump"; } }; fail(1); return "never"; }; say("thrown after a loop's try", fun(): Any? => left());
+fun rethrown(): Int { try { fail(0); } catch (e: Error) { try { fail(1); } catch (inner: Error) { print("inner", inner.message); }; throw; }; return 0; }; say("thrown again alone", fun(): Any? => rethrown());
+fun rethrowsInner(): Int { try { fail(0); } catch (e: Error) { try { fail(1); } catch (inner: Error) { throw; }; }; return 0; }; say("the inner thrown again", fun(): Any? => rethrowsInner());
+fun midway(): Int { var n = 0; for (i in 0..3) { try { n += 10 + fail(i); } catch (e: Error) { n += 1; } }; return n; }; print(midway());
+print("end");

@@ -1,0 +1,33 @@
+11 10 18 false true false true true
+true true true false true true 8 -1 0
+og & Lily Frog  [] 😀 Frog & LiLy ba  & Lily
+[both] FROG & LILY frog & lily É→😀 ß İ Ǆ é→😀 ß İ ǆ true
+ababab [] 007 7.. long aba7
+F & o
+a1b1ctruednulle[1, x]f{k: [2.5]} tab	quote"back\slash
+line
+break nested deep $not it {braces}
+refused: FLET3002 replace expects two Strings and a non-empty search value.
+refused: FLET3002 substring start must be within the String bounds.
+refused: FLET3002 substring start must be within the String bounds.
+refused: FLET3002 substring length must remain within the String bounds.
+refused: FLET2501 String index must be an Int within bounds.
+refused: FLET3002 repeat expects a count of zero or more.
+text text String
+1 1 Int
+1.5 1.5 Float
+true true Bool
+null null Null
+[1, [2, in]] [1, [2, in]] List
+{a: 1, b: {c: null}} {a: 1, b: {c: null}} Map
+Frog & Lily Frog & Lily String
+[x, 1, 2, false] [x, 1, 2, false] 16
+[97, 195, 169] frog 5 ab1.5 n: 9007199254740993
+0,1,2,3,4, 10 6 0,1,2,3,4,|z ba one
+true 2 1
+a member of another type: FLET3004 Type 'String' has no property 'message'.
+a method of another type: FLET3004 Type 'String' has no method 'push'.
+a wrong argument: FLET3002 contains expects a String argument.
+text + null: anull
+text * 2: FLET2001 Operator '*' requires numeric operands, found String and Int.
+text < 1: FLET2001 Operator '<' requires numeric operands, found String and Int.

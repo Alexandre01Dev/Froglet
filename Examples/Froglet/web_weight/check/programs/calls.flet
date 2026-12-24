@@ -1,0 +1,7 @@
+// The functions a page's module gives to JavaScript: call("name", …). One the program does not reach is cut, and answers nothing.
+export fun add(a: Int, b: Int): Int { return a + b; }
+export fun greet(name: String, mark: String = "!"): String { return "hello " + name + mark; }
+export fun total(values: List<Int>): Int { return values.length; }
+fun later(n: Int): Int { return n * 2; }
+fun unreached(): Int { return 1; }
+print(add(1, 2), greet("a"), total([1]), later(2));

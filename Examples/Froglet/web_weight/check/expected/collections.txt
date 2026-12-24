@@ -1,0 +1,62 @@
+Set{1, 2} 2 true false true false true Set{1, 2} Set
+1
+2
+Set{P(1)} 1 true true false
+a set changed: FLET2504 A collection cannot be modified while it is being iterated.
+Set{} 0
+Deque[2, 3] 4 1 4 1 4 1 4 Deque[2, 3]
+Deque[9, 3]
+9
+3
+a deque changed: FLET2504 A collection cannot be modified while it is being iterated.
+Deque[] 0
+an empty deque: FLET2507 popFront() requires a non-empty Deque.
+an empty deque's back: FLET2507 back requires a non-empty Deque.
+a place of a deque: FLET2501 Deque index must be an Int within bounds.
+PriorityQueue[late: 5] 4 first first soon also 1
+PriorityQueue[]
+an empty queue: FLET2507 pop() requires a non-empty PriorityQueue.
+an empty queue's first: FLET2507 peek() requires a non-empty PriorityQueue.
+a priority that is no number: FLET3002 push priority must be an Int or a Float other than NaN.
+SortedSet{1, 3, 4} 3 1 5 false true true false true 1 3 null PersistentList[1] SortedSet{1, 3, 4}
+1
+3
+4
+SortedSet{C, a, b} C
+a sorted set changed: FLET2504 A collection cannot be modified while it is being iterated.
+an empty sorted set: FLET2507 first requires a non-empty SortedSet.
+its last: FLET2507 last requires a non-empty SortedSet.
+SortedMap{a: 7, m: 1} 3 a z 7 1 -1 null true m z PersistentList[a] true false SortedMap{a: 7, m: 1}
+a 7
+m 1
+a 7
+m 1
+a sorted map's key: FLET2502 SortedMap does not contain key 'none'.
+a sorted map changed: FLET2504 A collection cannot be modified while it is being iterated.
+SortedMap{}
+PersistentList[1, 2] PersistentList[9, 2, 3] 3 3 2 PersistentList[9, 2] true true false
+9
+2
+3
+a place of a persistent list: FLET2501 PersistentList index must be an Int within bounds.
+its last when empty: FLET2507 last requires a non-empty PersistentList.
+its removeLast when empty: FLET2507 removeLast() requires a non-empty PersistentList.
+PersistentMap{a: 2, b: 1} PersistentMap{a: 2, c: 3} 2 2 2 7 false true
+a
+c
+a 2
+c 3
+a persistent map's key: FLET2502 PersistentMap does not contain key 'none'.
+SlotMap[ONE] 2 one two true true true false null true SlotMap[ONE]
+a slot let go: FLET2509 SlotMap has no live value for handle '4294967297': it was removed, or never issued.
+ONE
+0 false
+Set{1} Deque[2] 0
+Set true false false false false false false false
+Deque false true false false false false false false
+PriorityQueue false false true false false false false false
+SortedSet false false false true false false false false
+SortedMap false false false false true false false false
+PersistentList false false false false false true false false
+PersistentMap false false false false false false true false
+SlotMap false false false false false false false true

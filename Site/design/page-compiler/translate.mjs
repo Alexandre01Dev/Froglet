@@ -429,8 +429,12 @@ for (const w in WORDS) if (seen.get(w) !== 1) throw new Error(`translate.mjs: ${
 // Functions that wait (async) have no translation. The command line has one, the loop of `frog check --watch`, which a page
 // refuses before it is reached (cli/overlay.mjs): with --no-async they are left out, and calling one says so.
 const waits = (entry) => { for (let i = entry; i < endOf.get(entry); i++) if (/Future/.test(opAt(i))) return true; return false; }, leftOut = [];
+// Since b25255ad8 a function carries the numbers of its parameters' types and of its result's in `types` (-1: any value);
+// before, the places of its Float parameters and whether it returns one.
+const isFloat = (t) => t >= 0 && /^Float(32|64)?\??$/.test(M.types[t]);
 const functions = M.funcs.map((f, x) => {
-  const [name, entry, params, locals, cells, caps, floats, returnsFloat] = f;
+  const [name, entry, params, locals, cells, caps] = f;
+  const floats = M.types ? f[6].flatMap((t, p) => (isFloat(t) ? [p] : [])) : f[6], returnsFloat = M.types ? isFloat(f[7]) : f[7];
   if (flags.includes("--no-async") && waits(entry)) { leftOut.push(name); return `function f${x}(){throw new Error(${quote(name + " waits, and a page has no such function")})}`; }
   if (WORDS[name]) { if (WORDS[name][0] !== params) throw new Error(`translate.mjs: ${name} has ${params} parameters`); return `const f${x}=${WORDS[name][1]};`; }
   const text = translate({ name, entry, end: endOf.get(entry), params, locals, cells, floats, returnsFloat, header: (v) => `function f${x}(${[...(caps.length ? ["cs"] : []), ...v].join(",")})` });

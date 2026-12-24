@@ -1,0 +1,25 @@
+[Node] true false false false false false
+[Node Leaf] true false false false false false
+[Document] false true false false false false
+[Element] false false true false false false
+[Other] false false false false false false
+[Text] false false false true false false
+[Text] false false false true false false
+[Event] false false false false true false
+[DocumentFragment] false false false false false true
+[] false false false false false false
+[] false false false false false false
+[] false false false false false false
+[]
+Node 3
+Document page
+Element p
+Text 3
+Event open
+DocumentFragment 1
+no Node FLET2005 Expected a value of type 'Node', found 'Event'.
+no Element FLET2005 Expected a value of type 'Element', found 'Other' (record type identity does not match).
+no Text FLET2012 Cannot cast a 'Text' to 'Event'.
+no Event FLET2012 Cannot cast an 'Element' to 'Event'.
+11 page b 1 open 0
+CLOSED []
