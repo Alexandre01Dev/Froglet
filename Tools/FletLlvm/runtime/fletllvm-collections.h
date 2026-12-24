@@ -13,14 +13,16 @@
 #define FLETLLVM_VALUE(FORM) ((FORM) >> 3)
 #define FLETLLVM_SET_FORM 24
 
-/* An entry of a table: its hash in 8 bytes, its key, its value. */
-#define FLETLLVM_TABLE(NAME, KEY, KEY_SIZE, VALUE, VALUE_SIZE, CYCLIC) \
-    { NAME, KEY, VALUE, (uint16_t)(8 + (KEY_SIZE) + (VALUE_SIZE)), 8, (uint16_t)((VALUE_SIZE) > 0 ? 8 + (KEY_SIZE) : 0), CYCLIC }
+/* An entry of a table: its hash in 8 bytes, its key, its value; or, where the keys are all Ints or all Strings, the key in
+ * 8 bytes and the value alone (a bare table: froglet-rt-text.h). */
+#define FLETLLVM_TABLE(NAME, KEY, HASH_SIZE, KEY_SIZE, VALUE, VALUE_SIZE, CYCLIC) \
+    { NAME, KEY, VALUE, (uint16_t)((HASH_SIZE) + (KEY_SIZE) + (VALUE_SIZE)), HASH_SIZE, \
+      (uint16_t)((VALUE_SIZE) > 0 ? (HASH_SIZE) + (KEY_SIZE) : 0), CYCLIC }
 #define FLETLLVM_TABLES(KEYS, VALUE, VALUE_SIZE, CYCLIC) \
-    FLETLLVM_TABLE(KEYS "Any" FLETLLVM_CLOSE, FROGLET_MAP_ANY, 16, VALUE, VALUE_SIZE, true), \
-    FLETLLVM_TABLE(KEYS "Int" FLETLLVM_CLOSE, FROGLET_INTEGER, 8, VALUE, VALUE_SIZE, CYCLIC), \
-    FLETLLVM_TABLE(KEYS "Float" FLETLLVM_CLOSE, FROGLET_MAP_ANY, 16, VALUE, VALUE_SIZE, CYCLIC), \
-    FLETLLVM_TABLE(KEYS "String" FLETLLVM_CLOSE, FROGLET_STRING, 16, VALUE, VALUE_SIZE, CYCLIC), \
+    FLETLLVM_TABLE(KEYS "Any" FLETLLVM_CLOSE, FROGLET_MAP_ANY, 8, 16, VALUE, VALUE_SIZE, true), \
+    FLETLLVM_TABLE(KEYS "Int" FLETLLVM_CLOSE, FROGLET_INTEGER, 0, 8, VALUE, VALUE_SIZE, CYCLIC), \
+    FLETLLVM_TABLE(KEYS "Float" FLETLLVM_CLOSE, FROGLET_MAP_ANY, 8, 16, VALUE, VALUE_SIZE, CYCLIC), \
+    FLETLLVM_TABLE(KEYS "String" FLETLLVM_CLOSE, FROGLET_MAP_TEXT, 0, 8, VALUE, VALUE_SIZE, CYCLIC), \
     { NULL, 0, 0, 0, 0, 0, false }, { NULL, 0, 0, 0, 0, 0, false }, { NULL, 0, 0, 0, 0, 0, false }, { NULL, 0, 0, 0, 0, 0, false }
 
 static const FrogletMapDef fletllvm_tables[32] = {
@@ -59,6 +61,7 @@ static inline FrogletValue fletllvm_key_of(int32_t form, uint64_t word) {
 /* In the runtime alone: a key that is not there added, a table made whole again, a buffer made longer. */
 int64_t fletllvm_table_insert(uint64_t cell, int32_t form, uint64_t key, FrogletStatus *status);
 void fletllvm_table_compact(uint64_t cell);
+void fletllvm_table_thin(uint64_t cell);
 void fletllvm_deque_room(uint64_t cell, FrogletStatus *status);
 void fletllvm_fail_empty(FrogletStatus *status, int32_t what);
 
@@ -86,7 +89,7 @@ static inline FROGLET_ALWAYS_INLINE int64_t fletllvm_table_reach(FrogletMap *map
         }
         position = (position + 1) & mask;
     }
-    if (map->used >= map->capacity || (map->index_filled + 1) * 4 >= (map->index_mask + 1) * 3)
+    if (!froglet_map_roomy(map))
         return -1;
     if (marker == SIZE_MAX)
         map->index_filled++;
@@ -96,10 +99,10 @@ static inline FROGLET_ALWAYS_INLINE int64_t fletllvm_table_reach(FrogletMap *map
     map->index[position] = slot;
     map->count++;
     char *entry = froglet_map_entry_of(map, layout, slot);
-    uint64_t hash = froglet_hash_i64(key);
-    memcpy(entry, &hash, 8);
-    memcpy(entry + layout->key_offset, &key, 8);
-    memset(entry + layout->key_offset + 8, 0, (size_t)layout->entry_size - layout->key_offset - 8);
+    memcpy(entry, &key, 8);
+    memset(entry + 8, 0, (size_t)layout->entry_size - 8);
+    if (FROGLET_UNLIKELY(key == FROGLET_MAP_NO_KEY))
+        map->odd = 1;
     *added = true;
     return slot;
 }
@@ -147,17 +150,15 @@ bool fletllvm_table_remove(uint64_t cell, int32_t form, uint64_t key) {
         position = (position + 1) & mask;
     }
     froglet_map_unindex(map, position);
-    memset(froglet_map_entry_of(map, layout, slot), 0, layout->entry_size);
+    froglet_map_clear_entry(map, layout, slot);
     map->count--;
-    while (map->used > 0) {
-        uint32_t hash;
-        memcpy(&hash, froglet_map_entry_of(map, layout, map->used - 1), sizeof hash);
-        if (hash != 0)
-            break;
+    if (slot == map->used - 1) {
         map->used--;
+        while (map->used > map->count && !froglet_map_alive(map, layout, map->used - 1))
+            map->used--;
     }
     if ((map->used - map->count) * 2 > map->used)
-        fletllvm_table_compact(cell);
+        fletllvm_table_thin(cell);
     froglet_map_touch(map);
     return true;
 }

@@ -436,7 +436,7 @@ static bool fletllvm_holds_bytes(const FrogletList *list) {
 }
 
 /* A map of values that are never part of a cycle (fletllvm_create_plain_map), held as any. */
-static const FrogletMapDef fletllvm_plain_map_def = FLETLLVM_TABLE("Map<Any, Any>", FROGLET_MAP_ANY, 16, FROGLET_MAP_ANY, 16, false);
+static const FrogletMapDef fletllvm_plain_map_def = FLETLLVM_TABLE("Map<Any, Any>", FROGLET_MAP_ANY, 8, 16, FROGLET_MAP_ANY, 16, false);
 
 /* fletllvm-collections-rt.h */
 static int64_t fletllvm_map_find(const FrogletMap *map, FrogletValue key, FrogletStatus *status);
@@ -1405,7 +1405,7 @@ static const FrogletValue *fletllvm_champ_key(const FrogletChampDef *definition,
     int64_t number;
     if (definition->key_kind == FROGLET_MAP_ANY)
         return key;
-    if (definition->key_kind == FROGLET_STRING)
+    if (definition->key_kind == FROGLET_MAP_TEXT)
         return key->kind == FROGLET_STRING ? key : NULL;
     if (!fletllvm_int_key(*key, &number))
         return NULL;

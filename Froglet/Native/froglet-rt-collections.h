@@ -496,7 +496,7 @@ static inline int froglet_text_compare(const FrogletString *a, const FrogletStri
 
 typedef struct FrogletSortedDef {
     const char *name;
-    /* FROGLET_INTEGER, FROGLET_FLOAT or FROGLET_STRING. */
+    /* FROGLET_INTEGER, FROGLET_FLOAT, FROGLET_STRING or FROGLET_MAP_TEXT. */
     uint8_t key_kind;
     /* FROGLET_NULL for a SortedSet; for a SortedMap a map's value kinds. */
     uint8_t value_kind;
@@ -569,7 +569,7 @@ static inline int64_t froglet_sorted_count(const FrogletSortedTree *tree) {
 }
 
 static inline bool froglet_sorted_counted_keys(const FrogletSortedDef *definition) {
-    return definition->key_kind == FROGLET_STRING;
+    return definition->key_kind == FROGLET_STRING || definition->key_kind == FROGLET_MAP_TEXT;
 }
 
 static inline bool froglet_sorted_counted_values(const FrogletSortedDef *definition) {
@@ -602,28 +602,24 @@ static inline int froglet_sorted_compare(const FrogletSortedDef *definition, con
             return 0;
         return isnan(a) ? (isnan(b) ? 0 : -1) : 1;
     }
-    FrogletValue a;
-    FrogletValue b;
+    /* A String's cell comes first in a FrogletValue too. */
+    const FrogletString *a;
+    const FrogletString *b;
     memcpy(&a, left, sizeof a);
     memcpy(&b, right, sizeof b);
-    return froglet_text_compare(froglet_as_text(a), froglet_as_text(b));
+    return froglet_text_compare(a, b);
 }
 
 /* Takes a count of a key that is about to be stored in a second place; an Int key has none. */
 static inline void froglet_sorted_retain_key(const FrogletSortedDef *definition, const void *key) {
-    if (froglet_sorted_counted_keys(definition)) {
-        FrogletValue value;
-        memcpy(&value, key, sizeof value);
-        (void)froglet_retain(value);
-    }
+    if (froglet_sorted_counted_keys(definition))
+        (void)froglet_retain(froglet_part_read(definition->key_kind, (const char *)key));
 }
 
 static inline void froglet_sorted_release_key(const FrogletSortedDef *definition, char *key) {
     if (froglet_sorted_counted_keys(definition)) {
-        FrogletValue value;
-        memcpy(&value, key, sizeof value);
-        FrogletValue empty = froglet_null();
-        memcpy(key, &empty, sizeof empty);
+        FrogletValue value = froglet_part_read(definition->key_kind, key);
+        froglet_part_put(definition->key_kind, key, froglet_null());
         froglet_release_child(value);
     }
 }
@@ -1850,7 +1846,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_vector(FrogletPersistentList *l
 
 typedef struct FrogletChampDef {
     const char *name;
-    /* FROGLET_INTEGER, FROGLET_STRING or FROGLET_MAP_ANY. */
+    /* FROGLET_INTEGER, FROGLET_STRING, FROGLET_MAP_TEXT or FROGLET_MAP_ANY. */
     uint8_t key_kind;
     /* A map's value kinds. */
     uint8_t value_kind;
@@ -1905,7 +1901,7 @@ static inline char *froglet_champ_entry(FrogletChampNode *node, const FrogletCha
 }
 
 static inline bool froglet_champ_counted_keys(const FrogletChampDef *definition) {
-    return definition->key_kind == FROGLET_STRING || definition->key_kind == FROGLET_MAP_ANY;
+    return froglet_map_counted(definition->key_kind);
 }
 
 static inline bool froglet_champ_counted_values(const FrogletChampDef *definition) {
@@ -1954,8 +1950,7 @@ static inline uint32_t froglet_champ_hash(const FrogletChampDef *definition, con
         memcpy(&integer, key, sizeof integer);
         return froglet_murmur_finalize(froglet_dotnet_integer_hash(integer));
     }
-    FrogletValue boxed;
-    memcpy(&boxed, key, sizeof boxed);
+    FrogletValue boxed = froglet_part_read(definition->key_kind, (const char *)key);
     return froglet_murmur_finalize(definition->hash != NULL ? definition->hash(boxed)
         : froglet_dotnet_text_hash(froglet_as_text(boxed)));
 }
@@ -1968,10 +1963,8 @@ static inline bool froglet_champ_keys_equal(const FrogletChampDef *definition, c
         memcpy(&y, b, sizeof y);
         return x == y;
     }
-    FrogletValue x;
-    FrogletValue y;
-    memcpy(&x, a, sizeof x);
-    memcpy(&y, b, sizeof y);
+    FrogletValue x = froglet_part_read(definition->key_kind, (const char *)a);
+    FrogletValue y = froglet_part_read(definition->key_kind, (const char *)b);
     return definition->equals != NULL ? definition->equals(x, y) : froglet_text_equal(x, y);
 }
 
@@ -2002,36 +1995,26 @@ FROGLET_MAYBE_UNUSED static FrogletChampNode *froglet_champ_node_new(const Frogl
 
 /* Takes a count of everything an entry holds, for a second node that copies it. */
 static inline void froglet_champ_entry_retain(const FrogletChampDef *definition, const char *entry) {
-    FrogletValue part;
-    if (froglet_champ_counted_keys(definition)) {
-        memcpy(&part, entry + definition->key_offset, sizeof part);
-        (void)froglet_retain(part);
-    }
-    if (froglet_champ_counted_values(definition)) {
-        memcpy(&part, entry + definition->value_offset, sizeof part);
-        (void)froglet_retain(part);
-    }
+    if (froglet_champ_counted_keys(definition))
+        (void)froglet_retain(froglet_part_read(definition->key_kind, entry + definition->key_offset));
+    if (froglet_champ_counted_values(definition))
+        (void)froglet_retain(froglet_part_read(definition->value_kind, entry + definition->value_offset));
 }
 
 /* Gives back the counts taken of an entry that stays where it lies, in a node another map still uses. */
 static inline void froglet_champ_entry_drop_counts(const FrogletChampDef *definition, const char *entry) {
-    FrogletValue part;
-    if (froglet_champ_counted_keys(definition)) {
-        memcpy(&part, entry + definition->key_offset, sizeof part);
-        froglet_release_child(part);
-    }
-    if (froglet_champ_counted_values(definition)) {
-        memcpy(&part, entry + definition->value_offset, sizeof part);
-        froglet_release_child(part);
-    }
+    if (froglet_champ_counted_keys(definition))
+        froglet_release_child(froglet_part_read(definition->key_kind, entry + definition->key_offset));
+    if (froglet_champ_counted_values(definition))
+        froglet_release_child(froglet_part_read(definition->value_kind, entry + definition->value_offset));
 }
 
 static inline void froglet_champ_entry_release(const FrogletChampDef *definition, char *entry) {
     FrogletValue part;
     FrogletValue empty = froglet_null();
     if (froglet_champ_counted_keys(definition)) {
-        memcpy(&part, entry + definition->key_offset, sizeof part);
-        memcpy(entry + definition->key_offset, &empty, sizeof empty);
+        part = froglet_part_read(definition->key_kind, entry + definition->key_offset);
+        froglet_part_put(definition->key_kind, entry + definition->key_offset, empty);
         froglet_release_child(part);
     }
     if (froglet_champ_counted_values(definition)) {
@@ -2584,7 +2567,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_champ_from_map(FrogletMap *sour
         const FrogletChampDef *definition, FrogletStatus *status) {
     FrogletValue value = froglet_champ_new(definition, status);
     for (int64_t slot = 0; slot < source->used && !froglet_failed(status); slot++) {
-        if (froglet_map_entry_hash(source, slot) == 0)
+        if (!froglet_map_alive(source, sourceDefinition, slot))
             continue;
         const char *from = froglet_map_entry(source, slot);
         char entry[64];
@@ -2977,11 +2960,8 @@ static inline FrogletValue froglet_element_boxed(const FrogletListDef *definitio
 
 /* A map value stored by kind — a scalar or a counted value — as the dynamic value it is. */
 static inline FrogletValue froglet_entry_part_boxed(uint8_t kind, const char *at) {
-    if (kind == FROGLET_STRING || kind == FROGLET_MAP_ANY) {
-        FrogletValue value;
-        memcpy(&value, at, sizeof value);
-        return value;
-    }
+    if (froglet_map_counted(kind))
+        return froglet_part_read(kind, at);
     FrogletFieldSlot slot = { 0, kind, NULL };
     return froglet_slot_read_at(at, &slot);
 }
@@ -3143,7 +3123,7 @@ FROGLET_MAYBE_UNUSED static void froglet_display_collection(FrogletDisplay *disp
                 return;
             bool first = true;
             for (int64_t slot = 0; slot < set->used; slot++) {
-                if (froglet_map_entry_hash(set, slot) == 0)
+                if (!froglet_map_alive(set, set->definition, slot))
                     continue;
                 if (!froglet_display_next(display, &first))
                     break;

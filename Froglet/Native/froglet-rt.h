@@ -4602,7 +4602,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_method(FrogletValue rec
             if (def->key_kind == FROGLET_INTEGER) {
                 if (arguments[0].kind == FROGLET_INTEGER)
                     slot = froglet_map_find_i64(map, def, froglet_as_i64(arguments[0]));
-            } else if (def->key_kind == FROGLET_STRING) {
+            } else if (froglet_map_text_keys(def)) {
                 if (arguments[0].kind == FROGLET_STRING)
                     slot = froglet_map_find_text(map, def, arguments[0]);
             } else {
@@ -4615,7 +4615,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_method(FrogletValue rec
             if (def->key_kind == FROGLET_INTEGER) {
                 if (arguments[0].kind == FROGLET_INTEGER)
                     slot = froglet_map_find_i64(map, def, froglet_as_i64(arguments[0]));
-            } else if (def->key_kind == FROGLET_STRING) {
+            } else if (froglet_map_text_keys(def)) {
                 if (arguments[0].kind == FROGLET_STRING)
                     slot = froglet_map_find_text(map, def, arguments[0]);
             } else {
@@ -4636,7 +4636,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_method(FrogletValue rec
             if (def->key_kind == FROGLET_INTEGER) {
                 if (arguments[0].kind == FROGLET_INTEGER)
                     slot = froglet_map_find_i64(map, def, froglet_as_i64(arguments[0]));
-            } else if (def->key_kind == FROGLET_STRING) {
+            } else if (froglet_map_text_keys(def)) {
                 if (arguments[0].kind == FROGLET_STRING)
                     slot = froglet_map_find_text(map, def, arguments[0]);
             } else {
@@ -4648,7 +4648,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_method(FrogletValue rec
             int64_t before = map->count;
             if (def->key_kind == FROGLET_INTEGER && arguments[0].kind == FROGLET_INTEGER)
                 froglet_map_store_slot_i64(map, def, froglet_as_i64(arguments[0]), status);
-            else if (def->key_kind == FROGLET_STRING && arguments[0].kind == FROGLET_STRING)
+            else if (froglet_map_text_keys(def) && arguments[0].kind == FROGLET_STRING)
                 froglet_map_store_slot_text(map, def, arguments[0], status);
             else if (def->key_kind == FROGLET_MAP_ANY)
                 froglet_map_store_slot_any(map, def, arguments[0], status);
@@ -4662,7 +4662,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_method(FrogletValue rec
             int64_t slot = -1;
             if (def->key_kind == FROGLET_INTEGER && arguments[0].kind == FROGLET_INTEGER)
                 slot = froglet_map_store_slot_i64(map, def, froglet_as_i64(arguments[0]), status);
-            else if (def->key_kind == FROGLET_STRING && arguments[0].kind == FROGLET_STRING)
+            else if (froglet_map_text_keys(def) && arguments[0].kind == FROGLET_STRING)
                 slot = froglet_map_store_slot_text(map, def, arguments[0], status);
             else if (def->key_kind == FROGLET_MAP_ANY)
                 slot = froglet_map_store_slot_any(map, def, arguments[0], status);

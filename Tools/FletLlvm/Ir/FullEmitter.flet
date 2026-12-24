@@ -4368,9 +4368,17 @@ class FullWriter {
         return this.op("getelementptr inbounds ${type}, ptr ${items}, i64 ${i}");
     }
 
-    /// The element at `p`, known to be of fact `kind`: borrowed from the list when it stays there (`alive`).
+    /// The element at `p`, known to be of fact `kind`: borrowed from the list when it stays there (`alive`). Form -1: a
+    /// String held as its cell alone, a key's.
     fun elementFrom(p: String, form: Int, kind: Int, alive: Bool): VEntry {
         String note = memoryNote(7);
+        if (form == -1) {
+            VEntry text = this.entry(6, 6, this.op("load i64, ptr ${p}${note}"), "6");
+            if (!alive) {
+                this.ownCount(text);
+            }
+            return text;
+        }
         if (form == 0) {
             return this.taken(p, 0, kind, alive, note);
         }
@@ -4761,14 +4769,16 @@ class FullWriter {
         return slot;
     }
 
-    /// The place of the key, or of the value, of entry `slot` of a table.
+    /// The place of the key, or of the value, of entry `slot` of a table: a key's hash, the key, its value; or, where the
+    /// keys are all Ints or all Strings, the key in 8 bytes and its value.
     fun entryPlace(c: VEntry, slot: String, value: Bool): String {
         Int form = this.tableForm(c);
-        Int key = if (form % 8 == 1) 8 else 16;
-        Int size = 8 + key + (if (form >= 24) 0 else if (form < 8) 16 else 8);
+        Bool bare = form % 8 == 1 || form % 8 == 3;
+        Int after = if (bare) 8 else 24;
+        Int size = after + (if (form >= 24) 0 else if (form < 8) 16 else 8);
         String entries = this.op("load ptr, ptr ${this.at(this.cell(c), 32)}${memoryNote(12)}");
         String offset = this.op("mul i64 ${slot}, ${size}");
-        return this.op("getelementptr inbounds i8, ptr ${entries}, i64 ${this.op("add i64 ${offset}, ${if (value) 8 + key else 8}")}");
+        return this.op("getelementptr inbounds i8, ptr ${entries}, i64 ${this.op("add i64 ${offset}, ${if (value) after else if (bare) 0 else 8}")}");
     }
 
     /// Goes to the runtime when `test` is false, which fails there: `text` is called with the entries `lent`.
@@ -4926,12 +4936,13 @@ class FullWriter {
         Bool stays = c.state != 5;
         if (table) {
             String slot = this.op("call i64 @fletllvm_table_nth(i64 ${c.bits}, i64 ${i.bits})");
-            return this.elementFrom(this.entryPlace(c, slot, false), if (c.type % 8 == 1) 1 else 0, kind, stays);
+            Int held = c.type % 8;
+            return this.elementFrom(this.entryPlace(c, slot, false), if (held == 1) 1 else if (held == 3) -1 else 0, kind, stays);
         }
         if (base == 21 || base == 22) {
             Int form = if (base == 21) 24 + c.type else c.type;
             String at = this.op("call ptr @fletllvm_sorted_nth(i64 ${c.bits}, i32 ${form}, i64 ${i.bits})");
-            return this.elementFrom(at, if (form % 8 == 3) 0 else form % 8, kind, stays);
+            return this.elementFrom(at, if (form % 8 == 3) -1 else form % 8, kind, stays);
         }
         String of = if (base == 17) "deque" else if (base == 19) "vector" else "slots";
         return this.elementFrom(this.op("call ptr @fletllvm_${of}_at(i64 ${c.bits}, i32 ${c.type}, i64 ${i.bits})"), c.type, kind, stays);
@@ -5131,7 +5142,7 @@ class FullWriter {
         }
         if (name == "floor" || name == "ceiling") {
             String at = this.op("call ptr @fletllvm_sorted_near(${keyed}, i1 ${name == "ceiling"})");
-            this.finish(2, this.ifThere(this.op("icmp ne ptr ${at}, null"), if (form % 8 == 3) 0 else form % 8, kind, stays, null, at, c, ""));
+            this.finish(2, this.ifThere(this.op("icmp ne ptr ${at}, null"), if (form % 8 == 3) -1 else form % 8, kind, stays, null, at, c, ""));
             return true;
         }
         return false;
