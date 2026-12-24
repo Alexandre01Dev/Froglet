@@ -1,0 +1,55 @@
+/// A library that is opened and closed again and again in one process: nothing of a life reaches the next one.
+export enum Reason { Late, Wrong, Lost }
+
+class Failure extends Error {
+    var reason: Reason;
+
+    init(reason: Reason) {
+        this.code = "LIFE";
+        this.message = "it failed";
+        this.reason = reason;
+    }
+}
+
+var started = 0;
+var heard: List<fun(Int): Int> = [];
+
+export fun fail(which: Int): Int {
+    if (which == 0) { throw Failure(Reason.Wrong); }
+    if (which == 1) { throw Error("ONE", "always the same"); }
+    return [10, 20][which];
+}
+
+export fun caught(which: Int): Int {
+    try {
+        return fail(which);
+    } catch (error: Failure) {
+        return if (error.reason == Reason.Wrong) 100 else 200;
+    }
+}
+
+async fun later(n: Int): Int {
+    await sleep(3600s);
+    started += n;
+    return n;
+}
+
+async fun broken(n: Int): Int {
+    await sleep(3600s);
+    throw Failure(Reason.Lost);
+}
+
+/// Leaves two things that wait for their time.
+export fun leave(n: Int): Int {
+    later(n);
+    broken(n);
+    return started;
+}
+
+/// Keeps a function of the caller's.
+export fun hear(by: fun(Int): Int): Int {
+    heard.add(by);
+    var sum = 0;
+    for (one in heard) { sum += one(started + 1); }
+    return sum;
+}

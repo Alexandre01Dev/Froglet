@@ -1,0 +1,2 @@
+build --lib lives.flet -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; c main.c out/liblives.a -Iout -lm -lpthread -o main && ./main

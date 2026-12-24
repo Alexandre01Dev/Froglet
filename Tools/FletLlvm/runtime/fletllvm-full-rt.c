@@ -2045,7 +2045,9 @@ bool fletllvm_same_or_fail(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag
     return fletllvm_equal(fletllvm_value_of_words(payload_a, tag_a), fletllvm_value_of_words(payload_b, tag_b), status) && !froglet_failed(status);
 }
 
+#ifndef FLETLLVM_NO_MAIN
 FROGLET_RT_TLS FletLlvmUnitText fletllvm_unit_texts[256];
+#endif
 
 void fletllvm_unit_first(uint8_t unit) {
     FletLlvmUnitText *cell = &fletllvm_unit_texts[unit];
