@@ -5307,7 +5307,8 @@ class FullWriter {
             return;
         }
         String method = this.module.constants[nameConst].text;
-        if ((receiver.kind == 6 && this.textMethod(ip, method, argc)) || this.collectionMethod(ip, method, argc, kind)) {
+        if ((receiver.kind == 6 && this.textMethod(ip, method, argc)) || this.collectionMethod(ip, method, argc, kind) ||
+                ((receiver.kind == 2 || receiver.kind == 3) && this.numberMethod(method, argc))) {
             return;
         }
         if (receiver.kind == 5 && argc == 0 && method == "pop" && this.flagAt(ip) == 1) {
@@ -5469,8 +5470,17 @@ class FullWriter {
             this.finish(2, this.boolEntry(bit));
             return true;
         }
+        if (a.kind == 2 && (name == "padStart" || name == "padEnd") && (argc == 1 || last.kind == 6)) {
+            String fill = if (argc == 2) last.bits else "0";
+            this.finish(argc + 1, this.newText("padded(${words}, i64 ${a.bits}, i64 ${fill}, i32 ${if (name == "padStart") "1" else "0"}, ptr %status)"));
+            return true;
+        }
         if (a.kind != 2 || last.kind != 2) {
             return false;
+        }
+        if (name == "repeat" && argc == 1) {
+            this.finish(2, this.newText("repeated(${words}, i64 ${a.bits}, ptr %status)"));
+            return true;
         }
         if (name == "substring") {
             String room = this.textRoom(ip);
@@ -5485,6 +5495,17 @@ class FullWriter {
             return true;
         }
         return false;
+    }
+
+    /// toFixed of a number, which has a function of its own too. False for any other method.
+    fun numberMethod(name: String, argc: Int): Bool {
+        if (name != "toFixed" || argc != 1 || this.top(0).kind != 2) {
+            return false;
+        }
+        VEntry receiver = this.top(1);
+        String number = if (receiver.kind == 2) this.op("sitofp i64 ${receiver.bits} to double") else this.numberOf(receiver);
+        this.finish(2, this.newText("fixed(double ${number}, i64 ${this.top(0).bits}, ptr %status)"));
+        return true;
     }
 
     /// `pop` of a List of values: its last element, whose count goes with it.
@@ -6840,6 +6861,9 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare i64 @fletllvm_text_of_int(i64, ptr, ptr)");
     out.add("declare i64 @fletllvm_text_unit(i64, i64, ptr)");
     out.add("declare i64 @fletllvm_text_at(i64, i64, ptr)");
+    out.add("declare i64 @fletllvm_text_padded(i64, i64, i64, i32, ptr)");
+    out.add("declare i64 @fletllvm_text_repeated(i64, i64, ptr)");
+    out.add("declare i64 @fletllvm_text_fixed(double, i64, ptr)");
     out.add("declare i64 @fletllvm_int_of_real(double, ptr)");
     out.add("declare ptr @fletllvm_list_form(ptr, i32) readnone willreturn nounwind");
     out.add("declare void @fletllvm_slice_view(ptr, i64, i64, i64, i64, i64, i64)");

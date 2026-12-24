@@ -3661,6 +3661,19 @@ static FrogletValue fletllvm_text_pad(FrogletValue receiver, int64_t width, cons
     return froglet_from_text(text);
 }
 
+/* These for a String and Ints the generated code has at hand (`fill` is 0 for a space); toFixed of a number. */
+int64_t fletllvm_text_padded(uint64_t text, int64_t width, uint64_t fill, int32_t at_start, FrogletStatus *status) {
+    return (int64_t)fletllvm_text_pad(froglet_from_text(fletllvm_text_cell(text)), width, fletllvm_text_cell(fill), at_start != 0, status).payload.bits;
+}
+
+int64_t fletllvm_text_repeated(uint64_t text, int64_t count, FrogletStatus *status) {
+    return (int64_t)fletllvm_text_repeat(froglet_from_text(fletllvm_text_cell(text)), count, status).payload.bits;
+}
+
+int64_t fletllvm_text_fixed(double value, int64_t digits, FrogletStatus *status) {
+    return (int64_t)froglet_text_to_fixed(value, digits, status).payload.bits;
+}
+
 void fletllvm_get_index(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status) {
     if (container->kind == FROGLET_PERSISTENT_LIST) {
         fletllvm_vector_method(container, "get", index, 1, out, status);
