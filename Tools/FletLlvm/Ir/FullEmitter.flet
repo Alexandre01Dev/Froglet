@@ -3274,8 +3274,14 @@ class FullWriter {
         if (this.chainOf[k] > this.filledNow) {
             this.filledNow = this.chainOf[k];
         }
+        VEntry? giver = if (this.moved == k || this.localFlat[k] > 0) null else this.giverOf(e);
+        if (giver == null) {
+            this.ownCount(e);
+        } else {
+            e.state = 5;
+            e.local = -1;
+        }
         // What was borrowed from the local, or through it, no longer has it.
-        this.ownCount(e);
         for (other in this.held(0)) {
             if (other.state == 6 || (other.state == 2 && other.local == k)) {
                 this.ownCount(other);
@@ -3299,7 +3305,31 @@ class FullWriter {
         String tag = this.localWord("%m${k}", "i64");
         this.setLocal(k, e);
         this.forget(1);
+        if (giver != null) {
+            // Its count is the local's now, which it borrows the value from.
+            (giver as VEntry).state = 2;
+            (giver as VEntry).local = k;
+        }
         this.release(this.localCounted[k], bits, tag);
+    }
+
+    /// The part of an entry below the top that has the count of the very value `e`, on top, is lent: what a local takes from
+    /// something that is dropped after it, as a `match` does. Null when there is none, or `e` has a count of its own.
+    fun giverOf(e: VEntry): VEntry? {
+        if (e.parts != null || (e.state != 2 && e.state != 6) || !e.bits.startsWith("%")) {
+            return null;
+        }
+        for (d in 0..this.vs.length - 1) {
+            if (this.vs[d].state == 4) {
+                continue;
+            }
+            for (leaf in this.leavesOf(this.vs[d])) {
+                if (leaf.state == 5 && leaf.bits == e.bits) {
+                    return leaf;
+                }
+            }
+        }
+        return null;
     }
 
     fun duplicate() {
