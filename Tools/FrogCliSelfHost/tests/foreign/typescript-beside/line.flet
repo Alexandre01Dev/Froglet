@@ -1,0 +1,7 @@
+using interop.c;
+
+import tools.{other} using interop.typescript;
+import tools.{twice} using interop.c;
+
+print(other(2.5));
+print(twice(4));

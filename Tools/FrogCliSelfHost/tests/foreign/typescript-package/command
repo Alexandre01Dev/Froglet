@@ -1,0 +1,3 @@
+$ cd app && "$frog" install > ../said.txt 2>&1; echo "exit $?"
+run app/main.flet
+$ "$frog" check --no-fix --format agent app/outside.flet > said.txt 2>&1; echo "exit $?"; grep -c "reader.ts:1:.* FLET1738 " said.txt

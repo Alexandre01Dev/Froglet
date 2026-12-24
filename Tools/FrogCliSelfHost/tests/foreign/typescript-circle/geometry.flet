@@ -1,0 +1,5 @@
+import tools.{mark};
+
+export fun area(side: Float): String {
+    return mark("area");
+}

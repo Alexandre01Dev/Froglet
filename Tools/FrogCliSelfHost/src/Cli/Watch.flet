@@ -33,9 +33,10 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.Hints.{spellTokenKinds};
 import Diagnostics.FixTable.{splitOn};
 import Hosting.FletHost.{FletHost};
+import Hosting.SourceLanguage.{SourceLanguage};
+import Foreign.ForeignModel.{ForeignLanguage, announcedLanguageOf};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes};
 import Cli.CliArgs.{CliArguments};
-import Cli.AnalysisSession.{defaultHost};
 import Cli.Diagnostics.{agentDiagnostics};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary};
@@ -96,12 +97,12 @@ fun isSource(path: String): Bool {
 
 fun isWatched(name: String): Bool {
     return isSource(name) || name.endsWith(".fleti") || name.endsWith(".moss") || name.endsWith(".css") ||
-        name.endsWith(".html") || name.endsWith(".dew") || defaultHost().languageOf(name) != null || name == FletProjectManifest.defaultFileName || name == FletProjectManifest.legacyFileName || name == FletDependencyLock.fileName;
+        name.endsWith(".html") || name.endsWith(".dew") || name == FletProjectManifest.defaultFileName || name == FletProjectManifest.legacyFileName || name == FletDependencyLock.fileName;
 }
 
 /// The files under `dir` the watch reads: sources, interface files, styles, pages, manifests; no hidden folder or
-/// build output.
-fun collectWatched(dir: String, out: List<String>) {
+/// build output. Those of the languages of `host` go to `hosted`.
+fun collectWatched(dir: String, out: List<String>, hosted: List<String>, host: FletHost) {
     List<String>? entries = listDir(dir);
     if (entries == null) {
         return;
@@ -114,9 +115,11 @@ fun collectWatched(dir: String, out: List<String>) {
         }
         String full = combine(dir, entry);
         if (isDirectory(full)) {
-            collectWatched(full, out);
+            collectWatched(full, out, hosted, host);
         } else if (isWatched(entry)) {
             out.add(full);
+        } else if (host.languageOf(entry) != null) {
+            hosted.add(full);
         }
     }
 }
@@ -243,6 +246,13 @@ export class WatchState {
     var interval: Duration = 100ms;
     /// Of the last check, the time the compiler took (the rest: reading the files, finding the importers).
     var compileMs: Int = 0;
+    /// The lines that let in the files of the host's languages, `interop.typescript`, and which of the watched files write one.
+    var announcements: List<String> = [];
+    var announcing: Map<String, Bool> = {};
+    /// The data and the settings that those files read: a .json, a tsconfig.json.
+    var hostedData: List<String> = [];
+    /// Whether the last changes were to declarations, which other files see.
+    var changedDeclarations: Bool = false;
 
     init(args: CliArguments, entryPath: String, host: FletHost) {
         this.args = args;
@@ -253,6 +263,31 @@ export class WatchState {
         this.root = findProjectRoot(folder) ?? folder;
         this.agent = (args.getValue("format") ?? "human").startsWith("agent");
         this.showWarnings = args.hasFlag("warnings");
+        for (language in host.languages) {
+            this.announcements.add("interop.${announcedLanguageOf(language.extensions()[0])?.name ?? ""}");
+        }
+    }
+
+    /// Whether the program has files of a language of the host: it is one, or a file lets them in. Without any, a project's .ts files
+    /// are its website's or its videos', and are not read. `found`: the text of each watched file now.
+    fun hasHostedFiles(found: Map<String, String>): Bool {
+        var has = this.host.languageOf(this.entryPath) != null;
+        for (relative in found) {
+            String text = found[relative];
+            if (this.texts.get(relative) != text) {
+                this.announcing[relative] = this.announcements.any(fun(line: String): Bool => text.contains(line));
+            }
+            has = has || this.announcing.get(relative, false);
+        }
+        return has;
+    }
+
+    /// Whether a file of these languages reads one of Froglet.
+    fun hasHostedReader(): Bool {
+        for (relative in this.texts) {
+            if (this.host.languageOf(relative) != null && this.texts[relative].contains(".flet")) { return true; }
+        }
+        return false;
     }
 
     /// The folders of the project's folder dependencies, theirs included, as frog.lock pins them.
@@ -274,21 +309,30 @@ export class WatchState {
     /// read is left out.
     fun readAll(): Map<String, String> {
         List<String> paths = [];
-        collectWatched(this.root, paths);
+        List<String> hosted = [];
+        collectWatched(this.root, paths, hosted, this.host);
         List<String> folders = [];
         for (folder in this.dependencyFolders()) {
-            collectWatched(folder, paths);
+            collectWatched(folder, paths, hosted, this.host);
             folders.add(relativeTo(this.root, folder) + "/");
         }
         this.packageFolders = folders;
         Map<String, String> found = {};
+        this.readWatched(found, paths);
+        if (this.hasHostedFiles(found)) {
+            this.readWatched(found, hosted);
+            this.readWatched(found, this.hostedData);
+        }
+        return found;
+    }
+
+    fun readWatched(found: Map<String, String>, paths: List<String>) {
         for (path in paths) {
             FileText? read = readAllText(path);
             if (read != null) {
                 found[relativeTo(this.root, path)] = read.text;
             }
         }
-        return found;
     }
 
     fun isOfPackage(relative: String): Bool {
@@ -323,6 +367,7 @@ export class WatchState {
                 queue.add(c);
             }
         }
+        this.changedDeclarations = queue.length > 0;
         while (queue.length > 0) {
             String file = queue[queue.length - 1];
             queue.removeAt(queue.length - 1);
@@ -350,7 +395,16 @@ export class WatchState {
         if (read != null) {
             codes = read.codes;
         }
-        return compileSource(SourceText.fromCodes(text, codes, this.entryPath), this.host);
+        CompiledSource compiled = compileSource(SourceText.fromCodes(text, codes, this.entryPath), this.host);
+        for (language in this.host.languages) {
+            for (path in language.otherFilesRead()) {
+                if (!this.hostedData.contains(path)) {
+                    this.hostedData.add(path);
+                    this.readWatched(this.texts, [path]);
+                }
+            }
+        }
+        return compiled;
     }
 
     /// A check of `affected`: every other module read without its bodies; their diagnostics kept from the last check.
@@ -452,6 +506,12 @@ export class WatchState {
         this.texts = latest;
         var checked = latest.length;
         var compiling = now();
+        Map<String, Bool> affected = {};
+        if (!whole) {
+            affected = this.affectedBy(changed);
+            // What a file of TypeScript takes of Froglet has other types now, and so may what it gives.
+            whole = this.changedDeclarations && this.hasHostedReader();
+        }
         if (whole) {
             this.needWhole = false;
             installIfNeeded(this.args, this.root);
@@ -465,7 +525,6 @@ export class WatchState {
                 }
             }
         } else {
-            Map<String, Bool> affected = this.affectedBy(changed);
             checked = affected.length;
             this.current = this.checkPart(affected);
         }

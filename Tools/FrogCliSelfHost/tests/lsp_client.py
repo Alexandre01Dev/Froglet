@@ -593,6 +593,7 @@ def run_checks(frog, repo, work):
     check_places(c, frog, work)
     check_life(c, frog, work)
     check_languages(c, frog, work)
+    check_typescript(c, frog, work)
     check_unfinished(c, frog, work)
     check_named(c, frog, work)
     check_every_rename(c, frog, work)
@@ -892,14 +893,15 @@ def check_modules(c, frog, work):
     c.check('completion in import c "|": the C files first', labels(program.complete("main.flet", 'import c "|"', '"'))[:1] == ["physics.h"])
     c.check('completion in include "|": the files of other languages too', {"physics.h", "words.rs"} <= set(labels(program.complete("main.flet", 'include "|"', '"'))))
     c.check('completion in import rust "native/|"', labels(program.complete("main.flet", 'import rust "native/|"', "/")) == ["tools.rs"])
-    five = ["interop.c", "interop.csharp", "interop.java", "interop.python", "interop.rust"]
-    c.check("completion after import physics.{step} using: the languages that frog calls, that of the file first", labels(program.complete("main.flet", "import physics.{step} using |", " ")) == five)
+    six = ["interop.c", "interop.csharp", "interop.java", "interop.python", "interop.rust", "interop.typescript"]
+    c.check("completion after import physics.{step} using: the languages that frog calls, that of the file first", labels(program.complete("main.flet", "import physics.{step} using |", " ")) == six)
     c.check("completion after import words.{count} using: Rust first", labels(program.complete("main.flet", "import words.{count} using |", " "))[:1] == ["interop.rust"])
     c.check("completion after using interop., at the end of an import over several lines", labels(program.complete("main.flet", "import words.{\n    count\n} using interop.|", "."))
-            == ["rust", "c", "csharp", "java", "python"])
-    c.check("completion after using interop. on a line of its own", labels(program.complete("main.flet", "using interop.|", ".")) == ["c", "csharp", "java", "python", "rust"])
+            == ["rust", "c", "csharp", "java", "python", "typescript"])
+    c.check("completion after using interop. on a line of its own", labels(program.complete("main.flet", "using interop.|", "."))
+            == ["c", "csharp", "java", "python", "rust", "typescript"])
     items = labels(program.complete("main.flet", 'include "words.rs" using interop.| as other;', "."))
-    c.check("completion after using in an include: the language of the file, then the others, then those of data", items[:1] == ["rust"] and items[5:7] == ["csv", "dataset"], items)
+    c.check("completion after using in an include: the language of the file, then the others, then those of data", items[:1] == ["rust"] and items[6:8] == ["csv", "dataset"], items)
     c.check("completion after the using of a resource: no language", "interop.c" not in labels(program.complete("main.flet", "fun f() {\n    using |\n}")))
     c.check("a { or a space elsewhere offers nothing", program.complete("main.flet", "if (true) {|", "{") == [] and program.complete("main.flet", "var a = |", " ") == [])
     offered = labels(program.complete("main.flet", "|"))
@@ -1153,6 +1155,7 @@ SQUARES = {
                                       "        return Math.sqrt(area);\n    }\n}\n"),
     "C#": ("Shapes.cs", "SideOf", "public static class Shapes\n{\n    /// <summary>The side of a square.</summary>\n"
                                   "    public static double SideOf(double area) => System.Math.Sqrt(area);\n}\n"),
+    "TypeScript": ("shapes.ts", "sideOf", "/** The side of a square. */\nexport function sideOf(area: number): number {\n  return Math.sqrt(area);\n}\n"),
 }
 
 
@@ -1180,6 +1183,68 @@ def check_languages(c, frog, work):
                 d == [] and "fun %s(area: Float): Float" % function in h and "The side of a square." in h and p == [(file, line, function)]
                 and items[:1] == [(function, "(area: Float): Float")] and gone == ["FLET1306"] and back == [], (d, h, p, items[:2], gone, back))
         program.client.stop()
+
+
+CART_TS = """import { round } from "./money-text.ts";
+
+/** A line of a cart. */
+export class Line {
+  name: string;
+  price: number;
+  constructor(name: string, price: number) {
+    this.name = name;
+    this.price = price;
+  }
+}
+
+/** What the lines cost. */
+export function total(lines: Line[]): string {
+  return round(lines.reduce((sum, line) => sum + line.price, 0));
+}
+
+export const currency = "EUR";
+"""
+
+MONEY_TS = """/** Two decimals. */
+export function round(amount: number): string {
+  return `${Math.round(amount * 100) / 100}`;
+}
+"""
+
+
+def check_typescript(c, frog, work):
+    """A .ts beside a .flet: Froglet's own compiler compiles it, so its mistakes are shown in it, at their places."""
+    main = 'using interop.typescript;\n\nimport cart.{Line, total, currency}\nimport money_text.{round}\n\nprint(total([Line("tea", 4.5)]) + currency);\nprint(round(2.0));\n'
+    program = Program(frog, work, "typescript", {"cart.ts": CART_TS, "money-text.ts": MONEY_TS, "types.d.ts": "export type Id = string;\n", "main.flet": main})
+    d = program.errors("main.flet", program.open("main.flet"))
+    c.check("two .ts files, one reading the other, imported by a program: no diagnostic", d == [], d)
+    h = program.hover("main.flet", "total([", 0, 1)
+    c.check("hover on a function of cart.ts: its type, its comment, its file", "fun total(lines: List<Line>): String" in h and "What the lines cost." in h and "*cart.ts*" in h, h)
+    p = program.places("definition", "main.flet", "total([", 0, 1)
+    c.check("definition of a function: its name in cart.ts", p == [("cart.ts", 14, "total")], p)
+    p = program.places("definition", "main.flet", "Line(\"", 0, 1)
+    c.check("definition of a class: in cart.ts, its name or its constructor", p != [] and p[0][:2] in (("cart.ts", 4), ("cart.ts", 7)), p)
+    p = program.places("definition", "main.flet", "round(2", 0, 1)
+    c.check("definition of a function that cart.ts reads too: in the file that declares it", p == [("money-text.ts", 2, "round")], p)
+    items = labels(program.complete("main.flet", "import cart.{|}", "{"))
+    c.check("completion in import cart.{ }: what cart.ts exports, and not what it imports", sorted(items) == ["Line", "currency", "total"], items)
+    items = [(i["label"], i["detail"]) for i in program.complete("main.flet", "import |", " ")]
+    c.check("completion after import: the .ts files, a `-` written `_`, and no .d.ts",
+            ("cart", "cart.ts, TypeScript") in items and ("money_text", "money-text.ts, TypeScript") in items and not any("types" in one for one, _ in items), items[:6])
+    r = program.rename("main.flet", "total([", "sum", 0, 1)
+    c.check("rename of a function of cart.ts from Froglet is refused, saying where", "cart.ts, a TypeScript file" in str(r), r)
+    program.open("cart.ts", language="typescript")
+    since = program.edit("cart.ts", CART_TS.replace("  return round(", "  return lines.length; round("))
+    found = program.client.diagnostics(program.uri("cart.ts"), since, 60) or []
+    c.check("a mistake in cart.ts, not saved: shown in cart.ts, at its line", [(e["code"], e["range"]["start"]["line"] + 1) for e in found][:1] == [("FLET1362", 15)], found)
+    since = program.edit("cart.ts", CART_TS)
+    d = (program.errors("main.flet", since), program.errors("cart.ts", since))
+    c.check("the mistake taken back: none is left", d == ([], []), d)
+    d = program.errors("main.flet", program.edit("main.flet", main.replace("currency}", "currency, missing}")))
+    c.check("a name that cart.ts does not export: an error at the import", d == ["FLET1306"], d)
+    files = sorted(os.path.relpath(os.path.join(folder, name), program.folder).replace(os.sep, "/") for folder, _, names in os.walk(program.folder) for name in names)
+    c.check("no file is written beside them", files == ["cart.ts", "main.flet", "money-text.ts", "types.d.ts"], files)
+    program.client.stop()
 
 
 # What a language has without a file of the project: the program, a member that it calls, what is said of the member, what is

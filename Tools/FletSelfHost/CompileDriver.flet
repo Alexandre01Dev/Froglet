@@ -89,7 +89,11 @@ export fun setBodyCache(cache: BodyCache?): Void {
 export fun compileApart(source: SourceText, host: FletHost): CompiledSource {
     BodyCache? bodies = frontendBodyCache;
     frontendBodyCache = null;
+    // The languages of the host remember the files of the other program: this one has its own.
+    List<SourceLanguage> languages = host.languages;
+    host.languages = languages.map(fun(one: SourceLanguage): SourceLanguage => one.another());
     CompiledSource compiled = compileSource(source, host);
+    host.languages = languages;
     frontendBodyCache = bodies;
     return compiled;
 }
@@ -114,14 +118,9 @@ export fun compileDump(source: SourceText, host: FletHost): String {
 /// header).
 export fun compileSource(source: SourceText, host: FletHost): CompiledSource {
     for (language in host.languages) { language.begin(); }
-    SourceLanguage? own = host.languageOf(source.filePath);
-    var entry = source;
-    if (own != null) {
-        LanguageModule? written = own.load(source.filePath, source.toString(), true);
-        if (written == null) { return CompiledSource(null, own.problems()); }
-        entry = SourceText.from(written.text, written.path);
-    }
-    CompiledSource compiled = compileFroglet(entry, host);
+    CompiledSource compiled = compileWithLanguages(source, host);
+    // Which files of a language Froglet asks for is known once the program was compiled, and some of them are one text.
+    while (mustReadAgain(host)) { compiled = compileWithLanguages(source, host); }
     for (language in host.languages) {
         List<Diagnostic> placed = [];
         for (one in compiled.diagnostics) {
@@ -133,31 +132,48 @@ export fun compileSource(source: SourceText, host: FletHost): CompiledSource {
     return compiled;
 }
 
-fun compileFroglet(source: SourceText, host: FletHost): CompiledSource {
-    CompiledSource compiled = compileSourceOnce(source, host);
+fun mustReadAgain(host: FletHost): Bool {
+    var again = false;
+    for (language in host.languages) {
+        if (language.mustReadAgain()) { again = true; }
+    }
+    return again;
+}
+
+fun compileWithLanguages(source: SourceText, host: FletHost): CompiledSource {
+    SourceLanguage? own = host.languageOf(source.filePath);
+    if (own == null) { return compileFroglet(source, host, false); }
+    LanguageModule? written = own.load(source.filePath, source.toString(), true, "");
+    if (written == null) { return CompiledSource(null, own.problems()); }
+    return compileFroglet(SourceText.from(written.text, written.path), host, true);
+}
+
+/// `isWritten`: the source is a text that a language of the host wrote, which no rule of the project is about.
+fun compileFroglet(source: SourceText, host: FletHost, isWritten: Bool): CompiledSource {
+    CompiledSource compiled = compileSourceOnce(source, host, isWritten);
     // A record of function bodies that stopped fitting after part of its module was replayed (BodyCache.restart):
     // that compile is thrown away and the program compiled again, the record gone; a third time without any.
     BodyCache? bodies = frontendBodyCache;
     if (bodies != null && (bodies as BodyCache).restart) {
         (bodies as BodyCache).restart = false;
-        compiled = compileSourceOnce(source, host);
+        compiled = compileSourceOnce(source, host, isWritten);
         if ((bodies as BodyCache).restart) {
             (bodies as BodyCache).restart = false;
             Map<String, ModuleBodyRecord> none = {};
             (bodies as BodyCache).modules = none;
             frontendBodyCache = null;
-            compiled = compileSourceOnce(source, host);
+            compiled = compileSourceOnce(source, host, isWritten);
             frontendBodyCache = bodies;
         }
     }
     // A module asked for a helper of CCMEL's language (Syntax/CcmelLanguage.flet): compile again with it appended.
     if (ccmelExtensions() && takeNewHelperRequests() > 0) {
-        compiled = compileSourceOnce(source, host);
+        compiled = compileSourceOnce(source, host, isWritten);
     }
     return compiled;
 }
 
-fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
+fun compileSourceOnce(entrySource: SourceText, host: FletHost, isWritten: Bool): CompiledSource {
     phaseTimes = List<String>();
     // The project's `syntax` and `syntax.deny` (FROGLET_SPEC.md §15.1, "Library syntax"): read from the project.pad
     // above the entry, checked (FLET1756 to FLET1758, FLET1762), then held by the lowering, the pipeline and the
@@ -189,8 +205,9 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
     // The spellings, providers and restrictions of the project's own files (Extensions/FletModulePolicy.flet): each is
     // compiled as plain Froglet, and what is said of it is moved back to what its author wrote.
     FletModulePolicy modules = FletModulePolicy(policy);
+    modules.isEntryWritten = isWritten;
     DiagnosticBag preparation = DiagnosticBag();
-    SourceText prepared = modules.prepare(entrySource, preparation);
+    SourceText prepared = if (isWritten) entrySource else modules.prepare(entrySource, preparation);
     if (preparation.count() > 0) {
         return CompiledSource(null, withWarnings(preparation.toArray(), manifestWarnings));
     }
@@ -346,6 +363,12 @@ fun entryFor(entry: SourceText, platform: String): SourceText {
     return if (path == entry.filePath || !fileExists(path)) entry else sourceNamed(path, entry) ?? entry;
 }
 
+/// What the validation profiles find in the entry: nothing in one that a language wrote, which its author never sees.
+fun entryFindings(validation: FletValidationPolicy, tree: SyntaxTree, modules: FletModulePolicy): List<Diagnostic> {
+    List<Diagnostic> none = [];
+    return if (modules.isEntryWritten) none else validation.checkSyntax(tree);
+}
+
 fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSyntaxPolicy, validation: FletValidationPolicy, modules: FletModulePolicy, checks: PlatformChecks?): CompiledSource {
     var phaseStart = now();
     // The syntax of the bundled packages (std.parallel's `pool`), lowered before the entry is parsed; the modules it
@@ -425,18 +448,18 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     phaseStart = now();
     if (validation.missingFeatures.length > 0) {
         // An enabled feature no descriptor declares (FLET1601) stops the module graph, as in C#.
-        return CompiledSource(null, withWarnings(pipeline.withAllows(validation.missingFeatures), validation.checkSyntax(validationTree)));
+        return CompiledSource(null, withWarnings(pipeline.withAllows(validation.missingFeatures), entryFindings(validation, validationTree, modules)));
     }
     SyntaxTree? validationEntry = null;
     if (!validation.isEmpty()) {
         validationEntry = validationTree;
     }
-    SourceModuleGraphResult graph = SourceModuleGraphBuilder.build(entryTree, host, settings, pipeline, selection, validationEntry);
+    SourceModuleGraphResult graph = SourceModuleGraphBuilder.build(entryTree, host, settings, pipeline, selection, validationEntry, modules.isEntryWritten);
     phaseTimes.add("modules read, lowered and parsed (the module graph): ${now() - phaseStart}");
     phaseStart = now();
     if (!graph.isSuccess()) {
         // A failed graph still says what the profiles find in the entry (FletCompilation.CompilePlatform).
-        return CompiledSource(null, withWarnings(pipeline.withAllows(graph.diagnostics), validation.checkSyntax(validationTree)));
+        return CompiledSource(null, withWarnings(pipeline.withAllows(graph.diagnostics), entryFindings(validation, validationTree, modules)));
     }
     if (host.foreignUnits != null) {
         keepUsedForeign(graph.graph as SourceModuleGraph);

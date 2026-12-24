@@ -781,7 +781,7 @@ fun isSecond(path: String, language: ForeignLanguage, files: List<String>): Bool
 fun moduleNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, typed: String) {
     List<String> files = workspace.moduleFilesOf(file.path);
     for (path in files) {
-        ForeignLanguage? language = foreignLanguageOf(path);
+        ForeignLanguage? language = announcedLanguageOf(path);
         if (path == file.path || (language != null && isSecond(path, language, files))) {
             continue;
         }
@@ -1075,7 +1075,7 @@ fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? 
 /// package has its own: `app/__init__.py` is `app`, `shapes/src/lib.rs` is `shapes` when that folder holds the Cargo.toml. Null for
 /// what no import can name, as the other files of such a package.
 fun moduleNameFor(file: ParsedFile, target: String): String? {
-    ForeignLanguage? language = foreignLanguageOf(target);
+    ForeignLanguage? language = announcedLanguageOf(target);
     if (language == null && !(endsWithIgnoreCase(target, ".flet") || endsWithIgnoreCase(target, ".fletx") || endsWithIgnoreCase(target, dewExtension))) {
         return null;
     }
@@ -1088,7 +1088,13 @@ fun moduleNameFor(file: ParsedFile, target: String): String? {
         if (named == null) {
             return null;
         }
-        String rest = named.substring(root.length + 1);
+        var rest = named.substring(root.length + 1);
+        if (language != null && foreignLanguageOf(target) == null) {
+            // date-utils.ts is date_utils, and cart.test.ts has no name.
+            String last = getFileName(rest);
+            if (lastIndexOf(last, ".") != last.indexOf(".")) { return null; }
+            rest = rest.substring(0, rest.length - last.length) + last.replace("-", "_");
+        }
         String name = (if (named == full) rest.substring(0, lastIndexOf(rest, ".")) else rest).replace("\\", ".").replace("/", ".");
         return if (name.length == 0 || name.startsWith(".") || name.contains("..") || name.contains("-") || name.contains(" ")) null else name;
     }
@@ -1204,7 +1210,7 @@ fun importActions(file: ParsedFile, uri: String, diagnostic: JsonValue, code: St
     List<String> all = files[:];
     List<String> modules = workspace.moduleFilesOf(file.path);
     for (path in modules) {
-        ForeignLanguage? language = foreignLanguageOf(path);
+        ForeignLanguage? language = announcedLanguageOf(path);
         if (endsWithIgnoreCase(path, dewExtension) || (language != null && !isSecond(path, language, modules))) {
             all.add(path);
         }

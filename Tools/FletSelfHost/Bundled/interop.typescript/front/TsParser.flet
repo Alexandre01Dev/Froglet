@@ -80,10 +80,12 @@ export class TsParser {
         return this.lexer.kinds[this.at + offset];
     }
 
+    /// Back to the token `mark`. The lexer goes on after the last token kept: it may have stopped inside one that it refused.
     fun go(mark: Int, reread: Int) {
         if (this.reread != reread && this.lexer.kinds.length > mark + 1) {
             this.lexer.tsBack(mark + 1);
         }
+        this.lexer.at = this.lexer.ends[this.lexer.kinds.length - 1];
         this.at = mark;
         this.tok = this.lexer.kinds[mark];
     }
@@ -232,7 +234,7 @@ export class TsParser {
             TsNode node = TsNode(nAssign, left.start);
             node.op = this.tok;
             if (!this.isTarget(left, this.tok == tAssign)) {
-                throw TsProblem("TS2", "This cannot be given a value.", left.start, left.end);
+                throw this.tsNoTarget(left, "This cannot be given a value.");
             }
             this.next();
             node.a = left;
@@ -256,12 +258,19 @@ export class TsParser {
 
     fun isTarget(node: TsNode, simple: Bool): Bool {
         Int kind = node.kind;
-        if (kind == nName || kind == nMember || kind == nIndex) { return true; }
+        if (kind == nName) { return true; }
+        if (kind == nMember || kind == nIndex) { return !node.optional && !node.star; }
         if (kind == nParen || kind == nNonNull || kind == nAs || kind == nSatisfies || kind == nTypeAssertion) {
             TsNode? inner = node.a;
             return inner != null && this.isTarget(inner, false);
         }
         return simple && (kind == nObject || kind == nArray);
+    }
+
+    fun tsNoTarget(node: TsNode, message: String): TsProblem {
+        Bool chained = (node.kind == nMember || node.kind == nIndex) && (node.optional || node.star);
+        String why = if (chained) "Nothing can be given to what '?.' leads to: test what is before it with if, and write '.'." else message;
+        return TsProblem("TS2", why, node.start, node.end);
     }
 
     fun yielded(): TsNode {
@@ -352,13 +361,17 @@ export class TsParser {
         Int place = this.start();
         if (this.notArrows.contains(place)) { return null; }
         Int reread = this.reread;
+        Int outer = this.committed;
         TsNode? found = null;
         try {
             found = this.arrowFrom(returnType, true);
         } catch (problem: TsProblem) {
             // What is inside is no list of parameters.
-            if (this.committed == place) { throw problem; }
+            Bool mine = this.committed == place;
+            this.committed = outer;
+            if (mine) { throw problem; }
         }
+        this.committed = outer;
         if (found == null) {
             this.notArrows.add(place);
             this.go(mark, reread);
@@ -487,7 +500,7 @@ export class TsParser {
             node.op = kind;
             node.rest = true;                                       // before the name
             this.next();
-            node.a = this.unary();
+            node.a = this.counted(this.unary());
             return this.done(node);
         }
         if (kind == kAwait && this.startsAwait()) {
@@ -508,9 +521,17 @@ export class TsParser {
         if ((this.tok == tPlusPlus || this.tok == tMinusMinus) && !this.broken()) {
             TsNode node = TsNode(nUpdate, value.start);
             node.op = this.tok;
-            node.a = value;
+            node.a = this.counted(value);
             this.next();
             return this.done(node);
+        }
+        return value;
+    }
+
+    /// What `++` and `--` change.
+    fun counted(value: TsNode): TsNode {
+        if (!this.isTarget(value, false)) {
+            throw this.tsNoTarget(value, "'++' and '--' change a variable or a member, and this is neither.");
         }
         return value;
     }
@@ -525,6 +546,11 @@ export class TsParser {
     fun leftHand(): TsNode {
         if (this.tok == kNew) { return this.calls(this.made(), true); }
         return this.calls(this.primary(), true);
+    }
+
+    /// Whether what follows `left` is in a chain that a `?.` may stop: `c` of `a?.b.c` is then not read. Parentheses end the chain.
+    fun tsChained(left: TsNode): Bool {
+        return (left.optional || left.star) && (left.kind == nMember || left.kind == nIndex || left.kind == nCall || left.kind == nNonNull);
     }
 
     /// What follows a value: members, indices, calls, templates, `!`.
@@ -555,9 +581,11 @@ export class TsParser {
             } else if (kind == tBang && !this.broken()) {
                 TsNode node = TsNode(nNonNull, left.start);
                 node.a = left;
+                node.star = this.tsChained(left);
                 this.next();
                 left = this.done(node);
             } else if (kind == tTemplate || kind == tTemplateHead) {
+                if (this.tsChained(left)) { this.tsFail("A template does not follow '?.'."); }
                 TsNode node = TsNode(nTaggedTemplate, left.start);
                 node.a = left;
                 node.b = this.template(false);
@@ -585,6 +613,7 @@ export class TsParser {
         TsNode node = TsNode(nMember, left.start);
         node.a = left;
         node.optional = optional;
+        node.star = this.tsChained(left);
         if (!this.isWord(this.tok) && this.tok != tPrivate) {
             this.tsFail("Expected the name of a member after '.', found ${this.shown()}.");
         }
@@ -598,6 +627,7 @@ export class TsParser {
         this.next();
         node.a = left;
         node.optional = optional;
+        node.star = this.tsChained(left);
         node.b = this.expressionWithIn();
         this.expect(tCloseBracket, "after the index");
         return this.done(node);
@@ -608,6 +638,7 @@ export class TsParser {
         node.a = left;
         node.more = types;
         node.optional = optional;
+        node.star = this.tsChained(left);
         node.items = this.arguments();
         return this.done(node);
     }
@@ -644,7 +675,8 @@ export class TsParser {
         } catch (problem: TsProblem) {
             types = null;
         }
-        if (types != null && !this.canFollowTypes()) { types = null; }
+        // `a < b, c >= d` closes no list of types: its `>` is half of an operator.
+        if (types != null && (!this.canFollowTypes() || this.lexer.tsUnit(this.last()) == 61)) { types = null; }
         if (types == null) { this.go(mark, reread); }
         return types;
     }
@@ -898,6 +930,12 @@ export class TsParser {
         this.expect(tOpenParen, "before the parameters");
         Bool noIn = this.noIn;
         this.noIn = false;
+        if (this.tok == kThis) {
+            // `this: Timer` says a type only: no call gives it.
+            this.next();
+            if (this.take(tColon)) { this.type(); }
+            if (this.tok != tCloseParen) { this.expect(tComma, "after the type of 'this'"); }
+        }
         while (this.tok != tCloseParen) {
             all.add(this.tsParameter());
             if (!this.take(tComma)) { break; }
@@ -916,7 +954,7 @@ export class TsParser {
             this.modify(node);
         }
         if (this.take(tDots)) { node.rest = true; }
-        node.a = if (this.tok == kThis) this.leaf(nName) else this.target();
+        node.a = this.target();
         if (this.take(tQuestion)) { node.optional = true; }
         if (this.take(tColon)) { node.b = this.type(); }
         if (this.take(tAssign)) { node.c = this.assignment(true); }
@@ -1305,8 +1343,9 @@ export class TsParser {
     fun mappedType(): TsNode {
         TsNode node = this.node(nTMapped);
         this.next();
-        while (this.tok != tOpenBracket) { this.modify(node); }     // readonly, +readonly, -readonly
-        this.next();
+        if (this.tok == tPlus || this.tok == tMinus) { this.modify(node); }
+        if (this.tok == kReadonly) { this.modify(node); }
+        this.expect(tOpenBracket, "before the key of this type");
         node.text = this.word();
         this.next();
         this.expectWord(kIn, "in", "after the name of the key");

@@ -1,0 +1,3 @@
+import date_util.{pad};
+
+print(pad(7.0));

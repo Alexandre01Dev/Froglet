@@ -1,0 +1,4 @@
+import shape.{name};
+import square.{unit};
+
+print(name(unit()));

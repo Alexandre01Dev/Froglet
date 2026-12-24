@@ -1,0 +1,4 @@
+run main.flet
+run first.flet
+run types.flet
+run app.ts

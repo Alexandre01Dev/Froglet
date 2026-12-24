@@ -11,7 +11,7 @@ import Dump.ModuleDump.{writeModuleDump};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setContractChecks, setBytecodeBackend, setBodyCache};
 import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
-import Cli.AnalysisSession.{defaultHost, targetWeb, targetJvm, replayCheck, bodyCacheFor, saveBodyCache};
+import Cli.AnalysisSession.{defaultHost, claimSourceLanguages, targetWeb, targetJvm, replayCheck, bodyCacheFor, saveBodyCache};
 import Cli.Jvm.{writeProgramJar, buildJavaLibrary, JavaLibrary, javaProgram, javaRelease, isJavaName, ownFolder, removeOwnFolder};
 import Compilation.BodyRecords.{BodyCache};
 import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
@@ -268,6 +268,7 @@ fun loadHost(args: CliArguments): FletHost {
     chosen.cssProvider = true;
     // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
     claimForeignFiles(chosen);
+    claimSourceLanguages(chosen);
     // A jar is for one version of Java: a class of the JDK must not offer what that version lacks.
     String? release = args.getValue("java-release");
     chosen.javaRelease = if (target == "jvm") javaRelease(release) else wholeNumber(release ?? "") ?? 0;
@@ -720,7 +721,7 @@ fun applicationsUnder(folder: String, relative: String, outDir: String, found: L
             continue;
         }
         String lower = entry.toLower();
-        if (lower.endsWith(".flet") || lower.endsWith(".moss") || lower.endsWith(".dew") || defaultHost().languageOf(lower) != null) {
+        if (lower.endsWith(".flet") || lower.endsWith(".moss") || lower.endsWith(".dew")) {
             continue;
         }
         if (lower.endsWith(".html") || lower.endsWith(".htm")) {
@@ -1004,6 +1005,13 @@ fun cmdBuild(args: CliArguments): Int {
         // And `--python` the one for Python programs.
         args.values["for"] = "python";
         args.flags["lib"] = true;
+    }
+    String entryName = getFileName(target.entryPath);
+    if (defaultHost().languageOf(entryName) != null && (args.hasFlag("lib") ||
+        (args.getValue("for") != null && !args.hasFlag("native") && !exportsNothing(target.entryPath)))) {
+        // What a library offers is read from its Froglet, and the code that offers it is written there.
+        cli.eprint("error: ${entryName} is not a .flet file: a library is built from one, which imports what it offers from ${entryName}.");
+        return 1;
     }
     if (args.getValue("target") == "jvm") {
         return if (args.hasFlag("lib")) javaLibrary(args, target) else jvmProgram(args, target, false);

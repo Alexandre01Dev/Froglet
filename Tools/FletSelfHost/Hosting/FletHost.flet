@@ -11,6 +11,7 @@ import Workbench.Catalog.{WorkbenchLanguageEntry};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Dew.DewSlangFile.{DewSlangTools};
 import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{fileExists, combine, getDirectoryName, getFileName};
 import Host.Ordinal.{orderByOrdinal};
 import Host.Chars.{codeUnitsOf};
 import Foreign.ForeignUnit.{ForeignUnitSource};
@@ -335,6 +336,22 @@ export class FletHost {
         for (language in this.languages) {
             for (extension in language.extensions()) {
                 if (path.toLower().endsWith(extension)) { return language; }
+            }
+        }
+        return null;
+    }
+
+    /// The file of one of these languages that is the module `stem`: tools.ts. A name of a file may have a `-`, which a name of
+    /// Froglet has not: date_utils is date-utils.ts too.
+    fun languageFileNamed(stem: String): String? {
+        String name = getFileName(stem);
+        List<String> stems = [stem];
+        if (name.contains("_")) { stems.add(combine(getDirectoryName(stem) ?? "", name.replace("_", "-"))); }
+        for (one in stems) {
+            for (language in this.languages) {
+                for (extension in language.extensions()) {
+                    if (fileExists(one + extension)) { return one + extension; }
+                }
             }
         }
         return null;

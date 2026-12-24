@@ -1,0 +1,3 @@
+project inside {
+    include std
+}

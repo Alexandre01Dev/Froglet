@@ -1,0 +1,7 @@
+import left.{left};
+import alone.{alone};
+import right.{right};
+
+print(left());
+print(right());
+print(alone());

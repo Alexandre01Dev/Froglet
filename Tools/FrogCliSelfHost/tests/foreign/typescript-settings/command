@@ -1,0 +1,3 @@
+run project/app.ts
+$ for one in project/asks.ts extends/app.ts; do "$frog" check --no-fix --format agent $one > said.txt 2>&1; echo "exit $?"; grep -c " FLET1361 " said.txt; done
+$ grep -c "takes settings from .*base.json" said.txt

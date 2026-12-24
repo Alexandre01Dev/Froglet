@@ -7,7 +7,7 @@ import Host.Files.{readAllText, readTextAlone, listDir, FileText};
 import Host.FileSystem.{fileExists, isDirectory, getDirectoryName, combine, endsWithIgnoreCase, lastIndexOf, getFileName, getFileNameWithoutExtension};
 import Host.Chars.{codeUnitsOf};
 import Host.InputLog.{Observation, observeInto};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageOf};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageOf, announcedLanguageOf};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
 import Foreign.ForeignFiles.{foreignLibraryFiles};
@@ -81,7 +81,13 @@ export class ParsedFile {
         }
         LanguageModule? file = this.written;
         if (file != null) {
-            names = names.filter(fun(one: Declaration): Bool => file.names.map((name, written) -> written).contains(one.name));
+            List<Declaration> theirs = [];
+            for (name in file.names) {
+                for (one in names) {
+                    if (one.name == file.names[name]) { theirs.add(one.namedAs(name)); }
+                }
+            }
+            names = theirs;
         }
         this.offeredOnce = names;
         return names;
@@ -286,7 +292,7 @@ export class LspWorkspace {
 
     fun languageModule(path: String): ParsedFile? {
         SourceLanguage? language = this.host?.languageOf(path)?.another();
-        LanguageModule? written = language?.load(path, null, false);
+        LanguageModule? written = language?.load(path, null, false, "");
         if (written == null) { return null; }
         ParsedFile module = ParsedFile(written.path, written.text, codeUnitsOf(written.text));
         module.generatedFrom = path;
@@ -541,7 +547,8 @@ fun collectSources(folder: String, found: List<String>, limit: Int) {
             continue;
         }
         String full = combine(folder, name);
-        if (isSourceName(name) || endsWithIgnoreCase(name, dewExtension) || foreignLanguageOf(name) != null) {
+        // A .d.ts says types, and has no code to import.
+        if (isSourceName(name) || endsWithIgnoreCase(name, dewExtension) || (announcedLanguageOf(name) != null && !name.contains(".d."))) {
             found.add(full);
         } else if (!name.contains(".") && isDirectory(full)) {
             collectSources(full, found, limit);

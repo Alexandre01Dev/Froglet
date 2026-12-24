@@ -35,6 +35,18 @@ fun isWideSpace(c: Int): Bool {
     return c == 160 || c == 65279 || c == 5760 || (c >= 8192 && c <= 8202) || c == 8239 || c == 8287 || c == 12288;
 }
 
+/// What is past ASCII and in no name: signs, arrows, quotes of a text, pictures. A pair of units starts with what tells.
+fun isWideSign(c: Int): Bool {
+    if (c < 192) { return c != 170 && c != 181 && c != 183 && c != 186; }
+    if (c < 8192) { return c == 215 || c == 247; }
+    if (c < 8304) { return c != 8204 && c != 8205 && c != 8255 && c != 8256 && c != 8276; }
+    if (c < 11264) { return (c >= 8352 && c < 8400) || c >= 8592; }
+    if (c < 12352) { return c >= 12289 && c < 12321 && (c < 12293 || c > 12295); }
+    if (c < 63744) { return (c >= 55356 && c <= 55358) || c >= 57344; }
+    return c >= 65281 && !(c >= 65296 && c <= 65305) && !(c >= 65313 && c <= 65338) && c != 65343 &&
+        !(c >= 65345 && c <= 65370) && !(c >= 65382 && c <= 65500);
+}
+
 /// The String of one UTF-16 code point.
 export fun tsCharacter(code: Int): String {
     List<UInt8> bytes = [];
@@ -88,6 +100,11 @@ export class TsLexer {
 
     fun tsPeek(offset: Int): Int {
         Int index = this.at + offset;
+        return if (index < this.length) this.codes[index] else 0;
+    }
+
+    /// The code unit at `index` of the file; 0 past its end.
+    fun tsUnit(index: Int): Int {
         return if (index < this.length) this.codes[index] else 0;
     }
 
@@ -158,6 +175,9 @@ export class TsLexer {
                     this.at += 1;
                     continue;
                 }
+                if (isWideSign(c)) {
+                    this.fail("This character is not one of TypeScript's.", this.at, this.at + (if (c >= 55296 && c < 56320) 2 else 1));
+                }
                 this.name(broken);
                 return;
             }
@@ -193,7 +213,7 @@ export class TsLexer {
             Int kind = this.classes[c];
             return kind == 1 || kind == 2;
         }
-        return !isWideSpace(c) && c != 8232 && c != 8233;
+        return !isWideSpace(c) && c != 8232 && c != 8233 && !isWideSign(c);
     }
 
     fun name(broken: Int) {
@@ -219,14 +239,26 @@ export class TsLexer {
                 if (this.tsPeek(1) != 117) {
                     this.fail("A name holds only \\u escapes.", this.at, this.at + 2);
                 }
+                Int from = this.at;
                 this.at += 1;
-                parts.add(tsCharacter(this.unicodeEscape()));
+                Int code = this.unicodeEscape();
+                Bool sign = if (code < 65536) !this.isPart(code) || (code >= 55296 && code < 57344) else code >= 126976 && code < 130048;
+                if (sign || (from == start && code >= 48 && code <= 57)) {
+                    this.fail("This character stands in no name.", from, this.at);
+                }
+                parts.add(tsCharacter(code));
             } else {
-                parts.add(this.text.substring(this.at, 1));
-                this.at += 1;
+                Int width = if (this.codes[this.at] >= 55296 && this.codes[this.at] < 56320) 2 else 1;
+                parts.add(this.text.substring(this.at, width));
+                this.at += width;
             }
         }
-        this.tsPut(kind, start, broken, parts.join(""));
+        String word = parts.join("");
+        Int known = this.words.get(word, tName);
+        if (known != tName && known < firstContextual) {
+            this.fail("A word of the language has no escape: write ${word}.", start, this.at);
+        }
+        this.tsPut(kind, start, broken, word);
     }
 
     /// The code after \u or \x; `at` is on the letter.
@@ -244,6 +276,9 @@ export class TsLexer {
                 value = value * 16 + digit;
                 this.at += 1;
             }
+            if (value > 1114111 || this.codes[this.at - 1] == 123) {
+                this.fail("This escape is not a character: write \\u{1F600}.", start, this.at + 1);
+            }
             this.at += 1;
             return value;
         }
@@ -258,18 +293,34 @@ export class TsLexer {
         return value;
     }
 
+    /// The digits of a number, and the `_` between two of them.
     fun digits(base: Int) {
+        var before = false;
         while (true) {
             Int c = this.tsPeek(0);
             Int digit = hexValue(c);
-            if (c == 95) {
+            if (digit >= 0 && digit < base) {
+                before = true;
                 this.at += 1;
-            } else if (digit >= 0 && digit < base) {
-                this.at += 1;
-            } else {
-                return;
+                continue;
             }
+            if (c != 95) { return; }
+            Int after = hexValue(this.tsPeek(1));
+            if (!before || after < 0 || after >= base) {
+                this.fail("In a number, '_' stands between two digits.", this.at, this.at + 1);
+            }
+            before = false;
+            this.at += 1;
         }
+    }
+
+    /// The digits after 0x, 0b or 0o.
+    fun basedDigits(base: Int) {
+        Int start = this.at;
+        this.at += 2;
+        Int from = this.at;
+        this.digits(base);
+        if (this.at == from) { this.fail("This number has no digit.", start, this.at); }
     }
 
     fun number(broken: Int) {
@@ -278,16 +329,13 @@ export class TsLexer {
         Int next = this.tsPeek(1);
         var whole = true;
         if (c == 48 && (next == 120 || next == 88)) {
-            this.at += 2;
-            this.digits(16);
+            this.basedDigits(16);
         } else if (c == 48 && (next == 98 || next == 66)) {
-            this.at += 2;
-            this.digits(2);
+            this.basedDigits(2);
         } else if (c == 48 && (next == 111 || next == 79)) {
-            this.at += 2;
-            this.digits(8);
+            this.basedDigits(8);
         } else {
-            if (c == 48 && next >= 48 && next <= 57) {
+            if (c == 48 && ((next >= 48 && next <= 57) || next == 95)) {
                 this.fail("A number does not start with 0: write 0o17 for one in base 8.", start, start + 2);
             }
             this.digits(10);
@@ -322,6 +370,7 @@ export class TsLexer {
     fun tsEscape(): String {
         Int start = this.at;
         this.at += 1;
+        if (this.at >= this.length) { this.fail("This text is never closed.", start, this.length); }
         Int c = this.tsPeek(0);
         if (c == 117) {
             Int unit = this.unicodeEscape();
@@ -334,6 +383,9 @@ export class TsLexer {
                     return tsCharacter(65536 + (unit - 55296) * 1024 + low - 56320);
                 }
                 this.at = second;
+            }
+            if (unit >= 55296 && unit < 57344) {
+                this.fail("This is half of a character: write both halves together, or \\u{1F600}.", start, this.at);
             }
             return tsCharacter(unit);
         }

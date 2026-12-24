@@ -1,0 +1,3 @@
+run main.flet
+run geometry.flet
+$ "$frog" check --no-fix near.flet > said.txt 2>&1; echo "exit $?"; grep -c "Nearest: date-utils.ts" said.txt

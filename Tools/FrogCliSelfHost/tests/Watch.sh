@@ -4,7 +4,7 @@
 # printed (+ new, - fixed, ~ moved) and nothing else; after each edit, the error count of a whole `frog check --no-fix`
 # of the same files; an error found when the bytecode is made (a String's slice) while the other modules are read
 # without their bodies; a parse error, then the whole project again; project.pad changed, a file added; the files never
-# written (a repair is shown, not applied); a folder dependency changed; the human format. Then the time from a save to
+# written (a repair is shown, not applied); a folder dependency changed; a .ts beside a .flet; the human format. Then the time from a save to
 # its status line, on a copy of Tools/FletLlvm: printed, and bounded loosely (the machine may be busy).
 #
 #   Tools/FrogCliSelfHost/tests/Watch.sh <native frog> <work folder>
@@ -167,6 +167,37 @@ check "dependency inside the project: a change of its declarations is checked to
 printf 'export fun two(): Int { return 2; }\n' > "$d/app/libs/inner/inner.flet"
 wait_status "$dout" 5
 check "dependency inside the project: and its repair" test "$(field "$dout" errors)" = 0
+stop_watch
+
+# ── TypeScript: a .ts that imports a .flet, then a project whose .ts files are no source of its program ──
+t=$work/t
+mkdir -p "$t" "$work/u"
+printf 'project watched {\n    include std\n}\n' | tee "$t/project.pad" > "$work/u/project.pad"
+printf 'export fun area(side: Float): Float {\n    return side * side;\n}\n' > "$t/geometry.flet"
+printf 'import { area } from "./geometry.flet";\n\nconst size: number = area(3);\nconsole.log(size);\n' > "$t/app.ts"
+tout=$work/typescript.out
+start_watch "$t" "$tout" --format agent app.ts
+wait_status "$tout" 1
+check "TypeScript: app.ts and what it imports are watched" grep -q '^watch changed=started checked=3/3 .* errors=0 ' "$tout"
+printf 'export fun area(side: Float): String {\n    return "large";\n}\n' > "$t/geometry.flet"
+wait_status "$tout" 2
+check "TypeScript: another type in geometry.flet is an error of app.ts" step_has "$tout" 2 '^+ .*app.ts:3:.* FLET1362 '
+printf 'export fun area(side: Float): Float {\n    return side * side;\n}\n' > "$t/geometry.flet"
+wait_status "$tout" 3
+check "TypeScript: and its repair" test "$(field "$tout" errors)" = 0
+printf 'const wrong: string = size;\n' >> "$t/app.ts"
+wait_status "$tout" 4
+check "TypeScript: a mistake saved in app.ts" step_has "$tout" 4 '^+ .*app.ts:5:.* FLET1362 '
+stop_watch
+printf 'print(1);\n' > "$work/u/main.flet"
+printf 'a segment of a video\n' > "$work/u/segment0.ts"
+uout=$work/segments.out
+start_watch "$work/u" "$uout" --format agent main.flet
+wait_status "$uout" 1
+check "a .ts that no file lets in is not watched" grep -q '^watch changed=started checked=2/2 ' "$uout"
+printf 'another one\n' > "$work/u/segment0.ts"
+sleep 2
+check "and nothing is checked when it changes" test "$(statuses "$uout")" = 1
 stop_watch
 
 # ── the human format ──

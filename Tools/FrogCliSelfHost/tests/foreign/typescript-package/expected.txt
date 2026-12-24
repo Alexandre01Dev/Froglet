@@ -1,0 +1,4 @@
+exit 0
+its own
+exit 1
+1

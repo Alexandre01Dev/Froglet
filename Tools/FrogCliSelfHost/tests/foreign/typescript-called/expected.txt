@@ -1,0 +1,10 @@
+tools.ts runs, once
+main.flet starts
+Hello, Ada! Oh, Ada! 37
+4 4
+45
+Clara Al
+1.2 10 3.5 1.2 Hello, Bob <b@x.org>!
+4
+tools.ts runs, once
+1.5 on x

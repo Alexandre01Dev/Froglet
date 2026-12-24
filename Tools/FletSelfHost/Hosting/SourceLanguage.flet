@@ -41,14 +41,23 @@ export abstract class SourceLanguage {
     abstract fun begin(): Void
 
     /// The module of the file at `path`, whose text is `text` when it is at hand; null when something in it is wrong. An
-    /// `isEntry` module is the program's own: its statements run in its place.
-    abstract fun load(path: String, text: String?, isEntry: Bool): LanguageModule?
+    /// `isEntry` module is the program's own: its statements run in its place. `packageFolder`: the folder of the installed package
+    /// that the file belongs to, outside of which it reads nothing; "" for a file of the program.
+    abstract fun load(path: String, text: String?, isEntry: Bool, packageFolder: String): LanguageModule?
+
+    /// Whether the program must be compiled once more: two files that Froglet asked for read a third one, and the three are one text,
+    /// which could not be known before both were asked for. Then what was asked for is remembered, and the rest forgotten.
+    abstract fun mustReadAgain(): Bool
 
     /// What was wrong in the files read since the last time, each at its place.
     abstract fun problems(): List<Diagnostic>
 
     /// Where the character at `at` of the text of the module `path` comes from.
     abstract fun placeOf(path: String, at: Int): LanguagePlace?
+
+    /// The files that the last program read which are not of this language: its data and its settings. `frog check --watch` reads
+    /// them again.
+    abstract fun otherFilesRead(): List<String>
 
     /// The same language with nothing read yet, for who asks beside a compile: the editor.
     abstract fun another(): SourceLanguage

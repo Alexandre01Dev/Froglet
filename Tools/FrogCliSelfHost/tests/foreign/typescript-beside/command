@@ -1,0 +1,5 @@
+run c.flet
+run ts.flet
+run line.flet
+run wins.flet
+$ "$frog" check --no-fix neither.flet > said.txt 2>&1; echo "exit $?"; grep -c "FLET1394.*tools.ts and tools.h.*using interop.typescript" said.txt

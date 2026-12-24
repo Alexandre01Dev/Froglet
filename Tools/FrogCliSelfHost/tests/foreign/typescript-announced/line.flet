@@ -1,0 +1,3 @@
+import cart.{total} using interop.typescript;
+
+print(total([1.5]));

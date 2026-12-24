@@ -7,50 +7,116 @@ import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
 import Host.Files.{readAllText, FileText};
-import Host.FileSystem.{fileExists};
+import Host.FileSystem.{fileExists, getFullPath, isDirectory, separator};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import TypeScript.TsText.{TsText, TsPosition};
-import TypeScript.TsSyntax.{TsFile, TsSymbol, TsSymbolKind};
-import TypeScript.TsModules.{TsModules, TsDisk, TsFinding};
+import TypeScript.TsSyntax.{TsNode, TsFile, TsImport, TsSymbol, TsSymbolKind};
+import TypeScript.TsModules.{TsModules, TsDisk, TsFinding, tsFolder, tsJoin, tsIsSource};
 import TypeScript.TsChecker.{TsChecker, tail};
 import TypeScript.TsWriter.{TsWriter, TsWritten};
 import TypeScript.TsFroglet.{tsReadFroglet};
 
+/// The paths of this library have a `/` everywhere, as the names of the imports do: Windows's own are written so on the way in, and
+/// as Windows writes them on the way out.
+fun tsSlashed(path: String): String {
+    return if (separator() == "/") path else path.replace("\\", "/");
+}
+
+fun tsNative(path: String): String {
+    return if (separator() == "/") path else path.replace("/", "\\");
+}
+
 class CompilerDisk extends TsDisk {
+    /// Why files of Froglet do not offer some of their names, by the path and the name.
+    var whyNot: Map<String, Map<String, String>> = {};
+    /// What tsLimit gave each folder.
+    var limits: Map<String, String> = {};
+    /// The .json files that were read.
+    var data: Set<String>;
+
     init() {
         super();
+        this.data = Set<String>();
     }
 
     override fun read(path: String): String? {
-        FileText? text = readAllText(path);
+        if (path.endsWith(".json")) { this.data.add(tsNative(path)); }
+        FileText? text = readAllText(tsNative(path));
         return if (text == null) null else text.text;
     }
 
     override fun tsExists(path: String): Bool {
-        return fileExists(path);
+        return fileExists(tsNative(path));
+    }
+
+    /// The folder of the project.pad above; without one, that of the repository, else of the first tsconfig.json or package.json.
+    override fun tsLimit(folder: String): String {
+        String? known = this.limits.get(folder);
+        if (known != null) { return known; }
+        var first = "";
+        var repository = "";
+        var at = folder;
+        while (true) {
+            if (FletProjectManifest.findIn(tsNative(at)) != null) {
+                this.limits[folder] = at;
+                return at;
+            }
+            if (repository == "" && (this.tsExists(tsJoin(at, ".git")) || isDirectory(tsNative(tsJoin(at, ".git"))))) { repository = at; }
+            if (first == "" && (this.tsExists(tsJoin(at, "tsconfig.json")) || this.tsExists(tsJoin(at, "package.json")))) { first = at; }
+            if (tsFolder(at) == at) { break; }
+            at = tsFolder(at);
+        }
+        String found = if (repository != "") repository else if (first != "") first else folder;
+        this.limits[folder] = found;
+        return found;
     }
 
     override fun froglet(path: String, alias: String, index: Int): TsFile? {
-        FileText? text = readAllText(path);
-        return if (text == null) null else tsReadFroglet(path, text.text, alias, index);
+        FileText? text = readAllText(tsNative(path));
+        if (text == null) { return null; }
+        Map<String, String> why = {};
+        this.whyNot[path] = why;
+        return tsReadFroglet(path, text.text, alias, index, why);
+    }
+
+    override fun tsWhyNot(path: String, name: String): String {
+        Map<String, String>? why = this.whyNot.get(path);
+        return if (why == null) "" else why.get(name, why.get("", ""));
     }
 }
 
 export class TypeScriptLanguage extends SourceLanguage {
+    var disk: CompilerDisk;
     var modules: TsModules;
     var taken: Set<String>;
     /// The texts written so far, by their path.
     var written: Map<String, TsWritten> = {};
     /// The path of the text that each file is in, by the number of the file.
     var home: Map<Int, String> = {};
+    /// The files that Froglet asks for, in its order, and the folder of the package of each.
+    var asked: List<String> = [];
+    var askedRoots: Map<String, String> = {};
+    /// Whether a file was asked for that reads one which a text written before holds: they are one text the next time.
+    var isParted: Bool = false;
+    /// The program's own file: its path here, and as it was given.
+    var entry: String = "";
+    var entryGiven: String = "";
 
     init() {
         super();
-        this.modules = TsModules(CompilerDisk());
+        this.disk = CompilerDisk();
+        this.modules = TsModules(this.disk);
         this.taken = Set<String>();
     }
 
     override fun extensions(): List<String> {
         return [".ts", ".mts", ".cts"];
+    }
+
+    override fun otherFilesRead(): List<String> {
+        List<String> all = [];
+        for (path in this.disk.data) { all.add(path); }
+        return all;
     }
 
     override fun another(): SourceLanguage {
@@ -65,14 +131,25 @@ export class TypeScriptLanguage extends SourceLanguage {
         }
         for (one in written.files) {
             if (one.index == written.places[run + 1]) {
-                return LanguagePlace(one.source.path, written.places[run + 2], written.places[run + 3]);
+                return LanguagePlace(tsNative(one.source.path), written.places[run + 2], written.places[run + 3]);
             }
         }
         return null;
     }
 
     override fun begin(): Void {
-        this.modules = TsModules(CompilerDisk());
+        List<String> none = [];
+        Map<String, String> noRoots = {};
+        this.asked = none;
+        this.askedRoots = noRoots;
+        this.entry = "";
+        this.isParted = false;
+        this.tsStartOver();
+    }
+
+    fun tsStartOver() {
+        this.disk = CompilerDisk();
+        this.modules = TsModules(this.disk);
         this.taken = Set<String>();
         Map<String, TsWritten> none = {};
         Map<Int, String> nowhere = {};
@@ -80,35 +157,58 @@ export class TypeScriptLanguage extends SourceLanguage {
         this.home = nowhere;
     }
 
-    override fun load(path: String, text: String?, isEntry: Bool): LanguageModule? {
-        Int before = this.modules.order.length;
-        TsFile? file = this.modules.load(path, text);
+    override fun mustReadAgain(): Bool {
+        if (!this.isParted) { return false; }
+        this.isParted = false;
+        this.tsStartOver();
+        return true;
+    }
+
+    override fun load(path: String, text: String?, isEntry: Bool, packageFolder: String): LanguageModule? {
+        String full = tsSlashed(getFullPath(path));
+        String root = if (packageFolder == "") "" else tsSlashed(getFullPath(packageFolder));
+        if (isEntry) {
+            this.entry = full;
+            this.entryGiven = path;
+        }
+        if (!this.askedRoots.containsKey(full)) {
+            this.asked.add(full);
+            this.askedRoots[full] = root;
+        }
+        Int before = this.modules.count;
+        TsFile? file = this.modules.load(full, text, root);
+        if (file != null && !tsIsSource(full)) {
+            this.modules.tsSay(file, TsNode(0, 0), "FLET1361", "This file says types and has no code to compile: import the .ts file that " +
+                "has the code.");
+        }
+        if (file != null && this.modules.roots.get(full, "") != root) {
+            this.modules.tsSay(file, TsNode(0, 0), "FLET1738", "This file of a package is read by its path too, by a file of the program: import " +
+                "it by the name of the package alone.");
+        }
         if (file == null || this.modules.findings.length > 0) {
+            this.modules.tsForgetSince(before);
             return null;
         }
-        List<TsFile> fresh = this.modules.order[before:];
-        if (fresh.length > 0) {
-            TsChecker checker = TsChecker(this.modules, fresh[0], this.taken);
-            checker.tsRun(fresh);
-            if (this.modules.findings.length > 0) {
-                return null;
-            }
-            String name = path + ".flet";
-            this.modules.arrange(file);
-            checker.findLate(this.modules.order.filter(fun(one: TsFile): Bool => fresh.contains(one) && one.runs));
-            this.written[name] = TsWriter(checker, this.modules.order.filter(fun(one: TsFile): Bool => fresh.contains(one)), isEntry).write();
-            for (one in fresh) {
-                this.home[one.index] = name;
-            }
+        if (!this.home.containsKey(file.index) && !this.tsWrite(file, isEntry)) { return null; }
+        if (!file.runs) {
+            // A text written before holds it for its types alone.
+            this.isParted = true;
+            return null;
         }
         String name = this.home[file.index];
         LanguageModule module = LanguageModule(this.written[name].text, name);
         for (exported in file.exports) {
             TsSymbol symbol = file.exports[exported];
-            if (symbol.kind == TsSymbolKind.Variable && !symbol.isLiteral()) {
-                module.leftOut[exported] = "'${exported}' of ${tail(path)} is a value made when the program starts, and a module of Froglet gives functions, classes and literal constants: export a function that gives it.";
+            String alias = symbol.file?.alias ?? "";
+            if (alias != "") {
+                module.leftOut[exported] = "'${exported}' of ${tail(full)} is of ${tail(symbol.file?.source?.path ?? "")}, a file of " +
+                    "Froglet: import it from there.";
+            } else if (symbol.kind == TsSymbolKind.Variable && !symbol.isLiteral()) {
+                module.leftOut[exported] = "'${exported}' of ${tail(full)} is a value made when the program starts, and a module of Froglet " +
+                    "gives functions, classes and literal constants: export a function that gives it.";
             } else if (symbol.kind == TsSymbolKind.Type || symbol.kind == TsSymbolKind.Module) {
-                module.leftOut[exported] = "'${exported}' of ${tail(path)} is a name for a type or for a module, which Froglet cannot import: use what it stands for.";
+                module.leftOut[exported] = "'${exported}' of ${tail(full)} is a name for a type or for a module, which Froglet cannot " +
+                    "import: use what it stands for.";
             } else {
                 module.names[exported] = symbol.written;
             }
@@ -116,9 +216,86 @@ export class TypeScriptLanguage extends SourceLanguage {
         return module;
     }
 
+    /// Writes the text of `file`, with all that it reads and the files that Froglet asks for which read one of those too. False when
+    /// something in them is wrong.
+    fun tsWrite(file: TsFile, isEntry: Bool): Bool {
+        Set<Int> reached = this.modules.tsReached(file);
+        List<TsFile> group = this.tsTogether(file, reached);
+        for (index in reached) {
+            if (this.home.containsKey(index)) {
+                this.isParted = true;
+                return false;
+            }
+        }
+        List<TsFile> fresh = this.modules.order.filter(fun(one: TsFile): Bool => reached.contains(one.index));
+        TsChecker checker = TsChecker(this.modules, fresh[0], this.taken);
+        checker.tsRun(fresh);
+        TsWritten? text = null;
+        if (this.modules.findings.length == 0) {
+            if (isEntry) {
+                this.modules.arrange(file, group.filter(fun(one: TsFile): Bool => one.index != file.index));
+            } else {
+                this.modules.arrangeAsked(group);
+            }
+            fresh = this.modules.order.filter(fun(one: TsFile): Bool => reached.contains(one.index));
+            checker.findLate(fresh.filter(fun(one: TsFile): Bool => one.runs));
+            if (this.modules.findings.length == 0) { text = TsWriter(checker, fresh, isEntry).write(); }
+        }
+        if (text == null || this.modules.findings.length > 0) {
+            this.modules.tsForget(fresh);
+            return false;
+        }
+        // The text is named after its last file, from whose folder it names those of Froglet.
+        String name = tsNative(fresh[fresh.length - 1].source.path) + ".flet";
+        this.written[name] = text;
+        for (one in fresh) { this.home[one.index] = name; }
+        return true;
+    }
+
+    /// The files that Froglet asks for and that are in one text with `file`, itself with them: those that read a file which it
+    /// reads, or which one of them does. `reached` holds what `file` reads, and then what they all do.
+    fun tsTogether(file: TsFile, reached: Set<Int>): List<TsFile> {
+        List<TsFile> others = [];
+        for (path in this.asked) {
+            Int before = this.modules.count;
+            TsFile? other = if (path == file.source.path) null else this.modules.load(path, null, this.askedRoots[path]);
+            if (this.modules.findings.length > 0) {
+                // It is told when its own turn comes.
+                this.modules.findings.clear();
+                this.modules.tsForgetSince(before);
+            } else if (other != null && !this.home.containsKey(other.index)) {
+                others.add(other);
+            }
+        }
+        Set<Int> held = Set<Int>();
+        held.add(file.index);
+        var grows = true;
+        while (grows) {
+            grows = false;
+            for (other in others) {
+                if (held.contains(other.index)) { continue; }
+                Set<Int> theirs = this.modules.tsReached(other);
+                var shares = false;
+                for (index in theirs) { shares = shares || reached.contains(index); }
+                if (shares) {
+                    held.add(other.index);
+                    for (index in theirs) { reached.add(index); }
+                    grows = true;
+                }
+            }
+        }
+        List<TsFile> group = [];
+        for (path in this.asked) {
+            TsFile? one = this.modules.byPath.get(path);
+            if (one != null && held.contains(one.index)) { group.add(one); }
+        }
+        return group;
+    }
+
     fun diagnostic(code: String, message: String, file: TsText, start: Int, end: Int): Diagnostic {
         TsPosition at = file.position(start);
-        return Diagnostic(code, message, file.path, TextSpan.fromBounds(start, if (end < start) start else end), TextPosition(at.line, at.column));
+        String path = if (file.path == this.entry) this.entryGiven else tsNative(file.path);
+        return Diagnostic(code, message, path, TextSpan.fromBounds(start, if (end < start) start else end), TextPosition(at.line, at.column));
     }
 
     override fun problems(): List<Diagnostic> {
@@ -141,6 +318,20 @@ export class TypeScriptLanguage extends SourceLanguage {
         if (diagnostic.severity != FletDiagnosticSeverity.Error) {
             return null;
         }
+        if (diagnostic.code == "FLET1303") {
+            // An include of the text is an import of one of its files.
+            for (file in written.files) {
+                for (one in file.imports) {
+                    TsFile? other = one.file;
+                    String name = tail(other?.source?.path ?? "");
+                    if (other != null && other.alias != "" && tsSlashed(diagnostic.message).contains("/${name}'")) {
+                        String message = "${name} imports this file, itself or through others, and is imported here: a file of Froglet runs " +
+                            "after all that it imports. Give one of them what it needs as a parameter.";
+                        return this.diagnostic("FLET1303", message, file.source, one.node.start, one.node.end);
+                    }
+                }
+            }
+        }
         Int run = written.tsRun(diagnostic.span.start);
         if (run < 0) {
             return diagnostic;
@@ -151,8 +342,8 @@ export class TypeScriptLanguage extends SourceLanguage {
                 source = one.source;
             }
         }
-        return this.diagnostic("FLET1369", "frog wrote this as Froglet that its compiler refuses: the mistake is frog's, and not in this file. Please report it with this line: ${diagnostic.code}, ${diagnostic.message}",
-            source, written.places[run + 2], written.places[run + 3]);
+        return this.diagnostic("FLET1369", "frog wrote this as Froglet that its compiler refuses: the mistake is frog's, and not in this file. " +
+            "Please report it with this line: ${diagnostic.code}, ${diagnostic.message}", source, written.places[run + 2], written.places[run + 3]);
     }
 }
 

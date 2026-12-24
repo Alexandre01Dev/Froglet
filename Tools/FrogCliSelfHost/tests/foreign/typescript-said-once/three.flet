@@ -1,0 +1,3 @@
+import count.{count};
+
+print(count([4.5]));

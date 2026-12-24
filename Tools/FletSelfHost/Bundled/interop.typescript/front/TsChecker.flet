@@ -137,6 +137,12 @@ export class TsChecker {
         this.findings.add(TsFinding(this.file.source, problem.code, problem.message, problem.start, problem.end));
     }
 
+    /// What the file has there, when it is short enough for a message.
+    fun shortText(node: TsNode): String {
+        String text = this.file.source.tsSlice(node.start, node.end);
+        return if (text.length > 60 || text.contains("\n")) "" else text;
+    }
+
     /// The name itself, when Froglet can write it.
     fun plain(name: String): String {
         String safe = name.replace("\$", "_S");
@@ -1284,7 +1290,7 @@ export class TsChecker {
         TsType? known = this.facts.get(this.path(node));
         var type = of;
         if (of.kind == TsTypeKind.Option) {
-            if (!node.optional) { this.refuse(left, "This may be undefined: test it first, or write ${this.path(left)}?.${node.text}."); }
+            if (!node.optional) { this.refuse(left, "This may be undefined: test it first, or write ${this.shortText(left)}?.${node.text}."); }
             type = of.element ?? of;
         }
         TsType got = this.plainMember(node, type);
@@ -1378,7 +1384,8 @@ export class TsChecker {
 
     fun arguments(node: TsNode, given: List<TsNode>, called: TsType) {
         if (given.length < called.least || given.length > called.parameters.length) {
-            this.refuse(node, "This function takes ${called.parameters.length} value(s), and ${given.length} are given.");
+            String count = if (called.least == called.parameters.length) "${called.least}" else "${called.least} to ${called.parameters.length}";
+            this.refuse(node, "This function takes ${count} value${if (count == "1") "" else "s"}, and ${given.length} ${if (given.length == 1) "is" else "are"} given.");
         }
         for (i in 0..given.length) { this.tsGiven(given[i], called.parameters[i]); }
     }

@@ -1,0 +1,3 @@
+run main.flet
+run line.flet
+$ "$frog" check silent.flet > said.txt 2>&1; echo "exit $?"; head -1 silent.flet

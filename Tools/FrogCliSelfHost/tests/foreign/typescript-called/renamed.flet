@@ -1,5 +1,4 @@
 using interop.typescript;
 
-import tools.default as sum;
-import tools.on as listen;
-print(sum([1.5]), listen("x"));
+include tools as tools;
+print(tools.default([1.5]), tools.on("x"));

@@ -1,0 +1,2 @@
+$ "$frog" check --no-fix --format agent app.ts > said.txt 2>&1; echo "exit $?"; grep -c "geometry.flet:1:.* FLET1303" said.txt
+$ "$frog" check --no-fix --format agent shop.flet > said.txt 2>&1; echo "exit $?"; grep -c "cart.ts:1:.* FLET1303" said.txt
