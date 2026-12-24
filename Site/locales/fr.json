@@ -190,7 +190,7 @@
     "code.asCode": "Code",
     "code.asNodes": "Nœuds",
     "code.noNodes": "Les nœuds ne montrent que de petits programmes\u00a0: des enums, des valeurs et des print. Celui-ci en a davantage.",
-    "exercise.wait": "Quand c’est juste, elle vous le dira.",
+    "exercise.wait": "Quand c’est juste, la grenouille vous le dira.",
     "exercise.look": "Regardez la ligne soulignée.",
     "exercise.notYet": "Le programme tourne. L’exercice n’est pas encore fini.",
     "exercise.almost": "Presque\u00a0: votre programme répond «\u00a0{said}\u00a0».",

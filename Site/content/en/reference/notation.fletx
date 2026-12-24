@@ -92,15 +92,15 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            Where a form behaves otherwise in one of them, the page says so beside the
-            form. <Xref page="reference/tiers">Behaviour per tier</Xref> gathers these differences.
+            Each of these is a <Term id="target">target</Term>. Where a form behaves otherwise in one of them, the page says so beside the
+            form. <Xref page="reference/tiers">What changes from one target to another</Xref> gathers these differences.
         </p>
 
         <h2>Status</h2>
         <Note>
             A form that is decided and not made yet is marked Planned. Where <code>FROGLET_SPEC.md</code> says otherwise, the
             pages follow the compiler and the difference is listed
-            in <Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>.
+            in <Xref page="reference/spec-differences">Where frog differs from the specification</Xref>.
         </Note>
     </Page>;
 }

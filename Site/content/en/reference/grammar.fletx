@@ -126,7 +126,7 @@ export fun App(): Node {
 
         <h2>Language extensions</h2>
         <p>
-            A package can declare statements, members and expressions of its own; <code>use</code> activates them in a file, and the parser reads them from the package's manifest, with no keyword of its own. A construct whose package is installed but not activated is one diagnostic that asks for the <code>use</code>. How a package declares them is in <Xref page="workbench/extension-packages">Language-extension packages</Xref>.
+            A package can declare statements, members and expressions of its own; <code>use</code> activates them in a file, and the parser reads them from the package's manifest, with no keyword of its own. A construct whose package is installed but not activated is one diagnostic that asks for the <code>use</code>. How a package declares them is in <Xref page="workbench/extension-packages">Add a word to Froglet</Xref>.
         </p>
         <Code text={"extensionForm = (* a statement, member or expression declared by an activated package *) ;"}/>
 

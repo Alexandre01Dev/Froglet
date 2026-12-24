@@ -5,14 +5,14 @@ import site.{Page, Example, Xref, Diag, Term};
 export fun App(): Node {
     return <Page needs={["reference/notation"]}>
         <p>
-            A <Term id="tier">tier</Term>, also called a backend, is one way to run a Froglet program. The rules of the
-            language and their codes are the same for all of them. A tier can lack something, and a few programs do not
-            get the same answer everywhere: both are listed below. Which part of the language and of the library each
-            tier has is in <Xref page="backends/matrix">Support matrix</Xref>; how to choose one is
-            in <Xref page="backends/index">Backends</Xref>.
+            A <Term id="target">target</Term> is what frog makes from a program: a native program, a library, a web page
+            or bytecode. The rules of the language and their codes are the same for all of them. A target can lack
+            something, and a few programs do not get the same answer everywhere: both are listed below. Which part of
+            the language and of the library each one has is in <Xref page="backends/matrix">Support matrix</Xref>; how
+            to choose is in <Xref page="backends/index">What a program can become</Xref>.
         </p>
         <table>
-            <thead><tr><th>Tier</th><th>Made by</th><th>When the program uses what it lacks</th></tr></thead>
+            <thead><tr><th>Target</th><th>Made by</th><th>When the program uses what it lacks</th></tr></thead>
             <tbody>
                 <tr><td><Xref page="backends/native">native program</Xref></td><td><code>frog run</code>, <code>frog build</code></td><td>it is built, and stops with <Diag code="FLET3001"/> if it gets there</td></tr>
                 <tr><td><Xref page="ffi/c-library">library</Xref></td><td><code>frog build --lib</code></td><td>as a native program; an exported function whose types cannot cross to C is refused (<Diag code="FLETC1515"/>)</td></tr>

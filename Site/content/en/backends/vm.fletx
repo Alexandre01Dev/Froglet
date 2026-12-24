@@ -74,7 +74,7 @@ export fun App(): Node {
             FletVm is slower than a native program, because it reads each step before it does the work.
         </p>
         <p>
-            Next: <Xref page="internals/06-bytecode-vm">Bytecode and the VM</Xref>, with every step and the format of the file,
+            Next: <Xref page="internals/06-bytecode-vm">The bytecode, step by step</Xref>, with every step and the format of the file,
             or <Xref page="tools/frog/debug">frog debug</Xref>.
         </p>
     </Page>;

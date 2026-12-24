@@ -69,11 +69,11 @@ export fun App(): Node {
 
         <p>
             How a page names its script is
-            in <Xref page="web/page-logic">Froglet as a page's logic</Xref>. Every member, check and bound
+            in <Xref page="web/page-logic">Froglet in an HTML page</Xref>. Every member, check and bound
             is in <Xref page="std/dom">std.dom</Xref>.
         </p>
         <p>
-            More: <Xref page="book/24-web-and-compute">Froglet on the web</Xref> in the Book; <Xref page="std/dom">std.dom</Xref>; <Xref page="web/page-logic">Froglet as a page's logic</Xref> and <Xref page="web/build">Building for the web</Xref>; <Xref page="notes/web-page">Script a web page</Xref>.
+            More: <Xref page="book/24-web-and-compute">Froglet on the web</Xref> in the Book; <Xref page="std/dom">std.dom</Xref>; <Xref page="web/page-logic">Froglet in an HTML page</Xref> and <Xref page="web/build">Building for the web</Xref>; <Xref page="notes/web-page">Script a web page</Xref>.
         </p>
     </Page>;
 }

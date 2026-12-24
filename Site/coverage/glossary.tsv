@@ -138,11 +138,11 @@ string	string	A piece of text, written between double quotes.
 struct	struct	A type whose values are copied at every assignment, argument and result, with fields, methods and static members like a class.
 style	style	What gives an element its look: a style of an included MOSS file, or a class of an included CSS file.
 surface	surface	The values that the pieces of a shader hand from one to the next: position, normal, uv, color and the others.
-target	target	What a program is built for: `native` or `web`.
+target	target	What a program is built for: a native program, a library, a web page or bytecode. For a shader, the language that one graphics system reads.
 terminal	terminal	A window where you type commands instead of clicking.
 test	test	A function whose name starts with `test`, in a file whose name ends in `_test.flet`, that tries a piece of a program: it fails when it throws.
 texture	texture	A picture that a shader reads.
-tier	tier	Another word for backend: one of the ways a Froglet program can run, each with its own limits.
+tier	tier	In FletVm, one of the forms in which a function runs, from the simplest, read step by step, to machine code.
 token	token	The smallest unit of a program's text the compiler reads: an identifier, a keyword, a literal, a punctuation mark or a line break.
 truthiness	truthiness	Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true.
 type	type	The kind of a value, such as `Int`, `String` or `Bool`, which decides what can be done with it.

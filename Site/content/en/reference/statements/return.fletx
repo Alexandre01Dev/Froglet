@@ -61,7 +61,7 @@ export fun App(): Node {
         <Example id="reference/statements/return/cleanup"/>
         <Warning>
             A function-level <code>defer</code> runs before the <code>finally</code> of a <code>try</code> that
-            returns, the reverse of the scopes' order. Do not make a <code>defer</code> depend on a <code>finally</code> of the same function (<Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>).
+            returns, the reverse of the scopes' order. Do not make a <code>defer</code> depend on a <code>finally</code> of the same function (<Xref page="reference/spec-differences">Where frog differs from the specification</Xref>).
         </Warning>
     </Page>;
 }

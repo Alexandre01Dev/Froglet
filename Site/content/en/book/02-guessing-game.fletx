@@ -81,16 +81,15 @@ export fun App(): Node {
             comparison (<Diag code="FLET2001"/>). So write the types of what your functions take. The <Xref page="book/03-values">next chapter</Xref> says more about them.
         </p>
         <Note>
-            <strong>To play yourself.</strong> On your computer, <Xref page="std/planned">std.cli</Xref> has a function that
-            reads a line typed in the terminal. This page cannot use a keyboard that way. Froglet has no function yet that
-            turns the text <code>"50"</code> into the number 50: <Xref page="reference/types/conversions">Conversions</Xref> shows
-            how to write one.
+            <strong>To play yourself.</strong> On your computer, <Xref page="std/cli">std.cli</Xref> reads a line typed
+            in the terminal, and its page shows how to turn the text <code>"50"</code> into the number 50. The blocks
+            of this page cannot use a keyboard that way.
         </Note>
 
         <h2>A secret number from a formula</h2>
         <p>
-            So far, you know where Moss is. Froglet has no function for random numbers yet, so the program
-            makes its own: it takes a number, multiplies it, adds to it, and keeps what is left after a division.
+            So far, you know where Moss is. This program works out the secret number by itself: it takes a number,
+            multiplies it, adds to it, and keeps what is left after a division.
         </p>
         <Example id="book/02-guessing-game/secret"/>
         <p>
@@ -100,7 +99,8 @@ export fun App(): Node {
         </p>
         <p>
             Run it again: the three numbers are the same, because it starts from the same <code>seed</code>.
-            Change <code>2026</code>, and Moss hides somewhere else.
+            Change <code>2026</code>, and Moss hides somewhere else. The package <Xref page="canon/math">canon.math</Xref> has
+            dice that work the same way, for your own games.
         </p>
         <Margin kind="careful">
             Whoever knows <code>seed</code> can work out every number that follows. This is good enough for a game, and not for a

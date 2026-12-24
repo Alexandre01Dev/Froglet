@@ -234,31 +234,11 @@
 .tadpole .part-text p { margin-top: 12px; }
 .tadpole a { color: var(--link); }
 
-/* The project, seen from above */
-.tadpole #project { display: grid; grid-template-columns: minmax(0, 372px) minmax(0, 1fr); gap: 44px; align-items: center; }
-.tadpole #about { min-height: 152px; margin-top: 24px; padding-top: 18px; border-top: 1.5px solid var(--line); }
-.tadpole #about p { margin-top: 5px; }
-.tadpole #about .about-name { margin: 0 0 9px; color: var(--ink); font-size: 18.5px; line-height: 1.35; }
-.tadpole .about-name b { font-weight: 850; }
-.tadpole .about-name code { padding: 0; background: none; color: var(--soft); font: 500 13.5px/1 var(--mono); }
-.tadpole #about button { padding: 2px 0; border: 0; background: none; font: 600 14.5px/1.4 var(--mono); }
-.tadpole .about-in button { color: #0F7669; }
-.tadpole .about-out button { color: #A45A00; }
-.tadpole #about button:hover { text-decoration: underline; text-underline-offset: 3px; }
-.tadpole #map { position: relative; min-width: 0; }
-.tadpole .pond { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.tadpole .pond-leaf { fill: #E2F1CF; stroke: #CDE5B1; stroke-width: 3; stroke-linejoin: round; }
-.tadpole .pond-veins { fill: none; stroke: #D1E8B6; stroke-width: 2.6; stroke-linecap: round; }
-.tadpole .pond-water { fill: none; stroke: #DCEAE4; stroke-width: 2.4; stroke-linecap: round; }
-.tadpole .pond-file { fill: #5C6E63; font: 500 13px var(--mono); text-anchor: middle; }
-.tadpole .pond-wire { fill: none; stroke: #A9BB9E; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: stroke .25s; }
-.tadpole .pond-wire.comes-in { stroke: #138A7A; stroke-width: 3; }
-.tadpole .pond-wire.goes-out { stroke: #E08A1E; stroke-width: 3; }
-.tadpole .pond-name { position: absolute; z-index: 2; min-height: 32px; padding: 0 11px; border: 1.6px solid #BCD79C; border-radius: 10px; background: #fff; color: var(--ink); font: 600 13.5px/1 var(--mono); white-space: nowrap; transform: translate(-50%, -50%); transition: border-color .2s, background .2s; }
-.tadpole .pond-name:hover { border-color: #6FAE33; }
-.tadpole .pond-name.comes-in { border-color: #138A7A; }
-.tadpole .pond-name.goes-out { border-color: #E08A1E; }
-.tadpole .pond-name[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
+/* The project, seen from above: what is drawn there brings its style with it (project/style.css) */
+@media (min-width: 901px) { .tadpole > #project:not(#stage) { width: min(1320px, 100% - 48px); } }
+.tadpole #project > .part-text { max-width: none; margin-inline: max(0px, (100% - 1120px) / 2); }
+.tadpole #project > .part-text > * { max-width: 700px; }
+.tadpole .part-text [data-noscript] { margin-top: 12px; }
 
 /* The file, letter by letter */
 .tadpole #letters { position: relative; margin-top: 28px; }
@@ -318,12 +298,17 @@
 /* The room of what the scripts draw, kept until they come: the page does not jump while it opens, and an address with a section
    (tadpole.html#where) shows that section. The heights are those of the drawings. Without scripts, nothing comes. */
 .tadpole #stage:empty { height: calc(clamp(384px, 48vh, 540px) + 156px); }
-.tadpole #map:empty { aspect-ratio: 700 / 500; }
+.tadpole #pond:empty { height: 837px; }
 .tadpole #letters:empty { height: 272px; }
 .tadpole #proposal:empty { display: block; grid-column: 1 / -1; height: 426px; }
-html:not([data-js]) .tadpole :is(#stage, #map, #about, #letters, #proposal):empty { display: none; }
-/* The map stands upright where it has less than 520 pixels (map.js). */
-@media (max-width: 551px), (min-width: 901px) and (max-width: 983px) { .tadpole #map:empty { aspect-ratio: 360 / 600; } }
+html:not([data-js]) .tadpole :is(#stage, #pond, #letters, #proposal):empty { display: none; }
+/* The pond is as high as it is drawn (project/places.js), and what one asks stands under it in a narrow window. */
+@media (max-width: 999px) { .tadpole #pond:empty { height: calc(min(920px, 100vw - 48px) * .767 + 572px); } }
+@media (max-width: 900px) { .tadpole #pond:empty { height: calc((100vw - 32px) * .767 + 712px); } }
+@media (max-width: 831px) { .tadpole #pond:empty { height: 1465px; } }
+@media (max-width: 720px) { .tadpole #pond:empty { height: calc(min(634px, 100vw - 32px) * 1.14 + 875px); } }
+@media (max-width: 551px) { .tadpole #pond:empty { height: calc((100vw - 32px) * 2.098 + 890px); } }
+@media (max-width: 480px) { .tadpole #pond:empty { height: calc((100vw - 24px) * 2.098 + 915px); } }
 
 @media (max-width: 1180px) {
     .tadpole .panels { grid-template-columns: minmax(0, 1fr) 404px; }
@@ -356,12 +341,7 @@ html:not([data-js]) .tadpole :is(#stage, #map, #about, #letters, #proposal):empt
     .tadpole .printed { height: auto; min-height: 44px; max-height: 132px; }
     .tadpole #leader { right: 4px; bottom: calc(100% - 4px); width: 98px; }
     .tadpole .part { padding-top: 72px; }
-    .tadpole #project, .tadpole #proposed, .tadpole .places > div { grid-template-columns: minmax(0, 1fr); }
-    .tadpole #project { gap: 0; }
-    .tadpole #project .part-text { display: contents; }
-    .tadpole #project .part-text > * { max-width: 640px; }
-    .tadpole #map { order: 1; margin-top: 24px; }
-    .tadpole #about { order: 2; min-height: 136px; margin-top: 14px; }
+    .tadpole #proposed, .tadpole .places > div { grid-template-columns: minmax(0, 1fr); }
     .tadpole .letters-sheet { grid-template-columns: minmax(0, 1fr); }
     .tadpole .letters-page { min-height: calc(var(--rows) * 1.9em + 34px); padding: 20px 14px 14px; font-size: min(12px, 3.07vw); }
     .tadpole .letters-page span { left: calc(14px + var(--column) * 1ch); top: calc(20px + var(--row) * 1.9em); }

@@ -209,8 +209,8 @@ export fun App(): Node {
             <li>children or text for a <code>script</code>, <code>style</code>, <code>iframe</code>, <code>frame</code>, <code>frameset</code>, <code>object</code>, <code>embed</code>, <code>applet</code>, <code>noscript</code> or <code>title</code> (the window's title is <code>document.title</code>).</li>
         </ul>
         <p>
-            More than 4,096 timers at once is <code>FLET3306</code>. Where these checks sit among the other walls around a page
-            is <Xref page="security/sandboxes">sandboxes and confinement</Xref>; every code of the family
+            More than 4,096 timers at once is <code>FLET3306</code>. What else holds a running
+            program is on the page <Xref page="security/sandboxes">Sandboxes</Xref>; every code of the family
             is in <Xref page="reference/diagnostics/runtime">the run-time diagnostics</Xref>.
         </p>
 

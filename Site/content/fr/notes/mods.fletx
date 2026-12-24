@@ -1,4 +1,4 @@
-// from: 5591521a
+// from: a0bffa5a
 // from: 0
 include std.dom;
 import site.{Page, Code, Diag, Note, Xref};
@@ -46,7 +46,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            Un mod qui veut des fichiers que vous n’avez pas prêtés est refusé avant sa première ligne (<code>FLET3112</code>). Un mod
+            Un mod qui veut des fichiers que vous n’avez pas prêtés est refusé avant sa première ligne. Un mod
             qui ne finit jamais tombe à court de carburant (<Diag code="FLET5001"/>). Votre jeu attrape l’erreur et continue :
         </p>
         <Code text={"try { print(mod.score(21)); }\ncatch (error: Error) { print(\"this mod was stopped:\", error.code); }"}/>

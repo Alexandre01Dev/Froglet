@@ -32,6 +32,7 @@ export fun App(): Node {
             <li><Xref page="notes/closures">Closures</Xref>: anonymous functions, captures, function types.</li>
             <li><Xref page="notes/records">Records and with</Xref>: immutable values and their copies.</li>
             <li><Xref page="notes/classes">Classes</Xref>: fields, constructors, inheritance, toString.</li>
+            <li><Xref page="notes/abstract-classes">Abstract classes</Xref>: what several classes share, and what each one fills in.</li>
             <li><Xref page="notes/structs">Structs and statics</Xref>: value copies and static members.</li>
             <li><Xref page="notes/enums">Enums</Xref>: cases, payloads, generic and recursive enums.</li>
             <li><Xref page="notes/match">match and patterns</Xref>: literals, nested, record and null patterns.</li>
@@ -72,7 +73,8 @@ export fun App(): Node {
             <li><Xref page="notes/fletx">fletx components</Xref></li>
             <li><Xref page="notes/gpu">@gpu functions</Xref></li>
             <li><Xref page="notes/shaders">Shaders</Xref>: print the numbers behind a picture.</li>
-            <li><Xref page="notes/platforms">when platform</Xref></li>
+            <li><Xref page="notes/platforms">What changes from one system to another</Xref></li>
+            <li><Xref page="notes/several-platforms">Writing for several platforms</Xref></li>
         </ul>
 
         <h2>The repository's examples</h2>
@@ -270,7 +272,7 @@ export fun App(): Node {
         <h3><Xref page="notes/mods">Scripts and mods</Xref></h3>
         <ul>
             <li>Load Froglet code while the program runs</li>
-            <li>Keep it in a sandbox, with a limit of time</li>
+            <li>Keep it in a sandbox, with a limit on its instructions</li>
             <li>Replace it without stopping</li>
         </ul>
 

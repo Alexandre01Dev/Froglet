@@ -1,4 +1,4 @@
-// from: 916ec50a
+// from: 58622ef7
 // covers: std.plugins std.store
 include std.dom;
 import site.{Page, Example, Code, Diag, Note, Xref};
@@ -101,19 +101,17 @@ export fun App(): Node {
         </p>
 
         <h2>Quand cela échoue</h2>
-        <table>
-            <thead><tr><th>Code</th><th>Ce qui s’est passé</th></tr></thead>
-            <tbody>
-                <tr><td><code>FLET3110</code></td><td>le fichier ne se lit pas, ou n’est pas un plugin</td></tr>
-                <tr><td><code>FLET3111</code></td><td>une interface n’est pas la même dans le jeu et dans le plugin. Reconstruisez le plugin.</td></tr>
-                <tr><td><code>FLET3112</code></td><td>il lui faut une capacité qu’il n’a pas reçue</td></tr>
-                <tr><td><code>FLET3113</code></td><td>l’objet appartient à une version qui n’est plus là</td></tr>
-                <tr><td><code>FLET3114</code></td><td>cette valeur ne peut pas passer</td></tr>
-                <tr><td><code>FLET3115</code></td><td>aucune classe ne convient, ou plusieurs conviennent</td></tr>
-                <tr><td><code>FLET3116</code></td><td>le remplacement a été refusé, pour garder une valeur</td></tr>
-                <tr><td><code>FLET5001</code></td><td>l’appel a pris plus d’instructions que <code>fuel</code></td></tr>
-            </tbody>
-        </table>
+        <p>Un appel à un plugin, ou à l’une de ces fonctions, échoue quand :</p>
+        <ul>
+            <li>le fichier ne se lit pas, ou n’est pas un plugin ;</li>
+            <li>une interface n’est pas la même dans le jeu et dans le plugin : reconstruisez le plugin ;</li>
+            <li>il manque au plugin une capacité qu’il n’a pas reçue ;</li>
+            <li>l’objet appartient à une version qui n’est plus là ;</li>
+            <li>la valeur ne peut pas passer ;</li>
+            <li>aucune classe ne convient, ou plusieurs conviennent ;</li>
+            <li>un remplacement perdrait une valeur que vous avez demandé de garder ;</li>
+            <li>l’appel a pris plus d’instructions que <code>fuel</code>.</li>
+        </ul>
         <p>Pour des mods écrits par des gens que vous ne connaissez pas, lisez aussi <Xref page="security/mods">Mods</Xref>.</p>
     </Page>;
 }

@@ -108,7 +108,7 @@ export fun App(): Node {
         <p>
             Where one of them cannot take something yet, frog says so with a
             code. <Xref page="book/appendix-c-tiers">Appendix C</Xref> compares them, and
-            the <Xref page="backends/index">Backends</Xref> part documents each one.
+            <Xref page="backends/index">What a program can become</Xref> describes each one.
         </p>
 
         <h2>Working with an AI</h2>

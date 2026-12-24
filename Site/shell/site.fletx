@@ -151,7 +151,7 @@ export fun Live(example: String): Node {
 }
 
 // Code shown but not run: a command line, a manifest, a fragment. Its text is a string, written with a backslash n. A command
-// (it starts with frog, $ or >) is plain text; anything else is coloured as Froglet.
+// (it starts with frog, $ or >) is plain text; for the rest, tools/code-language.mjs finds the language.
 export fun Code(text: String): Node {
     return <figure data-code={text}></figure>;
 }

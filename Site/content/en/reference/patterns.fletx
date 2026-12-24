@@ -95,7 +95,7 @@ export fun App(): Node {
         <Example id="reference/patterns/type-covers-order"/>
         <Note>
             The specification lets a <code>null</code> arm or <code>_</code> follow a type pattern that covers a
-            nullable subject; the compiler refuses both (<Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>).
+            nullable subject; the compiler refuses both (<Xref page="reference/spec-differences">Where frog differs from the specification</Xref>).
         </Note>
     </Page>;
 }

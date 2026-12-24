@@ -77,7 +77,7 @@ export fun App(): Node {
             mot, <code>gradual</code>, est ce que vous avez sans rien écrire.
         </p>
         <p>
-            À lire ensuite : <Xref page="reference/library-syntax">Activer et désactiver une syntaxe</Xref>, pour un
+            À lire ensuite : <Xref page="reference/library-syntax">Activer et refuser des mots</Xref>, pour un
             projet qui veut refuser une forme dès aujourd’hui, sans attendre une édition.
         </p>
     </Page>;

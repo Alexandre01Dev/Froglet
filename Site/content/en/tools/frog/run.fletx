@@ -83,7 +83,7 @@ export fun App(): Node {
         </p>
         <Code text={"error: No C compiler found: frog run, frog test and frog build compile your program with clang, and `clang` is not on PATH (frog check and frog build --bytecode need none). Install it, then run `frog doctor`:\n  Linux:   sudo apt install clang   (Fedora: sudo dnf install clang)\n  macOS:   xcode-select --install\n  Windows: winget install LLVM.LLVM, and the Visual Studio Build Tools (C++ workload) for the linker and headers"}/>
         <p>
-            <Xref page="backends/c-compilers">C compilers</Xref> has the details.
+            <Xref page="backends/c-compilers">What frog needs to build a program</Xref> has the details.
         </p>
         <Note>
             Nothing counts the instructions of a program: Ctrl+C stops a loop that never ends.
