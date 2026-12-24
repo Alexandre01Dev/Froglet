@@ -1073,6 +1073,15 @@ void fletllvm_check_fact(uint64_t tag, int32_t fact, int32_t ip) {
     }
 }
 
+/* The same of an Int taken for one never below 0 (FullWriter.checkNatural). */
+void fletllvm_check_natural(int64_t number, int32_t ip) {
+    if (number < 0) {
+        fprintf(stderr, "[fletllvm] %lld where instruction %d takes an Int never below 0\n", (long long)number, ip);
+        fflush(stderr);
+        abort();
+    }
+}
+
 /* The numbers FullEmitter's inline reference counting (emitValueHelpers) writes into every unit. */
 _Static_assert(FROGLET_FRAME_COUNT == 1073741823 && offsetof(FrogletCell, dynamic) == 5 && sizeof(FrogletCell) == 24 &&
     offsetof(FrogletClosure, typed) == 16, "FullWriter's frame cells, closures and calls of function values write and read these");

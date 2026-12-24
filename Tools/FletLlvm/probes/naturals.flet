@@ -1,0 +1,172 @@
+// Ints that are never below 0, and Ints that may be, as indexes, divided and compared: only the first need no look from the
+// end of a list.
+fun trying(what: fun(): Any) {
+    try { print(what()); } catch (error: Error) { print(error.code, error.message); }
+}
+List<Int> values = [10, 20, 30, 40, 50];
+fun down(list: List<Int>): String {
+    var text = "";
+    Int i = list.length - 1;
+    while (i >= 0) { text += "${list[i]} "; i -= 1; }
+    return text + "${i} ${list[i]}";
+}
+fun below(list: List<Int>): String {
+    var text = "";
+    var i = 2;
+    while (i > -7) {
+        try { text += "${list[i]} "; } catch (error: Error) { text += "(${error.code}) "; }
+        i -= 1;
+    }
+    return text;
+}
+fun swapDown(list: List<Int>): Int {
+    Int i = 0;
+    Int j = list.length - 1;
+    while (i < j) {
+        Int kept = list[i];
+        list[i] = list[j];
+        list[j] = kept;
+        i += 1;
+        j -= 1;
+    }
+    return list[i] * 100 + j;
+}
+fun insertionSort(list: List<Int>) {
+    for (i in 1..list.length) {
+        Int key = list[i];
+        Int j = i - 1;
+        while (j >= 0 && list[j] > key) {
+            list[j + 1] = list[j];
+            j -= 1;
+        }
+        list[j + 1] = key;
+    }
+}
+fun partition(list: List<Int>, low: Int, high: Int): Int {
+    Int pivot = list[high];
+    Int i = low;
+    for (j in low..high) {
+        if (list[j] < pivot) { Int kept = list[i]; list[i] = list[j]; list[j] = kept; i += 1; }
+    }
+    Int last = list[i]; list[i] = list[high]; list[high] = last;
+    return i;
+}
+fun quicksort(list: List<Int>, low: Int, high: Int) {
+    if (low < high) {
+        Int middle = partition(list, low, high);
+        quicksort(list, low, middle - 1);
+        quicksort(list, middle + 1, high);
+    }
+}
+fun quicksort2(list: List<Int>, low: Int, high: Int) {
+    if (!(high > low)) { return; }
+    Int middle = partition(list, low, high);
+    quicksort2(list, low, middle - 1);
+    quicksort2(list, middle + 1, high);
+}
+fun divisions(from: Int, to: Int): String {
+    var text = "";
+    var n = from;
+    while (n <= to) {
+        text += "${n / 3},${n % 3},${n % -3},${-n / 3} ";
+        n += 1;
+    }
+    return text;
+}
+fun divide(x: Int, y: Int): Int { return x / y * 1000 + x % y; }
+fun orders(a: Int, b: Int, list: List<Int>): String {
+    var text = "";
+    Int zero = list.length - list.length;
+    if (a < zero) { text += "a<0:${list[a]} "; } else { text += "a>=0:${list[a]} "; }
+    if (a <= zero) { text += "a<=0:${list[a]} "; } else { text += "a>0:${list[a]} "; }
+    if (a > zero) { text += "a>0:${list[a]} "; } else { text += "a<=0:${list[a]} "; }
+    if (a >= zero) { text += "a>=0:${list[a]} "; } else { text += "a<0:${list[a]} "; }
+    if (zero < b) { text += "0<b:${list[b]} "; } else { text += "0>=b:${list[b]} "; }
+    if (zero <= b) { text += "0<=b:${list[b]} "; } else { text += "0>b:${list[b]} "; }
+    if (zero > b) { text += "0>b:${list[b]} "; } else { text += "0<=b:${list[b]} "; }
+    if (zero >= b) { text += "0>=b:${list[b]} "; } else { text += "0<b:${list[b]} "; }
+    if (!(a < b)) { text += "!(a<b):${list[a]}:${list[b]} "; } else { text += "a<b:${list[a]}:${list[b]} "; }
+    return text;
+}
+fun refined(list: List<Int>, given: Int): Int {
+    var at = given;
+    if (at >= 0) {
+        at -= 3;
+        return list[at];
+    }
+    at = at + 1;
+    return list[at];
+}
+fun nullable(list: List<Int>, given: Int?): Int {
+    var at = given ?? -1;
+    if (given != null && given >= 0) { at = given; }
+    return list[at];
+}
+fun steps(list: List<Int>): String {
+    var text = "";
+    for (i in 4..-1 step -1) { text += "${list[i]} "; }
+    for (i in -5..5) { text += "${list[i]} "; }
+    for (i in 0..5 step 2) { text += "${list[i]}:${i / 2}:${i % 2} "; }
+    return text;
+}
+fun inTry(list: List<Int>): Int {
+    var at = 3;
+    try {
+        at = -2;
+        print(list[at]);
+        at = 9;
+        print(list[at]);
+    } catch (error: Error) {
+        at -= 10;
+    }
+    return list[at];
+}
+fun byRef(ref at: Int) { at -= 2; }
+fun throughRef(list: List<Int>): Int {
+    var at = 1;
+    byRef(ref at);
+    return list[at];
+}
+fun captured(list: List<Int>): Int {
+    var at = 1;
+    fun(): Void move = fun() { at -= 2; };
+    move();
+    return list[at];
+}
+print(down([1, 2, 3]));
+print(below(values));
+List<Int> odd = [1, 2, 3, 4, 5];
+print(swapDown(odd), odd);
+List<Int> mixed = [5, -3, 9, 0, 2, 2, -8, 7];
+insertionSort(mixed);
+print(mixed);
+List<Int> more = [5, -3, 9, 0, 2, 2, -8, 7, 11, 4];
+quicksort(more, 0, more.length - 1);
+print(more);
+List<Int> again = [5, -3, 9, 0, 2, 2, -8, 7, 11, 4];
+quicksort2(again, 0, again.length - 1);
+print(again);
+quicksort(more, -10, -1);
+print(more);
+print(divisions(-7, 7));
+trying(fun(): Any => divide(7, 0));
+trying(fun(): Any => divide(-7, 2));
+trying(fun(): Any => divide(7, -2));
+trying(fun(): Any => divide(-9223372036854775807 - 1, -1));
+print(orders(-1, 2, values), orders(2, -1, values), orders(0, 0, values), orders(-2, -3, values));
+for (at in [0, 1, 2, 3, 5, -1, -2, -5, -7, 9]) {
+    trying(fun(): Any => refined(values, at));
+    trying(fun(): Any => nullable(values, at));
+}
+trying(fun(): Any => nullable(values, null));
+print(steps(values));
+print(inTry(values), throughRef(values), captured(values));
+// The same at the top level.
+Int at = values.length - 1;
+while (at >= -3) { print(values[at]); at -= 2; }
+var top = 0;
+while (top < 3) { print(values[top], top / 2, top % 2); top += 1; }
+Int big = 9223372036854775807;
+trying(fun(): Any => values[big]);
+trying(fun(): Any => values[-big]);
+trying(fun(): Any { var k = 4611686018427387904; k = k * 2; return values[k]; });
