@@ -1,0 +1,35 @@
+// The result of a function that writes no type of it: that of its other returns, which a null is none of (FLET2006).
+fun ends(flag: Bool) { if (flag) { return 1; } }
+fun gives(flag: Bool) { if (flag) { return "x"; }; return; }
+fun list(flag: Bool) { if (flag) { return [1]; }; return null; }
+fun mixed(flag: Bool) { if (flag) { return 1; }; return "s"; }
+fun before(flag: Bool) { if (flag) { return null; }; return 2; }
+fun either(flag: Bool, x: Int?) { if (flag) { return 2; }; return x; }
+fun item(items: List<Any?>) { if (items.length > 1) { return 1; }; return items[0]; }
+fun first<T>(items: List<T>): T { return items[0]; }
+fun nothing() { }
+fun early(flag: Bool) { if (flag) { return; }; print("late"); }
+class Box { fun inside(flag: Bool) { if (flag) { return 1; }; return null; } }
+class Later { fun go(n: Int) { if (n == 0) { return; }; this.go(n - 1); } }
+fun trying(name: String, what: fun(): Any?) {
+    try { print(name, "${what() ?? "null"}"); } catch (e: Error) { print(name, e.code, e.message); }
+}
+var lambda = fun(flag: Bool) { if (flag) { return 1; }; return null; };
+List<Int?> none = [null];
+trying("ends", fun(): Any? => ends(false));
+trying("gives", fun(): Any? => gives(false));
+trying("list", fun(): Any? => list(false));
+trying("mixed", fun(): Any? => mixed(false));
+trying("before", fun(): Any? => before(true));
+trying("either", fun(): Any? => either(false, null));
+trying("either", fun(): Any? => either(false, 3));
+trying("item", fun(): Any? => item([null]));
+trying("item", fun(): Any? => item(["one"]));
+trying("first", fun(): Any? => first(none));
+trying("lambda", fun(): Any? => lambda(false));
+trying("inside", fun(): Any? => Box().inside(false));
+trying("inside", fun(): Any? => Box().inside(true));
+nothing();
+early(true);
+early(false);
+Later().go(3);

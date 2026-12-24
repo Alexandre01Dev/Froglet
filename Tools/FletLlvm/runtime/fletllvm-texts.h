@@ -21,7 +21,12 @@ typedef struct FletLlvmUnitText {
     FrogletString text;
     uint8_t unit[16];
 } FletLlvmUnitText;
+#ifdef FLETLLVM_NO_MAIN
+/* A library's runtime is one file. Apple's linker would show the name of a table of zeros that others can name, hidden or not. */
+static FROGLET_RT_TLS FletLlvmUnitText fletllvm_unit_texts[256];
+#else
 extern FROGLET_RT_TLS FletLlvmUnitText fletllvm_unit_texts[256];
+#endif
 void fletllvm_unit_first(uint8_t unit);
 
 /* That cell, for a count of the caller's own. What is known of it is said to clang, which then reads the unit itself where the

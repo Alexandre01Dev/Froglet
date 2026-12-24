@@ -1,0 +1,40 @@
+life 0: 0
+  fail: 2 0 LIFE it failed
+  fail: 2 0 ONE always the same
+  fail: 2 0 FLET2501 List index must be an Int within bounds.
+  fail: 2 0 FLET2501 List index must be an Int within bounds.
+  caught: 0 100  
+  leave: 0 0  
+  hear: 0 10  
+  fail: 2 0 LIFE it failed
+  released: 1
+life 1: 0
+  fail: 2 0 LIFE it failed
+  fail: 2 0 ONE always the same
+  fail: 2 0 FLET2501 List index must be an Int within bounds.
+  fail: 2 0 FLET2501 List index must be an Int within bounds.
+  caught: 0 100  
+  leave: 0 0  
+  hear: 0 10  
+  fail: 2 0 ONE always the same
+  released: 2
+life 2: 0
+  fail: 2 0 LIFE it failed
+  fail: 2 0 ONE always the same
+  fail: 2 0 FLET2501 List index must be an Int within bounds.
+  fail: 2 0 FLET2501 List index must be an Int within bounds.
+  caught: 0 100  
+  leave: 0 0  
+  hear: 0 10  
+  fail: 2 0 LIFE it failed
+  released: 3
+life 3: 0
+  fail: 2 0 LIFE it failed
+  fail: 2 0 ONE always the same
+  fail: 2 0 FLET2501 List index must be an Int within bounds.
+  fail: 2 0 FLET2501 List index must be an Int within bounds.
+  caught: 0 100  
+  leave: 0 0  
+  hear: 0 10  
+  fail: 2 0 ONE always the same
+  released: 4

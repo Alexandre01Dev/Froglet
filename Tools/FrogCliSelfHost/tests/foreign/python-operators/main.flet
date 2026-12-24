@@ -1,0 +1,67 @@
+// What an operator on an object of Python gives is what Python gives: an object, a text or nothing, never taken for a number.
+using interop.python;
+
+import odd.{odd, gone_now, row, pair, grow}
+
+class Holder { var it: Any = 0; }
+
+fun kind(value: Any?): String {
+    return if (value == null) "nothing" else if (value is String) "a text" else if (value is Int) "an Int"
+        else if (value is Float) "a Float" else "an object";
+}
+
+Any v = odd(5);
+Any? sum = v + v;
+print("${sum}, ${sum == null}, ${kind(sum)}");
+Any? less = v - 1;
+print("${less}, ${less == null}, ${kind(less)}");
+Any? other = v - 2;
+print("${other}, ${other == null}, ${kind(other)}");
+Any? text = v - 2.5;
+print("${text}, ${kind(text)}");
+Any? rest = v % 2;
+print("${rest}, ${kind(rest)}, ${(rest as String).length}");
+Any? many = v * 3;
+print("${many}, ${kind(many)}");
+Any? none = -v;
+print("${none}, ${kind(none)}");
+Holder holder = Holder();
+holder.it = v - 2;
+print("${holder.it}, ${kind(holder.it)}");
+Map<String, Any?> all = {};
+all["less"] = v - 1;
+all["other"] = v - 2;
+print("${all["less"]} ${all["other"]}");
+
+fun some(v: Any, times: Int): Int {
+    var n = 0;
+    for (k in 0..times) {
+        Any? made = v - 2;
+        if ("${made}".length > 0) { n += 1; }
+    }
+    return n;
+}
+Int before = gone_now();
+print(some(v, 1000));
+print("${gone_now() - before} let go");
+
+fun kept(v: Any) {
+    Any? made = v - 2;
+    List<Any?> list = [];
+    list.add(made);
+    list.add(made);
+    list.clear();
+    print("${made}");
+}
+kept(v);
+
+Any values = row([1, 2, 3, 4]);
+Any part = values[1:3];
+print("${part}, ${kind(part)}, ${part[0]}");
+fun inside(values: Any): String {
+    Any part = values[1:];
+    return "${part}, ${part[0]}, ${part[1:][0]}";
+}
+print(inside(values));
+Any three = pair();
+print(grow(three[0:2]));

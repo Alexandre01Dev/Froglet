@@ -443,6 +443,9 @@ static int symOf(const char *s, int len) {
     symTab[j] = nS;
     return nS++;
 }
+/* The unit's program calls other languages (FullEmitter.tellOthers): the end of one of their objects, or an operator on it,
+ * can call the program back, so whatever lets a value go or runs an operator can write anything. */
+TLS bool others;
 /* The runtime's functions the code writer knows something of. */
 static void known(Sym *y) {
     static const struct {
@@ -466,6 +469,10 @@ static void known(Sym *y) {
         {"fletllvm_text_has", 0, false},
         {"fletllvm_text_has_start", 0, false},
         {"fletllvm_text_has_end", 0, false},
+        {"fletllvm_text_is", 0, false},
+        {"fletllvm_text_has_start_units", 0, false},
+        {"fletllvm_text_has_end_units", 0, false},
+        {"fletllvm_direct_of", 0, false},
         {"fletllvm_text_find", 0, false},
         {"fletllvm_text_unit", BIT(M_STATUS), true},
         {"fletllvm_text_part", BIT(M_STATUS) | BIT(M_COUNT), false},
@@ -483,7 +490,7 @@ static void known(Sym *y) {
         {"fletllvm_method_miss", BIT(M_ANY), true},
         {"fletllvm_text_join", MAKES, false},
         {"fletllvm_text_append", MAKES, false},
-        {"fletllvm_op_add", MAKES, false},
+        {"fletllvm_op_add", ALL_MEM, false}, /* a String and an instance: its toString is the program's */
         {"fletllvm_op_sub", MAKES, false},
         {"fletllvm_op_mul", MAKES, false},
         {"fletllvm_op_div", MAKES, false},
@@ -511,7 +518,7 @@ static void known(Sym *y) {
         size_t n = strlen(fn[k].name);
         if ((size_t)y->len < n || memcmp(y->s, fn[k].name, n)) continue;
         if ((size_t)y->len > n && fn[k].name[n - 1] != '_') continue;
-        y->writes = fn[k].writes;
+        y->writes = others && (fn[k].writes & BIT(M_FREED)) ? ALL_MEM : fn[k].writes;
         y->cold = fn[k].cold;
         return;
     }
@@ -7322,6 +7329,8 @@ static void global(const char *p) {
             need(&p, "i32 ");
             put4(d, (u32)number(&p));
         }
+    } else if (t == T_I32) {
+        put4(d, (u32)number(&p));
     } else {
         if (t != T_PTR && t != T_I64) die("a global's type", p);
         i64 v = 0;
@@ -7644,6 +7653,8 @@ static bool translate(char *text) {
     obj.n = 0;
     for (int k = 1; k < NSEC; k++) sec[k].n = 0, sec[k].nr = 0;
     if (setjmp(refused)) return false;
+    const char *second = strchr(text, '\n');
+    others = second && !strncmp(second, "\n; It calls other languages.\n", 29);
     for (const char *p = text; p; p = strstr(p, "\ndefine ")) {
         if (*p == '\n') p++;
         const char *q = p;

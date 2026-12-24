@@ -4,8 +4,8 @@
 // units' functions and what that code names, which is what FullUnits.key says a unit's IR is written from:
 //   - of every function of the module: its symbol, its parameter count and how it is called (Facts.shapes, valued);
 //   - of every extern: the name of its descriptor;
-//   - whether == may run an equals of the program, whether it shows where it fails, and whether another language
-//     gives it values;
+//   - whether == may run an equals of the program, whether the program shows where it fails, and whether it calls other
+//     languages;
 //   - of each unit: its name, its table (UnitRefs), what the emitter reads of each thing the table names (a constant and how a
 //     type is tested by it, a class's field count and what a new instance holds, an enum's variant arities, a record's and an
 //     enum's parts, a closure's captures, a native function's name), and its functions' code, with what is known of its
@@ -251,7 +251,8 @@ export class ShareReader {
             module.places = ModulePlaces("", none);
         }
         if (program >= 32) {
-            module.shims = [ShimDef("", "", "", "")];
+            // Only whether there is one is read (meetsOthers).
+            module.shims.add(ShimDef("", "", "", ""));
         }
         Map<Int, List<Parameter>> parameters = {};
         Parameter parameter = Parameter("", null, false);

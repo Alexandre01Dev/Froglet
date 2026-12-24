@@ -1,0 +1,15 @@
+null, true, nothing
+null, true, nothing
+Odd[3], false, an object
+text, a text
+rest, a text, 4
+[1, 2, 3], an object
+null, nothing
+Odd[3], an object
+null Odd[3]
+1000
+1000 let go
+Odd[3]
+Row[2, 3], an object, 2
+Row[2, 3, 4], 2, 3
+[1, 2, 9]

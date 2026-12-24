@@ -462,11 +462,23 @@ static void fletllvm_lib_reset_caught(int32_t count) {
         fletllvm_caught_count = count;
 }
 
+/* The last Error thrown, held for the status that names its texts, once no call is running: the host was given a copy. */
+static void fletllvm_lib_forget_thrown(void) {
+    fletllvm_keep_thrown(froglet_null());
+    FrogletErrorObject *texts = froglet_thrown_error.texts;
+    froglet_thrown_error.texts = NULL;
+    froglet_thrown_pending = false;
+    if (texts != NULL)
+        froglet_error_texts_release(texts);
+}
+
 /* The globals, the constants and the class fields' default values: every cell the module holds. */
 static void fletllvm_lib_release_globals(void) {
     FletLlvmModule *mod = fletllvm_lib.module;
+    /* What waits for its time or its turn is of this life, as is what the last Error thrown holds. */
+    froglet_futures_release();
     fletllvm_lib_reset_caught(0);
-    fletllvm_keep_thrown(froglet_null());
+    fletllvm_lib_forget_thrown();
 #ifdef FLETLLVM_PAGE
     froglet_dom_release();
 #endif
@@ -946,6 +958,7 @@ static void fletllvm_lib_run(void *with) {
     /* Inside another call, whose errors and cycles are in use. */
     if (--fletllvm_lib.running == 0) {
         fletllvm_lib_sweep();
+        fletllvm_lib_forget_thrown();
         fletllvm_lib_ends();
         if (fletllvm_lib.ending)
             fletllvm_lib_stop();

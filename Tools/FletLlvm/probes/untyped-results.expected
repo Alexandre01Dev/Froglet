@@ -1,0 +1,14 @@
+ends FLET2006 Function 'ends' expects return type 'Int', but returned 'Null'.
+gives FLET2006 Function 'gives' expects return type 'String', but returned 'Null'.
+list FLET2006 Function 'list' expects return type 'List<Int>', but returned 'Null'.
+mixed s
+before FLET2006 Function 'before' expects return type 'Int', but returned 'Null'.
+either FLET2006 Function 'either' expects return type 'Any', but returned 'Null'.
+either 3
+item FLET2006 Function 'item' expects return type 'Any', but returned 'Null'.
+item one
+first null
+lambda FLET2006 Function '$lambda:13' expects return type 'Int', but returned 'Null'.
+inside FLET2006 Function 'Box.inside' expects return type 'Int', but returned 'Null'.
+inside 1
+late

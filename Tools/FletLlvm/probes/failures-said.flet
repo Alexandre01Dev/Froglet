@@ -1,0 +1,32 @@
+// What a failure says when what it names is long, and what print has written when one of its values cannot be shown.
+class Loud {
+    var name: String;
+    init(name: String) { this.name = name; }
+    fun toString(): String {
+        if (this.name == "") { throw Error("NONAME", "it has no name"); }
+        return "<${this.name}>";
+    }
+}
+
+fun long(length: Int): String {
+    List<String> units = [];
+    for (k in 0..length) { units.add("k"); }
+    return units.join("");
+}
+
+Map<String, Int> byText = {"a": 1};
+for (length in [3, 16369, 16370, 16371, 20000]) {
+    try {
+        print(byText[long(length)]);
+    } catch (e: Error) {
+        print(e.code, e.message.length, e.message.endsWith("<output-limit>'."));
+    }
+}
+Map<Int, Int> byNumber = {1: 1};
+try { print(byNumber[-7]); } catch (e: Error) { print(e.code, e.message); }
+Map<Any, Int> byAny = {"a": 1};
+try { print(byAny[long(20000)]); } catch (e: Error) { print(e.code, e.message.length); }
+
+print("one", Loud("a"), 2, Loud("b"), "three");
+try { print("one", Loud(""), "two", 3, Loud("c")); } catch (e: Error) { print("|", e.code); }
+try { print(Loud("a"), Loud(""), "two"); } catch (e: Error) { print("|", e.code); }

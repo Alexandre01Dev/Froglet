@@ -2169,7 +2169,9 @@ bool fletllvm_same_or_fail(FletLlvmModule *mod, uint64_t payload_a, uint64_t tag
     return fletllvm_equal(fletllvm_value_of_words(payload_a, tag_a), fletllvm_value_of_words(payload_b, tag_b), status) && !froglet_failed(status);
 }
 
+#ifndef FLETLLVM_NO_MAIN
 FROGLET_RT_TLS FletLlvmUnitText fletllvm_unit_texts[256];
+#endif
 
 void fletllvm_unit_first(uint8_t unit) {
     FletLlvmUnitText *cell = &fletllvm_unit_texts[unit];
@@ -2974,7 +2976,8 @@ void fletllvm_check_result(FletLlvmModule *mod, const FrogletValue *val, int32_t
         return;
     memcpy(type, said, (size_t)(shown - said));
     type[shown - said] = '\0';
-    if (fletllvm_matches_type_name(mod, val, type))
+    /* Any takes no null here, as in the virtual machine; fletllvm_matches_type_name, asked about places too, lets it in. */
+    if (fletllvm_matches_type_name(mod, val, type) && (val->kind != FROGLET_NULL || strcmp(type, "Any") != 0))
         return;
     /* The virtual machine's message (FletVirtualMachine.ExecuteReturn). */
     fletllvm_fail_saying(status, "FLET2006", "Function '%s' expects return type '%.*s', but returned '%s'.", name + 1,
@@ -4694,9 +4697,11 @@ void fletllvm_slice_list(const FrogletValue *container, const FrogletValue *star
         if (s >= src->count) s = src->count - 1;
         if (e < -1) e = -1;
     }
-    /* A new list held as the source is: how many it takes is known. */
+    /* A new list held as the source is: how many it takes is known. What came as another language's tuple or bytes gives a list,
+     * which that language can add to. */
     int64_t taken = step > 0 ? (e > s ? (e - s + step - 1) / step : 0) : (s > e ? (s - e - step - 1) / -step : 0);
-    FrogletValue v = froglet_list_new(src->definition, taken, status);
+    FrogletValue v = froglet_list_new(src->definition->element_size == sizeof(FrogletValue) && src->definition != &fletllvm_plain_list_def
+        ? &fletllvm_any_list_def : src->definition, taken, status);
     if (froglet_failed(status))
         return;
     FrogletList *dst = froglet_as_list(v);
@@ -4755,7 +4760,7 @@ FROGLET_SMALL void fletllvm_fail_key(uint64_t key, uint64_t tag, FrogletStatus *
 FROGLET_SMALL void fletllvm_fail_key_plain(uint64_t key, uint64_t tag, FrogletStatus *status) {
     const uint8_t kind = (uint8_t)tag;
     FrogletStatus showing = FROGLET_OK;
-    FrogletValue text = kind == FROGLET_STRING ? froglet_retain(fletllvm_value_of_words(key, tag))
+    FrogletValue text = kind == FROGLET_STRING ? froglet_text_display(fletllvm_value_of_words(key, tag), &showing)
         : kind == FROGLET_INTEGER ? froglet_text_from_i64((int64_t)key, NULL, &showing) : froglet_text_from_bool(key != 0);
     fletllvm_fail_missing_text(status, "Map", text);
     froglet_release(&text);
@@ -4884,6 +4889,7 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
             }
             FrogletValue disp = froglet_text_display_value(args[i], status);
             if (froglet_failed(status)) {
+                /* A toString that failed: what comes before is written, and nothing after. */
                 froglet_release(&disp);
                 fflush(stdout);
                 return;
