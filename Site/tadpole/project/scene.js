@@ -25,7 +25,7 @@ export class Water extends Pool {
     }
     // ---- what stands still
     draw() {
-        const again = this.fit((wide) => (wide < 520 ? TALL : wide < 760 ? MIDDLE : WIDE)), { element, facts, drops, place } = this;
+        const again = this.fit((wide) => (wide < 520 ? TALL : wide < 800 ? MIDDLE : WIDE)), { element, facts, drops, place } = this;
         if (again === null) return;
         this.paint(performance.now() - this.started);
         if (!again) return;
@@ -107,8 +107,8 @@ export class Water extends Pool {
                 way.over.classList.add("on");
             }
         };
-        if (begin === 0) lands(); else this.falling = setTimeout(lands, begin);
         this.started = performance.now();
+        this.lands(begin, lands);
         const impact = command === "impact", around = boxes.get(stone.file), rest = impact ? { x: around.x, y: around.y, half: around.half } : null;
         if (still) { this.rest = rest && { ...rest, from: -900 }; this.paint(0); return { at, last }; }
         this.rippling({ stone, reached, leaves: reached.map((one) => ({ ...boxes.get(one.file), id: one.id })), times, wide: impact, rest });

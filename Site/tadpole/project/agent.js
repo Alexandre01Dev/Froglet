@@ -3,14 +3,8 @@
 import { calm, h } from "../dom.js";
 import { colours } from "../parse.js";
 import { jsonText } from "./answers.js";
+import { ERRAND, change } from "./inn.js";
 import { lengths, sizeOf } from "./lengths.js";
-
-const FILE = "rooms/prices.flet", TEST = "prices_test.flet", NAME = `${FILE}#discount`;
-/** The change it makes: the price, and the line above it that says what the price is. .work/pond/check.mjs makes the same one
- *  and gives it to frog: the test passes. */
-export const change = (text, say) => text.replace(say.title.discount, say.half).replace("return flies - flies / 3", "return flies / 2");
-/** What frog prints for its test, without the times. */
-export const passes = [`ok    ${TEST} › testNights`, "1 test passed"];
 
 function coloured(text) {
     const out = [];
@@ -19,10 +13,12 @@ function coloured(text) {
     return [...out, text.slice(at)];
 }
 
+const { max } = Math, { file: FILE, test: TEST, id: NAME, passes } = ERRAND;
+
 export class Agent {
     /** `oncompiler` opens the real project, at the end of the words. */
     constructor({ pond, files, water, say, oncompiler }) {
-        Object.assign(this, { water, at: -1, timers: [] });
+        Object.assign(this, { water, at: -1 });
         const find = pond.find(say.asks), impact = pond.impact(NAME), asks = { what: say.asks }, about = { symbol: "discount" };
         const lines = files[FILE].split("\n"), changed = change(files[FILE], say).split("\n"), from = lines.findIndex((line) => line.includes(say.title.discount)), row = (kind, line) => h("div", { class: `errand-${kind}` }, coloured(line || " "));
         const code = lines.slice(from).filter((line, i, all) => line || i < all.length - 1).flatMap((line, i) => (line === changed[from + i] ? [row("same", line)] : [row("old", line), row("new", changed[from + i])]));
@@ -50,7 +46,7 @@ export class Agent {
     go(i, pressed = false) {
         if (pressed) this.stop();
         this.at = i;
-        this.buttons.forEach((button, n) => { button.setAttribute("aria-pressed", String(n === i)); button.classList.toggle("done", n < i); });
+        this.buttons.forEach((button, n) => button.setAttribute("aria-pressed", String(n === i)));
         this.got.replaceChildren(...this.steps[i].got.map((one) => one.cloneNode(true)));
         this.got.scrollTop = 0;
         for (const part of this.lengths.querySelectorAll("[data-part]")) part.toggleAttribute("data-on", part.dataset.part === String(i));
@@ -65,4 +61,3 @@ export class Agent {
     }
     stop() { clearTimeout(this.timer); }
 }
-const { max } = Math;
