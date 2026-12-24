@@ -15,6 +15,9 @@ body > [data-theme] { position: absolute; inset: 0; }
 [data-ribbit-pane] { isolation: isolate; }
 .rbCorners, .rbAppearance:empty, .rbSmear, .rbPulse { display: none; }
 
+/* While a card or a divider is dragged, the pointer is Ribbit's: the page that the code draws (the Preview panel) would keep it. */
+body:has([data-sizing="true"], [data-carry="true"]) [data-preview-stage] { pointer-events: none; }
+
 /* What styles/ribbit.moss should say itself (NOTES.md, for Ribbit). The rows of a list keep their height when there are
    more than it can show; an error count and a dot of change stay together; a long problem goes to the next line. */
 .moss-menuRow { flex: none; }

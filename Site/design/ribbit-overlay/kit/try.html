@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ribbit dans une page</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f6f8f5; color: #26332c; font: 17px/1.6 system-ui, sans-serif; }
+  main { width: min(1160px, 100% - 40px); margin: 48px auto 120px; }
+  h1, h2 { color: #14221a; line-height: 1.2; }
+  h1 { font-size: 34px; margin: 0 0 8px; }
+  h2 { font-size: 22px; margin: 56px 0 4px; }
+  p { margin: 0 0 16px; max-width: 44em; }
+  button { padding: 9px 16px; border: 0; border-radius: 8px; background: #1f6b3b; color: #fff; font: inherit; cursor: pointer; }
+  button:hover { background: #185530; }
+  pre { margin: 0 0 12px; padding: 16px 18px; border-radius: 10px; background: #fff; overflow: auto; font: 14px/1.7 ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<main></main>
+<script type="module">
+import { ouvre, precharge } from "./ribbit-ide.js";
+import { maker } from "./maker.js";
+import { examples } from "./examples.js";
+
+const locale = /^en/.test(new URLSearchParams(location.search).get("lang") ?? "fr") ? "en" : "fr";
+document.documentElement.lang = locale;
+const main = document.querySelector("main"), add = (tag, text, to = main) => to.appendChild(Object.assign(document.createElement(tag), { textContent: text }));
+add("h1", locale === "fr" ? "Ribbit dans une page" : "Ribbit in a page");
+for (const { id, title, says, files } of examples) {
+  add("h2", title[locale]);
+  add("p", says[locale]);
+  const code = add("pre", Object.values(files)[0]), button = add("button", locale === "fr" ? "Ouvrir dans Ribbit" : "Open in Ribbit");
+  let now = files;
+  button.addEventListener("pointerenter", precharge);
+  button.addEventListener("click", () => ouvre({ files: now, depuis: code, projet: id, langue: locale, ...maker({ froglet: "./froglet/", locale }), onFerme(files) { now = files; code.textContent = Object.values(files)[0]; } }));
+}
+</script>
+</body>
+</html>

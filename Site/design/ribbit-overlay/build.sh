@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds dist/: Ribbit's workbench for the web, with app/ as its host. Ribbit is read with git only, at one commit.
 #
-#   ./build.sh [frog]          FROG (or the argument): the frog written in Froglet; RIBBIT: its clone; COMMIT: which one
+#   ./build.sh [frog]          FROG (or the argument): the frog written in Froglet; RIBBIT: its clone; COMMIT: which one,
+#                              or "here" for the files of the clone as they are, while one works on them
 #
 # Ribbit's sources go in the stage's src/frogengine/, where `import frogengine.ribbit.…` finds them as modules of the
 # project itself (frog-stable loads no package). ribbit.patch, if there is one, is what this build changes in them.
@@ -11,12 +12,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 frog=${1:-${FROG:-$HOME/build/frog-main/frog}}
 ribbit=${RIBBIT:-$HOME/dev/alexandre/ribbit}
 commit=${COMMIT:-0d98f46d8601af0a0eab240bc7ddac5fc8115b30}
-fonts=${FONTS:-$here/../../Site/shell/fonts}
+fonts=${FONTS:-$here/../../shell/fonts}
 stage=$(mktemp -d "${TMPDIR:-/tmp}/ribbit-overlay.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
 mkdir -p "$stage/src/frogengine"
-git -C "$ribbit" archive "$commit" ribbit styles/ribbit.moss | tar -x -C "$stage/src/frogengine"
+if [ "$commit" = here ]; then tar -c -C "$ribbit" ribbit styles/ribbit.moss; else git -C "$ribbit" archive "$commit" ribbit styles/ribbit.moss; fi | tar -x -C "$stage/src/frogengine"
 if [ -f "$here/ribbit.patch" ]; then patch -s -p1 -d "$stage/src/frogengine" < "$here/ribbit.patch"; fi
 cp "$here/app/project.pad" "$stage/"
 cp "$here"/app/src/*.flet "$here"/app/src/*.fletx "$here/app/src/index.html" "$stage/src/"

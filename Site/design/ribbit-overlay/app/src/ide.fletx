@@ -1,8 +1,9 @@
 /// Ribbit over a page: the workbench itself, on the few files a page gives it, in a frame that frame.js drives.
 ///
 /// The page owns the files: it gives them (`open`), hears of every change, and has them back when it closes the frame.
-/// What a page cannot do (a folder of the disk, extensions, Git) has no button here. What depends on the page comes with
-/// it: the problems of the compiler (`problems`), and a terminal when it has a `frog` to run (`frog`).
+/// What a page cannot do (a folder of the disk, Git) has no button here. What depends on the page comes with
+/// it: the problems of the compiler (`problems`), a terminal when it has a `frog` to run (`frog`), and what the code draws
+/// when it has a way to draw it (`preview`): frame.js puts the page in the panel, which is an extension that one turns on.
 ///
 /// Nothing of Ribbit is changed for this: PageWorkbench extends its Workbench, PageHost is its host.
 include std.dom;
@@ -12,14 +13,17 @@ import frogengine.ribbit.core.buffer.{TextBuffer};
 import frogengine.ribbit.core.editor.{EditorModel, Change};
 import frogengine.ribbit.core.history.{History};
 import frogengine.ribbit.core.keymap.{Keymap};
+import frogengine.ribbit.core.keypresets.{withMod};
 import frogengine.ribbit.core.links.{LinkTarget};
 import frogengine.ribbit.core.settings.{Settings, Layer};
 import frogengine.ribbit.lang.providers.{Features, LanguageProvider};
-import frogengine.ribbit.ui.docks.{DockSpace, Pane};
+import frogengine.ribbit.ui.docks.{DockSpace, Divider, Pane};
 import frogengine.ribbit.ui.editor.{EditorOptions, EditorView};
+import frogengine.ribbit.ui.extensions.{Extension, ExtensionMenu};
 import frogengine.ribbit.ui.host.{EditorHost, TerminalProcess, TerminalSpec};
 import frogengine.ribbit.ui.i18n.{setLocale, tr};
 import frogengine.ribbit.ui.pick.{QuickPick};
+import frogengine.ribbit.ui.preview.{PreviewPanel};
 import frogengine.ribbit.ui.terminal.{TerminalPanel, TerminalSession};
 import frogengine.ribbit.ui.workbench.{Workbench, WorkbenchFile};
 import problems.{PageFeatures, FrogProvider, Fix, Found, problemsOf};
@@ -35,6 +39,11 @@ class PageWorkbench extends Workbench {
     var narrow: Bool = false;
     /// The pane shown on a narrow screen: "editor", "side", or a panel ("problems", "pond", "terminal").
     var alone: String = "editor";
+    var menu: ExtensionMenu? = null;
+    /// What the code draws, when the page can draw it.
+    var preview: PreviewPanel? = null;
+    var previewOn: Bool = false;
+    var pondOn: Bool = true;
 
     init(files: List<WorkbenchFile>, options: EditorOptions) {
         super(files, options);
@@ -49,7 +58,8 @@ class PageWorkbench extends Workbench {
     }
 
     override fun topButton(name: String, label: String, command: String, pressed: Bool) {
-        if (name == "folder" || name == "extensions" || name == "sidebar-right") { return; }
+        if (name == "folder" || name == "sidebar-right") { return; }
+        if (name == "extensions" && this.preview == null) { return; }
         if (!this.frog && (name == "run" || name == "terminal")) { return; }
         super.topButton(name, label, command, pressed);
     }
@@ -70,6 +80,11 @@ class PageWorkbench extends Workbench {
     override fun drawTop() {
         const mark = held(this.top, "data-wb");
         super.drawTop();
+        const extensions = this.top.querySelector("[data-wb='ribbit.extensions']");
+        if (extensions != null) {
+            extensions.setAttribute("aria-haspopup", "menu");
+            extensions.removeAttribute("aria-pressed");
+        }
         hold(this.top, "data-wb", mark);
     }
 
@@ -138,6 +153,7 @@ class PageWorkbench extends Workbench {
         if (narrow == this.narrow) { return; }
         this.narrow = narrow;
         if (narrow) { this.showAlone("editor"); } else { this.showSide = true; }
+        this.placePreview();
         this.drawAll();
     }
 
@@ -145,7 +161,12 @@ class PageWorkbench extends Workbench {
 
     override fun paneVisible(p: Pane): Bool {
         const panel = this.placeOf(p.id) == "bottom";
-        if (this.narrow) { return if (panel) this.showPanel else p.id == this.alone; }
+        if (p.id == "pond" && !this.pondOn) { return false; }
+        if (this.narrow && this.maximized == "") {
+            // What the code draws stays under the code: one sees both.
+            if (p.id == "preview") { return this.alone == "editor" && !this.onSettings; }
+            return if (panel) this.showPanel else p.id == this.alone;
+        }
         if (panel && this.maximized == "") { return this.showPanel; }
         return super.paneVisible(p);
     }
@@ -194,12 +215,104 @@ class PageWorkbench extends Workbench {
     }
 
     override fun runCommand(command: String, args: String): Bool {
+        if (command == "ribbit.extensions") {
+            const found = this.menu;
+            const button = this.top.querySelector("[data-wb='ribbit.extensions']");
+            if (found == null || button == null) { return true; }
+            const menu: ExtensionMenu = found;
+            menu.toggle(button);
+            return true;
+        }
         if (this.narrow && this.narrowCommand(command)) { return true; }
         if (command == "workbench.view.explorer") { this.sideView = "files"; }
         const done = super.runCommand(command, args);
+        if (command == "ribbit.resetLayout") {
+            this.placePreview();
+            this.drawAll();
+        }
         // « Afficher l'explorateur » takes the keyboard there, on the file that is open.
         if (command == "workbench.view.explorer" && this.active >= 0) { hold(this.files, "data-path", this.paths[this.active]); }
         return done;
+    }
+
+    // ───────────────────────────── the extensions ─────────────────────────────
+
+    /// What the page can draw, and the menu where the reader turns it on and off. frame.js puts the page in the panel each
+    /// time it is told that the panel is there.
+    fun addPreview(isOn: Bool) {
+        const self = this;
+        const panel = PreviewPanel();
+        this.preview = panel;
+        panel.again = fun() { tell("again", ""); };
+        panel.reveal = fun(file: String, line: Int, column: Int) {
+            if (self.openAt(file, line, column)) { self.view.focus(); }
+        };
+        this.panelTools.set("preview", panel.tools);
+        const menu = ExtensionMenu(this.root);
+        this.menu = menu;
+        menu.closed = fun() {
+            const button = self.top.querySelector("[data-wb='ribbit.extensions']");
+            if (button != null) { button.focus(); }
+        };
+        menu.add(Extension(id: "preview", glyph: "preview", title: "preview.title", about: "preview.about", shortcut: "",
+            isOn: fun(): Bool { return self.previewOn; }, turn: fun(on: Bool) { self.turnPreview(on); }));
+        menu.add(Extension(id: "pond", glyph: "branch", title: "pond.title", about: "pond.about", shortcut: "",
+            isOn: fun(): Bool { return self.pondOn; }, turn: fun(on: Bool) { self.turnPond(on); }));
+        const settings: Settings = this.opts.settings;
+        this.opts.registerCommand("ribbit.preview", tr("preview.toggle"), withMod("mod+k v", settings.string("keyboard.platform", "", "win")));
+        this.opts.registerCommand("ribbit.preview.again", tr("preview.again"), "");
+        this.actionHandlers.add(fun(id: String): Bool {
+            if (id == "ribbit.preview") { self.turnPreview(!self.previewOn); return true; }
+            if (id == "ribbit.preview.again") { tell("again", ""); return true; }
+            return false;
+        });
+        if (isOn) { this.turnPreview(true); }
+    }
+
+    fun turnPreview(on: Bool) {
+        const found = this.preview;
+        if (found == null || on == this.previewOn) { return; }
+        const panel: PreviewPanel = found;
+        const root: Element = panel.root;
+        this.previewOn = on;
+        if (on) {
+            this.addPanel("preview", tr("preview.title"), "right", root, false);
+            this.showRight = true;
+            this.placePreview();
+        } else {
+            const inside = root.querySelector(":focus") != null;
+            this.removePanel("preview");
+            if (inside) { this.view.focus(); }
+        }
+        this.drawAll();
+        tell("view", ",\"on\":" + (if (on) "true" else "false"));
+    }
+
+    /// At the right of the code; under it on a phone.
+    fun placePreview() {
+        const found = this.preview;
+        if (found == null) { return; }
+        const panel: PreviewPanel = found;
+        panel.setNarrow(this.narrow);
+        const docks: DockSpace = this.docks;
+        const divider: Divider = docks.divider("11");
+        divider.vertical = this.narrow;
+        divider.share = 530;
+    }
+
+    fun translatePreview() {
+        const found = this.preview;
+        if (found == null) { return; }
+        const panel: PreviewPanel = found;
+        panel.translate();
+        const docks: DockSpace = this.docks;
+        for (p in docks.panes) { if (p.id == "preview") { p.title = tr("preview.title"); } }
+    }
+
+    fun turnPond(on: Bool) {
+        this.pondOn = on;
+        if (!on && this.shownBottom == "pond") { this.shownBottom = ""; }
+        this.drawAll();
     }
 
     // ───────────────────────────── the page ─────────────────────────────
@@ -219,6 +332,11 @@ class PageWorkbench extends Workbench {
 
     /// One step back inside the workbench, for Escape: whether there was one to make.
     fun stepBack(): Bool {
+        const found = this.menu;
+        if (found != null) {
+            const menu: ExtensionMenu = found;
+            if (menu.open) { menu.close(true); return true; }
+        }
         if (this.maximized != "") { this.restorePanels(); return true; }
         if (this.onSettings || this.previewTitle != "") {
             this.onSettings = false;
@@ -405,7 +523,10 @@ fun build(o: Json) {
     settings.setUserText(textOf(o, "settings"));
     const keys: Keymap = options.keymap;
     keys.loadUser(textOf(o, "keys"));
+    // The reader's theme, else the page's.
     options.theme = settings.string("workbench.colorTheme", "", "auto");
+    const theme = textOf(o, "theme");
+    if (options.theme == "auto" && theme != "") { options.theme = if (theme == "light") "etang-light" else "etang-dark"; }
     var locale = settings.string("ribbit.locale", "", "auto");
     if (locale != "auto") { setLocale(locale); }
     var none: List<WorkbenchFile> = [];
@@ -425,9 +546,14 @@ fun build(o: Json) {
         if (chosen == locale) { return; }
         locale = chosen;
         setLocale(if (chosen == "auto") pageLocale else chosen);
+        wb.translatePreview();
         wb.drawAll();
     });
     document.body.append(wb.root);
+    if (!flagOf(o, "draws")) { return; }
+    // Three cards side by side need room: with less, the files wait behind their button.
+    if (flagOf(o, "view") && !wb.narrow && document.documentElement.clientWidth < 1000) { wb.showSide = false; }
+    wb.addPreview(flagOf(o, "view"));
 }
 
 /// A file as the page has it now: a new one, or a new text for one that is there (one step to undo).
@@ -465,8 +591,9 @@ fun open(o: Json) {
     for (f in itemsOf(o, "files")) { give(textOf(f, "path"), textOf(f, "text")); }
     const wb = bench();
     wb.allSaved();
-    // A terminal is worth its place from the start, under the editor, which keeps the focus.
-    if (first && wb.frog && !wb.narrow) { wb.runCommand("ribbit.terminal", ""); }
+    // A terminal is worth its place from the start, under the editor, which keeps the focus. Where the code draws, one looks at
+    // that first.
+    if (first && wb.frog && !wb.narrow && !wb.previewOn) { wb.runCommand("ribbit.terminal", ""); }
     const active = wb.paths.indexOf(textOf(o, "active"));
     wb.open(if (active < 0) 0 else active);
     wb.lintSoon();
@@ -486,6 +613,18 @@ fun showProblems(o: Json) {
     }
 }
 
+/// How it goes with the page beside the code: `state` is "loading", "shown", "nothing" or "wrong".
+fun drawn(o: Json) {
+    const found = bench().preview;
+    if (found == null) { return; }
+    const panel: PreviewPanel = found;
+    const state = textOf(o, "state");
+    if (state == "loading") { panel.loading(); }
+    if (state == "shown") { panel.shown(); }
+    if (state == "nothing") { panel.nothing(); }
+    if (state == "wrong") { panel.failed(textOf(o, "message"), textOf(o, "file"), numberOf(o, "line"), numberOf(o, "column")); }
+}
+
 /// The door for frame.js: `op` says what, `payload` is a JSON object.
 export fun receive(op: String, payload: String) {
     const o = json.parse(payload);
@@ -495,6 +634,7 @@ export fun receive(op: String, payload: String) {
     if (op == "narrow") { bench().setNarrow(flagOf(o, "narrow")); }
     if (op == "focus") { bench().refocus(); }
     if (op == "frog") { host.answered(o); }
+    if (op == "drawn") { drawn(o); }
     if (op == "close") { bench().handedOver(); }
 }
 

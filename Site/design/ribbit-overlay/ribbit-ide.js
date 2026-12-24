@@ -8,8 +8,10 @@
 //     depuis: element,                                      // the window grows out of it
 //     onFerme(files) {},                                    // the files, as the reader leaves them
 //     compile,                                              // froglet-page.js's: the red lines and the problems are the compiler's
+//     runner, vue: true,                                    // maker.js's: what the code draws, at the right (« Rendu »)
 //     frog: () => import("./frog-cli.js"),                  // the command line: with it come a terminal and a Run button
 //     projet: "roue", langue: "fr",                         // the project's name; the page's language by default
+//     theme: "light",                                       // "dark" or "light", until the reader chooses one in the settings
 //   });
 //
 // `ouvre` answers once Ribbit can be used, with { ferme }. It is one window: a call while it is open changes nothing.
@@ -18,6 +20,10 @@
 // args: the words after "frog"; files: the workbench's, by full path, in cwd or under it ("/roue/main.fletx" in "/roue");
 // onOut(text, { error }) prints at once, and out is printed at the end when nothing was; the files it gives back go in the
 // workbench. For a program that reads, onWait() then the module's send(line); for Ctrl+C, its stop(), and signal.
+//
+// `runner(answer, files)` makes a page of what `compile` answered: maker.js gives the two of them, for Froglet as for HTML, CSS
+// and JavaScript. The view is then in the Extensions menu, where the reader turns it on and off; `vue: false` leaves it off at
+// first. What the reader chose the last time comes before what the page asks.
 //
 // This file depends on no other and loads nothing before the first call. Ribbit is in dist/, beside it: the frame must be
 // of the page's own origin, and the server must let the page frame it.
@@ -110,7 +116,7 @@ function arrive(go) {
 
 // ---- One visit
 
-function show({ files, actif, depuis, onFerme, compile, frog, projet = "", langue = document.documentElement.lang || navigator.language }) {
+function show({ files, actif, depuis, onFerme, compile, frog, runner, vue = true, theme = "", projet = "", langue = document.documentElement.lang || navigator.language }) {
   const locale = /^fr/i.test(langue) ? "fr" : "en", say = words[locale];
   const back = document.activeElement;
   let ribbit = null, closing = false, given = false, late = 0;
@@ -143,7 +149,7 @@ function show({ files, actif, depuis, onFerme, compile, frog, projet = "", langu
         ribbit = await load();
         if (!ribbit.takes(files)) ribbit = await (frame = arrive(() => view.contentWindow.location.reload()));
         if (closing) return { ferme };
-        ribbit.open(files, { active: actif ?? Object.keys(files)[0], project: projet, locale, compile, frog, leave: ferme, colours });
+        ribbit.open(files, { active: actif ?? Object.keys(files)[0], project: projet, locale, compile, frog, runner, view: vue, theme, leave: ferme, colours });
         break;
       } catch (error) {
         console.error(error);
