@@ -788,6 +788,10 @@ class FullWriter {
     var leaders: List<Bool> = [];
     // Whether a result leaves by the same way as a failure.
     var leavesLate: Bool = false;
+    // How many Returns the body runs, and whether they all go to one, with the words of the result in `%give.<word>`: a caller the
+    // body is written into then has each word by itself, where LLVM does not take apart what comes of two pairs of words.
+    var returns: Int = 0;
+    var usesGive: Bool = false;
     // The entries of tables found since anything may have changed one: "<table> <key>", the words of each, to the entry.
     var foundEntries: Map<String, String> = {};
     // The words of the plain locals, by their places, as far as they are known (localWord).
@@ -2292,6 +2296,9 @@ class FullWriter {
         this.moreCount = 0;
         this.framePlaces = noTexts();
         this.usesTmp = false;
+        this.usesGive = false;
+        this.returns = this.returnsIn(start, end);
+        this.asksStatus = false;
         this.leavesLate = false;
         this.usesCatch = false;
         this.usesExit = false;
@@ -2393,6 +2400,15 @@ class FullWriter {
             this.line("call void @fletllvm_unreached(ptr %status)");
             this.line("br label %${this.exitLabel(0)}");
         }
+        if (this.usesGive) {
+            this.label("give");
+            List<String> types = this.resultWords();
+            List<String> words = [];
+            for (i in 0..types.length) {
+                words.add(this.op("load ${types[i]}, ptr %give.${i}"));
+            }
+            this.giveBackCount(types, words, this.outcome(false));
+        }
         var entered = false;
         var rank = this.chain.length;
         this.asides = 1;
@@ -2442,6 +2458,17 @@ class FullWriter {
             params.add(", ptr %more");
         }
         return params.join("");
+    }
+
+    /// How many Returns the code in [start, end) runs.
+    fun returnsIn(start: Int, end: Int): Int {
+        var count = 0;
+        for (ip in start..end) {
+            if (this.module.ops[ip] == 56 && this.runs(ip)) {
+                count += 1;
+            }
+        }
+        return count;
     }
 
     /// How many jumps and catches lead to each instruction the code reaches; what only follows the one before it goes on
@@ -2516,6 +2543,11 @@ class FullWriter {
         if (this.usesExit) {
             for (i in 0..given.length) {
                 this.line("%z${i} = alloca ${given[i]}");
+            }
+        }
+        if (this.usesGive) {
+            for (i in 0..given.length) {
+                this.line("%give.${i} = alloca ${given[i]}");
             }
         }
         if (this.moreCount > 0) {
@@ -2884,7 +2916,15 @@ class FullWriter {
         List<String> words = if (first) noTexts() else this.entryWords(e, this.resultFact);
         if (this.filledNow - (if (moved >= 0) 1 else 0) <= 3) {
             this.releaseLocals(moved);
-            this.giveBackCount(types, words, this.outcome(false));
+            if (types.length < 2 || this.returns < 2) {
+                this.giveBackCount(types, words, this.outcome(false));
+                return;
+            }
+            this.usesGive = true;
+            for (i in 0..types.length) {
+                this.line("store ${types[i]} ${words[i]}, ptr %give.${i}");
+            }
+            this.line("br label %give");
             return;
         }
         if (moved >= 0) {
