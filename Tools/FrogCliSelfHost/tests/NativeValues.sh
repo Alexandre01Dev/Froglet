@@ -346,7 +346,7 @@ if (many >= few * 2) { print("at most", few, "then", many); }
 END
 check knots "what the program holds while it makes cycles and never asks for them to be collected" "true"
 
-for probe in field-places list-places lists-in-tables collection-layouts collections-crossing constructor-fields persistent-cycles caught-again; do
+for probe in field-places list-places lists-in-tables collection-layouts collections-crossing constructor-fields persistent-cycles caught-again known-variant persistent-floats; do
     cp "$root/Tools/FletLlvm/probes/$probe.flet" "$work/$probe.flet"
     check "$probe" "Tools/FletLlvm/probes/$probe.flet" "$(cat "$root/Tools/FletLlvm/probes/$probe.expected")"
 done

@@ -333,7 +333,7 @@ FLETLLVM_FLAT uint64_t fletllvm_vector_add(uint64_t cell, int32_t form, uint64_t
         list->references++;
         return cell;
     }
-    return (last ? froglet_vector_add_reuse(whole, &fletllvm_words, &item, status)
+    return (last ? froglet_vector_add_reuse(whole, list->definition, &item, status)
                  : froglet_vector_add(list, list->definition, &item, status)).payload.bits;
 }
 
@@ -347,7 +347,7 @@ FLETLLVM_FLAT uint64_t fletllvm_vector_set(uint64_t cell, int32_t form, int64_t 
         return 0;
     }
     if (form != 0)
-        return (last ? froglet_vector_set_reuse(whole, &fletllvm_words, index, &item, status)
+        return (last ? froglet_vector_set_reuse(whole, list->definition, index, &item, status)
                      : froglet_vector_set(list, list->definition, index, &item, status)).payload.bits;
     froglet_retain(item);
     return (last ? froglet_vector_set_reuse(whole, list->definition, index, &item, status)

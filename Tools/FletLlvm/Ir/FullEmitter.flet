@@ -5955,9 +5955,14 @@ class FullWriter {
     /// IsEnumVariant, GetEnumPayload and GetRecordField: a record's or an enum value's parts where its layout has them; how
     /// many they are at 8 in its definition; an enum value's variant in its tag.
     fun recordPart(ip: Int, op: Int, op1: Int, op2: Int, kind: Int) {
-        if (this.entryAt(0).parts != null && this.entryAt(0).kind % 32 == (if (op == 72) 4 else 8)) {
-            this.partInPlace(op, op1, op2, kind);
-            return;
+        List<VEntry>? held = this.entryAt(0).parts;
+        if (held != null && this.entryAt(0).kind % 32 == (if (op == 72) 4 else 8)) {
+            // Below the test of a variant the value is known not to have, the part may be one this value has not: that code
+            // never runs, and is written as for a value in a cell.
+            if (op == 68 || (op1 < held.length && (op == 69 || this.entryAt(0).type == op2 + 1))) {
+                this.partInPlace(op, op1, op2, kind);
+                return;
+            }
         }
         VEntry e = this.top(0);
         if (op == 68) {
@@ -6025,9 +6030,6 @@ class FullWriter {
         }
         this.isThere(e);
         List<VEntry> parts = e.parts as List<VEntry>;
-        if (op1 >= parts.length) {
-            throw Error("FLET2005", "FletLlvm: ${this.fnName}: part ${op1} of a value of ${parts.length}.");
-        }
         VEntry part = parts[op1];
         for (i in 0..parts.length) {
             if (i != op1) {

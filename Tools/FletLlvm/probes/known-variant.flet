@@ -1,0 +1,30 @@
+// A match of a value whose variant the function knows: the arms of the others never run, and what they read may not even be
+// there: a record with more fields, with fields of other types, a variant with more parts.
+record A { x: Int, y: Int }
+record B { x: Int, y: Int, z: Int }
+record C { x: String, y: List<Int> }
+enum E { a(A), b(B), c(C), d(Int, String, B), none }
+
+fun first(k: Int): Int {
+    return match (E.a(A(x: k, y: 2))) { E.a(p) => p.x, E.b(q) => q.z, E.c(r) => r.y[1] + r.x.length, E.d(n, t, b) => n + t.length + b.z, _ => 0 };
+}
+fun second(k: Int): String {
+    E e = E.b(B(x: k, y: 2, z: 3));
+    return match (e) { E.a(p) => "a ${p.y}", E.b(q) => "b ${q.x + q.z}", E.c(r) => r.x + "${r.y}", E.d(n, t, b) => t + "${b.y + n}", _ => "none" };
+}
+fun third(k: Int): Int {
+    E e = E.none;
+    return match (e) { E.a(p) => p.x, E.b(q) => q.z, E.c(r) => r.y[k], E.d(n, t, b) => b.x + n, _ => k };
+}
+fun fourth(k: Int): String {
+    E e = E.c(C(x: "text ${k}", y: [k, k + 1]));
+    return match (e) { E.a(p) => "a ${p.x * p.y}", E.b(q) => "b ${q.z / q.y}", E.c(r) => "${r.x} ${r.y}", E.d(n, t, b) => t + "${b}", _ => "none" };
+}
+fun fifth(k: Int): Int {
+    Any v = A(x: k, y: k * 2);
+    if (v is C c) { return c.y[0]; }
+    if (v is B b) { return b.z + b.x; }
+    if (v is A a) { return a.x + a.y; }
+    return 0;
+}
+for (k in 0..3) { print(first(k), second(k), third(k), fourth(k), fifth(k)); }

@@ -176,8 +176,11 @@ def suite_round(options, names, work, number):
         wrapper.write_text(f'#!/bin/sh\nexec "{options.cc or shutil.which("clang")}" -D_DARWIN_C_SOURCE "$@"\n')
         wrapper.chmod(0o755)
         command += ["--cc", wrapper]
-    done = run(command, cwd=REPO)
+    # The folder is the same from one run to the next: figures of an earlier one must not pass for this one's.
     figures = report.with_suffix(".tsv")
+    for old in (report, figures):
+        old.unlink(missing_ok=True)
+    done = run(command, cwd=REPO)
     if not figures.exists():
         raise SystemExit(f"Tools/FrogletBenchmarks did not run (exit {done.returncode}):\n{(done.stdout + done.stderr)[-2000:]}")
     found, notes = {}, []
