@@ -350,6 +350,10 @@ def run(args):
         a = saved(args.frog, c, frog)
         if args.checks and not (c.exit == 1 and c.codes):
             continue
+        if args.machine and not c.machine:
+            continue
+        if args.waiting and verdict(c, latest("cs", c), latest("new", c) or latest("node", c))[0] != "waiting":
+            continue
         if args.stops and (latest("cs", c) or {"exit": 0})["exit"] != 2:
             continue
         if a is None or (args.again and a["exit"] == "timeout") or args.force:
@@ -604,6 +608,8 @@ def main():
     r.add_argument("--again", action="store_true")
     r.add_argument("--force", action="store_true")
     r.add_argument("--checks", action="store_true", help="only the site's programs that must not compile")
+    r.add_argument("--machine", action="store_true", help="only the examples the site itself does not run")
+    r.add_argument("--waiting", action="store_true", help="only the programs the table counts as waiting")
     r.add_argument("--stops", action="store_true", help="only the programs that stop with an error in the C# frog")
     t = s.add_parser("table")
     t.add_argument("--write", action="store_true")

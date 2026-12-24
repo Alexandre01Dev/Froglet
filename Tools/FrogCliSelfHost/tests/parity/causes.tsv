@@ -24,3 +24,5 @@ probes/FletLlvm/failing-equals	The C# virtual machine loses its place after an e
 CBackendTests.ErrorTexts/006	A computed error code the native runtime keeps for itself (FLET9030): the C# frog's native programs say FLET9032 too, as its test expects
 FrogletLoweringTests/003	A String doubled until there is no memory left: each engine stops in its own way (the C# runner with an internal error, exit 70)
 notes/time/two-tickers	Two loops that sleep, on a machine too loaded to wake them on time
+workers/spawn-join	The program prints which engine runs it: native here, the virtual machine in the C# frog
+processes/steps	The program starts `frog`: the C# frog finds it beside itself, a native program in PATH only, as documented
