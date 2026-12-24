@@ -78,11 +78,6 @@ export fun App(): Node {
             while. A program can ask for it at a quiet moment,
             with <Xref page="std/memory"><code>memory.collect()</code></Xref>.
         </p>
-        <p>
-            It does not find them yet when the friends are in a <code>PersistentList</code> or
-            a <code>PersistentMap</code>: such a group stays until the program ends. Keep them in a <code>List</code>,
-            or empty one of the two before you forget them.
-        </p>
 
         <h2>Try it with less memory</h2>
         <p>

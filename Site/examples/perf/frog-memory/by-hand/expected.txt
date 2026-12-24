@@ -1,6 +1,6 @@
 page 1 keeps 1000 small and 1000 big
 page 2 keeps 2000 small and 2000 big
-page 3 keeps 0 small and 3000 big
-page 4 keeps 0 small and 0 big
-page 5 keeps 1000 small and 1000 big
-page 6 keeps 2000 small and 2000 big
+page 3 keeps 3000 small and 3000 big
+page 4 keeps 0 small and 4000 big
+page 5 keeps 0 small and 0 big
+page 6 keeps 1000 small and 1000 big

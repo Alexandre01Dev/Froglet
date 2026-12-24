@@ -39,10 +39,11 @@ export fun App(): Node {
             Voici les lignes de <code>jump</code> qui font le travail. Le nom est <code>%p0</code>, et <code>%p1</code> est le 40,
             un nombre tout seul.
         </p>
-        <Code text={"define i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0, i64 %p1) {\n  %t6 = call i64 @fletllvm_text_join(i64 %p0, i64 %t5, ptr %status)\n  %t9 = call i64 @fletllvm_text_of_int(i64 %p1, ptr %status)\n  %t12 = call i64 @fletllvm_text_append(i64 %t6, i64 %t9, i64 0, ptr %status)\n  call void @fl_drop_text(i64 %t9)\n  %t20 = call i64 @fletllvm_text_append(i64 %t12, i64 %t19, i64 0, ptr %status)\n  ret i64 %t20"}/>
+        <Code text={"define i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0, i64 %p1) {\n  %t6 = call i64 @fletllvm_text_join(i64 %p0, i64 %t5, ptr %room3, ptr %status)\n  %t9 = call i64 @fletllvm_text_append_int(i64 %t6, i64 %p1, i64 1, ptr %room6, ptr %status)\n  %t17 = call i64 @fletllvm_text_append(i64 %t9, i64 %t16, i64 0, ptr null, ptr %status)\n  ret i64 %t17"}/>
         <p>
-            Douze étapes sont devenues cinq appels : mettre bout à bout le nom et <code>" jumps "</code>, faire un texte du 40,
-            l’ajouter, rendre ce petit texte qui ne sert plus, ajouter <code>" cm"</code>.
+            Douze étapes sont devenues trois appels : mettre bout à bout le nom et <code>" jumps "</code>, écrire le 40 à la suite,
+            ajouter <code>" cm"</code>. Les deux premiers textes restent dans <code>%room3</code> et <code>%room6</code>, une place
+            que la fonction a pour elle. Seul le dernier sort de la fonction, et lui seul prend de la mémoire qu’il faudra rendre.
         </p>
         <p>
             Entre ces lignes, chaque appel qui peut échouer est suivi d’un test de <code>%status</code>. C’est ainsi que voyage une
@@ -53,8 +54,8 @@ export fun App(): Node {
         <h2>Le runtime, en C</h2>
         <p>
             <code>fletllvm_text_join</code> est une fonction en C. Ce qu’un programme natif doit trouver tout prêt est écrit dans ce
-            langage : les textes, les listes, les dictionnaires, les records, la mémoire. Voici à quoi ressemble une valeur là-bas,
-            16 octets en tout.
+            langage : les textes, les listes, les dictionnaires, les records, la mémoire. Voici à quoi ressemble là-bas une
+            valeur de n’importe quelle sorte, 16 octets en tout.
         </p>
         <Code text={"typedef struct FrogletValue {\n    union {\n        uint64_t bits;\n        void *reference;\n    } payload;\n    uint8_t kind;\n    uint8_t auxiliary;\n    uint16_t variant;\n} FrogletValue;"}/>
         <p>

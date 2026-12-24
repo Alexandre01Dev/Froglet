@@ -12,10 +12,10 @@ export fun App(): Node {
 
         <h2>In our four lines</h2>
         <p>
-            To write <code>Kero jumps 40 cm</code>, the program makes a text out of the number 40. It is needed for one line
-            only. In the <Xref page="internals/08-native">native code</Xref>, frog gives it back just after that line:
+            The function <code>jump</code> makes a text, <code>Kero jumps 40 cm</code>. It is needed for one line only, the one
+            that prints it. In the <Xref page="internals/08-native">native code</Xref>, frog gives it back just after that line:
         </p>
-        <Code text={"  %t9 = call i64 @fletllvm_text_of_int(i64 %p1, ptr %status)\n  %t12 = call i64 @fletllvm_text_append(i64 %t6, i64 %t9, i64 0, ptr %status)\n  call void @fl_drop_text(i64 %t9)"}/>
+        <Code text={"  %t6 = call i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %t5, i64 40)\n  call void @fletllvm_native_std_print_plain(ptr %mod, i32 0, ptr %s0, i32 1, ptr %tmp, ptr %status)\n  call void @fl_drop_text(i64 %t6)"}/>
         <p>
             frog writes every line of this kind when it builds the program. While the program runs, nothing has to search the
             memory for what is no longer used, except in the case that follows.
@@ -37,17 +37,14 @@ export fun App(): Node {
         <h2>Whom to look at</h2>
         <p>
             Looking at everything would be slow. A loop can only be left behind when a number goes down without reaching zero.
-            The value is then noted, and the list of notes is looked at later: when it is long enough, or when the program asks
-            for it with <Xref page="std/memory"><code>memory.collect()</code></Xref>. Many values are never noted:
+            The value is then noted, and the list of notes is looked at later: when it is long enough, when the program holds twice
+            as much as after the last look, or when the program asks for it
+            with <Xref page="std/memory"><code>memory.collect()</code></Xref>. Many values are never noted:
         </p>
         <ul>
             <li>a text or a number, which holds nothing;</li>
             <li>an object, a short list or a map that holds, at that moment, nothing able to be in a loop;</li>
-            <li>
-                a <code>PersistentList</code> or a <code>PersistentMap</code>. Several versions share the same pieces, so the
-                numbers inside do not say how many hold them. If one of your objects is in a loop that goes through such a
-                collection, it is never given back.
-            </li>
+            <li>an object that holds only what it received when it was made. A loop needs something that changes afterwards.</li>
         </ul>
         <p>
             If a look frees little, the next one waits for a longer list. The collector keeps its own memory ready from the
@@ -66,7 +63,7 @@ export fun App(): Node {
             <thead><tr><th>File</th><th>What it does</th></tr></thead>
             <tbody>
                 <tr><td><code>Tools/FletLlvm/Ir/FullEmitter.flet</code></td><td>writes <code>fl_keep</code> and <code>fl_drop</code> where they belong</td></tr>
-                <tr><td><code>Froglet/Native/froglet-rt.c</code></td><td><code>froglet_holds_cyclic</code> says whom to note, <code>froglet_scan</code> looks</td></tr>
+                <tr><td><code>Froglet/Native/froglet-rt.c</code></td><td><code>froglet_holds_cyclic</code> says whom to note, <code>froglet_collect_some</code> looks</td></tr>
                 <tr><td><code>Froglet/Native/froglet-rt-mem.h</code></td><td>the memory of one thread, and its limits</td></tr>
                 <tr><td><code>Froglet/Native/froglet-rt-collections.h</code></td><td>sets, queues, sorted and persistent collections</td></tr>
             </tbody>

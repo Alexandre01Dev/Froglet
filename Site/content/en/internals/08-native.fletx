@@ -37,10 +37,11 @@ export fun App(): Node {
             Here are the lines of <code>jump</code> that do the work. The name is <code>%p0</code>, and <code>%p1</code> is the
             40, a bare number.
         </p>
-        <Code text={"define i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0, i64 %p1) {\n  %t6 = call i64 @fletllvm_text_join(i64 %p0, i64 %t5, ptr %status)\n  %t9 = call i64 @fletllvm_text_of_int(i64 %p1, ptr %status)\n  %t12 = call i64 @fletllvm_text_append(i64 %t6, i64 %t9, i64 0, ptr %status)\n  call void @fl_drop_text(i64 %t9)\n  %t20 = call i64 @fletllvm_text_append(i64 %t12, i64 %t19, i64 0, ptr %status)\n  ret i64 %t20"}/>
+        <Code text={"define i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0, i64 %p1) {\n  %t6 = call i64 @fletllvm_text_join(i64 %p0, i64 %t5, ptr %room3, ptr %status)\n  %t9 = call i64 @fletllvm_text_append_int(i64 %t6, i64 %p1, i64 1, ptr %room6, ptr %status)\n  %t17 = call i64 @fletllvm_text_append(i64 %t9, i64 %t16, i64 0, ptr null, ptr %status)\n  ret i64 %t17"}/>
         <p>
-            Twelve steps have become five calls: join the name and <code>" jumps "</code>, make a text of the 40, add it, give
-            back the little text that is no longer needed, add <code>" cm"</code>.
+            Twelve steps have become three calls: join the name and <code>" jumps "</code>, write the 40 after it,
+            add <code>" cm"</code>. The first two texts stay in <code>%room3</code> and <code>%room6</code>, a place that the
+            function has for itself. Only the last one leaves the function, and it alone takes memory that must be given back.
         </p>
         <p>
             Between these lines, each call that can fail is followed by a test of <code>%status</code>. That is how an error
@@ -51,7 +52,7 @@ export fun App(): Node {
         <h2>The runtime, in C</h2>
         <p>
             <code>fletllvm_text_join</code> is a function in C. What a native program needs to have ready is written in this
-            language: texts, lists, maps, records, memory. This is what a value looks like there, 16 bytes in all.
+            language: texts, lists, maps, records, memory. This is what a value of any kind looks like there, 16 bytes in all.
         </p>
         <Code text={"typedef struct FrogletValue {\n    union {\n        uint64_t bits;\n        void *reference;\n    } payload;\n    uint8_t kind;\n    uint8_t auxiliary;\n    uint16_t variant;\n} FrogletValue;"}/>
         <p>

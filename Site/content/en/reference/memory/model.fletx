@@ -46,8 +46,9 @@ export fun App(): Node {
 
         <h2>What a value takes</h2>
         <p>
-            In a native program a value is 16 bytes, and an object, a record or a collection is a counted cell beside
-            it. In a page, values are JavaScript's, and the browser decides what they take.
+            In a native program a value whose kind is known takes 8 bytes, and 16 when it can be of several kinds, as an
+            element of a <code>{"List<Any>"}</code>. An object or a record is a counted cell beside it: 8 bytes, then its
+            fields. In a page, values are JavaScript's, and the browser decides what they take.
         </p>
 
         <h2>Reading and steering memory</h2>
