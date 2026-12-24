@@ -2202,7 +2202,7 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
         if (!fletllvm_result_argument(bare, definition == &fletllvm_result_defs[fletllvm_result_ok], held, sizeof held))
             return true;
         FrogletValue payload = froglet_enum_payload(*val, 0);
-        return fletllvm_matches_type_name(mod, &payload, held);
+        return !(payload.kind == FROGLET_NULL && strcmp(held, "Any") == 0) && fletllvm_matches_type_name(mod, &payload, held);
     }
     if (strcmp(bare, "Null") == 0)
         return val->kind == FROGLET_NULL;
@@ -2565,7 +2565,8 @@ void fletllvm_check_width(FletLlvmModule *mod, int64_t number, int32_t type_cons
 }
 
 /* CheckType at a site that remembers the class or definition that last passed it (FullWriter.checkType): the answer
- * depends only on that, which never changes once registered. */
+ * depends only on that, which never changes once registered. That of a Result<T, E> depends on what the value holds too,
+ * and is asked each time. */
 void fletllvm_check_type_at(FletLlvmModule *mod, FrogletValue *val, int32_t type_const_idx, const void **site, FrogletStatus *status) {
     const void *def = NULL;
     if (val->kind == FROGLET_OBJECT)
@@ -2573,7 +2574,7 @@ void fletllvm_check_type_at(FletLlvmModule *mod, FrogletValue *val, int32_t type
     else if (val->kind == FROGLET_RECORD || val->kind == FROGLET_ENUM)
         def = froglet_as_record(*val)->header.definition;
     fletllvm_check_type(mod, val, type_const_idx, status);
-    if (def != NULL && !froglet_failed(status))
+    if (def != NULL && !froglet_failed(status) && mod->type_tests != NULL && mod->type_tests[type_const_idx].mode != FLETLLVM_TT_RESULT)
         __atomic_store_n(site, def, __ATOMIC_RELAXED);
 }
 

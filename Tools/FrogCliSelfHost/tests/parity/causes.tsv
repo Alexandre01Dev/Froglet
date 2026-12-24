@@ -4,7 +4,7 @@ std\.plugins|std/plugins|plugins/	std.plugins: a program that loads Froglet code
 canon/|canon\.sys	The canon packages come from a registry that does not exist yet (canon.sys is built by cargo)
 exit 0 for 1.*|bare-condition|05-deciding-and-repeating/no-parentheses	The new frog accepts more, by decision: `if c {`, `s * n`, slices, a list literal typed by its parameter
 FLET(1224|1213|1211|2002) for FLET2|FLET2002: Division by zero|late-failures	The new frog refuses when compiling what the C# one stops at run time (late failures, by decision)
-(no-index|string-index)\texit 0 for 2|text-char-index	`s[i]` gives a String's character in a native program and in a page, by decision; only `--bytecode` refuses it
+(no-index|string-index)\texit 0 for 2|text-char-index|FletLlvm/typed-edge2	`s[i]` gives a String's character in a native program and in a page, by decision; only `--bytecode` refuses it
 (class-function-field|untyped-lambda-argument|untyped-lambda|typed-parameter|dynamic-check|inference/lambdas)\texit 0 for 2|trace/await-inside-oops	A function given where another function type is wanted runs in a native program and in a page, by decision; only `--bytecode` refuses it
 -il\t	The C# frog's typed IL tier, which adds two Int32 at their width and starts a global at 0; the new frog has no such tier
 IlTypedRepresentationTests/	The number an object shows itself with: the C# virtual machine numbers lists and maps too, no program is promised it
