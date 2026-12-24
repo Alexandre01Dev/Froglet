@@ -2883,12 +2883,15 @@ void fletllvm_error_text(FletLlvmModule *mod, uint64_t payload, uint64_t tag, in
             return;
         }
     }
-    fletllvm_get_native_prop(mod, &error, name, out, status);
+    (which == 1 ? fletllvm_property_code : fletllvm_property_message)(mod, &error, name, out, status);
 }
 
 /* The errors the running handlers caught, innermost last, as the virtual machine's caught-error stack: a bare
    `throw;`, and the end of a finally reached by an error, rethrow the last one. */
 static FROGLET_RT_TLS FrogletValue *fletllvm_caught = NULL;
+void fletllvm_property_code(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx, FrogletValue *out, FrogletStatus *status);
+void fletllvm_property_message(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx, FrogletValue *out, FrogletStatus *status);
+
 static FROGLET_RT_TLS int32_t fletllvm_caught_count = 0;
 static FROGLET_RT_TLS int32_t fletllvm_caught_capacity = 0;
 

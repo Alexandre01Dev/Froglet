@@ -2905,7 +2905,15 @@ static bool froglet_post(FrogletValue callback, FrogletValue result, FrogletStat
 FROGLET_RT_API FrogletValue froglet_future_new(FrogletStatus *status) {
     FrogletValue value = froglet_object_new(&froglet_future_class, status);
     if (froglet_failed(status))
+/* Runs what the futures left to run, and with `release` gives back what holds them: NULL until there is a future, so that a program
+ * that makes none does not hold it. (Not static: clang would call the one function a static pointer is ever given, and hold it.) */
+void (*froglet_futures_end)(FrogletStatus *status, bool release) = NULL;
+static void froglet_futures_end_now(FrogletStatus *status, bool release);
+
         return froglet_null();
+#ifndef FROGLET_RT_WORKERS
+    froglet_futures_end = froglet_futures_end_now;
+#endif
     FrogletFuture *future = froglet_as_future(value);
     future->last = NULL;
     future->parallel_layout = NULL;
@@ -3219,11 +3227,7 @@ FROGLET_SMALL static void froglet_futures_wait(double seconds) {
 #endif
 }
 
-FROGLET_RT_API void froglet_futures_drain(FrogletStatus *status) {
-#ifdef FROGLET_RT_WORKERS
-    froglet_workers_drain(status);
-    return;
-#endif
+FROGLET_MAYBE_UNUSED static void froglet_futures_end_now(FrogletStatus *status, bool release) {
     for (;;) {
         double wait = froglet_futures_run();
         if (wait < 0.0)
@@ -3235,12 +3239,23 @@ FROGLET_RT_API void froglet_futures_drain(FrogletStatus *status) {
 }
 
 FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status) {
+    if (release)
+        froglet_futures_release();
+}
+
+FROGLET_RT_API void froglet_futures_drain(FrogletStatus *status) {
+#ifdef FROGLET_RT_WORKERS
+    froglet_workers_drain(status);
+    return;
+#endif
+    if (froglet_futures_end != NULL)
+        froglet_futures_end(status, false);
 #ifdef FROGLET_RT_WORKERS
     froglet_workers_settle(status);
     return;
 #endif
-    froglet_futures_drain(status);
-    froglet_futures_release();
+    if (froglet_futures_end != NULL)
+        froglet_futures_end(status, true);
 }
 
 FROGLET_RT_API void froglet_futures_release(void) {
