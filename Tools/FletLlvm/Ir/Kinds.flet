@@ -2742,8 +2742,10 @@ export class Kinds {
         Int depth = this.stack.length;
         if (op == 22) {
             // Negate
-            Int base = this.popFact() % 32;
-            Int fact = if (base == 2 || base == 3) base else if (base == 10 || base == 11) 10 else 15;
+            Int negated = this.popFact();
+            Int base = negated % 32;
+            Int fact = if (base == 2 || base == 3) base else if (base == 10 || base == 11) 10
+                else if (this.foreign && this.mayAnswer(negated)) ANY() else 15;
             this.set(ip, fact);
             this.pushFact(fact);
             return true;
@@ -3111,9 +3113,18 @@ export class Kinds {
         }
     }
 
+    /// Whether a value can be an object of another language, whose own operators give what they like, null too.
+    fun mayAnswer(fact: Int): Bool {
+        Int base = fact % 32;
+        return base == 9 || base == 15;
+    }
+
     fun factOfArithmetic(op: Int, x: Int, y: Int): Int {
         Int bx = x % 32;
         Int by = y % 32;
+        if (this.foreign && (this.mayAnswer(x) || this.mayAnswer(y))) {
+            return ANY();
+        }
         if (op == 17 && (x % 64 == 6 || y % 64 == 6)) {
             return 6;
         }
@@ -3578,7 +3589,7 @@ export class Kinds {
             this.popFact();
             this.popFact();
             Int list = this.popFact();
-            Int fact = if (list % 32 == 5) withoutNull(list) else 5;
+            Int fact = if (list % 32 == 5) withoutNull(list) else if (this.foreign && this.mayAnswer(list)) ANY() else 5;
             this.set(ip, fact);
             this.pushFact(fact);
             return true;

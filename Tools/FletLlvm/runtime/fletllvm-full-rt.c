@@ -4369,9 +4369,11 @@ void fletllvm_slice_list(const FrogletValue *container, const FrogletValue *star
         if (s >= src->count) s = src->count - 1;
         if (e < -1) e = -1;
     }
-    /* A new list held as the source is: how many it takes is known. */
+    /* A new list held as the source is: how many it takes is known. What came as another language's tuple or bytes gives a list,
+     * which that language can add to. */
     int64_t taken = step > 0 ? (e > s ? (e - s + step - 1) / step : 0) : (s > e ? (s - e - step - 1) / -step : 0);
-    FrogletValue v = froglet_list_new(src->definition, taken, status);
+    FrogletValue v = froglet_list_new(src->definition->element_size == sizeof(FrogletValue) && src->definition != &fletllvm_plain_list_def
+        ? &fletllvm_any_list_def : src->definition, taken, status);
     if (froglet_failed(status))
         return;
     FrogletList *dst = froglet_as_list(v);
