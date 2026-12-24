@@ -14,7 +14,7 @@
 //   TName text items   TLiteral a   TUnion TIntersection TTuple TObject items   TConditional a b c d   TIndexed a b
 //   TMapped                 text the key, a its type, b `as`, c the type, op the `?`       TPredicate  text the name, a
 
-import TypeScript.TsText.{TsText};
+import TypeScript.TsText.{TsText, TsProblem};
 import TypeScript.TsKinds.{tsNodeNames};
 
 export class TsNode {
@@ -57,6 +57,14 @@ export class TsNode {
     var asked: Int = 0;
     /// Its two sides are of two types, and only their text is asked.
     var mixed: Bool = false;
+    /// The type asked where this value goes, when Froglet has to be told that it is of that type.
+    var goes: TsType? = null;
+    /// ... and it has to be told in each case: the two sides of `a ? b : c` are of one type in Froglet.
+    var mustSay: Bool = false;
+    /// The left of an assignment: the method that takes the value, `set size(n)`.
+    var setter: TsSymbol? = null;
+    /// A function that is called here, and not kept.
+    var isCalled: Bool = false;
 
     init(kind: Int, start: Int) {
         this.kind = kind;
@@ -92,9 +100,24 @@ export class TsType {
     var values: List<String> = [];
     /// Option: what stands for nothing, 1 for undefined, 2 for null, 3 for both.
     var empty: Int = 1;
+    /// Text: the values are those of the literals read, and no type lists them: a `let` that starts as one is any string.
+    var isFresh: Bool = false;
 
     init(kind: TsTypeKind) {
         this.kind = kind;
+    }
+}
+
+/// A place where a value of an object type goes where another one is asked for, by its shape alone.
+export class TsMeeting {
+    var to: TsObject;
+    var node: TsNode;
+    var file: TsFile;
+
+    init(to: TsObject, node: TsNode, file: TsFile) {
+        this.to = to;
+        this.node = node;
+        this.file = file;
     }
 }
 
@@ -104,12 +127,40 @@ export class TsObject {
     /// Its name in Froglet.
     var written: String;
     var isClass: Bool = false;
+    var isAbstract: Bool = false;
+    /// The type of a literal, or one written where it is used: no name of the program is its own.
+    var isShape: Bool = false;
     var base: TsObject? = null;
+    /// Another class extends it.
+    var isBase: Bool = false;
     var members: Map<String, TsSymbol> = {};
     /// The names of its fields, in order.
     var fields: List<String> = [];
     /// What its constructor takes, for a class.
     var maker: TsType? = null;
+    /// What `static` gives to the class itself.
+    var statics: Map<String, TsSymbol> = {};
+    /// What declares it, each part of an interface, and the file they are in. None for the type of a literal.
+    var nodes: List<TsNode> = [];
+    var file: TsFile? = null;
+    /// The names that what declares it sees around it.
+    var scopes: List<Map<String, TsSymbol>> = [];
+    var level: Int = 1;
+    /// Reads its members, once something asks for them: they may name a type that is declared further down.
+    var filler: Optional<fun(): Void> = null;
+    /// Why some of its members are not here.
+    var problem: TsProblem? = null;
+    /// The types that its values are given for, by their shape alone.
+    var meets: List<TsMeeting> = [];
+    /// Values of other classes go where it is asked for: in Froglet it is an interface, `like`, whose fields are read through methods.
+    var isOpen: Bool = false;
+    var like: String = "";
+    /// The open ones whose methods its class has.
+    var answers: List<TsObject> = [];
+    /// The other one, of the same fields, whose class is the class of both.
+    var stands: TsObject? = null;
+    /// Its class is in a text already written, and does not change any more.
+    var isSettled: Bool = false;
 
     init(name: String, written: String) {
         this.name = name;
@@ -117,9 +168,49 @@ export class TsObject {
     }
 
     fun member(name: String): TsSymbol? {
+        this.tsFill();
         TsSymbol? own = this.members.get(name);
         TsObject? base = this.base;
         return if (own != null || base == null) own else base.member(name);
+    }
+
+    fun tsFill() {
+        var work = this.filler;
+        if (work != null) {
+            this.filler = null;
+            work();
+        }
+    }
+
+    /// What the constructor takes: its own, or that of the nearest class above that has one.
+    fun tsMaker(): TsType? {
+        this.tsFill();
+        return this.maker ?? this.base?.tsMaker();
+    }
+
+    /// The object whose class of Froglet it has.
+    fun tsSelf(): TsObject {
+        TsObject? other = this.stands;
+        return if (other == null) this else other.tsSelf();
+    }
+
+    /// The names of its fields and of those of the classes above.
+    fun tsAllFields(): List<String> {
+        this.tsFill();
+        List<String> all = this.base?.tsAllFields() ?? List<String>();
+        for (name in this.fields) { if (!all.contains(name)) { all.add(name); } }
+        return all;
+    }
+
+    fun tsStatic(name: String): TsSymbol? {
+        this.tsFill();
+        return this.statics.get(name) ?? this.base?.tsStatic(name);
+    }
+
+    fun tsExtends(other: TsObject): Bool {
+        if (this == other) { return true; }
+        this.tsFill();
+        return this.base?.tsExtends(other) ?? false;
     }
 }
 
@@ -138,7 +229,8 @@ export class TsSymbol {
     var isExported: Bool = false;
     /// Being worked out: a type that needs itself.
     var isBusy: Bool = false;
-    /// Declared at the top of a file: its place among those of the program, in the order they run, from 1; 0 for any other.
+    /// Declared at the top of a file: its place among those of the program, in the order they run, from 2, and 1 once it has run; 0
+    /// for any other.
     var place: Int = 0;
     /// A variable that something may read before it has its value: each read asks first, and stops as JavaScript does.
     var isLate: Bool = false;
@@ -150,6 +242,34 @@ export class TsSymbol {
     var isVar: Bool = false;
     /// A constant whose value has no literal in Froglet, as 1e999.
     var isMade: Bool = false;
+    /// A `let`, a `const` or a class of a block that the program has not reached yet.
+    var isAhead: Bool = false;
+    /// Declared in a function or a block: how many scopes it sees, and how many functions it is in; -1 at the top of a file.
+    var depth: Int;
+    var level: Int = 0;
+    /// Works out its type, when nothing says it.
+    var worker: Optional<fun(): TsType> = null;
+    /// The class or the interface that it is a member of.
+    var owner: TsObject? = null;
+    var isStatic: Bool = false;
+    /// The first place that calls a method; for a static one, as a member of a class that extends its own, when it says `this`.
+    var saysThis: Bool = false;
+    var askedBelow: TsNode? = null;
+    var askedIn: TsFile? = null;
+    /// The type of the same name, for a value: `interface Point` beside `function Point`.
+    var twin: TsSymbol? = null;
+    /// A field that its constructor may leave without a value, `title!: string`: each read asks first.
+    var mayLack: Bool = false;
+    /// A member of a subclass: the one of the class above, whose type Froglet keeps.
+    var over: TsSymbol? = null;
+    /// A field of an interface: the first place that gives it a value, and the first that takes its function without calling it.
+    var setAt: TsNode? = null;
+    var setIn: TsFile? = null;
+    var heldAt: TsNode? = null;
+    var heldIn: TsFile? = null;
+    /// The first place that uses the value of an assignment to it.
+    var chainedAt: TsNode? = null;
+    var chainedIn: TsFile? = null;
 
     init(kind: TsSymbolKind, name: String, written: String, node: TsNode, file: TsFile?) {
         this.kind = kind;
@@ -157,6 +277,19 @@ export class TsSymbol {
         this.written = written;
         this.node = node;
         this.file = file;
+        this.depth = -1;
+    }
+
+    /// Its type, worked out now when nothing says it.
+    fun tsTyped(): TsType? {
+        var work = this.worker;
+        return if (this.type == null && work != null) work() else this.type;
+    }
+
+    /// The member that it replaces, that of the class that has it first.
+    fun tsFirst(): TsSymbol {
+        TsSymbol? above = this.over;
+        return if (above == null) this else above.tsFirst();
     }
 
     /// `const NAME = 1`: a constant of Froglet.
@@ -179,6 +312,21 @@ export class TsImport {
     }
 }
 
+/// An array of `from` that goes where one of `to` is asked for, or a value of `from` that goes in an array of `to`.
+export class TsPassed {
+    var from: TsType;
+    var to: TsType;
+    var node: TsNode;
+    var file: TsFile;
+
+    init(from: TsType, to: TsType, node: TsNode, file: TsFile) {
+        this.from = from;
+        this.to = to;
+        this.node = node;
+        this.file = file;
+    }
+}
+
 export class TsFile {
     var index: Int;
     var source: TsText;
@@ -191,6 +339,11 @@ export class TsFile {
     var alias: String = "";
     /// Whether the program runs it: a file that is only imported for its types is read, and never run.
     var runs: Bool = false;
+    /// The names to which something in it gives another value than their first.
+    var changed: Set<String>? = null;
+    /// The arrays that go where one of a wider type is asked for, and the values that go in an array.
+    var arrays: List<TsPassed> = [];
+    var poured: List<TsPassed> = [];
 
     init(index: Int, source: TsText, tree: TsNode) {
         this.index = index;
