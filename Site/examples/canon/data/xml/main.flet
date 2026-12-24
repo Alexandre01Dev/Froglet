@@ -1,0 +1,17 @@
+include canon.data.xml as xml;
+import canon.data.xml.{XmlNode};
+import canon.data.{describeError};
+
+String text = "<pond name='Lily'><frog jumps='60'>Kero</frog>" +
+    "<frog jumps='25'>Moss</frog></pond>";
+
+match (xml.parse(text)) {
+    Ok(pond) => {
+        for (frog in pond.childrenNamed("frog")) {
+            print(frog.textContent(), frog.attribute("jumps") ?? "0");
+        }
+        pond.append(XmlNode.element("fish").appendText("Nila & Koi"));
+        print(pond.pretty());
+    }
+    Err(error) => print(describeError(error))
+}

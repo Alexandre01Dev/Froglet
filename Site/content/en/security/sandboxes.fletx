@@ -1,6 +1,6 @@
 // covers: security.sandboxes
 include std.dom;
-import site.{Page, Example, Warning, Diag, Xref};
+import site.{Page, Example, Note, Warning, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["security/grants"]}>
@@ -13,9 +13,21 @@ export fun App(): Node {
             <tbody>
                 <tr><td>a program in a page, such as the examples here</td><td>the browser, as for any script. Its files are in the memory of the page</td></tr>
                 <tr><td>a native program of a project</td><td>the runtime that frog puts in it, for files and variables only (<Xref page="security/grants">grants</Xref>)</td></tr>
+                <tr><td>a script or a mod that a program loads</td><td>Froglet's virtual machine. Not in <code>frog</code> yet: see <Xref page="security/sandboxes#scripts-and-mods">below</Xref></td></tr>
                 <tr><td>a file that belongs to no project, a library made with <code>--lib</code>, a program under <code>frog debug</code></td><td>nothing</td></tr>
             </tbody>
         </table>
+
+        <h2>Scripts and mods</h2>
+        <p>
+            A mod is code that somebody else wrote and that your program loads while it runs. Your program is machine code.
+            The mod is not: Froglet's virtual machine reads it, one step at a time. It has no files, no network and no other
+            programs. It reaches the objects that you hand to it, and you say how many steps a call may take.
+        </p>
+        <Note>
+            Not in <code>frog</code> yet. <Xref page="notes/mods">Scripts and mods</Xref> shows how to write one, load it and
+            lend it a folder.
+        </Note>
 
         <h2>Where the wall of a native program ends</h2>
         <p>
@@ -32,7 +44,8 @@ export fun App(): Node {
 
         <h2>A wall for a program that you do not trust</h2>
         <Warning>
-            Froglet has none. The person who wrote the program also wrote its <code>project.pad</code>, and can allow C there.
+            Froglet has none for a whole program. The person who wrote it also wrote its <code>project.pad</code>, and can allow
+            C there.
         </Warning>
         <p>
             Use a wall that is not Froglet's: a virtual machine, a container, or another user account. Give it a copy of the

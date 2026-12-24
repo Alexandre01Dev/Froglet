@@ -1,0 +1,5 @@
+project pond {
+    include std
+    extensions = ["single"]
+    features { pond.single = [compiler] }
+}

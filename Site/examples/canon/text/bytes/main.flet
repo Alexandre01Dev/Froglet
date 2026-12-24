@@ -1,0 +1,9 @@
+import canon.text.{base64Encode, base64Decode, hexEncode};
+
+List<UInt8> bytes = toUtf8("Kero & Lily");
+String safe = base64Encode(bytes);
+print(safe, hexEncode(bytes));
+match (base64Decode(safe)) {
+    Ok(back) => print(fromUtf8(back)),
+    Err(error) => print("damaged:", error)
+}

@@ -1,0 +1,223 @@
+// from: f91dd9f6
+// covers: canon.time
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            <code>canon.time</code> lit des dates et des heures, calcule avec elles et les écrit comme vous voulez. Le
+            concert de la mare commence le 21 juin à 21 h 30 et dure deux heures et demie. Quand finit-il ?
+        </p>
+        <Example id="canon/time/concert"/>
+        <p>
+            <code>+02:00</code> est le décalage : cette horloge a deux heures d’avance sur UTC, l’heure sur laquelle se
+            règlent toutes les horloges du monde. Mettez <code>Z</code> à la place, pour UTC même, et les deux lignes donnent
+            la même heure.
+        </p>
+        <p>
+            Les calculs sur les dates marchent avec <code>frog run</code>, et dans un <Xref page="web/index">écran</Xref>,
+            une page web écrite dans un fichier <code>.fletx</code>. L’horloge de l’ordinateur, son décalage
+            et <code>Stopwatch</code> demandent <Xref page="canon/index#what-does-not-run-yet">une bibliothèque native</Xref> que
+            frog n’apporte pas encore. Un fichier <code>.flet</code> construit pour le web, ou en
+            bytecode, <Xref page="canon/index#in-a-web-page">ne peut pas se servir du paquet</Xref>.
+        </p>
+
+        <h2>Quel type prendre</h2>
+        <table>
+            <thead><tr><th>Vous avez</th><th>Prenez</th><th>Affiché</th></tr></thead>
+            <tbody>
+                <tr><td>un jour : un anniversaire, une date limite</td><td><code>Date</code></td><td><code>2026-06-21</code></td></tr>
+                <tr><td>une heure, la même chaque jour</td><td><code>TimeOfDay</code></td><td><code>21:30:00</code></td></tr>
+                <tr><td>un jour, une heure et son décalage</td><td><code>DateTime</code></td><td><code>2026-06-21T21:30:00+02:00</code></td></tr>
+                <tr><td>un instant, le même partout</td><td><code>Instant</code></td><td><code>2026-06-21T19:30:00Z</code></td></tr>
+                <tr><td>le temps que dure quelque chose</td><td><code>TimeSpan</code></td><td><code>PT2H30M</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Importez le type de chaque valeur dont vous appelez une méthode, même si votre code ne le nomme pas. Sans lui,
+            frog dit que la méthode n’existe pas (<Diag code="FLET1213"/>).
+        </p>
+
+        <h2>Compter des jours et des mois</h2>
+        <Example id="canon/time/days"/>
+        <p>
+            Quand un mois est trop court, <code>plusMonths</code> s’arrête à son dernier jour. Partez donc à chaque fois de la
+            première date, comme cette boucle : un mois après le 28 février, c’est le 28 mars, et le 31 serait perdu.
+        </p>
+
+        <h2>Lire une date tapée par quelqu’un</h2>
+        <Example id="canon/time/not-a-date"/>
+        <p>
+            <code>Date.parse</code> accepte <code>2026-02-28</code> ou <code>20260228</code>, toujours avec une année de quatre
+            chiffres, un mois et un jour de deux. L’erreur dit ce qui était attendu, et à quel octet, compté à partir de 0.
+        </p>
+        <p>
+            <code>Date(2026, 2, 28)</code> ne vérifie rien : elle accepterait un 31 février. Gardez-la pour une date que vous
+            écrivez vous-même. Pour des nombres venus d’ailleurs, <code>Date.of(year, month, day)</code> vérifie et rend
+            un <code>Result</code>.
+        </p>
+
+        <h2>Le même instant ailleurs</h2>
+        <Example id="canon/time/two-places"/>
+        <p>
+            Les décalages se comptent en secondes, vers l’est. Un <code>DateTime</code> ne connaît ni le nom d’un lieu, ni le
+            jour où l’on y change d’heure. Pour l’endroit où tourne le programme, <code>toLocal()</code> interroge le système,
+            qui tient compte de l’heure d’été.
+        </p>
+        <p>
+            <code>plus</code> ajoute une durée exacte. <code>plusDays</code> et <code>plusMonths</code> changent le jour, et
+            gardent l’heure et le décalage.
+        </p>
+
+        <h2>Écrire une date</h2>
+        <Example id="canon/time/format"/>
+        <table>
+            <thead><tr><th>Lettres</th><th>Écrivent</th><th>Pour le 21 juin 2026 à 21 h 05</th></tr></thead>
+            <tbody>
+                <tr><td><strong>yyyy</strong>, <strong>yy</strong></td><td>l’année</td><td>2026, 26</td></tr>
+                <tr><td><strong>MMMM</strong>, <strong>MMM</strong>, <strong>MM</strong>, <strong>M</strong></td><td>le mois</td><td>June, Jun, 06, 6</td></tr>
+                <tr><td><strong>dd</strong>, <strong>d</strong></td><td>le jour, sur deux chiffres ou non</td><td>21, 21</td></tr>
+                <tr><td><strong>EEEE</strong>, <strong>EEE</strong></td><td>le jour de la semaine</td><td>Sunday, Sun</td></tr>
+                <tr><td><strong>HH</strong>, <strong>H</strong></td><td>l’heure, de 0 à 23</td><td>21, 21</td></tr>
+                <tr><td><strong>hh</strong>, <strong>h</strong>, <strong>a</strong></td><td>l’heure, de 1 à 12, puis AM ou PM</td><td>09, 9, PM</td></tr>
+                <tr><td><strong>mm</strong>, <strong>ss</strong></td><td>les minutes, les secondes</td><td>05, 00</td></tr>
+                <tr><td><strong>S</strong> à <strong>SSSSSSSSS</strong></td><td>la fraction de seconde, un chiffre par lettre</td><td>0, 000</td></tr>
+                <tr><td><strong>XXX</strong>, <strong>xx</strong></td><td>le décalage. Pour UTC, <strong>XXX</strong> écrit Z</td><td>+02:00, +0200</td></tr>
+                <tr><td><strong>'at'</strong></td><td>le texte entre les apostrophes ; <strong>''</strong> tout seul écrit une apostrophe</td><td>at</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Tout autre caractère est recopié. Les noms sont en anglais ; <Xref page="canon/i18n">canon.i18n</Xref> les écrit
+            en français et dans d’autres langues.
+        </p>
+
+        <h2>Combien de temps cela dure</h2>
+        <Example id="canon/time/songs"/>
+        <p>
+            Un <code>TimeSpan</code> compte des nanosecondes entières : une somme est exacte, jusqu’à 292 ans environ. Un jour
+            y vaut 24 heures, et <code>P7D</code> est une semaine.
+        </p>
+        <p>
+            Froglet a ses propres durées, comme <code>2s</code> ou <code>250ms</code>, qui sont des nombres à
+            virgule. <code>TimeSpan.ofDuration(250ms)</code> et <code>toDuration()</code> passent des unes aux autres.
+        </p>
+
+        <h2>Lire l’heure qu’il est</h2>
+        <Code text={"import canon.time.{Date, DateTime, Stopwatch, TimeSpan};\n\nprint(DateTime.nowLocal());        // here, with the offset from UTC\nprint(Date.todayLocal());\n\nvar watch = Stopwatch.start();\nfillThePond();\nTimeSpan took = watch.elapsed();\nprint(took.toMillis(), \"ms\");"}/>
+        <p>
+            Pour mesurer, prenez un <code>Stopwatch</code>. L’ordinateur remet parfois son horloge à l’heure, et le temps fait
+            alors un saut ; un chronomètre n’en fait pas. Il compte en nanosecondes, l’horloge en millisecondes.
+        </p>
+
+        <h2>Tout ce qu’il y a</h2>
+        <p>
+            Deux valeurs du même type se comparent avec <code>compareTo(other)</code>, qui donne -1, 0 ou 1. Toutes,
+            sauf <code>TimeOfDay</code>, ont aussi <code>isEqual(other)</code>. Deux <code>DateTime</code> sont égaux quand
+            c’est le même instant. Tous les types, sauf <code>Stopwatch</code>, ont <code>toString()</code>, qui écrit les
+            formes du premier tableau. Elles viennent d’ISO 8601, la norme des dates dans les textes.
+        </p>
+        <h3>Date</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>Date(year: Int, month: Int, day: Int)</code></td><td>la date, sans la vérifier. Ses champs sont <code>year</code>, <code>month</code> et <code>day</code></td></tr>
+                <tr><td><code>{"Date.of(year: Int, month: Int, day: Int): Result<Date, TimeError>"}</code></td><td>la date, vérifiée</td></tr>
+                <tr><td><code>{"Date.parse(text: String): Result<Date, TimeError>"}</code></td><td>la date écrite dans un texte</td></tr>
+                <tr><td><code>Date.todayLocal(): Date</code><br/><code>Date.todayUtc(): Date</code></td><td>aujourd’hui, ici ou en UTC</td></tr>
+                <tr><td><code>Date.ofEpochDay(days: Int): Date</code><br/><code>toEpochDay(): Int</code></td><td>à partir du nombre de jours depuis le 1er janvier 1970, et l’inverse</td></tr>
+                <tr><td><code>plusDays(days: Int): Date</code><br/><code>plusMonths(months: Int): Date</code><br/><code>plusYears(years: Int): Date</code></td><td>une date plus tard, ou plus tôt pour un nombre négatif</td></tr>
+                <tr><td><code>daysSince(earlier: Date): Int</code></td><td>le nombre de jours entre deux dates</td></tr>
+                <tr><td><code>weekday(): Weekday</code></td><td>le jour, de <code>Monday</code> à <code>Sunday</code></td></tr>
+                <tr><td><code>dayOfYear(): Int</code><br/><code>isLeapYear(): Bool</code></td><td>de 1 à 366 ; si février a 29 jours</td></tr>
+                <tr><td><code>at(time: TimeOfDay, offsetSeconds: Int = 0): DateTime</code></td><td>ce jour-là, à cette heure-là</td></tr>
+            </tbody>
+        </table>
+        <h3>TimeOfDay</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>TimeOfDay(hour: Int, minute: Int, second: Int, nano: Int)</code></td><td>l’heure, sans la vérifier. Ses champs sont <code>hour</code>, <code>minute</code>, <code>second</code> et <code>nano</code></td></tr>
+                <tr><td><code>{"TimeOfDay.of(hour: Int, minute: Int, second: Int = 0, nano: Int = 0): Result<TimeOfDay, TimeError>"}</code></td><td>l’heure, vérifiée. 24:00 est refusé</td></tr>
+                <tr><td><code>{"TimeOfDay.parse(text: String): Result<TimeOfDay, TimeError>"}</code></td><td><code>09:30</code>, <code>09:30:15</code>, <code>09:30:15.25</code>, avec ou sans les deux-points</td></tr>
+                <tr><td><code>TimeOfDay.midnight(): TimeOfDay</code></td><td>00:00:00</td></tr>
+                <tr><td><code>TimeOfDay.ofNanoOfDay(nanos: Int): TimeOfDay</code><br/><code>toNanoOfDay(): Int</code><br/><code>toSecondOfDay(): Int</code></td><td>à partir d’un compte depuis minuit, et l’inverse</td></tr>
+            </tbody>
+        </table>
+        <h3>DateTime</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>DateTime(date: Date, time: TimeOfDay, offsetSeconds: Int)</code></td><td>les trois ensemble. Ce sont ses champs <code>date</code>, <code>time</code> et <code>offsetSeconds</code></td></tr>
+                <tr><td><code>DateTime.nowLocal(): DateTime</code><br/><code>DateTime.nowUtc(): DateTime</code></td><td>maintenant, ici ou en UTC</td></tr>
+                <tr><td><code>DateTime.ofInstant(instant: Instant, offsetSeconds: Int): DateTime</code><br/><code>toInstant(): Instant</code></td><td>à partir d’un instant, et l’inverse</td></tr>
+                <tr><td><code>DateTime.epoch(): DateTime</code></td><td>1970-01-01T00:00:00Z</td></tr>
+                <tr><td><code>atOffset(offsetSeconds: Int): DateTime</code><br/><code>toUtc(): DateTime</code><br/><code>toLocal(): DateTime</code></td><td>le même instant avec un autre décalage, en UTC ou ici</td></tr>
+                <tr><td><code>plus(span: TimeSpan): DateTime</code><br/><code>plusDays(days: Int): DateTime</code><br/><code>plusMonths(months: Int): DateTime</code></td><td>un moment plus tard, au même décalage</td></tr>
+                <tr><td><code>since(earlier: DateTime): TimeSpan</code></td><td>le temps qui sépare les deux</td></tr>
+                <tr><td><code>weekday(): Weekday</code></td><td>le jour de la semaine</td></tr>
+                <tr><td><code>format(pattern: String): String</code></td><td>le texte, avec les lettres du tableau plus haut</td></tr>
+                <tr><td><code>toHttpDate(): String</code></td><td>la forme des en-têtes HTTP : <code>Sun, 21 Jun 2026 19:05:00 GMT</code></td></tr>
+            </tbody>
+        </table>
+        <h3>Instant</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>Instant.now(): Instant</code></td><td>maintenant</td></tr>
+                <tr><td><code>{"Instant.parse(text: String): Result<Instant, TimeError>"}</code></td><td>l’instant écrit dans un texte, lu comme par <code>parseDateTime</code></td></tr>
+                <tr><td><code>Instant.epoch(): Instant</code><br/><code>Instant.ofEpochSeconds(seconds: Int): Instant</code><br/><code>Instant.ofEpochMillis(millis: Int): Instant</code><br/><code>Instant.ofEpochNanos(seconds: Int, nanos: Int): Instant</code></td><td>un instant compté depuis 1970-01-01T00:00:00Z</td></tr>
+                <tr><td><code>toEpochMillis(): Int</code></td><td>les millisecondes depuis ce moment-là</td></tr>
+                <tr><td><code>plus(span: TimeSpan): Instant</code><br/><code>minus(span: TimeSpan): Instant</code></td><td>un instant plus tard, ou plus tôt</td></tr>
+                <tr><td><code>since(earlier: Instant): TimeSpan</code></td><td>le temps qui sépare les deux</td></tr>
+                <tr><td><code>isBefore(other: Instant): Bool</code><br/><code>isAfter(other: Instant): Bool</code></td><td>lequel vient en premier</td></tr>
+                <tr><td><code>toUtc(): DateTime</code><br/><code>toLocal(): DateTime</code><br/><code>atOffset(offsetSeconds: Int): DateTime</code></td><td>la date et l’heure de cet instant</td></tr>
+            </tbody>
+        </table>
+        <h3>TimeSpan</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>TimeSpan.ofDays(days: Int): TimeSpan</code><br/><code>TimeSpan.ofHours(hours: Int): TimeSpan</code><br/><code>TimeSpan.ofMinutes(minutes: Int): TimeSpan</code><br/><code>TimeSpan.ofSeconds(seconds: Int): TimeSpan</code><br/><code>TimeSpan.ofMillis(millis: Int): TimeSpan</code><br/><code>TimeSpan.ofMicros(micros: Int): TimeSpan</code><br/><code>TimeSpan.ofNanos(nanos: Int): TimeSpan</code><br/><code>TimeSpan.zero(): TimeSpan</code></td><td>une durée, à partir d’un nombre entier</td></tr>
+                <tr><td><code>TimeSpan.ofDuration(duration: Duration): TimeSpan</code><br/><code>toDuration(): Duration</code></td><td>à partir d’une Duration, et l’inverse, à la nanoseconde</td></tr>
+                <tr><td><code>{"TimeSpan.parse(text: String): Result<TimeSpan, TimeError>"}</code></td><td>la durée écrite dans un texte ISO 8601, comme <code>P2DT3.5S</code> ou <code>-PT5M</code></td></tr>
+                <tr><td><code>plus(other: TimeSpan): TimeSpan</code><br/><code>minus(other: TimeSpan): TimeSpan</code></td><td>la somme, la différence</td></tr>
+                <tr><td><code>times(factor: Int): TimeSpan</code><br/><code>dividedBy(divisor: Int): TimeSpan</code></td><td>le produit ; le quotient, coupé à la nanoseconde</td></tr>
+                <tr><td><code>negate(): TimeSpan</code><br/><code>abs(): TimeSpan</code></td><td>la durée dans l’autre sens ; la durée sans son signe</td></tr>
+                <tr><td><code>isZero(): Bool</code><br/><code>isNegative(): Bool</code></td><td>son signe</td></tr>
+                <tr><td><code>toSeconds(): Int</code><br/><code>toMillis(): Int</code></td><td>les secondes ou les millisecondes entières, sans le reste</td></tr>
+                <tr><td><code>toSecondsFloat(): Float</code></td><td>les secondes, avec leur fraction</td></tr>
+            </tbody>
+        </table>
+        <h3>Stopwatch</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>Stopwatch.start(): Stopwatch</code></td><td>un chronomètre qui tourne</td></tr>
+                <tr><td><code>elapsed(): TimeSpan</code></td><td>le temps depuis le départ</td></tr>
+                <tr><td><code>lap(): TimeSpan</code></td><td>le même temps, et le chronomètre repart de zéro</td></tr>
+            </tbody>
+        </table>
+        <h3>Les fonctions seules</h3>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"parseDateTime(text: String): Result<DateTime, TimeError>"}</code><br/><code>parseDateTimeOrNull(text: String): DateTime?</code></td><td>une date, puis <code>T</code> ou une espace, une heure et un décalage : <code>Z</code>, <code>+02:00</code>, <code>+0200</code> ou <code>+02</code>. Sans décalage, c’est UTC ; une date seule est son minuit en UTC</td></tr>
+                <tr><td><code>{"parseHttpDate(text: String): Result<Instant, TimeError>"}</code></td><td>l’instant écrit dans un en-tête HTTP</td></tr>
+                <tr><td><code>localOffset(instant: Instant): Int</code></td><td>le décalage de cet ordinateur à cet instant, en secondes</td></tr>
+                <tr><td><code>daysInMonth(year: Int, month: Int): Int</code><br/><code>isLeapYear(year: Int): Bool</code></td><td>le nombre de jours d’un mois ; si l’année a un 29 février</td></tr>
+                <tr><td><code>weekdayNumber(day: Weekday): Int</code></td><td>1 pour lundi, 7 pour dimanche</td></tr>
+                <tr><td><code>describeError(error: TimeError): String</code></td><td>une ligne pour un être humain. Les deux cas sont <code>Syntax(expected, byte)</code> et <code>OutOfRange(what)</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Comme presque tous les systèmes, <code>canon.time</code> ignore les secondes intercalaires : chaque jour compte
+            86 400 secondes.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="std/clock">std.clock</Xref>, pour attendre et pour chronométrer un bout de
+            programme ; <Xref page="notes/measuring-time">mesurer le temps</Xref> ; <Xref page="canon/i18n">canon.i18n</Xref>,
+            pour des dates dans la langue du lecteur.
+        </p>
+    </Page>;
+}

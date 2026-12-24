@@ -1,0 +1,17 @@
+import canon.i18n.{I18nError, Locale};
+include canon.math.decimal as dec;
+import canon.math.decimal.{Decimal};
+
+fun show(tag: String): Result<List<String>, I18nError> {
+    Locale locale = Locale.of(tag)?;
+    return Ok([
+        locale.formatInt(1234567),
+        locale.formatDecimal(dec.parseOrZero("9.5"), 2, 2),
+        locale.formatPercent(dec.parseOrZero("0.256")),
+        locale.formatList(["Kero", "Lily", "Moss"]),
+        locale.formatList(["tea", "coffee"], true)
+    ]);
+}
+
+print(show("en"));
+print(show("fr"));

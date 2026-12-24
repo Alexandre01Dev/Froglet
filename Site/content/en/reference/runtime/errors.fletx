@@ -26,8 +26,8 @@ export fun App(): Node {
         </ul>
         <Example id="reference/runtime/errors/uncaught"/>
         <p>
-            The line does not say where the error was thrown, and there is no stack trace. In a native program, the
-            handlers of <code>runtime.error</code> observe the error before the program stops, without hiding it
+            The line does not say where the error was thrown, and there is no stack trace. The handlers
+            of <code>runtime.error</code> observe the error before the program stops, without hiding it
             (<Xref page="reference/items/events">Events and handlers</Xref>).
         </p>
 

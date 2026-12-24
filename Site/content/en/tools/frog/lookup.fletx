@@ -49,9 +49,8 @@ export fun App(): Node {
         <p>
             The three commands read a folder that comes with frog, <code>~/.frog/ai</code>, or the one named by the
             variable <code>FROG_AI_HOME</code>. A new version of frog replaces it, so keep nothing of yours there. When
-            it is missing, they say so and stop:
+            it is missing, they name it and stop.
         </p>
-        <Code text={"frog brief\nfrog: ~/.frog/ai is missing: run the Froglet installer again (it writes the AI folder there), or set FROG_AI_HOME to an AI folder."}/>
         <Note>
             <code>frog doc --json</code>, in the folder of a library, prints what that library shows to others.
             See <Xref page="tools/packages/docs">documenting a package</Xref>.

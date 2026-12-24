@@ -75,8 +75,8 @@ export fun App(): Node {
         </p>
         <Example id="security/guarantees/whole-number"/>
         <p>
-            Write <code>9.0</code>, and you get 4.5. In a native program, a parameter and a result of
-            type <code>Float</code> keep the Int as well (<Xref page="reference/types/numbers">Numeric types</Xref>).
+            Write <code>9.0</code>, and you get 4.5. A variable, a parameter or a result of type <code>Float</code> does not
+            have this trap (<Xref page="reference/types/numbers">Numeric types</Xref>).
         </p>
         <p>
             A Future that nobody waits for is only a warning, <Diag code="FLET1961"/>, which <code>frog check

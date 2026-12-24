@@ -1,0 +1,3 @@
+6 bytes
+too large: more than 1000 bytes
+corrupt data: no gzip magic at byte 0

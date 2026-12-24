@@ -8,7 +8,7 @@ export fun App(): Node {
         <p>{"A package can bring code, a syntax of its own, or rules that the whole project follows. These codes are about what it brings and about what it may reach. The last ones are about HTML files that a program includes."}</p>
         <h2>{"Installing packages"}</h2>
         <section id="FLET1730">
-            <h3><code>{"FLET1730"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1730"}</code></h3>
             <p><code>{"The project declares … but has no …; run 'frog install'."}</code></p>
             <p><code>{"project.pad"}</code>{" has dependencies, and nothing says which versions to take: there is no "}<code>{"frog.lock"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Run "}<code>{"frog install"}</code>{", and keep "}<code>{"frog.lock"}</code>{" with the project."}</p>
@@ -16,31 +16,32 @@ export fun App(): Node {
         </section>
         <section id="FLET1731">
             <h3><code>{"FLET1731"}</code></h3>
-            <p><code>{"frog.lock cannot be read: …. Run 'frog install' to write it again."}</code></p>
+            <ul><li><code>{"Unable to read …: it cannot be read as text."}</code></li><li><code>{"… is invalid: …."}</code></li></ul>
             <p><code>{"frog.lock"}</code>{" cannot be read. It was cut, or changed by hand."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take it back from your version control, or run "}<code>{"frog install"}</code>{" to write it again."}</p>
             <p>{"See "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{"."}</p>
         </section>
         <section id="FLET1732">
-            <h3><code>{"FLET1732"}</code> <small>{"not reported yet"}</small></h3>
-            <ul><li><code>{"… does not match the dependencies of …; run 'frog install'."}</code></li><li><code>{"… takes '…' from the folder …, which no folder dependency of … leads to; run 'frog install'."}</code></li></ul>
+            <h3><code>{"FLET1732"}</code></h3>
+            <ul><li><code>{"… does not match the dependencies of …; run 'frog install'."}</code></li><li><code>{"… takes '…' from the folder …, which no folder dependency of … leads to; run 'frog install'."}</code></li><li><code>{"… needs … …, which frog.lock does not pin: …."}</code></li></ul>
             <p><code>{"project.pad"}</code>{" and "}<code>{"frog.lock"}</code>{" do not say the same thing: a dependency was added, removed or changed."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Run "}<code>{"frog install"}</code>{"."}</p>
             <p>{"See "}<Xref page="tools/frogpkg/private">{"Private registries and read tokens"}</Xref>{", "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{"."}</p>
         </section>
         <section id="FLET1733">
-            <h3><code>{"FLET1733"}</code> <small>{"not reported yet"}</small></h3>
-            <ul><li><code>{"Package '…' … is not installed; run 'frog install'."}</code></li><li><code>{"The installed '…' is … …, but … pins …; run 'frog install'."}</code></li></ul>
+            <h3><code>{"FLET1733"}</code></h3>
+            <ul><li><code>{"… is in frog.lock and not on this machine (…); run 'frog install'."}</code></li><li><code>{"… is in frog.lock and not …: …"}</code></li><li><code>{"… is in frog.lock and not on this machine: `frog install` downloads it."}</code></li><li><code>{"Package '…' … is not installed; run 'frog install'."}</code></li></ul>
+            <details><summary>{"2 more messages with this code"}</summary><ul><li><code>{"The installed '…' is … …, but … pins …; run 'frog install'."}</code></li><li><code>{"… asks for …, which is not on this machine: …."}</code></li></ul></details>
             <p>{"A package that the project needs is not on this machine, or is there in another version."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Run "}<code>{"frog install"}</code>{"."}</p>
-            <p>{"See "}<Xref page="ffi/foreign-files">{"Files in other languages beside your program"}</Xref>{", "}<Xref page="tools/frogpkg/private">{"Private registries and read tokens"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="ffi/foreign-files">{"Other languages, both ways"}</Xref>{", "}<Xref page="tools/frogpkg/private">{"Private registries and read tokens"}</Xref>{"."}</p>
         </section>
         <section id="FLET1734">
             <h3><code>{"FLET1734"}</code></h3>
             <ul><li><code>{"Module '…' comes from package '…', which this project does not depend on directly; add it with 'frog add …'."}</code></li><li><code>{"Package '…' imports '…' from package '…' without declaring it as a dependency."}</code></li></ul>
             <p>{"A file uses a module of a package that the project does not name: it is there because another package needs it, and could go with it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add it to the "}<code>{"dependencies"}</code>{" of "}<code>{"project.pad"}</code>{"."}</p>
-            <p>{"See "}<Xref page="book/21-frog-and-frogpkg">{"Borrowing code: frog and frogpkg"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="book/21-frog-and-frogpkg">{"Borrowing code: frog and frogpkg"}</Xref>{", "}<Xref page="internals/12-packages">{"Packages"}</Xref>{"."}</p>
         </section>
         <section id="FLET1735">
             <h3><code>{"FLET1735"}</code></h3>
@@ -50,15 +51,15 @@ export fun App(): Node {
             <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{"."}</p>
         </section>
         <section id="FLET1748">
-            <h3><code>{"FLET1748"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1748"}</code></h3>
             <p><code>{"'…' is a pack and has no code: import its packages (…) by their own names."}</code></p>
             <p>{"A pack is only a list of packages: there is no code in it to import."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Import the packages that it brings, by their own names."}</p>
         </section>
         <section id="FLET1749">
-            <h3><code>{"FLET1749"}</code> <small>{"not reported yet"}</small></h3>
-            <ul><li><code>{"A pack lists what it brings in 'packages { owner.name = \"^1.0.0\" }', not in 'dependencies'."}</code></li><li><code>{"Only a pack has 'packages { }' (its manifest starts with 'pack owner.name {'); a project lists what it uses in 'dependencies { }'."}</code></li><li><code>{"A pack is written in the project block: pack owner.name { packages { … } }."}</code></li><li><code>{"A pack names each package in full, owner first ('frogengine.…' rather than '…'): an old name is an alias that will go away."}</code></li></ul>
-            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"A pack brings published packages only: a Git source is not one."}</code></li></ul></details>
+            <h3><code>{"FLET1749"}</code></h3>
+            <ul><li><code>{"A pack lists what it brings in 'packages { owner.name = \"^1.0.0\" }', not in 'dependencies'."}</code></li><li><code>{"Only a pack has 'packages { }' (its manifest starts with 'pack owner.name {'); a project lists what it uses in 'dependencies { }'."}</code></li><li><code>{"A pack is written in the project block: pack owner.name { packages { … } }."}</code></li><li><code>{"A pack brings packages of Froglet only: '…' belongs in the package that uses it."}</code></li></ul>
+            <details><summary>{"2 more messages with this code"}</summary><ul><li><code>{"A pack names each package in full, owner first ('frogengine.…' rather than '…'): an old name is an alias that will go away."}</code></li><li><code>{"A pack brings published packages only: a Git source is not one."}</code></li></ul></details>
             <p>{"The list of a pack is written as that of a project, or the reverse."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"In a pack, "}<code>{"packages { … }"}</code>{", with the full name of each package. In a project, "}<code>{"dependencies { … }"}</code>{"."}</p>
         </section>
@@ -72,7 +73,7 @@ export fun App(): Node {
         </section>
         <section id="FLET1736">
             <h3><code>{"FLET1736"}</code></h3>
-            <ul><li><code>{"… reaches native code (extern \"…\" fun …), which needs the 'ffi' capability (…), but its … does not declare it; add 'ffi' to its 'capabilities' line."}</code></li><li><code>{"… reaches module '…', which needs the '…' capability (…), but its … does not declare it; add '…' to its 'capabilities' line."}</code></li><li><code>{"Package '…' … reaches …, which needs …, but the package does not declare it, so it cannot be compiled into this project. Its … must list it ('capabilities …'); if you did not write '…', remove it or report it to its author."}</code></li><li><code>{"… reaches …, which needs …, but its … does not declare it; …."}</code></li></ul>
+            <ul><li><code>{"The code of the language in '…' (its runtime, or a hole of the file) reaches …, which needs …; a language that no installed package ships gets no capability. Do that work in a .flet file of the project and hand its result to the language's file."}</code></li><li><code>{"Package '…' … reaches …, which needs …: the package declares it optional ('…?') and this project has not granted it, so only the parts of '…' that do without it can be used. Import those parts only, or grant it: 'frog install --allow-capability …'."}</code></li><li><code>{"Package '…' … reaches …, which needs …, but the package does not declare it, so it cannot be compiled into this project. Its … must list it ('capabilities …'); if you did not write '…', remove it or report it to its author."}</code></li><li><code>{"… reaches …, which needs …, but its … does not declare it; …."}</code></li></ul>
             <p>{"The project or the package lists what its code may reach ("}<code>{"capabilities"}</code>{", in "}<code>{"project.pad"}</code>{"), and this file reaches something that is not in the list: files, programs, the network. The message shows the way that leads there."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add the word that the message gives: "}<code>{"capabilities fs"}</code>{". If a package brings it and you did not expect that, look into it before you accept."}</p>
             <Example id="book/19-modules-and-projects/capability-oops"/>
@@ -80,17 +81,17 @@ export fun App(): Node {
         </section>
         <section id="FLET1737">
             <h3><code>{"FLET1737"}</code></h3>
-            <p><code>{"Package '…' declares …, which frog.lock does not grant it; …."}</code></p>
+            <p><code>{"Package '…' … declares the … …, which … does not grant it; run 'frog install' to review and grant … (or 'frog install --allow-capability …')."}</code></p>
             <p>{"A package reaches files, programs or the network, and the project has not accepted it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Run "}<code>{"frog install"}</code>{": it shows what the package asks for, and asks you."}</p>
-            <p>{"See "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{", "}<Xref page="security/capabilities">{"Capabilities"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{"."}</p>
         </section>
         <section id="FLET1738">
             <h3><code>{"FLET1738"}</code></h3>
             <p><code>{"Package '…' includes \"…\", which is outside the package folder; a package may only include its own files."}</code></p>
             <p>{"A package includes a file from outside its own folder."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Copy the file into the package, or depend on the package that holds it."}</p>
-            <p>{"See "}<Xref page="security/supply-chain">{"Supply chain: lock, signatures, cooldown, look-alikes"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="security/supply-chain">{"Supply chain: what stops a bad package"}</Xref>{"."}</p>
         </section>
         <section id="FLET1739">
             <h3><code>{"FLET1739"}</code></h3>
@@ -100,7 +101,7 @@ export fun App(): Node {
             <p>{"See "}<Xref page="book/26-capabilities">{"Capabilities: handing out the keys"}</Xref>{", "}<Xref page="security/forbid">{"forbid: refusing rights to a project and its dependencies"}</Xref>{"."}</p>
         </section>
         <section id="FLET1747">
-            <h3><code>{"FLET1747"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1747"}</code></h3>
             <p><code>{"Package '…' … is installed, but … (…). Remove the dependency that brings it in ('frog list' shows the chain) and run 'frog install', or edit that line."}</code></p>
             <p>{"A package is installed, and the project forbids it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove what brings it ("}<code>{"frog list"}</code>{" shows it) and run "}<code>{"frog install"}</code>{", or remove the line "}<code>{"forbid"}</code>{"."}</p>
@@ -108,14 +109,14 @@ export fun App(): Node {
         </section>
         <h2>{"Syntax that a library adds"}</h2>
         <section id="FLET1707">
-            <h3><code>{"FLET1707"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1707"}</code></h3>
             <ul><li><code>{"Syntax keyword '…' is declared by both '…' and '…' in the same category; deactivate one of the conflicting manifests."}</code></li><li><code>{"Annotation '@…' is declared by both '…' and '…'; deactivate one of the conflicting manifests."}</code></li></ul>
             <p>{"Two packages add the same word or the same annotation to the language, and both are on."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Turn one of them off."}</p>
         </section>
         <section id="FLET1709">
             <h3><code>{"FLET1709"}</code></h3>
-            <ul><li><code>{"Syntax '…' of '…' is declined in this file by 'without syntax' on line …. Remove 'without syntax' to write it here."}</code></li><li><code>{"Syntax '…' is provided by the library '…' and is not enabled here (it is optional). Enable it with 'syntax = […]' in project.pad (the whole project), or 'import ….* with syntax' (this file)."}</code></li><li><code>{"Syntax '…' is provided by the installed feature '…' and requires 'use …;' before it can be used."}</code></li></ul>
+            <ul><li><code>{"Syntax '…' is provided by the installed feature '…' and is not enabled here (its library offers it as …). Enable it with …."}</code></li><li><code>{"Syntax '…' of '…' is declined in this file by 'without syntax' on line …. Remove 'without syntax' to write it here."}</code></li><li><code>{"Syntax '…' is provided by the library '…' and is not enabled here (it is optional). Enable it with 'syntax = […]' in project.pad (the whole project), or 'import ….* with syntax' (this file)."}</code></li></ul>
             <p><code>{"requires"}</code>{", "}<code>{"contract"}</code>{" or another word of a library is written where this library is not turned on."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Turn it on for the whole project, "}<code>{"syntax = [contracts]"}</code>{" in "}<code>{"project.pad"}</code>{", or for one file, "}<code>{"import std.contracts.* with syntax;"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1709/wrong"/>
@@ -130,7 +131,7 @@ export fun App(): Node {
         </section>
         <section id="FLET1711">
             <h3><code>{"FLET1711"}</code></h3>
-            <p><code>{"Extension constructs are nested more than … levels deep."}</code></p>
+            <ul><li><code>{"Extension lowering exceeded the maximum expansion depth of …."}</code></li><li><code>{"Extension constructs are nested more than … levels deep."}</code></li></ul>
             <p>{"Constructions that packages add are written one inside another, too deep."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take one of them out, into a function or a variable of its own."}</p>
         </section>
@@ -140,17 +141,17 @@ export fun App(): Node {
             <p>{"No package of the project declares this annotation. Froglet itself has few of them."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the name, or remove the line. "}<Xref page="reference/items/attributes">{"Attributes and annotations"}</Xref>{" lists those that exist."}</p>
             <Example id="reference/items/attributes/unknown"/>
-            <p>{"See "}<Xref page="reference/gpu">{"@gpu functions"}</Xref>{", "}<Xref page="reference/items/attributes">{"Attributes and annotations"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/attributes">{"Attributes and annotations"}</Xref>{"."}</p>
         </section>
         <section id="FLET1713">
             <h3><code>{"FLET1713"}</code></h3>
-            <p><code>{"Annotation '@…' is not followed by a declaration it can target."}</code></p>
+            <ul><li><code>{"Annotation '@…' is not followed by a declaration it can target."}</code></li><li><code>{"Annotation '@…' cannot target this declaration kind."}</code></li><li><code>{"Annotation '@…' requires a class or struct target for its handler."}</code></li></ul>
             <p>{"An annotation is followed by something that it cannot apply to."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Put it just before the function, the class or the field that it is for."}</p>
             <p>{"See "}<Xref page="reference/items/attributes">{"Attributes and annotations"}</Xref>{"."}</p>
         </section>
         <section id="FLET1714">
-            <h3><code>{"FLET1714"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1714"}</code></h3>
             <ul><li><code>{"Annotation '@…' is not repeatable on one declaration."}</code></li><li><code>{"Annotation '@…' has no parameter '…'."}</code></li><li><code>{"Annotation argument '…' is supplied more than once."}</code></li><li><code>{"Annotation argument '…' must be a literal of type …."}</code></li></ul>
             <details><summary>{"2 more messages with this code"}</summary><ul><li><code>{"Annotation '@…' requires the argument '…'."}</code></li><li><code>{"'…' already declares equals or hashCode; remove the handwritten hooks or the generating annotation."}</code></li></ul></details>
             <p>{"An annotation has a parameter that it does not take, lacks one, or stands twice on the same declaration."}</p>
@@ -158,13 +159,13 @@ export fun App(): Node {
             <p>{"See "}<Xref page="reference/items/attributes">{"Attributes and annotations"}</Xref>{"."}</p>
         </section>
         <section id="FLET1715">
-            <h3><code>{"FLET1715"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1715"}</code></h3>
             <ul><li><code>{"Feature '…' references the lowering handler '…', which is not registered by any installed plugin."}</code></li><li><code>{"Lowering handler '…' version … is not compatible with the requested version …."}</code></li><li><code>{"Lowering handler '…' requires the 'compiler' permission, which 'project.pad' does not grant to feature '…'."}</code></li></ul>
             <p>{"The syntax of a package needs a tool that is not installed, or that has another version."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Install the version that the message names, or turn the syntax off."}</p>
         </section>
         <section id="FLET1716">
-            <h3><code>{"FLET1716"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1716"}</code></h3>
             <ul><li><code>{"The enum '…' generated by '…' has the variant '…' twice."}</code></li><li><code>{"Generated declaration name '…' collides with an existing declaration."}</code></li></ul>
             <p>{"What a package writes for you has the name of something that the file already has."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Rename yours."}</p>
@@ -176,28 +177,30 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Follow the message, and the documentation of the package."}</p>
         </section>
         <section id="FLET1745">
-            <h3><code>{"FLET1745"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1745"}</code></h3>
             <p><code>{"… is claimed by package '…' (feature '…') and by package '…' (feature '…'), and both are on here; turn one of them off (drop its use, its 'with syntax' or its name in the project's syntax list, or deny it with syntax.deny)."}</code></p>
             <p>{"Two packages want the same word, and both are on in this file."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Turn one of them off: remove its "}<code>{"use"}</code>{", or its name in "}<code>{"syntax"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1745/wrong"/>
             <Example id="reference/diagnostics/flet1745/fixed"/>
+            <p>{"See "}<Xref page="workbench/extension-packages">{"Add a word to Froglet"}</Xref>{"."}</p>
         </section>
         <section id="FLET1746">
             <h3><code>{"FLET1746"}</code></h3>
-            <ul><li><code>{"The library syntax of this file was lowered to a text with a different number of lines; the lines after it would be misnumbered."}</code></li><li><code>{"The lowering of '…' (…) answered … line breaks for a text of …: a lowering keeps the line count, so that the lines after it keep their numbers."}</code></li></ul>
-            <p>{"The syntax that a library adds was translated into another number of lines, which would shift the place of every error below. It is a fault of that library."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Report it to whoever wrote the library. If it is yours, keep each line where it was."}</p>
-            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{"."}</p>
+            <ul><li><code>{"Extension lowering exceeded its expansion budget of … units for this module: an extension copies what it captures too many times."}</code></li><li><code>{"The lowering of syntax '…' from feature '…' generates … longer than … characters."}</code></li><li><code>{"The library syntax of this file was lowered to a text with a different number of lines; the lines after it would be misnumbered."}</code></li><li><code>{"The lowering of '…' (…) answered … line breaks for a text of …: a lowering keeps the line count, so that the lines after it keep their numbers."}</code></li></ul>
+            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"… writes a token of … characters, longer than this file: write it shorter."}</code></li></ul></details>
+            <p>{"The syntax that a library adds was translated into a text that is far too long, or that has another number of lines, which would shift the place of every error below. It is a fault of that library."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Report it to whoever wrote the library. If it is yours, keep each line where it was, and copy each part once."}</p>
         </section>
         <section id="FLET1750">
-            <h3><code>{"FLET1750"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1750"}</code></h3>
             <ul><li><code>{"Syntax '…' of feature '…' is lowered by the package's own Froglet (froglet), which runs only where the project allows it: write 'features { … = [lowering-code] }' in its manifest, or generate the code instead."}</code></li><li><code>{"Syntax '…' of feature '…' is lowered by the package's own Froglet (froglet), which this host does not run."}</code></li></ul>
             <p>{"The syntax of a package is translated by code of that package, which runs when you compile. The project has to allow it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"features { name = [lowering-code] }"}</code>{" in "}<code>{"project.pad"}</code>{", if you trust the package."}</p>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{", "}<Xref page="workbench/extension-packages">{"Add a word to Froglet"}</Xref>{"."}</p>
         </section>
         <section id="FLET1751">
-            <h3><code>{"FLET1751"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1751"}</code></h3>
             <ul><li><code>{"Syntax '…' of feature '…' could not be lowered: …."}</code></li><li><code>{"Syntax '…' of feature '…' is an expression: its Froglet lowering must answer one expression."}</code></li></ul>
             <p>{"A package writes several statements where a value is expected."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Report it to whoever wrote the package."}</p>
@@ -217,7 +220,7 @@ export fun App(): Node {
             <p>{"In "}<code>{"project.pad"}</code>{", a setting of "}<code>{"syntax"}</code>{", "}<code>{"contracts"}</code>{" or "}<code>{"dew"}</code>{" has a value that is not one of its choices. Names are written without quotes."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take one of the values that the message lists."}</p>
             <Example id="reference/diagnostics/flet1756/wrong"/>
-            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{", "}<Xref page="shaders/engine-rules">{"Shaders and the project: targets and engine rules"}</Xref>{"."}</p>
         </section>
         <section id="FLET1757">
             <h3><code>{"FLET1757"}</code></h3>
@@ -236,7 +239,8 @@ export fun App(): Node {
         </section>
         <section id="FLET1759">
             <h3><code>{"FLET1759"}</code></h3>
-            <ul><li><code>{"'…' is disabled by …."}</code></li><li><code>{"Syntax '…' of '…' is denied by …. Write it in plain Froglet, or change the restriction."}</code></li></ul>
+            <ul><li><code>{"Language '…' is disabled for this include."}</code></li><li><code>{"'…' is disabled by …."}</code></li><li><code>{"'…' is disabled in this block."}</code></li><li><code>{"Language '…' is disabled by the project."}</code></li></ul>
+            <details><summary>{"3 more messages with this code"}</summary><ul><li><code>{"Syntax '…' of '…' is denied by …. Write it in plain Froglet or change the restriction."}</code></li><li><code>{"Syntax '…' of '…' is denied by …. Write it in plain Froglet, or change the restriction."}</code></li><li><code>{"language '…' is disabled by the project."}</code></li></ul></details>
             <p><code>{"syntax.deny"}</code>{", in "}<code>{"project.pad"}</code>{", refuses this way of writing. The message names the line."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the form that the message proposes, or take the name out of "}<code>{"syntax.deny"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1759/wrong"/>
@@ -244,7 +248,8 @@ export fun App(): Node {
         </section>
         <section id="FLET1760">
             <h3><code>{"FLET1760"}</code></h3>
-            <ul><li><code>{"The syntax of '…' is denied by …. Remove this use or change the restriction."}</code></li><li><code>{"The syntax of '…' is denied by …. Drop 'with syntax' (its contracts stay callable) or change the restriction."}</code></li><li><code>{"The syntax of '…' is denied by …. Drop 'with syntax' or change the restriction."}</code></li></ul>
+            <ul><li><code>{"Cannot select '…' for '…' because of …."}</code></li><li><code>{"The syntax of '…' is denied by …. … or change the restriction."}</code></li><li><code>{"The syntax of '…' is denied by …. Remove this use or change the restriction."}</code></li><li><code>{"The syntax of '…' is denied by …. Drop 'with syntax' (its contracts stay callable) or change the restriction."}</code></li></ul>
+            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"The syntax of '…' is denied by …. Drop 'with syntax' or change the restriction."}</code></li></ul></details>
             <p>{"A file turns on a syntax that "}<code>{"project.pad"}</code>{" refuses. The project has the last word."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove "}<code>{"with syntax"}</code>{" from the line, or the name from "}<code>{"syntax.deny"}</code>{"."}</p>
             <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
@@ -268,11 +273,12 @@ export fun App(): Node {
         <h2>{"Writing a package that adds syntax or rules"}</h2>
         <section id="FLET1701">
             <h3><code>{"FLET1701"}</code></h3>
-            <ul><li><code>{"Validation feature '…' has an invalid rule definition."}</code></li><li><code>{"invalid JSON: …"}</code></li><li><code>{"the package document must be a JSON object"}</code></li><li><code>{"'schemaVersion' is required"}</code></li></ul>
-            <details><summary>{"18 more messages with this code"}</summary><ul><li><code>{"'schemaVersion' must be an integer"}</code></li><li><code>{"schemaVersion … is not supported; expected 1"}</code></li><li><code>{"'version' has invalid SemVer version '…'"}</code></li><li><code>{"'froglet' must be an object"}</code></li><li><code>{"'dependencies' must be an array"}</code></li><li><code>{"'features' must be an array"}</code></li><li><code>{"feature '…' is declared more than once"}</code></li><li><code>{"a package must declare at least one feature"}</code></li><li><code>{"every feature must be a JSON object"}</code></li><li><code>{"….permissions must be an array of permission names"}</code></li><li><code>{"….permissions contains an unknown permission '…'"}</code></li><li><code>{"…: a '…' syntax needs a 'keyword', a lower-case word"}</code></li><li><code>{"…: validation rules and syntax restrictions must not contain duplicates"}</code></li><li><code>{"…: validation features must be separate from syntax and annotation features"}</code></li><li><code>{"….… must be an array of strings"}</code></li><li><code>{"….… must contain only non-empty strings"}</code></li><li><code>{"'…' is required"}</code></li><li><code>{"'…' must be a non-empty string"}</code></li></ul></details>
+            <ul><li><code>{"….syntaxes must be an array"}</code></li><li><code>{"… declares syntax id '…' more than once"}</code></li><li><code>{"….syntaxes entries must be objects"}</code></li><li><code>{"… has unknown category '…'"}</code></li></ul>
+            <details><summary>{"42 more messages with this code"}</summary><ul><li><code>{"… must declare a non-empty pattern"}</code></li><li><code>{"… must start with a literal keyword element"}</code></li><li><code>{"….… must be an array"}</code></li><li><code>{"… pattern elements must be objects"}</code></li><li><code>{"… has unknown pattern element kind '…'"}</code></li><li><code>{"… '…' elements require a literal 'text'"}</code></li><li><code>{"… '…' elements require child 'elements'"}</code></li><li><code>{"… 'repeat' elements require child 'elements'"}</code></li><li><code>{"… 'repeat' elements require a bounded 'maxCount' between 1 and …"}</code></li><li><code>{"… '…' elements require a 'capture' name"}</code></li><li><code>{"… must declare 'lowering.declarations'"}</code></li><li><code>{"… lowering must produce at least one declaration"}</code></li><li><code>{"… lowering declarations must be objects"}</code></li><li><code>{"… has unknown lowering declaration kind '…'"}</code></li><li><code>{"… module '…' must be a … file of the package: a relative path without '.' or '..'"}</code></li><li><code>{"….handlers must be an array"}</code></li><li><code>{"… handler references must be objects with 'id' and 'version'"}</code></li><li><code>{"'…' has invalid version '…'"}</code></li><li><code>{"….fields must be an array"}</code></li><li><code>{"….fields entries must be objects"}</code></li><li><code>{"Validation feature '…' has an invalid rule definition."}</code></li><li><code>{"invalid JSON: …"}</code></li><li><code>{"the package document must be a JSON object"}</code></li><li><code>{"'schemaVersion' is required"}</code></li><li><code>{"'schemaVersion' must be an integer"}</code></li><li><code>{"schemaVersion … is not supported; expected 1"}</code></li><li><code>{"'version' has invalid SemVer version '…'"}</code></li><li><code>{"'froglet' must be an object"}</code></li><li><code>{"'dependencies' must be an array"}</code></li><li><code>{"'features' must be an array"}</code></li><li><code>{"feature '…' is declared more than once"}</code></li><li><code>{"a package must declare at least one feature"}</code></li><li><code>{"every feature must be a JSON object"}</code></li><li><code>{"….permissions must be an array of permission names"}</code></li><li><code>{"….permissions contains an unknown permission '…'"}</code></li><li><code>{"…: a '…' syntax needs a 'keyword', a lower-case word"}</code></li><li><code>{"…: validation rules and syntax restrictions must not contain duplicates"}</code></li><li><code>{"…: validation features must be separate from syntax and annotation features"}</code></li><li><code>{"….… must be an array of strings"}</code></li><li><code>{"….… must contain only non-empty strings"}</code></li><li><code>{"'…' is required"}</code></li><li><code>{"'…' must be a non-empty string"}</code></li></ul></details>
             <p>{"The description of a package ("}<code>{"froglet-package.json"}</code>{", or a file of rules) is not complete, or does not follow its form. The message says which part."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct that part. "}<code>{"schemaVersion"}</code>{", "}<code>{"id"}</code>{", "}<code>{"version"}</code>{" and one feature at least are required."}</p>
             <Example id="reference/diagnostics/flet1701/wrong"/>
+            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{"."}</p>
         </section>
         <section id="FLET1705">
             <h3><code>{"FLET1705"}</code></h3>
@@ -289,13 +295,13 @@ export fun App(): Node {
             <p>{"See "}<Xref page="security/untrusted-folders">{"Opening code you did not write"}</Xref>{"."}</p>
         </section>
         <section id="FLET1708">
-            <h3><code>{"FLET1708"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1708"}</code></h3>
             <ul><li><code>{"The lowering of syntax '…' from feature '…' is invalid: it requires …."}</code></li><li><code>{"The lowering of expression syntax '…' from feature '…' must declare one 'expressionStatement' expression."}</code></li></ul>
             <p>{"The package says how to translate its syntax, and what it says cannot work."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Report it to whoever wrote the package. If it is yours, follow the message."}</p>
         </section>
         <section id="FLET1741">
-            <h3><code>{"FLET1741"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1741"}</code></h3>
             <ul><li><code>{"… nests optional, repeat and choice elements deeper than … levels"}</code></li><li><code>{"… nests expression templates deeper than … levels"}</code></li></ul>
             <p>{"The syntax that a package describes is nested deeper than frog accepts."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"If the package is yours, cut the form in several."}</p>
@@ -303,7 +309,7 @@ export fun App(): Node {
             <Example id="reference/diagnostics/flet1741/fixed"/>
         </section>
         <section id="FLET1742">
-            <h3><code>{"FLET1742"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1742"}</code></h3>
             <ul><li><code>{"… has … pattern elements; at most … are allowed"}</code></li><li><code>{"… 'repeat' maxCount … is over the limit of …"}</code></li><li><code>{"… parameter '…' has a default longer than … characters"}</code></li><li><code>{"….metadata has more than … entries"}</code></li></ul>
             <details><summary>{"3 more messages with this code"}</summary><ul><li><code>{"….metadata['…'] is longer than … characters"}</code></li><li><code>{"… has … entries; at most … are allowed"}</code></li><li><code>{"'…' is longer than … characters"}</code></li></ul></details>
             <p>{"The description of a package has more parts than frog accepts."}</p>
@@ -313,13 +319,15 @@ export fun App(): Node {
         </section>
         <section id="FLET1743">
             <h3><code>{"FLET1743"}</code></h3>
-            <ul><li><code>{"id '…' is not a valid package id; ids use [a-z0-9._-]"}</code></li><li><code>{"feature name '…' must be a dotted lower-case name such as 'vendor.feature' ([a-z0-9_] segments)"}</code></li><li><code>{"….… entry '…' is not …"}</code></li></ul>
+            <ul><li><code>{"… syntax id '…' is not valid; syntax ids use [a-z0-9._-]"}</code></li><li><code>{"… capture '…' must be an ASCII identifier"}</code></li><li><code>{"… separator '…' must be one to three ASCII punctuation characters"}</code></li><li><code>{"… keyword '…' must be an ASCII identifier"}</code></li></ul>
+            <details><summary>{"13 more messages with this code"}</summary><ul><li><code>{"… punctuation '…' must be one to three ASCII punctuation characters"}</code></li><li><code>{"… function '…' must be an ASCII identifier"}</code></li><li><code>{"… passthroughCapture '…' must be an ASCII identifier"}</code></li><li><code>{"… … '…' must be an ASCII identifier"}</code></li><li><code>{"… handler id '…' is not valid; handler ids use ASCII letters, digits, '.', '_' and '-'"}</code></li><li><code>{"….… capture '…' must be an ASCII identifier"}</code></li><li><code>{"….… template '…' may only contain identifier characters, '?', '.', '<', '>', ',' and {capture} placeholders"}</code></li><li><code>{"… annotation name '…' must be an ASCII identifier"}</code></li><li><code>{"… parameter name '…' must be an ASCII identifier"}</code></li><li><code>{"….metadata key '…' must use ASCII letters, digits, '.', '_' and '-'"}</code></li><li><code>{"….… entry '…' is not …"}</code></li><li><code>{"id '…' is not a valid package id; ids use [a-z0-9._-]"}</code></li><li><code>{"feature name '…' must be a dotted lower-case name such as 'vendor.feature' ([a-z0-9_] segments)"}</code></li></ul></details>
             <p>{"A name in the description of a package is not one that frog knows, or has a character that it does not take: names are in small letters, digits, "}<code>{"."}</code>{", "}<code>{"_"}</code>{" and "}<code>{"-"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the name that the message gives."}</p>
             <Example id="reference/diagnostics/flet1743/wrong"/>
+            <p>{"See "}<Xref page="workbench/extension-packages">{"Add a word to Froglet"}</Xref>{"."}</p>
         </section>
         <section id="FLET1744">
-            <h3><code>{"FLET1744"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1744"}</code></h3>
             <ul><li><code>{"… starts with '…', a core Froglet keyword; a package may not redefine or shadow it"}</code></li><li><code>{"… annotation '@…' would shadow a core Froglet keyword or built-in annotation"}</code></li></ul>
             <p>{"A package gives a new meaning to a word of Froglet. It may only add words of its own."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"If the package is yours, choose another word."}</p>
@@ -329,29 +337,29 @@ export fun App(): Node {
         </section>
         <h2>{"Replacing parts of the language"}</h2>
         <section id="FLET1763">
-            <h3><code>{"FLET1763"}</code> <small>{"not reported yet"}</small></h3>
-            <ul><li><code>{"Dataset '…' requires a mapped data language."}</code></li><li><code>{"Unknown data language '…'. Expected a reader such as interop.yaml."}</code></li><li><code>{"Conflicting language selections for '…'."}</code></li><li><code>{"Ambiguous module '…': …."}</code></li></ul>
-            <details><summary>{"5 more messages with this code"}</summary><ul><li><code>{"Invalid or duplicate provider for '…'."}</code></li><li><code>{"Write disable followed by a feature or keyword."}</code></li><li><code>{"Write with disable(keyword) { ... }."}</code></li><li><code>{"Expected a provider module after 'from'."}</code></li><li><code>{"Invalid or duplicate '…' setting. Use languages { calc = \"calc.fgram\" }, datasets { stock = \"items.csv\" }, rename { si = if }, replace { allocator = arena } or profile = shader."}</code></li></ul></details>
-            <p>{"A rule that replaces a module, a word or a language names something that does not exist, or is written in the wrong form."}</p>
+            <h3><code>{"FLET1763"}</code></h3>
+            <ul><li><code>{"Dataset '…' requires a mapped data language."}</code></li><li><code>{"Unknown language '…'. Expected one that is called, such as interop.c, or one of data, such as interop.yaml."}</code></li><li><code>{"Conflicting language selections for '…'."}</code></li><li><code>{"Unknown language '…'. Expected one that is called, such as interop.c."}</code></li></ul>
+            <details><summary>{"6 more messages with this code"}</summary><ul><li><code>{"Ambiguous module '…': …."}</code></li><li><code>{"Invalid or duplicate provider for '…'."}</code></li><li><code>{"Write disable followed by a feature or keyword."}</code></li><li><code>{"Write with disable(keyword) { ... }."}</code></li><li><code>{"Expected a provider module after 'from'."}</code></li><li><code>{"Invalid or duplicate '…' setting. Use languages { calc = \"calc.fgram\" }, datasets { stock = \"items.csv\" }, rename { si = if }, replace { allocator = arena } or profile = shader."}</code></li></ul></details>
+            <p>{"A rule that replaces a module, a word or a language names something that does not exist, or is written in the wrong form. The code is also that of an import whose end, "}<code>{"using interop.…"}</code>{", names a language that Froglet does not know."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Follow the message. "}<Xref page="workbench/modular">{"Replacing parts of the language"}</Xref>{" shows the forms."}</p>
             <p>{"See "}<Xref page="workbench/modular">{"Renaming a word, replacing a module"}</Xref>{"."}</p>
         </section>
         <section id="FLET1764">
-            <h3><code>{"FLET1764"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1764"}</code></h3>
             <ul><li><code>{"…both sides must resolve to source modules."}</code></li><li><code>{"…'…' declares no public '…'."}</code></li><li><code>{"…'…' must have the signature …."}</code></li></ul>
             <p>{"A module is replaced by another one that does not have the same functions, with the same parameters and results."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add to the new module what the message names."}</p>
             <p>{"See "}<Xref page="workbench/modular">{"Renaming a word, replacing a module"}</Xref>{"."}</p>
         </section>
         <section id="FLET1765">
-            <h3><code>{"FLET1765"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1765"}</code></h3>
             <p><code>{"The profile forbids allocation: …."}</code></p>
             <p>{"The project, or the file, forbids making anything new in this code, and a line makes a list, an object or a string. The code of a shader is in this case."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Make it before, outside this code, and only read it here."}</p>
             <p>{"See "}<Xref page="workbench/modular">{"Renaming a word, replacing a module"}</Xref>{"."}</p>
         </section>
         <section id="FLET1766">
-            <h3><code>{"FLET1766"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1766"}</code></h3>
             <p><code>{"The profile forbids …: …."}</code></p>
             <p>{"The project, or the file, forbids something in this code, and a line does it: a function that calls itself, for example."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write it in another way, or outside this code."}</p>
@@ -386,7 +394,7 @@ export fun App(): Node {
         </section>
         <section id="FLET1773">
             <h3><code>{"FLET1773"}</code></h3>
-            <p><code>{"The component '…' ('…') has no parameter '…' (……)."}</code></p>
+            <p><code>{"The component '…' ('…') has no parameter '…' (…)."}</code></p>
             <p>{"A piece of HTML included as a component does not have this parameter. Its parameters are its named "}<code>{"<slot>"}</code>{"s and the "}<code>{"data-"}</code>{" attributes of its first element."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take one of those that the message lists, or add a "}<code>{"<slot name=\"…\">"}</code>{" to the HTML file."}</p>
             <Example id="reference/diagnostics/flet1773/wrong"/>

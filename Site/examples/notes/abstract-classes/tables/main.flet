@@ -1,0 +1,19 @@
+abstract class Table {
+    abstract fun row(cells: List<String>): String
+
+    fun show(rows: List<List<String>>) {
+        for (cells in rows) { print(this.row(cells)) }
+    }
+}
+
+class Csv extends Table {
+    override fun row(cells: List<String>): String { return cells.join(",") }
+}
+
+class Markdown extends Table {
+    override fun row(cells: List<String>): String { return "| ${cells.join(" | ")} |" }
+}
+
+var frogs = [["Lily", "3 flies"], ["Mint", "7 flies"]]
+Csv().show(frogs)
+Markdown().show(frogs)

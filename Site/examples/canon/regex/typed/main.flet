@@ -1,0 +1,13 @@
+import canon.regex.{Regex, compileOrNull};
+
+const pattern = "(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})";
+Regex? date = compileOrNull(pattern);
+if (date != null) {
+    for (typed in ["2026-12-23", "23 December", "2026-1-5"]) {
+        if (date.matchesAll(typed)) {
+            print(date.replace(typed, "\${day}/\${month}/\${year}"));
+        } else {
+            print("not a date:", typed);
+        }
+    }
+}

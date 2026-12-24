@@ -1,0 +1,69 @@
+// from: f33021b3
+// covers: examples.frog_memory.frame_loop examples.frog_memory.worker packages.frog_memory packages.frog_memory.threads
+// covers: packages.frog-memory packages.frog-memory-package perf-memory.frog-memory.bindings
+// covers: perf-memory.frog-memory.config perf-memory.frog-memory.froglet-contract perf-memory.frog-memory.governor
+// covers: perf-memory.frog-memory.job-steps perf-memory.frog-memory.os-pressure perf-memory.frog-memory.overview
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["perf/memory"]}>
+        <p>
+            Un programme garde beaucoup de choses seulement pour aller plus vite : une image déjà dessinée, une réponse déjà
+            trouvée. Elles peuvent partir quand la mémoire manque, puisque le programme sait les refaire. Un budget de mémoire
+            dit quand, et ce qui part en premier :
+        </p>
+        <Example id="perf/frog-memory/by-hand"/>
+        <p>
+            Quand le programme dépasse un million d’octets, <code>makeRoom</code> laisse partir les petites images. Si cela ne
+            suffit pas, les grandes partent aussi. Mettez en premier ce qui est vite refait.
+        </p>
+        <p>
+            C’est assez pour un programme qui a deux ou trois dictionnaires de ce genre. Le paquet <code>frog_memory</code> fait
+            la même chose pour un programme fait de nombreuses parties, comme un jeu ou une application à plusieurs fenêtres.
+        </p>
+
+        <h2>Avec le paquet</h2>
+        <Note>Pas encore dans <code>frog</code> : une partie de <code>frog_memory</code> est en C, et il n’est pas publié.</Note>
+        <Code text={"import frog_memory.{Governor, Node, Account, Cost, Visibility};\n\nvar governor = Governor(1000);                  // the budget, in bytes\nvar pictures = governor.root().account(\"pictures\");\npictures.setReleaser(fun(most: Int): Int {      // called when memory runs short\n    var given = min(most, pictures.usage());\n    pictures.sub(given);                        // let go of that many bytes\n    return given;\n}, cost: Cost.Cheap, visibility: Visibility.Hidden);\n\npictures.add(950);\ngovernor.tick();\nprint(pictures.usage());"}/>
+        <p>
+            Il affiche <code>800</code>. Le budget commence à agir à 80 % de sa limite, et se fait rendre ce qui dépasse. Dans
+            un jeu, appelez <code>tick()</code> une fois par image.
+        </p>
+        <table>
+            <thead><tr><th>Nom</th><th>Ce que c’est</th></tr></thead>
+            <tbody>
+                <tr><td>account, le compte</td><td>les octets d’une seule chose, comme les images. Votre programme les compte, avec <code>add</code> et <code>sub</code>.</td></tr>
+                <tr><td>node, le nœud</td><td>une partie du programme : une fenêtre, une page. Un nœud a des comptes et d’autres nœuds, et peut avoir sa propre limite.</td></tr>
+                <tr><td>releaser</td><td>la fonction qui rend de la mémoire. Celles qui coûtent peu sont appelées avant celles qui coûtent cher, et celles que personne ne voit avant celles qui changent l’écran.</td></tr>
+                <tr><td>stop</td><td>la dernière fonction appelée, pour un nœud qui reste au-dessus de sa limite. Elle ferme cette page, pour que les autres puissent continuer.</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Avec <code>governor.watchSystem()</code>, ces fonctions sont aussi appelées quand c’est tout l’ordinateur qui
+                manque de mémoire.</li>
+            <li><code>governor.events()</code> donne ce qui s’est passé : les limites dépassées, la mémoire rendue, les parties
+                arrêtées. Affichez-le quand quelque chose disparaît sans que vous sachiez pourquoi.</li>
+            <li>Un <Xref page="notes/workers">worker</Xref> participe avec <code>Governor.attach(handle, 2)</code>. Ses
+                fonctions tournent dans le worker, quand il appelle <code>tick()</code>.</li>
+        </ul>
+
+        <h2>Dans un programme d’un autre langage</h2>
+        <p>
+            Le paquet est fait autour d’une petite bibliothèque en C, frog-memory, dont les programmes en C, en Rust et en C#
+            peuvent se servir sans Froglet. Un tel programme peut laisser la personne qui s’en sert choisir le budget, en Mio,
+            avec l’option <code>--memory-budget 512</code> ou la variable d’environnement <code>FROG_MEMORY_BUDGET_MB=512</code>.
+            Avec <code>0</code>, il n’y a pas de budget.
+        </p>
+        <p>
+            Si ce programme fait aussi tourner du Froglet, par une bibliothèque faite avec <code>frog build --lib</code>,
+            donnez un compte à chaque runtime de Froglet. <code>{"<library>_memory_stats"}</code> dit combien il
+            occupe, et <code>{"<library>_memory_trim"}</code> lui demande d’en rendre. Les deux sont
+            dans <Xref page="ffi/c-abi">L’ABI C d’une bibliothèque Froglet</Xref>.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="perf/memory">La mémoire en pratique</Xref>, pour trouver d’abord ce qui remplit la
+            mémoire.
+        </p>
+    </Page>;
+}

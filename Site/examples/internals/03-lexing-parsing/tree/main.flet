@@ -1,0 +1,15 @@
+const words = ["2", "+", "3", "*", "4"];
+Map<String, Int> strength = { "+": 1, "*": 2 };
+var at = 0;
+
+fun read(least: Int): String {
+    var left = words[at];
+    at += 1;
+    while (at < words.length && strength[words[at]] >= least) {
+        const sign = words[at];
+        at += 1;
+        left = "(${left} ${sign} ${read(strength[sign] + 1)})";
+    }
+    return left;
+}
+print(read(1));

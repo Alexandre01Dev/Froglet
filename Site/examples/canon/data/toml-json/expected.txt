@@ -1,0 +1,12 @@
+3
+Koi
+{
+  "name": "Lily pond",
+  "water": {
+    "depth": 3,
+    "fish": [
+      "Nila",
+      "Koi"
+    ]
+  }
+}

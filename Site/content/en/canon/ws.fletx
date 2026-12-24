@@ -1,0 +1,122 @@
+// covers: canon.ws
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["canon/index", "canon/net"]}>
+        <p>
+            On the web, the browser asks and the server answers. With a WebSocket the connection stays open, and each end speaks
+            when it has something to say, as in a chat or a game for two. <code>canon.ws</code> gives both ends.
+        </p>
+        <Example id="canon/ws/both-ends"/>
+        <p>
+            Lily sends two messages in a row, and nobody asked for the second. The other tab opens both ends in one program,
+            as you would in a test. A real client opens its own end:
+        </p>
+        <Code text={"import canon.ws.{Message, WebSocket, WsError, describeError};\n\nfun chat(url: String): Result<String, WsError> {\n    using var line = WebSocket.connect(url)? {\n        line.send(\"hello from Kero\")?;\n        Message answer = line.receive()?;\n        line.close()?;\n        return Ok(answer.text());\n    }\n}\n\nmatch (chat(\"ws://127.0.0.1:4001/pond\")) {\n    Ok(answer) => print(answer),\n    Err(error) => print(describeError(error))\n}"}/>
+        <p>
+            These programs do not run
+            yet: <Xref page="canon/index#what-does-not-run-yet">frog does not bring the native library</Xref> that opens
+            the connections, and a browser cannot load it. A web page can use
+            the <code>WebSocket</code> of <Xref page="web/page-logic#talk-with-the-javascript-of-the-page">its own JavaScript</Xref>.
+        </p>
+
+        <h2>The server</h2>
+        <Code text={"import canon.net.{NetError, TcpServer, TcpStream};\nimport canon.ws.{Message, WebSocket, WsError, describeError};\n\nfun talk(visitor: TcpStream): Result<Int, WsError> {\n    var count = 0;\n    using var line = WebSocket.acceptConnection(visitor)? {\n        while (line.isOpen()) {\n            Message heard = line.receive()?;\n            if (!heard.isClose()) {\n                count += 1;\n                line.send(\"\${heard.text()}, says the pond\")?;\n            }\n        }\n    }\n    return Ok(count);\n}\n\nfun serve(): Result<Int, NetError> {\n    using var server = TcpServer.listen(\"127.0.0.1\", 4001)? {\n        while (true) {\n            using var visitor = server.accept()? {\n                match (talk(visitor)) {\n                    Ok(count) => print(\"a visitor left after\", count, \"messages\"),\n                    Err(error) => print(describeError(error))\n                }\n            }\n        }\n    }\n}\n\nprint(serve());"}/>
+        <p>
+            <code>acceptConnection</code> reads the greeting of the visitor and answers it. A visitor who is not a WebSocket
+            gets a 400, and you an <code>Err</code>; the outer <code>using</code> then closes the connection. This server talks
+            with one visitor at a time.
+        </p>
+
+        <h2>What receive gives</h2>
+        <p>
+            Each call waits for one whole message, whose <code>kind</code> says what it is:
+        </p>
+        <table>
+            <thead><tr><th>Kind</th><th>Sent with</th><th>What is in it</th></tr></thead>
+            <tbody>
+                <tr><td><strong>Text</strong></td><td><code>send(text)</code></td><td><code>text()</code></td></tr>
+                <tr><td><strong>Binary</strong></td><td><code>sendBinary(bytes)</code></td><td><code>data</code>, the bytes</td></tr>
+                <tr><td><strong>Close</strong></td><td><code>close(code, reason)</code></td><td><code>code</code>, and the reason in <code>text()</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Look for <code>Close</code> with <code>isClose()</code> before you read the text. The answer to it leaves by itself,
+            and the next <code>receive</code> is an <code>Err</code>. Pings are answered too, without showing up here.
+        </p>
+
+        <h2>Wait longer, or less</h2>
+        <p>
+            A client gives up after 30 seconds of silence: <code>receive</code> then fails with <code>TimedOut</code>. If an hour
+            can pass without a word, write <code>WebSocket.connect(url, 0)</code>, which waits as long as it takes.
+        </p>
+        <p>
+            A server waits as long as it takes, even for a visitor who never speaks.
+            Call <code>visitor.setTimeouts(30000, 30000)</code> before <code>acceptConnection</code> to give it a limit, in
+            milliseconds.
+        </p>
+
+        <h2>Close codes</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+            <tbody>
+                <tr><td>1000</td><td>all is done; <code>close()</code> sends it</td></tr>
+                <tr><td>1002</td><td>the other end broke a rule of the protocol</td></tr>
+                <tr><td>1005</td><td>the other end closed without a code</td></tr>
+                <tr><td>1006</td><td>the connection was cut, and nobody said goodbye</td></tr>
+                <tr><td>1007</td><td>a text that is not UTF-8</td></tr>
+                <tr><td>1009</td><td>a message that is too large</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>canon.ws</code> sends 1002, 1007 and 1009 for you. The largest message it takes has 16,777,216 bytes;
+            set <code>line.maxMessage</code> to a smaller number for visitors you do not know. The reason of a <code>close</code> has
+            123 bytes at most. Messages are not compressed.
+        </p>
+
+        <h2>Agree on a protocol</h2>
+        <p>
+            When your messages change, old clients stay around. Each end can list the versions it
+            speaks: <code>{"WebSocket.connect(url, 30000, [\"pond.v2\", \"pond.v1\"])"}</code> on one
+            side, <code>{"WebSocket.acceptConnection(stream, [\"pond.v1\"])"}</code> on the other. Both then
+            read <code>pond.v1</code> in <code>line.protocol</code>, or an empty text when they have none in common.
+        </p>
+
+        <h2>All of it</h2>
+        <p>
+            In these tables, <code>…</code> stands for <code>WsError</code>. It
+            is <code>Handshake</code> when the connection could not be opened, <code>Closed</code> with a code once it is
+            over, <code>TimedOut</code>, <code>TooLarge</code>, <code>Protocol</code> when the other end broke a rule,
+            and <code>Network</code> for the rest. <code>describeError</code> makes a sentence of it.
+        </p>
+        <h3>WebSocket</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"WebSocket.connect(url: String, timeoutMs: Int = 30000, offered: List<String>? = null, rootsPem: String = \"\"): Result<WebSocket, …>"}</code></td><td>the end of a client; the address starts with <code>ws://</code>, or <code>wss://</code> for an encrypted connection</td></tr>
+                <tr><td><code>{"WebSocket.clientHandshake(stream: TcpStream, url: Url, key: String, offered: List<String>? = null): Result<WebSocket, …>"}</code></td><td>the same, on a connection that you opened; <code>key</code> is 16 random bytes in Base64</td></tr>
+                <tr><td><code>{"WebSocket.acceptConnection(stream: TcpStream, offered: List<String>? = null): Result<WebSocket, …>"}</code></td><td>the end of a server, on a connection that came in</td></tr>
+                <tr><td><code>{"WebSocket.accept(stream: TcpStream, request: Request, offered: List<String>? = null): Result<WebSocket, …>"}</code></td><td>the same, when you have read the request already</td></tr>
+                <tr><td><code>{"send(text: String): Result<Bool, …>"}</code><br/><code>{"sendBinary(data: List<UInt8>): Result<Bool, …>"}</code></td><td>the message has left</td></tr>
+                <tr><td><code>{"receive(): Result<Message, …>"}</code></td><td>the next message</td></tr>
+                <tr><td><code>{"ping(data: List<UInt8>): Result<Bool, …>"}</code></td><td>the other end is asked for a sign of life, with 125 bytes at most</td></tr>
+                <tr><td><code>{"close(code: Int = 1000, reason: String = \"\"): Result<Bool, …>"}</code></td><td>goodbye is said, and <code>receive</code> can still read what was on its way</td></tr>
+                <tr><td><code>isOpen(): Bool</code></td><td>whether the other end can still speak</td></tr>
+                <tr><td><code>protocol: String</code><br/><code>maxMessage: Int</code></td><td>the version agreed on; the largest message, in bytes</td></tr>
+            </tbody>
+        </table>
+        <h3>Message</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>text(): String</code><br/><code>{"data: List<UInt8>"}</code></td><td>the message, as a text or as bytes</td></tr>
+                <tr><td><code>kind: MessageKind</code><br/><code>isText(): Bool</code><br/><code>isClose(): Bool</code></td><td>which of the three it is</td></tr>
+                <tr><td><code>code: Int</code></td><td>the close code, 0 for the other kinds</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Read next: <Xref page="canon/db">canon.db</Xref>, to keep what was said.
+        </p>
+    </Page>;
+}

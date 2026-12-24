@@ -69,11 +69,12 @@ pass by reference | out parameter | inout | &mut | ref | by reference	reference/
 varargs | variadic | rest parameters | *args	reference/items/functions#parameters	
 decorator | decorators | annotation | annotations | attribute | attributes | pragma	reference/items/attributes	
 macro | macros | metaprogramming | dsl | preprocessor | #define | syntax extension	workbench/index reference/library-syntax tools/manifest/directives#features-and-extensions	
-eval | reflection | dynamic import | introspection	book/26-capabilities	
+eval | reflection | dynamic import | introspection	book/26-capabilities notes/mods	
 # Types one declares
 class | classes | oop | object-oriented | object oriented programming | object	reference/items/classes notes/classes	
 constructor | constructors | __init__ | new | initializer | factory method	reference/items/classes#constructors notes/classes#several-constructors	
-inheritance | extends | subclass | super | base class | override | virtual | abstract class | polymorphism	reference/items/classes#inheritance notes/classes#inheritance	
+inheritance | extends | subclass | super | base class | override | virtual | polymorphism	reference/items/classes#inheritance notes/classes#inheritance	
+abstract | abstract class | abstract classes | abstract fun | abstract method | abstract methods | pure virtual | template method | abc	notes/abstract-classes reference/items/classes#abstract-classes	
 this | self	book/08-classes#this-frog-and-no-other	
 static | static method | class method | companion object | static field	reference/items/classes#static-members notes/structs#static-members	
 private | public | protected | internal | access modifier | access modifiers | visibility | encapsulation | export | exports	reference/items/visibility	
@@ -106,9 +107,9 @@ slice | sublist | subarray | xs[1:3] | slicing	reference/expressions/collections
 negative index | last element | index out of range | IndexError | out of bounds | index out of bounds	book/11-collections#in-the-order-they-come	
 key not found | KeyError | missing key	book/11-collections#a-name-that-is-not-there	
 sort | sorted | sorting | order by | sort a list | sort by key | comparator	std/collections#sorting notes/collections#sorting	
-List.map | map a list | xs.map | .map | map over a list	reference/expressions/iterators book/13-iterators#map	
-filter | List.filter | filter a list	reference/expressions/iterators book/13-iterators#filter	
-reduce | fold | List.reduce | sum of a list | accumulate | aggregate	reference/expressions/iterators book/13-iterators#fold	
+List.map | map a list | xs.map | .map | map over a list	reference/expressions/iterators book/13-iterators#keep-turn-add	
+filter | List.filter | filter a list	reference/expressions/iterators book/13-iterators#keep-turn-add	
+reduce | fold | List.reduce | sum of a list | accumulate | aggregate	reference/expressions/iterators book/13-iterators#carry-something-along	
 list comprehension | linq | iterator chain | flatMap | map filter reduce | take while	reference/expressions/iterators book/13-iterators	
 iterator | iterators | iterable | generator | generators | yield | __iter__ | lazy evaluation	book/13-iterators reference/types/collections#iteration	
 len | length | size | count elements	std/prelude#str-string-typeof-and-len std/collections#list	
@@ -137,7 +138,7 @@ new project | create a project | project structure | folder structure | project 
 standard library | stdlib | std	std/index	
 # The tools
 run | run a program | execute | run a file | go run | cargo run | node | launch	tools/frog/run	
-compile | build | compiler | executable | binary | exe | cargo build | gcc | javac	tools/frog/build backends/native	
+compile | build | compiler | executable | binary | exe | cargo build | gcc | javac	tools/frog/build backends/native backends/c-compilers	
 cross-compile | cross compilation | target | compile for windows | compile for linux	tools/frog/build	
 lint | linter | eslint | clippy | static analysis | tsc | mypy | type check | type checker	tools/frog/check	
 formatter | format code | prettier | gofmt | rustfmt | black | code style	tools/frog/fmt	
@@ -197,8 +198,8 @@ pass by value | value semantics | reference semantics | aliasing | copy on write
 memory limit | out of memory | memory quota	reference/runtime/budgets#memory	
 allocator | arena | mimalloc | memory pool | bump allocator	perf/memory	
 simd | vectorization | sse | avx | neon	perf/automatic#vectors-and-simd	
-jit | interpreter | bytecode | virtual machine | vm | aot | llvm	reference/tiers perf/automatic backends/index	
-budget | time limit | untrusted script	reference/runtime/budgets	
+jit | interpreter | bytecode | virtual machine | vm | aot | llvm	backends/index backends/vm reference/tiers perf/automatic	
+budget | time limit | untrusted script	reference/runtime/budgets notes/mods	
 # Screens and the web
 react | jsx | tsx | component | components | vue | svelte | frontend | ui | html | user interface | fletx	reference/expressions/markup notes/fletx web/index	
 useState | state | hook | hooks | redux | useEffect	notes/fletx#state-derived-values-and-effects web/state	
@@ -207,7 +208,7 @@ css | stylesheet | tailwind | styling | style | styles	web/moss web/include-css
 dom | document | querySelector | getElementById | browser api | innerHTML	std/dom notes/dom	
 webassembly | wasm | javascript | js | compile to javascript | browser | web page | website | web	tools/frog/build-web web/build notes/web-page	
 shader | shaders | glsl | webgl | opengl | vulkan | canvas | 3d | graphics	shaders/index notes/shaders	
-cuda | compute shader | gpgpu | webgpu | opencl | gpu	reference/gpu notes/gpu	
+cuda | compute shader | gpgpu | webgpu | opencl | gpu	perf/gpu notes/gpu	
 android | ios | mobile | phone app | iphone	platforms/mobile reference/platforms notes/platforms	
 conditional compilation | #ifdef | platform-specific code | expect actual | target_os | operating system	reference/platforms#when-platform notes/platforms	
 # Other languages
@@ -218,9 +219,9 @@ rust interop | call rust | rust crate	ffi/rust ffi/bind#c-and-rust-libraries
 java interop | call java | jvm	ffi/java backends/jvm	
 .net | dotnet | c# | csharp	ffi/dotnet	
 pointer | pointers | void* | raw pointer | unsafe | opaque pointer | handle	ffi/types#pointer-and-pointer ffi/handles	
-mod | mods | plugin | plugins | modding | lua | scripting	notes/mods	
+mod | mods | plugin | plugins | modding | lua | scripting | script | load code | runtime loading | hot reload | sandbox script	notes/mods	
 # Rights
-permission | permissions | capability | capabilities | sandbox | security | deno permissions | allow-read	security/index book/26-capabilities tools/manifest/directives#capabilities-and-capability	
+permission | permissions | capability | capabilities | sandbox | security | deno permissions | allow-read	security/index notes/mods#the-sandbox book/26-capabilities tools/manifest/directives#capabilities-and-capability	
 supply chain | sign a package | signature | vulnerability | typosquatting	tools/frogpkg/signing tools/frogpkg/rules	
 contract | contracts | precondition | design by contract | requires | ensures | invariant	std/contracts	
 trace | tracing | black box | telemetry | crash report	std/trace notes/trace	
@@ -260,7 +261,8 @@ récursion | récursivité | fonction récursive	notes/functions#recursion	fr
 passage par référence | par référence	reference/memory/safety#ref-parameters book/15-ref	fr
 classe | classes | objet | objets | programmation objet | orienté objet	reference/items/classes notes/classes	fr
 constructeur | constructeurs	reference/items/classes#constructors	fr
-héritage | hériter | classe abstraite | polymorphisme	reference/items/classes#inheritance	fr
+héritage | hériter | polymorphisme	reference/items/classes#inheritance	fr
+abstrait | abstraite | classe abstraite | classes abstraites | méthode abstraite | méthodes abstraites	notes/abstract-classes reference/items/classes#abstract-classes	fr
 privé | visibilité | exporter	reference/items/visibility	fr
 structure | structures | type valeur	reference/items/structs notes/structs	fr
 enregistrement | enregistrements | objet immuable	reference/items/records notes/records	fr
@@ -278,8 +280,8 @@ file de priorité | tas	std/collections#priorityqueue	fr
 structure de données | structures de données	notes/data-structures std/collections	fr
 trier | tri | trier une liste	std/collections#sorting notes/collections#sorting	fr
 itérateur | itérateurs | transformer une liste	reference/expressions/iterators book/13-iterators	fr
-filtrer | filtrer une liste	reference/expressions/iterators book/13-iterators#filter	fr
-somme d'une liste | additionner	reference/expressions/iterators book/13-iterators#fold	fr
+filtrer | filtrer une liste	reference/expressions/iterators book/13-iterators#keep-turn-add	fr
+somme d'une liste | additionner	reference/expressions/iterators book/13-iterators#keep-turn-add	fr
 dernier élément | indice hors limites	book/11-collections#in-the-order-they-come	fr
 copier | cloner | copie profonde | copier une liste	reference/memory/copies book/16-clone-and-readonly	fr
 chaîne | chaînes | chaîne de caractères | chaînes de caractères | texte	reference/types/text notes/strings std/core#string	fr
@@ -332,7 +334,7 @@ page web | site web | navigateur	tools/frog/build-web web/build notes/web-page	f
 composant | composants | interface graphique | écran	reference/expressions/markup notes/fletx web/index	fr
 bouton | clic	reference/expressions/markup#events	fr
 feuille de style	web/moss web/include-css	fr
-carte graphique	reference/gpu notes/gpu	fr
+carte graphique	perf/gpu notes/gpu	fr
 plateforme | plateformes | système d'exploitation	reference/platforms notes/platforms	fr
 appeler du c | bibliothèque c | appeler python | appeler java	ffi/index reference/items/extern notes/call-c	fr
 droit | droits | autorisation | autorisations | sécurité	security/index book/26-capabilities tools/manifest/directives#capabilities-and-capability	fr

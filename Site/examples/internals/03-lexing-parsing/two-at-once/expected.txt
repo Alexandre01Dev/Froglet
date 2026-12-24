@@ -1,0 +1,14 @@
+error FLET1102: Expected an expression, found ';'.
+  --> main.flet:1:14
+  |
+1 | Int height = ;
+  |              ^
+
+error FLET1102: Expected an expression, found ';'.
+  --> main.flet:3:14
+  |
+3 | Int length = ;
+  |              ^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

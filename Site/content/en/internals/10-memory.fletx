@@ -1,0 +1,79 @@
+// covers: internals.memory.per-tier internals.native.allocators internals.native.refcount-and-cycles internals.memory.today
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["internals/08-native"]}>
+        <p>
+            You never give memory back yourself. In a page, the browser does it. In a native program, each text, list or object
+            carries a small number: how many places hold it. When the number falls to zero, the memory is free again, at that very
+            moment.
+        </p>
+
+        <h2>In our four lines</h2>
+        <p>
+            To write <code>Kero jumps 40 cm</code>, the program makes a text out of the number 40. It is needed for one line
+            only. In the <Xref page="internals/08-native">native code</Xref>, frog gives it back just after that line:
+        </p>
+        <Code text={"  %t9 = call i64 @fletllvm_text_of_int(i64 %p1, ptr %status)\n  %t12 = call i64 @fletllvm_text_append(i64 %t6, i64 %t9, i64 0, ptr %status)\n  call void @fl_drop_text(i64 %t9)"}/>
+        <p>
+            frog writes every line of this kind when it builds the program. While the program runs, nothing has to search the
+            memory for what is no longer used, except in the case that follows.
+        </p>
+
+        <h2>Two that hold each other</h2>
+        <p>
+            Counting misses one case. Kero holds Lily, Lily holds Kero, and the rest of the program has forgotten both. Each is
+            still held once, so no number falls to zero. The way out is to take away the times they hold each other, and see
+            what is left.
+        </p>
+        <Example id="internals/10-memory/loop"/>
+        <p>
+            Kero and Lily are held by nobody else: both can go. Now let the program hold Kero too, with <code>"Kero": 2</code>.
+            Kero is left with 1, and stays. Lily shows 0, but has to stay as well, because Kero holds Lily. That is why the real
+            collector passes once more from the ones that stay, and gives back their numbers to all that they hold.
+        </p>
+
+        <h2>Whom to look at</h2>
+        <p>
+            Looking at everything would be slow. A loop can only be left behind when a number goes down without reaching zero.
+            The value is then noted, and the list of notes is looked at later: when it is long enough, or when the program asks
+            for it with <Xref page="std/memory"><code>memory.collect()</code></Xref>. Many values are never noted:
+        </p>
+        <ul>
+            <li>a text or a number, which holds nothing;</li>
+            <li>an object, a short list or a map that holds, at that moment, nothing able to be in a loop;</li>
+            <li>
+                a <code>PersistentList</code> or a <code>PersistentMap</code>. Several versions share the same pieces, so the
+                numbers inside do not say how many hold them. If one of your objects is in a loop that goes through such a
+                collection, it is never given back.
+            </li>
+        </ul>
+        <p>
+            If a look frees little, the next one waits for a longer list. The collector keeps its own memory ready from the
+            start. If the computer refuses it more, it gives up that look and puts the numbers back, and the program goes on.
+        </p>
+
+        <h2>Each thread its own</h2>
+        <p>
+            Two threads that change one number at the same time would get it wrong. A <Xref page="std/workers">worker</Xref> has its
+            own memory and its own collector. What one of them sends, the other builds again on its side, so no number is ever
+            changed by two threads.
+        </p>
+
+        <h2>Where to look</h2>
+        <table>
+            <thead><tr><th>File</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FletLlvm/Ir/FullEmitter.flet</code></td><td>writes <code>fl_keep</code> and <code>fl_drop</code> where they belong</td></tr>
+                <tr><td><code>Froglet/Native/froglet-rt.c</code></td><td><code>froglet_holds_cyclic</code> says whom to note, <code>froglet_scan</code> looks</td></tr>
+                <tr><td><code>Froglet/Native/froglet-rt-mem.h</code></td><td>the memory of one thread, and its limits</td></tr>
+                <tr><td><code>Froglet/Native/froglet-rt-collections.h</code></td><td>sets, queues, sorted and persistent collections</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Next: <Xref page="internals/11-security">what a program may do</Xref>, or <Xref page="reference/memory/reference-counting">the
+            rules of counting</Xref>.
+        </p>
+    </Page>;
+}

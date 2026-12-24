@@ -1,0 +1,6 @@
+project bytes {
+    include std
+    dependencies {
+        lz4_block = "^0.1.0"
+    }
+}

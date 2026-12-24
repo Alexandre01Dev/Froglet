@@ -1,0 +1,109 @@
+// covers: internals.selfhost.stages internals.selfhost.today
+include std.dom;
+import site.{Page, Example, Code, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["internals/01-overview"]}>
+        <p>
+            A compiler is a program that reads programs, so it can read its own files. The program below opens the file it is
+            written in and counts its words.
+        </p>
+        <Example id="internals/17-selfhost/own-text"/>
+        <p>
+            Add a line and run it again: the number grows. frog does the same with its own files. It is written in Froglet, it
+            reads its own text, and what it makes of it is another frog.
+        </p>
+
+        <h2>It starts like your programs</h2>
+        <p>
+            Here is the first file of frog, without its comment.
+        </p>
+        <Code text={"import Cli.Commands.{runCli};\ninclude std.cli as cli;\n\nfun main(): Int {\n    return runCli(cli.args());\n}"}/>
+        <p>
+            <code>cli.args()</code> gives the words that you typed after <code>frog</code>. <code>runCli</code> looks at the
+            first one, <code>check</code>, <code>run</code> or <code>build</code>, and calls the function that does it. The
+            number that comes back is the exit code, 0 when all went well.
+        </p>
+
+        <h2>One frog builds the next</h2>
+        <p>
+            From the folder of the sources, one script does it all.
+        </p>
+        <Code text={"$ Tools/FrogCliSelfHost/selfcompile.sh --dev"}/>
+        <p>
+            It puts the sources together in one folder, because the compiler, the native writer and the commands live apart. Then
+            it calls the frog that you have, as you would for any program:
+        </p>
+        <Code text={"frog build --native --dev --verbose --entry main -o frog-next src/main.flet"}/>
+        <p>
+            <code>--entry main</code> names the function to start with, and <code>--dev</code> asks for a quick build. You get
+            this in <code>~/build/frog-selfhost</code>, or in the folder that the variable <code>OUT</code> names:
+        </p>
+        <table>
+            <thead><tr><th>Name</th><th>What it is</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog</code></td><td>the frog that works. Put one here, or name another in the variable <code>FROG</code></td></tr>
+                <tr><td><code>src/</code></td><td>the sources, put together</td></tr>
+                <tr><td><code>frog-next</code></td><td>the frog that was just built</td></tr>
+                <tr><td><code>home/</code></td><td>what is kept from one build to the next</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>frog</code> stays as it is. If your change breaks <code>frog-next</code>, correct the sources and build again
+            with the one that works.
+        </p>
+
+        <h2>Change one function</h2>
+        <p>
+            frog cuts a large program into pieces of about 16 functions, and keeps
+            the <Xref page="internals/08-native">machine code of each</Xref>. Change the inside of one function, and frog makes its
+            piece again, and at most one more, the one that prepares the constants. Change nothing, and you get the last program
+            back.
+        </p>
+        <p>
+            Without <code>--dev</code>, the build takes longer and optimizes more. With <code>--cold</code>, the machine code that
+            was kept is thrown away.
+        </p>
+
+        <h2>Does the new one work like the one that made it?</h2>
+        <p>
+            Give both the same work and compare. Here is the idea on one line of text: translate it, then translate the result.
+        </p>
+        <Example id="internals/17-selfhost/again"/>
+        <p>
+            The second pass changes nothing. This is called a fixed point. Write <code>"hop 10"</code> in place
+            of <code>"jump 10"</code>, and each pass adds a number.
+        </p>
+        <p>
+            For frog, the text is its own sources, and the result is their <Term id="bytecode">bytecode</Term>.
+        </p>
+        <Code text={"$ Tools/FrogCliSelfHost/selfcompile.sh --fixed-point"}/>
+        <p>
+            The script builds <code>frog-next</code>, then asks <code>frog</code> and <code>frog-next</code> for the bytecode of
+            the sources, with nothing kept from before. It compares the two files byte by byte and ends
+            with <code>fixed point: same bytecode</code>, or with <code>fixed point: the bytecode differs</code> and the exit
+            code 1.
+        </p>
+        <p>
+            Two equal files say that the new frog translates like the one that made it. They do not say that it translates well:
+            a mistake that both make gives equal files too. That is what <Xref page="internals/18-testing">the tests</Xref> are
+            for.
+        </p>
+
+        <h2>Where to look</h2>
+        <table>
+            <thead><tr><th>File</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FrogCliSelfHost/selfcompile.sh</code></td><td>builds frog with frog; its first lines list the options</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/assemble.sh</code></td><td>puts the sources together in one folder</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/main.flet</code></td><td>the first file of frog</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/Commands.flet</code></td><td><code>runCli</code> and the main commands</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/BuildCache.flet</code></td><td>what is kept from one build to the next</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Next: <Xref page="internals/18-testing">how frog is tested</Xref>, or <Xref page="selfhost/index">what frog is made
+            of</Xref>.
+        </p>
+    </Page>;
+}

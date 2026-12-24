@@ -1,0 +1,9 @@
+fun deepest(depths: List<Int>): Int {
+    let best = 0;
+    for (depth of depths) {
+        if (depth > best) { best = depth; }
+    }
+    return best;
+}
+
+console.log(deepest([3, 8, 5]));

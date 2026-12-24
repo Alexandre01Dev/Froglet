@@ -1,0 +1,51 @@
+// covers: examples.froglet-mobile-haptics platforms.android-library
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["platforms/expect-actual"]}>
+        <p>
+            You can write a program for phones, and have it checked for Android and iOS from any computer. To put it on
+            a phone today, make a web page of it.
+        </p>
+        <Note>Building an application for Android or iOS is not in <code>frog</code> yet.</Note>
+
+        <h2>On a phone today</h2>
+        <p>
+            <code>frog build --target web</code> makes a page, and the browser of the phone opens it like any
+            other. <Xref page="web/build#phone-tablet-or-computer">Phone, tablet or computer</Xref> says how to give it
+            larger buttons there.
+        </p>
+
+        <h2>One program, a version for each phone</h2>
+        <p>
+            Put the functions that differ from one phone to the other in a module with one file for each system. Here is
+            a module that makes the phone vibrate:
+        </p>
+        <Example id="platforms/mobile/buzz"/>
+        <p>
+            This page takes <code>buzz.flet</code>, which does nothing. Android has <code>buzz.android.flet</code>,
+            which calls a method written in Kotlin, and iOS has <code>buzz.ios.flet</code>, which calls a function
+            written in Swift. <code>main.flet</code> is the same everywhere.
+        </p>
+        <p>
+            In <code>buzz.ios.flet</code>, write <code>Int</code> in place of <code>Int32</code> and run. frog refuses
+            the program (<Diag code="FLET4120"/>), although nothing here is a phone: the
+            line <code>platforms</code> of <code>project.pad</code> has it check them all. To check for one system, name
+            it:
+        </p>
+        <Code text={"$ frog check main.flet --target ios\nOK main.flet (1 functions, 14 instructions)"}/>
+        <p>
+            The words after <code>extern</code> are explained in <Xref page="ffi/swift-kotlin">Swift and Kotlin</Xref>.
+            For a larger example, with its Kotlin and Swift files, see <code>Examples/FrogletMobileHaptics</code> in
+            Froglet's repository. frog checks it, and it has not run on a phone yet.
+        </p>
+
+        <h2>What the application may use</h2>
+        <p>
+            A phone asks its owner before it gives the camera or the location. You write the reason
+            in <code>project.pad</code>: see <Xref page="platforms/manifest">the platforms line</Xref>. What each module
+            of the standard library supports is in <Xref page="platforms/support">Platform support</Xref>.
+        </p>
+    </Page>;
+}

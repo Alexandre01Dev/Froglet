@@ -1,0 +1,8 @@
+import canon.regex.{Regex, describeError};
+
+for (pattern in ["[a-z]+", "(frog", "frog)", "(?=frog)"]) {
+    match (Regex.compile(pattern)) {
+        Ok(_) => print(pattern, "is fine"),
+        Err(error) => print(pattern, "->", describeError(error))
+    }
+}

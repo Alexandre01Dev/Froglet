@@ -1,0 +1,23 @@
+import canon.cli.{Cli, Matches, describeError};
+
+var tool = Cli("feed", "Gives flies to a frog.");
+tool.positional("frog", "Who eats");
+tool.option("count", "c", "How many flies", "N", "1");
+tool.flag("loud", "l", "Croak at the end");
+
+for (typed in [
+    ["Kero", "-c", "3", "--loud"],
+    ["Lily"],
+    ["Kero", "--cuont", "3"],
+    ["--help"]
+]) {
+    print("> feed", typed.join(" "));
+    match (tool.parse(typed)) {
+        Ok(words) => {
+            const frog = words.positional("frog") ?? "";
+            print(frog, "eats", words.value("count") ?? "");
+            if (words.flag("loud")) { print("RIBBIT!"); }
+        },
+        Err(error) => print(describeError(error))
+    }
+}

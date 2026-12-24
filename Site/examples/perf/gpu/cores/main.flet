@@ -1,0 +1,14 @@
+include std.parallel as parallel;
+
+// How many steps a number takes to come down to 1.
+fun steps(start: Int): Int {
+    var number = start;
+    var count = 0;
+    while (number != 1) {
+        number = if (number % 2 == 0) number / 2 else number * 3 + 1;
+        count += 1;
+    }
+    return count;
+}
+
+print(parallel.sumBlocking(100001, steps, from: 1), "steps");

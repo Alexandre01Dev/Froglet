@@ -1,4 +1,4 @@
-// from: 6cc9002c
+// from: 60b6ec63
 include std.dom;
 import site.{Home, href};
 
@@ -30,7 +30,7 @@ export fun App(): Node {
           <div class="danse-tete">
             <div>
               <h2>Faites-la danser, en code ou avec des nœuds.</h2>
-              <p>Choisissez les pas dans les nœuds. Tirez un fil dans le vide : un menu propose la suite. Tirez-le sur un nœud : l’ordre change. Le code s’écrit à côté, et si vous changez le code, les nœuds suivent. C’est le même programme, et l’outil s’appelle Tadpole.</p>
+              <p>Choisissez les pas dans les nœuds. Tirez un fil dans le vide : un menu propose la suite. Tirez-le sur un nœud : l’ordre change. Le code s’écrit à côté, et si vous changez le code, les nœuds suivent. C’est le même programme, et l’outil s’appelle <a href={href("tadpole")}>Tadpole</a>.</p>
               <p class="gestes"><button class="plein" type="button" id="lance">Lancer</button></p>
             </div>
             <svg id="piste" role="img" aria-label="La grenouille, un casque sur les oreilles, danse sur un disque"></svg>
@@ -128,7 +128,7 @@ export fun App(): Node {
           <div class="danse-tete">
             <div>
               <h2>Un programme, une page ou une bibliothèque.</h2>
-              <p>Un seul fichier suffit. frog en tire une application, une page web, ou une bibliothèque que C et Python appellent comme une des leurs.</p>
+              <p>Un seul fichier suffit. frog en tire une application compilée en code machine, une page web, ou une bibliothèque que C et Python appellent comme une des leurs.</p>
               <div class="pastilles" id="cibles" role="tablist" aria-label="Ce que l’on veut obtenir"></div>
             </div>
             <svg id="magie" role="img" aria-label="La grenouille, en magicienne, sort un programme de son chapeau"></svg>
@@ -143,6 +143,28 @@ export fun App(): Node {
               <div class="volet" id="usage"></div>
               <pre class="sortie" id="faire" aria-live="polite"></pre>
               <div class="sortie page-livre" id="pageSortie" hidden=""></div>
+            </div>
+          </div>
+        </section>
+        <section class="bloc" id="scripts">
+          <div class="sand-title"><h2>Compilé, et ouvert aux scripts.</h2><small>Bientôt dans frog.</small></div>
+          <div class="sand">
+            <div>
+              <p>frog compile votre programme en code machine. Une fois lancé, il peut encore charger des scripts Froglet, lus par sa machine virtuelle : des mods pour un jeu, des extensions pour un éditeur.</p>
+              <div class="pastilles" id="sandNames" role="tablist" aria-label="Quel script"></div>
+              <svg id="sand" role="img" aria-label="La grenouille joue dans un bac à sable en bois, avec un seau et une pelle"></svg>
+              <p class="sand-time" id="sandTime"></p>
+              <p class="sand-said" aria-hidden="true"><span id="sandSaid"></span></p>
+            </div>
+            <div>
+              <p>Chaque script reste dans son bac à sable. Il ne touche qu’à ce que vous lui prêtez, le temps que vous lui donnez. <a href={href("std/plugins")}>Comment ça marche</a>.</p>
+              <div class="ribbit" id="sandWindow">
+                <div class="onglets"><button class="puce" type="button" id="sandFile">castle.flet</button><button class="puce" type="button" id="sandGame">game.flet</button><button class="geste" type="button" id="sandLoad">Charger</button></div>
+                <div class="volet" data-langue="froglet" data-modifiable="" id="sandScript"></div>
+                <div class="volet" data-langue="froglet" id="sandHost" hidden=""></div>
+                <pre class="sortie" id="sandPrints" hidden=""></pre>
+                <div class="etat" aria-live="polite"><span class="ok" id="sandState">Aucun problème</span><span id="sandCode"></span></div>
+              </div>
             </div>
           </div>
         </section>

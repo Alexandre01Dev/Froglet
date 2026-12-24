@@ -1,4 +1,4 @@
-// covers: perf-memory.web-build-size web.app-manifest-link web.build-target web.froglet-page.web-export web.page-channels web.page-events-data-on web.page-logic-contract-effects web.page-root-attributes web.page-runtime-hooks web.build.output web.build.keep-all web.build.cannot-run web.build.differences web.own-page web.page-runtime.math-and-text
+// covers: perf-memory.web-build-size web.app-manifest-link web.page-root-attributes web.build.output web.build.keep-all web.build.cannot-run web.build.differences web.own-page web.page-runtime.math-and-text
 include std.dom;
 import site.{Page, Example, Code, Diag, Xref};
 

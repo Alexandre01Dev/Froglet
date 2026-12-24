@@ -1,0 +1,11 @@
+error FLET1213: Undefined native method 'toUpperCase'.
+  --> main.flet:2:12
+  |
+2 | print(name.toUpperCase());
+  |            ^^^^^^^^^^^
+  = help: String has no method 'toUpperCase'; Froglet's is 'toUpper()'.
+  = write: print(name.toUpper());
+
+error: Compilation failed: 1 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

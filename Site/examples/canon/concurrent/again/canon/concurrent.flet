@@ -1,0 +1,163 @@
+// The package canon.concurrent, without its comments.
+import std.sync.{Semaphore, Permit};
+
+export enum ConcurrentError {
+    TimedOut(String),
+    Failed(String),
+    Empty
+}
+
+export fun describeError(error: ConcurrentError): String {
+    return match (error) {
+        ConcurrentError.TimedOut(what) => "timed out after ${what}",
+        ConcurrentError.Failed(why) => "failed: ${why}",
+        ConcurrentError.Empty => "nothing to wait for"
+    };
+}
+
+export fun describeDuration(duration: Duration): String {
+    Any raw = duration;
+    Float seconds = raw;
+    var millis = Int(seconds * 1000.0 + 0.5);
+    if (millis % 1000 == 0) {
+        return "${millis / 1000}s";
+    }
+    return "${millis}ms";
+}
+
+class Once {
+    var done: Bool = false;
+    var complete: Any? = null;
+    var timer: Future<Void>? = null;
+
+    fun settle(outcome: Any): Bool {
+        if (this.done) {
+            return false;
+        }
+        this.done = true;
+        Future<Void>? timer = this.timer;
+        this.timer = null;
+        var complete = this.complete;
+        this.complete = null;
+        if (timer != null) {
+            var ignored = timer.cancel();
+        }
+        if (complete != null) {
+            complete(outcome);
+        }
+        return true;
+    }
+}
+
+export fun withTimeout<T>(future: Future<T>, limit: Duration): Future<Result<T, ConcurrentError>> {
+    var once = Once();
+    Future<Result<T, ConcurrentError>> result = Future.from(fun(complete) { once.complete = complete; });
+    Future<Void> timer = sleep(limit);
+    once.timer = timer;
+    String described = describeDuration(limit);
+    timer.then(fun(outcome) {
+        var ignored = once.settle(Ok(Err(ConcurrentError.TimedOut(described))));
+    });
+    future.then(fun(outcome) {
+        var ignored = match (outcome) {
+            Ok(value) => once.settle(Ok(Ok(value))),
+            Err(error) => once.settle(Ok(Err(ConcurrentError.Failed(error.message))))
+        };
+    });
+    return result;
+}
+
+export async fun all<T>(futures: List<Future<T>>): Result<List<T>, ConcurrentError> {
+    List<Result<T, ConcurrentError>> outcomes = await settleAll(futures);
+    List<T> values = [];
+    for (outcome in outcomes) {
+        match (outcome) {
+            Ok(value) => values.add(value),
+            Err(error) => {
+                return Err(error);
+            }
+        }
+    }
+    return Ok(values);
+}
+
+export async fun settleAll<T>(futures: List<Future<T>>): List<Result<T, ConcurrentError>> {
+    List<Result<T, ConcurrentError>> outcomes = [];
+    for (future in futures) {
+        Result<T, ConcurrentError> outcome = await settled(future);
+        outcomes.add(outcome);
+    }
+    return outcomes;
+}
+
+export fun settled<T>(future: Future<T>): Future<Result<T, ConcurrentError>> {
+    var once = Once();
+    Future<Result<T, ConcurrentError>> result = Future.from(fun(complete) { once.complete = complete; });
+    future.then(fun(outcome) {
+        var ignored = match (outcome) {
+            Ok(value) => once.settle(Ok(Ok(value))),
+            Err(error) => once.settle(Ok(Err(ConcurrentError.Failed(error.message))))
+        };
+    });
+    return result;
+}
+
+export fun first<T>(futures: List<Future<T>>): Future<Result<Winner<T>, ConcurrentError>> {
+    var once = Once();
+    Future<Result<Winner<T>, ConcurrentError>> result = Future.from(fun(complete) { once.complete = complete; });
+    if (futures.length == 0) {
+        var ignored = once.settle(Ok(Err(ConcurrentError.Empty)));
+        return result;
+    }
+    for (i in 0..futures.length) {
+        Int index = i;
+        futures[i].then(fun(outcome) {
+            var ignored = match (outcome) {
+                Ok(value) => once.settle(Ok(Ok(Winner(index: index, value: value)))),
+                Err(error) => once.settle(Ok(Err(ConcurrentError.Failed(error.message))))
+            };
+        });
+    }
+    return result;
+}
+
+export record Winner<T> { index: Int, value: T }
+
+export async fun mapLimited<A, B>(items: List<A>, limit: Int, work: fun(A): Future<B>): Result<List<B>, ConcurrentError> {
+    var gate = Semaphore(if (limit < 1) 1 else limit);
+    List<Future<B>> started = [];
+    for (item in items) {
+        started.add(guarded(gate, item, work));
+    }
+    return await all(started);
+}
+
+async fun guarded<A, B>(gate: Semaphore, item: A, work: fun(A): Future<B>): B {
+    using var permit = await gate.acquire() {
+        B value = await work(item);
+        return value;
+    }
+}
+
+export async fun retry<T, E>(times: Int, delay: Duration, attempt: fun(Int): Future<Result<T, E>>): Result<T, E> {
+    Any raw = delay;
+    Float wait = raw;
+    Int tries = if (times < 1) 1 else times;
+    Result<T, E> last = await attempt(1);
+    Int n = 1;
+    while (n < tries) {
+        match (last) {
+            Ok(value) => {
+                return last;
+            }
+            Err(error) => {}
+        }
+        Any pause = wait;
+        Duration sleepFor = pause;
+        await sleep(sleepFor);
+        wait = wait * 2.0;
+        n = n + 1;
+        last = await attempt(n);
+    }
+    return last;
+}

@@ -128,8 +128,9 @@ export fun App(): Node {
 
         <h2>In a web page</h2>
         <p>
-            A page has no native library to call: <code>frog build --target web</code> refuses a program that declares an
-            extern (<Diag code="CCMEL04"/>), and so does <code>frog build --bytecode</code>.
+            A page has no native library to call. <code>frog build --target web</code> refuses a <code>.flet</code> program
+            that declares an extern (<Diag code="CCMEL04"/>), and so does <code>frog build --bytecode</code>. A screen,
+            in a <code>.fletx</code> file, is built for the web, and stops at the call (<Diag code="FLET3301"/>).
         </p>
     </Page>;
 }

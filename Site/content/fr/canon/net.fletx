@@ -1,0 +1,188 @@
+// from: 95370be4
+// covers: canon.net
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["canon/index", "notes/errors", "notes/resources"]}>
+        <p>
+            Deux programmes peuvent se parler par le réseau, sur le même ordinateur ou très loin l’un de l’autre. L’un attend
+            les appels, l’autre appelle. <code>canon.net</code> fait les deux. Ici, Kero pose une question et Lily répond :
+        </p>
+        <Example id="canon/net/one-line"/>
+        <p>
+            Les deux sont dans un seul programme, pour que vous les voyiez ensemble. Une adresse mène à un ordinateur, et un
+            port, qui est un nombre, à un programme de cet ordinateur. <code>127.0.0.1</code> est l’ordinateur où vous êtes, et
+            le port 0 demande au système n’importe quel port libre, que <code>server.port()</code> vous donne. Chaque appel qui
+            peut échouer finit par <code>?</code>, et <code>using</code> ferme la connexion à la fin, même après une erreur.
+        </p>
+        <p>
+            Ces programmes ne tournent pas
+            encore : <Xref page="canon/index#what-does-not-run-yet">frog n’apporte pas la bibliothèque native</Xref> qui
+            ouvre les connexions, et un navigateur ne peut pas la
+            charger. <Xref page="canon/net#read-an-address">Lire une adresse</Xref> n’en a pas besoin, et marche
+            avec <code>frog run</code>, ou dans un <Xref page="web/index">écran</Xref>, une page web écrite dans un
+            fichier <code>.fletx</code>.
+        </p>
+
+        <h2>Un serveur qui reste ouvert</h2>
+        <p>
+            Un vrai serveur écoute sur un port que tout le monde connaît, et prend les visiteurs l’un après l’autre :
+        </p>
+        <Code text={"import canon.net.{NetError, TcpServer, TcpStream, describeError};\n\nfun greet(visitor: TcpStream): Result<Void, NetError> {\n    visitor.setTimeouts(30000, 30000)?;\n    String name = visitor.readLine()? ?? \"nobody\";\n    return visitor.writeText(\"ribbit, \${name}\\n\");\n}\n\nfun serve(): Result<Void, NetError> {\n    using var server = TcpServer.listen(\"127.0.0.1\", 4000)? {\n        print(\"listening on port\", server.port());\n        while (true) {\n            using var visitor = server.accept()? {\n                match (greet(visitor)) {\n                    Ok(_) => {}\n                    Err(error) => print(describeError(error))\n                }\n            }\n        }\n    }\n}\n\nmatch (serve()) {\n    Ok(_) => print(\"done\"),\n    Err(error) => print(describeError(error))\n}"}/>
+        <p>
+            Sur macOS ou Linux, <code>nc 127.0.0.1 4000</code> l’appelle depuis un autre terminal, et vous pouvez taper un nom.
+            Avec <code>"0.0.0.0"</code> à la place de <code>"127.0.0.1"</code>, les autres ordinateurs du réseau peuvent appeler
+            aussi.
+        </p>
+        <p>
+            Quand un visiteur ne dit rien pendant 30 secondes, <code>greet</code> donne une erreur. Le serveur l’affiche et
+            passe au visiteur suivant, parce que l’erreur s’arrête dans le <code>match</code>. Un <code>?</code> à cet endroit
+            arrêterait tout le programme.
+        </p>
+
+        <h2>Quand personne ne répond</h2>
+        <p>
+            Un appel attend le temps qu’il faut, sauf si vous lui donnez un délai, en millisecondes. Ici, le serveur ne répond
+            jamais :
+        </p>
+        <Example id="canon/net/no-answer"/>
+        <p>
+            Trois appels prennent un délai : <code>connect</code>, en dernier
+            argument, <code>accept</code>, et <code>setTimeouts(read, write)</code> une fois la connexion ouverte.
+        </p>
+
+        <h2>Où finit un message</h2>
+        <p>
+            Le réseau transporte des octets et oublie où chaque <code>write</code> s’est arrêté. Un retour à la ligne peut
+            marquer la fin, comme plus haut : <code>readLine()</code> donne une ligne sans lui, et null quand l’autre a fermé. Si
+            un message peut contenir des retours à la ligne, envoyez d’abord sa longueur :
+        </p>
+        <Example id="canon/net/exact"/>
+        <p>
+            <code>readLine</code> abandonne quand 1 048 576 octets sont arrivés sans retour à la ligne, et prend une autre limite
+            en argument. <code>readAll</code> n’en a pas : gardez-la pour un serveur en qui vous avez confiance.
+        </p>
+
+        <h2>Une connexion chiffrée : TLS</h2>
+        <p>
+            Après <code>connect</code>, <code>startTls</code> vérifie qui est le serveur, et tout ce qui suit est chiffré :
+        </p>
+        <Code text={"import canon.net.{NetError, TcpStream};\n\nfun firstLine(host: String): Result<String, NetError> {\n    using var stream = TcpStream.connect(host, 443, 5000)? {\n        stream.startTls(host)?;\n        stream.writeText(\"HEAD / HTTP/1.0\\r\\nHost: \${host}\\r\\n\\r\\n\")?;\n        return Ok(stream.readLine()? ?? \"\");\n    }\n}"}/>
+        <p>
+            Le certificat doit porter ce nom et venir d’une autorité à laquelle Mozilla fait confiance. La liste est dans la
+            bibliothèque : une autorité que vous avez ajoutée à votre ordinateur n’y est donc pas. Donnez son certificat en
+            deuxième argument, en PEM, la forme des certificats en texte : il remplace alors la liste.
+        </p>
+        <p>
+            Un serveur appelle <code>acceptTls(chainPem, keyPem)</code> après <code>accept</code>. Il ne peut pas demander de
+            certificat au visiteur. Les versions sont TLS 1.2 et 1.3.
+        </p>
+        <Note>
+            Pour une adresse web, prenez <Xref page="canon/http">canon.http</Xref>, qui fait tout cela.
+        </Note>
+
+        <h2>UDP : des messages sans connexion</h2>
+        <p>
+            Avec UDP, il n’y a pas de connexion à ouvrir. Chaque message, un datagramme, part tout seul :
+        </p>
+        <Example id="canon/net/udp"/>
+        <p>
+            Un message arrive entier ou pas du tout, parfois après un autre parti plus tard, et personne ne prévient celui qui
+            l’a envoyé. Mettez donc un délai, et demandez à nouveau.
+        </p>
+
+        <h2>Lire une adresse</h2>
+        <Example id="canon/net/addresses"/>
+        <p>
+            Une longue adresse est écrite sous sa forme la plus courte. <code>resolve("example.org")</code> demande au système
+            les adresses d’un nom ; <code>connect</code> le fait pour vous.
+        </p>
+
+        <h2>Ce qui peut mal se passer</h2>
+        <table>
+            <thead><tr><th><code>NetError</code></th><th>Ce qui s’est passé</th></tr></thead>
+            <tbody>
+                <tr><td><strong>Unreachable</strong></td><td>personne n’écoute à cet endroit</td></tr>
+                <tr><td><strong>TimedOut</strong></td><td>le délai est passé</td></tr>
+                <tr><td><strong>Closed</strong></td><td>la connexion a été fermée avant la fin</td></tr>
+                <tr><td><strong>Invalid</strong></td><td>une adresse ou un port qui ne peut pas exister, ou aucun retour à la ligne avant la limite</td></tr>
+                <tr><td><strong>Denied</strong></td><td>le système a refusé, par exemple un port au-dessous de 1024 sous Linux</td></tr>
+                <tr><td><strong>Tls</strong></td><td>le certificat a été refusé, ou les deux n’ont pas trouvé de façon commune de chiffrer</td></tr>
+                <tr><td><strong>Io</strong></td><td>tout le reste, avec le message du système</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Chacune garde ce qui était demandé, en texte, et <code>describeError</code> en fait une phrase.
+        </p>
+
+        <h2>Tout ce qu’il y a</h2>
+        <p>
+            Dans ces tableaux, <code>…</code> veut dire <code>NetError</code>.
+        </p>
+        <h3>TcpServer</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"TcpServer.listen(host: String, port: Int): Result<TcpServer, …>"}</code></td><td>un serveur ouvert</td></tr>
+                <tr><td><code>{"accept(timeoutMs: Int = 0): Result<TcpStream, …>"}</code></td><td>le visiteur suivant</td></tr>
+                <tr><td><code>port(): Int</code><br/><code>{"address(): Result<SocketAddress, …>"}</code></td><td>l’endroit où il écoute</td></tr>
+            </tbody>
+        </table>
+        <h3>TcpStream</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"TcpStream.connect(host: String, port: Int, timeoutMs: Int = 0): Result<TcpStream, …>"}</code></td><td>une connexion ouverte</td></tr>
+                <tr><td><code>{"readLine(limit: Int = 1048576): Result<String?, …>"}</code></td><td>la ligne suivante, ou null à la fin</td></tr>
+                <tr><td><code>{"read(max: Int = 65536): Result<List<UInt8>?, …>"}</code></td><td>ce qui est arrivé, ou null à la fin</td></tr>
+                <tr><td><code>{"readExact(count: Int): Result<List<UInt8>, …>"}</code></td><td>exactement ce nombre d’octets, ou <code>Closed</code></td></tr>
+                <tr><td><code>{"readUntil(delimiter: List<UInt8>, limit: Int = 1048576): Result<List<UInt8>?, …>"}</code></td><td>les octets avant le délimiteur</td></tr>
+                <tr><td><code>{"readAll(): Result<List<UInt8>, …>"}</code></td><td>tout, jusqu’à ce que l’autre ferme</td></tr>
+                <tr><td><code>{"write(bytes: List<UInt8>): Result<Void, …>"}</code><br/><code>{"writeText(text: String): Result<Void, …>"}</code></td><td>tout est envoyé</td></tr>
+                <tr><td><code>{"shutdownWrite(): Result<Void, …>"}</code></td><td>l’autre voit que vous avez fini, et peut encore répondre</td></tr>
+                <tr><td><code>{"setTimeouts(readMs: Int, writeMs: Int): Result<Void, …>"}</code></td><td>la plus longue attente pour lire et pour écrire ; 0 attend sans fin</td></tr>
+                <tr><td><code>{"setNoDelay(enabled: Bool): Result<Void, …>"}</code></td><td>avec <code>true</code>, les petits messages partent tout de suite</td></tr>
+                <tr><td><code>{"localAddress(): Result<SocketAddress, …>"}</code><br/><code>{"peerAddress(): Result<SocketAddress, …>"}</code></td><td>l’adresse de ce côté, et celle de l’autre</td></tr>
+                <tr><td><code>{"startTls(serverName: String, rootsPem: String = \"\", alpn: List<String>? = null, wait: Bool = true): Result<Bool, …>"}</code><br/><code>{"acceptTls(chainPem: String, keyPem: String, alpn: List<String>? = null, wait: Bool = true): Result<Bool, …>"}</code></td><td>si la connexion est maintenant chiffrée. <code>alpn</code> est une liste de protocoles, comme <code>http/1.1</code></td></tr>
+                <tr><td><code>{"handshake(wait: Bool = true): Result<Bool, …>"}</code></td><td>l’étape suivante de TLS, après <code>wait: false</code></td></tr>
+                <tr><td><code>tlsSession(): String</code></td><td>la version de TLS et le protocole, ou un texte vide</td></tr>
+                <tr><td><code>isOpen(): Bool</code></td><td>si ce côté est ouvert</td></tr>
+            </tbody>
+        </table>
+        <h3>UdpEndpoint</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"UdpEndpoint.bind(host: String, port: Int): Result<UdpEndpoint, …>"}</code></td><td>de quoi envoyer et recevoir</td></tr>
+                <tr><td><code>{"sendTo(data: List<UInt8>, host: String, port: Int): Result<Void, …>"}</code></td><td>le message est parti</td></tr>
+                <tr><td><code>{"receive(max: Int = 65536): Result<Datagram, …>"}</code></td><td>le message suivant : ses octets, <code>data</code>, et l’adresse d’où il vient, <code>from</code></td></tr>
+                <tr><td><code>{"setTimeout(readMs: Int): Result<Void, …>"}</code><br/><code>{"setBroadcast(enabled: Bool): Result<Void, …>"}</code></td><td>la plus longue attente ; avec <code>true</code>, un message peut aller à tous les ordinateurs du réseau</td></tr>
+                <tr><td><code>{"address(): Result<SocketAddress, …>"}</code></td><td>l’endroit où il est</td></tr>
+            </tbody>
+        </table>
+        <h3>IpAddress</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"IpAddress.parse(text: String): Result<IpAddress, …>"}</code><br/><code>{"IpAddress.ofBytes(bytes: List<Int>): Result<IpAddress, …>"}</code></td><td>l’adresse écrite dans un texte, ou faite de 4 ou 16 octets</td></tr>
+                <tr><td><code>version(): Int</code><br/><code>toString(): String</code></td><td>4 ou 6 ; son texte</td></tr>
+                <tr><td><code>isLoopback(): Bool</code><br/><code>isPrivate(): Bool</code><br/><code>isLinkLocal(): Bool</code><br/><code>isUnspecified(): Bool</code></td><td>si c’est cet ordinateur ; un réseau de maison ou de bureau ; le même câble ou le même Wi-Fi ; <code>0.0.0.0</code> ou <code>::</code>, qui veulent dire toutes les adresses de cet ordinateur</td></tr>
+                <tr><td><code>isEqual(other: IpAddress): Bool</code></td><td>si les deux sont pareilles</td></tr>
+            </tbody>
+        </table>
+        <h3>Les adresses avec un port</h3>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"parseSocketAddress(text: String): Result<SocketAddress, …>"}</code></td><td>l’adresse, <code>host</code>, et le port, <code>port</code>, de <code>pond.example:80</code> ou de <code>[::1]:80</code></td></tr>
+                <tr><td><code>formatSocketAddress(address: SocketAddress): String</code></td><td>le texte à nouveau</td></tr>
+                <tr><td><code>{"resolve(host: String): Result<List<IpAddress>, …>"}</code></td><td>les adresses d’un nom</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="canon/http">canon.http</Xref> pour le web, ou <Xref page="canon/ws">canon.ws</Xref> pour
+            une connexion qui reste ouverte avec un navigateur.
+        </p>
+    </Page>;
+}

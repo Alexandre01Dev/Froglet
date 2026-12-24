@@ -27,7 +27,7 @@ const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const coverage = path.join(site, "coverage");
 const content = path.join(site, "content", "en");
 const examples = path.join(site, "examples");
-/** The branch whose codes are marked "not yet". Once it is merged, its codes are found at HEAD, and nothing changes here. */
+/** A branch that adds codes: they are marked "not yet" until the commit that is read holds the branch. */
 const next = "claude/parite-frog-33e3df";
 
 const args = process.argv.slice(2);
@@ -55,10 +55,15 @@ const reporters = [
     ["Bundled/", "program"],
     ["Packages/", "program"],
     ["Tools/FletVm/", "machine"], // the machines that no installer ships
+    // The part that frog has for --target jvm, then the tool FletJvm, which nobody has. The runtime of a jar says the same as
+    // that of a native program, in other words: only the file with a code of its own is read.
+    ["Tools/FletJvm/runtime/dev/froglet/rt/Loop.java", "program"],
+    ["Tools/FletJvm/runtime/", ""],
+    ...["Full", "JavaApi", "JavaTypes", "Code", "ClassFile", "Asm"].map((name) => [`Tools/FletJvm/Jvm/${name}`, "frog"]),
     ["Tools/FletJvm/", "machine"],
     ["Tools/FletLlvm/", "machine"],
 ];
-const isSource = (file) => /\.(flet|fletx|c|h|js|mjs)$/.test(file) && !/(^|\/)(tests?|bench(es)?|examples)\//i.test(file);
+const isSource = (file) => /\.(flet|fletx|c|h|js|mjs|rs|java)$/.test(file) && !/(^|\/)(tests?|bench(es)?|examples)\//i.test(file);
 const prefix = "(?:FLET[A-Z]*|FLINT|CCMEL|LF|FROG|FLW)";
 const isCode = (text) => /^(?:(?:FLET|FROG|LF|FLETC|FLETIL|FLETJ|FLETJVM|FLETLLVM|FLETPY|FLINT|FLW)\d{4}|FLETJS\d{3}|(?:CCMEL|FLETSH|FLETVM)\d{2})$/.test(text);
 /** Where a value of the program stands in a message. */
@@ -66,6 +71,7 @@ const hole = "…";
 
 const git = (...words) => spawnSync("git", ["-C", site, ...words], { maxBuffer: 1 << 30 });
 const known = (name) => git("rev-parse", "-q", "--verify", `${name}^{commit}`).status === 0;
+const merged = () => git("merge-base", "--is-ancestor", next, commit).status === 0;
 
 /** The sources of frog at a commit: [{ file, by, text }]. */
 function sourcesAt(name) {
@@ -270,8 +276,9 @@ function reportsAt(name) {
         }
     }
     const named = new RegExp(`\\b(?:${prefix}\\d{2,4}|${[...constants.keys()].join("|").replaceAll(".", "\\.")})\\b`);
-    for (const { file, by, text } of sources.filter(({ text }) => named.test(text))) {
-        const words = wordsOf(text, /js$/.test(file) ? "js" : /\.[ch]$/.test(file) ? "c" : "flet");
+    for (const { file, by, text: source } of sources.filter(({ text }) => named.test(text))) {
+        const text = /\.rs$/.test(file) ? source.replace(/\{\w*\}/g, "$${}") : source; // the holes of Rust, as those of Froglet
+        const words = wordsOf(text, /js$/.test(file) ? "js" : /\.([ch]|java)$/.test(file) ? "c" : "flet");
         const lineOf = (at) => { let line = 1; for (let from = text.indexOf("\n"); from >= 0 && from < at; from = text.indexOf("\n", from + 1)) line++; return line; };
         look(words, by, (word) => `${file}:${lineOf(word.at)}`);
         function look(words, by, place) {
@@ -330,7 +337,7 @@ const missing = [];
 /** Where a code goes while nobody has given it a group: the page of its number. */
 function pageByNumber(code) {
     const [, letters, digits] = /^([A-Z]+)(\d+)$/.exec(code);
-    const pages = { LF: "moss", FLINT: "flint", FROG: "flint", FLW: "workbench", FLETC: "native", CCMEL: "native", FLETSH: "native", FLETJS: "web", FLET: { 10: "lexical", 11: "lexical", 12: "names-types", 13: "modules", 14: "declarations", 15: "project", 16: "control", 17: "classes", 18: "generics", 19: "markup", 40: "platforms", 41: "platforms", 42: "platforms", 50: "packages", 60: "mods", 90: "packages" }[digits.slice(0, 2)] ?? "runtime" };
+    const pages = { LF: "moss", FLINT: "flint", FROG: "flint", FLW: "workbench", FLETC: "native", CCMEL: "native", FLETSH: "native", FLETJS: "web", FLET: { 10: "lexical", 11: "lexical", 12: "names-types", 13: "modules", 14: "declarations", 15: "project", 16: "control", 17: "classes", 18: "generics", 19: "markup", 40: "platforms", 41: "platforms", 42: "platforms", 50: "packages", 60: "engines", 90: "packages" }[digits.slice(0, 2)] ?? "runtime" };
     return pages[letters] ?? "engines";
 }
 
@@ -382,11 +389,11 @@ function readSources() {
     const folders = unique(reporters.map(([start]) => start.split("/")).map((names) => (names[0] === "Tools" || names[0] === "Froglet" ? names.slice(0, 2) : names.slice(0, 1)).join("/")));
     const trees = (name) => folders.map((folder) => git("rev-parse", "-q", "--verify", `${name}:${folder}`).stdout.toString().trim());
     const script = fs.readFileSync(fileURLToPath(import.meta.url), "utf8");
-    const key = createHash("sha256").update(JSON.stringify([trees(commit), known(next) && trees(next), script.slice(script.indexOf("// ---- 1."), script.indexOf("// ---- 2.")), [...written.values()].map(({ messages }) => messages)])).digest("hex");
+    const key = createHash("sha256").update(JSON.stringify([trees(commit), known(next) && !merged() && trees(next), script.slice(script.indexOf("// ---- 1."), script.indexOf("// ---- 2.")), [...written.values()].map(({ messages }) => messages)])).digest("hex");
     const kept = path.join(site, ".cache", "diagnostics.json");
     const last = fs.existsSync(kept) ? JSON.parse(fs.readFileSync(kept, "utf8")) : {};
     if (last.key === key) return last;
-    const now = reportsAt(commit), later = known(next) ? reportsAt(next) : null;
+    const now = reportsAt(commit), later = known(next) ? (merged() ? { reports: [], sources: [] } : reportsAt(next)) : null;
     const read = { key, now: now.reports, later: later?.reports ?? null, unsaid: unsaid([...now.sources, ...(later?.sources ?? [])]) };
     fs.mkdirSync(path.dirname(kept), { recursive: true });
     fs.writeFileSync(kept, JSON.stringify(read));
@@ -420,7 +427,7 @@ function makeData() {
         // A machine that nobody has says the same things with other words: its texts count only for its own codes.
         const readers = reports.filter((report) => report.by !== "machine");
         const counted = readers.length > 0 ? readers : reports;
-        const messages = hand.messages ?? unique(counted.flatMap(({ texts }) => texts).map((text) => text.trim()).filter(says));
+        const messages = hand.messages ?? unique(counted.flatMap(({ texts }) => texts).map((text) => text.trim().replace(/…{2,}/g, hole).replace(/([.!?])…$/, "$1")).filter(says));
         const why = hand.why ?? place?.why, fix = hand.fix ?? place?.fix;
         if (messages.length === 0 && !hand.says) missing.push(`${code}: no message found in the sources: write "messages" in diagnostics-text.jsonl`);
         if (!why && !place?.table) missing.push(`${code}: nothing says why it is reported nor what to write instead`);
@@ -428,7 +435,7 @@ function makeData() {
             code, state, page, anchor: code, group: place?.group ?? "Not sorted yet",
             by: hand.by ?? unique(counted.map(({ by }) => by)),
             severity: hand.severity ?? (reports.length > 0 && reports.every(({ warning }) => warning) ? "warning" : "error"),
-            messages, ...(hand.says ? { says: hand.says } : {}), ...(place?.table ? { help: unique(counted.flatMap(({ help }) => help)) } : {}), why, fix,
+            messages, ...(hand.says ? { says: hand.says } : {}), ...(place?.table ? { help: hand.messages ? [] : unique(counted.flatMap(({ help }) => help)) } : {}), why, fix,
             examples: examplesOf(code), see: hand.see ?? pagesOf(code), sources: unique(counted.map(({ at }) => at)),
         });
     }

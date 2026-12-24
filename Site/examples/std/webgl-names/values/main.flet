@@ -1,0 +1,3 @@
+include std.webgl.names as GL;
+
+print(GL.TRIANGLES, GL.COLOR_BUFFER_BIT, GL.TEXTURE_2D);

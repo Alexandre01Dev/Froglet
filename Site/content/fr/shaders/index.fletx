@@ -1,4 +1,4 @@
-// from: bb79cef7
+// from: 7d91e8ef
 include std.dom;
 import site.{Page, Example, Live, Code, Xref, Term};
 
@@ -89,8 +89,8 @@ export fun App(): Node {
             <li>Il ne dessine rien tout seul. frog produit le texte du shader et range ses valeurs. Votre code les donne à la
                 carte : dans une page avec <code>std.webgl</code> (<Xref page="web/webgl">WebGL2 et shaders dans une
                 page</Xref>), dans un jeu avec le moteur.</li>
-            <li>Il ne fait que des images : ni compute shaders, ni geometry shaders, ni tessellation. Pour calculer sur la carte,
-                voyez les <Xref page="reference/gpu">fonctions @gpu</Xref>.</li>
+            <li>Il ne fait que des images : ni compute shaders, ni geometry shaders, ni tessellation. Pour d’autres
+                calculs, voyez <Xref page="perf/gpu">Calculer sur la carte graphique</Xref>.</li>
             <li>Il n’a pas de <code>while</code>, et une fonction ne peut pas s’appeler elle-même.</li>
             <li>Il n’a encore ni mise en forme automatique, ni complétion, ni coloration. Ces pages le colorent comme du
                 Froglet.</li>

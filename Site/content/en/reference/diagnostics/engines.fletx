@@ -5,14 +5,13 @@ import site.{Page};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"These are the codes of three parts of Froglet: the virtual machine, which "}<code>{"frog debug"}</code>{" uses to run a program step by step, the part that writes native code, and the one that makes programs for the Java machine, which is not in "}<code>{"frog"}</code>{" yet. You will seldom meet them: they are listed so that a search finds them. Most are faults of these parts, or of a damaged file: report them with the program."}</p>
+        <p>{"These are the codes of three parts of Froglet: the virtual machine, which "}<code>{"frog debug"}</code>{" uses to run a program step by step, the part that writes native code, and the one that makes programs for Java. You will seldom meet them: they are listed so that a search finds them. Most are faults of these parts, or of a damaged file: report them with the program."}</p>
         <h2>{"The virtual machine"}</h2>
         <table>
             <thead><tr><th>Code</th><th>What it says</th><th>What to do</th></tr></thead>
             <tbody>
-                <tr id="FLET2007"><td><code>{"FLET2007"}</code></td><td><div><code>{"Parameter '…' requires a ref argument."}</code></div><div><code>{"Parameter '…' does not accept a ref argument."}</code></div><div><code>{"Expected a ref value."}</code></div></td><td></td></tr>
+                <tr id="FLET2007"><td><code>{"FLET2007"}</code></td><td><div><code>{"Parameter '…' requires a ref argument."}</code></div><div><code>{"Parameter '…' does not accept a ref argument."}</code></div></td><td></td></tr>
                 <tr id="FLET2008"><td><code>{"FLET2008"}</code></td><td><div><code>{"A local ref is no longer valid."}</code></div><div><code>{"A global ref is no longer valid."}</code></div><div><code>{"An object field ref is no longer valid."}</code></div></td><td></td></tr>
-                <tr id="FLET2027"><td><code>{"FLET2027"}</code></td><td><div><code>{"A cyclic List cannot be flattened as children."}</code></div></td><td>{"Build a new list, without the list itself in it."}</td></tr>
                 <tr id="FLET2402"><td><code>{"FLET2402"}</code></td><td><div><code>{"Cannot assign to constant field '…'."}</code></div><div><code>{"Cannot reference constant field '…'."}</code></div></td><td></td></tr>
                 <tr id="FLET2403"><td><code>{"FLET2403"}</code></td><td><div><code>{"Field '…' expects '…', but received '…'."}</code></div></td><td>{"Test the value before you store it: "}<code>{"if (input is Int n) { this.count = n; }"}</code>{"."}</td></tr>
                 <tr id="FLET2405"><td><code>{"FLET2405"}</code></td><td><div><code>{"Abstract method '….…' has no implementation."}</code></div></td><td>{"Write the method in the class of the object."}</td></tr>
@@ -49,8 +48,8 @@ export fun App(): Node {
                 <tr id="FLET9012"><td><code>{"FLET9012"}</code></td><td><div><code>{"Function '…' has fewer local slots than parameters."}</code></div><div><code>{"A closure requires its captured environment."}</code></div><div><code>{"A captured local slot is invalid."}</code></div><div><code>{"Invalid closure capture metadata."}</code></div></td><td></td></tr>
                 <tr id="FLET9013"><td><code>{"FLET9013"}</code></td><td><div><code>{"Function '…' has an invalid entry point."}</code></div></td><td></td></tr>
                 <tr id="FLET9014"><td><code>{"FLET9014"}</code></td><td><div><code>{"Native member bytecode contains an invalid member name."}</code></div></td><td></td></tr>
-                <tr id="FLET9015"><td><code>{"FLET9015"}</code></td><td><div><code>{"Native member '…' received an invalid argument count."}</code></div></td><td></td></tr>
-                <tr id="FLET9016"><td><code>{"FLET9016"}</code></td><td><div><code>{"Type-check bytecode contains an invalid type name."}</code></div><div><code>{"Enum construction bytecode references an invalid enum."}</code></div><div><code>{"Enum construction bytecode references an invalid variant."}</code></div><div><code>{"Enum construction bytecode has an invalid stack shape."}</code></div><div>{"and 6 more"}</div></td><td></td></tr>
+                <tr id="FLET9015"><td><code>{"FLET9015"}</code></td><td><div><code>{"Native member 'std.json.Json.…' received an invalid argument count."}</code></div></td><td></td></tr>
+                <tr id="FLET9016"><td><code>{"FLET9016"}</code></td><td><div><code>{"CreateCollection names a kind (…) that no collection has."}</code></div></td><td></td></tr>
                 <tr id="FLET9017"><td><code>{"FLET9017"}</code></td><td><div><code>{"Method-call bytecode contains an invalid member name."}</code></div></td><td></td></tr>
                 <tr id="FLET9020"><td><code>{"FLET9020"}</code></td><td><div><code>{"Child accumulator must be a List."}</code></div></td><td>{"Report it with the program."}</td></tr>
                 <tr id="FLET9021"><td><code>{"FLET9021"}</code></td><td><div><code>{"Map bytecode contains an invalid entry count."}</code></div></td><td></td></tr>
@@ -78,13 +77,25 @@ export fun App(): Node {
                 <tr id="FLETJ2006"><td><code>{"FLETJ2006"}</code></td><td><div><code>{"index … is outside the list of … items"}</code></div></td></tr>
             </tbody>
         </table>
-        <h2>{"Programs made for the Java machine"}</h2>
+        <h2>{"Programs for Java: frog build --target jvm"}</h2>
+        <section id="FLETJVM1001">
+            <h3><code>{"FLETJVM1001"}</code></h3>
+            <ul><li><code>{"an instruction this back end does not know (…) in …"}</code></li><li><code>{"…, in …"}</code></li></ul>
+            <p>{"A jar holds nothing native. The program calls a function of a C or Rust library, or uses "}<code>{"std.json"}</code>{", "}<code>{"std.http"}</code>{" or "}<code>{"std.trace"}</code>{", which a jar does not have yet."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Leave out "}<code>{"--target jvm"}</code>{" and make a native program. For one function, call a method of Java in its place: "}<code>{"extern \"java:java.lang.Math\" fun cbrt(x: Float): Float"}</code>{"."}</p>
+        </section>
+        <section id="FLETJVM1003">
+            <h3><code>{"FLETJVM1003"}</code></h3>
+            <ul><li><code>{"a class file field of …, more than 16 bits hold (a method or a constant pool too large)."}</code></li><li><code>{"more than 65535 constants in one class."}</code></li><li><code>{"a String of more than 65535 bytes in the constant pool."}</code></li><li><code>{"a branch of … bytes, more than a 16-bit offset reaches (a function too large)."}</code></li></ul>
+            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"a method of … bytes, more than the JVM's 65535."}</code></li></ul></details>
+            <p>{"A function of the program is too large for Java, where a method takes 65,535 bytes at most: some thousands of lines, or a very long list written in the code."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Split the function, or read the list from a file."}</p>
+        </section>
+        <h2>{"Faults of the part that makes programs for Java"}</h2>
         <table>
             <thead><tr><th>Code</th><th>What it says</th></tr></thead>
             <tbody>
-                <tr id="FLETJVM1001"><td><code>{"FLETJVM1001"}</code></td><td><div><code>{"… at … (instruction …)"}</code></div><div><code>{"the default of the field ….… of type …"}</code></div><div><code>{"the record …, whose field … is of type …"}</code></div><div><code>{"the abstract method ….… at class …"}</code></div><div>{"and 5 more"}</div></td></tr>
-                <tr id="FLETJVM1003"><td><code>{"FLETJVM1003"}</code></td><td><div><code>{"a class file field of …, more than 16 bits hold (a method or a constant pool too large)."}</code></div><div><code>{"more than 65535 constants in one class."}</code></div><div><code>{"a String of more than 65535 bytes in the constant pool."}</code></div><div><code>{"a branch of … bytes, more than a 16-bit offset reaches (a function too large)."}</code></div><div>{"and 1 more"}</div></td></tr>
-                <tr id="FLETJVM1004"><td><code>{"FLETJVM1004"}</code></td><td><div><code>{"the type analysis does not settle at the module"}</code></div></td></tr>
+                <tr id="FLETJVM1004"><td><code>{"FLETJVM1004"}</code></td><td><div><code>{"the types of the program do not settle"}</code></div></td></tr>
                 <tr id="FLETJVM1005"><td><code>{"FLETJVM1005"}</code></td><td><div><code>{"two functions are the JVM method … at function …"}</code></div><div><code>{"two constructors are the JVM method … at class …"}</code></div></td></tr>
                 <tr id="FLETJVM2001"><td><code>{"FLETJVM2001"}</code></td><td><div><code>{"FLETJVM_FILE (the .fletbc to read) and FLETJVM_OUT (the output folder) must be set."}</code></div></td></tr>
                 <tr id="FLETJVM2002"><td><code>{"FLETJVM2002"}</code></td><td><div><code>{"cannot read …."}</code></div></td></tr>
@@ -94,6 +105,7 @@ export fun App(): Node {
                 <tr id="FLETJVM9001"><td><code>{"FLETJVM9001"}</code></td><td><div><code>{"a byte of …."}</code></div></td></tr>
                 <tr id="FLETJVM9002"><td><code>{"FLETJVM9002"}</code></td><td><div><code>{"the operand stack goes below zero at byte …."}</code></div></td></tr>
                 <tr id="FLETJVM9003"><td><code>{"FLETJVM9003"}</code></td><td><div><code>{"a branch to a label never bound."}</code></div></td></tr>
+                <tr id="FLETJVM9004"><td><code>{"FLETJVM9004"}</code></td><td><div><code>{"the bytecode takes a value from an empty stack in …"}</code></div><div><code>{"a jump leaves …"}</code></div><div><code>{"field … of class … in …"}</code></div></td></tr>
             </tbody>
         </table>
         <h2>{"The tool that makes native code"}</h2>

@@ -1,20 +1,20 @@
 // covers: perf.fast.typed-signatures perf.fast.functions-not-methods perf.fast.pure-core perf.fast.records
 // covers: perf.fast.float-places perf.fast.limits perf.fast.native-c
 include std.dom;
-import site.{Page, Lead, Margin, Example, Note, Warning, Xref, Recap};
+import site.{Page, Lead, Example, Warning, Xref, Recap};
 
 export fun App(): Node {
     return <Page needs={["perf/automatic"]}>
         <Lead>
-            Froglet speeds up a function only when it can prove that doing so changes nothing. The proof is easy for
-            some code and impossible for other code, and the difference is mostly in how a hot function is written.
-            Every rule below comes from what the tiers check today; each example prints what the page says on every
-            tier, and its comments say which functions FletVm compiles.
+            A native program, the kind that <code>frog run</code> makes, is compiled whole. FletVm, the machine that
+            reads bytecode, speeds up a function only when it can prove that doing so changes nothing. The proof is
+            easy for some code and impossible for other code, and the difference is mostly in how a hot function is
+            written. These rules are for FletVm. The comments of the examples say which functions it compiles.
         </Lead>
 
         <h2>Declare Int, Float and Bool on hot functions</h2>
         <p>
-            The JIT and FletVm's own C start from a function's declared parameter and result types. A function is a
+            The JIT and the native tier start from a function's declared parameter and result types. A function is a
             candidate when every parameter is <code>Int</code>, <code>Float</code> or <code>Bool</code>, and not
             a <code>ref</code>, and its result is one of those or nothing. An untyped parameter, or one of the
             type <code>Any</code>, keeps it on the interpreter, however simple its body.
@@ -29,15 +29,11 @@ export fun App(): Node {
         <ul>
             <li>The top-level code is never compiled: it runs once, and a loop in it stays on the interpreter. Move
                 the loop into a function and call it.</li>
-            <li>FletVm's tiers take top-level functions. A lambda stays on the interpreter. A method is compiled by
+            <li>FletVm compiles top-level functions. A lambda stays on the interpreter. A method is compiled by
                 the JIT only when its class is simple (below); otherwise it can call a top-level function that does
                 the work.</li>
             <li>A local captured by a lambda keeps its function out, since the lambda could change it.</li>
         </ul>
-        <Margin kind="careful">
-            In the native C of <code>frog run --native</code>, none of this matters: the whole program is compiled,
-            methods and lambdas included. The rules here are for code that FletVm moves while it runs.
-        </Margin>
 
         <h2>Keep the core pure</h2>
         <p>
@@ -55,9 +51,8 @@ export fun App(): Node {
         </p>
         <Example id="perf/fast-code/stays-on-the-machine"/>
         <p>
-            So let the outermost hot function take and return plain numbers, and build or receive its lists inside.
-            With the native tier on, FletVm also asks frog to write the C of such modules, and frog's C takes lists,
-            maps, objects and strings made inside a pure call. What must stay scalar is what goes in and out.
+            So let the outermost hot function take and return plain numbers, and build its lists inside. What must
+            stay scalar is what goes in and out.
         </p>
 
         <h2>Keep the data of hot math simple</h2>
@@ -72,18 +67,17 @@ export fun App(): Node {
             Lists of such records are taken too. So is an object of a simple class: one that is not abstract, not
             an interface, not a struct and not the base of another class, whose fields are Ints, Floats or Bools
             with defaults of their kind. The JIT keeps it as a block of its fields and calls its methods directly.
-            Any other object is refused by the JIT, and only the native tier, through frog, takes one made inside a
-            pure call.
+            Any other object keeps its function on the interpreter.
         </p>
 
         <h2>Let Float places be Floats</h2>
         <p>
-            An Int stored in a place declared <code>Float</code> becomes a Float there, on every tier, so a Float
+            An Int stored in a place declared <code>Float</code> becomes a Float there, so a Float
             local keeps one kind. Writing <code>Float sum = 0</code> or <code>Float sum = 0.0</code> is the same.
         </p>
         <Example id="perf/fast-code/float-places"/>
         <Warning>
-            The elements of a collection are not converted on the virtual machines yet:
+            The elements of a collection are not converted:
             write <code>[1.0, 2.0]</code> for a <code>{"List<Float>"}</code>, not <code>[1, 2]</code>.
         </Warning>
 
@@ -91,11 +85,10 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Refused or slow</th><th>Where</th><th>Instead</th></tr></thead>
             <tbody>
-                <tr><td>a remainder of Floats, <code>a % b</code></td><td>JIT and FletVm's own C</td><td>keep it out of the innermost function, or work in Ints</td></tr>
+                <tr><td>a remainder of Floats, <code>a % b</code></td><td>JIT and native tier</td><td>keep it out of the innermost function, or work in Ints</td></tr>
                 <tr><td>more than 8 Int or 6 Float parameters</td><td>JIT</td><td>pass a record</td></tr>
-                <tr><td>a string constant or any string work</td><td>JIT and FletVm's own C</td><td>keep text out of the hot function</td></tr>
-                <tr><td>a call to the standard library, such as <code>std.math</code></td><td>JIT and FletVm's own C</td><td>none needed: with the native tier on, frog's C takes the pure ones (<code>std.math</code>, the conversions, <code>min</code>, <code>max</code>)</td></tr>
-                <tr><td>an instruction budget</td><td>every layer above the interpreter</td><td>run without one where speed matters</td></tr>
+                <tr><td>a string constant or any string work</td><td>JIT and native tier</td><td>keep text out of the hot function</td></tr>
+                <tr><td>a call to the standard library, such as <code>std.math</code></td><td>JIT and native tier</td><td>call it outside the hot function</td></tr>
                 <tr><td>a processor other than x86-64</td><td>JIT</td><td>the native tier still applies</td></tr>
             </tbody>
         </table>
@@ -105,27 +98,28 @@ export fun App(): Node {
             (<Xref page="perf/automatic">How Froglet speeds up your code</Xref>).
         </p>
 
-        <h2>For native C ahead of time</h2>
+        <h2>In a native program</h2>
+        <p>
+            The methods, the lambdas and the top-level code are compiled too, so the rules above change little. Two
+            things still count in a hot loop.
+        </p>
         <ul>
-            <li>Int arithmetic is checked for overflow, as on every tier. The checks are left out where they cannot
-                fail: a loop counter that steps by one under its own bound, as in <code>for (i in 0..n)</code>, and a
-                division or remainder by a literal other than 0 and -1. Ranges and literal divisors are therefore the
-                cheapest loops and divisions.</li>
-            <li>A method call through a base class or an interface becomes direct when at most four classes of the
-                program implement that method, and stays an indirect call beyond. Keep the implementations of a
-                hot interface few.</li>
-            <li>One function that C cannot take refuses the whole program (a <code>FLETC15xx</code> code), and frog
-                offers the virtual machine instead.</li>
+            <li>Int arithmetic is checked for overflow, and a division for a divisor of 0. A literal divisor other
+                than 0 and -1 needs no check, and an addition or a multiplication needs none when its operands are
+                known to stay small.</li>
+            <li>A method call is direct when only one method can be meant. Elsewhere, the call remembers the class of
+                the last object it met: it stays cheap as long as the objects have the same class.</li>
         </ul>
 
         <h2>Measure before changing</h2>
         <p>
             The rules above say what can be compiled, not what is slow in your program. Profile first
-            (<Xref page="perf/profiling">Profiling with Tracy</Xref>), and compare two versions by running them in
+            (<Xref page="perf/profiling">Profiling a program</Xref>), and compare two versions by running them in
             turn, several times, on a quiet machine.
         </p>
 
         <Recap>
+            <li>A native program is compiled whole. The rest is for FletVm.</li>
             <li>Hot functions declare <code>Int</code>, <code>Float</code> or <code>Bool</code> in and out.</li>
             <li>Hot loops live in top-level functions, not in the top-level code, a method or a lambda.</li>
             <li>The computing core is pure; reading, writing and printing happen around it.</li>

@@ -1,0 +1,17 @@
+// A text of 100000 letters, made one letter at a time.
+fun oneName(): Duration {
+    const start = now();
+    var text = "";
+    for (i in 0..100000) { text = text + "k"; }
+    return now() - start;
+}
+
+fun twoNames(): Duration {
+    const start = now();
+    var text = "";
+    var before = "";
+    for (i in 0..100000) { before = text; text = text + "k"; }
+    return now() - start;
+}
+
+print("ten times slower with two names:", twoNames() > oneName() * 10);

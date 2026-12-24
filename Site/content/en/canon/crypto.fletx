@@ -1,0 +1,174 @@
+// covers: canon.crypto
+include std.dom;
+import site.{Page, Example, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            <code>canon.crypto</code> is for passwords, for letters that only Lily can read, and for making sure that a file is
+            the one that was sent. Its simplest function gives the fingerprint of a text:
+        </p>
+        <Example id="canon/crypto/fingerprint"/>
+        <p>
+            The same bytes always give the same fingerprint, of 32 bytes for SHA-256, and one more character changes all of
+            it. Nobody can compute the text from its fingerprint. A short text can still be guessed, by trying many. The usual
+            name of a fingerprint is digest, or hash.
+        </p>
+        <p>
+            Everything here takes and gives bytes: <code>toUtf8(text)</code> makes them from a text,
+            and <code>hex(bytes)</code> writes them so that you can read them.
+        </p>
+        <p>
+            These programs do not run yet. The work is done by ring, a library written in
+            Rust: <Xref page="canon/index#what-does-not-run-yet">frog does not bring it yet</Xref>, and a browser cannot
+            load it.
+        </p>
+
+        <h2>Which function to take</h2>
+        <table>
+            <thead><tr><th>You want to</th><th>Take</th><th>Algorithm</th></tr></thead>
+            <tbody>
+                <tr><td>see whether a file has changed</td><td><code>sha256</code>, or <code>Hash</code> for a large file</td><td>SHA-256</td></tr>
+                <tr><td>store a password</td><td><code>pbkdf2</code></td><td>PBKDF2 with HMAC-SHA-256</td></tr>
+                <tr><td>keep a message secret</td><td><code>sealMessage</code>, <code>openMessage</code></td><td>AES-GCM or ChaCha20-Poly1305</td></tr>
+                <tr><td>show who wrote something, to everybody</td><td><code>signEd25519</code>, <code>verifyEd25519</code></td><td>Ed25519</td></tr>
+                <tr><td>show it to the one who has the same key</td><td><code>hmac</code>, <code>hmacVerify</code></td><td>HMAC</td></tr>
+                <tr><td>agree on a key with somebody far away</td><td><code>KeyExchange</code>, then <code>hkdf</code></td><td>X25519, HKDF</td></tr>
+                <tr><td>get a random key, seed or salt</td><td><code>newKey</code></td><td>the generator of the system</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Store a password</h2>
+        <Example id="canon/crypto/password"/>
+        <p>
+            Write the three fields of <code>Saved</code> in your database, and never the password. The salt is drawn anew for
+            each password, so two frogs with the same password have two different digests. The 600,000 rounds slow down each
+            guess of a thief who has the file. The number comes from OWASP, a group that writes security advice: it is the one
+            for this algorithm in 2026. It is kept with the digest, so that you can raise it later without locking anyone out.
+            OWASP prefers Argon2id, then scrypt, and <code>canon.crypto</code> has neither.
+        </p>
+
+        <h2>Keep a message secret</h2>
+        <Example id="canon/crypto/secret-message"/>
+        <p>
+            <code>sealMessage</code> hides the text. The header stays readable, and is protected too: with another header,
+            another key or one changed byte, <code>openMessage</code> gives no text at all. Send both fields of
+            the <code>SealedMessage</code>. Its <code>nonce</code> is a number drawn for this message, and it is no secret.
+        </p>
+
+        <h2>Sign something for everybody</h2>
+        <Example id="canon/crypto/signature"/>
+        <p>
+            The seed is 32 random bytes, and the public key is computed from it. Whoever has the seed can sign, and whoever has
+            the public key can check. Keep the seed in a file that only you can read, and do not lose it: without it, you can
+            sign no other version.
+        </p>
+
+        <h2>Check that a message comes from a partner</h2>
+        <Example id="canon/crypto/same-key"/>
+        <p>
+            This is how many web services sign the calls they make to you. The message is not hidden. Each of the two could
+            have written it, since both have the key.
+        </p>
+
+        <h2>Agree on a key</h2>
+        <p>
+            Kero and Lily have no key yet, and everybody can hear them. Each sends a public key, and both compute the same
+            secret:
+        </p>
+        <Example id="canon/crypto/agree"/>
+        <p>
+            <code>hkdf</code> makes a key from that secret; with another last text, <code>"files"</code> instead
+            of <code>"chat"</code>, it makes another key. A <code>KeyExchange</code> serves once.
+        </p>
+        <Warning>
+            Nothing here tells Kero that the answer comes from Lily. Have each public key signed with a key that the other one
+            already knows, or somebody in between can agree with both.
+        </Warning>
+
+        <h2>A large file, part by part</h2>
+        <p>
+            A <code>Hash</code> takes the bytes as they come, so the file is never whole in the memory. The fingerprint is the
+            same as in one go:
+        </p>
+        <Example id="canon/crypto/in-parts"/>
+
+        <h2>What never to do by hand</h2>
+        <ul>
+            <li>Never write an algorithm yourself, nor a new mix of these. A mistake shows in no test.</li>
+            <li>Never use a nonce twice with one key: a thief can then read parts of both messages, and write false ones. <code>sealMessage</code> draws a new one each time; <code>seal</code> takes the one you give it.</li>
+            <li>Never keep one key for ever. When the nonces are drawn at random, the standard of AES-GCM allows four billion messages for each key.</li>
+            <li>Never store a password as <code>sha256(password)</code>. A hash is quick, so a thief can try long lists, and without a salt one list serves for every account.</li>
+            <li>Never compare two digests yourself. <code>==</code> between two lists is false even when the bytes are the same, and a loop that stops at the first wrong byte tells, by its time, how many were right. <code>equalConstantTime</code> and <code>hmacVerify</code> look at all of them.</li>
+            <li>Never take SHA-1 for something new. Two different files with the same SHA-1 exist. <code>sha1</code> is there for the protocols that ask for it, such as Git and WebSocket.</li>
+            <li>Never write a key in a program. It ends up in Git, and in every copy of the program.</li>
+        </ul>
+
+        <h2>The algorithms</h2>
+        <table>
+            <thead><tr><th>Name</th><th>Sizes in bytes</th><th>In your program</th></tr></thead>
+            <tbody>
+                <tr><td>SHA-256, SHA-384, SHA-512</td><td>digest 32, 48, 64</td><td><code>HashAlgorithm.Sha256</code>, <code>.Sha384</code>, <code>.Sha512</code></td></tr>
+                <tr><td>SHA-1</td><td>digest 20</td><td><code>HashAlgorithm.Sha1</code></td></tr>
+                <tr><td>AES-128-GCM</td><td>key 16, nonce 12, tag 16</td><td><code>Cipher.Aes128Gcm</code></td></tr>
+                <tr><td>AES-256-GCM</td><td>key 32, nonce 12, tag 16</td><td><code>Cipher.Aes256Gcm</code></td></tr>
+                <tr><td>ChaCha20-Poly1305</td><td>key 32, nonce 12, tag 16</td><td><code>Cipher.ChaCha20Poly1305</code></td></tr>
+                <tr><td>Ed25519</td><td>seed 32, public key 32, signature 64</td><td><code>signEd25519</code></td></tr>
+                <tr><td>X25519</td><td>public key 32, secret 32</td><td><code>KeyExchange</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            RSA and ECDSA are not there. A message is sealed in one go, so it has to fit in the memory. Nothing erases a key
+            from the memory when you have finished with it.
+        </p>
+
+        <h2>All of it</h2>
+        <p>
+            A function that can fail gives a <code>{"Result<…, CryptoError>"}</code>. The error is <code>Invalid</code> for a
+            key or a length that the algorithm does not take, <code>Forged</code> for a message that somebody changed or a public
+            key that is not one, and <code>NoRandomness</code> when the system gives no random
+            bytes. <code>describeError</code> makes a sentence of it.
+        </p>
+        <table>
+            <thead><tr><th>Function</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"sha256(data: List<UInt8>): List<UInt8>"}</code><br/><code>{"sha384(data: List<UInt8>): List<UInt8>"}</code><br/><code>{"sha512(data: List<UInt8>): List<UInt8>"}</code><br/><code>{"sha1(data: List<UInt8>): List<UInt8>"}</code></td><td>the digest</td></tr>
+                <tr><td><code>{"sha1Hex(data: List<UInt8>): String"}</code></td><td>the digest of <code>sha1</code> as a text, the form that Git uses</td></tr>
+                <tr><td><code>{"digest(algorithm: HashAlgorithm, data: List<UInt8>): List<UInt8>"}</code></td><td>the same, with the algorithm as a value</td></tr>
+                <tr><td><code>{"hex(bytes: List<UInt8>): String"}</code></td><td>the bytes with the digits 0 to 9 and a to f</td></tr>
+                <tr><td><code>{"hmac(algorithm: HashAlgorithm, key: List<UInt8>, data: List<UInt8>): List<UInt8>"}</code><br/><code>{"hmacVerify(algorithm: HashAlgorithm, key: List<UInt8>, data: List<UInt8>, tag: List<UInt8>): Bool"}</code></td><td>the tag of a message; whether a tag is the right one</td></tr>
+                <tr><td><code>{"equalConstantTime(a: List<UInt8>, b: List<UInt8>): Bool"}</code></td><td>whether both are the same</td></tr>
+                <tr><td><code>{"pbkdf2(algorithm: HashAlgorithm, password: List<UInt8>, salt: List<UInt8>, iterations: Int, length: Int): Result<List<UInt8>, CryptoError>"}</code></td><td>as many bytes as you ask, 1,048,576 at most, from a password</td></tr>
+                <tr><td><code>{"hkdf(algorithm: HashAlgorithm, secret: List<UInt8>, salt: List<UInt8>, info: List<UInt8>, length: Int): Result<List<UInt8>, CryptoError>"}</code></td><td>as many bytes as you ask, 255 digests at most, from a secret that is already random. SHA-1 is refused</td></tr>
+                <tr><td><code>{"newKey(count: Int): Result<List<UInt8>, CryptoError>"}</code></td><td>random bytes</td></tr>
+                <tr><td><code>{"sealMessage(cipher: Cipher, key: List<UInt8>, plaintext: List<UInt8>, aad: List<UInt8>): Result<SealedMessage, CryptoError>"}</code><br/><code>{"openMessage(cipher: Cipher, key: List<UInt8>, message: SealedMessage, aad: List<UInt8>): Result<List<UInt8>, CryptoError>"}</code></td><td>the sealed message; the text again. <code>aad</code> is the header, <code>toUtf8("")</code> when there is none</td></tr>
+                <tr><td><code>{"seal(cipher: Cipher, key: List<UInt8>, nonce: List<UInt8>, plaintext: List<UInt8>, aad: List<UInt8>): Result<List<UInt8>, CryptoError>"}</code><br/><code>{"open(cipher: Cipher, key: List<UInt8>, nonce: List<UInt8>, sealed: List<UInt8>, aad: List<UInt8>): Result<List<UInt8>, CryptoError>"}</code></td><td>the same with a nonce of yours, for a protocol that says which one</td></tr>
+                <tr><td><code>keyLength(cipher: Cipher): Int</code><br/><code>digestLength(algorithm: HashAlgorithm): Int</code></td><td>a size of the table above</td></tr>
+                <tr><td><code>{"ed25519PublicKey(seed: List<UInt8>): Result<List<UInt8>, CryptoError>"}</code></td><td>the key to give away</td></tr>
+                <tr><td><code>{"signEd25519(seed: List<UInt8>, message: List<UInt8>): Result<List<UInt8>, CryptoError>"}</code><br/><code>{"verifyEd25519(publicKey: List<UInt8>, message: List<UInt8>, signature: List<UInt8>): Bool"}</code></td><td>the signature; whether it is right</td></tr>
+            </tbody>
+        </table>
+        <h3>Hash</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Hash.create(algorithm: HashAlgorithm): Result<Hash, CryptoError>"}</code></td><td>an empty one, to open with <code>using</code></td></tr>
+                <tr><td><code>{"update(data: List<UInt8>): Result<Bool, CryptoError>"}</code><br/><code>{"updateText(text: String): Result<Bool, CryptoError>"}</code></td><td>the next part is added</td></tr>
+                <tr><td><code>{"finish(): Result<List<UInt8>, CryptoError>"}</code></td><td>the digest, once</td></tr>
+            </tbody>
+        </table>
+        <h3>KeyExchange</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"KeyExchange.create(): Result<KeyExchange, CryptoError>"}</code></td><td>a new pair of keys, to open with <code>using</code></td></tr>
+                <tr><td><code>{"publicKey(): List<UInt8>"}</code></td><td>the 32 bytes to send</td></tr>
+                <tr><td><code>{"agree(peer: List<UInt8>): Result<List<UInt8>, CryptoError>"}</code></td><td>the secret that both have, for <code>hkdf</code>. A second call is refused</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Read next: <Xref page="canon/net">canon.net</Xref>, whose TLS does all this for a connection,
+            or <Xref page="canon/db">canon.db</Xref>, which can keep the salt, the rounds and the digest of each password.
+        </p>
+    </Page>;
+}

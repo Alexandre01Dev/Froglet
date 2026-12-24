@@ -108,7 +108,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            The same lines give <Xref page="workbench/editor">your editor</Xref> "go to definition" and "rename".
+            The same lines will give <Xref page="workbench/editor">your editor</Xref> "go to definition" and "rename".
         </p>
         <p>
             <code>NEWLINE?</code> has a question mark because the last line of a file may end without one.

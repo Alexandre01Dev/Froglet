@@ -1,0 +1,7 @@
+tint Vec3 at 0
+light Float at 12
+  at 0: 0.2
+  at 4: 0.6
+  at 8: 0.5
+  at 12: 1.5
+Water has no value 'ligth' (tint, light).

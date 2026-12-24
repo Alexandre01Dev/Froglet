@@ -1,0 +1,117 @@
+// covers: std.plugins std.store
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            A plugin is Froglet code that a program loads while it runs. A game takes the mods of its players this way,
+            and an editor its extensions. The program can replace a plugin with a newer version without stopping. The program is
+            machine code, and Froglet's virtual machine reads the plugin, in a sandbox.
+        </p>
+        <p>
+            If this is new to you, start with <Xref page="notes/mods">Scripts and mods</Xref>, which goes step by step.
+        </p>
+        <Note>
+            <code>std.plugins</code> is not in <code>frog</code> yet: a program that includes it is refused
+            with <Diag code="FLET1725"/>. <code>std.store</code>, at the end of this page, is there.
+        </Note>
+
+        <h2>A game and its mod</h2>
+        <p>Both import the same file, which says what each can ask of the other:</p>
+        <Code text={"// api.flet\nexport interface Pond { fun say(text: String); }\nexport interface Mod {\n    fun start(pond: Pond);\n    fun score(flies: Int): Int;\n}"}/>
+        <p>The mod is a class that answers to <code>Mod</code>:</p>
+        <Code text={"// twice.flet\nimport api.{Pond, Mod};\n\nexport class Twice : Mod {\n    fun start(pond: Pond) { pond.say(\"every fly counts twice\"); }\n    fun score(flies: Int): Int { return flies * 2; }\n}"}/>
+        <p>The game loads it, and calls it like any other object:</p>
+        <Code text={"// game.flet\ninclude std.plugins as plugins;\nimport api.{Pond, Mod};\n\nclass Game : Pond {\n    fun say(text: String) { print(\"[mod]\", text); }\n}\n\nMod mod = plugins.load<Mod>(\"build/twice.fletbc\", fuel: 100000);\nmod.start(Game());\nprint(mod.score(21));"}/>
+        <p>
+            The author of the mod builds it with <code>frog build --bytecode twice.flet -o build/twice.fletbc</code>.
+            The game then prints <code>[mod] every fly counts twice</code> and <code>42</code>.
+            If <code>api.flet</code> has changed since the mod was built, <code>load</code> refuses it before any of its
+            code runs.
+        </p>
+
+        <h2>What a plugin may do</h2>
+        <p>A plugin reaches only the objects that you give it. Say the rest when you load it:</p>
+        <table>
+            <thead><tr><th>Option of load</th><th>What it says</th></tr></thead>
+            <tbody>
+                <tr><td><code>fuel: 100000</code></td><td>the most instructions that one call may take. After that, the call fails and the game goes on, so an endless loop cannot hold it. Without it there is no limit.</td></tr>
+                <tr><td><code>caps: ["fs-read:maps"]</code></td><td>the <Xref page="security/capabilities">capabilities</Xref> that it gets, never more than the game has. Without it, it gets none.</td></tr>
+                <tr><td><code>main: "Twice"</code></td><td>the class to use, when the plugin has several that would do</td></tr>
+            </tbody>
+        </table>
+
+        <h2>The functions</h2>
+        <table>
+            <thead><tr><th>Function</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"plugins.load<T>(path)"}</code></td><td>loads a plugin and gives its main object</td></tr>
+                <tr><td><code>plugins.open(path)</code></td><td>loads a plugin and gives its <code>Plugin</code>, the <code>p</code> of the next lines</td></tr>
+                <tr><td><code>plugins.of(object)</code></td><td>the <code>Plugin</code> that this object comes from</td></tr>
+                <tr><td><code>plugins.alive(object)</code></td><td>false when its plugin was replaced or let go</td></tr>
+                <tr><td><code>p.main()</code></td><td>the main object</td></tr>
+                <tr><td><code>p.create("Fly", [10])</code></td><td>a new object of another exported class</td></tr>
+                <tr><td><code>p.call("version")</code></td><td>calls a function by its name, and gives an <code>Any?</code></td></tr>
+                <tr><td><code>p.reload(path)</code></td><td>puts a new version in its place</td></tr>
+                <tr><td><code>p.unload()</code></td><td>lets it go, after the functions given to <code>p.onUnload</code></td></tr>
+                <tr><td><code>p.fuelSpent()</code>, <code>p.generation()</code>, <code>p.loaded()</code></td><td>the instructions used, how many times it was replaced, whether it is there</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Numbers, texts, Bools, null, errors and lists cross between the two as copies. An object crosses as itself:
+            you can call its methods, but not read its fields. Maps, records, enums and functions do not cross.
+        </p>
+
+        <h2>Replace it while it runs</h2>
+        <p>
+            <code>p.reload(path)</code> first loads and checks the new version. If anything fails there, the old one
+            goes on. After a reload the old objects are dead, so ask for the new one with <code>p.main()</code>.
+        </p>
+        <p>
+            The variables start again from the new code, except those marked <code>store</code>. If a plugin marks none,
+            its numbers, texts and Bools keep their value when their name has not changed.
+        </p>
+        <Example id="std/plugins/coins"/>
+        <p>
+            A <code>store</code> variable needs its type and its first value. When nothing reloads the program, as here,
+            it is an ordinary variable. After a reload:
+        </p>
+        <table>
+            <thead><tr><th>In the new version</th><th>Its value</th></tr></thead>
+            <tbody>
+                <tr><td>the same name and the same type</td><td>the old one</td></tr>
+                <tr><td>an Int that became a Float, or a type that became <code>T?</code></td><td>the old one, converted</td></tr>
+                <tr><td>a new name</td><td>its first value</td></tr>
+                <tr><td>another type, or an object of a class</td><td>its first value</td></tr>
+                <tr><td>a name that is gone</td><td>it is lost</td></tr>
+            </tbody>
+        </table>
+        <p>
+            To keep the old version rather than lose a value, load the plugin with these two options. The words come
+            from <code>include std.store as store;</code>:
+        </p>
+        <Code text={"plugins.load<Mod>(\"build/twice.fletbc\",\n    removed: store.OnRemoved.refuse,\n    retyped: store.OnRetyped.refuse);"}/>
+        <p>
+            And to convert a value yourself, give a function to <code>p.onReload</code>. It receives the
+            change: <code>change.value("level")</code> is the old value, and <code>change.set("level",
+            "novice")</code> writes the new one.
+        </p>
+
+        <h2>When it fails</h2>
+        <table>
+            <thead><tr><th>Code</th><th>What happened</th></tr></thead>
+            <tbody>
+                <tr><td><code>FLET3110</code></td><td>the file cannot be read, or is not a plugin</td></tr>
+                <tr><td><code>FLET3111</code></td><td>an interface differs between the game and the plugin. Build the plugin again.</td></tr>
+                <tr><td><code>FLET3112</code></td><td>it needs a capability that it was not given</td></tr>
+                <tr><td><code>FLET3113</code></td><td>the object belongs to a version that is gone</td></tr>
+                <tr><td><code>FLET3114</code></td><td>this value cannot cross</td></tr>
+                <tr><td><code>FLET3115</code></td><td>there is no class to use, or there are several</td></tr>
+                <tr><td><code>FLET3116</code></td><td>the reload was refused, to keep a value</td></tr>
+                <tr><td><code>FLET5001</code></td><td>the call took more instructions than <code>fuel</code></td></tr>
+            </tbody>
+        </table>
+        <p>For mods written by people you do not know, read <Xref page="security/mods">Mods</Xref> too.</p>
+    </Page>;
+}

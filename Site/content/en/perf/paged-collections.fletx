@@ -1,0 +1,157 @@
+// covers: packages.append_log packages.append_log.format packages.append_log.guarantees packages.block_storage
+// covers: packages.bounded_cache packages.byte_buffer packages.family-guide packages.file_storage packages.lz4_block
+// covers: packages.measurements packages.overview packages.paged_list packages.paged_list.codecs
+// covers: packages.paged_list.design packages.paged_list.future packages.paged_map packages.paged_queue
+// covers: packages.paged-append-log packages.paged-byte-buffer packages.paged-list-queue-map
+// covers: packages.result-and-int-forms
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["perf/memory", "tools/frog/packages"]}>
+        <p>
+            A history that grows all day can end up with all the memory, although nobody looks at this morning any more.
+            A <code>PagedList</code> keeps the part in use in memory, and writes the rest to files. Here are the same
+            150,000 numbers, kept both ways:
+        </p>
+        <Example id="perf/paged-collections/files"/>
+        <p>
+            Write 600000 in place of 150000: the List takes four times as much, and the PagedList stays under one
+            million bytes. Start the program a second time, and <code>paged</code> begins with what the
+            folder <code>history</code> already has.
+        </p>
+        <Note>
+            <code>PagedList</code> comes from a package, and packages from a registry are not in <code>frog</code> yet.
+            The programs of this page were run with copies of the packages in folders.
+        </Note>
+
+        <h2>Which package</h2>
+        <table>
+            <thead><tr><th>You keep</th><th>Package</th><th>What stays in memory</th></tr></thead>
+            <tbody>
+                <tr><td>a history, read by position</td><td><code>paged_list</code></td><td>the pages used last</td></tr>
+                <tr><td>work to do, the oldest first</td><td><code>paged_queue</code></td><td>the two ends of the queue</td></tr>
+                <tr><td>values found by a name or a number</td><td><code>paged_map</code></td><td>every key, and the values used last</td></tr>
+                <tr><td>events in a format of your own</td><td><code>append_log</code></td><td>where each block of events is</td></tr>
+                <tr><td>files that may go when they are old</td><td><code>bounded_cache</code></td><td>nothing</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Each has a short program to copy, in <Xref page="notes/paged-data">Keep large data on disk</Xref> for the
+            first three, in <Xref page="notes/caching">Bounded caches and append logs</Xref> for the two others.
+        </p>
+
+        <h2>From a List to a PagedList</h2>
+        <table>
+            <thead><tr><th>List</th><th>PagedList</th></tr></thead>
+            <tbody>
+                <tr><td><code>visits.add(7)</code>, <code>visits.length</code></td><td>the same</td></tr>
+                <tr><td><code>visits[0]</code>, <code>visits[-1]</code></td><td><code>visits.get(0)</code>, <code>visits.get(-1)</code></td></tr>
+                <tr><td><code>visits[10:20]</code></td><td><code>visits.slice(10, 20)</code>, which gives a List</td></tr>
+                <tr><td><code>for (visit in visits)</code></td><td><code>{"visits.each(fun(visit) { … })"}</code></td></tr>
+                <tr><td><code>visits[0] = 7</code>, <code>removeAt</code>, <code>clear</code></td><td>nothing: what was added stays as it is</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>get</code> answers an <code>Any</code>, so write the type where you take the value: <code>Int first =
+            visits.get(0);</code>.
+        </p>
+
+        <h2>Set the limits</h2>
+        <table>
+            <thead><tr><th>Option</th><th>If you say nothing</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>maxMemoryBytes</code></td><td>8 MiB</td><td>the most that the pages in memory may take. The list estimates it, and always keeps two pages.</td></tr>
+                <tr><td><code>maxStoredBytes</code></td><td>no limit</td><td>the most that the files may take. Beyond that, the oldest file is removed, and <code>firstAvailable()</code> tells where the list now starts.</td></tr>
+                <tr><td><code>pageElements</code></td><td>256</td><td>how many elements are written, and read back, together. The list keeps in memory where each page is, so for a very long list take larger pages.</td></tr>
+                <tr><td><code>segmentBytes</code></td><td>4 MiB</td><td>the size of one file</td></tr>
+                <tr><td><code>name</code></td><td><code>"list"</code></td><td>the name of the files. Two lists in one folder need two names.</td></tr>
+                <tr><td><code>compress</code></td><td><code>true</code></td><td>makes each page smaller, with LZ4</td></tr>
+                <tr><td><code>delta</code></td><td>nothing</td><td>keeps the difference between one element and the next</td></tr>
+            </tbody>
+        </table>
+        <p>This is what the last one changes, for a time that moves by five seconds at each visit:</p>
+        <Example id="perf/paged-collections/steps"/>
+        <p>
+            The steps are all the same, so LZ4 finds almost nothing to write. <code>intDelta()</code> is for a list of
+            numbers. For your own type, give two functions, <code>DeltaTransform(step, back)</code>: the first makes the
+            step from an element and the one before it, the second makes the element again.
+        </p>
+
+        <h2>Your own type</h2>
+        <p>
+            A file holds bytes, so the list needs two functions: one that turns a page of elements into bytes, and one
+            that reads them back. The package has them for numbers and for
+            bytes: <code>intCodec()</code>, <code>floatCodec()</code> and <code>bytesCodec()</code>. For a record, write
+            them with the package <code>byte_buffer</code>:
+        </p>
+        <Example id="perf/paged-collections/visits"/>
+        <p>Read the fields in the order in which you wrote them.</p>
+
+        <h2>Where the pages go</h2>
+        <p>
+            Every package above writes to a <code>Storage</code>, an interface of eight functions, from the
+            package <code>block_storage</code>. There are three:
+        </p>
+        <ul>
+            <li><code>MemoryStorage()</code> keeps the files in memory. It is for tests and for web pages, and it saves
+                little memory.</li>
+            <li><code>Folder</code>, in the first program of this page, is one that you can copy. It reads the whole
+                file each time it adds a page, so keep <code>segmentBytes</code> small. It removes nothing,
+                since <Xref page="std/fs">std.fs</Xref> has no function for it: leave <code>maxStoredBytes</code> alone.</li>
+            <li><code>FileStorage(folder)</code>, from the package <code>file_storage</code>, writes only the new page,
+                and removes old files. It is written in C and needs the capability <code>ffi</code>.</li>
+        </ul>
+
+        <h2>When a read fails</h2>
+        <p>
+            Reading an old element reads a file, and a file may be missing or
+            damaged. <code>get</code>, <code>slice</code> and <code>popFront</code> then throw an
+            error. <code>tryGet</code>, <code>trySlice</code> and <code>tryPopFront</code> give
+            a <Xref page="reference/types/optional-result">Result</Xref>. The functions of a storage answer a number,
+            and a number below zero is a failure:
+        </p>
+        <table>
+            <thead><tr><th>Number</th><th>What happened</th></tr></thead>
+            <tbody>
+                <tr><td>-1</td><td>there is no such file</td></tr>
+                <tr><td>-2</td><td>this place is outside the file</td></tr>
+                <tr><td>-3</td><td>the system refused</td></tr>
+                <tr><td>-4, -16</td><td>the storage, or the list, is closed</td></tr>
+                <tr><td>-5</td><td>the name of the file is not allowed</td></tr>
+                <tr><td>-10 to -14</td><td>the file is damaged, or cut</td></tr>
+                <tr><td>-17</td><td>this part was removed to make room</td></tr>
+                <tr><td>-31</td><td>this position is outside the list</td></tr>
+                <tr><td>-32</td><td>the queue is empty</td></tr>
+                <tr><td>-33</td><td>the map has no such key</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Each block of a file has a checksum, looked at when the block is read, so a file damaged by accident
+                gives an error. Somebody who changes the file on purpose can change the checksum too.</li>
+            <li>A program that stops all at once loses the elements that were not written yet: at most 255, one less
+                than a page. Call <code>sync()</code> at a quiet moment to write them.</li>
+            <li>One program at a time may write to a list. Two of them would write over each other.</li>
+        </ul>
+
+        <h2>Without stopping a screen</h2>
+        <p>
+            Reading 5,000 old elements at once holds a screen still. <code>paged_list.future</code> reads one page, lets
+            the screen draw, then reads the next:
+        </p>
+        <Code text={"import paged_list.future.{loadRange};\n\nfun showOld() {\n    const old = await loadRange(visits, 0, 5000);\n    print(\"read\", old.length);\n}\n\nshowOld();\nprint(\"the screen can draw\");"}/>
+        <p>The last line is printed first, and <code>read 5000</code> comes after.</p>
+
+        <h2>Only the compression</h2>
+        <p>
+            The package under all the others can be used alone. <code>lz4_block</code> makes bytes smaller when
+            something in them comes back often:
+        </p>
+        <Example id="perf/paged-collections/bytes"/>
+        <p>
+            Keep the length of the original beside the small bytes: they do not hold it. This is the block format of
+            LZ4. A file that ends in <code>.lz4</code> has more around it, and does not open with this.
+        </p>
+        <p>Next: <Xref page="notes/paged-data">Keep large data on disk</Xref>, three programs to copy.</p>
+    </Page>;
+}

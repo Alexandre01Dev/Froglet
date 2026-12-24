@@ -1,6 +1,5 @@
 // covers: toolchain-cli.new toolchain-cli.init toolchain-cli.new-templates toolchain-cli.frog-new-templates
 // covers: toolchain-cli.new-language tools.frog-new-language toolchain-cli.frog-new-wizard toolchain-cli.project-creator
-// covers: toolchain-cli.project-window
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref};
 

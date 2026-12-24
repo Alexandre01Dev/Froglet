@@ -6,7 +6,7 @@ Language	reference	Reference	reference/
 Language	diagnostics	Error codes	reference/diagnostics/
 Library	std	The standard library	std/
 Library	canon	Canon	canon/
-Tools	tools	The frog tool	tools/
+Tools	tools	The frog tool	tools/ tadpole
 Guides	web	The web	web/
 Guides	shaders	Shaders	shaders/
 Guides	ffi	Other languages	ffi/
@@ -15,6 +15,5 @@ Guides	security	Security	security/
 Guides	workbench	Your own syntax	workbench/
 Guides	perf	Speed and memory	perf/
 Inside Froglet	backends	Backends	backends/
-Inside Froglet	internals	How Froglet works	internals/
-Inside Froglet	history	How Froglet was made	selfhost/ history/ changelog/
-Inside Froglet	about	Contributing, and words	contributing glossary
+Inside Froglet	internals	How Froglet works	internals/ selfhost/
+Inside Froglet	about	Contributing, and words	changelog/ contributing glossary

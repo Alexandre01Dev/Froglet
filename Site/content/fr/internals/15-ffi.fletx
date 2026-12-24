@@ -1,0 +1,81 @@
+// from: 0dae79d9
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["internals/08-native", "ffi/extern-blocks"]}>
+        <p>
+            C ne sait rien des valeurs de Froglet, qui disent ce qu’elles sont. Il veut des nombres tout seuls, chacun à la place où
+            il l’attend. frog écrit donc un peu de code entre les deux, et personne n’a à le faire à la main.
+        </p>
+
+        <h2>Un appel à C</h2>
+        <p>Quelqu’un a écrit -40 pour Kero. La fonction <code>abs</code> de C enlève le signe :</p>
+        <Code text={"extern \"c\" fun abs(value: Int32): Int32;"}/>
+        <p>Pour cette ligne, frog écrit une fonction en C :</p>
+        <Code text={"static void call0(void *function, const FletLlvmSlot *in, FletLlvmSlot *out) {\n    out[0].whole = (int64_t)(int32_t)((uint32_t (*)(int32_t))function)((int32_t)in[0].whole);\n}"}/>
+        <p>
+            Lisez-la de droite à gauche. Elle prend la première valeur comme un <code>int32_t</code>, appelle la fonction, et met ce
+            qui revient à la première place de <code>out</code>. Le compilateur C sait comment un nombre ou une struct voyage sur
+            chaque système, et frog lui laisse ce travail. Deux fonctions qui ont les mêmes types partagent ces lignes.
+        </p>
+        <p>
+            Avant l’appel, chaque valeur est comparée au type que vous avez écrit. Après, si C donne un texte, il est copié : Froglet
+            travaille avec sa propre copie.
+        </p>
+        <p>
+            frog cherche la fonction, par son nom, la première fois que le programme l’appelle. Un programme démarre donc même s’il
+            manque une bibliothèque qu’il n’appelle jamais. Quand la bibliothèque n’a pas ce nom, l’appel
+            donne <Diag code="FLET3103"/>.
+        </p>
+
+        <h2>Un handle devient une classe</h2>
+        <p>Beaucoup de bibliothèques donnent un pointeur, et veulent qu’on le rende une seule fois. En voici une qui s’occupe d’une mare :</p>
+        <Code text={"extern \"pond\" {\n    handle Pond close pond_free\n    fun pond_open(name: String): Pond\n    fun pond_count(pond: Pond): Int32\n}"}/>
+        <p>
+            Pour ce bloc, frog écrit du Froglet, et le compile avec votre fichier. En voici une partie :
+        </p>
+        <Code text={"class Pond : Disposable {\n    private var __ffi_pointer: Pointer? = null\n    fun dispose() {\n        Pointer? pointer = this.__ffi_pointer\n        if (pointer != null) {\n            this.__ffi_pointer = null\n            __ffi_close_Pond(pointer)\n        }\n    }\n}\nfun pond_count(pond: Pond): Int32 {\n    return __ffi_raw_1_pond_count(__ffi_live_Pond(pond))\n}"}/>
+        <p>
+            Le pointeur est oublié avant d’être rendu, et un deuxième <code>dispose()</code> ne fait donc rien. Tous les appels passent
+            par <code>__ffi_live_Pond</code>, qui refuse une mare déjà rendue. Voici la même idée sans C, à lancer dans la page :
+        </p>
+        <Example id="internals/15-ffi/given-back"/>
+        <p>
+            Enlevez <code>this.pointer = null;</code>. La mare est rendue deux fois, et comptée après. En C, une erreur comme celle-là
+            peut casser autre chose, bien plus tard.
+        </p>
+
+        <h2>C appelle Froglet</h2>
+        <p>
+            Avec <Xref page="tools/frog/build-lib"><code>frog build --lib</code></Xref>, c’est l’inverse : un programme en C appelle le
+            vôtre. C connaît les fonctions, pas les classes. Pour une classe <code>Frog</code> avec une
+            méthode <code>jump</code>, frog ajoute donc une fonction qui prend la grenouille en premier :
+        </p>
+        <Code text={"fun __flet_c_3(self: Frog, cm: Int): String {\n    return self.jump(cm);\n}"}/>
+        <p>
+            Il écrit ensuite une enveloppe en C autour de chaque fonction : les valeurs de C deviennent des valeurs de Froglet, l’appel
+            est fait, et le résultat repart dans l’autre sens. Une erreur ne sort pas de là. C reçoit un nombre qui dit comment l’appel
+            s’est passé, et peut demander le message.
+        </p>
+        <p>
+            Pour Python, Java, Rust et d’autres, voir <Xref page="ffi/foreign-files">les fichiers d’autres langages</Xref>.
+        </p>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FletLlvm/Ir/ExternCalls.flet</code></td><td>la fonction en C, pour chaque forme d’appel</td></tr>
+                <tr><td><code>Tools/FletLlvm/runtime/fletllvm-full-rt.c</code></td><td><code>fletllvm_call_extern</code> : vérifie, trouve la fonction, appelle</td></tr>
+                <tr><td><code>Tools/FletSelfHost/Compilation/FletExternGlueSynthesis.flet</code></td><td>la classe derrière un handle</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/LibExports.flet</code></td><td>ce qu’une bibliothèque donne à C</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/LibEmitter.flet</code></td><td>son en-tête et ses enveloppes</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/16-shaders">les programmes de la carte graphique</Xref>,
+            ou <Xref page="ffi/what-can-go-wrong">ce qui peut mal tourner</Xref> avec C.
+        </p>
+    </Page>;
+}

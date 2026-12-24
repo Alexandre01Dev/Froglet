@@ -26,8 +26,8 @@
             } catch { /* a browser that keeps nothing: the choice lasts as long as the page */ }
         });
     }
-    // The button of the bar turns the light into the dark, and back.
-    document.querySelector("[data-theme-turn]")?.addEventListener("click", () => {
+    // The button of the bar, or of the menu on a phone, turns the light into the dark, and back.
+    for (const button of document.querySelectorAll("[data-theme-turn]")) button.addEventListener("click", () => {
         const now = root.getAttribute("data-theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
         document.querySelector(`[data-theme-choice="${now === "dark" ? "light" : "dark"}"]`)?.click();
     });

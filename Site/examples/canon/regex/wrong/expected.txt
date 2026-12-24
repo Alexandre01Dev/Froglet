@@ -1,0 +1,4 @@
+[a-z]+ is fine
+(frog -> unclosed group at 0
+frog) -> unmatched ')' at 4
+(?=frog) -> lookahead at 0: this engine does not backtrack

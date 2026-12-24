@@ -3,18 +3,14 @@ include std.json as json;
 
 record Health { state: String, uptime: Int }
 
-export fun start(): Void {
-    const reply = document.getElementById("reply");
+export fun status(text: String) {
+    const health = json.decode<Health>(text);
+    document.getElementById("reply").textContent = "${health.state} (${health.uptime}s)";
+}
 
-    onMessage(fun(channel: String, payload: String) {
-        if (channel == "status") {
-            const h = json.decode<Health>(payload);
-            reply.textContent = h.state + " (" + str(h.uptime) + "s)";
-        }
-    });
-
-    document.getElementById("check").addEventListener("click", fun(e: Event) {
-        reply.textContent = "Checking...";
-        send("status:get", "{}");
+export fun start() {
+    document.getElementById("check").addEventListener("click", fun() {
+        document.getElementById("reply").textContent = "Checking...";
+        send("status", "pond");
     });
 }

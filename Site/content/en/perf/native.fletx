@@ -1,0 +1,68 @@
+// covers: perf-memory.native-alloc-branch perf-memory.native-codegen perf.native.windows-writer
+include std.dom;
+import site.{Page, Example, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["perf/index", "backends/native"]}>
+        <p>
+            Most of a native program is fast enough as you write it. This page is for the few lines that run thousands
+            or millions of times. If you do not know which lines they are, <Xref page="perf/profiling">find them
+            first</Xref>.
+        </p>
+        <p>One of these two functions copies the whole text at each turn. Which one?</p>
+        <Example id="perf/native/two-names"/>
+        <p>
+            The second. A text never changes, so <code>text + "k"</code> has to make a new one. When only one variable
+            holds the old text, nobody else can see it, and frog adds the letter at its end. In the second
+            function, <code>before</code> still holds it, and each turn copies everything written so far.
+        </p>
+        <p>
+            Move <code>before = text;</code> below the loop and run it again: the answer is <code>false</code>. To see
+            the times of your computer, print what the two functions return.
+        </p>
+
+        <h2>Copies in a loop</h2>
+        <p>
+            One copy costs almost nothing. In a loop where each copy is longer than the one before, twice as many turns
+            take about four times as long. These lines do that too:
+        </p>
+        <table>
+            <thead><tr><th>At each turn</th><th>Write instead</th></tr></thead>
+            <tbody>
+                <tr><td><code>text = letter + text</code></td><td>put the letters in a List, and <code>join</code> it once at the end</td></tr>
+                <tr><td><code>line.removeAt(0)</code>, on a long List</td><td><code>line.popFront()</code>, on a Deque</td></tr>
+                <tr><td><code>depths.sort()</code>, after each <code>add</code></td><td>one <code>sort()</code> after the loop. To take the smallest at any time, use a PriorityQueue.</td></tr>
+                <tr><td><code>deepest(depths[1:])</code>, to give a function the rest of a List</td><td>give the whole List, and the place where to start</td></tr>
+            </tbody>
+        </table>
+        <p>
+            What each collection does fast is in <Xref page="perf/memory#what-each-collection-does-fast">Memory in
+            practice</Xref>.
+        </p>
+
+        <h2>What frog does for you</h2>
+        <ul>
+            <li>It works out what each variable really holds, over the whole program. One that only ever holds an Int is
+                a plain number of the machine, even if you declared it <code>Any</code>.</li>
+            <li>It calls a function directly. A method too, when only one class can answer.</li>
+            <li>A chain such as <code>{"depths.filter(d -> d > 2).sum()"}</code> takes no longer than the loop you would
+                write by hand.</li>
+        </ul>
+        <p>
+            So write what reads best. Every sum of Ints is still checked: when the result is too large, the program
+            stops with <Diag code="FLET2003"/> instead of going on with a wrong number.
+        </p>
+
+        <h2>All the processors</h2>
+        <p>
+            A long calculation that can be cut into independent parts can use every core of the processor,
+            with <Xref page="std/parallel">std.parallel</Xref>.
+        </p>
+        <p>
+            <code>frog build</code> already asks for the fastest program. The other choices, and what makes the machine
+            code on each system, are in <Xref page="backends/native#build-fast-or-build-to-give">Native
+            programs</Xref>.
+        </p>
+        <p>Next: <Xref page="perf/memory">Memory in practice</Xref>.</p>
+    </Page>;
+}

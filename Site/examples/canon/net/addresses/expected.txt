@@ -1,0 +1,5 @@
+127.0.0.1 this computer: true private: false
+10.0.0.7 this computer: false private: true
+8.8.8.8 this computer: false private: false
+2001:db8::1 this computer: false private: false
+the address '300.1.1.1': not valid

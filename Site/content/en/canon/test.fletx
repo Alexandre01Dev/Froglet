@@ -1,0 +1,68 @@
+// covers: canon.test
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index", "tools/frog/test"]}>
+        <p>
+            A test fails, and <code>assert</code> only says that something was false. With <code>canon.test</code>, the message
+            has both values: the one that came and the one you wanted.
+        </p>
+        <Code text={"// pond_test.flet\nimport canon.test.{expectEqual, expectOk};\nimport canon.text.{parseInt};\n\nfun testReadsANumber() {\n    expectEqual(expectOk(parseInt(\"42\")), 42);\n}\n\nfun testCountsTheFlies() {\n    Int flies = 2 + 2;\n    expectEqual(flies, 5, \"flies\");\n}"}/>
+        <Code text={"$ frog test pond_test.flet\nok    pond_test.flet › testReadsANumber (511 ms)\nFAIL  pond_test.flet › testCountsTheFlies\n      error CANON_TEST: flies: expected 5, got 4\nerror: 1 of 2 tests failed"}/>
+        <p>
+            <Xref page="tools/frog/test">frog test</Xref> runs the functions called <code>test…</code> in the files that end
+            in <code>_test.flet</code>. The last text, <code>"flies"</code>, is yours, and goes in front of the message.
+        </p>
+        <Warning>
+            It runs natively, except <code>Snapshots</code> and <code>runAndExit</code>, which
+            call <Xref page="canon/index#what-does-not-run-yet">a library that frog does not bring yet</Xref>. Canon also says
+            there which file and which line your project needs. A web page that imports this package is
+            refused (<Diag code="FLET4140"/>).
+        </Warning>
+
+        <h2>Tests inside a program</h2>
+        <p>
+            A <code>Suite</code> runs tests that you hand to it, one after the other, and goes on after a failure:
+        </p>
+        <Example id="canon/test/suite"/>
+        <p>
+            <code>run()</code> gives the number of failures.
+        </p>
+
+        <h2>All of it</h2>
+        <p>
+            Each function but <code>fail</code> also takes a last argument, <code>{"message: String? = null"}</code>, such
+            as <code>"flies"</code> above. A failure is an <code>Error</code> whose code is <code>CANON_TEST</code>.
+        </p>
+        <table>
+            <thead><tr><th>Function</th><th>What it wants</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"expect(condition: Bool)"}</code>, <code>expectTrue</code>, <code>expectFalse</code></td><td>true; true; false</td></tr>
+                <tr><td><code>{"expectEqual(actual: Any?, expected: Any?)"}</code>, <code>expectNotEqual</code></td><td>the same value, or another one. Two lists count as the same when <code>print</code> shows them alike, so <code>[1]</code> equals <code>["1"]</code></td></tr>
+                <tr><td><code>{"expectIntsEqual(actual: List<Int>, expected: List<Int>)"}</code>, <code>{"expectStringsEqual(actual: List<String>, expected: List<String>)"}</code></td><td>the same items in the same order; the message gives the first that differs</td></tr>
+                <tr><td><code>{"expectListEqual<T>(actual: ReadList<T>, expected: ReadList<T>)"}</code>, <code>{"expectDeepEqual(actual: Any?, expected: Any?)"}</code></td><td>the same items, of any type; lists inside lists and maps too, compared item by item</td></tr>
+                <tr><td><code>{"expectNear(actual: Float, expected: Float, tolerance: Float)"}</code></td><td>two Floats no further apart than <code>tolerance</code></td></tr>
+                <tr><td><code>{"expectNull(value: Any?)"}</code>, <code>{"expectNotNull<T>(value: T?): T"}</code></td><td><code>null</code>; anything else, which it gives back</td></tr>
+                <tr><td><code>{"expectContains(text: String, part: String)"}</code></td><td>the part in the text</td></tr>
+                <tr><td><code>{"expectOk<T, E>(result: Result<T, E>): T"}</code>, <code>{"expectErr<T, E>(result: Result<T, E>): E"}</code></td><td>an <code>Ok</code>, or an <code>Err</code>; it gives back what is inside</td></tr>
+                <tr><td><code>{"expectThrows(body: fun(): Void, code: String? = null): Error"}</code></td><td>an error, with this code if you give one; it gives the error back</td></tr>
+                <tr><td><code>{"fail(message: String)"}</code></td><td>nothing: it always fails</td></tr>
+            </tbody>
+        </table>
+        <p>
+            To write your own: <code>failure(message)</code> makes the Error without throwing it, <code>show(value)</code> gives
+            a value as the messages write it, and <code>sameValue</code> and <code>deepEqual</code> compare
+            as <code>expectEqual</code> and <code>expectDeepEqual</code> do.
+        </p>
+        <p>
+            On a <code>Suite</code>, <code>{"test(name: String, body: fun(): Void)"}</code> adds a test, <code>run()</code> runs them all, and <code>runAndExit()</code> then
+            ends the program with 0 or 1. <code>{"Snapshots(folder).check(name, text)"}</code> is for a long text: it keeps the
+            text in a file the first time, and compares with it after that. Set the
+            variable <code>CANON_UPDATE_SNAPSHOTS=1</code> to keep the new text instead.
+        </p>
+        <p>
+            Next: <Xref page="book/18-testing">how to write good tests</Xref>.
+        </p>
+    </Page>;
+}

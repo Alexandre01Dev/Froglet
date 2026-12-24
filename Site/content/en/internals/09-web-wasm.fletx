@@ -1,0 +1,91 @@
+// covers: internals.web.js-build internals.web.js-spike internals.web.site-and-page-runtime internals.web.page-runtime
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["internals/06-bytecode-vm"]}>
+        <p>
+            Everything on a page has to travel first. A script that knows all of Froglet would be heavy for a program that prints
+            one line. So frog sends the steps of your program, and only the parts of the machine that these steps use.
+        </p>
+
+        <h2>Our four lines in a page</h2>
+        <Code text={"$ frog build --target web main.flet"}/>
+        <p>In <code>main.js</code>, after the line that loads the machine, there is the program. Here are parts of it:</p>
+        <Code text={"\"ops\":[\"LoadConstant\",\"CallFlet\",\"CallNative\",\"Pop\",\"Halt\",\"LoadLocal\",\"Add\",\"Return\"],\n\"natives\":{\"0\":\"std.print\",\"1\":\"std.str\"},\n\"consts\":[\"Kero\",40,\" jumps \",\" cm\",null],\n\"funcs\":[\n[\"jump\",6,2,2,[],[],[0,1],0]],\n\"code\":[0,0,0,0,1,0,1,0,2,2,0,1,3,0,0,4,0,0,5,0,0,2,1,1,0,2,0,6,0,0,5,1,0,2,1,1,6,0,0,0,3,0,6,0,0,7,0,0,0,4,0,7,0,0]"}/>
+        <p>
+            <code>code</code> has the eighteen steps of <Xref page="internals/06-bytecode-vm">the bytecode</Xref>, three numbers for
+            each: its place in <code>ops</code>, then its two numbers. The third step is <code>1,0,2</code>,
+            for <code>CallFlet 0 2</code>: call the function 0 with 2 values. That function is <code>jump</code>, which starts at
+            step 6. The places in your text have been left out.
+        </p>
+
+        <h2>Only what is used</h2>
+        <p>
+            The first line of <code>froglet-vm.js</code> says what the file was cut for.
+        </p>
+        <Code text={"/*fvm 78954-293193318 n=std.print,std.str m= o=0,3,17,33,35,56,57,58*/"}/>
+        <p>
+            After <code>n=</code> come the functions of <code>std</code> that the program calls. After <code>o=</code> come its kinds
+            of steps, eight of them, by their place in the whole list of 82: 17 is <code>Add</code>, 33 is <code>CallFlet</code>.
+            The rest was cut away, and then what only the rest needed. The idea fits in a few lines.
+        </p>
+        <Example id="internals/09-web-wasm/keep"/>
+        <p>
+            Add <code>"std.sqrt"</code> to the calls. It is kept, with <code>Float</code>, which it needs. When frog cannot tell if a
+            part is needed, it keeps it too: a page a little too heavy works, a page with a hole does not.
+        </p>
+        <p>
+            If you build a second page in the same folder, frog reads that first line and keeps what both pages need.
+            With <code>--keep-all</code>, nothing is cut.
+        </p>
+
+        <h2>How the machine runs</h2>
+        <ul>
+            <li>
+                A loop reads three numbers and does the step. The values are those of JavaScript where they fit: a text is a
+                string, a list is an array.
+            </li>
+            <li>
+                An Int is a JavaScript number as long as that is exact, up to 9,007,199,254,740,991. Beyond, it becomes
+                a <code>BigInt</code>, and past 64 bits the program stops with <Diag code="FLET2003"/>.
+            </li>
+            <li>
+                The functions of <code>std</code> are in one table, <code>NATIVE</code>. For a function
+                of <Xref page="std/dom"><code>std.dom</code></Xref>, the entry is the call of the browser that does it.
+            </li>
+            <li>The browser takes the memory back, so nothing is counted here.</li>
+        </ul>
+        <p>
+            Markup, signals and effects are not in this table. They are written in Froglet, in a module that travels with your
+            program when it has <Xref page="internals/03-lexing-parsing#markup">tags</Xref>.
+        </p>
+
+        <h2>And WebAssembly?</h2>
+        <p>
+            frog writes none. <Xref page="backends/wasm">WebAssembly</Xref> says what to do instead when a page has a long
+            computation.
+        </p>
+        <p>
+            The compiler runs in a page too. When you change an example on this site, it is checked and compiled in your
+            browser, by the same code as in the command <code>frog</code>.
+        </p>
+
+        <h2>Where to look</h2>
+        <table>
+            <thead><tr><th>File in <code>Tools/FrogCliSelfHost</code></th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>web/froglet-vm.js</code></td><td>the loop over the steps, and the table <code>NATIVE</code></td></tr>
+                <tr><td><code>src/Cli/PageWriter.flet</code></td><td>writes <code>main.js</code></td></tr>
+                <tr><td><code>src/Cli/PageShake.flet</code></td><td>cuts away what is not used</td></tr>
+                <tr><td><code>web/generate.sh</code></td><td>puts the script inside frog, as text. Run it after a change in <code>froglet-vm.js</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            To give pages a new function of the browser, add one entry to <code>NATIVE</code>. The build finds it by its name.
+        </p>
+        <p>
+            Next: <Xref page="internals/10-memory">memory</Xref>, or <Xref page="backends/js">Froglet in a page</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,5 @@
+import jump.{jump};
+import words.{cm};
+
+print(jump("Kero", 40));
+print(cm(3));

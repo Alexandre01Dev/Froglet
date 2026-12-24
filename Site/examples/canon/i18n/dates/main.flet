@@ -1,0 +1,17 @@
+import canon.i18n.{DateStyle, I18nError, Locale, describeError};
+import canon.time.{Date, TimeOfDay};
+
+fun show(tag: String): Result<String, I18nError> {
+    Locale locale = Locale.of(tag)?;
+    Date day = Date(2026, 3, 8);
+    String full = locale.formatDate(day, DateStyle.Full);
+    print(tag, "|", full, "|", locale.formatDate(day, DateStyle.Short));
+    return Ok(locale.formatTime(TimeOfDay(21, 5, 0, 0), DateStyle.Short));
+}
+
+for (tag in ["en-US", "en-GB", "fr", "ru"]) {
+    match (show(tag)) {
+        Ok(time) => print("   ", time),
+        Err(error) => print(describeError(error))
+    }
+}

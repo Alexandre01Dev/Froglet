@@ -7,7 +7,7 @@ export fun App(): Node {
         <p>
             When a Froglet program feels slow or uses too much memory, measure before rewriting. The
             function <code>now()</code> times a piece of code, <code>std.memory</code> says how many bytes the program
-            holds, <code>std.trace</code> names phases, counters and frames in a page, and <code>frog trace</code> prints
+            holds, <code>std.trace</code> names phases, counters and frames for a profiler, and <code>frog trace</code> prints
             the reports of the engine's black box after a slow frame or a crash. Full references are
             in <Xref page="perf/profiling">Profiling a program</Xref>, <Xref page="std/trace">std.trace</Xref> and <Xref page="tools/frog/trace">frog
             trace</Xref>. The reports of the black box belong to LilyFrame, whose host writes
@@ -23,7 +23,7 @@ export fun App(): Node {
             application of LilyFrame to its black box.
         </p>
         <Note>
-            Not in a native program yet: <code>frog run</code> stops at the first call with <code>FLET3001</code>.
+            In any other native program they record nothing, so the calls can stay in your code.
         </Note>
 
         <h2>Compare two algorithms with now()</h2>

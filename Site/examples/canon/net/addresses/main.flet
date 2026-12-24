@@ -1,0 +1,11 @@
+import canon.net.{IpAddress, describeError};
+
+for (text in ["127.0.0.1", "10.0.0.7", "8.8.8.8", "2001:db8:0:0:0:0:0:1", "300.1.1.1"]) {
+    match (IpAddress.parse(text)) {
+        Ok(address) => {
+            Bool here = address.isLoopback();
+            print(address, "this computer:", here, "private:", address.isPrivate());
+        }
+        Err(error) => print(describeError(error))
+    }
+}

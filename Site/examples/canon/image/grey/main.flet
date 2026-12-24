@@ -1,0 +1,36 @@
+import canon.image.{Image, ImageError};
+
+fun grey(picture: Image) {
+    for (y in 0..picture.height) {
+        for (x in 0..picture.width) {
+            Int red = picture.red(x, y) * 299;
+            Int green = picture.green(x, y) * 587;
+            Int blue = picture.blue(x, y) * 114;
+            Int light = (red + green + blue) / 1000;
+            picture.setPixel(x, y, light, light, light, picture.alpha(x, y));
+        }
+    }
+}
+
+fun half(picture: Image): Result<Image, ImageError> {
+    Image small = Image.create(picture.width / 2, picture.height / 2)?;
+    for (y in 0..small.height) {
+        for (x in 0..small.width) {
+            Int red = picture.red(x * 2, y * 2);
+            Int green = picture.green(x * 2, y * 2);
+            Int blue = picture.blue(x * 2, y * 2);
+            small.setPixel(x, y, red, green, blue);
+        }
+    }
+    return Ok(small);
+}
+
+fun demo(): Result<String, ImageError> {
+    Image leaf = Image.create(4, 2)?;
+    leaf.setPixel(0, 0, 40, 170, 60);
+    grey(leaf);
+    Image small = half(leaf)?;
+    return Ok("${leaf.hexAt(0, 0)}, now ${small.width} by ${small.height}");
+}
+
+print(demo());

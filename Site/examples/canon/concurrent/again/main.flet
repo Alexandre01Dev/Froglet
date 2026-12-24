@@ -1,0 +1,16 @@
+import canon.concurrent.{retry};
+
+async fun jumpAt(fly: Int): Result<String, String> {
+    print("try", fly);
+    return if (fly == 3) Ok("caught!") else Err("missed");
+}
+
+async fun hunt(): Int {
+    match (await retry(5, 20ms, jumpAt)) {
+        Ok(news) => print(news),
+        Err(why) => print("no fly tonight:", why)
+    }
+    return 0;
+}
+
+hunt().detach();

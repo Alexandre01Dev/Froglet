@@ -1,0 +1,14 @@
+{
+    "schemaVersion": 1,
+    "id": "pond.equal",
+    "version": "1.0.0",
+    "features": [{
+        "name": "pond.equal",
+        "permissions": ["declarative", "compiler"],
+        "annotations": [{
+            "name": "ByValue",
+            "targets": ["class"],
+            "handler": { "id": "froglet.lowering.generateEquality", "version": "1.0" }
+        }]
+    }]
+}

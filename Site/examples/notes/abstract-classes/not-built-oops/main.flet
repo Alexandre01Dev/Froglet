@@ -1,0 +1,5 @@
+abstract class Shape {
+    abstract fun area(): Float
+}
+
+var shape = Shape()

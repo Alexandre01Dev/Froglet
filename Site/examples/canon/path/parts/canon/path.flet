@@ -1,0 +1,277 @@
+// The package canon.path, without its comments.
+export enum PathStyle { Posix, Windows }
+
+export fun nativeStyle(): PathStyle {
+    return when platform {
+        windows => PathStyle.Windows
+        macos, linux, android, ios => PathStyle.Posix
+    };
+}
+
+fun styleOf(style: PathStyle?): PathStyle {
+    return style ?? nativeStyle();
+}
+
+export fun separator(style: PathStyle? = null): String {
+    return if (styleOf(style) == PathStyle.Windows) "\\" else "/";
+}
+
+fun isSeparator(byte: Int, style: PathStyle): Bool {
+    return byte == 47 || (byte == 92 && style == PathStyle.Windows);
+}
+
+fun rootLength(bytes: List<UInt8>, style: PathStyle): Int {
+    Int length = bytes.length;
+    if (length == 0) {
+        return 0;
+    }
+    if (style == PathStyle.Posix) {
+        return if (bytes[0] == 47) 1 else 0;
+    }
+    if (length >= 2 && isSeparator(bytes[0], style) && isSeparator(bytes[1], style)) {
+        Int index = 2;
+        Int parts = 0;
+        while (index < length && parts < 2) {
+            if (isSeparator(bytes[index], style)) {
+                parts = parts + 1;
+            }
+            index = index + 1;
+        }
+        return index;
+    }
+    Bool letter = (bytes[0] >= 65 && bytes[0] <= 90) || (bytes[0] >= 97 && bytes[0] <= 122);
+    if (length >= 2 && letter && bytes[1] == 58) {
+        if (length >= 3 && isSeparator(bytes[2], style)) {
+            return 3;
+        }
+        return 2;
+    }
+    if (isSeparator(bytes[0], style)) {
+        return 1;
+    }
+    return 0;
+}
+
+export fun root(path: String, style: PathStyle? = null): String {
+    PathStyle chosen = styleOf(style);
+    List<UInt8> bytes = toUtf8(path);
+    return withSeparators(fromUtf8(bytes[0:rootLength(bytes, chosen)]), chosen);
+}
+
+fun withSeparators(text: String, style: PathStyle): String {
+    if (style == PathStyle.Windows) {
+        return text.replace("/", "\\");
+    }
+    return text;
+}
+
+export fun isAbsolute(path: String, style: PathStyle? = null): Bool {
+    PathStyle chosen = styleOf(style);
+    List<UInt8> bytes = toUtf8(path);
+    Int length = rootLength(bytes, chosen);
+    if (chosen == PathStyle.Posix) {
+        return length == 1;
+    }
+    if (length >= 2 && isSeparator(bytes[0], chosen) && isSeparator(bytes[1], chosen)) {
+        return true;
+    }
+    return length == 3;
+}
+
+export fun segments(path: String, style: PathStyle? = null): List<String> {
+    PathStyle chosen = styleOf(style);
+    List<UInt8> bytes = toUtf8(path);
+    List<String> parts = [];
+    Int index = rootLength(bytes, chosen);
+    Int start = index;
+    while (index <= bytes.length) {
+        if (index == bytes.length || isSeparator(bytes[index], chosen)) {
+            if (index > start) {
+                parts.add(fromUtf8(bytes[start:index]));
+            }
+            start = index + 1;
+        }
+        index = index + 1;
+    }
+    return parts;
+}
+
+export fun normalize(path: String, style: PathStyle? = null): String {
+    PathStyle chosen = styleOf(style);
+    String start = root(path, chosen);
+    List<String> kept = [];
+    for (segment in segments(path, chosen)) {
+        if (segment == ".") {
+            continue;
+        }
+        if (segment == "..") {
+            if (kept.length > 0 && kept.last != "..") {
+                kept.pop();
+                continue;
+            }
+            if (start.length > 0 && start.endsWith(separator(chosen))) {
+                continue;
+            }
+        }
+        kept.add(segment);
+    }
+    String joined = kept.join(separator(chosen));
+    if (start.length == 0 && joined.length == 0) {
+        return ".";
+    }
+    if (start.length > 0 && !start.endsWith(separator(chosen)) && start.length > 2 && joined.length > 0) {
+        return start + separator(chosen) + joined;
+    }
+    return start + joined;
+}
+
+export fun join(base: String, part: String, style: PathStyle? = null): String {
+    PathStyle chosen = styleOf(style);
+    if (base.length == 0) {
+        return part;
+    }
+    if (part.length == 0) {
+        return base;
+    }
+    if (rootLength(toUtf8(part), chosen) > 0) {
+        return part;
+    }
+    List<UInt8> bytes = toUtf8(base);
+    if (isSeparator(bytes[bytes.length - 1], chosen)) {
+        return base + part;
+    }
+    if (chosen == PathStyle.Windows && rootLength(bytes, chosen) == bytes.length && bytes.length == 2 && bytes[1] == 58) {
+        return base + part;
+    }
+    return base + separator(chosen) + part;
+}
+
+export fun joinAll(parts: List<String>, style: PathStyle? = null): String {
+    String result = "";
+    for (part in parts) {
+        result = join(result, part, style);
+    }
+    return result;
+}
+
+fun nameStart(bytes: List<UInt8>, style: PathStyle): Int {
+    Int rootEnd = rootLength(bytes, style);
+    Int index = bytes.length - 1;
+    while (index >= rootEnd) {
+        if (isSeparator(bytes[index], style)) {
+            return index + 1;
+        }
+        index = index - 1;
+    }
+    return rootEnd;
+}
+
+fun trimTrailing(bytes: List<UInt8>, style: PathStyle): List<UInt8> {
+    Int rootEnd = rootLength(bytes, style);
+    Int end = bytes.length;
+    while (end > rootEnd && isSeparator(bytes[end - 1], style)) {
+        end = end - 1;
+    }
+    return bytes[0:end];
+}
+
+export fun fileName(path: String, style: PathStyle? = null): String {
+    PathStyle chosen = styleOf(style);
+    List<UInt8> bytes = trimTrailing(toUtf8(path), chosen);
+    return fromUtf8(bytes[nameStart(bytes, chosen):bytes.length]);
+}
+
+export fun parent(path: String, style: PathStyle? = null): String? {
+    PathStyle chosen = styleOf(style);
+    List<UInt8> bytes = trimTrailing(toUtf8(path), chosen);
+    Int rootEnd = rootLength(bytes, chosen);
+    Int start = nameStart(bytes, chosen);
+    if (start == bytes.length || (start == rootEnd && rootEnd == 0)) {
+        return null;
+    }
+    if (start == rootEnd) {
+        return fromUtf8(bytes[0:rootEnd]);
+    }
+    Int end = start - 1;
+    while (end > rootEnd && isSeparator(bytes[end - 1], chosen)) {
+        end = end - 1;
+    }
+    return fromUtf8(bytes[0:end]);
+}
+
+export fun extension(path: String, style: PathStyle? = null): String {
+    List<UInt8> name = toUtf8(fileName(path, style));
+    Int index = name.length - 1;
+    while (index > 0) {
+        if (name[index] == 46) {
+            return fromUtf8(name[index + 1:name.length]);
+        }
+        index = index - 1;
+    }
+    return "";
+}
+
+export fun stem(path: String, style: PathStyle? = null): String {
+    String name = fileName(path, style);
+    String ext = extension(path, style);
+    if (ext.length == 0) {
+        return if (name.endsWith(".")) name.substring(0, name.length - 1) else name;
+    }
+    return name.substring(0, name.length - ext.length - 1);
+}
+
+export fun withExtension(path: String, ext: String, style: PathStyle? = null): String {
+    String current = extension(path, style);
+    String bare = if (current.length == 0) path else path.substring(0, path.length - current.length - 1);
+    if (ext.length == 0) {
+        return bare;
+    }
+    return bare + "." + ext;
+}
+
+fun sameSegment(left: String, right: String, style: PathStyle): Bool {
+    if (style == PathStyle.Windows) {
+        return left.toLower() == right.toLower();
+    }
+    return left == right;
+}
+
+export fun relativeTo(path: String, base: String, style: PathStyle? = null): String? {
+    PathStyle chosen = styleOf(style);
+    String target = normalize(path, chosen);
+    String from = normalize(base, chosen);
+    if (!sameSegment(root(target, chosen), root(from, chosen), chosen)) {
+        return null;
+    }
+    List<String> targetParts = segments(target, chosen);
+    List<String> fromParts = segments(from, chosen);
+    Int common = 0;
+    while (common < targetParts.length && common < fromParts.length && sameSegment(targetParts[common], fromParts[common], chosen)) {
+        common = common + 1;
+    }
+    List<String> result = [];
+    Int index = common;
+    while (index < fromParts.length) {
+        if (fromParts[index] == "..") {
+            return null;
+        }
+        result.add("..");
+        index = index + 1;
+    }
+    index = common;
+    while (index < targetParts.length) {
+        result.add(targetParts[index]);
+        index = index + 1;
+    }
+    if (result.length == 0) {
+        return ".";
+    }
+    return result.join(separator(chosen));
+}
+
+export fun toPortable(path: String, style: PathStyle? = null): String {
+    if (styleOf(style) == PathStyle.Windows) {
+        return path.replace("\\", "/");
+    }
+    return path;
+}

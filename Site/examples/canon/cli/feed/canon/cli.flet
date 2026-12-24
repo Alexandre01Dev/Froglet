@@ -1,0 +1,387 @@
+// The package canon.cli, without its comments.
+import canon.text.{parseInt, padEnd};
+
+export enum CliError {
+    HelpRequested(String),
+    UnknownOption(String),
+    MissingValue(String),
+    MissingArgument(String),
+    UnexpectedArgument(String),
+    InvalidValue(String, String, String),
+    UnknownCommand(String)
+}
+
+export fun describeError(error: CliError): String {
+    return match (error) {
+        CliError.HelpRequested(help) => help,
+        CliError.UnknownOption(name) => "unknown option '${name}'",
+        CliError.MissingValue(name) => "option '${name}' needs a value",
+        CliError.MissingArgument(name) => "missing argument <${name}>",
+        CliError.UnexpectedArgument(word) => "unexpected argument '${word}'",
+        CliError.InvalidValue(name, value, why) => "invalid value '${value}' for '${name}': ${why}",
+        CliError.UnknownCommand(name) => if (name.length == 0) "a command is required" else "unknown command '${name}'"
+    };
+}
+
+export fun isHelp(error: CliError): Bool {
+    return match (error) {
+        CliError.HelpRequested(_) => true,
+        _ => false
+    };
+}
+
+class OptionSpec {
+    var name: String = "";
+    var short: String = "";
+    var help: String = "";
+    var valueName: String = "";
+    var takesValue: Bool = false;
+    var repeated: Bool = false;
+    var fallback: String? = null;
+}
+
+class PositionalSpec {
+    var name: String = "";
+    var help: String = "";
+    var required: Bool = true;
+    var rest: Bool = false;
+}
+
+export class Matches {
+    var flags: Map<String, Bool> = {};
+    var values: Map<String, List<String>> = {};
+    var positionals: Map<String, List<String>> = {};
+    var commandName: String? = null;
+    var commandMatches: Matches? = null;
+
+    fun flag(name: String): Bool {
+        return this.flags.containsKey(name);
+    }
+
+    fun value(name: String): String? {
+        List<String>? given = this.values.get(name);
+        if (given == null || given.length == 0) {
+            return null;
+        }
+        return given.last;
+    }
+
+    fun allValues(name: String): List<String> {
+        List<String>? given = this.values.get(name);
+        if (given == null) {
+            List<String> none = [];
+            return none;
+        }
+        return given;
+    }
+
+    fun intValue(name: String, fallback: Int): Result<Int, CliError> {
+        String? text = this.value(name);
+        if (text == null) {
+            return Ok(fallback);
+        }
+        return match (parseInt(text)) {
+            Ok(number) => Ok(number),
+            Err(_) => Err(CliError.InvalidValue(name, text, "not an integer"))
+        };
+    }
+
+    fun positional(name: String): String? {
+        List<String>? given = this.positionals.get(name);
+        if (given == null || given.length == 0) {
+            return null;
+        }
+        return given[0];
+    }
+
+    fun rest(name: String): List<String> {
+        List<String>? given = this.positionals.get(name);
+        if (given == null) {
+            List<String> none = [];
+            return none;
+        }
+        return given;
+    }
+
+    fun command(): String? {
+        return this.commandName;
+    }
+
+    fun commandArgs(): Matches {
+        return this.commandMatches ?? Matches();
+    }
+}
+
+export class Cli {
+    var name: String = "";
+    var about: String = "";
+    var options: List<OptionSpec> = [];
+    var arguments: List<PositionalSpec> = [];
+    var commands: List<Cli> = [];
+    var commandRequired: Bool = false;
+
+    init(name: String, about: String) {
+        this.name = name;
+        this.about = about;
+    }
+
+    fun flag(name: String, short: String, help: String): Cli {
+        var spec = OptionSpec();
+        spec.name = name;
+        spec.short = short;
+        spec.help = help;
+        this.options.add(spec);
+        return this;
+    }
+
+    fun option(name: String, short: String, help: String, valueName: String = "VALUE", fallback: String? = null): Cli {
+        var spec = OptionSpec();
+        spec.name = name;
+        spec.short = short;
+        spec.help = help;
+        spec.valueName = valueName;
+        spec.takesValue = true;
+        spec.fallback = fallback;
+        this.options.add(spec);
+        return this;
+    }
+
+    fun repeated(name: String, short: String, help: String, valueName: String = "VALUE"): Cli {
+        this.option(name, short, help, valueName);
+        this.options.last.repeated = true;
+        return this;
+    }
+
+    fun positional(name: String, help: String, required: Bool = true): Cli {
+        var spec = PositionalSpec();
+        spec.name = name;
+        spec.help = help;
+        spec.required = required;
+        this.arguments.add(spec);
+        return this;
+    }
+
+    fun restOf(name: String, help: String, required: Bool = false): Cli {
+        this.positional(name, help, required);
+        this.arguments.last.rest = true;
+        return this;
+    }
+
+    fun command(sub: Cli): Cli {
+        this.commands.add(sub);
+        return this;
+    }
+
+    fun requireCommand(): Cli {
+        this.commandRequired = true;
+        return this;
+    }
+
+    fun findLong(name: String): OptionSpec? {
+        for (spec in this.options) {
+            if (spec.name == name) {
+                return spec;
+            }
+        }
+        return null;
+    }
+
+    fun findShort(letter: String): OptionSpec? {
+        for (spec in this.options) {
+            if (spec.short.length > 0 && spec.short == letter) {
+                return spec;
+            }
+        }
+        return null;
+    }
+
+    fun findCommand(name: String): Cli? {
+        for (sub in this.commands) {
+            if (sub.name == name) {
+                return sub;
+            }
+        }
+        return null;
+    }
+
+    fun store(found: Matches, spec: OptionSpec, value: String) {
+        List<String>? given = found.values.get(spec.name);
+        if (given == null || !spec.repeated) {
+            List<String> fresh = [value];
+            found.values.set(spec.name, fresh);
+        } else {
+            given.add(value);
+        }
+    }
+
+    fun parse(words: List<String>): Result<Matches, CliError> {
+        var found = Matches();
+        List<String> loose = [];
+        Bool onlyPositional = false;
+        Int index = 0;
+        while (index < words.length) {
+            String word = words[index];
+            index = index + 1;
+            if (onlyPositional || word == "-" || !word.startsWith("-")) {
+                if (!onlyPositional && loose.length == 0 && this.commands.length > 0) {
+                    Cli? sub = this.findCommand(word);
+                    if (sub == null) {
+                        return Err(CliError.UnknownCommand(word));
+                    }
+                    found.commandName = word;
+                    List<String> after = words[index:words.length];
+                    Matches inner = sub.parse(after)?;
+                    found.commandMatches = inner;
+                    index = words.length;
+                    continue;
+                }
+                loose.add(word);
+                continue;
+            }
+            if (word == "--") {
+                onlyPositional = true;
+                continue;
+            }
+            if (word == "--help" || word == "-h") {
+                return Err(CliError.HelpRequested(this.help()));
+            }
+            if (word.startsWith("--")) {
+                String body = word.substring(2);
+                String? inline = null;
+                Int equals = body.indexOf("=");
+                if (equals >= 0) {
+                    inline = body.substring(equals + 1);
+                    body = body.substring(0, equals);
+                }
+                OptionSpec? spec = this.findLong(body);
+                if (spec == null) {
+                    return Err(CliError.UnknownOption("--" + body));
+                }
+                if (!spec.takesValue) {
+                    if (inline != null) {
+                        return Err(CliError.InvalidValue("--" + body, inline, "a flag takes no value"));
+                    }
+                    found.flags.set(spec.name, true);
+                    continue;
+                }
+                if (inline != null) {
+                    this.store(found, spec, inline);
+                    continue;
+                }
+                if (index >= words.length) {
+                    return Err(CliError.MissingValue("--" + body));
+                }
+                this.store(found, spec, words[index]);
+                index = index + 1;
+                continue;
+            }
+            Int position = 1;
+            while (position < word.length) {
+                String letter = word.substring(position, 1);
+                OptionSpec? spec = this.findShort(letter);
+                if (spec == null) {
+                    return Err(CliError.UnknownOption("-" + letter));
+                }
+                if (!spec.takesValue) {
+                    found.flags.set(spec.name, true);
+                    position = position + 1;
+                    continue;
+                }
+                if (position + 1 < word.length) {
+                    this.store(found, spec, word.substring(position + 1));
+                } else if (index < words.length) {
+                    this.store(found, spec, words[index]);
+                    index = index + 1;
+                } else {
+                    return Err(CliError.MissingValue("-" + letter));
+                }
+                position = word.length;
+            }
+        }
+        for (spec in this.options) {
+            if (spec.takesValue && !found.values.containsKey(spec.name) && spec.fallback != null) {
+                List<String> fallback = [spec.fallback ?? ""];
+                found.values.set(spec.name, fallback);
+            }
+        }
+        if (this.commandRequired && found.commandName == null) {
+            return Err(CliError.UnknownCommand(""));
+        }
+        Int next = 0;
+        for (spec in this.arguments) {
+            if (spec.rest) {
+                List<String> collected = loose[next:loose.length];
+                if (spec.required && collected.length == 0) {
+                    return Err(CliError.MissingArgument(spec.name));
+                }
+                found.positionals.set(spec.name, collected);
+                next = loose.length;
+                continue;
+            }
+            if (next < loose.length) {
+                List<String> one = [loose[next]];
+                found.positionals.set(spec.name, one);
+                next = next + 1;
+            } else if (spec.required) {
+                return Err(CliError.MissingArgument(spec.name));
+            }
+        }
+        if (next < loose.length) {
+            return Err(CliError.UnexpectedArgument(loose[next]));
+        }
+        return Ok(found);
+    }
+
+    fun usage(): String {
+        String line = "usage: " + this.name;
+        if (this.options.length > 0) {
+            line = line + " [options]";
+        }
+        if (this.commands.length > 0) {
+            line = line + (if (this.commandRequired) " <command>" else " [command]");
+        }
+        for (spec in this.arguments) {
+            String shown = if (spec.rest) spec.name + "..." else spec.name;
+            line = line + (if (spec.required) " <" + shown + ">" else " [" + shown + "]");
+        }
+        return line;
+    }
+
+    fun help(): String {
+        List<String> lines = [];
+        if (this.about.length > 0) {
+            lines.add(this.name + " — " + this.about);
+            lines.add("");
+        }
+        lines.add(this.usage());
+        if (this.arguments.length > 0) {
+            lines.add("");
+            lines.add("arguments:");
+            for (spec in this.arguments) {
+                lines.add("  " + padEnd(spec.name, 22) + " " + spec.help);
+            }
+        }
+        lines.add("");
+        lines.add("options:");
+        for (spec in this.options) {
+            String left = if (spec.short.length > 0) "-" + spec.short + ", --" + spec.name else "    --" + spec.name;
+            if (spec.takesValue) {
+                left = left + " <" + spec.valueName + ">";
+            }
+            String text = spec.help;
+            if (spec.fallback != null) {
+                text = text + " (default: " + (spec.fallback ?? "") + ")";
+            }
+            lines.add("  " + padEnd(left, 22) + " " + text);
+        }
+        lines.add("  " + padEnd("-h, --help", 22) + " show this help");
+        if (this.commands.length > 0) {
+            lines.add("");
+            lines.add("commands:");
+            for (sub in this.commands) {
+                lines.add("  " + padEnd(sub.name, 22) + " " + sub.about);
+            }
+        }
+        return lines.join("\n");
+    }
+}

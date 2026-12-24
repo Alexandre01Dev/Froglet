@@ -1,0 +1,157 @@
+// from: e2f1cc04
+// covers: canon.db
+include std.dom;
+import site.{Page, Example, Code, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["canon/index", "notes/errors", "notes/resources"]}>
+        <p>
+            <code>canon.db</code> garde vos données dans un fichier, et y retrouve ce que vous demandez en SQL, le langage des
+            bases de données. Il se sert de SQLite, qui n’a pas besoin de serveur. Cette base est en mémoire, et disparaît à la
+            fin :
+        </p>
+        <Example id="canon/db/first"/>
+        <p>
+            Écrivez <code>Database.open("pond.db")</code> à la place, et les grenouilles sont encore là demain. Le fichier est
+            créé s’il n’existe pas. Pour lancer le programme une deuxième fois,
+            écrivez <code>CREATE TABLE IF NOT EXISTS</code> et enlevez les deux <code>INSERT</code>, sinon les mêmes grenouilles
+            sont ajoutées une deuxième fois.
+        </p>
+        <p>
+            Ces programmes ne tournent pas encore : SQLite est
+            dans <Xref page="canon/index#what-does-not-run-yet">une bibliothèque native</Xref> que frog n’apporte pas, et
+            qu’un navigateur ne peut pas charger.
+        </p>
+
+        <h2>Donner des valeurs avec ?</h2>
+        <p>
+            Chaque <code>?</code> prend la valeur suivante de la liste. La base ne lit jamais cette valeur comme du SQL : un
+            visiteur peut donc taper n’importe quoi.
+        </p>
+        <Example id="canon/db/values"/>
+        <Warning>
+            Ne collez jamais une valeur au texte d’une instruction avec <code>+</code> ou <code>{"\${…}"}</code>.
+            Dans <code>executeScript</code>, le deuxième nom de ce programme effacerait la table.
+            Et <code>WHERE name = '…'</code> trouve toutes les lignes quand quelqu’un tape <code>x' OR '1'='1</code>.
+        </Warning>
+        <p>
+            Quand il y a beaucoup de valeurs, donnez-leur des noms : <code>:least</code> dans le SQL, puis les valeurs dans
+            l’ordre où les noms apparaissent pour la première fois.
+        </p>
+
+        <h2>Faire des records avec les lignes</h2>
+        <Example id="canon/db/records"/>
+        <p>
+            <code>text</code>, <code>integer</code>, <code>real</code> et <code>blob</code> lisent une colonne par son nom. En
+            SQL, une colonne sans valeur est à NULL. Vous y lisez un texte vide ou 0, et de même pour une colonne qui n’existe
+            pas. Un nom faux passe donc inaperçu : <code>has(name)</code> et <code>isNull(name)</code> font la différence.
+        </p>
+
+        <h2>Tout ou rien</h2>
+        <p>
+            Kero donne trois mouches à Lily, deux fois. Il en a cinq, et la table refuse un nombre au-dessous de zéro :
+        </p>
+        <Example id="canon/db/transaction"/>
+        <p>
+            La deuxième fois, Lily a déjà reçu ses mouches quand Kero n’en a plus assez. La transaction donne <code>Err</code>,
+            et les deux changements sont annulés. Sans elle, trois mouches sortiraient de nulle part.
+        </p>
+
+        <h2>Quand la base refuse</h2>
+        <Example id="canon/db/twice"/>
+        <table>
+            <thead><tr><th><code>DbError</code></th><th>Ce qui s’est passé</th></tr></thead>
+            <tbody>
+                <tr><td><strong>Constraint</strong></td><td>une règle de la table dit non : <code>UNIQUE</code>, <code>NOT NULL</code> ou <code>CHECK</code></td></tr>
+                <tr><td><strong>Sql</strong></td><td>l’instruction a une faute ou nomme une table inconnue, il n’y a pas autant de valeurs que de <code>?</code>, ou il y a deux instructions là où il en faut une</td></tr>
+                <tr><td><strong>Busy</strong></td><td>un autre programme écrit depuis plus de 5 secondes ; <code>setBusyTimeout</code> change ce délai</td></tr>
+                <tr><td><strong>CannotOpen</strong></td><td>le dossier n’existe pas, vous n’avez pas le droit de le lire, ou <code>openReadOnly</code> ne trouve pas le fichier</td></tr>
+                <tr><td><strong>ReadOnly</strong></td><td>un changement, après <code>openReadOnly</code></td></tr>
+                <tr><td><strong>Corrupt</strong></td><td>le fichier est abîmé, ou n’est pas une base de données</td></tr>
+                <tr><td><strong>Other</strong></td><td>une autre erreur de SQLite, avec son numéro</td></tr>
+                <tr><td><strong>Type</strong></td><td>aucune fonction du paquet ne le donne</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les clés étrangères, qui lient une ligne à une ligne d’une autre table, sont vérifiées
+            après <code>executeScript("PRAGMA foreign_keys = ON")</code>, à lancer chaque fois que vous ouvrez la base.
+        </p>
+
+        <h2>Beaucoup de lignes d’un coup</h2>
+        <Example id="canon/db/many"/>
+        <p>
+            <code>prepare</code> lit l’instruction une seule fois. Ensuite, pour chaque ligne, <code>reset</code> la
+            prépare, <code>bindAll</code> donne les valeurs et <code>step()</code> la lance. Dans un fichier, la transaction fait
+            aussi une seule écriture sur le disque au lieu de 365.
+        </p>
+        <p>
+            <code>query</code> charge toutes les lignes. S’il y en a trop pour la mémoire, préparez la requête, et lisez
+            un <code>row()</code> après chaque <code>step()</code> qui donne vrai.
+        </p>
+
+        <h2>Tout ce qu’il y a</h2>
+        <p>
+            Dans ces tableaux, <code>…</code> veut dire <code>DbError</code>. Chaque <Xref page="notes/workers">worker</Xref> ouvre
+            sa propre <code>Database</code> : une base ouverte ne se partage pas.
+        </p>
+        <h3>Database</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Database.open(path: String): Result<Database, …>"}</code><br/><code>{"Database.openReadOnly(path: String): Result<Database, …>"}</code><br/><code>{"Database.memory(): Result<Database, …>"}</code></td><td>une base ouverte, à fermer avec <code>using</code></td></tr>
+                <tr><td><code>{"execute(sql: String, values: List<DbValue>? = null): Result<Int, …>"}</code></td><td>combien de lignes un <code>INSERT</code>, un <code>UPDATE</code> ou un <code>DELETE</code> a changées ; une seule instruction</td></tr>
+                <tr><td><code>{"executeScript(sql: String): Result<Bool, …>"}</code></td><td>plusieurs instructions sont lancées, avec un <code>;</code> entre elles, et sans <code>?</code></td></tr>
+                <tr><td><code>{"query(sql: String, values: List<DbValue>? = null): Result<List<Row>, …>"}</code></td><td>toutes les lignes</td></tr>
+                <tr><td><code>{"queryOne(sql: String, values: List<DbValue>? = null): Result<Row?, …>"}</code></td><td>la première ligne, ou null</td></tr>
+                <tr><td><code>{"transaction(work: fun(Database): Result<Bool, DbError>): Result<Bool, …>"}</code></td><td>vrai une fois que les changements de <code>work</code> sont gardés. Si elle donne un <code>Err</code>, ils sont annulés, et vous recevez cet <code>Err</code></td></tr>
+                <tr><td><code>{"prepare(sql: String): Result<Statement, …>"}</code></td><td>une instruction à lancer beaucoup de fois</td></tr>
+                <tr><td><code>lastInsertId(): Int</code><br/><code>changes(): Int</code></td><td>le numéro de la dernière ligne ajoutée ; combien de lignes la dernière instruction a changées</td></tr>
+                <tr><td><code>setBusyTimeout(milliseconds: Int)</code></td><td>combien de temps attendre un autre programme</td></tr>
+                <tr><td><code>isAutocommit(): Bool</code></td><td>vrai hors d’une transaction</td></tr>
+            </tbody>
+        </table>
+        <h3>DbValue</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>DbValue.text(value: String): DbValue</code><br/><code>DbValue.integer(value: Int): DbValue</code><br/><code>DbValue.real(value: Float): DbValue</code><br/><code>{"DbValue.blob(value: List<UInt8>): DbValue"}</code><br/><code>DbValue.none(): DbValue</code></td><td>une valeur pour un <code>?</code> ; <code>none()</code> est NULL</td></tr>
+                <tr><td><code>asText(): String</code><br/><code>asInt(): Int</code><br/><code>asFloat(): Float</code><br/><code>{"asBytes(): List<UInt8>"}</code><br/><code>isNull(): Bool</code></td><td>la valeur à nouveau, quand elle vient de <code>row.get(name)</code></td></tr>
+            </tbody>
+        </table>
+        <h3>Row</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>text(name: String): String</code><br/><code>integer(name: String): Int</code><br/><code>real(name: String): Float</code><br/><code>{"blob(name: String): List<UInt8>"}</code></td><td>ce qu’il y a dans cette colonne</td></tr>
+                <tr><td><code>has(name: String): Bool</code><br/><code>isNull(name: String): Bool</code></td><td>si la ligne a cette colonne ; si elle est vide</td></tr>
+                <tr><td><code>get(name: String): DbValue</code><br/><code>{"names: List<String>"}</code></td><td>la valeur avec son type ; les noms des colonnes</td></tr>
+            </tbody>
+        </table>
+        <h3>Statement</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"bindAll(values: List<DbValue>): Result<Bool, …>"}</code><br/><code>{"bind(index: Int, value: DbValue): Result<Bool, …>"}</code><br/><code>{"bindNamed(name: String, value: DbValue): Result<Bool, …>"}</code></td><td>toutes les valeurs sont données, ou une seule par sa place, à partir de 1, ou par son nom, <code>":least"</code></td></tr>
+                <tr><td><code>{"step(): Result<Bool, …>"}</code></td><td>vrai quand il y a une ligne à lire, faux à la fin</td></tr>
+                <tr><td><code>row(): Row</code><br/><code>{"rows(): Result<List<Row>, …>"}</code></td><td>la ligne de cette étape ; toutes celles qui restent</td></tr>
+                <tr><td><code>reset(clear: Bool = false)</code></td><td>l’instruction peut être relancée, et avec <code>true</code> ses valeurs ne sont plus là</td></tr>
+            </tbody>
+        </table>
+        <h3>Les fonctions seules</h3>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>describeError(error: DbError): String</code></td><td>une ligne pour un être humain</td></tr>
+                <tr><td><code>sqliteVersion(): String</code></td><td>la version de SQLite</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Pour copier une base pendant qu’elle est ouverte, lancez <code>execute("VACUUM INTO 'copy.db'")</code> : SQLite écrit
+            la copie dans un nouveau fichier.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="canon/crypto#store-a-password">garder un mot de passe</Xref>, avant d’en mettre un dans
+            une table.
+        </p>
+    </Page>;
+}

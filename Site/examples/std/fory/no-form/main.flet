@@ -1,4 +1,0 @@
-include fory;
-
-Deque<Int> d = Deque<Int>()
-print(fory.encode(d))

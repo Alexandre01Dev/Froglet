@@ -1,0 +1,20 @@
+interface Player {
+    fun play(): String
+}
+
+abstract class Instrument : Player {
+    var volume: Int = 5
+    abstract fun note(): String
+    fun play(): String { return "${this.note()} at ${this.volume}" }
+}
+
+class Drum extends Instrument {
+    override fun note(): String { return "boom" }
+}
+
+class Radio : Player {
+    fun play(): String { return "the news" }
+}
+
+List<Player> players = [Drum(), Radio()]
+for (player in players) { print(player.play()) }

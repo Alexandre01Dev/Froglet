@@ -110,7 +110,7 @@ export fun App(): Node {
         <Example id="reference/types/numbers/number"/>
         <Example id="reference/types/numbers/number-narrow"/>
         <p>
-            An Int put in a variable, a record or a payload declared <code>Float</code> or <code>Float32</code> is
+            An Int put in a variable, a parameter, a result, a field or a payload declared <code>Float</code> or <code>Float32</code> is
             stored as the Float it widens to: <code>Float ratio = 3</code> holds 3.0, <code>ratio / 2</code> is 1.5,
             and its <code>typeOf</code> is Float.
         </p>
@@ -118,14 +118,9 @@ export fun App(): Node {
         <Warning>
             Some places keep the Int. The elements of a collection do: <code>{"List<Float> xs = [1, 2]"}</code> holds two
             Ints, and <code>xs[0] / 2</code> is 0. So does a generic record built without its type
-            arguments: <code>{"Box<Float> b = Box(v: 3)"}</code> holds the Int 3, and <code>{"Box<Float>(v: 3)"}</code> a Float. In a native program, a parameter, a result and the default of a
-            field do too: after <code>{"fun half(x: Float): Float { return x / 2 }"}</code>, <code>half(3)</code> is 1,
-            where a page gives 1.5. Write <code>3.0</code> where a Float is meant.
-        </Warning>
-        <Warning>
-            In a native program, a top-level variable that holds an Int and is put straight into a Float place, as
-            in <code>Float g = n</code> or <code>xs[0] = n</code>, gives a wrong number.
-            Write <code>Float(n)</code>.
+            arguments: <code>{"Box<Float> b = Box(v: 3)"}</code> holds the Int 3, and <code>{"Box<Float>(v: 3)"}</code> a Float. So
+            does a variable written without its type: after <code>var speed = 1.0</code>, the
+            line <code>speed = 3</code> puts an Int in it. Write <code>3.0</code> where a Float is meant.
         </Warning>
 
         <h2>Floats</h2>

@@ -1,0 +1,9 @@
+  2 dependencies installed
+error FLET1734: Module 'words' comes from package 'words', which this project does not depend on directly; add it with 'frog add words'.
+  --> main.flet:2:1
+  |
+2 | import words.{cm};
+  | ^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,69 @@
+// from: 29b19d02
+// covers: perf-memory.compile-times perf.compile-times.today
+include std.dom;
+import site.{Page, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["perf/index", "backends/c-compilers"]}>
+        <p>
+            La première construction d’un programme est la plus longue. frog coupe le programme en morceaux et garde ce qu’il
+            a fait de chacun : la fois suivante, il ne refait que les morceaux qui ont changé. Voici un programme de 400
+            fonctions, construit trois fois :
+        </p>
+        <table>
+            <thead><tr><th>Avant la construction</th><th>Ce que dit <code>frog build --verbose</code></th></tr></thead>
+            <tbody>
+                <tr><td>rien n’a encore été construit</td><td><code>reused 0 of 23 LLVM objects</code></td></tr>
+                <tr><td>rien n’a changé</td><td><code>reused 23 of 23 LLVM objects</code></td></tr>
+                <tr><td>une fonction a changé</td><td><code>reused 21 of 23 LLVM objects</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Après le changement, deux morceaux ont été recompilés et les 21 autres repris tels quels. Si votre deuxième
+            construction est aussi longue que la première, regardez cette ligne. Elle repart de <code>0</code> quand le
+            dossier <code>~/.frog/cache</code> a été vidé, ou avec <code>FROG_NO_CACHE=1</code>.
+        </p>
+
+        <h2>Pendant que vous écrivez</h2>
+        <p>
+            La plupart du temps, vous voulez seulement savoir si le programme est juste. Pour cela, inutile de le
+            construire :
+        </p>
+        <Code text={"frog check --watch pond.flet"}/>
+        <p>
+            frog vérifie le fichier, attend, et recommence chaque fois que vous enregistrez. Il n’appelle
+            jamais <code>clang</code>, qui prend la plus grande partie du temps d’une construction.
+            Un <Xref page="tools/editors/overview">éditeur</Xref> fait la même chose pendant que vous tapez.
+        </p>
+        <ul>
+            <li>Pour essayer le programme, prenez <code>frog run</code>. Il demande à <code>clang</code> une construction
+                rapide. Gardez <code>frog build</code> pour le programme que vous donnerez aux autres.</li>
+            <li>Pour lancer un seul test, donnez une partie de son nom : <code>frog test --filter jump</code>.</li>
+            <li>Pour travailler sur une page, construisez la page : <code>frog build --target web</code> se passe tout à fait
+                de <code>clang</code>.</li>
+        </ul>
+
+        <h2>Trouver ce qui prend du temps</h2>
+        <p>
+            Avec <code>--verbose</code>, frog affiche chaque étape avec ses secondes : les fichiers qu’il lit, les
+            vérifications, les morceaux, <code>clang</code>, puis l’assemblage du tout. Quand <code>clang</code> en prend la
+            plus grande part :
+        </p>
+        <ul>
+            <li>Coupez une très longue fonction en plusieurs. Une fonction n’est jamais partagée entre deux morceaux : au
+                moindre changement, elle est recompilée tout entière.</li>
+            <li>Regardez la mémoire de l’ordinateur. frog lance plusieurs <code>clang</code> à la fois, et chacun a besoin de
+                mémoire. Sur un petit ordinateur, <code>FROG_JOBS=2</code>, c’est-à-dire deux à la fois, peut aller plus
+                vite.</li>
+            <li>Sur une machine qui construit votre projet après chaque changement, conservez le
+                dossier <code>~/.frog/cache</code> d’une construction à l’autre.</li>
+        </ul>
+        <p>
+            Sous Windows, sur les processeurs x86-64 habituels, frog écrit lui-même le programme,
+            sans <code>clang</code>, et la construction est plus
+            courte. <Xref page="backends/c-compilers">Ce qu’il faut à frog pour construire un programme</Xref> en dit plus sur
+            chaque système.
+        </p>
+        <p>À lire ensuite : <Xref page="backends/native">comment se fait un programme natif</Xref>.</p>
+    </Page>;
+}

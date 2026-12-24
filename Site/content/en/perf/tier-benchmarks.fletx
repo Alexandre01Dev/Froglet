@@ -1,14 +1,18 @@
 // covers: perf.bench.tiers-2026-12-13 perf.bench.jit-vs-rust
 include std.dom;
-import site.{Page, Lead, Code, Note, Warning, Xref};
+import site.{Page, Lead, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["perf/automatic"]}>
         <Lead>
-            How fast each way of running Froglet is, measured on the same 39 kernels against the same work written
-            by hand in C#, C and Rust. The figures are from 2026-12-13, Froglet's main at c7adb519; the raw numbers
-            and the method are in the repository, under <code>Tools/FletVm/bench/results/</code>.
+            How fast FletVm runs, the machine that reads bytecode, on 39 small programs also written by hand in C#, C and
+            Rust. Measured on 13 December 2026. The raw numbers and the method are in the repository,
+            under <code>Tools/FletVm/bench/results/</code>.
         </Lead>
+        <p>
+            Native programs, the ones that <code>frog run</code> and <code>frog build</code> make, are not in these
+            figures. For them, see <Xref page="perf/native">Fast native code</Xref>.
+        </p>
 
         <h2>Summary</h2>
         <p>
@@ -18,40 +22,24 @@ export fun App(): Node {
         <table>
             <thead><tr><th>How the kernels ran</th><th>× hand-written C#</th></tr></thead>
             <tbody>
-                <tr><td>Froglet compiled to C ahead of time (<code>frog run --native</code>, clang -O2)</td><td>0.32 (39)</td></tr>
-                <tr><td><strong>FletVm, JIT and native tier, tier cache warm</strong></td><td><strong>0.34 (38)</strong></td></tr>
                 <tr><td>C by hand (the fastest variant of each kernel)</td><td>0.40 (39)</td></tr>
                 <tr><td>Rust, overflow checks off</td><td>0.40 (39)</td></tr>
                 <tr><td>Rust, overflow checks on</td><td>0.41 (39)</td></tr>
                 <tr><td>C++ with the STL</td><td>0.79 (6)</td></tr>
-                <tr><td>Froglet typed IL (<code>frog run --il</code>)</td><td>1.08 (39)</td></tr>
-                <tr><td>Froglet's C# virtual machine (<code>frog run</code>)</td><td>31 (39)</td></tr>
-                <tr><td>FletVm, JIT without the native tier</td><td>51 (38)</td></tr>
+                <tr><td>FletVm, with its JIT</td><td>51 (38)</td></tr>
                 <tr><td>FletVm, interpreter only</td><td>69 (38)</td></tr>
             </tbody>
         </table>
-        <p>
-            Every FletVm output was the same as the C# virtual machine's, on every kernel. The interpreter was at
-            95x before its work of 2026-12-12 (on 802e585c).
-        </p>
 
         <h2>Reading these numbers</h2>
         <ul>
-            <li><strong>The kernels are the best case for the tiers.</strong> Each kernel is a pure function of its
-                inputs, so FletVm's native tier takes all of its work. A program whose hot code writes globals or
-                prints (<Xref page="perf/fast-code">Code that stays fast</Xref>) gets less of it.</li>
-            <li><strong>The 0.34 is execution only.</strong> The tier cache was filled by an earlier run. The first
-                run of a module pays its C build, a fraction of a second to about a second a module, while it runs
-                on the JIT and the interpreter.</li>
-            <li><strong>The JIT alone is close to the interpreter on average</strong> because it takes only Int,
-                Float and Bool functions and records of them, and most kernels work on lists, maps, objects or
-                strings. Where it applies it is near native: integer 1.41x, control 2.12x, calls 2.13x, against
-                28x, 122x and 64x interpreted. The run predates the JIT's support for lists, simple objects and
-                the inlining of small functions, all merged later the same night, so this column is low for the
-                kernels over lists and objects.</li>
-            <li><strong>Where FletVm is slower than C#</strong>: dispatch 6.10x, calls 2.55x, structs 1.20x, integer
-                1.19x, units 1.17x, optional 1.04x, refs 1.03x. On calls, structs, integer and units, Froglet's
-                ahead-of-time C is not faster than C# either.</li>
+            <li><strong>The JIT is close to the interpreter on average</strong> because most kernels work on lists, maps,
+                objects or strings, and this measure has the JIT for functions of Int, Float and Bool and records of
+                them only. Where it applies it is near native: integer 1.41x, control 2.12x, calls 2.13x, against
+                28x, 122x and 64x interpreted. It also takes lists of numbers and objects of simple classes, which are
+                not measured here.</li>
+            <li><strong>FletVm's native tier was off.</strong> It moves some functions to compiled C while the program
+                runs (<Xref page="perf/automatic">How Froglet speeds up your code</Xref>).</li>
             <li><strong>C by hand is not the fastest everywhere.</strong> Its column takes the fastest of several
                 hand-written variants, all with checked arithmetic, as Froglet's; the C# kernels allocate where
                 Froglet allocates.</li>
@@ -67,16 +55,14 @@ export fun App(): Node {
         <h2>Machine and method</h2>
         <ul>
             <li>A Proxmox container, Debian 13, AMD Ryzen 7 H 255 (16 threads, 14 usable), Linux 7.0.14, clang
-                19.1.7, rustc 1.100.1, .NET SDK 10.0.404.</li>
-            <li>Every column but FletVm's comes from one run of the benchmark suite with the
-                arguments <code>--kernel all --runs 5</code>, which interleaves hand-written C# with every other
-                column in the same process.</li>
-            <li>FletVm was built natively from the same commit and run right after on the bytecode file
-                of each kernel. Each process runs the program 7 times (4 for the interpreter), drops the first two
-                runs and keeps the median. The <code>float</code> kernel has no FletVm program, hence 38.</li>
-            <li>The three FletVm modes: interpreter, <code>FLETVM_TIER=off FLETVM_JIT=off</code>; JIT, with
-                only <code>FLETVM_TIER=off</code>; JIT and tier, <code>FLETVM_TIER=eager FLETVM_TIER_EMIT=auto</code> with
-                the cache warm.</li>
+                19.1.7, rustc 1.100.1, and .NET SDK 10.0.404 for the C#.</li>
+            <li>C#, C, C++ and Rust come from one run, five times each kernel, which interleaves the hand-written C# with
+                the other columns in the same process.</li>
+            <li>FletVm ran right after, on the bytecode file of each kernel. Each process runs the program 7 times (4 for the
+                interpreter), drops the first two runs and keeps the median. The <code>float</code> kernel has no FletVm
+                program, hence 38.</li>
+            <li>The two FletVm modes: interpreter, <code>FLETVM_TIER=off FLETVM_JIT=off</code>; JIT, with
+                only <code>FLETVM_TIER=off</code>.</li>
         </ul>
 
         <h2>Every kernel</h2>
@@ -84,47 +70,47 @@ export fun App(): Node {
             The first column is the hand-written C# time in milliseconds; the others are multiples of it.
         </p>
         <table>
-            <thead><tr><th>kernel</th><th>C# ms</th><th>FletVm JIT + tier</th><th>native C</th><th>C by hand</th><th>Rust</th><th>IL</th><th>C# VM</th><th>FletVm JIT</th><th>FletVm interpreter</th></tr></thead>
+            <thead><tr><th>kernel</th><th>C# ms</th><th>C by hand</th><th>Rust</th><th>FletVm JIT</th><th>FletVm interpreter</th></tr></thead>
             <tbody>
-                <tr><td>integer</td><td>0.814</td><td>1.19</td><td>0.94</td><td>1.21</td><td>0.94</td><td>1.42</td><td>45</td><td>1.41</td><td>28</td></tr>
-                <tr><td>control</td><td>0.063</td><td>0.59</td><td>0.45</td><td>0.60</td><td>0.68</td><td>1.22</td><td>198</td><td>2.12</td><td>122</td></tr>
-                <tr><td>calls</td><td>0.304</td><td>2.55</td><td>1.91</td><td>1.74</td><td>1.58</td><td>1.16</td><td>64</td><td>2.13</td><td>64</td></tr>
-                <tr><td>widths</td><td>1.537</td><td>0.54</td><td>0.53</td><td>0.53</td><td>0.45</td><td>1.22</td><td>36</td><td>33</td><td>38</td></tr>
-                <tr><td>float</td><td>2.231</td><td>–</td><td>1.01</td><td>1.00</td><td>1.02</td><td>1.02</td><td>24</td><td>–</td><td>–</td></tr>
-                <tr><td>units</td><td>0.629</td><td>1.17</td><td>0.99</td><td>1.15</td><td>0.98</td><td>1.01</td><td>46</td><td>47</td><td>52</td></tr>
-                <tr><td>closures</td><td>0.371</td><td>0.16</td><td>0.16</td><td>0.19</td><td>0.16</td><td>3.31</td><td>47</td><td>128</td><td>141</td></tr>
-                <tr><td>refs</td><td>0.169</td><td>1.03</td><td>0.92</td><td>1.00</td><td>0.85</td><td>0.99</td><td>246</td><td>402</td><td>399</td></tr>
-                <tr><td>record</td><td>2.897</td><td>0.18</td><td>0.13</td><td>0.18</td><td>0.13</td><td>0.16</td><td>28</td><td>116</td><td>123</td></tr>
-                <tr><td>state</td><td>1.649</td><td>0.13</td><td>0.12</td><td>0.19</td><td>0.16</td><td>0.12</td><td>49</td><td>202</td><td>202</td></tr>
-                <tr><td>step</td><td>1.585</td><td>0.12</td><td>0.12</td><td>0.24</td><td>0.12</td><td>0.12</td><td>58</td><td>266</td><td>268</td></tr>
-                <tr><td>nested</td><td>1.393</td><td>0.08</td><td>0.08</td><td>0.14</td><td>0.08</td><td>0.08</td><td>37</td><td>147</td><td>148</td></tr>
-                <tr><td>allocation</td><td>4.518</td><td>0.12</td><td>0.08</td><td>0.10</td><td>0.11</td><td>1.17</td><td>27</td><td>110</td><td>107</td></tr>
-                <tr><td>list</td><td>3.035</td><td>0.14</td><td>0.13</td><td>0.14</td><td>0.12</td><td>1.38</td><td>29</td><td>42</td><td>43</td></tr>
-                <tr><td>particles</td><td>1.989</td><td>0.05</td><td>0.07</td><td>0.04</td><td>0.04</td><td>1.80</td><td>37</td><td>144</td><td>153</td></tr>
-                <tr><td>record-list</td><td>1.343</td><td>0.27</td><td>0.24</td><td>0.24</td><td>0.25</td><td>2.11</td><td>40</td><td>100</td><td>105</td></tr>
-                <tr><td>sort</td><td>0.983</td><td>0.82</td><td>0.80</td><td>0.71</td><td>0.76</td><td>3.47</td><td>62</td><td>106</td><td>107</td></tr>
-                <tr><td>slices</td><td>2.198</td><td>0.02</td><td>0.03</td><td>0.04</td><td>0.02</td><td>1.90</td><td>7.34</td><td>30</td><td>29</td></tr>
-                <tr><td>map-int</td><td>1.206</td><td>0.29</td><td>0.26</td><td>0.21</td><td>1.18</td><td>1.35</td><td>32</td><td>62</td><td>63</td></tr>
-                <tr><td>map-string</td><td>5.161</td><td>0.56</td><td>0.52</td><td>0.82</td><td>1.42</td><td>1.28</td><td>8.82</td><td>28</td><td>28</td></tr>
-                <tr><td>deque</td><td>1.099</td><td>0.62</td><td>0.56</td><td>0.53</td><td>0.55</td><td>1.03</td><td>71</td><td>62</td><td>73</td></tr>
-                <tr><td>priority-queue</td><td>6.973</td><td>0.56</td><td>0.53</td><td>0.48</td><td>1.04</td><td>0.85</td><td>7.42</td><td>12</td><td>13</td></tr>
-                <tr><td>set-int</td><td>1.176</td><td>0.97</td><td>0.93</td><td>0.47</td><td>2.78</td><td>1.45</td><td>37</td><td>40</td><td>42</td></tr>
-                <tr><td>sorted-map</td><td>22.377</td><td>0.36</td><td>0.34</td><td>0.40</td><td>0.29</td><td>0.86</td><td>1.67</td><td>13</td><td>13</td></tr>
-                <tr><td>persistent-list</td><td>33.400</td><td>0.06</td><td>0.06</td><td>0.44</td><td>0.44</td><td>0.61</td><td>1.44</td><td>3.84</td><td>3.75</td></tr>
-                <tr><td>persistent-map</td><td>50.735</td><td>0.34</td><td>0.33</td><td>0.59</td><td>0.54</td><td>0.87</td><td>1.81</td><td>127</td><td>130</td></tr>
-                <tr><td>slot-map</td><td>4.004</td><td>0.31</td><td>0.53</td><td>0.38</td><td>0.60</td><td>2.69</td><td>45</td><td>37</td><td>37</td></tr>
-                <tr><td>ecs</td><td>0.229</td><td>0.52</td><td>0.48</td><td>0.31</td><td>0.34</td><td>2.78</td><td>74</td><td>213</td><td>212</td></tr>
-                <tr><td>methods</td><td>0.365</td><td>0.48</td><td>0.46</td><td>0.64</td><td>0.45</td><td>0.51</td><td>116</td><td>207</td><td>204</td></tr>
-                <tr><td>objects</td><td>0.842</td><td>0.20</td><td>0.22</td><td>0.18</td><td>0.16</td><td>1.07</td><td>47</td><td>166</td><td>175</td></tr>
-                <tr><td>dispatch</td><td>0.240</td><td>6.10</td><td>1.11</td><td>5.06</td><td>3.10</td><td>2.62</td><td>146</td><td>251</td><td>271</td></tr>
-                <tr><td>structs</td><td>0.066</td><td>1.20</td><td>1.23</td><td>1.37</td><td>1.33</td><td>9.75</td><td>899</td><td>3046</td><td>3492</td></tr>
-                <tr><td>enums</td><td>0.673</td><td>0.32</td><td>0.26</td><td>0.27</td><td>0.23</td><td>1.23</td><td>52</td><td>129</td><td>133</td></tr>
-                <tr><td>optional</td><td>0.360</td><td>1.04</td><td>0.97</td><td>1.01</td><td>0.89</td><td>1.15</td><td>112</td><td>98</td><td>106</td></tr>
-                <tr><td>result</td><td>0.707</td><td>0.29</td><td>0.28</td><td>0.30</td><td>0.24</td><td>1.55</td><td>68</td><td>122</td><td>121</td></tr>
-                <tr><td>exceptions</td><td>10.316</td><td>0.06</td><td>0.08</td><td>0.08</td><td>0.05</td><td>1.10</td><td>4.10</td><td>6.94</td><td>7.09</td></tr>
-                <tr><td>strings</td><td>7.337</td><td>0.52</td><td>0.52</td><td>1.22</td><td>1.92</td><td>1.23</td><td>8.84</td><td>15</td><td>16</td></tr>
-                <tr><td>string-build</td><td>7.229</td><td>0.11</td><td>0.16</td><td>1.56</td><td>0.91</td><td>1.15</td><td>8.27</td><td>8.96</td><td>9.26</td></tr>
-                <tr><td>text</td><td>17.268</td><td>0.46</td><td>0.53</td><td>0.28</td><td>0.81</td><td>1.13</td><td>7.83</td><td>7.66</td><td>8.25</td></tr>
+                <tr><td>integer</td><td>0.814</td><td>1.21</td><td>0.94</td><td>1.41</td><td>28</td></tr>
+                <tr><td>control</td><td>0.063</td><td>0.60</td><td>0.68</td><td>2.12</td><td>122</td></tr>
+                <tr><td>calls</td><td>0.304</td><td>1.74</td><td>1.58</td><td>2.13</td><td>64</td></tr>
+                <tr><td>widths</td><td>1.537</td><td>0.53</td><td>0.45</td><td>33</td><td>38</td></tr>
+                <tr><td>float</td><td>2.231</td><td>1.00</td><td>1.02</td><td>–</td><td>–</td></tr>
+                <tr><td>units</td><td>0.629</td><td>1.15</td><td>0.98</td><td>47</td><td>52</td></tr>
+                <tr><td>closures</td><td>0.371</td><td>0.19</td><td>0.16</td><td>128</td><td>141</td></tr>
+                <tr><td>refs</td><td>0.169</td><td>1.00</td><td>0.85</td><td>402</td><td>399</td></tr>
+                <tr><td>record</td><td>2.897</td><td>0.18</td><td>0.13</td><td>116</td><td>123</td></tr>
+                <tr><td>state</td><td>1.649</td><td>0.19</td><td>0.16</td><td>202</td><td>202</td></tr>
+                <tr><td>step</td><td>1.585</td><td>0.24</td><td>0.12</td><td>266</td><td>268</td></tr>
+                <tr><td>nested</td><td>1.393</td><td>0.14</td><td>0.08</td><td>147</td><td>148</td></tr>
+                <tr><td>allocation</td><td>4.518</td><td>0.10</td><td>0.11</td><td>110</td><td>107</td></tr>
+                <tr><td>list</td><td>3.035</td><td>0.14</td><td>0.12</td><td>42</td><td>43</td></tr>
+                <tr><td>particles</td><td>1.989</td><td>0.04</td><td>0.04</td><td>144</td><td>153</td></tr>
+                <tr><td>record-list</td><td>1.343</td><td>0.24</td><td>0.25</td><td>100</td><td>105</td></tr>
+                <tr><td>sort</td><td>0.983</td><td>0.71</td><td>0.76</td><td>106</td><td>107</td></tr>
+                <tr><td>slices</td><td>2.198</td><td>0.04</td><td>0.02</td><td>30</td><td>29</td></tr>
+                <tr><td>map-int</td><td>1.206</td><td>0.21</td><td>1.18</td><td>62</td><td>63</td></tr>
+                <tr><td>map-string</td><td>5.161</td><td>0.82</td><td>1.42</td><td>28</td><td>28</td></tr>
+                <tr><td>deque</td><td>1.099</td><td>0.53</td><td>0.55</td><td>62</td><td>73</td></tr>
+                <tr><td>priority-queue</td><td>6.973</td><td>0.48</td><td>1.04</td><td>12</td><td>13</td></tr>
+                <tr><td>set-int</td><td>1.176</td><td>0.47</td><td>2.78</td><td>40</td><td>42</td></tr>
+                <tr><td>sorted-map</td><td>22.377</td><td>0.40</td><td>0.29</td><td>13</td><td>13</td></tr>
+                <tr><td>persistent-list</td><td>33.400</td><td>0.44</td><td>0.44</td><td>3.84</td><td>3.75</td></tr>
+                <tr><td>persistent-map</td><td>50.735</td><td>0.59</td><td>0.54</td><td>127</td><td>130</td></tr>
+                <tr><td>slot-map</td><td>4.004</td><td>0.38</td><td>0.60</td><td>37</td><td>37</td></tr>
+                <tr><td>ecs</td><td>0.229</td><td>0.31</td><td>0.34</td><td>213</td><td>212</td></tr>
+                <tr><td>methods</td><td>0.365</td><td>0.64</td><td>0.45</td><td>207</td><td>204</td></tr>
+                <tr><td>objects</td><td>0.842</td><td>0.18</td><td>0.16</td><td>166</td><td>175</td></tr>
+                <tr><td>dispatch</td><td>0.240</td><td>5.06</td><td>3.10</td><td>251</td><td>271</td></tr>
+                <tr><td>structs</td><td>0.066</td><td>1.37</td><td>1.33</td><td>3046</td><td>3492</td></tr>
+                <tr><td>enums</td><td>0.673</td><td>0.27</td><td>0.23</td><td>129</td><td>133</td></tr>
+                <tr><td>optional</td><td>0.360</td><td>1.01</td><td>0.89</td><td>98</td><td>106</td></tr>
+                <tr><td>result</td><td>0.707</td><td>0.30</td><td>0.24</td><td>122</td><td>121</td></tr>
+                <tr><td>exceptions</td><td>10.316</td><td>0.08</td><td>0.05</td><td>6.94</td><td>7.09</td></tr>
+                <tr><td>strings</td><td>7.337</td><td>1.22</td><td>1.92</td><td>15</td><td>16</td></tr>
+                <tr><td>string-build</td><td>7.229</td><td>1.56</td><td>0.91</td><td>8.96</td><td>9.26</td></tr>
+                <tr><td>text</td><td>17.268</td><td>0.28</td><td>0.81</td><td>7.66</td><td>8.25</td></tr>
             </tbody>
         </table>
         <p>
@@ -134,8 +120,8 @@ export fun App(): Node {
 
         <h2>The JIT against Rust's compilers</h2>
         <p>
-            The JIT is meant to compile in microseconds and still come close to an optimizing compiler. It was
-            compared during its development with the same kernels written in Rust and built two ways: with LLVM
+            The JIT is meant to compile in microseconds and still come close to an optimizing compiler. It is
+            compared here with the same kernels written in Rust and built two ways: with LLVM
             (<code>rustc -O</code>) and with Cranelift, the fast code generator Rust can use for debug builds, both
             with overflow checks on. Times in milliseconds, FletVm with only the JIT, median of 7 rounds that
             alternate the three programs.
@@ -157,18 +143,9 @@ export fun App(): Node {
             is about 15 µs for four functions.
         </p>
         <Note>
-            These seven rows were measured on the same machine on 2026-12-12 and 13, the first three before the JIT
-            took records and the last four after. The scripts are committed
-            (<code>Tools/FletVm/Host/jit/bench/compare.sh</code> and <code>rust-baseline.sh</code>); this run's
-            output is not, so treat the rows as indicative.
+            These seven rows come from other runs on the same machine, and their raw output was not kept: read them as
+            an order of magnitude. The scripts are <code>compare.sh</code> and <code>rust-baseline.sh</code>,
+            in <code>Tools/FletVm/Host/jit/bench</code>.
         </Note>
-
-        <h2>Running them again</h2>
-        <Code text={"dotnet run -c Release --project Tools/FrogletBenchmarks -- --kernel all --runs 5"}/>
-        <Code text={"\$ bash Tools/FletVm/bench/prepare.sh ~/fvm/programs\n\$ bash Tools/FletVm/bench/run.sh <fletvm binary> ~/fvm/programs 7"}/>
-        <p>
-            <code>Tools/FletVm/bench/README.md</code> says how to build FletVm and fill the tier cache first. Run
-            on a quiet machine, and compare two builds by alternating them rather than one after the other.
-        </p>
     </Page>;
 }

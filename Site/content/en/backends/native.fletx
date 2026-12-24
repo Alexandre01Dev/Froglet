@@ -1,4 +1,4 @@
-// covers: backends.c.fletx-gaps backends.native-c backends.native-c-branch-fixes backends.native-c-collections backends.native-c-refusals-from-spec backends.native-c-whole-function-refusal backends.native-c~d tools.native-coverage tools.native-coverage~d backends.native.llvm backends.hybrid
+// covers: backends.c.fletx-gaps backends.native-c backends.native-c-branch-fixes backends.native-c-collections backends.native-c-refusals-from-spec backends.native-c-whole-function-refusal backends.native-c~d tools.native-coverage tools.native-coverage~d backends.native.llvm
 include std.dom;
 import site.{Page, Example, Code, Xref, Diag, Term};
 

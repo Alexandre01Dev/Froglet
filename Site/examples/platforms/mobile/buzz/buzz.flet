@@ -1,0 +1,4 @@
+/// Vibrates for a moment. False when the device cannot.
+export fun buzz(milliseconds: Int32): Bool {
+    return false;
+}

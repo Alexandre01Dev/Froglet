@@ -17,7 +17,7 @@ export fun App(): Node {
         </section>
         <section id="FLET1510">
             <h3><code>{"FLET1510"}</code></h3>
-            <p><code>{"The project already states edition '…', at line … of …: state one edition."}</code></p>
+            <ul><li><code>{"The project already declares an edition."}</code></li><li><code>{"The project already states edition '…', at line … of …: state one edition."}</code></li></ul>
             <p><code>{"project.pad"}</code>{" states its edition twice."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep one line."}</p>
             <Example id="reference/diagnostics/flet1510/wrong"/>
@@ -25,7 +25,7 @@ export fun App(): Node {
         </section>
         <h2>{"Reading project.pad"}</h2>
         <section id="FLET1501">
-            <h3><code>{"FLET1501"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1501"}</code></h3>
             <ul><li><code>{"Unknown setting '…' in the project block (Docs/MANIFEST.md lists every setting)."}</code></li><li><code>{"Invalid module name '…'."}</code></li></ul>
             <p><code>{"project.pad"}</code>{" has a line that is none of its settings, or a module name that cannot be one."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the word. "}<Xref page="tools/manifest/directives">{"The manifest"}</Xref>{" lists every setting."}</p>
@@ -33,21 +33,21 @@ export fun App(): Node {
             <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{", "}<Xref page="security/untrusted-folders">{"Opening code you did not write"}</Xref>{"."}</p>
         </section>
         <section id="FLET1503">
-            <h3><code>{"FLET1503"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1503"}</code></h3>
             <p><code>{"Unable to read Froglet project manifest: '…' cannot be read as text."}</code></p>
             <p><code>{"project.pad"}</code>{" cannot be read as text."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Save it as UTF-8, and look at the rights of the file."}</p>
             <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1517">
-            <h3><code>{"FLET1517"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1517"}</code></h3>
             <ul><li><code>{"The manifest already declares '…'."}</code></li><li><code>{"The manifest already declares 'registry'."}</code></li></ul>
             <p>{"A setting that is written once stands twice in "}<code>{"project.pad"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep one line."}</p>
             <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1522">
-            <h3><code>{"FLET1522"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1522"}</code></h3>
             <ul><li><code>{"Expected 'project <name> {' at the start of the manifest."}</code></li><li><code>{"This '{' has no closing '}'."}</code></li><li><code>{"Unexpected '…': put one entry per line, or separate them with ',' or ';'."}</code></li><li><code>{"The project's name is written without quotes: project weather { … }."}</code></li></ul>
             <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"Expected a value after '='."}</code></li></ul></details>
             <p><code>{"project.pad"}</code>{" cannot be read: a brace, a name or a sign is missing. The place is given."}</p>
@@ -55,21 +55,21 @@ export fun App(): Node {
             <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1523">
-            <h3><code>{"FLET1523"}</code> <small>{"not reported yet, warning"}</small></h3>
+            <h3><code>{"FLET1523"}</code> <small>{"warning"}</small></h3>
             <ul><li><code>{"… is written in the line format, which is read until 2027-03-31. Write it as a project block in … (Docs/MANIFEST.md)."}</code></li><li><code>{"… is the manifest's old name, read until 2027-03-31. Rename it … (Docs/MANIFEST.md)."}</code></li></ul>
             <p>{"A warning: the manifest is written in the older form, line by line, or is called "}<code>{"froglet.fletproj"}</code>{". frog reads this form until 31 March 2027."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Write it as a block, "}<code>{"project name { … }"}</code>{", in a file called "}<code>{"project.pad"}</code>{". "}<Xref page="tools/manifest/legacy">{"Older manifests"}</Xref>{" shows the two forms side by side."}</p>
-            <p>{"See "}<Xref page="tools/manifest/legacy">{"The old froglet.fletproj format"}</Xref>{"."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Write it as a block, "}<code>{"project name { … }"}</code>{", in a file called "}<code>{"project.pad"}</code>{". "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{" shows one."}</p>
+            <p>{"See "}<Xref page="book/appendix-e-versions">{"Appendix E: versions and editions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1524">
-            <h3><code>{"FLET1524"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1524"}</code></h3>
             <ul><li><code>{"Write versions and paths as strings: \"…\"."}</code></li><li><code>{"Expected …."}</code></li></ul>
             <p>{"A setting has a value of the wrong kind: a text where a list is expected, for example."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write versions, paths and addresses between quotes, "}<code>{"true"}</code>{" and "}<code>{"false"}</code>{" without."}</p>
             <p>{"See "}<Xref page="tools/frogpkg/private">{"Private registries and read tokens"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1525">
-            <h3><code>{"FLET1525"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1525"}</code></h3>
             <ul><li><code>{"The manifest is … characters long; at most … are read."}</code></li><li><code>{"The manifest has more than … entries."}</code></li><li><code>{"A statement has more than … words."}</code></li><li><code>{"Blocks and lists nest at most … deep."}</code></li></ul>
             <details><summary>{"3 more messages with this code"}</summary><ul><li><code>{"A list has more than … elements."}</code></li><li><code>{"A string is longer than … characters."}</code></li><li><code>{"A pack brings at most 64 packages; split it into packs that bring packs."}</code></li></ul></details>
             <p><code>{"project.pad"}</code>{" is larger than a manifest can be: too long, or with too many entries."}</p>
@@ -78,42 +78,42 @@ export fun App(): Node {
         </section>
         <h2>{"What the project is"}</h2>
         <section id="FLET1505">
-            <h3><code>{"FLET1505"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1505"}</code></h3>
             <ul><li><code>{"Expected 'startup <file.flet> root', 'startup <file.flet> function <name>', or 'startup <file.flet> event <qualified-name>'."}</code></li><li><code>{"Startup file '…' must be a relative .flet path inside the project."}</code></li></ul>
             <p>{"The line "}<code>{"startup"}</code>{" does not have one of its three forms, or names a file outside the project."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"startup main.flet root"}</code>{", or "}<code>{"startup main.flet function start"}</code>{"."}</p>
             <p>{"See "}<Xref page="reference/runtime/startup">{"Program startup and the entry point"}</Xref>{"."}</p>
         </section>
         <section id="FLET1506">
-            <h3><code>{"FLET1506"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1506"}</code></h3>
             <p><code>{"The project already declares a startup entry."}</code></p>
             <p><code>{"project.pad"}</code>{" says twice where the program starts."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep one line "}<code>{"startup"}</code>{"."}</p>
-            <p>{"See "}<Xref page="reference/runtime/startup">{"Program startup and the entry point"}</Xref>{", "}<Xref page="tools/editors/vscode">{"VS Code"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/runtime/startup">{"Program startup and the entry point"}</Xref>{", "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{"."}</p>
         </section>
         <section id="FLET1513">
-            <h3><code>{"FLET1513"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1513"}</code></h3>
             <p><code>{"Invalid package name '…': …"}</code></p>
             <p>{"The name of a package has a character that it cannot have."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Use small letters, digits and "}<code>{"_"}</code>{", starting with a letter, with the owner in front when it is published: "}<code>{"alice.json"}</code>{"."}</p>
             <p>{"See "}<Xref page="tools/packages/names">{"Package names: owner.name"}</Xref>{"."}</p>
         </section>
         <section id="FLET1514">
-            <h3><code>{"FLET1514"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1514"}</code></h3>
             <p><code>{"Invalid package version '…': expected a full SemVer version such as 1.0.0."}</code></p>
             <p>{"The version of the package does not have three numbers."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write it in full: "}<code>{"version = \"1.0.0\""}</code>{"."}</p>
             <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1515">
-            <h3><code>{"FLET1515"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1515"}</code></h3>
             <ul><li><code>{"Invalid Froglet version '…': expected major.minor, such as 0.1."}</code></li><li><code>{"This project requires Froglet …, but this compiler implements Froglet 0.1."}</code></li></ul>
             <p><code>{"froglet"}</code>{" asks for a version of the language that your "}<code>{"frog"}</code>{" does not have, or does not write it with two numbers."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the first version that the project works with: "}<code>{"froglet = \"0.1\""}</code>{"."}</p>
             <p>{"See "}<Xref page="book/appendix-e-versions">{"Appendix E: versions and editions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1531">
-            <h3><code>{"FLET1531"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1531"}</code></h3>
             <ul><li><code>{"Expected 'api { modules = [\"name\", \"name.module\"] }' in the project block."}</code></li><li><code>{"Expected 'api modules <module>…' in the Froglet project manifest."}</code></li><li><code>{"The package's API modules are already listed."}</code></li><li><code>{"'…' is not a module name: write it as an import names it (weather, weather.model)."}</code></li></ul>
             <details><summary>{"2 more messages with this code"}</summary><ul><li><code>{"Only a package lists its API modules: name it first (project weather { … })."}</code></li><li><code>{"'…' is not a module of package '…': its API modules start with its name."}</code></li></ul></details>
             <p>{"The block "}<code>{"api"}</code>{" does not list the modules of this package, or a program that is not a package has one."}</p>
@@ -121,7 +121,7 @@ export fun App(): Node {
         </section>
         <h2>{"What the project uses"}</h2>
         <section id="FLET1502">
-            <h3><code>{"FLET1502"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1502"}</code></h3>
             <p><code>{"Module '…' is already auto-included."}</code></p>
             <p>{"The same module is included twice in "}<code>{"project.pad"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep one line."}</p>
@@ -136,12 +136,12 @@ export fun App(): Node {
             <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{"."}</p>
         </section>
         <section id="FLET1512">
-            <h3><code>{"FLET1512"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1512"}</code></h3>
             <ul><li><code>{"Expected 'native <library>' in the Froglet project manifest, for example 'native m'."}</code></li><li><code>{"Native library '…' is already authorized by this project."}</code></li><li><code>{"Expected …."}</code></li><li><code>{"Invalid native library name '…'."}</code></li></ul>
             <details><summary>{"3 more messages with this code"}</summary><ul><li><code>{"The … folder '…' must be relative to the package and stay inside it."}</code></li><li><code>{"Unknown platform '…'; expected one of …, or 'source' or 'cargo' to build the library."}</code></li><li><code>{"Native library path '…' must be relative to the package and stay inside it."}</code></li></ul></details>
             <p>{"A line "}<code>{"native"}</code>{" does not name a C library as it should, or names one twice, or gives a path that leaves the package."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"native m"}</code>{", one line for each library, with paths written from the folder of "}<code>{"project.pad"}</code>{"."}</p>
-            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/legacy">{"The old froglet.fletproj format"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1516">
             <h3><code>{"FLET1516"}</code></h3>
@@ -151,28 +151,29 @@ export fun App(): Node {
             <p>{"See "}<Xref page="tools/frogpkg/private">{"Private registries and read tokens"}</Xref>{", "}<Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>{"."}</p>
         </section>
         <section id="FLET1518">
-            <h3><code>{"FLET1518"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1518"}</code></h3>
             <ul><li><code>{"Expected registry = \"<url-or-folder>\", or a named registry: registries { work = \"https://…\" }."}</code></li><li><code>{"'…' cannot name a registry: use lowercase letters, digits, '_' and '-', starting with a letter (path, git and default are reserved)."}</code></li><li><code>{"The registry '…' is declared twice."}</code></li></ul>
             <p>{"The address of a registry is missing, or its name is not one that a registry can have."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"registries { work = \"https://…\" }"}</code>{", with a name in small letters."}</p>
             <p>{"See "}<Xref page="tools/frogpkg/private">{"Private registries and read tokens"}</Xref>{", "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{"."}</p>
         </section>
         <section id="FLET1519">
-            <h3><code>{"FLET1519"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1519"}</code></h3>
             <ul><li><code>{"Unknown capability '…'; expected one of …."}</code></li><li><code>{"Capability '…' is listed twice."}</code></li></ul>
             <p><code>{"capabilities"}</code>{" lists a word that is not a capability, or lists one twice."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take the words that the message gives, each one once."}</p>
-            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/legacy">{"The old froglet.fletproj format"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1526">
             <h3><code>{"FLET1526"}</code></h3>
-            <p><code>{"`…` in … names a folder inside the project, such as `… = \"…\"`, not '…'."}</code></p>
+            <ul><li><code>{"Expected '… = \"<folder>\"' in the project block."}</code></li><li><code>{"Expected '… <folder>' in the Froglet project manifest."}</code></li><li><code>{"The … folder '…' must be a relative folder inside the project, without '.' or '..'."}</code></li><li><code>{"The … folder is already set."}</code></li></ul>
+            <details><summary>{"12 more messages with this code"}</summary><ul><li><code>{"'forbid' needs what it forbids: capabilities (…), 'module <name>…' or 'package <name>…'."}</code></li><li><code>{"'forbid …' needs at least one … name."}</code></li><li><code>{"Unknown capability '…' in 'forbid'; expected one of …, or 'forbid module …' for a module, 'forbid package …' for a package."}</code></li><li><code>{"'…' is not a module name (such as std.process or http)."}</code></li><li><code>{"'…' is not a package name: lowercase letters, digits and '_', starting with a letter."}</code></li><li><code>{"'…' is already forbidden."}</code></li><li><code>{"The manifest forbids '…' and line … grants it ('capability …'): remove one of the two."}</code></li><li><code>{"The manifest forbids '…' and its 'capabilities' line declares it: remove one of the two."}</code></li><li><code>{"The manifest forbids package '…' and line … depends on it: remove one of the two."}</code></li><li><code>{"The manifest forbids '…' and line … depends on …, whose code is not Froglet's: remove one of the two."}</code></li><li><code>{"The manifest forbids module '…' and includes '…': remove one of the two."}</code></li><li><code>{"`…` in … names a folder inside the project, such as `… = \"…\"`, not '…'."}</code></li></ul></details>
             <p>{"A folder of the project is not a plain one inside it, or a line "}<code>{"forbid"}</code>{" contradicts another line or names nothing that exists."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write folders from "}<code>{"project.pad"}</code>{", without "}<code>{".."}</code>{". When something is both allowed and forbidden, remove one of the two lines."}</p>
             <p>{"See "}<Xref page="security/forbid">{"forbid: refusing rights to a project and its dependencies"}</Xref>{"."}</p>
         </section>
         <section id="FLET1529">
-            <h3><code>{"FLET1529"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1529"}</code></h3>
             <p><code>{"'…' comes from the registry '…', which registries { } does not declare."}</code></p>
             <p>{"A line of "}<code>{"tools"}</code>{" cannot be used: its version, its folder or its address is wrong, or it comes from a registry that the project does not name."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Follow the message. It has the same forms as a line of "}<Xref page="tools/manifest/dependencies">{"dependencies"}</Xref>{"."}</p>

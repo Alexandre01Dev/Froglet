@@ -1,0 +1,7 @@
+import canon.log.{Level, LogFormat, Logger, Entry};
+
+var log = Logger(Level.Info).toStdout(LogFormat.Text);
+log.fixedClock(1798041600000);
+log.info("the pond opens");
+log.debug("the water is at 18 degrees");
+log.at(Level.Warn).field("flies", 3).write("few flies left");

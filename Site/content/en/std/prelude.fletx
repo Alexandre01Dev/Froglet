@@ -12,9 +12,8 @@ export fun App(): Node {
 
         <h2>The global functions</h2>
         <p>
-            Arguments are positional: none of these functions takes a named argument. "Real-time safe" means the
-            function may be called inside a real-time callback (<Xref page="reference/runtime/realtime">real-time
-            code</Xref>); "allocates" means it may create a value on the heap.
+            Arguments are positional: none of these functions takes a named argument. "Real-time safe" means that a
+            game may call the function at each frame; "allocates" means it may create a value on the heap.
         </p>
         <table>
             <thead><tr><th>Signature</th><th>What it does</th><th>Real-time</th></tr></thead>

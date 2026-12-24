@@ -1,0 +1,117 @@
+// covers: docs-tooling.collections-page perf-memory.allocator perf-memory.allocator-linux perf-memory.allocator-windows
+// covers: perf-memory.buffer-pool perf-memory.collection-costs perf-memory.froglet-memory-optimizations
+// covers: perf-memory.native-collector-leaks perf-memory.native-memory perf-memory.native-worlds-allocator
+// covers: perf-memory.simulated-machine perf-memory.vm-il-memory-branch toolchain-cli.build-malloc
+// covers: perf.memory.quota perf.memory.allocator perf.memory.persistent-cycle
+include std.dom;
+import site.{Page, Example, Code, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["perf/index", "std/memory"]}>
+        <p>
+            When a program takes too much memory, first find out if it grows without end. Give it the same work several
+            times, and look at what it holds after each round.
+        </p>
+        <Example id="perf/memory/grows"/>
+        <p>
+            Three times the same day, and more memory each time: something still holds what the day before left. Here it
+            is <code>visits</code>, a list that only grows. Add this first line to <code>visit</code>, and the three
+            days give the same number:
+        </p>
+        <Code text={"if (visits.length == 1000) { visits.clear(); }"}/>
+        <p>
+            In your own program, look for the lists and maps that live as long as the program, and give each of them a
+            limit. <Xref page="notes/caching">Bounded caches</Xref> has some ready to copy.
+        </p>
+
+        <h2>What things weigh</h2>
+        <p>
+            If the memory does not grow, the program keeps too much at once. Weigh two ways of keeping the same thing:
+        </p>
+        <Example id="perf/memory/weigh"/>
+        <p>
+            Each turn of the first loop makes a new text, although there are only two different ones. The second loop
+            makes nothing: a color is one of two values that exist once for the whole program.
+        </p>
+        <p>
+            A number, a Bool or an enum value that carries nothing is kept in the list itself. A text, an object or a
+            list inside the list stands apart, with some bytes of its own before what you put in it. So a million
+            small objects take much more than a million numbers.
+        </p>
+        <p>
+            Giving a text, a list or an object to a second variable or to another list copies nothing. Only
+            a <code>struct</code> is copied each time (<Xref page="reference/memory/value-semantics">values and
+            references</Xref>).
+        </p>
+
+        <h2>What each collection does fast</h2>
+        <p>
+            Some operations take the same time with ten elements and with a million. Others look at every element, and
+            get slower as the collection grows.
+        </p>
+        <table>
+            <thead><tr><th>Collection</th><th>The same time at any size</th><th>A little more when it grows</th><th>Looks at every element</th></tr></thead>
+            <tbody>
+                <tr><td><code>List</code></td><td>read or write at an index, <code>add</code>, <code>pop</code>, <code>last</code></td><td></td><td><code>contains</code>, <code>indexOf</code>, <code>sort</code>, and <code>removeAt</code>, which moves all that follows</td></tr>
+                <tr><td><code>Deque</code></td><td>add and remove at both ends, read at an index</td><td></td><td></td></tr>
+                <tr><td><code>Set</code></td><td><code>add</code>, <code>contains</code>, <code>remove</code></td><td></td><td></td></tr>
+                <tr><td><code>Map</code></td><td>read, write and <code>remove</code> with the key</td><td></td><td>finding a key from its value</td></tr>
+                <tr><td><code>PriorityQueue</code></td><td><code>peek</code></td><td><code>push</code>, <code>pop</code></td><td></td></tr>
+                <tr><td><code>SortedSet</code>, <code>SortedMap</code></td><td><code>first</code>, <code>last</code></td><td>everything that takes a key</td><td></td></tr>
+                <tr><td><code>SlotMap</code></td><td>everything that takes a handle</td><td></td><td></td></tr>
+                <tr><td><code>PersistentList</code>, <code>PersistentMap</code></td><td><code>last</code> of a PersistentList</td><td>read, <code>add</code>, <code>set</code>, <code>remove</code></td><td><code>contains</code> of a PersistentList</td></tr>
+            </tbody>
+        </table>
+        <p>
+            "A little more" is one step more each time the collection gets twice as large, or even less often. You can
+            ignore it.
+        </p>
+        <p>
+            A Set takes more memory than a List of the same things, and a Map more than a Set. Their members are
+            in <Xref page="std/collections">Collections</Xref>.
+        </p>
+
+        <h2>Objects that hold each other</h2>
+        <p>
+            Kero's list of friends holds Lily, and Lily's holds Kero. When the rest of the program forgets both, they
+            still hold each other. frog finds such groups from time to time and frees them, so they may stay for a
+            while. A program can ask for it at a quiet moment,
+            with <Xref page="std/memory"><code>memory.collect()</code></Xref>.
+        </p>
+        <p>
+            It does not find them yet when the friends are in a <code>PersistentList</code> or
+            a <code>PersistentMap</code>: such a group stays until the program ends. Keep them in a <code>List</code>,
+            or empty one of the two before you forget them.
+        </p>
+
+        <h2>Try it with less memory</h2>
+        <p>
+            <code>FROGLET_MEMORY_QUOTA</code> gives a program less than your computer has, so you can see what it does
+            on a smaller one. This program never stops adding:
+        </p>
+        <Code text={"// line.flet\nList<Int> frogs = [];\ntry {\n    while (true) { frogs.add(frogs.length); }\n} catch (error: Error) {\n    print(error.code, error.message);\n}\nprint(\"the pond is full\");"}/>
+        <Code text={"$ frog build line.flet\n$ FROGLET_MEMORY_QUOTA=2M ./build/line\nFLET9030 A Froglet list could not grow.\nthe pond is full"}/>
+        <p>
+            Do not count on this <code>catch</code>. It works when one large request fails, as the growth of a list
+            does. When thousands of small objects have filled the memory, no room is left to make the error, and the
+            program stops at once with <Diag code="FLET9030"/>. The other settings are
+            in <Xref page="tools/frog/env#read-by-the-programs-frog-builds">Environment variables</Xref>.
+        </p>
+
+        <h2>What your system shows</h2>
+        <p>
+            The monitor of your system may show more than <code>memory.bytes()</code>. A program keeps most of the
+            memory that it freed, to use it again, and gives everything back when it ends. The
+            option <code>--malloc</code> of <code>frog build</code> is accepted and changes nothing.
+        </p>
+        <Planned>
+            <p>
+                A <code>Buffer</code> and a <code>Pool</code>: a list and a group of objects that a game makes once,
+                then fills again at each frame.
+            </p>
+        </Planned>
+        <p>
+            Next: <Xref page="perf/paged-collections">collections kept on disk</Xref>, for what does not fit in memory.
+        </p>
+    </Page>;
+}

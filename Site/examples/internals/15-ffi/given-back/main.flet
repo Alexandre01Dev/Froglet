@@ -1,0 +1,20 @@
+// A handle in small: without C, the number 7 stands for the pointer.
+class Pond : Disposable {
+    private var pointer: Int? = 7;
+
+    fun dispose() {
+        if (this.pointer == null) { return; }
+        this.pointer = null;
+        print("given back");
+    }
+    fun count(): Int {
+        if (this.pointer == null) { throw Error("FLET3107", "This Pond was used after dispose()."); }
+        return 3;
+    }
+}
+
+const pond = Pond();
+print(pond.count());
+pond.dispose();
+pond.dispose();
+try { print(pond.count()); } catch (e) { print(e.message); }

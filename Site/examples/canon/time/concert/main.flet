@@ -1,0 +1,8 @@
+import canon.time.{DateTime, TimeSpan, parseDateTimeOrNull};
+
+DateTime? start = parseDateTimeOrNull("2026-06-21T21:30+02:00");
+if (start != null) {
+    DateTime end = start.plus(TimeSpan.ofMinutes(150));
+    print(end.format("EEEE d MMMM 'at' HH:mm"));
+    print(end.toUtc());
+}

@@ -1,0 +1,1 @@
+{ "id": "perf/gpu/cores", "run": false, "reason": "it uses several cores, which a page cannot do" }

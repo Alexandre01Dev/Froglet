@@ -3,6 +3,17 @@
 <body>
   <button id="check" type="button">Check status</button>
   <p id="reply">Waiting...</p>
-  <script type="application/froglet" src="main.flet" data-channel="fetch:/api/status"></script>
+
+  <script type="application/froglet" src="main.flet"></script>
+  <script type="module">
+    import { call } from "./main.js";
+
+    globalThis.froglet = {
+      async send(channel, payload) {
+        const answer = await fetch("/api/" + channel + "?of=" + encodeURIComponent(payload));
+        call(channel, await answer.text());
+      },
+    };
+  </script>
 </body>
 </html>

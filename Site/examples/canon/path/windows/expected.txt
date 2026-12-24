@@ -1,0 +1,4 @@
+kero.png
+[pond, kero.png]
+C:\pond\lily.png
+C:/pond/kero.png

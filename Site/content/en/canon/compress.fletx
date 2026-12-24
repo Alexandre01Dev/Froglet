@@ -1,0 +1,125 @@
+// covers: canon.compress
+include std.dom;
+import site.{Page, Example, Code, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            A text that repeats itself takes much less room once compressed. <code>canon.compress</code> makes one file smaller
+            with gzip, and puts several files into one with zip.
+        </p>
+        <Example id="canon/compress/gzip"/>
+        <p>
+            Write <code>small</code> to a file whose name ends with <code>.gz</code>,
+            with <Xref page="std/fs">std.fs</Xref>, and other programs can open it. The second argument of <code>gzip</code> goes
+            from 0 to 9: 9 searches longer for repetitions, 0 only copies. In <code>gunzip</code>, it is a limit.
+        </p>
+        <p>
+            Except for zstd, all of it runs with <code>frog run</code>, and in a <Xref page="web/index">screen</Xref>, a
+            web page written in a <code>.fletx</code> file. The code of zstd is
+            in <Xref page="canon/index#what-does-not-run-yet">a native library</Xref> that frog does not bring yet.
+            A <code>.flet</code> file built for the web, or as
+            bytecode, <Xref page="canon/index#in-a-web-page">cannot use the package</Xref>.
+        </p>
+
+        <h2>Why gunzip asks for a limit</h2>
+        <p>
+            A small file can hold a huge one, and fill the memory of your program. Say how many bytes you are ready to receive:
+        </p>
+        <Example id="canon/compress/limit"/>
+        <p>
+            The file also carries a checksum, a number computed from its bytes. <code>gunzip</code> computes it again, so a
+            damaged file gives <code>Corrupt</code> and never a wrong text.
+        </p>
+
+        <h2>Several files in one: zip</h2>
+        <Example id="canon/compress/zip"/>
+        <p>
+            The names use <code>/</code>, on every system. The second file is so short that it hardly shrinks; one that would grow
+            is stored as it is. <code>writer.finish()</code> gives the bytes to write to <code>pond.zip</code>. The same files
+            always give the same bytes, dated 1 January 1980, unless you call <code>setTime</code> before you add them.
+        </p>
+
+        <h2>Unpack a zip that somebody sent</h2>
+        <p>
+            Each file of a zip says where it wants to go. Check its name with <code>safePath</code> before you write it:
+        </p>
+        <Example id="canon/compress/safe"/>
+        <Warning>
+            Without this check, a zip can write over files outside the folder you chose. Look
+            at <code>entry.size</code> too, before you call <code>extract</code>, which takes as much memory as the file has bytes.
+        </Warning>
+
+        <h2>Which format to take</h2>
+        <table>
+            <thead><tr><th>Format</th><th>For</th><th>Compress</th><th>Read again</th></tr></thead>
+            <tbody>
+                <tr><td>gzip</td><td>one file, <code>.gz</code>; an answer of a web server</td><td><code>gzip(data, 6)</code></td><td><code>gunzip(data, limit)</code></td></tr>
+                <tr><td>zip</td><td>several files, <code>.zip</code></td><td><code>ZipWriter</code></td><td><code>ZipArchive</code></td></tr>
+                <tr><td>zstd</td><td>one file, <code>.zst</code>, when the other program knows zstd</td><td><code>zstdCompress(data, 3)</code></td><td><code>zstdDecompress(data, limit)</code></td></tr>
+                <tr><td>zlib</td><td>a part of another format, such as PNG or PDF</td><td><code>zlibCompress(data, 6)</code></td><td><code>zlibDecompress(data, limit)</code></td></tr>
+                <tr><td>DEFLATE</td><td>the compressed bytes alone, without header or checksum. gzip, zip and zlib put them in their files</td><td><code>deflate(data, 6)</code></td><td><code>inflate(data, limit)</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Text shrinks well. A PNG, a JPEG or a video is compressed already, and stays as large.
+        </p>
+
+        <h2>All of it</h2>
+        <table>
+            <thead><tr><th>Function</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"gzip(data: List<UInt8>, level: Int): List<UInt8>"}</code><br/><code>{"zlibCompress(data: List<UInt8>, level: Int): List<UInt8>"}</code><br/><code>{"deflate(data: List<UInt8>, level: Int): List<UInt8>"}</code></td><td>the compressed bytes, for a level from 0 to 9</td></tr>
+                <tr><td><code>{"gunzip(data: List<UInt8>, limit: Int): Result<List<UInt8>, CompressError>"}</code><br/><code>{"zlibDecompress(data: List<UInt8>, limit: Int): Result<List<UInt8>, CompressError>"}</code><br/><code>{"inflate(data: List<UInt8>, limit: Int): Result<List<UInt8>, CompressError>"}</code></td><td>the bytes as they were</td></tr>
+                <tr><td><code>{"zstdCompress(data: List<UInt8>, level: Int): Result<List<UInt8>, CompressError>"}</code><br/><code>{"zstdDecompress(data: List<UInt8>, limit: Int): Result<List<UInt8>, CompressError>"}</code></td><td>the same for zstd, for a level from 1 to 22</td></tr>
+                <tr><td><code>{"crc32(data: List<UInt8>): Int"}</code><br/><code>{"adler32(data: List<UInt8>): Int"}</code></td><td>the checksum of gzip and zip, and the one of zlib. They find an accident. Against a change made on purpose, <Xref page="canon/crypto">sign the file</Xref></td></tr>
+                <tr><td><code>describeError(error: CompressError): String</code></td><td>the error as a sentence. It is <code>Corrupt</code>, <code>TooLarge</code>, <code>Unsupported</code> or <code>Invalid</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            For data that comes in parts, <code>Crc32()</code> counts as it goes: <code>update(data)</code> for each part,
+            then <code>value()</code>.
+        </p>
+        <h3>ZipWriter</h3>
+        <p>
+            <code>ZipWriter</code>, <code>ZipArchive</code>, <code>ZipEntry</code> and <code>safePath</code> are
+            in <code>canon.compress.zip</code>.
+        </p>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"add(name: String, data: List<UInt8>): Result<Bool, CompressError>"}</code></td><td>the file is in. A name used twice, or one that is not safe, is refused</td></tr>
+                <tr><td><code>{"addDirectory(name: String): Result<Bool, CompressError>"}</code></td><td>an empty folder is in</td></tr>
+                <tr><td><code>setTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int)</code></td><td>the date of the files added next</td></tr>
+                <tr><td><code>level: Int</code></td><td>6; 0 stores every file as it is</td></tr>
+                <tr><td><code>{"finish(): List<UInt8>"}</code></td><td>the zip, which takes no more files</td></tr>
+            </tbody>
+        </table>
+        <h3>ZipArchive</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"ZipArchive.read(data: List<UInt8>): Result<ZipArchive, CompressError>"}</code></td><td>the zip, with the list of its files</td></tr>
+                <tr><td><code>{"entries: List<ZipEntry>"}</code><br/><code>{"names(): List<String>"}</code></td><td>its files and folders, or only their names</td></tr>
+                <tr><td><code>{"extract(index: Int): Result<List<UInt8>, CompressError>"}</code><br/><code>{"extractNamed(name: String): Result<List<UInt8>, CompressError>"}</code></td><td>the bytes of one file, checked</td></tr>
+                <tr><td><code>find(name: String): Int</code></td><td>the place of a file in the list, or -1</td></tr>
+            </tbody>
+        </table>
+        <h3>ZipEntry</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>name: String</code><br/><code>size: Int</code><br/><code>compressedSize: Int</code></td><td>its name, and its size before and after</td></tr>
+                <tr><td><code>isDirectory(): Bool</code></td><td>whether it is a folder</td></tr>
+                <tr><td><code>modified(): String</code></td><td>its date, such as <code>2026-03-08T09:30:00</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            A zip with a password, of more than 4 GB or 65,534 files, cut into several files, or compressed with something other
+            than DEFLATE, is refused with <code>Unsupported</code>. The whole file is in the memory while you work on it.
+        </p>
+        <p>
+            Read next: <Xref page="canon/image">canon.image</Xref>, whose PNG files are compressed with this package.
+        </p>
+    </Page>;
+}

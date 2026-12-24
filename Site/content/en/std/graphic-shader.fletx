@@ -1,0 +1,121 @@
+// covers: std.graphic-shader.values std.graphic-shader.program std.graphic-shader.bindings
+// covers: std.graphic-shader.from-glsl
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["shaders/froglet"]}>
+        <p>
+            <code>graphic.shader</code> has the types that every shader is made of, once it is in your program. Most of
+            the time, you only need <code>Color</code> or <code>Vec3</code>, to give a value to a shader:
+        </p>
+        <Code text={"import graphic.shader.{Color};\nimport water.{Water};\n\nvar water = Water(time: 0.0);\nwater.ink = Color(0.5, 0.84, 0.76);"}/>
+        <p>
+            You need the rest to use GLSL that you already have, or to draw with something other than
+            the <code>card.flet</code> of <Xref page="web/webgl">WebGL2 and shaders in a page</Xref>. The module draws
+            nothing. It works in a page and in a native program, and asks for no capability.
+        </p>
+
+        <h2>Values</h2>
+        <table>
+            <thead><tr><th>Type</th><th>What it is</th></tr></thead>
+            <tbody>
+                <tr><td><code>Vec2(x, y)</code>, <code>Vec3(x, y, z)</code>, <code>Vec4(x, y, z, w)</code></td><td>two, three or four Floats, copied like any <Xref page="book/07-structs">struct</Xref></td></tr>
+                <tr><td><code>Color(r, g, b, a = 1.0)</code></td><td>a color, each part from 0 to 1. <code>a</code> is the opacity.</td></tr>
+                <tr><td><code>Mat3()</code>, <code>Mat4()</code></td><td>the matrix that changes nothing. Its numbers are in <code>values</code>, a List, column after column.</td></tr>
+                <tr><td><code>Mat3Of(values)</code>, <code>Mat4Of(values)</code></td><td>a matrix from your own 9 or 16 numbers. It keeps your list and does not copy it.</td></tr>
+                <tr><td><code>Texture</code></td><td>a picture on the card. The code that draws has its own class, which extends this one.</td></tr>
+            </tbody>
+        </table>
+        <p>Vectors have no <code>+</code> and no methods: work on their parts, <code>a.x + b.x</code>.</p>
+
+        <h2>GLSL written by hand</h2>
+        <p>
+            <code>shaderFromGlsl</code> takes the two texts of a program, in GLSL ES 3.00, and finds the values that
+            they ask for. Here a class prints each number in place of sending it to the card:
+        </p>
+        <Example id="std/graphic-shader/by-hand"/>
+        <ul>
+            <li><code>set</code> gives a value that has one number: a Float, an Int, or a Bool, for which you
+                write <code>1.0</code> or <code>0.0</code>. <code>setAll</code> gives the numbers of a vector, a matrix
+                or an array. <code>setTexture</code> gives a picture.</li>
+            <li><code>setAll</code> keeps your list. Change a number in it, and the next <code>write</code> has the new
+                one. It does not count them: give three for a <code>vec3</code>.</li>
+            <li>The colors of your program are taken to be already multiplied by their opacity. If they are not,
+                write <code>shader.program().multiplied = false;</code></li>
+            <li>The length of an array must be a number in the text, not a name made by <code>#define</code>.</li>
+            <li><code>shaderFromSpirv</code> takes the same two texts and the words of their SPIR-V, for Vulkan, Metal
+                and Direct3D.</li>
+        </ul>
+
+        <h2>Shader and Program</h2>
+        <p>
+            A shader from a <code>.dew</code> file and one from GLSL are both a <code>Shader</code>. It has
+            one <code>Program</code>, or several when it draws in several <Xref page="shaders/effects">passes</Xref>.
+        </p>
+        <table>
+            <thead><tr><th>Member of Shader</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>program()</code>, <code>passes()</code></td><td>its first program, or the list of all. They are the same objects each time, so you can keep what you made for them.</td></tr>
+                <tr><td><code>write(to, pass = 0)</code></td><td>hands each value to a <code>UniformWriter</code></td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>Member of Program</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>name</code></td><td>the name of the shader. The two passes of an effect <code>Night</code> are <code>Night_1</code> and <code>Night_2</code>.</td></tr>
+                <tr><td><code>vertex(target)</code>, <code>pixel(target)</code></td><td>the two GLSL texts. <code>Target.Web</code> is for a page, <code>Target.OpenGl</code> for OpenGL.</td></tr>
+                <tr><td><code>spirvFor(target)</code></td><td>the SPIR-V for <code>Target.Vulkan</code>, <code>Metal</code>, <code>Direct3d11</code> or <code>Direct3d12</code>, with <code>vertex()</code> and <code>pixel()</code>, lists of Ints. It is null in a page, and for a shader that has a <code>glsl</code> block.</td></tr>
+                <tr><td><code>uniforms</code>, <code>uniform(name)</code></td><td>the values to give: <code>name</code>, <code>type</code>, <code>place</code> in bytes, and <code>loose</code>, true when the value is outside any block</td></tr>
+                <tr><td><code>block</code>, <code>blockSize</code>, <code>blockBinding</code></td><td>the block that holds them: its name, its bytes, its binding</td></tr>
+                <tr><td><code>size</code></td><td>the bytes of all the values, those outside the block too</td></tr>
+                <tr><td><code>textures</code></td><td>the pictures it reads: <code>name</code>, <code>binding</code>, and <code>path</code>, empty when your program gives the picture</td></tr>
+                <tr><td><code>attributes</code></td><td>the values of each point: <code>name</code>, <code>numbers</code>, <code>location</code>, or -1 when the text does not say</td></tr>
+                <tr><td><code>readsPicture</code></td><td>true when it reads what was drawn before it, in the texture <code>dewImage</code></td></tr>
+                <tr><td><code>multiplied</code></td><td>true when its color is already multiplied by its opacity. Then blend with <code>ONE</code> and <code>ONE_MINUS_SRC_ALPHA</code>.</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Send the values yourself</h2>
+        <p>
+            Extend <code>UniformWriter</code> and write three functions. The others, for vectors, colors and matrices,
+            call these:
+        </p>
+        <table>
+            <thead><tr><th>Function</th><th>What it receives</th></tr></thead>
+            <tbody>
+                <tr><td><code>float(place, value)</code></td><td>a Float, and its place in bytes</td></tr>
+                <tr><td><code>int(place, value)</code></td><td>an Int, or a Bool as 1 or 0</td></tr>
+                <tr><td><code>texture(index, value)</code></td><td>a picture, or null, for <code>textures[index]</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Always read the places in <code>uniforms</code>. They follow the rules of the card (std140), which leave
+            holes, and their order is not the one of the parameters.
+        </p>
+        <p>
+            Four values are not among the parameters of a shader. When they are in <code>uniforms</code>, your code
+            gives them:
+        </p>
+        <table>
+            <thead><tr><th>Name</th><th>What to give</th></tr></thead>
+            <tbody>
+                <tr><td><code>dewModel</code></td><td>a Mat4, the place of the object in the world</td></tr>
+                <tr><td><code>dewCamera</code></td><td>a Mat4, from the world to the screen</td></tr>
+                <tr><td><code>dewEye</code></td><td>a Vec3, where the eye is in the world</td></tr>
+                <tr><td><code>dewSize</code></td><td>a Vec2, the size of the picture in pixels</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The points of a <code>.dew</code> shader have three attributes at most: <code>dewVertexPosition</code> (3
+            numbers), <code>dewVertexNormal</code> (3) and <code>dewVertexUv</code> (2, from the top left). The
+            file <code>card.flet</code> of <Xref page="web/webgl#from-the-shader-to-the-card">the water</Xref> does all
+            this for WebGL2 in 65 lines.
+        </p>
+        <p>
+            If the compiler says that it does not
+            know <code>uniforms</code> or <code>place</code> (<Diag code="FLET1213"/>), import their types
+            too: <code>GlslShader</code>, <code>Program</code>, <code>Uniform</code>.
+        </p>
+    </Page>;
+}

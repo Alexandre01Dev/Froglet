@@ -15,7 +15,6 @@ block	block	Lines between braces `{ }` that belong together, such as the body of
 bool	bool	The type `Bool`, whose only values are `true` and `false`.
 bug	bug	A mistake in a program.
 bytecode	bytecode	The compact form in which the compiler writes a checked program, before it becomes a native program or part of a page. Its file ends in .fletbc.
-csharp-frog	C# frog	The first frog, written in C#. It is frozen, and it is the one of the installers 0.1.0 to 0.1.2. A page names it where it alone has something.
 call	call	Running a function by writing its name followed by parentheses holding its arguments.
 capability	capability	A permission that a project writes in project.pad before its code may use something outside it, such as files or other programs.
 capture-cell	capture cell	The shared storage a captured variable lives in, so that the enclosing function and its closures read and write one variable.
@@ -58,7 +57,7 @@ fletvm	FletVm	The machine, written in Froglet, that runs a program's bytecode on
 float	float	The type `Float`: a number written with a decimal point, such as `3.5`.
 footprint	footprint	The memory a process holds as its system charges it: what it wrote, plus what was compressed or swapped out (Activity Monitor's Memory column on macOS; private bytes and GPU memory on Windows).
 fragment	fragment	An HTML file with one root element, which a program includes as a component.
-frog	frog	The command that checks, repairs, builds and runs Froglet programs. The one developed today is written in Froglet.
+frog	frog	The command that checks, repairs, builds and runs Froglet programs.
 frog-audit	frog audit	The command that lists what a project trusts without a check: foreign code, native libraries, permissions, checks that were turned off.
 function	function	A piece of work that has a name, run by calling it.
 future	future	A value that is not ready yet: a Future<T> completes once, with a value or an error, and await waits for it.
@@ -139,13 +138,13 @@ string	string	A piece of text, written between double quotes.
 struct	struct	A type whose values are copied at every assignment, argument and result, with fields, methods and static members like a class.
 style	style	What gives an element its look: a style of an included MOSS file, or a class of an included CSS file.
 surface	surface	The values that the pieces of a shader hand from one to the next: position, normal, uv, color and the others.
-target	target	What a program is built for: `native`, `web` or `jvm`.
+target	target	What a program is built for: `native` or `web`.
 terminal	terminal	A window where you type commands instead of clicking.
 test	test	A function whose name starts with `test`, in a file whose name ends in `_test.flet`, that tries a piece of a program: it fails when it throws.
 texture	texture	A picture that a shader reads.
 tier	tier	Another word for backend: one of the ways a Froglet program can run, each with its own limits.
 token	token	The smallest unit of a program's text the compiler reads: an identifier, a keyword, a literal, a punctuation mark or a line break.
-truthiness	truthiness	Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true. In native programs an empty collection counts as true today.
+truthiness	truthiness	Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true.
 type	type	The kind of a value, such as `Int`, `String` or `Bool`, which decides what can be done with it.
 type-parameter	type parameter	A name such as T, declared between angle brackets by a generic function, record or enum, that stands for a type each use supplies.
 uniform	uniform	A value given to a shader that is the same for all its points and pixels, such as the time.

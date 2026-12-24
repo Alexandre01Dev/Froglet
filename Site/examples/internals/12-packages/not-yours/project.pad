@@ -1,0 +1,6 @@
+project pond {
+    include std
+    dependencies {
+        jump { path = "jump" }
+    }
+}

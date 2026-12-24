@@ -1,0 +1,2 @@
+Ok(1st jump) Ok(22nd jump) Ok(13th jump)
+Ok(it hops) Ok(it waits)

@@ -1,0 +1,24 @@
+import canon.compress.{CompressError};
+import canon.compress.zip.{ZipArchive, ZipEntry, ZipWriter};
+import canon.text.{repeat};
+
+fun pack(): Result<List<UInt8>, CompressError> {
+    var writer = ZipWriter();
+    writer.add("pond/song.txt", toUtf8(repeat("ribbit ", 200)))?;
+    writer.add("pond/flies.csv", toUtf8("day,flies\nmonday,12\n"))?;
+    return Ok(writer.finish());
+}
+
+fun show(bytes: List<UInt8>): Result<String, CompressError> {
+    ZipArchive archive = ZipArchive.read(bytes)?;
+    for (entry in archive.entries) {
+        print(entry.name, entry.size, "bytes, stored in", entry.compressedSize);
+    }
+    return Ok(fromUtf8(archive.extractNamed("pond/flies.csv")?));
+}
+
+fun demo(): Result<String, CompressError> {
+    return show(pack()?);
+}
+
+print(demo());

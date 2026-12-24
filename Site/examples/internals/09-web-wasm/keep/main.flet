@@ -1,0 +1,18 @@
+// What each part of the machine needs.
+Map<String, List<String>> needs = {
+    "std.print": ["text of a value"],
+    "std.str": ["text of a value"],
+    "std.sqrt": ["Float"],
+    "text of a value": List<String>(),
+    "Float": List<String>(),
+};
+const calls = ["std.print", "std.str"];
+List<String> kept = [];
+
+fun keep(part: String) {
+    if (kept.contains(part)) { return; }
+    kept.add(part);
+    for (other in needs[part]) { keep(other); }
+}
+for (call in calls) { keep(call); }
+print(kept);

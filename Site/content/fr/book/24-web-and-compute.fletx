@@ -1,4 +1,4 @@
-// from: 725f8f20
+// from: 605e92de
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Recap, Exercise, Diag, Xref, Term};
 
@@ -126,11 +126,14 @@ export fun App(): Node {
         </p>
         <Code text={"frog build --target web main.flet\nerror FLET1725: Module 'std.fs' ships with Froglet in package 'std.fs', but the host compiling this program does not provide it (a web build for web). It runs on windows, macos, linux, android.\n  --> main.flet:1:9\n  |\n1 | include std.fs as fs;\n  |         ^^^^^^"}/>
         <p>
-            C’est pareil pour lancer un autre programme avec <code>std.process</code>, et
-            pour <Xref page="book/25-calling-c">appeler du C</Xref>.
-            Les <Xref page="book/23-workers-and-actors">workers</Xref> ne marchent pas encore dans une page non plus, et
-            rien ne vous le dit à la construction : le programme s’arrête avec <Diag code="FLET3301"/> quand il arrive à
-            cette ligne. Essayez donc tous les boutons avant de donner la page à quelqu’un.
+            C’est pareil pour lancer un autre programme avec <code>std.process</code>.
+        </p>
+        <p>
+            Une page n’a ni <Xref page="book/25-calling-c">fonctions de C</Xref>,
+            ni <Xref page="book/23-workers-and-actors">workers</Xref> pour l’instant, mais un écran qui s’en sert est construit
+            quand même. Il s’arrête avec <Diag code="FLET3301"/> quand il arrive à cette ligne. Pour un worker, frog vous
+            prévient à la construction ; pour une fonction de C, il ne dit rien. Essayez donc tous les boutons avant de donner
+            la page à quelqu’un.
         </p>
 
         <Recap>

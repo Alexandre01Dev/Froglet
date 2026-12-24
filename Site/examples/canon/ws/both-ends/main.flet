@@ -1,0 +1,25 @@
+import canon.ws.{Message, WebSocket, WsError};
+import ends.{Ends, openEnds};
+
+fun talk(): Result<String, WsError> {
+    Ends ends = openEnds()?;
+    WebSocket kero = ends.client;
+    WebSocket lily = ends.server;
+
+    kero.send("how is the water?")?;
+    Message question = lily.receive()?;
+    print("Lily reads:", question.text());
+
+    lily.send("cold")?;
+    lily.send("and full of flies")?;
+    for (i in 0..2) {
+        Message answer = kero.receive()?;
+        print("Kero reads:", answer.text());
+    }
+
+    kero.close(1000, "good night")?;
+    Message last = lily.receive()?;
+    return Ok("closed with ${last.code}: ${last.text()}");
+}
+
+print(talk());

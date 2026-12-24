@@ -157,8 +157,8 @@ export fun App(): Node {
         </section>
         <section id="FLET1299">
             <h3><code>{"FLET1299"}</code></h3>
-            <p><code>{"If expression branches have incompatible types '…' and '…'. Both branches must produce a common type."}</code></p>
-            <p>{"The two sides of an "}<code>{"if"}</code>{" used as a value have no type in common."}</p>
+            <ul><li><code>{"If expression branches have incompatible types '…' and '…'. Both branches must produce a common type."}</code></li><li><code>{"The arms of a 'when platform' value have one type: '…' at line …, '…' here."}</code></li></ul>
+            <p>{"The two sides of an "}<code>{"if"}</code>{" used as a value, or the arms of a "}<code>{"when platform"}</code>{", have no type in common."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give both the same type: "}<code>{"if (n > 0) str(n) else \"none\""}</code>{"."}</p>
             <Example id="reference/statements/if/branch-types-wrong"/>
             <p>{"See "}<Xref page="reference/platforms">{"Platform conditions: @platform and when platform"}</Xref>{", "}<Xref page="reference/statements/if">{"if and else"}</Xref>{"."}</p>
@@ -479,7 +479,7 @@ export fun App(): Node {
             <p>{"An arm can never be reached: an earlier one already takes everything that it takes."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove it, or put the more precise arm first: "}<code>{"Boss b"}</code>{" before "}<code>{"Enemy e"}</code>{", and "}<code>{"_"}</code>{" last."}</p>
             <Example id="reference/statements/match/unreachable"/>
-            <p>{"See "}<Xref page="reference/patterns">{"Patterns"}</Xref>{", "}<Xref page="reference/spec-differences">{"Differences between the specification and the compiler"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/patterns">{"Patterns"}</Xref>{", "}<Xref page="reference/spec-differences">{"Where frog differs from the specification"}</Xref>{"."}</p>
         </section>
         <section id="FLET1256">
             <h3><code>{"FLET1256"}</code></h3>

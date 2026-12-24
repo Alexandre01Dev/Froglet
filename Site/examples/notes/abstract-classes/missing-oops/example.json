@@ -1,0 +1,1 @@
+{ "id": "notes/abstract-classes/missing-oops", "expectCodes": ["FLET1426"], "expectExit": 1 }

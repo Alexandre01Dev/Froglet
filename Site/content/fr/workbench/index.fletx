@@ -1,4 +1,4 @@
-// from: fa7001b3
+// from: dd468006
 include std.dom;
 import site.{Page, Example, Code, Note, Planned, Xref, Diag};
 
@@ -80,7 +80,7 @@ export fun App(): Node {
             <li><Xref page="workbench/tutorial">Le tutoriel</Xref> : un petit langage, une étape après l’autre.</li>
             <li><Xref page="workbench/grammars">Les grammaires</Xref> : des mots, des règles, et des noms qui doivent exister.</li>
             <li><Xref page="workbench/lowering">Traduire vers Froglet</Xref> : ce qu’un texte devient.</li>
-            <li><Xref page="workbench/editor">Dans l’éditeur</Xref> : couleurs, suggestions et erreurs pour votre langage.</li>
+            <li><Xref page="workbench/editor">Dans l’éditeur</Xref> : les fautes de vos fichiers, soulignées.</li>
             <li><Xref page="workbench/modular">Renommer un mot, remplacer un module</Xref>.</li>
         </ul>
     </Page>;

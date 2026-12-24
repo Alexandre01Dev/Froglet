@@ -1,0 +1,223 @@
+// from: 1c69b3ef
+// covers: canon.http
+include std.dom;
+import site.{Page, Example, Code, Warning, Xref};
+
+// Two texts side by side where the page is wide enough for both, one under the other elsewhere. The letters are a little smaller
+// than in the other blocks, so that more pairs fit.
+fun Pair(children: List<Node>): Node {
+    return <div style="display: flex; flex-wrap: wrap; gap: 0 14px; zoom: .88">{children}</div>;
+}
+
+// A text with its name above it. It is copied from the program that was run.
+fun File(name: String, text: String): Node {
+    return <div style="flex: 1 1 auto; min-width: 0; max-width: 100%">
+        <p style="margin-bottom: -12px"><strong>{name}</strong></p>
+        <Code text={text}/>
+    </div>;
+}
+
+export fun App(): Node {
+    return <Page needs={["canon/index", "notes/errors"]}>
+        <p>
+            Avec <code>canon.http</code>, un programme peut demander quelque chose à un serveur web, ou être lui-même le serveur.
+            Celui-ci demande une adresse et affiche la réponse :
+        </p>
+        <Code text={"import canon.http.{Client, HttpError, Response, describeError};\n\nmatch (Client().get(\"http://127.0.0.1:4000/frogs/Kero\")) {\n    Ok(answer) => print(answer.status, answer.text().trim()),\n    Err(error) => print(describeError(error))\n}"}/>
+        <p>
+            Deux textes courts voyagent. La première ligne dit ce qui est demandé, ou comment cela s’est passé. Viennent ensuite
+            les en-têtes, un par ligne, puis une ligne vide, et le corps quand il y en a un :
+        </p>
+        <Pair>
+            <File name="La requête" text={"GET /frogs/Kero HTTP/1.1\nHost: 127.0.0.1:4000\nUser-Agent: froglet-canon-http/0.1\nAccept: */*\nConnection: close"}/>
+            <File name="La réponse" text={"HTTP/1.1 200 OK\nServer: froglet-canon\nContent-Type: text/plain; charset=utf-8\nConnection: close\nContent-Length: 17\n\nKero says ribbit"}/>
+        </Pair>
+        <p>
+            La réponse vient de ce serveur. Une route est un chemin et une fonction qui remplit la réponse :
+        </p>
+        <Example id="canon/http/server"/>
+        <p>
+            <code>handle</code> répond sans aucun réseau : c’est donc aussi la façon de tester un serveur. Pour l’ouvrir aux
+            visiteurs, finissez le programme par <code>print(server.listen("127.0.0.1", 4000));</code>. Il n’affichera quelque
+            chose que si le serveur s’arrête, ou si le port est déjà pris.
+        </p>
+        <p>
+            Les adresses, les routes et <code>handle</code> marchent avec <code>frog run</code>, et dans
+            un <Xref page="web/index">écran</Xref>, une page web écrite dans un fichier <code>.fletx</code>. Les deux
+            parties qui ouvrent une connexion, <code>Client</code> et <code>listen</code>,
+            demandent <Xref page="canon/index#what-does-not-run-yet">une bibliothèque native</Xref> que frog n’apporte pas
+            encore, et qu’un navigateur ne peut pas charger. D’ici là, un programme
+            peut <Xref page="notes/http-client">appeler curl</Xref>. Une page web
+            laisse <Xref page="web/page-logic#talk-with-the-javascript-of-the-page">son propre JavaScript</Xref> envoyer
+            la requête. Un fichier <code>.flet</code> construit pour le web, ou en
+            bytecode, <Xref page="canon/index#in-a-web-page">ne peut pas se servir du paquet</Xref>.
+        </p>
+
+        <h2>Envoyer et lire du JSON</h2>
+        <Example id="canon/http/json"/>
+        <p>
+            Pour le client, un 404 est une réponse comme une autre : <code>get</code> donne <code>Ok</code>, et vous
+            regardez <code>status</code> ou <code>isSuccess()</code>. <code>Err</code> veut dire qu’aucune réponse n’est venue,
+            ou aucune qu’on puisse lire.
+        </p>
+
+        <h2>Envoyer quelque chose avec la requête</h2>
+        <p>
+            <code>client.post(url, body, contentType)</code> envoie un texte. Pour une autre méthode, ou pour des en-têtes,
+            prenez <code>send</code>. Ce programme lit son jeton dans l’environnement, où celui qui lit le code ne le trouve
+            pas :
+        </p>
+        <Code text={"include std.env as env;\nimport canon.http.{Client, Fields, Response, describeError};\n\nClient client = Client();\nclient.timeoutMs = 5000;\n\nFields headers = Fields.headers();\nheaders.set(\"Authorization\", \"Bearer \${env.get(\"POND_TOKEN\") ?? \"\"}\");\nheaders.set(\"Content-Type\", \"application/json\");\n\nList<UInt8> body = toUtf8(\"{\\\"jumps\\\":61}\");\nmatch (client.send(\"PUT\", \"https://pond.example/frogs/Kero\", headers, body)) {\n    Ok(answer) => print(answer.status, answer.headers.get(\"Content-Type\") ?? \"no type\"),\n    Err(error) => print(describeError(error))\n}"}/>
+        <p>
+            Quand le serveur répond que la page a déménagé, le client va voir à la nouvelle adresse, dix fois au plus. Le jeton
+            et les cookies ne le suivent que si elle commence de la même façon, ici
+            par <code>https://pond.example</code>. Avec <code>https</code>, le certificat du serveur est vérifié avant tout.
+        </p>
+
+        <h2>Recevoir un formulaire</h2>
+        <Example id="canon/http/form"/>
+        <p>
+            <code>request.query()</code> lit de la même façon ce qui suit le <code>?</code> de l’adresse. La dernière ligne montre
+            ce que dit un serveur quand il connaît le chemin et pas la méthode : 405.
+        </p>
+
+        <h2>Les chemins</h2>
+        <table>
+            <thead><tr><th>Route</th><th>Ce qui lui convient</th></tr></thead>
+            <tbody>
+                <tr><td><code>/frogs/new</code></td><td>ce chemin seulement, majuscules comprises</td></tr>
+                <tr><td><code>{"/frogs/{name}"}</code></td><td>un morceau, jamais vide : <code>request.params.get("name")</code></td></tr>
+                <tr><td><code>{"/files/{*rest}"}</code></td><td>tout ce qui reste, barres obliques comprises, ou rien</td></tr>
+            </tbody>
+        </table>
+        <p>
+            La première route qui convient répond : ajoutez donc <code>/frogs/new</code> avant <code>{"/frogs/{name}"}</code>.
+            Une route pour GET répond aussi à HEAD. Importez <code>Fields</code>, même si vous n’écrivez pas son nom : sans
+            lui, <code>params.get</code> est introuvable.
+        </p>
+        <Warning>
+            Un visiteur peut mettre <code>..</code> dans l’adresse, et <code>rest</code> vous le donne tel quel. Avant d’ouvrir
+            un fichier de ce nom, vérifiez qu’il <Xref page="canon/path#join-two-paths">reste dans votre dossier</Xref>.
+        </Warning>
+
+        <h2>Construire une adresse, ou la lire</h2>
+        <Example id="canon/http/url"/>
+        <p>
+            Ne collez jamais une valeur à une adresse avec <code>+</code> : une espace ou un <code>&</code> dedans casserait
+            l’adresse. <code>formatQuery</code> écrit une liste de valeurs, <code>percentEncode</code> une seule.
+        </p>
+
+        <h2>Avant d’ouvrir un serveur aux autres</h2>
+        <ul>
+            <li>Il répond à un visiteur à la fois. Les autres attendent, 30 secondes au plus pour chaque silence (<code>server.timeoutMs</code>).</li>
+            <li>Il refuse une ligne de plus de 8 192 octets (<code>server.limits.lineBytes</code>), plus de 100 en-têtes (<code>headerCount</code>) et un corps de plus de 10 485 760 octets (<code>bodyBytes</code>). Les trois peuvent changer.</li>
+            <li><code>server.useTls(chainPem, keyPem)</code> le fait parler en HTTPS, avec votre certificat et sa clé, en texte PEM.</li>
+            <li>Un visiteur qui raccroche, ou qui envoie n’importe quoi, ne l’arrête pas.</li>
+        </ul>
+
+        <h2>Ce qui peut mal se passer</h2>
+        <table>
+            <thead><tr><th><code>HttpError</code></th><th>Ce qui s’est passé</th></tr></thead>
+            <tbody>
+                <tr><td><strong>Network</strong></td><td>le serveur est injoignable, ou son certificat a été refusé</td></tr>
+                <tr><td><strong>TimedOut</strong></td><td>30 secondes sans un signe, ou le <code>timeoutMs</code> que vous avez choisi</td></tr>
+                <tr><td><strong>BadUrl</strong></td><td>l’adresse est illisible</td></tr>
+                <tr><td><strong>Unsupported</strong></td><td>l’adresse ne commence ni par <code>http</code> ni par <code>https</code></td></tr>
+                <tr><td><strong>TooManyRedirects</strong></td><td>plus de redirections que <code>maxRedirects</code>, ou une qui revient en arrière</td></tr>
+                <tr><td><strong>TooLarge</strong></td><td>la réponse dépasse une des limites</td></tr>
+                <tr><td><strong>Malformed</strong></td><td>ce qui est arrivé n’est pas du HTTP correct</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Tout ce qu’il y a</h2>
+        <p>
+            Dans ces tableaux, <code>…</code> veut dire <code>HttpError</code>.
+        </p>
+        <h3>Client</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"get(url: String): Result<Response, …>"}</code></td><td>la réponse</td></tr>
+                <tr><td><code>{"post(url: String, body: String, contentType: String = \"text/plain; charset=utf-8\"): Result<Response, …>"}</code></td><td>la réponse à ce corps</td></tr>
+                <tr><td><code>{"send(method: String, url: String, headers: Fields, body: List<UInt8>): Result<Response, …>"}</code></td><td>la réponse à n’importe quelle requête ; <code>toUtf8("")</code> veut dire pas de corps</td></tr>
+                <tr><td><code>timeoutMs: Int</code><br/><code>maxRedirects: Int</code><br/><code>limits: Limits</code></td><td>30000, 10 et les limites d’au-dessus, à changer avant un appel</td></tr>
+                <tr><td><code>userAgent: String</code></td><td>le nom que voit le serveur</td></tr>
+                <tr><td><code>rootsPem: String</code></td><td>les certificats à croire à la place de la liste de Mozilla, pour un serveur à vous</td></tr>
+            </tbody>
+        </table>
+        <h3>Server</h3>
+        <p>
+            Il est dans <code>canon.http.server</code>. Un <em>handler</em> est une fonction <code>{"fun(Request, Response): Void"}</code>.
+        </p>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>get(pattern: String, handler): Server</code><br/><code>post(pattern: String, handler): Server</code><br/><code>put(pattern: String, handler): Server</code><br/><code>delete(pattern: String, handler): Server</code><br/><code>route(method: String, pattern: String, handler): Server</code></td><td>le même serveur, avec une route de plus</td></tr>
+                <tr><td><code>notFound(handler): Server</code></td><td>le même serveur ; le handler répond pour les chemins qui n’ont pas de route</td></tr>
+                <tr><td><code>handle(request: Request): Response</code></td><td>la réponse, sans réseau</td></tr>
+                <tr><td><code>{"listen(host: String, port: Int): Result<Int, …>"}</code></td><td>le nombre de visiteurs venus, une fois que <code>stop()</code> a été appelé dans un handler</td></tr>
+                <tr><td><code>useTls(chainPem: String, keyPem: String): Server</code></td><td>le même serveur, en HTTPS</td></tr>
+                <tr><td><code>{"serve(listener: TcpServer, maxConnections: Int = -1): Result<Int, …>"}</code></td><td>comme <code>listen</code>, avec un <Xref page="canon/net">TcpServer</Xref> que vous avez ouvert</td></tr>
+            </tbody>
+        </table>
+        <h3>Request</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>method: String</code><br/><code>path(): String</code><br/><code>headers: Fields</code></td><td><code>GET</code>, <code>/frogs/Kero</code>, et les en-têtes</td></tr>
+                <tr><td><code>params: Fields</code><br/><code>query(): Fields</code><br/><code>form(): Fields</code></td><td>les valeurs qui sont dans le chemin, après le <code>?</code>, et dans le corps</td></tr>
+                <tr><td><code>text(): String</code><br/><code>{"body: List<UInt8>"}</code></td><td>le corps</td></tr>
+                <tr><td><code>Request.of(method: String, target: String): Request</code></td><td>une requête pour un test ; <code>withText(text, contentType)</code> et <code>withHeader(name, value)</code> la complètent</td></tr>
+            </tbody>
+        </table>
+        <h3>Response</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>status: Int</code><br/><code>reason: String</code><br/><code>headers: Fields</code></td><td>404, <code>Not Found</code>, et les en-têtes</td></tr>
+                <tr><td><code>text(): String</code><br/><code>{"body: List<UInt8>"}</code></td><td>le corps</td></tr>
+                <tr><td><code>isSuccess(): Bool</code><br/><code>isRedirect(): Bool</code></td><td>si le statut est entre 200 et 299 ; s’il mène ailleurs</td></tr>
+                <tr><td><code>url: String</code></td><td>la dernière adresse, après les redirections</td></tr>
+                <tr><td><code>setText(text: String): Response</code><br/><code>setHtml(html: String): Response</code><br/><code>setJson(json: String): Response</code><br/><code>{"setBytes(bytes: List<UInt8>, contentType: String): Response"}</code></td><td>la même réponse avec ce corps, et son type</td></tr>
+                <tr><td><code>withStatus(status: Int): Response</code><br/><code>withHeader(name: String, value: String): Response</code></td><td>la même réponse, changée</td></tr>
+                <tr><td><code>redirect(location: String, status: Int = 302): Response</code></td><td>la même réponse, qui envoie le visiteur là-bas</td></tr>
+                <tr><td><code>Response.of(status: Int): Response</code></td><td>une nouvelle réponse</td></tr>
+            </tbody>
+        </table>
+        <h3>Fields</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>Fields.headers(): Fields</code><br/><code>Fields.parameters(): Fields</code></td><td>une liste vide ; pour des en-têtes, <code>content-type</code> et <code>Content-Type</code> sont le même nom</td></tr>
+                <tr><td><code>get(name: String): String?</code><br/><code>{"getAll(name: String): List<String>"}</code><br/><code>has(name: String): Bool</code></td><td>la première valeur, toutes, s’il y en a une</td></tr>
+                <tr><td><code>set(name: String, value: String): Fields</code><br/><code>add(name: String, value: String): Fields</code></td><td>la même liste ; <code>set</code> remplace la valeur, <code>add</code> garde les autres</td></tr>
+                <tr><td><code>remove(name: String): Void</code><br/><code>length(): Int</code></td><td>le nom s’en va, avec toutes ses valeurs ; combien il y a de valeurs</td></tr>
+            </tbody>
+        </table>
+        <h3>Url</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Url.parse(text: String): Result<Url, …>"}</code></td><td>l’adresse en morceaux : <code>scheme</code>, <code>host</code>, <code>port</code>, <code>path</code>, <code>query</code>, <code>fragment</code></td></tr>
+                <tr><td><code>hostName(): String</code><br/><code>effectivePort(): Int</code></td><td>l’hôte ; le port, 80 ou 443 quand l’adresse n’en a pas</td></tr>
+                <tr><td><code>queryParameters(): Fields</code></td><td>les valeurs après le <code>?</code></td></tr>
+                <tr><td><code>{"resolve(reference: String): Result<Url, …>"}</code></td><td>où mène un lien de cette page</td></tr>
+                <tr><td><code>target(): String</code><br/><code>toString(): String</code></td><td>le chemin avec son <code>?</code> et ce qui suit ; l’adresse entière</td></tr>
+            </tbody>
+        </table>
+        <h3>Les fonctions seules</h3>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>formatQuery(parameters: Fields): String</code><br/><code>parseQuery(query: String): Fields</code></td><td><code>name=Kero&jumps=60</code> à partir des valeurs, et l’inverse</td></tr>
+                <tr><td><code>percentEncode(text: String): String</code><br/><code>percentDecode(text: String, plusIsSpace: Bool = false): String</code></td><td><code>tree%20frog</code> à partir de <code>tree frog</code>, et l’inverse</td></tr>
+                <tr><td><code>reasonPhrase(status: Int): String</code></td><td><code>Not Found</code> pour 404</td></tr>
+                <tr><td><code>describeError(error: HttpError): String</code></td><td>une ligne pour un être humain</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="canon/ws">canon.ws</Xref>, pour une connexion qui reste ouverte dans les deux sens,
+            ou <Xref page="canon/net">canon.net</Xref>, sur lequel tout cela est construit.
+        </p>
+    </Page>;
+}

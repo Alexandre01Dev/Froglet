@@ -4,6 +4,7 @@
 // (names.mjs) and the words of other languages (coverage/search-words.tsv). The second holds the text of each section, in
 // the same order. Two languages that show the same texts share the second.
 import path from "node:path";
+import { held } from "./french.mjs";
 import { table } from "./pages.mjs";
 
 /**
@@ -72,7 +73,7 @@ export function searchIndex(pages, read, words) {
         index.pages.push([id, title, partAt.get(part.id), ...(english === title ? [] : [english])]);
         for (const { id: section, title: name, text } of page?.text.sections ?? [{ id: "", title: "", text: "" }]) {
             index.sections.push(name ? [at, section, name] : [at]);
-            texts.push(text);
+            texts.push(pages.wordsOf(id) === "fr" ? held(text) : text);
         }
         for (const { name, id: row, note } of page?.facts.names ?? []) index.names.push(note ? [name, at, row, note] : [name, at, row]);
     }

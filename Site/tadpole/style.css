@@ -1,0 +1,374 @@
+/* The page /tadpole. Every rule begins with .tadpole: the rest of the site keeps its own style (shell/docs.moss). */
+.tadpole {
+    --ink: #15261D; --text: #33473C; --soft: #5C6E63; --line: #DDE5D6; --hollow: #F0F5EA; --paper: #FBFCF9; --ground: #FAFCF7; --link: #0F7669; --frog: #86C440; --teal: #118072; --sun: #FFD25A; --coral: #E0483F;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    background: var(--paper); color: var(--text); font: 500 17.5px/1.6 Nunito, system-ui, sans-serif; color-scheme: light;
+}
+.tadpole > section:not(#stage) { width: min(1120px, 100% - 48px); margin-inline: auto; }
+.tadpole :is(h1, h2, h3) { margin: 0; color: var(--ink); letter-spacing: -.015em; text-wrap: balance; }
+.tadpole h1 { font-size: clamp(33px, 3.5vw, 48px); font-weight: 900; line-height: 1.08; letter-spacing: -.024em; }
+.tadpole h2 { font-size: clamp(23px, 2.1vw, 28px); font-weight: 850; line-height: 1.2; }
+.tadpole h3 { font-size: 18px; font-weight: 800; }
+.tadpole p { margin: 0; }
+.tadpole :is(p, dd) { text-wrap: pretty; }
+.tadpole button { font: inherit; color: inherit; cursor: pointer; }
+.tadpole button:disabled { cursor: default; }
+.tadpole :focus-visible { outline: 2.5px solid #138A7A; outline-offset: 2px; }
+
+.tadpole .opening { position: relative; padding-top: 34px; }
+.tadpole .opening-text { max-width: 860px; }
+.tadpole .opening-text [data-noscript] { margin-top: 18px; }
+.tadpole .opening-text p { margin-top: 12px; max-width: 650px; font-size: 18.5px; line-height: 1.5; }
+
+/* ---- The stage */
+.tadpole #stage { width: auto; margin-top: 22px; }
+.tadpole #stage > * { width: min(1120px, 100% - 48px); margin-inline: auto; }
+.tadpole #stage > .panels { width: min(1320px, 100% - 48px); }
+/* The examples hang on a wire as wide as the drawing, and a tadpole rests on the one that is open. */
+.tadpole .choose { position: relative; display: flex; flex-wrap: wrap; gap: 4px 30px; }
+.tadpole .choose-line { position: absolute; left: calc((100% - min(1320px, 100vw - 48px)) / 2); right: calc((100% - min(1320px, 100vw - 48px)) / 2); top: 50%; height: 3px; margin-top: -1.5px; border-radius: 2px; background: #D3E3C2; }
+.tadpole .choice-name { position: relative; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px 0 0; border: 0; background: var(--paper); font-weight: 750; color: var(--soft); }
+.tadpole .choice-name:hover { color: var(--ink); }
+.tadpole .choice-name[aria-pressed="true"] { color: var(--ink); font-weight: 850; }
+.tadpole .choice-pin { flex: none; width: 15px; height: 15px; border: 3px solid var(--frog); border-radius: 50%; background: var(--paper); }
+.tadpole .choice-name[aria-pressed="true"] .choice-pin { margin-inline: 7px 6px; }
+.tadpole .choose-fish { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.tadpole .wish-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 40px; padding: 6px 0 12px; }
+.tadpole .wish { color: var(--ink); font-weight: 600; }
+.tadpole .wish code { padding: 1px 6px; border-radius: 6px; background: #E9F3DC; color: var(--ink); font: 600 14.5px/1.4 var(--mono); }
+.tadpole .show-me { flex: none; min-height: 36px; padding: 0 15px; border: 1.5px solid #B9CBA9; border-radius: 11px; background: #fff; color: var(--ink); font-size: 16px; font-weight: 800; }
+.tadpole .show-me:hover { border-color: var(--frog); background: #F4F9EC; }
+.tadpole .show-me:disabled { opacity: .5; }
+
+.tadpole .panels { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 478px; }
+.tadpole .over-all { position: absolute; inset: 0; z-index: 6; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.tadpole .graph { position: relative; min-width: 0; border: 1px solid var(--line); border-right: 0; border-radius: 18px 0 0 18px; background: var(--ground); }
+.tadpole .board { --dot: 24px; --dx: 0px; --dy: 0px; position: relative; overflow: hidden; height: clamp(384px, 48vh, 540px); border-radius: 17px 0 0 0; touch-action: pan-y; cursor: grab; background: radial-gradient(circle, #DFE8D6 1.1px, transparent 1.5px) calc(var(--dx) - 1px) calc(var(--dy) - 1px) / var(--dot) var(--dot); }
+.tadpole .board.drags { cursor: grabbing; }
+.tadpole .board.still { cursor: default; }
+.tadpole .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.tadpole .world.glides { transition: transform .34s cubic-bezier(.2, .7, .3, 1); }
+.tadpole .world > svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.tadpole .frame { position: absolute; border-radius: 16px; background: #fff; }
+.tadpole .frame.main { background: none; }
+.tadpole .frame-label { display: flex; align-items: center; height: 34px; padding-left: 26px; color: var(--soft); font-size: 14px; font-weight: 700; white-space: nowrap; }
+.tadpole .frame-label > span { display: flex; align-items: center; gap: 5px; }
+.tadpole .frame-label code { padding: 0; background: none; color: var(--ink); font: 600 12.5px/1 var(--mono); }
+.tadpole .which { display: inline-flex; align-items: center; gap: 4px; height: 25px; padding: 0 5px 0 8px; border: 1px solid #D3DECA; border-radius: 7px; background: #fff; color: var(--ink) !important; font: 600 12.5px/1 var(--mono) !important; }
+.tadpole .which:hover { border-color: var(--frog); }
+.tadpole .shut { display: grid; place-items: center; width: 25px; height: 25px; padding: 0; border: 0; border-radius: 7px; background: none; }
+.tadpole .shut:hover { background: #E4EEDA; }
+.tadpole .shut .icon { width: 12px; height: 12px; }
+.tadpole .icon { flex: none; width: 15px; height: 15px; }
+
+/* ---- A box, drawn as on the home page: its head says what it does. Green: a name, and both ends of a function. Teal: a call.
+   Yellow: a question, or what is done again. */
+.tadpole .t-node { --role: var(--teal); --on: #fff; position: absolute; left: 0; top: 0; border-radius: 12px; background: #E6F0DC; color: var(--ink); font-size: 13px; line-height: 1; transition: opacity .25s, box-shadow .2s, background .2s; }
+.tadpole :is(.role-start, .role-variable, .role-return) { --role: var(--frog); --on: var(--ink); }
+.tadpole .role-flow { --role: var(--sun); --on: var(--ink); }
+.tadpole .t-node.asks { --role: #FFE9AC; --on: var(--ink); }
+.tadpole .role-raw { --role: #D9E4D0; --on: var(--ink); }
+.tadpole .head { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: start; gap: 4px; padding: 0 17px 0 16px; border-radius: 12px 12px 0 0; background: var(--role); color: var(--on); }
+.tadpole .bare .head { border-radius: 12px; }
+.tadpole .t-node .title { overflow: hidden; max-width: 100%; padding: 1px 0; border: 0; background: none; color: inherit; font: 800 14px/1.15 Nunito, system-ui, sans-serif !important; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.tadpole .opens { text-decoration: underline 1.5px color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
+.tadpole .opens:hover { text-decoration-color: currentColor; }
+.tadpole .under { display: flex; justify-content: space-between; gap: 12px; width: 100%; }
+.tadpole .t-node .code { overflow: hidden; min-width: 0; text-overflow: ellipsis; padding: 0; border: 0; background: none; color: inherit; font: 500 11px/1.15 var(--mono) !important; white-space: nowrap; }
+.tadpole .renames { cursor: text !important; }
+.tadpole .renames:hover { text-decoration: underline 1px; text-underline-offset: 3px; }
+.tadpole .file { font: 500 11px/1.15 var(--mono); white-space: nowrap; }
+.tadpole .row { position: absolute; display: flex; align-items: center; gap: 8px; height: 24px; margin-top: -12px; white-space: nowrap; }
+.tadpole .row.in { left: 14px; }
+.tadpole .row.out { right: 14px; }
+.tadpole .row .name { color: var(--text); font-weight: 600; }
+.tadpole .field { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; max-width: 216px; min-width: 32px; height: 24px; padding: 0 9px; border: 0; border-radius: 7px; background: #fff; color: var(--ink); font: 500 12.5px/24px var(--mono) !important; text-align: left; text-overflow: ellipsis; white-space: pre; }
+.tadpole .words { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+.tadpole button.field { cursor: text; }
+.tadpole button.field:hover, .tadpole button.sign:hover { background: #DCEBCF; }
+.tadpole input.field { max-width: 230px; background: #fff; outline: 2px solid var(--teal); cursor: text; }
+.tadpole input.code { height: 18px; margin: -2px 0 -2px -4px; padding: 0 4px; border-radius: 4px; background: #fff; outline: 2px solid var(--ink); color: var(--ink); font: 500 11px/18px var(--mono) !important; }
+.tadpole button.lists, .tadpole button.sign { cursor: pointer; }
+.tadpole .lists { padding-right: 5px; }
+.tadpole .lists .icon, .tadpole .sign .icon, .tadpole .which .icon { width: 13px; height: 13px; color: var(--teal); }
+.tadpole .sign { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 5px 0 9px; border: 0; border-radius: 7px; background: #fff; color: var(--ink); font: 600 13px/1 Nunito, system-ui, sans-serif !important; }
+.tadpole .sign b { font: 700 12.5px/1 var(--mono); color: var(--teal); }
+@media (pointer: coarse) {
+    .tadpole :is(.field, .sign, .shut, .which) { position: relative; }
+    .tadpole :is(.field, .sign, .shut, .which)::after { content: ""; position: absolute; inset: -4px -5px; }
+}
+.tadpole .pill { box-sizing: border-box; height: 22px; padding: 0 8px; border: 1.5px solid var(--ink); border-radius: 11px; background: #fff; color: #15261D; font: 600 12.5px/19px var(--mono); }
+.tadpole .field .ink { border-radius: 4px; background: color-mix(in srgb, var(--ink) 17%, #fff); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink) 17%, #fff); }
+/* Pins stand on the edge of a box, cut out of the ground: a triangle for the way it runs, a round one for a value, in the
+   colour of its type, with a hole while no wire comes in. A finger needs more room than the eye. */
+.tadpole .t-pin { position: absolute; z-index: 2; box-sizing: border-box; width: 17px; height: 17px; margin: -8.5px 0 0 -8.5px; padding: 0; border: 3px solid var(--ground); border-radius: 50%; background: radial-gradient(circle, #fff 2.3px, color-mix(in srgb, var(--ink) 62%, #fff) 2.9px); cursor: crosshair !important; touch-action: none; transition: transform .14s; }
+.tadpole .t-pin.out { left: 100%; }
+.tadpole .t-pin.in { left: 0; }
+.tadpole .t-pin.full { background: var(--ink); }
+.tadpole .t-pin::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; }
+.tadpole .t-pin.run { width: 21px; height: 21px; margin: -10.5px 0 0 -13px; border: 0; border-radius: 6px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke-linejoin='round'%3E%3Cpath d='M6.6 4.8v10.4L15.4 10z' fill='%23FAFCF7' stroke='%23FAFCF7' stroke-width='7.6'/%3E%3Cpath d='M6.6 4.8v10.4L15.4 10z' fill='%23118072' stroke='%23118072' stroke-width='2.2'/%3E%3C/svg%3E") center / contain no-repeat; }
+.tadpole .board:not(.still) .t-pin:hover, .tadpole .t-pin.can { transform: scale(1.28); }
+.tadpole .t-pin.can:not(.run) { background: radial-gradient(circle, #fff 2.3px, var(--ink) 2.9px); }
+.tadpole .t-pin.can.full:not(.run) { background: var(--ink); }
+.tadpole .t-pin.meets { transform: scale(1.7); }
+.tadpole .pulls .t-node { opacity: .6; }
+.tadpole .pulls .t-node:has(.can) { opacity: 1; }
+/* The place that the sentence above the stage talks about. */
+.tadpole .hint { box-shadow: 0 0 0 3px #86C440; }
+.tadpole .t-node .title.hint { margin-inline: -7px; padding: 1px 7px; max-width: calc(100% + 14px); border-radius: 8px; box-shadow: 0 0 0 2.5px var(--frog); }
+.tadpole .wires.over .waiting { transition: opacity .2s; }
+.tadpole .runs .waiting { opacity: 0; }
+.tadpole .remove { position: absolute; right: -9px; top: -9px; z-index: 3; display: none; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--ink); color: #fff !important; }
+.tadpole .remove .icon { width: 11px; height: 11px; }
+.tadpole .picked > .remove, .tadpole .t-node:focus > .remove { display: grid; }
+.tadpole .worth { position: absolute; right: 9px; top: -16px; z-index: 3; display: flex; gap: 4px; max-width: 300px; }
+/* The name of the function stands above its first box: the flag hangs under that one. */
+.tadpole .role-start > .worth { top: auto; bottom: -16px; }
+.tadpole .worth i { overflow: hidden; height: 23px; padding: 0 9px; border-radius: 8px; background: var(--ink); color: #FFE7A8; font: 600 12px/23px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.tadpole .beats { animation: tadpole-beats .3s ease-out; }
+.tadpole .comes { animation: tadpole-comes .34s ease-out; }
+.tadpole .lands { animation: tadpole-lands .7s ease-out; }
+@keyframes tadpole-beats { 0% { scale: .7; } 60% { scale: 1.14; } }
+@keyframes tadpole-comes { from { opacity: 0; scale: .9; } }
+@keyframes tadpole-lands { 30% { box-shadow: 0 0 0 6px rgb(134 196 64 / .5); } }
+/* What is lit: the box one picked, the one that runs, those that did not run, the one that is wrong. */
+.tadpole .t-node.quiet { opacity: .42; }
+.tadpole .t-node.quiet:is(:hover, .picked, :focus-within) { opacity: 1; }
+.tadpole .t-node.picked { box-shadow: 0 0 0 3px var(--ink); }
+.tadpole .t-node.now { background: #D9EFC0; box-shadow: 0 0 0 4px var(--frog); }
+.tadpole .t-node.wrong { box-shadow: 0 0 0 3px var(--coral); }
+.tadpole .t-node.wrong .t-pin.meets { background: var(--coral); }
+.tadpole .waits .world { opacity: .45; transition: opacity .2s; }
+.tadpole .wire { fill: none; stroke-linecap: round; stroke-linejoin: round; transition: opacity .25s, stroke .2s; }
+.tadpole .wire.run { stroke: var(--teal); stroke-width: 4.4; }
+.tadpole .wire.loop { stroke: var(--teal); stroke-width: 4.4; stroke-dasharray: .1 9.5; }
+.tadpole .wire.value { stroke: var(--ink); stroke-width: 2.2; opacity: .8; }
+.tadpole .wire.call, .tadpole .call-end { fill: none; stroke: #9DB3A2; stroke-width: 2.4; stroke-linecap: round; }
+.tadpole .wire.call { stroke-dasharray: .1 7; }
+.tadpole .wire.quiet { opacity: 1; stroke: #D3E1D3; }
+.tadpole .wire.value.quiet { opacity: .3; stroke: var(--ink); }
+.tadpole .wire.wrong { stroke: var(--coral); stroke-width: 3.4; opacity: 1; }
+.tadpole .live { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
+.tadpole .live.run { stroke: var(--teal); stroke-width: 4.4; }
+.tadpole .live.refused { stroke: var(--coral); stroke-dasharray: 5 7; }
+
+.tadpole .tools { position: absolute; left: 12px; bottom: 11px; z-index: 5; display: flex; gap: 6px; }
+.tadpole .tool { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px 0 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 14.5px; font-weight: 750; color: var(--ink) !important; }
+.tadpole .tool:hover:not(:disabled) { border-color: var(--frog); }
+.tadpole .tool:disabled { opacity: .42; }
+.tadpole .told { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; align-content: center; box-sizing: border-box; height: 60px; margin: 0; padding: 4px 18px 4px 12px; justify-content: flex-end; text-align: right; font-size: 14.5px; line-height: 1.35; font-weight: 650; color: var(--soft); padding-left: 450px; }
+.tadpole .told code { overflow: hidden; max-width: 100%; padding: 1px 7px; border-radius: 6px; background: #E9F3DC; color: var(--ink); font: 500 12.5px/1.5 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.tadpole .board { border-bottom: 1px solid #E8EEE2; }
+
+/* A change that was refused */
+.tadpole .card { position: absolute; z-index: 8; box-sizing: border-box; width: min(380px, calc(100% - 20px)); padding: 15px 17px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 2px var(--coral), 0 14px 36px rgb(23 61 43 / .18); color: var(--text); font-size: 15px; line-height: 1.45; animation: tadpole-comes .2s ease-out; }
+.tadpole .card b { display: block; margin-bottom: 4px; color: var(--ink); font-size: 16.5px; font-weight: 850; }
+.tadpole .card :is(a, p code) { font: 600 13px/1.4 var(--mono); color: var(--link); }
+.tadpole .card-do { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.tadpole .card-do button { min-height: 36px; padding: 0 14px; border: 1.5px solid #D5DECD; border-radius: 10px; background: #fff; color: var(--ink); font-weight: 800; }
+.tadpole .card-do .leave { border-color: var(--ink); background: var(--ink); color: #fff; }
+.tadpole .card-do button:hover { border-color: var(--frog); }
+
+/* Menus */
+.tadpole .t-menu { position: absolute; z-index: 20; box-sizing: border-box; min-width: 170px; max-width: min(400px, calc(100vw - 16px)); padding: 6px; border-radius: 13px; background: #fff; box-shadow: 0 0 0 1px #D8E0D1, 0 14px 38px rgb(23 61 43 / .2); color: var(--ink); font-size: 15px; line-height: 1.35; cursor: default; }
+.tadpole .t-menu.wide { width: 320px; }
+.tadpole .menu-list { max-height: 268px; overflow-y: auto; outline: 0; }
+.tadpole .menu-search { box-sizing: border-box; width: 100%; height: 38px; margin-bottom: 6px; padding: 0 11px; border: 1.5px solid #D5DECD; border-radius: 9px; background: #fff; color: var(--ink); font: 600 15px/1 Nunito, system-ui, sans-serif; outline: 0; }
+.tadpole .menu-search:focus { border-color: #138A7A; }
+.tadpole .menu-group { padding: 7px 10px 3px; color: var(--soft); font-size: 13px; font-weight: 700; }
+.tadpole .menu-line { display: flex; align-items: baseline; gap: 9px; padding: 6px 10px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+.tadpole .menu-line[aria-selected="true"] { background: #E8F2DC; }
+.tadpole .menu-line[aria-current="true"] { color: var(--link); }
+.tadpole .menu-code { margin-left: auto; overflow: hidden; color: var(--soft); font: 500 12px/1.4 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.tadpole .menu-code.first { margin-left: 0; color: inherit; font-size: 13px; }
+.tadpole .ask { display: flex; align-items: flex-end; gap: 8px; padding: 12px; }
+.tadpole .ask label { display: grid; gap: 5px; font-size: 14px; font-weight: 700; }
+.tadpole .ask input { box-sizing: border-box; width: 190px; height: 42px; padding: 0 11px; border: 1.5px solid #B9CBA9; border-radius: 10px; font: 500 16px/1 var(--mono); color: var(--ink); background: #fff; }
+.tadpole .ask button { height: 42px; padding: 0 15px; border: 0; border-radius: 10px; background: var(--ink); color: #fff; font-weight: 800; }
+
+/* ---- The code, beside its nodes */
+.tadpole .paper { --line-high: 21px; display: flex; flex-direction: column; min-width: 0; border-radius: 0 18px 18px 0; background: #0B0B0C; color: #E8E8E6; }
+.tadpole .paper-head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 9px 0 16px; }
+.tadpole .tabs { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tadpole .tab { height: 32px; padding: 0 11px; border: 0; border-radius: 9px; background: none; color: #A6A6AC; font: 500 13px/32px var(--mono) !important; white-space: nowrap; }
+.tadpole .tab:is([aria-selected="true"], span) { background: #212125; color: #F1F1EF; }
+.tadpole button.tab:hover { color: #F1F1EF; }
+.tadpole .play { display: inline-flex; align-items: center; gap: 7px; height: 36px; margin-left: auto; padding: 0 15px 0 11px; border: 0; border-radius: 10px; background: var(--frog); color: #10210F !important; font-weight: 850 !important; font-size: 15px !important; }
+.tadpole .play:hover { background: #96D350; }
+.tadpole .play.on { background: var(--sun); }
+.tadpole .paper :focus-visible { outline-color: #9BDB55; }
+.tadpole .sheet { --line: var(--line-high); position: relative; display: flex; flex: 1 1 0; min-height: 200px; overflow: auto; padding: 2px 0 8px; scrollbar-width: thin; scrollbar-color: #3A3A40 transparent; font: 500 13px/var(--line-high) var(--mono); font-variant-ligatures: none; tab-size: 4; }
+.tadpole .numbers { position: sticky; left: 0; z-index: 3; flex: none; box-sizing: border-box; width: 44px; height: max-content; padding-right: 13px; background: #0B0B0C; color: #6E6E76; text-align: right; white-space: pre; user-select: none; }
+.tadpole .text { position: relative; flex: 1 0 auto; min-width: 0; height: max-content; padding-right: 18px; }
+.tadpole .text pre { position: relative; z-index: 1; margin: 0; padding: 0; background: none; font: inherit; white-space: pre; pointer-events: none; }
+.tadpole .text code { display: block; width: max-content; padding: 0; background: none; color: inherit; font: inherit; }
+.tadpole .text textarea { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: transparent; caret-color: #9BDB55; font: inherit; font-variant-ligatures: none; white-space: pre; tab-size: 4; }
+.tadpole .text textarea::selection { background: #2F5C47; color: transparent; }
+.tadpole .bars { position: absolute; inset: 0; pointer-events: none; }
+.tadpole .bar { position: absolute; height: var(--line-high); border-radius: 5px; }
+.tadpole .bar.of-node { background: #17211C; box-shadow: -44px 0 0 #17211C, inset 0 0 0 0 #000; border-radius: 0; }
+.tadpole .bar.of-now { background: #3A2E0A; border-radius: 0; }
+.tadpole .bar.of-new { margin: 1px -3px; padding: 0 3px; height: calc(var(--line-high) - 2px); background: #33591B; box-shadow: 0 0 0 1px #9BDB55; animation: tadpole-new 2.8s ease-in forwards; }
+.tadpole .bar.of-wrong { z-index: 1; height: 4px; margin-top: calc(var(--line-high) - 4px); border-radius: 2px; background: repeating-linear-gradient(90deg, #FF8478 0 4px, transparent 4px 7px); }
+@keyframes tadpole-new { 0% { scale: 1.06 1.2; } 12% { scale: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+.tadpole :is(.c-k) { color: #B9A3F2; } .tadpole .c-t { color: #7DB7EA; } .tadpole .c-f { color: #F0C27B; } .tadpole .c-s { color: #8FD3A6; } .tadpole .c-e { color: #F07A70; } .tadpole .c-n { color: #F2A97A; } .tadpole .c-c { color: #96969E; } .tadpole .c-o { color: #C8C8C6; } .tadpole .c-p { color: #9D9DA3; } .tadpole .c-r { color: #E7A8CB; }
+.tadpole .mistakes:not(:empty) { max-height: 130px; margin: 0 12px 10px; overflow: auto; padding: 10px 14px; border-radius: 11px; background: #2A1917; color: #F9C6BF; font-size: 14.5px; line-height: 1.45; }
+.tadpole .mistakes b { color: #FF9C8F; font-weight: 800; }
+.tadpole .mistakes a { color: #FFD9D3; font: 500 12.5px/1.4 var(--mono); }
+.tadpole .prints { flex: none; padding: 10px 16px 13px; border-top: 1px solid #232327; }
+.tadpole .prints > p { margin-bottom: 5px; color: #A6A6AC; font-size: 14px; font-weight: 700; }
+.tadpole .printed { box-sizing: border-box; height: calc(var(--rows, 2) * 22px); margin: 0; overflow: auto; padding: 0; background: none; color: #F1F1EF; font: 500 13px/22px var(--mono); white-space: pre-wrap; scrollbar-width: thin; scrollbar-color: #3A3A40 transparent; }
+.tadpole .printed.says { color: #A6A6AC; font-family: Nunito, system-ui, sans-serif; font-size: 14.5px; }
+.tadpole .printed .comes { display: inline-block; animation: tadpole-line .26s ease-out; }
+@keyframes tadpole-line { from { opacity: 0; translate: 0 7px; } }
+/* The list of what can be written, which the site hangs on the body (home/choix.js), stands over the stage. */
+.choices { z-index: 60; }
+
+/* The frog that leads the run stands on the wire of the examples. */
+.tadpole #leader { position: absolute; right: 16px; bottom: calc(50% - 7px); z-index: 2; width: 178px; aspect-ratio: 790 / 800; overflow: visible; pointer-events: none; }
+.tadpole .opening #leader { visibility: hidden; }
+
+/* ---- Below the stage */
+.tadpole .part { padding-top: 104px; }
+.tadpole .part-text { max-width: 640px; }
+.tadpole .part-text p { margin-top: 12px; }
+.tadpole a { color: var(--link); }
+
+/* The project, seen from above */
+.tadpole #project { display: grid; grid-template-columns: minmax(0, 372px) minmax(0, 1fr); gap: 44px; align-items: center; }
+.tadpole #about { min-height: 152px; margin-top: 24px; padding-top: 18px; border-top: 1.5px solid var(--line); }
+.tadpole #about p { margin-top: 5px; }
+.tadpole #about .about-name { margin: 0 0 9px; color: var(--ink); font-size: 18.5px; line-height: 1.35; }
+.tadpole .about-name b { font-weight: 850; }
+.tadpole .about-name code { padding: 0; background: none; color: var(--soft); font: 500 13.5px/1 var(--mono); }
+.tadpole #about button { padding: 2px 0; border: 0; background: none; font: 600 14.5px/1.4 var(--mono); }
+.tadpole .about-in button { color: #0F7669; }
+.tadpole .about-out button { color: #A45A00; }
+.tadpole #about button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tadpole #map { position: relative; min-width: 0; }
+.tadpole #map:empty { aspect-ratio: 700 / 500; }
+.tadpole .pond { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.tadpole .pond-leaf { fill: #E2F1CF; stroke: #CDE5B1; stroke-width: 3; stroke-linejoin: round; }
+.tadpole .pond-veins { fill: none; stroke: #D1E8B6; stroke-width: 2.6; stroke-linecap: round; }
+.tadpole .pond-water { fill: none; stroke: #DCEAE4; stroke-width: 2.4; stroke-linecap: round; }
+.tadpole .pond-file { fill: #5C6E63; font: 500 13px var(--mono); text-anchor: middle; }
+.tadpole .pond-wire { fill: none; stroke: #A9BB9E; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: stroke .25s; }
+.tadpole .pond-wire.comes-in { stroke: #138A7A; stroke-width: 3; }
+.tadpole .pond-wire.goes-out { stroke: #E08A1E; stroke-width: 3; }
+.tadpole .pond-name { position: absolute; z-index: 2; min-height: 32px; padding: 0 11px; border: 1.6px solid #BCD79C; border-radius: 10px; background: #fff; color: var(--ink); font: 600 13.5px/1 var(--mono); white-space: nowrap; transform: translate(-50%, -50%); transition: border-color .2s, background .2s; }
+.tadpole .pond-name:hover { border-color: #6FAE33; }
+.tadpole .pond-name.comes-in { border-color: #138A7A; }
+.tadpole .pond-name.goes-out { border-color: #E08A1E; }
+.tadpole .pond-name[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
+
+/* The file, letter by letter */
+.tadpole #letters { position: relative; margin-top: 28px; }
+.tadpole #letters:empty { height: 272px; }
+.tadpole .letters-sheet { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 500px; border: 1px solid var(--line); border-radius: 18px; background: #fff; }
+.tadpole .letters-page { position: relative; min-height: calc(var(--rows) * 1.9em + 68px); padding: 34px 28px; color: var(--ink); font: 500 16px/1.9 var(--mono); }
+.tadpole .letters-page span { position: absolute; left: calc(28px + var(--column) * 1ch); top: calc(34px + var(--row) * 1.9em); border-radius: 3px; transition: left .32s cubic-bezier(.2, .8, .3, 1), background .15s; }
+.tadpole .letters-page .shines { background: #EAF4DE; }
+.tadpole .letters-page [data-ink="space"] { color: #C5D2BB; }
+.tadpole .hops { background: #BDE58D !important; animation: tadpole-hop .62s cubic-bezier(.3, .1, .4, 1) backwards; }
+.tadpole .drops { animation: tadpole-drop .5s cubic-bezier(.5, 0, .9, .5) forwards; }
+@keyframes tadpole-hop { 0% { opacity: 0; translate: -26px 0; } 18% { opacity: 1; } 45% { translate: -11px -30px; rotate: -16deg; } 100% { translate: 0 0; } }
+@keyframes tadpole-drop { to { opacity: 0; translate: 5px 46px; rotate: 34deg; } }
+.tadpole .letters-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.tadpole .letters-links path { fill: none; stroke: #B9CBA9; stroke-width: 2; stroke-dasharray: 1.5 6; stroke-linecap: round; transition: stroke .15s; }
+.tadpole .letters-links .shines { stroke: #6FAE33; }
+.tadpole .letters-board { height: 270px; border: 0; border-radius: 0; background: none; overflow: visible; cursor: default; }
+.tadpole .letters-board .frame { border: 0; background: none; }
+.tadpole .letters-board .t-pin.run { visibility: hidden; }
+.tadpole .letters-said:not(:empty) { margin-top: 12px; color: #A3301F; font-weight: 600; }
+
+/* What an agent proposes */
+.tadpole #proposed { display: grid; grid-template-columns: minmax(0, 640px) minmax(0, 1fr); column-gap: 56px; }
+.tadpole #proposal { display: contents; }
+.tadpole .asked { align-self: end; justify-self: end; position: relative; max-width: 300px; margin-bottom: 6px; padding: 12px 18px; border-radius: 18px 18px 4px 18px; background: #E9F3DC; color: var(--ink); font-weight: 750; line-height: 1.4; }
+.tadpole .trial-card { grid-column: 1 / -1; min-width: 0; margin-top: 26px; border: 1px solid var(--line); border-radius: 18px; background: #fff; }
+.tadpole .trial-board { border-radius: 17px 17px 0 0; }
+.tadpole .t-node.trial { background: #fff; outline: 2px dashed #6FA83A; outline-offset: 3px; }
+.tadpole .wire.trial { stroke-dasharray: 7 8; }
+.tadpole .slip { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px 40px; padding: 18px 26px 22px; }
+.tadpole .slip-told { color: var(--ink); font-weight: 750; font-size: 16.5px; line-height: 1.4; }
+.tadpole .slip-code { margin: 11px 0 0; padding: 0; overflow-x: auto; background: none; color: #33473C; font: 500 13.5px/1.75 var(--mono); }
+.tadpole .slip-code code { display: grid; padding: 0; background: none; color: inherit; font: inherit; }
+.tadpole .slip-code span[class^="slip-"] { padding: 0 8px; white-space: pre; }
+.tadpole .slip-old { opacity: .62; }
+.tadpole .slip-new { background: #EAF5DD; box-shadow: inset 3px 0 0 #86C440; transition: background .5s, box-shadow .5s, opacity .3s; }
+.tadpole [data-state="kept"] .slip-new { background: none; box-shadow: none; }
+.tadpole [data-state="left"] .slip-new { height: 0; overflow: hidden; }
+.tadpole .slip-do { display: flex; flex-wrap: wrap; gap: 8px; }
+.tadpole .slip-do button { min-height: 38px; padding: 0 16px; border: 1.5px solid #D5DECD; border-radius: 11px; background: #fff; color: var(--ink); font-size: 16px; font-weight: 800; }
+.tadpole .slip-do button:hover { border-color: var(--frog); }
+.tadpole .slip-do .strong { border-color: var(--frog); background: var(--frog); color: #10210F; }
+/* Colours of the code on a light ground */
+.tadpole :is(.slip-code .c-k, .letters-page [data-ink="k"]) { color: #7440C2; } .tadpole :is(.slip-code .c-t, .letters-page [data-ink="t"]) { color: #14679F; } .tadpole :is(.slip-code .c-f, .letters-page [data-ink="f"]) { color: #8A5200; } .tadpole :is(.slip-code .c-s, .letters-page [data-ink="s"]) { color: #1B7440; } .tadpole :is(.slip-code .c-n, .letters-page [data-ink="n"]) { color: #B04A18; } .tadpole :is(.slip-code .c-c, .letters-page [data-ink="c"]) { color: #617468; } .tadpole :is(.slip-code .c-o, .letters-page [data-ink="o"], .slip-code .c-p, .letters-page [data-ink="p"]) { color: #55685D; } .tadpole :is(.slip-code .c-r, .letters-page [data-ink="r"]) { color: #A0336F; }
+
+/* Where it opens */
+.tadpole .part-lead { max-width: 640px; margin-top: 12px; }
+.tadpole .places { margin: 26px 0 0; border-bottom: 1.5px solid var(--line); }
+.tadpole .places > div { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 4px 40px; padding: 17px 0 18px; border-top: 1.5px solid var(--line); }
+.tadpole .places dt { color: var(--ink); font-size: 18px; font-weight: 800; }
+.tadpole .places dt code { display: block; width: max-content; margin-top: 6px; }
+.tadpole .places dd { max-width: 680px; margin: 0; }
+.tadpole .places dd code { white-space: nowrap; }
+.tadpole #where aside { max-width: 780px; margin: 26px 0 0; }
+.tadpole #further { padding-bottom: 96px; }
+.tadpole #further p { max-width: 720px; margin-top: 12px; }
+
+@media (max-width: 1180px) {
+    .tadpole .panels { grid-template-columns: minmax(0, 1fr) 404px; }
+    .tadpole .paper { --line-high: 20px; }
+    .tadpole .tool span { display: none; }
+    .tadpole .tool { padding: 0 11px; }
+    .tadpole .tool:nth-child(3) span { display: inline; }
+    .tadpole .told { padding-left: 270px; }
+    .tadpole #leader { right: 8px; }
+}
+@media (max-width: 900px) {
+    .tadpole > section:not(#stage), .tadpole #stage > * { width: calc(100% - 32px); }
+    .tadpole #stage > .panels { width: calc(100% - 32px); }
+    .tadpole .opening { padding-top: 30px; }
+    .tadpole .opening-text p { font-size: 17.5px; }
+    .tadpole .choose { gap: 0 20px; }
+    .tadpole .choose-line { display: none; }
+    .tadpole .choice-name { min-height: 44px; padding-right: 4px; background: none; }
+    .tadpole .wish-row { align-content: start; min-height: 96px; margin-bottom: 8px; padding-right: 100px; }
+    .tadpole .panels { grid-template-columns: minmax(0, 1fr); }
+    .tadpole .graph { border-right: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; }
+    .tadpole .board { border-radius: 15px 15px 0 0; }
+    .tadpole .tools { position: static; padding: 10px 10px 0; }
+    .tadpole .tool, .tadpole .show-me, .tadpole .play { min-height: 42px; }
+    .tadpole .told:empty { height: 10px; padding: 0; }
+    .tadpole .told { height: 58px; padding: 4px 14px 8px; justify-content: flex-start; text-align: left; }
+    .tadpole .paper { border-radius: 0 0 16px 16px; }
+    .tadpole .sheet { flex: none; min-height: 0; max-height: 500px; }
+    .tadpole .numbers { width: 34px; padding-right: 9px; }
+    .tadpole .printed { height: auto; min-height: 44px; max-height: 132px; }
+    .tadpole #leader { right: 4px; bottom: calc(100% - 4px); width: 98px; }
+    .tadpole .part { padding-top: 72px; }
+    .tadpole #project, .tadpole #proposed, .tadpole .places > div { grid-template-columns: minmax(0, 1fr); }
+    .tadpole #project { gap: 0; }
+    .tadpole #project .part-text { display: contents; }
+    .tadpole #project .part-text > * { max-width: 640px; }
+    .tadpole #map { order: 1; margin-top: 24px; }
+    .tadpole #map:empty { aspect-ratio: 360 / 600; }
+    .tadpole #about { order: 2; min-height: 136px; margin-top: 14px; }
+    .tadpole .letters-sheet { grid-template-columns: minmax(0, 1fr); }
+    .tadpole .letters-page { min-height: calc(var(--rows) * 1.9em + 34px); padding: 20px 14px 14px; font-size: min(12px, 3.07vw); }
+    .tadpole .letters-page span { left: calc(14px + var(--column) * 1ch); top: calc(20px + var(--row) * 1.9em); }
+    .tadpole .letters-links { display: none; }
+    .tadpole .letters-board { height: 166px; }
+    .tadpole .asked { justify-self: start; margin-top: 18px; border-radius: 18px 18px 18px 4px; }
+    .tadpole .slip { flex-wrap: wrap; padding: 16px 16px 18px; }
+}
+@media (max-width: 480px) {
+    .tadpole > section:not(#stage), .tadpole #stage > *, .tadpole #stage > .panels { width: calc(100% - 24px); }
+    .tadpole .choose { gap: 0 10px; }
+    .tadpole .choice-name { gap: 7px; font-size: 15.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .tadpole *, .tadpole *::before, .tadpole *::after { transition: none !important; animation-duration: .01s !important; }
+    .tadpole .bar.of-new { animation: none; }
+}

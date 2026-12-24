@@ -93,12 +93,8 @@ export fun App(): Node {
         </Warning>
 
         <p>
-            Every option of the annotation, the subset a kernel may use and each diagnostic are
-            in <Xref page="reference/gpu">@gpu functions</Xref> of the Reference and in <Xref page="std/gpu">frog.gpu</Xref>;
-            what makes a kernel fast is in <Xref page="perf/gpu">GPU computing with @gpu</Xref>.
-        </p>
-        <p>
-            More: <Xref page="std/gpu">frog.gpu</Xref>; <Xref page="reference/gpu">@gpu functions</Xref> and <Xref page="reference/diagnostics/markup">FLET19xx</Xref> in the Reference; <Xref page="perf/gpu">GPU computing with @gpu</Xref>, with frog-gpu, the compute library underneath.
+            <Xref page="perf/gpu">Calculations on the graphics card</Xref> says when a card is worth it, and what you can use
+            today.
         </p>
     </Page>;
 }

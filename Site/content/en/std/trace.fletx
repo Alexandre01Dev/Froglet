@@ -11,10 +11,10 @@ export fun App(): Node {
             (<a href="https://lilyframe.dev/">lilyframe.dev</a>). The module needs no
             capability. <code>frog trace</code> has <Xref page="tools/frog/trace">a page of its own</Xref>.
         </p>
-        <Note>
-            Not in a native program yet: <code>frog run</code> stops at the first call with <code>FLET3001</code>. The
-            examples of this page run in the page.
-        </Note>
+        <p>
+            In any other native program the calls record nothing: <code>measure</code> runs its body,
+            and <code>report</code> answers false. You can leave them in.
+        </p>
         <Code text={"include std.trace as trace;"}/>
 
         <h2>Functions</h2>

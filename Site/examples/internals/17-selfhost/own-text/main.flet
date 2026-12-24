@@ -1,0 +1,12 @@
+include std.fs as fs;
+
+// Counts the words of a program: this one.
+const source = fs.readText("main.flet");
+var words = 0;
+var inside = false;
+for (i in 0..source.length) {
+    const letter = !" \n(){};,.".contains(source.substring(i, 1));
+    if (letter && !inside) { words += 1; }
+    inside = letter;
+}
+print("${words} words");
