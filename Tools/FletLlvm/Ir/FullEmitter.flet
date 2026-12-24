@@ -4469,6 +4469,9 @@ class FullWriter {
             this.unlikely(this.op("icmp eq i64 ${c.tag}, 0"), bad, some);
             this.label(some);
         }
+        // The runtime is not shown the list for an index it has not: one that stays in the frame then keeps to registers.
+        Bool looks = ver != null;
+        String out = if (looks) bad else this.failure("call void @fletllvm_fail_index(ptr %status)", false);
         String cell = this.cell(c);
         String count = this.op("load i64, ptr ${this.at(cell, 8)}${memoryNote(5)}");
         if (ver != null) {
@@ -4482,13 +4485,13 @@ class FullWriter {
         var at = i.bits;
         if (at.startsWith("-")) {
             at = this.op("add nsw i64 ${count}, ${at}");
-            this.likely(this.op("icmp sge i64 ${at}, 0"), hit, bad);
+            this.likely(this.op("icmp sge i64 ${at}, 0"), hit, out);
             this.label(hit);
         } else if (!at.startsWith("%") || ver != null || this.fromStart) {
             if (this.fromStart && ver == null) {
                 this.checkNatural(at);
             }
-            this.likely(this.op("icmp ult i64 ${at}, ${count}"), hit, bad);
+            this.likely(this.op("icmp ult i64 ${at}, ${count}"), hit, out);
             this.label(hit);
         } else {
             String wrap = this.freshLabel("fromend");
@@ -4499,24 +4502,26 @@ class FullWriter {
             String below = this.op("icmp slt i64 ${at}, 0");
             String end = this.op("add i64 ${at}, ${count}");
             String first = this.op("icmp sge i64 ${end}, 0");
-            this.line("br i1 ${this.op("and i1 ${below}, ${first}")}, label %${hit}, label %${bad}");
+            this.line("br i1 ${this.op("and i1 ${below}, ${first}")}, label %${hit}, label %${out}");
             this.back(hot);
             this.label(hit);
             at = this.op("phi i64 [ ${at}, %${before} ], [ ${end}, %${wrap} ]");
         }
-        String here = this.block;
-        Map<String, String> found = this.foundEntries;
-        List<String> hot = this.aside(bad);
-        this.lend(c, 0);
-        this.lend(i, 1);
-        this.lend(if (ver == null) this.nullEntry() else ver as VEntry, 2);
-        this.usesTmp = true;
-        this.line("store i64 0, ptr %tmpk");
-        this.line(text);
-        this.line("br label %${this.failure("", true)}");
-        this.back(hot);
-        this.foundEntries = found;
-        this.block = here;
+        if (looks || c.kind >= 32) {
+            String here = this.block;
+            Map<String, String> found = this.foundEntries;
+            List<String> hot = this.aside(bad);
+            this.lend(c, 0);
+            this.lend(i, 1);
+            this.lend(if (ver == null) this.nullEntry() else ver as VEntry, 2);
+            this.usesTmp = true;
+            this.line("store i64 0, ptr %tmpk");
+            this.line(text);
+            this.line("br label %${this.failure("", true)}");
+            this.back(hot);
+            this.foundEntries = found;
+            this.block = here;
+        }
         String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
         return this.elementAt(items, at, c.type);
     }
@@ -6766,6 +6771,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_dropped(i64, i64)");
     out.add("declare i1 @fletllvm_same_text(i64, i64)");
     out.add("declare void @fletllvm_fail_pop(ptr)");
+    out.add("declare void @fletllvm_fail_index(ptr)");
     out.add("declare void @fletllvm_fail_part(ptr, i32)");
     out.add("@fletllvm_nothing = external constant i8");
     out.add("declare void @fletllvm_box_record(ptr, i32, i64, ptr, i32, ptr, ptr)");

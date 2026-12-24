@@ -1044,6 +1044,10 @@ void fletllvm_fail_pop(FrogletStatus *status) {
     froglet_fail(status, FROGLET_LIST_EMPTY, "pop() requires a non-empty List.");
 }
 
+void fletllvm_fail_index(FrogletStatus *status) {
+    froglet_fail(status, FROGLET_LIST_INDEX, "List index must be an Int within bounds.");
+}
+
 void fletllvm_fail_step(FrogletStatus *status) {
     froglet_fail(status, "FLET2505", "A range step cannot be zero.");
 }
