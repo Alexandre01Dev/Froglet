@@ -37,6 +37,7 @@ const OWN = {
     _cf: '(f,r)=>{if(!(f instanceof $W))$E("FLET9040","COMPLETE_FUTURE expects a Future.");if(f.r)$E("FLET2031","This Future is already complete; its completer can complete it only once.");$wc(f,r)}',
     _cd: '(v,a)=>{if(a==1&&!$is(v,"Error"))$E("FLET2033",`Future.failed needs an Error, but received ${$tq(v)}.`);const f=new $W;f.r=$wd(a!=1,v);if(a==1)$wu(f);return f}',
     _ev: "(v,d,k)=>v instanceof $N&&v.d===d&&v.k===k", _ne: "v=>v instanceof $Y?new $Y(-v.f,v.u):$N0(v)", _cr: "r=>new $R(r.d,r.v.slice())",
+    _ss: 'v=>v.length<16371?v:v.slice(0,/[\\ud800-\\udbff]/.test(v[16369])?16369:16370)+"<output-limit>"',
     _pr: "(...a)=>{console.log(a.map($Sh).join(\" \"));return null}",
     _fail: 'x=>{const e=$te(x);console.error("froglet: "+(e instanceof $O?$S($mem(e,"code",[],true))+": "+$S($mem(e,"message",[],true)):$msg(e)));throw x}',
     _ca: '(v,t)=>t=="Any"||t=="Any?"||(t=="Error"?v.e===1||v instanceof $O&&$is(v,"Error"):$is(v,t))',
@@ -60,6 +61,8 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
     for (const f of [P.top, ...P.funcs]) f.code.forEach((x, i) => { if (x.o === "CallFlet") { const s = f.IN[i]?.s; if (s) (called.get(x.a) ?? called.set(x.a, []).get(x.a)).push(s.slice(s.length - x.b)); } if (x.o === "MakeClosure") loose.add(x.a); });
     const sure = (i, p) => !loose.has(i) && (called.get(i) ?? []).every((s) => passes(s[p], types[P.funcs[i].pt[p]]));
 
+    // A text that shows is cut like every value that shows, at 16384 characters.
+    const cutText = (e) => (e.k === "lit" ? e : fc("_ss", [e], e.c));
     const X = {
         P, global, run: fc,
         constant(k) { const v = K[k]; if (v === null || typeof v !== "object") return lit(v); if (v.F !== undefined) { used.add("$F"); return { k: "lit", t: `new $F(${Number(v.F) === Infinity ? "Infinity" : Object.is(Number(v.F), -0) ? "-0" : Number(v.F)})`, v: { F: v.F }, F: Number(v.F), c: 0, p: 19 }; } if (v.I !== undefined) return { k: "lit", t: `${v.I}n`, v: BigInt(v.I), c: 0 }; used.add("$Y"); return { k: "lit", t: `new $Y(${v.L},${quote(v.U)})`, v, c: 0, p: 19 }; },
@@ -139,8 +142,8 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
             return fc("$mem", [e, lit(n), { k: "arr", a: [], c: 1 }, lit(true)]);
         },
         native(id, args, ts, dropped) {
-            if (id === "std.str" && args.length === 1) { const t = ts[0]; if (t === "String") return args[0]; if (t === "Int" || t === "Bool") return { ...bin("+", lit(""), args[0]), text: true }; if (t === "Float") return fc("$fs", [float(args[0], t)], args[0].c); return fc("$Sh", args, Math.max(2, args[0].c)); }
-            if (id === "std.print") { if (args.length === 1 && ts[0] === "String") { const e = call("console.log", args); return dropped ? e : js(4, 3, [e, 4], "??null"); } return fc("_pr", args); }
+            if (id === "std.str" && args.length === 1) { const t = ts[0]; if (t === "String") return cutText(args[0]); if (t === "Int" || t === "Bool") return { ...bin("+", lit(""), args[0]), text: true }; if (t === "Float") return fc("$fs", [float(args[0], t)], args[0].c); return fc("$Sh", args, Math.max(2, args[0].c)); }
+            if (id === "std.print") { if (args.length === 1 && ts[0] === "String") { const e = call("console.log", [cutText(args[0])]); return dropped ? e : js(4, 3, [e, 4], "??null"); } return fc("_pr", args); }
             const p = R.get("NATIVE:" + id);
             if (!p) { const k = "_no"; own.set(k, { name: k, text: "n=>$E(\"FLET3301\",`${n} is not in the page written by this frog yet.`)", kind: "const" }); return fc(k, [lit(id)]); }
             const f = /^(?:\(([^)]*)\)|(\w+))=>([^{].*)$/s.exec(p.text), gives = dropped || /^\s*\(?\$nn\(\w+\)\.(\w+)$|===|^\$(fl|fj)\$|\.(get|has|closest|matches|query|create|contains|clone)\w*\(|Math\.round|\?\?/.test(f?.[3] ?? "");
@@ -322,7 +325,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
     if (M.start >= 0 || M.app >= 0) used.add("$fl$append");
     used.add("_fail"); if (!M.classes.some((c) => c[1].includes("Error") || c[0] === "Error")) own.set("_fail", { name: "_fail", text: 'x=>{console.error("froglet: "+$msg($te(x)));throw x}', kind: "const" });
     // Those that runtime.error asked for are told of the error that ends the program, until one fails itself.
-    if (errors.length) own.get("_fail").text = own.get("_fail").text.replace("{", `{try{for(const h of [${errors.map((i) => name(`f${i}`)).join(",")}])h($te(x))}catch{}`);
+    if (errors.length) own.set("_fail", { ...own.get("_fail"), text: own.get("_fail").text.replace("{", () => `{try{for(const h of [${errors.map((i) => name(`f${i}`)).join(",")}])h($te(x))}catch{}`) });
     used.add("$pf");
     const pieces = link(R, used, own);
     if (anyMember) { const p = pieces.find((x) => x.name === "$mem"); if (p) p.text = onlyMembers(p.text, dynamic); }

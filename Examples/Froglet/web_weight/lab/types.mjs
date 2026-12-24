@@ -3,7 +3,9 @@
 // operands on the stack in front of it (null: not known), and `lin`: those of the locals.
 //
 // The whole program is followed at once: a global, a field, a captured variable or an untyped result has the type that
-// everything stored there has. An element of a List<Int> is an Int, as the compiler has it.
+// everything stored there has. What a type says of the inside of a value is not proven: a List<Int> is only checked to be a
+// list, a fun(): Int to be a function, and another name for the same list can put a String in it, which the machine tells
+// where the element is used. `trust` takes the types at their word, to know what a language that kept them would gain.
 import { JUMPS } from "./ir.mjs";
 
 const NUMBER = new Set(["Int", "Float"]);
@@ -15,7 +17,9 @@ export const join = (a, b) => {
     if (b === "Null") return a.endsWith("?") ? a : a + "?";
     if (a + "?" === b) return b;
     if (b + "?" === a) return a;
-    return null;
+    if (typeof a !== "string" || typeof b !== "string") return null;
+    const kind = /^(List|Map)(<|\?|$)/.exec(a)?.[1]; // two kinds of List are a List
+    return kind && new RegExp(`^${kind}(<|\\?|$)`).test(b) ? kind + (a.endsWith("?") || b.endsWith("?") ? "?" : "") : null;
 };
 /** Whether a value known as `have` passes the check of `want`, unchanged. */
 export const passes = (have, want) => have !== null && have !== undefined && (have === want || (want === "Any" && have !== "Null" && !have.endsWith("?")) || want === "Any?" || (have === "Null" && want.endsWith("?")) || have + "?" === want
@@ -25,6 +29,8 @@ const bare = (t) => (t ?? "").replace(/\?$/, "");
 const element = (t) => { t = bare(t); const m = /^(?:List|Set|ReadList)<(.*)>$/s.exec(t); return m ? m[1] : t === "String" ? "String" : null; };
 const entry = (t) => { const m = /^(?:Map|ReadMap|SortedMap)<(.*)>$/s.exec(bare(t)); if (!m) return null; const p = split(m[1]); return p.length === 2 ? p : null; };
 const resultOf = (t) => { t = bare(t); if (!t.startsWith("fun(")) return null; let d = 0; for (let i = 3; i < t.length; i++) { if (t[i] === "(") d++; else if (t[i] === ")" && --d === 0) { const r = t.slice(i + 1).replace(/^:\s*/, ""); return r === "" ? null : r; } } return null; };
+// An element that a list or a map says is a Float may be an Int: a collection takes an Int there and keeps it as it is.
+const inside = (t) => (/^Float\??$/.test(t ?? "") ? null : known(t));
 const known = (t) => (t === null || t === undefined || t === "Any" || t === "Any?" ? null : t === "Void" ? "Null" : t);
 
 // The members whose result has one type, whatever the receiver.
@@ -36,8 +42,9 @@ const DOM = { "std.dom.$Element.getAttribute": "String?", "std.dom.$Element.hasA
 const all = (P) => [P.top, ...P.funcs];
 const ends = new Set(["Return", "Throw", "Halt"]);
 
-/** `level` 0: what each function says by itself; 1: the whole program. */
-export function infer(P, level = 1) {
+/** `exported`: the functions the page may call by their name, with anything. */
+export function infer(P, { trust = false, exported = [] } = {}) {
+    const level = 1, LIST = /^(List|String)(<|$)/, MAP = /^Map(<|$)/, item = (t) => (trust ? inside(t) : null), open = new Set(exported);
     const { M } = P, K = M.consts, types = M.types ?? [];
     const ofConst = (v) => (v === null ? "Null" : typeof v === "string" ? "String" : typeof v === "boolean" ? "Bool" : typeof v === "number" ? "Int" : v.F !== undefined ? "Float" : v.I !== undefined ? "Int" : null);
     all(P).forEach((f, x) => { f.index = x - 1; f.parent = undefined; });
@@ -53,7 +60,7 @@ export function infer(P, level = 1) {
 
     const run = (f) => {
         const c = f.code, n = c.length, IN = new Array(n), cell = new Set(f.cells), at = (slot) => `${f.index}:${slot}`;
-        const typed = (i) => (f.pt[i] !== undefined && f.pt[i] >= 0 ? known(types[f.pt[i]]) : methods.has(f.index) || f.closure ? null : fact(`p${f.index}.${i}`));
+        const typed = (i) => (f.pt[i] !== undefined && f.pt[i] >= 0 ? known(types[f.pt[i]]) : methods.has(f.index) || f.closure || open.has(f.name) || (M.errors ?? []).includes(f.index) ? null : fact(`p${f.index}.${i}`));
         const start = { l: Array.from({ length: f.locals }, (_, i) => (i < f.params ? typed(i) : "Null")), s: [] };
         for (const s of f.cells) if (s < f.params) learn(at(s), typed(s));
         const meet = (i, st) => {
@@ -79,10 +86,10 @@ export function infer(P, level = 1) {
                 case "CreateGlobalReference": push({ place: `g${x.a}`, local: -1, t: fact(`g${x.a}`) }); break;
                 case "CreateUpvalueReference": push({ place: origin(f, x.a), local: -1, t: fact(origin(f, x.a)) }); break;
                 case "CreateObjectFieldReference": pop(); push({ place: `c${x.b}.${x.a}`, local: -1, t: fact(`c${x.b}.${x.a}`) }); break;
-                case "CreateNativePropertyReference": pop(); push({ place: null, local: -1, t: null }); break;
-                case "CreateIndexReference": { pop(); const r = s.pop(), e = entry(r); push({ place: null, local: -1, t: e ? known(e[1]) : known(element(r)) }); break; }
+                case "CreateNativePropertyReference": pop(); push({ place: null, name: K[x.a], local: -1, t: null }); break;
+                case "CreateIndexReference": { pop(); const r = s.pop(), e = entry(r); push({ place: null, local: -1, t: e ? item(e[1]) : item(element(r)) }); break; }
                 case "LoadReference": push(s.pop()?.t ?? null); break;
-                case "StoreReference": case "StoreReferenceDiscard": { const t = s.pop(), r = s.pop(); if (r?.place) learn(r.place, t); if (r && r.local >= 0) st.l[r.local] = t; if (x.o === "StoreReference") push(t); break; }
+                case "StoreReference": case "StoreReferenceDiscard": { const t = s.pop(), r = s.pop(); if (r?.place) learn(r.place, t); if (r?.name) M.classes.forEach((c, i) => c[2].forEach((d, j) => { if (d[0] === r.name) learn(`c${i}.${j}`, null); })); if (r && r.local >= 0) st.l[r.local] = t; if (x.o === "StoreReference") push(t); break; }
                 case "CheckType": case "CastType": { const have = s.pop(), want = known(K[x.a]); push(have && want && have !== want && passes(have, want) ? have : want); break; }
                 case "TypeIs": case "Not": case "ToBoolean": case "IsEnumVariant": pop(); push("Bool"); break;
                 case "CopyValue": break;
@@ -99,10 +106,10 @@ export function infer(P, level = 1) {
                 case "CallObjectMethod": case "CallNativeMethod": {
                     const args = s.splice(s.length - x.b, x.b), r = s.pop(), name = K[x.a], e = entry(r), l = element(r);
                     if (r === undefined) { push(undefined); break; }
-                    push(r !== null && MEMBERS[name] ? MEMBERS[name] : e && name === "get" ? (args.length > 1 ? known(e[1]) : e[1].endsWith("?") ? known(e[1]) : known(e[1]) && e[1] + "?") : bare(r).startsWith("List<") && (name === "pop" || name === "removeAt" || name === "first" || name === "last") ? known(l) : ["add", "clear", "sort"].includes(name) && r !== null && !CLASSES.has(bare(r)) ? "Null" : name === "remove" && e ? "Bool" : null);
+                    push(r !== null && MEMBERS[name] && (LIST.test(bare(r)) || MAP.test(bare(r))) ? MEMBERS[name] : e && name === "get" ? (args.length > 1 ? item(e[1]) : e[1].endsWith("?") ? item(e[1]) : item(e[1]) && item(e[1]) + "?") : bare(r).startsWith("List<") && (name === "pop" || name === "removeAt" || name === "first" || name === "last") ? item(l) : ["add", "clear", "sort"].includes(name) && r !== null && LIST.test(bare(r)) ? "Null" : name === "remove" && e ? "Bool" : null);
                     break;
                 }
-                case "GetNativeProperty": { const r = s.pop(), name = K[x.a]; push(r === undefined ? undefined : r !== null && MEMBERS[name] ? MEMBERS[name] : null); break; }
+                case "GetNativeProperty": { const r = s.pop(), name = K[x.a]; push(r === undefined ? undefined : r !== null && MEMBERS[name] && (LIST.test(bare(r)) || MAP.test(bare(r))) ? MEMBERS[name] : null); break; }
                 case "CallNative": pop(x.b); push(DOM[M.natives[x.a]] ?? null); break;
                 case "CreateObject": push(M.classes[x.a][0]); break;
                 case "CreateError": pop(x.a === 2 ? 2 : 1); push("Error"); break;
@@ -116,16 +123,16 @@ export function infer(P, level = 1) {
                 case "MakeEnum": pop(M.enums[x.a][2][x.b]); push(M.enums[x.a][0]); break;
                 case "CreateList": { const v = s.splice(s.length - x.a, x.a); push(v.length && v.every((t) => t && t === v[0] && typeof t === "string") ? `List<${v[0]}>` : "List"); break; }
                 case "CreateMap": pop(2 * x.a); push("Map"); break;
-                case "GetIndex": { pop(); const r = s.pop(), e = entry(r); push(r === undefined ? undefined : e ? known(e[1]) : known(element(r))); break; }
+                case "GetIndex": { pop(); const r = s.pop(), e = entry(r); push(r === undefined ? undefined : e ? item(e[1]) : item(element(r))); break; }
                 case "SetIndex": { const t = s.pop(); pop(2); push(t); break; }
                 case "SliceList": { pop(3); break; }
                 case "GetIterationVersion": pop(); push(null); break;
                 case "GetIterationCount": pop(2); push("Int"); break;
-                case "GetIterationItem": { pop(2); const r = s.pop(), e = entry(r); push(r === undefined ? undefined : e ? known(e[0]) : known(element(r))); break; }
-                case "GetIterationValue": { pop(2); const e = entry(s.pop()); push(e ? known(e[1]) : null); break; }
+                case "GetIterationItem": { pop(2); const r = s.pop(), e = entry(r); push(r === undefined ? undefined : e ? item(e[0]) : item(element(r))); break; }
+                case "GetIterationValue": { pop(2); const e = entry(s.pop()); push(e ? item(e[1]) : null); break; }
                 case "Pop": pop(); break;
                 case "MakeClosure": { const g = P.funcs[x.a], r = g.rt >= 0 ? types[g.rt] : null; push(`fun(${g.pt.map((t) => (t >= 0 ? types[t] : "Any")).join(", ")})${r ? ": " + r : ""}`); break; }
-                case "CallValue": { pop(x.b); push(known(resultOf(s.pop()))); break; }
+                case "CallValue": { pop(x.b); { const g = s.pop(); push(trust ? known(resultOf(g)) : null); } break; }
                 case "CreateCollection": if (x.b === 1) pop(); push(null); break;
                 case "CreateFuture": push("Future"); break;
                 case "CompleteFuture": pop(2); break;
