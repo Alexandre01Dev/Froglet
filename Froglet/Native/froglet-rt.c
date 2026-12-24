@@ -39,6 +39,10 @@ FROGLET_RT_API FROGLET_RT_TLS uint64_t froglet_profile_born = 0;
 FROGLET_RT_API FROGLET_RT_TLS FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES] = { 0 };
 FROGLET_RT_API FROGLET_RT_TLS int32_t froglet_pool_depth[FROGLET_POOL_CLASSES] = { 0 };
 
+#if defined(FROGLET_SHORT_CELLS)
+FROGLET_RT_API const void *froglet_definitions[FROGLET_DEFINITIONS] = { 0 };
+#endif
+
 /* ==== worlds: the heap, its counters and its limits (froglet-rt-mem.h) ======================================
  *
  * Kept in its own section of froglet-rt.c, before the collector, which uses the world's reserve. Nothing here is
@@ -256,6 +260,10 @@ typedef struct FrogletNodes {
 #define FROGLET_GC_RESERVE_ENTRIES 1024u
 #endif
 
+/* What an adaptive world holds before the bytes alone make a collection run (froglet_gc_measure). */
+#ifndef FROGLET_GC_BYTES_FLOOR
+#define FROGLET_GC_BYTES_FLOOR (8u << 20)
+#endif
 /* The root buffer, and how full it may get before a collection runs. A world's setting replaces it. */
 #ifndef FROGLET_CYCLE_THRESHOLD
 #define FROGLET_CYCLE_THRESHOLD 4096u
@@ -321,11 +329,13 @@ struct FrogletWorld {
     /* The threshold collections run at now: gc_threshold, raised while collections find little garbage when the
      * world was given none (gc_adaptive); see froglet_gc_adapt. */
     uint64_t gc_threshold_live;
-    /* How many cells the last collection's trial deletion walked (marked gray): its cost, which froglet_gc_adapt
+    /* How many cells the last collection's trial deletion listed: its cost, which froglet_gc_adapt
      * weighs against the candidates it lets in before the next one. */
     uint64_t gc_last_walked;
     /* What the world held when a collection last left no candidate waiting (froglet_gc_after_call). */
     uint64_t gc_bytes_after;
+    /* What the world may hold before a collection runs however few candidates wait: see froglet_gc_measure. */
+    uint64_t gc_bytes_next;
     bool gc_adaptive;
     uint64_t trim_threshold;
     uint64_t freed_since_trim;
@@ -338,6 +348,8 @@ struct FrogletWorld {
     FrogletNodes work;
     FrogletNodes garbage;
     FrogletNodes dying;
+    /* How deep in calls the release under way is (froglet_queue_dead). */
+    uint32_t release_depth;
     bool collecting;
     bool releasing;
     uint64_t collector_bytes;
@@ -539,6 +551,7 @@ static void froglet_world_apply(FrogletWorld *world, const FrogletSettings *sett
     world->slowdown_percent = settings->slowdown_percent == FROGLET_SETTING_OFF ? 0 : settings->slowdown_percent;
     world->gc_budget_ns = settings->gc_budget_ns == FROGLET_SETTING_OFF ? 0 : settings->gc_budget_ns;
     world->gc_idle_only = settings->gc_idle_only != 0 && settings->gc_idle_only != FROGLET_SETTING_OFF;
+    world->gc_bytes_next = world->gc_adaptive && !world->gc_idle_only ? FROGLET_GC_BYTES_FLOOR : UINT64_MAX;
     world->trim_threshold = settings->trim_threshold == FROGLET_SETTING_OFF ? 0 : settings->trim_threshold;
 }
 
@@ -1569,7 +1582,7 @@ FROGLET_RT_API void froglet_pool_drain(void) {
     for (int32_t class_index = 0; class_index < FROGLET_POOL_CLASSES; class_index++) {
         FrogletRecord *cell = froglet_pool[class_index];
         while (cell != NULL) {
-            FrogletRecord *next = cell->header.pool_next;
+            FrogletRecord *next = *froglet_pool_link(cell);
             froglet_mem_free(cell);
             cell = next;
         }
@@ -1591,9 +1604,9 @@ FROGLET_RT_API void froglet_pool_drain(void) {
  * coloured purple and put in the root buffer — if it is a kind that can be on a cycle at all. When the buffer
  * fills, and when the unit's entry point returns, the collector subtracts every count that comes from inside
  * the subgraph reachable from those roots (mark gray); whatever is left with a count of zero is held only from
- * inside it (scan: white), anything with a count left is reachable from outside, and so is everything it
- * reaches (scan black, which puts the counts back); the white cells are freed. A cell that cannot be on a
- * cycle is never traversed: the collector releases it the ordinary way when a white cell holding it is freed.
+ * inside it, anything with a count left is reachable from outside, and so is everything it reaches (scan black,
+ * which puts the counts back); the cells still gray are freed. A cell that cannot be on a cycle is never
+ * traversed: the collector releases it the ordinary way when a cell holding it is freed.
  *
  * What makes "cannot be on a cycle" safe to decide statically is the type graph: the compiler marks a cell
  * cyclic when its type can reach itself through field, element and capture types (Any reaching everything),
@@ -1617,7 +1630,7 @@ static void froglet_set_color(void *cell, uint8_t type, uint8_t color) {
 
 /*
  * Visits a cell's children. With `cyclic_only`, only the children that can be on a cycle — the ones trial
- * deletion counts; without it, the others — the ones a freed white cell still has to release normally.
+ * deletion counts; without it, the others — the ones a freed cell still has to release normally.
  */
 typedef void (*FrogletVisit)(void *context, void *cell, uint8_t type);
 
@@ -1668,16 +1681,18 @@ static void froglet_free_sorted_nodes(FrogletSortedNode *node, const FrogletSort
     froglet_mem_free(node);
 }
 
-static void froglet_visit_children(
+/* What is done with a cell of the kind `type`: written once in froglet_visit_children, for the kinds every program may have,
+ * and once in each family's own function. The same of froglet_free_known and froglet_free_cell. */
+static inline FROGLET_ALWAYS_INLINE void froglet_visit_known(
         void *cell, uint8_t type, bool cyclic_only, FrogletVisit visit, void *context) {
     switch (type) {
         case FROGLET_RECORD:
         case FROGLET_ENUM:
         case FROGLET_ERROR: /* a boxed Error is a record-layout cell */ {
             FrogletRecord *record = (FrogletRecord *)cell;
-            if (record->header.definition->slots != NULL)
+            if (froglet_definition_of(record)->slots != NULL)
                 return;
-            for (int32_t index = 0; index < record->header.field_count; index++)
+            for (int32_t index = 0; index < froglet_field_count_of(record); index++)
                 froglet_visit_value(froglet_record_part(record, index), cyclic_only, visit, context);
             return;
         }
@@ -1691,7 +1706,7 @@ static void froglet_visit_children(
         }
         case FROGLET_OBJECT: {
             FrogletObject *object = (FrogletObject *)cell;
-            const FrogletClassDef *klass = object->klass;
+            const FrogletClassDef *klass = froglet_class_of(object);
             for (uint16_t index = 0; index < klass->reference_count; index++)
                 froglet_visit_value(froglet_reference_part(object, index), cyclic_only, visit, context);
             return;
@@ -1824,6 +1839,40 @@ static void froglet_visit_children(
     }
 }
 
+FROGLET_RT_API void froglet_family_missing(void) {
+    fputs("Internal error: the runtime has a collection of a kind that the program never made.\n", stderr);
+    fflush(stderr);
+    abort();
+}
+
+/* The family of a cell that is a collection of one or a node of a persistent one; NULL for any other cell. */
+static inline FROGLET_ALWAYS_INLINE const FrogletFamily *froglet_family_of_cell(uint8_t type) {
+    switch (type) {
+        case FROGLET_DEQUE:
+        case FROGLET_PRIORITY_QUEUE:
+        case FROGLET_PERSISTENT_LIST:
+        case FROGLET_PERSISTENT_MAP:
+        case FROGLET_SORTED_SET:
+        case FROGLET_SORTED_MAP:
+        case FROGLET_SLOT_MAP:
+            return froglet_family_of(type);
+        case FROGLET_VECTOR_NODE:
+            return froglet_family_of(FROGLET_PERSISTENT_LIST);
+        case FROGLET_CHAMP_NODE:
+            return froglet_family_of(FROGLET_PERSISTENT_MAP);
+        default:
+            return NULL;
+    }
+}
+
+static void froglet_visit_children(void *cell, uint8_t type, bool cyclic_only, FrogletVisit visit, void *context) {
+    const FrogletFamily *family = froglet_family_of_cell(type);
+    if (family != NULL)
+        family->visit(cell, type, cyclic_only, visit, context);
+    else
+        froglet_visit_known(cell, type, cyclic_only, visit, context);
+}
+
 /*
  * The same, written in each pass of the collector with the visit it does: of a record, a list or an object, which nearly all
  * the cells of a cycle are.
@@ -1832,9 +1881,9 @@ static inline FROGLET_ALWAYS_INLINE void froglet_visit_each(
         void *cell, uint8_t type, bool cyclic_only, FrogletVisit visit, void *context) {
     if (type == FROGLET_RECORD || type == FROGLET_ENUM) {
         FrogletRecord *record = (FrogletRecord *)cell;
-        if (record->header.definition->slots != NULL)
+        if (froglet_definition_of(record)->slots != NULL)
             return;
-        for (int32_t index = 0; index < record->header.field_count; index++)
+        for (int32_t index = 0; index < froglet_field_count_of(record); index++)
             froglet_visit_value(froglet_record_part(record, index), cyclic_only, visit, context);
     } else if (type == FROGLET_LIST) {
         FrogletList *list = (FrogletList *)cell;
@@ -1844,7 +1893,7 @@ static inline FROGLET_ALWAYS_INLINE void froglet_visit_each(
             froglet_visit_value(froglet_list_lent(list, index), cyclic_only, visit, context);
     } else if (type == FROGLET_OBJECT) {
         FrogletObject *object = (FrogletObject *)cell;
-        const FrogletClassDef *klass = object->klass;
+        const FrogletClassDef *klass = froglet_class_of(object);
         for (uint16_t index = 0; index < klass->reference_count; index++)
             froglet_visit_value(froglet_reference_part(object, index), cyclic_only, visit, context);
     } else {
@@ -1853,12 +1902,12 @@ static inline FROGLET_ALWAYS_INLINE void froglet_visit_each(
 }
 
 /* Gives a cell's memory back, nothing more: its counts have been dealt with by whoever calls this. */
-static void froglet_free_cell(void *cell, uint8_t type) {
+static inline FROGLET_ALWAYS_INLINE void froglet_free_known(void *cell, uint8_t type) {
     switch (type) {
         case FROGLET_RECORD:
         case FROGLET_ENUM:
         case FROGLET_ERROR: /* a boxed Error is a record-layout cell */
-            froglet_cell_give_back(cell, froglet_cell_size(((FrogletRecord *)cell)->header.definition));
+            froglet_cell_give_back(cell, froglet_cell_size(froglet_definition_of((FrogletRecord *)cell)));
             return;
         case FROGLET_LIST: {
             FrogletList *list = (FrogletList *)cell;
@@ -1868,7 +1917,7 @@ static void froglet_free_cell(void *cell, uint8_t type) {
             return;
         }
         case FROGLET_OBJECT:
-            froglet_cell_give_back(cell, ((FrogletObject *)cell)->klass->cell_size);
+            froglet_cell_give_back(cell, froglet_class_of((FrogletObject *)cell)->cell_size);
             return;
         case FROGLET_FUNCTION:
             froglet_cell_give_back(cell,
@@ -1919,6 +1968,53 @@ static void froglet_free_cell(void *cell, uint8_t type) {
     }
 }
 
+static void froglet_free_cell(void *cell, uint8_t type) {
+    const FrogletFamily *family = froglet_family_of_cell(type);
+    if (family != NULL)
+        family->free_cell(cell, type);
+    else
+        froglet_free_known(cell, type);
+}
+
+/* Each family's own functions. NODE: the type of a persistent collection's nodes, KIND again for the others. */
+#define FROGLET_FAMILY_FUNCTIONS(NAME, KIND, NODE) \
+    static void froglet_family_##NAME##_release(FrogletValue value) { \
+        value.kind = KIND; \
+        froglet_release_known(value); \
+    } \
+    static void froglet_family_##NAME##_visit(void *cell, uint8_t type, bool cyclic_only, FrogletVisit visit, void *context) { \
+        froglet_visit_known(cell, type == NODE ? NODE : KIND, cyclic_only, visit, context); \
+    } \
+    static void froglet_family_##NAME##_free(void *cell, uint8_t type) { froglet_free_known(cell, type == NODE ? NODE : KIND); } \
+    static void froglet_family_##NAME##_display(void *display, FrogletValue value, int depth) { \
+        value.kind = KIND; \
+        froglet_display_known((FrogletDisplay *)display, value, depth); \
+    }
+#define FROGLET_FAMILY(NAME, KIND) \
+    FROGLET_FAMILY_FUNCTIONS(NAME, KIND, KIND) \
+    FROGLET_RT_API const FrogletFamily froglet_family_##NAME = { froglet_family_##NAME##_release, froglet_family_##NAME##_visit, froglet_family_##NAME##_free, \
+        froglet_family_##NAME##_display, NULL, NULL };
+#define FROGLET_PERSISTENT_FAMILY(NAME, KIND, NODE) \
+    FROGLET_FAMILY_FUNCTIONS(NAME, KIND, NODE) \
+    static bool froglet_family_##NAME##_equals(FrogletValue left, FrogletValue right) { \
+        left.kind = right.kind = KIND; \
+        return froglet_persistent_equals(left, right); \
+    } \
+    static uint64_t froglet_family_##NAME##_hash(FrogletValue value) { \
+        value.kind = KIND; \
+        return froglet_persistent_hash(value); \
+    } \
+    FROGLET_RT_API const FrogletFamily froglet_family_##NAME = { froglet_family_##NAME##_release, froglet_family_##NAME##_visit, froglet_family_##NAME##_free, \
+        froglet_family_##NAME##_display, froglet_family_##NAME##_equals, froglet_family_##NAME##_hash };
+FROGLET_FAMILY(deque, FROGLET_DEQUE)
+FROGLET_FAMILY(queue, FROGLET_PRIORITY_QUEUE)
+FROGLET_FAMILY(sorted_set, FROGLET_SORTED_SET)
+FROGLET_FAMILY(sorted_map, FROGLET_SORTED_MAP)
+FROGLET_FAMILY(slots, FROGLET_SLOT_MAP)
+FROGLET_PERSISTENT_FAMILY(vector, FROGLET_PERSISTENT_LIST, FROGLET_VECTOR_NODE)
+FROGLET_PERSISTENT_FAMILY(champ, FROGLET_PERSISTENT_MAP, FROGLET_CHAMP_NODE)
+FROGLET_RT_API const FrogletFamily *froglet_families[FROGLET_SLOT_MAP - FROGLET_DEQUE + 1] = { NULL };
+
 /* ---- releasing a dead cell -------------------------------------------------------------------------------
  * A cell whose count reached zero gives back the counts it holds, which may kill more cells. They are queued
  * rather than freed by recursion, so a long chain of objects is freed in a loop instead of overflowing the
@@ -1963,18 +2059,28 @@ static void froglet_finish_dead(void *cell, uint8_t type) {
         case FROGLET_LIST:
             froglet_release_list((FrogletList *)cell);
             return;
+        case FROGLET_MAP:
+        case FROGLET_SET:
+            froglet_release_map((FrogletMap *)cell);
+            return;
         default:
+            if (FROGLET_IS_FAMILY_KIND(type)) {
+                froglet_family_of(type)->release(froglet_collection_value(cell, type));
+                return;
+            }
             break;
     }
     switch (type) {
         case FROGLET_OBJECT: {
             FrogletObject *object = (FrogletObject *)cell;
-            const FrogletClassDef *klass = object->klass;
+            const FrogletClassDef *klass = froglet_class_of(object);
             for (uint16_t index = 0; index < klass->reference_count; index++) {
                 FrogletValue field = froglet_reference_part(object, index);
                 froglet_reference_clear(object, index);
                 froglet_release_child(field);
             }
+            if (klass->order == FROGLET_CLASS_OF_FOREIGN)
+                ((void (*)(FrogletObject *))klass->methods[0])(object);
 #ifdef FROGLET_RT_WORKERS
             froglet_workers_object_dead(object);
 #endif
@@ -2004,11 +2110,27 @@ static void froglet_finish_dead(void *cell, uint8_t type) {
     froglet_free_cell(cell, type);
 }
 
+/* How many cells release one another by calls before the queue takes the next. */
+#ifndef FROGLET_RELEASE_DEPTH
+#define FROGLET_RELEASE_DEPTH 32u
+#endif
+
+/* Releases what a dead cell holds, and the cell. What dies in turn does so at once, a few calls deep, then waits in the queue: a
+ * long chain does not fill the stack, and a list of a million objects does not fill the queue. */
 static void froglet_queue_dead(void *cell, uint8_t type) {
     FrogletWorld *world = froglet_world_current();
-    if (world == NULL || world->releasing) {
-        if (world == NULL || !froglet_nodes_push(&world->dying, cell, type))
+    if (world == NULL) {
+        froglet_finish_dead(cell, type);
+        return;
+    }
+    if (world->releasing) {
+        if (world->release_depth < FROGLET_RELEASE_DEPTH && !world->collecting) {
+            world->release_depth++;
             froglet_finish_dead(cell, type);
+            world->release_depth--;
+        } else if (!froglet_nodes_push(&world->dying, cell, type)) {
+            froglet_finish_dead(cell, type);
+        }
         return;
     }
     world->releasing = true;
@@ -2028,18 +2150,19 @@ FROGLET_RT_API void froglet_release_dead(FrogletValue value) {
         case FROGLET_OBJECT:
         case FROGLET_FUNCTION:
         case FROGLET_LIST:
+        case FROGLET_MAP:
+        case FROGLET_SET:
         case FROGLET_RECORD:
         case FROGLET_ENUM:
         case FROGLET_ERROR: /* a boxed Error is a record-layout cell */
             froglet_queue_dead(value.payload.reference, value.kind);
             return;
         case FROGLET_STRING:
-        case FROGLET_MAP:
             froglet_release_text_or_map(value);
             return;
         default:
-            if (FROGLET_IS_COLLECTION_KIND(value.kind))
-                froglet_release_collection(value);
+            if (FROGLET_IS_FAMILY_KIND(value.kind))
+                froglet_queue_dead(value.payload.reference, value.kind);
             return;
     }
 }
@@ -2092,6 +2215,20 @@ static void froglet_gc_adapt(FrogletWorld *world, size_t offered, uint64_t freed
 }
 
 /*
+ * After a collection of all the candidates of a world that held `before` bytes. A candidate can stand for a great deal: a
+ * page and its thousand rows are one, and four thousand such pages would wait for the threshold. So a collection also
+ * runs once the world holds twice what the last one left, or three times when that one gave back less than a quarter:
+ * a program whose memory only grows walks it a few times in all, not at each step.
+ */
+static void froglet_gc_measure(FrogletWorld *world, uint64_t before) {
+    if (!world->gc_adaptive || world->gc_idle_only)
+        return;
+    uint64_t left = world->bytes;
+    uint64_t next = left * (before > left && before - left >= before / 4u ? 2u : 3u);
+    world->gc_bytes_next = next > FROGLET_GC_BYTES_FLOOR ? next : FROGLET_GC_BYTES_FLOOR;
+}
+
+/*
  * Whether an object, a record, a map or a short list holds, now, something that can be on a cycle. When it does not, it is on none, and
  * need not be remembered: a cycle becomes garbage when the last count from outside it goes, a count of one of its own
  * cells, which holds the next one by then.
@@ -2099,7 +2236,7 @@ static void froglet_gc_adapt(FrogletWorld *world, size_t offered, uint64_t freed
 static bool froglet_holds_cyclic(const void *cell, uint8_t type) {
     if (type == FROGLET_OBJECT) {
         const FrogletObject *object = (const FrogletObject *)cell;
-        const FrogletClassDef *klass = object->klass;
+        const FrogletClassDef *klass = froglet_class_of(object);
         for (uint16_t index = 0; index < klass->reference_count; index++) {
             FrogletValue field = froglet_reference_part(object, index);
             if ((field.auxiliary & FROGLET_AUX_CYCLIC) && froglet_is_reference(field))
@@ -2126,9 +2263,9 @@ static bool froglet_holds_cyclic(const void *cell, uint8_t type) {
     }
     if (type == FROGLET_RECORD || type == FROGLET_ENUM) {
         const FrogletRecord *record = (const FrogletRecord *)cell;
-        if (record->header.definition->slots != NULL)
+        if (froglet_definition_of(record)->slots != NULL)
             return false;
-        for (int32_t index = 0; index < record->header.field_count; index++) {
+        for (int32_t index = 0; index < froglet_field_count_of(record); index++) {
             FrogletValue field = froglet_record_part(record, index);
             if ((field.auxiliary & FROGLET_AUX_CYCLIC) && froglet_is_reference(field))
                 return true;
@@ -2157,6 +2294,15 @@ FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type) {
         *state = FROGLET_BUFFERED | FROGLET_PURPLE;
         return;
     }
+#if defined(FROGLET_SHORT_CELLS)
+    /* One whose type is never on a cycle, given back by code that knows its type less well: purple from here on, so that
+     * froglet_cycle_note leaves it. A collection that comes across it may color it again. */
+    if ((type == FROGLET_OBJECT && !froglet_class_of((const FrogletObject *)cell)->cyclic) ||
+        ((type == FROGLET_RECORD || type == FROGLET_ENUM) && !froglet_definition_of((const FrogletRecord *)cell)->cyclic)) {
+        *state |= FROGLET_PURPLE;
+        return;
+    }
+#endif
     if (!froglet_holds_cyclic(cell, type))
         return;
     FrogletWorld *world = froglet_world_current();
@@ -2171,56 +2317,48 @@ FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type) {
     FROGLET_ON_CANDIDATE();
     froglet_cycle_root_count = world->roots.count;
     /* Never from inside a release or a collection: both are half way through changing counts. */
-    if (world->roots.count >= froglet_gc_threshold_now && !world->collecting && !world->releasing) {
+    if ((world->roots.count >= froglet_gc_threshold_now || world->bytes >= world->gc_bytes_next) &&
+            !world->collecting && !world->releasing) {
         size_t offered = world->roots.count;
+        uint64_t before = world->bytes;
         froglet_gc_adapt(world, offered, froglet_collect_some(world, SIZE_MAX));
+        froglet_gc_measure(world, before);
     }
 }
 
 /* ---- trial deletion --------------------------------------------------------------------------------------
- * Every pass walks with the world's marking stack. When the system refuses it more room, the cell that did not
- * fit is processed at once by recursion instead: same result, deeper C stack, no failure. */
+ * The cells the candidates reach are listed, each once, and the counts that come from inside that list are taken away.
+ * A cell of the list with a count left is held from outside: it, and what it reaches, gets its counts back. What is
+ * left gray is held only by itself. Two walks of what the cells hold, of which the second only through the live ones, and
+ * the rest reads the list from one end to the other. */
 
 typedef struct FrogletPass {
     FrogletWorld *world;
-    /* Cells scan turned white: an upper bound on the garbage, whose room is reserved before anything is freed. */
-    size_t whites;
-    /* Cells mark gray reached: the size of the walk, read by froglet_gc_adapt. */
-    size_t grays;
+    /* The cells the walk reached: its cost, read by froglet_gc_adapt. */
+    size_t walked;
+    /* The system refused the list more room: the walk went on by recursion, everything gets its counts back, and
+     * nothing is freed. */
+    bool given_up;
 } FrogletPass;
 
 static FrogletNode froglet_pop(FrogletNodes *nodes) { return nodes->items[--nodes->count]; }
 
-/* Mark gray: every count from inside the subgraph is subtracted, once per edge. */
+/* The count that comes from one place is taken away, and the cell takes its turn in the list. */
 static inline void froglet_gray_child(void *context, void *cell, uint8_t type) {
     FrogletPass *pass = (FrogletPass *)context;
     (*froglet_count_of(cell))--;
     if (froglet_color(cell, type) != FROGLET_GRAY) {
         froglet_set_color(cell, type, FROGLET_GRAY);
-        pass->grays++;
-        if (!froglet_nodes_push(&pass->world->work, cell, type))
+        pass->walked++;
+        if (!froglet_nodes_push(&pass->world->garbage, cell, type)) {
+            pass->given_up = true;
             froglet_visit_children(cell, type, true, froglet_gray_child, pass);
+        }
     }
 }
 
-static void froglet_mark_gray(FrogletPass *pass, void *cell, uint8_t type) {
-    if (froglet_color(cell, type) == FROGLET_GRAY)
-        return;
-    froglet_set_color(cell, type, FROGLET_GRAY);
-    pass->grays++;
-    FrogletNodes *work = &pass->world->work;
-    size_t base = work->count;
-    if (!froglet_nodes_push(work, cell, type)) {
-        froglet_visit_children(cell, type, true, froglet_gray_child, pass);
-        return;
-    }
-    while (work->count > base) {
-        FrogletNode node = froglet_pop(work);
-        froglet_visit_each(froglet_node_cell(node), froglet_node_type(node), true, froglet_gray_child, pass);
-    }
-}
-
-/* Scan black: a cell still counted from outside, and everything it reaches, gets its counts back. */
+/* A cell still counted from outside, and everything it reaches, gets its counts back. The work list only holds cells of
+ * the garbage list; without room for one, its turn is taken at once: same result, deeper C stack. */
 static inline void froglet_black_child(void *context, void *cell, uint8_t type) {
     FrogletPass *pass = (FrogletPass *)context;
     (*froglet_count_of(cell))++;
@@ -2233,88 +2371,15 @@ static inline void froglet_black_child(void *context, void *cell, uint8_t type) 
 
 static void froglet_scan_black(FrogletPass *pass, void *cell, uint8_t type) {
     froglet_set_color(cell, type, FROGLET_BLACK);
+    froglet_visit_each(cell, type, true, froglet_black_child, pass);
     FrogletNodes *work = &pass->world->work;
-    size_t base = work->count;
-    if (!froglet_nodes_push(work, cell, type)) {
-        froglet_visit_children(cell, type, true, froglet_black_child, pass);
-        return;
-    }
-    while (work->count > base) {
+    while (work->count > 0) {
         FrogletNode node = froglet_pop(work);
         froglet_visit_each(froglet_node_cell(node), froglet_node_type(node), true, froglet_black_child, pass);
     }
 }
 
-/* Scan: gray cells with a count left are live; the rest turn white, and so may what they reach. */
-static void froglet_scan_one(FrogletPass *pass, void *cell, uint8_t type);
-
-static inline void froglet_scan_child(void *context, void *cell, uint8_t type) {
-    FrogletPass *pass = (FrogletPass *)context;
-    if (froglet_color(cell, type) != FROGLET_GRAY)
-        return;
-    if (!froglet_nodes_push(&pass->world->work, cell, type))
-        froglet_scan_one(pass, cell, type);
-}
-
-static void froglet_scan_one(FrogletPass *pass, void *cell, uint8_t type) {
-    if (froglet_color(cell, type) != FROGLET_GRAY)
-        return;
-    if (*froglet_count_of(cell) > 0) {
-        froglet_scan_black(pass, cell, type);
-        return;
-    }
-    froglet_set_color(cell, type, FROGLET_WHITE);
-    pass->whites++;
-    froglet_visit_each(cell, type, true, froglet_scan_child, pass);
-}
-
-static void froglet_scan(FrogletPass *pass, void *cell, uint8_t type) {
-    FrogletNodes *work = &pass->world->work;
-    size_t base = work->count;
-    if (!froglet_nodes_push(work, cell, type)) {
-        froglet_scan_one(pass, cell, type);
-        return;
-    }
-    while (work->count > base) {
-        FrogletNode node = froglet_pop(work);
-        froglet_scan_one(pass, froglet_node_cell(node), froglet_node_type(node));
-    }
-}
-
-/* Collect white: every white cell not in the buffer is garbage held only from inside the cycle. Its room in the
- * garbage list was reserved before this runs, so the push below cannot fail. */
-static void froglet_white_one(FrogletPass *pass, void *cell, uint8_t type);
-
-static inline void froglet_white_child(void *context, void *cell, uint8_t type) {
-    FrogletPass *pass = (FrogletPass *)context;
-    if (!froglet_nodes_push(&pass->world->work, cell, type))
-        froglet_white_one(pass, cell, type);
-}
-
-static void froglet_white_one(FrogletPass *pass, void *cell, uint8_t type) {
-    uint8_t *state = froglet_state_of(cell, type);
-    if ((*state & FROGLET_COLOR_MASK) != FROGLET_WHITE || (*state & FROGLET_BUFFERED))
-        return;
-    *state = FROGLET_BLACK;
-    FrogletNodes *garbage = &pass->world->garbage;
-    garbage->items[garbage->count++] = froglet_node(cell, type);
-    froglet_visit_each(cell, type, true, froglet_white_child, pass);
-}
-
-static void froglet_collect_white(FrogletPass *pass, void *cell, uint8_t type) {
-    FrogletNodes *work = &pass->world->work;
-    size_t base = work->count;
-    if (!froglet_nodes_push(work, cell, type)) {
-        froglet_white_one(pass, cell, type);
-        return;
-    }
-    while (work->count > base) {
-        FrogletNode node = froglet_pop(work);
-        froglet_white_one(pass, froglet_node_cell(node), froglet_node_type(node));
-    }
-}
-
-/* A freed white cell still holds counts on its acyclic children, which trial deletion never touched. */
+/* A cell that is freed still holds counts on its acyclic children, which trial deletion never touched. */
 static void froglet_release_acyclic(void *context, void *cell, uint8_t type) {
     (void)context;
     if (type == FROGLET_CAPTURE_CELL) {
@@ -2377,72 +2442,78 @@ static uint64_t froglet_collect_some(FrogletWorld *world, size_t limit) {
     size_t kept = world->roots.count;
     froglet_cycle_root_count = world->roots.count;
 
-    FrogletPass pass = { world, 0, 0 };
+    FrogletPass pass = { world, 0, false };
     uint64_t freed = 0;
+    FrogletNodes *found = &world->garbage;
 
-    /* Mark roots: a purple root with a count is traced; anything else leaves the buffer, and a black one
-     * whose count reached zero meanwhile — released while listed — is freed now. */
-    size_t traced = 0;
+    /* A purple root with a count is traced, and what it reaches with it; anything else only leaves the buffer, and a black
+     * one whose count reached zero meanwhile (released while listed) is freed now. */
+    size_t traced = 0, walked = 0;
     for (size_t index = 0; index < roots.count; index++) {
         FrogletNode root = roots.items[index];
-        uint8_t *state = froglet_state_of(froglet_node_cell(root), froglet_node_type(root));
-        if ((*state & FROGLET_COLOR_MASK) == FROGLET_PURPLE && *froglet_count_of(froglet_node_cell(root)) > 0) {
-            froglet_mark_gray(&pass, froglet_node_cell(root), froglet_node_type(root));
-            roots.items[traced++] = root;
-            continue;
-        }
+        void *cell = froglet_node_cell(root);
+        uint8_t type = froglet_node_type(root);
+        uint8_t *state = froglet_state_of(cell, type);
+        uint8_t color = *state & FROGLET_COLOR_MASK;
         *state &= (uint8_t)~FROGLET_BUFFERED;
-        if ((*state & FROGLET_COLOR_MASK) == FROGLET_BLACK && *froglet_count_of(froglet_node_cell(root)) == 0) {
-            froglet_free_cell(froglet_node_cell(root), froglet_node_type(root));
+        if (color == FROGLET_BLACK && *froglet_count_of(cell) == 0) {
+            froglet_free_cell(cell, type);
             freed++;
         }
+        if (color != FROGLET_PURPLE || *froglet_count_of(cell) == 0)
+            continue;
+        roots.items[traced++] = root;
+        /* It stands for a place that holds it, whose count is not taken away. */
+        (*froglet_count_of(cell))++;
+        froglet_gray_child(&pass, cell, type);
+        for (; walked < found->count; walked++) {
+            FrogletNode node = found->items[walked];
+            froglet_visit_each(froglet_node_cell(node), froglet_node_type(node), true, froglet_gray_child, &pass);
+        }
     }
-    roots.count = traced;
 
-    for (size_t index = 0; index < roots.count; index++)
-        froglet_scan(&pass, froglet_node_cell(roots.items[index]), froglet_node_type(roots.items[index]));
-
-    /* Room for every white cell before anything is freed. When the system refuses it, the collection is given up
-     * cleanly: scan black from each white root restores every count trial deletion took, and the roots leave the
-     * buffer (counted as dropped). Nothing was freed yet, so nothing is lost but this pass's work. */
-    if (!froglet_nodes_reserve(world, &world->garbage, pass.whites)) {
-        for (size_t index = 0; index < roots.count; index++) {
+    /* Nothing was freed yet, so nothing is lost but this pass's work, and the traced roots, counted as dropped. */
+    if (pass.given_up) {
+        for (size_t index = 0; index < traced; index++) {
             FrogletNode root = roots.items[index];
-            *froglet_state_of(froglet_node_cell(root), froglet_node_type(root)) &= (uint8_t)~FROGLET_BUFFERED;
-            if (froglet_color(froglet_node_cell(root), froglet_node_type(root)) == FROGLET_WHITE)
-                froglet_scan_black(&pass, froglet_node_cell(root), froglet_node_type(root));
-            world->candidates_dropped++;
-        }
-        for (size_t index = 0; index < kept; index++) {
-            FrogletNode root = world->roots.items[index];
-            if (froglet_color(froglet_node_cell(root), froglet_node_type(root)) == FROGLET_WHITE)
+            if (froglet_color(froglet_node_cell(root), froglet_node_type(root)) == FROGLET_GRAY)
                 froglet_scan_black(&pass, froglet_node_cell(root), froglet_node_type(root));
         }
+        world->candidates_dropped += traced;
+        found->count = 0;
         goto finished;
     }
 
-    for (size_t index = 0; index < roots.count; index++) {
-        FrogletNode root = roots.items[index];
-        *froglet_state_of(froglet_node_cell(root), froglet_node_type(root)) &= (uint8_t)~FROGLET_BUFFERED;
-        froglet_collect_white(&pass, froglet_node_cell(root), froglet_node_type(root));
+    for (size_t index = 0; index < walked; index++) {
+        FrogletNode node = found->items[index];
+        void *cell = froglet_node_cell(node);
+        if (*froglet_count_of(cell) > 0 && froglet_color(cell, froglet_node_type(node)) == FROGLET_GRAY)
+            froglet_scan_black(&pass, cell, froglet_node_type(node));
     }
-    /* A slice: a waiting candidate this pass found white is garbage like the rest — it is only held from inside
-     * what is being freed — so it is collected now and leaves the buffer; left there white, its next turn would
-     * drop it with its counts still lowered. */
+
+    /* A slice: a waiting candidate that is still gray is garbage like the rest, only held from inside what is being freed: it
+     * leaves the buffer. */
     if (kept != 0) {
         size_t still = 0;
         for (size_t index = 0; index < kept; index++) {
             FrogletNode root = world->roots.items[index];
             uint8_t *state = froglet_state_of(froglet_node_cell(root), froglet_node_type(root));
-            if ((*state & FROGLET_COLOR_MASK) == FROGLET_WHITE) {
+            if ((*state & FROGLET_COLOR_MASK) == FROGLET_GRAY)
                 *state &= (uint8_t)~FROGLET_BUFFERED;
-                froglet_collect_white(&pass, froglet_node_cell(root), froglet_node_type(root));
-                continue;
-            }
-            world->roots.items[still++] = root;
+            else
+                world->roots.items[still++] = root;
         }
         world->roots.count = still;
         froglet_cycle_root_count = still;
+    }
+
+    found->count = 0;
+    for (size_t index = 0; index < walked; index++) {
+        FrogletNode node = found->items[index];
+        if (froglet_color(froglet_node_cell(node), froglet_node_type(node)) == FROGLET_GRAY) {
+            froglet_set_color(froglet_node_cell(node), froglet_node_type(node), FROGLET_BLACK);
+            found->items[found->count++] = node;
+        }
     }
 
     /* Each garbage cell lets go of its acyclic children the ordinary way, then its memory goes back. The
@@ -2464,12 +2535,12 @@ static uint64_t froglet_collect_some(FrogletWorld *world, size_t limit) {
     world->garbage.count = 0;
 
 finished:
-    world->gc_last_walked = pass.grays;
+    world->gc_last_walked = pass.walked;
     roots.count = 0;
     world->spare = roots;
     world->work.count = 0;
     froglet_nodes_trim(world, &world->work, FROGLET_GC_RESERVE_ENTRIES);
-    froglet_nodes_trim(world, &world->garbage, FROGLET_GC_RESERVE_ENTRIES / 4u);
+    froglet_nodes_trim(world, &world->garbage, FROGLET_GC_RESERVE_ENTRIES);
     froglet_nodes_trim(world, &world->dying, FROGLET_GC_RESERVE_ENTRIES / 4u);
     froglet_nodes_trim(world, &world->spare, FROGLET_GC_RESERVE_ENTRIES);
     froglet_cycle_root_count = world->roots.count;
@@ -2717,7 +2788,7 @@ FROGLET_RT_API bool froglet_fuel_out(FrogletStatus *status) {
 FROGLET_RT_API bool froglet_check_accepts_result(const FrogletResultCheck *check, FrogletValue value) {
     if (value.kind != FROGLET_ENUM)
         return false;
-    const FrogletRecordDef *variant = froglet_as_record(value)->header.definition;
+    const FrogletRecordDef *variant = froglet_definition_of(froglet_as_record(value));
     if (variant == check->ok)
         return froglet_check_accepts(check->ok_payload, froglet_record_field_borrowed(value, 0));
     if (variant == check->err)
@@ -2742,11 +2813,12 @@ static const uint16_t froglet_future_link_references[] = {
 
 /* Cyclic both: a continuation's closure can capture the Future it waits for. */
 FROGLET_RT_API const FrogletClassDef froglet_future_class = {
-    "Future", (uint16_t)sizeof(FrogletFuture), 2, true, froglet_future_references, NULL, NULL, NULL, 0, 0, NULL, NULL, 0
+    "Future", (uint16_t)sizeof(FrogletFuture), 2, true, froglet_future_references, NULL, NULL, NULL, 0, 0, NULL, NULL, 0,
+    FROGLET_NUMBERED(FUTURE)
 };
 FROGLET_RT_API const FrogletClassDef froglet_future_link_class = {
     "FutureContinuation", (uint16_t)sizeof(FrogletFutureLink), 2, true, froglet_future_link_references, NULL, NULL,
-    NULL, 0, 0, NULL, NULL, 0
+    NULL, 0, 0, NULL, NULL, 0, FROGLET_NUMBERED(FUTURE_LINK)
 };
 
 typedef struct FrogletPosted {
@@ -2825,8 +2897,8 @@ static FrogletFuture *froglet_as_future(FrogletValue value) {
 
 static bool froglet_is_result_value(FrogletValue value) {
     return value.kind == FROGLET_ENUM && froglet_result_variants != NULL &&
-        (froglet_as_record(value)->header.definition == &froglet_result_variants[froglet_result_ok] ||
-            froglet_as_record(value)->header.definition == &froglet_result_variants[froglet_result_err]);
+        (froglet_definition_of(froglet_as_record(value)) == &froglet_result_variants[froglet_result_ok] ||
+            froglet_definition_of(froglet_as_record(value)) == &froglet_result_variants[froglet_result_err]);
 }
 
 /* Takes both counts: the pair is the queue's until it runs. */
@@ -2875,7 +2947,7 @@ static void froglet_parallel_adapt(FrogletFuture *future, FrogletStatus *status)
     if (layout == NULL || !future->completed)
         return;
     future->parallel_layout = NULL;
-    if (froglet_as_record(future->result)->header.definition != &froglet_result_variants[froglet_result_ok])
+    if (froglet_definition_of(froglet_as_record(future->result)) != &froglet_result_variants[froglet_result_ok])
         return;
     FrogletValue payload = froglet_record_field(future->result, 0);
     if (payload.kind != FROGLET_LIST) {
@@ -2905,6 +2977,33 @@ FROGLET_RT_API void froglet_parallel_future_layout(FrogletValue value, const Fro
     froglet_parallel_adapt(future, status);
 }
 
+/*
+ * Makes room for one more failed Future. Those something observed since they failed will never be reported: they go
+ * first, and the list only grows when what is left fills more than half of it, so a program that awaits its failures
+ * keeps a few of them at most.
+ */
+static bool froglet_failed_futures_reserve(void) {
+    if (froglet_failed_count < froglet_failed_capacity)
+        return true;
+    size_t kept = 0;
+    for (size_t index = 0; index < froglet_failed_count; index++) {
+        if (froglet_as_future(froglet_failed_futures[index])->observed)
+            froglet_release(&froglet_failed_futures[index]);
+        else
+            froglet_failed_futures[kept++] = froglet_failed_futures[index];
+    }
+    froglet_failed_count = kept;
+    if (kept > froglet_failed_capacity / 2 || froglet_failed_capacity == 0) {
+        size_t capacity = froglet_failed_capacity == 0 ? 8 : froglet_failed_capacity * 2;
+        FrogletValue *grown = (FrogletValue *)realloc(froglet_failed_futures, capacity * sizeof *grown);
+        if (grown != NULL) {
+            froglet_failed_futures = grown;
+            froglet_failed_capacity = capacity;
+        }
+    }
+    return froglet_failed_count < froglet_failed_capacity;
+}
+
 /* Completes a pending Future and posts what waited for it, in the order it was attached. */
 static void froglet_future_settle_with(FrogletValue value, FrogletValue result, FrogletStatus *status) {
     FrogletFuture *future = froglet_as_future(value);
@@ -2916,18 +3015,9 @@ static void froglet_future_settle_with(FrogletValue value, FrogletValue result, 
         if (froglet_failed(status))
             return;
     }
-    if (froglet_as_record(result)->header.definition == &froglet_result_variants[froglet_result_err]) {
-        if (froglet_failed_count == froglet_failed_capacity) {
-            size_t capacity = froglet_failed_capacity == 0 ? 8 : froglet_failed_capacity * 2;
-            FrogletValue *grown = (FrogletValue *)realloc(froglet_failed_futures, capacity * sizeof *grown);
-            if (grown != NULL) {
-                froglet_failed_futures = grown;
-                froglet_failed_capacity = capacity;
-            }
-        }
-        if (froglet_failed_count < froglet_failed_capacity)
-            froglet_failed_futures[froglet_failed_count++] = froglet_retain(value);
-    }
+    if (froglet_definition_of(froglet_as_record(result)) == &froglet_result_variants[froglet_result_err] &&
+            froglet_failed_futures_reserve())
+        froglet_failed_futures[froglet_failed_count++] = froglet_retain(value);
     FrogletValue chain = future->waiting;
     future->waiting = froglet_null();
     future->last = NULL;
@@ -3434,14 +3524,16 @@ typedef struct FrogletWorkerStepCell {
 static const uint16_t froglet_worker_step_references[] = { (uint16_t)offsetof(FrogletWorkerStepCell, value) };
 
 FROGLET_RT_API const FrogletClassDef froglet_worker_class = {
-    "Worker", (uint16_t)sizeof(FrogletProxy), 0, false, NULL, NULL, NULL, NULL, 0, 0, NULL, NULL, 0
+    "Worker", (uint16_t)sizeof(FrogletProxy), 0, false, NULL, NULL, NULL, NULL, 0, 0, NULL, NULL, 0,
+    FROGLET_NUMBERED(WORKER)
 };
 FROGLET_RT_API const FrogletClassDef froglet_channel_class = {
-    "WorkerChannel", (uint16_t)sizeof(FrogletProxy), 0, false, NULL, NULL, NULL, NULL, 0, 0, NULL, NULL, 0
+    "WorkerChannel", (uint16_t)sizeof(FrogletProxy), 0, false, NULL, NULL, NULL, NULL, 0, 0, NULL, NULL, 0,
+    FROGLET_NUMBERED(CHANNEL)
 };
 FROGLET_RT_API const FrogletClassDef froglet_worker_step_class = {
     "WorkerStep", (uint16_t)sizeof(FrogletWorkerStepCell), 1, false, froglet_worker_step_references, NULL, NULL,
-    NULL, 0, 0, NULL, NULL, 0
+    NULL, 0, 0, NULL, NULL, 0, FROGLET_NUMBERED(WORKER_STEP)
 };
 
 /* What a contract naming Worker<T>, WorkerChannel<T> or WorkerStep accepts (FROGLET_CHECK_CLASS); T is erased. */
@@ -3548,9 +3640,9 @@ static void froglet_channel_shared_release(FrogletChannelShared *channel) {
 }
 
 FROGLET_RT_API void froglet_workers_object_dead(FrogletObject *object) {
-    if (object->klass == &froglet_worker_class)
+    if (froglet_class_of(object) == &froglet_worker_class)
         froglet_worker_shared_release((FrogletWorkerShared *)((FrogletProxy *)object)->shared);
-    else if (object->klass == &froglet_channel_class)
+    else if (froglet_class_of(object) == &froglet_channel_class)
         froglet_channel_shared_release((FrogletChannelShared *)((FrogletProxy *)object)->shared);
 }
 
@@ -3565,7 +3657,7 @@ static FrogletValue froglet_proxy_new(const FrogletClassDef *klass, void *shared
 
 static void *froglet_proxy_shared(FrogletValue value, const FrogletClassDef *klass, const char *what,
         FrogletStatus *status) {
-    if (value.kind != FROGLET_OBJECT || froglet_as_object(value)->klass != klass) {
+    if (value.kind != FROGLET_OBJECT || froglet_class_of(froglet_as_object(value)) != klass) {
         froglet_fail(status, FROGLET_KIND_MISMATCH, what);
         return NULL;
     }
@@ -3705,11 +3797,13 @@ static void froglet_describe_crossing(FrogletValue value, char *out, size_t size
         case FROGLET_HANDLE: snprintf(out, size, "the native object '%s'", froglet_handle_type_name(value.auxiliary));
             return;
         case FROGLET_OBJECT: {
-            const FrogletClassDef *klass = froglet_as_object(value)->klass;
+            const FrogletClassDef *klass = froglet_class_of(froglet_as_object(value));
             if (klass == &froglet_future_class)
                 snprintf(out, size, "a Future");
             else if (klass->value_layout != NULL)
                 snprintf(out, size, "a struct '%s'", klass->name);
+            else if (klass->order == FROGLET_CLASS_OF_FOREIGN)
+                snprintf(out, size, "an object of another language");
             else if (klass->order == FROGLET_CLASS_OF_HOST)
                 snprintf(out, size, "the native object '%s'", klass->name);
             else
@@ -3761,9 +3855,9 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
     }
     void *cell = value.payload.reference;
     if (value.kind == FROGLET_OBJECT &&
-            (froglet_as_object(value)->klass == &froglet_worker_class ||
-             froglet_as_object(value)->klass == &froglet_channel_class)) {
-        bool worker = froglet_as_object(value)->klass == &froglet_worker_class;
+            (froglet_class_of(froglet_as_object(value)) == &froglet_worker_class ||
+             froglet_class_of(froglet_as_object(value)) == &froglet_channel_class)) {
+        bool worker = froglet_class_of(froglet_as_object(value)) == &froglet_worker_class;
         void *shared = ((FrogletProxy *)cell)->shared;
         if (worker)
             froglet_worker_shared_retain((FrogletWorkerShared *)shared);
@@ -3785,9 +3879,9 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
         return froglet_writer_refuse(writer, value);
     /* What a reader refuses is refused before anything of it is written. */
     if (value.kind == FROGLET_OBJECT) {
-        const FrogletClassDef *klass = froglet_as_object(value)->klass;
+        const FrogletClassDef *klass = froglet_class_of(froglet_as_object(value));
         if (klass == &froglet_future_class || klass == &froglet_future_link_class ||
-                klass == &froglet_worker_step_class || klass->order == FROGLET_CLASS_OF_HOST)
+                klass == &froglet_worker_step_class || klass->order == FROGLET_CLASS_OF_FOREIGN || klass->order == FROGLET_CLASS_OF_HOST)
             return froglet_writer_refuse(writer, value);
     }
     if (mode == FROGLET_CROSS_SHARE &&
@@ -3802,12 +3896,12 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
         case FROGLET_STRING: {
             const FrogletString *text = froglet_as_text(value);
             return froglet_write_i64(writer, text->length) && froglet_write_u8(writer, text->wide) &&
-                froglet_write(writer, text->units, (size_t)text->length << text->wide);
+                froglet_write(writer, froglet_text_units(text), (size_t)text->length << text->wide);
         }
         case FROGLET_RECORD:
         case FROGLET_ENUM: {
             const FrogletRecord *record = froglet_as_record(value);
-            const FrogletRecordDef *definition = record->header.definition;
+            const FrogletRecordDef *definition = froglet_definition_of(record);
             if (!froglet_write_pointer(writer, definition))
                 return false;
             if (definition->slots != NULL)
@@ -3848,7 +3942,7 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
         case FROGLET_OBJECT: {
             writer->shareable = false;
             const FrogletObject *object = froglet_as_object(value);
-            const FrogletClassDef *klass = object->klass;
+            const FrogletClassDef *klass = froglet_class_of(object);
             if (!froglet_write_pointer(writer, klass) ||
                     !froglet_write(writer, (const char *)object + sizeof(FrogletObject),
                         klass->cell_size - sizeof(FrogletObject)))
@@ -4167,7 +4261,7 @@ static FrogletValue froglet_read_value(FrogletReader *reader, FrogletStatus *sta
             if (text == NULL)
                 return froglet_null();
             FrogletValue value = froglet_from_text(text);
-            if (!froglet_read(reader, text->units, (size_t)length << wide)) {
+            if (!froglet_read(reader, froglet_text_units(text), (size_t)length << wide)) {
                 froglet_release(&value);
                 goto malformed;
             }
@@ -4772,7 +4866,7 @@ static bool froglet_parcel_write_moved(FrogletParcel *parcel, FrogletValue value
         case FROGLET_SET:
             break;
         case FROGLET_OBJECT: {
-            const FrogletClassDef *klass = froglet_as_object(value)->klass;
+            const FrogletClassDef *klass = froglet_class_of(froglet_as_object(value));
             if (klass->value_layout != NULL) {
                 memset(writer, 0, sizeof *writer);
                 snprintf(writer->refused, sizeof writer->refused,
@@ -4814,7 +4908,7 @@ static bool froglet_parcel_write_moved(FrogletParcel *parcel, FrogletValue value
             }
         } else if (value.kind == FROGLET_OBJECT) {
             const FrogletObject *object = froglet_as_object(value);
-            for (uint16_t index = 0; index < object->klass->reference_count && shareable; index++) {
+            for (uint16_t index = 0; index < froglet_class_of(object)->reference_count && shareable; index++) {
                 if (!froglet_parcel_write(&check, froglet_reference_part(object, index), FROGLET_CROSS_SHARE, &inner)) {
                     shareable = false;
                     snprintf(what, sizeof what, "its field %u holds %s", (unsigned)index, inner.refused);
@@ -5657,7 +5751,7 @@ static bool froglet_read_affinity(FrogletValue value, int *kind, int64_t *core, 
     *core = -1;
     if (value.kind == FROGLET_NULL)
         return true;
-    const char *name = value.kind == FROGLET_ENUM ? froglet_as_record(value)->header.definition->name : NULL;
+    const char *name = value.kind == FROGLET_ENUM ? froglet_definition_of(froglet_as_record(value))->name : NULL;
     if (name == NULL || strncmp(name, "Affinity.", 9) != 0) {
         froglet_fail(status, "WorkerAffinity", froglet_keep_text("Worker.spawn's affinity is an Affinity from std.workers."));
         return false;
@@ -5867,6 +5961,25 @@ static bool froglet_thread_start(FrogletWorkerShared *worker) {
 }
 #endif
 
+/*
+ * Lets go of the workers that ended with nothing left to report: they succeeded, or something joined them. Called when
+ * the list of spawned workers is full, so a program that spawns and joins all its life keeps a few handles at most.
+ */
+static void froglet_spawned_forget(void) {
+    size_t kept = 0;
+    for (size_t index = 0; index < froglet_spawned_count; index++) {
+        FrogletWorkerShared *worker = froglet_spawned[index];
+        froglet_lock(&worker->lock);
+        bool done = worker->ended && (!worker->failed || worker->observed);
+        froglet_unlock(&worker->lock);
+        if (done)
+            froglet_worker_shared_release(worker);
+        else
+            froglet_spawned[kept++] = worker;
+    }
+    froglet_spawned_count = kept;
+}
+
 FROGLET_RT_API FrogletValue froglet_worker_spawn(FrogletValue entry, FrogletValue affinity, int64_t moved,
         int64_t trusted, FrogletValue arguments, FrogletStatus *status) {
     if (entry.kind != FROGLET_FUNCTION) {
@@ -5962,6 +6075,8 @@ FROGLET_RT_API FrogletValue froglet_worker_spawn(FrogletValue entry, FrogletValu
         froglet_worker_shared_release(worker);
         return froglet_null();
     }
+    if (froglet_spawned_count == froglet_spawned_capacity)
+        froglet_spawned_forget();
     if (froglet_spawned_count == froglet_spawned_capacity) {
         size_t capacity = froglet_spawned_capacity == 0 ? 8 : froglet_spawned_capacity * 2;
         FrogletWorkerShared **grown = (FrogletWorkerShared **)realloc(froglet_spawned, capacity * sizeof *grown);
@@ -6225,7 +6340,7 @@ static void froglet_worker_main(FrogletWorkerShared *worker) {
                 "The worker's async function never completed: it waits for something no runtime will produce.");
         } else {
             FrogletValue payload = froglet_retain(froglet_enum_payload(future->result, 0));
-            bool failed = froglet_as_record(future->result)->header.definition ==
+            bool failed = froglet_definition_of(froglet_as_record(future->result)) ==
                 &froglet_result_variants[froglet_result_err];
             froglet_release(&result);
             result = payload;
@@ -6304,6 +6419,10 @@ static void froglet_worker_main(FrogletWorkerShared *worker) {
     froglet_spawned_capacity = 0;
     /* The parent's inbox count goes with the event's: whoever drains it releases waiter->inbox. */
     froglet_worker_shared_release(worker);
+    /* This thread opened the world, and nothing uses it any more. Its end would close it too (froglet_world_own_by_thread),
+       but on macOS the thread's variables, the pool among them, are gone by then, with the cells it holds. */
+    if (froglet_world_now != NULL)
+        froglet_world_close(froglet_world_now, NULL, NULL);
 }
 
 FROGLET_RT_API FrogletValue froglet_worker_join(FrogletValue worker_value, FrogletStatus *status) {
@@ -6386,7 +6505,7 @@ FROGLET_RT_API FrogletValue froglet_worker_tier(FrogletValue worker_value, Frogl
 /* The members the compiler calls by name when a Worker, WorkerChannel or WorkerStep was held as Any. */
 FROGLET_RT_API bool froglet_workers_dynamic_member(FrogletValue receiver, const char *name, bool method,
         const FrogletValue *arguments, int32_t count, FrogletValue *result, FrogletStatus *status) {
-    const FrogletClassDef *klass = froglet_as_object(receiver)->klass;
+    const FrogletClassDef *klass = froglet_class_of(froglet_as_object(receiver));
     *result = froglet_null();
     if (klass == &froglet_worker_step_class) {
         if (method)
@@ -6443,6 +6562,19 @@ FROGLET_RT_API bool froglet_workers_dynamic_member(FrogletValue receiver, const 
 #endif /* FROGLET_RT_WORKERS */
 
 /* ==== end of std.workers ================================================================================== */
+
+#if defined(FROGLET_SHORT_CELLS)
+FROGLET_RT_API void froglet_number_definitions(void) {
+    froglet_definitions[FROGLET_NUMBER_FUTURE] = &froglet_future_class;
+    froglet_definitions[FROGLET_NUMBER_FUTURE_LINK] = &froglet_future_link_class;
+    froglet_definitions[FROGLET_NUMBER_ERROR] = &froglet_error_definition;
+#if defined(FROGLET_RT_WORKERS)
+    froglet_definitions[FROGLET_NUMBER_WORKER] = &froglet_worker_class;
+    froglet_definitions[FROGLET_NUMBER_CHANNEL] = &froglet_channel_class;
+    froglet_definitions[FROGLET_NUMBER_WORKER_STEP] = &froglet_worker_step_class;
+#endif
+}
+#endif
 
 /* ==========================================================================================================
  * std.cli, std.env, std.fs and runtime capability grants

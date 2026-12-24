@@ -1,0 +1,60 @@
+# ── Functions given to the library ──
+
+_CALL = ctypes.CFUNCTYPE(INT32, P, P, N, P)
+_RELEASE = ctypes.CFUNCTYPE(None, P)
+
+
+class _Function(ctypes.Structure):
+    _fields_ = [("call", _CALL), ("context", P), ("release", _RELEASE)]
+
+
+_given = {}
+_numbers = itertools.count(1)
+
+
+@_CALL
+def _call(number, arguments, length, result) -> int:
+    out, status = Writer(), 0
+    try:
+        given = _given[number]
+        data = Reader(ctypes.string_at(arguments, length) if length else b"")
+        answer = given.function(*[read(data) for read in given.reads])
+        if given.write is not None:
+            given.write(out, answer)
+        # The library reads what it holds after this returns.
+        given.answer = answer, out.held
+    except BaseException as raised:
+        _own.raised = raised
+        out, status = Writer(), 1
+        for said in _said(raised):
+            write_data(out, said.encode(errors="replace"))
+    made = b"".join(out.parts)
+    return library.@SET@(result, made, len(made)) or status
+
+
+@_RELEASE
+def _release(number) -> None:
+    _given.pop(number, None)
+
+
+class _Given:
+    __slots__ = ("function", "reads", "write", "answer")
+
+    def __init__(self, function, reads, write) -> None:
+        self.function, self.reads, self.write, self.answer = function, reads, write, None
+
+    @property
+    def _as_parameter_(self):
+        # Asked for once every argument is right: from there on, the library says when it is done with it.
+        number = next(_numbers)
+        _given[number] = self
+        return ctypes.byref(_Function(_call, number, _release))
+
+
+def given(function, name, reads, write=None) -> _Given:
+    if not callable(function):
+        raise TypeError(f"{name} must be a function, not {type(function).__name__}")
+    return _Given(function, reads, write)
+
+
+library.@SET@.argtypes, library.@SET@.restype = (P, S, N), INT32

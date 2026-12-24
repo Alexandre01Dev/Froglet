@@ -69,7 +69,7 @@ export fun App(): Node {
 
         <h2>The repository's workers</h2>
         <p>
-            The folder <code>workers</code> beside the actors holds two programs that need threads, so they are not
+            The programs of the folder <code>workers</code>, beside the actors, need threads, so they are not
             run here. The program <code>noise.flet</code> renders a value-noise image in bands, one worker per
             band: each band's List moves to its worker and comes back filled, and a checksum shows that the bands
             add up to the image one thread draws. The program <code>move.flet</code> moves a List of 100 numbers

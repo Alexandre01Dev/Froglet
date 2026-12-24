@@ -1,126 +1,93 @@
 // covers: toolchain-cli.mcp toolchain-cli.ai-skills toolchain-cli.frog-mcp-ai tools.frog-mcp-server
 include std.dom;
-import site.{Page, Code, Warning, Xref};
+import site.{Page, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/check"]}>
         <p>
             Two commands serve AI agents. <code>frog mcp</code> is a Model Context Protocol (MCP) server: an agent
-            such as Claude Code starts it and calls its tools to check, explain, navigate and test Froglet code with
-            the same engine as the language server. <code>frog ai skills</code> writes a skill that tells an agent how
-            to write Froglet in this project, and registers the
-            server. <Xref page="book/introduction">The introduction</Xref> says how to work with an AI on
-            Froglet; <Xref page="internals/13-tooling">the tooling internals</Xref> how the server is built.
+            such as Claude Code starts it and calls its tools to check, repair and explain Froglet
+            code. <code>frog ai skills</code> writes the files that tell an agent how to write Froglet in this
+            project. <Xref page="tools/for-ai-agents">For AI agents</Xref> is the page to give to the agent itself.
         </p>
 
         <h2>Synopsis</h2>
-        <Code text={"frog mcp [folder] [--allow-native]\nfrog ai skills [folder] [--force] [--server-command <command>]"}/>
+        <Code text={"frog mcp\nfrog ai skills [folder] [--user]\nfrog ai list\nfrog ai export [--to <formats>] [--check]\nfrog ai disable <package>[/<skill>]"}/>
 
         <h2>frog mcp</h2>
         <p>
-            The server speaks JSON-RPC 2.0 on its standard input and output, one message per line; its log goes to
-            standard error. It
-            answers <code>initialize</code>, <code>ping</code>, <code>tools/list</code> and <code>tools/call</code>, and
-            accepts protocol versions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. Relative paths start
-            in <code>folder</code>, by default the current one. You do not run it by hand: the agent does,
+            The server speaks JSON-RPC 2.0 on its standard input and output, one message per line. It
+            answers <code>initialize</code>, <code>ping</code>, <code>tools/list</code> and <code>tools/call</code>.
+            Relative paths start in the folder it was started in. You do not run it by hand: the agent does,
             from <code>.mcp.json</code>.
         </p>
-        <Code text={">> {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},…}}\n<< {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{\"listChanged\":false}},\n     \"serverInfo\":{\"name\":\"froglet\",\"title\":\"Froglet\",\"version\":\"0.1.0\"},\n     \"instructions\":\"Tools for the Froglet language (.flet files), backed by the engine of the Froglet language server: … After editing .flet files, call frog_check on the file or the project and correct every error before going on. …\"}}"}/>
+        <Code text={"{\n  \"mcpServers\": {\n    \"froglet\": { \"type\": \"stdio\", \"command\": \"frog\", \"args\": [\"mcp\"] }\n  }\n}"}/>
 
         <h3>Tools</h3>
         <table>
             <thead><tr><th>Tool</th><th>Arguments</th><th>What it returns</th></tr></thead>
             <tbody>
-                <tr><td><code>frog_check</code></td><td><code>path</code>, <code>source</code>, <code>maxDiagnostics</code> (200)</td><td>every diagnostic of a file or a folder: code, severity, message, span, help, notes and fixes; with <code>source</code>, checks that text as the content of <code>path</code> without writing it</td></tr>
-                <tr><td><code>frog_explain</code></td><td><code>code</code></td><td>the cause, the help, a failing and a fixed program, and the paragraphs of the specification that name the code</td></tr>
-                <tr><td><code>frog_fix</code></td><td><code>path</code>, <code>codes</code>, <code>apply</code></td><td>the first fix of each diagnostic, as edits and a unified diff; written only with <code>apply: true</code></td></tr>
-                <tr><td><code>frog_definition</code></td><td><code>file</code>, <code>line</code>, <code>column</code>, <code>source</code></td><td>where the symbol at that position is declared</td></tr>
-                <tr><td><code>frog_references</code></td><td>the same, and <code>includeDeclaration</code></td><td>every use of the symbol in the project</td></tr>
-                <tr><td><code>frog_hover</code></td><td><code>file</code>, <code>line</code>, <code>column</code>, <code>source</code></td><td>the symbol's signature and documentation</td></tr>
-                <tr><td><code>frog_test</code></td><td><code>path</code>, <code>filter</code>, <code>maxInstructions</code></td><td>runs the <code>*_test.flet</code> files on the VM, with 1,000,000,000 instructions per test by default and at most 10,000,000,000; output is kept to 16 KB a test</td></tr>
-                <tr><td><code>frog_verify_snippet</code></td><td><code>source</code>, <code>maxInstructions</code>, <code>entry</code></td><td>compiles and runs a small program on its own, with the standard library only and no files, network or native code; 10,000,000 instructions by default, at most 1,000,000,000; output kept to 64 KB</td></tr>
+                <tr><td><code>frog_check</code></td><td><code>path</code>: a <code>.flet</code> or <code>.fletx</code> file, or a folder; the server's folder by default</td><td>every diagnostic: code, severity, message, file, line and column</td></tr>
+                <tr><td><code>frog_fix</code></td><td><code>path</code>; <code>apply</code>, false by default; <code>bytecode</code>, to repair for <code>frog build --bytecode</code></td><td>the repairs that <Xref page="tools/frog/fix">frog fix</Xref> is certain of, the ones to check, and the errors left; the files are written only with <code>apply: true</code></td></tr>
+                <tr><td><code>frog_explain</code></td><td><code>code</code></td><td>the explanation of a diagnostic code</td></tr>
+                <tr><td><code>frog_example</code></td><td><code>query</code>: a word, or the id of an example</td><td>the text of <Xref page="tools/frog/lookup">frog example</Xref></td></tr>
+                <tr><td><code>frog_doc</code></td><td><code>name</code>: a type, a package or a member; <code>all</code>, for the whole page</td><td>the text of <code>frog doc</code></td></tr>
             </tbody>
         </table>
         <p>
-            Lines and columns are 1-based; columns count UTF-16 code units, as editors do. Each result comes both as
-            text and as <code>structuredContent</code>, described by the
-            tool's <code>outputSchema</code>. Only <code>frog_test</code> and <code>frog_verify_snippet</code> run
-            code, on the VM, under a budget.
+            Lines and columns start at 1. No tool runs a program. <code>frog_check</code> and <code>frog_fix</code> answer
+            both as text and as <code>structuredContent</code>:
         </p>
-        <p>
-            On the example folder of <Xref page="tools/frog/check">frog check</Xref>:
-        </p>
-        <Code text={">> tools/call frog_check {\"path\":\"main.flet\"}\n<< {\"ok\":false,\"summary\":\"2 errors, 0 warnings in 1 file.\",\"filesChecked\":1,\"errorCount\":2,\"warningCount\":0,\n    \"diagnostics\":[{\"code\":\"FLET1216\",\"severity\":\"error\",\"message\":\"Argument for parameter 'width' expects 'Int', but received 'String'.\",\n                    \"file\":\"…\\\\main.flet\",\"line\":4,\"column\":12,\"endLine\":4,\"endColumn\":15,\"lineText\":\"print(area(\\\"3\\\", 4))\"},\n                   {\"code\":\"FLET1202\",…,\"line\":5,\"column\":7,…}],\"truncated\":false,…}\n>> tools/call frog_definition {\"file\":\"main.flet\",\"line\":3,\"column\":7}\n<< {\"found\":true,\"symbol\":\"area\",\"definitions\":[{\"file\":\"…\\\\shapes.flet\",\"line\":1,\"column\":12,\"endLine\":1,\"endColumn\":16,\n    \"lineText\":\"export fun area(width: Int, height: Int): Int {\",\"origin\":\"import\"}],\"ambiguous\":false}\n>> tools/call frog_verify_snippet {\"source\":\"var total = 0\\nfor (n in [3, 4, 5]) { total += n }\\nprint(total)\\n\"}\n<< {\"ok\":true,\"compiled\":true,\"diagnostics\":[],\"ran\":true,\"output\":\"12\\r\\n\",\"outputTruncated\":false,\"budgetExceeded\":false,\n    \"instructionBudget\":10000000,\"instructionsExecuted\":89,\"durationMs\":24.29,\"summary\":\"Compiled and ran without error.\"}"}/>
-
-        <h3>--allow-native</h3>
-        <p>
-            By default <code>frog_test</code> refuses to call native (extern) libraries,
-            with <code>FLET1850</code>: an agent testing a cloned repository would otherwise load whatever library it
-            names. <code>--allow-native</code> lets it, and the tool is then no longer marked read-only.
-        </p>
-        <Warning>
-            A <code>.mcp.json</code> found in a repository may ask for <code>--allow-native</code>. Read it before you
-            approve the server. <code>frog ai skills</code> never writes it.
-        </Warning>
+        <Code text={">> {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"frog_check\",\"arguments\":{\"path\":\"main.flet\"}}}\n<< {\"ok\":false,\"summary\":\"2 error(s), 0 warning(s) in 1 file(s).\",\"path\":\"…/main.flet\",\n    \"filesChecked\":1,\"errorCount\":2,\"warningCount\":0,\n    \"diagnostics\":[{\"code\":\"FLET1216\",\"severity\":\"error\",\n                    \"message\":\"Argument for parameter 'width' expects 'Int', but received 'String'.\",\n                    \"file\":\"…/main.flet\",\"line\":4,\"column\":12},\n                   {\"code\":\"FLET1202\",\"severity\":\"error\",\"message\":\"Undefined name 'depth'.\",\n                    \"file\":\"…/main.flet\",\"line\":5,\"column\":7}],\"truncated\":false}"}/>
 
         <h2>frog ai skills</h2>
         <p>
-            Writes two files at the project's root, found from the folder given or the current one upward:
+            Writes the agent files of the project that the folder is in. Without a folder, it takes the current one.
         </p>
-        <ul>
-            <li><code>.agents/skills/froglet/SKILL.md</code>: the language essentials (every Froglet block in it is
-                compiled and run by frog's tests), this project's manifest and rules, the modules it can use (the
-                standard library, its installed packages with their exported types and functions,
-                its <code>.fleti</code> modules), and the workflow with the MCP tools and the frog commands this frog
-                has;</li>
-            <li><code>.mcp.json</code>, which registers the server.</li>
-        </ul>
-        <Code text={"frog ai skills\nAgent skill written\n  created .agents\\skills\\froglet\\SKILL.md\n  created .mcp.json\n  MCP server: …\\frog.exe mcp\n  The frog on PATH (…\\.frog\\bin\\frog.exe) is another binary, so .mcp.json names this one (--server-command frog to change it)."}/>
-        <Code text={"{\n  \"mcpServers\": {\n    \"froglet\": {\n      \"type\": \"stdio\",\n      \"command\": \"frog\",\n      \"args\": [\n        \"mcp\"\n      ]\n    }\n  }\n}"}/>
-        <p>
-            The command is <code>frog</code> when the frog on the <code>PATH</code> is this one, else this frog's full
-            path, as above. Outside a project, the skill describes loose files.
-        </p>
-        <h3>Running it again</h3>
-        <p>
-            Run it whenever the project changes. Each section of the skill sits between markers that carry a hash of
-            what frog wrote:
-        </p>
-        <Code text={"<!-- frog:begin workflow sha256:a3e4fe858f4802a7 -->\n## Check, explain, test\n…\n<!-- frog:end workflow -->"}/>
-        <ul>
-            <li>A section left as frog wrote it is written again; one you edited is kept, and said so.</li>
-            <li>Text outside the markers is yours and never touched. A missing section is added again; a section
-                emptied, its markers kept, is dropped.</li>
-            <li>Other servers of <code>.mcp.json</code> are kept. A <code>froglet</code> entry that differs from what
-                frog would write is kept, with a warning, unless <code>--force</code>.</li>
-            <li>Nothing is written when nothing changed.</li>
-        </ul>
-        <Code text={"frog ai skills\nAgent skill already up to date\n  unchanged .agents\\skills\\froglet\\SKILL.md\n  unchanged .mcp.json\n  MCP server: frog mcp"}/>
-        <Code text={"frog ai skills --server-command frog --force\nAgent skill written\n  unchanged .agents\\skills\\froglet\\SKILL.md (kept as edited: workflow)\n  updated .mcp.json\n  MCP server: frog mcp"}/>
         <table>
-            <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+            <thead><tr><th>File</th><th>What it holds</th></tr></thead>
             <tbody>
-                <tr><td><code>folder</code></td><td>where to look for the project</td><td>the current folder</td></tr>
-                <tr><td><code>--force</code></td><td>replaces a <code>froglet</code> entry of <code>.mcp.json</code> that differs</td><td>kept</td></tr>
-                <tr><td><code>--server-command command</code></td><td>the command <code>.mcp.json</code> starts</td><td><code>frog</code>, or this frog's full path</td></tr>
+                <tr><td><code>.agents/skills/froglet/SKILL.md</code>, <code>.claude/skills/froglet/SKILL.md</code></td><td>the skill: what Froglet is, how to start a project, the commands and the MCP tools</td></tr>
+                <tr><td><code>AGENTS.md</code></td><td>what an agent reads first in this project</td></tr>
+                <tr><td><code>CLAUDE.md</code></td><td>one line, <code>@AGENTS.md</code></td></tr>
+                <tr><td><code>.claude/settings.json</code></td><td>the hook that runs <code>frog fix --hook</code> after each edit</td></tr>
+                <tr><td><code>.mcp.json</code></td><td>registers <code>frog mcp</code></td></tr>
             </tbody>
         </table>
+        <Code text={"frog ai skills\nAgent files of 'pond' in …/pond:\n  wrote .agents/skills/froglet/SKILL.md\n  wrote .claude/skills/froglet/SKILL.md\n  wrote AGENTS.md\n  wrote CLAUDE.md\n  wrote .claude/settings.json\n  wrote .mcp.json (froglet)"}/>
+        <ul>
+            <li>Run it again whenever you like. A skill that nobody changed is brought up to date. One that you edited
+                is kept, and frog says so.</li>
+            <li>An <code>AGENTS.md</code> that is already there is kept. So are the other servers
+                of <code>.mcp.json</code>: when frog cannot add its own, it prints the line to add.</li>
+            <li><code>--user</code> writes the skill in <code>~/.claude/skills/froglet</code> instead, for every folder,
+                and nothing else.</li>
+        </ul>
+
+        <h2>Skills that packages bring</h2>
         <p>
-            <code>frog ai</code> without <code>skills</code> is a usage error.
+            A package may carry skills of its own: text that helps an agent use the package well. They are off until
+            the project accepts them, and <code>frog.lock</code> records the hash of each text accepted. These commands
+            need a <code>frog.lock</code>, so run <code>frog install</code> first.
         </p>
+        <ul>
+            <li><code>frog ai list</code> shows the skills of the installed packages, and which are enabled.</li>
+            <li><code>frog ai export</code> writes the enabled ones for your agents. <code>--to</code> takes one or more
+                of <code>agents</code>, <code>claude</code>, <code>agents-md</code>, <code>cursor</code> and <code>copilot</code>,
+                separated by commas; <code>--check</code> writes nothing and fails when a file is out
+                of date.</li>
+            <li><code>frog ai disable</code> turns a skill off again.</li>
+        </ul>
+        <Note>
+            <code>frog ai show</code>, which lets you read a skill, and <code>frog ai enable</code>, which accepts it, are
+            not in <code>frog</code> yet.
+        </Note>
 
         <h2>Exit codes</h2>
         <p>
             <code>frog mcp</code> exits with 0 when its input ends; a tool's failure is a result
-            marked <code>isError</code>, not an exit code. <code>frog ai skills</code> exits with 0 when the files are
-            written or current, 1 when one cannot be written, 64 for a wrong command line.
-        </p>
-
-        <h2>Skills that packages bring</h2>
-        <p>
-            A package may ship skills of its own: text only, checked when it is published, shown before use, and off until
-            a project enables it. <code>frog ai list</code>, <code>show</code>, <code>enable</code>, <code>disable</code> and <code>export</code> manage
-            them, in the frog written in C# only.
+            marked <code>isError</code>, not an exit code. <code>frog ai</code> exits with 0 when the work is done, 1 when
+            it failed, 64 for a wrong command line.
         </p>
     </Page>;
 }

@@ -3,5 +3,5 @@ error FLET1205: measure takes a name and a block: trace.measure("phase", fun() {
   |
 3 | trace.measure("physics") {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1205 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

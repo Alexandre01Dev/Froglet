@@ -1,0 +1,20 @@
+const RINGS = 5
+
+shader Water() {
+    pixel { color = #0f5c63 }
+}
+
+/// A ring that grows and fades in four seconds.
+shader Ring(time: Float) {
+    pixel {
+        const age = fract(time * 0.25)
+        const far = abs(distance(uv, vec2(0.5, 0.5)) - age * 0.6)
+        const ring = 1.0 - smoothstep(0.0, 0.015, far)
+        color = mix(color, #d8f3e6, ring * (1.0 - age))
+    }
+}
+
+export shader Rings(time: Float) {
+    Water()
+    for i in 0..RINGS { Ring(time: time + i * 4.0 / RINGS) }
+}

@@ -1,0 +1,57 @@
+Where a player sits. | Plays some moves, and says how many there are. | Written by `frog build --lib --for python` from club.flet: change that file and build again.
+9.0 10.0 9.223372036854776e+18
+hello you | hello hello Zoé 🐸! (ça va) | hello you (x)
+Table(from_=Spot(row=2, seat=2), open=True, size=3.0)
+Level.BEGINNER Level.MASTER None 4 None
+Member(name='KIM', level=<Level.MASTER: 2>, rating=1000, seat=None, friends=['Zoé', 'Lou', 'the club'], points={'a': 2, 'b': 3, 'promoted': 1})
+{'Kim': None, 'KIM': 1000} {<Level.CLUB: 1>} 2
+['a draw', 'Zoé won', '3 points, 0.5', '2 games: a draw; Kim won', 'a draw, then Club']
+2 games: a draw; x won, then nothing
+a draw
+score 3 0.5
+True
+['Game', 'Timed'] 1.5 timed t1
+['timed t1: -', 'game blitz 5: fast']
+None g0
+4 50 2
+clock 2 timed clock True True
+'a' 0
+'Zoé 🐸' 1
+6
+['t1']
+2
+5 -1
+it went well | ZeroDivisionError: division by zero | EMPTY: There is no number.
+[1, 2, 3]
+kept while the bell is: True
+gone with it: True
+100000
+b'\x00cba' b'' 12 4
+no number: ClubError: EMPTY: There is no number.
+a move back: ClubError: NO_WAY_BACK: A move is not taken back.
+an Int8 of 200: OverflowError: a is 200, outside -128..127
+a UInt64 above the greatest Int: OverflowError: d is 9223372036854775808, outside 0..9223372036854775807
+a UInt64 of -1: OverflowError: d is -1, outside 0..9223372036854775807
+a text for an int: TypeError: a number must be an int, not str
+an int for a text: TypeError: name must be a str, not int
+an int for a bool: TypeError: warmly must be a bool, not int
+half a letter: UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed
+a level of 3: TypeError: a value must be a Level, not int
+a member for what has a label: TypeError: named must be a Named, not Member
+one member for several: TypeError: 'Member' object is not iterable
+a text for a list: TypeError: a str is not a list
+a seat of 300: OverflowError: table: 'B' format requires 0 <= number <= 255
+a seat of 300 in a member: OverflowError: a number is 300, outside 0..255
+an ending that is none: TypeError: Ending expected, not int
+a list for a map: TypeError: a list is not a dict
+a number for a function: TypeError: say must be a function, not int
+a function that gives a text: TypeError: a number must be an int, not str
+a function that fails: KeyError: 'a'
+a function of one parameter: TypeError: <lambda>.<locals>.<lambda>() takes 1 positional argument but 2 were given
+a copy of a game: TypeError: a Timed cannot be copied or pickled: it is not Python's
+a Named made: TypeError: a Named is not made this way: the library gives it
+its code: EMPTY
+True 1000000
+6 threads: 0 wrong answers
+its wheel: 7 files
+4 0.1.0

@@ -5,6 +5,9 @@ the `.flet` extension. One front end feeds several back ends: a bytecode virtual
 (compiled with the system's C compiler) and JavaScript for the web. FrogEngine uses it for game scripts and LilyFrame
 for page logic, but the language and its tools depend on neither.
 
+Froglet calls C, C++, Rust, Python, Java, C#, Go, Swift, Zig and Nim, and is made into a package for them and for Kotlin, JavaScript, TypeScript, Ruby, PHP
+and Lua: [every language and format](Docs/froglet/languages.md).
+
 `frog` is the one command-line tool: it creates, runs, checks, tests and builds projects, and manages packages.
 
 ## Repository layout

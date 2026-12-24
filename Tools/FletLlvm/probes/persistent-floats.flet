@@ -1,0 +1,25 @@
+// A persistent list of Floats, changed where it lies or copied, still says Float of what it holds.
+fun grown(n: Int): PersistentList<Float> {
+    var list = PersistentList<Float>();
+    for (i in 0..n) { list = list.add(0.5 + i); }
+    return list;
+}
+fun changed(n: Int): PersistentList<Float> {
+    var list = grown(n);
+    var kept = list;
+    for (i in 0..n) { list = list.set(i, list[i] * 2.0); }
+    print(kept);
+    return list;
+}
+fun total(list: PersistentList<Float>): Float {
+    var sum = 0.0;
+    for (x in list) { sum += x; }
+    return sum;
+}
+for (n in [0, 1, 3, 4, 8, 16, 33]) { print(grown(n)); print(changed(n)); }
+PersistentList<Float> many = grown(1100);
+print(many[31], many[32], many[1055], many[-1], many.length, total(many));
+PersistentList<Float> twice = many.set(5, -0.0).set(-1, 123456789.25).add(2.0);
+print(twice[5], twice[1099], twice[1100], many[5], many[1099], twice.length);
+List<Any> any = [grown(2), grown(3).set(1, 7.0)];
+print(any);

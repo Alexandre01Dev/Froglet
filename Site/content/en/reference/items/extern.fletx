@@ -78,7 +78,7 @@ export fun App(): Node {
             number type, <code>String</code> or <code>Pointer</code>; its value is a literal of that type in range, a
             negated number included. It is written in at each use and is never a variable: assigning it
             is <Diag code="FLET1206"/>, and a local of the same name hides it. An expression, a value out of range, another
-            type, two constants of one name, and <code>export const</code> are <Diag code="FLET1861"/>. A <code>Pointer</code> constant
+            type and two constants of one name are <Diag code="FLET1861"/>. A <code>Pointer</code> constant
             is a non-zero integer naming a sentinel address; <code>null</code> stands for <code>NULL</code>.
         </p>
         <Example id="reference/items/extern/const-literal"/>
@@ -89,8 +89,8 @@ export fun App(): Node {
             <code>handle File close fclose</code> declares <code>File</code>, a <code>Disposable</code> class that holds
             one pointer of the library. The block's externs take and return it in place of a <code>Pointer</code>; a
             result is a new owner, <code>dispose()</code> calls the release function once, and a handle that holds no
-            pointer passed to the library is <Diag code="FLET3107"/>, on every backend. Handles of two names or two
-            libraries are different types. A handle of another library, <code>ref h: H?</code>, a handle in a type
+            pointer passed to the library is <Diag code="FLET3107"/>. Handles of two names or two libraries are different
+            types. A handle of another library, <code>ref h: H?</code>, a handle in a type
             argument, a handle result with <code>free</code>, two handles of one name and a handle named after a
             built-in type are <Diag code="FLET1860"/>; a record with a handle field is <Diag code="FLET1852"/>. The full rules
             are in <Xref page="ffi/handles">Handles</Xref> and <Xref page="ffi/ownership">Ownership across the boundary</Xref>.
@@ -99,10 +99,8 @@ export fun App(): Node {
 
         <h2>Permission</h2>
         <p>
-            Native code runs outside Froglet's guarantees, so it is allowed twice. The host allows native libraries
-            (<code>frog run</code> does; an embedding host opts in), or every extern is <Diag code="FLET1850"/>. A
-            project governed by <code>project.pad</code> lists each library with a <code>native</code> line, or the
-            extern is <Diag code="FLET1851"/>; a library package also declares the <code>ffi</code> capability, which
+            Native code runs outside Froglet's guarantees, so a project has to allow it. A project governed
+            by <code>project.pad</code> lists each library with a <code>native</code> line, or the extern is <Diag code="FLET1851"/>; a library package also declares the <code>ffi</code> capability, which
             the project grants (<Xref page="ffi/native-libraries">Linking native libraries</Xref>).
         </p>
         <Example id="reference/items/extern/not-listed"/>
@@ -110,16 +108,14 @@ export fun App(): Node {
         <h2>When the program runs</h2>
         <p>
             The library is loaded and the symbol resolved at the first call, so an extern that is never called costs
-            nothing where its library is absent. A failure is a runtime error at the declaration, and the next call
-            tries again; libraries are never unloaded.
+            nothing where its library is absent. A failure is a runtime error, and the next call tries again; libraries
+            are never unloaded.
         </p>
         <table>
             <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
             <tbody>
-                <tr><td><Diag code="FLET3101"/></td><td>the running host does not allow native libraries</td></tr>
                 <tr><td><Diag code="FLET3102"/></td><td>the library could not be loaded; the message lists every file tried</td></tr>
                 <tr><td><Diag code="FLET3103"/></td><td>the library does not export the symbol</td></tr>
-                <tr><td><Diag code="FLET3104"/></td><td>the runtime cannot generate the call stub (no dynamic code)</td></tr>
                 <tr><td><Diag code="FLET3105"/></td><td>the library returned <code>NULL</code> where a String, a Pointer or a handle was promised</td></tr>
                 <tr><td><Diag code="FLET3107"/></td><td>a handle holding no pointer was passed to the library</td></tr>
             </tbody>
@@ -127,19 +123,13 @@ export fun App(): Node {
         <Example id="reference/items/extern/missing-symbol"/>
         <Warning>
             A declaration whose signature does not match the library's, or a bad pointer inside the library, is not
-            caught: it can take the process down. Check each signature against the library's header, or generate it
-            with <Xref page="ffi/bind">frog bind</Xref>.
+            caught: it can take the process down. Check each signature against the library's header.
         </Warning>
 
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM, IL and native C call the same symbol with the same C signature, and are tested against each
-                other bit for bit.</li>
-            <li>IL calls a signature of scalars directly and the others through the VM's marshalling.</li>
-            <li>native C binds each extern under a name of its own, so a program may bind C library names such
-                as <code>strlen</code>; a missing library or symbol is then a link error, and a symbol that collides
-                with a runtime name is <Diag code="FLETC1509"/>.</li>
-            <li>web: extern functions are refused (<Xref page="reference/diagnostics/web">FLETJS002</Xref>).</li>
-        </ul>
+        <h2>In a web page</h2>
+        <p>
+            A page has no native library to call: <code>frog build --target web</code> refuses a program that declares an
+            extern (<Diag code="CCMEL04"/>), and so does <code>frog build --bytecode</code>.
+        </p>
     </Page>;
 }

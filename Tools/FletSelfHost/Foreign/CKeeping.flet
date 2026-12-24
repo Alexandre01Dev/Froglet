@@ -1,0 +1,2443 @@
+// Which parameters a C function keeps after it returns, as its body shows: `title = text;`, `items[count++] = *item;`. What a program
+// lends to C is gone when the call ends, so what C keeps has to be a copy that stays. Where the body leaves a doubt the answer is yes: it costs
+// memory, and a wrong no has C read memory that is gone.
+import Foreign.CTokens.{CToken, CTokenKind, CTokens, smallWords};
+import Foreign.CReader.{CDeclarations, CField, CFunction, CGiven, CKind, CLeft, CParameter, CRecord, CType, CTypedef, isTypeWord};
+import Foreign.CStatements.{CStatements, argumentsOf, isKeyword};
+import Foreign.CExtents.{CExtents, shapeOfType, leadsTo};
+import Foreign.COwnership.{CKnown, closeOf, givesItsOwn, givesNewBlock, fillsNew, isAllocation, isNull, keepsNothing, openOf, pastCasts, startsStatement, takesNew};
+
+/// Of CParameter.kept: C does not keep it; it is given to a function whose body was not read; it is stored.
+export const keptNowhere = 0;
+export const keptPerhaps = 1;
+export const keptStored = 2;
+
+/// What the name of a function that ends a struct says: `deflateEnd`, `reader_close`.
+const endingWords = [
+    "end", "close", "free", "destroy", "uninit", "deinit", "finish", "finalize", "release", "cleanup", "dispose", "done", "shutdown", "term", "terminate", "delete"];
+
+/// Whether a function of this name ends what it is given: `deflateEnd`, `free_reader`, not `list_insert_end`.
+fun saysEnding(name: String): Bool {
+    List<String> words = smallWords(name);
+    if (words.any(fun(word: String): Bool => ["insert", "push", "add", "append", "put", "set", "get", "is", "has", "at", "to", "move", "find", "on"].contains(word))) {
+        return false;
+    }
+    for (k in 0..words.length) {
+        String word = words[k];
+        if ((endingWords.contains(word) && (k == words.length - 1 || !["end", "done", "term", "finish"].contains(word))) || word.endsWith("free") || word.endsWith("close") || word.endsWith("destroy")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Functions of the C library that keep what they are given.
+fun keepsAll(name: String): Bool {
+    return ["atexit", "at_quick_exit", "on_exit", "signal", "sigaction", "pthread_create", "pthread_setspecific", "pthread_key_create", "putenv", "setvbuf", "setbuf",
+        "tss_set", "thrd_create", "tsearch", "hsearch", "insque"].contains(name);
+}
+
+/// Functions that store what they are given for another thread.
+fun isAtomic(name: String): Bool {
+    return name.startsWith("atomic_") || name.startsWith("__atomic_") || name.startsWith("__c11_atomic_") || name.startsWith("__sync_") || name.startsWith("Interlocked");
+}
+
+/// The argument that what `name`, of those that keep nothing, gives is a place in; or -1.
+fun placeGiven(name: String): Int {
+    if (name == "bsearch") {
+        return 1;
+    }
+    return if (["strcpy", "strncpy", "strcat", "strncat", "strchr", "strrchr", "strstr", "strpbrk", "memcpy", "memmove", "memset", "memchr", "strcasestr", "memmem", "stpcpy", "stpncpy", "strptime",
+        "strchrnul", "memrchr", "mempcpy", "index", "rindex", "basename", "dirname", "fgets", "wcscpy", "wcsncpy", "wcschr"].contains(name)) 0 else -1;
+}
+
+/// Whether a value of this type leads to memory of whoever made it. One that is not known may.
+fun carries(type: CType, depth: Int = 0): Bool {
+    if (type.kind == CKind.Record) {
+        CRecord record = type.tagged as CRecord;
+        for (field in record.fields) {
+            if (depth > 8 || carries(field.type, depth + 1)) {
+                return true;
+            }
+        }
+        return !record.isComplete;
+    }
+    return type.kind == CKind.Pointer || type.kind == CKind.Array || type.kind == CKind.Unknown;
+}
+
+fun fieldOf(type: CType, name: String): CType {
+    if (type.kind == CKind.Record) {
+        for (field in (type.tagged as CRecord).fields) {
+            if (field.name == name) {
+                return field.type;
+            }
+        }
+    }
+    return CType(CKind.Unknown);
+}
+
+/// What a variable of the body, or a value of it, has of the parameter that is followed.
+class CHeld {
+    /// The type of what it has: for a struct that holds it in a field, that of the field.
+    var type: CType;
+    /// What of the parameter: "" for itself, the name of a field of the record that it leads to, "*" for anything else that it leads to.
+    var origins: Set<String>;
+    /// The fields of the struct that hold it, "[" for an array, "*" for one that is not known. None when it is the value itself.
+    var fields: Set<String>;
+    /// A place inside the block: `text + 3`.
+    var isMoved: Bool = false;
+
+    init(type: CType) {
+        this.type = type;
+        this.origins = Set<String>();
+        this.fields = Set<String>();
+    }
+
+    fun copied(): CHeld {
+        CHeld copy = CHeld(this.type);
+        for (origin in this.origins) {
+            copy.origins.add(origin);
+        }
+        for (field in this.fields) {
+            copy.fields.add(field);
+        }
+        copy.isMoved = this.isMoved;
+        return copy;
+    }
+
+    fun isWrapped(): Bool {
+        return this.fields.length > 0;
+    }
+
+    fun size(): Int {
+        return this.origins.length + this.fields.length + (if (this.isMoved) 1 else 0);
+    }
+
+    /// The parameter itself is now `part` of it.
+    fun narrow(part: String) {
+        Set<String> origins = Set<String>();
+        for (origin in this.origins) {
+            origins.add(if (origin == "") part else origin);
+        }
+        this.origins = origins;
+    }
+
+    /// It is now in the field `field` of a struct.
+    fun wrap(field: String) {
+        this.fields = Set<String>();
+        this.fields.add(field);
+    }
+
+    /// `*value`, `value[k]`.
+    fun open() {
+        if (this.isWrapped()) {
+            this.fields = if (this.fields.contains("[")) Set<String>() else this.fields;
+            return;
+        }
+        this.type = leadsTo(this.type);
+        if (this.type.kind != CKind.Record && this.type.kind != CKind.Array) {
+            this.narrow("*");
+        }
+        this.isMoved = false;
+    }
+
+    /// `value.field`, `value->field`. Whether that has anything of the parameter.
+    fun take(field: String, isDot: Bool): Bool {
+        if (this.isWrapped()) {
+            Bool isIts = this.fields.contains(field) || this.fields.contains("*");
+            this.fields = Set<String>();
+            return isIts;
+        }
+        this.type = fieldOf(if (isDot) this.type else leadsTo(this.type), field);
+        this.narrow(field);
+        this.isMoved = false;
+        return true;
+    }
+
+    /// `&value`.
+    fun point() {
+        if (!this.isWrapped()) {
+            CType pointer = CType(CKind.Pointer);
+            pointer.target = this.type;
+            this.type = pointer;
+        }
+    }
+
+    /// What of the parameter is kept with it: a record is kept with all that it has.
+    fun parts(): Set<String> {
+        CHeld copy = this.copied();
+        if (!this.isWrapped() && this.type.kind == CKind.Record) {
+            copy.narrow("*");
+        }
+        return copy.origins;
+    }
+}
+
+/// What is in `parts` now.
+fun partsOf(parts: Set<String>): List<String> {
+    List<String> found = [];
+    for (part in parts) {
+        found.add(part);
+    }
+    return found;
+}
+
+/// Adds to `parts` what `origins`, of one parameter, are when `of` is what a function does with them: `parts` itself, for a function that calls itself.
+fun addParts(parts: Set<String>, origins: Set<String>, of: Set<String>) {
+    List<String> added = [];
+    for (origin in origins) {
+        for (part in of) {
+            added.add(if (origin == "") part else origin);
+        }
+    }
+    for (part in added) {
+        parts.add(part);
+    }
+}
+
+/// Where a pointer of a body leads: into a variable of the body, which is gone with it, into what a parameter leads to, or elsewhere, for all that shows.
+class CPlace {
+    var own: String = "";
+    var parameter: Int;
+    /// In a struct or an array that is a part of it.
+    var isInside: Bool = false;
+    /// The field of it that leads there, `state` for `stream->state`, or "".
+    var field: String = "";
+
+    init() {
+        this.parameter = -1;
+    }
+
+    fun isKnown(): Bool {
+        return this.own != "" || this.parameter >= 0;
+    }
+
+    /// The field where `field` is, for who sees the whole.
+    fun fieldOf(field: String): String {
+        return if (this.isInside) "*" else field;
+    }
+}
+
+/// Follows one parameter through the body of its function.
+class CFollower extends CStatements {
+    var bodies: CBodies;
+    var unit: CUnit;
+    var parameters: List<CParameter>;
+    /// The variables of the body that are not static, and whether each is a pointer.
+    var locals: Map<String, Bool> = {};
+    /// Those that have something of the parameter; under `name.` when they are a struct that holds it. The ones to look at.
+    var holds: Map<String, CHeld> = {};
+    var waiting: List<String> = [];
+    /// The parameter followed, and what its body shows of it (CParameter).
+    var own: CParameter;
+    var keptOf: Set<String>;
+    var freedOf: Set<String>;
+    var leftIn: List<CLeft> = [];
+    var isFreedLater: Bool = false;
+    var given: Map<String, CGiven> = {};
+    var isPart: Bool = false;
+    var isIndexed: Bool = false;
+    var isProduct: Bool = false;
+    var factors: Set<String>;
+    var miscounted: Set<String>;
+    var endsAt: Int;
+    var givenBack: Set<String>;
+    var leavesIn: List<Int> = [];
+    /// `{ .text = text }`: the field was just said.
+    var isNamed: Bool = false;
+    /// Where each pointer of the body leads, once it was asked.
+    var aliases: Map<String, CPlace> = {};
+
+    init(bodies: CBodies, unit: CUnit, function: CFunction, own: CParameter) {
+        super(unit.tokens, function.bodyStart, function.bodyEnd, unit.typeNames);
+        this.bodies = bodies;
+        this.unit = unit;
+        this.parameters = function.type.parameters;
+        this.own = own;
+        this.endsAt = -1;
+        this.keptOf = Set<String>();
+        this.freedOf = Set<String>();
+        this.factors = Set<String>();
+        this.miscounted = Set<String>();
+        this.givenBack = Set<String>();
+        this.readLocals();
+    }
+
+    // ── The variables of the body ──
+
+    fun readLocals() {
+        var at = this.start;
+        while (at < this.end) {
+            Bool first = at == this.start || [";", "{", "}"].contains(this.text(at - 1)) || (this.text(at - 1) == "(" && this.text(at - 2) == "for");
+            at = if (first && this.startsType(at)) this.readLocal(at) else at + 1;
+        }
+    }
+
+    /// The declaration at `from`: `const char *a = text, b[8];`. Where it ends.
+    fun readLocal(from: Int): Int {
+        var at = from;
+        var isStatic = false;
+        var isPointer = false;
+        var name = "";
+        while (at < this.end && this.text(at) != ";") {
+            String word = this.text(at);
+            if (word == "(" || word == "[" || word == "{") {
+                // `const char *parts[8]` holds its pointers itself.
+                isPointer = isPointer && (word != "[" || name == "");
+                at = closeOf(this.tokens, at, this.end) + 1;
+                continue;
+            }
+            if (word == "static" || word == "extern") {
+                isStatic = true;
+            } else if (word == "*" || (name == "" && this.unit.pointerNames.contains(word))) {
+                isPointer = true;
+            } else if (word == "=" || word == ",") {
+                this.addLocal(name, isPointer, isStatic);
+                while (word == "=" && at + 1 < this.end && this.text(at + 1) != "," && this.text(at + 1) != ";") {
+                    at = if (["(", "[", "{"].contains(this.text(at + 1))) closeOf(this.tokens, at + 1, this.end) else at + 1;
+                }
+                isPointer = false;
+                name = "";
+            } else if (this.tokens[at].kind == CTokenKind.Name) {
+                name = word;
+            }
+            at += 1;
+        }
+        this.addLocal(name, isPointer, isStatic);
+        return at;
+    }
+
+    fun addLocal(name: String, isPointer: Bool, isStatic: Bool) {
+        if (name != "" && !isStatic) {
+            this.locals[name] = isPointer;
+        }
+    }
+
+    // ── Where a value goes ──
+
+    fun followName(name: String, type: CType) {
+        CHeld itself = CHeld(type);
+        itself.origins.add("");
+        this.hold(name, itself);
+        while (this.waiting.length > 0) {
+            String key = this.waiting.pop();
+            CHeld held = this.holds[key].copied();
+            String next = if (held.isWrapped()) key.substring(0, key.length - 1) else key;
+            for (at in this.start..this.end) {
+                if (this.tokens[at].kind == CTokenKind.Name && this.tokens[at].text == next && ![".", "->"].contains(this.text(at - 1))) {
+                    if (!held.isWrapped()) {
+                        this.noteShape(at, held.type);
+                    }
+                    this.spread(at, held.copied());
+                }
+            }
+        }
+    }
+
+    /// Whether C takes more than one value at `at`, where a name holds the parameter: `text[k]`, `*out++ = c`, `values + k`; and whether it is compared
+    /// with another parameter, which is where it ends.
+    fun noteShape(at: Int, held: CType) {
+        CType target = leadsTo(this.own.type);
+        if (this.own.type.kind != CKind.Pointer || held.kind != CKind.Pointer || leadsTo(held).kind != target.kind || leadsTo(held).name != target.name) {
+            return;
+        }
+        String before = this.text(at - 1);
+        String after = this.text(at + 1);
+        Bool isRead = before == "*" && this.isUnary(at - 1);
+        if (after == "[") {
+            Int close = closeOf(this.tokens, at + 1, this.end);
+            this.isIndexed = this.isIndexed || close != at + 3 || this.text(at + 2) != "0";
+            this.noteProduct(at + 2, close);
+        } else if ((after == "+" || after == "-") && this.text(at + 2) == after) {
+            this.isIndexed = true;
+            // x = *points++; y = *points++;
+            this.isProduct = this.isProduct || (!target.isChar && this.timesMoved(this.text(at)) > 1);
+        } else if (after == "+" && this.text(at + 2) == "=" && !isRead) {
+            // Not `*length += 4;`, which adds to the value.
+            this.isIndexed = true;
+            this.isProduct = this.isProduct || !(this.text(at + 3) == "1" && this.text(at + 4) == ";");
+        } else if ((before == "+" || before == "-") && this.text(at - 2) == before) {
+            this.isIndexed = true;
+        } else if (after == "+" && !isRead) {
+            this.isIndexed = true;
+            this.noteProduct(at + 2, this.edgeFrom(at + 1, 1, [")", ",", ";", "?", ":", "=", "]", "<", ">", "<=", ">=", "==", "!="]) + 1);
+        }
+        // while (first != last) total += *first++;
+        List<String> orders = ["-", "<", ">", "<=", ">="];
+        String other = if (orders.contains(after) || after == "!=") this.text(at + 2) else if (orders.contains(before) || before == "!=") this.text(at - 2) else "";
+        for (k in 0..this.parameters.length) {
+            CParameter parameter = this.parameters[k];
+            if (other != "" && !isRead && parameter.inBody == other && parameter.inBody != this.own.inBody && parameter.type.kind == CKind.Pointer &&
+                    leadsTo(parameter.type).kind == target.kind && leadsTo(parameter.type).name == target.name && (orders.contains(after) || orders.contains(before) || this.moves(this.text(at)))) {
+                this.endsAt = k;
+            }
+        }
+    }
+
+    /// Whether the place made by the tokens from `from` to `to` is a product, `i * n + j`, or that of a part of an element, `i / 8`: then what counts the
+    /// elements is made from several numbers. Not `(h * n) % size`, which stays under `size`.
+    fun noteProduct(from: Int, to: Int) {
+        var end = min(to, this.end);
+        var start = from;
+        if (end - from == 1 && this.locals.containsKey(this.text(from)) && !leadsTo(this.own.type).isChar) {
+            // int k = y * width + x; cells[k]
+            for (k in this.start..this.end) {
+                if (this.text(k) == this.text(from) && this.text(k + 1) == "=" && ![".", "->"].contains(this.text(k - 1))) {
+                    start = k + 2;
+                    end = this.edgeFrom(k + 1, 1, [";", ",", ")"]) + 1;
+                }
+            }
+        }
+        var isFound = false;
+        Set<String> factors = Set<String>();
+        for (k in start..end) {
+            String text = this.text(k);
+            if (text == "%" || (text == "&" && !this.isUnary(k))) {
+                return;
+            }
+            if ((text == "/" && ["8", "32", "64"].contains(this.text(k + 1))) || (text == ">>" && ["3", "5", "6"].contains(this.text(k + 1)))) {
+                isFound = true;
+            } else if (text == "*" && !this.isUnary(k)) {
+                isFound = true;
+                Int left = if (this.text(k - 1) == ")") openOf(this.tokens, k - 1, this.start) else k - 1;
+                Int right = if (this.text(k + 1) == "(") closeOf(this.tokens, k + 1, this.end) else k + 1;
+                for (at in left..right + 1) {
+                    if (at != k) {
+                        this.addFactor(factors, at);
+                    }
+                }
+            }
+        }
+        if (isFound) {
+            this.isProduct = true;
+            for (factor in factors) {
+                this.factors.add(factor);
+            }
+        }
+    }
+
+    /// Adds what stands at `at` to the factors of a product, and what a variable of the body was made from: `int stride = width * 3; cells[y * stride + x]`.
+    fun addFactor(factors: Set<String>, at: Int): Void {
+        List<Int> pending = [at];
+        while (pending.length > 0) {
+            Int next = pending.pop();
+            String name = this.text(next);
+            if (factors.contains(name)) {
+                continue;
+            }
+            factors.add(name);
+            if (this.tokens[next].kind != CTokenKind.Name || !this.locals.containsKey(name)) {
+                continue;
+            }
+            for (k in this.start..this.end - 1) {
+                if (this.text(k) == name && this.text(k + 1) == "=" && ![".", "->"].contains(this.text(k - 1))) {
+                    for (made in k + 2..this.edgeFrom(k + 1, 1, [";", ",", ")"]) + 1) {
+                        if (this.tokens[made].kind == CTokenKind.Name) {
+                            pending.add(made);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// How many times the body moves the pointer `name` by one: `name++`.
+    fun timesMoved(name: String): Int {
+        var times = 0;
+        for (k in this.start..this.end) {
+            if (this.text(k) == name && ((this.text(k + 1) == "+" && this.text(k + 2) == "+") || (this.text(k - 1) == "+" && this.text(k - 2) == "+"))) {
+                times += 1;
+            }
+        }
+        return times;
+    }
+
+    fun moves(name: String): Bool {
+        return this.timesMoved(name) > 0;
+    }
+
+    /// Notes the numbers that do not say how many values the parameter leads to (Foreign/CExtents.flet).
+    fun noteMiscounts() {
+        List<String> names = [];
+        List<String> others = [];
+        for (key in this.holds) {
+            CHeld held = this.holds[key];
+            if (!held.isWrapped() && held.origins.contains("") && held.type.kind == CKind.Pointer) {
+                names.add(key);
+                if (this.isOtherShape(key)) {
+                    others.add(key);
+                }
+            }
+        }
+        CUnit unit = this.unit;
+        CExtents extents = CExtents(this, this.own, this.parameters, names, others, this.locals, fun(word: String): String => unit.shapeOf(word));
+        extents.note();
+        this.miscounted = extents.miscounted;
+    }
+
+    /// Whether the values that `name` leads to here are not those that the parameter leads to: `const int *numbers = bytes;`.
+    fun isOtherShape(name: String): Bool {
+        if (name == this.own.inBody) {
+            return false;
+        }
+        Int type = this.unit.placeDeclaredIn(name, this.start, this.end);
+        if (type < 0) {
+            return false;
+        }
+        String mine = shapeOfType(leadsTo(this.own.type));
+        String its = this.unit.shapeOf(this.text(type));
+        return its != "v" && its != "const" && its != (if (mine == "v") "1" else mine);
+    }
+
+    /// Whether the variable `name` leads to the same place in all of the body: nothing is written in it, `text++`, `text = end`.
+    fun isStill(name: String): Bool {
+        for (k in this.start..this.end) {
+            if (this.text(k) == name && ![".", "->"].contains(this.text(k - 1)) && (this.text(k + 1) == "=" || (["+", "-"].contains(this.text(k + 1)) && [this.text(k + 1), "="].contains(this.text(k + 2))) ||
+                    (["+", "-"].contains(this.text(k - 1)) && this.text(k - 2) == this.text(k - 1)))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// Whether the body moves the variable `name` once, back by one, and never forward: `header--`.
+    fun isLoweredOnly(name: String): Bool {
+        var times = 0;
+        for (k in this.start..this.end) {
+            if (this.text(k) != name || [".", "->"].contains(this.text(k - 1))) {
+                continue;
+            }
+            Bool isUp = (this.text(k + 1) == "+" && this.text(k + 2) == "+") || (this.text(k - 1) == "+" && this.text(k - 2) == "+") || (this.text(k + 1) == "+" && this.text(k + 2) == "=");
+            Bool isDown = (this.text(k + 1) == "-" && this.text(k + 2) == "-") || (this.text(k - 1) == "-" && this.text(k - 2) == "-");
+            if (isUp || (isDown && this.loopsAround(k).length > 0)) {
+                return false;
+            }
+            times += if (isDown) 1 else 0;
+        }
+        return times == 1;
+    }
+
+    /// `text[-1]`, `text - sizeof(struct Header)`, at the name `at`: C reads what comes before the parameter, when what is taken away, at `by`, is a size that
+    /// never changes. `source - start` is how a place is told from a number, and `values - 1` how the first value is called values[1].
+    fun notePart(at: Int, now: CHeld, by: Int) {
+        var size = by;
+        while (this.text(size) == "(") {
+            Int close = closeOf(this.tokens, size, this.end);
+            size = if (this.startsType(size + 1)) close + 1 else size + 1;
+        }
+        Bool isIndex = this.text(by - 2) == "[";
+        // const Header *header = (const Header *)values; header[-1].length
+        Bool isOther = this.isOtherShape(this.text(at));
+        Bool isFixed = this.text(size) == "sizeof" || this.isHeaderCast(at) || isOther || (size < this.end && this.tokens[size].kind == CTokenKind.Number && (isIndex || this.text(size) != "1"));
+        this.isPart = this.isPart || (isFixed && !now.isWrapped() && now.origins.contains("") && (isOther || this.text(at) == this.own.inBody) && this.isStill(this.text(at)));
+    }
+
+    /// Whether what is at `at` is cast to something larger than a byte that the parameter does not lead to: `((Header *)(values) - 1)->length`.
+    fun isHeaderCast(at: Int): Bool {
+        var first = at;
+        while (this.text(first - 1) == "(" && !this.isCall(first - 1)) {
+            first -= 1;
+        }
+        return this.text(first - 1) == ")" && this.isHeaderType(first - 2);
+    }
+
+    /// Whether the `*` at `star` ends the type of a pointer to something larger than a byte that the parameter does not lead to: `const Header *`.
+    fun isHeaderType(star: Int): Bool {
+        if (this.text(star) != "*" || this.text(star - 1) == "*") {
+            return false;
+        }
+        String word = this.text(star - 1);
+        String shape = this.unit.shapeOf(word);
+        return word != "const" && !["1", "v"].contains(shape) && shape != shapeOfType(leadsTo(this.own.type));
+    }
+
+    /// Whether what is taken away at `at`, after a `-`, is a pointer: `end - text` is a number.
+    fun isDifference(at: Int): Bool {
+        var first = at;
+        while (this.text(first) == "(") {
+            // (const char *)start, (start)
+            Int close = closeOf(this.tokens, first, this.end);
+            first = if (this.startsType(first + 1) && this.text(close - 1) == "*") close + 1 else first + 1;
+        }
+        String name = this.text(first);
+        if (["[", "->", ".", "("].contains(this.text(first + 1))) {
+            return false;
+        }
+        for (parameter in this.parameters) {
+            if (parameter.inBody == name) {
+                return parameter.type.kind == CKind.Pointer;
+            }
+        }
+        CHeld? held = this.holds.get(name);
+        return (this.locals.get(name) ?? false) || (held != null && held.type.kind == CKind.Pointer);
+    }
+
+    fun hold(name: String, now: CHeld) {
+        String key = if (now.isWrapped()) name + "." else name;
+        CHeld? known = this.holds.get(key);
+        if (known == null) {
+            this.holds[key] = now.copied();
+            this.waiting.add(key);
+            return;
+        }
+        Int before = known.size();
+        for (origin in now.origins) {
+            known.origins.add(origin);
+        }
+        for (field in now.fields) {
+            known.fields.add(field);
+        }
+        known.isMoved = known.isMoved || now.isMoved;
+        if (known.size() > before) {
+            this.waiting.add(key);
+        }
+    }
+
+    /// Follows what `now` has of the parameter, at `at`, outwards: what is around it takes a part of it, keeps it, or gives it away.
+    fun spread(at: Int, now: CHeld) {
+        var from = at;
+        var to = at;
+        List<String> tests = ["==", "!=", "<", ">", "<=", ">=", "&&", "||"];
+        for (step in 0..200) {
+            String before = this.text(from - 1);
+            String after = this.text(to + 1);
+            if (after == "[") {
+                if (this.text(to + 2) == "-") {
+                    this.notePart(at, now, to + 3);
+                }
+                now.open();
+                to = closeOf(this.tokens, to + 1, this.end);
+            } else if (after == "->" || after == ".") {
+                if (this.unit.isNumber(this.text(to + 2)) || !now.take(this.text(to + 2), after == ".")) {
+                    return;
+                }
+                to += 2;
+            } else if ((after == "+" || after == "-") && this.text(to + 2) == after) {
+                if (after == "-" && this.isLoweredOnly(this.text(at))) {
+                    // const Header *header = (const Header *)values; header--;
+                    this.isPart = this.isPart || (!now.isWrapped() && now.origins.contains("") && this.isOtherShape(this.text(at)));
+                }
+                to += 2;
+            } else if (after == "(" || after == "=" || (["+", "-", "*", "/", "|", "&", "^"].contains(after) && this.text(to + 2) == "=")) {
+                // It is called, or written.
+                return;
+            } else if (before == "*" && this.isUnary(from - 1)) {
+                now.open();
+                from -= 1;
+            } else if (before == "&" && this.isUnary(from - 1)) {
+                now.point();
+                from -= 1;
+            } else if ((before == "+" || before == "-") && this.text(from - 2) == before) {
+                from -= 2;
+            } else if (after == "?" && this.text(to + 2) == ":" && carries(now.type)) {
+                // text ?: "none", of GNU
+                List<String> stops = ["(", ")", ",", ";", "=", "{", "}", "[", "]", "return"];
+                from = this.edgeFrom(from, -1, stops);
+                to = this.edgeFrom(to, 1, stops);
+            } else if (!carries(now.type) || before == "!" || before == "-" || before == "sizeof" || tests.contains(before) || tests.contains(after) || after == "?" ||
+                    (after == "-" && this.isDifference(to + 2))) {
+                return;
+            } else if (before == "return" && after != "+" && after != "-") {
+                if (now.isWrapped()) {
+                    this.givenBack.add(".");
+                } else {
+                    for (part in now.parts()) {
+                        this.givenBack.add(part);
+                    }
+                }
+                return;
+            } else if (before == "+" || after == "+" || after == "-") {
+                if (after == "-") {
+                    this.notePart(at, now, to + 2);
+                }
+                now.isMoved = !now.isWrapped();
+                List<String> stops = ["(", ")", ",", ";", "?", ":", "=", "{", "}", "[", "]", "return", "==", "!=", "<", ">", "<=", ">=", "&&", "||"];
+                from = if (before == "+") this.edgeFrom(from, -1, stops) else from;
+                to = this.edgeFrom(to, 1, stops);
+            } else if (before == ")" && this.startsType(openOf(this.tokens, from - 1, this.start) + 1)) {
+                from = openOf(this.tokens, from - 1, this.start);
+            } else if (before == "?" || before == ":") {
+                List<String> stops = ["(", ")", ",", ";", "=", "{", "}", "[", "]", "return"];
+                from = this.edgeFrom(from, -1, stops);
+                to = this.edgeFrom(to, 1, stops);
+            } else if (before == "=") {
+                Int left = this.assign(from - 1, now);
+                if (left < 0) {
+                    return;
+                }
+                from = left;
+            } else if ([";", "{", "}"].contains(before) && after == ";" && this.text(to + 2) == "}" && this.text(to + 3) == ")") {
+                // ({ ...; text; }), of GNU
+                from = openOf(this.tokens, to + 3, this.start);
+                to += 3;
+            } else if (before == "(" || before == "," || before == "{") {
+                Int open = this.openAround(from - 1);
+                if (open < 0) {
+                    return;
+                }
+                if (this.text(open) == "{") {
+                    // { text, 3 } after `=`, a type between brackets or another one; else a block.
+                    if (!["=", ")", ",", "{", "]"].contains(this.text(open - 1)) || (this.text(open - 1) == ")" && !this.startsType(openOf(this.tokens, open - 1, this.start) + 1))) {
+                        return;
+                    }
+                    if (!this.isNamed) {
+                        now.wrap("*");
+                    }
+                    this.isNamed = false;
+                    from = open;
+                    to = closeOf(this.tokens, open, this.end);
+                } else if (this.text(open) == "(" && this.isCall(open)) {
+                    if (!this.give(open, from, now)) {
+                        return;
+                    }
+                    from = open - 1;
+                    to = closeOf(this.tokens, open, this.end);
+                } else if (before == "(" && after == ")" && !["if", "while", "for", "switch", "sizeof"].contains(this.text(open - 1))) {
+                    from = open;
+                    to += 1;
+                } else {
+                    return;
+                }
+            } else {
+                return;
+            }
+        }
+    }
+
+    /// The parameter that the name at `at` is, `reader` or `(reader)`, when nothing takes what it leads to; or -1.
+    fun parameterAt(at: Int): Int {
+        Bool isBetween = this.text(at) == ")" && this.text(at - 2) == "(" && !this.isCall(at - 2);
+        Int place = if (isBetween) at - 1 else at;
+        Int first = if (isBetween) at - 2 else at;
+        if ([".", "->"].contains(this.text(first - 1)) || (this.text(first - 1) == "*" && this.isUnary(first - 1))) {
+            return -1;
+        }
+        for (k in 0..this.parameters.length) {
+            if (this.parameters[k].inBody != "" && this.parameters[k].inBody == this.text(place)) {
+                return k;
+            }
+        }
+        return -1;
+    }
+
+    /// Whether a `*` is before the name at `at`, or before its cast: `*slot = text`, `*(const char **)slot = text`.
+    fun isPlace(at: Int): Bool {
+        if (this.text(at - 1) == "*") {
+            return this.isUnary(at - 1);
+        }
+        Int open = if (this.text(at - 1) == ")") openOf(this.tokens, at - 1, this.start) else at;
+        return open < at && this.startsType(open + 1) && this.text(open - 1) == "*" && this.isUnary(open - 1);
+    }
+
+    /// `… = value`, whose `=` is at `equal`. Where the left side starts, or -1 when nothing more takes the value.
+    fun assign(equal: Int, now: CHeld): Int {
+        var at = equal - 1;
+        var isIndexed = false;
+        // The field of `item.name`, the first of them, the last, and one that is taken by its place, `item.names[k]`.
+        var field = "";
+        var last = "";
+        var indexed = "";
+        // `item->names[k] = text`: one of the names, which `free(item->names[k])` frees and `free(item->names)` does not.
+        String element = if (this.text(equal - 1) == "]") "[" else "";
+        // A pointer is followed on the way, `reader->items[n].text`: it is not in the struct itself.
+        var isBehind = false;
+        while (true) {
+            if (this.text(at) == "]") {
+                at = openOf(this.tokens, at, this.start) - 1;
+                isIndexed = true;
+                isBehind = isBehind || this.text(at) == "]" || ([".", "->"].contains(this.text(at - 1)) && !this.unit.isArrayField(this.text(at)));
+                indexed = if (this.text(at - 1) == ".") this.text(at) else indexed;
+                if (this.text(at) == "{" || this.text(at) == ",") {
+                    // { [2] = text }
+                    now.wrap("[");
+                    this.isNamed = true;
+                    return at + 1;
+                }
+            } else if (this.text(at) == ")" || this.text(at - 1) == "->") {
+                last = if (last == "") this.text(at) else last;
+                Int place = if (this.text(at) == ")") -1 else this.parameterAt(at - 2);
+                Bool isFreed = (this.unit.frees(last + element, null) && !now.isWrapped() && this.isItself(now.type)) || this.unit.freesPart(now);
+                isBehind = isBehind || this.isPlace(at - 2);
+                Bool isLocal = place < 0 && this.text(at) != ")" && ![".", "->", ")", "]"].contains(this.text(at - 3)) && this.tokens[at - 2].kind == CTokenKind.Name;
+                if (place >= 0) {
+                    this.leftIn.add(CLeft(place, this.text(at), isBehind));
+                    this.isFreedLater = this.isFreedLater || isFreed;
+                } else if (!isLocal || !this.leaveThrough(this.text(at - 2), this.text(at), now, isFreed, isBehind, at)) {
+                    this.store(last + element, now);
+                }
+                return -1;
+            } else if (this.text(at - 1) == ".") {
+                field = this.text(at);
+                last = if (last == "") field else last;
+                if (this.text(at - 2) == "{" || this.text(at - 2) == ",") {
+                    // { .name = text }
+                    now.wrap(field);
+                    this.isNamed = true;
+                    return at - 1;
+                }
+                at -= 2;
+            } else {
+                break;
+            }
+        }
+        String name = this.text(at);
+        Int first = this.edgeFrom(at, -1, [";", "{", "}", "("]);
+        Bool declares = this.startsType(first) && field == "";
+        Bool isPlace = !declares && this.isPlace(at);
+        Bool isOwn = this.locals.containsKey(name);
+        for (k in 0..this.parameters.length) {
+            CParameter parameter = this.parameters[k];
+            if (parameter.inBody == name && !declares) {
+                CType type = parameter.type;
+                if (isPlace) {
+                    // *rest = text + 3: a program has it copied as soon as the call ends; another function of C may have given a place that stays.
+                    Bool leaves = type.kind == CKind.Pointer && (type.target as CType).kind == CKind.Pointer;
+                    if (!leaves) {
+                        this.keep(now);
+                    } else if (!this.leavesIn.contains(k)) {
+                        this.leavesIn.add(k);
+                    }
+                    return -1;
+                }
+                isOwn = !isIndexed || type.kind != CKind.Pointer;
+            }
+        }
+        Bool through = isPlace || (!declares && isIndexed && (if (field == "") this.locals.get(name) ?? false else indexed != "" && !this.unit.isArrayField(indexed)));
+        if (through && !isPlace && field == "" && this.locals.containsKey(name) && this.leaveThrough(name, "[", now, false, false, at)) {
+            return -1;
+        }
+        if (isOwn && through && !isPlace && field != "" && field == indexed && this.isLetGo(name, field, at)) {
+            return -1;
+        }
+        if (!isOwn || through) {
+            this.store((if (last == "") name else last) + element, now);
+            return -1;
+        }
+        CHeld held = now.copied();
+        if (field != "") {
+            held.wrap(field);
+        } else if (isIndexed) {
+            held.wrap("[");
+        }
+        this.hold(name, held);
+        return if (declares) -1 else at;
+    }
+
+    fun keep(now: CHeld) {
+        for (part in now.parts()) {
+            this.keptOf.add(part);
+        }
+    }
+
+    /// `name`, a field or a variable that stays, or one of its values, `names[`, takes `now`. One that the file frees somewhere, `free(item->name)`, has it for good.
+    fun store(name: String, now: CHeld) {
+        this.keep(now);
+        if (!now.isWrapped() && now.type.kind == CKind.Pointer && this.unit.frees(name, null)) {
+            this.letGo(now);
+        }
+        if (this.unit.freesPart(now)) {
+            // box->item = *item; and free(box->item.name) elsewhere.
+            for (part in now.parts()) {
+                this.freedOf.add(part);
+            }
+        }
+    }
+
+    /// C frees `now`.
+    fun letGo(now: CHeld) {
+        if (now.isWrapped() || !this.isItself(now.type)) {
+            return;
+        }
+        if (now.isMoved && now.origins.contains("")) {
+            this.isPart = true;
+            return;
+        }
+        for (origin in now.origins) {
+            this.freedOf.add(origin);
+        }
+    }
+
+    /// Whether the argument from `start` to `stop` is a variable that takes a block of the body too: `if (made) free(copy);`.
+    fun isNewToo(start: Int, stop: Int): Bool {
+        List<Int> bare = this.bare(start, stop);
+        return bare[1] == bare[0] + 1 && takesNew(this.tokens, this.start, start, this.text(bare[0]));
+    }
+
+    /// Whether to free a value of this type is to free memory of the caller's: not when it is an address that only C made.
+    fun isItself(type: CType): Bool {
+        return leadsTo(type).kind != CKind.Void || leadsTo(this.own.type).kind == CKind.Void;
+    }
+
+    /// The variable of the body, `name` or `&name`, that is all of the argument from `start` to `stop`, or "".
+    fun ownPlace(start: Int, stop: Int): String {
+        List<Int> bare = this.bare(start, stop);
+        Int from = bare[0];
+        Int to = bare[1];
+        Bool pointed = this.text(from) == "&";
+        String name = if (to - from == (if (pointed) 2 else 1)) this.text(to - 1) else "";
+        return if (this.locals.containsKey(name) && (pointed || !(this.locals.get(name) ?? true))) name else "";
+    }
+
+    /// Where the pointer from `start` to `stop` leads: `&stream`, `state`, `state->table`, `&init(state)->inner`.
+    fun placeOf(start: Int, stop: Int, depth: Int): CPlace {
+        CPlace nowhere = CPlace();
+        List<Int> whole = this.bare(start, stop);
+        Bool pointed = this.text(whole[0]) == "&";
+        List<Int> value = if (pointed) this.bare(whole[0] + 1, whole[1]) else whole;
+        var at = value[0];
+        if (depth > 4 || at >= value[1] || at >= this.end || this.tokens[at].kind != CTokenKind.Name) {
+            return nowhere;
+        }
+        CPlace place = CPlace();
+        var isPointer = true;
+        var isRoot = true;
+        String name = this.text(at);
+        if (this.text(at + 1) == "(") {
+            // What a function gives back of what it is given.
+            CFunction? called = this.bodies.find(this.unit, name);
+            List<Int> starts = argumentsOf(this.tokens, at + 1, this.end);
+            if (called == null || called.givesBack < 0 || called.givesBack + 1 >= starts.length) {
+                return nowhere;
+            }
+            place = this.placeOf(starts[called.givesBack], starts[called.givesBack + 1] - 1, depth + 1);
+            isRoot = false;
+            at = closeOf(this.tokens, at + 1, this.end) + 1;
+        } else {
+            isPointer = this.locals.get(name) ?? true;
+            if (this.locals.containsKey(name) && (!isPointer || (pointed && at + 1 == value[1]))) {
+                place.own = name;
+                isPointer = false;
+            } else {
+                place = this.aliasOf(name, depth + 1);
+            }
+            at += 1;
+        }
+        if (!place.isKnown()) {
+            return nowhere;
+        }
+        // An array leads to its first value.
+        var isArray = !isPointer;
+        while (at < value[1]) {
+            String sign = this.text(at);
+            if ((sign == "->" && isPointer) || (sign == "." && !isPointer)) {
+                isArray = this.unit.isArrayField(this.text(at + 1));
+                at += 2;
+            } else if (sign == "[" && (isPointer || isArray)) {
+                isArray = false;
+                at = closeOf(this.tokens, at, this.end) + 1;
+            } else {
+                return nowhere;
+            }
+            isPointer = false;
+            isRoot = false;
+            place.isInside = true;
+        }
+        Bool isPlace = if (pointed) !isPointer else isPointer || isArray;
+        return if (isPlace || (isRoot && place.own == name)) place else nowhere;
+    }
+
+    /// The struct whose field leads where the argument from `start` to `stop` does, `stream->state`, `(State *)stream.state`: its place, and the field.
+    fun behindOf(start: Int, stop: Int): CPlace {
+        CPlace nowhere = CPlace();
+        List<Int> bare = this.bare(start, stop);
+        Int first = bare[0];
+        if (bare[1] - first < 3 || this.tokens[first].kind != CTokenKind.Name) {
+            return nowhere;
+        }
+        var at = first + 1;
+        while (at + 1 < bare[1] && [".", "->"].contains(this.text(at)) && this.tokens[at + 1].kind == CTokenKind.Name) {
+            at += 2;
+        }
+        if (at != bare[1]) {
+            return nowhere;
+        }
+        CPlace place = CPlace();
+        if (this.text(first + 1) == "->") {
+            place = this.aliasOf(this.text(first), 0);
+        } else if (this.locals.containsKey(this.text(first))) {
+            place.own = this.text(first);
+        }
+        place.field = this.text(first + 2);
+        return if (place.isKnown() && !place.isInside) place else nowhere;
+    }
+
+    /// Where the pointer `name`, a parameter or a variable of the body, leads each time that something is written in it.
+    fun aliasOf(name: String, depth: Int): CPlace {
+        CPlace? known = this.aliases.get(name);
+        if (known == null) {
+            // `node = node->next` asks again: nobody knows.
+            this.aliases[name] = CPlace();
+            this.aliases[name] = this.readAlias(name, depth);
+        }
+        CPlace found = this.aliases[name];
+        CPlace copy = CPlace();
+        copy.own = found.own;
+        copy.parameter = found.parameter;
+        copy.isInside = found.isInside;
+        return copy;
+    }
+
+    fun readAlias(name: String, depth: Int): CPlace {
+        CPlace nowhere = CPlace();
+        CPlace found = CPlace();
+        for (k in 0..this.parameters.length) {
+            if (!this.locals.containsKey(name) && this.parameters[k].inBody == name && this.parameters[k].type.kind == CKind.Pointer) {
+                found.parameter = k;
+            }
+        }
+        if (!found.isKnown() && !this.locals.containsKey(name)) {
+            // A variable of the file may lead anywhere before the call.
+            return nowhere;
+        }
+        for (k in this.start..this.end) {
+            if (this.text(k) != name || this.tokens[k].kind != CTokenKind.Name || [".", "->"].contains(this.text(k - 1))) {
+                continue;
+            }
+            if (this.text(k - 1) == "&" && this.isUnary(k - 1) && ![".", "->", "["].contains(this.text(k + 1))) {
+                // open_state(&state) may write in it.
+                return nowhere;
+            }
+            Bool declares = this.startsType(this.edgeFrom(k, -1, [";", "{", "}", "("]));
+            if (this.text(k + 1) != "=" || (!declares && this.isPlace(k)) || isNull(this.tokens[pastCasts(this.tokens, k + 2, this.end)])) {
+                continue;
+            }
+            Int stop = this.edgeFrom(k + 1, 1, [";", ",", ")"]) + 1;
+            CPlace place = this.placeOf(k + 2, stop, depth);
+            if (!place.isKnown() && this.isScratch(name, k + 2)) {
+                place.own = name;
+            }
+            if (!place.isKnown() || (found.isKnown() && (found.own != place.own || found.parameter != place.parameter))) {
+                return nowhere;
+            }
+            found.own = place.own;
+            found.parameter = place.parameter;
+            found.isInside = found.isInside || place.isInside;
+        }
+        return found;
+    }
+
+    /// Whether the variable `name` takes, at `at`, a block that the body makes and frees, and leads nobody inside: `&item->link` may stay in a list.
+    fun isScratch(name: String, at: Int): Bool {
+        if (!isAllocation(this.tokens, pastCasts(this.tokens, at, this.end), this.end, Set<String>())) {
+            return false;
+        }
+        return !this.isMovedOn(name, "", at) && this.isCovered(at, this.placesOfFree(name, ""), true, true);
+    }
+
+    /// Where the body frees the block that `name` leads to, or the one that its field `field` does: `free(list.items)`, `list_free(&list)`.
+    fun placesOfFree(name: String, field: String): List<Int> {
+        List<Int> found = [];
+        for (k in this.start..this.end - 1) {
+            if (this.tokens[k].kind != CTokenKind.Name || this.text(k + 1) != "(" || isKeyword(this.text(k))) {
+                continue;
+            }
+            List<Set<String>> lets = this.bodies.letsOf(this.unit, k);
+            CFunction? called = if ([".", "->"].contains(this.text(k - 1))) null else this.bodies.find(this.unit, this.text(k));
+            // A push that frees a full list has made another.
+            if (lets.length == 0 || (called != null && (!saysEnding(called.name) || (field != "" && this.bodies.fills(this.unit, called.name, field))))) {
+                continue;
+            }
+            List<Int> starts = argumentsOf(this.tokens, k + 1, this.end);
+            for (place in 0..min(lets.length, starts.length - 1)) {
+                List<Int> given = this.bare(starts[place], starts[place + 1] - 1);
+                Int first = if (this.text(given[0]) == "&") given[0] + 1 else given[0];
+                if (this.text(first) != name) {
+                    continue;
+                }
+                Bool isWhole = given[1] == first + 1 && lets[place].contains(field) && (field != "" || first == given[0]);
+                Bool isField = field != "" && first == given[0] && given[1] == first + 3 && this.text(first + 2) == field && lets[place].contains("");
+                if (isWhole || isField) {
+                    found.add(k);
+                }
+            }
+        }
+        return found;
+    }
+
+    /// Whether the body has freed, on every way out after `at`, the block that the field `field` of its variable `own` leads to: what was put there is gone.
+    fun isLetGo(own: String, field: String, at: Int): Bool {
+        return !this.isMovedOn(own, field, at) && this.isCovered(at, this.placesOfFree(own, field), false, false);
+    }
+
+    /// Whether the block that the field `field` of the variable `own` leads to, or `own` itself for "", may be somewhere else too when it is freed, or another block be there:
+    /// `table->items = list.items; list.items = NULL;`, `*made = list;`, `task_link(task);`.
+    fun isMovedOn(own: String, field: String, at: Int): Bool {
+        for (k in this.start..this.end) {
+            if (this.text(k) != own || this.tokens[k].kind != CTokenKind.Name || [".", "->"].contains(this.text(k - 1))) {
+                continue;
+            }
+            Bool isField = [".", "->"].contains(this.text(k + 1));
+            if (isField && this.text(k + 2) != field) {
+                continue;
+            }
+            Int last = if (isField) k + 2 else k;
+            String after = this.text(last + 1);
+            if (after == "=") {
+                // What is there was put before.
+                if (k > at) {
+                    return true;
+                }
+                continue;
+            }
+            if (![";", ",", ")"].contains(after)) {
+                continue;
+            }
+            var before = k - 1;
+            while (["*", "&", "("].contains(this.text(before)) && !(this.text(before) == "(" && (this.isCall(before) || isKeyword(this.text(before - 1)))) ||
+                (this.text(before) == ")" && this.startsType(openOf(this.tokens, before, this.start) + 1))) {
+                before = if (this.text(before) == ")") openOf(this.tokens, before, this.start) - 1 else before - 1;
+            }
+            if (this.text(before) == "=" || this.text(before) == "return") {
+                return true;
+            }
+            Int open = if (["(", ","].contains(this.text(before))) this.openAround(before) else -1;
+            if (open < 0 || !this.isCall(open) || saysEnding(this.text(open - 1))) {
+                continue;
+            }
+            CFunction? called = if ([".", "->"].contains(this.text(open - 2))) null else this.bodies.find(this.unit, this.text(open - 1));
+            List<Int> starts = argumentsOf(this.tokens, open, this.end);
+            for (place in 0..starts.length - 1) {
+                if (called == null || k < starts[place] || k >= starts[place + 1] || place >= called.type.parameters.length) {
+                    continue;
+                }
+                CParameter there = called.type.parameters[place];
+                this.own.asks.add(called.name);
+                if (there.keptOf.contains("") || (!isField && field != "" && (there.keptOf.contains(field) || there.keptOf.contains("*")))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// `now` is stored, at `at`, where the field `field` of the variable `own` of the body leads: that may stay, unless the body frees it.
+    fun leaveBehind(own: String, field: String, now: CHeld, at: Int) {
+        if (!this.isLetGo(own, field, at)) {
+            this.keep(now);
+        }
+    }
+
+    /// Whether every way out of the body after `at` passes by one of `places`. `isTested`: but for the one right after `at` that says that it failed, `if (!made) return NULL;`,
+    /// for a block (`isBlock`), or `if (error != 0) return error;`.
+    fun isCovered(at: Int, places: List<Int>, isTested: Bool, isBlock: Bool): Bool {
+        if (places.length == 0) {
+            return false;
+        }
+        // In a loop, what comes before `at` comes after it too.
+        var from = at;
+        var open = this.blockAround(at);
+        while (open >= this.start) {
+            Int header = if (this.text(open - 1) == ")") openOf(this.tokens, open - 1, this.start) - 1 else open - 1;
+            if (["for", "while", "do"].contains(this.text(header))) {
+                from = open;
+            }
+            open = this.blockAround(open - 1);
+        }
+        List<Int> failed = if (isTested) this.failureAfter(at, isBlock) else List<Int>();
+        for (k in from..this.end + 1) {
+            Bool isExit = k == this.end || (this.tokens[k].kind == CTokenKind.Name && this.text(k) == "return");
+            if (!isExit || (failed.length > 0 && k >= failed[0] && k <= failed[1]) || (k == this.end && this.endsWithReturn())) {
+                continue;
+            }
+            Int stop = if (k == this.end) k else this.edgeFrom(k, 1, [";"]);
+            if (!places.any(fun(place: Int): Bool => place >= at && ((place > k && place <= stop) || (place < k && this.isBefore(place, k))))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// Whether the last statement of the body is a `return` of its own.
+    fun endsWithReturn(): Bool {
+        if (this.text(this.end - 1) != ";") {
+            return false;
+        }
+        Int first = this.statementAt(this.end - 2);
+        return this.text(first) == "return" && this.blockAround(first) < this.start;
+    }
+
+    /// Whether whoever comes to `later` has passed by `place`, which is before it.
+    fun isBefore(place: Int, later: Int): Bool {
+        // A label or a case between them: another way comes there.
+        for (k in place..later) {
+            Bool isLabel = this.text(k + 1) == ":" && this.tokens[k].kind == CTokenKind.Name && [";", "{", "}", ":", ")"].contains(this.text(k - 1));
+            if (isLabel || this.text(k) == "case" || this.text(k) == "default") {
+                return false;
+            }
+        }
+        // Each block that `place` is in and `later` is not has to be entered whatever happens.
+        var at = place;
+        var open = this.blockAround(place);
+        var isPlain = false;
+        while (true) {
+            if (!isPlain && this.isConditional(at, place)) {
+                return false;
+            }
+            if (open < this.start || later <= closeOf(this.tokens, open, this.end)) {
+                return true;
+            }
+            String header = this.text(open - 1);
+            isPlain = open == this.start || [";", "{", "}"].contains(header);
+            if (header == ")") {
+                Int test = openOf(this.tokens, open - 1, this.start);
+                if (this.text(test - 1) != "if" || !this.asksOnlyIfThere(test + 1, open - 1, place)) {
+                    return false;
+                }
+                at = test - 1;
+            } else if (header == "do") {
+                for (k in open..place) {
+                    if (["break", "continue"].contains(this.text(k))) {
+                        return false;
+                    }
+                }
+                at = open - 1;
+            } else if (!isPlain) {
+                return false;
+            }
+            open = this.blockAround(open - 1);
+        }
+        return false;
+    }
+
+    /// Whether the statement that `at` is in is done only when something is so, but for `if (item) free(item);`, whose `free` is at `place`.
+    fun isConditional(at: Int, place: Int): Bool {
+        var first = this.statementAt(at);
+        while (["if", "else", "for", "while", "switch"].contains(this.text(first))) {
+            if (this.text(first) == "else") {
+                return true;
+            }
+            Int close = closeOf(this.tokens, first + 1, this.end);
+            if (at <= close) {
+                return this.text(first) == "for";
+            }
+            if (this.text(first) != "if" || !this.asksOnlyIfThere(first + 2, close, place)) {
+                return true;
+            }
+            first = close + 1;
+        }
+        return false;
+    }
+
+    /// Whether the test from `from` to `to` only asks if what is freed at `at` is there: `if (item)`, `if (item != NULL)`.
+    fun asksOnlyIfThere(from: Int, to: Int, at: Int): Bool {
+        Int close = closeOf(this.tokens, at + 1, this.end);
+        for (k in from..to) {
+            String text = this.text(k);
+            if (["!=", "NULL", "0", "->", ".", "(", ")", "nullptr", "void", "*"].contains(text)) {
+                continue;
+            }
+            var isSaid = false;
+            for (other in at + 2..close) {
+                isSaid = isSaid || this.text(other) == text;
+            }
+            if (!isSaid) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// The first and the last place of what the body does when what it made or asked at `at` failed: `if (!item) return NULL;`. None when it does not ask.
+    fun failureAfter(at: Int, isBlock: Bool): List<Int> {
+        List<Int> none = [];
+        Int first = this.statementAt(at);
+        var test = first;
+        if (this.text(first) != "if" || at > closeOf(this.tokens, first + 1, this.end)) {
+            test = this.edgeFrom(at, 1, [";"]) + 2;
+        }
+        if (this.text(test) != "if") {
+            return none;
+        }
+        Int close = closeOf(this.tokens, test + 1, this.end);
+        var fails = false;
+        for (k in test + 2..close) {
+            fails = fails || this.text(k) == "!" || (this.text(k) == (if (isBlock) "==" else "!=")) || (!isBlock && this.text(k) == "<" && this.text(k + 1) == "0");
+        }
+        // if (error) return error;
+        fails = fails || (!isBlock && test != first && close == test + 3);
+        if (!fails) {
+            return none;
+        }
+        Int stop = if (this.text(close + 1) == "{") closeOf(this.tokens, close + 1, this.end) else this.edgeFrom(close, 1, [";"]) + 1;
+        List<Int> found = [close + 1, stop];
+        return found;
+    }
+
+    /// `now` is stored, at `at`, in what the pointer `name` of the body leads to, in its field `field`, "[" for an array, or where that one leads. Whether that is known.
+    fun leaveThrough(name: String, field: String, now: CHeld, isFreed: Bool, isBehind: Bool, at: Int): Bool {
+        CPlace place = this.aliasOf(name, 0);
+        if (place.own != "" && isBehind) {
+            this.leaveBehind(place.own, field, now, at);
+        } else if (place.own != "") {
+            this.holdIn(place.own, place.fieldOf(field), now);
+        } else if (place.parameter >= 0) {
+            this.leftIn.add(CLeft(place.parameter, if (field == "[") "*" else place.fieldOf(field), isBehind));
+            this.isFreedLater = this.isFreedLater || isFreed;
+        }
+        return place.isKnown();
+    }
+
+    /// Whether the body calls `name` with NULL first, as strtok is to go on.
+    fun goesOn(name: String): Bool {
+        for (k in this.start..this.end) {
+            if (this.text(k) == name && this.text(k + 1) == "(" && ["NULL", "0", "("].contains(this.text(k + 2))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Whether the body ends the struct `name` that is its own, `deflateEnd(&stream)`, `box_free(&box)`, on every way out after `at`: what an unread function did with
+    /// it is over when the function returns.
+    fun ends(name: String, at: Int): Bool {
+        List<Int> places = [];
+        for (k in this.start..this.end) {
+            Bool isGiven = name != "" && this.text(k) == name && [",", ")"].contains(this.text(k + 1));
+            var open = if (isGiven && this.text(k - 1) == "&") k - 2 else k - 1;
+            while (isGiven && ((this.text(open) == "(" && !this.isCall(open)) || (this.text(open) == ")" && this.startsType(openOf(this.tokens, open, this.start) + 1)))) {
+                // deflateEnd((&stream)), box_free((void *)box)
+                open = if (this.text(open) == "(") open - 1 else openOf(this.tokens, open, this.start) - 1;
+            }
+            if (isGiven && this.text(open) == "(" && this.isCall(open) && saysEnding(this.text(open - 1))) {
+                places.add(open - 1);
+            }
+        }
+        return this.isCovered(at, places, true, false);
+    }
+
+    /// `now` is an argument, from `from`, of the call whose brackets open at `open`. Whether what the call gives may be it again, or hold it.
+    fun give(open: Int, from: Int, now: CHeld): Bool {
+        List<Int> starts = argumentsOf(this.tokens, open, this.end);
+        var place = 0;
+        while (place + 2 < starts.length && starts[place + 1] <= from) {
+            place += 1;
+        }
+        String name = if (this.tokens[open - 1].kind == CTokenKind.Name && ![".", "->"].contains(this.text(open - 2))) this.text(open - 1) else "";
+        for (parameter in this.parameters) {
+            if (parameter.inBody == name) {
+                // A function of the program: it is given a copy.
+                return false;
+            }
+        }
+        CFunction? body = this.bodies.find(this.unit, name);
+        if (body == null && ["free", "realloc", "reallocf", "cfree"].contains(name)) {
+            if (place == 0 && !this.isNewToo(starts[0], starts[1] - 1)) {
+                this.letGo(now);
+            }
+            return false;
+        }
+        if (body == null && (["memcpy", "memmove"].contains(name) || name.startsWith("__builtin___mem")) && place == 1 && (now.isWrapped() || carries(leadsTo(now.type)))) {
+            // The pointers in it go where the copy goes.
+            now.open();
+            this.leaveIn(starts, 0, now);
+            return false;
+        }
+        if (body == null && (name == "strtok" || name == "strtok_r")) {
+            if (name == "strtok_r" && starts.length > 3) {
+                this.leaveIn(starts, 2, now);
+            } else if (place == 0 && !this.goesOn(name)) {
+                this.keep(now);
+            }
+            return place == 0;
+        }
+        if (body == null && (keepsAll(name) || isAtomic(name))) {
+            this.keep(now);
+            return false;
+        }
+        if (body == null && keepsNothing(name)) {
+            if (name.startsWith("strto") && place == 0 && starts.length > 2) {
+                // strtol(text, &end, 10)
+                this.leaveIn(starts, 1, now);
+            }
+            return place == placeGiven(name);
+        }
+        if (name.startsWith("sqlite3_")) {
+            // SQLITE_STATIC, a last argument that is 0, says that the memory stays; SQLite copies any other.
+            Int close = closeOf(this.tokens, open, this.end);
+            Bool isStatic = (name.startsWith("sqlite3_bind_") || name.startsWith("sqlite3_result_")) && [this.text(close - 1), this.text(close - 2), this.text(close - 3)].contains("0");
+            if (isStatic) {
+                this.keep(now);
+            }
+            return false;
+        }
+        CFunction? called = body ?? this.unit.functions.get(name);
+        CGiven given = this.noteGiven(name, open, place, starts, now);
+        CParameter? there = if (body == null || place >= body.type.parameters.length) null else body.type.parameters[place];
+        if (there != null && now.isWrapped()) {
+            // box_store(&box) puts box->text where box->table leads.
+            String plain = this.ownPlace(starts[place], starts[place + 1] - 1);
+            String own = if (plain == "") this.placeOf(starts[place], starts[place + 1] - 1, 0).own else plain;
+            for (left in there.leftIn) {
+                if (own != "" && left.place == place && left.isBehind) {
+                    this.leaveBehind(own, left.field, now, open);
+                }
+            }
+        }
+        for (k in 0..starts.length - 1) {
+            CType taken = if (called == null || k >= called.type.parameters.length) CType(CKind.Void) else called.type.parameters[k].type;
+            if (k == place || taken.kind != CKind.Pointer || leadsTo(taken).isConst || ![CKind.Pointer, CKind.Record].contains(leadsTo(taken).kind)) {
+                continue;
+            }
+            // replace(&title, text), reader_open(&reader, text): what the function may leave there.
+            String own = this.ownPlace(starts[k], starts[k + 1] - 1);
+            List<Int> bare = this.bare(starts[k], starts[k + 1] - 1);
+            var passed = if (bare[1] - bare[0] == 1 && ![".", "->"].contains(this.text(bare[0] - 1))) this.parameterAt(bare[0]) else -1;
+            CPlace into = if (own == "" && passed < 0) this.placeOf(starts[k], starts[k + 1] - 1, 0) else CPlace();
+            if (into.parameter >= 0) {
+                passed = into.parameter;
+                given.inside.add(k);
+            }
+            own = if (own == "") into.own else own;
+            CPlace behind = if (own == "" && passed < 0) this.behindOf(starts[k], starts[k + 1] - 1) else CPlace();
+            if (behind.parameter >= 0) {
+                given.behind[k] = CLeft(behind.parameter, behind.field, true);
+            } else if (behind.own != "" && there != null) {
+                given.local.add(k);
+                if (there.leavesIn.contains(k) || there.leftIn.any(fun(left: CLeft): Bool => left.place == k)) {
+                    this.leaveBehind(behind.own, behind.field, now, open);
+                }
+            } else if (own == "") {
+                if (passed >= 0) {
+                    given.passed[k] = passed;
+                } else {
+                    given.outside.add(k);
+                }
+            } else if (body == null) {
+                this.holdIn(own, "*", now);
+            } else if (there != null) {
+                given.local.add(k);
+                for (left in there.leftIn) {
+                    if (left.place == k && left.isBehind) {
+                        this.leaveBehind(own, left.field, now, open);
+                    } else if (left.place == k) {
+                        this.holdIn(own, into.fieldOf(left.field), now);
+                    }
+                }
+                if (there.leavesIn.contains(k)) {
+                    this.holdIn(own, if (into.isKnown()) "*" else "", now);
+                }
+            }
+        }
+        if (called == null) {
+            return false;
+        }
+        CType result = called.type.target as CType;
+        if (body != null) {
+            if (there == null || there.givenBack.length == 0 || !carries(result)) {
+                return false;
+            }
+            if (there.givenBack.contains(".") || now.isWrapped()) {
+                now.wrap("*");
+                return true;
+            }
+            Set<String> origins = Set<String>();
+            addParts(origins, now.origins, there.givenBack);
+            now.origins = origins;
+            now.type = result;
+            return true;
+        }
+        // after_dash(text) may give a part of `text`; entry_new(text) gives another thing.
+        CType value = now.type;
+        return !now.isWrapped() && value.kind == CKind.Pointer && result.kind == CKind.Pointer && leadsTo(result).kind == leadsTo(value).kind && leadsTo(result).name == leadsTo(value).name &&
+            leadsTo(result).kind != CKind.Record;
+    }
+
+    /// What the call of `name`, whose brackets open at `open`, is given of the parameter as its argument `place`.
+    fun noteGiven(name: String, open: Int, place: Int, starts: List<Int>, now: CHeld): CGiven {
+        String key = "${open}.${place}";
+        CGiven given = this.given.get(key) ?? CGiven(name, place);
+        this.given[key] = given;
+        for (origin in now.origins) {
+            given.origins.add(origin);
+        }
+        given.isItself = given.isItself || (this.isItself(now.type) && !this.isNewToo(starts[place], starts[place + 1] - 1));
+        for (k in 0..starts.length - 1) {
+            List<Int> bare = this.bare(starts[k], starts[k + 1] - 1);
+            if (bare[1] == bare[0] + 1) {
+                given.numbers[k] = this.text(bare[0]);
+            }
+        }
+        if (now.isWrapped()) {
+            String plain = this.ownPlace(starts[place], starts[place + 1] - 1);
+            String own = if (plain == "") this.placeOf(starts[place], starts[place + 1] - 1, 0).own else plain;
+            for (field in now.fields) {
+                given.fields.add(field);
+            }
+            // A block that the body made may stay, `task_link(task)`; a variable of the body is worth nothing after it.
+            given.isLocal = given.isLocal && own != "" && !(this.locals.get(own) ?? false);
+            List<Int> named = this.bare(starts[place], starts[place + 1] - 1);
+            given.isEnded = given.isEnded && (this.ends(own, open) || (plain == "" && own != "" && this.ends(this.text(named[0]), open)));
+            // It leads to several values, for all that this body shows.
+            this.isIndexed = this.isIndexed || now.origins.contains("");
+        } else {
+            given.isWhole = true;
+            given.isMoved = given.isMoved || now.isMoved;
+        }
+        return given;
+    }
+
+    /// The variable `own` of the body has `now`, in its field `field` or, for "", itself.
+    fun holdIn(own: String, field: String, now: CHeld) {
+        CHeld held = now.copied();
+        if (field != "") {
+            held.wrap(field);
+        }
+        this.hold(own, held);
+    }
+
+    /// A function of C leaves the value where its argument `place` leads.
+    fun leaveIn(starts: List<Int>, place: Int, now: CHeld) {
+        String own = this.ownPlace(starts[place], starts[place + 1] - 1);
+        if (own == "") {
+            this.keep(now);
+        } else {
+            this.holdIn(own, if (this.text(starts[place]) == "&" || now.isWrapped() || now.type.kind == CKind.Record) "" else "[", now);
+        }
+    }
+}
+
+/// One file of C and the headers that it includes, as they were read.
+class CUnit {
+    var declared: CDeclarations;
+    var tokens: List<CToken>;
+    var typeNames: Set<String>;
+    /// The names of types that are pointers: `typedef const char **Slots;`.
+    var pointerNames: Set<String>;
+    var functions: Map<String, CFunction> = {};
+    /// Whether a function of the file puts a block in a field, `list_free.items` (CBodies.fills).
+    var filled: Map<String, Bool> = {};
+    /// The variables of the file, each with the place of its type.
+    var variables: Map<String, Int> = {};
+    /// The variables of the file that it frees, `free(title)`; and the fields that the program frees, `name` of `free(item->name)`, with the names of the records that
+    /// `item` leads to, or none when that is not known.
+    var freed: Set<String>;
+    var freedFields: Set<String>;
+    var freedIn: Map<String, Set<String>> = {};
+    /// The names of the fields that are arrays, and of those that are not.
+    var arrays: Set<String>;
+    var others: Set<String>;
+    /// The names of the fields that lead somewhere, and of those that do not: `length`.
+    var leading: Set<String>;
+    var numbers: Set<String>;
+
+    init(declared: CDeclarations, tokens: List<CToken>) {
+        this.declared = declared;
+        this.tokens = tokens;
+        this.typeNames = Set<String>();
+        this.pointerNames = Set<String>();
+        this.freed = Set<String>();
+        this.freedFields = Set<String>();
+        this.leading = Set<String>();
+        this.numbers = Set<String>();
+        this.arrays = Set<String>();
+        this.others = Set<String>();
+        for (named in declared.typedefs) {
+            this.typeNames.add(named.name);
+            if (named.type.kind == CKind.Pointer) {
+                this.pointerNames.add(named.name);
+            }
+        }
+        for (record in declared.records) {
+            this.noteFields(record, 0);
+        }
+        this.readVariables();
+        for (function in declared.functions) {
+            if (!this.functions.containsKey(function.name) || function.isDefined) {
+                this.functions[function.name] = function;
+            }
+        }
+    }
+
+    fun noteFields(record: CRecord, depth: Int) {
+        for (field in record.fields) {
+            (if (field.type.kind == CKind.Array) this.arrays else this.others).add(field.name);
+            (if (carries(field.type)) this.leading else this.numbers).add(field.name);
+            if (field.type.kind == CKind.Record && depth < 8) {
+                this.noteFields(field.type.tagged as CRecord, depth + 1);
+            }
+        }
+    }
+
+    /// Whether every field of this name is a number, which leads nowhere.
+    fun isNumber(name: String): Bool {
+        return this.numbers.contains(name) && !this.leading.contains(name);
+    }
+
+    /// The type that `word` names, or null: `Header`, `uint32_t`.
+    fun typeNamed(word: String): CType? {
+        for (named in this.declared.typedefs) {
+            if (named.name == word) {
+                return named.type;
+            }
+        }
+        return null;
+    }
+
+    /// What `word` names, as far as its size goes: "1", "4", "f8", "v" for void, or the name of a record.
+    fun shapeOf(word: String): String {
+        CType? type = this.typeNamed(word);
+        return if (type != null) shapeOfType(type) else match (word) {
+            "void" => "v",
+            "char" => "1",
+            "_Bool" => "1",
+            "bool" => "1",
+            "short" => "2",
+            "int" => "4",
+            "unsigned" => "4",
+            "signed" => "4",
+            "long" => "8",
+            "float" => "f4",
+            "double" => "f8",
+            _ => word
+        };
+    }
+
+    fun isArrayField(name: String): Bool {
+        return this.arrays.contains(name) && !this.others.contains(name);
+    }
+
+    /// `static struct Node *head;`: what is declared outside of every bracket.
+    fun readVariables() {
+        var k = 1;
+        while (k + 1 < this.tokens.length) {
+            String text = this.tokens[k].text;
+            if (this.tokens[k].kind == CTokenKind.Symbol && (text == "(" || text == "{" || text == "[")) {
+                k = closeOf(this.tokens, k, this.tokens.length) + 1;
+                continue;
+            }
+            Int type = this.typeBefore(k);
+            if (type >= 0 && [";", ",", "=", "["].contains(this.tokens[k + 1].text)) {
+                this.variables[text] = type;
+            }
+            k += 1;
+        }
+    }
+
+    /// The place of the type of the variable that is declared at `at`, `Node *head`, `struct Node head`; or -1.
+    fun typeBefore(at: Int): Int {
+        Int type = if (this.tokens[at - 1].text == "*") at - 2 else at - 1;
+        if (type < 0 || this.tokens[at].kind != CTokenKind.Name || this.tokens[type].kind != CTokenKind.Name) {
+            return -1;
+        }
+        String word = this.tokens[type].text;
+        return if (this.typeNames.contains(word) || isTypeWord(word) || ["const", "register"].contains(word) || (type > 0 && this.tokens[type - 1].text == "struct")) type else -1;
+    }
+
+    /// Whether what is declared with the type at `type` stays when the function returns: `static char *last;`.
+    fun isStatic(type: Int): Bool {
+        var k = type;
+        while (k >= 0 && ![";", "{", "}", "("].contains(this.tokens[k].text)) {
+            if (this.tokens[k].text == "static") {
+                return true;
+            }
+            k -= 1;
+        }
+        return false;
+    }
+
+    /// What `function` lets go when the function that it gives the value from `from` to `to` lets go its part `part` (CParameter.lets): `item` and `name` for
+    /// `free(item->name)`, `item` and "" for `free(item)`, through one more variable of the body too, `char *old = item->name;`.
+    fun rootsOf(function: CFunction, from: Int, to: Int, part: String, depth: Int): List<CRoot> {
+        List<CRoot> roots = [];
+        var first = from;
+        var last = to;
+        while (first < last && this.tokens[first].text == "(") {
+            Int close = closeOf(this.tokens, first, last);
+            if (close == last - 1) {
+                first += 1;
+                last -= 1;
+            } else {
+                // A cast.
+                first = close + 1;
+            }
+        }
+        if (first >= last) {
+            return roots;
+        }
+        // Moved by realloc is let go too, for whoever has it: "~".
+        String moved = if (part.startsWith("~")) "~" else "";
+        String what = part.substring(moved.length);
+        if (this.tokens[first].text == "&") {
+            // clear(&item->name) frees *place
+            return if (what == "*") this.rootsOf(function, first + 1, last, moved, depth) else roots;
+        }
+        if (this.tokens[first].text == "*") {
+            // free(*place)
+            if (last - first == 2 && what == "") {
+                roots.add(CRoot(this.tokens[first + 1].text, moved + "*"));
+            }
+            return roots;
+        }
+        var isElement = false;
+        while (last - 1 > first && this.tokens[last - 1].text == "]") {
+            last = openOf(this.tokens, last - 1, first);
+            isElement = true;
+        }
+        if (this.tokens[last - 1].kind != CTokenKind.Name || this.tokens[first].kind != CTokenKind.Name) {
+            return roots;
+        }
+        String name = this.tokens[first].text;
+        if (last - first >= 3 && [".", "->"].contains(this.tokens[last - 2].text)) {
+            if (what == "" || (what == "*" && !isElement)) {
+                roots.add(CRoot(if (last - first == 3) name else "", moved + this.tokens[last - 1].text + (if (isElement) "[" else "")));
+            }
+            return roots;
+        }
+        if (last - first != 1) {
+            return roots;
+        }
+        if (isElement) {
+            // free(names[k])
+            if (what == "") {
+                roots.add(CRoot(name, moved + "*"));
+            }
+            return roots;
+        }
+        roots.add(CRoot(name, part));
+        if (depth < 3 && !takesNew(this.tokens, function.bodyStart, from, name) && !function.type.parameters.any(fun(parameter: CParameter): Bool => parameter.inBody == name)) {
+            for (k in function.bodyStart..function.bodyEnd - 1) {
+                if (this.tokens[k].text == name && this.tokens[k + 1].text == "=" && ![".", "->"].contains(this.tokens[k - 1].text)) {
+                    var stop = k + 2;
+                    while (stop < function.bodyEnd && ![";", ","].contains(this.tokens[stop].text)) {
+                        stop = if (["(", "[", "{"].contains(this.tokens[stop].text)) closeOf(this.tokens, stop, function.bodyEnd) + 1 else stop + 1;
+                    }
+                    for (root in this.rootsOf(function, k + 2, stop, part, depth + 1)) {
+                        if (root.name != name && !roots.any(fun(known: CRoot): Bool => known.name == root.name && known.part == root.part)) {
+                            roots.add(root);
+                        }
+                    }
+                }
+            }
+        }
+        return roots;
+    }
+
+    /// Notes what one body frees that stays after it.
+    fun readFreed(function: CFunction, bodies: CBodies) {
+        for (k in function.bodyStart..function.bodyEnd - 1) {
+            if (this.tokens[k].kind != CTokenKind.Name || this.tokens[k + 1].text != "(") {
+                continue;
+            }
+            List<Set<String>> lets = bodies.letsOf(this, k);
+            List<Int> starts = if (lets.length == 0) List<Int>() else argumentsOf(this.tokens, k + 1, function.bodyEnd);
+            for (place in 0..min(lets.length, starts.length - 1)) {
+                for (part in partsOf(lets[place])) {
+                    if (["", "~", "*", "~*"].contains(part)) {
+                        for (root in this.rootsOf(function, starts[place], starts[place + 1] - 1, part, 0)) {
+                            this.noteFreed(root, function, k, bodies);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// `root` is let go in `function`, at `at`: a variable of the file, or a field, which everything that is put there has to be made for.
+    fun noteFreed(root: CRoot, function: CFunction, at: Int, bodies: CBodies) {
+        String name = if (root.part.startsWith("~")) root.part.substring(1) else root.part;
+        if (name == "" || name == "*") {
+            // free(title), free(titles[k])
+            Int type = this.placeDeclared(root.name, function, at);
+            if (type < 0 || this.isStatic(type)) {
+                this.freed.add(root.name + (if (name == "") "" else "["));
+            }
+            return;
+        }
+        CRecord? owner = if (root.name == "") null else this.recordOf(root.name, function, at);
+        if (owner == null || owner.shownName() == "") {
+            bodies.freedFields.add(name);
+        } else {
+            Set<String> owners = bodies.freedIn.get(name) ?? Set<String>();
+            owners.add(owner.shownName());
+            bodies.freedIn[name] = owners;
+        }
+    }
+
+    /// Where the type is of the variable `name` that is declared between `from` and `to`, or -1.
+    fun placeDeclaredIn(name: String, from: Int, to: Int): Int {
+        for (k in from..to - 1) {
+            if (this.tokens[k].text == name && [";", ",", "=", "["].contains(this.tokens[k + 1].text) && this.typeBefore(k) >= 0) {
+                return this.typeBefore(k);
+            }
+        }
+        return -1;
+    }
+
+    /// Where `function` declares `name`, among its parameters or before `at`; or -1.
+    fun placeDeclared(name: String, function: CFunction, at: Int): Int {
+        var k = at;
+        while (k > 0 && (k >= function.bodyStart || ![";", "}"].contains(this.tokens[k].text))) {
+            if (this.tokens[k].text == name && [";", ",", "=", ")", "["].contains(this.tokens[k + 1].text) && this.typeBefore(k) >= 0) {
+                return this.typeBefore(k);
+            }
+            k -= 1;
+        }
+        return -1;
+    }
+
+    /// The record that the variable `name` of `function` is, or leads to, when it is seen.
+    fun recordOf(name: String, function: CFunction, at: Int): CRecord? {
+        Int declared = this.placeDeclared(name, function, at);
+        Int type = if (declared < 0) this.variables.get(name) ?? -1 else declared;
+        if (type < 0) {
+            return null;
+        }
+        String word = this.tokens[type].text;
+        if (type > 0 && this.tokens[type - 1].text == "struct") {
+            for (record in this.declared.records) {
+                if (record.tag == word) {
+                    return record;
+                }
+            }
+            return null;
+        }
+        for (named in this.declared.typedefs) {
+            if (named.name == word) {
+                CType held = if (named.type.kind == CKind.Pointer) named.type.target as CType else named.type;
+                return if (held.kind == CKind.Record) held.tagged else null;
+            }
+        }
+        return null;
+    }
+
+    /// Whether the file frees the field or the variable `name`, or one of its values, `names[`; of a `record` when that is known.
+    fun frees(name: String, record: CRecord?): Bool {
+        Set<String>? owners = this.freedIn.get(name);
+        return this.freed.contains(name) || this.freedFields.contains(name) || (owners != null && (record == null || owners.contains(record.shownName())));
+    }
+
+    /// Whether the file frees a text of the record that `now` is, or leads to.
+    fun freesPart(now: CHeld): Bool {
+        CType held = if (now.type.kind == CKind.Pointer) leadsTo(now.type) else now.type;
+        CRecord? record = if (!now.isWrapped() && held.kind == CKind.Record) held.tagged else null;
+        for (field in if (record == null) List<CField>() else record.fields) {
+            if (field.type.kind == CKind.Pointer && leadsTo(field.type).isChar && this.frees(field.name, record)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+/// The functions of a header, and the bodies that the project has for them.
+export class CBodies {
+    var units: List<CUnit> = [];
+    /// The functions with a body that every file sees.
+    var shared: Map<String, CFunction> = {};
+    /// The fields that the program frees, for all of its files (CUnit.freedFields, CUnit.freedIn).
+    var freedFields: Set<String>;
+    var freedIn: Map<String, Set<String>> = {};
+    /// The functions that were just seen to keep more (CParameter.asks).
+    var keepers: Set<String>;
+
+    init() {
+        this.freedFields = Set<String>();
+        this.keepers = Set<String>();
+    }
+
+    fun add(declared: CDeclarations, tokens: List<CToken>) {
+        CUnit unit = CUnit(declared, tokens);
+        this.units.add(unit);
+        for (function in declared.functions) {
+            if (hasBody(function) && !function.isStatic) {
+                this.shared[function.name] = function;
+            }
+        }
+    }
+
+    /// The function that `name` is in `unit`, when its body was read: a static one is its own file's.
+    fun find(unit: CUnit, name: String): CFunction? {
+        CFunction? own = unit.functions.get(name);
+        return if (own != null && hasBody(own)) own else this.shared.get(name);
+    }
+
+    /// Whether the function that `name` is in `unit`, or one that it calls, puts another block where a field `field` leads: `list->items = items;`.
+    fun fills(unit: CUnit, name: String, field: String): Bool {
+        CFunction? function = this.find(unit, name);
+        CUnit? home = if (function == null) null else this.unitOf(function);
+        if (function == null || home == null) {
+            return true;
+        }
+        String key = "${name}.${field}";
+        Bool? known = home.filled.get(key);
+        if (known != null) {
+            return known;
+        }
+        var isFilled = false;
+        Set<String> seen = Set<String>();
+        List<CFunction> reached = [function];
+        var next = 0;
+        while (next < reached.length && !isFilled) {
+            CFunction one = reached[next];
+            next += 1;
+            CUnit? file = this.unitOf(one);
+            if (file == null) {
+                continue;
+            }
+            List<CToken> tokens = file.tokens;
+            for (k in one.bodyStart..one.bodyEnd - 2) {
+                if (tokens[k].kind != CTokenKind.Name) {
+                    continue;
+                }
+                Bool isField = [".", "->"].contains(tokens[k - 1].text);
+                isFilled = isFilled || (isField && tokens[k].text == field && tokens[k + 1].text == "=" && !isNull(tokens[pastCasts(tokens, k + 2, one.bodyEnd)]));
+                if (!isField && tokens[k + 1].text == "(" && !seen.contains(tokens[k].text)) {
+                    seen.add(tokens[k].text);
+                    CFunction? called = this.find(file, tokens[k].text);
+                    if (called != null) {
+                        reached.add(called);
+                    }
+                }
+            }
+        }
+        home.filled[key] = isFilled;
+        return isFilled;
+    }
+
+    /// The file whose body `function` is.
+    fun unitOf(function: CFunction): CUnit? {
+        for (unit in this.units) {
+            if (unit.functions.get(function.name) == function) {
+                return unit;
+            }
+        }
+        return null;
+    }
+
+    /// What the function called at `at` in `unit` frees of each of its arguments (CParameter.lets), an empty list when it was not read.
+    fun letsOf(unit: CUnit, at: Int): List<Set<String>> {
+        List<Set<String>> lets = [];
+        String name = unit.tokens[at].text;
+        if ([".", "->"].contains(unit.tokens[at - 1].text)) {
+            // stream->zfree(stream->opaque, stream->state), hooks.free(block): the name says it. The first of two may be what the function works with.
+            var first = at;
+            while ([".", "->"].contains(unit.tokens[first - 1].text)) {
+                first -= 2;
+            }
+            List<Int> starts = if (name.toLower().endsWith("free")) argumentsOf(unit.tokens, at + 1, unit.tokens.length) else List<Int>();
+            for (place in 0..min(starts.length - 1, 2)) {
+                Set<String> itself = Set<String>();
+                if (place > 0 || starts.length < 3 || unit.tokens[starts[0]].text != unit.tokens[first].text) {
+                    itself.add("");
+                }
+                lets.add(itself);
+            }
+            return lets;
+        }
+        CFunction? body = this.find(unit, name);
+        if (body != null) {
+            for (parameter in body.type.parameters) {
+                lets.add(parameter.lets);
+            }
+        } else if (["free", "cfree", "realloc", "reallocf"].contains(name)) {
+            Set<String> itself = Set<String>();
+            itself.add(if (name.startsWith("realloc")) "~" else "");
+            lets.add(itself);
+        }
+        return lets;
+    }
+
+    /// Finds what each body frees of its parameters, by itself or through the functions that it gives them to, then the fields and the variables that are freed.
+    fun readLets() {
+        var again = true;
+        while (again) {
+            again = false;
+            for (unit in this.units) {
+                for (function in unit.declared.functions) {
+                    if (hasBody(function) && !unit.declared.system[function.file]) {
+                        again = this.readLetsOf(unit, function) || again;
+                    }
+                }
+            }
+        }
+        for (unit in this.units) {
+            for (function in unit.declared.functions) {
+                if (hasBody(function) && !unit.declared.system[function.file]) {
+                    unit.readFreed(function, this);
+                }
+            }
+        }
+        for (unit in this.units) {
+            unit.freedFields = this.freedFields;
+            unit.freedIn = this.freedIn;
+        }
+    }
+
+    /// Whether more is known of what `function` frees.
+    fun readLetsOf(unit: CUnit, function: CFunction): Bool {
+        var isMore = false;
+        for (k in function.bodyStart..function.bodyEnd - 1) {
+            if (unit.tokens[k].kind != CTokenKind.Name || unit.tokens[k + 1].text != "(") {
+                continue;
+            }
+            List<Set<String>> lets = this.letsOf(unit, k);
+            if (!lets.any(fun(freed: Set<String>): Bool => freed.length > 0)) {
+                continue;
+            }
+            List<Int> starts = argumentsOf(unit.tokens, k + 1, function.bodyEnd);
+            for (place in 0..min(lets.length, starts.length - 1)) {
+                for (part in partsOf(lets[place])) {
+                    for (root in unit.rootsOf(function, starts[place], starts[place + 1] - 1, part, 0)) {
+                        for (parameter in function.type.parameters) {
+                            if (parameter.inBody != "" && parameter.inBody == root.name && !parameter.lets.contains(root.part)) {
+                                parameter.lets.add(root.part);
+                                isMore = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return isMore;
+    }
+
+    /// Reads the bodies: what each does with its parameters, and whose the text is that it gives.
+    fun settle() {
+        this.readLets();
+        for (unit in this.units) {
+            this.readNumbers(unit);
+        }
+        var changed = this.follow(null);
+        // What a function gives back, or leaves in a struct, `return text;`, `reader->text = text;`, is known once it was read: its callers are read again.
+        for (round in 0..64) {
+            for (name in this.takeAll()) {
+                changed.add(name);
+            }
+            if (changed.length == 0 && this.keepers.length == 0) {
+                break;
+            }
+            changed = this.follow(changed);
+        }
+        for (unit in this.units) {
+            for (function in unit.declared.functions) {
+                List<CParameter> parameters = function.type.parameters;
+                for (k in 0..parameters.length) {
+                    CParameter parameter = parameters[k];
+                    if (function.isRead) {
+                        // span->start = span->end; keeps nothing that is not there already.
+                        Bool isLeft = parameter.leftIn.any(fun(left: CLeft): Bool => left.place != k);
+                        parameter.kept = if (parameter.keptOf.length > 0 || isLeft) keptStored else if (parameter.isGivenUnread) keptPerhaps else keptNowhere;
+                        parameter.isFreed = parameter.isFreed || parameter.freedOf.length > 0;
+                    }
+                }
+            }
+        }
+        this.settleTexts();
+    }
+
+    /// The numbers that count bytes, `size / sizeof(int)`, `memcpy(kept, values, size)`, and the pointers of which C takes only the first value.
+    fun readNumbers(unit: CUnit) {
+        List<CToken> tokens = unit.tokens;
+        for (function in unit.declared.functions) {
+            if (!hasBody(function) || unit.declared.system[function.file]) {
+                continue;
+            }
+            function.givesBack = givenBackBy(tokens, function);
+            for (parameter in function.type.parameters) {
+                parameter.isOne = parameter.type.kind == CKind.Pointer && parameter.inBody != "" && takesOne(tokens, function, parameter.inBody);
+            }
+            for (k in function.bodyStart..function.bodyEnd) {
+                Bool divided = tokens[k + 1].text == "/" && (tokens[k + 2].text == "sizeof" || (tokens[k + 2].text == "(" && tokens[k + 3].text == "sizeof"));
+                var copied = false;
+                if (["memcpy", "memmove", "memset", "memcmp"].contains(tokens[k].text) && tokens[k + 1].text == "(") {
+                    Int close = closeOf(tokens, k + 1, function.bodyEnd);
+                    copied = tokens[close - 2].text == ",";
+                }
+                for (parameter in function.type.parameters) {
+                    if (parameter.type.kind == CKind.Int && parameter.inBody != "") {
+                        Bool isLast = copied && tokens[closeOf(tokens, k + 1, function.bodyEnd) - 1].text == parameter.inBody;
+                        parameter.isByteCount = parameter.isByteCount || (divided && tokens[k].text == parameter.inBody) || isLast;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Follows the parameters of every body, or of those that call one of `callees`. The functions of which more is known, that a caller has to see.
+    fun follow(callees: Set<String>?): Set<String> {
+        Set<String> changed = Set<String>();
+        Set<String> keepers = this.keepers;
+        this.keepers = Set<String>();
+        for (unit in this.units) {
+            for (function in unit.declared.functions) {
+                if (!hasBody(function) || unit.declared.system[function.file]) {
+                    continue;
+                }
+                function.isRead = true;
+                function.isLook = looksOnly(unit.tokens, function);
+                for (parameter in function.type.parameters) {
+                    Bool isAsked = callees == null || parameter.givenTo.any(fun(given: CGiven): Bool => (callees as Set<String>).contains(given.name)) ||
+                        partsOf(parameter.asks).any(fun(name: String): Bool => keepers.contains(name));
+                    if (parameter.inBody == "" || !carries(parameter.type) || !isAsked) {
+                        continue;
+                    }
+                    CFollower follower = CFollower(this, unit, function, parameter);
+                    follower.followName(parameter.inBody, parameter.type);
+                    follower.noteMiscounts();
+                    Int kept = parameter.keptOf.length;
+                    if (take(parameter, follower)) {
+                        changed.add(function.name);
+                    }
+                    if (parameter.keptOf.length > kept) {
+                        this.keepers.add(function.name);
+                    }
+                }
+            }
+        }
+        return changed;
+    }
+
+    /// What the functions do with a parameter that they are given, those that give it do. The functions of which a caller has to see more.
+    fun takeAll(): Set<String> {
+        Set<String> changed = Set<String>();
+        var again = true;
+        while (again) {
+            again = false;
+            for (unit in this.units) {
+                for (function in unit.declared.functions) {
+                    for (parameter in function.type.parameters) {
+                        for (given in parameter.givenTo) {
+                            Int seen = parameter.leftIn.length + parameter.leavesIn.length;
+                            Int kept = parameter.keptOf.length;
+                            again = this.takeFrom(parameter, given, this.find(unit, given.name)) || again;
+                            if (parameter.leftIn.length + parameter.leavesIn.length > seen) {
+                                changed.add(function.name);
+                            }
+                            if (parameter.keptOf.length > kept) {
+                                this.keepers.add(function.name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return changed;
+    }
+
+    /// What `called` does with a parameter it is given, `parameter`'s own function does. Whether that says more of it.
+    fun takeFrom(parameter: CParameter, given: CGiven, called: CFunction?): Bool {
+        Int before = sizeOf(parameter);
+        // What only a struct holds that the body ends is gone with it.
+        Bool isGone = !given.isWhole && given.isEnded;
+        if (called == null || given.place >= called.type.parameters.length) {
+            parameter.isGivenUnread = parameter.isGivenUnread || !isGone;
+            return sizeOf(parameter) != before;
+        }
+        CParameter there = called.type.parameters[given.place];
+        parameter.isGivenUnread = parameter.isGivenUnread || (there.isGivenUnread && !isGone);
+        Set<String> itself = Set<String>();
+        itself.add("");
+        if (given.isWhole) {
+            addParts(parameter.keptOf, given.origins, there.keptOf);
+            Bool isPart = given.isMoved && there.freedOf.contains("") && given.origins.contains("");
+            if (given.isItself && !isPart) {
+                addParts(parameter.freedOf, given.origins, there.freedOf);
+            }
+            // `limit - sizeof(word)` is still in the block when `limit` is a place inside it.
+            parameter.isPart = parameter.isPart || isPart || (there.isPart && !given.isMoved && given.origins.contains(""));
+            CType mine = leadsTo(parameter.type);
+            CType its = leadsTo(there.type);
+            // fft((Complex *)samples), too.
+            Bool same = given.origins.contains("") && parameter.type.kind == there.type.kind && (mine.kind == its.kind || (its.kind == CKind.Record && mine.kind != CKind.Void));
+            parameter.isIndexed = parameter.isIndexed || (there.isIndexed && same);
+            for (place in given.numbers) {
+                if (place < called.type.parameters.length && there.miscounted.contains(called.type.parameters[place].inBody) && called.type.parameters[place].inBody != "") {
+                    parameter.miscounted.add(given.numbers[place]);
+                }
+            }
+            if (there.isProduct && same) {
+                parameter.isProduct = true;
+                if (there.factors.contains("*") || called.type.parameters.any(fun(other: CParameter): Bool => other.type.kind == CKind.Int && other.inBody != "" && there.factors.contains(other.inBody))) {
+                    // board[y * size + x], where `size` may be any of the caller's numbers.
+                    parameter.factors.add("*");
+                }
+            }
+        }
+        if (given.fields.length > 0) {
+            Bool isAny = given.fields.contains("*") || given.fields.contains("[");
+            for (part in partsOf(there.keptOf)) {
+                // The address of a variable of the body is worth nothing after it.
+                Bool isKept = if (part == "") !given.isLocal else part == "*" || isAny || given.fields.contains(part);
+                if (isKept) {
+                    addParts(parameter.keptOf, given.origins, itself);
+                }
+            }
+            for (part in partsOf(there.freedOf)) {
+                if (part != "" && (isAny || given.fields.contains(part)) && given.isItself) {
+                    addParts(parameter.freedOf, given.origins, itself);
+                }
+            }
+        }
+        // A function that calls itself adds to what is walked here.
+        for (left in there.leftIn[:]) {
+            if (left.place != given.place) {
+                this.leave(parameter, given, left, there.isFreed);
+            }
+        }
+        for (place in there.leavesIn[:]) {
+            this.leave(parameter, given, CLeft(place, "", false), false);
+        }
+        return sizeOf(parameter) != before;
+    }
+
+    /// A function that `parameter` is given to leaves it in `left`. `isFreedLater`: the file frees that field.
+    fun leave(parameter: CParameter, given: CGiven, left: CLeft, isFreedLater: Bool) {
+        Set<String> itself = Set<String>();
+        itself.add("");
+        CLeft? behind = given.behind.get(left.place);
+        if (behind != null) {
+            parameter.isFreed = parameter.isFreed || (isFreedLater && given.isItself);
+            if (!parameter.leftIn.any(fun(known: CLeft): Bool => known.isSame(behind))) {
+                parameter.leftIn.add(behind);
+            }
+            return;
+        }
+        if (given.outside.contains(left.place)) {
+            addParts(parameter.keptOf, given.origins, itself);
+            if (isFreedLater && given.isItself) {
+                addParts(parameter.freedOf, given.origins, itself);
+            }
+        }
+        // vec_push(&list, text), and list_free(&list) frees each.
+        parameter.isFreed = parameter.isFreed || (isFreedLater && given.isItself && given.local.contains(left.place));
+        Int? place = given.passed.get(left.place);
+        if (place == null) {
+            return;
+        }
+        Bool isInside = given.inside.contains(left.place);
+        if (left.field == "" && !isInside) {
+            if (!parameter.leavesIn.contains(place)) {
+                parameter.leavesIn.add(place);
+            }
+            return;
+        }
+        String field = if (isInside) "*" else left.field;
+        parameter.isFreed = parameter.isFreed || isFreedLater;
+        CLeft mine = CLeft(place, field, left.isBehind);
+        if (!parameter.leftIn.any(fun(known: CLeft): Bool => known.isSame(mine))) {
+            parameter.leftIn.add(mine);
+        }
+    }
+
+    /// What `unit` knows of the functions of the program: `makers` are those that give a new block.
+    fun knownIn(unit: CUnit, makers: Set<String>): CKnown {
+        CKnown known = CKnown(Set<String>());
+        for (name in unit.functions) {
+            CFunction? function = this.find(unit, name);
+            if (function == null) {
+                continue;
+            }
+            (known.read as Set<String>).add(name);
+            if (function.releasedBy == "free" || function.makesBlock) {
+                makers.add(name);
+            }
+            if (function.releasedBy != "" || function.givesNew) {
+                known.givers.add(name);
+            }
+            if (function.leavesBlock) {
+                known.fillers.add(name);
+            }
+            for (k in 0..function.type.parameters.length) {
+                if (function.type.parameters[k].kept != keptNowhere) {
+                    known.keepers.add("${name}/${k}");
+                }
+            }
+        }
+        return known;
+    }
+
+    /// Whose the texts are that the functions give, those that come from another function of the program included: C's, until the bodies show that they are new.
+    fun settleTexts() {
+        var again = true;
+        while (again) {
+            again = false;
+            for (unit in this.units) {
+                Set<String> makers = Set<String>();
+                CKnown known = this.knownIn(unit, makers);
+                for (function in unit.declared.functions) {
+                    if (hasBody(function) && !unit.declared.system[function.file]) {
+                        again = settleText(unit.tokens, function, makers, known) || again;
+                    }
+                }
+            }
+        }
+        for (unit in this.units) {
+            for (function in unit.declared.functions) {
+                if (hasBody(function) && !unit.declared.system[function.file]) {
+                    function.givesItsOwn = function.releasedBy == "" && !function.givesNew;
+                }
+            }
+        }
+    }
+}
+
+/// Whether more is known of the text that `function` gives, or leaves in what a parameter leads to.
+fun settleText(tokens: List<CToken>, function: CFunction, makers: Set<String>, known: CKnown): Bool {
+    if (!function.leavesBlock) {
+        for (parameter in function.type.parameters) {
+            CType target = leadsTo(parameter.type);
+            if (parameter.type.kind == CKind.Pointer && target.kind == CKind.Pointer && parameter.inBody != "" && fillsNew(tokens, function.bodyStart, function.bodyEnd, parameter.inBody, known)) {
+                function.leavesBlock = true;
+                return true;
+            }
+        }
+    }
+    CType result = leadsTo(function.type.target as CType);
+    if (![CKind.Int, CKind.Void].contains(result.kind) || function.releasedBy != "" || function.makesBlock) {
+        return false;
+    }
+    if (!result.isConst && givesNewBlock(tokens, function.bodyStart, function.bodyEnd, makers)) {
+        if (result.kind == CKind.Void) {
+            function.makesBlock = true;
+        } else {
+            function.releasedBy = "free";
+        }
+        return true;
+    }
+    if (!function.givesNew && !givesItsOwn(tokens, function.bodyStart, function.bodyEnd, known)) {
+        function.givesNew = true;
+        return true;
+    }
+    return false;
+}
+
+/// What a body lets go: the variable `name`, "" when that is not seen, and what of it, "" for all or a field (CParameter.lets).
+class CRoot {
+    var name: String;
+    var part: String;
+
+    init(name: String, part: String) {
+        this.name = name;
+        this.part = part;
+    }
+}
+
+/// The place of the parameter that `function` gives back, `return (State *)buffer;`, on every way out but those that give NULL; or -1.
+fun givenBackBy(tokens: List<CToken>, function: CFunction): Int {
+    var found = -1;
+    for (k in function.bodyStart..function.bodyEnd) {
+        // node = node->next; and what comes back is another one.
+        for (parameter in function.type.parameters) {
+            Bool isIts = tokens[k].text == parameter.inBody && tokens[k].kind == CTokenKind.Name && ![".", "->"].contains(tokens[k - 1].text);
+            if (isIts && parameter.type.kind == CKind.Pointer && tokens[k - 1].text != "*" && (tokens[k + 1].text == "=" || (["+", "-"].contains(tokens[k + 1].text) && [tokens[k + 1].text, "="].contains(tokens[k + 2].text)))) {
+                return -1;
+            }
+        }
+        if (tokens[k].kind != CTokenKind.Name || tokens[k].text != "return") {
+            continue;
+        }
+        Int first = pastCasts(tokens, k + 1, function.bodyEnd);
+        if (isNull(tokens[first])) {
+            continue;
+        }
+        List<CParameter> parameters = function.type.parameters;
+        for (place in 0..parameters.length) {
+            if (tokens[first + 1].text == ";" && parameters[place].inBody == tokens[first].text && parameters[place].type.kind == CKind.Pointer) {
+                first = -1;
+                if (found >= 0 && found != place) {
+                    return -1;
+                }
+                found = place;
+                break;
+            }
+        }
+        if (first >= 0) {
+            return -1;
+        }
+    }
+    return found;
+}
+
+/// Adds to `parameter` what `follower` found. Whether a caller has to see more of its function.
+fun take(parameter: CParameter, follower: CFollower): Bool {
+    Int seen = parameter.givenBack.length + parameter.leftIn.length + parameter.leavesIn.length;
+    for (part in follower.keptOf) {
+        parameter.keptOf.add(part);
+    }
+    for (part in follower.freedOf) {
+        parameter.freedOf.add(part);
+    }
+    for (part in follower.givenBack) {
+        parameter.givenBack.add(part);
+    }
+    for (factor in follower.factors) {
+        parameter.factors.add(factor);
+    }
+    for (number in follower.miscounted) {
+        parameter.miscounted.add(number);
+    }
+    for (left in follower.leftIn) {
+        if (!parameter.leftIn.any(fun(known: CLeft): Bool => known.isSame(left))) {
+            parameter.leftIn.add(left);
+        }
+    }
+    for (place in follower.leavesIn) {
+        if (!parameter.leavesIn.contains(place)) {
+            parameter.leavesIn.add(place);
+        }
+    }
+    List<CGiven> givenTo = [];
+    for (key in follower.given) {
+        givenTo.add(follower.given[key]);
+    }
+    parameter.givenTo = givenTo;
+    parameter.isFreed = parameter.isFreed || follower.isFreedLater;
+    parameter.isPart = parameter.isPart || follower.isPart;
+    parameter.isIndexed = parameter.isIndexed || follower.isIndexed;
+    parameter.isProduct = parameter.isProduct || follower.isProduct;
+    parameter.endsAt = follower.endsAt;
+    return parameter.givenBack.length + parameter.leftIn.length + parameter.leavesIn.length > seen;
+}
+
+/// How much is known of a parameter: it only grows.
+fun sizeOf(parameter: CParameter): Int {
+    var size = parameter.keptOf.length + parameter.freedOf.length + parameter.factors.length + parameter.miscounted.length + parameter.leftIn.length + parameter.leavesIn.length;
+    for (known in [parameter.isGivenUnread, parameter.isFreed, parameter.isPart, parameter.isIndexed, parameter.isProduct]) {
+        size += if (known) 1 else 0;
+    }
+    return size;
+}
+
+/// Whether a body takes only the first value that the pointer `name` leads to, and gives the pointer to nothing: `if (count) *count = 3;`.
+fun takesOne(tokens: List<CToken>, function: CFunction, name: String): Bool {
+    var takes = false;
+    for (k in function.bodyStart..function.bodyEnd) {
+        if (tokens[k].text != name || tokens[k].kind != CTokenKind.Name || [".", "->"].contains(tokens[k - 1].text)) {
+            continue;
+        }
+        String before = tokens[k - 1].text;
+        String after = tokens[k + 1].text;
+        Bool isRead = before == "*" && after != "[" && !(["+", "-"].contains(after) && tokens[k + 2].text == after) && (tokens[k - 2].kind == CTokenKind.Symbol && !["]", ")"].contains(tokens[k - 2].text) ||
+            isKeyword(tokens[k - 2].text) || (tokens[k - 2].text == ")" && startsStatement(tokens, function.bodyStart, k - 1)));
+        if (after == "->" && !(before == "+" || before == "-")) {
+            // image->gain
+            takes = true;
+            continue;
+        }
+        Bool isTested = (["(", "!", "&&", "||"].contains(before) && [")", "&&", "||", "?"].contains(after) && !(before == "(" && tokens[k - 2].kind == CTokenKind.Name && !isKeyword(tokens[k - 2].text))) ||
+            ["==", "!="].contains(before) || ["==", "!="].contains(after);
+        if (!isRead && !isTested) {
+            return false;
+        }
+        takes = takes || isRead;
+    }
+    return takes;
+}
+
+fun hasBody(function: CFunction): Bool {
+    return function.isDefined && function.bodyEnd > 0;
+}
+
+/// Whether a body calls nothing and gives a number that it works out: `return pool->room - pool->used;`.
+fun looksOnly(tokens: List<CToken>, function: CFunction): Bool {
+    var gives = false;
+    for (k in function.bodyStart..function.bodyEnd) {
+        String after = if (k + 1 < function.bodyEnd) tokens[k + 1].text else "";
+        if (tokens[k].kind == CTokenKind.Name && after == "(" && !isKeyword(tokens[k].text)) {
+            return false;
+        }
+        gives = gives || (tokens[k].kind == CTokenKind.Name && tokens[k].text == "return" && tokens[k + 1].kind == CTokenKind.Name &&
+            !["true", "false", "NULL"].contains(after));
+    }
+    return gives;
+}

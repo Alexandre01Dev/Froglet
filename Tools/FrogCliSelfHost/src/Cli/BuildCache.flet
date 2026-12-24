@@ -17,12 +17,14 @@
 import Host.Chars.{codeUnitsOf};
 import Host.InputLog.{startInputLog, stopInputLog, inputLogUnsafe, inputLogRecord, inputLogIndex, replayInputs};
 import Host.Files.{writeAllText, createFolder, environmentVariable};
-import Host.FileSystem.{combine, getFileNameWithoutExtension, currentDirectory, separator};
+import Host.FileSystem.{combine, getFileName, getDirectoryName, getFileNameWithoutExtension, currentDirectory, separator};
+import Diagnostics.FixTable.{splitOn};
+import Foreign.ForeignFiles.{isSharedLibrary};
 import Cli.CliArgs.{CliArguments};
 import Cli.BuildStamp.{frogSourceStamp, emitterSourceStamp};
+import Cli.Tools.{runTool, toolOutput};
 include std.fs as fs;
 include std.cli as cli;
-include std.process as process;
 include std.platform as platform;
 
 /// FROG_NO_CACHE=1: no cache of the native build is read or written (this one, the LLVM objects, the runtime objects).
@@ -66,7 +68,7 @@ fun executableDigest(): String? {
     }
     try {
         // The shell's parent is this frog: process.output starts the program directly.
-        String out = process.output("sh", ["-c", digestScript()]).trim();
+        String out = toolOutput("sh", ["-c", digestScript()]).trim();
         identity = firstDigest(out);
     } catch (e: Error) {
         identity = null;
@@ -181,6 +183,15 @@ export class BuildCache {
     fun indexPath(): String { return combine(this.slot, "index"); }
     fun recordPath(): String { return combine(this.slot, "record"); }
     fun artifactPath(): String { return combine(this.slot, this.artifactName); }
+
+    /// What the last build kept here read (Host/InputLog.inputLogIndex), or "".
+    fun index(): String {
+        try {
+            return fs.readText(this.indexPath());
+        } catch (e: Error) {
+            return "";
+        }
+    }
 
     /// Whether the last build of this slot can stand for this one; when it can, its artifact is copied to `outPath`.
     fun reuse(outPath: String): Bool {
@@ -297,6 +308,25 @@ fun makesSmallProgram(record: String): Bool {
     return record.length < 1000000;
 }
 
+/// Puts beside `program` the project's shared libraries that it calls, which `index` (inputLogIndex) has among what its build
+/// read, and gives how to say it: the program finds them there once it is on another machine.
+export fun placeLibraries(index: String, program: String): String {
+    List<String> placed = [];
+    for (line in splitOn(index, "\n")) {
+        String library = if (line.startsWith("read\t")) line.substring(5) else "";
+        if (isSharedLibrary(library)) {
+            String name = getFileName(library);
+            String beside = combine(getDirectoryName(program) ?? "", name);
+            if (beside != library && !copyFile(library, beside, false)) {
+                cli.eprint("warning: cannot copy ${name} beside the program, which needs it there on another machine.");
+            } else {
+                placed.add(name);
+            }
+        }
+    }
+    return if (placed.length == 0) "" else ", with ${placed.join(", ")} beside it";
+}
+
 /// Copies a file, the executable bit kept, through a temporary file renamed into place (a running program can be
 /// replaced, not overwritten). On Windows, where a running program can be neither, the bytes of a `small` file are
 /// written in place: a cmd started to copy and rename takes 90 ms, but a byte takes 16 in a list.
@@ -315,9 +345,9 @@ export fun copyFile(from: String, to: String, small: Bool): Bool {
             // cmd reads a / as the start of a switch: its paths with backslashes only.
             String source = from.replace("/", "\\");
             String copied = temporary.replace("/", "\\");
-            process.output("cmd", ["/d", "/c", "copy", "/y", "/b", source, copied, "&&", "move", "/y", copied, to.replace("/", "\\")]);
+            toolOutput("cmd", ["/d", "/c", "copy", "/y", "/b", source, copied, "&&", "move", "/y", copied, to.replace("/", "\\")]);
         } else {
-            if (process.run("cp", ["-f", from, temporary]) != 0 || process.run("mv", ["-f", temporary, to]) != 0) {
+            if (runTool("cp", ["-f", from, temporary]) != 0 || runTool("mv", ["-f", temporary, to]) != 0) {
                 return false;
             }
         }

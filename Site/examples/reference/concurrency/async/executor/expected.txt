@@ -3,5 +3,6 @@ error FLET1971: Future.from needs a function that receives the completer, 'fun(R
   |
 1 | var f = Future.from(fun() { print("no completer") })
   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

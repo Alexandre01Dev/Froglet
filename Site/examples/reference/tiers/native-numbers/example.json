@@ -1,1 +1,0 @@
-{"id":"reference/tiers/native-numbers","run":false,"reason":"the page's runner has no C compiler; the output shown is frog run --native main.flet with clang"}

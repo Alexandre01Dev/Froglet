@@ -1,0 +1,121 @@
+// Tries in loops and loops in tries, with finally, break, continue, return and throw again, and values of any type given back
+// by the turns.
+class Node {
+    var name: String = "";
+    var next: Node? = null;
+    init(name: String) { this.name = name; }
+}
+record Pair { a: String, b: List<Int> }
+enum Kind { Nothing, Word(String), Items(List<Int>), Both(Node, Pair) }
+fun risky(i: Int): Int {
+    if (i % 7 == 3) { throw Error("SEVEN", "at ${i}"); }
+    if (i % 11 == 5) { List<Int> none = []; return none[i]; }
+    if (i % 13 == 6) { return i / (i - i); }
+    return i * 3;
+}
+fun loopOfTries(n: Int): Int {
+    var t = 0;
+    var words: List<String> = [];
+    for (i in 0..n) {
+        try { t += risky(i); words.add("w${i}"); }
+        catch (error: Error) { t -= error.code.length; words.add(error.message); }
+    }
+    for (w in words) { t += w.length; }
+    return t;
+}
+fun tryOfLoops(n: Int): String {
+    var out = "";
+    for (start in 0..4) {
+        var i = start * 5;
+        try { while (i < n) { out += "${risky(i)} "; i += 1; } }
+        catch (error: Error) { out += "[${error.code} ${i}] "; }
+        finally { out += "; "; }
+    }
+    return out;
+}
+fun nested(n: Int): String {
+    var out = "";
+    for (i in 0..n) {
+        try {
+            try { out += "${risky(i)} "; if (i == 2) { continue; }
+                if (i == 9) { break; } }
+            finally { out += "f${i} "; try { risky(i + 1); } catch (inner: Error) { out += "(" + inner.code + ") "; } }
+        } catch (error: Error) { if (error.code == "SEVEN") { out += "seven "; } else { out += error.code + " "; } }
+    }
+    return out;
+}
+fun returnsInTry(i: Int): Int {
+    try { if (i == 1) { return 10; }
+        return risky(i); } catch (error: Error) { if (i == 3) { return -3; } } finally { counted += 1; }
+    return -1;
+}
+var counted = 0;
+fun rethrows(i: Int): Int {
+    try { return risky(i); } catch (error: Error) { if (error.code == "SEVEN") { throw Error("AGAIN", error.message + "!"); }
+        throw; }
+}
+fun anyOf(i: Int): Any {
+    if (i % 8 == 0) { return i; }
+    if (i % 8 == 1) { return "text ${i}"; }
+    if (i % 8 == 2) { return [i, i + 1]; }
+    if (i % 8 == 3) { return Node("n${i}"); }
+    if (i % 8 == 4) { return Pair(a: "p${i}", b: [i]); }
+    if (i % 8 == 5) { return Kind.Word("k${i}"); }
+    if (i % 8 == 6) { return i / 4.0; }
+    return {"key${i}": i};
+}
+fun swaps(n: Int): String {
+    Any held = "first";
+    Any before = 0;
+    var out = "";
+    for (i in 0..n) { before = held; held = anyOf(i); if (i % 5 == 0) { held = before; }
+        if (held is String) { out += held as String; } }
+    return out;
+}
+fun kinds(n: Int): String {
+    var out = "";
+    Kind kept = Kind.Nothing;
+    for (i in 0..n) {
+        Kind now = match (i % 4) { 0 => Kind.Nothing, 1 => Kind.Word("w${i}"), 2 => Kind.Items([i, i]), _ => Kind.Both(Node("b${i}"), Pair(a: "a${i}", b: [i])) };
+        match (now) {
+            Nothing => { out += "-"; },
+            Word(text) => { out += text; kept = Kind.Word(text + "'"); },
+            Items(list) => { list.add(i); out += "${list}"; kept = now; },
+            Both(node, pair) => { Node other = node; other.next = Node(pair.a); out += "${other.name}>${(node.next as Node).name}${pair.b[0]}"; kept = Kind.Both(other, pair); }
+        }
+        match (kept) { Word(text) => { out += "(" + text + ")"; }, Items(list) => { out += "(${list.length})"; }, Both(node, pair) => { out += "(${node.name}${pair.b})"; }, Nothing => { out += "()"; } }
+    }
+    return out;
+}
+fun hashes(n: Int): Int {
+    Int seed = 12345;
+    var t = 0;
+    for (i in 0..n) { seed = (seed * 1103515245 + 12345) % 2147483648; t = (t * 31 + seed % 1000 + seed / 65536) % 1000003; }
+    return t;
+}
+fun signed(n: Int): Int {
+    Int seed = 5;
+    for (i in 0..n) { seed = (seed * 7 - 40 * i) % 101; if (seed < 0) { seed = seed / 2; } }
+    return seed;
+}
+fun minus(a: Int, b: Int): Int { return (a - b) / 3 * 100 + (a - b) % 3; }
+fun negated(n: Int): String { var t = ""; var i = 0;
+    while (i < n) { Int m = -i; t += "${m / 2} ${m % 2} ${i / 2} ${i % 2} "; i += 1; }
+    return t; }
+fun shrink(n: Int): String { var t = ""; var i = n;
+    while (i > -4) { t += "${i / 2}:${i % 3} "; i = i - 3; }
+    return t; }
+print(loopOfTries(60));
+print(tryOfLoops(14));
+print(nested(15));
+for (i in 0..8) { print(returnsInTry(i), counted); }
+for (i in 0..8) { try { print(rethrows(i)); } catch (error: Error) { print(error.code, error.message); } }
+print(swaps(40));
+print(kinds(9));
+print(hashes(1000), signed(50), minus(2, 9), minus(9, 2), minus(-2, 3));
+print(negated(6), shrink(8));
+for (i in 0..5) { try { print(risky(i + 2)); } catch (error: Error) { print("top", error.code); } }
+List<Any> all = [];
+for (i in 0..16) { all.add(anyOf(i)); }
+for (i in 0..8) { all[i] = all[15 - i]; }
+print(all.length, all[0], all[9], all[2]);

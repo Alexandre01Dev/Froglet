@@ -12,6 +12,7 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import ProjectSystem.FletEdition.{FletEdition};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency};
 import Host.FileSystem.{combine, fileExists};
 
 /// A line `include <module>` of a manifest: an auto-included native module, and where the line is.
@@ -112,6 +113,8 @@ export class FletPackageMetadata {
     /// The minimum Froglet language version (`0.1`), or null.
     var frogletVersion: String? = null;
     var dependencies: List<FletProjectDependency> = [];
+    /// The packages of other languages among them: `"rust:regex" = "1.13"`.
+    var foreign: List<FletForeignDependency> = [];
     /// The capabilities of `capabilities` written with a `?`: the package works without them.
     var optionalCapabilities: List<String> = [];
     /// Whether the manifest is a pack's: no code, and its dependencies are the packages it brings.

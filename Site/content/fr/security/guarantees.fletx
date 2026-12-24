@@ -1,0 +1,127 @@
+// from: 1b0b4239
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/26-capabilities"]}>
+        <p>
+            Certaines fautes sont refusées avant que le programme démarre, d’autres l’arrêtent en route, et
+            quelques-unes passent. Cette page donne les trois listes, pour que vous sachiez ce qu’il reste à tester.
+        </p>
+
+        <h2>Refusé avant le départ</h2>
+        <Example id="security/guarantees/refused"/>
+        <p>Remplacez <code>"three"</code> par <code>3</code>, et la première erreur disparaît.</p>
+        <table>
+            <thead><tr><th>Quoi</th><th>Code</th></tr></thead>
+            <tbody>
+                <tr><td>une valeur du mauvais type, rangée dans une variable, donnée à une fonction ou rendue par elle</td><td><Diag code="FLET1215"/>, <Diag code="FLET1216"/>, <Diag code="FLET1217"/></td></tr>
+                <tr><td><code>null</code>, ou une variable déclarée avec un <code>?</code>, là où le type n’en a pas</td><td><Diag code="FLET1215"/>, <Diag code="FLET1216"/></td></tr>
+                <tr><td>un nombre écrit dans le code et trop grand pour son type, <code>UInt8 flies = 300</code></td><td><Diag code="FLET1234"/></td></tr>
+                <tr><td>une méthode ou un champ qui n’existe pas, dans un type de Froglet ou dans votre propre classe</td><td><Diag code="FLET1218"/>, <Diag code="FLET1403"/></td></tr>
+                <tr><td><code>"count: " + n</code>, quand <code>n</code> ne contient jamais un texte</td><td><Diag code="FLET1224"/></td></tr>
+                <tr><td>un morceau de texte pris avec <code>name[1:3]</code></td><td><Diag code="FLET2503"/></td></tr>
+                <tr><td><code>name.substring(1, name.length)</code>, qui dépasse toujours la fin</td><td><Diag code="FLET3002"/></td></tr>
+                <tr><td>une division par le nombre 0 lui-même</td><td><Diag code="FLET2002"/></td></tr>
+            </tbody>
+        </table>
+
+        <h2>Arrêté en cours de route</h2>
+        <p>
+            Quand la faute dépend des valeurs, le compilateur la laisse passer. Le programme s’arrête alors avec un
+            code, au lieu de continuer avec une valeur fausse.
+        </p>
+        <Example id="security/guarantees/when-it-runs"/>
+        <p>
+            Ici, <code>try</code> attrape chaque erreur, et vous voyez les six. Sans lui, le programme s’arrête à la
+            première. Un fichier impossible à lire donne <Diag code="FLET3005"/>, un Float trop grand pour un Int
+            donne <Diag code="FLET2009"/>, et un calcul qui met 300 dans une
+            variable <code>UInt8</code> donne <Diag code="FLET2005"/>.
+        </p>
+
+        <h2>Ce qui passe quand même</h2>
+        <p>
+            Le compilateur suit <code>null</code> à travers les types que vous écrivez. Dans une variable sans type,
+            comme <code>kero</code>, il le perd de vue :
+        </p>
+        <Example id="security/guarantees/quiet-null"/>
+        <p>
+            Écrivez <code>String? kero</code> à la place de <code>const kero</code>. Le compilateur refuse alors
+            l’appel, et propose une réparation. D’autres chemins, plus rares, laissent passer un <code>null</code> : ils
+            sont dans <Xref page="reference/types/nullable">Types qui acceptent null</Xref>.
+        </p>
+        <p>
+            Pendant que le programme tourne, le résultat d’une fonction n’est pas comparé à son type. La
+            fonction <code>weight</code> ne connaît pas Kero, et un <code>UInt8</code> ne va que jusqu’à 255 :
+        </p>
+        <Example id="security/guarantees/no-return"/>
+        <p>
+            Le compilateur ne dit rien du <code>return</code> qui manque. Terminez chaque chemin d’une fonction par
+            un <code>return</code> ou un <code>throw</code>.
+        </p>
+        <p>
+            Une valeur de type <code>Any</code> peut être un texte, un nombre ou n’importe quoi d’autre. Une variable
+            qui a un type regarde ce qu’elle reçoit pendant que le programme tourne. Le paramètre d’une fonction, un
+            champ et une liste ne le font pas :
+        </p>
+        <Example id="security/guarantees/from-any"/>
+        <p>
+            Rangez d’abord une telle valeur dans une variable qui a un type. Une page faite
+            avec <code>frog build --target web</code> regarde aussi les paramètres et les résultats, et arrête ces trois
+            programmes avec <Diag code="FLET2005"/> ou <Diag code="FLET2006"/>.
+        </p>
+        <p>
+            Un nombre entier rangé dans une liste de <code>Float</code> reste un Int, et diviser un Int par un Int
+            laisse tomber ce qui vient après la virgule :
+        </p>
+        <Example id="security/guarantees/whole-number"/>
+        <p>
+            Écrivez <code>9.0</code>, et vous obtenez 4.5. Dans un programme natif, un paramètre et un résultat de
+            type <code>Float</code> gardent l’Int eux aussi (<Xref page="reference/types/numbers">Types
+            numériques</Xref>).
+        </p>
+        <p>
+            Un Future que personne n’attend ne vaut qu’un avertissement, <Diag code="FLET1961"/>, que
+            montre <code>frog check --warnings</code>. S’il échoue, le programme s’arrête :
+        </p>
+        <Example id="security/guarantees/lost-future"/>
+        <p>
+            Afficher un objet qui n’a pas de <code>toString</code> donne <code>{"<Nest #1>"}</code> sur une page, et
+            arrête un programme natif avec <Diag code="FLET9032"/>. Les autres différences sont
+            dans <Xref page="web/build">Construire pour le web</Xref>.
+        </p>
+
+        <h2>La mémoire</h2>
+        <p>
+            Vous ne rendez jamais de mémoire à la main, et il n’y a pas de pointeur avec lequel calculer. Le compilateur
+            refuse une <code>ref</code> qui pourrait durer plus longtemps que ce qu’elle désigne
+            (<Xref page="reference/memory/safety">Sûreté des références</Xref>). Le code que frog produit, et la partie
+            écrite en C qui s’occupe de la mémoire, sont testés. Personne n’a prouvé qu’ils sont justes. Dans un
+            programme natif, on connaît deux limites :
+        </p>
+        <ul>
+            <li>des objets qui se tiennent l’un l’autre à travers <Xref page="reference/types/persistent">une liste ou
+                un dictionnaire persistant</Xref> ne sont jamais rendus ;</li>
+            <li>une fonction qui s’appelle elle-même sans fin est arrêtée par le système, sans erreur de Froglet.</li>
+        </ul>
+
+        <h2>Ce qu’on croit sur parole</h2>
+        <ul>
+            <li>le code C, Java, Python, Kotlin ou Swift qu’un programme appelle, et la signature que vous avez écrite
+                pour lui ;</li>
+            <li>le compilateur C et l’éditeur de liens pour un programme natif, le navigateur pour une page.</li>
+        </ul>
+        <p>
+            <Xref page="tools/frog/audit">frog audit</Xref> dresse la liste des premiers, avec leur fichier et leur
+            ligne.
+        </p>
+        <p>
+            Tout cela a été essayé sur macOS le 23 décembre 2026, et en grande partie sous Linux le 19 décembre, mais
+            pas sous Windows.
+        </p>
+        <p>
+            Pour vérifier vos propres conditions pendant que le programme tourne, écrivez
+            des <Xref page="std/contracts">contrats</Xref>.
+        </p>
+    </Page>;
+}

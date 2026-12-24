@@ -1,0 +1,7 @@
+error FLET1725: Module 'std.fs' ships with Froglet in package 'std.fs', but the host compiling this program does not provide it (a web build for web). It runs on windows, macos, linux, android.
+  --> main.fletx:2:9
+  |
+2 | include std.fs as fs;
+  |         ^^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,46 @@
+/// A library whose functions run on every core: whoever calls them sees only functions.
+include std.parallel as parallel;
+
+/// The sum of the squares of 1 to `count`, shared out between the cores.
+export fun squares(count: Int): Int {
+    List<Int> numbers = [];
+    for (n in 1..count + 1) { numbers.add(n); }
+    var total = 0;
+    for (part in parallel.mapBlocking(numbers, square, sequential: false)) { total += part; }
+    return total;
+}
+
+fun square(n: Int): Int {
+    return n * n;
+}
+
+/// Fails on a core that is not the caller's.
+export fun halves(numbers: List<Int>): List<Int> {
+    return parallel.mapBlocking(numbers, half, sequential: false);
+}
+
+fun half(n: Int): Int {
+    if (n % 2 != 0) {
+        throw Error("ODD", "${n} has no half.");
+    }
+    return n / 2;
+}
+
+/// The squares, each told to `say` by the thread that asked for them.
+export fun told(numbers: List<Int>, say: fun(Int): Bool): Int {
+    var count = 0;
+    for (n in parallel.mapBlocking(numbers, square, sequential: false)) {
+        if (say(n)) { count += 1; }
+    }
+    return count;
+}
+
+/// Something the library holds, made by one thread and used by another.
+export class Counter {
+    var count: Int = 0;
+
+    fun add(numbers: List<Int>): Int {
+        for (n in parallel.mapBlocking(numbers, square, sequential: false)) { this.count += n; }
+        return this.count;
+    }
+}

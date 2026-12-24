@@ -1,0 +1,5 @@
+check --no-fix java.flet
+check java.flet
+check --no-fix jdk.flet
+check jdk.flet
+check csharp.flet

@@ -1,0 +1,4 @@
+fun next(clone cm: Int): Int {
+    return cm + 1;
+}
+print(next(42));

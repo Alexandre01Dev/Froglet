@@ -1,0 +1,8 @@
+include std.dom;
+include "look.css" as css;
+import main.{clicks};
+
+export fun App(): Node {
+    state n = 0;
+    return <button class={css.card} onClick={fun() { n += 1; }}>{clicks(n)}</button>;
+}

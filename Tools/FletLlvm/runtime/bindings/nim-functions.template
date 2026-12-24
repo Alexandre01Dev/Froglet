@@ -1,0 +1,117 @@
+# ── Functions given to the library ──
+
+import std/[locks, unicode]
+
+type
+  FletRun* = proc (r: var FletReader, w: var FletWriter)
+    ## Reads the arguments, calls the function, and writes the answer.
+  FletGiven = ref object
+    run: FletRun
+  FletLent = object
+    ## What the library knows a function by. It belongs to the thread that gave it, and so does the function.
+    given: pointer
+    thread: int
+    next: ptr FletLent
+  FletFunction* = object
+    call: proc (context: ptr FletLent, arguments: pointer, length: csize_t, answer: ptr FletBytes): int32 {.cdecl, gcsafe, raises: [].}
+    context: ptr FletLent
+    release: proc (context: ptr FletLent) {.cdecl, gcsafe, raises: [].}
+
+proc fletSet(text: ptr FletBytes, bytes: pointer, length: csize_t): int32 {.importc: "@SET@", cdecl, gcsafe, raises: [].}
+
+var
+  fletThreads: int
+  fletNumber {.threadvar.}: int
+    ## Which thread this is: 0 before it asks.
+  fletGate: Lock
+  fletLeft: ptr FletLent
+    ## The functions that the library let go of on another thread than their own, which sees to them when it gives one again.
+initLock(fletGate)
+
+proc fletThreadNumber(): int =
+  if fletNumber == 0:
+    fletNumber = atomicInc(fletThreads)
+  fletNumber
+
+proc fletDrop(lent: ptr FletLent) =
+  GC_unref(cast[FletGiven](lent.given))
+  deallocShared(lent)
+
+proc fletReleased(lent: ptr FletLent) {.cdecl, gcsafe, raises: [].} =
+  if lent.thread == fletThreadNumber():
+    {.cast(gcsafe), cast(raises: []).}:
+      fletDrop(lent)
+  else:
+    acquire(fletGate)
+    lent.next = fletLeft
+    fletLeft = lent
+    release(fletGate)
+
+proc fletSweep() =
+  if fletLeft == nil:
+    return
+  var mine, others: ptr FletLent
+  acquire(fletGate)
+  var lent = fletLeft
+  while lent != nil:
+    let next = lent.next
+    if lent.thread == fletThreadNumber():
+      lent.next = mine
+      mine = lent
+    else:
+      lent.next = others
+      others = lent
+    lent = next
+  fletLeft = others
+  release(fletGate)
+  while mine != nil:
+    let next = mine.next
+    fletDrop(mine)
+    mine = next
+
+proc fletSay(text: string): string =
+  ## A text as the library holds it: it ends at a zero, and is UTF-8.
+  result = text[0 ..< (if '\0' in text: text.find('\0') else: text.len)]
+  if validateUtf8(result) >= 0:
+    for letter in result.mitems:
+      if letter > '\x7f':
+        letter = '?'
+
+proc fletCalled(lent: ptr FletLent, arguments: pointer, length: csize_t, answer: ptr FletBytes): int32 {.cdecl, gcsafe, raises: [].} =
+  var w: FletWriter
+  {.cast(gcsafe), cast(raises: []).}:
+    if lent.thread != fletThreadNumber():
+      result = 1
+      fletWrite(w, "FLET3108")
+      fletWrite(w, "This function was given to the library on another thread: Nim's functions are called on their own.")
+    else:
+      try:
+        var r = FletReader(at: cast[int](arguments), left: int(length))
+        cast[FletGiven](lent.given).run(r, w)
+      except Exception as raised:
+        result = 1
+        fletRaised = raised
+        fletSaid = (fletSay(if raised of (ref @ERROR@): (ref @ERROR@)(raised).code else: $raised.name), fletSay(raised.msg))
+        w = FletWriter()
+        fletWrite(w, fletSaid.code)
+        fletWrite(w, fletSaid.message)
+  if fletSet(answer, fletAt(w), fletCount(w)) != 0:
+    result = 1
+
+proc fletGive*(run: FletRun): FletFunction =
+  ## `run` for the library, which lets go of it in the end, even of a call that fails: only a call that is made may do it.
+  fletSweep()
+  let given = FletGiven(run: run)
+  GC_ref(given)
+  let lent = createShared(FletLent)
+  lent.given = cast[pointer](given)
+  lent.thread = fletThreadNumber()
+  FletFunction(call: fletCalled, context: lent, release: fletReleased)
+
+proc fletAnswered*(status: int32) =
+  ## The error of a call that was given a function: what that one raised comes out as itself.
+  if status != 0:
+    let failure = fletFailure()
+    if failure.parent != nil:
+      raise failure.parent
+    raise failure

@@ -3,23 +3,9 @@ error FLET1101: Expected ';' or a line break between statements.
   |
 2 | var label = ready ? "go" : "wait"
   |                     ^^^^
+  = help: Froglet has no '?:' operator: 'if' is an expression, if (condition) a else b.
+  = write: var label = if (ready) "go" else "wait"
 
-error FLET1101: Expected ';' or a line break between statements.
-  --> main.flet:2:26
-  |
-2 | var label = ready ? "go" : "wait"
-  |                          ^
-
-error FLET1102: Expected an expression, found ':'.
-  --> main.flet:2:26
-  |
-2 | var label = ready ? "go" : "wait"
-  |                          ^
-
-error FLET1101: Expected ';' or a line break between statements.
-  --> main.flet:2:28
-  |
-2 | var label = ready ? "go" : "wait"
-  |                            ^^^^^^
-error: Compilation failed: 4 errors
-  → frog explain FLET1101 shows why, with an example and its fix.
+error: Compilation failed: 1 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

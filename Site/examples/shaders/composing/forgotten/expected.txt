@@ -1,0 +1,8 @@
+error FLET1383: Shore needs its slot 'right': Shore(...) { right { ... } }.
+  --> shore.dew:10:5
+   |
+10 |     Shore(edge: 0.5) {
+   |     ^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

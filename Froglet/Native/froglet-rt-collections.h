@@ -69,6 +69,14 @@ static inline void froglet_element_release(const FrogletListDef *definition, cha
     }
 }
 
+/* Puts the element at `from`, whose count goes with it, where another lies; what was there is let go last, as nothing of
+ * the collection is read after that. */
+static inline void froglet_element_replace(const FrogletListDef *definition, char *at, const char *from) {
+    FrogletValue old = definition->holds_references ? froglet_element_lent(definition, at) : froglet_null();
+    memcpy(at, from, definition->element_size);
+    froglet_release_child(old);
+}
+
 /* ------------------------------------------------------------------------------------------------------
  * Deque<T>: FletDeque.
  *
@@ -93,6 +101,7 @@ typedef struct FrogletDeque {
 static inline FrogletDeque *froglet_as_deque(FrogletValue value) { return (FrogletDeque *)value.payload.reference; }
 
 static inline FrogletValue froglet_deque_new(const FrogletListDef *definition, FrogletStatus *status) {
+    froglet_family_used(FROGLET_DEQUE, &froglet_family_deque);
     FrogletDeque *deque = (FrogletDeque *)froglet_cell_take(sizeof(FrogletDeque), definition->name, status);
     if (deque == NULL)
         return froglet_null();
@@ -256,6 +265,7 @@ static inline FrogletPriorityQueue *froglet_as_queue(FrogletValue value) {
 }
 
 static inline FrogletValue froglet_queue_new(const FrogletQueueDef *definition, FrogletStatus *status) {
+    froglet_family_used(FROGLET_PRIORITY_QUEUE, &froglet_family_queue);
     FrogletPriorityQueue *queue = (FrogletPriorityQueue *)froglet_cell_take(sizeof(FrogletPriorityQueue), definition->name, status);
     if (queue == NULL)
         return froglet_null();
@@ -644,6 +654,7 @@ static inline void froglet_sorted_set_separator(FrogletSortedNode *branch, const
 }
 
 static inline FrogletValue froglet_sorted_new(const FrogletSortedDef *definition, uint8_t kind, FrogletStatus *status) {
+    froglet_family_used(kind, kind == FROGLET_SORTED_SET ? &froglet_family_sorted_set : &froglet_family_sorted_map);
     FrogletSortedTree *tree = (FrogletSortedTree *)froglet_cell_take(sizeof(FrogletSortedTree), definition->name, status);
     if (tree == NULL)
         return froglet_null();
@@ -1462,6 +1473,7 @@ static inline FrogletValue froglet_vector_cell(const FrogletListDef *definition,
 }
 
 static inline FrogletValue froglet_vector_new(const FrogletListDef *definition, FrogletStatus *status) {
+    froglet_family_used(FROGLET_PERSISTENT_LIST, &froglet_family_vector);
     return froglet_vector_cell(definition, 0, FROGLET_VECTOR_BITS, NULL, NULL, status);
 }
 
@@ -2308,6 +2320,7 @@ static inline FrogletValue froglet_champ_cell(const FrogletChampDef *definition,
 }
 
 static inline FrogletValue froglet_champ_new(const FrogletChampDef *definition, FrogletStatus *status) {
+    froglet_family_used(FROGLET_PERSISTENT_MAP, &froglet_family_champ);
     return froglet_champ_cell(definition, 0, NULL, status);
 }
 
@@ -2726,6 +2739,7 @@ typedef struct FrogletSlotMap {
 static inline FrogletSlotMap *froglet_as_slots(FrogletValue value) { return (FrogletSlotMap *)value.payload.reference; }
 
 static inline FrogletValue froglet_slots_new(const FrogletListDef *definition, FrogletStatus *status) {
+    froglet_family_used(FROGLET_SLOT_MAP, &froglet_family_slots);
     FrogletSlotMap *slots = (FrogletSlotMap *)froglet_cell_take(sizeof(FrogletSlotMap), definition->name, status);
     if (slots == NULL)
         return froglet_null();
@@ -2971,8 +2985,9 @@ static inline FrogletValue froglet_expect_collection(FrogletValue value, uint8_t
     return value;
 }
 
-/* Frees a collection whose count reached zero; froglet_release_dead in froglet-rt.c comes here. */
-FROGLET_MAYBE_UNUSED static void froglet_release_collection(FrogletValue value) {
+/* Frees a collection whose count reached zero. Written once in each family's own function (froglet-rt.c), where the kind
+ * is known and only its case is left; so are froglet_display_known and what froglet-rt.c has of the kind. */
+static inline FROGLET_ALWAYS_INLINE void froglet_release_known(FrogletValue value) {
     switch (value.kind) {
         case FROGLET_SET:
             froglet_release_map(froglet_as_map(value));
@@ -3023,7 +3038,7 @@ static inline FrogletValue froglet_entry_part_boxed(uint8_t kind, const char *at
  * other map holds for the key. Two layouts can hold equal values — an Int and a Float of the same magnitude are
  * equal — so a mixed comparison reads both as dynamic values.
  */
-FROGLET_MAYBE_UNUSED static bool froglet_persistent_equals(FrogletValue left, FrogletValue right) {
+static inline FROGLET_ALWAYS_INLINE bool froglet_persistent_equals(FrogletValue left, FrogletValue right) {
     if (left.payload.reference == right.payload.reference)
         return true;
     if (left.kind == FROGLET_PERSISTENT_LIST) {
@@ -3067,7 +3082,7 @@ FROGLET_MAYBE_UNUSED static bool froglet_persistent_equals(FrogletValue left, Fr
 }
 
 /* A persistent collection's hash, consistent with froglet_persistent_equals: in order for a list, summed for a map. */
-FROGLET_MAYBE_UNUSED static uint64_t froglet_persistent_hash(FrogletValue value) {
+static inline FROGLET_ALWAYS_INLINE uint64_t froglet_persistent_hash(FrogletValue value) {
     if (value.kind == FROGLET_PERSISTENT_LIST) {
         const FrogletPersistentList *list = froglet_as_vector(value);
         uint64_t hash = 0x9E3779B97F4A7C15ull ^ (uint64_t)list->count;
@@ -3165,8 +3180,8 @@ FROGLET_MAYBE_UNUSED static void froglet_display_queue(FrogletDisplay *display, 
     froglet_display_close(display, "]");
 }
 
-/* Every collection of this file, displayed; froglet_display_value comes here for their kinds. */
-FROGLET_MAYBE_UNUSED static void froglet_display_collection(FrogletDisplay *display, FrogletValue value, int depth) {
+/* A collection of this file, displayed. */
+static inline FROGLET_ALWAYS_INLINE void froglet_display_known(FrogletDisplay *display, FrogletValue value, int depth) {
     switch (value.kind) {
         case FROGLET_SET: {
             const FrogletMap *set = froglet_as_map(value);
@@ -3285,6 +3300,16 @@ FROGLET_MAYBE_UNUSED static void froglet_display_collection(FrogletDisplay *disp
             froglet_fail(display->status, FROGLET_DISPLAY_FAILED, "The native runtime cannot display this value.");
             return;
     }
+}
+
+/* Any of them; froglet_display_value comes here for their kinds. */
+FROGLET_MAYBE_UNUSED static void froglet_display_collection(FrogletDisplay *display, FrogletValue value, int depth) {
+    if (FROGLET_IS_FAMILY_KIND(value.kind)) {
+        froglet_family_of(value.kind)->display(display, value, depth);
+        return;
+    }
+    value.kind = FROGLET_SET;
+    froglet_display_known(display, value, depth);
 }
 
 /* ------------------------------------------------------------------------------------------------------

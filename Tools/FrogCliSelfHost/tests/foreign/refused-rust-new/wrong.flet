@@ -1,0 +1,6 @@
+using interop.rust;
+
+import pond.{Pond, Frog}
+
+print(Frog.new().name());
+print(Pond.with_frgo("kim").count());

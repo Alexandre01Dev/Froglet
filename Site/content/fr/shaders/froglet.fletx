@@ -1,0 +1,125 @@
+// from: 88f1b550
+include std.dom;
+import site.{Page, Example, Live, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index"]}>
+        <p>
+            Un programme importe un shader comme il importe le reste. Il reçoit une classe, et chaque paramètre du shader en est un
+            champ. Changez le champ, et l’image suivante a la nouvelle valeur. Essayez les trois boutons :
+        </p>
+        <Live example="shaders/froglet/dial-live"/>
+        <Example id="shaders/froglet/dial"/>
+        <p>
+            Regardez <code>main.fletx</code> : un bouton ne fait rien d’autre que <code>water.rings += 2.0</code>. La carte garde son
+            programme et reçoit de nouveaux nombres. Rien n’est compilé une seconde fois. Ajoutez un bouton qui ralentit l’eau, avec
+            un paramètre <code>speed: Float = 4.0</code> dans <code>water.dew</code>.
+        </p>
+
+        <h2>La classe d’un shader</h2>
+        <p>
+            <code>{"import water.{Water};"}</code> lit <code>water.dew</code>, à côté du programme. La classe prend d’abord les
+            paramètres sans valeur par défaut, puis les autres. Donnez-les donc par leur nom.
+        </p>
+        <table>
+            <thead><tr><th>Dans le fichier .dew</th><th>En Froglet</th><th>Si vous ne le donnez pas</th></tr></thead>
+            <tbody>
+                <tr><td><code>time: Float</code></td><td><code>Float</code></td><td>une erreur : il n’a pas de valeur par défaut</td></tr>
+                <tr><td><code>rings: Float = 14.0</code></td><td><code>Float</code></td><td>14.0</td></tr>
+                <tr><td><code>ink: Color = #7fd6c2</code></td><td><code>Color</code>, de <code>graphic.shader</code></td><td>cette couleur</td></tr>
+                <tr><td><code>grain: Texture</code></td><td><code>Texture?</code></td><td>null</td></tr>
+                <tr><td><code>flies: Firefly[8]</code></td><td><code>{"List<Firefly>"}</code></td><td>une liste vide</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Une valeur par défaut se compose de nombres, de couleurs, de constantes et de <code>+ - * /</code>. Avec une fonction
+                dedans, comme <code>sqrt(2.0)</code>, l’import est refusé (<Diag code="FLET1382"/>).</li>
+            <li>Importez les types dont vous lisez les parties. Sans <code>{"import graphic.shader.{Color};"}</code>, frog ne trouve
+                pas <code>water.ink.r</code> (<Diag code="FLET1213"/>).</li>
+            <li>Ne donnez pas au programme le nom du fichier du shader : <code>water.flet</code> s’importerait lui-même.</li>
+            <li>Une faute dans le shader est montrée à sa ligne, dans le fichier <code>.dew</code>.</li>
+        </ul>
+        <p>
+            Ce que la carte doit recevoir est écrit dans le programme du shader. Chaque nombre a sa place, en octets :
+        </p>
+        <Example id="shaders/froglet/places"/>
+        <p>
+            <code>dewModel</code> et <code>dewCamera</code> disent où est l’objet et d’où on le voit. Le code qui dessine les donne.
+            Le vôtre peut être celui de <Xref page="web/webgl">WebGL2 et shaders dans une page</Xref>, ou
+            le <code>main.flet</code> de ces exemples. Tous les membres de <code>Shader</code> et de <code>Program</code> sont
+            dans <Xref page="std/graphic-shader">graphic.shader</Xref>.
+        </p>
+
+        <h2>La même fonction des deux côtés</h2>
+        <p>
+            Le radeau flotte sur une eau que seule la carte dessine. Pour connaître la hauteur de l’eau, le programme appelle la
+            même fonction que le shader :
+        </p>
+        <Live example="shaders/froglet/raft-live"/>
+        <Example id="shaders/froglet/raft"/>
+        <p>
+            <code>wave</code> est écrite une seule fois, dans <code>sea.dew</code>. Le shader s’en sert pour chaque pixel,
+            et <code>move</code> pour le radeau, qui est un élément ordinaire de la page. Écrivez <code>0.15</code> à la place
+            de <code>0.06</code> : les vagues sont plus hautes, et le radeau les suit.
+        </p>
+        <ul>
+            <li>Froglet peut appeler une <code>fun</code> exportée, et un shader exporté qui donne une valeur.</li>
+            <li>La fonction ne doit pas avoir besoin de la carte : ni surface, ni texture, ni <code>dFdx</code>, ni <code>glsl</code>,
+                ni <code>on</code>.</li>
+            <li>Froglet compte avec 64 bits et la carte avec 32. Les derniers chiffres peuvent être différents : n’attendez pas une
+                égalité exacte.</li>
+        </ul>
+
+        <h2>Une liste de lucioles</h2>
+        <p>
+            Un <code>struct</code> du shader devient aussi une classe, et une liste a la longueur que vous voulez :
+        </p>
+        <Live example="shaders/froglet/fireflies-live"/>
+        <Example id="shaders/froglet/fireflies"/>
+        <p>
+            Mettez <code>count</code> à 6 dans <code>main.fletx</code>. Le shader a de la place pour huit lucioles, et coupe une liste
+            plus longue. Si elle est plus courte, les places qui restent gardent ce qu’elles avaient : donnez donc aussi le nombre,
+            comme ici.
+        </p>
+
+        <h2>Ce qui reste dans le fichier .dew</h2>
+        <Example id="shaders/froglet/not-seen"/>
+        <p>
+            La constante est exportée, mais pour les autres fichiers <code>.dew</code> seulement. C’est pareil pour un shader qui a
+            un <Term id="slot">emplacement</Term>, et pour une fonction qui a besoin de la carte. Si vous voulez cette couleur en
+            Froglet, exportez une fonction qui la donne.
+        </p>
+        <p>
+            Deux fichiers <code>.dew</code> ne peuvent pas se prendre un struct l’un à l’autre : mettez-le dans un
+            troisième (<Diag code="FLET1303"/>).
+        </p>
+
+        <h2>Ce que le programme emporte</h2>
+        <p>
+            Le programme construit contient le texte de ses shaders, prêt pour la carte, et se passe des
+            fichiers <code>.dew</code> quand il tourne. Une page a le texte pour WebGL2. Un programme natif a ce texte et
+            le <Term id="spir-v">SPIR-V</Term> pour Vulkan, Metal et Direct3D.
+        </p>
+
+        <h2>Ce qui ne marche pas encore</h2>
+        <p>
+            Ce sont des défauts du compilateur. Ils ne touchent que ce que Froglet voit d’un shader : ce que la carte reçoit est
+            juste. Les six premiers donnent des nombres faux sans rien dire. Les autres arrêtent l’import.
+        </p>
+        <table>
+            <thead><tr><th>Dans le fichier .dew</th><th>Ce qui se passe en Froglet</th><th>En attendant</th></tr></thead>
+            <tbody>
+                <tr><td>un nombre inférieur à 0.0001, comme <code>0.00003</code></td><td>il est lu comme un 3</td><td>n’allez pas plus bas que <code>0.0001</code> dans ce que Froglet appelle</td></tr>
+                <tr><td><code>normalize</code>, <code>log</code></td><td>résultat faux pour un vecteur de longueur inférieure à 1, et pour un nombre inférieur à 1</td><td>faites ce calcul en Froglet</td></tr>
+                <tr><td><code>mat3(m)</code>, d’une <code>Mat4</code></td><td>elle prend les neuf premiers nombres, qui ne sont pas les bons</td><td>écrivez <code>mat3(m[0].xyz, m[1].xyz, m[2].xyz)</code></td></tr>
+                <tr><td><code>v[i] = x</code> dans un vecteur, quand <code>i</code> n’est pas une constante</td><td>la première partie change, quel que soit <code>i</code></td><td>prenez une liste à la place du vecteur</td></tr>
+                <tr><td>une liste copiée dans une <code>var</code>, puis changée</td><td>la première liste change aussi</td><td>copiez-la élément par élément</td></tr>
+                <tr><td>une matrice qui a une valeur par défaut</td><td>cette valeur est remplacée par une matrice qui ne change rien</td><td>donnez la matrice depuis Froglet</td></tr>
+                <tr><td><code>Float(b)</code> ou <code>Int(b)</code>, d’un Bool</td><td>l’import échoue</td><td>écrivez <code>if (b) 1.0 else 0.0</code></td></tr>
+                <tr><td>un struct qui a une valeur par défaut</td><td>l’import échoue</td><td>ne donnez pas de valeur par défaut</td></tr>
+                <tr><td>une fonction exportée qui prend une liste de vecteurs ou de structs, ou qui donne un struct avec un Int, un Bool ou une liste</td><td>l’import échoue</td><td>ne l’exportez pas, ou faites-lui donner des Floats et des vecteurs</td></tr>
+                <tr><td>un shader qui porte un nom de <code>graphic.shader</code>, comme <code>Program</code> ou <code>Target</code> ; un paramètre nommé <code>passes</code>, <code>program</code>, <code>write</code> ou comme un mot de Froglet, par exemple <code>class</code></td><td>l’import échoue</td><td>choisissez un autre nom</td></tr>
+            </tbody>
+        </table>
+    </Page>;
+}

@@ -5,7 +5,7 @@ import site.{Page};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"The repository of Froglet holds other machines that run or translate programs. No installer ships them, so you should not meet these codes, except in "}<code>{"frog debug"}</code>{", which runs a program step by step in the virtual machine. They are listed so that a search finds them. Most are faults of the machine or of a damaged file: report them with the program."}</p>
+        <p>{"These are the codes of three parts of Froglet: the virtual machine, which "}<code>{"frog debug"}</code>{" uses to run a program step by step, the part that writes native code, and the one that makes programs for the Java machine, which is not in "}<code>{"frog"}</code>{" yet. You will seldom meet them: they are listed so that a search finds them. Most are faults of these parts, or of a damaged file: report them with the program."}</p>
         <h2>{"The virtual machine"}</h2>
         <table>
             <thead><tr><th>Code</th><th>What it says</th><th>What to do</th></tr></thead>
@@ -31,7 +31,7 @@ export fun App(): Node {
             <thead><tr><th>Code</th><th>What it says</th></tr></thead>
             <tbody>
                 <tr id="FLET6001"><td><code>{"FLET6001"}</code></td><td><div><code>{"the file ends in the middle of a value."}</code></div><div><code>{"… unread byte(s) at the end of a section."}</code></div><div><code>{"a boolean byte of …."}</code></div><div><code>{"an integer with a needless trailing byte."}</code></div><div>{"and 31 more"}</div></td></tr>
-                <tr id="FLET6002"><td><code>{"FLET6002"}</code></td><td><div><code>{"the file is bytecode format ….…; this Froglet reads format ….x only: build the mod again with this version of frog."}</code></div></td></tr>
+                <tr id="FLET6002"><td><code>{"FLET6002"}</code></td><td><div><code>{"the file is bytecode format ….…; …"}</code></div></td></tr>
             </tbody>
         </table>
         <h2>{"Faults of the virtual machine"}</h2>

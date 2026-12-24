@@ -1,0 +1,7 @@
+fun ask(cm: Int): Bool {
+    print("look at ${cm}");
+    return cm > 20;
+}
+
+const jumps = [18, 42, 35, 60];
+print(jumps.filter(cm -> ask(cm)).take(1));

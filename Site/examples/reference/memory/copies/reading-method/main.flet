@@ -1,0 +1,11 @@
+class Frog {
+    var jumps: List<Int> = [];
+    fun total(): Int { return this.jumps.sum(); }
+    fun jump(cm: Int) { this.jumps.add(cm); }
+}
+
+fun show(readonly frog: Frog) {
+    print(frog.total());
+    frog.jump(5);
+}
+show(Frog());

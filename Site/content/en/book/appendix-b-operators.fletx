@@ -1,11 +1,11 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Xref};
+import site.{Page, Example, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/appendix-a-keywords"]}>
         <p>
-            Every operator of Froglet 0.1, from the one that binds tightest to the one that binds loosest, as the
+            Every operator of Froglet, from the one that binds tightest to the one that binds loosest, as the
             compiler applies them. Operators of one level are read left to right, except assignment, which is read
             right to left.
         </p>

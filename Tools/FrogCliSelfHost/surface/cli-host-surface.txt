@@ -638,6 +638,21 @@ module	std.fory	std.fory	\N	windows, macos, linux, android, ios	479
 module	std.codec	std.codec	\N	windows, macos, linux, android, ios	479
 moduleAlias	fory	std.fory
 moduleAlias	codec	std.codec
+# interop.jvm: what Java hands a program of the jvm target, and of no other (FROGLET_SPEC.md §15.4.16, Docs/froglet/java.md).
+# Its functions are those of dev.froglet.rt.Sys (Tools/FletJvm/Jvm/FullNatives.flet).
+function	@36	interop.jvm	args	interop.jvm.args	0	0	0	1	\N	0	None	1	List<String>	0	0	0
+function	@37	interop.jvm	property	interop.jvm.property	2	2	0	1	\N	0	None	1	String	0	0	2	name	String	0	0	fallback	String	0	0
+function	@38	interop.jvm	env	interop.jvm.env	2	2	0	1	\N	0	None	1	String	0	0	2	name	String	0	0	fallback	String	0	0
+function	@39	interop.jvm	version	interop.jvm.version	0	0	0	1	\N	0	None	1	String	0	0	0
+function	@40	interop.jvm	vendor	interop.jvm.vendor	0	0	0	1	\N	0	None	1	String	0	0	0
+function	@41	interop.jvm	maxMemory	interop.jvm.maxMemory	0	0	0	1	\N	0	None	1	Int	0	0	0
+functionName	interop.jvm.args	@36
+functionName	interop.jvm.property	@37
+functionName	interop.jvm.env	@38
+functionName	interop.jvm.version	@39
+functionName	interop.jvm.vendor	@40
+functionName	interop.jvm.maxMemory	@41
+module	interop.jvm	interop.jvm	env	jvm	448
 # std.csv, std.dataset, std.dotenv, std.ini, std.kdl, std.toml, std.xml and std.yaml (Docs/DATA.md): ordinary modules on
 # std.json, Tools/FletSelfHost/Bundled/std.<name>/<name>.flet one line per field, a backslash doubled
 # (tests/data_modules.sh checks they agree). Their bundledModule lines are in host-surface.txt.

@@ -3,5 +3,6 @@ error FLET1279: A runtime type test cannot check 'UserId': generic type argument
   |
 3 | print(id is UserId)
   |             ^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

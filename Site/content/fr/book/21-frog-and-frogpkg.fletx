@@ -1,6 +1,6 @@
-// from: a69aa8d9
+// from: 47465f5d
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Note, Warning, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/19-modules-and-projects"]}>
@@ -53,8 +53,8 @@ export fun App(): Node {
         </p>
         <Code text={"dependencies {\n    moss.lamp { path = \"lamp\" }\n    lily.battery { path = \"battery\" }\n}"}/>
         <p>
-            Le message parle de <code>frog add</code>, qui écrit cette ligne pour vous. Le frog de cette page ne l’a pas encore.
-            Il a <code>frog list</code>, qui montre qui emprunte quoi :
+            Le message parle de <code>frog add</code>, qui écrira cette ligne pour vous. Cette commande n’est pas encore
+            dans <code>frog</code>. <code>frog list</code> y est, et montre qui emprunte quoi :
         </p>
         <Code text={"frog list\nkero.trip 0.1.0\n└── moss.lamp 1.0.0\n    └── lily.battery 0.3.0\n1 direct dependency, 1 indirect"}/>
 
@@ -64,14 +64,10 @@ export fun App(): Node {
             un <Term id="registry">registre</Term>, un endroit où l’on garde des paquets. Celui de Froglet
             est <Xref page="tools/frogpkg/overview">frogpkg</Xref>. Il n’est pas encore ouvert, et une équipe peut avoir le sien.
         </p>
-        <Warning>
-            Il y a deux programmes nommés frog. Le plus ancien, écrit en C#, parle aux registres : ses réponses sont
-            celles que vous lirez d’ici à la fin du chapitre. Le frog d’aujourd’hui, écrit en Froglet, ne connaît que
-            les dossiers. Ne lancez pas son <code>frog install</code> dans un projet qui emprunte à un registre. Le frog
-            de cette page refuse et ne change rien, mais celui de la branche main remplace
-            votre <code>frog.lock</code> par un autre, vide. Si le vôtre est dans Git, <code>git checkout
-            frog.lock</code> le ramène.
-        </Warning>
+        <Note>
+            Pas encore dans <code>frog</code> : les commandes d’ici à la fin du chapitre. En
+            attendant, <code>frog install</code> refuse un projet qui emprunte à un registre, et n’y change rien.
+        </Note>
         <Code text={"frog add json"}/>
         <p>
             Cette commande trouve le paquet <code>json</code>, l’inscrit dans votre <code>project.pad</code>, le
@@ -83,8 +79,8 @@ export fun App(): Node {
             À la place d’un dossier, il y a une version. <code>^1.0.0</code> veut dire 1.0.0 ou une version plus récente, mais
             jamais 2.0.0 : un nouveau premier numéro annonce que quelque chose a changé pour ceux qui utilisent le paquet. Les
             autres façons de l’écrire sont
-            dans <Xref page="tools/manifest/dependencies">Dépendances et plages de versions</Xref>. Un nom sans propriétaire,
-            comme <code>json</code>, date d’avant les propriétaires, et marche encore.
+            dans <Xref page="tools/manifest/dependencies">Dépendances et plages de versions</Xref>. Certains noms,
+            comme <code>json</code>, n’ont pas de propriétaire.
         </p>
         <Note>
             <strong>Est-ce que cela lance du code ?</strong> Un paquet n’a pas de script qui se lance à l’installation. Il reste

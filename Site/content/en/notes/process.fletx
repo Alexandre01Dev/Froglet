@@ -7,8 +7,8 @@ export fun App(): Node {
         <p>
             The module <code>std.process</code> starts a program of the system and waits for it to end. A program
             may use it only when its <code>project.pad</code> asks for the capability <code>process</code>, so each
-            example below is a small project with that line. The programs they start are the machine's, so
-            the page shows the output of a run on Windows.
+            example below is a small project with that line. They start programs of the machine, which a page
+            cannot do, so each is shown with what it printed on a Mac.
         </p>
 
         <h2>Starting a shell on purpose</h2>
@@ -29,9 +29,10 @@ export fun App(): Node {
         </p>
 
         <h2>The standard error</h2>
-        <Example id="notes/process/stderr-message"/>
+        <Example id="notes/process/standard-error"/>
         <p>
-            When <code>output</code> fails, its message quotes what the program wrote on its standard error.
+            The function <code>output</code> returns the standard output only. What the program writes on its
+            standard error is lost, unless a shell sends it to the same place, with <code>{"2>&1"}</code>.
         </p>
 
         <h2>Arguments are not a command line</h2>
@@ -45,14 +46,13 @@ export fun App(): Node {
         <h2>Refused before starting</h2>
         <Example id="notes/process/empty-program"/>
         <p>
-            An empty program name, or one with a NUL character, is <Diag code="FLET3002"/>. Nothing is started,
-            so this program runs in the page.
+            An empty program name, or one with a NUL character, is <Diag code="FLET3002"/>, and nothing is
+            started.
         </p>
 
         <p>
-            Without the line <code>capability process</code>, the include itself is <Diag code="FLET4202"/>. A
-            program may run 30 seconds and write 1 MiB; the bounds, the hosts that offer the module and the tiers
-            are in <Xref page="std/process">std.process</Xref>.
+            Without the line <code>capability process</code>, the include itself is <Diag code="FLET4202"/>. Neither
+            function has a time limit: the call waits until the program ends.
         </p>
         <p>
             More: <Xref page="book/26-capabilities">Capabilities</Xref> in the Book; <Xref page="notes/several-platforms">Writing for several platforms</Xref>; <Xref page="std/process">std.process</Xref>; <Xref page="notes/processes">Run another program</Xref>; <Xref page="platforms/when-platform">when platform</Xref>.

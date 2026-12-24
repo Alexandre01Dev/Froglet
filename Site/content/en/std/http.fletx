@@ -4,15 +4,14 @@ import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/index"]}>
-        <p>
-            Only the frog written in C# has this server. The one written in Froglet compiles the program, which then
-            stops at <code>HttpServer()</code> with <code>FLET3001</code>.
-        </p>
+        <Note>
+            Not in <code>frog</code> yet. A program that uses this module compiles, then stops at the first call to it
+            with <code>FLET3001</code>.
+        </Note>
         <p>
             <code>std.http</code> is an HTTP/1.1 server whose routes are Froglet functions. A file brings it in
             with <code>include std.http;</code>, and its names are then unqualified. The short form <code>include
-            http;</code> means the same. <Xref page="notes/http-server">Serve HTTP</Xref> builds a server step by step,
-            and <Xref page="tools/frog/run">frog run</Xref> says how it keeps running.
+            http;</code> means the same. <Xref page="notes/http-server">Serve HTTP</Xref> builds a server step by step.
         </p>
         <Code text={"include std.http;"}/>
 
@@ -21,8 +20,7 @@ export fun App(): Node {
         <Code text={"\$ curl \"http://127.0.0.1:8080/api/frogs?color=green\"\n{\"count\":1,\"frogs\":[{\"name\":\"treefrog\",\"color\":\"green\"}]}\n\$ curl \"http://127.0.0.1:8080/frogs/lily%20pad\"\nHello, lily pad\n\$ curl -d \"name=Ana\" http://127.0.0.1:8080/echo\ngot Ana (application/x-www-form-urlencoded)        (status 201)\n\$ curl http://127.0.0.1:8080/nowhere\nNo page at /nowhere                                (status 404)"}/>
         <p>
             The top-level code sets the routes up and calls <code>listen</code>; then <code>frog run</code> keeps the
-            program alive and answers requests until Ctrl+C or SIGTERM. <code>frog run --port 9000</code> imposes
-            another port, whatever the program asks.
+            program alive and answers requests until Ctrl+C or SIGTERM.
         </p>
 
         <h2>HttpServer</h2>
@@ -94,14 +92,12 @@ export fun App(): Node {
             (505); a head not received within 10 seconds (408); more than 512 requests waiting for the program, or a
             handler that has not answered within 30 seconds (503). It serves 256 connections at once, 1,000 requests
             per kept-alive connection, and closes one idle for 5 seconds. It writes no header a handler could split.
-            A host changes these bounds with <code>HttpServerLimits</code>.
         </p>
 
         <h2>Threads</h2>
         <p>
-            Every handler runs on the one thread of the program, one at a time, so handlers need no locks: a handler that
-            computes for a second makes the others wait. The frog written in C# reads and writes the sockets on .NET's
-            thread pool meanwhile; a native program does so on that same thread, between two handlers.
+            Every handler runs on one thread, the same as the rest of the program, one at a time, so handlers need no
+            locks: a handler that computes for a second makes the others wait.
         </p>
 
         <h2>Capability</h2>
@@ -109,8 +105,7 @@ export fun App(): Node {
             <code>std.http</code> stands for the capability <code>net</code>: a package that reaches it declares it. In an
             application, <code>listen</code> checks the address against the <code>capability net</code> line, such
             as <code>capability net "localhost:8080"</code>, and fails with <code>FLET3006</code> outside it or without
-            the line, naming what to add. A port imposed by <code>frog run --port</code> is the host's choice: only the
-            address is checked then (<Xref page="security/grants">grants</Xref>).
+            the line, naming what to add (<Xref page="security/grants">grants</Xref>).
         </p>
     </Page>;
 }

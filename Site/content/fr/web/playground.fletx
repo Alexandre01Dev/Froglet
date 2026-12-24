@@ -1,0 +1,83 @@
+// from: 1d761078
+include std.dom;
+import site.{Page, Example, Xref, Diag};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Vous pouvez essayer Froglet sur ce site, sans rien installer. Cliquez dans ce code et changez-le : il se relance
+            à mesure que vous écrivez.
+        </p>
+        <Example id="web/playground/jumps"/>
+        <p>
+            Faites sauter 9 mètres à Moss, ou donnez une sœur à Lily. La plupart des programmes de ce site se changent de la
+            même façon.
+        </p>
+
+        <h2>Les boutons et les touches</h2>
+        <table>
+            <thead><tr><th>Pour</th><th>Faites ceci</th></tr></thead>
+            <tbody>
+                <tr><td>Changer le code</td><td>Cliquez dedans, ou allez dessus avec Tab et appuyez sur Entrée</td></tr>
+                <tr><td>Le lancer tout de suite</td><td><strong>Lancer</strong>, ou Ctrl+Entrée (Cmd+Entrée sur un Mac)</td></tr>
+                <tr><td>Voir ce qu’on peut écrire à cet endroit</td><td>Ctrl+Espace, ou Option+Échap sur un Mac. La liste s’ouvre aussi après un point, ou après deux lettres. Choisissez avec les flèches et Entrée</td></tr>
+                <tr><td>Décaler vers la droite</td><td>Tab</td></tr>
+                <tr><td>Sortir du code avec le clavier</td><td>Échap. Tab passe alors de nouveau d’un élément de la page au suivant</td></tr>
+                <tr><td>Retrouver le programme du début</td><td><strong>Remettre</strong></td></tr>
+                <tr><td>Continuer dans Ribbit, l’éditeur fait pour Froglet</td><td><strong>Ouvrir dans Ribbit</strong></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un programme de plusieurs fichiers a un onglet pour chacun. Certains petits programmes se montrent aussi sous la
+            forme de nœuds reliés par des fils, avec <strong>Nœuds</strong>.
+        </p>
+
+        <h2>Quand le code est faux</h2>
+        <p>
+            L’erreur est soulignée, et le message placé dessous mène à la page de son code. Quand frog sait comment la ligne
+            doit s’écrire, un bouton <strong>Réparer</strong> l’écrit à votre place. L’auteur de ce programme a l’habitude de
+            JavaScript. Appuyez sur <strong>Lancer</strong>, puis sur <strong>Réparer</strong>.
+        </p>
+        <Example id="web/playground/repair"/>
+
+        <h2>Un programme qui dessine</h2>
+        <p>
+            Certains programmes dessinent une page au lieu d’afficher du texte. Appuyez sur <strong>Lancer</strong> : la page
+            apparaît sous le code, et elle fonctionne. Cliquez sur son bouton jusqu’à ce que Moss ouvre un œil.
+        </p>
+        <Example id="web/playground/pond"/>
+        <p>La page <Xref page="web/components">Composants</Xref> explique comment cela s’écrit.</p>
+
+        <h2>Une boucle sans fin</h2>
+        <p>
+            Votre programme et le texte que vous lisez partagent la même page. S’il l’occupait sans arrêt, vous ne pourriez
+            plus la faire défiler. Il est donc arrêté après 0,4 seconde sans pause, avec <Diag code="FLET5001"/>. Appuyez
+            sur <strong>Lancer</strong> pour le voir.
+        </p>
+        <Example id="web/playground/endless"/>
+        <p>
+            Écrivez <code>while (jumps {"<"} 5)</code>, et la boucle se termine. Ajoutez un <code>print</code> dedans pour voir
+            chaque tour. Un bloc montre les 500 premières lignes qu’un programme affiche.
+        </p>
+
+        <h2>Où cela tourne</h2>
+        <p>
+            Dans votre navigateur. Votre code n’est envoyé nulle part. La page charge le compilateur de Froglet la première
+            fois que vous vous servez d’un bloc, et elle le garde. Le 23 décembre 2026, il pesait 0,6 Mo une fois compressé.
+        </p>
+        <p>
+            Un programme qui lit un fichier, qui prend des arguments ou qui attend ce que vous tapez reçoit la
+            commande <code>frog</code> tout entière, 0,9 Mo, avec un disque qui n’existe que dans la page. Quelques programmes
+            ont besoin de ce qu’aucun navigateur ne donne : une bibliothèque C, un autre programme à lancer, un port à
+            écouter. Ceux-là, vous pouvez seulement les lire. Ce qu’ils affichent a été enregistré sur un ordinateur.
+        </p>
+        <p>
+            <Xref page="web/build">Construire pour le web</Xref> dit ce qu’une page à vous peut faire, et ce qu’elle ne peut
+            pas faire.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="web/index">le web</Xref>, pour écrire votre propre page,
+            ou <Xref page="web/embed">comment un exemple se lance sur la page d’un paquet</Xref>.
+        </p>
+    </Page>;
+}

@@ -15,5 +15,6 @@ error FLET1256: Pattern 'Ready' expects 1 payload pattern(s), but received 2.
   |
 4 | print(match (load) { .Ready(a, b) => 1, _ => 0 })
   |                       ^^^^^^^^^^^^^^^^
-error: Compilation failed: 3 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief

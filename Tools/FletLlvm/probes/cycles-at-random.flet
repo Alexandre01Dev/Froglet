@@ -1,0 +1,151 @@
+// The cycle collector against a model: a graph of cells of every kind changes at random, is collected whole or for a moment at
+// random times, and what is still reached must be what the model, made of numbers only, says it is. At the end nothing is left.
+include std.memory as memory;
+
+class Node {
+    var id: Int;
+    var next: Node? = null;
+    var many: List<Node> = [];
+    var named: Map<Int, Node> = {};
+    var any: Any? = null;
+    var told: List<fun(): Int> = [];
+    var text: String;
+    var waiting: Deque<Node>? = null;
+    init(id: Int) { this.id = id; this.text = "node ${id}"; }
+}
+record Held { node: Node, note: String }
+enum Way { none, one(Node), two(Held) }
+class Outer { var way: Way; init() { this.way = Way.none; } }
+
+var seed = 7;
+fun random(limit: Int): Int {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return (seed / 65536) % limit;
+}
+
+const slots = 24;
+List<Node?> live = [];
+List<Outer> outers = [];
+// The model: for each node ever made, the nodes it holds, and what each slot holds (-1: nothing).
+List<List<Int>> holds = [];
+List<Int> model = [];
+List<Int> outerModel = [];
+
+fun link(a: Node, b: Node) {
+    Int way = random(7);
+    if (way == 0) { a.next = b; holds[a.id][0] = b.id; }
+    else if (way == 1) { a.many.add(b); holds[a.id].add(b.id); }
+    else if (way == 2) { a.named[b.id] = b; holds[a.id].add(b.id); }
+    else if (way == 3) { a.any = Held(node: b, note: "held ${b.id}"); holds[a.id][1] = b.id; }
+    else if (way == 4) { a.told.clear(); a.told.add(fun(): Int => b.id); holds[a.id][2] = b.id; }
+    else if (way == 5) {
+        Deque<Node> line = Deque<Node>();
+        line.pushBack(b);
+        a.waiting = line;
+        holds[a.id][3] = b.id;
+    } else { a.any = [b, "text", a]; holds[a.id][1] = b.id; }
+}
+
+fun reached(): Int {
+    Map<Int, Bool> seen = {};
+    List<Node> todo = [];
+    for (node in live) { if (node != null) { todo.add(node); } }
+    for (outer in outers) {
+        match (outer.way) { Way.none => 0, Way.one(n) => add(todo, n), Way.two(h) => add(todo, h.node) };
+    }
+    var sum = 0;
+    while (todo.length > 0) {
+        Node node = todo.removeAt(todo.length - 1);
+        if (seen.containsKey(node.id)) { continue; }
+        seen[node.id] = true;
+        if (node.text != "node ${node.id}") { print("broken", node.id); }
+        sum += node.id + 1;
+        Node? next = node.next;
+        if (next != null) { todo.add(next); }
+        for (other in node.many) { todo.add(other); }
+        for (key, other in node.named) { todo.add(other); }
+        Any? any = node.any;
+        if (any is Held held) { todo.add(held.node); }
+        else if (any is List<Any> list) { if (list[0] is Node other) { todo.add(other); } }
+        Deque<Node>? line = node.waiting;
+        if (line != null) { todo.add(line[0]); }
+    }
+    return sum;
+}
+fun add(todo: List<Node>, node: Node): Int { todo.add(node); return 0; }
+
+// The nodes a closure holds cannot be read from it: the model leaves them out of the walk, and asks the closure for its number.
+fun expected(): Int {
+    Map<Int, Bool> seen = {};
+    List<Int> todo = [];
+    for (id in model) { if (id >= 0) { todo.add(id); } }
+    for (id in outerModel) { if (id >= 0) { todo.add(id); } }
+    var sum = 0;
+    while (todo.length > 0) {
+        Int id = todo.removeAt(todo.length - 1);
+        if (seen.containsKey(id)) { continue; }
+        seen[id] = true;
+        sum += id + 1;
+        for (k in 0..holds[id].length) { if (k != 2 && holds[id][k] >= 0) { todo.add(holds[id][k]); } }
+    }
+    return sum;
+}
+
+fun work(steps: Int) {
+    for (i in 0..slots) { live.add(null); model.add(-1); }
+    for (i in 0..6) { outers.add(Outer()); outerModel.add(-1); }
+    for (step in 0..steps) {
+        Int what = random(20);
+        Int a = random(slots);
+        Int b = random(slots);
+        if (what < 5) {
+            Node node = Node(holds.length);
+            holds.add([-1, -1, -1, -1]);
+            live[a] = node;
+            model[a] = node.id;
+        } else if (what < 12) {
+            Node? from = live[a];
+            Node? to = live[b];
+            if (from != null && to != null) { link(from, to); }
+        } else if (what < 16) {
+            live[a] = null;
+            model[a] = -1;
+        } else if (what == 16) {
+            Node? node = live[a];
+            Int o = random(6);
+            if (node == null) { outers[o].way = Way.none; outerModel[o] = -1; }
+            else {
+                outers[o].way = if (random(2) == 0) Way.one(node) else Way.two(Held(node: node, note: "way"));
+                outerModel[o] = node.id;
+            }
+        } else if (what == 17) {
+            Node? node = live[a];
+            if (node != null) {
+                if (node.told.length > 0 && node.told[0]() != holds[node.id][2]) { print("wrong closure", node.id); }
+            }
+        } else if (what == 18) { Int left = memory.collectFor(1); }
+        else if (random(6) == 0) { Int freed = memory.collect(); }
+        if (step % 97 == 0) {
+            Int real = reached();
+            Int wanted = expected();
+            if (real != wanted) { print("step", step, "reached", real, "not", wanted); }
+        }
+    }
+}
+
+fun held(rounds: Int): Int {
+    for (round in 0..rounds) {
+        work(3000);
+        live.clear();
+        outers.clear();
+        holds.clear();
+        model.clear();
+        outerModel.clear();
+    }
+    Int freed = memory.collect();
+    return memory.bytes();
+}
+Int once = held(3);
+Int many = held(12);
+print(many < once + 4096);
+if (many >= once + 4096) { print("held", once, "then", many); }

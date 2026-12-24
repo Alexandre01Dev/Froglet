@@ -1,0 +1,40 @@
+// Classes of the JDK, by the names Java gives them.
+import java "java.lang.Math" as math;
+import java "java.util.UUID";
+import java "java.math.BigDecimal";
+import java "java.math.BigInteger";
+import java "java.time.LocalDate";
+import java "java.time.temporal.ChronoUnit";
+import java "java.lang.StringBuilder";
+import java "java.util.regex.Pattern" as Regex;
+import java "java.util.regex.Matcher";
+import java "java.lang.System" as system;
+import java "java.util.concurrent.atomic.AtomicLong";
+
+print("${math.max(3, 4)} ${math.maxFloat(2.5, 1.0)} ${math.floorMod(-7, 3)} ${math.PI} ${math.sqrt(2.0)}");
+try { math.toIntExact(5000000000); } catch (e) { print("${e.code}: ${e.message}"); }
+
+UUID id = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
+print("${id} ${id.version()} ${id == UUID.fromString(str(id))} ${id == UUID.randomUUID()} ${str(UUID.randomUUID()).length}");
+try { UUID.fromString("frog"); } catch (e) { print("${e.code}: ${e.message}"); }
+
+print("${BigDecimal("0.1").add(BigDecimal("0.2"))} ${BigDecimal("10").divide(BigDecimal("4"))} ${BigDecimal.TEN().pow(3)}");
+print("${BigInteger("2").pow(100)} ${BigInteger("97").isProbablePrime(20)}");
+try { BigDecimal("1").divide(BigDecimal("3")); } catch (e) { print("${e.code}: ${e.message}"); }
+
+LocalDate leap = LocalDate.of(2024, 2, 28);
+print("${leap.plusDays(2)} ${leap.isLeapYear()} ${leap.isBefore(leap.plusDays(1))} ${ChronoUnit.DAYS().between(leap, LocalDate.parse("2025-01-01"))}");
+
+StringBuilder text = StringBuilder("frog");
+text.append(" ").append(42).append(true).appendFloat(1.5);
+print("${text} ${text.length()} ${text.reverse()}");
+
+Matcher matcher = Regex.compile("(\\w+)@(\\w+)").matcher("ask ana@pond or bob@lake");
+while (matcher.find()) { print("${matcher.group(1)} at ${matcher.group(2)}"); }
+
+// What Java may not have is `String?` here.
+print("${system.getProperty("no.such.thing")} ${system.getProperty("java.version") != null}");
+
+AtomicLong seen = AtomicLong();
+for (k in 0..10) { seen.addAndGet(k); }
+print("${seen.get()} ${seen}");

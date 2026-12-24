@@ -1,0 +1,5 @@
+export shader Tint(strength: Float) {
+    pixel {
+        on web { color.r = strength } else { color.g = strength }
+    }
+}

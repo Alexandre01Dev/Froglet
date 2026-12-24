@@ -1,3 +1,8 @@
-error: Failed
-  The project.pad manifest is invalid:
-    project.pad:3 'macOS' is not a platform name; did you mean 'macos'?
+error FLET4101: 'macOS' is not a platform name; did you mean 'macos'?
+  --> project.pad:3:23
+  |
+3 |     platforms windows macOS
+  |                       ^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

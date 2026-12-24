@@ -74,11 +74,5 @@ export fun App(): Node {
             (<Xref page="reference/items/visibility">Visibility and export</Xref>).
         </p>
         <Example id="reference/items/type-aliases/modules"/>
-
-        <h2>Tiers</h2>
-        <p>
-            A newtype is erased before any backend sees it: on the VM, IL, native C and the web build a value is its
-            underlying value, and a contract naming the newtype checks the underlying type.
-        </p>
     </Page>;
 }

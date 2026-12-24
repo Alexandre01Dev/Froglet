@@ -1,0 +1,36 @@
+// The rounds of rounds.flet for workers: `rounds-of-workers <shape> <times>` starts so many workers, one after the other.
+include std.cli as cli;
+include std.memory as memory;
+
+fun next(n: Int): Int { return n + 1; }
+fun manyTexts(n: Int): Int {
+    List<String> all = [];
+    for (i in 0..5000) { all.add("a line of text number ${i}"); };
+    return all.length + n % 2;
+}
+fun fails(n: Int): Int { throw Error("E", "failed ${n}"); }
+
+fun one(shape: String, k: Int): Int {
+    return match (shape) {
+        "worker" => Worker.spawn(next, k).joinBlocking() % 3,
+        "worker-texts" => Worker.spawn(manyTexts, k).joinBlocking() % 3,
+        "worker-fails" => failed(k),
+        _ => 0
+    };
+}
+fun failed(k: Int): Int {
+    var n = 0;
+    try { n = Worker.spawn(fails, k).joinBlocking(); } catch (e: Error) { n = e.message.length; };
+    return n % 3;
+}
+fun number(digits: String): Int {
+    var value = 0;
+    for (i in 0..digits.length) { value = value * 10 + "0123456789".indexOf(digits.substring(i, 1)); };
+    return value;
+}
+
+String shape = cli.args()[0];
+var sum = 0;
+for (k in 0..number(cli.args()[1])) { sum = (sum + one(shape, k)) % 1000003; };
+Int freed = memory.collect();
+print(sum);

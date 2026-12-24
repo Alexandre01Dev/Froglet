@@ -1,0 +1,259 @@
+// The files of other languages `frog lsp` has read (Tools/FletSelfHost/Foreign), kept from one check to the next and shared
+// by the checks and by what the editor asks: reading a long header takes longer than checking the program that uses it. A
+// file is read again when something that reading it observed is not the same any more: its text, in the editor or on the
+// disk, a header it includes, a header that was missing. Nothing is written and no process starts.
+import Diagnostics.FixTable.{isWordChar, splitOn};
+import Cli.ForeignAsked.{ForeignAnswer, foreignAsked};
+import Foreign.ForeignModel.{ForeignClass, ForeignFunction, ForeignModule, ForeignPlace, foreignCSharp, foreignJava};
+import Foreign.ForeignNames.{offeredNames};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource, ForeignLibrary};
+import Foreign.ForeignFiles.{loadForeignUnit, loadForeignNamed};
+import Foreign.CPreprocessor.{CPlatform};
+import Host.InputLog.{Observation, observeInto};
+import Host.Files.{observesTheSame, isUnsaved, readTextAlone};
+import Host.FileSystem.{getDirectoryName, getFileName, lastIndexOf};
+import Hosting.FletHost.{FletHost};
+
+class KeptUnit {
+    var unit: ForeignUnit?;
+    var observed: List<Observation>;
+    /// The unit is an earlier one: the file is being edited, and what it says for the moment does not read.
+    var isEarlier: Bool = false;
+
+    init(unit: ForeignUnit?, observed: List<Observation>) {
+        this.unit = unit;
+        this.observed = observed;
+    }
+}
+
+/// Whether nothing that was observed changed.
+export fun stillObserved(observed: List<Observation>): Bool {
+    for (one in observed) {
+        if (!observesTheSame(one)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// How many ways of reading one Java class are kept: the programs of a project do not name the same others beside it.
+const keptWays = 4;
+
+/// Whether it is still what reading would give.
+fun isCurrent(kept: KeptUnit): Bool {
+    return stillObserved(kept.observed) && !(kept.isEarlier && !anyUnsaved(kept.unit));
+}
+
+export class KeptForeignUnits extends ForeignUnitSource {
+    var kept: Map<String, KeptUnit> = {};
+    /// The keys of what is read with more than its name (foreignUnitBeside), the last one read first, by its language and its name.
+    var ways: Map<String, List<String>> = {};
+    var made: Int = 0;
+    var host: FletHost;
+
+    init(host: FletHost) {
+        this.host = host;
+    }
+
+    override fun foreignUnitBeside(language: String, name: String, beside: List<String>, earlier: List<ForeignUnit>, read: fun(): ForeignUnit?): ForeignUnit? {
+        String own = "${language} ${name}";
+        List<String> words = [own, beside.join("\n")];
+        for (unit in earlier) {
+            words.add("${unit.number}");
+        }
+        String key = words.join("\n");
+        List<String> keys = [key];
+        for (other in this.ways.get(own) ?? List<String>()) {
+            if (other != key && keys.length < keptWays) {
+                keys.add(other);
+            } else if (other != key) {
+                this.kept.remove(other);
+            }
+        }
+        this.ways[own] = keys;
+        ForeignUnit? unit = this.unitUnder(key, name, read);
+        if (unit != null && unit.number == 0) {
+            this.made += 1;
+            unit.number = this.made;
+        }
+        return unit;
+    }
+
+    /// What `import <language> "<name>"` gives in the folder `folder`: what the last check read, else as a program of one line reads it.
+    fun lastAsked(language: String, name: String, folder: String): ForeignUnit? {
+        List<String>? keys = this.ways.get("${language} ${name}");
+        KeptUnit? last = if (keys == null) null else this.kept.get(keys[0]);
+        if (last != null && isCurrent(last)) {
+            return last.unit;
+        }
+        return foreignAsked(language, if (folder == "") getFileName(name) else name, if (folder == "") getDirectoryName(name) ?? "" else folder, this.host).unit;
+    }
+
+    override fun foreignUnitAt(language: String, path: String, name: String, platform: CPlatform, library: ForeignLibrary?): ForeignUnit? {
+        if (language == foreignJava || (language == foreignCSharp && this.ways.containsKey("${language} ${path}"))) {
+            return this.lastAsked(language, path, "");
+        }
+        // The header of an installed library reads otherwise than a project's. The editor, which asks for a file by its path alone,
+        // gets it as the program that imports it read it.
+        String own = "${language} ${path}";
+        String installed = own + " installed";
+        String key = if (library != null || this.kept.containsKey(installed)) installed else own;
+        return this.unitUnder(key, path, fun(): ForeignUnit? => loadForeignUnit(language, path, name, platform, library));
+    }
+
+    override fun foreignUnitNamed(language: String, name: String, folder: String): ForeignUnit? {
+        if (language == foreignJava || language == foreignCSharp) {
+            return this.lastAsked(language, name, folder);
+        }
+        return this.unitUnder("${language} ${name} ${folder}", "", fun(): ForeignUnit? => loadForeignNamed(language, name, folder));
+    }
+
+    fun unitUnder(key: String, path: String, read: fun(): ForeignUnit?): ForeignUnit? {
+        KeptUnit? before = this.kept.get(key);
+        if (before != null && isCurrent(before)) {
+            return before.unit;
+        }
+        List<Observation> observed = [];
+        KeptUnit now = KeptUnit(null, observed);
+        ForeignUnit? earlier = before?.unit;
+        try {
+            observeInto(observed, fun() { now.unit = read(); });
+        } catch (error: Error) {
+            // A reader that fails on a text it did not expect does not take the server with it.
+            if (earlier == null) {
+                throw error;
+            }
+            now.unit = earlier;
+        }
+        ForeignUnit? fresh = now.unit;
+        String text = if (earlier != null && fresh != null && anyUnsaved(fresh)) readTextAlone(path) ?? "" else "";
+        if (earlier != null && fresh != null && text != "" && (isUnfinished(earlier.module, fresh.module, text) || hasOpenList(fresh.module, path, text))) {
+            earlier.module.problems = fresh.module.problems;
+            now.unit = earlier;
+            now.isEarlier = true;
+        }
+        this.kept[key] = now;
+        return now.unit;
+    }
+
+    /// Whether a unit that depends on the file at `path` is the one of before the edit under way.
+    fun keepsEarlier(path: String): Bool {
+        for (key in this.kept) {
+            KeptUnit one = this.kept[key];
+            if (one.isEarlier && (one.unit?.module?.files?.contains(path) ?? false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+fun anyUnsaved(unit: ForeignUnit?): Bool {
+    if (unit == null) {
+        return false;
+    }
+    for (file in unit.module.files) {
+        if (isUnsaved(file)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether a name that `before` offered is gone from `after` while the text still writes it, not in a comment: its
+/// declaration is being written, `Vec2 step(Vec2 at,`. A name that is gone from the text too was taken out.
+fun isUnfinished(before: ForeignModule, after: ForeignModule, text: String): Bool {
+    Map<String, String> offered = offeredNames(after);
+    Map<String, String> earlier = offeredNames(before);
+    for (name in earlier) {
+        if (!offered.containsKey(name) && writesWord(text, earlier[name])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether the parameters of a method of Java or C# are being typed, `static int scaled(int co`: their readers take what is there
+/// for the whole list.
+fun hasOpenList(module: ForeignModule, path: String, text: String): Bool {
+    if (module.language != foreignJava && module.language != foreignCSharp) {
+        return false;
+    }
+    List<ForeignFunction> all = module.functions[:];
+    for (held in module.classes) {
+        for (some in [held.makers, held.methods, held.statics]) {
+            for (one in some) {
+                all.add(one);
+            }
+        }
+    }
+    List<String> lines = splitOn(text, "\n");
+    for (one in all) {
+        ForeignPlace? place = one.place;
+        if (place != null && place.line > 0 && place.line <= lines.length && place.file == path && isListOpen(lines, place.line - 1, place.column)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether the parenthesis that opens at or after `column` of a line is not closed before a body starts or a statement ends.
+fun isListOpen(lines: List<String>, first: Int, column: Int): Bool {
+    var depth = 0;
+    var last = "";
+    for (k in first..lines.length) {
+        String line = lines[k];
+        for (at in (if (k == first && column < line.length) column else 0)..line.length) {
+            String c = line.substring(at, 1);
+            if (c == "(") {
+                depth += 1;
+            } else if (c == ")") {
+                depth -= 1;
+                if (depth == 0) {
+                    return false;
+                }
+            } else if (c == ";" || c == "}" || (c == "{" && last != "(")) {
+                return depth > 0;
+            }
+            last = if (c == " " || c == "\t") last else c;
+        }
+    }
+    return depth > 0;
+}
+
+fun isWordAt(text: String, at: Int): Bool {
+    return at >= 0 && at < text.length && isWordChar(text.substring(at, 1));
+}
+
+/// Where `text` writes `word` as a whole word, from `from` on, or -1.
+export fun wordIn(text: String, word: String, from: Int = 0): Int {
+    if (word == "") {
+        return -1;
+    }
+    var at = from;
+    while (at < text.length) {
+        Int found = text.substring(at).indexOf(word);
+        if (found < 0) {
+            return -1;
+        }
+        Int start = at + found;
+        if (!isWordAt(text, start - 1) && !isWordAt(text, start + word.length)) {
+            return start;
+        }
+        at = start + word.length;
+    }
+    return -1;
+}
+
+fun writesWord(text: String, word: String): Bool {
+    var at = wordIn(text, word);
+    while (at >= 0) {
+        Int start = lastIndexOf(text.substring(0, at), "\n") + 1;
+        String line = text.substring(start, at - start).trim();
+        if (!line.startsWith("//") && !line.startsWith("/*") && !line.startsWith("*") && !line.startsWith("# ") && line != "#") {
+            return true;
+        }
+        at = wordIn(text, word, at + word.length);
+    }
+    return false;
+}

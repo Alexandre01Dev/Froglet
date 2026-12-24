@@ -1,0 +1,48 @@
+using interop.rust;
+
+include calls as c;
+import calls.{File, Button, Thing, Lock}
+
+// A function goes when Rust drops it, whatever the name of what took it.
+fun press(k: Int): Int {
+    File file = File("file ${k}");
+    Button button = Button(fun(): Int => file.name().length);
+    button.set_action(fun(): Int => file.name().length + 1);
+    return button.click() + c.add_all([1, 2], fun(n: Int): Int => n + file.name().length) + c.set_each([1], fun(n: Int): Int => n + file.name().length - 5) +
+        c.register(fun(): Int => file.name().length);
+}
+print(press(1));
+for (k in 0..100) { press(k); }
+print("${c.files_open()} files open");
+fun hold() { Lock held = c.lock("a door"); print("${held.name()}, ${c.files_open()} held"); }
+hold();
+print("${c.files_open()} held");
+var seen = 0;
+c.each_mut(4, fun(k: Int) { seen += k; });
+print(seen);
+
+// What fails in a function comes out, and the cleanup of Rust runs.
+fun work(k: Int) {
+    if (k == 1) { throw Error("BUSY", "not now"); }
+    print("work ${k}");
+}
+fun tell(k: Int): Int { print("cleaning"); return k * 2; }
+fun fails(k: Int): Int { throw Error("LATER", "in the cleanup"); }
+c.with_cleanup(fun(k: Int) { }, tell);
+try { c.with_cleanup(work, tell); } catch (error: Error) { print("caught ${error.code}: ${error.message}"); }
+try { c.with_cleanup(work, fails); } catch (error: Error) { print("caught ${error.code}: ${error.message}"); }
+try { c.panics(tell); } catch (error: Error) { print("caught ${error.code}: ${error.message}"); }
+try { c.panics(fails); } catch (error: Error) { print("caught ${error.code}: ${error.message}"); }
+
+// Nothing can catch what fails when an object goes with its last use: it is told, and the program goes on.
+fun forget() { Thing thing = Thing("first", fun(name: String) { throw Error("BUSY", "${name}, not now"); }); print(thing.name()); }
+forget();
+Thing second = Thing("second", fun(name: String) { throw Error("BUSY", "${name}, not now"); });
+try { second.dispose(); } catch (error: Error) { print("caught ${error.code}: ${error.message}"); }
+
+print("reading");
+c.dot("a");
+c.dot("b");
+print("done");
+c.dots(fun() { print("during, "); });
+print("the end");

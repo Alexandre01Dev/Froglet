@@ -1,0 +1,9 @@
+include std.dom;
+import main.{draw};
+import rain.{Rain};
+
+const rain = Rain(time: 0.0);
+
+export fun App(): Node {
+    return draw(rain, fun(seconds: Float) { rain.time = seconds; });
+}

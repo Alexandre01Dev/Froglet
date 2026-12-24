@@ -1,10 +1,13 @@
 // A native library the project carries as C or C++ files: `native x { source = "csrc" files = ["x.c"] defines = ["N=1"] }`
 // in its project.pad. The C# frog builds it when it installs; this one does when a program that calls it is built, at the
 // same place, .frog/native/_project/<library>/, with the same flags, and again when a file of the folder, a flag or the
-// compiler changed. Without `files`, every C and C++ file of the folder itself.
+// compiler changed: the folder is noted among what the program is made from, so that `frog run` sees it too. Without `files`,
+// every C and C++ file of the folder itself.
 import Llvm.Bytecode.Module.{ExternPlace};
 import Cli.ExternLibraries.{staysInside, pieces};
-include std.process as process;
+import Cli.Tools.{toolOutput};
+import Host.FileSystem.{combine};
+import Host.InputLog.{noteToolFolder, noteToolProduct};
 
 /// Builds the library when `place` says how and gives no file for `platform`, and says there which file it is.
 export fun buildCarried(library: String, place: ExternPlace, platform: String, compiler: String) {
@@ -35,8 +38,9 @@ fun builtFromSources(library: String, place: ExternPlace, compiler: String): Str
         arguments.add(file);
     }
     var answer = "";
+    noteToolFolder(combine(place.folder, folder));
     try {
-        answer = process.output("sh", arguments);
+        answer = toolOutput("sh", arguments);
     } catch (e: Error) {
         throw Error("FLET3102", "${said} cannot be built: ${e.message}");
     }
@@ -45,7 +49,9 @@ fun builtFromSources(library: String, place: ExternPlace, compiler: String): Str
     if (!last.startsWith("built ")) {
         throw Error("FLET3102", "${said} does not build with ${compiler}:\n${answer.trim()}");
     }
-    return last.substring(6);
+    String made = last.substring(6);
+    noteToolProduct(combine(place.folder, made));
+    return made;
 }
 
 fun listed(place: ExternPlace, key: String): List<String> {
@@ -89,7 +95,7 @@ fun buildScript(): String {
         "  [ \$# = 0 ] && { echo \"the folder has no C or C++ file\"; exit 0; }",
         "fi",
         "for f in \"\$@\"; do [ -f \"\$f\" ] || { echo \"'\$f' is missing\"; exit 0; }; done",
-        "stamp=\$( { echo \"\$cc \$defines \$*\"; \"\$cc\" --version 2>&1; find . -type f -exec cksum {} + | sort; } | cksum)",
+        "stamp=\$( { echo \"\$cc \$defines \$*\"; \"\$cc\" --version 2>&1; find . -name .frog -prune -o -type f -exec cksum {} + | sort; } | cksum)",
         "out=\"\$root/\$to\"",
         "[ -f \"\$out/\$file\" ] && [ \"\$(cat \"\$out/.stamp\" 2>/dev/null)\" = \"\$stamp\" ] && { echo \"built \$to/\$file\"; exit 0; }",
         "mkdir -p \"\$out\" && work=\$(mktemp -d \"\$out/build.XXXXXX\") || exit 0",

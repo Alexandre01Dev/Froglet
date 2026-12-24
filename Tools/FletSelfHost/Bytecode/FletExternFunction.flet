@@ -259,6 +259,10 @@ export class FletExternType {
 }
 
 export class FletExternFunction {
+    /// Its symbol is a function of a shim (Foreign/): it takes and gives the program's values as they are.
+    var isShim: Bool = false;
+    /// What it gives has no C type of its own: a record, a list, an object.
+    var givesAny: Bool = false;
     var name: String = "";
     var library: String = "";
     var symbol: String = "";

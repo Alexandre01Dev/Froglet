@@ -1,0 +1,134 @@
+// covers: toolchain-cli.dew.print toolchain-cli.dew.out toolchain-cli.dew.targets toolchain-cli.dew.slang toolchain-cli.dew.engine toolchain-cli.dew.exit
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index"]}>
+        <p>
+            A shader is a small program that the graphics card runs for each point of a picture. In Froglet it is written
+            in a <code>.dew</code> file, in <Xref page="shaders/index">the DEW language</Xref>. <code>frog dew</code> prints
+            the text that the card receives, which you can also use in another program. It also says on which cards a shader
+            works. Take this file, <code>pond.dew</code>:
+        </p>
+        <Code text={"/// Rings that spread around a point.\nexport shader Ripples(p: Vec2, time: Float): Float {\n    return sin(length(p - vec2(0.5, 0.5)) * 40.0 - time * 3.0) * 0.5 + 0.5\n}\n\nexport shader Pond(time: Float) {\n    pixel { color = mix(#3af, #024, uv.y) + white * Ripples(uv, time: time) * 0.2 }\n}\n\nexport shader Mask(amount: Float, below: shader, above: shader) {\n    pixel { color = mix(below.color, above.color, amount) }\n}"}/>
+
+        <h2>What is in the file</h2>
+        <Code text={"frog dew pond.dew\nvalue     Ripples(p: Vec2, time: Float): Float\nshader    Pond(time: Float)\nslots     Mask(amount: Float, below: shader, above: shader)"}/>
+        <table>
+            <thead><tr><th>Word</th><th>What it is</th><th>Can be printed</th></tr></thead>
+            <tbody>
+                <tr><td><code>shader</code></td><td>a whole program, or an <Xref page="shaders/effects">effect</Xref></td><td>yes</td></tr>
+                <tr><td><code>value</code></td><td>gives a value to the shaders that use it</td><td>no, print one of those</td></tr>
+                <tr><td><code>slots</code></td><td>waits for other shaders to fill it</td><td>no, print one that fills it</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The list has what the file declares, exported or not, without what it imports. A parameter with a default
+            value is shown with <code>= ...</code>.
+        </p>
+
+        <h2>The text of a shader</h2>
+        <p>
+            Add a name. frog puts the pieces together and prints one program, in GLSL. The part that places the points
+            comes first (the vertex stage), then the part that gives the colors (the pixel stage). Here is the end of
+            the second one:
+        </p>
+        <Code text={"frog dew pond.dew Pond\n…\n// Ripples, pond.dew:2\nfloat Ripples(vec2 p, float time) {\n    return sin(length(p - vec2(0.5, 0.5)) * 40.0 - time * 3.0) * 0.5 + 0.5;\n}\n\nvoid main() {\n    DewSurface surface = DewSurface(vec4(1.0), dewUv);\n    // Pond, pond.dew:6\n    surface.color = mix(vec4(0.200000, 0.666667, 1.0, 1.0), vec4(0.0, 0.133333, 0.266667, 1.0), surface.uv.y) + vec4(1.0) * Ripples(surface.uv, time) * 0.2;\n    dewColor = vec4(surface.color.rgb * surface.color.a, surface.color.a);\n}"}/>
+        <p>
+            A comment says which line of the <code>.dew</code> file each piece comes from. The rest of that text is
+            explained in <Xref page="shaders/composing">putting shaders together</Xref>.
+        </p>
+
+        <h2>For another graphics card</h2>
+        <p>
+            The text is for the web unless <code>--target</code> says
+            otherwise: <code>web</code>, <code>opengl</code>, <code>vulkan</code>, <code>metal</code>, <code>d3d11</code> or <code>d3d12</code>.
+            With <code>-o</code>, frog writes files into a folder, which it creates when needed:
+        </p>
+        <Code text={"frog dew pond.dew Pond --target vulkan -o out\nout/Pond.vert, out/Pond.frag\nout/Pond.vert.spv, out/Pond.frag.spv"}/>
+        <p>
+            The <code>.spv</code> files are SPIR-V, the form those cards read directly (version 1.0, 32-bit words, the
+            low byte first). There are none for <code>web</code> and <code>opengl</code>, which take the text. An effect
+            in several passes gives one set for each: <code>Name_1.vert</code>, <code>Name_2.vert</code>.
+        </p>
+        <Warning>
+            A shader with a block of <code>glsl</code> in it gets no <code>.spv</code> file, and frog does not say so
+            here. Ask <code>--targets</code> first.
+        </Warning>
+
+        <h2>Where does it work?</h2>
+        <p>
+            <code>--targets</code> tries every shader of the file on the six targets. This one, <code>wave.dew</code>, has
+            a block of GLSL, which only two of them can read:
+        </p>
+        <Code text={"export shader Dark(time: Float) {\n    pixel { glsl(color) { color.rgb *= 0.5 + 0.5 * sin(time); } }\n}"}/>
+        <Code text={"frog dew wave.dew --targets\nDark\n  web: ok\n  opengl: ok\n  vulkan: the glsl block of Dark needs a compiler of GLSL.\n  metal: the glsl block of Dark needs a compiler of GLSL.\n  d3d11: the glsl block of Dark needs a compiler of GLSL.\n  d3d12: the glsl block of Dark needs a compiler of GLSL.\nglsl       wave.dew:2  in Dark"}/>
+        <p>
+            The last line names what is particular to a target. An <code>on metal</code> of the file is shown there as
+            an <code>exception</code>. The exit code is 1 as soon as one target refuses one shader, so a build server can
+            use it. What each target refuses is in <Xref page="shaders/targets">targets and limits</Xref>.
+        </p>
+
+        <h2>Slang</h2>
+        <p>
+            Slang is a shader language that several game engines read. <code>--slang</code> prints the shader as one Slang
+            module, with the functions <code>vertexMain</code> and <code>fragmentMain</code>. <code>-o out</code> writes it
+            to <code>out/Pond.slang</code>.
+        </p>
+        <Code text={"frog dew pond.dew Pond --slang\n…\ncbuffer Dew {\n    row_major float4x4 dewModel;\n    row_major float4x4 dewCamera;\n    float time;\n};\n…\n// Ripples, pond.dew:2\nfloat Ripples(float2 p, float time) {\n    return sin(length(p - float2(0.5, 0.5)) * 40.0 - time * 3.0) * 0.5 + 0.5;\n}\n…"}/>
+        <ul>
+            <li>The numbers are in <code>cbuffer Dew</code>. A texture <code>name</code> has its sampler, <code>dewSampler_name</code>.</li>
+            <li>Matrices keep their columns as rows, so <code>mul(v, m)</code> there is <code>m * v</code> in DEW.</li>
+            <li>An <code>on vulkan</code> or an <code>on metal</code> stays a choice, which Slang makes. For <code>web</code>, <code>opengl</code> and <code>d3d11</code>, the <code>else</code> is taken, with a comment. Slang has one word for both versions of Direct3D, and it follows <code>on d3d12</code>.</li>
+            <li>A block of <code>glsl</code> is an error, and so is a <code>break</code> that leaves an <code>on</code>.</li>
+            <li>The limits are those of Vulkan, whatever <code>--target</code> says.</li>
+        </ul>
+        <Note>
+            Froglet's tests read this text with a compiler of HLSL, the language that Slang comes from. Slang's own compiler
+            has not been tried.
+        </Note>
+
+        <h2>The habits of an engine</h2>
+        <p>
+            A game engine often wants the numbers and the textures at places of its own. You write them once, in
+            an <Xref page="shaders/engine-rules">engine block</Xref>. <code>--engine rules.frog</code> takes the
+            engine <code>frog</code> of the file <code>rules.dew</code>:
+        </p>
+        <Code text={"// rules.dew\nengine frog {\n    attribute normal at 0\n    parameters at 3\n    textures from 10\n    alpha = straight\n}"}/>
+        <Code text={"frog dew pond.dew Pond --target vulkan --engine rules.frog\n…\nlayout(std140, set = 0, binding = 3) uniform Dew {\n…\n    dewColor = surface.color;\n}"}/>
+        <p>
+            The attribute places and <code>alpha</code> change in every text, the binding numbers only
+            for <code>vulkan</code>, <code>metal</code>, <code>d3d11</code> and <code>d3d12</code>. They are not written
+            in the Slang module. An engine that <code>rules.dew</code> does not have is <Diag code="FLET1381"/>.
+        </p>
+
+        <h2>What it does not read</h2>
+        <p>
+            This command ignores the <code>dew</code> block of <code>project.pad</code>, its <code>engine</code> and
+            its <code>targets</code>: say them on the command line. The files that a <code>.dew</code> imports are searched
+            from the folder of <code>project.pad</code>, then beside the file. A program that uses the shader also looks in
+            the project's <code>sources</code> folder and in the installed packages
+            (see <Xref page="shaders/froglet">shaders from Froglet</Xref>).
+        </p>
+        <p>
+            A second name, <code>-o</code> without a name, and <code>--target</code> beside <code>--slang</code> are ignored
+            without a word.
+        </p>
+
+        <h2>Messages and exit codes</h2>
+        <table>
+            <thead><tr><th>Message</th><th>What to do</th></tr></thead>
+            <tbody>
+                <tr><td><code>name a .dew file: frog dew world.dew World</code></td><td>the first word must be a file that ends in <code>.dew</code></td></tr>
+                <tr><td><code>Mask has a slot to fill: print a shader that uses it.</code></td><td>write a shader that gives <code>Mask</code> its two parts, and print that one</td></tr>
+                <tr><td><code>Ripples gives a Float: it is part of the shaders that use it, not a shader of its own.</code></td><td>print <code>Pond</code></td></tr>
+                <tr><td><code>pond.dew has no shader named 'Wrold'.</code></td><td>look at the names with <code>frog dew pond.dew</code></td></tr>
+                <tr><td><code>'vulcan' is not a target of a shader: web, opengl, …</code></td><td>take one of the six</td></tr>
+            </tbody>
+        </table>
+        <p>
+            All of these end with exit code 1, and so does a mistake in the file, which is shown with its code and its
+            line. An unknown option is 64. Warnings are always printed, without <code>--warnings</code>.
+        </p>
+    </Page>;
+}

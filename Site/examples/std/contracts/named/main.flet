@@ -1,0 +1,11 @@
+import std.contracts.* with syntax;
+
+contract Jump(cm: Int) {
+    cm >= 0
+    cm <= 300
+}
+
+fun land(cm: Int): Int requires Jump(cm) { return cm; }
+fun rest(cm: Int): Int requires Jump(cm) { return 0; }
+
+print(land(120), rest(400));

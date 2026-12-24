@@ -1,0 +1,8 @@
+fun lengthLater(start: String?): Int {
+    var name = start;
+    if (name == null) { return 0; }
+    const measure = () -> name.length;
+    name = null;
+    return measure();
+}
+print(lengthLater("pond"));

@@ -1,0 +1,7 @@
+// Run it with: frog run main.flet
+// Then try: frog run main.flet --entry answer
+print("top-level code runs first");
+
+fun answer(): Int {
+    return 6 * 7;
+}

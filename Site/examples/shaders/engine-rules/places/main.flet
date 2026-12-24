@@ -1,0 +1,8 @@
+import graphic.shader.{Attribute, Program, TextureSlot, Vec3};
+import moss.{Moss};
+
+const program = Moss(light: Vec3(0.0, 1.0, 0.0)).program();
+for (one in program.attributes) { print("${one.name} at ${one.location}"); }
+for (one in program.textures) { print("${one.name} at ${one.binding}"); }
+print("numbers at ${program.blockBinding}");
+print("alpha multiplied: ${program.multiplied}");

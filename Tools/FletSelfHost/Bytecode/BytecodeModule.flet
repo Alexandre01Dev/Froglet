@@ -9,6 +9,7 @@ import Bytecode.FletFunction.{FletFunction, FletExportedGlobal, FletEnumDefiniti
 import Bytecode.FletClass.{FletClass};
 import Bytecode.FletDebugInfo.{FletDebugInfo};
 import Bytecode.FletExternFunction.{FletExternFunction};
+import Foreign.ForeignUnit.{ForeignUnit};
 
 export class BytecodeModule {
     var sources: List<SourceText> = [];
@@ -23,6 +24,8 @@ export class BytecodeModule {
     var eventHandlers: List<FletEventHandler> = [];
     /// Functions implemented by native libraries, indexed by the operand of CallExtern.
     var externs: List<FletExternFunction> = [];
+    /// The files of other languages the program uses: their shims are compiled with it.
+    var foreignUnits: List<ForeignUnit> = [];
     /// Statement starts and local names, for debuggers.
     var debugInfo: FletDebugInfo;
 

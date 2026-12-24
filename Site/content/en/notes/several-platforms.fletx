@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Xref};
+import site.{Page, Example, Code, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/24-web-and-compute"]}>
@@ -13,10 +13,10 @@ export fun App(): Node {
 
         <h2>Three axes</h2>
         <ul>
-            <li><strong>The target</strong>, <code>native</code> or <code>web</code>, is chosen when compiling: the
-                previous chapter's <code>platform.target()</code> and <code>name.web.flet</code> files.</li>
+            <li><strong>The target</strong>, <code>native</code> or <code>web</code>, is chosen when
+                compiling. <code>platform.target()</code> gives it when the program runs.</li>
             <li><strong>The platform</strong>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code> or <code>web</code>,
-                is also chosen when compiling. This chapter is about it.</li>
+                is also chosen when compiling. This page is about it.</li>
             <li><strong>The form</strong>, <code>mobile</code>, <code>tablet</code> or <code>desktop</code>, is read when
                 the program runs, with <code>platform.form()</code>: an iPad runs <code>ios</code> and one binary serves
                 both shapes.</li>
@@ -79,11 +79,12 @@ export fun App(): Node {
         <Code text={"include std.process as process;\n\nfun systemName(): String {\n    return when platform {\n        windows => process.output(\"cmd\", [\"/c\", \"ver\"]).trim()\n        macos => process.output(\"sw_vers\", [\"-productName\"]).trim()\n        linux => process.output(\"uname\", [\"-s\"]).trim()\n    }\n}\n\nprint(systemName())"}/>
         <Code text={"project sysname {\n    include std\n    platforms desktop\n    capability process\n}"}/>
         <p>
-            On Windows it prints the system's version line (<code>Microsoft Windows [version 10.0…]</code>). Starting
+            On a Mac it prints <code>macOS</code>, and on Windows the system's version line
+            (<code>Microsoft Windows [version 10.0…]</code>). Starting
             programs is a capability the project must request (<code>capability process</code>, <code>FLET4202</code> without
-            it), as <Xref page="book/26-capabilities">chapter 20</Xref> explains; the other half of
+            it), as <Xref page="book/26-capabilities">chapter 26</Xref> explains; the other half of
             calling each system natively is <code>extern</code> with <code>@platform</code>,
-            in <Xref page="book/25-calling-c">chapter 19</Xref>.
+            in <Xref page="book/25-calling-c">chapter 25</Xref>.
         </p>
 
         <h2>The manifest checks itself</h2>
@@ -95,12 +96,6 @@ export fun App(): Node {
             application's identity and settings. A capability that a targeted platform shows to the user without a
             reason is an error, because Apple's systems stop an application that asks without one.
         </p>
-        <Note>
-            Building for a phone needs that phone's toolchain: <code>frog build --lib --target android --cc
-            &lt;the NDK's clang&gt;</code> builds the native library an Android host loads. The platform packs
-            (<code>lily-mp-*</code>) and the mobile hosts are described in <Xref page="platforms/mobile">the
-            platforms part</Xref>; this page runs on a desktop.
-        </Note>
 
         <h2>What you learned</h2>
         <ul>
@@ -112,7 +107,6 @@ export fun App(): Node {
         <p>
             Reference: <Xref page="platforms/index">Platforms</Xref>, <Xref page="platforms/when-platform">when
             platform</Xref>, <Xref page="platforms/expect-actual">per-platform declarations</Xref>.
-            Next: <Xref page="book/25-calling-c">Calling C</Xref>.
         </p>
     </Page>;
 }

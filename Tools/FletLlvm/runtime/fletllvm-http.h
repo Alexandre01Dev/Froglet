@@ -427,9 +427,9 @@ static FROGLET_RT_TLS FletLlvmHttpServer *fletllvm_http_listening = NULL;
 
 static FrogletValue fletllvm_http_display(FrogletValue self, FrogletStatus *status) {
     const FrogletObject *object = froglet_as_object(self);
-    bool server = object->klass->reference_count > 0;
+    bool server = froglet_class_of(object)->reference_count > 0;
     char shown[64];
-    snprintf(shown, sizeof shown, "<%s #%lld>", object->klass->name, (long long)(server ? ((const FletLlvmHttpServer *)object)->identity
+    snprintf(shown, sizeof shown, "<%s #%lld>", froglet_class_of(object)->name, (long long)(server ? ((const FletLlvmHttpServer *)object)->identity
         : ((const FletLlvmHttpHandle *)object)->identity));
     return froglet_text_from_cstr(shown, status);
 }
@@ -440,15 +440,15 @@ static const uint16_t fletllvm_http_server_references[2] = {
 /* A handler often names its server: a cycle. */
 static const FrogletClassDef fletllvm_http_server_class = {
     "HttpServer", (uint16_t)sizeof(FletLlvmHttpServer), 2, true, fletllvm_http_server_references,
-    NULL, NULL, fletllvm_http_display, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST
+    NULL, NULL, fletllvm_http_display, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST, FROGLET_NUMBERED(HTTP_SERVER)
 };
 static const FrogletClassDef fletllvm_http_request_class = {
     "HttpRequest", (uint16_t)sizeof(FletLlvmHttpHandle), 0, false, NULL,
-    NULL, NULL, fletllvm_http_display, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST
+    NULL, NULL, fletllvm_http_display, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST, FROGLET_NUMBERED(HTTP_REQUEST)
 };
 static const FrogletClassDef fletllvm_http_response_class = {
     "HttpResponse", (uint16_t)sizeof(FletLlvmHttpHandle), 0, false, NULL,
-    NULL, NULL, fletllvm_http_display, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST
+    NULL, NULL, fletllvm_http_display, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST, FROGLET_NUMBERED(HTTP_RESPONSE)
 };
 
 static bool fletllvm_http_invalid(FrogletStatus *status, const char *what) {
@@ -2171,20 +2171,46 @@ static FrogletValue fletllvm_http_escape(FrogletValue value, FrogletStatus *stat
     return froglet_from_text(made);
 }
 
+static bool fletllvm_is_http(const FrogletValue *value) {
+    const FrogletClassDef *klass = value->kind == FROGLET_OBJECT ? froglet_class_of(froglet_as_object(*value)) : NULL;
+    return klass != NULL && (klass == &fletllvm_http_server_class || klass == &fletllvm_http_request_class || klass == &fletllvm_http_response_class);
+}
+
+static void fletllvm_http_member(FrogletValue self, const char *name, const FrogletValue *args, int32_t count, FrogletValue *out,
+    FrogletStatus *status);
+
+/* What the rest of the runtime does with a server, its requests and its responses. Only what makes a server fills it in, so that
+ * the linker leaves all of it out of a program that calls nothing of std.http. Any thread may: they all write the same. */
+typedef struct FletLlvmHttpUse {
+    bool (*is)(const FrogletValue *value);
+    void (*member)(FrogletValue self, const char *name, const FrogletValue *args, int32_t count, FrogletValue *out, FrogletStatus *status);
+    void (*serve)(FletLlvmModule *mod, FrogletStatus *status);
+} FletLlvmHttpUse;
+static const FletLlvmHttpUse fletllvm_http_use = { fletllvm_is_http, fletllvm_http_member, fletllvm_http_serve };
+static const FletLlvmHttpUse *fletllvm_http_used = NULL;
+
+static void fletllvm_http_begin(void) {
+    if (fletllvm_http_used != NULL)
+        return;
+#if defined(FROGLET_SHORT_CELLS)
+    froglet_definitions[FROGLET_NUMBER_HTTP_SERVER] = &fletllvm_http_server_class;
+    froglet_definitions[FROGLET_NUMBER_HTTP_REQUEST] = &fletllvm_http_request_class;
+    froglet_definitions[FROGLET_NUMBER_HTTP_RESPONSE] = &fletllvm_http_response_class;
+#endif
+    fletllvm_http_used = &fletllvm_http_use;
+}
+
 static void fletllvm_http_call(uint8_t id, const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
     bool server = id == FLETLLVM_N_std_http_HttpServer;
     if (argc != (server ? 0 : 1)) {
         fletllvm_fail_saying(status, "FLET3001", "Native function '%s' was given %d arguments.", server ? "std.http.HttpServer" : "std.http.escapeHtml", (int)argc);
         return;
     }
+    if (server)
+        fletllvm_http_begin();
     FrogletValue made = server ? fletllvm_http_new_server(status) : fletllvm_http_escape(args[0], status);
     if (!froglet_failed(status))
         froglet_move(out, made);
-}
-
-static bool fletllvm_is_http(const FrogletValue *value) {
-    const FrogletClassDef *klass = value->kind == FROGLET_OBJECT ? froglet_as_object(*value)->klass : NULL;
-    return klass != NULL && (klass == &fletllvm_http_server_class || klass == &fletllvm_http_request_class || klass == &fletllvm_http_response_class);
 }
 
 static FrogletValue fletllvm_http_server_member(FrogletValue self, int member, const FrogletValue *args, int32_t count, FrogletStatus *status) {
@@ -2248,7 +2274,7 @@ static void fletllvm_http_member(FrogletValue self, const char *name, const Frog
 #undef X
 #undef FLETLLVM_HTTP_OF
     };
-    const FrogletClassDef *klass = froglet_as_object(self)->klass;
+    const FrogletClassDef *klass = froglet_class_of(froglet_as_object(self));
     size_t index = 0, known = sizeof members / sizeof *members;
     while (index < known && (members[index].of != klass || (members[index].least < 0) != (count < 0) || strcmp(members[index].name, name) != 0))
         index++;

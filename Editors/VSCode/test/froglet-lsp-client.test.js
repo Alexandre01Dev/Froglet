@@ -6,10 +6,10 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const { createRequire } = require("node:module");
 
-function fixture(version, discover = false, documents = null) {
+function fixture(version, discover = false, documents = null, stopFails = false) {
   const file = require.resolve("../src/froglet-lsp-client");
   const local = createRequire(file);
-  const state = { active: 0, peak: 0, warnings: [], logs: [], starts: 0, modes: [], listeners: new Set() };
+  const state = { active: 0, peak: 0, warnings: [], logs: [], starts: 0, modes: [], watched: [], listeners: new Set() };
   class Client {
     async start() {
       state.starts++;
@@ -17,7 +17,10 @@ function fixture(version, discover = false, documents = null) {
       await new Promise(setImmediate);
       this.initializeResult = { serverInfo: { version }, capabilities: { experimental: { frogletLanguages: discover, frogletDocumentLanguage: !!documents } } };
     }
-    async stop() { state.active--; }
+    async stop() {
+      state.active--;
+      if (stopFails) throw new Error("Stopping the server timed out");
+    }
     async sendRequest(method, request) {
       if (method === "froglet/documentLanguage") return { workbench: request.uri.endsWith(".loot") };
       return { languages: [{ editorLanguage: "project-loot", analyzer: "workbench", match: { extensions: [".loot"] } }] };
@@ -32,7 +35,7 @@ function fixture(version, discover = false, documents = null) {
       languages: { setTextDocumentLanguage: (document, id) => state.modes.push([document.uri.fsPath, id]) },
       workspace: { textDocuments: documents, onDidOpenTextDocument: listen, onDidSaveTextDocument: listen,
         isTrusted: true, getConfiguration: () => ({ get: (_, value) => value }),
-        createFileSystemWatcher: () => ({ dispose() {} }) },
+        createFileSystemWatcher: (glob) => { state.watched.push(glob); return { dispose() {} }; } },
       window: { showWarningMessage: message => state.warnings.push(message) },
     },
     "vscode-languageclient/node": { LanguageClient: Client, TransportKind: { stdio: 0 } },
@@ -83,6 +86,16 @@ test("project discovery changes only mapped plain text and disposes listeners", 
   assert.equal(state.listeners.size, 0);
 });
 
+test("the client watches the headers, pages and shaders a program names", async () => {
+  const { api, args, state } = fixture("0.2.0");
+  await api.start(...args);
+  assert.equal(state.watched.length, 1);
+  for (const extension of ["h", "c", "rs", "py", "java", "cs", "html", "css", "dew", "flet", "pad"]) {
+    assert.match(state.watched[0], new RegExp(`[{,]${extension}[,}]`, "u"));
+  }
+  await api.stop();
+});
+
 test("only known outdated versions trigger a warning", async () => {
   for (const version of [undefined, "unknown", "0.0.9", "0.1.0", "0.2.0"]) {
     const { api, args, state } = fixture(version);
@@ -90,4 +103,17 @@ test("only known outdated versions trigger a warning", async () => {
     assert.equal(state.warnings.length, Number(version === "0.0.9"));
     await api.stop();
   }
+});
+
+test("a restart starts the new server when the old one does not stop in time", async () => {
+  const { api, args, state } = fixture("0.2.0", false, null, true);
+  await api.start(...args);
+  const restarted = await api.restart(...args);
+  assert.ok(restarted, "the restart returns the new client");
+  assert.equal(api.current(), restarted);
+  assert.equal(state.starts, 2);
+  assert.equal(state.active, 1);
+  assert.ok(state.logs.some(line => line.includes("did not stop cleanly")), state.logs.join("\n"));
+  await api.stop();
+  assert.equal(api.current(), null);
 });

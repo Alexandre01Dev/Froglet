@@ -1,0 +1,51 @@
+/// Names that are two in Froglet, and one in the convention of another language.
+
+/// The height of the frame.
+export fun max_height(): Int { return 1; }
+/// The height of the screen.
+export fun maxHeight(): Int { return 2; }
+
+export record HTTPServer { portNumber: Int, port_number: Int }
+export record HttpServer { name: String }
+export enum Level { TopLevel, Top_Level, Klass }
+
+export fun level(k: Int): Level { return if (k == 0) Level.TopLevel else if (k == 1) Level.Top_Level else Level.Klass; }
+export fun server(): HTTPServer { return HTTPServer(portNumber: 1, port_number: 2); }
+export fun named(server: HttpServer): HttpServer { return HttpServer(name: server.name + "!"); }
+export fun usage(firstOne: Int, first_one: Int): Int { return firstOne * 10 + first_one; }
+
+export class Box {
+    var value: Int = 0;
+    init(value: Int) { this.value = value; }
+    /// Twice `v`.
+    fun setValue(v: Int): Bool { this.value = v * 2; return true; }
+    fun getValue(): Int { return 100 + this.value; }
+    fun max_height(): Int { return 3; }
+}
+/// What overrides a function of its class keeps its name.
+export class Tall extends Box {
+    init(value: Int) { super(value); }
+    override fun max_height(): Int { return 30; }
+    fun maxHeight(): Int { return 4; }
+    fun asWide(): Int { return 5; }
+}
+export class Wide extends Tall {
+    init() { super(1); }
+}
+export record RGBColor { red: Int }
+export record RgbColor { red: Int, blue: Int }
+export fun mixed(color: RgbColor): RgbColor { return RgbColor(red: color.blue, blue: color.red); }
+export class IOBox { fun size(): Int { return 1; } }
+export class IoBox {
+    var size: Int = 2;
+    fun twice(): Int { return this.size * 2; }
+}
+export fun larger(box: IoBox): IoBox { box.size += 1; return box; }
+export fun cards(boxes: List<Box>): Int {
+    var all = 0;
+    for (box in boxes) { all = all * 10 + box.value; }
+    return all;
+}
+export fun small(x: Float32): Float32 { return x; }
+export fun smalls(x: List<Float32>): Int { return x.length; }
+export fun asked(make: fun(Int): List<Box>): Int { return make(3)[0].value; }

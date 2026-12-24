@@ -17,6 +17,8 @@ export fun App(): Node {
             headers, and the two ways to deploy it, from one small machine to several nodes.
         </p>
 
+        <Note>frogpkg is not published yet.</Note>
+
         <h2>frogpkg serve</h2>
         <Code text={"frogpkg serve [--db D] [--db-read R] [--blobs B] [--host 127.0.0.1] [--port 8790] [--allow-remote]\n              [--public-url URL] [--archive-base URL] [--trusted-proxy IP] [--open-registration]\n              [--theme DIR] [--playground DIR] [--run-origin URL] [--backup-every MINUTES]\n              [--no-worker] [--no-mirror]"}/>
         <table>
@@ -101,8 +103,8 @@ export fun App(): Node {
         <ul>
             <li><code>sqlite:path</code>, or a plain path: the folder is created; WAL, foreign keys, a busy timeout of
                 10 seconds.</li>
-            <li><code>postgres://user:pass@host:port/db?sslmode=require</code>, <code>postgresql://</code>, or an
-                Npgsql connection string; only <code>sslmode</code> is read from the query.</li>
+            <li><code>postgres://user:pass@host:port/db?sslmode=require</code> or <code>postgresql://</code>;
+                only <code>sslmode</code> is read from the query.</li>
             <li>Tables: users, sessions, API tokens, signing keys, packages, owners, versions, dependencies, reserved
                 names, the audit log, jobs, rate counters, daily downloads and the applied migrations. Migrations run
                 at every node's start, each once, in a transaction; on Postgres under an advisory lock. Times are
@@ -162,8 +164,8 @@ export fun App(): Node {
             counters every hour, and makes its backups.
         </p>
         <p>
-            The documentation job reads the archive's documentation package, or, for a package published by a frog
-            that predates them, builds the same from its sources, with the README as its first page. It renders the
+            The documentation job reads the archive's documentation package. When there is none, it builds the same from
+            the sources, with the README as its first page. It renders the
             pages, the API by module, the examples, the navigation and the search index once into the blob store,
             with the raw <code>api.md</code>, <code>llms.txt</code>, pages and images; the version's documentation
             goes from pending to ready, or to failed after 5 attempts, which the site shows as "failed to build"
@@ -268,8 +270,7 @@ export fun App(): Node {
             The tests cover archives, fuzzing (archives, package JSON, locks, token files, signature headers,
             Markdown and the publish route, with <code>FROGPKG_FUZZ_ITERATIONS</code> to run longer), 30
             cross-site-scripting payloads through every field a publisher controls, the documentation package,
-            signatures and names; mutants are run on the security files, and an independent review follows each
-            merge. <code>frog registry serve</code> has its own bounds: bodies only on publish, up to 50 MB,
+            signatures and names. <code>frog registry serve</code> has its own bounds: bodies only on publish, up to 50 MB,
             bounded addresses and times, and paths kept inside its folder (<Xref page="tools/frogpkg/server">the
             small server</Xref>). <Xref page="security/index">Security</Xref> puts them with the rest of
             Froglet's.
@@ -334,8 +335,8 @@ export fun App(): Node {
             </p>
         </Planned>
         <Note>
-            Accounts and sign-in are on <Xref page="tools/frogpkg/publishing">publishing</Xref>; whether the
-            Postgres path has been run against a live server is still an open question of the project.
+            Accounts and sign-in are on <Xref page="tools/frogpkg/publishing">publishing</Xref>. frogpkg has not been tried
+            with a live Postgres server yet.
         </Note>
     </Page>;
 }

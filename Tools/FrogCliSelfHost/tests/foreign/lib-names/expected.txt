@@ -1,0 +1,42 @@
+123 9 4 a box of 4
+11 0
+39
+4 0
+true true true
+2 3 true
+x Default read true 0.5 Given Native
+123 9 4 a box of 4
+11 0
+39
+4 0
+true true true
+2 3 true
+x Default read true 0.5 Given Native
+123 9 4 a box of 4
+11 0
+39
+4 0
+true true true
+2 3 true
+x Default read true 0.5 Given Native
+123 9 4 a box of 4
+11 0
+39
+4 0
+true true true
+2 3 true
+x Default read true 0.5 Given Native
+123 9 4 a box of 4
+11 0
+39
+4 0
+true true true
+2 3 true
+x Default read true 0.5 Given Native
+123 9 4 a box of 4
+11 0
+39
+4 0
+true true true
+2 3 true
+x Default read true 0.5 Given Native

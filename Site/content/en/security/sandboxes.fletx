@@ -1,0 +1,42 @@
+// covers: security.sandboxes
+include std.dom;
+import site.{Page, Example, Warning, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["security/grants"]}>
+        <p>
+            A sandbox is a wall around a running program, kept by something that the program cannot change. This page says
+            which programs have one, and which have none.
+        </p>
+        <table>
+            <thead><tr><th>What runs</th><th>What holds it</th></tr></thead>
+            <tbody>
+                <tr><td>a program in a page, such as the examples here</td><td>the browser, as for any script. Its files are in the memory of the page</td></tr>
+                <tr><td>a native program of a project</td><td>the runtime that frog puts in it, for files and variables only (<Xref page="security/grants">grants</Xref>)</td></tr>
+                <tr><td>a file that belongs to no project, a library made with <code>--lib</code>, a program under <code>frog debug</code></td><td>nothing</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Where the wall of a native program ends</h2>
+        <p>
+            The runtime is part of the program. It looks at the path of a file before it opens it, and the operating system is
+            not asked to hold anything. So C code goes around it. This project may open the folder <code>diary</code>, and
+            wants to know if a file of the system exists:
+        </p>
+        <Example id="security/sandboxes/around-the-wall"/>
+        <p>
+            With <code>std.fs</code> the question is refused, <Diag code="FLET3006"/>. The function of C answers. A program
+            started with <Xref page="std/process">std.process</Xref> goes around the wall as well. In a project of your own, the
+            line <code>forbid ffi, process</code> refuses both when it compiles (<Xref page="security/forbid">forbid</Xref>).
+        </p>
+
+        <h2>A wall for a program that you do not trust</h2>
+        <Warning>
+            Froglet has none. The person who wrote the program also wrote its <code>project.pad</code>, and can allow C there.
+        </Warning>
+        <p>
+            Use a wall that is not Froglet's: a virtual machine, a container, or another user account. Give it a copy of the
+            files that the program needs, and no network if it can do without.
+        </p>
+    </Page>;
+}

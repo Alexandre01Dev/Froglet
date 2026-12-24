@@ -1,0 +1,6 @@
+// pond.h is here, and the library that somebody made from sources that are not: libpond.a, or libpond.dylib.
+using interop.c;
+
+import pond.{pond_area, pond_name}
+
+print("${pond_name()}: ${pond_area(4)}");

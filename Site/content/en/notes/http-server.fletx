@@ -4,13 +4,16 @@ import site.{Page, Example, Code, Diag, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/http"]}>
+        <Note>
+            Not in <code>frog</code> yet. A program that uses this module compiles, then stops at the first call to it
+            with <Diag code="FLET3001"/>.
+        </Note>
         <p>
             Recipes for a server written with the module <code>http</code>, brought in with <code>include
             http;</code>. Its members, the requests it refuses on its own and its limits are
-            in <Xref page="std/http">std.http</Xref>. Each server below
-            was started with <code>frog run</code> and asked with curl; the output under each is
-            what the program printed, and the session under it what the server answered. While it
-            runs, <code>frog run</code> also writes one line per request, such as <code>{"POST /notes -> 201 (0.5 ms)"}</code>, and it stops cleanly on Ctrl+C.
+            in <Xref page="std/http">std.http</Xref>. Under each program is what it prints, then what the server
+            answers to curl. While it runs, <code>frog run</code> also writes one line per request, such
+            as <code>{"POST /notes -> 201 (0.5 ms)"}</code>. A server runs until Ctrl+C.
         </p>
 
         <h2>A JSON API over data in memory</h2>
@@ -55,11 +58,8 @@ export fun App(): Node {
         <Example id="notes/http-server/port"/>
         <p>
             <code>listen(0)</code> takes any free port, which <code>server.port</code> and <code>server.url</code> then
-            give; that suits tests and several copies of one server. A port in use is <Diag code="FLET3201"/>. From
-            the command line, <code>frog run --port</code> imposes the port of every server the program starts,
-            whatever it asks for:
+            give; that suits tests and several copies of one server. A port in use is <code>FLET3201</code>.
         </p>
-        <Code text={"frog run main.flet --port 8093\nlistening: true port given: true\nask it at http://127.0.0.1:8093/health\n\n\$ curl http://127.0.0.1:8093/health\n{\"ok\":true,\"port\":8093}"}/>
         <p>
             The server binds 127.0.0.1, this machine only. <code>listen(8080, "0.0.0.0")</code> opens it to the
             network; put a reverse proxy with TLS in front of it before exposing it.
@@ -70,8 +70,8 @@ export fun App(): Node {
         </p>
 
         <Note>
-            The server side of the Book's final project is a larger example
-            (<Xref page="notes/web-server">a web server</Xref>). Calling another server from a program is
+            <Xref page="notes/web-server">A multi-threaded web server</Xref> is a larger example. Calling another
+            server from a program is
             in <Xref page="notes/http-client">Call an HTTP API</Xref>.
         </Note>
     </Page>;

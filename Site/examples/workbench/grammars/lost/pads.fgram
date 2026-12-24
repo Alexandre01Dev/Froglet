@@ -1,0 +1,35 @@
+language pads {
+    forms = module
+    start = Swamp
+}
+
+tokens {
+    skip space   = /[ \t]+/
+    skip comment = /#[^\n]*/          as comment
+    token NEWLINE = /\r?\n/
+    keywords "pad" "leads to"         as keyword
+    token NAME   = /[a-z]+/           as variable
+    token COMMA  = ","
+}
+
+rules {
+    Swamp = (NEWLINE / pads:Pad)* EOF
+    Pad   = "pad" name:NAME "leads to" next:Next (COMMA next:Next)* NEWLINE?
+            @define(pad, name, unique)
+    Next  = target:NAME
+            @ref(pad, target)
+
+    recover Pad until NEWLINE
+}
+
+lower {
+    Swamp = """
+        export fun jumps(from: String): List<String> {
+            List<String> targets = [];
+            {each pads sep "\n"}
+            return targets;
+        }
+        """
+    Pad  = "if (from == \"{name}\") { targets = [{each next sep \", \"}]; }"
+    Next = "\"{target}\""
+}

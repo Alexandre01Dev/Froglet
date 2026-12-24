@@ -1,1 +1,1 @@
-{ "id": "book/appendix-e-versions/strict-project", "expectCodes": ["FLET1961"], "expectExit": 1, "run": false, "reason": "the output shown is a run of the frog written in C#" }
+{ "id": "book/appendix-e-versions/strict-project", "expectCodes": ["FLET1961"], "expectExit": 1 }

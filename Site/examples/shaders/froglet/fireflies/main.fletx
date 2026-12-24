@@ -1,0 +1,21 @@
+include std.dom;
+include std.math;
+import graphic.shader.{Vec2};
+import main.{draw};
+import night.{Firefly, Night};
+
+const night = Night(flies: List<Firefly>(), count: 3);
+
+fun move(seconds: Float) {
+    var flies: List<Firefly> = [];
+    for (i in 0..night.count) {
+        const turn = seconds * 0.7 + Float(i) * 2.1;
+        const at = Vec2(0.5 + cos(turn) * 0.35, 0.5 + sin(turn * 1.7) * 0.3);
+        flies.add(Firefly(at, 1.0));
+    }
+    night.flies = flies;
+}
+
+export fun App(): Node {
+    return draw(night, move);
+}

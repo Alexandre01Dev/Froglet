@@ -5,7 +5,7 @@ import site.{Page, Example, Code, Note, Warning, Xref};
 export fun App(): Node {
     return <Page>
         <p>
-            Froglet's standard library is a set of modules a host offers to the programs it compiles. Its core, the
+            Froglet's standard library is a set of modules that come with <code>frog</code>. Its core, the
             module <code>std</code>, is always there: its functions and types are reached by name, with no import. The
             other modules are brought in by the file that uses them, and some need a capability in the project's
             manifest. Each page of this part lists every function, type and member of its module, with what it answers
@@ -19,65 +19,52 @@ export fun App(): Node {
                 <tr><td>nothing</td><td>the functions and types of <code>std</code>: <code>print</code>, <code>str</code>, <code>List</code>, <code>Map</code>…</td></tr>
                 <tr><td><code>include std.json;</code></td><td>every exported name of the module, unqualified</td></tr>
                 <tr><td><code>include std.json as json;</code></td><td>the same names, qualified: <code>json.parse</code></td></tr>
-                <tr><td><code>{"import std.sync.{ Channel, Semaphore };"}</code></td><td>the names listed, from a module written in Froglet</td></tr>
-                <tr><td><code>use frog.gpu;</code></td><td>a package's annotations and features, here <code>@gpu</code></td></tr>
+                <tr><td><code>{"import std.sync.{ Channel, Semaphore };"}</code></td><td>the names listed, with no module name in front</td></tr>
             </tbody>
         </table>
         <p>
-            A project's <code>project.pad</code> holds the line <code>include std</code>, and a <code>capability</code> line for each module that reaches outside the program; <Xref page="std/prelude">the prelude</Xref> explains the first, <Xref page="security/grants">run-time grants</Xref> the second. A module the host does not offer
-            is an unknown name at compile time.
+            A project's <code>project.pad</code> holds the line <code>include std</code>, and a <code>capability</code> line for each module that reaches outside the program; <Xref page="std/prelude">the prelude</Xref> explains the first, <Xref page="security/grants">run-time grants</Xref> the second. A module that does not exist
+            is <code>FLET1302</code> before the program runs.
         </p>
 
         <h2>The modules</h2>
         <table>
-            <thead><tr><th>Module</th><th>Reached by</th><th>Tiers</th><th>Capability</th></tr></thead>
+            <thead><tr><th>Module</th><th>Reached by</th><th>In a native program</th><th>In a page</th><th>Capability</th></tr></thead>
             <tbody>
-                <tr><td><Xref page="std/prelude">prelude</Xref>: print, str, typeOf, range, assert, panic, now, sleep</td><td>global</td><td>all; <code>sleep</code> on the VM only</td><td>none</td></tr>
-                <tr><td><Xref page="std/core">core</Xref>: strings, numbers, conversions, min, max, clamp</td><td>global</td><td>all</td><td>none</td></tr>
-                <tr><td><Xref page="std/collections">collections</Xref>: List, Map, Set, Deque, PriorityQueue, the persistent and sorted ones, SlotMap</td><td>global</td><td>all</td><td>none</td></tr>
-                <tr><td><Xref page="std/utf8">UTF-8</Xref>: text to bytes and back</td><td>global</td><td>VM, IL, C</td><td>none</td></tr>
-                <tr><td><Xref page="std/clock">clock</Xref>: now, sleep, Duration</td><td>global</td><td>native programs; a page has <code>now</code>, not <code>sleep</code></td><td>none</td></tr>
-                <tr><td><Xref page="std/json">std.json</Xref>: parse, decode, encode</td><td><code>include</code></td><td>a page, and the frog written in C#; not a native program yet</td><td>none</td></tr>
-                <tr><td><Xref page="std/fs">std.fs, std.env</Xref>: files and the environment</td><td><code>include</code></td><td>native programs</td><td><code>fs</code>, <code>fs-read</code>, <code>env</code></td></tr>
-                <tr><td><Xref page="std/process">std.process</Xref>: run another program</td><td><code>include</code></td><td>VM, IL</td><td><code>process</code></td></tr>
-                <tr><td><Xref page="std/http">std.http</Xref>: an HTTP/1.1 server</td><td><code>include</code></td><td>native programs</td><td><code>net</code></td></tr>
-                <tr><td><Xref page="std/sync">std.sync</Xref>: Semaphore, Channel</td><td><code>import</code></td><td>VM</td><td>none</td></tr>
-                <tr><td><Xref page="std/streams">std.streams</Xref>: asynchronous streams</td><td><code>import</code></td><td>VM</td><td>none</td></tr>
-                <tr><td><Xref page="std/workers">std.workers</Xref>: functions on other threads</td><td>built in (<code>Worker</code>); <code>import</code></td><td>VM, IL</td><td>none</td></tr>
-                <tr><td><Xref page="std/actors">std.actors</Xref>: actors and supervisors</td><td><code>import</code></td><td>VM</td><td>none</td></tr>
-                <tr><td><Xref page="std/memory">std.memory</Xref>: collection and byte counts</td><td><code>include</code></td><td>all</td><td>none</td></tr>
-                <tr><td><Xref page="std/trace">std.trace</Xref>: marks and phases for the black box</td><td><code>include</code></td><td>all</td><td>none</td></tr>
-                <tr><td><Xref page="std/system">std.system</Xref>: the machine's processes</td><td><code>include</code></td><td>a library that LilyFrame's host has loaded</td><td><code>system</code>, granted</td></tr>
-                <tr><td><Xref page="std/permissions">std.platform, std.permissions</Xref>: where the program runs, device permissions</td><td><code>include</code></td><td>all</td><td>the device capability asked</td></tr>
-                <tr><td><Xref page="std/dom">std.dom</Xref>: a page's DOM</td><td><code>include</code></td><td>C (page host), web</td><td>none</td></tr>
-                <tr><td><Xref page="std/ui">std.ui</Xref>: what <code>.fletx</code> compiles to</td><td><code>include</code></td><td>C (page host), web</td><td>none</td></tr>
-                <tr><td><Xref page="std/fory">std.fory, std.codec</Xref>: Apache Fory XLang, JSON and raw bytes</td><td><code>include</code></td><td>the frog written in C# only</td><td>none</td></tr>
-                <tr><td><Xref page="std/gpu">frog.gpu</Xref>: <code>@gpu</code> kernels, GpuArray</td><td><code>use</code></td><td>VM, IL of a host that installs it; not in <code>frog</code></td><td>none</td></tr>
+                <tr><td><Xref page="std/prelude">prelude</Xref>: print, str, typeOf, range, assert, panic, now, sleep</td><td>global</td><td>yes</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/core">core</Xref>: strings, numbers, conversions, min, max, clamp</td><td>global</td><td>yes</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/collections">collections</Xref>: List, Map, Set, Deque, PriorityQueue, the persistent and sorted ones, SlotMap</td><td>global</td><td>yes</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/utf8">UTF-8</Xref>: text to bytes and back</td><td>global</td><td>yes</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/clock">clock</Xref>: now, sleep, Duration</td><td>global</td><td>yes</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/math">std.math</Xref>: roots, powers, sines, rounding</td><td><code>include</code></td><td>yes</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/json">std.json</Xref>: parse, decode, encode</td><td><code>include</code></td><td>yes</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/fs">std.fs, std.env</Xref>: files and the environment</td><td><code>include</code></td><td>yes</td><td>no</td><td><code>fs</code>, <code>fs-read</code>, <code>env</code></td></tr>
+                <tr><td><Xref page="std/cli">std.cli</Xref>: what is typed in the terminal</td><td><code>include</code></td><td>yes</td><td>no</td><td>none</td></tr>
+                <tr><td><Xref page="std/process">std.process</Xref>: run another program</td><td><code>include</code></td><td>yes</td><td>no</td><td><code>process</code></td></tr>
+                <tr><td><Xref page="std/http">std.http</Xref>: an HTTP/1.1 server</td><td><code>include</code></td><td>yes</td><td>no</td><td><code>net</code></td></tr>
+                <tr><td><Xref page="std/sync">std.sync</Xref>: Semaphore, Channel</td><td><code>import</code></td><td>yes</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/streams">std.streams</Xref>: asynchronous streams</td><td><code>import</code></td><td>yes</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/actors">std.actors</Xref>: actors and supervisors</td><td><code>import</code></td><td>yes</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/workers">std.workers</Xref>: functions on other threads</td><td>built in (<code>Worker</code>); <code>import</code></td><td>yes</td><td>no</td><td>none</td></tr>
+                <tr><td><Xref page="std/parallel">std.parallel</Xref>: a calculation shared among the cores</td><td><code>include</code></td><td>yes</td><td>no</td><td>none</td></tr>
+                <tr><td><Xref page="std/memory">std.memory</Xref>: collection and byte counts</td><td><code>include</code></td><td>yes</td><td>always 0 or -1</td><td>none</td></tr>
+                <tr><td><Xref page="std/trace">std.trace</Xref>: marks and phases for the black box</td><td><code>include</code></td><td>not yet</td><td>in the browser's profiler</td><td>none</td></tr>
+                <tr><td><Xref page="std/permissions">std.platform</Xref>: where the program runs</td><td><code>include</code></td><td>yes</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/system">std.system</Xref>: the machine's processes</td><td><code>include</code></td><td>only in LilyFrame</td><td>no</td><td><code>system</code>, granted</td></tr>
+                <tr><td><Xref page="std/dom">std.dom</Xref>: a page's DOM</td><td><code>include</code></td><td>no</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/ui">std.ui</Xref>: what <code>.fletx</code> compiles to</td><td><code>include</code></td><td>no</td><td>yes</td><td>none</td></tr>
+                <tr><td><Xref page="std/fory">std.fory, std.codec</Xref>: Apache Fory XLang, JSON and raw bytes</td><td><code>include</code></td><td>yes</td><td>no</td><td>none</td></tr>
             </tbody>
         </table>
         <p>
-            Tiers: VM is the virtual machine (<code>frog run</code>), IL typed IL (<code>frog run --il</code>), C the
-            native C backend (<code>frog build</code>, <code>frog build --lib</code>), web the web build
-            (<code>frog build --target web</code>). A module that a tier lacks is refused when built for it, with the
-            code given on its page. What is announced and not built is in <Xref page="std/planned">planned modules</Xref>.
-        </p>
-
-        <h2>What frog's host offers</h2>
-        <p>
-            Every <code>frog</code> command (<code>run</code>, <code>check</code>, <code>build</code>, the language
-            server) compiles with the same host. It offers <code>std</code> globally, and the modules above
-            but <code>frog.gpu</code>: <code>http</code> and the <code>fory</code> modules
-            by <code>include</code>, <code>std.process</code> only to a project that requests <code>capability process</code> (<code>FLET4202</code> otherwise). It also carries the standard lowering handlers, and allows native libraries, each still listed in the
-            manifest. The GPU package and an engine's modules come from other hosts, which install them with their own builder. <code>--target</code> chooses the platform code is generated
-            for; every compilation still checks each platform the manifest's <code>platforms</code> line names.
+            A native program is what <code>frog run</code> and <code>frog build</code> make; a page is
+            what <code>frog build --target web</code> makes. What happens to a program that uses a module where it is not
+            is on the page of the module, and in <Xref page="web/build">What a page cannot do</Xref>. What is announced
+            and not made is in <Xref page="std/planned">planned modules</Xref>.
         </p>
         <p>
-            How the standard library ships as packages of the toolchain, which <code>frog add</code> and <code>frog doc</code> know, is <Xref page="tools/packages/bundled">bundled packages</Xref>.
-        </p>
-        <p>
-            <code>http</code>, <code>fory</code> and <code>codec</code> are short forms
-            of <code>std.http</code>, <code>std.fory</code> and <code>std.codec</code>: <code>include http;</code> still
-            works.
+            A module is also a package that comes with <code>frog</code>:
+            see <Xref page="tools/packages/bundled">bundled packages</Xref>.
         </p>
     </Page>;
 }

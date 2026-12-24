@@ -1,0 +1,7 @@
+{
+  "id": "reference/memory/copies/clone-number",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1624"
+  ]
+}

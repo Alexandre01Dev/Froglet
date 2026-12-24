@@ -1,7 +1,2 @@
 before
-error BOOM: nobody catches this
-  --> main.flet:2:7
-  |
-2 | throw Error("BOOM", "nobody catches this")
-  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Runtime error
+BOOM: nobody catches this

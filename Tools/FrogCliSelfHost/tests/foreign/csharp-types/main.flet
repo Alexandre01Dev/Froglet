@@ -1,0 +1,38 @@
+using interop.csharp;
+
+import csharp "System.Text.StringBuilder"
+import csharp "System.Text.RegularExpressions.Regex"
+import csharp "System.Text.RegularExpressions.Match" as Found
+import csharp "System.Math"
+import csharp "System.IO.Path" as path
+import csharp "System.DayOfWeek"
+import csharp "System.Globalization.CultureInfo"
+import csharp "System.Numerics.Vector2"
+import csharp "System.IO.FileAttributes"
+import Uses.{Started, Lines}
+
+StringBuilder text = StringBuilder("a");
+text.Append("b").Append(1.5).Append(true).Append_long(7).AppendLine();
+text.Append("🐸");
+print("built ${text.Length()} ${text.ToString().length} ${text.ToString(0, 2)}");
+print("in a file's functions ${Started("x").Append("y")} ${Lines(text)}");
+
+print("math ${Math.Max(1.0, 2.5)} ${Math.Max_long_long(3, 2)} ${Math.PI} ${Math.Round(2.567, 1)} ${Math.SinCos(0.0)}");
+Int left = 0;
+print("out ${Math.DivRem(17, 5, ref left)} ${left}");
+print("path ${path.Combine("a", "b.txt")} ${path.GetExtension("b.txt")} ${path.GetFileName(null)}");
+
+Regex words = Regex("[a-z]+");
+Found first = words.Match("12 frogs, 3 flies");
+print("found ${first.Value()} at ${first.Index()}, then ${first.NextMatch().Value()}");
+print("replaced ${words.Replace("12 frogs", "x")} ${Regex.IsMatch_static("abc", "^b")}");
+
+print("an enum ${DayOfWeek.Friday}");
+print("a record ${Vector2_Dot(Vector2(X: 1.0, Y: 2.0), Vector2(X: 3.0, Y: 4.0))}");
+print("numbers with names ${FileAttributes_ReadOnly}");
+print("another ${CultureInfo.InvariantCulture().Name() == ""}");
+try {
+    Regex("(");
+} catch (error: Error) {
+    print("${error.code}: ${error.message}");
+}

@@ -1,0 +1,13 @@
+import python "statistics" as stats
+import python "json" as pyjson
+import python "math"
+
+print("${stats.mean([1, 2, 6])} ${stats.median([3.0, 1.0, 2.0])}");
+print("${math.sqrt(16)} ${math.gcd([84, 36])} ${math.factorial(20)}");
+print("${math.log(1.0)} ${math.log(8.0, base: 2.0)}");
+
+// The arguments by name are Python's.
+print(pyjson.dumps({"name": "Ada 🐸", "list": [1, 2.5, true]},
+    ensure_ascii: false, sort_keys: true));
+Any read = pyjson.loads("{\"a\": [1, null, {\"b\": false}]}");
+print("${read} ${read["a"][0]}");

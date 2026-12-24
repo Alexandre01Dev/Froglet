@@ -1,28 +1,25 @@
 // covers: ffi.library-naming-resolution ffi.opt-in ffi.windows-mingw
 include std.dom;
-import site.{Page, Code, Note, Warning, Xref, Diag};
+import site.{Page, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["ffi/extern-blocks"]}>
         <p>
             Native code runs outside Froglet's memory and capability guarantees, so calling a native library is always
-            explicitly opted into. This page explains the opt-in checks, how a logical library name in <code>extern "name"</code> is resolved to a file on each operating system, how C++ libraries cross through a
-            guarded shim, and how Windows MinGW builds stay self-contained. For package manifest syntax
+            explicitly opted into. This page explains the opt-in checks, how the name in <code>extern "name"</code> becomes a
+            file on each operating system, and what a C++ library needs. For package manifest syntax
             (<code>native</code> blocks, downloads, source builds and Cargo crates), see <Xref page="tools/packages/native">Packages with native libraries</Xref>.
         </p>
 
-        <h2>Opt-in: host, project and package</h2>
+        <h2>Opt-in: project and package</h2>
         <p>
-            Native libraries are authorized at up to three layers:
+            A native library is authorized by the project, and by the package that brings it:
         </p>
         <ul>
-            <li><strong>The host:</strong> an embedding host must call <code>{"FletHostBuilder.AllowNativeLibraries(options => …)"}</code> (<code>frog run</code> enables it by
-                default). Without it, <code>FletHost.AllowsNativeLibraries</code> is <code>false</code>, every <code>extern</code> fails to compile with <Diag code="FLET1850"/>, and a module compiled elsewhere fails
-                at the call with <Diag code="FLET3101"/>.</li>
             <li><strong>The project manifest:</strong> a project with a <code>project.pad</code> must authorize each
                 library with a <code>native</code> line (such as <code>native m</code> or <code>native sqlite3</code>);
-                an unlisted library is <Diag code="FLET1851"/>. Embedded source without a manifest is governed by the
-                host alone.</li>
+                an unlisted library is <Diag code="FLET1851"/>. A program without a manifest
+                needs no such line.</li>
             <li><strong>A package:</strong> a package lists its native libraries in its own <code>project.pad</code> and
                 declares <code>capabilities ffi</code>. A project using that package must grant <code>ffi</code> in <code>frog.lock</code>, or compilation fails with <Diag code="FLET1736"/>.</li>
         </ul>
@@ -30,43 +27,24 @@ export fun App(): Node {
         <h2>How library names resolve</h2>
         <p>
             Libraries are loaded lazily on the first call to one of their functions (and never unloaded). If a library or
-            symbol cannot be found, the call throws a runtime error (<Diag code="FLET3102"/> or <Diag code="FLET3103"/>;
-            all resolution codes are listed in <Xref page="reference/diagnostics/runtime">Runtime diagnostics</Xref>).
-            Froglet resolves the string in <code>extern "name"</code> in four steps:
+            symbol cannot be found, the call throws <Diag code="FLET3102"/>, whose message lists the files tried,
+            or <Diag code="FLET3103"/>. The name in <code>extern "name"</code> is one of these:
         </p>
-        <ol>
-            <li><strong>Host mapping:</strong> an explicit mapping registered with <code>FletNativeLibraryOptions.Map("sqlite3", path)</code>. When you run a project with <code>frog run</code>, Froglet automatically maps every library installed by <code>frog install</code> (via <code>FrogNativeInstaller.LoadableLibraries</code>).</li>
-            <li><strong>File path:</strong> if the name contains <code>/</code> or <code>\</code>, or ends with <code>.dylib</code>, <code>.so</code>, <code>.so.N</code> or <code>.dll</code>, it is resolved as a file
-                path relative to the declaring source file's directory.</li>
-            <li><strong>Standard C and math libraries:</strong> the logical names <code>"c"</code> and <code>"m"</code> map to the platform's C runtime: <code>libSystem.B.dylib</code> on macOS, <code>libc.so.6</code> and <code>libm.so.6</code> on Linux, and <code>ucrtbase.dll</code> on Windows.</li>
-            <li><strong>Platform naming conventions:</strong> for any other logical name <code>NAME</code>, Froglet
-                tries <code>libNAME.dylib</code> and <code>NAME.dylib</code> on macOS, <code>libNAME.so</code> on Linux,
-                and <code>NAME.dll</code> and <code>libNAME.dll</code> on Windows — searching directories added with <code>AddSearchDirectory</code> and the source file's directory first, then the system library path.</li>
-        </ol>
-        <p>
-            An embedding host can inspect the exact candidate list for a name with <code>FletHost.NativeLibraries.GetCandidates(name)</code>.
-        </p>
+        <ul>
+            <li><strong>A file:</strong> when the name contains <code>/</code> or <code>\</code>, or ends with <code>.dylib</code>, <code>.so</code>, <code>.so.N</code> or <code>.dll</code>, it is the path
+                of a file, from the folder of the source that declares it.</li>
+            <li><strong>The C library:</strong> the names <code>"c"</code> and <code>"m"</code> stand for the system's own: <code>libSystem.B.dylib</code> on macOS, <code>libc.so.6</code> and <code>libm.so.6</code> on Linux, and <code>ucrtbase.dll</code> on Windows.</li>
+            <li><strong>Any other name:</strong> for <code>NAME</code>, the program looks beside the source that declares
+                it, then where the system looks. It
+                tries <code>libNAME.dylib</code>, <code>NAME.dylib</code> and <code>libNAME.so</code> on macOS, <code>libNAME.so</code> and <code>NAME.so</code> on Linux,
+                and <code>NAME.dll</code> and <code>libNAME.dll</code> on Windows.</li>
+        </ul>
 
-        <h2>C++ libraries and froglet_boundary.hpp</h2>
+        <h2>C++ libraries</h2>
         <p>
-            C++ functions must cross through an <code>extern "C"</code> boundary, and every boundary function must be <code>noexcept</code> because unwinding a C++ exception through Froglet's frames is undefined behaviour.
-            When <code>frog</code> builds C++ sources declared in a package's <code>native</code> block, it places <code>froglet_boundary.hpp</code> on the include path automatically, providing <code>FROGLET_EXPORT</code>, <code>FROGLET_ERRORS(prefix)</code> and <code>froglet::guard(body, fallback)</code> to catch exceptions
-            and record per-thread error codes. See <Xref page="ffi/what-can-go-wrong">What can go wrong</Xref> for the
-            full error-handling pattern.
+            C++ functions must cross through an <code>extern "C"</code> boundary, and every boundary function must be <code>noexcept</code>,
+            because unwinding a C++ exception through Froglet's frames is undefined behaviour. Catch the exceptions
+            inside the function, and return an error code: <Xref page="ffi/what-can-go-wrong">What can go wrong</Xref> shows how.
         </p>
-
-        <h2>Windows and MinGW runtimes</h2>
-        <p>
-            On Windows, Froglet probes sanitizers per compiler and handles MSVC and MinGW toolchains separately. When
-            building a shared library, native executable or package source library with a MinGW compiler
-            (<code>gcc</code> or <code>clang</code> targeting <code>mingw32</code> / <code>windows-gnu</code>), <code>frog</code> links the MinGW runtime statically so the resulting DLL imports only Windows system DLLs
-            (such as <code>KERNEL32.dll</code> and <code>msvcrt.dll</code> / UCRT) and never depends on external <code>libgcc_s_seh-1.dll</code> or <code>libwinpthread-1.dll</code> being on <code>PATH</code>. Rust
-            crates on Windows use the matching GNU or MSVC target, and UTF-8 handling and DLL search paths are aligned
-            across toolchains.
-        </p>
-        <Note>
-            On macOS, build shared libraries with <code>-install_name @rpath/libname.dylib</code> so hosts can load them
-            from any install directory.
-        </Note>
     </Page>;
 }

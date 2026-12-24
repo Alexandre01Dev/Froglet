@@ -1,0 +1,107 @@
+// A Froglet type as the functions of a library write it, taken apart: `Map<String, List<Int?>>`, `fun(Int): Bool`. The
+// writer of the library reads its module's types with it, the writers of other languages those of its description.
+
+export class LibType {
+    /// `Int`, `List`, a record's or a class's name; `fun` for a function: its parts are its parameters, then its result,
+    /// `Void` for one that gives nothing.
+    var name: String;
+    var parts: List<LibType> = [];
+    var isNullable: Bool = false;
+
+    init(name: String) {
+        this.name = name;
+    }
+
+    /// The type as Froglet writes it.
+    fun text(): String {
+        List<String> inside = [];
+        Int given = if (this.name == "fun") this.parts.length - 1 else this.parts.length;
+        for (k in 0..given) {
+            inside.add(this.parts[k].text());
+        }
+        if (this.name == "fun") {
+            return "fun(${inside.join(", ")}): ${this.parts[given].text()}";
+        }
+        return this.name + (if (given > 0) "<${inside.join(", ")}>" else "") + (if (this.isNullable) "?" else "");
+    }
+
+    /// The same type, which null is not a value of.
+    fun present(): LibType {
+        LibType same = LibType(this.name);
+        same.parts = this.parts;
+        return same;
+    }
+
+    /// The bytes of a file, a picture...: a list that languages have a type of their own for.
+    fun isBytes(): Bool {
+        return this.name == "List" && this.parts.length == 1 && this.parts[0].name == "UInt8" && !this.parts[0].isNullable;
+    }
+}
+
+class LibTypeReader {
+    var text: String;
+    var at: Int = 0;
+
+    init(text: String) {
+        this.text = text;
+    }
+
+    fun next(): String {
+        while (this.at < this.text.length && this.text.substring(this.at, 1) == " ") {
+            this.at += 1;
+        }
+        return if (this.at < this.text.length) this.text.substring(this.at, 1) else "";
+    }
+
+    fun takes(mark: String): Bool {
+        if (this.next() != mark) {
+            return false;
+        }
+        this.at += 1;
+        return true;
+    }
+
+    fun word(): String {
+        this.next();
+        Int start = this.at;
+        while (this.at < this.text.length && !"<>,()?: ".contains(this.text.substring(this.at, 1))) {
+            this.at += 1;
+        }
+        return this.text.substring(start, this.at - start);
+    }
+
+    fun typeList(close: String): List<LibType> {
+        List<LibType> found = [];
+        while (this.next() != close && this.next() != "") {
+            found.add(this.libType());
+            this.takes(",");
+        }
+        this.takes(close);
+        return found;
+    }
+
+    fun libType(): LibType {
+        LibType found = LibType(this.word());
+        if (found.name == "fun" && this.takes("(")) {
+            found.parts = this.typeList(")");
+            found.parts.add(if (this.takes(":")) this.libType() else LibType("Void"));
+            return found;
+        }
+        if (this.takes("<")) {
+            found.parts = this.typeList(">");
+        }
+        if (found.name == "Optional" && found.parts.length == 1) {
+            found = found.parts[0];
+            found.isNullable = true;
+        }
+        while (this.takes("?")) {
+            found.isNullable = true;
+        }
+        return found;
+    }
+}
+
+/// The type `text` writes.
+export fun readLibType(text: String): LibType {
+    return LibTypeReader(text).libType();
+}

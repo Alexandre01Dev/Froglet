@@ -1,0 +1,93 @@
+$ frog check main.flet
+error FLET1302: 'Tiny.Words' is not a public type of .NET, nor a file: a type is written with its namespace, import csharp "System.Text.StringBuilder", and a file with its extension, import csharp "Tools.cs". One of a package needs the package: frog add csharp <package>.
+  --> <dir>/app/main.flet:4:15
+  |
+$ frog add csharp Tiny.Words
+Added csharp:Tiny.Words 1.2.0
+  project.pad  "csharp:Tiny.Words" = "1.2.0" (this file is new)
+  frog.lock    its version and its hash; the same for 1 that it needs: Small.Numbers 0.3.1
+  A C# package runs inside your program, with your rights.
+  To use it: import csharp "<one of its types>", or `using` its namespace in a .cs file of the project.
+  What it offers: frog doc csharp:Tiny.Words
+project app {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    dependencies {
+        "csharp:Tiny.Words" = "1.2.0"
+    }
+}
+{
+  "formatVersion": 1,
+  "requires": {},
+  "packages": {},
+  "foreign": {
+    "requires": {
+      "csharp:Tiny.Words": "1.2.0"
+    },
+    "packages": {
+      "csharp:Small.Numbers 0.3.1": {
+        "hash": "sha512:<hash>"
+      },
+      "csharp:Tiny.Words 1.2.0": {
+        "hash": "sha512:<hash>",
+        "needs": [
+          "Small.Numbers 0.3.1"
+        ]
+      }
+    }
+  }
+}
+$ frog list
+app 0.1.0
+└── csharp:Tiny.Words 1.2.0
+    └── Small.Numbers 0.3.1
+1 direct dependency, 1 indirect
+$ frog doc csharp:Tiny.Words
+// Tiny.Words 1.2.0, a package of C#: 1 public type.
+// In a program: import csharp "Tiny.Words";
+// What one of them offers: frog doc csharp:Tiny.Words
+
+Tiny
+    Words
+$ frog run main.flet
+HELLO!
+42
+HELLO FROG!
+== another machine has the sources, project.pad and frog.lock
+$ frog check main.flet
+error FLET1733: csharp:Tiny.Words 1.2.0 is in frog.lock and not on this machine: `frog install` puts it there.
+  --> <dir>/clone/main.flet:5:1
+  |
+$ frog install
+Installed
+  csharp:Small.Numbers 0.3.1, as frog.lock pins it
+  csharp:Tiny.Words 1.2.0, as frog.lock pins it
+  2 packages
+$ frog run main.flet
+HELLO!
+42
+HELLO FROG!
+$ frog install --frozen --offline
+Already up to date
+  2 packages, all up to date
+== taken out
+$ frog remove csharp tiny.words
+Removed csharp:Tiny.Words
+  - csharp:Small.Numbers 0.3.1
+project app {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+}
+== an older version, then the newest
+$ frog add csharp Tiny.Words@1.0.0
+Added csharp:Tiny.Words 1.0.0
+$ frog update csharp
+Updated
+  ~ csharp:Tiny.Words 1.0.0 → 1.2.0
+$ frog update csharp
+Everything is the newest that project.pad allows.
+$ frog add csharp Tiny.Words
+Already there: csharp:Tiny.Words 1.2.0
+        "csharp:Tiny.Words" = "1.2.0"

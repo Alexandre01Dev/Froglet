@@ -1,9 +1,13 @@
 include std.json as json;
 
-var doc = json.parse("{\"pond\": \"north\", \"frogs\": [{\"name\": \"lily\", \"age\": 3}, {\"name\": \"max\", \"age\": 5}]}")
-print(doc.get("pond").text, doc.keys(), doc.has("frogs"))
-var frogs = doc.get("frogs")
-print(frogs.length, frogs.at(1).get("name").text, frogs.at(9) == null)
+const text = "{\"pond\": \"north\", \"frogs\": [" +
+    "{\"name\": \"lily\", \"age\": 3}, " +
+    "{\"name\": \"max\", \"age\": 5}]}";
+
+var doc = json.parse(text);
+print(doc.get("pond").text, doc.keys(), doc.has("frogs"));
+var frogs = doc.get("frogs");
+print(frogs.length, frogs.at(1).get("name").text, frogs.at(9) == null);
 for (frog in frogs.items()) {
-    print(frog.get("name").text, frog.get("age").int)
+    print(frog.get("name").text, frog.get("age").int);
 }

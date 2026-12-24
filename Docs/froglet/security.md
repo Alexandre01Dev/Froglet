@@ -24,6 +24,8 @@ never redefine the language's own keywords (see [Extension packages](#extension-
 | Tool | Reads | Writes | Runs the folder's code | Starts processes | Loads assemblies or native libraries | Network |
 |---|---|---|---|---|---|---|
 | Language server (`froglet-lsp`) | `.flet`, `.fleti`, `project.pad`, `froglet-package.json`, `frog.lock`, `.frog/packages`, `.frogproj`, scenes | rendered contracts only (below) | no: it compiles, never executes | no | no | no |
+| Language server of the frog written in Froglet (`frog lsp`) | `.flet`, `.fletx`, `project.pad`, `frog.lock`, `.frog/packages`; the pages, style sheets, shaders and files of C, Rust and other languages that a program names, with the headers they include, those of the machine's libraries among them | nothing | no | no | no | no |
+| `frog check`, `frog doc`, `frog audit`, `frog list` | the same | of the project, only the certain repairs that `frog check` makes in its `.flet` files and prints (`--no-fix`, or `fix { auto = off }`, turns them off); frog's own cache in `~/.frog` | no | no | no | no |
 | Compiler (`FletCompilation`, the project system) | the same | no | no | no | no | no |
 | MCP server (`frog mcp`): `frog_check`, `frog_explain`, `frog_definition`, `frog_references`, `frog_hover` | the same | no | no | no | no | no |
 | MCP `frog_fix` | the same | the fixes, only with `apply: true` | no | no | no | no |
@@ -34,7 +36,8 @@ never redefine the language's own keywords (see [Extension packages](#extension-
 | Neovim plugin | the files above | no | no | the language server you installed | no | no |
 | Browser playground | the code in the page | no | yes, in WebAssembly, in the page | no | no | no |
 | `frog install`, `frog add`, `frog update` | manifests, `frog.lock`, the registry | `.frog/packages`, `frog.lock` | never: packages have no install scripts | no | no | the registry you configured |
-| `frog run`, `frog test`, `frog debug` | the project | build caches | yes: you asked to run it | the C compiler for `--native` | the `native` libraries the project declares | only what the program does |
+| The same for [packages of other languages](foreign-packages.md), `frog remove` and `frog search` | the same, and the `Cargo.toml` files of the project | `project.pad`, `frog.lock`, `.venv`, the caches of cargo, pip, NuGet and `~/.frog` | no: the tools start outside the folder, and never the Python of a `.venv` that it brings; a Python package without a wheel is built, which runs its author's code, only with `--allow-build <name>` | cargo, pip, dotnet or java, each with a fixed list of arguments | no | crates.io, PyPI, Maven Central, NuGet, or the mirror you configured |
+| `frog run`, `frog test`, `frog debug` | the project | build caches, and in `~/.frog/held` the hashes of the packages it was built from | yes: you asked to run it | the compilers of what the project is written in: the C compiler, `rustc`, cargo without the network, `javac`, the .NET SDK's; never a program that your `PATH` finds in the current folder | the `native` libraries the project declares | only what the program does |
 
 ### The language server
 
@@ -54,6 +57,11 @@ The server moves its own working directory to the folder it is installed in as s
 analyses is never its current directory (on Windows, a process's current directory is one of the places native
 libraries are searched).
 
+`frog lsp` holds to the same rule and writes nothing at all. A header or a Rust file that a program names is read as text, by
+readers written in Froglet (`Tools/FletSelfHost/Foreign`): no compiler, no `pkg-config`, no `cargo` is started, no build script
+runs, and no library is loaded. What only a build could tell is not shown. The compilers of those languages run when you ask for
+`frog build`, `frog run` or `frog test`.
+
 ### What `project.pad` can point to
 
 | Line | What it does | What it can never do |
@@ -62,7 +70,7 @@ libraries are searched).
 | `package <path>` | reads a `froglet-package.json` inside the project | read outside it: no `..`, no absolute path, no symbolic link in any component (`FLET1706`); more than 256 KB is never read (`FLET1740`) |
 | `feature <name> [permissions]` | authorizes an installed extension feature | grant itself code: `compiler` only lets the feature use handlers the host registered |
 | `native <library>` / `native <library> <platform> <path>` | authorizes a library name for `extern`, and names a shipped file | load it: loading happens at run time, in a host that allows native libraries |
-| `dependency`, `registry`, package metadata | describe library packages for `frog` | install anything: only `frog install` does, and installing never runs code |
+| `dependency`, `registry`, package metadata | describe library packages for `frog`, and those of other languages, `"rust:regex"` | install anything: only `frog install`, `add` and `update` do; a build whose package is missing says so (`FLET1733`) and downloads nothing |
 | `startup <file.flet> …` | names the entry for `frog run` | run when the folder is opened |
 | any other first word | `FLET1501`, unless a host registered a directive provider for it | load the provider: directive providers, module providers, analyzers and lowering handlers are C# the host registers itself |
 
@@ -225,6 +233,7 @@ construct. The amendment to `FROGLET_PLUGIN_HANDOFFS/04-json-language-modding.md
 | `Tests/Froglet.Mcp.Tests/HostileProjectTests.cs` | The MCP tools on the same folder: the reading tools load nothing from it; `frog_test` refuses its native libraries (`FLET1850`); with `AllowNativeLibraries` the same call loads the planted library (the positive control); the tool list tells the truth about it. |
 | `Tests/Froglet.Tests/PackageLimitsTests.cs` | One test per limit and per rule (`FLET1740`–`FLET1746`, `FLET1706` paths including symbolic links), limits accepted exactly at their value, the budget against exponential expression and statement expansions, the parser against nested empty repeats and 50 000 nested constructs, and seeded random inputs: 3 000 mutated documents over the reader and 250 random packages and sources over lowering. Every test runs under a timeout. |
 | `Tests/Froglet.Tests/FrogDiagnosticCatalogTests.cs` | `frog explain` has an entry for every new code, and each failing example really reports its code while each fixed one compiles and runs. |
+| `Tools/FrogCliSelfHost/tests/Lsp.sh` | `frog lsp`, on a program that names C, Rust and Froglet files, starts no process and writes no file. |
 | `Editors/VSCode/test/froglet-lsp-resolve.test.js`, `froglet-debug-resolve.test.js`, `froglet-workspace-trust.test.js` | Folder-chosen programs are skipped when untrusted and marked when trusted; `package.json` restricts every setting that names a program; only the two known places start processes, behind their checks. |
 | `Editors/PondEmbed/protocol-v1/*.json`, `Editors/VSCode/test/pond-*.test.js`, `Editors/JetBrains/src/test/java/com/frogengine/froglet/pond/` | Both editors accept and refuse the page's messages for the same reasons (paths out of the project, drive letters, `..`, streams, oversized or malformed messages, unknown types); `open` never leaves the project or the workspace, links included; pond starts from home with the agreed arguments, a batch file is refused, and pond stops when its stdin closes. |
 | `Editors/Neovim/test/trust.lua` | A planted build is not started without the user's opt-in; the current folder is never searched; the server starts from home. |

@@ -1,0 +1,13 @@
+// Rust called from several workers at once, and a panic in one of them.
+using interop.rust;
+
+include std.parallel as parallel;
+import work.{squares, fails}
+
+List<Int> sizes = [10, 100, 1000, 10000];
+print(parallel.mapBlocking(sizes, fun(n: Int): Int => squares(n), chunk: 1));
+try {
+    print(parallel.mapBlocking(sizes, fun(n: Int): Int => fails(n), chunk: 1));
+} catch (e: Error) {
+    print("${e.code}: ${e.message}");
+}

@@ -1,36 +1,23 @@
-// `frog build --lib` of the Froglet-written frog: a C library that keeps the public contract of
-// Docs/froglet/c-abi.md, the one the C# frog's C backend keeps (Froglet/Compilation/C/FletCLibrary.cs), built through
-// the LLVM backend. What it writes:
-//   <out>/<name>.h       the public header, written as the C# frog writes it (the reference the tests compare)
-//   <out>/lib<name>.a    the static library (<name>_static.lib on Windows)
-//   <out>/lib<name>.so   the shared library (lib<name>.dylib on macOS, <name>.dll on Windows)
-//   <out>/src/           the library's sources: the LLVM IR of the module, the wrappers and the runtime unit
+// What `frog build --lib` makes of a module's exports: the functions of the library, and how each of their values crosses,
+// by the contract of Docs/froglet/c-abi.md. From it Cli/LibHeader.flet writes the public header, Cli/LibWrappers.flet the C
+// of the functions, Cli/LibDescription.flet what the writers of other languages read; Cli/LibBuild.flet compiles.
+// A function has two forms when they differ: as a C program calls it, and as other languages do, where nothing but
+// numbers and pointers crosses (`<symbol>_p`): records by pointer, lists, maps and the like as bytes.
 // Every member of an exported class is called through a glue function compiled with the module (Cli/LibExports.flet);
 // every value crosses through the boundary of Tools/FletLlvm/runtime/fletllvm-lib.h, where a C value becomes the LLVM
-// backend's boxed FrogletValue and back. The library's runtime unit (fletllvm-lib.c) is built once and cached; the
-// library's objects are linked into one, whose symbols other than the header's are made local, so two Froglet
-// libraries in one process never share a pool.
-import Host.Files.{writeAllText, readAllText, createFolder, environmentVariable, FileText};
-import Host.FileSystem.{combine, fileExists, getFileName};
-import Text.SourceText.{SourceText};
-import Syntax.SyntaxTree.{SyntaxTree};
-import Hosting.FletHost.{FletHost};
-import CompileDriver.{compileSource, CompiledSource};
-import Bytecode.BytecodeModule.{BytecodeModule};
-import Ccmel.BytecodeWriter.{writeBytecode};
-import Llvm.Bytecode.Module.{Module, Function, Parameter, ClassDef, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, readModule};
-import Llvm.Ir.FullEmitter.{emitFullModule};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, shellWord};
-import Cli.NativeNames.{LibraryNeeds, libraryNeeds};
-import Cli.PageBeside.{PagePlace, exportsApplication, startOf, writePageBeside};
-import Cli.Diagnostics.{printDiagnostics};
-import Cli.LibExports.{LibExports, LibExport, LibProblem, readExports, readableIdentifier, sourceName};
-include std.cli as cli;
-include std.fs as fs;
+// backend's boxed FrogletValue and back.
+import Llvm.Bytecode.Module.{Module, Function, Parameter, ClassDef, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef};
+import Cli.LibExports.{LibExports, LibExport, LibProblem, readableIdentifier, sourceName};
+import Cli.LibTypes.{LibType, readLibType};
 
-/// The ABI version the header and the library carry (c-abi.md, "The runtime").
-fun abiVersion(): Int {
+/// The ABI version the header and the library carry (c-abi.md, "The runtime"): a program refuses a library of another one.
+export fun abiVersion(): Int {
     return 2;
+}
+
+/// What was added to that version without changing any of it, by number.
+export fun abiRevision(): Int {
+    return 1;
 }
 
 // ───────────────────────────── names ─────────────────────────────
@@ -46,7 +33,7 @@ fun cKeywords(): List<String> {
         "virtual", "wchar_t", "and", "or", "not", "xor", "NULL", "main"];
 }
 
-fun hasText(list: List<String>, text: String): Bool {
+export fun hasText(list: List<String>, text: String): Bool {
     for (item in list) {
         if (item == text) { return true; }
     }
@@ -119,7 +106,7 @@ export fun normalizeLibraryName(text: String): String? {
 }
 
 /// A Froglet name or type as a C identifier: `List<Int>` is `List_Int`.
-fun cIdentifier(text: String): String {
+export fun cIdentifier(text: String): String {
     var built = "";
     for (index in 0..text.length) {
         String character = text.substring(index, 1);
@@ -138,7 +125,7 @@ fun cIdentifier(text: String): String {
     return if (hasText(cKeywords(), identifier)) identifier + "_" else identifier;
 }
 
-fun uniqueName(name: String, taken: List<String>): String {
+export fun uniqueName(name: String, taken: List<String>): String {
     var chosen = name;
     while (hasText(taken, chosen)) {
         chosen = chosen + "_";
@@ -148,18 +135,18 @@ fun uniqueName(name: String, taken: List<String>): String {
 }
 
 /// A comment's text made safe inside a C block comment.
-fun forComment(text: String): String {
+export fun forComment(text: String): String {
     return text.replace("\r", " ").replace("\t", " ").replace("*/", "* /");
 }
 
-fun trimEnd(text: String): String {
+export fun trimEnd(text: String): String {
     var end = text.length;
     while (end > 0 && (text.substring(end - 1, 1) == " " || text.substring(end - 1, 1) == "\t")) { end -= 1; }
     return text.substring(0, end);
 }
 
 /// The lines of `text`, cut at each "\n" (String has no split here).
-fun splitLines(text: String): List<String> {
+export fun splitLines(text: String): List<String> {
     List<String> lines = [];
     var start = 0;
     for (index in 0..text.length) {
@@ -178,7 +165,7 @@ fun asciiCode(character: String): Int {
 }
 
 /// A C string literal; everything outside printable ASCII as an octal escape of its UTF-8.
-fun cString(text: String): String {
+export fun cString(text: String): String {
     var built = "\"";
     for (index in 0..text.length) {
         String character = text.substring(index, 1);
@@ -210,7 +197,7 @@ fun xor32(left: Int, right: Int): Int {
     return result;
 }
 
-fun hex8(value: Int): String {
+export fun hex8(value: Int): String {
     String digits = "0123456789ABCDEF";
     var text = "";
     var rest = value;
@@ -223,7 +210,7 @@ fun hex8(value: Int): String {
 
 /// The library's own number, FNV-1a of its name with the low bit set, as the C# frog computes it: a runtime or a
 /// handle of another library is refused.
-fun libraryMagic(name: String): Int {
+export fun libraryMagic(name: String): Int {
     var hash = 2166136261;
     for (index in 0..name.length) {
         hash = (xor32(hash, asciiCode(name.substring(index, 1))) * 16777619) % 4294967296;
@@ -233,30 +220,44 @@ fun libraryMagic(name: String): Int {
 
 // ───────────────────────────── the mapping ─────────────────────────────
 
-/// How one Froglet type crosses. kind: 0 a scalar, 1 a String, 2 a record by value, 3 an enum without payloads,
-/// 4 a handle.
-class Mapping {
+/// How one Froglet type crosses. kind: 0 a number or a Bool, 1 a String, 2 a record of numbers, 3 an enum without
+/// payloads, 4 an object, 5 a function that the caller gives.
+export class Mapping {
     var kind: Int;
-    var frogletType: String;
+    /// The type, and what C writes for it when it is not null.
+    var type: LibType;
     var publicType: String;
-    /// For a scalar: the boundary's FLETLLVM_LIB_* and the function that boxes it.
+    /// For a number: the boundary's FLETLLVM_LIB_* and the function that boxes it.
     var scalarKind: String = "";
     var boxing: String = "";
     var recordIndex: Int;
     var enumIndex: Int;
     var handleIndex: Int;
+    /// The number of its shape (LibWriter.shapes) when other languages give it as bytes; else -1.
+    var bytes: Int;
+    /// Of a function, the number of its shape; else -1.
+    var function: Int;
+    /// What it holds that no other language can be given, or "".
+    var apart: String = "";
 
-    init(kind: Int, frogletType: String, publicType: String) {
+    init(kind: Int, type: LibType, publicType: String) {
         this.recordIndex = -1;
         this.enumIndex = -1;
         this.handleIndex = -1;
+        this.bytes = -1;
+        this.function = -1;
         this.kind = kind;
-        this.frogletType = frogletType;
+        this.type = type;
         this.publicType = publicType;
+    }
+
+    /// Whether C passes a pointer to it that may be NULL: what is null and is not an object or a text.
+    fun isMaybe(): Bool {
+        return this.type.isNullable && this.kind != 1 && this.kind != 4;
     }
 }
 
-class CParameter {
+export class CParameter {
     var frogletName: String;
     var cName: String;
     var type: Mapping;
@@ -268,29 +269,75 @@ class CParameter {
     }
 }
 
-class CFunction {
-    var entry: LibExport;
-    var id: Int;
+export class CFunction {
     var symbol: String;
+    /// What it is, for a message.
+    var what: String;
     var parameters: List<CParameter>;
     var returned: Mapping?;
-    var isResult: Bool;
-    var signature: String;
+    /// Its Err is the status <LIB>_ERR.
+    var isResult: Bool = false;
+    /// Its line in Froglet, and its comment.
+    var signature: String = "";
+    var documentation: String? = null;
+    /// What it runs, in C: with the arguments in flet_args, it leaves a result in flet_r or a failure in status.
+    var call: String;
+    /// The compiled function it calls, or -1.
+    var id: Int;
+    /// The export it is; null for a function of a list, a map or a record, made for C only.
+    var entry: LibExport? = null;
+    /// The symbol of its other form, or "" when C's will do.
+    var pointerSymbol: String = "";
 
-    init(entry: LibExport, id: Int, symbol: String, parameters: List<CParameter>, returned: Mapping?, isResult: Bool, signature: String) {
-        this.entry = entry;
-        this.id = id;
+    init(symbol: String, what: String, parameters: List<CParameter>, returned: Mapping?, call: String) {
+        this.id = -1;
         this.symbol = symbol;
+        this.what = what;
         this.parameters = parameters;
         this.returned = returned;
-        this.isResult = isResult;
-        this.signature = signature;
+        this.call = call;
+    }
+
+    /// The export's name, for a message: `best`, `Scorecard.add`.
+    fun entryName(): String {
+        if (this.entry == null) { return this.symbol; }
+        LibExport exported = this.entry as LibExport;
+        return if (exported.owner == null) exported.name else "${exported.owner}.${exported.plainName}";
+    }
+
+    /// The class the export is a member of, or "".
+    fun ownerName(): String {
+        return if (this.entry == null) "" else (this.entry as LibExport).owner ?? "";
+    }
+
+    fun takesFunctions(): Bool {
+        for (p in this.parameters) {
+            if (p.type.kind == 5) { return true; }
+        }
+        return false;
+    }
+
+    /// Whether some value crosses in another way in the form for other languages.
+    fun hasOtherForm(): Bool {
+        for (p in this.parameters) {
+            if (p.type.kind == 2 || p.type.bytes >= 0) { return true; }
+        }
+        return this.returned != null && ((this.returned as Mapping).bytes >= 0 || (this.returned as Mapping).kind == 2);
+    }
+
+    /// What it holds that no other language can be given, or "".
+    fun apart(): String {
+        for (p in this.parameters) {
+            if (p.type.apart != "") { return p.type.apart; }
+        }
+        return if (this.returned == null) "" else (this.returned as Mapping).apart;
     }
 }
 
-class HandleType {
+export class HandleType {
     var frogletType: String;
     var cName: String;
+    /// Its class, or -1: a list, a map, a record or an enum that is held as an object.
     var classId: Int;
 
     init(frogletType: String, cName: String, classId: Int) {
@@ -300,7 +347,7 @@ class HandleType {
     }
 }
 
-class Upcast {
+export class Upcast {
     var sub: HandleType;
     var base: HandleType;
 
@@ -310,8 +357,25 @@ class Upcast {
     }
 }
 
+/// A type whose values are written as bytes: a FletLlvmLibType of the library (fletllvm-lib.h).
+export class TypeShape {
+    /// The end of its FLETLLVM_LIB_*: NUMBER, TEXT, LIST...
+    var shape: String;
+    var scalar: String = "FLETLLVM_LIB_I64";
+    var isNullable: Bool;
+    /// Its record, its enum or its handle type.
+    var index: Int = 0;
+    /// The numbers of the shapes of its parts.
+    var parts: List<Int> = [];
+
+    init(shape: String, isNullable: Bool) {
+        this.shape = shape;
+        this.isNullable = isNullable;
+    }
+}
+
 /// The C type of a scalar Froglet type, or "".
-fun scalarCType(typeName: String): String {
+export fun scalarCType(typeName: String): String {
     if (typeName == "Int" || typeName == "Int64") { return "int64_t"; }
     if (typeName == "Float" || typeName == "Float64") { return "double"; }
     if (typeName == "Bool") { return "bool"; }
@@ -326,7 +390,7 @@ fun scalarCType(typeName: String): String {
     return "";
 }
 
-fun scalarKindOf(cType: String): String {
+export fun scalarKindOf(cType: String): String {
     if (cType == "int64_t") { return "FLETLLVM_LIB_I64"; }
     if (cType == "double") { return "FLETLLVM_LIB_F64"; }
     if (cType == "bool") { return "FLETLLVM_LIB_BOOL"; }
@@ -340,32 +404,13 @@ fun scalarKindOf(cType: String): String {
     return "FLETLLVM_LIB_F32";
 }
 
-fun boxingOf(cType: String): String {
+export fun boxingOf(cType: String): String {
     if (cType == "bool") { return "fletllvm_lib_scalar_in_bool"; }
     if (cType == "double" || cType == "float") { return "fletllvm_lib_scalar_in_f64"; }
-    if (cType == "uint64_t") { return "fletllvm_lib_scalar_in_u64"; }
     return "fletllvm_lib_scalar_in_i64";
 }
 
-/// The two type arguments of `Result<T, E>`, split at the top-level comma; null for any other type.
-fun resultOkType(typeName: String): String? {
-    if (!typeName.startsWith("Result<") || !typeName.endsWith(">")) {
-        return null;
-    }
-    String inside = typeName.substring(7, typeName.length - 8);
-    var depth = 0;
-    for (index in 0..inside.length) {
-        String character = inside.substring(index, 1);
-        if (character == "<" || character == "(") { depth += 1; }
-        if (character == ">" || character == ")") { depth -= 1; }
-        if (character == "," && depth == 0) {
-            return inside.substring(0, index).trim();
-        }
-    }
-    return inside.trim();
-}
-
-class LibWriter {
+export class LibWriter {
     var mod: Module;
     var exports: LibExports;
     var name: String;
@@ -378,10 +423,14 @@ class LibWriter {
     var handles: List<HandleType> = [];
     var records: List<Int> = [];
     var enums: List<Int> = [];
+    var shapes: List<TypeShape> = [];
+    var shapeNumbers: Map<String, Int> = {};
     var symbolNames: List<String> = [];
     var symbolOwners: List<String> = [];
     var headerOnly: List<String> = [];
+    /// The exports, and the functions that make and read the lists, maps, records and enums a C program holds.
     var functions: List<CFunction> = [];
+    var elements: List<CFunction> = [];
     /// Its code asks a page's host: it exports the page functions (c-abi.md, "Pages").
     var page: Bool;
 
@@ -534,12 +583,12 @@ class LibWriter {
         return "${pair.sub.cName}_as_${cIdentifier(pair.base.frogletType)}";
     }
 
-    /// The handle types a parameter of `type` accepts: its own, and its subclasses'.
-    fun acceptedHandles(type: Mapping): List<Int> {
-        List<Int> accepted = [type.handleIndex];
+    /// The handle types that a value of handle type `of` may have: that one, and its subclasses'.
+    fun acceptedHandles(of: Int): List<Int> {
+        List<Int> accepted = [of];
         for (index in 0..this.handles.length) {
             HandleType handle = this.handles[index];
-            if (index != type.handleIndex && handle.classId >= 0 && this.isAssignable(handle.classId, type.frogletType)) {
+            if (index != of && handle.classId >= 0 && this.isAssignable(handle.classId, this.handles[of].frogletType)) {
                 accepted.add(index);
             }
         }
@@ -548,59 +597,176 @@ class LibWriter {
 
     /// How a Froglet type crosses; null, with FLETC1515 recorded, when it cannot.
     fun tryMap(typeName: String, where: String): Mapping? {
-        if (typeName.endsWith("?") || typeName.startsWith("Optional<")) {
-            this.refuse("${where} is '${typeName}', a nullable type, which has no C mapping yet: a handle would be NULL, a scalar would need a flag beside it. Export a function taking or returning the type itself.");
+        LibType type = readLibType(typeName);
+        Mapping? found = this.mapPresent(type.present(), where);
+        if (found == null) {
             return null;
         }
+        Mapping known = found as Mapping;
+        known.type = type;
+        // A class's instance, null or not, is the same everywhere; so is what C passes by itself and is never null.
+        Bool sameForm = if (known.kind == 4) this.handles[known.handleIndex].classId >= 0 else !type.isNullable;
+        if (!sameForm) {
+            List<String> seen = [];
+            known.apart = this.unwritable(type, seen) ?? "";
+            if (known.apart == "") {
+                known.bytes = this.byteShapeOf(type);
+            }
+        }
+        return known;
+    }
+
+    /// How a function that the caller gives crosses: called with its arguments as bytes, it answers with bytes.
+    fun mapFunction(type: LibType, where: String): Mapping? {
+        Int takes = type.parts.length - 1;
+        // FLET_LIB_TAKES of fletllvm-lib.c.
+        if (takes > 16) {
+            this.refuse("${where} is a function of ${takes} parameters; 16 at most cross the C ABI: group them in a record.");
+            return null;
+        }
+        for (k in 0..type.parts.length) {
+            List<String> seen = [];
+            String? wrong = if (k == takes && type.parts[k].name == "Void") null else this.unwritable(type.parts[k], seen);
+            if (wrong != null) {
+                this.refuse("${where} is '${type.text()}', and no other language can be given or give a '${wrong}'.");
+                return null;
+            }
+        }
+        Mapping given = Mapping(5, type, "");
+        given.function = this.byteShapeOf(type);
+        this.takesFunctions = true;
+        return given;
+    }
+
+    fun mapPresent(type: LibType, where: String): Mapping? {
+        if (type.name == "fun") {
+            this.refuse("${where} is the function '${type.text()}': one crosses the C ABI as a parameter only. Export a function that does what this one does.");
+            return null;
+        }
+        String typeName = type.text();
         String cType = scalarCType(typeName);
         if (cType != "") {
-            Mapping scalar = Mapping(0, typeName, cType);
+            Mapping scalar = Mapping(0, type, cType);
             scalar.scalarKind = scalarKindOf(cType);
             scalar.boxing = boxingOf(cType);
             return scalar;
         }
         if (typeName == "String") {
-            return Mapping(1, typeName, "");
+            return Mapping(1, type, "");
         }
-        if (resultOkType(typeName) != null) {
+        if (type.name == "Result") {
             this.refuse("${where} is '${typeName}': a Result crosses the C ABI only as a return type, where Err becomes the status <LIB>_ERR and its message.");
             return null;
         }
         Int recordIndex = this.indexOfRecord(typeName);
         if (recordIndex >= 0 && this.recordIsPlain(recordIndex, 0)) {
             this.registerRecord(recordIndex);
-            Mapping record = Mapping(2, typeName, this.recordCName(recordIndex));
+            Mapping record = Mapping(2, type, this.recordCName(recordIndex));
             record.recordIndex = recordIndex;
             return record;
         }
         Int enumIndex = this.indexOfEnum(typeName);
-        if (enumIndex >= 0) {
-            if (this.enumIsPlain(enumIndex)) {
-                this.registerEnum(enumIndex);
-                Mapping plain = Mapping(3, typeName, this.enumCName(enumIndex));
-                plain.enumIndex = enumIndex;
-                return plain;
-            }
-            Int handleIndex = this.registerHandle(typeName, -1);
-            Mapping boxed = Mapping(4, typeName, this.handles[handleIndex].cName);
-            boxed.handleIndex = handleIndex;
-            boxed.enumIndex = enumIndex;
-            return boxed;
+        if (enumIndex >= 0 && this.enumIsPlain(enumIndex)) {
+            this.registerEnum(enumIndex);
+            Mapping plain = Mapping(3, type, this.enumCName(enumIndex));
+            plain.enumIndex = enumIndex;
+            return plain;
         }
         Int classId = this.indexOfClass(typeName);
         if (classId >= 0 && this.mod.classes[classId].isStruct) {
             this.refuse("${where} is the struct '${typeName}', which is copied on every assignment; a handle cannot copy it. Export a class, or a record of scalars, instead.");
             return null;
         }
-        if (classId >= 0 || recordIndex >= 0 || typeName.startsWith("List<") || typeName == "List" ||
-            typeName.startsWith("Map<") || typeName == "Map" || typeName.startsWith("Set<")) {
+        if (classId >= 0 || recordIndex >= 0 || enumIndex >= 0 || type.name == "List" || type.name == "Map" || type.name == "Set") {
             Int handleIndex = this.registerHandle(typeName, classId);
-            Mapping handle = Mapping(4, typeName, this.handles[handleIndex].cName);
+            Mapping handle = Mapping(4, type, this.handles[handleIndex].cName);
             handle.handleIndex = handleIndex;
+            handle.recordIndex = recordIndex;
+            handle.enumIndex = enumIndex;
             return handle;
         }
-        this.refuse("${where} is '${typeName}', which has no C mapping: scalars, String, records, enums, classes, lists and maps cross the C ABI (Docs/froglet/c-abi.md); Any, function values and other types do not yet.");
+        this.refuse("${where} is '${typeName}', which has no C mapping: scalars, String, records, enums, classes, lists, maps and sets cross the C ABI (Docs/froglet/c-abi.md); Any and other types do not.");
         return null;
+    }
+
+    /// The first type in `type` whose values cannot be written as bytes, or null.
+    fun unwritable(type: LibType, seen: List<String>): String? {
+        String name = type.present().text();
+        if (hasText(seen, name) || scalarCType(name) != "" || name == "String") {
+            return null;
+        }
+        seen.add(name);
+        List<LibType> inside = [];
+        Int recordIndex = this.indexOfRecord(name);
+        Int enumIndex = this.indexOfEnum(name);
+        Int classId = this.indexOfClass(name);
+        if (((type.name == "List" || type.name == "Set") && type.parts.length == 1) || (type.name == "Map" && type.parts.length == 2)) {
+            inside = type.parts;
+        } else if (recordIndex >= 0) {
+            for (field in this.mod.records[recordIndex].fields) { inside.add(readLibType(field.typeName)); }
+        } else if (enumIndex >= 0) {
+            for (variant in this.mod.enums[enumIndex].variants) {
+                for (payload in variant.payloadTypes) { inside.add(readLibType(payload)); }
+            }
+        } else if (classId < 0 || this.mod.classes[classId].isStruct) {
+            return name;
+        }
+        for (part in inside) {
+            String? found = this.unwritable(part, seen);
+            if (found != null) { return found; }
+        }
+        return null;
+    }
+
+    /// The number of the shape of `type`, whose values can be written.
+    fun byteShapeOf(type: LibType): Int {
+        String key = type.text();
+        Int? known = this.shapeNumbers.get(key);
+        if (known != null) {
+            return known;
+        }
+        String name = type.present().text();
+        String cType = scalarCType(name);
+        Int recordIndex = this.indexOfRecord(name);
+        Int enumIndex = this.indexOfEnum(name);
+        String kind = if (type.name == "fun") "FUNCTION" else if (cType != "") "NUMBER" else if (name == "String") "TEXT" else if (type.isBytes()) "BYTES" else
+            if (type.name == "List" || type.name == "Set" || type.name == "Map") type.name.toUpper() else
+            if (recordIndex >= 0) "RECORD" else if (enumIndex >= 0) "ENUM" else "OBJECT";
+        TypeShape shape = TypeShape(kind, type.isNullable);
+        Int number = this.addShape(shape);
+        // Before its parts: a record may hold itself.
+        this.shapeNumbers[key] = number;
+        if (kind == "NUMBER") {
+            shape.scalar = scalarKindOf(cType);
+        } else if (kind == "LIST" || kind == "SET" || kind == "MAP") {
+            for (part in type.parts) { shape.parts.add(this.byteShapeOf(part)); }
+        } else if (kind == "FUNCTION") {
+            for (part in type.parts) {
+                if (part.name != "Void") { shape.parts.add(this.byteShapeOf(part)); }
+            }
+            // Whether it gives something, its last part then.
+            shape.index = if (type.parts[type.parts.length - 1].name == "Void") 0 else 1;
+        } else if (kind == "RECORD") {
+            shape.index = recordIndex;
+            for (field in this.mod.records[recordIndex].fields) { shape.parts.add(this.byteShapeOf(readLibType(field.typeName))); }
+        } else if (kind == "ENUM") {
+            shape.index = enumIndex;
+            if (!this.enumIsPlain(enumIndex)) {
+                for (variant in this.mod.enums[enumIndex].variants) {
+                    TypeShape payloads = TypeShape("VARIANT", false);
+                    for (payload in variant.payloadTypes) { payloads.parts.add(this.byteShapeOf(readLibType(payload))); }
+                    shape.parts.add(this.addShape(payloads));
+                }
+            }
+        } else if (kind == "OBJECT") {
+            shape.index = this.registerHandle(name, this.indexOfClass(name));
+        }
+        return number;
+    }
+
+    fun addShape(shape: TypeShape): Int {
+        this.shapes.add(shape);
+        return this.shapes.length - 1;
     }
 
     fun tryMapFunction(entry: LibExport, id: Int): CFunction? {
@@ -620,7 +786,7 @@ class LibWriter {
         String where = this.whereOf(entry, entry.name);
         var mapped = true;
         // The wrapper's own names, which a parameter must not shadow.
-        List<String> taken = ["runtime", "result", "state", "outcome", "status"];
+        List<String> taken = ["runtime", "result", "has_result", "state", "outcome", "status"];
         List<CParameter> parameters = [];
         for (p in function.parameters) {
             String described = "${where}: parameter '${p.name}'";
@@ -635,21 +801,13 @@ class LibWriter {
                 mapped = false;
                 continue;
             }
-            Mapping? type = this.tryMap(typeName ?? "", described);
+            LibType known = readLibType(typeName ?? "");
+            Mapping? type = if (known.name == "fun") this.mapFunction(known, described) else this.tryMap(typeName ?? "", described);
             if (type == null) {
                 mapped = false;
                 continue;
             }
-            Mapping known = type as Mapping;
-            var cName = cIdentifier(p.name);
-            if (cName.startsWith("flet_") || cName.startsWith("froglet_")) {
-                cName = "p_" + cName;
-            }
-            cName = uniqueName(cName, taken);
-            if (known.kind == 1) {
-                taken.add(cName + "_length");
-            }
-            parameters.add(CParameter(p.name, cName, known));
+            parameters.add(this.parameterOf(p.name, type as Mapping, taken));
         }
         Mapping? returned = null;
         var isResult = false;
@@ -657,9 +815,9 @@ class LibWriter {
         String describedReturn = "${where}: its return type";
         if (returnName != null && returnName != "Void") {
             String declared = returnName ?? "";
-            String? ok = resultOkType(declared);
-            if (ok != null) {
-                String okType = ok;
+            LibType type = readLibType(declared);
+            if (type.name == "Result" && type.parts.length > 0) {
+                String okType = type.parts[0].text();
                 if (okType == "Void" || okType == "Never") {
                     this.refuse("${describedReturn} is '${declared}': a Result needs an Ok type to return.");
                     mapped = false;
@@ -686,8 +844,167 @@ class LibWriter {
             }
             symbol = given;
         }
-        return CFunction(entry, id, symbol, parameters, returned, isResult, signature);
+        var what = entry.description ?? "the exported function '${entry.name}'";
+        if (chosen != null) {
+            what = what + " (its @symbol on line ${entry.symbolLine})";
+        }
+        CFunction made = CFunction(symbol, what, parameters, returned, "flet_fn_${id}(flet_mod, NULL, flet_args, ${parameters.length}, &flet_r, &status);");
+        made.id = id;
+        made.isResult = isResult;
+        made.signature = signature;
+        made.documentation = entry.documentation;
+        made.entry = entry;
+        return made;
     }
+
+    fun parameterOf(name: String, type: Mapping, taken: List<String>): CParameter {
+        var cName = cIdentifier(name);
+        if (cName.startsWith("flet_") || cName.startsWith("froglet_")) {
+            cName = "p_" + cName;
+        }
+        cName = uniqueName(cName, taken);
+        if (type.kind == 1 || type.bytes >= 0) {
+            taken.add(cName + "_length");
+        }
+        return CParameter(name, cName, type);
+    }
+
+    // ───────────────────────────── lists, maps, records and enums in C ─────────────────────────────
+
+    /// How `type` crosses, or null when it cannot, which is no error here.
+    fun mapQuietly(type: LibType): Mapping? {
+        List<LibProblem> kept = this.diagnostics;
+        this.diagnostics = List<LibProblem>();
+        Mapping? found = this.tryMap(type.text(), "");
+        this.diagnostics = kept;
+        return found;
+    }
+
+    fun element(handle: HandleType, name: String, names: List<String>, types: List<Mapping>, returned: Mapping?, call: String, signature: String) {
+        List<String> taken = ["runtime", "result", "has_result", "state", "outcome", "status"];
+        List<CParameter> parameters = [];
+        for (k in 0..names.length) { parameters.add(this.parameterOf(names[k], types[k], taken)); }
+        CFunction made = CFunction("${handle.cName}_${name}", "a function of '${handle.frogletType}'", parameters, returned, call);
+        made.signature = signature;
+        this.elements.add(made);
+    }
+
+    /// The functions by which a C program makes and reads what it holds that is not a class's instance. A list of something
+    /// that does not cross has none: the program passes it back as it is.
+    fun addElements() {
+        var next = 0;
+        while (next < this.handles.length) {
+            HandleType handle = this.handles[next];
+            next += 1;
+            if (handle.classId >= 0) { continue; }
+            LibType type = readLibType(handle.frogletType);
+            Mapping? own = this.mapQuietly(type);
+            List<Mapping> parts = [];
+            List<LibType> inside = type.parts;
+            Int recordIndex = this.indexOfRecord(handle.frogletType);
+            Int enumIndex = this.indexOfEnum(handle.frogletType);
+            if (recordIndex >= 0) {
+                List<LibType> fields = [];
+                for (field in this.mod.records[recordIndex].fields) { fields.add(readLibType(field.typeName)); }
+                inside = fields;
+            }
+            for (part in inside) {
+                Mapping? mapped = this.mapQuietly(part);
+                if (mapped != null) { parts.add(mapped as Mapping); }
+            }
+            if (own == null || parts.length != inside.length) { continue; }
+            Mapping self = own as Mapping;
+            if (recordIndex >= 0) {
+                this.addRecordElements(handle, self, recordIndex, parts);
+            } else if (enumIndex >= 0) {
+                this.addEnumElements(handle, self, enumIndex);
+            } else if (type.name == "List" && parts.length == 1) {
+                this.addListElements(handle, self, parts[0]);
+            } else if (type.name == "Set" && parts.length == 1) {
+                this.addSetElements(handle, self, parts[0]);
+            } else if (type.name == "Map" && parts.length == 2) {
+                this.addMapElements(handle, self, parts[0], parts[1]);
+            }
+        }
+    }
+
+    fun builtIn(name: String): String {
+        return "fletllvm_lib_${name}(flet_mod, flet_args, &flet_r, &status);";
+    }
+
+    fun numberType(name: String): Mapping {
+        return this.mapPresent(LibType(name), "") as Mapping;
+    }
+
+    fun addListElements(handle: HandleType, self: Mapping, item: Mapping) {
+        Mapping int = this.numberType("Int");
+        String of = handle.frogletType;
+        String type = item.type.text();
+        this.element(handle, "new", [], [], self, this.builtIn("list_new"), "${of}()");
+        this.element(handle, "count", ["self"], [self], int, this.builtIn("list_count"), "self.length");
+        this.element(handle, "get", ["self", "index"], [self, int], item, this.builtIn("list_get"), "self[index]: ${type}");
+        this.element(handle, "set", ["self", "index", "value"], [self, int, item], null, this.builtIn("list_set"), "self[index] = value: ${type}");
+        this.element(handle, "add", ["self", "value"], [self, item], null, this.builtIn("list_add"), "self.add(value: ${type})");
+    }
+
+    fun addSetElements(handle: HandleType, self: Mapping, item: Mapping) {
+        String of = handle.frogletType;
+        String type = item.type.text();
+        this.element(handle, "new", [], [], self, this.builtIn("set_new"), "${of}()");
+        this.element(handle, "count", ["self"], [self], this.numberType("Int"), this.builtIn("set_count"), "self.length");
+        this.element(handle, "at", ["self", "index"], [self, this.numberType("Int")], item, this.builtIn("set_at"), "the element at `index`, in their order: ${type}");
+        this.element(handle, "has", ["self", "value"], [self, item], this.numberType("Bool"), this.builtIn("set_has"), "self.contains(value: ${type})");
+        this.element(handle, "add", ["self", "value"], [self, item], null, this.builtIn("set_add"), "self.add(value: ${type})");
+    }
+
+    fun addMapElements(handle: HandleType, self: Mapping, key: Mapping, item: Mapping) {
+        Mapping int = this.numberType("Int");
+        String of = handle.frogletType;
+        this.element(handle, "new", [], [], self, this.builtIn("map_new"), "${of}()");
+        this.element(handle, "count", ["self"], [self], int, this.builtIn("map_count"), "self.length");
+        this.element(handle, "key_at", ["self", "index"], [self, int], key, this.builtIn("map_key_at"), "the key at `index`, in their order: ${key.type.text()}");
+        this.element(handle, "value_at", ["self", "index"], [self, int], item, this.builtIn("map_value_at"), "the value at `index`: ${item.type.text()}");
+        this.element(handle, "has", ["self", "key"], [self, key], this.numberType("Bool"), this.builtIn("map_has"), "self.containsKey(key: ${key.type.text()})");
+        this.element(handle, "get", ["self", "key"], [self, key], item, this.builtIn("map_get"), "self[key]: ${item.type.text()}, which fails for a key it does not have");
+        this.element(handle, "set", ["self", "key", "value"], [self, key, item], null, this.builtIn("map_set"), "self[key] = value: ${item.type.text()}");
+    }
+
+    fun addRecordElements(handle: HandleType, self: Mapping, recordIndex: Int, parts: List<Mapping>) {
+        List<String> names = [];
+        List<String> shown = [];
+        for (k in 0..parts.length) {
+            names.add(this.mod.records[recordIndex].fields[k].name);
+            shown.add("${names[k]}: ${parts[k].type.text()}");
+        }
+        this.element(handle, "new", names, parts, self, "fletllvm_make_record(flet_mod, ${recordIndex}, flet_args, ${parts.length}, &flet_r, &status);", "${handle.frogletType}(${shown.join(", ")})");
+        for (k in 0..parts.length) {
+            this.element(handle, "get_${cIdentifier(names[k])}", ["self"], [self], parts[k], "fletllvm_get_record_field(flet_mod, &flet_args[0], ${k}, ${recordIndex}, &flet_r, &status);", "self.${shown[k]}");
+        }
+    }
+
+    fun addEnumElements(handle: HandleType, self: Mapping, enumIndex: Int) {
+        EnumDef definition = this.mod.enums[enumIndex];
+        this.element(handle, "variant", ["self"], [self], this.numberType("Int32"), "fletllvm_lib_variant_of(flet_mod, ${enumIndex}, flet_args, &flet_r, &status);", "which variant self is, by its place in the enum, from 0");
+        for (at in 0..definition.variants.length) {
+            EnumVariantDef variant = definition.variants[at];
+            List<Mapping> parts = [];
+            List<String> names = [];
+            for (payload in variant.payloadTypes) {
+                Mapping? mapped = this.mapQuietly(readLibType(payload));
+                if (mapped == null) { continue; }
+                parts.add(mapped as Mapping);
+                names.add(payloadName(names.length, variant.payloadTypes.length));
+            }
+            if (parts.length != variant.payloadTypes.length) { continue; }
+            String shown = "${handle.frogletType}.${variant.name}";
+            this.element(handle, "new_${cIdentifier(variant.name)}", names, parts, self, "fletllvm_make_enum(flet_mod, ${enumIndex}, ${at}, flet_args, ${parts.length}, &flet_r, &status);", if (parts.length == 0) shown else "${shown}(${names.join(", ")})");
+            for (k in 0..parts.length) {
+                this.element(handle, "get_${cIdentifier(variant.name)}_${names[k]}", ["self"], [self], parts[k], "fletllvm_lib_payload_of(flet_mod, ${enumIndex}, ${at}, ${k}, flet_args, &flet_r, &status);", "the ${names[k]} of a ${shown}: ${parts[k].type.text()}, which fails for another variant");
+            }
+        }
+    }
+
+    // ───────────────────────────── the symbols ─────────────────────────────
 
     /// The exported classes, records and enums, declared in the header even when no function names them.
     fun registerExportedTypes() {
@@ -719,6 +1036,14 @@ class LibWriter {
         this.symbolOwners.add(what);
     }
 
+    /// A symbol nobody chose, moved aside when an export has its name.
+    fun reserveAside(symbol: String, what: String): String {
+        var free = symbol;
+        while (hasText(this.symbolNames, free)) { free = free + "_"; }
+        this.reserve(free, what);
+        return free;
+    }
+
     /// Every public symbol, refusing two that collide.
     fun reserveSymbols() {
         for (own in ["runtime_create", "runtime_destroy", "error_code", "error_message", "string_free", "abi_version",
@@ -738,12 +1063,48 @@ class LibWriter {
             this.reserve(upcast, "the upcast of '${pair.sub.frogletType}' handles to '${pair.base.frogletType}'");
         }
         for (function in this.functions) {
-            var what = function.entry.description ?? "the exported function '${function.entry.name}'";
-            if (function.entry.symbol != null) {
-                what = what + " (its @symbol on line ${function.entry.symbolLine})";
-            }
-            this.reserve(function.symbol, what);
+            this.reserve(function.symbol, function.what);
         }
+        // After the exports, whose names they leave as they were.
+        this.sharedSymbol = this.reserveAside("${this.name}_runtime_shared", "the library's own function");
+        this.revisionSymbol = this.reserveAside("${this.name}_abi_revision", "the library's own function");
+        if (this.takesFunctions) {
+            this.functionType = this.reserveAside("${this.name}_function", "the library's own type");
+            this.headerOnly.add(this.functionType);
+            this.setSymbol = this.reserveAside("${this.name}_string_set", "the library's own function");
+        }
+        if (this.handles.length > 0) {
+            this.typeSymbol = this.reserveAside("${this.name}_object_type", "the library's own function");
+            this.identitySymbol = this.reserveAside("${this.name}_object_identity", "the library's own function");
+        }
+        for (function in this.elements) {
+            function.symbol = this.reserveAside(function.symbol, function.what);
+        }
+        for (function in this.functions) {
+            if (function.hasOtherForm() && function.apart() == "") {
+                function.pointerSymbol = this.reserveAside(function.symbol + "_p", "the other form of ${function.what}");
+            }
+        }
+    }
+
+    var sharedSymbol: String = "";
+    var revisionSymbol: String = "";
+    /// "" in a library that gives no object.
+    var typeSymbol: String = "";
+    var identitySymbol: String = "";
+    /// Whether an export is given functions; then the C type of one, and what puts bytes in its answer.
+    var takesFunctions: Bool = false;
+    var functionType: String = "";
+    var setSymbol: String = "";
+
+    /// The public symbols, for the link that makes every other symbol local.
+    fun publicSymbols(): List<String> {
+        List<String> kept = [];
+        for (symbol in this.symbolNames) {
+            if (!hasText(this.headerOnly, symbol)) { kept.add(symbol); }
+        }
+        kept.add("${this.name}_debug_live_cells");
+        return kept;
     }
 
     /// Maps every export; false when the library cannot be built (the diagnostics say why).
@@ -810,11 +1171,12 @@ class LibWriter {
             }
         }
         this.registerExportedTypes();
+        this.addElements();
         this.reserveSymbols();
         return this.diagnostics.length == 0;
     }
 
-    // ───────────────────────────── the header ─────────────────────────────
+    // ───────────────────────────── names of the library ─────────────────────────────
 
     fun status(): String { return this.name + "_status"; }
     fun runtime(): String { return this.name + "_runtime"; }
@@ -825,761 +1187,44 @@ class LibWriter {
         return this.exports.typeDocumentation.get(typeName);
     }
 
-    fun prototype(function: CFunction): String {
-        List<String> parameters = ["${this.runtime()} *runtime"];
+    /// The parameters of `function` after the runtime, as C declares them: in the form for other languages when `pointers`.
+    fun declared(function: CFunction, pointers: Bool): List<String> {
+        List<String> shown = [];
         for (p in function.parameters) {
-            if (p.type.kind == 1) {
-                parameters.add("const char *${p.cName}");
-                parameters.add("size_t ${p.cName}_length");
+            if (p.type.kind == 1 || (pointers && p.type.bytes >= 0)) {
+                shown.add("const char *${p.cName}");
+                shown.add("size_t ${p.cName}_length");
             } else if (p.type.kind == 4) {
-                parameters.add("${p.type.publicType} *${p.cName}");
+                shown.add("${p.type.publicType} *${p.cName}");
+            } else if (p.type.kind == 5) {
+                shown.add("const ${this.functionType} *${p.cName}");
+            } else if (p.type.isMaybe() || (pointers && p.type.kind == 2)) {
+                shown.add("const ${p.type.publicType} *${p.cName}");
             } else {
-                parameters.add("${p.type.publicType} ${p.cName}");
+                shown.add("${p.type.publicType} ${p.cName}");
             }
         }
         if (function.returned is Mapping returned) {
-            if (returned.kind == 1) {
-                parameters.add("${this.stringType()} *result");
+            if (returned.kind == 1 || (pointers && returned.bytes >= 0)) {
+                shown.add("${this.stringType()} *result");
             } else if (returned.kind == 4) {
-                parameters.add("${returned.publicType} **result");
+                shown.add("${returned.publicType} **result");
             } else {
-                parameters.add("${returned.publicType} *result");
+                if (returned.isMaybe()) { shown.add("bool *has_result"); }
+                shown.add("${returned.publicType} *result");
             }
         }
-        return "${this.status()} ${function.symbol}(${parameters.join(", ")})";
+        return shown;
     }
 
-    fun renderRecordStruct(h: List<String>, recordIndex: Int) {
-        RecordDef record = this.mod.records[recordIndex];
-        var line = "/* The record ${forComment(record.name)}, by value.";
-        String? documentation = this.documentationOf(record.name);
-        if (documentation != null) {
-            line = line + " " + forComment(documentation.replace("\n", " "));
-        }
-        h.add(line + " */");
-        h.add("typedef struct ${this.recordCName(recordIndex)} {");
-        List<String> taken = [];
-        for (field in record.fields) {
-            String cType = scalarCType(field.typeName);
-            String shown = if (cType != "") cType else this.recordCName(this.indexOfRecord(field.typeName));
-            h.add("    ${shown} ${uniqueName(cIdentifier(field.name), taken)};");
-        }
-        h.add("} ${this.recordCName(recordIndex)};");
-        h.add("");
-    }
-
-    fun renderEnum(h: List<String>, enumIndex: Int) {
-        EnumDef definition = this.mod.enums[enumIndex];
-        String cName = this.enumCName(enumIndex);
-        var line = "/* The enum ${forComment(definition.name)}, as its variant's index.";
-        String? documentation = this.documentationOf(definition.name);
-        if (documentation != null) {
-            line = line + " " + forComment(documentation.replace("\n", " "));
-        }
-        h.add(line + " */");
-        h.add("typedef int32_t ${cName};");
-        h.add("enum {");
-        List<String> taken = [];
-        for (index in 0..definition.variants.length) {
-            String comma = if (index + 1 < definition.variants.length) "," else "";
-            h.add("    ${uniqueName("${cName}_${cIdentifier(definition.variants[index].name)}", taken)} = ${index}${comma}");
-        }
-        h.add("};");
-        h.add("");
-    }
-
-    fun renderHeader(): String {
-        List<String> h = [];
-        String guard = this.macro + "_H";
-        String api = this.api();
-        h.add("/*");
-        h.add(" * ${this.name}.h — the C interface of the Froglet library \"${this.name}\", generated by");
-        h.add(" * frog build --lib from ${forComment(this.sourceName)}. Do not edit: rebuild the library instead.");
-        String? moduleDocumentation = this.exports.moduleDocumentation;
-        if (moduleDocumentation != null) {
-            h.add(" *");
-            for (line in splitLines(moduleDocumentation)) {
-                h.add(" * " + trimEnd(forComment(line)));
-            }
-        }
-        h.add(" *");
-        h.add(" * Every function returns its status, ${this.status()}: ${this.macro}_OK, or why it did not, with the details in");
-        h.add(" * ${this.name}_error_code() and ${this.name}_error_message(). Results come back through the last pointer, which");
-        h.add(" * may be NULL to ignore them. The ABI is Docs/froglet/c-abi.md in the Froglet repository.");
-        h.add(" */");
-        h.add("#ifndef ${guard}");
-        h.add("#define ${guard}");
-        h.add("");
-        h.add("#include <stdbool.h>");
-        h.add("#include <stddef.h>");
-        h.add("#include <stdint.h>");
-        h.add("");
-        h.add("/* Exported symbols: the DLL exports them; a caller links the DLL or the static library alike (${this.macro}_STATIC is accepted, and changes nothing). */");
-        h.add("#if defined(_WIN32) || defined(__CYGWIN__)");
-        h.add("#  if defined(${this.macro}_BUILD) && !defined(${this.macro}_STATIC)");
-        h.add("#    define ${api} __declspec(dllexport)");
-        h.add("#  else");
-        h.add("#    define ${api}");
-        h.add("#  endif");
-        h.add("#elif defined(__GNUC__) || defined(__clang__)");
-        h.add("#  define ${api} __attribute__((visibility(\"default\")))");
-        h.add("#else");
-        h.add("#  define ${api}");
-        h.add("#endif");
-        h.add("");
-        h.add("#ifdef __cplusplus");
-        h.add("extern \"C\" {");
-        h.add("#endif");
-        h.add("");
-        h.add("/* The ABI this header describes; ${this.name}_abi_version() returns the library's, which must match. */");
-        h.add("#define ${this.macro}_ABI_VERSION ${abiVersion()}");
-        h.add("");
-        h.add("/* How a call ended. */");
-        h.add("typedef int32_t ${this.status()};");
-        h.add("enum {");
-        h.add("    /* The call succeeded; its result, if any, is in the last argument. */");
-        h.add("    ${this.macro}_OK = 0,");
-        h.add("    /* The function returned Result.Err: the error code is the Err's Error code, or \"\", and the");
-        h.add("       message its text. */");
-        h.add("    ${this.macro}_ERR = 1,");
-        h.add("    /* The Froglet code failed: a throw, or a runtime error such as an overflow (FLET2003) or a");
-        h.add("       division by zero (FLET2002). */");
-        h.add("    ${this.macro}_FAILED = 2,");
-        h.add("    /* The call broke the contract: a NULL pointer, a handle of another type or released, text that");
-        h.add("       is not UTF-8, a second runtime. The code is FLETC1517. */");
-        h.add("    ${this.macro}_MISUSE = 3");
-        h.add("};");
-        h.add("");
-        h.add("/*");
-        h.add(" * The library's runtime: its globals and the last call's error. One exists at a time, and it is used");
-        h.add(" * from one thread at a time.");
-        h.add(" */");
-        h.add("typedef struct ${this.runtime()} ${this.runtime()};");
-        h.add("");
-        h.add("/* A string the library made: UTF-8, `length` bytes, followed by a NUL. Free it with ${this.name}_string_free. */");
-        h.add("typedef struct ${this.stringType()} {");
-        h.add("    char *utf8;");
-        h.add("    size_t length;");
-        h.add("} ${this.stringType()};");
-        h.add("");
-        for (recordIndex in this.records) { this.renderRecordStruct(h, recordIndex); }
-        for (enumIndex in this.enums) { this.renderEnum(h, enumIndex); }
-        for (handle in this.handles) {
-            var line = "/* A ${forComment(handle.frogletType)}, held by the caller. ";
-            String? documentation = this.documentationOf(handle.frogletType);
-            if (documentation != null) {
-                line = line + forComment(documentation.replace("\n", " ")) + " ";
-            }
-            h.add(line + "Release it with ${handle.cName}_release. */");
-            h.add("typedef struct ${handle.cName} ${handle.cName};");
-            h.add("${api} ${handle.cName} *${handle.cName}_retain(${handle.cName} *handle);");
-            h.add("${api} void ${handle.cName}_release(${handle.cName} *handle);");
-            h.add("");
-        }
-        List<Upcast> pairs = this.upcasts();
-        for (pair in pairs) {
-            h.add("/* A ${forComment(pair.sub.frogletType)} is a ${forComment(pair.base.frogletType)}: the same handle, no count taken. */");
-            h.add("static inline ${pair.base.cName} *${this.upcastName(pair)}(${pair.sub.cName} *handle) { return (${pair.base.cName} *)(void *)handle; }");
-        }
-        if (pairs.length > 0) { h.add(""); }
-        h.add("/*");
-        h.add(" * Starts the library: runs its top-level code once. On success *runtime is the runtime; on failure it is");
-        h.add(" * still set, unless memory ran out (then NULL), to a runtime that holds the error and refuses every");
-        h.add(" * call: read the error, then destroy it.");
-        h.add(" */");
-        h.add("${api} ${this.status()} ${this.name}_runtime_create(${this.runtime()} **runtime);");
-        h.add("/* Releases the globals and every value a handle still holds; the handles are then only freed by their");
-        h.add(" * release. NULL is ignored. */");
-        h.add("${api} void ${this.name}_runtime_destroy(${this.runtime()} *runtime);");
-        h.add("/* The last call's error code (\"FLET2002\", a program's own, ...), \"\" after a success. */");
-        h.add("${api} const char *${this.name}_error_code(const ${this.runtime()} *runtime);");
-        h.add("/* The last call's error message, UTF-8, valid until the next call on this runtime. */");
-        h.add("${api} const char *${this.name}_error_message(const ${this.runtime()} *runtime);");
-        h.add("/* Frees a string the library returned, and empties it; NULL and an empty one are ignored. */");
-        h.add("${api} void ${this.name}_string_free(${this.stringType()} *string);");
-        h.add("/* The library's ABI version: ${this.macro}_ABI_VERSION for a header that fits it. */");
-        h.add("${api} int32_t ${this.name}_abi_version(void);");
-        h.add("");
-        this.renderMemoryHeader(h);
-        if (this.page) { this.renderPageHeader(h); }
-        for (function in this.functions) {
-            h.add("/*");
-            String? documentation = function.entry.documentation;
-            if (documentation != null) {
-                for (line in splitLines(documentation)) {
-                    h.add(" * " + trimEnd(forComment(line)));
-                }
-                h.add(" *");
-            }
-            h.add(" * Froglet: ${forComment(function.signature)}");
-            h.add(" */");
-            h.add("${api} ${this.prototype(function)};");
-            h.add("");
-        }
-        if (this.warnings.length > 0) {
-            h.add("/*");
-            h.add(" * Exported but not in this library (FLETC1518):");
-            for (warning in this.warnings) {
-                h.add(" * - ${forComment(warning.message)}");
-            }
-            h.add(" */");
-            h.add("");
-        }
-        h.add("#ifdef FROGLET_TRACK_ALLOCATIONS");
-        h.add("/* For tests: Froglet cells alive now (0 once the runtime is destroyed). Only in a library built with");
-        h.add(" * -DFROGLET_TRACK_ALLOCATIONS. */");
-        h.add("${api} uint64_t ${this.name}_debug_live_cells(void);");
-        h.add("#endif");
-        h.add("");
-        h.add("#ifdef __cplusplus");
-        h.add("}");
-        h.add("#endif");
-        h.add("");
-        h.add("#endif /* ${guard} */");
-        return h.join("\n") + "\n";
-    }
-
-    fun renderMemoryHeader(h: List<String>) {
-        String api = this.api();
-        h.add("/* ───── Memory: the runtime's world (Docs/froglet/memory.md). ───── */");
-        h.add("");
-        h.add(this.memoryTypes);
-        h.add("");
-        h.add("/* As ${this.name}_runtime_create, with the world's settings: a quota, the collector's threshold, fuel");
-        h.add(" * per call, a device profile... Fields at 0 fall back to the environment, then to the defaults. NULL: all. */");
-        h.add("${api} ${this.status()} ${this.name}_runtime_create_with(${this.runtime()} **runtime, const FrogletWorldConfig *config);");
-        h.add("/* Reads the world's counters: bytes held, peak, blocks, refusals, collections, fuel. Set stats->size to");
-        h.add(" * sizeof(FrogletMemoryStats) first. Cheap enough to call every frame. */");
-        h.add("${api} ${this.status()} ${this.name}_memory_stats(const ${this.runtime()} *runtime, FrogletMemoryStats *stats);");
-        h.add("/* Changes settings of a live runtime: fields at 0 are kept, UINT64_MAX turns one off. */");
-        h.add("${api} ${this.status()} ${this.name}_memory_configure(${this.runtime()} *runtime, const FrogletWorldConfig *config);");
-        h.add("/* Collects cycles for about budget_ns nanoseconds (0: all of them), for an idle moment or a frame's end.");
-        h.add(" * Returns the candidates still waiting; UINT64_MAX for a runtime that is not this library's. */");
-        h.add("${api} uint64_t ${this.name}_memory_collect(${this.runtime()} *runtime, uint64_t budget_ns);");
-        h.add("/* Gives memory back, cheapest first, until max_bytes came back (0: all it can): the pool, the cycles, the");
-        h.add(" * heap's free pages to the system. Returns the bytes the world holds less; UINT64_MAX for a runtime that is");
-        h.add(" * not this library's. Between calls: a host's memory governor's releaser, or an idle moment. */");
-        h.add("${api} uint64_t ${this.name}_memory_trim(${this.runtime()} *runtime, uint64_t max_bytes);");
-        h.add("/* Called between calls once the world passed its pressure mark (80 % of the quota by default). */");
-        h.add("${api} ${this.status()} ${this.name}_memory_on_pressure(${this.runtime()} *runtime, void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context);");
-        h.add("");
-    }
-
-    /// The functions the host of a page calls and the types they take, as the C# frog writes them.
-    fun renderPageHeader(h: List<String>) {
-        String prototype = "${this.api()} ${this.status()} ${this.name}_dom_";
-        h.add("/*");
-        h.add(" * A page script (std.dom). The host attaches a function for page calls. The document id is stable");
-        h.add(" * within one export or listener invocation, so repeated reads can reuse it. `op` names the operation (Docs/froglet/dom.md lists them), `node` is the receiver's id,");
-        h.add(" * `text` and `text2` the String arguments, `other` and `number` the others (a node's id, a listener's");
-        h.add(" * index or an Int in `other`, then `number`; a Bool always in `number`, 0 or 1, -1 when left out). The host fills the result: `status` 0, or 1");
-        h.add(" * when it refuses the call, 2 for a node it does not have, 3 past a bound, with the reason in `text`; else");
-        h.add(" * `value` (an Int, a Bool, a node's id, 0 for none), `text` (has_text set; it stays the host's and must");
-        h.add(" * live until the host is called again) or `nodes`.");
-        h.add(" */");
-        h.add("#ifndef FROGLET_DOM_TYPES");
-        h.add("#define FROGLET_DOM_TYPES 1");
-        h.add("typedef struct FrogletDomCall {");
-        for (field in ["uint32_t op", "uint32_t reserved", "int64_t node", "int64_t other", "int64_t number", "const char *text",
-                "size_t text_length", "const char *text2", "size_t text2_length"]) {
-            h.add("    ${field};");
-        }
-        h.add("} FrogletDomCall;");
-        h.add("typedef struct FrogletDomResult {");
-        for (field in ["int32_t status", "int32_t has_text", "int64_t value", "const char *text", "size_t text_length",
-                "const int64_t *nodes", "size_t node_count"]) {
-            h.add("    ${field};");
-        }
-        h.add("} FrogletDomResult;");
-        h.add("typedef void (*FrogletDomHostFn)(void *context, const FrogletDomCall *call, FrogletDomResult *result);");
-        h.add("#endif");
-        h.add("/* Gives the runtime its page: attach before calling start. A NULL host detaches it. */");
-        h.add("${prototype}attach(${this.runtime()} *runtime, FrogletDomHostFn host, void *context);");
-        h.add("/* Calls the listener (or timer callback) the host was handed, with the event's id (0 for a timer). */");
-        h.add("${prototype}dispatch(${this.runtime()} *runtime, int64_t listener, int64_t event);");
-        h.add("/* Calls the onMessage listener the host was handed with a message: channel and payload, UTF-8. */");
-        h.add("${prototype}message(${this.runtime()} *runtime, int64_t listener, const char *channel, size_t channel_length, const char *payload, size_t payload_length);");
-        h.add("/* Lets go a listener the host keeps no more (a timer that ran or was cleared, a listener removed), between two");
-        h.add(" * calls: its function is released and its index may be handed again for another. */");
-        h.add("${prototype}forget(${this.runtime()} *runtime, int64_t listener);");
-        h.add("");
-    }
-
-    fun renderPageFunctions(c: List<String>) {
-        String prototype = "${this.api()} ${this.status()} ${this.name}_dom_";
-        c.add("${prototype}attach(${this.runtime()} *runtime, FrogletDomHostFn host, void *context) {");
-        c.add("    return fletllvm_lib_dom_attach(FLET_LIB_MAGIC, runtime, host, context);");
-        c.add("}");
-        c.add("${prototype}dispatch(${this.runtime()} *runtime, int64_t listener, int64_t event) {");
-        c.add("    return fletllvm_lib_dom_dispatch(FLET_LIB_MAGIC, runtime, listener, event);");
-        c.add("}");
-        c.add("${prototype}message(${this.runtime()} *runtime, int64_t listener, const char *channel, size_t channel_length, const char *payload, size_t payload_length) {");
-        c.add("    return fletllvm_lib_dom_message(FLET_LIB_MAGIC, runtime, listener, channel, channel_length, payload, payload_length);");
-        c.add("}");
-        c.add("${prototype}forget(${this.runtime()} *runtime, int64_t listener) {");
-        c.add("    return fletllvm_lib_dom_forget(FLET_LIB_MAGIC, runtime, listener);");
-        c.add("}");
-        c.add("");
-    }
-
-    // ───────────────────────────── the wrappers ─────────────────────────────
-
-    /// The public symbols, one per line, for the link that makes every other symbol local.
-    fun publicSymbols(): String {
-        List<String> kept = [];
-        for (symbol in this.symbolNames) {
-            if (!hasText(this.headerOnly, symbol)) { kept.add(symbol); }
-        }
-        kept.add("${this.name}_debug_live_cells");
-        return kept.join("\n") + "\n";
-    }
-
-    fun renderRecordHelpers(c: List<String>, recordIndex: Int) {
-        RecordDef record = this.mod.records[recordIndex];
-        String cName = this.recordCName(recordIndex);
-        Int count = record.fields.length;
-        List<String> taken = [];
-        List<String> members = [];
-        for (field in record.fields) { members.add(uniqueName(cIdentifier(field.name), taken)); }
-        c.add("static int32_t flet_record_in_${recordIndex}(void *runtime, FletLlvmModule *flet_mod, ${cName} value, FrogletValue *out) {");
-        c.add("    FrogletValue fields[${count}];");
-        c.add("    for (int32_t index = 0; index < ${count}; index++)");
-        c.add("        fields[index] = froglet_null();");
-        for (index in 0..count) {
-            String fieldType = record.fields[index].typeName;
-            String cType = scalarCType(fieldType);
-            if (cType != "") {
-                String cast = if (cType == "bool") "" else (if (cType == "double" || cType == "float") "(double)" else (if (cType == "uint64_t") "" else "(int64_t)"));
-                c.add("    fields[${index}] = ${boxingOf(cType)}(${cast}value.${members[index]});");
-            } else {
-                Int inner = this.indexOfRecord(fieldType);
-                c.add("    {");
-                c.add("        int32_t outcome = flet_record_in_${inner}(runtime, flet_mod, value.${members[index]}, &fields[${index}]);");
-                c.add("        if (outcome != FLETLLVM_LIB_OK) {");
-                c.add("            for (int32_t index = 0; index < ${count}; index++)");
-                c.add("                fletllvm_lib_release(&fields[index]);");
-                c.add("            return outcome;");
-                c.add("        }");
-                c.add("    }");
-            }
-        }
-        c.add("    return fletllvm_lib_record_in(runtime, flet_mod, ${recordIndex}, fields, ${count}, out);");
-        c.add("}");
-        c.add("");
-        c.add("static int32_t flet_record_out_${recordIndex}(void *runtime, FletLlvmModule *flet_mod, const FrogletValue *value, ${cName} *result) {");
-        c.add("    ${cName} read;");
-        c.add("    memset(&read, 0, sizeof read);");
-        c.add("    FrogletValue field = froglet_null();");
-        c.add("    int32_t outcome = FLETLLVM_LIB_OK;");
-        for (index in 0..count) {
-            String fieldType = record.fields[index].typeName;
-            String cType = scalarCType(fieldType);
-            c.add("    outcome = fletllvm_lib_record_field(runtime, flet_mod, ${recordIndex}, value, ${index}, &field);");
-            c.add("    if (outcome != FLETLLVM_LIB_OK)");
-            c.add("        return outcome;");
-            if (cType != "") {
-                c.add("    outcome = fletllvm_lib_scalar_out(runtime, &field, ${scalarKindOf(cType)}, &read.${members[index]});");
-            } else {
-                c.add("    outcome = flet_record_out_${this.indexOfRecord(fieldType)}(runtime, flet_mod, &field, &read.${members[index]});");
-            }
-            c.add("    fletllvm_lib_release(&field);");
-            c.add("    if (outcome != FLETLLVM_LIB_OK)");
-            c.add("        return outcome;");
-        }
-        c.add("    if (result != NULL)");
-        c.add("        *result = read;");
-        c.add("    return FLETLLVM_LIB_OK;");
-        c.add("}");
-        c.add("");
-    }
-
-    fun renderWrapper(c: List<String>, function: CFunction) {
-        Int argc = function.parameters.length;
-        Int slots = if (argc > 0) argc else 1;
-        String described = "'${function.entry.name}'";
-        c.add("${this.api()} ${this.prototype(function)} {");
-        c.add("    int32_t outcome = FLETLLVM_LIB_OK;");
-        c.add("    FrogletStatus status = FROGLET_OK;");
-        c.add("    FrogletValue flet_args[${slots}];");
-        c.add("    FrogletValue flet_r = froglet_null();");
-        c.add("    for (int32_t flet_i = 0; flet_i < ${slots}; flet_i++)");
-        c.add("        flet_args[flet_i] = froglet_null();");
-        // The out pointer is cleared before anything can fail, so a failed call leaves nothing to free.
-        if (function.returned is Mapping output) {
-            String cleared = if (output.kind == 1) "(${this.stringType()}){ NULL, 0 }" else (if (output.kind == 4) "NULL" else (if (output.kind == 2) "(${output.publicType}){0}" else "(${output.publicType})0"));
-            c.add("    if (result != NULL)");
-            c.add("        *result = ${cleared};");
-        }
-        c.add("    FletLlvmModule *flet_mod = fletllvm_lib_enter(FLET_LIB_MAGIC, runtime, &outcome);");
-        c.add("    if (flet_mod == NULL)");
-        c.add("        return outcome;");
-        for (index in 0..argc) {
-            CParameter p = function.parameters[index];
-            Mapping type = p.type;
-            String about = "Parameter '${p.frogletName}' of ${described}";
-            String slot = "flet_args[${index}]";
-            if (type.kind == 0) {
-                String cast = if (type.publicType == "bool" || type.publicType == "uint64_t") "" else (if (type.publicType == "double" || type.publicType == "float") "(double)" else "(int64_t)");
-                c.add("    ${slot} = ${type.boxing}(${cast}${p.cName});");
-                continue;
-            }
-            if (type.kind == 1) {
-                c.add("    outcome = fletllvm_lib_text_in(runtime, ${p.cName}, ${p.cName}_length, &${slot}, ${cString("${about} is not UTF-8 (or is NULL with a length).")});");
-            } else if (type.kind == 2) {
-                c.add("    outcome = flet_record_in_${type.recordIndex}(runtime, flet_mod, ${p.cName}, &${slot});");
-            } else if (type.kind == 3) {
-                Int count = this.mod.enums[type.enumIndex].variants.length;
-                c.add("    outcome = fletllvm_lib_enum_in(runtime, flet_mod, ${type.enumIndex}, (int32_t)${p.cName}, &${slot}, ${cString("${about} is not a ${type.frogletType}: it is outside 0..${count - 1}.")});");
-            } else {
-                List<String> accepted = [];
-                for (value in this.acceptedHandles(type)) { accepted.add("${value}u"); }
-                c.add("    {");
-                c.add("        static const uint32_t flet_accepted[] = { ${accepted.join(", ")} };");
-                c.add("        outcome = fletllvm_lib_handle_in(runtime, FLET_LIB_MAGIC, (void *)${p.cName}, flet_accepted, ${accepted.length}, ${cString("${about} is not a live ${type.publicType} handle of this runtime.")}, &${slot});");
-                c.add("    }");
-            }
-            c.add("    if (outcome != FLETLLVM_LIB_OK)");
-            c.add("        goto flet_lib_done;");
-        }
-        c.add("    flet_fn_${function.id}(flet_mod, NULL, flet_args, ${argc}, &flet_r, &status);");
-        c.add("    if (status.code != NULL) {");
-        c.add("        outcome = fletllvm_lib_failed(runtime, &status);");
-        c.add("        goto flet_lib_done;");
-        c.add("    }");
-        if (function.isResult) {
-            c.add("    outcome = fletllvm_lib_result(runtime, &flet_r);");
-            c.add("    if (outcome != FLETLLVM_LIB_OK)");
-            c.add("        goto flet_lib_done;");
-        }
-        if (function.returned is Mapping output) {
-            if (output.kind == 0) {
-                c.add("    outcome = fletllvm_lib_scalar_out(runtime, &flet_r, ${output.scalarKind}, result);");
-            } else if (output.kind == 1) {
-                c.add("    outcome = fletllvm_lib_text_out(runtime, &flet_r, (FletLlvmLibText *)(void *)result);");
-            } else if (output.kind == 2) {
-                c.add("    outcome = flet_record_out_${output.recordIndex}(runtime, flet_mod, &flet_r, result);");
-            } else if (output.kind == 3) {
-                c.add("    {");
-                c.add("        int32_t flet_index = 0;");
-                c.add("        outcome = fletllvm_lib_enum_out(runtime, flet_mod, ${output.enumIndex}, &flet_r, &flet_index);");
-                c.add("        if (outcome == FLETLLVM_LIB_OK && result != NULL)");
-                c.add("            *result = (${output.publicType})flet_index;");
-                c.add("    }");
-            } else {
-                c.add("    outcome = fletllvm_lib_handle_out(runtime, FLET_LIB_MAGIC, ${output.handleIndex}u, &flet_r, (void **)(void *)result);");
-            }
-        }
-        c.add("    goto flet_lib_done;");
-        c.add("flet_lib_done:");
-        c.add("    fletllvm_lib_release(&flet_r);");
-        c.add("    for (int32_t flet_i = 0; flet_i < ${slots}; flet_i++)");
-        c.add("        fletllvm_lib_release(&flet_args[flet_i]);");
-        c.add("    return fletllvm_lib_leave(outcome);");
-        c.add("}");
-        c.add("");
-    }
-
-    fun renderSource(): String {
-        List<String> c = [];
-        String api = this.api();
-        String status = this.status();
-        String runtime = this.runtime();
-        c.add("/*");
-        c.add(" * ${this.name}_lib.c — the exported functions of the Froglet library \"${this.name}\", generated by the");
-        c.add(" * Froglet-written frog build --lib from ${forComment(this.sourceName)}. Do not edit: rebuild the library instead.");
-        c.add(" *");
-        c.add(" * Each function enters the runtime, converts its arguments to the LLVM backend's boxed values, calls the");
-        c.add(" * compiled function, converts the result and leaves: the conversions are Tools/FletLlvm/runtime/fletllvm-lib.h's.");
-        c.add(" * Link it with the module's object (${this.name}.ll compiled by clang) and fletllvm-lib.c.");
-        c.add(" */");
-        c.add("#include <string.h>");
-        c.add("#define ${this.macro}_BUILD 1");
-        if (this.page) { c.add("#define FLETLLVM_PAGE 1"); }
-        c.add("#include \"${this.name}.h\"");
-        c.add("#include \"fletllvm-lib.h\"");
-        c.add("");
-        c.add("#define FLET_LIB_MAGIC 0x${hex8(this.magic)}u");
-        c.add("");
-        for (function in this.functions) {
-            c.add("void flet_fn_${function.id}(FletLlvmModule *, FletLlvmClosure *, FrogletValue *, int32_t, FrogletValue *, FrogletStatus *);");
-        }
-        c.add("");
-        c.add("${api} ${status} ${this.name}_runtime_create(${runtime} **runtime) {");
-        c.add("    return fletllvm_lib_runtime_create(FLET_LIB_MAGIC, (void **)(void *)runtime, NULL);");
-        c.add("}");
-        c.add("${api} ${status} ${this.name}_runtime_create_with(${runtime} **runtime, const FrogletWorldConfig *config) {");
-        c.add("    return fletllvm_lib_runtime_create(FLET_LIB_MAGIC, (void **)(void *)runtime, config);");
-        c.add("}");
-        c.add("${api} void ${this.name}_runtime_destroy(${runtime} *runtime) {");
-        c.add("    fletllvm_lib_runtime_destroy(FLET_LIB_MAGIC, runtime);");
-        c.add("}");
-        c.add("${api} const char *${this.name}_error_code(const ${runtime} *runtime) {");
-        c.add("    return fletllvm_lib_error_code(FLET_LIB_MAGIC, runtime);");
-        c.add("}");
-        c.add("${api} const char *${this.name}_error_message(const ${runtime} *runtime) {");
-        c.add("    return fletllvm_lib_error_message(FLET_LIB_MAGIC, runtime);");
-        c.add("}");
-        c.add("${api} void ${this.name}_string_free(${this.stringType()} *string) {");
-        c.add("    fletllvm_lib_string_free((FletLlvmLibText *)(void *)string);");
-        c.add("}");
-        c.add("${api} int32_t ${this.name}_abi_version(void) {");
-        c.add("    return ${abiVersion()};");
-        c.add("}");
-        c.add("${api} ${status} ${this.name}_memory_stats(const ${runtime} *runtime, FrogletMemoryStats *stats) {");
-        c.add("    return fletllvm_lib_memory_stats(FLET_LIB_MAGIC, runtime, stats);");
-        c.add("}");
-        c.add("${api} ${status} ${this.name}_memory_configure(${runtime} *runtime, const FrogletWorldConfig *config) {");
-        c.add("    return fletllvm_lib_memory_configure(FLET_LIB_MAGIC, runtime, config);");
-        c.add("}");
-        c.add("${api} uint64_t ${this.name}_memory_collect(${runtime} *runtime, uint64_t budget_ns) {");
-        c.add("    return fletllvm_lib_memory_collect(FLET_LIB_MAGIC, runtime, budget_ns);");
-        c.add("}");
-        c.add("${api} uint64_t ${this.name}_memory_trim(${runtime} *runtime, uint64_t max_bytes) {");
-        c.add("    return fletllvm_lib_memory_trim(FLET_LIB_MAGIC, runtime, max_bytes);");
-        c.add("}");
-        c.add("${api} ${status} ${this.name}_memory_on_pressure(${runtime} *runtime, void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context) {");
-        c.add("    return fletllvm_lib_memory_on_pressure(FLET_LIB_MAGIC, runtime, handler, context);");
-        c.add("}");
-        c.add("#ifdef FROGLET_TRACK_ALLOCATIONS");
-        c.add("${api} uint64_t ${this.name}_debug_live_cells(void) {");
-        c.add("    return fletllvm_lib_live_cells();");
-        c.add("}");
-        c.add("#endif");
-        c.add("");
-        if (this.page) { this.renderPageFunctions(c); }
-        for (handle in this.handles) {
-            c.add("${api} ${handle.cName} *${handle.cName}_retain(${handle.cName} *handle) {");
-            c.add("    return (${handle.cName} *)fletllvm_lib_handle_retain(FLET_LIB_MAGIC, handle);");
-            c.add("}");
-            c.add("${api} void ${handle.cName}_release(${handle.cName} *handle) {");
-            c.add("    fletllvm_lib_handle_release(FLET_LIB_MAGIC, handle);");
-            c.add("}");
-            c.add("");
-        }
-        for (recordIndex in this.records) { this.renderRecordHelpers(c, recordIndex); }
-        for (function in this.functions) { this.renderWrapper(c, function); }
-        return c.join("\n") + "\n";
+    fun prototype(function: CFunction, pointers: Bool): String {
+        List<String> parameters = ["${this.runtime()} *runtime"];
+        for (one in this.declared(function, pointers)) { parameters.add(one); }
+        return "${this.status()} ${if (pointers) function.pointerSymbol else function.symbol}(${parameters.join(", ")})";
     }
 }
 
-// ───────────────────────────── the build ─────────────────────────────
-
-/// The two structs of froglet-rt-mem.h, guarded by FROGLET_MEMORY_TYPES, as the header repeats them.
-fun memoryTypesOf(tc: ToolchainPaths): String? {
-    FileText? file = readAllText(combine(tc.nativeRtDir, "froglet-rt-mem.h"));
-    if (file == null) {
-        return null;
-    }
-    String source = (file as FileText).text;
-    Int start = source.indexOf("#ifndef FROGLET_MEMORY_TYPES");
-    if (start < 0) {
-        return null;
-    }
-    String rest = source.substring(start);
-    Int end = rest.indexOf("#endif");
-    if (end < 0) {
-        return null;
-    }
-    return rest.substring(0, end + 6);
-}
-
-/// The text of the runtime sources the library's runtime unit is built from, for its cache key.
-fun librarySources(tc: ToolchainPaths): String? {
-    List<String> parts = [];
-    try {
-        for (folder in [tc.nativeRtDir, tc.llvmRtDir]) {
-            List<String> names = [];
-            for (entry in fs.list(folder)) {
-                String file = getFileName(entry);
-                if (file.endsWith(".c") || file.endsWith(".h")) { names.add(file); }
-            }
-            names.sort();
-            for (file in names) {
-                parts.add(file);
-                parts.add(fs.readText(combine(folder, file)));
-            }
-        }
-    } catch (e: Error) {
-        return null;
-    }
-    return parts.join("\n");
-}
-
-fun printProblems(file: String, problems: List<LibProblem>, asErrors: Bool) {
-    if (asErrors) {
-        cli.eprint("error: '${file}' cannot be built as a C library");
-    }
-    for (p in problems) {
-        String prefix = if (asErrors) "" else "warning: ";
-        cli.eprint("  ${prefix}[${p.code}] ${p.message}");
-    }
-    if (asErrors && problems.length > 0) {
-        cli.eprint("  → frog explain ${problems[0].code} says why; Docs/froglet/c-abi.md lists what crosses the C ABI.");
-    }
-}
-
-/// Builds `entryPath` as a C library in `outDir` (c-abi.md, "The command"). `givenName` is --name; `baseName` the
-/// project's or the file's name the library is named after without it. `place`: the page of the entry's application,
-/// written beside the library; null when it has none.
-export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, givenName: String?, baseName: String, outDir: String, wantStatic: Bool, wantShared: Bool, devMode: Bool, quiet: Bool, place: PagePlace?): Bool {
-    String file = getFileName(entryPath);
-    String? named = givenName ?? normalizeLibraryName(baseName);
-    if (named == null || !isValidLibraryName(named ?? "")) {
-        String shown = givenName ?? baseName;
-        printProblems(file, [LibProblem("FLETC1516", "'${shown}' cannot name a C library: use letters, digits and '_', not starting with a digit, and not a C keyword or the runtime's own prefix (flet, froglet).")], true);
-        return false;
-    }
-    String name = named ?? "";
-    FileText? read = readAllText(entryPath);
-    if (read == null) {
-        cli.eprint("error: cannot read '${entryPath}'.");
-        return false;
-    }
-    FileText text = read as FileText;
-    SourceText source = SourceText.fromCodes(text.text, text.codes, entryPath);
-    SyntaxTree tree = SyntaxTree.parse(source);
-    Bool application = exportsApplication(tree);
-    String start = startOf(tree);
-    if (start != "") {
-        source = source.append(start);
-        tree = SyntaxTree.parse(source);
-    }
-    LibExports exports = readExports(tree, application);
-    // The module with its glue: one function per member of an exported class (Cli/LibExports.flet).
-    SourceText withGlue = if (exports.glue.length > 0) source.append("\n" + exports.glue) else source;
-    CompiledSource compiled = compileSource(withGlue, host);
-    Int errors = printDiagnostics(compiled.diagnostics, false);
-    if (compiled.module == null || errors > 0) {
-        cli.eprint("error: Compilation failed: ${if (errors > 0) errors else 1} error(s)");
-        return false;
-    }
-    LibraryNeeds needs = libraryNeeds(compiled.module as BytecodeModule, host);
-    printDiagnostics(needs.warnings, true);
-    Module mod = readModule(writeBytecode(compiled.module as BytecodeModule, host));
-    String? memoryTypes = memoryTypesOf(tc);
-    if (memoryTypes == null) {
-        cli.eprint("error: cannot read the runtime's froglet-rt-mem.h in ${tc.nativeRtDir}.");
-        return false;
-    }
-    LibWriter writer = LibWriter(mod, exports, name, file, memoryTypes ?? "", needs.page);
-    if (!writer.map()) {
-        printProblems(file, writer.diagnostics, true);
-        return false;
-    }
-    if (writer.warnings.length > 0) {
-        printProblems(file, writer.warnings, false);
-    }
-
-    String srcDir = combine(outDir, "src");
-    String workDir = combine(outDir, ".work");
-    createFolder(outDir);
-    createFolder(srcDir);
-    createFolder(workDir);
-    String header = writer.renderHeader();
-    String headerPath = combine(outDir, "${name}.h");
-    String bridgePath = combine(srcDir, "${name}_lib.c");
-    String llPath = combine(srcDir, "${name}.ll");
-    String symbolsPath = combine(workDir, "${name}.symbols");
-    if (!writeAllText(headerPath, header) || !writeAllText(combine(srcDir, "${name}.h"), header) ||
-        !writeAllText(bridgePath, writer.renderSource()) || !writeAllText(symbolsPath, writer.publicSymbols())) {
-        cli.eprint("error: failed writing the library's files in ${outDir}");
-        return false;
-    }
-
-    Bool windows = isWindowsHost();
-    var compact = false;
-    try {
-        compact = environmentVariable("FROG_LIB_OPT") == "z";
-    } catch (e: Error) {
-        // A hosted compiler may have no grant to read this optional setting.
-        compact = false;
-    }
-    String optFlag = if (compact) "-Oz" else if (devMode) "-O1" else "-O2";
-    String includes = "-I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -I${shellWord(srcDir)}";
-    String pic = if (windows) "" else " -fPIC";
-    // The runtime has a separate cache entry per profile. The module's stamp includes the full clang command.
-    // A page library's has the page part too (fletllvm-dom.h).
-    String profile = if (compact) "z" else if (devMode) "dev" else "rel";
-    String runtimeFileName = if (needs.page) "fletllvm-lib-${profile}-page.o" else "fletllvm-lib-${profile}.o";
-    String pageFlag = if (needs.page) " -DFLETLLVM_PAGE=1" else "";
-    String libRtObj = combine(tc.cacheDir, runtimeFileName);
-    String modObj = combine(workDir, "${name}.o");
-    String bridgeObj = combine(workDir, "${name}_lib.o");
-    String allObj = combine(workDir, "${name}_all.o");
-    List<String> cmds = [];
-    IrObjectCache cache = IrObjectCache(tc);
-    String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${pageFlag} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))}";
-    if (!cache.scheduleRuntime(libRtObj, libRtCmd, librarySources(tc), cmds)) {
-        return false;
-    }
-    if (!cache.schedule(tc, optFlag + pic, llPath, modObj, emitFullModule(mod, null, true), cmds)) {
-        return false;
-    }
-    cmds.add("${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden ${includes} -c ${shellWord(bridgePath)} -o ${shellWord(bridgeObj)}");
-    List<String> objects = [modObj, bridgeObj, libRtObj];
-    List<String> quotedObjects = [];
-    for (o in objects) { quotedObjects.add(shellWord(o)); }
-    String linkInputs = if (windows) quotedObjects.join(" ") else shellWord(allObj);
-    if (!windows) {
-        // One object, every symbol but the header's made local: two Froglet libraries never share or clash.
-        cmds.add("${shellWord(tc.clang)} -r -nostdlib ${quotedObjects.join(" ")} -o ${shellWord(allObj)}");
-        // (A Mac's names start with '_', and nmedit takes only the names the object has.)
-        String here = shellWord("${symbolsPath}.here");
-        String hideOnMac = "nm -gUj ${shellWord(allObj)} | grep -Fx \"$(sed 's/^/_/' ${shellWord(symbolsPath)})\" > ${here} && nmedit -s ${here} ${shellWord(allObj)}";
-        cmds.add("if [ \"$(uname)\" = Darwin ]; then ${hideOnMac}; elif command -v llvm-objcopy >/dev/null 2>&1; then llvm-objcopy --keep-global-symbols=${shellWord(symbolsPath)} ${shellWord(allObj)}; elif command -v objcopy >/dev/null 2>&1; then objcopy --keep-global-symbols=${shellWord(symbolsPath)} ${shellWord(allObj)}; else echo \"warning: no objcopy: the library's internal symbols stay global\" >&2; fi");
-    }
-    if (wantShared) {
-        if (windows) {
-            cmds.add("${shellWord(tc.clang)} ${optFlag} -shared ${linkInputs} -o ${shellWord(combine(outDir, "${name}.dll"))}");
-        } else {
-            String strip = if (compact) " -Wl,-dead_strip" else "";
-            cmds.add("if [ \"$(uname)\" = Darwin ]; then ${shellWord(tc.clang)} -shared ${linkInputs} -Wl,-x${strip} -install_name @rpath/lib${name}.dylib -o ${shellWord(combine(outDir, "lib${name}.dylib"))}; else ${shellWord(tc.clang)} -shared ${linkInputs} -Wl,-soname,lib${name}.so -s -lm -o ${shellWord(combine(outDir, "lib${name}.so"))}; fi");
-        }
-    }
-    if (wantStatic) {
-        if (windows) {
-            String ar = tc.clang.replace("clang.exe", "llvm-ar.exe").replace("clang", "llvm-ar");
-            String staticOut = combine(outDir, "${name}_static.lib");
-            cmds.add("if exist ${shellWord(staticOut)} del ${shellWord(staticOut)}");
-            cmds.add("${shellWord(ar)} rcD ${shellWord(staticOut)} ${linkInputs}");
-        } else {
-            String staticOut = combine(outDir, "lib${name}.a");
-            cmds.add("rm -f ${shellWord(staticOut)}");
-            // (The ar of a Mac takes no D, which writes no dates: a variable of its own says it.)
-            cmds.add("if [ \"$(uname)\" = Darwin ]; then ZERO_AR_DATE=1 ar rc ${shellWord(staticOut)} ${linkInputs}; elif command -v llvm-ar >/dev/null 2>&1; then llvm-ar rcD ${shellWord(staticOut)} ${linkInputs}; else ar rcD ${shellWord(staticOut)} ${linkInputs}; fi");
-        }
-    }
-    // build/src: what builds the library elsewhere, beside the module's IR and the wrappers. Every header of the runtime
-    // goes, whichever its two C files include, but a page's to a library without one.
-    for (runtimeFile in ["fletllvm-lib.c", "fletllvm-full-rt.c"]) {
-        cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)}");
-    }
-    cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, "fletllvm-*.h"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.llvmRtDir)}/fletllvm-*.h ${shellWord(srcDir)}");
-    if (!needs.page) {
-        for (header in ["fletllvm-dom.h", "fletllvm-dom-members.h"]) {
-            cmds.add("${if (windows) "del" else "rm -f"} ${shellWord(combine(srcDir, header))}");
-        }
-    }
-    cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.nativeRtDir, "froglet-rt*.*"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.nativeRtDir)}/froglet-rt*.h ${shellWord(tc.nativeRtDir)}/froglet-rt.c ${shellWord(srcDir)}");
-    Int rc = runBuildBatch(tc, cmds, workDir);
-    if (rc != 0) {
-        cli.eprint("error: library build failed with exit code ${rc}");
-        return false;
-    }
-    cache.publish();
-    if (!quiet) {
-        List<String> symbols = [];
-        for (function in writer.functions) { symbols.add(function.symbol); }
-        print("  ${headerPath}");
-        String noun = if (symbols.length == 1) "function" else "functions";
-        print("  ${symbols.length} ${noun} exported: ${symbols.join(", ")}");
-    }
-    if (place != null) {
-        String? failure = writePageBeside(place as PagePlace, compiled.module as BytecodeModule, quiet);
-        if (failure != null) {
-            cli.eprint("error: ${failure as String}");
-            return false;
-        }
-    }
-    return true;
+/// The name of the payload at `index` of an enum's variant that has `count`: Froglet gives them none.
+export fun payloadName(index: Int, count: Int): String {
+    return if (count == 1) "value" else "value${index + 1}";
 }

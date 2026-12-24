@@ -1,1 +1,1 @@
-{ "id": "notes/web-server/server", "run": false, "reason": "a server runs until it is stopped: frog run main.flet listens on port 8080 and answers requests until Ctrl+C" }
+{ "id": "notes/web-server/server", "run": false, "reason": "the module is not in frog yet" }

@@ -1,0 +1,4 @@
+using interop.c;
+
+import tiny.{tiny_square}
+print(tiny_square(12));

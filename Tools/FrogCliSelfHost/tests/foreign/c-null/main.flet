@@ -1,0 +1,8 @@
+using interop.c;
+
+import pool.{Pool, pool_new, pool_open, work, labour, labour_alone}
+
+Pool pool = pool_new(4) ?? throw Error("no pool");
+Pool other = Pool();
+pool_open(3, other);
+print(work(null, 21), work(pool, 21), labour_alone(21), labour(other, 21));

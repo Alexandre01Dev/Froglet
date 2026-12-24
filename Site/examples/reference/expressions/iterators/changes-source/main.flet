@@ -1,0 +1,4 @@
+const jumps = [50, 30, 80];
+jumps.forEach(cm -> {
+    if (cm == 30) { jumps.add(31); }
+});

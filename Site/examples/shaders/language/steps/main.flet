@@ -1,0 +1,8 @@
+import graphic.shader.{Color};
+import jumps.{reached, warmer};
+
+print("${reached(0)} ${reached(2)} ${reached(9)}");
+const water = Color(0.5, 0.25, 0.75);
+print(warmer(water, 0.25).r);
+print(warmer(water, 0.75).r);
+print(warmer(water, by: 0.75, most: 0.875).r);

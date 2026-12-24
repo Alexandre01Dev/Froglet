@@ -1,0 +1,5 @@
+using interop.c;
+
+include "include/maths.h" as maths;
+
+print("each in its folder:", maths.twice(21));

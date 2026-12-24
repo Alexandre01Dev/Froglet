@@ -74,11 +74,11 @@ export fun refuseCommand(name: String): Int {
 /// which ones a command reads).
 export fun unportedOptions(command: String): List<String> {
     if (command == "build") {
-        return ["java", "python", "mod", "package", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "strip", "embed-native",
-            "print-native-files", "class", "java-package", "java-release", "python-package", "wheel-version", "page-reset", "moss-classes"];
+        return ["mod", "package", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "strip", "embed-native",
+            "print-native-files", "python-package", "wheel-version", "page-reset", "moss-classes"];
     }
     if (command == "run") {
-        return ["il", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "embed-native", "java-release",
+        return ["il", "hybrid", "hybrid-profile", "llvm-jit", "pgo-generate", "pgo-use", "embed-native",
             "tracy", "tracy-wait", "seconds", "stack-depth"];
     }
     if (command == "migrate") { return ["recursive", "owner", "offline", "no-install"]; }

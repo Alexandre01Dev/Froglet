@@ -1,0 +1,183 @@
+// What the macros of a C file stand for, token by token: for its lines (Foreign/CPreprocessor.flet) and for its constants
+// (Foreign/CReader.flet). A macro is its text: after `#define HEADER 16 + 4`, `HEADER * 2` is 24.
+import Foreign.CTokens.{CToken, CTokenKind, CTokens, CMacro};
+
+/// What macros may give, all together: past it they stay as written. Forty lines can ask for a million million words.
+const mostReplaced = 1000000;
+
+export class CMacros {
+    var source: CTokens;
+    var replaced: Int = 0;
+
+    init(source: CTokens) {
+        this.source = source;
+    }
+
+    /// The value of `macro`, ended: its tokens, with every macro they name replaced.
+    fun valueOf(macro: CMacro): List<CToken> {
+        CToken end = CToken(CTokenKind.End, "", macro.file, macro.line);
+        List<CToken> body = macro.body[:];
+        body.add(end);
+        List<String> hidden = [macro.name];
+        List<CToken> value = this.expandedWithin(body, hidden);
+        value.add(end);
+        return value;
+    }
+
+    /// `tokens`, which end with an End, after their macros; without the End.
+    fun expanded(tokens: List<CToken>): List<CToken> {
+        List<String> none = [];
+        return this.expandedWithin(tokens, none);
+    }
+
+    fun expandedWithin(tokens: List<CToken>, hidden: List<String>): List<CToken> {
+        List<CToken> out = [];
+        var at = 0;
+        while (at < tokens.length && tokens[at].kind != CTokenKind.End) {
+            at = this.expandAt(tokens, at, hidden, out);
+        }
+        return out;
+    }
+
+    /// Adds the token at `at` to `out`, or what the macro it names stands for; where the next one is. `hidden`: the macros
+    /// being replaced, which are not replaced again.
+    fun expandAt(tokens: List<CToken>, at: Int, hidden: List<String>, out: List<CToken>): Int {
+        CToken token = tokens[at];
+        CMacro? macro = if (token.kind == CTokenKind.Name) this.source.macros.get(token.text) else null;
+        // NULL stays what it is called: `((void *)0)`, `0` and `__null` say less to who reads a body.
+        if (macro == null || token.text == "NULL" || hidden.contains(token.text) || hidden.length > 64 || this.replaced > mostReplaced) {
+            out.add(token);
+            return at + 1;
+        }
+        var next = at + 1;
+        List<List<CToken>> given = [];
+        if (macro.takesParameters) {
+            if (next >= tokens.length || tokens[next].text != "(") {
+                out.add(token);
+                return next;
+            }
+            next += 1;
+            var open = 0;
+            List<CToken> one = [];
+            while (next < tokens.length && tokens[next].kind != CTokenKind.End) {
+                CToken part = tokens[next];
+                next += 1;
+                if (part.kind == CTokenKind.Directive) {
+                    continue;
+                }
+                if (part.kind == CTokenKind.Symbol) {
+                    if (part.text == "(" || part.text == "{" || part.text == "[") {
+                        open += 1;
+                    } else if (part.text == ")" || part.text == "}" || part.text == "]") {
+                        if (open == 0) {
+                            break;
+                        }
+                        open -= 1;
+                    } else if (part.text == "," && open == 0 && !(macro.isVariadic && given.length + 1 >= macro.parameters.length)) {
+                        given.add(one);
+                        List<CToken> fresh = [];
+                        one = fresh;
+                        continue;
+                    }
+                }
+                one.add(part);
+            }
+            given.add(one);
+        }
+        List<CToken> body = this.substituted(macro, given, token, hidden);
+        hidden.add(token.text);
+        Int before = out.length;
+        this.replaced += body.length;
+        var k = 0;
+        while (k < body.length) {
+            k = this.expandAt(body, k, hidden, out);
+        }
+        hidden.pop();
+        if (out.length > before) {
+            out[before].touches = token.touches;
+            // What is written at the macro's place: its comment, and the one beside its last bracket.
+            if (token.doc != "" && out[before].doc == "") {
+                out[before].doc = token.doc;
+            }
+            if (tokens[next - 1].beside != "") {
+                out[out.length - 1].beside = tokens[next - 1].beside;
+            }
+        } else if (token.doc != "" && next < tokens.length && tokens[next].doc == "") {
+            // A macro of nothing before a declaration: `API int f(void);`.
+            tokens[next].doc = token.doc;
+        }
+        return next;
+    }
+
+    /// The body of `macro` with what it was given in place of its parameters, at the place of `site`, inside the macros `hidden`.
+    fun substituted(macro: CMacro, given: List<List<CToken>>, site: CToken, hidden: List<String>): List<CToken> {
+        List<CToken> out = [];
+        List<CToken> body = macro.body;
+        var at = 0;
+        while (at < body.length) {
+            CToken token = body[at];
+            Int parameter = if (token.kind == CTokenKind.Name) macro.parameters.indexOf(token.text) else -1;
+            if (token.text == "#" && at + 1 < body.length && macro.parameters.contains(body[at + 1].text)) {
+                Int named = macro.parameters.indexOf(body[at + 1].text);
+                var words = "";
+                if (named < given.length) {
+                    for (word in given[named]) {
+                        words += (if (words == "" || word.touches) "" else " ") + word.text;
+                    }
+                }
+                out.add(CToken(CTokenKind.Text, "\"${words.replace("\\", "\\\\").replace("\"", "\\\"")}\"", site.file, site.line));
+                at += 1 + 1;
+                continue;
+            }
+            // a ## b: `##` is read as two `#`.
+            Bool pastes = at + 3 <= body.length - 1 && body[at + 1].text == "#" && body[at + 2].text == "#" && body[at + 2].touches;
+            List<CToken> parts = [];
+            if (parameter >= 0) {
+                if (parameter < given.length) {
+                    if (pastes) {
+                        parts = given[parameter][:];
+                    } else {
+                        List<CToken> argument = given[parameter][:];
+                        argument.add(CToken(CTokenKind.End, "", site.file, site.line));
+                        parts = this.expandedWithin(argument, hidden);
+                    }
+                }
+            } else {
+                parts.add(token);
+            }
+            while (at + 3 <= body.length - 1 && body[at + 1].text == "#" && body[at + 2].text == "#" && body[at + 2].touches) {
+                CToken right = body[at + 3];
+                Int named = if (right.kind == CTokenKind.Name) macro.parameters.indexOf(right.text) else -1;
+                List<CToken> others = [];
+                if (named >= 0) {
+                    if (named < given.length) {
+                        others = given[named][:];
+                    }
+                } else {
+                    others.add(right);
+                }
+                if (parts.length > 0 && others.length > 0) {
+                    CToken last = parts.pop();
+                    CToken joined = CToken(last.kind, last.text + others[0].text, site.file, site.line);
+                    parts.add(joined);
+                    for (k in 1..others.length) {
+                        parts.add(others[k]);
+                    }
+                } else {
+                    for (other in others) {
+                        parts.add(other);
+                    }
+                }
+                at += 3;
+            }
+            for (k in 0..parts.length) {
+                CToken placed = CToken(parts[k].kind, parts[k].text, site.file, site.line);
+                // `MAJOR.MINOR` becomes 1.11: what comes first is where the name was.
+                placed.touches = if (k == 0) token.touches else parts[k].touches;
+                out.add(placed);
+            }
+            at += 1;
+        }
+        return out;
+    }
+}

@@ -3,5 +3,6 @@ error FLET1210: A return statement can only be used inside a function.
   |
 2 | return
   | ^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1210 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

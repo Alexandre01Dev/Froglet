@@ -1,0 +1,8 @@
+check file.flet
+check --no-fix unsure.flet
+check --no-fix name.flet
+check --no-fix alias.flet
+check folder.flet
+check --no-fix path.flet
+check --no-fix froglet.flet
+check constant.flet

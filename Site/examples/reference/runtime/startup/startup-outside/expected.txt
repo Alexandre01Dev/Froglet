@@ -1,3 +1,8 @@
-error: Failed
-  The project.pad manifest is invalid:
-    project.pad:3 Startup file '../shared/main.flet' must be a relative .flet path inside the project.
+error FLET1505: Startup file '../shared/main.flet' must be a relative .flet path inside the project.
+  --> project.pad:3:56
+  |
+3 |     startup { file = "../shared/main.flet", function = main }
+  |                                                        ^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,7 @@
+{
+    "id": "shaders/language/no-end",
+    "expectCodes": [
+        "FLET1385"
+    ],
+    "expectExit": 1
+}

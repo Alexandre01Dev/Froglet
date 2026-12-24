@@ -1,0 +1,3 @@
+include std.json as json;
+
+print(json.encode([1, 2]));

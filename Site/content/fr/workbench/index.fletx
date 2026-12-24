@@ -1,0 +1,87 @@
+// from: fa7001b3
+include std.dom;
+import site.{Page, Example, Code, Note, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/names/modules", "tools/manifest/project-pad"]}>
+        <p>
+            Certaines choses sont pénibles à écrire en code : les répliques d’un dialogue, les lots d’un jeu, une liste
+            d’exercices. Avec l’atelier de langages, votre projet reçoit un petit langage fait pour elles. Vous le décrivez dans un
+            fichier, et frog change chaque texte écrit dans ce langage en Froglet ordinaire.
+        </p>
+        <Example id="workbench/index/chest"/>
+        <p>
+            Ouvrez <code>chest.prizes</code> et changez la ligne du 4 en <code>4 wins a frog</code>. Mettez le dé à 4
+            dans <code>main.flet</code>, et lancez. Écrivez ensuite <code>win</code> à la place d’un des <code>wins</code>. frog
+            répond <code>unexpected 'win'; expected 'wins'</code>, à ce mot de cette ligne.
+        </p>
+        <p>
+            <code>prizes.fgram</code> est la description. Elle dit quels mots existent (<code>tokens</code>), dans quel ordre ils
+            viennent (<code>rules</code>), et ce que chaque ligne devient en Froglet (<code>lower</code>).
+            Le <Xref page="workbench/tutorial">tutoriel</Xref> construit ce fichier en partant de rien.
+        </p>
+
+        <h2>Ou changer un peu Froglet lui-même</h2>
+        <p>
+            Pour votre propre code, un langage entier est souvent de trop. Dans <code>project.pad</code> ou en haut d’un fichier,
+            vous pouvez aussi :
+        </p>
+        <ul>
+            <li>donner une autre orthographe à un mot, comme <code>rendre</code> pour <code>return</code> ;</li>
+            <li>mettre un module à la place d’un autre, pour un test, sans toucher au code qui l’importe ;</li>
+            <li>interdire un mot, ou tout ce qui demande de la mémoire.</li>
+        </ul>
+        <p>
+            Les exemples sont dans <Xref page="workbench/modular">Renommer un mot, remplacer un module</Xref>. Pour ajouter un seul
+            mot à Froglet, un paquet suffit : voir <Xref page="reference/library-syntax">les mots d’une bibliothèque</Xref>.
+        </p>
+
+        <h2>Ce qu’il peut faire à un projet</h2>
+        <p>
+            frog lit un fichier <code>.fgram</code> et ne l’exécute jamais. Tout ce qu’un langage peut faire, c’est produire du
+            Froglet, qui est ensuite vérifié comme le reste. <code>frog lower chest.prizes</code> affiche ce qu’il produit.
+        </p>
+        <p>
+            Une grammaire que vous nommez dans <code>project.pad</code>, comme ici, a les mêmes droits que votre code. Quand
+            quelqu’un vous donne un langage, mettez-le dans <Xref page="workbench/editor">un dossier à lui</Xref>,
+            sous <code>.froglet/languages/</code>. Là, il ne peut inclure que les fichiers de son dossier
+            (<Diag code="FLET1738"/>), et ne peut ni lire un fichier ni ouvrir une connexion, même si votre projet en a le droit
+            (<Diag code="FLET1736"/>). Un langage qui vient dans un paquet a les droits que vous avez donnés à ce paquet.
+        </p>
+        <table>
+            <thead><tr><th>Quoi</th><th>Limite</th></tr></thead>
+            <tbody>
+                <tr><td>un fichier <code>.fgram</code></td><td>512 Kio, 256 sortes de mots, 256 règles</td></tr>
+                <tr><td>un motif</td><td>256 caractères, et rien qui oblige à regarder en arrière</td></tr>
+                <tr><td>les règles dans des règles, dans un texte</td><td>512 niveaux</td></tr>
+                <tr><td>le Froglet produit</td><td>16 fois la taille du texte, et au moins 1 Mio</td></tr>
+            </tbody>
+        </table>
+        <p>Au-delà, frog s’arrête avec une erreur.</p>
+
+        <h2>Ce qu’il ne sait pas faire</h2>
+        <ul>
+            <li>Donner un sens à l’indentation, comme Python. Prenez un mot, <code>end</code> par exemple.</li>
+            <li>Choisir ce qu’il produit d’après le type d’une expression.</li>
+            <li>Avoir ses propres types. Ce sont ceux de Froglet.</li>
+            <li>Avancer pas à pas dans votre texte avec un débogueur, qui montre le Froglet produit.</li>
+        </ul>
+
+        <Planned>
+            <p>
+                Trois commandes : <code>frog new language --workbench</code> pour commencer un
+                langage, <code>frog lang dev</code> pour l’essayer pendant qu’on l’écrit, et <code>frog lang eject</code> pour
+                continuer en Froglet quand la description ne suffit plus.
+            </p>
+        </Planned>
+
+        <h2>Les pages de ce guide</h2>
+        <ul>
+            <li><Xref page="workbench/tutorial">Le tutoriel</Xref> : un petit langage, une étape après l’autre.</li>
+            <li><Xref page="workbench/grammars">Les grammaires</Xref> : des mots, des règles, et des noms qui doivent exister.</li>
+            <li><Xref page="workbench/lowering">Traduire vers Froglet</Xref> : ce qu’un texte devient.</li>
+            <li><Xref page="workbench/editor">Dans l’éditeur</Xref> : couleurs, suggestions et erreurs pour votre langage.</li>
+            <li><Xref page="workbench/modular">Renommer un mot, remplacer un module</Xref>.</li>
+        </ul>
+    </Page>;
+}

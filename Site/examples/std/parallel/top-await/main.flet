@@ -1,0 +1,4 @@
+include std.parallel as parallel;
+
+fun twice(cm: Int): Int { return cm * 2; }
+print(await parallel.map([60, 42], twice));

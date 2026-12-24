@@ -1,0 +1,4 @@
+project other {
+    include std
+    using interop.go
+}

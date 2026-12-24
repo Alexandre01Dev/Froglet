@@ -1,0 +1,5 @@
+build --lib --for java "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-mixed/sea.flet" -o out --quiet
+build --lib --for java "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-mixed/lake.flet" -o out --quiet
+build --lib --for java "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-workers/pixels.flet" -o out --quiet
+build --lib --for java broken.flet -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; all=out/java/sea.jar:out/java/lake.jar:out/java/pixels.jar:out/java/broken.jar; javac -cp $all -d classes Main.java && java_run $all Main -Xcheck:jni

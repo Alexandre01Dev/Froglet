@@ -1,0 +1,33 @@
+hello frog | No such file or directory | true | .flet | two | one
+a long enough first text
+ pixels and more of it
+title of a long text
+a text left through a place
+a text in the field of a view
+a text for an old function
+a text that a block gives
+a text for 64 bits only
+a text that goes down and up
+15 a style with a long name
+5 6 16 10
+12 3
+3 [97, 98, 99, 0]
+55
+1 12
+3 [7, 8, 9]
+374994360 3985 3985 true
+a text in a list of links
+error FLET1391: `eat_boxed` (bodies.h:61) cannot be used from Froglet: C reads or frees what comes before the memory that `text` leads to, as only a block that C made has it, and Froglet gives a copy: write a C function that makes it, uses it and frees it.
+  --> <dir>/refused.flet:3:16
+  |
+3 | import bodies.{eat_boxed, length_before}
+  |                ^^^^^^^^^
+
+error FLET1391: `length_before` (bodies.h:62) cannot be used from Froglet: C reads or frees what comes before the memory that `text` leads to, as only a block that C made has it, and Froglet gives a copy: write a C function that makes it, uses it and frees it.
+  --> <dir>/refused.flet:3:27
+  |
+3 | import bodies.{eat_boxed, length_before}
+  |                           ^^^^^^^^^^^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

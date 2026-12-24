@@ -1,0 +1,6 @@
+const jumps = [50, 30, 80, 10, 90];
+print(jumps.sum(), jumps.count(), jumps.max() ?? 0);
+print(jumps.find(cm -> cm > 60) ?? 0);
+print(jumps.any(cm -> cm > 100), jumps.all(cm -> cm > 5));
+print(jumps.fold("jumps", (text, cm) -> "${text} ${cm}"));
+print(jumps.reduce((a, b) -> a * 2 + b) ?? 0);

@@ -47,21 +47,9 @@ export fun App(): Node {
             runs.
         </p>
 
-        <h2>Clocks on typed IL</h2>
-        <Example id="notes/time/now-on-il"/>
         <p>
-            This program runs with <code>frog run --il</code>. The function <code>now</code> works on typed IL, as
-            on the virtual machine and the web build.
-        </p>
-        <Example id="notes/time/sleep-on-il-oops"/>
-        <p>
-            A <code>sleep</code> runs on typed IL as on the virtual machine: the program
-            prints <code>armed</code>, and its timer fires once the main code is done.
-        </p>
-
-        <p>
-            The clock a host chooses, the test clock that makes <code>sleep(10min)</code> return at once, and the
-            order of timers with the same deadline are in <Xref page="std/clock">clock and timers</Xref>.
+            The order of timers with the same deadline, and the sleeps that a program waits for before it ends, are
+            in <Xref page="std/clock">clock and timers</Xref>.
         </p>
         <p>
             More: <Xref page="book/22-async">async and await</Xref> in the Book; <Xref page="std/clock">clock and timers</Xref>; <Xref page="reference/types/units">Units and newtypes</Xref> in the Reference; <Xref page="notes/measuring-time">Measuring time</Xref>.

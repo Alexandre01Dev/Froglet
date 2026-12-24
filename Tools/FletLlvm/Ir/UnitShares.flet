@@ -31,7 +31,7 @@ export fun shareOf(units: FullUnits, which: List<Int>): UnitShare {
     List<Int> operands = module.operands;
     List<Int> operands2 = module.operands2;
     Facts facts = units.facts;
-    out.add((if (facts.check) 1 else 0) + (if (facts.ownEquals) 2 else 0) + (if (module.places != null) 4 else 0));
+    out.add((if (facts.check) 1 else 0) + (if (facts.ownEquals) 2 else 0) + (if (facts.ordered) 4 else 0) + (if (module.places != null) 8 else 0));
     out.add(module.functions.length);
     for (fi in 0..module.functions.length) {
         out.add(module.functions[fi].parameters.length);
@@ -141,8 +141,8 @@ export fun shareOf(units: FullUnits, which: List<Int>): UnitShare {
                 Int more = (if (stack != null) 1 else 0) + (if (target != null) 2 else 0) + (if (facts.types[ip] != 0) 4 else 0) + (if (facts.places[ip] != 0) 8 else 0);
                 List<Int>? choices = facts.choices.get(ip);
                 Int? given = module.given.get(ip);
-                // Facts.flags is below 32.
-                out.add(more + 16 * (facts.flags[ip] + (if (choices != null) 32 else 0) + (if (given != null) 64 else 0) + 128 * facts.kinds[ip]));
+                // Facts.flags is below 64.
+                out.add(more + 16 * (facts.flags[ip] + (if (choices != null) 64 else 0) + (if (given != null) 128 else 0) + 256 * facts.kinds[ip]));
                 if (given != null) {
                     out.add(given as Int);
                 }
@@ -242,8 +242,9 @@ export class ShareReader {
         this.facts = facts;
         Int program = this.nextShared();
         facts.check = program % 2 == 1;
-        facts.ownEquals = (program / 2) % 2 == 1;
-        if (program >= 4) {
+        facts.ownEquals = program / 2 % 2 == 1;
+        facts.ordered = program / 4 % 2 == 1;
+        if (program >= 8) {
             List<String> none = [];
             module.places = ModulePlaces("", none);
         }
@@ -463,14 +464,14 @@ export class ShareReader {
                 module.operands.add(this.nextShared());
                 module.operands2.add(this.nextShared());
                 Int known = this.nextShared();
-                facts.flags.add(known / 16 % 32);
-                if (known / 1024 % 2 == 1) {
+                facts.flags.add(known / 16 % 64);
+                if (known / 2048 % 2 == 1) {
                     module.given[module.ops.length - 1] = this.nextShared();
                 }
-                if (known / 512 % 2 == 1) {
+                if (known / 1024 % 2 == 1) {
                     facts.choices[module.ops.length - 1] = this.nextNumbers();
                 }
-                facts.kinds.add(known / 2048);
+                facts.kinds.add(known / 4096);
                 facts.types.add(if (known % 8 >= 4) this.nextShared() else 0);
                 facts.places.add(if (known % 16 >= 8) this.nextShared() else 0);
                 if (known % 2 == 1) {

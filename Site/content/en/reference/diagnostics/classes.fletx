@@ -5,18 +5,18 @@ import site.{Example, Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"A package can bring code, a syntax of its own, or rules that the whole project follows. These codes are about what it brings and about what it may reach. The last ones are about HTML files that a program includes. The codes marked \"not yet\" wait for the next frog, which loads the packages of a project."}</p>
+        <p>{"A package can bring code, a syntax of its own, or rules that the whole project follows. These codes are about what it brings and about what it may reach. The last ones are about HTML files that a program includes."}</p>
         <h2>{"Installing packages"}</h2>
         <section id="FLET1730">
             <h3><code>{"FLET1730"}</code> <small>{"not reported yet"}</small></h3>
             <p><code>{"The project declares … but has no …; run 'frog install'."}</code></p>
             <p><code>{"project.pad"}</code>{" has dependencies, and nothing says which versions to take: there is no "}<code>{"frog.lock"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Run "}<code>{"frog install"}</code>{", and keep "}<code>{"frog.lock"}</code>{" with the project."}</p>
-            <p>{"See "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{", "}<Xref page="notes/build-library">{"Build and publish a library"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/frog/packages">{"frog add, remove, install, update, list, search"}</Xref>{", "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{"."}</p>
         </section>
         <section id="FLET1731">
-            <h3><code>{"FLET1731"}</code> <small>{"not reported yet"}</small></h3>
-            <ul><li><code>{"Unable to read …: it cannot be read as text."}</code></li><li><code>{"… is invalid: …."}</code></li></ul>
+            <h3><code>{"FLET1731"}</code></h3>
+            <p><code>{"frog.lock cannot be read: …. Run 'frog install' to write it again."}</code></p>
             <p><code>{"frog.lock"}</code>{" cannot be read. It was cut, or changed by hand."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take it back from your version control, or run "}<code>{"frog install"}</code>{" to write it again."}</p>
             <p>{"See "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{"."}</p>
@@ -26,14 +26,14 @@ export fun App(): Node {
             <ul><li><code>{"… does not match the dependencies of …; run 'frog install'."}</code></li><li><code>{"… takes '…' from the folder …, which no folder dependency of … leads to; run 'frog install'."}</code></li></ul>
             <p><code>{"project.pad"}</code>{" and "}<code>{"frog.lock"}</code>{" do not say the same thing: a dependency was added, removed or changed."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Run "}<code>{"frog install"}</code>{"."}</p>
-            <p>{"See "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/frogpkg/private">{"Private registries and read tokens"}</Xref>{", "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{"."}</p>
         </section>
         <section id="FLET1733">
             <h3><code>{"FLET1733"}</code> <small>{"not reported yet"}</small></h3>
             <ul><li><code>{"Package '…' … is not installed; run 'frog install'."}</code></li><li><code>{"The installed '…' is … …, but … pins …; run 'frog install'."}</code></li></ul>
             <p>{"A package that the project needs is not on this machine, or is there in another version."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Run "}<code>{"frog install"}</code>{"."}</p>
-            <p>{"See "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="ffi/foreign-files">{"Files in other languages beside your program"}</Xref>{", "}<Xref page="tools/frogpkg/private">{"Private registries and read tokens"}</Xref>{"."}</p>
         </section>
         <section id="FLET1734">
             <h3><code>{"FLET1734"}</code></h3>
@@ -45,8 +45,8 @@ export fun App(): Node {
         <section id="FLET1735">
             <h3><code>{"FLET1735"}</code></h3>
             <p><code>{"Package '…' auto-includes native module '…', which this host does not register."}</code></p>
-            <p>{"A package asks for a module that this frog does not provide."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Look for a version of the package made for this frog."}</p>
+            <p>{"A package asks for a module that Froglet does not provide."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Look for another version of the package."}</p>
             <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{"."}</p>
         </section>
         <section id="FLET1748">
@@ -68,34 +68,36 @@ export fun App(): Node {
             <p><code>{"Module '…' ships with Froglet in package '…', but the host compiling this program does not provide it (a … build for …)."}</code></p>
             <p>{"The module comes with Froglet, and does not exist for this kind of program: some modules exist only in a page, or only in a program that another one runs."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"The message says for what the program is being built. Use another module there."}</p>
+            <p>{"See "}<Xref page="web/build">{"Building for the web"}</Xref>{"."}</p>
         </section>
         <section id="FLET1736">
             <h3><code>{"FLET1736"}</code></h3>
-            <ul><li><code>{"… reaches module '…', which needs the '…' capability (…), but its … does not declare it; add '…' to its 'capabilities' line."}</code></li><li><code>{"Package '…' … reaches …, which needs …, but the package does not declare it, so it cannot be compiled into this project. Its … must list it ('capabilities …'); if you did not write '…', remove it or report it to its author."}</code></li><li><code>{"… reaches …, which needs …, but its … does not declare it; …."}</code></li></ul>
+            <ul><li><code>{"… reaches native code (extern \"…\" fun …), which needs the 'ffi' capability (…), but its … does not declare it; add 'ffi' to its 'capabilities' line."}</code></li><li><code>{"… reaches module '…', which needs the '…' capability (…), but its … does not declare it; add '…' to its 'capabilities' line."}</code></li><li><code>{"Package '…' … reaches …, which needs …, but the package does not declare it, so it cannot be compiled into this project. Its … must list it ('capabilities …'); if you did not write '…', remove it or report it to its author."}</code></li><li><code>{"… reaches …, which needs …, but its … does not declare it; …."}</code></li></ul>
             <p>{"The project or the package lists what its code may reach ("}<code>{"capabilities"}</code>{", in "}<code>{"project.pad"}</code>{"), and this file reaches something that is not in the list: files, programs, the network. The message shows the way that leads there."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add the word that the message gives: "}<code>{"capabilities fs"}</code>{". If a package brings it and you did not expect that, look into it before you accept."}</p>
             <Example id="book/19-modules-and-projects/capability-oops"/>
             <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="book/26-capabilities">{"Capabilities: handing out the keys"}</Xref>{"."}</p>
         </section>
         <section id="FLET1737">
-            <h3><code>{"FLET1737"}</code> <small>{"not reported yet"}</small></h3>
-            <p><code>{"Package '…' … declares the … …, which … does not grant it; run 'frog install' to review and grant … (or 'frog install --allow-capability …')."}</code></p>
+            <h3><code>{"FLET1737"}</code></h3>
+            <p><code>{"Package '…' declares …, which frog.lock does not grant it; …."}</code></p>
             <p>{"A package reaches files, programs or the network, and the project has not accepted it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Run "}<code>{"frog install"}</code>{": it shows what the package asks for, and asks you."}</p>
-            <p>{"See "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>{", "}<Xref page="security/capabilities">{"Capabilities"}</Xref>{"."}</p>
         </section>
         <section id="FLET1738">
             <h3><code>{"FLET1738"}</code></h3>
             <p><code>{"Package '…' includes \"…\", which is outside the package folder; a package may only include its own files."}</code></p>
             <p>{"A package includes a file from outside its own folder."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Copy the file into the package, or depend on the package that holds it."}</p>
+            <p>{"See "}<Xref page="security/supply-chain">{"Supply chain: lock, signatures, cooldown, look-alikes"}</Xref>{"."}</p>
         </section>
         <section id="FLET1739">
             <h3><code>{"FLET1739"}</code></h3>
             <p><code>{"…, but the project forbids it (…): …. No command-line option overrides a 'forbid'."}</code></p>
             <p><code>{"project.pad"}</code>{" forbids this module, this package or this capability with a line "}<code>{"forbid"}</code>{", and a file reaches it. The message gives the whole way."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove the use, or the line "}<code>{"forbid"}</code>{". No option of the command line goes over it."}</p>
-            <p>{"See "}<Xref page="book/26-capabilities">{"Capabilities: handing out the keys"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="book/26-capabilities">{"Capabilities: handing out the keys"}</Xref>{", "}<Xref page="security/forbid">{"forbid: refusing rights to a project and its dependencies"}</Xref>{"."}</p>
         </section>
         <section id="FLET1747">
             <h3><code>{"FLET1747"}</code> <small>{"not reported yet"}</small></h3>
@@ -118,7 +120,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Turn it on for the whole project, "}<code>{"syntax = [contracts]"}</code>{" in "}<code>{"project.pad"}</code>{", or for one file, "}<code>{"import std.contracts.* with syntax;"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1709/wrong"/>
             <Example id="reference/diagnostics/flet1709/fixed"/>
-            <p>{"See "}<Xref page="reference/names/qualified">{"Qualified and type modules"}</Xref>{", "}<Xref page="tools/editors/overview">{"Editors"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
         </section>
         <section id="FLET1710">
             <h3><code>{"FLET1710"}</code></h3>
@@ -205,28 +207,32 @@ export fun App(): Node {
             <ul><li><code>{"'pool' is followed by 'for (x in xs) { ... }' or 'together { ... }'. (feature 'std.parallel.pool')"}</code></li><li><code>{"'pool for' is followed by '(name in values)'. (feature 'std.parallel.pool')"}</code></li><li><code>{"'pool together' runs the statements of its block side by side: write at least one. (feature 'std.parallel.pool')"}</code></li></ul>
             <p><code>{"pool"}</code>{" is followed by something that it does not take. It runs a loop on several cores, or a few statements side by side."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"await pool for (x in list) { … }"}</code>{", or "}<code>{"await pool together { var a = first(); var b = second(); }"}</code>{"."}</p>
+            <p>{"See "}<Xref page="reference/concurrency/pools">{"pool: parallel loops"}</Xref>{"."}</p>
         </section>
         <h2>{"Turning a syntax on or off"}</h2>
         <section id="FLET1756">
             <h3><code>{"FLET1756"}</code></h3>
             <ul><li><code>{"'contracts { checks = … }' is not a choice: write all (every check runs), requires (only the entry checks) or off (none)."}</code></li><li><code>{"'contracts { inputs = ... }' is a whole number above 0: how many inputs frog test --contracts draws for each function (100 when not written)."}</code></li><li><code>{"'…' is not a contracts setting: write checks, inputs or prove (DESIGN-CONTRACTS-LIB.md §6), or solver, solverTimeout and solverPath for the package contracts.z3."}</code></li><li><code>{"A project has one engine for its shaders: engine = rules.frog."}</code></li></ul>
-            <details><summary>{"4 more messages with this code"}</summary><ul><li><code>{"'…' is not a dew setting: write targets or engine."}</code></li><li><code>{"'…' is not a target of a shader: …."}</code></li><li><code>{"'…' is not a syntax name: write a package, feature, library or keyword name, bare (… = [acme.units])."}</code></li><li><code>{"'…' is already in …, at line …."}</code></li></ul></details>
+            <details><summary>{"4 more messages with this code"}</summary><ul><li><code>{"'…' is not a dew setting: write targets, engine or slang."}</code></li><li><code>{"'…' is not a target of a shader: …."}</code></li><li><code>{"'…' is not a syntax name: write a package, feature, library or keyword name, bare (… = [acme.units])."}</code></li><li><code>{"'…' is already in …, at line …."}</code></li></ul></details>
             <p>{"In "}<code>{"project.pad"}</code>{", a setting of "}<code>{"syntax"}</code>{", "}<code>{"contracts"}</code>{" or "}<code>{"dew"}</code>{" has a value that is not one of its choices. Names are written without quotes."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take one of the values that the message lists."}</p>
             <Example id="reference/diagnostics/flet1756/wrong"/>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
         </section>
         <section id="FLET1757">
             <h3><code>{"FLET1757"}</code></h3>
             <p><code>{"'…' in … names no installed syntax: write a library, package, feature or keyword name (installed: …, … (…), …)."}</code></p>
             <p><code>{"syntax"}</code>{" names a library that is not there, so nothing would be turned on."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the name; the message lists those that can be."}</p>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
         </section>
         <section id="FLET1758">
             <h3><code>{"FLET1758"}</code> <small>{"warning"}</small></h3>
             <p><code>{"'…' in … names no installed syntax yet; it will refuse one that a library brings under this name."}</code></p>
-            <p>{"A warning: "}<code>{"syntax.deny"}</code>{" refuses something that no library brings today."}</p>
+            <p>{"A warning: "}<code>{"syntax.deny"}</code>{" refuses something that no library brings."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the name if it is a typing mistake. Leave it if you mean to refuse it in advance."}</p>
             <Example id="reference/diagnostics/flet1758/wrong"/>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
         </section>
         <section id="FLET1759">
             <h3><code>{"FLET1759"}</code></h3>
@@ -234,12 +240,14 @@ export fun App(): Node {
             <p><code>{"syntax.deny"}</code>{", in "}<code>{"project.pad"}</code>{", refuses this way of writing. The message names the line."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the form that the message proposes, or take the name out of "}<code>{"syntax.deny"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1759/wrong"/>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{", "}<Xref page="workbench/modular">{"Renaming a word, replacing a module"}</Xref>{"."}</p>
         </section>
         <section id="FLET1760">
             <h3><code>{"FLET1760"}</code></h3>
             <ul><li><code>{"The syntax of '…' is denied by …. Remove this use or change the restriction."}</code></li><li><code>{"The syntax of '…' is denied by …. Drop 'with syntax' (its contracts stay callable) or change the restriction."}</code></li><li><code>{"The syntax of '…' is denied by …. Drop 'with syntax' or change the restriction."}</code></li></ul>
             <p>{"A file turns on a syntax that "}<code>{"project.pad"}</code>{" refuses. The project has the last word."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove "}<code>{"with syntax"}</code>{" from the line, or the name from "}<code>{"syntax.deny"}</code>{"."}</p>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
         </section>
         <section id="FLET1761">
             <h3><code>{"FLET1761"}</code></h3>
@@ -247,6 +255,7 @@ export fun App(): Node {
             <p><code>{"with syntax"}</code>{" stands after a module that adds nothing to the language."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove "}<code>{"with syntax"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1761/wrong"/>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
         </section>
         <section id="FLET1762">
             <h3><code>{"FLET1762"}</code> <small>{"warning"}</small></h3>
@@ -254,6 +263,7 @@ export fun App(): Node {
             <p>{"A warning: the same name is both turned on and refused in "}<code>{"project.pad"}</code>{". The refusal wins."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep one of the two."}</p>
             <Example id="reference/diagnostics/flet1762/wrong"/>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
         </section>
         <h2>{"Writing a package that adds syntax or rules"}</h2>
         <section id="FLET1701">
@@ -276,7 +286,7 @@ export fun App(): Node {
             <p>{"A file listed in "}<code>{"extensions"}</code>{" cannot be read, or its path leaves the project."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the path from the folder of "}<code>{"project.pad"}</code>{", without "}<code>{".."}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1706/wrong"/>
-            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="security/untrusted-folders">{"Opening code you did not write"}</Xref>{"."}</p>
         </section>
         <section id="FLET1708">
             <h3><code>{"FLET1708"}</code> <small>{"not reported yet"}</small></h3>
@@ -324,24 +334,28 @@ export fun App(): Node {
             <details><summary>{"5 more messages with this code"}</summary><ul><li><code>{"Invalid or duplicate provider for '…'."}</code></li><li><code>{"Write disable followed by a feature or keyword."}</code></li><li><code>{"Write with disable(keyword) { ... }."}</code></li><li><code>{"Expected a provider module after 'from'."}</code></li><li><code>{"Invalid or duplicate '…' setting. Use languages { calc = \"calc.fgram\" }, datasets { stock = \"items.csv\" }, rename { si = if }, replace { allocator = arena } or profile = shader."}</code></li></ul></details>
             <p>{"A rule that replaces a module, a word or a language names something that does not exist, or is written in the wrong form."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Follow the message. "}<Xref page="workbench/modular">{"Replacing parts of the language"}</Xref>{" shows the forms."}</p>
+            <p>{"See "}<Xref page="workbench/modular">{"Renaming a word, replacing a module"}</Xref>{"."}</p>
         </section>
         <section id="FLET1764">
             <h3><code>{"FLET1764"}</code> <small>{"not reported yet"}</small></h3>
             <ul><li><code>{"…both sides must resolve to source modules."}</code></li><li><code>{"…'…' declares no public '…'."}</code></li><li><code>{"…'…' must have the signature …."}</code></li></ul>
             <p>{"A module is replaced by another one that does not have the same functions, with the same parameters and results."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add to the new module what the message names."}</p>
+            <p>{"See "}<Xref page="workbench/modular">{"Renaming a word, replacing a module"}</Xref>{"."}</p>
         </section>
         <section id="FLET1765">
             <h3><code>{"FLET1765"}</code> <small>{"not reported yet"}</small></h3>
             <p><code>{"The profile forbids allocation: …."}</code></p>
             <p>{"The project, or the file, forbids making anything new in this code, and a line makes a list, an object or a string. The code of a shader is in this case."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Make it before, outside this code, and only read it here."}</p>
+            <p>{"See "}<Xref page="workbench/modular">{"Renaming a word, replacing a module"}</Xref>{"."}</p>
         </section>
         <section id="FLET1766">
             <h3><code>{"FLET1766"}</code> <small>{"not reported yet"}</small></h3>
             <p><code>{"The profile forbids …: …."}</code></p>
             <p>{"The project, or the file, forbids something in this code, and a line does it: a function that calls itself, for example."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write it in another way, or outside this code."}</p>
+            <p>{"See "}<Xref page="workbench/modular">{"Renaming a word, replacing a module"}</Xref>{"."}</p>
         </section>
         <h2>{"HTML files that are included"}</h2>
         <section id="FLET1770">
@@ -351,6 +365,7 @@ export fun App(): Node {
             <p>{"An HTML file that the program includes cannot be read: a tag, a quote or a comment is not closed, or tags are closed in the wrong order. The place given is in the HTML file."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Close it there: "}<code>{"<div><span>1</span></div>"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1770/wrong"/>
+            <p>{"See "}<Xref page="web/include-html">{"Including an HTML page"}</Xref>{"."}</p>
         </section>
         <section id="FLET1771">
             <h3><code>{"FLET1771"}</code></h3>
@@ -358,6 +373,7 @@ export fun App(): Node {
             <p>{"The page that was included has no element with this "}<code>{"id"}</code>{". Each "}<code>{"id"}</code>{" is a member: "}<code>{"page.more"}</code>{" is the element with "}<code>{"id=\"more\""}</code>{", and "}<code>{"main-title"}</code>{" gives "}<code>{"page.mainTitle"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take the nearest one from the message, or add the "}<code>{"id"}</code>{" to the HTML file."}</p>
             <Example id="reference/diagnostics/flet1771/wrong"/>
+            <p>{"See "}<Xref page="web/include-html">{"Including an HTML page"}</Xref>{"."}</p>
         </section>
         <section id="FLET1772">
             <h3><code>{"FLET1772"}</code></h3>
@@ -366,6 +382,7 @@ export fun App(): Node {
             <p>{"Two names of the HTML file give the same name in Froglet, or one gives a name that Froglet keeps for itself."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Rename one of them in the HTML file: an "}<code>{"id"}</code>{" names one element."}</p>
             <Example id="reference/diagnostics/flet1772/wrong"/>
+            <p>{"See "}<Xref page="web/include-html">{"Including an HTML page"}</Xref>{"."}</p>
         </section>
         <section id="FLET1773">
             <h3><code>{"FLET1773"}</code></h3>
@@ -373,6 +390,7 @@ export fun App(): Node {
             <p>{"A piece of HTML included as a component does not have this parameter. Its parameters are its named "}<code>{"<slot>"}</code>{"s and the "}<code>{"data-"}</code>{" attributes of its first element."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take one of those that the message lists, or add a "}<code>{"<slot name=\"…\">"}</code>{" to the HTML file."}</p>
             <Example id="reference/diagnostics/flet1773/wrong"/>
+            <p>{"See "}<Xref page="web/include-html">{"Including an HTML page"}</Xref>{"."}</p>
         </section>
         <section id="FLET1774">
             <h3><code>{"FLET1774"}</code></h3>
@@ -380,6 +398,7 @@ export fun App(): Node {
             <p>{"The HTML file is neither a page nor a piece that can be a component. A page has a doctype, an "}<code>{"<html>"}</code>{" or a "}<code>{"<body>"}</code>{"; a piece has a single element at its top, and no "}<code>{"<script>"}</code>{", "}<code>{"<style>"}</code>{" or "}<code>{"<template>"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Put the elements in one, or make the file a page."}</p>
             <Example id="reference/diagnostics/flet1774/wrong"/>
+            <p>{"See "}<Xref page="web/include-html">{"Including an HTML page"}</Xref>{"."}</p>
         </section>
         <section id="FLET1775">
             <h3><code>{"FLET1775"}</code></h3>
@@ -387,12 +406,14 @@ export fun App(): Node {
             <p>{"The text or the state of an element is read and written with methods, not with "}<code>{"="}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"page.line.setText(\"Hi\")"}</code>{" and "}<code>{"page.line.text()"}</code>{". "}<code>{"frog fix"}</code>{" rewrites the line."}</p>
             <Example id="reference/diagnostics/flet1775/wrong"/>
+            <p>{"See "}<Xref page="web/include-html">{"Including an HTML page"}</Xref>{"."}</p>
         </section>
         <section id="FLET1776">
             <h3><code>{"FLET1776"}</code></h3>
             <p><code>{"'…' includes the page '…', whose elements exist in a browser only: build it with `frog build --target web … -o out` and open out/…."}</code></p>
             <p>{"The program uses an HTML page, whose elements exist only in a browser, and it is run in the terminal."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Build it, "}<code>{"frog build --target web main.flet -o out"}</code>{", and open the page of "}<code>{"out"}</code>{" in a browser."}</p>
+            <p>{"See "}<Xref page="web/include-html">{"Including an HTML page"}</Xref>{"."}</p>
         </section>
         <section id="FLET1777">
             <h3><code>{"FLET1777"}</code></h3>
@@ -400,6 +421,7 @@ export fun App(): Node {
             <p>{"A component receives a value that its style sheet does not know: the CSS file styles "}<code>{"[data-tone=\"green\"]"}</code>{", and the value is "}<code>{"gren"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take one of the values that the message lists, or add the rule to the CSS file."}</p>
             <Example id="reference/diagnostics/flet1777/wrong"/>
+            <p>{"See "}<Xref page="web/include-html">{"Including an HTML page"}</Xref>{"."}</p>
         </section>
         <section id="FLET1778">
             <h3><code>{"FLET1778"}</code> <small>{"warning"}</small></h3>
@@ -407,6 +429,7 @@ export fun App(): Node {
             <p>{"A warning: an element of the page has a class that none of its style sheets defines, and one of them has a class that differs by a letter."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the class in the HTML file."}</p>
             <Example id="reference/diagnostics/flet1778/wrong"/>
+            <p>{"See "}<Xref page="web/include-html">{"Including an HTML page"}</Xref>{"."}</p>
         </section>
         <h2>{"A fault of frog"}</h2>
         <section id="FLET1717">

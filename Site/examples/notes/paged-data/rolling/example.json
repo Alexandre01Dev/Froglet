@@ -1,1 +1,1 @@
-{ "id": "notes/paged-data/rolling", "run": false, "reason": "needs the packages block_storage, paged_list from a registry, which frog install fetches before frog run; the output shown is a run of frog run with them installed" }
+{ "id": "notes/paged-data/rolling", "run": false, "reason": "it needs the packages block_storage and paged_list, which a page does not have" }

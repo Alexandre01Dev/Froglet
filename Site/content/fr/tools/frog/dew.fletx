@@ -1,0 +1,135 @@
+// from: 6f6fc3c9
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index"]}>
+        <p>
+            Un shader est un petit programme que la carte graphique exécute pour chaque point d’une image. En Froglet, on
+            l’écrit dans un fichier <code>.dew</code>, en <Xref page="shaders/index">langage DEW</Xref>. <code>frog dew</code> affiche
+            le texte que la carte reçoit, et que vous pouvez aussi mettre dans un autre programme. Il dit encore sur quelles
+            cartes un shader marche. Prenez ce fichier, <code>pond.dew</code> :
+        </p>
+        <Code text={"/// Rings that spread around a point.\nexport shader Ripples(p: Vec2, time: Float): Float {\n    return sin(length(p - vec2(0.5, 0.5)) * 40.0 - time * 3.0) * 0.5 + 0.5\n}\n\nexport shader Pond(time: Float) {\n    pixel { color = mix(#3af, #024, uv.y) + white * Ripples(uv, time: time) * 0.2 }\n}\n\nexport shader Mask(amount: Float, below: shader, above: shader) {\n    pixel { color = mix(below.color, above.color, amount) }\n}"}/>
+
+        <h2>Ce qu’il y a dans le fichier</h2>
+        <Code text={"frog dew pond.dew\nvalue     Ripples(p: Vec2, time: Float): Float\nshader    Pond(time: Float)\nslots     Mask(amount: Float, below: shader, above: shader)"}/>
+        <table>
+            <thead><tr><th>Mot</th><th>Ce que c’est</th><th>Peut-on l’afficher ?</th></tr></thead>
+            <tbody>
+                <tr><td><code>shader</code></td><td>un programme entier, ou un <Xref page="shaders/effects">effet</Xref></td><td>oui</td></tr>
+                <tr><td><code>value</code></td><td>donne une valeur aux shaders qui s’en servent</td><td>non, affichez l’un d’eux</td></tr>
+                <tr><td><code>slots</code></td><td>attend que d’autres shaders le remplissent</td><td>non, affichez-en un qui le remplit</td></tr>
+            </tbody>
+        </table>
+        <p>
+            La liste contient ce que le fichier déclare, exporté ou non, sans ce qu’il importe. Un paramètre qui a une valeur par
+            défaut est montré avec <code>= ...</code>.
+        </p>
+
+        <h2>Le texte d’un shader</h2>
+        <p>
+            Ajoutez un nom. frog assemble les morceaux et affiche un seul programme, en GLSL. D’abord vient la partie qui place
+            les points (l’étape des sommets), puis celle qui donne les couleurs (l’étape des pixels). Voici la fin de la
+            seconde :
+        </p>
+        <Code text={"frog dew pond.dew Pond\n…\n// Ripples, pond.dew:2\nfloat Ripples(vec2 p, float time) {\n    return sin(length(p - vec2(0.5, 0.5)) * 40.0 - time * 3.0) * 0.5 + 0.5;\n}\n\nvoid main() {\n    DewSurface surface = DewSurface(vec4(1.0), dewUv);\n    // Pond, pond.dew:6\n    surface.color = mix(vec4(0.200000, 0.666667, 1.0, 1.0), vec4(0.0, 0.133333, 0.266667, 1.0), surface.uv.y) + vec4(1.0) * Ripples(surface.uv, time) * 0.2;\n    dewColor = vec4(surface.color.rgb * surface.color.a, surface.color.a);\n}"}/>
+        <p>
+            Un commentaire dit de quelle ligne du fichier <code>.dew</code> vient chaque morceau. Le reste de ce texte est
+            expliqué dans <Xref page="shaders/composing">assembler des shaders</Xref>.
+        </p>
+
+        <h2>Pour une autre carte graphique</h2>
+        <p>
+            Le texte est fait pour le web, sauf si <code>--target</code> dit autre
+            chose : <code>web</code>, <code>opengl</code>, <code>vulkan</code>, <code>metal</code>, <code>d3d11</code> ou <code>d3d12</code>.
+            Avec <code>-o</code>, frog écrit des fichiers dans un dossier, qu’il crée au besoin :
+        </p>
+        <Code text={"frog dew pond.dew Pond --target vulkan -o out\nout/Pond.vert, out/Pond.frag\nout/Pond.vert.spv, out/Pond.frag.spv"}/>
+        <p>
+            Les fichiers <code>.spv</code> sont en SPIR-V, la forme que ces cartes lisent directement (version 1.0, mots de 32
+            bits, l’octet de poids faible en premier). Il n’y en a pas pour <code>web</code> et <code>opengl</code>, qui prennent
+            le texte. Un effet en plusieurs passes donne un jeu de fichiers pour
+            chacune : <code>Name_1.vert</code>, <code>Name_2.vert</code>.
+        </p>
+        <Warning>
+            Un shader qui contient un bloc <code>glsl</code> n’a pas de fichier <code>.spv</code>, et frog ne le dit pas ici.
+            Demandez d’abord à <code>--targets</code>.
+        </Warning>
+
+        <h2>Où marche-t-il ?</h2>
+        <p>
+            <code>--targets</code> essaie tous les shaders du fichier sur les six cibles. Celui-ci, <code>wave.dew</code>, a un
+            bloc de GLSL, que deux d’entre elles seulement savent lire :
+        </p>
+        <Code text={"export shader Dark(time: Float) {\n    pixel { glsl(color) { color.rgb *= 0.5 + 0.5 * sin(time); } }\n}"}/>
+        <Code text={"frog dew wave.dew --targets\nDark\n  web: ok\n  opengl: ok\n  vulkan: the glsl block of Dark needs a compiler of GLSL.\n  metal: the glsl block of Dark needs a compiler of GLSL.\n  d3d11: the glsl block of Dark needs a compiler of GLSL.\n  d3d12: the glsl block of Dark needs a compiler of GLSL.\nglsl       wave.dew:2  in Dark"}/>
+        <p>
+            La dernière ligne nomme ce qui est propre à une cible. Un <code>on metal</code> du fichier y apparaît
+            comme <code>exception</code>. Le code de sortie est 1 dès qu’une cible refuse un shader : un serveur de build peut
+            donc s’en servir. Ce que chaque cible refuse est dans <Xref page="shaders/targets">cibles et limites</Xref>.
+        </p>
+
+        <h2>Slang</h2>
+        <p>
+            Slang est un langage de shaders que lisent plusieurs moteurs de jeu. <code>--slang</code> affiche le shader sous la
+            forme d’un module Slang, avec les fonctions <code>vertexMain</code> et <code>fragmentMain</code>. <code>-o out</code> l’écrit
+            dans <code>out/Pond.slang</code>.
+        </p>
+        <Code text={"frog dew pond.dew Pond --slang\n…\ncbuffer Dew {\n    row_major float4x4 dewModel;\n    row_major float4x4 dewCamera;\n    float time;\n};\n…\n// Ripples, pond.dew:2\nfloat Ripples(float2 p, float time) {\n    return sin(length(p - float2(0.5, 0.5)) * 40.0 - time * 3.0) * 0.5 + 0.5;\n}\n…"}/>
+        <ul>
+            <li>Les nombres sont dans <code>cbuffer Dew</code>. Une texture <code>name</code> a son échantillonneur, <code>dewSampler_name</code>.</li>
+            <li>Les matrices gardent leurs colonnes sous forme de lignes : <code>mul(v, m)</code> là-bas, c’est <code>m * v</code> en DEW.</li>
+            <li>Un <code>on vulkan</code> ou un <code>on metal</code> reste un choix, que fait Slang. Pour <code>web</code>, <code>opengl</code> et <code>d3d11</code>, c’est le <code>else</code> qui est pris, avec un commentaire. Slang n’a qu’un mot pour les deux versions de Direct3D, et il suit <code>on d3d12</code>.</li>
+            <li>Un bloc <code>glsl</code> est une erreur, et un <code>break</code> qui sort d’un <code>on</code> aussi.</li>
+            <li>Les limites sont celles de Vulkan, quoi que dise <code>--target</code>.</li>
+        </ul>
+        <Note>
+            Les tests de Froglet font lire ce texte à un compilateur de HLSL, le langage dont Slang est issu. Le compilateur de
+            Slang lui-même n’a pas été essayé.
+        </Note>
+
+        <h2>Les habitudes d’un moteur</h2>
+        <p>
+            Un moteur de jeu veut souvent les nombres et les textures à des places bien à lui. On les écrit une seule fois, dans
+            un <Xref page="shaders/engine-rules">bloc engine</Xref>. <code>--engine rules.frog</code> prend le
+            moteur <code>frog</code> du fichier <code>rules.dew</code> :
+        </p>
+        <Code text={"// rules.dew\nengine frog {\n    attribute normal at 0\n    parameters at 3\n    textures from 10\n    alpha = straight\n}"}/>
+        <Code text={"frog dew pond.dew Pond --target vulkan --engine rules.frog\n…\nlayout(std140, set = 0, binding = 3) uniform Dew {\n…\n    dewColor = surface.color;\n}"}/>
+        <p>
+            Les places des attributs et <code>alpha</code> changent dans tous les textes, les numéros des liaisons seulement
+            pour <code>vulkan</code>, <code>metal</code>, <code>d3d11</code> et <code>d3d12</code>. Ils ne sont pas écrits dans le
+            module Slang. Un moteur que <code>rules.dew</code> ne contient pas donne <Diag code="FLET1381"/>.
+        </p>
+
+        <h2>Ce qu’il ne lit pas</h2>
+        <p>
+            Cette commande ne regarde pas le bloc <code>dew</code> de <code>project.pad</code>, ni son <code>engine</code> ni
+            ses <code>targets</code> : dites-les sur la ligne de commande. Les fichiers qu’un <code>.dew</code> importe sont
+            cherchés à partir du dossier de <code>project.pad</code>, puis à côté du fichier. Un programme qui utilise le shader
+            cherche aussi dans le dossier <code>sources</code> du projet et dans les paquets installés
+            (voir <Xref page="shaders/froglet">des shaders depuis Froglet</Xref>).
+        </p>
+        <p>
+            Un second nom, <code>-o</code> sans nom, et <code>--target</code> à côté de <code>--slang</code> sont ignorés sans un
+            mot.
+        </p>
+
+        <h2>Messages et codes de sortie</h2>
+        <table>
+            <thead><tr><th>Message</th><th>Que faire</th></tr></thead>
+            <tbody>
+                <tr><td><code>name a .dew file: frog dew world.dew World</code></td><td>le premier mot doit être un fichier qui finit par <code>.dew</code></td></tr>
+                <tr><td><code>Mask has a slot to fill: print a shader that uses it.</code></td><td>écrivez un shader qui donne à <code>Mask</code> ses deux morceaux, et affichez celui-là</td></tr>
+                <tr><td><code>Ripples gives a Float: it is part of the shaders that use it, not a shader of its own.</code></td><td>affichez <code>Pond</code></td></tr>
+                <tr><td><code>pond.dew has no shader named 'Wrold'.</code></td><td>regardez les noms avec <code>frog dew pond.dew</code></td></tr>
+                <tr><td><code>'vulcan' is not a target of a shader: web, opengl, …</code></td><td>prenez l’une des six</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Tous finissent avec le code de sortie 1, comme une faute dans le fichier, qui est montrée avec son code et sa ligne.
+            Une option inconnue donne 64. Les avertissements sont toujours affichés, sans <code>--warnings</code>.
+        </p>
+    </Page>;
+}

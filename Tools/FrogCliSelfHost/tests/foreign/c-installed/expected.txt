@@ -1,0 +1,4 @@
+1 parameter, row true: 42
+0
+SQLITE: near "nothing": syntax error
+0

@@ -1,0 +1,54 @@
+error FLET1730: The project declares 1 dependency but has no frog.lock; run 'frog install'.
+  --> <dir>/project.pad:5:1
+  |
+5 |         "maven:com.acme:words" = "1.0"
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+  downloaded file:<dir>/repository/com/acme/words/1.0/words-1.0.jar
+  downloaded file:<dir>/repository/com/acme/text/2.1/text-2.1.jar
+Installed
+  + java:com.acme:words 1.0
+  + java:com.acme:text 2.1
+  2 packages
+{
+  "formatVersion": 1,
+  "requires": {},
+  "packages": {},
+  "foreign": {
+    "requires": {
+      "java:com.acme:words": "1.0"
+    },
+    "packages": {
+      "java:com.acme:text 2.1": {
+        "hash": "sha256:<hash>"
+      },
+      "java:com.acme:words 1.0": {
+        "hash": "sha256:<hash>",
+        "needs": [
+          "com.acme:text 2.1"
+        ]
+      }
+    }
+  }
+}
+words 1.0.0
+└── java:com.acme:words 1.0
+    └── com.acme:text 2.1
+1 direct dependency, 1 indirect
+[frog, grenouille, 🐸] pondpond FROG!
+Already up to date
+  2 packages, all up to date
+warning FLET1523: project.pad is written in the line format, which is read until 2027-03-31. Write it as a project block in project.pad (Docs/MANIFEST.md).
+Already up to date
+  2 packages, all up to date
+      "java:com.acme:text": "2.1",
+      "java:com.acme:words": "1.0"
+    },
+warning FLET1523: project.pad is written in the line format, which is read until 2027-03-31. Write it as a project block in project.pad (Docs/MANIFEST.md).
+Built native executable: <dir>/app
+[frog, grenouille, 🐸] pondpond FROG!
+warning FLET1523: project.pad is written in the line format, which is read until 2027-03-31. Write it as a project block in project.pad (Docs/MANIFEST.md).
+error FLET1396: <home>/.frog/maven/com/acme/text/2.1/text-2.1.jar is not the file frog.lock names: its SHA-256 is <hash>, and <hash> was expected. Delete it, then `frog install` downloads it again.
+error: a compiler of this program failed with exit code 1: what it says is above.

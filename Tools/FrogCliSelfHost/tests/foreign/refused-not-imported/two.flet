@@ -1,0 +1,6 @@
+using interop.c;
+
+import vec.{Vec, len}
+import world.{wind}
+
+print(len(wind()));

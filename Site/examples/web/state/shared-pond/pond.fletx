@@ -1,0 +1,4 @@
+store {
+    flies: Int = 3
+    guests: List<String> = ["Moss"]
+}

@@ -1,0 +1,5 @@
+const key = when platform {
+    macos => "Command"
+    windows, linux => "Ctrl"
+};
+print("To save your song:", key, "and S.");

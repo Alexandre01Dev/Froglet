@@ -1,0 +1,116 @@
+// Values a match, a catch or a call leaves to a local that outlives them, results of two words out of several returns, indexes
+// a list has not, and equals, hashCode, toString and a comparison that fail in the middle of what the runtime does: nothing
+// more of the program runs then.
+fun trying(what: fun(): Any) {
+    try { print("${what()}"); } catch (error: Error) { print(error.code, error.message); }
+}
+fun window(list: List<Int>, at: Int): Int { List<Int> part = list[at:at + 2]; return part[0] * 10 + part[-1] + part.length; }
+fun local(at: Int): Int { List<Int> small = [7, 8, 9]; small[1] = at; return small[at]; }
+fun setLocal(at: Int): Int { List<Int> small = [7, 8, 9]; small[at] = 1; return small[0] + small[1] + small[2]; }
+fun maybe(list: List<Int>?, at: Int): Int { return (list as List<Int>)[at]; }
+fun texts(list: List<String>, at: Int): String { return list[at] + "!"; }
+fun setTexts(list: List<String>, at: Int): List<String> { list[at] = "set${at}"; return list; }
+for (at in [0, 2, 3, 4, -1, -2, -3, -4]) {
+    trying(fun(): Any => window([1, 2, 3, 4], at));
+    trying(fun(): Any => local(at));
+    trying(fun(): Any => setLocal(at));
+    trying(fun(): Any => maybe([1, 2, 3], at));
+    trying(fun(): Any => texts(["a", "b", "c"], at));
+    trying(fun(): Any => setTexts(["a", "b", "c"], at));
+}
+fun parse(value: Int): Result<Int, String> { if (value % 3 == 0) { return Err("three ${value}"); }
+    return Ok(value * 2); }
+fun combine(a: Int, b: Int): Result<Int, String> { var left = parse(a)?; var right = parse(b)?; return Ok(left + right); }
+fun told(a: Int, b: Int): String {
+    var last = "none";
+    match (combine(a, b)) { Ok(value) => { last = "ok ${value}"; }, Err(message) => { last = message; last += message + "?"; } }
+    return last;
+}
+fun holds(n: Int): String {
+    var kept = "";
+    var before = "";
+    for (i in 0..n) {
+        match (parse(i)) { Err(message) => { before = kept; kept = message; }, Ok(value) => { before = "${value}"; } }
+    }
+    return kept + "/" + before;
+}
+enum Shape { Dot, Named(String, Int), Many(List<Int>), Nested(Shape, String) }
+fun shape(i: Int): Shape { return match (i % 4) { 0 => Shape.Dot, 1 => Shape.Named("n${i}", i), 2 => Shape.Many([i, i + 1]), _ => Shape.Nested(shape(i - 1), "in${i}") }; }
+fun told2(s: Shape): String {
+    var out = "";
+    match (s) {
+        Dot => { out = "dot"; },
+        Named(name, n) => { var copy = name; copy = copy + "+"; out = copy + name + "${n}"; },
+        Many(list) => { list.add(1); var other = list; other.add(2); out = "${other}${list}"; },
+        Nested(inner, text) => { var first = inner; first = Shape.Dot; out = told2(first) + told2(inner) + text; }
+    }
+    return out;
+}
+for (i in 0..7) { print(told(i, i + 1), told2(shape(i))); }
+print(holds(8));
+fun lookup(i: Int): Int? { if (i % 3 == 0) { return null; }
+    if (i % 5 == 0) { return -i; }
+    return i; }
+fun real(i: Int): Float? { if (i % 3 == 0) { return null; }
+    return i / 2.0; }
+fun either(i: Int): Any? { if (i % 3 == 0) { return null; }
+    if (i % 3 == 1) { return "s${i}"; }
+    return i; }
+fun failing(i: Int): Int? { if (i == 2) { throw Error("TWO", "at two"); }
+    if (i == 3) { return null; }
+    return i; }
+record Pair { a: String, b: Int }
+fun pair(i: Int): Pair? { if (i % 2 == 0) { return null; }
+    return Pair(a: "p${i}", b: i); }
+var sums = 0;
+for (i in 0..12) {
+    Int? found = lookup(i);
+    sums += found ?? 100;
+    if (found != null) { sums += 1; }
+    print("${real(i)} ${either(i)}", pair(i)?.a ?? "none");
+}
+print(sums);
+for (i in 0..5) { trying(fun(): Any => "${failing(i)}"); }
+// What the runtime calls fails: nothing more runs.
+class Loud {
+    var n: Int = 0;
+    init(n: Int) { this.n = n; }
+    fun equals(other: Loud): Bool { print("equals ${this.n} ${other.n}"); if (this.n == 2 || other.n == 2) { throw Error("LOUD", "${this.n}"); }
+    return this.n == other.n; }
+    fun hashCode(): Int { if (this.n == 9) { throw Error("HASH", "nine"); }
+    return 1; }
+    fun toString(): String { print("text ${this.n}"); if (this.n == 2) { throw Error("TEXT", "two"); }
+    return "L${this.n}"; }
+}
+List<Loud> louds = [Loud(1), Loud(2), Loud(3)];
+trying(fun(): Any => louds.contains(Loud(3)));
+trying(fun(): Any => louds.indexOf(Loud(1)));
+trying(fun(): Any => "${louds}");
+trying(fun(): Any => louds == [Loud(1), Loud(2), Loud(3)]);
+trying(fun(): Any { Map<Loud, Int> m = {}; m[Loud(1)] = 1; m[Loud(3)] = 2; m[Loud(9)] = 3; return m.length; });
+trying(fun(): Any { Map<Loud, Int> m = {}; m[Loud(1)] = 1; m[Loud(3)] = 2; return m[Loud(2)]; });
+trying(fun(): Any { List<Int> s = [3, 1, 2, 5, 4]; s.sort(fun(a: Int, b: Int): Int { print("compare"); if (a == 1 || b == 1) { throw Error("SORT", "one"); }
+    return a - b; }); return s; });
+fun rounds(n: Int): String {
+    var out = "";
+    for (i in 0..n) {
+        try {
+            try { out += "${failing(i)} "; } finally { out += "f "; }
+            if (i == 4) { throw Error("FOUR", "four"); }
+        } catch (error: Error) {
+            if (error.code == "TWO") { out += "two "; } else { try { throw; } catch (again: Error) { out += again.code + " "; } }
+        }
+    }
+    return out;
+}
+print(rounds(6));
+fun loops(n: Int): Int {
+    var t = 0;
+    var i = 0;
+    while (i < n) {
+        try { t += failing(i % 5) ?? 7; } catch (error: Error) { t += error.message.length; }
+        i += 1;
+    }
+    return t;
+}
+print(loops(50));

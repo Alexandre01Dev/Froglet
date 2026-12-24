@@ -23,7 +23,7 @@
 //
 // Where the code keeps a value follows from the facts (Facts, typed): what a list holds, a record or an enum value by its
 // parts, a function value whose functions are all known, a reference that is an address.
-import Bytecode.Module.{Module, isFloatName, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, Parameter};
+import Bytecode.Module.{ShimDef, Module, isFloatName, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, Parameter};
 import Ir.Constructors.{Constructors};
 import Ir.StackEffects.{enumVariantArity, opPops, opPushes};
 
@@ -312,6 +312,10 @@ export class Kinds {
     var nativeFacts: List<Int> = [];
     // Whether an enum's or a record's part `i` was read, or a record's written, through a value of an unknown type.
     var looseEnums: List<Bool> = [];
+    /// Whether files of other languages are in the program: what a record or an enum value holds goes with it to their side,
+    /// which can write in the collections it finds there. The records, then the enums, whose contents went (spill).
+    var foreign: Bool = false;
+    var spilled: Map<Int, Bool> = {};
     var looseReads: List<Bool> = [];
     var looseWrites: List<Int> = [];
 
@@ -411,10 +415,24 @@ export class Kinds {
             this.newCell(if (given[g]) 0 else NULL());
         }
         this.makeFields();
+        this.foreign = module.shims.length > 0;
+        // The shims of other languages make records, enums and instances that no instruction of the program shows.
+        List<Bool> recordsMade = madeByShims(module, module.records.length, fun(shim: ShimDef): List<Int> => shim.records);
+        List<Bool> enumsMade = madeByShims(module, module.enums.length, fun(shim: ShimDef): List<Int> => shim.enums);
+        List<Bool> classesMade = madeByShims(module, module.classes.length, fun(shim: ShimDef): List<Int> => shim.classes);
+        for (k in 0..classesMade.length) {
+            for (index in 0..module.classes[k].fields.length) {
+                Int cell = this.fieldCell(k, index);
+                if (classesMade[k] && cell >= 0) {
+                    this.pollute(cell);
+                }
+            }
+        }
         for (record in module.records) {
+            Int fact = if (recordsMade[this.recordCells.length]) ANY() else 0;
             this.recordCells.add(this.cellFact.length);
             for (field in record.fields) {
-                this.newCell(0);
+                this.newCell(fact);
             }
         }
         for (definition in module.enums) {
@@ -427,7 +445,7 @@ export class Kinds {
             this.enumCells.add(this.cellFact.length);
             this.enumWidth.add(width);
             // The runtime makes Results of its own (futures).
-            Bool runtimeMade = afterDot(definition.name) == "Result";
+            Bool runtimeMade = afterDot(definition.name) == "Result" || enumsMade[this.enumCells.length - 1];
             for (k in 0..width) {
                 this.newCell(if (runtimeMade) ANY() else 0);
             }
@@ -1186,6 +1204,12 @@ export class Kinds {
         return fact >= 64 && fact % 64 == 2 && fact != this.natural;
     }
 
+    /// `fact` in a local that is assigned more than once: not which Bool or Int it is, which each turn of a loop would change,
+    /// but whether the Int can be below 0.
+    fun unsettled(fact: Int): Int {
+        return if (this.isNatural(fact)) this.natural - 2 + fact % 64 else if (fact % 32 <= 2) fact % 64 else fact;
+    }
+
     /// The fact of a value that is `x` or `y`.
     fun join(x: Int, y: Int): Int {
         if (x == y || y == 0) {
@@ -1402,7 +1426,46 @@ export class Kinds {
             Int place = this.find(fact / 64 - 1);
             this.cellReferred[place] = true;
             this.joinCell(place, ANY());
+        } else if (this.foreign && (base == 4 || base == 8 || fact % 64 == 15 || fact == 47)) {
+            this.spill(base, fact / 64 - 1);
         }
+    }
+
+    /// The collections that a record (4) or an enum value (8) of type `index` holds go where their uses are not followed; those
+    /// of every record and enum when it is not known which (escape).
+    fun spill(base: Int, index: Int) {
+        Int records = this.module.records.length;
+        Int count = records + this.enumWidth.length;
+        Bool known = index >= 0 && base != 15;
+        Int first = if (!known) 0 else if (base == 4) index else records + index;
+        for (t in first..if (known) first + 1 else count) {
+            if (this.spilled.containsKey(t)) {
+                continue;
+            }
+            this.spilled[t] = true;
+            if (t < records) {
+                List<RecordFieldDef> fields = this.module.records[t].fields;
+                for (k in 0..fields.length) {
+                    if (!this.holdsNothing(fields[k].runtimeTypeName ?? fields[k].typeName)) {
+                        this.pollute(this.recordCells[t] + k);
+                    }
+                }
+                continue;
+            }
+            for (variant in this.module.enums[t - records].variants) {
+                for (k in 0..variant.payloadTypes.length) {
+                    if (!this.holdsNothing(variant.payloadTypes[k])) {
+                        this.pollute(this.enumCells[t - records] + k);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether a value of the type `name` is a number, a Bool, a String or null.
+    fun holdsNothing(name: String): Bool {
+        String bare = if (name.endsWith("?")) name.substring(0, name.length - 1) else name;
+        return bare != "Any" && plain(this.namedFact(bare));
     }
 
     /// The reference made by instruction `ip` goes where its uses are not followed: anything may be stored through it.
@@ -1823,9 +1886,9 @@ export class Kinds {
         return fact;
     }
 
-    /// How a value is tested for type constant `index` by the number of its class, record or enum (typeOrders): the
-    /// first number that passes times 65536, plus how many do, times 16, plus the runtime's kind of what passes (4, 8 or
-    /// 9). 0 when its name may accept anything else.
+    /// How a value is tested for type constant `index` by the number of its class, of its record or of its enum's variant,
+    /// less 31 (FullEmitter.classOrder): the first that passes times 65536, plus how many do, times 16, plus the runtime's
+    /// kind of what passes (4, 8 or 9). 0 when its name may accept anything else.
     fun typeTest(index: Int): Int {
         if (index < 0 || index >= this.typeFacts.length || this.orders.length >= 65535) {
             return 0;
@@ -1843,11 +1906,22 @@ export class Kinds {
             return 0;
         }
         if (base == 9) {
-            return if (this.first[k] < 0) 0 else ((this.first[k] + 1) * 65536 + this.last[k] - this.first[k] + 1) * 16 + 9;
+            return if (!this.everyOrdered()) 0 else ((this.first[k] + 1) * 65536 + this.last[k] - this.first[k] + 1) * 16 + 9;
         }
-        Int at = if (base == 4) module.classes.length + k else module.classes.length + module.records.length + k;
-        // Its number alone: what markPlain says of the type stands above 16 bits (fletllvm_mod_types).
-        return (this.orders[at] % 65536 * 65536 + 1) * 16 + base;
+        var at = module.classes.length + 1;
+        if (base == 4) {
+            return ((at + k) * 65536 + 1) * 16 + base;
+        }
+        at += module.records.length;
+        for (e in 0..k) {
+            at += module.enums[e].variants.length;
+        }
+        return (at * 65536 + module.enums[k].variants.length) * 16 + base;
+    }
+
+    /// Whether every class has a number (numberClasses): not those that extend themselves.
+    fun everyOrdered(): Bool {
+        return !this.first.contains(-1);
     }
 
     /// The numbers of the module's types, its classes, records and enums in that order: a class's is followed by those
@@ -2283,8 +2357,8 @@ export class Kinds {
                 if (isFloatName(this.module.functions[id].parameters[k].runtimeTypeName ?? this.module.functions[id].parameters[k].typeName)) {
                     fact = takenAsFloat(fact);
                 }
-                if (region.many[k] && fact % 32 <= 2) {
-                    fact = fact % 64;
+                if (region.many[k]) {
+                    fact = this.unsettled(fact);
                 }
                 if (region.cells[k] >= 0) {
                     this.joinCell(region.cells[k], fact);
@@ -2436,7 +2510,7 @@ export class Kinds {
 
     /// Local `k`, plain, now holds `fact`.
     fun setLocal(k: Int, value: Int) {
-        Int fact = if (this.region.many[k] && value % 32 <= 2) value % 64 else value;
+        Int fact = if (this.region.many[k]) this.unsettled(value) else value;
         this.locals[k] = fact;
         List<Int> from = this.from;
         for (d in 0..from.length) {
@@ -2547,6 +2621,7 @@ export class Kinds {
             Int x = this.drop();
             this.escape(x);
             this.escape(y);
+            this.naturals[ip] = op >= 20 && this.isNatural(x) && this.isNatural(y);
             Int fact = this.arithmetic(op, x, y);
             this.set(ip, fact);
             this.push(fact);
@@ -2662,10 +2737,9 @@ export class Kinds {
         if (op == 17 || op == 9 || op == 44 || op == 35 || op == 55) {
             this.texts[ip] = this.textUse(op, b);
         }
-        if (op == 9 || op == 43 || op == 44 || op == 20 || op == 21) {
+        if (op == 9 || op == 43 || op == 44) {
             Int last = this.stack.length - 1;
-            Bool divides = op == 20 || op == 21;
-            this.naturals[ip] = this.isNatural(this.stack[if (op == 44) last - 1 else last]) && (!divides || this.isNatural(this.stack[last - 1]));
+            this.naturals[ip] = this.isNatural(this.stack[if (op == 44) last - 1 else last]);
         }
         if (op >= 5 && op <= 12) {
             return this.reference(ip, op, a, b);
@@ -3010,6 +3084,9 @@ export class Kinds {
     /// What a native function gives, as the runtime makes it from its C type (fletllvm_call_extern). A record's fields
     /// are written then: no instruction shows what they hold.
     fun externResult(definition: ExternDef): Int {
+        if (definition.returns == "*") {
+            return ANY();
+        }
         Int r = definition.record;
         if (r >= 0 && r < this.module.records.length) {
             Int fields = this.module.records[r].fields.length;
@@ -3170,6 +3247,18 @@ export class Kinds {
                     _ => p >= q
                 };
                 fact = if (holds) 129 else 65;
+            } else if (x % 64 == 2 && y % 64 == 2 && this.isNatural(x) != this.isNatural(y)) {
+                // The one that is not below another that never is below 0 is not either.
+                Bool left = this.isNatural(y);
+                Int local = if (left) fx else fy;
+                if (local >= 0) {
+                    this.conditionAt = ip;
+                    this.conditionLocal = local;
+                    this.conditionTwin = -1;
+                    Int now = if (left) x else y;
+                    this.whenTrue = if (left == (op >= 28)) this.natural else now;
+                    this.whenFalse = if (left == (op >= 28)) now else this.natural;
+                }
             }
         }
         this.set(ip, fact);
@@ -3468,6 +3557,13 @@ export class Kinds {
         this.escape(value);
     }
 
+    /// Something looks for a change of the list whose elements are in place `cell`.
+    fun watch(cell: Int) {
+        if (cell >= 0) {
+            this.cellWatched[this.find(cell)] = true;
+        }
+    }
+
     /// Instruction `ip` works on `container`: whether it is a list of whole values is known at the end (factsOf).
     fun noteList(ip: Int, container: Int) {
         this.lists[ip] = if (container % 32 == 5) container / 64 - 1 else -1;
@@ -3539,11 +3635,8 @@ export class Kinds {
             return true;
         }
         if (op == 46) {
-            // GetIterationVersion
-            Int container = this.drop();
-            if (container % 32 == 5 && container >= 64) {
-                this.cellWatched[this.find(container / 64 - 1)] = true;
-            }
+            // GetIterationVersion: Frames.findStillLoops tells whether the loop looks at it.
+            this.noteList(ip, this.drop());
             this.set(ip, 2);
             this.push(2);
             return true;
@@ -3892,15 +3985,17 @@ export class Kinds {
 
     fun nativeProperty(ip: Int, name: Int): Bool {
         Int receiver = this.drop();
-        String text = this.module.constants[name].text;
+        // A member marked for another language's objects (BytecodeCompiler.foreignMark) gives anything, whatever its name.
+        Bool marked = this.module.constants[name].text.startsWith("\t");
+        String text = if (marked) this.module.constants[name].text.substring(1) else this.module.constants[name].text;
         Int base = receiver % 32;
         this.noteList(ip, receiver);
         var fact = ANY();
-        if (text == "length" || text == "utf8Length" || (text == "count" && base >= 16 && base <= 23)) {
+        if (!marked && (text == "length" || text == "utf8Length" || (text == "count" && base >= 16 && base <= 23))) {
             fact = this.natural;
-        } else if (text == "isEmpty") {
+        } else if (!marked && text == "isEmpty") {
             fact = 1;
-        } else if ((text == "first" || text == "last") && base == 5) {
+        } else if (!marked && (text == "first" || text == "last") && base == 5) {
             fact = this.elementOf(receiver);
         } else if (receiver >= 64 && ((base == 17 && (text == "front" || text == "back")) || (base == 19 && text == "last") ||
                 ((base == 21 || base == 22) && (text == "first" || text == "last")))) {
@@ -4160,7 +4255,7 @@ export class Kinds {
 export class Layout {
     var tags: List<Int> = [];
     var offsets: List<Int> = [];
-    var size: Int = 16;
+    var size: Int = 8;
 }
 
 export fun packedEnum(): Int { return 2147483648; }
@@ -4241,6 +4336,8 @@ export class Facts {
     var tests: Map<Int, Int> = {};
     /// Kinds.typeOrders.
     var orders: List<Int> = [];
+    /// Kinds.everyOrdered.
+    var ordered: Bool = false;
     /// Whether the code checks each value it takes for granted (FullWriter.fromMemory), to test this file.
     var check: Bool = false;
     // The program's own threshold of the cycle collector, in candidates; 0: the runtime's.
@@ -4267,6 +4364,7 @@ export fun factsFrom(kinds: Kinds): Facts {
     facts.targets = kinds.targets;
     facts.reached = kinds.reached;
     facts.orders = kinds.orders;
+    facts.ordered = kinds.everyOrdered();
     facts.layouts = kinds.layouts();
     Int records = module.records.length;
     for (t in 0..records + module.enums.length) {
@@ -4331,11 +4429,6 @@ export fun factsFrom(kinds: Kinds): Facts {
         facts.fields.add(found);
     }
     List<Int> ops = module.ops;
-    // Whether anything asks for the error a handler received again: a bare throw, or a finally that an error reached.
-    var rethrown = false;
-    for (ip in 0..ops.length) {
-        rethrown = rethrown || (ops[ip] == 53 && module.operands[ip] != 0 && kinds.kinds[ip] > 0);
-    }
     for (ip in 0..ops.length) {
         Int op = ops[ip];
         var place = 0;
@@ -4363,8 +4456,8 @@ export fun factsFrom(kinds: Kinds): Facts {
                     cell = list;
                 }
             } else if (op == 50 || op == 52) {
-                // EnterTry, LeaveCatch: 1 when nothing does, and the errors need not be kept for it.
-                facts.flags[ip] = if (rethrown) 0 else 1;
+                // EnterTry, LeaveCatch: 1 when no error is asked again of the runtime (Handlers.flet).
+                facts.flags[ip] = if (module.rethrows) 0 else 1;
             } else if (op == 15 && kinds.structCopied(ip) >= 0) {
                 facts.choices[ip] = [kinds.structCopied(ip)];
             } else if (op == 64) {
@@ -4404,6 +4497,22 @@ export fun factsFrom(kinds: Kinds): Facts {
         facts.shapes.add(shape);
     }
     return facts;
+}
+
+/// Which of `count` definitions a shim makes: those whose places `placesOf` lists.
+fun madeByShims(module: Module, count: Int, placesOf: fun(ShimDef): List<Int>): List<Bool> {
+    List<Bool> made = [];
+    for (k in 0..count) {
+        made.add(false);
+    }
+    for (shim in module.shims) {
+        for (place in placesOf(shim)) {
+            if (place >= 0 && place < count) {
+                made[place] = true;
+            }
+        }
+    }
+    return made;
 }
 
 /// Whether function `f`, whose code ends at `end`, never gives anything but the value of its first parameter, which stays

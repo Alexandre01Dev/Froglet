@@ -1,7 +1,10 @@
 # `frog lsp`: the language server of the frog written in Froglet
 
 `frog lsp` serves the Language Server Protocol over its standard input and output, for any editor that speaks it.
-Its diagnostics are those of `frog check --no-fix`: same compiler, codes, places and messages. It reads
+Its diagnostics are those of `frog check --no-fix`: same compiler, codes, places and messages. A program headed `target jvm`
+or `target web` is checked for that target. A file that is not the program's first one is checked as a part of it: an import
+that is not found from its own folder is looked for from the root of the project, or without a `project.pad` from the folder
+above that holds a `main.flet`. It reads
 `project.pad`, packages, and the `include` of `.html`, `.css`, `.moss` and `.fletx` files, so it does not report the
 errors the C# server reports on code the newer compiler accepts. It never writes a file.
 
@@ -18,25 +21,83 @@ error.
 | Request | Answer |
 |---|---|
 | `textDocument/didOpen`, `didChange` (ranges or the whole text), `didSave`, `didClose` | diagnostics in `textDocument/publishDiagnostics` |
-| `textDocument/hover` | the declaration, with the type a test narrows a variable to; the library's signatures |
-| `textDocument/definition`, `typeDefinition` | in the file, then across the project |
-| `textDocument/references`, `prepareRename`, `rename` | across the project, open buffers first; a library name is not renamed |
+| `textDocument/hover` | the declaration and the `///` comment above it, with the type a test narrows a variable to; the same for a name of another file, whatever its language (below); an `extern`'s library and symbol; the library's signatures |
+| `textDocument/definition`, `typeDefinition` | in the file, in the module that an import or an include names, in the file of another language it is read from |
+| `textDocument/references`, `documentHighlight`, `prepareRename`, `rename` | the places that name the same thing, not those that write the same word; across the project, open buffers first. An imported name is renamed in the import too. An `extern` without `as` gets `as "<its C symbol>"`, so that it stays bound to it. A name of the library or of a file of another language is not renamed: the answer says where to do it |
 | `textDocument/documentSymbol`, `foldingRange`, `semanticTokens/full` | from the syntax tree, also while the file does not compile |
-| `textDocument/completion` | names in scope, members after a dot, types where a type goes, a module's functions, imported names |
-| `textDocument/signatureHelp` | the function a call names and the argument the caret is in |
-| `textDocument/codeAction` | `frog fix`'s repairs, the certain ones preferred, and `import` of a name another project file exports |
+| `textDocument/completion` | by context, also on Ctrl+Space without a trigger character. After a dot: the members of the receiver's type, read from the syntax trees, so `page.` lists a page's ids and `page.more.` its element's methods while the file does not compile. At statement start: locals, parameters, globals, imported names, the library, keywords and snippets (`for`, `fun`, `if`, `match`, …). Inside an expression: the same without statement snippets. Where a type goes: types. After `import` or `include`: the modules beside the file and in the project, whatever their language (`physics`, with the detail `physics.h, C`), then the library's; after `import`, the languages too, and those only before a string. Inside `import m.{ }`: the names m offers and that are not written yet. Inside `include "…"` and `import c "…"`: the files they can name, and for C the headers of the installed libraries. Nothing in a comment or a string. Trigger characters: `.` `:` `<` `"` `/`, and `{` and space, which answer only in an import. A list of more than 1,000 names is cut to those that hold what is typed |
+| hover, definition, completion in an included `.html`, `.css` or `.moss` file | an id's member and handle type, a class's rule in the linked style sheet, a MOSS property's kind and keywords, a token's declaration; the classes the linked sheets style inside `class="…"`; MOSS properties, their keywords and the sheet's tokens |
+| hover, definition, signature help on a function that shares its name | the one that the call gives its arguments to: by how many there are, their names, their types when they show |
+| `textDocument/signatureHelp` | the function, the `init`, the record or the enum variant that a call names, from any file, and the argument the caret is in, given by its place or by its name; the comment's line about each parameter |
+| `textDocument/codeAction` | `frog fix`'s repairs, the certain ones preferred, and the `import` of a name that another file offers: a Froglet file's, a header's |
 | `froglet/introspect/document`, `froglet/introspect/analysis`, `froglet/contractAccess` | as the C# server answers them |
 
 Positions are UTF-16 (`positionEncoding: "utf-16"`).
 
-A file an editor holds open is read from the editor, not from the disk, by every check: an unsaved `counter.html`
-changes the diagnostics of the `.flet` that includes it. Saving or closing a file checks the open Froglet files again,
-except those whose last check read nothing that changed since (their text, the other open texts, the settings): a save
-right after the check of an edit costs nothing. `workspace/didChangeWatchedFiles`, a file changed outside the editor,
-checks every open file again.
+A name that cannot be told gets no answer: after `x.`, when the type of `x` is not known, hover says nothing rather than
+showing another `sqrt`.
+
+## Names of other files
+
+A program takes names from other files: Froglet's, pages, style sheets, shaders, and files of C, Rust and the other languages
+that frog calls (`Docs/design/foreign-files.md`). The server reads each of them as the Froglet module it is for the program, so
+all of them answer alike, at once: no build is needed, no process starts, nothing is written.
+
+```text
+my-game/
+  main.flet      import physics.{step, Vec2}
+  physics.h      /** Where a falling thing is `dt` seconds later. */
+                 Vec2 step(Vec2 at, Vec2 *speed, double dt);
+```
+
+- `import physics.{` lists what physics.h offers, with the types and the comments. A name that Froglet cannot use comes last,
+  struck out, with the reason.
+- Hover on `step` shows `fun step(at: Vec2, ref speed: Vec2, dt: Float): Vec2`, the comment of the header, the declaration as C
+  writes it, and `physics.h:3`. Hover on `physics` says how many names it has, and how many cannot be used.
+- Go to definition opens physics.h on the name, at the right column, never on a comment that says the word. A name that no file
+  writes, as a method of the JDK or what a module of Python makes as it runs, has no definition.
+- A problem of the header (one it includes is missing) shows in the header and at the import. An error about a name that cannot be
+  used points to where the header declares it. A name written in another case or with other underscores is corrected:
+  `sqlite3.sqlite3_stmt` is `Sqlite3Stmt`.
+- `frog doc physics.h` prints the same thing in a terminal: the names, their comments, and those left out with the reason.
+  `frog doc sqlite3.h open` prints only the names that hold `open`.
+
+### When a file changes
+
+Each check keeps the list of what it looked at: files read, files looked for and not found, folders listed. When one of them
+changes, the open programs that looked at it are checked again, and no other:
+
+- an edit in the editor, saved or not, of a header, a page, or another Froglet file;
+- a file changed, made or removed on the disk, when the editor says so (`workspace/didChangeWatchedFiles`). An editor that does
+  not say it is not stuck: each save looks at the files again.
+
+A file that is open is read from the editor, not from the disk. A save right after the check of an edit costs nothing.
+
+While a header is being edited, what it says for a moment may not read: `Vec2 step(Vec2 at, dou`. The names that were there stay as
+they last read until the file is saved, so the program does not fill with errors at each key. Saved so, the error shows.
+
+### What the server asks of the editor
+
+At the start it asks two things (`client/registerCapability`), if the editor can do them:
+
+- to watch `.flet`, `.fletx`, `.fleti`, `.pad`, `.lock`, `.moss`, `.html`, `.css`, `.dew` and the files of every language that frog
+  reads (`.h`, `.c`, `.rs`, `.py`, `.java`, `.cs`);
+- to send it the text of those that are open and are not Froglet. It answers nothing about them: clangd, rust-analyzer and the
+  others go on serving them.
+
+By their documentation, VS Code's client can do both, and Neovim's the first, but on Linux only when it is turned on; the plugin in
+`Editors/Neovim` sends the open files. In an editor that does the first only, an edit of a header shows in the program once the
+header is saved.
+
+An open `.html`, `.css` or `.moss` file has its own diagnostics, from the compiler's own reader of includes: a MOSS
+sheet always, a page or a style sheet once an open Froglet file includes it (an HTML file of another kind of project is
+left alone). Editing it checks again only the open Froglet files that include it.
 
 The project of a file is the nearest folder above it holding a `project.pad` (or a `.frogproj`); without one, the
 file's own folder. References and rename read the `.flet` and `.fletx` files of the project.
+
+A contract (`.fleti`) describes what a host implements, in lines that no program holds: it is not compiled, and has no
+diagnostics.
 
 Each diagnostic carries, in `data`, the line `frog fix` would write (`write`), whether it is certain (`certain`) and
 whether it joins the next line (`joinsNext`). The quick fix offers it: preferred when certain, titled "(to check)"
@@ -218,6 +279,28 @@ most of it checking again, at every edit, the functions generated for `counter.h
 sit behind one function, `analyzeFile` (Cli/LspAnalysis.flet), so that an incremental front end, which keeps what did
 not change between checks, can replace it.
 
+A long header costs once. A file of another language is read when a program first names it, and kept until something that
+reading it looked at changes. Of a module of more than 400 declarations, a check compiles only what the program names and what
+that needs (`Compilation/ForeignUse.flet`): the rest was written by frog, and no error of the program is in it. On a Mac shared
+with seven builds, from the opening of the program to the first hover, then for an edit of the program (processor time, collection
+included):
+
+| Header | First answer | An edit |
+|---|---|---|
+| `sqlite3.h`, 14,500 lines, 855 names | 98 ms | 10 ms |
+| 10,000 lines that declare 5,300 names | 206 ms (160 ms of processor) | 24 ms |
+
+The server never waits for a check to answer. A reader thread (`Cli/LspInput.flet`) reads the editor's messages into a
+channel. The main loop takes every waiting message before it checks:
+- requests are answered first, and `$/cancelRequest` is honoured;
+- a burst of edits becomes one check of the last text, and the edited file goes first;
+- after an edit of a file whose last check was slow (over 120 ms), the check waits 250 ms (400 ms past 1.5 s);
+- a check whose text changed while it ran is dropped, not published.
+
+Completion, hover and definition read the syntax trees, the library and the modules generated for includes, so they
+never wait for a check. A running check is not interrupted yet: one arriving request waits at most one check. The
+incremental front end's `stopWhen` will remove that wait.
+
 After each check the server runs the runtime's cycle collector (`std.memory.collect`): the frog is built to collect
 only past millions of candidates, a threshold made for one compile per process, and a server that compiles at every
 edit would otherwise hold gigabytes of garbage within minutes. `froglet/introspect/analysis` answers `heldBytes`, what
@@ -225,9 +308,15 @@ the runtime's world holds after that collection.
 
 ## Tests
 
-- `Tools/FrogCliSelfHost/tests/Lsp.sh <native frog> <work folder>`: about fifty checks, a minute.
-- `Tools/FrogCliSelfHost/tests/LspMemory.sh <native frog> <work folder> [edits]`: hundreds of edits; passes when the
-  memory levels off. Slow.
+- `Tools/FrogCliSelfHost/tests/Lsp.sh <native frog> <empty work folder>`: 142 checks, and one for each language that the
+  frog calls besides C and Rust, in about a minute. One of them renames every name of a program in turn and compiles it
+  each time.
+- `Tools/FrogCliSelfHost/tests/LspMemory.sh <native frog> <work folder> [edits]`: 600 edits by default, about 11
+  minutes.
+  - It passes when the resident memory, the private memory and the runtime's held bytes level off: the last third's
+    peak is at most 5% above the middle third's.
+  - The process memory is a sawtooth (77 to 111 MiB on this PC) whose peaks keep rising for about 450 edits. The world
+    stays at 7.5 MiB throughout. A run of 300 edits ends during that rise and fails without a leak.
 - `py tests/lsp_client.py parity <frog> <repo> <work> <other server's command...> --files <file...>`: the same
   requests to `frog lsp` and to another server (the C# one: `dotnet FrogletLanguageServer.dll --stdio`), a table of
   the answers that are the same and the first that differ, per feature.

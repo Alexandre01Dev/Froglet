@@ -1,0 +1,6 @@
+// The program has the name of the C# file, but for its case, which some file systems do not tell apart.
+using interop.csharp;
+
+import Shop.{Open}
+
+print(Open());

@@ -1,0 +1,12 @@
+.{
+    .name = .app,
+    .version = "0.1.0",
+    .fingerprint = 0xc96e70cf13598d85,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        .club = .{ .path = "../out/zig/club" },
+        .words = .{ .path = "../out/zig/words" },
+        .names = .{ .path = "../out/zig/names" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

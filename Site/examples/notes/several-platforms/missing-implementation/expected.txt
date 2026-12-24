@@ -1,4 +1,4 @@
-error FLET4122: 'pointerName' has no implementation for android, ios: add a variant '@platform(android, ios)', a per-platform file, or remove android, ios from 'platforms' (on android, ios).
+error FLET4122: 'pointerName' has no implementation for android, ios: add a variant '@platform(android, ios)', a per-platform file, or remove android, ios from the 'targets' or 'platforms' line (on android, ios).
   --> main.flet:1:14
   |
 1 | abstract fun pointerName(): String
@@ -9,5 +9,6 @@ error FLET4140: 'when platform' has no arm for android, ios: add one, or '_' (on
   |
 9 | var shortcutHint = when platform {
   |                    ^^^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

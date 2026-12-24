@@ -39,9 +39,9 @@ export fun App(): Node {
             <li>A concrete class or a struct must have every method of every interface it lists, its own or
                 inherited, or it is <Diag code="FLET1426"/>. An abstract class may leave some to its subclasses.</li>
             <li>The method must have the interface's signature: the same parameter types and result type
-                (<Diag code="FLET1425"/>). No <code>override</code> is written.</li>
-            <li>A struct stored in an interface-typed variable is a copy, like any struct assignment
-                (<Xref page="reference/items/structs">Structs</Xref>).</li>
+                (<Diag code="FLET1425"/>). <code>override</code> may be left out.</li>
+            <li>A struct given to a variable or a parameter of an interface type is not copied: a method called
+                through it changes the original (<Xref page="reference/memory/value-semantics">Value semantics</Xref>).</li>
         </ul>
         <Example id="reference/items/interfaces/missing-method"/>
         <Example id="reference/items/interfaces/signature"/>
@@ -71,7 +71,7 @@ export fun App(): Node {
         <Warning>
             Without a bound name, <code>is</code> narrows a local value of type <code>Any</code> but not a value
             typed by another interface: after <code>n is Sized</code>, a <code>Named n</code> still reaches only the
-            methods of <code>Named</code> (<Diag code="FLET1403"/>). Bind a name. Top-level variables are never narrowed.
+            methods of <code>Named</code> (<Diag code="FLET1403"/>). Bind a name. A top-level variable is not narrowed by <code>is</code> either.
         </Warning>
         <Example id="reference/items/interfaces/sideways"/>
 
@@ -82,14 +82,11 @@ export fun App(): Node {
         </p>
         <Example id="reference/items/interfaces/disposable"/>
 
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM and IL: the same dispatch and the same <code>is</code> tests.</li>
-            <li>native C: under the limits of classes (<Xref page="reference/items/classes">Classes</Xref>). In <code>frog build --lib</code> an
-                exported interface is a handle type, and a handle of a class that implements it is accepted where it
-                is expected (<Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>).</li>
-            <li>web: classes and structs are refused (<Xref page="reference/diagnostics/web">FLETJS002</Xref>), so an
-                interface has nothing to implement it there.</li>
-        </ul>
+        <h2>In a C library</h2>
+        <p>
+            In a library made by <code>frog build --lib</code>, an exported interface is a handle type, and a handle of a
+            class that implements it is accepted where it is expected
+            (<Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>).
+        </p>
     </Page>;
 }

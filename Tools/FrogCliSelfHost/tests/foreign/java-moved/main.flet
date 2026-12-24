@@ -1,0 +1,6 @@
+// The program holds its Java classes: it runs where nothing of its project is.
+using interop.java;
+
+import Words.{of, isAlone};
+
+print("${of("it still runs")} ${isAlone()}");

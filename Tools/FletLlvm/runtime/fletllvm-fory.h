@@ -1094,7 +1094,7 @@ static const FletLlvmPlan *fletllvm_fory_plan_of(FletLlvmFory *fory, FrogletValu
             return NULL;
     }
     const FletLlvmModule *mod = fory->mod;
-    const FrogletRecordDef *definition = froglet_as_record(value)->header.definition;
+    const FrogletRecordDef *definition = froglet_definition_of(froglet_as_record(value));
     const FletLlvmPlan *plan = NULL;
     const FletLlvmRecordDesc *record = value.kind == FROGLET_RECORD ? fletllvm_record_of(definition) : NULL;
     if (record >= mod->records && record < mod->records + mod->record_count) {
@@ -1672,7 +1672,7 @@ static int32_t fletllvm_fory_variant(FletLlvmFory *fory, const FletLlvmPlan *pla
         return -1;
     }
     const FletLlvmEnumDesc *expected = &fory->mod->enums[plan->id];
-    const FrogletRecordDef *definition = froglet_as_record(value)->header.definition;
+    const FrogletRecordDef *definition = froglet_definition_of(froglet_as_record(value));
     const FletLlvmEnumDesc *found = fletllvm_enum_of(fory->mod, definition);
     if (found != expected && (found == NULL || strcmp(found->name, expected->name) != 0)) {
         fletllvm_fory_wrong(fory, FLETLLVM_FORY_ENCODE, "expected a %s value, found %s", expected->name, found != NULL ? found->name : "Result");
@@ -1730,8 +1730,8 @@ static bool fletllvm_fory_write(FletLlvmForyEncoder *encoder, const FletLlvmPlan
             if (value.kind != FROGLET_RECORD)
                 return fletllvm_fory_expected(fory, "Record", &value);
             const FrogletRecord *record = froglet_as_record(value);
-            if (record->header.definition != &fory->mod->records[plan->id].rt_def)
-                return fletllvm_fory_wrong(fory, FLETLLVM_FORY_ENCODE, "expected a %s record, found %s", plan->name, record->header.definition->name);
+            if (froglet_definition_of(record) != &fory->mod->records[plan->id].rt_def)
+                return fletllvm_fory_wrong(fory, FLETLLVM_FORY_ENCODE, "expected a %s record, found %s", plan->name, froglet_definition_of(record)->name);
             for (int32_t i = 0; i < plan->field_count; i++)
                 if (!fletllvm_fory_write_field(encoder, &plan->fields[i].place, froglet_record_part(record, plan->fields[i].index)))
                     return false;
@@ -2051,11 +2051,11 @@ static bool fletllvm_fory_fits(const FletLlvmFory *fory, const FletLlvmPlan *pla
         case FLETLLVM_PLAN_MAP:
             return value.kind == FROGLET_MAP;
         case FLETLLVM_PLAN_STRUCT:
-            return value.kind == FROGLET_RECORD && froglet_as_record(value)->header.definition == &fory->mod->records[plan->id].rt_def;
+            return value.kind == FROGLET_RECORD && froglet_definition_of(froglet_as_record(value)) == &fory->mod->records[plan->id].rt_def;
         case FLETLLVM_PLAN_ENUM:
         case FLETLLVM_PLAN_UNION:
             return value.kind == FROGLET_ENUM &&
-                fletllvm_enum_of(fory->mod, froglet_as_record(value)->header.definition) == &fory->mod->enums[plan->id];
+                fletllvm_enum_of(fory->mod, froglet_definition_of(froglet_as_record(value))) == &fory->mod->enums[plan->id];
         default:
             return value.kind == FROGLET_NULL;
     }
@@ -2969,9 +2969,9 @@ static bool fletllvm_fory_json_write(FletLlvmFory *fory, FletLlvmForyBytes *to, 
             return fletllvm_fory_json_text(fory, to, value);
         case FROGLET_ENUM: {
             const FrogletRecord *cell = froglet_as_record(value);
-            const FletLlvmEnumDesc *e = fletllvm_enum_of(fory->mod, cell->header.definition);
-            const char *name = e != NULL ? e->variant_names[cell->header.definition - e->variant_defs] : cell->header.definition->name;
-            int32_t count = cell->header.field_count;
+            const FletLlvmEnumDesc *e = fletllvm_enum_of(fory->mod, froglet_definition_of(cell));
+            const char *name = e != NULL ? e->variant_names[froglet_definition_of(cell) - e->variant_defs] : froglet_definition_of(cell)->name;
+            int32_t count = froglet_field_count_of(cell);
             if (count == 0)
                 return fletllvm_fory_json_name(fory, to, name);
             if (e == NULL || strcmp(e->name, "Result") == 0)
@@ -3017,7 +3017,7 @@ static bool fletllvm_fory_json_write(FletLlvmFory *fory, FletLlvmForyBytes *to, 
         }
         case FROGLET_RECORD: {
             const FrogletRecord *cell = froglet_as_record(value);
-            const FletLlvmRecordDesc *record = fletllvm_record_of(cell->header.definition);
+            const FletLlvmRecordDesc *record = fletllvm_record_of(froglet_definition_of(cell));
             bool fine = FLETLLVM_JSON_PUT('{');
             for (int32_t i = 0; fine && i < record->field_count; i++)
                 fine = (i == 0 || FLETLLVM_JSON_PUT(',')) && fletllvm_fory_json_name(fory, to, record->field_names[i]) &&

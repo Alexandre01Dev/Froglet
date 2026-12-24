@@ -1,0 +1,67 @@
+using interop.c;
+
+import physics.*
+
+print("${step(Vec2(x: 0.0, y: 10.0), Vec2(x: 1.0, y: 0.0), 0.5)}  g = ${GRAVITY}, at most ${MAX_BODIES}");
+print("mean ${mean([1.0, 2.0, 6.0])}");
+List<Int> numbers = [1, 2, 3];
+twice(numbers);
+print(numbers);
+var low = 0.0;
+var high = 0.0;
+print("${range([3.0, -1.0, 8.5], ref low, ref high)}: ${low} to ${high}");
+print(greeting_new("Ada") ?? "");
+Vec2 at = Vec2(x: 1.0, y: 2.0);
+push(ref at, Vec2(x: 10.0, y: 20.0));
+print(at);
+
+fun build(): Void {
+    using World world = world_new() ?? throw Error("no world") {
+        world_add(world, Body(name: "frog", at: at, color: [0.0, 1.0, 0.5], fixed: false));
+        world_add(world, Body(name: "stone", at: Vec2(x: 0.0, y: 3.0), color: [0.5, 0.5, 0.5], fixed: true));
+        print(world_body(world, 0));
+        var total = 0.0;
+        world_each(world, fun(name: String?, height: Float) {
+            total += height;
+            print("  ${name} at ${height}");
+        });
+        print("heights ${total}, worlds alive ${worlds_alive()}");
+    }
+}
+build();
+print("worlds alive after ${worlds_alive()}");
+List<Float> values = [3.0, 1.0, 2.0];
+sort_by(values, fun(a: Float, b: Float): Int => if (a < b) -1 else 1);
+print(values);
+
+// An instance that holds nothing, one that a call uses, an Error through C, a list of another length.
+World gone = world_new() ?? throw Error("no world");
+world_free(gone);
+print("worlds alive after world_free ${worlds_alive()}");
+try {
+    world_body(gone, 0);
+} catch (e: Error) {
+    print("${e.code} ${e.message}");
+}
+World kept = world_new() ?? throw Error("no world");
+world_add(kept, Body(name: "a", at: at, color: [0.0, 0.0, 0.0], fixed: false));
+for (free in [fun() { kept.dispose(); }, fun() { world_free(kept); }]) {
+    try {
+        world_each(kept, fun(name: String?, height: Float) { free(); });
+    } catch (e: Error) {
+        print("${e.code} ${e.message}");
+    }
+}
+try {
+    world_each(kept, fun(name: String?, height: Float) { throw Error("STOP", "from the callback"); });
+} catch (e: Error) {
+    print("${e.code} ${e.message}");
+}
+try {
+    world_add(kept, Body(name: "b", at: at, color: [0.0], fixed: false));
+} catch (e: Error) {
+    print("${e.code} ${e.message}");
+}
+kept.dispose();
+kept.dispose();
+print("worlds alive at the end ${worlds_alive()}");

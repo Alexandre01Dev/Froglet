@@ -1,0 +1,80 @@
+// covers: dew.effects.picture dew.effects.passes
+include std.dom;
+import site.{Page, Example, Live, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index", "shaders/composing"]}>
+        <p>
+            An <Term id="effect">effect</Term> changes a picture that is already drawn: a blur, a ripple, the dark of night. It
+            can read any place of that picture, which a shader cannot do. Here the pond is drawn first, flat and still, then the
+            effect <code>Ripple</code> bends it:
+        </p>
+        <Live example="shaders/effects/ripple-live"/>
+        <Example id="shaders/effects/ripple"/>
+        <p>
+            <code>picture(at)</code> gives the color of the finished picture at a place, from (0, 0) at the top left to (1, 1).
+            For each pixel, <code>ripple.dew</code> reads it a little to one side. Replace <code>uv + push * strength</code> by
+            plain <code>uv</code>, and the pond is still again. With <code>floor(uv * 40.0) / 40.0</code>, it turns into large
+            squares.
+        </p>
+
+        <h2>What an effect is made of</h2>
+        <ul>
+            <li>Before the first piece, <code>color</code> is the finished picture. <code>{"pixel { color.r = 1.0 }"}</code> is
+                already an effect.</li>
+            <li>It has a pixel stage only: no <code>vertex</code>, no <code>vary</code>, no <code>attribute</code> (<Diag code="FLET1384"/>).
+                It has no slot either.</li>
+            <li>It can use other effects, and the shaders that have no vertex stage. A shader cannot use an effect.</li>
+            <li><code>opacity</code>, <code>blend</code> and <code>mask</code> are not for effects. To keep half of one, end
+                its <code>{"pixel { }"}</code> with <code>color = mix(picture(uv), color, 0.5)</code>. In a block of its own,
+                that line would start a new pass, and read a picture that has already changed.</li>
+        </ul>
+        <p>
+            The other mistakes are <Diag code="FLET1387"/>, and the message says what to write. In a shader, for
+            example: <code>picture() reads the finished picture: write 'effect', not 'shader'.</code>
+        </p>
+
+        <h2>One effect, several passes</h2>
+        <p>
+            A good blur is made twice: once along the rows, then once along the columns of what the first gave. The second one
+            needs a finished picture, so the card must draw in between. Each of these drawings is
+            a <Term id="pass">pass</Term>. You write one effect, and frog cuts it into passes:
+        </p>
+        <Live example="shaders/effects/passes-live"/>
+        <Example id="shaders/effects/passes"/>
+        <p>
+            <code>Night</code> has three pieces and two passes: <code>Moon</code> only changes <code>color</code>, so it stays
+            with the second blur. In <code>night.dew</code>, move <code>Moon()</code> before the two blurs. The first blur must
+            now read what the moon drew, and a third name is printed. Then give <code>radius</code> the
+            value <code>8.0</code>.
+        </p>
+        <ul>
+            <li>A piece that reads the picture starts a pass, unless nothing was drawn since the last one.</li>
+            <li>The passes are called <code>Night_1</code>, <code>Night_2</code>. An effect of one pass keeps its own name.</li>
+            <li>A constant that reads <code>color</code> cannot be used in a later pass (<Diag code="FLET1387"/>).
+                Read <code>picture(uv)</code> there.</li>
+            <li>A piece that reads the picture can stand under an <code>if</code> only when it comes first. Otherwise put
+                the <code>if</code> inside its <code>{"pixel { }"}</code>.</li>
+        </ul>
+
+        <h2>What the program does with it</h2>
+        <p>
+            The program that draws puts the first picture into a <Term id="texture">texture</Term>. For each pass, it hands the
+            last picture to the effect and draws one rectangle that covers everything. The last pass goes to the screen.
+            In <code>main.flet</code>, that is the loop over <code>passes</code>.
+        </p>
+        <table>
+            <thead><tr><th>In Froglet</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>night.passes()</code></td><td>the programs, in order</td></tr>
+                <tr><td><code>night.write(writer, 1)</code></td><td>the values of the second one. Each pass has its own</td></tr>
+                <tr><td><code>program.readsPicture</code></td><td>true when it needs the picture, which it calls <code>dewImage</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            A picture that a card has drawn is upside down in its memory. <code>picture</code> turns it over on every target, so
+            the program leaves it as it is. All that <code>passes</code> and <code>write</code> can do is
+            in <Xref page="std/graphic-shader">graphic.shader</Xref>.
+        </p>
+    </Page>;
+}

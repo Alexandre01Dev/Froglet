@@ -1,0 +1,19 @@
+42 8 [a!, b!]
+SUMMER one true 2024-03-01
+Frog(ana) 3 hello ana
+ana leaves
+IllegalStateException: cold
+POND: no a
+StackOverflowError
+4999950000 [again]
+on Java 8: false
+Built native executable: <dir>/app
+42 8 [a!, b!]
+SUMMER one true 2024-03-01
+Frog(ana) 3 hello ana
+ana leaves
+IllegalStateException: cold
+POND: no a
+StackOverflowError
+4999950000 [again]
+on Java 8: true

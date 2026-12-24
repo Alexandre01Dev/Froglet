@@ -1,1 +1,1 @@
-{ "id": "notes/processes/which", "run": false, "reason": "starts programs of the machine it runs on (git, curl, frog), which a page cannot do; the output shown is a run of frog run on Windows" }
+{ "id": "notes/processes/which", "run": false, "reason": "it starts git and curl, which a page cannot do" }

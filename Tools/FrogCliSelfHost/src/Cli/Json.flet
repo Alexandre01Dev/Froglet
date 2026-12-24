@@ -248,3 +248,39 @@ export fun parseJson(text: String): JsonValue? {
     }
     return v;
 }
+
+/// The value of `key` in the object that `text` holds; what comes after it is not read. Null when it has none, or is no object. For
+/// a long text whose first members are the ones wanted.
+export fun parseJsonMember(text: String, key: String): JsonValue? {
+    JsonReader reader = JsonReader(text);
+    reader.skipSpace();
+    if (reader.peek() != "{") {
+        return null;
+    }
+    reader.pos += 1;
+    while (!reader.failed) {
+        reader.skipSpace();
+        if (reader.peek() != "\"") {
+            return null;
+        }
+        String name = reader.stringBody();
+        reader.skipSpace();
+        if (reader.peek() != ":") {
+            return null;
+        }
+        reader.pos += 1;
+        JsonValue value = reader.value();
+        if (reader.failed) {
+            return null;
+        }
+        if (name == key) {
+            return value;
+        }
+        reader.skipSpace();
+        if (reader.peek() != ",") {
+            return null;
+        }
+        reader.pos += 1;
+    }
+    return null;
+}

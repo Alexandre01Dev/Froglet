@@ -46,6 +46,12 @@ foreach ($rel in @('Bytecode\ByteSource.flet', 'Bytecode\Module.flet', 'Bytecode
     [System.IO.File]::WriteAllText($dstPath, $text, [System.Text.UTF8Encoding]::new($false))
 }
 
+# 3b. Copy FletJvm's full back end under Jvm/ (assemble.sh says why)
+New-Item -ItemType Directory -Force -Path (Join-Path $buildSrc 'Jvm') | Out-Null
+foreach ($name in @('Asm', 'ClassFile', 'Code', 'FullBody', 'FullClasses', 'FullEmitter', 'FullFlow', 'FullNatives', 'FullOps', 'FullPlan', 'FullTypes', 'JavaApi', 'JavaTypes', 'RuntimeClasses')) {
+    Copy-Item -Force (Join-Path $RepoRoot "Tools\FletJvm\Jvm\$name.flet") (Join-Path $buildSrc "Jvm\$name.flet")
+}
+
 # 4. The bytecode machine `frog debug` runs a program on, under Vm/ (rewriting its imports): FletVm without its tiers and
 #    its C runtime (Host/Files.flet), which this frog's own sources cannot declare.
 $vmDir = Join-Path $RepoRoot 'Tools\FletVm'

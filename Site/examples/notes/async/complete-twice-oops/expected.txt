@@ -1,6 +1,1 @@
-error FLET2031: This Future is already complete; its completer can complete it only once.
-  --> main.flet:1:12
-  |
-1 | var done = Future.from(fun(complete: fun(Result<Int, Error>): Void) {
-  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Runtime error
+FLET2031: This Future is already complete; its completer can complete it only once.

@@ -1,0 +1,17 @@
+include std.dom;
+import main.{jumps};
+
+fun Frog(name: String): Node {
+    state count = 0;
+    return <p>
+        {name} {jumps(count)}
+        {" "}<button onClick={fun() { count += 1; }}>Jump</button>
+    </p>;
+}
+
+export fun App(): Node {
+    return <main>
+        <Frog name="Kero"/>
+        <Frog name="Lily"/>
+    </main>;
+}

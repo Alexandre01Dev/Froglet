@@ -1,1 +1,1 @@
-{ "id": "notes/http-client/retry", "run": false, "reason": "starts curl, a program of the machine, against the notes server of Serve HTTP running on the same machine, which a page cannot do; the output shown is a run of frog run" }
+{ "id": "notes/http-client/retry", "run": false, "reason": "it starts curl, which a page cannot do" }

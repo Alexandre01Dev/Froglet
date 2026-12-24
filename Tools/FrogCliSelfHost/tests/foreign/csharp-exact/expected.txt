@@ -1,0 +1,21 @@
+-2147483648 2 -2 -1 2147483648 8589934592 -16 2147483648 34359738368 8001
+-2147483648 2 -2 -1 2147483648 8589934592 -16 2147483648 34359738368 8001
+true true 2
+TooMany true true Moved false
+12.00 12 12
+3.00 3
+1,2 Spot(3, 4) true Span(1, a!)
+error FLET1391: `Status.RateLimited` (Exact.cs:37) cannot be used from Froglet: it is another name of `Status.TooMany`: write that one, or `Status_RateLimited()`.
+  --> <dir>/second.flet:6:14
+  |
+6 | print(Status.RateLimited);
+  |              ^^^^^^^^^^^
+
+error FLET1391: `Status.RateLimited` (Exact.cs:37) cannot be used from Froglet: it is another name of `Status.TooMany`: write that one, or `Status_RateLimited()`.
+  --> <dir>/second.flet:7:16
+  |
+7 | print(e.Status.RateLimited);
+  |                ^^^^^^^^^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

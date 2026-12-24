@@ -82,7 +82,7 @@ static FrogletValue fletllvm_record_of_row(const FrogletRecordDef *row, const ch
 /* The other way: what the cell `value` holds in a row at `at`; false when it is not a record of that row. */
 static bool fletllvm_row_of_record(const FrogletRecordDef *row, char *at, FrogletValue value) {
     const FletLlvmRecordDesc *desc = (const FletLlvmRecordDesc *)(const void *)((const char *)row - offsetof(FletLlvmRecordDesc, row));
-    if (value.kind != FROGLET_RECORD || froglet_as_record(value)->header.definition != &desc->rt_def)
+    if (value.kind != FROGLET_RECORD || froglet_definition_of(froglet_as_record(value)) != &desc->rt_def)
         return false;
     const FrogletRecord *cell = froglet_as_record(value);
     for (int32_t i = 0; i < desc->field_count; i++) {
@@ -264,7 +264,7 @@ void fletllvm_mod_set_enum_arity(FletLlvmModule *mod, int32_t enum_id, int32_t v
 /* The parts of an enum value in a cell, lent in `out`, null past those its variant has. */
 void fletllvm_open_enum(uint64_t cell, uint64_t tag, FrogletValue *out, int32_t width) {
     const FrogletRecord *record = (const FrogletRecord *)(uintptr_t)cell;
-    int32_t count = (uint8_t)tag == FROGLET_NULL ? 0 : record->header.field_count;
+    int32_t count = (uint8_t)tag == FROGLET_NULL ? 0 : froglet_field_count_of(record);
     for (int32_t i = 0; i < width; i++)
         out[i] = i < count ? froglet_record_part(record, i) : froglet_null();
 }

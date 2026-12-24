@@ -1,0 +1,45 @@
+// from: 79ff9649
+include std.dom;
+import site.{Page, Example, Warning, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["security/grants"]}>
+        <p>
+            Un bac à sable est un mur autour d’un programme qui tourne, tenu par quelque chose que ce programme ne peut
+            pas changer. Cette page dit quels programmes en ont un, et lesquels n’en ont pas.
+        </p>
+        <table>
+            <thead><tr><th>Ce qui tourne</th><th>Ce qui le retient</th></tr></thead>
+            <tbody>
+                <tr><td>un programme dans une page, comme les exemples d’ici</td><td>le navigateur, comme pour n’importe quel script. Ses fichiers sont dans la mémoire de la page</td></tr>
+                <tr><td>le programme natif d’un projet</td><td>le runtime que frog met dedans, pour les fichiers et les variables seulement (<Xref page="security/grants">droits pendant l’exécution</Xref>)</td></tr>
+                <tr><td>un fichier qui n’appartient à aucun projet, une bibliothèque faite avec <code>--lib</code>, un programme sous <code>frog debug</code></td><td>rien</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Où finit le mur d’un programme natif</h2>
+        <p>
+            Le runtime fait partie du programme. Il regarde le chemin d’un fichier avant de l’ouvrir, et personne ne
+            demande au système de retenir quoi que ce soit. Le code C passe donc à côté. Ce projet peut ouvrir le
+            dossier <code>diary</code>, et veut savoir si un fichier du système existe :
+        </p>
+        <Example id="security/sandboxes/around-the-wall"/>
+        <p>
+            Avec <code>std.fs</code>, la question est refusée, <Diag code="FLET3006"/>. La fonction de C répond. Un
+            programme lancé avec <Xref page="std/process">std.process</Xref> passe à côté du mur lui aussi. Dans un
+            projet à vous, la ligne <code>forbid ffi, process</code> refuse les deux à la compilation
+            (<Xref page="security/forbid">forbid</Xref>).
+        </p>
+
+        <h2>Un mur pour un programme en qui vous n’avez pas confiance</h2>
+        <Warning>
+            Froglet n’en a pas. La personne qui a écrit le programme a aussi écrit son <code>project.pad</code>, et elle
+            peut y autoriser du C.
+        </Warning>
+        <p>
+            Prenez un mur qui ne vient pas de Froglet : une machine virtuelle, un conteneur, ou un autre compte sur la
+            machine. Donnez-lui une copie des fichiers dont le programme a besoin, et pas de réseau s’il peut s’en
+            passer.
+        </p>
+    </Page>;
+}

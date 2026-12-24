@@ -12,7 +12,7 @@ export fun App(): Node {
         </p>
 
         <h2>Grammar</h2>
-        <Code text={"expression  = assignment ;\nassignment  = binary [ assignOp expression ] ;          (* right to left *)\nassignOp    = \"=\" | \"+=\" | \"-=\" | \"*=\" | \"/=\" | \"%=\" | \"??=\" ;\nbinary      = prefix { binaryOp { NL } prefix | \"is\" typeRef [ IDENT ] | \"as\" [ \"?\" ] typeRef } ;\nbinaryOp    = \"*\" | \"/\" | \"%\" | \"+\" | \"-\" | \"<\" | \"<=\" | \">\" | \">=\" | \"==\" | \"!=\" | \"&&\" | \"||\" | \"??\" ;\nprefix      = ( \"!\" | \"-\" | \"+\" ) prefix\n            | \"throw\" binary\n            | \"ref\" prefix\n            | 'await' ( 'await' prefix | postfix )\n            | 'move' IDENT\n            | postfix ;\npostfix     = primary { \".\" IDENT | \"?.\" IDENT | call | \"[\" expression \"]\" | slice | \"?\" | 'with' updates } ;\nprimary     = literal | STRING | IDENT | \"this\" | \"super\"\n            | \"(\" expression \")\"\n            | listLiteral | mapLiteral\n            | anonymousFunction\n            | ifExpression | matchExpression\n            | \".\" IDENT                                (* a variant named by the expected type *)\n            | IDENT typeArguments \"(\" [ arguments ] \")\"  (* List<Int>(), first<Float>(xs) *)\n            | whenPlatform\n            | markup ;                                (* .fletx files only *)"}/>
+        <Code text={"expression  = assignment ;\nassignment  = binary [ assignOp expression ] ;          (* right to left *)\nassignOp    = \"=\" | \"+=\" | \"-=\" | \"*=\" | \"/=\" | \"%=\" | \"??=\" ;\nbinary      = prefix { binaryOp { NL } prefix | \"is\" typeRef [ IDENT ] | \"as\" [ \"?\" ] typeRef } ;\nbinaryOp    = \"*\" | \"/\" | \"%\" | \"+\" | \"-\" | \"<\" | \"<=\" | \">\" | \">=\" | \"==\" | \"!=\" | \"&&\" | \"||\" | \"??\" ;\nprefix      = ( \"!\" | \"-\" | \"+\" ) prefix\n            | \"throw\" binary\n            | \"ref\" prefix\n            | 'await' ( 'await' prefix | postfix )\n            | 'move' IDENT\n            | postfix ;\npostfix     = primary { \".\" IDENT | \"?.\" IDENT | call | \"[\" expression \"]\" | \"?[\" expression \"]\" | slice | \"?\"\n                      | 'with' updates } ;\nprimary     = literal | STRING | IDENT | \"this\" | \"super\"\n            | \"(\" expression \")\"\n            | listLiteral | mapLiteral\n            | anonymousFunction\n            | ifExpression | matchExpression\n            | \".\" IDENT                                (* a variant named by the expected type *)\n            | IDENT typeArguments \"(\" [ arguments ] \")\"  (* List<Int>(), first<Float>(xs) *)\n            | whenPlatform\n            | markup ;                                (* .fletx files only *)"}/>
         <p>
             The order in which <code>binary</code> groups its
             operators is the precedence table of <Xref page="reference/expressions/operators">Operators and
@@ -25,7 +25,7 @@ export fun App(): Node {
                 <tr><td>names, <code>this</code>, <code>super</code></td><td><Xref page="reference/names/scopes">Names and scopes</Xref>, <Xref page="reference/items/classes">Classes</Xref></td></tr>
                 <tr><td>arithmetic, comparison, logic, assignment</td><td><Xref page="reference/expressions/operators">Operators and precedence</Xref></td></tr>
                 <tr><td>calls, named arguments, child blocks</td><td><Xref page="reference/expressions/calls">Calls</Xref></td></tr>
-                <tr><td><code>fun(…) {"{ … }"}</code>, <code>fun(…) =&gt; …</code></td><td><Xref page="reference/expressions/lambdas">Lambdas and closures</Xref></td></tr>
+                <tr><td><code>x -&gt; …</code>, <code>fun(…) {"{ … }"}</code></td><td><Xref page="reference/expressions/lambdas">Lambdas and closures</Xref></td></tr>
                 <tr><td><code>?.</code>, <code>??</code>, <code>??=</code></td><td><Xref page="reference/expressions/null-operators">Null operators</Xref></td></tr>
                 <tr><td>list and map literals, indexing, slices</td><td><Xref page="reference/expressions/collections">Collection literals and indexing</Xref></td></tr>
                 <tr><td><code>record with {"{ … }"}</code></td><td><Xref page="reference/expressions/with">with expressions</Xref></td></tr>
@@ -83,12 +83,6 @@ export fun App(): Node {
         <Example id="reference/expressions/overview/statements"/>
         <Example id="reference/expressions/overview/map-statement"/>
 
-        <h2>Tiers</h2>
-        <p>
-            Every expression form runs on the VM. Each page lists what typed IL runs through the VM instead, and what the
-            native C backend and the web build refuse; <Xref page="reference/tiers">Behaviour per tier</Xref> gathers
-            them. Evaluation order is the same on every tier.
-        </p>
         <Note>
             Markup expressions exist only in <code>.fletx</code> files
             (<Xref page="reference/expressions/markup">Markup expressions</Xref>).

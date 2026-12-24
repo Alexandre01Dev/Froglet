@@ -1,0 +1,7 @@
+project pond {
+    include std
+    native c
+    capability process "To name the system."
+    forbid ffi
+    forbid module std.process
+}

@@ -68,7 +68,6 @@ shaders/functions
 shaders/targets
 shaders/engine-rules
 shaders/froglet
-ffi/foreign-files
 ffi/rust
 ffi/python
 ffi/java

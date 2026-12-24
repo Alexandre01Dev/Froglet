@@ -1,0 +1,11 @@
+== intro
+Barkeep: Welcome, Ada. You have 7 gold.
+  1. Order a drink
+  2. Step outside
+> Order a drink
+== bar
+Barkeep: That will be 5 gold. "Cheers!"
+  1. Back to the door
+> Back to the door
+== outside
+Narrator: The night is cold; Ada walks home.

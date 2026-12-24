@@ -1,0 +1,7 @@
+error FLET1981: Parameter 'work' runs on another worker: it takes a function declared at module scope or a lambda written in the call, so the compiler can check what it captures and which statics it reaches; a function held in a variable, or a method, could carry anything.
+  --> main.flet:6:13
+  |
+6 | print(tryIt(later));
+  |             ^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -1,4 +1,4 @@
-// from: 1247fd5a
+// from: bda67be1
 include std.dom;
 import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 
@@ -76,7 +76,7 @@ export fun App(): Node {
             (<Diag code="FLET1411"/>), et <code>print(jar.flies);</code> l’est aussi.
         </p>
         <Margin kind="careful">
-            Aujourd’hui, seuls les champs peuvent être privés, pas les méthodes. Et un champ <code>readonly</code> est fermé au
+            Seuls les champs peuvent être privés, pas les méthodes. Et un champ <code>readonly</code> est fermé au
             reste du programme, mais n’importe quelle méthode de la classe peut encore l’écrire.
         </Margin>
 

@@ -1,0 +1,7 @@
+project words {
+    version = "1.0.0"
+    include std
+    dependencies {
+        "maven:com.acme:words" = "1.0"
+    }
+}

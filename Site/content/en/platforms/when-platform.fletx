@@ -1,0 +1,56 @@
+// covers: platforms.selection-and-validity platforms.windows-everywhere
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/index"]}>
+        <p>
+            <code>when platform</code> gives one value, or runs one block, for each platform. Each line with an arrow is an
+            arm, and the compiler keeps the arm of the platform it compiles for.
+        </p>
+        <Example id="platforms/when-platform/key"/>
+        <p>
+            You read this in a browser, so the arm <code>_</code> answers. It stands for all the platforms that have no arm.
+            Add <code>{"web => \"Ctrl or Command\""}</code> above it and run again. In the second form the arms are blocks, and
+            give nothing.
+        </p>
+
+        <h2>Forget nobody</h2>
+        <p>
+            Every platform of the <code>platforms</code> line needs an arm. The program does not compile without it, even when
+            you build for another platform:
+        </p>
+        <Example id="platforms/when-platform/forgotten"/>
+        <p>
+            Give them an arm, or take them out of the line if the program never goes there. An arm <code>_</code> also repairs
+            it, but it will keep quiet the day you add a platform to the project.
+        </p>
+        <p>
+            Two arms may not cover the same platform: <code>apple</code> and <code>macos</code> together
+            are <Diag code="FLET4141"/>. So their order never matters.
+        </p>
+
+        <h2>The other arms are checked too</h2>
+        <p>
+            Only a page would take the arm <code>web</code> of this program. It is refused all the same when you build for a
+            desktop, and the message says for which platform:
+        </p>
+        <Example id="platforms/when-platform/only-here"/>
+        <p>
+            All the arms of a value have one type. An arm for a platform that the project does not name is left out, with a
+            warning that <code>frog check --warnings</code> shows (<Diag code="FLET4110"/>). Without
+            a <code>platforms</code> line, the project has one platform, the one it is compiled for.
+        </p>
+
+        <h2>Check for another system</h2>
+        <Code text={"frog check --target linux"}/>
+        <p>
+            <code>frog run</code> compiles for the machine you are on, and <code>frog build --target web</code> for a page.
+            Compiling for a platform that the line does not list is <Diag code="FLET4103"/>.
+        </p>
+        <p>
+            Every rule is in <Xref page="reference/platforms">Platform conditions</Xref>. When whole functions differ,
+            use <Xref page="platforms/expect-actual">@platform</Xref>.
+        </p>
+    </Page>;
+}

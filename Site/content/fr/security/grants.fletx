@@ -1,0 +1,95 @@
+// from: 9f713df0
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Diag, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["security/capabilities"]}>
+        <p>
+            Pendant qu’il tourne, un programme natif reste tenu aux lignes <code>capability</code> de son projet. Il
+            ouvre les dossiers et les variables qu’elles nomment, et rien d’autre, qu’on l’ait fait
+            avec <code>frog run</code>, <code>frog test</code> ou <code>frog build</code>. Celui-ci peut écrire dans un
+            dossier et lire dans un autre :
+        </p>
+        <Example id="security/grants/four-doors"/>
+        <p>
+            Les chansons se lisent, mais ne se changent pas, et aucune ligne ne nomme les lettres. frog refuse donc les
+            deux derniers essais, quand le programme y arrive. L’exemple n’a pas de bouton Lancer : une page garde ses
+            fichiers en mémoire, et n’a pas de dossier à fermer.
+        </p>
+
+        <h2>Ce qu’il faut écrire</h2>
+        <Code text={"project pond {\n    include std\n    capability fs \"saves\"\n    capability fs-read \"assets\", \"config\"\n    capability env HOME, \"FROG_*\"\n}"}/>
+        <table>
+            <thead><tr><th>Ligne</th><th>Valeurs</th><th>Sans valeur</th></tr></thead>
+            <tbody>
+                <tr><td><code>fs</code></td><td>des dossiers à lire et à écrire, avec ce qu’ils contiennent</td><td>le dossier de <code>project.pad</code></td></tr>
+                <tr><td><code>fs-read</code></td><td>des dossiers à lire seulement</td><td>le dossier de <code>project.pad</code></td></tr>
+                <tr><td><code>env</code></td><td>des noms de variables. Une <code>*</code> à la fin vaut pour n’importe quelle fin</td><td>toutes les variables</td></tr>
+                <tr><td><code>net</code></td><td><code>"localhost:8080"</code>, <code>"*:443"</code>, <code>"*.example.com:443"</code>, ou un hôte sans port, pour tous ses ports</td><td>toutes les adresses</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            Pas encore dans <code>frog</code> : le serveur auquel <code>net</code> est destiné. Seule la forme de ses
+            valeurs est vérifiée.
+        </Note>
+        <Warning>
+            Nommez toujours un dossier. Avec <code>capability fs</code> tout seul, le programme peut aussi
+            modifier <code>project.pad</code>, et s’ouvrir tout le disque pour la prochaine fois que vous le lancerez
+            avec frog.
+        </Warning>
+        <p>
+            Les dossiers se comptent à partir de <code>project.pad</code>, où que vous lanciez le programme. Ils peuvent
+            être en dehors du projet : <code>"../photos"</code>, <code>"/etc"</code>, ou <code>"/"</code>, qui est tout
+            le disque. Quand le projet vient de quelqu’un d’autre, lisez ces lignes avant de le lancer.
+        </p>
+
+        <h2>Un refus</h2>
+        <p>
+            Le programme reçoit <Diag code="FLET3006"/>, que <code>try</code> peut attraper. Le message dit quoi
+            ajouter :
+        </p>
+        <Code text={"'songs/moss.txt' may only be read: it is in a 'capability fs-read' folder; add 'capability fs \"<folder>\"' to project.pad to change it."}/>
+        <p>
+            En dehors des dossiers, demander si un fichier existe est refusé aussi. C’est pareil pour une variable qui
+            n’est pas dans la liste, qu’elle ait une valeur ou non. Un chemin avec <code>..</code> et un lien symbolique
+            sont suivis jusqu’au bout avant la vérification. Les périphériques, comme <code>/dev/null</code>, sont
+            toujours refusés.
+        </p>
+
+        <h2>Les programmes que vous donnez</h2>
+        <p>
+            Quand frog construit un programme, il écrit dedans le dossier de <code>project.pad</code>. Sur une autre
+            machine, le programme cherche encore ses fichiers à cet endroit, et s’arrête
+            avec <Diag code="FLET3005"/> quand il ne trouve rien.
+        </p>
+        <p>Une commande qui travaille sur n’importe quel fichier a besoin d’une autre ligne :</p>
+        <Code text={"capability fs\ncapability froglet-native \"It sorts the photos of any folder.\""}/>
+        <p>
+            Avec <code>froglet-native</code>, le programme atteint tout ce que peut atteindre la personne qui le lance,
+            et compte ses chemins à partir du dossier où elle le lance. Un paquet ne peut pas demander cette ligne.
+        </p>
+
+        <h2>Ce qui n’est pas tenu</h2>
+        <ul>
+            <li>un fichier qui n’appartient à aucun projet ;</li>
+            <li>un programme sous <code>frog debug</code>, et une bibliothèque faite
+                avec <code>frog build --lib</code> ;</li>
+            <li>le code C appelé avec <code>extern</code> ;</li>
+            <li>un programme lancé avec <Xref page="std/process">std.process</Xref>, qui atteint tout ce que vous pouvez
+                atteindre. La ligne <code>forbid process</code> le refuse ;</li>
+            <li>un lien physique (hard link) vers un fichier du dehors, ou un lien qu’un autre programme échange entre
+                la vérification et l’ouverture.</li>
+        </ul>
+        <p>
+            Pour un programme en qui vous n’avez pas confiance, voyez les <Xref page="security/sandboxes">bacs à
+            sable</Xref>. Les refus de cette page ont été essayés sur macOS le 23 décembre 2026, mais ni sous Linux ni
+            sous Windows.
+        </p>
+        <Planned>
+            <p>
+                Une instruction pour chaque droit, comme <code>grant net "localhost:8080"</code>, est proposée pour
+                remplacer ces lignes.
+            </p>
+        </Planned>
+    </Page>;
+}

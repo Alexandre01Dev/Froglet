@@ -5,8 +5,8 @@ import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["ffi/ownership", "reference/items/extern"]}>
         <p>
-            Raw <code>Pointer</code> values are easy to leak, double-free or pass to the wrong C function. Inside an <code>extern</code> block, a <code>handle</code> declaration replaces an owned C pointer with a typed <code>Disposable</code> class that knows its release function and guards against use-after-close on every
-            tier.
+            Raw <code>Pointer</code> values are easy to leak, double-free or pass to the wrong C function. Inside an <code>extern</code> block, a <code>handle</code> declaration replaces an owned C pointer with a typed <code>Disposable</code> class that knows its release function and guards
+            against use-after-close.
         </p>
 
         <h2>Declaring and using a handle</h2>
@@ -20,13 +20,12 @@ export fun App(): Node {
             <li><strong>Empty handle:</strong> <code>Name()</code> creates a handle holding no pointer (useful before an
                 out-parameter call such as <code>sqlite3_open_v2</code>).</li>
             <li><strong>Handle parameters:</strong> passing a handle lends its pointer to C; <code>Name?</code> accepts <code>null</code> and passes <code>NULL</code>. Passing an empty or already-disposed handle to a non-ref
-                parameter throws <Diag code="FLET3107"/> before the C function runs, on every backend.</li>
+                parameter throws <Diag code="FLET3107"/> before the C function runs.</li>
             <li><strong>Handle results:</strong> a function returning <code>Name</code> creates a new owner
                 (<Diag code="FLET3105"/> if C returns <code>NULL</code>); returning <code>Name?</code> yields <code>null</code> for <code>NULL</code>.</li>
             <li><strong>Disposal:</strong> <code>dispose()</code> calls the release function once (dropping any return
                 value) and forgets the pointer. A second <code>dispose()</code> is a no-op, so <code>using</code> works
                 cleanly even after an explicit <code>dispose()</code>. If the release function is also declared as a <code>fun</code> in the block taking the handle, calling it releases the handle just like <code>dispose()</code>.</li>
-            <li><strong>Zero native overhead:</strong> handles add no extra wrapper code to the native call itself.</li>
         </ul>
 
         <h2>Out-parameters for handles</h2>

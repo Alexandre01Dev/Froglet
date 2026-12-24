@@ -1,0 +1,4 @@
+'Ada Lovelace' 12 01000C
+'Zoë 🐸' 5 010006
+'' 0 010000
+'Barbara Liskov' 14 01000E

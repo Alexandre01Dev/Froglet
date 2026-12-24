@@ -1,0 +1,186 @@
+// from: d9562c52
+// covers: ffi.python.from-python ffi.python.from-froglet
+include std.dom;
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+// Two files side by side where the page is wide enough for both, one under the other elsewhere. The letters are a little smaller
+// than in the other blocks, so that more pairs fit.
+fun Pair(children: List<Node>): Node {
+    return <div style="display: flex; flex-wrap: wrap; gap: 0 14px; zoom: .88">{children}</div>;
+}
+
+// A file with its name above it. Its text is copied from the program that was run.
+fun File(name: String, text: String): Node {
+    return <div style="flex: 1 1 auto; min-width: 0; max-width: 100%">
+        <p style="margin-bottom: -12px"><code>{name}</code></p>
+        <Code text={text}/>
+    </div>;
+}
+
+export fun App(): Node {
+    return <Page needs={["ffi/foreign-files"]}>
+        <p>
+            Un programme Froglet peut appeler vos fichiers Python et les paquets que vous avez installés.
+            Ici, <code>tools.py</code> est à côté de <code>main.flet</code>, et une ligne dit que c’est du Python.
+        </p>
+        <File name="tools.py" text={"\"\"\"Small tools.\"\"\"\n\n\ndef greet(name: str, times: int = 1) -> str:\n    \"\"\"Says hello, several times when asked.\"\"\"\n    return \", \".join([\"hello \" + name] * times)\n\n\ndef mean(values: list[float]) -> float:\n    \"\"\"The mean of some numbers.\"\"\"\n    return sum(values) / len(values)"}/>
+        <File name="main.flet" text={"using interop.python;\n\nimport tools.{greet, mean}\n\nprint(greet(\"Ada\"));\nprint(greet(\"Ada\", times: 3));\nprint(mean([1.0, 2.0, 6.0]));\n\ntry {\n    List<Float> none = [];\n    print(mean(none));\n} catch (error: Error) {\n    print(\"\${error.code}: \${error.message}\");\n}"}/>
+        <Code text={"$ frog run main.flet\nhello Ada\nhello Ada, hello Ada, hello Ada\n3\nZeroDivisionError: division by zero"}/>
+        <p>
+            Les valeurs par défaut et les noms d’arguments marchent comme en Python, et une exception est
+            une <code>Error</code> dont le code est le nom de sa classe. frog lit les annotations, et n’a jamais besoin
+            de lancer le fichier pour savoir ce qu’il contient. <code>frog check</code> refuse
+            donc <code>greet(3)</code> avant que Python démarre.
+        </p>
+        <p>
+            Dans l’autre sens, un programme Python peut appeler <Xref page="ffi/python#froglet-from-python">des
+            fonctions écrites en Froglet</Xref>.
+        </p>
+        <Note>
+            Une page web ne peut pas lancer les programmes de cette page. Il leur faut Froglet sur votre machine. Froglet ne s’installe pas encore. Il sera publié sur GitHub.
+        </Note>
+
+        <h2>Les modules de Python, et vos paquets</h2>
+        <p>
+            Écrivez <code>import python</code>, puis le nom que Python donne au module. Ce programme s’adresse
+            à <code>statistics</code>, écrit en Python, à <code>math</code>, écrit en C, et à <code>json</code>.
+        </p>
+        <Example id="ffi/python/installed"/>
+        <p>
+            numpy s’importe de la même façon, comme tout paquet que pip installe. <code>frog add python numpy</code> le
+            met dans l’environnement de votre projet et note sa version.
+        </p>
+        <Code text={"import python \"numpy\" as np\n\nAny a = np.array([1, 2, 3]);\nprint(\"\${a.sum()} \${a.shape} \${a * 2} \${a[0:2]}\");     // 6 [3] [2 4 6] [1 2]"}/>
+        <p>
+            Un dossier qui contient un <code>__init__.py</code> est un paquet de votre
+            projet : <code>{"import app.models.{User}"}</code> lit <code>app/models.py</code>.
+        </p>
+
+        <h2>Les objets</h2>
+        <p>
+            Une classe Python est une classe en Froglet, et son objet reste dans Python. On lit un attribut en appelant
+            son nom, et on le change avec <code>set_</code>.
+        </p>
+        <Pair>
+            <File name="stack.py" text={"class Stack:\n    \"\"\"A pile of numbers.\"\"\"\n\n    def __init__(self, first: int = 0):\n        self.items: list[int] = [first]\n\n    def push(self, item: int) -> int:\n        self.items.append(item)\n        return len(self.items)\n\n    @property\n    def top(self) -> int:\n        return self.items[-1]"}/>
+            <File name="main.flet" text={"using interop.python;\n\nimport stack.{Stack}\n\nStack stack = Stack(first: 5);\nstack.push(7);\nprint(stack.top());      // 7\nprint(stack.items());    // [5, 7]"}/>
+        </Pair>
+        <p>
+            Une propriété comme <code>top</code> se lit de la même façon. <code>print</code> montre ce que
+            donne <code>str</code> en Python, et <code>==</code> est celui de Python. Quand une fonction vous donne
+            une <code>Stack</code>, importez aussi la classe pour appeler ses méthodes.
+        </p>
+        <p>
+            L’objet est libéré quand vous cessez de vous en servir, ou plus tôt avec <code>dispose()</code>. S’en servir
+            après est l’erreur <Diag code="FLET3107"/>.
+        </p>
+
+        <h2>Du code sans annotations</h2>
+        <p>
+            Beaucoup de code Python n’a pas d’annotations. Ses fonctions prennent alors n’importe quelle valeur et
+            rendent un <code>Any</code>. Ce que vous demandez à un <code>Any</code> est cherché par son nom pendant que
+            le programme tourne : attributs, méthodes, <code>[]</code>, <code>for</code>, opérateurs.
+        </p>
+        <Example id="ffi/python/any"/>
+        <p>
+            Rien n’est vérifié ici avant que le programme tourne : un nom faux est une <code>AttributeError</code> de
+            Python, à cette ligne. Mettez les annotations partout où vous le pouvez. Pour un module qui n’est pas à
+            vous, un fichier <code>.pyi</code> posé à côté rend le même service.
+        </p>
+
+        <h2>Donner une fonction à Python</h2>
+        <Pair>
+            <File name="apply.py" text={"from typing import Callable\n\n\ndef apply(f: Callable[[int], int], times: int) -> list[int]:\n    return [f(k) for k in range(times)]"}/>
+            <File name="main.flet" text={"using interop.python;\n\nimport apply.{apply}\n\nprint(apply(fun(k: Int): Int => k * k, 4));    // [0, 1, 4, 9]"}/>
+        </Pair>
+        <p>
+            Python peut garder la fonction et l’appeler plus tard, sur le thread qui l’a donnée. Depuis un autre thread,
+            il reçoit une <code>RuntimeError</code>. Une erreur lancée par votre fonction traverse le code Python, qui
+            peut l’attraper, et revient intacte à Froglet.
+        </p>
+
+        <h2>Ce que devient chaque type</h2>
+        <table>
+            <thead><tr><th>Python</th><th>Froglet</th><th>Bon à savoir</th></tr></thead>
+            <tbody>
+                <tr><td><code>int</code>, <code>float</code>, <code>bool</code>, <code>str</code></td><td><code>Int</code>, <code>Float</code>, <code>Bool</code>, <code>String</code></td><td>un <code>int</code> de plus de 64 bits est l’erreur <Diag code="FLET2003"/></td></tr>
+                <tr><td><code>bytes</code></td><td><code>{"List<UInt8>"}</code></td><td></td></tr>
+                <tr><td><code>T | None</code></td><td><code>T?</code></td><td></td></tr>
+                <tr><td><code>list</code>, <code>set</code>, <code>dict</code></td><td><code>List</code>, <code>Set</code>, <code>Map</code></td><td>copiés ; un générateur est lu jusqu’au bout, et s’il n’a pas de fin, l’appel ne revient jamais</td></tr>
+                <tr><td><code>tuple[A, B]</code>, en résultat</td><td>un record : <code>MinMaxResult</code> pour <code>min_max</code></td><td>ses champs sont <code>first</code>, <code>second</code></td></tr>
+                <tr><td>une dataclass, un <code>NamedTuple</code>, un <code>TypedDict</code></td><td>un record</td><td>avec des méthodes, une dataclass est une classe</td></tr>
+                <tr><td>un <code>Enum</code></td><td>un enum</td><td></td></tr>
+                <tr><td>une classe</td><td>une classe</td><td>l’objet est partagé</td></tr>
+                <tr><td><code>Callable</code></td><td>une fonction</td><td></td></tr>
+                <tr><td><code>*args</code>, <code>**kwargs</code></td><td>une liste, un dictionnaire</td><td><code>{"total([1, 2, 3], named: {\"a\": 4})"}</code></td></tr>
+                <tr><td>pas d’annotation</td><td><code>Any</code></td><td></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Python ne fait pas respecter ses annotations, alors Froglet regarde ce qui revient. Une fonction qui
+            annonce <code>{"-> int"}</code> et rend un texte s’arrête là : « 'lies' says it gives 'int', and gave
+            'str' » (<Diag code="FLET2005"/>).
+        </p>
+
+        <h2>Quel Python tourne</h2>
+        <p>
+            Python 3.9 ou plus récent, avec sa bibliothèque (<code>libpython</code>). frog prend le premier de ceux-ci :
+        </p>
+        <ol>
+            <li>celui que désigne <code>FROG_PYTHON</code> ; si cette variable existe, frog n’en essaie pas
+                d’autre ;</li>
+            <li>le <code>.venv</code> ou le <code>venv</code> de votre projet ;</li>
+            <li>l’environnement actif, <code>VIRTUAL_ENV</code> ;</li>
+            <li>le plus récent de ceux qui sont installés sur la machine.</li>
+        </ol>
+        <p>
+            <code>frog build</code> met vos propres fichiers <code>.py</code> dans le programme. Python et les paquets
+            installés restent dehors : une machine qui ne les a pas donne l’erreur <code>FLET3110</code>, avec la liste
+            des endroits où frog a cherché. Appeler Python ne marche pas encore sous Windows. Sous
+            Linux, <code>libpython</code> est parfois un paquet à part.
+        </p>
+        <p>
+            Froglet ne voit pas les noms qui commencent par <code>_</code>, ni les <code>async def</code> : écrivez une
+            fonction qui les lance avec <code>asyncio.run</code>. Une classe Froglet ne peut pas étendre une classe
+            Python.
+        </p>
+
+        <h2>Froglet depuis Python</h2>
+        <p>
+            Écrivez <code>export</code> devant ce que Python a le droit
+            d’utiliser. <code>frog build --lib --for python</code> fait un paquet du fichier.
+        </p>
+        <File name="scoring.flet" text={"/// One jump, in centimetres.\nexport record Jump { distance: Int, height: Int, clean: Bool }\n\n/// What a player wins.\nexport enum Medal { Gold, Silver, Bronze }\n\n/// The points of a jump: twice as many when the frog lands well.\nexport fun score(jump: Jump): Int {\n    if (jump.distance < 0) {\n        throw Error(\"FOUL\", \"A frog does not jump backwards.\");\n    }\n    Int points = jump.distance + 2 * jump.height;\n    return if (jump.clean) points * 2 else points;\n}\n\n/// What a player did.\nexport class Card {\n    readonly player: String = \"\";\n    var points: Int = 0;\n\n    init(player: String) {\n        this.player = player;\n    }\n\n    /// Adds a jump, and gives its points.\n    fun add(jump: Jump): Int {\n        Int points = score(jump);\n        this.points += points;\n        return points;\n    }\n\n    /// The medal of these points, or null.\n    fun medal(): Medal? {\n        return if (this.points >= 300) Medal.Gold\n            else if (this.points >= 200) Medal.Silver\n            else if (this.points >= 100) Medal.Bronze\n            else null;\n    }\n}\n\n/// The players, the best first.\nexport fun podium(cards: List<Card>): List<String> {\n    List<Card> ordered = cards[:];\n    ordered.sort(fun(a: Card, b: Card): Int => b.points - a.points);\n    return ordered.map(fun(card: Card): String => card.player);\n}"}/>
+        <File name="contest.py" text={"from scoring import Card, Jump, ScoringError, podium\n\nkim, lou = Card(\"Kim\"), Card(\"Lou\")\nprint(kim.add(Jump(120, 30, clean=True)), \"points for\", kim.player, kim.medal())\nlou.add(Jump(80, 5, clean=False))\nprint(\"the best first:\", podium([lou, kim]))\ntry:\n    lou.add(Jump(-5, 0, clean=False))\nexcept ScoringError as foul:\n    print(foul)"}/>
+        <Code text={"$ frog build --lib --for python scoring.flet\n$ PYTHONPATH=build/python python3 contest.py\n360 points for Kim Medal.GOLD\nthe best first: ['Kim', 'Lou']\nFOUL: A frog does not jump backwards."}/>
+        <p>
+            <code>pip install ./build/python</code> l’installe comme n’importe quel autre. Le paquet contient le code
+            compilé : celui qui l’installe n’a besoin ni de frog, ni d’un compilateur. Il lui faut Python 3.10 ou plus
+            récent, le même système et le même genre de processeur. Pour un autre système, compilez le paquet là-bas.
+        </p>
+        <ul>
+            <li>Un record est une dataclass figée, une classe une classe, un enum un <code>Enum</code>. Un
+                paramètre <code>List</code> prend tout ce que Python sait parcourir, et un paramètre fonction tout ce
+                qui s’appelle.</li>
+            <li>Les noms suivent l’usage de Python : <code>maxHeight</code> devient <code>max_height</code>. Vos
+                commentaires <code>///</code> sont les docstrings, et le paquet a ses types pour les éditeurs et pour
+                mypy.</li>
+            <li>Une erreur est une <code>ScoringError</code>, du nom du module, avec un <code>code</code>. Un argument
+                du mauvais type est une <code>TypeError</code>, un nombre trop grand
+                une <code>OverflowError</code>.</li>
+            <li>N’importe quel thread peut appeler. La bibliothèque fait une chose à la fois, et un deuxième thread
+                attend.</li>
+            <li>Un <code>Any</code>, une fonction générique ou <code>async</code> et une fonction rendue ne passent pas.
+                La compilation s’arrête et dit quel export est en cause (<Diag code="FLETC1515"/>).</li>
+        </ul>
+        <p>
+            Un fichier qui n’exporte rien est un programme. <code>frog build --for python jump-count.flet</code> fait un
+            paquet dont la commande, <code>jump-count</code>, lance le programme.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="ffi/foreign-files">les fichiers d’autres langages</Xref>,
+            ou <Xref page="notes/json">JSON</Xref>, pour laisser les deux programmes séparés et leur faire échanger des
+            textes.
+        </p>
+    </Page>;
+}

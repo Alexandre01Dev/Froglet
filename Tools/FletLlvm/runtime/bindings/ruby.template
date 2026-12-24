@@ -1,0 +1,950 @@
+# frozen_string_literal: true
+
+# The native library of this gem, and how Ruby's values reach it. Nothing here is for others to use.
+# Written by `frog build --lib --for ruby`.
+
+require "fiber"
+require "fiddle"
+require "rbconfig"
+require "set"
+
+module @MODULE@
+  # A failure of the library. `code` says which: the code of its own Error, or one of Froglet's ("FLET2002").
+  class @ERROR@ < ::StandardError
+    # @return [String]
+    attr_reader :code
+
+    def initialize(code = "", message = code)
+      super(message)
+      @code = code
+    end
+  end
+end
+
+# Written in one piece: the types of the library, which may be called Object or Thread, are then not seen from here.
+module @MODULE@::Native_
+  Native_ = self
+  FAILURE = @MODULE@::@ERROR@
+  FILE = case RbConfig::CONFIG["host_os"]
+         when /darwin/ then "lib@NAME@.dylib"
+         when /mswin|mingw/ then "@NAME@.dll"
+         else "lib@NAME@.so"
+         end
+
+  begin
+    LIBRARY = Fiddle.dlopen(File.join(__dir__, FILE))
+  rescue Fiddle::DLError => wrong
+    raise LoadError, "@NAME@ has no native library for this machine: build it here with `frog build --lib --for ruby` (#{wrong.message})"
+  end
+
+  TAKES_FUNCTIONS = @TAKES@
+  INT = Fiddle::TYPE_INT
+  WORD = Fiddle::TYPE_LONG_LONG
+  POINTER = Fiddle::TYPE_VOIDP
+
+  def self.bind(name, takes, gives = INT)
+    Fiddle::Function.new(LIBRARY[name], takes, gives)
+  end
+
+  raise LoadError, "@NAME@'s Ruby files and its native library were not built together" unless bind("@VERSION@", []).call == @ABI@
+
+  SHARED = bind("@SHARED@", [WORD])
+  DESTROY = bind("@DESTROY@", [WORD], Fiddle::TYPE_VOID)
+  CODE = bind("@CODE@", [WORD], POINTER)
+  MESSAGE = bind("@MESSAGE@", [WORD], POINTER)
+  FREE = bind("@FREE@", [WORD], Fiddle::TYPE_VOID)
+
+  # What ends a thread that Thread#kill stopped inside a function given to the library.
+  class Stopped < Exception; end
+
+  # What calls a function of the library with the number of something, once, when Ruby's collector has taken what held it.
+  class Hold
+    attr_reader :number
+
+    def initialize(function, number)
+      @function = function
+      @number = number
+    end
+
+    def call(_id = nil)
+      number = @number
+      @number = 0
+      @function.call(number) unless number.zero?
+    end
+  end
+
+  # A line to the library: where one call leaves its error and what it gives. A call inside a call has another.
+  class Line
+    ROOM = @ROOM@
+    IDLE = []
+
+    attr_reader :number, :room, :address
+
+    def self.take
+      IDLE.pop || new
+    end
+
+    def initialize
+      @room = Fiddle::Pointer.malloc(ROOM, Fiddle::RUBY_FREE)
+      @room[0, 8] = [0].pack("q")
+      @address = @room.to_i
+      status = SHARED.call(@address)
+      @number = @room[0, 8].unpack1("q")
+      ObjectSpace.define_finalizer(self, Hold.new(DESTROY, @number))
+      raise failure unless status.zero?
+    end
+
+    def back
+      IDLE.push(self)
+    end
+
+    def failure
+      said = [CODE, MESSAGE].map { |function| function.call(@number).to_s.force_encoding(Encoding::UTF_8) }
+      raised = Thread.current.thread_variable_get(:@NAME@_raised)
+      return FAILURE.new(*said) if raised.nil?
+
+      # A failure of a function of Ruby comes out as itself. A thread that was stopped in one ends without a word.
+      Thread.current.thread_variable_set(:@NAME@_raised, nil)
+      Thread.current.report_on_exception = false if Stopped === raised
+      Native_.said(raised) == said ? raised : FAILURE.new(*said)
+    end
+
+    # The bytes that the call gave.
+    def bytes
+      at, length = @room[0, 16].unpack("q2")
+      made = length.zero? ? +"" : Fiddle::Pointer.new(at)[0, length]
+      FREE.call(@address)
+      made
+    end
+  end
+
+  # Values on their way to the library, as bytes: written once, at the end.
+  class Out
+    def initialize
+      @form = +""
+      @values = []
+    end
+
+    def put(form, value)
+      @form << form
+      @values << value
+    end
+
+    def bytes
+      @values.pack(@form)
+    end
+  end
+
+  # Values that came from the library.
+  class From
+    def initialize(data)
+      @data = data
+      @at = 0
+    end
+
+    def whole
+      take(8).unpack1("q<")
+    end
+
+    def real
+      take(8).unpack1("E")
+    end
+
+    def truth
+      @at += 1
+      @data.getbyte(@at - 1) == 1
+    end
+
+    def bytes
+      take(whole)
+    end
+
+    def many(count, form)
+      take(count * 8).unpack("#{form}*")
+    end
+
+    private
+
+    def take(length)
+      at = @at
+      @at += length
+      @data.byteslice(at, length)
+    end
+  end
+
+  def self.kind_of(value)
+    value.nil? || value == true || value == false ? value.inspect : value.class.to_s
+  end
+
+  # ── Types ──
+  # Each one checks a value that is given and adds it to a call's arguments (`give`), says what C type that is (`takes`),
+  # reads what a call gave (`result`), and writes and reads the value as bytes (Docs/froglet/c-abi.md).
+
+  # What crosses as bytes, whatever is asked for alone.
+  class Type
+    def takes
+      [POINTER, WORD]
+    end
+
+    def give(arguments, value, _name)
+      out = Out.new
+      write(out, value)
+      bytes = out.bytes
+      arguments << bytes << bytes.bytesize
+    end
+
+    def result(line)
+      read(From.new(line.bytes))
+    end
+  end
+
+  class Whole < Type
+    attr_reader :form, :low, :high
+
+    def initialize(code, form, size, low, high)
+      @takes = [code]
+      @form = form
+      @size = size
+      @low = low
+      @high = high
+    end
+
+    attr_reader :takes
+
+    def check(value, name)
+      raise TypeError, "#{name} must be an Integer, not #{Native_.kind_of(value)}" unless Integer === value
+      raise RangeError, "#{name} is #{value}, outside #{@low}..#{@high}" if value < @low || value > @high
+
+      value
+    end
+
+    def give(arguments, value, name)
+      arguments << check(value, name)
+    end
+
+    def result(line)
+      line.room[0, @size].unpack1(@form)
+    end
+
+    def write(out, value)
+      out.put("q<", check(value, "a number"))
+    end
+
+    def read(from)
+      from.whole
+    end
+
+    def write_all(out, values)
+      least, most = values.minmax if values.all?(Integer)
+      values.each { |value| check(value, "a number") } if least.nil? || least < @low || most > @high
+      out.put("a*", values.pack("q<*"))
+    end
+
+    def read_all(from, count)
+      from.many(count, "q<")
+    end
+  end
+
+  class Real < Type
+    attr_reader :takes, :form
+
+    def initialize(code, form, size)
+      @takes = [code]
+      @form = form
+      @size = size
+    end
+
+    def check(value, name)
+      raise TypeError, "#{name} must be a Float, not #{Native_.kind_of(value)}" unless Numeric === value && value.real?
+
+      given = value.to_f
+      if @size == 4 && given.finite? && [given].pack("e").unpack1("e").infinite?
+        raise RangeError, "#{name} is #{value}, too large for a Float32"
+      end
+
+      given
+    end
+
+    def give(arguments, value, name)
+      arguments << check(value, name)
+    end
+
+    def result(line)
+      line.room[0, @size].unpack1(@form)
+    end
+
+    def write(out, value)
+      out.put("E", check(value, "a number"))
+    end
+
+    def read(from)
+      from.real
+    end
+
+    def write_all(out, values)
+      out.put("a*", values.map { |value| check(value, "a number") }.pack("E*"))
+    end
+
+    def read_all(from, count)
+      from.many(count, "E")
+    end
+  end
+
+  class Truth < Type
+    def takes
+      [-Fiddle::TYPE_CHAR]
+    end
+
+    def form
+      "C"
+    end
+
+    def check(value, name)
+      return 1 if value == true
+      return 0 if value == false
+
+      raise TypeError, "#{name} must be true or false, not #{Native_.kind_of(value)}"
+    end
+
+    def give(arguments, value, name)
+      arguments << check(value, name)
+    end
+
+    def result(line)
+      line.room[0, 1].getbyte(0) == 1
+    end
+
+    def write(out, value)
+      out.put("C", check(value, "a value"))
+    end
+
+    def read(from)
+      from.truth
+    end
+  end
+
+  class Text < Type
+    def check(value, name)
+      raise TypeError, "#{name} must be a String, not #{Native_.kind_of(value)}" unless String === value
+
+      utf8 = value.encode(Encoding::UTF_8)
+      raise EncodingError, "#{name} is not valid UTF-8" unless utf8.valid_encoding?
+
+      # Another thread may change the one that was given while the library reads it.
+      utf8.equal?(value) && !value.frozen? ? value.dup : utf8
+    end
+
+    def give(arguments, value, name)
+      utf8 = check(value, name)
+      arguments << utf8 << utf8.bytesize
+    end
+
+    def write(out, value)
+      utf8 = check(value, "a text")
+      out.put("q<", utf8.bytesize)
+      out.put("a*", utf8)
+    end
+
+    def read(from)
+      from.bytes.force_encoding(Encoding::UTF_8)
+    end
+
+    def result(line)
+      line.bytes.force_encoding(Encoding::UTF_8)
+    end
+  end
+
+  # A List<UInt8>: a binary String.
+  class Data < Type
+    def write(out, value)
+      if Array === value
+        value.each { |byte| BYTE.check(byte, "a byte") }
+        value = value.pack("C*")
+      end
+      raise TypeError, "bytes must be a String, not #{Native_.kind_of(value)}" unless String === value
+
+      out.put("q<", value.bytesize)
+      out.put("a*", value.b)
+    end
+
+    def read(from)
+      from.bytes.force_encoding(Encoding::BINARY)
+    end
+  end
+
+  class Maybe < Type
+    def initialize(part)
+      @part = part
+    end
+
+    def write(out, value)
+      out.put("C", value.nil? ? 0 : 1)
+      @part.write(out, value) unless value.nil?
+    end
+
+    def read(from)
+      @part.read(from) if from.truth
+    end
+  end
+
+  class Many < Type
+    def initialize(part)
+      @part = part
+      @at_once = part.respond_to?(:write_all)
+    end
+
+    def write(out, values)
+      raise TypeError, "a list must be an Array, not #{Native_.kind_of(values)}" unless Enumerable === values && !(Hash === values) && !(Struct === values)
+
+      values = values.to_a
+      out.put("q<", values.length)
+      return @part.write_all(out, values) if @at_once
+
+      values.each { |value| @part.write(out, value) }
+    end
+
+    def read(from)
+      count = from.whole
+      @at_once ? @part.read_all(from, count) : Array.new(count) { @part.read(from) }
+    end
+  end
+
+  class Unique < Many
+    def read(from)
+      super.to_set
+    end
+  end
+
+  class Pairs < Type
+    def initialize(key, value)
+      @key = key
+      @value = value
+    end
+
+    def write(out, values)
+      raise TypeError, "a map must be a Hash, not #{Native_.kind_of(values)}" unless values.respond_to?(:to_hash)
+
+      values = values.to_hash
+      out.put("q<", values.length)
+      values.each do |key, value|
+        @key.write(out, key)
+        @value.write(out, value)
+      end
+    end
+
+    def read(from)
+      made = {}
+      from.whole.times do
+        key = @key.read(from)
+        made[key] = @value.read(from)
+      end
+      made
+    end
+  end
+
+  # An enum whose cases hold nothing: a symbol each.
+  class Choice < Type
+    def initialize(names)
+      @names = names
+      @places = names.each_with_index.to_h
+    end
+
+    def takes
+      [INT]
+    end
+
+    def form
+      "l<"
+    end
+
+    def check(value, name)
+      @places[value] || raise(ArgumentError, "#{name} must be one of #{@names.map(&:inspect).join(", ")}, not #{value.inspect}")
+    end
+
+    def give(arguments, value, name)
+      arguments << check(value, name)
+    end
+
+    def result(line)
+      @names[line.room[0, 4].unpack1("l<")]
+    end
+
+    def write(out, value)
+      out.put("q<", check(value, "a value"))
+    end
+
+    def read(from)
+      @names[from.whole]
+    end
+  end
+
+  # An enum whose cases hold something: a class for each case, or its only value.
+  class Cases < Type
+    def initialize(kind, cases)
+      @kind = kind
+      @cases = cases
+      @places = {}
+      cases.each_with_index { |(one, _), place| @places[Record === one ? one.class : one] = place }
+      @types = cases.map { |_, types| types }
+    end
+
+    def write(out, value)
+      place = @places[value.class] || raise(TypeError, "a #{@kind} expected, not #{Native_.kind_of(value)}")
+      out.put("q<", place)
+      held = Native_.values_of(value)
+      types(place).each_with_index { |type, k| type.write(out, held[k]) }
+    end
+
+    def read(from)
+      place = from.whole
+      one = @cases[place][0]
+      types = types(place)
+      Record === one ? one : Native_.made(one, types.map { |type| type.read(from) })
+    end
+
+    private
+
+    def types(place)
+      types = @types[place]
+      return types unless String === types[0]
+
+      @types[place] = types.map { |type| Native_.type(type) }
+    end
+  end
+
+  class Fields < Type
+    def initialize(kind, types)
+      @kind = kind
+      @types = types
+      @ready = nil
+    end
+
+    # Asked for when they are needed: a record may hold itself.
+    def types
+      @ready ||= @types.map { |type| Native_.type(type) }
+    end
+
+    def held(value, name)
+      raise TypeError, "#{name} must be a #{@kind}, not #{Native_.kind_of(value)}" unless @kind === value
+
+      Native_.values_of(value)
+    end
+
+    def write(out, value)
+      held = held(value, "a value")
+      return out.put("C", 0) if held.empty?
+
+      types.each_with_index { |type, k| type.write(out, held[k]) }
+    end
+
+    def read(from)
+      from.truth if types.empty?
+      Native_.made(@kind, types.map { |type| type.read(from) })
+    end
+  end
+
+  # A record of numbers, which crosses as the C struct it is when it is what is asked for.
+  class Layout < Fields
+    attr_reader :size
+
+    def initialize(kind, types, size, offsets)
+      super(kind, types)
+      @size = size
+      @offsets = offsets
+    end
+
+    def takes
+      [POINTER]
+    end
+
+    # What pack makes a struct of: a letter for each number, an `x` for each byte between two.
+    def form
+      @form ||= begin
+        made = +""
+        at = 0
+        types.each_with_index do |type, k|
+          made << "x" * (@offsets[k] - at) << type.form
+          at = @offsets[k] + (Layout === type ? type.size : [0].pack(type.form).bytesize)
+        end
+        made << "x" * (@size - at)
+      end
+    end
+
+    def spread(value, name, numbers)
+      held = held(value, name)
+      types.each_with_index do |type, k|
+        about = "#{name}.#{@kind.names[k]}"
+        Layout === type ? type.spread(held[k], about, numbers) : numbers << type.check(held[k], about)
+      end
+      numbers
+    end
+
+    def gather(numbers)
+      Native_.made(@kind, types.map do |type|
+        case type
+        when Layout then type.gather(numbers)
+        when Truth then numbers.shift == 1
+        when Choice then type.at(numbers.shift)
+        else numbers.shift
+        end
+      end)
+    end
+
+    def give(arguments, value, name)
+      arguments << spread(value, name, []).pack(form)
+    end
+
+    def result(line)
+      gather(line.room[0, @size].unpack(form))
+    end
+  end
+
+  # An instance of a class of the library, or what implements one of its interfaces.
+  class Thing < Type
+    def initialize(kind, nullable)
+      @kind = kind
+      @nullable = nullable
+    end
+
+    def takes
+      [WORD]
+    end
+
+    def number_of(value, name)
+      return 0 if @nullable && value.nil?
+      raise TypeError, "#{name} must be a #{@kind}, not #{Native_.kind_of(value)}" unless @kind === value
+      raise TypeError, "#{name} must be a #{@kind} of the library, not #{value.class}" unless Handle === value
+
+      hold = value.instance_variable_get(:@hold)
+      raise ArgumentError, "#{name} was not made: its initialize did not call super" if hold.nil?
+      raise ArgumentError, "#{name} was let go of by release!" if hold.number.zero?
+
+      hold.number
+    end
+
+    def give(arguments, value, name)
+      arguments << number_of(value, name)
+    end
+
+    def result(line)
+      Native_.adopt(@kind, line.room[0, 8].unpack1("q"))
+    end
+
+    def write(out, value)
+      out.put("q<", number_of(value, "an object"))
+    end
+
+    def read(from)
+      Native_.adopt(@kind, from.whole)
+    end
+  end
+
+  # What a generated class of records is, and that of each case of an enum: values with names, which do not change.
+  class Record
+    def self.fields(*names)
+      @names = names.freeze
+      @may_be_nil = []
+    end
+
+    def self.names
+      @names || superclass.names
+    end
+
+    # The names of those that may be left out when the others are named: what may be null.
+    def self.may_be_nil(*names)
+      @may_be_nil = names
+    end
+
+    def self.left_out
+      @may_be_nil
+    end
+
+    def initialize(*values)
+      names = self.class.names
+      named = values[0]
+      if values.length == 1 && Hash === named && !named.empty? && named.each_key.all? { |key| names.include?(key) }
+        missing = names.reject { |name| named.key?(name) } - self.class.left_out
+        raise ArgumentError, "#{self.class} needs #{missing.join(", ")}" unless missing.empty?
+
+        values = names.map { |name| named[name] }
+      elsif values.length == 1 && Hash === named && names.length > 1
+        raise ArgumentError, "#{self.class} has no #{named.keys.reject { |key| names.include?(key) }.join(", ")}: it has #{names.join(", ")}"
+      elsif values.length != names.length
+        raise ArgumentError, "#{self.class} has #{names.length} values (#{names.join(", ")}), not #{values.length}"
+      end
+      @values = values.freeze
+      freeze
+    end
+
+    def ==(other)
+      other.class == self.class && Native_.values_of(other) == @values
+    end
+
+    def eql?(other)
+      other.class == self.class && Native_.values_of(other).eql?(@values)
+    end
+
+    def hash
+      [self.class, @values].hash
+    end
+
+    def to_h
+      self.class.names.zip(@values).to_h
+    end
+
+    # The same with other values: `member.with(rating: 1200)`.
+    def with(changes)
+      names = self.class.names
+      other = changes.keys - names
+      raise ArgumentError, "#{self.class} has no #{other.join(", ")}: it has #{names.join(", ")}" unless other.empty?
+
+      Native_.made(self.class, names.zip(@values).map { |name, value| changes.fetch(name, value) })
+    end
+
+    def deconstruct
+      @values
+    end
+
+    def deconstruct_keys(_names)
+      to_h
+    end
+
+    def inspect
+      return self.class.to_s if @values.empty?
+
+      "#{self.class}(#{self.class.names.zip(@values).map { |name, value| "#{name}: #{value.inspect}" }.join(", ")})"
+    end
+    alias to_s inspect
+  end
+
+  # The only value of a case that holds nothing.
+  def self.only(kind, name)
+    shown = "#{kind}::#{name}"
+    one = Class.new(kind) { fields }
+    one.define_singleton_method(:to_s) { shown }
+    made(one, [])
+  end
+
+  def self.values_of(record)
+    record.instance_variable_get(:@values)
+  end
+
+  def self.made(kind, values)
+    record = kind.allocate
+    record.instance_variable_set(:@values, values.freeze)
+    record.freeze
+  end
+
+  # ── Objects ──
+
+  # Something the library holds for Ruby. It is let go of some time after its last use, or at once by `release!`.
+  class Handle
+    # Lets go of it now: it cannot be used any more. For what is large.
+    def release!
+      @hold.call unless @hold.nil?
+      nil
+    end
+
+    def ==(other)
+      equal?(other) || (Handle === other && !Native_.identity(self).zero? && Native_.identity(self) == Native_.identity(other))
+    end
+    alias eql? ==
+
+    def hash
+      Native_.identity(self).hash
+    end
+
+    def inspect
+      "#<#{self.class}>"
+    end
+
+    def initialize_copy(_other)
+      raise TypeError, "a #{self.class} cannot be copied: it is not Ruby's"
+    end
+
+    def marshal_dump
+      raise TypeError, "a #{self.class} cannot be dumped: it is not Ruby's"
+    end
+  end
+
+  KINDS = {}
+  RELEASES = {}
+  UNNAMED = {}
+
+  def self.hold(object, number, release)
+    hold = Hold.new(release, number)
+    object.instance_variable_set(:@hold, hold)
+    ObjectSpace.define_finalizer(object, hold)
+    object
+  end
+
+  # What a constructor of the library made, as `object`, whose class may be one of the program's.
+  def self.fill(object, made)
+    number = made.instance_variable_get(:@hold)
+    ObjectSpace.undefine_finalizer(made)
+    hold(object, number.number, RELEASES[made.class])
+    nil
+  end
+
+  def self.adopt(kind, number)
+    return nil if number.zero?
+
+    # What is given as a Game may be of a class of the library that extends it.
+    known = KINDS[TYPE.call(number)] || kind
+    release = RELEASES[known]
+    known = UNNAMED[known] ||= Class.new(Handle) { include known; define_singleton_method(:to_s) { known.to_s } } unless Class === known
+    hold(known.allocate, number, release)
+  end
+
+  def self.identity(object)
+    hold = object.instance_variable_get(:@hold)
+    hold.nil? || hold.number.zero? ? 0 : IDENTITY.call(hold.number)
+  end
+
+  # ── The types of the library, by their names in Froglet ──
+
+  BYTE = Whole.new(-Fiddle::TYPE_CHAR, "C", 1, 0, 255)
+  WHOLE = Whole.new(WORD, "q<", 8, -2**63, 2**63 - 1)
+  REAL = Real.new(Fiddle::TYPE_DOUBLE, "E", 8)
+  TYPES = {
+    "Int" => WHOLE,
+    "Int8" => Whole.new(Fiddle::TYPE_CHAR, "c", 1, -128, 127),
+    "Int16" => Whole.new(Fiddle::TYPE_SHORT, "s<", 2, -2**15, 2**15 - 1),
+    "Int32" => Whole.new(INT, "l<", 4, -2**31, 2**31 - 1),
+    "Int64" => WHOLE,
+    "UInt8" => BYTE,
+    "UInt16" => Whole.new(-Fiddle::TYPE_SHORT, "S<", 2, 0, 2**16 - 1),
+    "UInt32" => Whole.new(-INT, "L<", 4, 0, 2**32 - 1),
+    # Froglet holds none above the greatest Int.
+    "UInt64" => Whole.new(WORD, "q<", 8, 0, 2**63 - 1),
+    "Float" => REAL,
+    "Float64" => REAL,
+    "Float32" => Real.new(Fiddle::TYPE_FLOAT, "e", 4),
+    "Bool" => Truth.new,
+    "String" => Text.new,
+    "List<UInt8>" => Data.new
+  }
+
+  # The type that `text` writes, as Froglet does: `Map<String, List<Int?>>`.
+  def self.type(text)
+    TYPES[text] ||= if text.start_with?("fun(")
+                      close = text.rindex("):")
+                      gives = text[close + 2..-1].strip
+                      Action.new(parts(text[4...close]).map { |part| type(part) }, gives == "Void" ? nil : type(gives))
+                    elsif text.end_with?("?")
+                      Maybe.new(type(text[0..-2]))
+                    else
+                      inside = parts(text[text.index("<") + 1..-2]).map { |part| type(part) }
+                      { "List" => Many, "Set" => Unique, "Map" => Pairs }.fetch(text[0...text.index("<")]).new(*inside)
+                    end
+  end
+
+  # `String, List<Map<Int, Int>>` is two.
+  def self.parts(text)
+    found = [+""]
+    depth = 0
+    text.each_char do |letter|
+      depth += 1 if letter == "<" || letter == "("
+      depth -= 1 if letter == ">" || letter == ")"
+      if letter == "," && depth.zero?
+        found << +""
+      else
+        found[-1] << letter
+      end
+    end
+    found.map(&:strip).reject(&:empty?)
+  end
+
+  def self.choice(name, names)
+    TYPES[name] = Choice.new(names)
+  end
+
+  def self.record(name, kind, types)
+    TYPES[name] = Fields.new(kind, types)
+  end
+
+  def self.struct(name, kind, types, size, offsets)
+    TYPES[name] = Layout.new(kind, types, size, offsets)
+  end
+
+  def self.cases(name, kind, *cases)
+    TYPES[name] = Cases.new(kind, cases)
+  end
+
+  def self.thing(name, kind, number, release)
+    TYPES[name] = Thing.new(kind, false)
+    TYPES["#{name}?"] = Thing.new(kind, true)
+    KINDS[number] = kind
+    RELEASES[kind] = bind(release, [WORD], Fiddle::TYPE_VOID)
+  end
+
+  # ── Calls ──
+
+  # The fibers of the functions of Ruby that are running for the library, the last one last, by their threads.
+  INSIDE = {}
+
+  # The library ends its calls in the order they came: a fiber that was left in the middle of one keeps the others of its thread out.
+  def self.check_fiber
+    fibers = INSIDE[Thread.current]
+    return if fibers.nil? || fibers.last.equal?(Fiber.current)
+
+    raise FAILURE.new("FLET3108", "A fiber was left in the middle of a function given to the library: no other may call it before that one ends.")
+  end
+
+  class Call
+    def initialize(name, gives, takes)
+      @name = name
+      @gives = gives
+      @takes = takes
+      @function = nil
+    end
+
+    def ready
+      @names = @takes.keys
+      @types = @takes.values.map { |type| Native_.type(type) }
+      @given_functions = @types.any? { |type| Action === type }
+      @given = @gives && Native_.type(@gives)
+      # Last: another thread may be here.
+      @function = Native_.bind(@name, [WORD, *@types.flat_map(&:takes), *(WORD if @given)])
+    end
+
+    def call(given)
+      ready if @function.nil?
+      Native_.check_fiber unless INSIDE.empty?
+      line = Line.take
+      arguments = [line.number]
+      @types.each_with_index { |type, k| type.give(arguments, given[k], @names[k]) }
+      # Once every argument is right: from there on the library says when it is done with a function.
+      arguments.map! { |argument| Given === argument ? argument.pointer : argument } if @given_functions
+      arguments << line.address if @given
+      # No Timeout, Thread#raise or Interrupt may leave a function of Ruby through the library, which would stay locked: they
+      # wait for its end, or for a function that it calls.
+      TAKES_FUNCTIONS ? Thread.handle_interrupt(Object => :never) { enter(line, arguments) } : enter(line, arguments)
+    end
+
+    private
+
+    def enter(line, arguments)
+      unless @function.call(*arguments).zero?
+        wrong = line.failure
+        line.back
+        raise wrong
+      end
+      made = @given && @given.result(line)
+      line.back
+      made
+    end
+  end
+
+  # Makes `Native_.<name>` of a function of the library: what it gives, or nil, then what it is given.
+  def self.declare(name, gives, takes = {})
+    call = Call.new(name, gives, takes)
+    define_singleton_method(name) { |*given| call.call(given) }
+  end
+
+  # What a program raised, as the library says it.
+  def self.said(raised)
+    code, message = FAILURE === raised ? [raised.code, raised.message] : [raised.class.to_s, raised.message]
+    [code, message].map { |text| text.to_s.encode(Encoding::UTF_8, invalid: :replace, undef: :replace) }
+  end
+end

@@ -1,0 +1,157 @@
+/// What club.flet has not: whole numbers of 64 bits, overloads, and a module that keeps what it is given.
+
+// ── Numbers ──
+
+/// Its name starts as a number's does.
+export record Interval { from: Int, to: Int }
+
+export fun same(n: Int): Int {
+    return n;
+}
+export fun exact(n: Int64): Int64 {
+    return n;
+}
+export fun greatest(): Int {
+    return 9223372036854775807;
+}
+/// Objects, and a number that is too large, after them.
+export fun mixed(count: Int): List<Holder> {
+    List<Holder> made = [];
+    for (k in 0..count) { made.add(Holder(box: Box(k), number: if (k == count - 1) 9223372036854775807 else k)); }
+    return made;
+}
+export record Holder { box: Box, number: Int }
+export fun names(numbers: List<Int64>): Map<Int64, String> {
+    Map<Int64, String> found = {};
+    for (n in numbers) { found[n] = "${n}"; }
+    return found;
+}
+export fun widest(spans: List<Interval>): Interval? {
+    Interval? best = null;
+    for (span in spans) {
+        if (best == null || span.to - span.from > best.to - best.from) { best = span; }
+    }
+    return best;
+}
+export fun echo(text: String): String {
+    return text;
+}
+export fun small(n: Float32): Float32 {
+    return n;
+}
+
+// ── Overloads ──
+
+export enum Side { Left, Right }
+export enum Shape { Dot, Disc(Float), Bar(Float, Float) }
+export record Pair { a: Int, b: Int }
+export record Triple { a: Int, b: Int, c: Int }
+export record Named { name: String, kind: String }
+
+export class Box {
+    readonly size: Int = 0;
+
+    init(size: Int) {
+        this.size = size;
+    }
+    /// As large as another.
+    init(other: Box) {
+        this.size = other.size;
+    }
+    init(text: String, more: Int = 0) {
+        this.size = text.length + more;
+    }
+
+    fun with(more: Int): Box {
+        return Box(this.size + more);
+    }
+    /// Both.
+    fun with(other: Box): Box {
+        return Box(this.size + other.size);
+    }
+    static fun of(sizes: List<Int>): Box {
+        var sum = 0;
+        for (size in sizes) { sum += size; }
+        return Box(sum);
+    }
+    static fun of(each: fun(): Int): Box {
+        return Box(each());
+    }
+}
+export class Crate extends Box {
+    init(size: Int) {
+        super(size);
+    }
+    /// One more form of what a Box has.
+    fun with(label: String): String {
+        return "${label}: ${this.size}";
+    }
+}
+
+export fun show(n: Int): String { return "a number"; }
+/// A text, `times` times.
+export fun show(text: String, times: Int = 1): String { return "a text ${times}"; }
+export fun show(flag: Bool): String { return "a truth"; }
+export fun show(items: List<Int>): String { return "a list of ${items.length}"; }
+export fun show(items: Set<Int>): String { return "a set of ${items.length}"; }
+export fun show(items: Map<String, Int>): String { return "a map of ${items.length}"; }
+export fun show(shape: Shape): String { return "a shape"; }
+export fun show(box: Box): String { return "a box of ${box.size}"; }
+export fun show(triple: Triple): String { return "a triple"; }
+export fun show(say: fun(): Int): String { return "a function"; }
+
+// JavaScript cannot tell these apart: a case is a text, and a triple has all that a pair has.
+export fun turn(side: Side): String { return "a side"; }
+export fun turn(text: String): String { return "a text"; }
+export fun sum(pair: Pair): Int { return pair.a + pair.b; }
+export fun sum(triple: Triple): Int { return triple.a + triple.b + triple.c; }
+
+// Its last name is that of the other form of the first.
+export fun load(): Int { return 1; }
+export fun loadAsync(): Int { return 2; }
+
+// ── What is kept ──
+
+List<fun(String): Int> listeners = [];
+
+export fun listen(say: fun(String): Int) {
+    listeners.add(say);
+}
+export fun tell(text: String): Int {
+    var sum = 0;
+    for (say in listeners[:]) { sum += say(text); }
+    return sum;
+}
+export fun deafen() {
+    listeners.clear();
+}
+
+List<Box> stored = [];
+export fun store(box: Box): Int {
+    stored.add(box);
+    return stored.length;
+}
+export fun storedBoxes(): List<Box> {
+    return stored[:];
+}
+export fun storedSizes(): List<Int> {
+    return stored.map(fun(box: Box): Int => box.size);
+}
+
+/// Names of JavaScript's own.
+export class Odd {
+    var name: String = "odd";
+    fun constructor_(): Int { return 1; }
+    fun then_(next: Int): Int { return next; }
+    fun dispose(): String { return "its own"; }
+    static fun prototype(): String { return "static"; }
+}
+export fun require(module: Int, exports: Int): Int { return module + exports; }
+export fun mod(a: Int, b: Int): Int { return a % b; }
+export fun then_(): Int { return 3; }
+/// The names that index.cjs has for itself.
+export fun mine(call: List<Int>, task: List<Box>, objects: List<Int>, putPair: Pair, out: List<String>, value: Int?, name: String?, library: Map<String, Int>): Int {
+    return call.length + task.length * 10 + objects.length * 100 + putPair.a * 1000 + out.length * 10000 + (value ?? 0) * 100000 + (name ?? "").length * 1000000 + library.length * 10000000;
+}
+/// @deprecated is no tag here, and */ ends nothing.
+export fun delete_(typeof_: Int): Int { return typeof_; }

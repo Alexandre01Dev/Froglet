@@ -11,10 +11,6 @@ export fun App(): Node {
             in <Xref page="std/json">std.json</Xref>. Inside a Froglet string, each quote of the JSON text is
             written <code>\"</code>.
         </p>
-        <Note>
-            Today they run in a page, or with the frog written in C#. A native program stops at its first call
-            to <code>std.json</code>, with <Diag code="FLET3001"/>.
-        </Note>
 
         <h2>Read settings with defaults</h2>
         <Example id="notes/json-tasks/config"/>
@@ -70,9 +66,7 @@ export fun App(): Node {
         <Example id="notes/json-tasks/encode"/>
         <p>
             Fields keep their declared order and maps their insertion order. A program can also join the parts itself
-            and escape each string with <code>json.quote</code>, as <Xref page="notes/json">JSON</Xref> shows. An HTTP
-            handler sends a record or a map as JSON
-            with <code>response.json</code> (<Xref page="notes/http-server">Serve HTTP</Xref>).
+            and escape each string with <code>json.quote</code>, as <Xref page="notes/json">JSON</Xref> shows.
         </p>
 
         <h2>Pretty-print a document</h2>

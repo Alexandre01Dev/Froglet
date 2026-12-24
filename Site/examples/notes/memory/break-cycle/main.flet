@@ -1,21 +1,24 @@
 include std.memory as memory;
 
+// Two rooms that lead to each other form a cycle. Counting alone never frees them: the collector does.
 class Room {
     var name: String = ""
     var next: Room? = null
 }
 
-// Two rooms that lead to each other form a cycle. Built natively, counting alone never frees
-// them; clearing one link before forgetting them lets counting free both at once.
-fun visit(count: Int) {
+fun visit(count: Int, clear: Bool) {
     for (i in 0..count) {
         var hall = Room()
         var cellar = Room()
         hall.next = cellar
         cellar.next = hall
-        hall.next = null
+        if (clear) {
+            hall.next = null
+        }
     }
 }
 
-visit(100)
-print("left for the cycle collector:", memory.collect())
+visit(100, false)
+print("cycles left whole:", memory.collect())
+visit(100, true)
+print("one link cleared:", memory.collect())

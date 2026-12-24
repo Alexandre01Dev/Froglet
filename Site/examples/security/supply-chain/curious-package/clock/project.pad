@@ -1,0 +1,4 @@
+project moss.clock {
+    version = "0.2.1"
+    include std
+}

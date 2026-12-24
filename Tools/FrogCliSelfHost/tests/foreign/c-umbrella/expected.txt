@@ -1,0 +1,2 @@
+10
+4 bytes to say whether it knows Unicode

@@ -1801,6 +1801,19 @@ fun surfaceChunk21(out: List<String>) {
     out.add("module\tstd.codec\tstd.codec\t\\N\twindows, macos, linux, android, ios\t479");
     out.add("moduleAlias\tfory\tstd.fory");
     out.add("moduleAlias\tcodec\tstd.codec");
+    out.add("function\t288\tinterop.jvm\targs\tinterop.jvm.args\t0\t0\t0\t1\t\\N\t0\tNone\t1\tList<String>\t0\t0\t0");
+    out.add("function\t289\tinterop.jvm\tproperty\tinterop.jvm.property\t2\t2\t0\t1\t\\N\t0\tNone\t1\tString\t0\t0\t2\tname\tString\t0\t0\tfallback\tString\t0\t0");
+    out.add("function\t290\tinterop.jvm\tenv\tinterop.jvm.env\t2\t2\t0\t1\t\\N\t0\tNone\t1\tString\t0\t0\t2\tname\tString\t0\t0\tfallback\tString\t0\t0");
+    out.add("function\t291\tinterop.jvm\tversion\tinterop.jvm.version\t0\t0\t0\t1\t\\N\t0\tNone\t1\tString\t0\t0\t0");
+    out.add("function\t292\tinterop.jvm\tvendor\tinterop.jvm.vendor\t0\t0\t0\t1\t\\N\t0\tNone\t1\tString\t0\t0\t0");
+    out.add("function\t293\tinterop.jvm\tmaxMemory\tinterop.jvm.maxMemory\t0\t0\t0\t1\t\\N\t0\tNone\t1\tInt\t0\t0\t0");
+    out.add("functionName\tinterop.jvm.args\t288");
+    out.add("functionName\tinterop.jvm.property\t289");
+    out.add("functionName\tinterop.jvm.env\t290");
+    out.add("functionName\tinterop.jvm.version\t291");
+    out.add("functionName\tinterop.jvm.vendor\t292");
+    out.add("functionName\tinterop.jvm.maxMemory\t293");
+    out.add("module\tinterop.jvm\tinterop.jvm\tenv\tjvm\t448");
     out.add("generatedModule\tstd.csv");
 }
 fun surfaceChunk22(out: List<String>) {

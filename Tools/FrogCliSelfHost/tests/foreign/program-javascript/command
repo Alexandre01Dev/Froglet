@@ -1,0 +1,4 @@
+$ "$frog" build --for javascript jump-count.flet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; npm_install "$dir/build/javascript/jump-count" && npm_config_loglevel=error npx --no-install jump-count one two && cp ../use.mjs . && node use.mjs
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; npm_packed "$dir/build/javascript/jump-count"
+$ cat build/javascript/jump-count/package.json | grep -v -E '"(os|cpu)"'

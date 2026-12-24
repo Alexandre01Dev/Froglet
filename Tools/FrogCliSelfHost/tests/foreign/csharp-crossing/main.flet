@@ -1,0 +1,26 @@
+using interop.csharp;
+
+include Crossing as e;
+import Crossing.{Engine}
+
+print(e.IsOne(1), e.TypeOf(1), e.TypeOf(4294967296), e.TypeOf(1.0), e.TypeOf([1]), e.Same(1), e.Same(4294967296));
+List<Any> ring = [1, 2];
+ring.add(ring);
+try { print(e.Count(ring)); } catch (error: Error) { print("${error.code}: ${error.message}"); }
+try { print(e.Ring()); } catch (error: Error) { print("${error.code}: ${error.message}"); }
+
+try { print(e.Half()); } catch (error: Error) { print("${error.code}: ${error.message}"); }
+try { print(e.HalfChar()); } catch (error: Error) { print("${error.code}: ${error.message}"); }
+print(e.Whole());
+
+// What a call uses is not disposed of inside it.
+Engine engine = Engine();
+print(engine.Run(fun(k: Int): Int {
+    if (k == 1) {
+        try { engine.dispose(); } catch (error: Error) { print("refused: ${error.code}"); }
+    }
+    return k;
+}));
+print("open: ${engine.IsOpen()}");
+engine.dispose();
+try { engine.Run(fun(k: Int): Int => k); } catch (error: Error) { print(error.code); }

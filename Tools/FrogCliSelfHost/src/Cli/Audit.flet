@@ -2,14 +2,17 @@
 // an agent wrote looks first where the compiler could not. Read from the project's own sources (parsed with the
 // compiler's parser, never compiled or run), its project.pad and its frog.lock:
 //
-//   foreign     extern functions, handles and constants (C ABI, `extern "java:..."`), `import java|python`, `interop`
-//               file headers, interface files (.fleti), whose declarations are taken as written
-//   native      the C libraries project.pad lets the code load (`native m`, `native lib ...`)
+//   foreign     extern functions, handles and constants (C ABI, `extern "java:..."`), `import java|python|c "..."`, an import
+//               or an include that finds a file of another language, the other files that go into the program with it, `interop`
+//               file headers, interface files (.fleti), whose declarations are taken as written; the files of other languages of the
+//               packages it uses
+//   native      the C libraries project.pad lets the code load (`native m`), builds or downloads (`native z { cargo = "z" }`)
 //   capability  what project.pad asks of the system: `capability`, `capabilities`, `interop`
 //   reaches     host modules the code includes or imports whose module needs a capability (std.fs: fs)
 //   checks      checks turned off or changed: `@allow(code, reason: ...)`, `edition`, `contracts`, `syntax`,
 //               `syntax.deny`, `extensions`, `fix`, a file that does not parse (read only in part)
-//   dependency  project.pad's dependencies, frog.lock's exact versions and grants, libraries with their own project.pad
+//   dependency  project.pad's dependencies, frog.lock's exact versions and grants, the packages of other languages it pins with
+//               their hashes, libraries with their own project.pad
 //
 // `--format agent`: one line per item, `<section> <file>:<line> <text>`. `--update` writes audit.lock beside project.pad:
 // each item without its line, sorted, so that moving code changes nothing. `--strict` exits 1 when an item is not in
@@ -30,10 +33,20 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, FunctionDeclarationSyntax, ExternBlockSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, ForeignImportDeclarationSyntax, InteropDirectiveSyntax, AnnotationStatementSyntax, IncludeDeclarationSyntax, ImportDeclarationSyntax};
 import Hosting.FletHost.{FletHost, FletModuleInfo};
 import Cli.CliArgs.{CliArguments};
-import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata};
 import Cli.ProjectManifest.{findProjectRoot};
 import Cli.Json.{JsonValue, parseJson};
+import Cli.Sha256.{sha256OfText};
 import Diagnostics.FixTable.{splitOn};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageOf, foreignReader, foreignC};
+import Foreign.ForeignFiles.{foreignFilesFor, CDefinitions, cDefinitionsOf, CInputs, cInputsOf};
+import Foreign.ForeignUnit.{ForeignUnit};
+import Foreign.CPreprocessor.{CPlatform};
+import Cli.AnalysisSession.{defaultHost};
+import Cli.ForeignAsked.{ForeignAnswer, foreignAsked};
+import Cli.ForeignTools.{foreignMachine};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletLockedLibrary, FletPathDependencies};
 include std.cli as cli;
 
 /// One thing the project trusts: its section, its kind, where (a path relative to the project, `/` separators, and a
@@ -68,7 +81,7 @@ fun sectionNames(): List<String> {
 }
 
 fun sectionTitle(section: String): String {
-    if (section == "foreign") { return "Foreign code, called without Froglet's checks (extern, Java, Python, interface files)"; }
+    if (section == "foreign") { return "Foreign code, called without Froglet's checks (extern, files of other languages, interface files)"; }
     if (section == "native") { return "Native libraries project.pad lets the code load"; }
     if (section == "capability") { return "What project.pad asks of the system (capabilities, interop)"; }
     if (section == "reaches") { return "Host modules the code uses that reach outside the program"; }
@@ -110,7 +123,8 @@ fun relativeTo(root: String, path: String): String {
 // ==== The sources ====
 
 /// The project's own .flet, .fletx and .fleti files under `dir`, sorted: no hidden folder (`.frog/packages`), build
-/// output or folder with its own project.pad (a library: a dependency, audited on its own).
+/// output or folder with its own project.pad (a library: a dependency, audited on its own). A file there that the program imports is read all
+/// the same (AuditWalk).
 fun collectSources(dir: String, out: List<String>) {
     List<String>? entries = listDir(dir);
     if (entries == null) {
@@ -172,9 +186,123 @@ fun moduleCapability(host: FletHost, moduleName: String): String? {
     return info.capability;
 }
 
+/// What an import or an include finds beside the program: a file of another language, or a file of Froglet.
+class FoundFile {
+    var path: String;
+    /// The language that is not Froglet, or null.
+    var language: ForeignLanguage?;
+
+    init(path: String, language: ForeignLanguage?) {
+        this.path = path;
+        this.language = language;
+    }
+}
+
+/// The file that `name`, a path without its extension or with it, is in the program of the source at `path`; null for none. When files of two
+/// languages have that name, the one whose language is announced: among `announced`, or by `reader`, the `interop.c` of the line itself.
+fun fileNamed(name: String, path: String, root: String, announced: List<String>, reader: String?): FoundFile? {
+    for (folder in [root, getDirectoryName(path) ?? root]) {
+        String start = combine(folder, name);
+        if (fileExists(start) && !isDirectory(start)) {
+            return FoundFile(getFullPath(start), foreignLanguageOf(name));
+        }
+        for (extension in [".flet", ".fletx", ".dew"]) {
+            if (fileExists(start + extension)) {
+                return FoundFile(getFullPath(start + extension), null);
+            }
+        }
+        List<String> foreign = foreignFilesFor(start);
+        ForeignLanguage? asked = foreignReader(reader);
+        for (file in foreign) {
+            ForeignLanguage? language = foreignLanguageOf(file);
+            if (language != null && (if (asked == null) announced.contains(language.name) else asked.name == language.name)) {
+                return FoundFile(getFullPath(file), language);
+            }
+        }
+        if (foreign.length > 0) {
+            return FoundFile(getFullPath(foreign[0]), foreignLanguageOf(foreign[0]));
+        }
+    }
+    return null;
+}
+
+/// The files of the project that go into a program with the foreign file `found`: those it includes or imports, and those that are compiled
+/// with it. Read as a check reads them.
+fun filesBehind(found: FoundFile, root: String): List<String> {
+    ForeignLanguage language = found.language as ForeignLanguage;
+    List<String> files = [];
+    if (language.name == foreignC) {
+        CPlatform machine = foreignMachine();
+        CDefinitions made = cDefinitionsOf(found.path, machine);
+        List<String> none = [];
+        List<String> compiled = [found.path];
+        for (file in made.sources) {
+            compiled.add(file);
+        }
+        for (file in compiled) {
+            for (read in cInputsOf(file, machine, none).files) {
+                files.add(read);
+            }
+        }
+        for (file in made.libraries) {
+            files.add(file);
+        }
+    } else {
+        ForeignUnit? unit = foreignAsked(language.name, getFileName(found.path), getDirectoryName(found.path) ?? root, defaultHost()).unit;
+        for (file in if (unit == null) List<String>() else unit.module.files) {
+            files.add(file);
+        }
+    }
+    List<String> behind = [];
+    for (file in files) {
+        String full = getFullPath(file);
+        if (full != found.path && !behind.contains(full)) {
+            behind.add(full);
+        }
+    }
+    behind.sort();
+    return behind;
+}
+
+/// What the audit has still to read, and has read.
+class AuditWalk {
+    var sources: List<String> = [];
+    /// The foreign files whose other files are listed already.
+    var told: Set<String>;
+    /// The languages that project.pad announces for every file, `using interop.c`.
+    var announced: List<String>;
+
+    init(manifest: FletProjectManifest?) {
+        this.told = Set<String>();
+        this.announced = if (manifest == null) List<String>() else manifest.interop;
+    }
+
+    /// Adds what an import finds: a file of Froglet is read in its turn, wherever it is; what comes with a foreign one is listed.
+    fun follow(found: FoundFile, root: String, base: String, items: List<AuditItem>) {
+        if (found.language == null) {
+            if ((found.path.endsWith(".flet") || found.path.endsWith(".fletx")) && !this.sources.contains(found.path)) {
+                this.sources.add(found.path);
+            }
+            return;
+        }
+        if (this.told.contains(found.path)) {
+            return;
+        }
+        this.told.add(found.path);
+        for (file in filesBehind(found, root)) {
+            items.add(AuditItem("foreign", "with", shownFrom(base, file), 0, "goes with ${shownFrom(base, found.path)}"));
+        }
+    }
+}
+
+/// `path` as the audit of the project in `base` shows it: from there, `..` for what is outside.
+fun shownFrom(base: String, path: String): String {
+    return FletPathDependencies.relative(base, base, path);
+}
+
 /// What one source file trusts. Its tree is walked whole: externs live at the top level and in extern blocks,
 /// annotations before declarations at any depth.
-fun scanSource(path: String, shown: String, host: FletHost, items: List<AuditItem>) {
+fun scanSource(path: String, shown: String, root: String, base: String, host: FletHost, walk: AuditWalk, items: List<AuditItem>) {
     if (path.endsWith(".fleti")) {
         items.add(AuditItem("foreign", "interface", shown, 0, "interface file: its declarations are taken as written"));
         return;
@@ -191,6 +319,14 @@ fun scanSource(path: String, shown: String, host: FletHost, items: List<AuditIte
         items.add(AuditItem("checks", "unparsed", shown, tree.diagnostics[0].position.line, "does not parse (${tree.diagnostics[0].code}): read only in part, run frog check"));
     }
     List<AuditItem> found = [];
+    // The files that come with those it names.
+    List<AuditItem> behind = [];
+    List<String> announced = walk.announced[:];
+    for (statement in tree.root.statements) {
+        if (statement is InteropDirectiveSyntax header) {
+            announced.add(header.language.text);
+        }
+    }
     List<SyntaxNode> stack = [];
     stack.add(tree.root);
     while (stack.length > 0) {
@@ -213,6 +349,10 @@ fun scanSource(path: String, shown: String, host: FletHost, items: List<AuditIte
             found.add(AuditItem("foreign", "extern", shown, lineOf(source, externConstant.span().start), "extern " + externConstant.library.text + " { " + oneLine(source.getText(externConstant.span())) + " }"));
         } else if (node is ForeignImportDeclarationSyntax foreignImport) {
             found.add(AuditItem("foreign", "import-" + foreignImport.language.text, shown, lineOf(source, foreignImport.span().start), oneLine(source.getText(foreignImport.span()))));
+            FoundFile? file = if (foreignLanguageOf(foreignImport.moduleName()) == null) null else fileNamed(foreignImport.moduleName(), path, root, announced, null);
+            if (file != null && file.language != null) {
+                walk.follow(file, root, base, behind);
+            }
         } else if (node is InteropDirectiveSyntax directive) {
             found.add(AuditItem("foreign", "interop", shown, lineOf(source, directive.span().start), oneLine(source.getText(directive.span()))));
         } else if (node is AnnotationStatementSyntax annotation) {
@@ -220,7 +360,13 @@ fun scanSource(path: String, shown: String, host: FletHost, items: List<AuditIte
                 found.add(AuditItem("checks", "allow", shown, lineOf(source, annotation.span().start), oneLine(source.getText(annotation.span()))));
             }
         } else if (node is IncludeDeclarationSyntax included) {
-            if (!included.isPathInclude()) {
+            FoundFile? file = fileNamed(if (included.isPathInclude()) included.filePath() ?? "" else included.moduleQualifiedName().replace(".", "/"), path, root, announced, included.readerName());
+            if (file != null) {
+                walk.follow(file, root, base, behind);
+            }
+            if (file?.language != null) {
+                found.add(AuditItem("foreign", "file", shown, lineOf(source, included.span().start), "${oneLine(source.getText(included.span()))} (${file?.language?.shown}: ${getFileName(file?.path ?? "")})"));
+            } else if (!included.isPathInclude()) {
                 String moduleName = included.moduleQualifiedName();
                 String? capability = moduleCapability(host, moduleName);
                 if (capability != null) {
@@ -230,7 +376,13 @@ fun scanSource(path: String, shown: String, host: FletHost, items: List<AuditIte
         } else if (node is ImportDeclarationSyntax imported) {
             String moduleName = imported.moduleQualifiedName();
             String? capability = moduleCapability(host, moduleName);
-            if (capability != null) {
+            FoundFile? file = fileNamed(moduleName.replace(".", "/"), path, root, announced, imported.readerName());
+            if (file != null) {
+                walk.follow(file, root, base, behind);
+            }
+            if (file?.language != null) {
+                found.add(AuditItem("foreign", "file", shown, lineOf(source, imported.span().start), "${oneLine(source.getText(imported.span()))} (${file?.language?.shown}: ${getFileName(file?.path ?? "")})"));
+            } else if (capability != null) {
                 found.add(AuditItem("reaches", "reaches", shown, lineOf(source, imported.span().start), "${host.canonicalModuleName(moduleName)} (capability ${capability})"));
             }
         }
@@ -239,6 +391,9 @@ fun scanSource(path: String, shown: String, host: FletHost, items: List<AuditIte
         }
     }
     for (item in byLine(found)) {
+        items.add(item);
+    }
+    for (item in behind) {
         items.add(item);
     }
 }
@@ -283,7 +438,7 @@ class PadToken {
 
 /// One entry of a manifest, in either format: `key words...` (a statement), `key = value` or `key = [a, b]` (a
 /// property), or the head of a block (`opensBlock`). `path` names the block it is in: "" at the top level (the
-/// `project` block's inside counts as the top level), `dependencies`, `dependencies/json`, `fix`, `native lib`.
+/// `project` block's inside counts as the top level), `dependencies`, `dependencies/json`, `fix`, `native sqlite3`.
 class PadEntry {
     var path: String;
     var key: String;
@@ -383,7 +538,9 @@ class PadReader {
                 this.pos += 1;
                 return;
             }
-            if (t.kind != 1) {
+            // `"rust:regex" = "1.13"`: a key may be in quotes.
+            Bool isQuotedKey = t.kind == 2 && this.pos + 1 < this.tokens.length && this.tokens[this.pos + 1].kind == 3 && ["=", "{"].contains(this.tokens[this.pos + 1].text);
+            if (t.kind != 1 && !isQuotedKey) {
                 this.pos += 1;
                 continue;
             }
@@ -394,7 +551,7 @@ class PadReader {
     fun readEntry(path: String) {
         PadToken keyToken = this.tokens[this.pos];
         this.pos += 1;
-        String key = keyToken.text;
+        String key = unquoted(keyToken.text);
         List<String> words = [];
         if (this.isPunct("=")) {
             this.pos += 1;
@@ -449,6 +606,12 @@ fun unquoted(word: String): String {
     return word;
 }
 
+/// Whether the word after a `native` line's library says where the library comes from: a platform and a file or an address, a
+/// folder of C, a crate.
+fun isBuiltLibrary(word: String): Bool {
+    return word == "source" || word == "cargo" || word.startsWith("win-") || word.startsWith("linux-") || word.startsWith("osx-") || word == "any";
+}
+
 /// What project.pad says that the audit lists (the entries of the file's header, in both formats).
 fun scanManifest(root: String, host: FletHost, items: List<AuditItem>) {
     String manifestPath = FletProjectManifest.pathIn(root);
@@ -476,7 +639,7 @@ fun scanManifest(root: String, host: FletHost, items: List<AuditItem>) {
                     items.add(AuditItem("capability", "interop", pad, e.line, "interop ${unquoted(w)}"));
                 }
             } else if (e.key == "native") {
-                if (e.words.length > 0 && e.words[0] == "lib") {
+                if (e.words.length > 1 && isBuiltLibrary(e.words[1])) {
                     items.add(AuditItem("native", "native", pad, e.line, "native ${all}"));
                 } else {
                     for (w in e.words) {
@@ -503,7 +666,7 @@ fun scanManifest(root: String, host: FletHost, items: List<AuditItem>) {
             for (w in e.words) {
                 items.add(AuditItem("checks", e.path, pad, e.line, "${e.path} ${e.key} ${unquoted(w)}"));
             }
-        } else if (e.path.startsWith("native lib")) {
+        } else if (e.path.startsWith("native ")) {
             items.add(AuditItem("native", "native", pad, e.line, "${e.path} ${e.key} ${all}".trim()));
         } else if (e.path == "dependencies") {
             if (!e.opensBlock) {
@@ -533,17 +696,30 @@ fun scanLock(root: String, items: List<AuditItem>) {
         items.add(AuditItem("dependency", "lock", "frog.lock", 0, "frog.lock is not JSON: run frog install"));
         return;
     }
+    JsonValue? foreign = parsed.get("foreign")?.get("packages");
+    for (k in 0..(foreign?.keys?.length ?? 0)) {
+        JsonValue entry = (foreign as JsonValue).items[k];
+        // A version whose files are no longer the same ones is another package.
+        String hash = entry.get("hash")?.text ?? "";
+        List<String> files = [];
+        for (file in entry.get("files")?.items ?? List<JsonValue>()) {
+            files.add(file.text);
+        }
+        String shown = if (hash != "") hash else "sha256:${sha256OfText(files.join("\n"))} of its ${files.length} files";
+        items.add(AuditItem("dependency", "locked", "frog.lock", 0, "${(foreign as JsonValue).keys[k]} ${shown}"));
+    }
     JsonValue? packages = parsed.get("packages");
     if (packages == null) {
         return;
     }
-    for (p in packages.items) {
-        JsonValue? name = p.get("name");
+    for (k in 0..packages.items.length) {
+        JsonValue p = packages.items[k];
+        String name = if (packages.kind == 5) packages.keys[k] else p.get("name")?.text ?? "";
         JsonValue? version = p.get("version");
-        if (name == null) {
+        if (name == "") {
             continue;
         }
-        var text = name.text + " " + (if (version != null) version.text else "(no version)");
+        var text = name + " " + (if (version != null) version.text else "(no version)");
         JsonValue? granted = p.get("capabilities");
         if (granted != null && granted.items.length > 0) {
             List<String> names = [];
@@ -579,14 +755,60 @@ fun auditRoot(args: CliArguments): String? {
     return findProjectRoot(currentDirectory());
 }
 
+/// What project.pad says in the folder `root`, or null.
+fun manifestIn(root: String): FletProjectManifest? {
+    String? path = FletProjectManifest.findIn(root);
+    return if (path == null) null else FletProjectManifestLoader.read(path, true).manifest;
+}
+
+/// The folders of the packages of Froglet that the project at `root` uses, and those they use: the folders that the manifests name, and what
+/// frog.lock pins.
+fun packageFolders(root: String): List<String> {
+    List<String> folders = [];
+    FletProjectManifest? manifest = manifestIn(root);
+    if (manifest != null) {
+        for (folder in FletPathDependencies.reachable(root, manifest.package.dependencies)) {
+            folders.add(getFullPath(combine(root, folder)));
+        }
+    }
+    for (package in FletDependencyLock.of(root)?.packages ?? List<FletLockedLibrary>()) {
+        String folder = FletDependencyLock.packageRoot(root, package);
+        if (!folders.contains(folder) && isDirectory(folder)) {
+            folders.add(folder);
+        }
+    }
+    folders.sort();
+    return folders;
+}
+
 /// Every item of the project at `root`, by section, each section by file and line.
 export fun auditItems(root: String, host: FletHost): List<AuditItem> {
     List<AuditItem> all = [];
     scanManifest(root, host, all);
-    List<String> sources = [];
-    collectSources(root, sources);
-    for (path in sources) {
-        scanSource(path, relativeTo(root, path), host, all);
+    AuditWalk walk = AuditWalk(manifestIn(root));
+    collectSources(root, walk.sources);
+    var next = 0;
+    while (next < walk.sources.length) {
+        String path = walk.sources[next];
+        next += 1;
+        scanSource(path, relativeTo(root, path), root, root, host, walk, all);
+    }
+    // The files of other languages of the packages it depends on go into its programs. The rest of a package is audited on its own.
+    for (folder in packageFolders(root)) {
+        List<AuditItem> theirs = [];
+        AuditWalk inside = AuditWalk(manifestIn(folder));
+        collectSources(folder, inside.sources);
+        var at = 0;
+        while (at < inside.sources.length) {
+            String path = inside.sources[at];
+            at += 1;
+            scanSource(path, shownFrom(root, path), folder, root, host, inside, theirs);
+        }
+        for (item in theirs) {
+            if (item.kind == "file" || item.kind == "with" || item.kind.startsWith("import-")) {
+                all.add(item);
+            }
+        }
     }
     List<String> libraries = [];
     collectLibraries(root, libraries);

@@ -20,7 +20,7 @@ import Cli.AgentFiles.{userHome};
 import Cli.RegistryIndex.{registryLocation};
 import Cli.SkillReview.{ReviewedSkill, PackageReview, reviewPackage};
 import Diagnostics.FixTable.{splitOn};
-include std.process as process;
+import Cli.Tools.{runTool};
 
 /// The export formats, in the C# frog's order.
 export fun allFormats(): List<String> {
@@ -747,10 +747,10 @@ fun deleteExported(dir: String, path: String) {
     String folder = getDirectoryName(full) ?? dir;
     try {
         if (isWindowsHost()) {
-            process.run("cmd", ["/c", "del", "/q", full.replace("/", "\\")]);
+            runTool("cmd", ["/c", "del", "/q", full.replace("/", "\\")]);
         } else {
-            process.run("rm", ["-f", full]);
-            if (getFileName(folder).startsWith("frogpkg-")) { process.run("sh", ["-c", "rmdir \"\$0\" 2>/dev/null || true", folder]); }
+            runTool("rm", ["-f", full]);
+            if (getFileName(folder).startsWith("frogpkg-")) { runTool("sh", ["-c", "rmdir \"\$0\" 2>/dev/null || true", folder]); }
         }
     } catch (error: Error) {
         return;

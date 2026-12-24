@@ -1,0 +1,7 @@
+error FLET1350: 'toList' takes a chain of one value per step, but this chain yields two (Int, String): map them to one value first.
+  --> main.flet:2:25
+  |
+2 | print(names.enumerate().toList());
+  |                         ^^^^^^
+
+error: Compilation failed: 1 error(s)

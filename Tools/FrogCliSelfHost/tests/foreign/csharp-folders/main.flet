@@ -1,0 +1,8 @@
+// Two files of one name, whose namespaces tell their classes apart.
+using interop.csharp;
+
+import csharp "a/Tools.cs" as first
+import csharp "b/Tools.cs" as second
+import a.Tools.{Make}
+
+print(first.Who(), second.Who(), first.Make("x"), second.Make(3), Make("y") == first.Make("y"));

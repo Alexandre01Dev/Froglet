@@ -1,0 +1,2 @@
+2 5 7 12
+error FLET1391: audio.h:5 declares `audio_open`, and audio_dummy.c and audio_null.c define it: frog cannot tell which one the program needs, and takes none. Keep one of them beside the header, or include the one you want in the header's own .c file.

@@ -1,1 +1,1 @@
-{ "id": "reference/types/text/no-char", "expectCodes": ["FLET1214", "FLET1215"], "expectExit": 1 }
+{ "id": "reference/types/text/no-char", "expectCodes": ["FLET1214"], "expectExit": 1 }

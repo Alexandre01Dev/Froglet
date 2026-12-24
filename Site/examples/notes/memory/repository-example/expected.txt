@@ -1,5 +1,5 @@
 rooms built 200
-collected now 0
+collected now 200
 waiting for the next frame 0
 no pressure
 holds memory true

@@ -41,9 +41,10 @@ export fun App(): Node {
 
         <h2>Default value</h2>
         <p>
-            A struct always has a default value: every field at its own default. A variable of struct type declared
-            without an initializer holds it, and so does <code>Type()</code> when the struct declares no constructor.
-            A field of a class or struct whose type is a struct gets no default, though: a constructor assigns it
+            A struct has a default value when it can be built without arguments. It is what <code>Type()</code> gives:
+            every field at its own default, or what an <code>init()</code> without parameters sets. A variable of struct
+            type declared without an initializer holds it. A struct whose constructors all take arguments has none
+            (<Diag code="FLET1234"/>), and a field whose type is a struct never starts with one: a constructor assigns it
             (<Diag code="FLET1433"/>).
         </p>
         <Example id="reference/items/structs/defaults"/>
@@ -60,7 +61,8 @@ export fun App(): Node {
 
         <h2>Interfaces, no inheritance</h2>
         <p>
-            <code>struct S : I, J</code> implements interfaces, and an interface-typed variable can hold a struct.
+            <code>struct S : I, J</code> implements interfaces. A variable or a parameter of an interface type can hold a struct,
+            and then holds the struct itself, not a copy (<Xref page="reference/memory/value-semantics">Value semantics</Xref>).
             A struct cannot extend a class or a struct, nor be abstract (<Diag code="FLET1436"/>). For overloads, a struct
             overlaps only its interfaces.
         </p>
@@ -72,14 +74,10 @@ export fun App(): Node {
             specification does not describe the case: avoid it.
         </Note>
 
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM and IL copy at the same boundaries, including a struct passed to or returned from a C# host.</li>
-            <li>native C: a struct is a C value. The backend refuses, with <Diag code="FLETC1502"/>, a struct held in a
-                class field, a method called on a struct that is not a variable, a <code>ref</code> to a struct local
-                while it is lent, and the comparison of a struct with another type. <code>frog build --lib</code> leaves
-                an exported struct out of the C library (<Diag code="FLETC1518"/>).</li>
-            <li>web: structs are refused (<Xref page="reference/diagnostics/web">FLETJS002</Xref>).</li>
-        </ul>
+        <h2>In a C library</h2>
+        <p>
+            <code>frog build --lib</code> leaves an exported struct out of the library, with the
+            warning <Diag code="FLETC1518"/>. Export a class, or a record of numbers.
+        </p>
     </Page>;
 }

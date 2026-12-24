@@ -367,6 +367,8 @@ export class ExternDef {
     var takes: List<ExternParameter> = [];
     /// The record it gives, or -1.
     var record: Int;
+    /// For the jvm target, the Java method it is: `static java/lang/Math max (JJ)J`; "" for a function of a native library.
+    var jvm: String = "";
 
     init(handle: String, name: String, library: String, symbol: String, returns: String, parameters: String) {
         this.record = -1;
@@ -376,6 +378,40 @@ export class ExternDef {
         this.symbol = symbol;
         this.returns = returns;
         this.parameters = parameters;
+    }
+}
+
+/// Whether an extern's descriptor is a function of a shim: ExternDef.handle is then the function itself.
+export fun isShimHandle(handle: String): Bool {
+    return !handle.startsWith("fletx_");
+}
+
+/// The C a program is compiled with to call a file of another language (Tools/FletSelfHost/Foreign/): the shim's name and
+/// text, the numbers its tables hold, the project's file it is about, and the language.
+export class ShimDef {
+    var name: String;
+    var text: String;
+    var language: String;
+    var path: String;
+    /// What makes the calls of one function, by the symbol the program calls: compiled after `text` when it does.
+    var partNames: List<String> = [];
+    var partTexts: List<String> = [];
+    /// A second file, in C++ (ForeignUnit.beside), and what each part adds to it.
+    var beside: String = "";
+    var partsBeside: List<String> = [];
+    /// The project's files its text depends on.
+    var files: List<String> = [];
+    /// What its build takes besides (ForeignUnit.needs).
+    var needs: List<String> = [];
+    var records: List<Int> = [];
+    var classes: List<Int> = [];
+    var enums: List<Int> = [];
+
+    init(name: String, text: String, language: String, path: String) {
+        this.name = name;
+        this.text = text;
+        this.language = language;
+        this.path = path;
     }
 }
 
@@ -401,6 +437,7 @@ export class Module {
     var records: List<RecordDef> = [];
     var events: List<EventHandlerDef> = [];
     var externs: List<ExternDef> = [];
+    var shims: List<ShimDef> = [];
     var hasSourceText: Bool = false;
     /// Kept for compatibility with earlier callers.
     var skippedSections: List<Int> = [];
@@ -410,6 +447,8 @@ export class Module {
     /// What each instruction is of the program's source, as fletllvm-places.h reads it, for a program that shows where it
     /// fails; null for one that does not. Not in a bytecode file either.
     var places: ModulePlaces? = null;
+    /// Whether a handler's error is thrown again from the runtime's stack of them (Ir/Handlers.flet).
+    var rethrows: Bool = false;
 }
 
 export class ModulePlaces {

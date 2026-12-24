@@ -1,0 +1,8 @@
+error FLET1765: The profile forbids allocation: CreateList can allocate.
+  --> main.flet:6:12
+  |
+6 |     return [distance, brightness(distance)];
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

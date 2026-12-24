@@ -1,0 +1,43 @@
+$ frog run main.flet
+HELLO!
+== written again as it was
+$ frog run main.flet
+HELLO!
+== changed
+$ frog check main.flet
+OK main.flet
+$ frog run main.flet
+error FLET1396: rust:tiny-words 1.2.0 is no longer the crate that frog.lock pins: <cargo>/src/tiny-words-1.2.0/src/lib.rs was changed on this machine. `frog install` puts it back.
+exit 1
+$ frog install
+Installed
+  rust:tiny-words 1.2.0, as frog.lock pins it
+  2 packages
+$ frog run main.flet
+HELLO!
+== a file more
+$ frog run main.flet
+error FLET1396: rust:tiny-words 1.2.0 is no longer the crate that frog.lock pins: <cargo>/src/tiny-words-1.2.0/build.rs was changed on this machine. `frog install` puts it back.
+exit 1
+$ frog install
+Installed
+== changed before this frog saw it
+$ frog run main.flet
+error FLET1396: rust:tiny-words 1.2.0 is no longer the crate that frog.lock pins: <cargo>/src/tiny-words-1.2.0 was changed on this machine. `frog install` puts it back.
+exit 1
+$ frog install
+Installed
+$ frog run main.flet
+HELLO!
+== its archive too
+$ frog run main.flet
+error FLET1396: rust:tiny-words 1.2.0 cannot be held to frog.lock: its archive is not on this machine, or is not the one that is pinned (<cargo>/cache/tiny-words-1.2.0.crate). `frog install` brings it.
+exit 1
+$ frog install --offline
+error: Not installed
+  cargo did not install rust:tiny-words 1.2.0: what it says is above.
+exit 1
+$ frog install
+Installed
+$ frog run main.flet
+HELLO!

@@ -1,0 +1,1 @@
+{"id":"ffi/rust/errors","run":false,"reason":"it compiles Rust, which a page cannot do; what it prints comes from a run with frog"}

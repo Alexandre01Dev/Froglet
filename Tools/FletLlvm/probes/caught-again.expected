@@ -1,0 +1,25 @@
+return A outer false
+break A one false
+continue A one false
+now b
+assigned A a false
+kept changed
+again kept
+changed
+typed LOST lost at 7 true
+other type A typed false
+lost 0
+either nothing
+either 1
+either nothing
+either A either 2 false
+closed after while closing
+then closing 1
+last
+finally A closing 1 false
+deferred 1
+defer A in a block false
+top top 1
+top top 3
+caught late 1
+async late

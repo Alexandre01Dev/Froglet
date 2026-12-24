@@ -1,15 +1,16 @@
 error FLET1239: 'ref xs[0]' points into 'xs', which this call also receives by ref: the callee could replace it and leave the reference pointing at stale storage.
-   --> main.flet:10:19
+  --> main.flet:10:19
    |
 10 |     reset(ref xs, ref xs[0])
    |                   ^^^^^^^^^
   = help: Pass the index or the key instead of a reference to the element, or copy the element into a local, make the call, and write the local back.
 
 error FLET1239: 'ref xs[0]' points into 'xs', which this call also receives: the callee could resize or replace what the reference points into and leave it pointing at stale storage.
-   --> main.flet:11:14
+  --> main.flet:11:14
    |
 11 |     grow(xs, ref xs[0])
    |              ^^^^^^^^^
   = help: Pass the index or the key instead of a reference to the element, or copy the element into a local, make the call, and write the local back.
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

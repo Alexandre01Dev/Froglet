@@ -1,0 +1,66 @@
+// from: 6aefcd92
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Vous écrivez un programme une seule fois. Il peut ensuite devenir un fichier qu’on ouvre d’un double clic, une page
+            web, ou une bibliothèque appelée par une application écrite en Swift. La partie de frog qui fabrique l’un des trois
+            s’appelle un <Term id="backend">backend</Term>. Vous la choisissez par la commande, et le programme reste le même.
+            Enregistrez celui-ci sous le nom <code>jump.flet</code>.
+        </p>
+        <Example id="backends/index/jump"/>
+        <table>
+            <thead><tr><th>Vous voulez</th><th>Commande</th><th>Vous obtenez</th></tr></thead>
+            <tbody>
+                <tr><td>Le lancer, ici et maintenant</td><td><code>frog run jump.flet</code></td><td>Ce qu’il affiche. frog en fait un <Xref page="backends/native">programme natif</Xref> et le démarre</td></tr>
+                <tr><td>Un programme à donner à quelqu’un</td><td><code>frog build jump.flet</code></td><td>Un seul fichier, <code>build/jump</code>, qui marche sans Froglet</td></tr>
+                <tr><td>Une page web</td><td><code>frog build --target web jump.flet</code></td><td>Un dossier avec la page et <Xref page="backends/js">ses scripts</Xref></td></tr>
+                <tr><td>Une bibliothèque pour une application écrite dans un autre langage</td><td><code>frog build --lib jump.flet</code></td><td>Une bibliothèque et son en-tête : <Xref page="ffi/c-library">Faire une bibliothèque C</Xref></td></tr>
+                <tr><td>Le programme vérifié, avant qu’il ne devienne l’un de ceux-là</td><td><code>frog build --bytecode jump.flet</code></td><td><code>build/jump.fletbc</code>, pour <Xref page="backends/vm">la machine à bytecode</Xref></td></tr>
+            </tbody>
+        </table>
+
+        <h2>Lequel choisir</h2>
+        <p>
+            Pour un outil ou un jeu que les gens gardent sur leur ordinateur, prenez le programme natif. C’est lui qui va le plus
+            vite, et presque tout Froglet y marche. Pour une chose qu’on ouvre avec un lien, prenez la page. Une page n’a ni
+            fichiers, ni autres programmes, ni workers, ni bibliothèques C.
+            Le <Xref page="backends/matrix">tableau de ce qui marche où</Xref> entre dans le détail.
+        </p>
+        <p>
+            Un programme natif est fait pour un seul système. Pour des gens sous Windows, macOS et Linux, vous le construisez
+            trois fois, une fois sur chacun. Une page ou un fichier de bytecode est le même partout. Sur la plupart des systèmes,
+            il faut aussi un compilateur C sur votre machine pour construire un programme natif :
+            voyez <Xref page="backends/c-compilers">ce qu’il faut à frog</Xref>.
+        </p>
+        <p>
+            <code>frog</code> ne sait pas encore faire un programme pour <Xref page="backends/jvm">la machine virtuelle
+            Java</Xref>.
+        </p>
+
+        <h2>Ce qu’ils ont en commun</h2>
+        <p>
+            frog lit le programme et le vérifie : les noms, les types, ce qui peut être <code>null</code>. Il l’écrit ensuite
+            en <Term id="bytecode">bytecode</Term>, une liste de petites étapes. Jusque-là, le travail est le même pour tous les
+            backends : une erreur a le même code et le même message, quoi que vous
+            construisiez. <Xref page="tools/frog/lower"><code>frog lower</code></Xref> affiche ces étapes. Voici celles de la
+            fonction <code>jump</code> :
+        </p>
+        <Code text={"i LoadLocal 0 0 40 6 0\ni LoadConstant 3 0 49 1 0\ni Multiply 0 0 40 10 0\ni Return 0 0 33 17 0"}/>
+        <p>
+            Prendre <code>height</code>, prendre 3, multiplier, rendre le résultat. Les nombres qui suivent chaque nom disent de
+            quelle variable ou de quelle constante il s’agit, et où elle est écrite dans le fichier. À partir de cette liste, le
+            backend natif écrit du code machine. Une page garde la liste, et la lit étape par étape.
+        </p>
+        <p>
+            Quand un programme échoue en route, les codes sont aussi les mêmes : diviser par zéro
+            donne <Diag code="FLET2002"/> dans un programme natif et dans une page.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="backends/native">Programmes natifs</Xref>, ou <Xref page="backends/js">Comment un
+            navigateur exécute Froglet</Xref>.
+        </p>
+    </Page>;
+}

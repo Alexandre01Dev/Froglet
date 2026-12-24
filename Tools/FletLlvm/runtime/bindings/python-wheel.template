@@ -1,0 +1,43 @@
+"""Makes the wheel of this package, for `pip install .` and `pip wheel .` (pyproject.toml). It needs no other package."""
+
+import base64
+import hashlib
+import os
+import sysconfig
+import zipfile
+
+# DISTRIBUTION: the name `pip install` takes. FILES: those of the package NAME. PROGRAM: the command it installs, or "".
+NAME, DISTRIBUTION, VERSION, SUMMARY = "@NAME@", @DISTRIBUTION@, @PACKAGE_VERSION@, @SUMMARY@
+FILES, PROGRAM = @FILES@, "@PROGRAM@"
+SYSTEM, PROCESSORS = "@SYSTEM@", @PROCESSORS@
+
+
+def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
+    platform = sysconfig.get_platform()
+    if not (platform.startswith(SYSTEM) and platform.endswith(PROCESSORS)):
+        raise RuntimeError(f"{NAME} is compiled for {SYSTEM} {PROCESSORS[0]}, not for {platform}: build it here with `frog build --for python`")
+    # Any Python 3; the machine it is compiled for.
+    tag = "py3-none-" + platform.replace("-", "_").replace(".", "_")
+    stem = f"{DISTRIBUTION.replace('-', '_')}-{VERSION}"
+    info = f"{stem}.dist-info"
+    files = {}
+    for file in FILES:
+        with open(os.path.join(NAME, file), "rb") as opened:
+            files[f"{NAME}/{file}"] = opened.read()
+    if PROGRAM:
+        with open(os.path.join(NAME, "bin", PROGRAM), "rb") as opened:
+            files[f"{stem}.data/scripts/{PROGRAM}"] = opened.read()
+    files[f"{info}/METADATA"] = (f"Metadata-Version: 2.1\nName: {DISTRIBUTION}\nVersion: {VERSION}\nSummary: {SUMMARY}\n"
+                                 "Requires-Python: >=3.10\n").encode()
+    files[f"{info}/WHEEL"] = f"Wheel-Version: 1.0\nGenerator: frog\nRoot-Is-Purelib: false\nTag: {tag}\n".encode()
+    records = [f"{path},sha256={base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b'=').decode()},{len(data)}\n"
+               for path, data in files.items()]
+    files[f"{info}/RECORD"] = "".join([*records, f"{info}/RECORD,,\n"]).encode()
+    wheel = f"{stem}-{tag}.whl"
+    with zipfile.ZipFile(os.path.join(wheel_directory, wheel), "w", zipfile.ZIP_DEFLATED) as out:
+        for path, data in files.items():
+            entry = zipfile.ZipInfo(path)
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.external_attr = (0o100755 if ".data/scripts/" in path else 0o100644) << 16  # a plain file, or pip drops its bits
+            out.writestr(entry, data)
+    return wheel

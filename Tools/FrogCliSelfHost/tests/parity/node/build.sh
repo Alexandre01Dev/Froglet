@@ -17,12 +17,11 @@ cp -R "$here/bridge" "$work/src/Bridge"
 mv "$work/src/Bridge/main.flet" "$work/src/main.flet"
 # The modules of the machine a page does not have, replaced by the bridge's.
 node -e 'const fs = require("fs"), path = require("path"), root = process.argv[1];
-for (const folder of fs.readdirSync(root)) if (fs.statSync(path.join(root, folder)).isDirectory() && folder != "Bridge" && folder != "Bundled")
-    for (const name of fs.readdirSync(path.join(root, folder))) if (name.endsWith(".flet")) {
-        const file = path.join(root, folder, name), text = fs.readFileSync(file, "utf8");
-        const said = text.replace(/^include std\.(fs|env|process|cli|platform) as (\w+);/gm, `include "../Bridge/$1.flet" as $2;`);
-        if (said != text) fs.writeFileSync(file, said);
-    }' "$work/src"
+for (const file of fs.readdirSync(root, { recursive: true })) if (file.endsWith(".flet") && !/^(Bridge|Bundled)[\\/]/.test(file) && file.includes(path.sep)) {
+    const place = path.join(root, file), text = fs.readFileSync(place, "utf8"), up = "../".repeat(file.split(path.sep).length - 1);
+    const said = text.replace(/^include std\.(fs|env|process|cli|platform) as (\w+);/gm, `include "${up}Bridge/$1.flet" as $2;`);
+    if (said != text) fs.writeFileSync(place, said);
+}' "$work/src"
 printf 'project frogjs {\n    include std\n    capability system "frog on Node"\n    capability process "frog on Node"\n}\n' > "$work/src/project.pad"
 (cd "$work/src" && FROG_REPO_ROOT="$root" "$frog" build --target web --keep-all main.flet -o "$work/new")
 echo '{"type":"module"}' > "$work/new/package.json"

@@ -1,0 +1,7 @@
+using interop.python;
+
+import ending.{start, careful, pipe}
+start();
+print(careful(fun(k: Int): Int { throw Error("NO", "not ${k}"); }));
+print(pipe());
+print("the program ends");

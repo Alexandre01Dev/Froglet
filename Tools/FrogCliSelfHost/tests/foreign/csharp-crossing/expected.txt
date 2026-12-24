@@ -1,0 +1,11 @@
+true Int32 Int64 Double List`1 1 4294967296
+FLET2005: 'Count' was given a value that holds itself, or too many one inside the other.
+FLET2005: 'Ring' gave a value that holds itself, or too many one inside the other.
+FLET2005: 'Half' gave a text with half of a character, such as an emoji cut in two, which no String holds: give its units, as an array of ushort.
+FLET2005: 'HalfChar' gave a text with half of a character, such as an emoji cut in two, which no String holds: give its units, as an array of ushort.
+a🐸
+refused: FLET3109
+3
+open: true
+(C# disposed of it)
+FLET3107

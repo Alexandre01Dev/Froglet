@@ -1,0 +1,7 @@
+3.0 3 7 2
+333833500 [1, 2]
+ODD: 3 has no half.
+2 kept, 0 told by another thread
+1353400
+NOT_TODAY: The library does not start.
+NOT_TODAY: The library does not start.

@@ -7,13 +7,13 @@ export fun App(): Node {
         <p>
             A Froglet program has no required entry function: running it runs its top-level code, from the first
             line to the last. This page gives what runs, in what order, and how a project or the command line adds an
-            entry function or an event after it. The commands are in <Xref page="tools/frog/run">frog run</Xref>; the
+            entry function after it. The commands are in <Xref page="tools/frog/run">frog run</Xref>; the
             manifest's other lines in <Xref page="tools/manifest/directives">Manifest directives</Xref>.
         </p>
 
         <h2>The order of a run</h2>
         <p>
-            On the VM, <code>frog run</code> does these steps, in this order. Nothing runs before the whole program
+            <code>frog run</code> does these steps, in this order. Nothing runs before the whole program
             compiles: one compile error anywhere and the run stops with exit status 1.
         </p>
         <ol>
@@ -23,16 +23,13 @@ export fun App(): Node {
                 each <code>await</code>, the timers
                 of <code>sleep</code> (<Xref page="reference/concurrency/async">async functions and futures</Xref>).</li>
             <li>The entry function, if one is chosen (<code>--entry</code> or the manifest's <code>startup … function</code>), is
-                called with no argument. Its result is printed unless it is null. The queue is run again.</li>
-            <li>The startup event, then each <code>--invoke</code> event in command-line order, is dispatched to
-                all its handlers in declaration order, each followed by the queue.</li>
+                called with no argument. The queue is run again.</li>
             <li>The run ends once every worker it started has ended
                 (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
         </ol>
         <p>
-            The top-level code with the queue that follows it is one entry point; so is the entry function with its
-            queue, and each event dispatch with its queue. Each has an instruction budget of its own when there is one
-            (<Xref page="reference/runtime/budgets">Instruction and memory budgets</Xref>). An error that nothing
+            The result of the entry function is not printed. When it is an Int, it is the exit status of the program.
+            An error that nothing
             catches stops the run at once with exit status 2 (<Xref page="reference/runtime/errors">Runtime errors</Xref>).
         </p>
 
@@ -41,12 +38,11 @@ export fun App(): Node {
             <li>Statements at the top level of the entry module run in source order. Function, class, record, struct,
                 enum and event declarations are not statements: they exist from the start, so a function may be
                 called on a line above its declaration.</li>
-            <li>A function named <code>main</code> is an ordinary function. <code>frog run</code> on the VM or IL does
-                not call it unless it is chosen as the entry function; <code>frog run --native</code> does
-                (below).</li>
+            <li>A function named <code>main</code> is an ordinary function. It is called only when it is chosen as
+                the entry function.</li>
             <li>Top-level variables are initialised when their declaration runs. A function that reads one before
-                then reads null, whatever the variable's type: the VM does not refuse it, and an operator on that null
-                stops the run (<Diag code="FLET2001"/>). Typed IL reads the type's default instead (0 for an Int).</li>
+                then reads null, whatever the variable's type, and an operator on that null stops the run
+                (<Diag code="FLET2001"/>).</li>
         </ul>
         <Example id="reference/runtime/startup/order"/>
         <Example id="reference/runtime/startup/before-declaration"/>
@@ -70,7 +66,7 @@ export fun App(): Node {
         <Example id="reference/runtime/startup/module-variables"/>
 
         <h2>The manifest's startup entry</h2>
-        <Code text={"startupEntry = 'startup' \"=\" STRING\n             | 'startup' \"{\" 'file' \"=\" STRING \",\" ( 'function' | 'event' ) \"=\" IDENT { \".\" IDENT } \"}\" ;"}/>
+        <Code text={"startupEntry = 'startup' \"=\" STRING\n             | 'startup' \"{\" 'file' \"=\" STRING \",\" 'function' \"=\" IDENT \"}\" ;"}/>
         <p>
             In the <code>project</code> block of <code>project.pad</code>, <code>startup</code> says what <code>frog run</code> runs
             when it is given no file:
@@ -80,58 +76,36 @@ export fun App(): Node {
             <tbody>
                 <tr><td>no startup entry</td><td><code>main.flet</code>, its top-level code only</td></tr>
                 <tr><td><code>startup = "game.flet"</code></td><td>that file's top-level code only</td></tr>
-                <tr><td><code>{"startup { file = \"game.flet\", function = main }"}</code></td><td>the top-level code, then the function, whose result is printed unless null</td></tr>
-                <tr><td><code>{"startup { file = \"game.flet\", event = ready }"}</code></td><td>the top-level code, then every handler of the event</td></tr>
+                <tr><td><code>{"startup { file = \"game.flet\", function = main }"}</code></td><td>the top-level code, then the function</td></tr>
             </tbody>
         </table>
         <ul>
             <li>The path is relative to <code>project.pad</code>, ends in <code>.flet</code> and stays inside the
-                project; otherwise the manifest is invalid and nothing runs. A block names <code>file</code> and
-                one of <code>function</code> or <code>event</code>. A project has one startup entry: a second is an
-                error.</li>
+                project; otherwise nothing runs (<Diag code="FLET1505"/>). A block names <code>file</code> and <code>function</code>.
+                A project has one startup entry: a second is an error (<Diag code="FLET1506"/>).</li>
             <li>The manifest is read on every run in the project, so an invalid startup entry stops <code>frog run
                 main.flet</code> too. A valid one applies only when <code>frog run</code> picked the file from the
                 manifest: an explicit file runs that file's top-level code alone.</li>
-            <li>The function is called with no argument. A function that is missing stops the run
-                with <Diag code="FLET4008"/>, one that takes parameters with <Diag code="FLET4010"/>, both after the
-                top-level code ran.</li>
+            <li>The function is called with no argument. When it is missing (<Diag code="FLET4008"/>) or takes
+                parameters (<Diag code="FLET4010"/>), nothing runs.</li>
             <li><code>frog check</code> counts the startup file among the entry points it compiles.</li>
-            <li>A manifest in the line format writes the same entry as <code>startup game.flet root</code>, <code>startup
-                game.flet function main</code> or <code>startup game.flet event ready</code>, and gets the
-                warning <Diag code="FLET1523"/> (<Xref page="tools/manifest/legacy">The line format</Xref>).</li>
         </ul>
         <Example id="reference/runtime/startup/startup-function"/>
-        <Example id="reference/runtime/startup/startup-event"/>
         <Example id="reference/runtime/startup/startup-outside"/>
-        <Note>
-            The manifest's errors carry no diagnostic code yet: <code>frog run</code> prints "The project.pad manifest
-            is invalid", the line and the reason, and exits with status 1.
-        </Note>
 
         <h2>The command line</h2>
-        <Code text={"frog run                              # the startup entry, else main.flet\nfrog run game.flet                    # that file's top-level code, the startup entry ignored\nfrog run --entry main                 # then call main() and print its result\nfrog run --invoke ready --arg 3       # then dispatch ready(3)"}/>
-        <ul>
-            <li><code>--entry name</code> chooses the entry function, in place of the manifest's.</li>
-            <li><code>--invoke event</code> dispatches an event after the entry function; it may be repeated. Each <code>--arg</code> is
-                an argument of the <code>--invoke</code> before it, read as <code>null</code>, <code>true</code>, <code>false</code>,
-                an integer, a float, else a String, then checked against the event's parameters.</li>
-            <li>The engine's own runner, which hosts Froglet in a game, takes <code>--root</code>, <code>--function</code> and <code>--event</code> to
-                override the kind of the startup entry, and <code>--arg</code> values parsed against the parameters' types. Their
-                counterparts in <code>frog run</code> are <code>--entry</code> and <code>--invoke</code>.</li>
-        </ul>
+        <Code text={"frog run                              # the startup entry, else main.flet\nfrog run game.flet                    # that file's top-level code, the startup entry ignored\nfrog run --entry main                 # then call main()"}/>
+        <p>
+            <code>--entry name</code> chooses the entry function, in place of the manifest's.
+        </p>
 
-        <h2>Tiers</h2>
+        <h2>Libraries and pages</h2>
         <ul>
-            <li>VM: everything on this page.</li>
-            <li>typed IL (<code>frog run --il</code>): the same order and the same entry points. A module that uses
-                Futures stays on the VM (<Diag code="FLETIL1407"/>). A top-level variable read before its
-                declaration holds its type's default, not null.</li>
-            <li>native C (<code>frog run --native</code>): the top-level code, then <code>main</code> (or the <code>--entry</code> function) if it is
-                declared, whose result is printed. In a library (<code>frog build --lib</code>) the top-level code runs
-                when the host creates the runtime, and each exported function is an entry point
+            <li>In a library (<code>frog build --lib</code>), the top-level code runs when the host creates the runtime,
+                and each exported function is an entry point
                 (<Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>).</li>
-            <li>web: a page's module runs its top-level code when the browser loads it
-                (<Xref page="backends/js">JavaScript</Xref>).</li>
+            <li>The top-level code of a page runs when the browser loads it
+                (<Xref page="tools/frog/build-web">Building pages</Xref>).</li>
         </ul>
     </Page>;
 }

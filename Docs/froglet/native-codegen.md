@@ -45,8 +45,7 @@ entry is in its slot and owned, as the code before this had it.
 
 ## Fields (stage 3)
 
-A field read or write of an object whose class is exactly the field's class (its class pointer is the one the module
-registered at that index) is a load or a store at the field's offset, with the retain and release it needs; a
+A field read or write of an object whose class is exactly the field's class (by the number in its header, stage 5) is a load or a store at the field's offset, with the retain and release it needs; a
 subclass, a value that is not an object, or a class registered elsewhere takes the runtime's path. The offsets the
 emitter relies on are checked by `_Static_assert`s in `fletllvm-full-rt.c`.
 
@@ -137,12 +136,19 @@ does not know (a callback of the runtime, an extern function, another thread) ma
   Set, a Deque, a PriorityQueue, a sorted, persistent or slot map holds its keys and values the same way. The form is a
   number (`Kinds.typed`), the same in the emitter and in `runtime/fletllvm-collections.h`.
 - A field of an object, and a part of a record or an enum value in a cell, takes 8 bytes when all the program puts in it has
-  one kind, a Bool one byte, and 16 bytes with its tag otherwise (`Kinds.layouts`). What may be absent is then a null
+  one kind, and 16 bytes with its tag otherwise (`Kinds.layouts`). What may be absent is then a null
   address, so an Int or a Float that may be null keeps its tag. An enum value keeps its variant in the byte of its address
   that no system uses. The module gives the runtime the same table (`fletllvm_mod_places`, `FrogletPlace` in
   `Froglet/Native/froglet-rt.h`), for what goes through every cell: the counts, the cycle collector, equality, hashing,
   printing and parcels between threads. Writing a value of another kind there, which only a mistake of the analysis could
   do, ends the program with a message.
+- The header of an object, a record or an enum value takes 8 bytes: its count, the cycle collector's state, and the number of
+  its type in `froglet_definitions` (`FROGLET_SHORT_CELLS` in `Froglet/Native/froglet-rt.h`). The classes come first, a class
+  followed by those that extend it, then the records, then the variants of the enums (`FullEmitter.classOrder`,
+  `fletllvm_number_types`): `is` compares the number with one range, and reads nothing else. A program has at most 65,504
+  types. The runtime files compiled without that option keep the header of 16 bytes, for the C# compiler.
+- With the same option a String's header takes 16 bytes and its units come right after it, so one of 16 units or fewer
+  takes 32 bytes. Without it the header takes 40 and points to the units, which a constant of the C# compiler has elsewhere.
 - `Ir/Constructors.flet` finds the fields that every constructor sets before anything can read them: their first null is
   not a value of the program, and they take 8 bytes without being called absent.
 - A List whose elements all have a cell and one kind (Strings, objects, records, enum values, lists, maps, functions) holds
@@ -154,7 +160,8 @@ does not know (a callback of the runtime, an extern function, another thread) ma
   nothing else has the object (`Constructors.settles`). A chain or a tree built from its ends costs the collector nothing.
 - A method call whose receiver can only be of a few classes compares its class and calls each method directly.
 - An Int that is never below 0 (`Kinds.isNatural`) needs no path for an index counted from the end.
-- A list moves its version only where a loop or a sort looks at it (`Kinds.cellWatched`).
+- A list moves its version only where a loop or a sort looks at it (`Kinds.cellWatched`), and a loop looks at it only when
+  what it runs may change a collection (`Frames.still`).
 
 Before that, `Ir/Globals.flet` rewrites the code for what the top-level code tells of its global variables:
 
@@ -172,8 +179,8 @@ Before that, `Ir/Globals.flet` rewrites the code for what the top-level code tel
 leave the function that makes them, and the locals that need no count. They then take no heap:
 
 - An object or a function value is an `alloca`, which LLVM splits into registers.
-- A String gets 72 bytes of room there (`textRoom`). A longer one goes to the heap, so it is counted all the same. A
-  trim or a substring of a constant is a view of it.
+- A String gets 96 bytes of room there (`textRoom`). A longer one goes to the heap, so it is counted all the same. One made
+  only to be added to is added to where it is (`Frames.grown`).
 - A thing stays only when nothing can still hold what the same instruction made before. What is not sure is in the heap.
 
 A map or a set that takes a key built in a frame copies it (`froglet_map_keep_key`), and so does a reference by key.
@@ -188,14 +195,29 @@ functions named with `_any`. When clang cannot, or on Windows, the program calls
 A program that names no worker function is linked with a runtime built without `FROGLET_RT_WORKERS`: its state is then
 plain variables, not a thread's own.
 
+The frog that builds the next one may be older: it writes its own code and links it with the runtime files of the tree. Such
+a frog does not say `FROGLET_SHORT_CELLS`; the runtime then keeps the long header, and `fletllvm-older.h` the functions whose
+parameters have changed since.
+
+A program holds what it names of the runtime, and no more: each native function, each method and property of the runtime's
+values, and what makes each kind of collection is a function of its own (`FLETLLVM_NATIVE`, `FLETLLVM_METHOD_NAMES`), which
+the code calls by its name; the linker drops the others. What the runtime does with a Deque, a PriorityQueue, a sorted, a
+persistent or a slot collection is in a table that the function which makes an empty one fills in (`fletllvm_family_of`). The
+functions that find a native or a method by its number are for older frogs and for what is only known when the program runs.
+
 In a program of one unit, and for a function that only its unit calls, the direct entry is `internal`: clang writes it in
 its callers and drops it.
 
 ## Errors
 
 `Error("CODE", "text")` of two constants is one cell, made once. A throw keeps the very Error it was given
-(`fletllvm_thrown`) and the handler receives it (`fletllvm_catch`). The stack a bare `throw;` reads is kept only in a program
-that has one.
+(`fletllvm_thrown`) and the handler receives it (`fletllvm_catch`).
+
+A bare `throw;`, and the end of a `finally` that an error went through, throw the error of the handler they are in. The
+bytecode only says "the one caught last". `Ir/Handlers.flet` gives each such handler a local that holds its error, before
+anything is worked out: a handler left by `return`, `break` or `continue` leaves nothing behind, and what runs in a handler
+does not change what it throws again. The runtime's stack of caught errors is only for code whose handlers the pass cannot
+tell apart, which the compiler does not write.
 
 ## Measures
 

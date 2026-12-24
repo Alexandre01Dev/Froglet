@@ -1,0 +1,3 @@
+using interop.python;
+import snake.{leave_text}
+leave_text();

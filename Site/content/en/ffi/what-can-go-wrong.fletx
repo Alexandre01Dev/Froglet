@@ -1,6 +1,6 @@
 // covers: ffi.foreign-errors-cpp-rust
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+import site.{Page, Example, Code, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["ffi/ownership", "ffi/handles", "ffi/c-abi"]}>
@@ -14,35 +14,31 @@ export fun App(): Node {
 
         <h2>Errors Froglet catches at the boundary</h2>
         <p>
-            Every boundary check that Froglet can perform without reading C's mind turns into a catchable runtime error
-            on all three tiers:
+            What Froglet can check at the boundary becomes an error that you can catch:
         </p>
         <ul>
-            <li><Diag code="FLET3101"/> — the host did not allow native libraries.</li>
             <li><Diag code="FLET3102"/> — the library file could not be loaded (the message lists every path tried).</li>
             <li><Diag code="FLET3103"/> — the symbol (or a <code>free</code> release symbol) was not found in the
                 library.</li>
-            <li><Diag code="FLET3104"/> — the runtime cannot generate a native call stub.</li>
             <li><Diag code="FLET3105"/> — the library returned <code>NULL</code> for a non-nullable <code>String</code>, <code>Pointer</code> or handle, or wrote <code>NULL</code> into a <code>ref Pointer</code>.</li>
-            <li><Diag code="FLET3106"/> — a Kotlin/Java or Swift foreign function threw an exception.</li>
             <li><Diag code="FLET3107"/> — an empty or already-disposed handle was passed to a native function.</li>
-            <li><Diag code="FLET2005"/> / <Diag code="FLET2003"/> — an out-of-range scalar argument, an embedded <code>U+0000</code> in a <code>String</code> argument, or a <code>UInt64</code> result above <code>Int64.MaxValue</code>.</li>
+            <li><Diag code="FLET2005"/> / <Diag code="FLET2003"/> — an out-of-range scalar argument, an embedded <code>U+0000</code> in a <code>String</code> argument, or a <code>UInt64</code> result above the largest <code>Int</code>.</li>
         </ul>
         <Example id="ffi/what-can-go-wrong/catch-errors"/>
 
         <h2>C++ exceptions and Rust panics</h2>
         <p>
-            Unwinding a C++ exception or a Rust panic across a C ABI frame into Froglet (VM, IL or native C) is
-            undefined behaviour or aborts the process. Never let either cross the boundary:
+            Unwinding a C++ exception or a Rust panic across a C function into Froglet is undefined behaviour, or aborts
+            the process. Never let either cross the boundary:
         </p>
         <ul>
-            <li><strong>C++ shims:</strong> mark every <code>extern "C"</code> function <code>noexcept</code>, wrap
-                its body in <code>catch (...)</code>, record the error message per handle or thread (for example <code>wordbag_last_error</code> in <code>Examples/Froglet/interop/cpp/wordbag.cpp</code>), and return a
-                sentinel code or <code>NULL</code>. When <code>frog</code> builds C++ package sources, it supplies <code>froglet_boundary.hpp</code> with <code>FROGLET_EXPORT</code>, <code>FROGLET_ERRORS(prefix)</code> and <code>froglet::guard(body, fallback)</code> so every exception is caught automatically.</li>
-            <li><strong>Rust crates:</strong> wrap every <code>#[no_mangle] pub extern "C"</code> body in <code>std::panic::catch_unwind</code> and return an error code
-                (<code>Examples/Froglet/interop/rust/src/lib.rs</code>). Keep <code>panic = "unwind"</code> in your
+            <li><strong>C++:</strong> mark every <code>extern "C"</code> function <code>noexcept</code>, wrap its body
+                in <code>try</code> and <code>catch (...)</code>, and return an error code or <code>NULL</code>.</li>
+            <li><strong>Rust:</strong> wrap every <code>#[no_mangle] pub extern "C"</code> body in <code>std::panic::catch_unwind</code> and return an error code.
+                Keep <code>panic = "unwind"</code> in your
                 release profile so panics can actually be caught instead of aborting.</li>
         </ul>
+        <Code text={"// C++: catch every exception before returning\nextern \"C\" std::int32_t words_count(const char *text, std::int64_t *result) noexcept {\n    try {\n        *result = count(text);\n        return 0;\n    } catch (...) {\n        return -1;\n    }\n}"}/>
         <Code text={"// Rust: catch panics before returning across extern \"C\"\n#[no_mangle]\npub extern \"C\" fn frs_divide(a: i64, b: i64, quotient: *mut i64) -> i32 {\n    match std::panic::catch_unwind(|| a / b) {\n        Ok(value) => { unsafe { *quotient = value }; 0 }\n        Err(_) => -1,\n    }\n}"}/>
         <p>
             On the Froglet side, translate those error codes into a <code>Result.Err</code> (for expected failures) or a
@@ -69,16 +65,18 @@ export fun App(): Node {
                 Windows.</li>
             <li><strong>Dangling pointers and double-free:</strong> never declare a borrowed return as a <code>handle</code> (two handles over one pointer double-free it), and never let C store a pointer to a
                 Froglet <code>String</code> or <code>List</code> past the return of the call.</li>
-            <li><strong>Threading:</strong> in a Froglet C library (<code>frog build --lib</code>), CCMEL's reference
-                counts are non-atomic. Any thread may call the runtime, but only one thread at a time; concurrent calls
+            <li><strong>Threading:</strong> in a Froglet C library (<code>frog build --lib</code>), the reference
+                counts are not atomic. Any thread may call the runtime, but only one thread at a time; concurrent calls
                 on the same runtime are a data race.</li>
         </ul>
 
         <h2>How to catch mistakes early</h2>
-        <Note>
-            Build and test native boundaries with AddressSanitizer and UndefinedBehaviorSanitizer
-            (<code>-fsanitize=address,undefined -fno-sanitize-recover</code>), compile C libraries with <code>-DFROGLET_TRACK_ALLOCATIONS</code> and assert that <code>{"<lib>_debug_live_cells()"}</code> is <code>0</code> after <code>runtime_destroy</code>, and compare native results against the VM on the same
-            inputs.
-        </Note>
+        <ul>
+            <li>Test your C and C++ code by itself with AddressSanitizer and UndefinedBehaviorSanitizer
+                (<code>-fsanitize=address,undefined</code>).</li>
+            <li>To look for leaks in a Froglet library, compile its <code>src/</code> folder
+                (<Xref page="ffi/c-library">Building a C library</Xref>) with <code>-DFROGLET_TRACK_ALLOCATIONS</code>, and your program too. Then <code>{"<lib>_debug_live_cells()"}</code> must
+                be <code>0</code> after <code>{"<lib>_runtime_destroy"}</code>.</li>
+        </ul>
     </Page>;
 }

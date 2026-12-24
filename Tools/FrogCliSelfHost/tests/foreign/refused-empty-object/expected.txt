@@ -1,0 +1,63 @@
+error FLET1391: `Pond` has no constructor that a program may call: dig(...) gives one.
+  --> <dir>/main.flet:7:7
+  |
+7 | print(Pond().name(), River().length(), well_depth(Well()));
+  |       ^^^^^^
+
+error FLET1391: `Well` has no constructor that a program may call: well_dig(...) gives one.
+  --> <dir>/main.flet:7:51
+  |
+7 | print(Pond().name(), River().length(), well_depth(Well()));
+  |                                                   ^^^^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief
+// pond.rs, a Rust file: 3 names for Froglet.
+// In a program beside it: import pond.{Pond, River} using interop.rust
+
+class Pond {
+    // `Pond` has no constructor that a program may call: dig(...) gives one.
+    fun name(): String
+    static fun deepest(): Int
+    /// Lets it go now. Without this call it goes when its last use does.
+    fun dispose()
+}
+
+class River {
+    init()
+    fun length(): Int
+    static fun longest(): Int
+    /// Lets it go now. Without this call it goes when its last use does.
+    fun dispose()
+}
+
+/// Digs one.
+fun dig(name: String): Pond
+// lake.py, a Python file: 1 name for Froglet.
+// In a program beside it: import lake.{Lake} using interop.python
+
+/// A lake.
+class Lake {
+    /// A lake.
+    init()
+    fun toString(): String
+    fun equals(other: Lake): Bool
+    fun hashCode(): Int
+    static fun deepest(): Int
+    fun depth(): Any
+    fun set_depth(value: Any?)
+    /// Lets it go now. Without this call it goes when its last use does.
+    fun dispose()
+}
+// well.h, a C file: 3 names for Froglet.
+// In a program beside it: import well.{Well, well_dig} using interop.c
+
+class Well {
+    // `Well` has no constructor that a program may call: well_dig(...) gives one.
+    /// Forgets it: this file has no function that lets one go.
+    fun dispose()
+}
+
+fun well_dig(depth: Int32): Well?
+
+fun well_depth(well: Well): Int

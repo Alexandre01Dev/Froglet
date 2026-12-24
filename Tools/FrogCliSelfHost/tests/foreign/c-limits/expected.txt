@@ -1,0 +1,69 @@
+an item of the pond 12 | the first word of the pond the last word of the pond | a label of the pond | a title of the pond | another title of the pond | a thing of the pond 13 | a cheap one of the pond 3 | by | a slot of the pond | a note of the pond
+10
+told 3, 3 in all
+told 4, 7 in all
+Blue frog, 215 | Green frog, 4
+notes.txt, 1200 | frog, 4000
+Blue frog, 215
+notes.txt, 1200
+a.c, 2
+Blue frog, 215 seconds
+two, 3
+thing 0 one green a copy
+thing 1 two blue a copy
+thing 2 three green a copy
+6 7 4
+Edith
+421 12
+FLET2005: 'flags_sum' was given 9 for 'mode', whose bits do not hold it.
+FLET2005: 'flags_sum' was given 12 for 'level', whose bits do not hold it.
+5 1
+1 42 4
+back with 7
+8
+2 are free, and 2 still
+60300
+error FLET1391: `histogram` (thing.h:79) cannot be used from Froglet: C writes in `out`, and `n` is not how many values it takes: write a C function that is given the length of `out`, right after it.
+  --> <dir>/refused.flet:3:15
+  |
+3 | import thing.{histogram, swap, sum_range, drain, item_consume, multiply, first_word}
+  |               ^^^^^^^^^
+
+error FLET1391: `swap` (thing.h:80) cannot be used from Froglet: C writes in `it`, and `i` is not how many values it takes: write a C function that is given the length of `it`, right after it.
+  --> <dir>/refused.flet:3:26
+  |
+3 | import thing.{histogram, swap, sum_range, drain, item_consume, multiply, first_word}
+  |                          ^^^^
+
+error FLET1391: `sum_range` (thing.h:81) cannot be used from Froglet: `to` is where what `from` leads to ends, in the same memory, and Froglet gives C a copy of each: write a C function that takes one pointer and a length.
+  --> <dir>/refused.flet:3:32
+  |
+3 | import thing.{histogram, swap, sum_range, drain, item_consume, multiply, first_word}
+  |                                ^^^^^^^^^
+
+error FLET1391: `drain` (thing.h:82) cannot be used from Froglet: C frees `values`, and Froglet gives a copy that is not C's to free: write a C function that takes a copy of its own.
+  --> <dir>/refused.flet:3:43
+  |
+3 | import thing.{histogram, swap, sum_range, drain, item_consume, multiply, first_word}
+  |                                           ^^^^^
+
+error FLET1391: `item_consume` (thing.h:83) cannot be used from Froglet: C frees `thing`, and Froglet gives a copy that is not C's to free: write a C function that takes a copy of its own.
+  --> <dir>/refused.flet:3:50
+  |
+3 | import thing.{histogram, swap, sum_range, drain, item_consume, multiply, first_word}
+  |                                                  ^^^^^^^^^^^^
+
+error FLET1391: `multiply` (thing.h:84) cannot be used from Froglet: C writes in `c`, whose length is not one of the parameters but is made from them: write a C function that takes the length.
+  --> <dir>/refused.flet:3:64
+  |
+3 | import thing.{histogram, swap, sum_range, drain, item_consume, multiply, first_word}
+  |                                                                ^^^^^^^^
+
+error FLET1391: `first_word` (thing.h:85) cannot be used from Froglet: C keeps `line` after the call, and may write in it later, where Froglet gives a copy: say `const` when C only reads it, or write a C function that keeps a copy of its own.
+  --> <dir>/refused.flet:3:74
+  |
+3 | import thing.{histogram, swap, sum_range, drain, item_consume, multiply, first_word}
+  |                                                                          ^^^^^^^^^^
+
+error: Compilation failed: 7 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,11 @@
+using interop.c;
+
+import frame.{FRAME, WIDTH, IS_BELOW, ALL_BITS, STEP, HALF, NAMED, SMALLEST, WIDE_IF, SHORT_IF, LANES, LIMB_BITS}
+import frame.{frame, width, is_below, all_bits, step, smallest, conditions, machine_load, machine_range}
+
+// Each beside what C says.
+print("${FRAME} ${frame()}, ${WIDTH} ${width()}, ${IS_BELOW} ${is_below()}, ${ALL_BITS} ${all_bits()}, ${SMALLEST} ${smallest()}");
+print("${STEP} ${step()} ${STEP == step()} ${HALF}");
+print(NAMED);
+print("${WIDE_IF * 1000 + SHORT_IF * 100 + LANES + LIMB_BITS} ${conditions()}");
+print("${machine_load()} ${machine_range()}");

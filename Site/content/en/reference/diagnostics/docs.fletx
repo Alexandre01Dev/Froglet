@@ -5,8 +5,7 @@ import site.{Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"These codes do not come from frog. The first ones are those of "}<code>{"frog-docs"}</code>{", the tool that checks the documentation of a package written in its format, "}<code>{"frogdoc/1"}</code>{". The last ones are for whoever offers C# code to Froglet from a .NET program."}</p>
-        <p><code>{"frog publish"}</code>{", which only the frog written in C# has, and the registry read an older format, "}<code>{"frogdoc/0"}</code>{". They use some of the same numbers for other things: "}<Xref page="tools/packages/docs">{"Documentation of a package"}</Xref>{" has their table."}</p>
+        <p>{"These codes do not come from "}<code>{"frog"}</code>{". They are those of "}<code>{"frog-docs"}</code>{", the tool that checks the documentation of a package written in the format "}<code>{"frogdoc/1"}</code>{". "}<Xref page="tools/packages/docs">{"Documentation of a package"}</Xref>{" describes the format."}</p>
         <h2>{"frog-docs refuses the documentation"}</h2>
         <table>
             <thead><tr><th>Code</th><th>What it says</th><th>What to do</th></tr></thead>
@@ -34,27 +33,6 @@ export fun App(): Node {
                 <tr id="FDW03"><td><code>{"FDW03"}</code></td><td><div><code>{"A link names a symbol that does not exist"}</code></div></td><td>{"Correct the name between the brackets."}</td></tr>
                 <tr id="FDW04"><td><code>{"FDW04"}</code></td><td><div><code>{"A file of `docs/` is not used"}</code></div></td><td>{"Move it out of the folder."}</td></tr>
                 <tr id="FDW05"><td><code>{"FDW05"}</code></td><td><div><code>{"A picture has no text for those who cannot see it"}</code></div></td><td>{"Write it between the brackets: "}<code>{"![the pond at night](_assets/pond.png)"}</code>{"."}</td></tr>
-            </tbody>
-        </table>
-        <h2>{"C# code offered to Froglet"}</h2>
-        <p>{"The generator runs when the C# project is built, and the C# compiler prints these codes. Correct the C# declaration as the message says."}</p>
-        <table>
-            <thead><tr><th>Code</th><th>What it says</th></tr></thead>
-            <tbody>
-                <tr id="FROGGEN101"><td><code>{"FROGGEN101"}</code></td><td><div><code>{"Froglet native module '…' must be a top-level, non-generic static partial class."}</code></div></td></tr>
-                <tr id="FROGGEN102"><td><code>{"FROGGEN102"}</code></td><td><div><code>{"Froglet native module '…' has invalid metadata: …."}</code></div></td></tr>
-                <tr id="FROGGEN103"><td><code>{"FROGGEN103"}</code></td><td><div><code>{"C# method '…' cannot be exposed as a Froglet native function: …."}</code></div></td></tr>
-                <tr id="FROGGEN104"><td><code>{"FROGGEN104"}</code></td><td><div><code>{"Froglet native function name '…' is declared more than once in module '…'; C# overloads need a Froglet name each (the attribute's Name), because native modules register one function per name."}</code></div></td></tr>
-                <tr id="FROGGEN105"><td><code>{"FROGGEN105"}</code></td><td><div><code>{"Froglet native module name '…' is declared more than once."}</code></div></td></tr>
-                <tr id="FROGGEN107"><td><code>{"FROGGEN107"}</code></td><td><div><code>{"C# type '…' cannot be exposed as a Froglet native type: …."}</code></div></td></tr>
-                <tr id="FROGGEN108"><td><code>{"FROGGEN108"}</code></td><td><div><code>{"Froglet native type name '…' is declared more than once in module '…'."}</code></div></td></tr>
-                <tr id="FROGGEN109"><td><code>{"FROGGEN109"}</code></td><td><div><code>{"C# method '…' cannot be exposed as a Froglet native constructor: …."}</code></div></td></tr>
-                <tr id="FROGGEN110"><td><code>{"FROGGEN110"}</code></td><td><div><code>{"Froglet native type '…' declares more than one constructor."}</code></div></td></tr>
-                <tr id="FROGGEN111"><td><code>{"FROGGEN111"}</code></td><td><div><code>{"C# method '…' cannot be exposed as a Froglet native member: …."}</code></div></td></tr>
-                <tr id="FROGGEN112"><td><code>{"FROGGEN112"}</code></td><td><div><code>{"Froglet native member name '….…' is declared more than once."}</code></div></td></tr>
-                <tr id="FROGGEN113"><td><code>{"FROGGEN113"}</code></td><td><div><code>{"C# method '…' cannot declare a Froglet native event: …."}</code></div></td></tr>
-                <tr id="FROGGEN114"><td><code>{"FROGGEN114"}</code></td><td><div><code>{"Froglet native event name '…' is declared more than once in module '…'."}</code></div></td></tr>
-                <tr id="FROGGEN115"><td><code>{"FROGGEN115"}</code></td><td><div><code>{"C# method '…' declares a contradictory real-time or allocation policy: …."}</code></div></td></tr>
             </tbody>
         </table>
     </Page>;

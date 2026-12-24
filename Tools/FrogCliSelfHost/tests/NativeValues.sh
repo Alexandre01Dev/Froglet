@@ -8,11 +8,19 @@
 #   names     an Int of the top-level code that a Float takes, and names of types and cases that are not ASCII
 #   memory    persistent maps, slot maps and sorted maps made and dropped again and again: the program holds no more
 #   knots     cycles of three cells and more made and dropped: the program holds no more for a longer run
-#   field-places, list-places, constructor-fields, persistent-cycles   the programs of those names in
-#             Tools/FletLlvm/probes: fields of every width, read by all that goes through a cell, lists of every kind of
-#             element, what a constructor does with the fields of its object, cycles through persistent collections
+#   every program of Tools/FletLlvm/probes, among them:
+#     field-places, list-places, lists-in-tables, collection-layouts   values of every kind and width in fields and collections
+#     persistent-maps, slot-maps, ordered-members, wrong-kinds         the members of each collection
+#     naturals, still-loops, tries-in-loops, taken-values              what the emitter leaves out where it can prove it
+#     texts-in-place, long-texts, lengths                              Strings
+#     caught-again   what a bare throw and the end of a finally throw again: the handler's own error (Ir/Handlers.flet),
+#                    where the machine throws the one caught last, whichever handler that was
+#     cycles-at-random   a graph of every kind of cell changed and collected at random, against a model made of numbers;
+#                    a second time with a collection at each candidate
+#   deep      collections nested in one another 300,000 times and dropped
+#   left      errors caught in handlers left early, and failures that were awaited: the program holds no more
+#   workers   400 workers started and joined one after the other: the whole program takes no more than for 40
 #   made-again   constructor-fields again and again: the program holds no more
-# The members of each collection: Tools/FletLlvm/probes (persistent-maps, slot-maps, ordered-members, wrong-kinds).
 #
 #   Tools/FrogCliSelfHost/tests/NativeValues.sh <frog> <work folder>
 #
@@ -25,9 +33,12 @@ mkdir -p "$work/home"
 work=$(cd "$work" && pwd)
 export HOME="$work/home" USERPROFILE="$work/home" FROG_REPO_ROOT="$root" FROG_JOBS="${FROG_JOBS:-2}"
 failed=0
-check() { # <program> <what it holds> <expected text>
+start() { # <program>
+    "$frog" run "$work/$1.flet" > "$work/$1.actual" 2> "$work/$1.errors"
+}
+judge() { # <program> <what it holds> <expected text>
     local actual
-    actual=$("$frog" run "$work/$1.flet" 2> "$work/$1.errors")
+    actual=$(cat "$work/$1.actual")
     if [ "$actual" = "$3" ]; then
         echo "ok   $2"
     else
@@ -36,6 +47,10 @@ check() { # <program> <what it holds> <expected text>
         grep -v FLET1961 "$work/$1.errors" | head -5
         failed=1
     fi
+}
+check() { # <program> <what it holds> <expected text>
+    start "$1"
+    judge "$@"
 }
 
 cat > "$work/names.flet" <<'END'
@@ -340,9 +355,19 @@ if (many >= few * 2) { print("at most", few, "then", many); }
 END
 check knots "what the program holds while it makes cycles and never asks for them to be collected" "true"
 
-for probe in field-places list-places lists-in-tables collection-layouts collections-crossing constructor-fields persistent-cycles; do
+# Every program of Tools/FletLlvm/probes, four at a time.
+running=0
+for expected in "$root"/Tools/FletLlvm/probes/*.expected; do
+    probe=$(basename "$expected" .expected)
     cp "$root/Tools/FletLlvm/probes/$probe.flet" "$work/$probe.flet"
-    check "$probe" "Tools/FletLlvm/probes/$probe.flet" "$(cat "$root/Tools/FletLlvm/probes/$probe.expected")"
+    start "$probe" &
+    running=$((running + 1))
+    [ $((running % 4)) = 0 ] && wait
+done
+wait
+for expected in "$root"/Tools/FletLlvm/probes/*.expected; do
+    probe=$(basename "$expected" .expected)
+    judge "$probe" "Tools/FletLlvm/probes/$probe.flet" "$(cat "$expected")"
 done
 
 {
@@ -364,5 +389,103 @@ END
 } > "$work/made-again.flet"
 check made-again "what the program holds once those objects are gone" "$(cat "$root/Tools/FletLlvm/probes/constructor-fields.expected")
 true"
+
+FROGLET_GC_THRESHOLD=1 check cycles-at-random "Tools/FletLlvm/probes/cycles-at-random.flet, a collection at each candidate" "true"
+
+cat > "$work/deep.flet" <<'END'
+include std.memory as memory;
+class Link { var next: Any?; init(next: Any?) { this.next = next; } }
+fun nested(kind: Int, inside: Any): Any {
+    if (kind == 0) { Map<Int, Any> made = {}; made[1] = inside; return made; }
+    if (kind == 1) { Set<Any> made = Set<Any>(); made.add(inside); return made; }
+    if (kind == 2) { Deque<Any> made = Deque<Any>(); made.pushBack(inside); return made; }
+    if (kind == 3) { PriorityQueue<Any> made = PriorityQueue<Any>(); made.push(inside, 1); return made; }
+    if (kind == 4) { SortedMap<Int, Any> made = SortedMap<Int, Any>(); made[1] = inside; return made; }
+    if (kind == 5) { SlotMap<Any> made = SlotMap<Any>(); Int at = made.insert(inside); return made; }
+    if (kind == 6) { return PersistentList<Any>().add(inside); }
+    if (kind == 7) { return PersistentMap<Int, Any>().set(1, inside); }
+    if (kind == 8) { return Link(inside); }
+    return [inside];
+}
+fun drop(kind: Int, levels: Int) {
+    Any at = 0;
+    for (i in 0..levels) { at = nested(if (kind < 0) i % 10 else kind, at); }
+}
+Int before = memory.bytes();
+for (kind in -1..10) { drop(kind, 300000); }
+Int freed = memory.collect();
+print(memory.bytes() - before < 100000);
+END
+check deep "collections nested in one another 300,000 times are given back without filling the stack" "true"
+
+cat > "$work/left.flet" <<'END'
+include std.memory as memory;
+fun fail(n: Int): Int { throw Error("E", "failed ${n}"); }
+fun again() { try { fail(1); } catch (e: Error) { throw; } }
+fun returned(n: Int): Int { try { return fail(n); } catch (e: Error) { return 1; } }
+fun broken(n: Int): Int {
+    while (true) { try { fail(n); } catch (e: Error) { break; } };
+    return 1;
+}
+fun continued(n: Int): Int {
+    var seen = 0;
+    for (i in 0..2) { try { fail(n); } catch (e: Error) { seen += 1; continue; } }
+    return seen;
+}
+async fun late(n: Int): Int { await sleep(0ms); throw Error("E", "late ${n}"); }
+async fun held(rounds: Int): Int {
+    Int before = memory.bytes();
+    var sum = 0;
+    for (n in 0..rounds) {
+        sum += returned(n) + broken(n) + continued(n);
+        try { sum += await late(n); } catch (e: Error) { sum += 1; }
+    }
+    print(sum == rounds * 5);
+    return memory.bytes() - before;
+}
+async fun main() {
+    try { again(); } catch (e: Error) { print(e.message); }
+    Int few = await held(200);
+    Int many = await held(5000);
+    print(many < few + 50000);
+    if (many >= few + 50000) { print("held", few, "then", many); }
+}
+main().detach();
+END
+check left "the errors of handlers left by return, break and continue, and of futures that failed, are given back" "failed 1
+true
+true
+true"
+
+# What each worker leaves behind is outside the memory its starter counts: the peak of the whole program says it.
+peak() {
+    if [ "$(uname -s)" = Darwin ]; then
+        /usr/bin/time -l "$@" 2>&1 >/dev/null | awk '/peak memory/ { print int($1 / 1024) }'
+    else
+        /usr/bin/time -f %M "$@" 2>&1 >/dev/null | tail -1
+    fi
+}
+if [ -x /usr/bin/time ]; then
+    cat > "$work/workers.flet" <<'END'
+include std.cli as cli;
+fun texts(n: Int): Int {
+    List<String> all = [];
+    for (i in 0..5000) { all.add("a line of text number ${i}"); }
+    return all.length + n % 2;
+}
+Int rounds = if (cli.args().length > 0) 400 else 40;
+var sum = 0;
+for (k in 0..rounds) { sum += Worker.spawn(texts, k).joinBlocking(); }
+print(sum == rounds * 5000 + rounds / 2);
+END
+    "$frog" build --native "$work/workers.flet" -o "$work/workers" > "$work/workers.errors" 2>&1 || grep -v FLET1961 "$work/workers.errors" | head -5
+    few=$(peak "$work/workers") many=$(peak "$work/workers" more)
+    if [ "${few:-0}" -gt 0 ] && [ "${many:-0}" -lt $((few * 2)) ]; then
+        echo "ok   what 400 workers leave behind"
+    else
+        echo "FAIL what 400 workers leave behind: $few KB for 40, $many KB for 400"
+        failed=1
+    fi
+fi
 
 exit "$failed"

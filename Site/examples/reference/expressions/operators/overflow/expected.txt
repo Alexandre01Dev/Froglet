@@ -1,7 +1,2 @@
 9223372036854775806
-error FLET2003: Integer arithmetic overflow.
-  --> main.flet:3:7
-  |
-3 | print(big + 1)
-  |       ^^^^^^^
-error: Runtime error
+FLET2003: Integer arithmetic overflow.

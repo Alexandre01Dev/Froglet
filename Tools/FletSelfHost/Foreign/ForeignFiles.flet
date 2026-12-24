@@ -1,0 +1,968 @@
+// The files of other languages a program names, read: one function per language, each of which starts no process and runs
+// nothing of the project (Docs/froglet/security.md).
+import Foreign.ForeignModel.{ForeignModule, ForeignLanguage, ForeignProblem, ForeignPlace, foreignLanguages, foreignC, foreignRust, foreignPython, foreignCSharp, symbolText};
+import Foreign.ForeignModuleText.{ForeignText, foreignModuleText};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignPart};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign};
+import Foreign.CTokens.{CTokens, CToken, CTokenKind, CMacro, readCTokens, smallWords};
+import Foreign.COwnership.{closeOf};
+import Foreign.CPreprocessor.{CPlatform, preprocessC, headerIn, isStandardHeader, isSystemHeader};
+import Foreign.CReader.{CType, CParameter, CDeclarations, CConstant, CFunction, CRecord, CUnread, readC, givesText};
+import Foreign.CPlan.{CPlan, planC, guardStart};
+import Foreign.CKeeping.{CBodies, keptPerhaps};
+import Foreign.RustReader.{RustFile, readRust};
+import Foreign.RustPlan.{RustPlan, RustPart, planRust, rustShimModule};
+import Foreign.RustPackage.{RustPackage, rustPackageIn, rustPackageOf, rustPackageNamed, rustPackageAround, rustModuleFile, crateFolder};
+import Foreign.RustCrate.{RustCrate, cargoFeatures, splitPath};
+import Foreign.PythonPlan.{loadPythonUnit, loadPythonModule, loadPythonBridge};
+import Foreign.CSharpPlan.{loadCSharpUnit};
+import Foreign.ForeignNeeds.{missingCrates};
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{readAllText, FileText, listDir, filesNamed};
+import Host.FileSystem.{getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, combine, fileExists, isDirectory, separator};
+import Host.System.{hostSystem};
+
+/// The unit of the file at `path`, of `language`, the module `name`; null when this frog does not call that language yet.
+/// `library`: the library a C header's functions are in, when they are not the project's. A Java file is read by loadJavaUnit,
+/// with what the program's other Java modules declare.
+export fun loadForeignUnit(language: String, path: String, name: String, platform: CPlatform, library: ForeignLibrary?): ForeignUnit? {
+    if (language == foreignC) {
+        return loadCUnit(path, name, platform, library);
+    }
+    if (language == foreignRust) {
+        return loadRustUnit(path, name, platform);
+    }
+    if (language == foreignPython) {
+        return loadPythonUnit(path, name);
+    }
+    return if (language == foreignCSharp) loadCSharpUnit(path, name) else null;
+}
+
+/// The unit of what `language` calls `name`, for a program whose sources are in `folder`: a Python module, a Java class, a C#
+/// type, a crate; null when this frog does not call it yet.
+export fun loadForeignNamed(language: String, name: String, folder: String): ForeignUnit? {
+    return if (language == foreignPython) loadPythonModule(name, folder) else if (language == foreignRust) loadRustCrate(name, folder) else null;
+}
+
+/// The folder of the project that `folder` is in: the one of its project.pad; "" when there is none.
+fun projectAbove(folder: String): String {
+    var at = if (folder == "") "" else getFullPath(folder);
+    while (at != "" && FletProjectManifest.findIn(at) == null) {
+        String? parent = getDirectoryName(at);
+        at = if (parent == null || parent == at) "" else parent;
+    }
+    return at;
+}
+
+/// Whether `name` is a module of what a language offers beside its files: `froglet.python`.
+export fun isForeignBridge(name: String): Bool {
+    return name == "froglet.python";
+}
+
+export fun loadForeignBridge(name: String): ForeignUnit? {
+    return loadPythonBridge();
+}
+
+/// The files of other languages that could stand for the module `stem`, one per language: `physics.h` before `physics.c`. A name of a file
+/// may have a `-`, which a name of Froglet has not: `my_lib` is my-lib.h too.
+export fun foreignFilesFor(stem: String): List<String> {
+    List<String> found = filesNamedAs(stem);
+    String name = getFileName(stem);
+    return if (found.length > 0 || !name.contains("_")) found else filesNamedAs(combine(getDirectoryName(stem) ?? "", name.replace("_", "-")));
+}
+
+fun filesNamedAs(stem: String): List<String> {
+    List<String> found = [];
+    for (language in foreignLanguages()) {
+        for (extension in language.extensions) {
+            if (fileExists(stem + extension)) {
+                found.add(stem + extension);
+                break;
+            }
+        }
+    }
+    RustPackage? package = if (found.length == 0) rustPackageIn(stem) else null;
+    if (package != null && fileExists(package.root)) {
+        // A folder with a Cargo.toml: its library.
+        found.add(package.root);
+    }
+    String? inside = if (found.length == 0) rustModuleFile(stem) else null;
+    if (inside != null) {
+        // `shapes.solid`, a module of the library of the folder `shapes`.
+        found.add(inside);
+    }
+    String python = combine(stem, "__init__.py");
+    if (found.length == 0 && fileExists(python)) {
+        // A folder that is a package of Python.
+        found.add(python);
+    }
+    return found;
+}
+
+/// Why `import c "name"` finds no file.
+export fun missingHeader(name: String): String {
+    return if (isStandardHeader(name)) "'${name}' is a header of the C library, and none is on this machine: install a C compiler, or declare what you call: extern \"c\" fun puts(text: String): Int32;"
+        else "'${name}' is not beside this file, nor a header of a library that is installed.";
+}
+
+/// The header of the system `import c "zlib.h"` names, or null, and the library its functions are in.
+export fun foreignHeader(name: String, platform: CPlatform): String? {
+    return headerIn(name, platform);
+}
+
+/// What `import <language> "…"` can name of the libraries installed on the machine, as far as listing folders tells: for C,
+/// the headers at the top of their folders.
+export fun foreignLibraryFiles(language: String, platform: CPlatform): List<String> {
+    List<String> names = [];
+    if (language != foreignC) {
+        return names;
+    }
+    List<String> none = [];
+    List<String> folders = platform.includes[:];
+    for (holder in platform.packages) {
+        for (package in listDir(holder) ?? none) {
+            folders.add(combine(combine(holder, getFileName(package)), "include"));
+        }
+    }
+    Set<String> seen = Set<String>();
+    for (folder in folders) {
+        for (entry in listDir(folder) ?? none) {
+            String name = getFileName(entry);
+            if (name.endsWith(".h") && !name.startsWith("_") && seen.add(name)) {
+                names.add(name);
+            }
+        }
+    }
+    return names;
+}
+
+/// The library of the header at `path`, which a program includes as `header`: the one beside its folder that has the header's
+/// name, the name of the folder it is in, or one of `natives` (the `native` lines of project.pad), else the system's. The functions of the C
+/// library are in one that has none of its headers' names, "c", or "m" for those of numbers.
+export fun foreignLibraryOf(header: String, path: String, natives: List<String>): ForeignLibrary {
+    if (isStandardHeader(header) || isSystemHeader(header)) {
+        return ForeignLibrary(if (["math.h", "tgmath.h", "fenv.h", "complex.h"].contains(header)) "m" else "c");
+    }
+    String stem = getFileName(header);
+    stem = stem.substring(0, stem.length - 2);
+    String usual = match (header) {
+        "zlib.h" => "z",
+        "bzlib.h" => "bz2",
+        "libpq-fe.h" => "pq",
+        "tiffio.h" => "tiff",
+        "jpeglib.h" => "jpeg",
+        "openssl/ssl.h" => "ssl",
+        _ => if (header.startsWith("openssl/")) "crypto" else stem
+    };
+    List<String> names = [usual];
+    Int slash = header.indexOf("/");
+    if (slash > 0) {
+        names.add(header.substring(0, slash));
+    }
+    for (name in natives) {
+        names.add(name);
+    }
+    ForeignLibrary found = ForeignLibrary(usual);
+    if (path.length > header.length) {
+        String prefix = getDirectoryName(path.substring(0, path.length - header.length - 1)) ?? "";
+        for (name in names) {
+            for (place in ["lib", "lib64"]) {
+                for (extension in [".dylib", ".so"]) {
+                    String file = combine(combine(prefix, place), "lib${name}${extension}");
+                    if (found.file == null && fileExists(file)) {
+                        found = ForeignLibrary(name, file);
+                    }
+                }
+                // A library of macOS is no file on the disk: its SDK has a list of what it holds, to link with.
+                String stub = combine(combine(prefix, place), "lib${name}.tbd");
+                if (found.file == null && found.stub == null && fileExists(stub)) {
+                    found = ForeignLibrary(name);
+                    found.stub = stub;
+                }
+            }
+        }
+    }
+    return if (found.file == null && found.stub == null && natives.length == 1) ForeignLibrary(natives[0]) else found;
+}
+
+/// Whether no file of the project that was read declares a function or a type.
+fun declaresNothing(declared: CDeclarations): Bool {
+    for (function in declared.functions) {
+        if (!declared.system[function.file]) {
+            return false;
+        }
+    }
+    for (record in declared.records) {
+        if (!declared.system[record.file]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Where the headers of the library of the header at `path` are: its folder, or the one of its name when others share it.
+fun ownFolder(path: String): String {
+    String folder = getDirectoryName(path) ?? "";
+    if (getFileName(folder) != "include") {
+        return folder;
+    }
+    // Homebrew keeps each package in its own folder: opt/<package>/include.
+    String holder = getDirectoryName(getDirectoryName(folder) ?? "") ?? "";
+    return if (getFileName(holder) == "opt") folder else path.substring(0, path.length - 2);
+}
+
+/// Whether the C library keeps in the header at `path` what a program reads through another: <string.h> only includes <_string.h> on
+/// macOS, and <math.h> takes its functions from <bits/mathcalls.h> on Linux.
+fun isInsideOfSystem(path: String): Bool {
+    return getFileName(path).startsWith("_") || path.contains("/bits/") || path.contains("/xlocale/");
+}
+
+/// Takes out of the C library's headers the names that start with two underscores: C keeps them for itself, and a program names none.
+fun leaveOutReserved(declared: CDeclarations) {
+    declared.functions = declared.functions.filter(fun(each: CFunction): Bool => !each.name.startsWith("__"));
+    declared.constants = declared.constants.filter(fun(each: CConstant): Bool => !each.name.startsWith("__"));
+    declared.otherMacros = declared.otherMacros.filter(fun(each: CMacro): Bool => !each.name.startsWith("__"));
+    declared.unread = declared.unread.filter(fun(each: CUnread): Bool => !each.name.startsWith("__"));
+}
+
+/// The header that Go writes for a library (`go build -buildmode=c-shared`) says `const` nowhere: a `char *` that one of its
+/// functions takes is a text (C.GoString), not room to write in. And it declares two functions that only Go can call.
+fun readAsGo(path: String, declared: CDeclarations) {
+    FileText? text = if (path.toLower().endsWith(".h")) readAllText(path) else null;
+    if (text == null || !text.text.startsWith("/* Code generated by cmd/cgo")) {
+        return;
+    }
+    List<CFunction> functions = [];
+    for (function in declared.functions) {
+        if (declared.files[function.file] == path && function.name.startsWith("_GoString")) {
+            continue;
+        }
+        functions.add(function);
+        for (parameter in function.type.parameters) {
+            parameter.isText = true;
+        }
+    }
+    declared.functions = functions;
+}
+
+/// The unit of the C file at `path`, the module `name`. `installed`: the library its functions are in, for a header that is not
+/// the project's.
+fun loadCUnit(path: String, name: String, platform: CPlatform, installed: ForeignLibrary?): ForeignUnit {
+    CTokens tokens = preprocessC(path, platform);
+    if (tokens.cpp.length > 0) {
+        // Its declarations are not C's: none is read.
+        tokens.tokens = [tokens.tokens[tokens.tokens.length - 1]];
+        tokens.macroNames = List<String>();
+    }
+    CDeclarations declared = readC(tokens, platform.shortLong(), installed != null);
+    readAsGo(path, declared);
+    ForeignLibrary? library = installed;
+    // The files whose functions are the module's: the project's; or, of an installed library, its header and those of its folder.
+    String own = if (installed == null) "" else ownFolder(path);
+    if (installed == null && declaresNothing(declared)) {
+        // A header of the project that only chooses how an installed one is read: `#define WIDTH 8`, `#include <pcre2.h>`.
+        for (k in 0..declared.files.length) {
+            String file = declared.files[k];
+            if (library == null && declared.system[k] && tokens.includedBy[k] >= 0 && !declared.system[tokens.includedBy[k]] && fileExists(file)) {
+                own = ownFolder(file);
+                for (folder in platform.includes) {
+                    if (file.startsWith(folder + "/")) {
+                        library = foreignLibraryOf(file.substring(folder.length + 1), file, platform.natives);
+                    }
+                }
+            }
+        }
+        if (library != null) {
+            declared = readC(tokens, platform.shortLong(), true);
+        }
+    }
+    Bool ofSystem = installed != null && installed.file == null && (installed.name == "c" || installed.name == "m");
+    if (ofSystem) {
+        leaveOutReserved(declared);
+    }
+    List<Bool> offered = [];
+    for (k in 0..declared.files.length) {
+        String file = declared.files[k];
+        offered.add(!declared.system[k] || (own != "" && (file.startsWith(own + "/") || file == own + ".h")) || (ofSystem && isInsideOfSystem(file)));
+    }
+    String prefix = "fletf_${symbolText(name)}";
+    Bool alone = path.toLower().endsWith(".c");
+    List<String> built = if (library == null && !alone) builtLibrariesOf(declared, platform) else List<String>();
+    for (file in built) {
+        if (library == null && isSharedLibrary(file)) {
+            library = ForeignLibrary(libraryName(file), file);
+        }
+    }
+    List<String> sources = if (library == null) readOwners(declared, tokens, platform) else List<String>();
+    Bool hasCpp = library == null && noteCpp(declared, platform);
+    CPlan plan = planC(declared, path, prefix, offered, alone, library);
+    ForeignModule module = plan.module;
+    for (file in built) {
+        module.files.add(file);
+    }
+    for (source in sources) {
+        module.files.add(source);
+    }
+    for (k in 0..declared.files.length) {
+        if (!declared.system[k] && !module.files.contains(declared.files[k])) {
+            module.files.add(declared.files[k]);
+        }
+    }
+    for (missing in tokens.missing) {
+        if (installed != null) {
+            // Not the program's to repair: what needs it is left out.
+            break;
+        }
+        module.problems.add(ForeignProblem("FLET1397", "`${missing.text}` is not in the project, nor a header of a library that is installed: what it declares is unknown here.",
+            ForeignPlace(tokens.files[missing.file], missing.line, 1, 0)));
+    }
+    for (error in tokens.errors) {
+        if (tokens.cpp.length > 0) {
+            break;
+        }
+        module.problems.add(ForeignProblem("FLET1393", "The C compiler stops here: ${error.text}${if (error.text.endsWith(".")) "" else "."} When the header is not yours, write one of your own that defines what it asks for, then includes it, and import that.",
+            ForeignPlace(tokens.files[error.file], error.line, 1, 0)));
+    }
+    if (tokens.cpp.length > 0) {
+        CToken first = tokens.cpp[0];
+        module.problems.add(ForeignProblem("FLET1393", "This header is C++: it includes <${first.text}>. Froglet calls C++ through a header in C, which declares the functions you need; frog compiles the .cpp beside it.",
+            ForeignPlace(tokens.files[first.file], first.line, 1, 0)));
+    }
+    ForeignUnit unit = ForeignUnit(module, prefix);
+    unit.needs = platform.natives;
+    unit.text = foreignModuleText(module);
+    unit.recordNames = plan.recordNames;
+    unit.classNames = plan.classNames;
+    unit.parts = plan.parts;
+    unit.asks = plan.asks;
+    if (hasCpp) {
+        unit.beside = guardStart(path);
+    }
+    // The project's file comes first, as in a file of its own: what it defines is seen by nothing written before it. An installed
+    // one may count on what everybody includes.
+    unit.shim = "/* Written by frog: the calls of ${getFileName(path)} from Froglet. */\n${if (installed == null) "" else "#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n"}#include \"${path.replace("\\", "/")}\"\n" +
+        "#include <stdlib.h>\n#include <string.h>\n#include \"fletllvm-foreign.h\"\n\n${plan.shim}";
+    return unit;
+}
+
+export fun isCppFile(path: String): Bool {
+    String lower = path.toLower();
+    return lower.endsWith(".cpp") || lower.endsWith(".cc") || lower.endsWith(".cxx");
+}
+
+/// Says of each function of a header whose source is C++ that it is, and whether there is one.
+fun noteCpp(declared: CDeclarations, platform: CPlatform): Bool {
+    var found = false;
+    for (k in 0..declared.files.length) {
+        if (declared.system[k] || !declared.files[k].toLower().endsWith(".h")) {
+            continue;
+        }
+        var isCpp = false;
+        for (source in cSourcesFor(declared.files[k], k, declared, platform)) {
+            isCpp = isCpp || isCppFile(source);
+        }
+        for (function in declared.functions) {
+            if (isCpp && function.file == k && !function.isDefined && !function.isInline) {
+                function.isCpp = true;
+                found = true;
+            }
+        }
+    }
+    return found;
+}
+
+/// Says of each function of a header what the project's source shows: whether a `char *` that it gives is the caller's to free, and what it does
+/// with its parameters. What a source gives to another of the project is followed there. Gives the sources it read.
+fun readOwners(declared: CDeclarations, tokens: CTokens, platform: CPlatform): List<String> {
+    List<String> sources = [];
+    Set<String> headers = Set<String>();
+    CBodies bodies = CBodies();
+    bodies.add(declared, tokens.tokens);
+    List<CDeclarations> pending = [declared];
+    // A source in `src/` includes its header without saying where it is.
+    List<String> folders = [];
+    var length = 0;
+    var isPartial = false;
+    while (pending.length > 0) {
+        CDeclarations read = pending.pop();
+        for (k in 0..read.files.length) {
+            String file = read.files[k];
+            Bool isHeader = file.toLower().endsWith(".h") || read.files[0] == declared.files[0];
+            if (read.system[k] || !isHeader || headers.contains(file) || !read.functions.any(fun(function: CFunction): Bool => function.file == k && !function.isDefined)) {
+                continue;
+            }
+            headers.add(file);
+            String folder = getDirectoryName(file) ?? "";
+            if (!folders.contains(folder)) {
+                folders.add(folder);
+            }
+            for (source in cSourcesFor(file, k, read, platform)) {
+                FileText? text = readAllText(source);
+                if (text == null || sources.contains(source) || declared.files.contains(source) || isCppFile(source)) {
+                    continue;
+                }
+                if (text.text.length > mostOfSource || length > mostOfSources) {
+                    isPartial = true;
+                    continue;
+                }
+                sources.add(source);
+                length += text.text.length;
+                CTokens body = preprocessC(source, platform, folders);
+                CDeclarations defined = readC(body, platform.shortLong());
+                bodies.add(defined, body.tokens);
+                pending.add(defined);
+            }
+        }
+    }
+    bodies.settle();
+    for (function in declared.functions) {
+        CFunction? body = bodies.shared.get(function.name);
+        if (body == null && isPartial && !function.isDefined && !declared.system[function.file] && !function.name.startsWith("sqlite3_")) {
+            // Its body is in a file too long to be read: a text stays, as it may be kept. SQLite says in its parameters what it keeps.
+            for (parameter in function.type.parameters) {
+                parameter.kept = max(parameter.kept, keptPerhaps);
+            }
+        }
+        if (body == null || function.isDefined || declared.system[function.file]) {
+            continue;
+        }
+        function.isRead = true;
+        function.isLook = body.isLook;
+        function.givesItsOwn = body.givesItsOwn;
+        if (function.releasedBy == "") {
+            function.releasedBy = body.releasedBy;
+        }
+        for (k in 0..min(function.type.parameters.length, body.type.parameters.length)) {
+            CParameter shown = body.type.parameters[k];
+            CParameter parameter = function.type.parameters[k];
+            parameter.kept = shown.kept;
+            parameter.isFreed = shown.isFreed;
+            parameter.isIndexed = shown.isIndexed;
+            parameter.isProduct = shown.isProduct;
+            parameter.factors = shown.factors;
+            parameter.miscounted = shown.miscounted;
+            parameter.givenBack = shown.givenBack;
+            parameter.inBody = shown.inBody;
+            parameter.isPart = shown.isPart;
+            parameter.isOne = shown.isOne;
+            parameter.isByteCount = shown.isByteCount;
+            parameter.endsAt = shown.endsAt;
+        }
+    }
+    return sources;
+}
+
+/// A longer C file is not read for what its functions give: an editor asks at every key.
+const mostOfSource = 400000;
+/// How much of the project's C is read for one header.
+const mostOfSources = 4000000;
+
+/// The unit of the Rust file at `path`, the module `name`: a file alone, or the root of a Cargo package's library. Its shim is a
+/// part of the crate that the program's Rust files are compiled in (rustCrate).
+fun loadRustUnit(path: String, name: String, platform: CPlatform): ForeignUnit {
+    String prefix = "fletf_${symbolText(name)}";
+    RustPackage? package = rustPackageAround(getFullPath(path));
+    if (package != null) {
+        RustCrate crate = RustCrate(package, platform.system, platform.processor, cargoFeatures(package.folder, List<String>()));
+        String? inside = crate.publicModuleAt(getFullPath(path));
+        if (inside != null) {
+            return rustPackageUnit(crate, inside, prefix);
+        }
+    }
+    FileText? text = readAllText(path);
+    String written = if (text == null) "" else text.text;
+    ForeignUnit unit = rustUnit(planRust(readRust(written, path, platform.system, platform.processor), prefix, rustHome(prefix)), prefix, "");
+    String project = projectAbove(getDirectoryName(getFullPath(path)) ?? "");
+    FletDependencyLock? lock = if (project == "") null else FletDependencyLock.of(project);
+    List<String> crates = [];
+    for (asked in if (lock == null) List<FletForeignDependency>() else lock.askedOf(foreignRust)) {
+        String? place = null;
+        for (pinned in (lock as FletDependencyLock).pinnedOf(foreignRust)) {
+            place = if (isSameForeign(foreignRust, pinned.name, asked.name)) crateFolder(pinned.name, pinned.version) else place;
+        }
+        // Rust may call it otherwise than its package is named: md-5 is md5.
+        crates.add((if (place == null) null else rustPackageIn(place))?.crate ?? asked.name.replace("-", "_"));
+    }
+    for (problem in missingCrates(path, written, crates)) {
+        unit.module.problems.add(problem);
+    }
+    return unit;
+}
+
+/// The unit of a package that is a folder of the project, or of its module `inside`, `solid`: what its crate offers to others.
+fun rustPackageUnit(crate: RustCrate, inside: String, prefix: String): ForeignUnit {
+    crate.isOwn = true;
+    RustFile? file = crate.asFile(inside);
+    RustPlan plan = planRust(file ?? RustFile(crate.package.root), prefix, rustHome(prefix));
+    if (file == null) {
+        plan.module.problems.add(ForeignProblem("FLET1302", "the crate ${crate.package.name} has no module '${inside}'."));
+    }
+    plan.module.files = crate.files[:];
+    plan.module.files.add(combine(crate.package.folder, "Cargo.toml"));
+    return rustUnit(plan, prefix, if (inside == "") "" else "pub use ::${crate.package.crate}::${inside} as ${rustHome(prefix)};\n");
+}
+
+/// The file that `import rust "my-shapes"`, or `"shapes::solid"`, names when it is a folder of the project with a Cargo.toml, looked for
+/// in `folders`; null for a crate of a registry, and for a module that is no file of its own (loadRustCrate).
+export fun ownRustFile(written: String, folders: List<String>): String? {
+    List<String> words = splitPath(written);
+    for (folder in folders) {
+        RustPackage? package = if (words.length == 0) null else rustPackageNamed(words[0], folder);
+        if (package != null) {
+            return if (words.length == 1) package.root else rustModuleFile(combine(package.folder, words[1:].join("/")));
+        }
+    }
+    return null;
+}
+
+/// The unit of what `plan` has; `first` goes before its shim.
+fun rustUnit(plan: RustPlan, prefix: String, first: String): ForeignUnit {
+    ForeignUnit unit = ForeignUnit(plan.module, prefix);
+    unit.text = foreignModuleText(plan.module);
+    unit.recordNames = plan.recordNames;
+    unit.classNames = plan.classNames;
+    unit.enumNames = plan.enumNames;
+    List<RustPart> parts = [];
+    unit.shim = first + rustShimModule(plan, prefix, rustHome(prefix), parts);
+    for (part in parts) {
+        unit.parts.add(ForeignPart(part.name, part.text));
+    }
+    return unit;
+}
+
+/// What `import rust "regex"` names, for a program in `folder`: a crate that project.pad asks for, or one of its modules,
+/// `regex::bytes`. It is read where cargo unpacked it, in the version that frog.lock pins; what is missing is said.
+fun loadRustCrate(written: String, folder: String): ForeignUnit {
+    List<String> words = splitPath(written);
+    String name = if (words.length == 0) written else words[0];
+    String prefix = "fletf_${symbolText(written)}";
+    String project = projectAbove(folder);
+    FletDependencyLock? lock = if (project == "") null else FletDependencyLock.of(project);
+    FletForeignDependency? asked = null;
+    for (dependency in if (lock == null) List<FletForeignDependency>() else lock.askedOf(foreignRust)) {
+        asked = if (isSameForeign(foreignRust, dependency.name, name)) dependency else asked;
+    }
+    FletLockedForeign? pinned = null;
+    for (crate in if (lock == null) List<FletLockedForeign>() else lock.pinnedOf(foreignRust)) {
+        pinned = if (asked != null && isSameForeign(foreignRust, crate.name, asked.name)) crate else pinned;
+    }
+    RustPackage? own = if (asked == null) rustPackageNamed(name, folder) else null;
+    if (own != null) {
+        return rustPackageUnit(RustCrate(own, hostSystem(), hostProcessor(), cargoFeatures(own.folder, List<String>())), words[1:].join("::"), prefix);
+    }
+    String? place = if (pinned == null) null else crateFolder(pinned.name, pinned.version);
+    RustPackage? package = if (place == null) null else rustPackageIn(place);
+    if (pinned == null || place == null || package == null || !fileExists(package.root)) {
+        ForeignUnit none = ForeignUnit(ForeignModule(foreignRust, written), prefix);
+        none.module.files = List<String>();
+        none.module.problems.add(if (pinned == null) ForeignProblem("FLET1302", "'${name}' is not a crate that this project asks for: `frog add rust ${name}` adds it. A file is written with its extension, import rust \"${name}.rs\".")
+            else ForeignProblem("FLET1733", "${pinned.key()} is in frog.lock and not on this machine: `frog install` downloads it."));
+        none.text = foreignModuleText(none.module);
+        return none;
+    }
+    RustCrate crate = RustCrate(package, hostSystem(), hostProcessor(), cargoFeatures(place, asked?.features ?? List<String>()));
+    String inside = words[1:].join("::");
+    RustFile? file = crate.asFile(inside);
+    RustPlan plan = planRust(file ?? RustFile(package.root), prefix, rustHome(prefix), true);
+    if (file == null) {
+        plan.module.problems.add(ForeignProblem("FLET1302", "the crate ${name} ${pinned.version} has no module '${inside}'."));
+    }
+    // Its files change only when it is another version, which is another folder.
+    plan.module.files = [combine(place, "Cargo.toml")];
+    return rustUnit(plan, prefix, "pub use ::${package.crate}${if (inside == "") "" else "::" + inside} as ${rustHome(prefix)};\n");
+}
+
+/// The processor of this machine, as Rust names it: Homebrew's folder says it on a Mac, the C library's on Linux.
+fun hostProcessor(): String {
+    for (folder in ["/opt/homebrew", "/lib/aarch64-linux-gnu", "/usr/lib/aarch64-linux-gnu"]) {
+        if (isDirectory(folder)) {
+            return "aarch64";
+        }
+    }
+    return "x86_64";
+}
+
+/// The module of the crate that a Rust file is.
+fun rustHome(prefix: String): String {
+    return "m" + prefix.substring(5);
+}
+
+/// A path between the quotes of a text of Rust: a folder may have a quote in its name.
+export fun rustText(path: String): String {
+    String plain = if (separator() == "\\") path.replace("\\", "/") else path.replace("\\", "\\\\");
+    return plain.replace("\"", "\\\"").replace("\n", "\\n");
+}
+
+/// The crate of a program's Rust files: the support of the runtime's folder, then each file, a module of it or a crate it
+/// depends on, and its shim.
+export fun rustCrate(prefixes: List<String>, paths: List<String>, shims: List<String>, runtimeFolder: String): String {
+    List<String> out = ["// Written by frog: the Rust files of a Froglet program, and their calls from it.", "#![allow(warnings)]",
+        "#[path = \"${rustText(combine(runtimeFolder, "fletllvm-foreign.rs"))}\"] mod flet;"];
+    for (k in 0..prefixes.length) {
+        RustPackage? package = rustPackageOf(paths[k]);
+        // The shim of a crate that the project uses names it itself (loadRustCrate).
+        if (!shims[k].startsWith("pub use ::")) {
+            out.add(if (package != null) "pub extern crate ${package.crate} as ${rustHome(prefixes[k])};"
+                else "#[path = \"${rustText(paths[k])}\"] pub mod ${rustHome(prefixes[k])};");
+        }
+        out.add(shims[k]);
+    }
+    return out.join("\n");
+}
+
+/// What compiling a C file of the project takes: the files of the project it is made of, the folders of the project where some of them
+/// are found, the folders of the other headers it reads, and the libraries beside those.
+export class CInputs {
+    var files: List<String> = [];
+    var ownFolders: List<String> = [];
+    var folders: List<String> = [];
+    var libraries: List<String> = [];
+}
+
+/// `headerFolders`: where the headers whose source it is are (CDefinitions.headerFolders).
+export fun cInputsOf(path: String, platform: CPlatform, natives: List<String>, headerFolders: List<String>? = null): CInputs {
+    CTokens tokens = preprocessC(path, platform, headerFolders);
+    CInputs inputs = CInputs();
+    inputs.ownFolders = tokens.folders;
+    for (k in 0..tokens.files.length) {
+        String file = tokens.files[k];
+        if (!tokens.system[k]) {
+            inputs.files.add(file);
+            continue;
+        }
+        for (folder in platform.includes) {
+            if (!file.startsWith(folder + "/")) {
+                continue;
+            }
+            if (!inputs.folders.contains(folder)) {
+                inputs.folders.add(folder);
+            }
+            ForeignLibrary given = foreignLibraryOf(file.substring(folder.length + 1), file, natives);
+            String? library = given.file ?? given.stub;
+            if (library != null && !inputs.libraries.contains(library)) {
+                inputs.libraries.add(library);
+            }
+            break;
+        }
+    }
+    return inputs;
+}
+
+/// What defines the functions of a program's C headers.
+export class CDefinitions {
+    var sources: List<String> = [];
+    /// The folders of these headers: a source in `src/` includes its header without saying where it is.
+    var headerFolders: List<String> = [];
+    /// Libraries of the project, for the headers without a source.
+    var libraries: List<String> = [];
+    /// The functions that these headers declare and that no source defines, each with where it is declared, and the functions defined.
+    var undefined: Map<String, ForeignPlace> = {};
+    /// Those that several files define, `audio_null.c and audio_dummy.c`, of which none was taken.
+    var several: Map<String, String> = {};
+    var defined: Set<String>;
+}
+
+/// The .c and C++ files a program that uses the C file at `path` is compiled with, but the shim, which includes `path`: for each
+/// header of the project read from it, the .c file of the same name, else those of its folder that define what it declares, else a
+/// library with its name; then the same for each of them.
+export fun cDefinitionsOf(path: String, platform: CPlatform): CDefinitions {
+    CDefinitions made = CDefinitions();
+    List<String> sources = made.sources;
+    List<String> headers = [];
+    List<String> pending = [path];
+    while (pending.length > 0) {
+        CDeclarations declared = readC(preprocessC(pending.pop(), platform, made.headerFolders), platform.shortLong());
+        for (function in declared.functions) {
+            if (function.isDefined) {
+                made.defined.add(function.name);
+            }
+        }
+        for (k in 0..declared.files.length) {
+            String file = declared.files[k];
+            if (declared.system[k] || !file.toLower().endsWith(".h") || headers.contains(file)) {
+                continue;
+            }
+            headers.add(file);
+            String folder = getDirectoryName(file) ?? "";
+            if (!made.headerFolders.contains(folder)) {
+                made.headerFolders.add(folder);
+            }
+            CSources sourcesOf = cSourcesOf(file, k, declared, platform);
+            List<String> own = sourcesOf.files;
+            for (name in sourcesOf.several) {
+                made.several[name] = sourcesOf.several[name];
+            }
+            String? library = if (own.length == 0) builtLibraryOf(file, platform) else null;
+            if (library != null && !made.libraries.contains(library)) {
+                made.libraries.add(library);
+            }
+            // What C++ and a library define is not read.
+            Bool isRead = library == null && !own.any(fun(source: String): Bool => isCppFile(source));
+            for (function in declared.functions) {
+                if (isRead && function.file == k && !function.isInline && !function.isStatic && !function.isDefined && !made.undefined.containsKey(function.name)) {
+                    made.undefined[function.name] = ForeignPlace(file, function.line, 1, function.name.length);
+                }
+            }
+            for (source in own) {
+                if (source != path && !sources.contains(source)) {
+                    sources.add(source);
+                    pending.add(source);
+                }
+            }
+        }
+    }
+    for (name in made.defined) {
+        made.undefined.remove(name);
+    }
+    return made;
+}
+
+/// Where the source of the header at `path` is looked for, in words.
+export fun sourcePlaces(path: String): String {
+    String stem = getFileNameWithoutExtension(path);
+    return "${stem}.c or ${stem}.cpp beside it, in src/, in ../src or in the folder above; another C file beside it that defines it; a library, lib${stem}.a or lib${stem}.dylib (.so, .dll), beside it or in lib/";
+}
+
+export fun isSharedLibrary(path: String): Bool {
+    String lower = path.toLower();
+    return lower.endsWith(".dylib") || lower.endsWith(".so") || lower.endsWith(".dll");
+}
+
+/// `greet` for `lib/libgreet.dylib`.
+fun libraryName(path: String): String {
+    String name = getFileNameWithoutExtension(path);
+    return if (name.startsWith("lib") && name.length > 3) name.substring(3) else name;
+}
+
+/// The library that the project has instead of the source of its header at `path`, `greet.h`: `libgreet.a` or `greet.dll`, beside
+/// it or in a folder `lib`, made by another compiler: Go, Zig, Nim, Swift... Go calls the header `libgreet.h`. Null for none.
+fun builtLibraryOf(path: String, platform: CPlatform): String? {
+    String folder = getDirectoryName(path) ?? "";
+    String stem = getFileNameWithoutExtension(path);
+    // One file for the whole program where there is a choice; on Windows a .lib may only lead to its .dll.
+    for (extension in if (platform.system == "windows") [".dll", ".lib", ".a"] else if (platform.system == "macos") [".a", ".dylib", ".so"] else [".a", ".so"]) {
+        for (place in ["", "lib", "../lib"]) {
+            for (name in ["lib" + stem, stem]) {
+                String candidate = getFullPath(combine(if (place == "") folder else combine(folder, place), name + extension));
+                if (fileExists(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+    }
+    return null;
+}
+
+/// Those of the headers of the project that were read, when nothing here is their source.
+fun builtLibrariesOf(declared: CDeclarations, platform: CPlatform): List<String> {
+    List<String> found = [];
+    for (k in 0..declared.files.length) {
+        if (declared.system[k] || !declared.files[k].toLower().endsWith(".h")) {
+            continue;
+        }
+        String? built = builtLibraryOf(declared.files[k], platform);
+        if (built != null && !found.contains(built) && cSourcesFor(declared.files[k], k, declared, platform).length == 0) {
+            found.add(built);
+        }
+    }
+    return found;
+}
+
+/// The most files of a folder that are looked into for what a header declares.
+const mostSources = 400;
+
+/// Whether `text` has one of `names` before a bracket.
+fun callsAny(text: String, names: List<String>): Bool {
+    for (name in names) {
+        if (text.contains(name + "(")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// `text` without what an `#if` may leave out.
+fun withoutIfs(text: String): String {
+    List<String> kept = [];
+    var depth = 0;
+    for (line in splitOn(text, "\n")) {
+        String start = line.trim();
+        String word = if (start.startsWith("#")) start.substring(1).trim() else "";
+        if (word.startsWith("if")) {
+            depth += 1;
+        } else if (word.startsWith("endif")) {
+            depth -= 1;
+        } else if (depth <= 0) {
+            kept.add(line);
+        }
+    }
+    return kept.join("\n");
+}
+
+/// Those of `names` that the C text seems to define, as far as its brackets show: `name(…) {`, or a name after them, as in old C and before attributes.
+fun seemDefined(text: String, names: List<String>): Set<String> {
+    Set<String> wanted = Set<String>();
+    for (name in names) {
+        wanted.add(name);
+    }
+    Set<String> found = Set<String>();
+    List<CToken> tokens = readCTokens(withoutIfs(text), 0);
+    for (k in 0..tokens.length - 2) {
+        if (tokens[k].kind == CTokenKind.Name && tokens[k + 1].text == "(" && wanted.contains(tokens[k].text)) {
+            Int after = closeOf(tokens, k + 1, tokens.length - 1) + 1;
+            if (after < tokens.length && (tokens[after].text == "{" || tokens[after].kind == CTokenKind.Name)) {
+                found.add(tokens[k].text);
+            }
+        }
+    }
+    return found;
+}
+
+/// What one C file defines for the others: the functions of its own text, and with them those of the .c files that it includes.
+class CFileFunctions {
+    var path: String;
+    var own: Set<String>;
+    var all: Set<String>;
+    var included: Set<String>;
+
+    init(path: String, platform: CPlatform) {
+        this.path = path;
+        this.own = Set<String>();
+        this.all = Set<String>();
+        this.included = Set<String>();
+        CDeclarations read = readC(preprocessC(path, platform), platform.shortLong());
+        for (k in 1..read.files.length) {
+            if (read.files[k].toLower().endsWith(".c")) {
+                this.included.add(getFullPath(read.files[k]));
+            }
+        }
+        for (function in read.functions) {
+            if (function.isDefined && !function.isStatic) {
+                this.all.add(function.name);
+                if (function.file == 0 || !read.files[function.file].toLower().endsWith(".c")) {
+                    this.own.add(function.name);
+                }
+            }
+        }
+    }
+
+    fun shares(other: CFileFunctions): Bool {
+        for (name in this.all) {
+            if (other.all.contains(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Whether its name says that it is not a part of what others use: `test_store.c`, `audio_mock.c`.
+    fun isAside(): Bool {
+        List<String> aside = ["test", "tests", "mock", "mocks", "stub", "stubs", "fake", "example", "examples", "demo", "bench", "benchmark", "fuzz", "fuzzer", "sample"];
+        return smallWords(getFileNameWithoutExtension(this.path)).any(fun(word: String): Bool => aside.contains(word));
+    }
+}
+
+/// The source of a header: its files, and the functions that several files define, `audio_null.c` and `audio_dummy.c`, none of which is taken.
+class CSources {
+    var files: List<String> = [];
+    var several: Map<String, String> = {};
+}
+
+fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: CPlatform): List<String> {
+    return cSourcesOf(header, number, declared, platform).files;
+}
+
+fun cSourcesOf(header: String, number: Int, declared: CDeclarations, platform: CPlatform): CSources {
+    CSources sources = CSources();
+    List<String> found = sources.files;
+    // The functions it declares and no text read so far defines.
+    var wanted = List<String>();
+    for (function in declared.functions) {
+        if (function.file == number && !function.isDefined && !function.isInline) {
+            wanted.add(function.name);
+        }
+    }
+    var folder = getDirectoryName(header) ?? "";
+    String stem = getFileName(header);
+    stem = stem.substring(0, stem.length - 2);
+    CFileFunctions? mine = null;
+    for (place in ["", "src", "../src", ".."]) {
+        for (extension in [".c", ".cpp", ".cc", ".cxx"]) {
+            String candidate = getFullPath(combine(if (place == "") folder else combine(folder, place), stem + extension));
+            if (fileExists(candidate) && found.length == 0) {
+                found.add(candidate);
+                FileText? text = readAllText(candidate);
+                Bool isWhole = extension != ".c" || text == null || text.text.length > mostOfSource || seemDefined(text.text, wanted).length == wanted.length;
+                mine = if (isWhole) null else CFileFunctions(candidate, platform);
+                List<String> missing = [];
+                for (name in wanted) {
+                    // trees.c has what deflate.h declares and deflate.c only calls.
+                    if (mine != null && !(mine as CFileFunctions).all.contains(name)) {
+                        missing.add(name);
+                    }
+                }
+                wanted = missing;
+                folder = getDirectoryName(candidate) ?? folder;
+            }
+        }
+        if (found.length > 0) {
+            break;
+        }
+    }
+    if (wanted.length == 0) {
+        return sources;
+    }
+    var read = 0;
+    List<CFileFunctions> others = [];
+    for (name in filesNamed(folder, [".c", ".cpp", ".cc", ".cxx"])) {
+        read += 1;
+        if (read > mostSources) {
+            break;
+        }
+        String candidate = getFullPath(combine(folder, name));
+        FileText? text = readAllText(candidate);
+        if (text == null || found.contains(candidate) || (mine != null && isCppFile(name)) || !(callsAny(text.text, wanted) || text.text.contains(getFileName(header)))) {
+            continue;
+        }
+        if (isCppFile(name)) {
+            if (!text.text.contains("int main(")) {
+                found.add(candidate);
+            }
+            continue;
+        }
+        CFileFunctions other = CFileFunctions(candidate, platform);
+        if (!other.all.contains("main") && (mine == null || !other.shares(mine))) {
+            others.add(other);
+        }
+    }
+    takeSources(sources, others, wanted);
+    return sources;
+}
+
+/// Adds to `sources` those of `others` that define what is `wanted`, one for each function: a program with two of them is not linked.
+fun takeSources(sources: CSources, others: List<CFileFunctions>, wanted: List<String>) {
+    List<CFileFunctions> taken = [];
+    for (name in wanted) {
+        List<CFileFunctions> all = others.filter(fun(other: CFileFunctions): Bool => other.own.contains(name));
+        List<CFileFunctions> main = all.filter(fun(other: CFileFunctions): Bool => !other.isAside());
+        List<CFileFunctions> makers = if (main.length > 0) main else all;
+        if (makers.length == 1) {
+            if (!taken.contains(makers[0])) {
+                taken.add(makers[0]);
+            }
+        } else if (makers.length > 1) {
+            sources.several[name] = makers.map(fun(maker: CFileFunctions): String => getFileName(maker.path)).join(" and ");
+        }
+    }
+    List<CFileFunctions> kept = [];
+    for (one in taken) {
+        // One that includes another has it already.
+        Bool isIncluded = taken.any(fun(other: CFileFunctions): Bool => other != one && other.included.contains(one.path));
+        if (!isIncluded && !kept.any(fun(other: CFileFunctions): Bool => other.shares(one))) {
+            kept.add(one);
+            sources.files.add(one.path);
+        }
+    }
+}

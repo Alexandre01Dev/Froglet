@@ -1,0 +1,55 @@
+$ frog search rust words
+Rust, from crates.io
+  tiny-words  1.2.0  1.2 million downloads  Words, and what is in them.
+
+To add one to a project: frog add rust tiny-words
+$ frog search python tiny-words
+Python, from PyPI
+  tiny-words  1.2.0  Words, and what is in them.
+  PyPI lets no program search it: these are the packages of that name and of its usual variants. https://pypi.org/search/?q=tiny-words finds the others.
+
+To add one to a project: frog add python tiny-words
+$ frog search csharp words
+C#, from NuGet
+  Tiny.Words  1.2.0  1.2 million downloads  Words, and what is in them.
+
+To add one to a project: frog add csharp Tiny.Words
+$ frog search java words
+Java, from Maven Central
+  org.example:tiny-words  1.2.0  2 versions
+
+To add one to a project: frog add java org.example:tiny-words
+$ frog search rust nothing-like-it
+Rust, from crates.io
+  nothing of that name.
+$ frog search
+usage: frog search [rust|python|java|csharp|c] <words>   (without a language: a few of each)
+exit 64
+Rust, from crates.io
+Python, from PyPI
+Java, from Maven Central
+C#, from NuGet
+== names and texts made to do harm: what is no name is left out, and no control character is printed
+$ frog search rust words
+Rust, from crates.io
+  tiny-words  1.2.0  1.2 million downloads  [2J [31mWords that hide lines and are long and are long and are long and are long and aM-bM-^@M-&
+
+To add one to a project: frog add rust tiny-words
+== an answer of 40 MB, one without an end, an error, nobody
+$ frog search rust words
+Rust, from crates.io
+  crates.io was asked: its answer is larger than frog reads.
+exit 1
+$ frog search rust words
+Rust, from crates.io
+  crates.io was asked: its answer is larger than frog reads.
+exit 1
+$ frog search rust words
+Rust, from crates.io
+  crates.io was asked: it answered with the error 500.
+exit 1
+$ frog search rust words
+Rust, from crates.io
+  crates.io was asked: Failed to connect to 127.0.0.1 port 9
+exit 1
+== a search changes nothing here

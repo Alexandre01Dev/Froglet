@@ -1,0 +1,16 @@
+// words.rs is a module; the next line says its language. Run it with `frog run main.flet`.
+using interop.rust;
+
+import words.{most_used, first_number}
+
+for (count in most_used("the frog saw the fly and the fly saw the frog", 3)) {
+    print("${count.word}: ${count.times}");
+}
+match (first_number("42 frogs")) {
+    Ok(number) => print("the number is ${number}"),
+    Err(error) => print("no number: ${error.message}")
+}
+match (first_number("many frogs")) {
+    Ok(number) => print("the number is ${number}"),
+    Err(error) => print("no number: ${error.message}")
+}

@@ -1,6 +1,0 @@
-var n = 0
-try {
-    while (true) { n += 1 }
-} catch (e) {
-    print("never caught", e.code)
-}

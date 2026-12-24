@@ -1,0 +1,2 @@
+build --lib --for java "$FROG_REPO_ROOT/Examples/Interop/library/scoring.flet" -o build --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; kotlin_jar build/java/scoring.jar Main.kt build/main.jar && java_run build/java/scoring.jar:build/main.jar MainKt

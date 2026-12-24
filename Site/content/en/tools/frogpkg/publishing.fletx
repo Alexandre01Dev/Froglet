@@ -12,13 +12,7 @@ export fun App(): Node {
             in <Xref page="tools/frog/publish">frog publish</Xref>; signatures have
             their <Xref page="tools/frogpkg/signing">own page</Xref>.
         </p>
-        <Code text={"frog publish --token <your token>\nPublished pond 0.1.0\n  to http://localhost:48791\n  9 files · 2.6 KiB · sha256:db93db42991e…\n  signed by ed25519:cb3774797fb68962ac24fdf4862b0356507183c3\n  2 runnable examples checked\n  To use it: frog add pond"}/>
-        <p>
-            The outputs on this page come from <code>frog registry serve</code> on this machine, which gives the
-            same answers as frogpkg for a missing token, an owner and a version published twice; the messages that
-            only frogpkg gives are quoted from its sources.
-        </p>
-
+        <Note>frogpkg is not published yet, and <code>frog</code> does not speak to a registry yet.</Note>
         <h2>The account</h2>
         <p>
             An administrator creates accounts on the server: <code>frogpkg admin user add name</code> prints a
@@ -65,11 +59,11 @@ export fun App(): Node {
                 is sent as <code>Authorization: Bearer</code>, which frog does from <code>--token</code> or <code>FROG_TOKEN</code>.</li>
             <li>An expired, revoked or unknown token, or one of a disabled account, is refused the same way. The
                 registry records each token's last use. A browser session acts with every scope.</li>
+            <li>A publish with a token that lacks the <code>publish</code> scope, or that does not name the package, is
+                refused.</li>
             <li>An administrator can also create one on the server: <code>frogpkg admin token add name --scopes
                 publish,yank,keys</code>.</li>
         </ul>
-        <Code text={"frog publish\nerror: Failed\n  http://localhost:48791: Missing or invalid publish token.\n  → Pass the registry token with --token or the FROG_TOKEN variable."}/>
-        <Code text={"This token may not publish (its scopes do not include 'publish').\nThis token may not publish 'pond'."}/>
 
         <h2>Owners</h2>
         <p>
@@ -84,7 +78,7 @@ export fun App(): Node {
         <h2>What every registry checks</h2>
         <p>
             frog checks these rules before it sends anything, and every registry, folder, small server or frogpkg,
-            checks them again on the archive it receives, so the two never disagree:
+            checks them again on the archive it receives:
         </p>
         <ol>
             <li>the manifest has a name, a version and a <code>license</code> entry;</li>
@@ -103,8 +97,6 @@ export fun App(): Node {
                 (<Xref page="tools/packages/docs">documenting a package</Xref>);</li>
             <li>the version is not already published: a published version never changes.</li>
         </ol>
-        <Code text={"frog publish --dry-run\nerror: Failed\n  'pond' ships 'native/pond.c', which is repackaged code, but does not say where it comes from.\n  → Add where it comes from to project.pad, for example upstream { url = \"https://sqlite.org/2024/sqlite-amalgamation-3460000.zip\", version = \"3.46.0\" }."}/>
-        <Code text={"frog publish --token <your token>\nerror: Failed\n  http://localhost:48791: pond 0.1.0 is already published: a published version never changes. Raise the version in project.pad, then publish again."}/>
         <p>
             On a new name, frogpkg also applies its reservations and look-alike test, and on a signed account it
             requires the signature (<Xref page="tools/frogpkg/rules">the registry's rules</Xref>). What goes into
@@ -112,8 +104,7 @@ export fun App(): Node {
             what the manifest declares is in <Xref page="tools/manifest/directives">directives</Xref>.
         </p>
         <Warning>
-            <code>.frogignore</code> is the one file starting with a dot that is kept in the archive, but no
-            ignore rule is read from it yet: every other file of the folder is packed.
+            Every file of the folder is packed, except those that start with a dot.
         </Warning>
         <Note>
             There is no moderation tooling yet: accounts stay by invitation until there is

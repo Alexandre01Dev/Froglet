@@ -1,0 +1,153 @@
+9 10 9.5
+hello you | hello hello Zoé 🐸! (ça va) | hello hello hello you | 9
+{ from: { row: 2, seat: 2 }, open: true, size: 3 }
+Beginner Master null 4 null null
+{
+  name: 'KIM',
+  level: 'Master',
+  rating: 1000,
+  seat: null,
+  friends: [ 'Zoé', 'Lou', 'the club' ],
+  points: Map(3) { 'a' => 2, 'b' => 3, 'promoted' => 1 }
+}
+Map(2) { 'Kim' => null, 'KIM' => 1000 } Set(1) { 'Club' } 2
+Map(2) { 'x' => 0, 'promoted' => 1 }
+[
+  'a draw',
+  'Zoé won',
+  '3 points, 0.5',
+  '2 games: a draw; Kim won',
+  'a draw, then Club'
+]
+3 games: a draw; x won, then nothing; 1 points, 2.5
+a draw true
+score 3 0.5
+Uint8Array(4) [ 0, 99, 98, 97 ] Uint8Array(0) [] 12 4
+[
+  Game { title: 'g0', moves: 0 },
+  Timed { title: 't1', moves: 0, seconds: 1.5 }
+] true 1.5 timed t1
+[ 'timed t1: -', 'game blitz 5: fast' ]
+null g0
+4 50 50 12
+clock 2 timed clock true true false
+4 mine timed quick true
+true true 2
+Timed (let go of)
+a game let go of: TypeError: this was let go of by its dispose(): the library has it no more
+a game let go of, given: TypeError: b was let go of by its dispose(): the library has it no more
+[ 'a', 0 ]
+[ 'Zoé 🐸', 1 ]
+7
+[ 't1' ]
+2
+5 -1
+it went well | TypeError: Cannot read properties of null (reading 'x') | EMPTY: There is no number. | : a text
+[ 1, 2 ] 36
+100000
+itself: true
+no number: ClubError: There is no number.
+a move back: ClubError: A move is not taken back.
+an Int8 of 200: RangeError: a is 200, outside -128..127
+a UInt64 of -1: RangeError: d is -1, outside 0..9223372036854775807
+a UInt64 above the greatest Int: RangeError: d is 9223372036854775808, outside 0..9223372036854775807
+a Float32 too large: RangeError: e is 1e+300, too large for a Float32
+half a number: RangeError: n is 2.5, which is not a whole number
+no number at all: RangeError: n is NaN, which is not a whole number
+2 ** 53: RangeError: n is 9007199254740992, outside -9007199254740991..9007199254740991
+a text for a number: TypeError: n must be a number, not a string
+a number for a text: TypeError: name must be a string, not a number
+a number for a truth: TypeError: warmly must be a boolean, not a number
+half a character: TypeError: name has half of a character: a surrogate without the other
+a level of 3: TypeError: level must be a Level, one of "Beginner", "Club", "Master", not a number
+a level that is not one: TypeError: level must be a Level, one of "Beginner", "Club", "Master", not "Expert"
+a member for what has a label: TypeError: named must be a Named, not an object
+a bell for a game: TypeError: a must be a Game, not a Bell
+a bell for what has a label: TypeError: named must be a Named, not a Bell
+one member for several: TypeError: members must be an array, not an object
+a text for a list: TypeError: entries must be an array, not a string
+a list with a hole: TypeError: names must be a string, not undefined
+a seat of 300: RangeError: seat is 300, outside 0..255
+a table without a seat: TypeError: seat must be a number, not undefined
+an ending that is none: TypeError: ending must be an Ending, and its kind is "Lost"
+an ending that is a number: TypeError: ending must be an Ending, not a number
+a list for a map: TypeError: names must be a Map, not an array
+a level that is no key: TypeError: a key of names must be a Level, one of "Beginner", "Club", "Master", not "x"
+a list for bytes: TypeError: data must be a Uint8Array, not an array
+a number for a function: TypeError: say must be a function, not a number
+a function that gives a text: TypeError: what say gives must be a number, not a string
+a function that gives a promise: TypeError: what say gives must be a number, not a Promise: the library does not wait
+a function that fails: TypeError: Cannot read properties of null (reading 'x')
+a Named made: TypeError: a Named is not made with new: the library gives it
+a method without its object: TypeError: this must be a Game, not undefined
+a folder in itself: RangeError: Maximum call stack size exceeded
+its code: EMPTY true true true
+4 hello Zoé 🐸 { from: { row: 2, seat: 2 }, open: true, size: 3 }
+[ 1, 3, 6 ] [ 'game a: a', 'game b: b' ] timed t1 6
+NO_WAY_BACK true
+FLET3108 A function of JavaScript is only called on the thread that gave it: here another one called the library, or the Async form of a function did.
+true 1000000 [] 100000
+left: 0
+dropped: true left: 0
+8 threads: 0 wrong answers
+the same, alone and in bytes: true true
+9223372036854775807n -9223372036854775808n 5n Map(2) { 1152921504606846976n => '1152921504606846976', 7n => '7' }
+the greatest Int, given: RangeError: the library gave 9223372036854775807, which a number does not hold exactly: where the Froglet file says Int64 instead of Int, it is a bigint
+one bigint too many: RangeError: n is 9223372036854775808, outside -9223372036854775808..9223372036854775807
+a bigint for an Int: TypeError: n must be a number, not a bigint
+half a bigint: RangeError: n is 1.5, which is not a whole number
+a number too large among objects: RangeError: the library gave 9223372036854775807, which a number does not hold exactly: where the Froglet file says Int64 instead of Int, it is a bigint
+{ from: 0, to: 9 } null 0.10000000149011612 NaN -Infinity
+texts of every length: 0 wrong
+a number a text 1 a text 3 a truth a list of 2 a set of 1 a map of 1 a shape a box of 4 a triple a function
+3 4 5 7 3 6 6 8
+oranges: 6 7 8 true a box of 6
+a side a text 3 6 1 2
+a form that is none: TypeError: show takes (n: number) or (text: string, times?: number) or (flag: boolean) or (items: Iterable<number>) or (items: Iterable<number>) or (items: ReadonlyMap<string, number> | { readonly [name: string]: number }) or (shape: Shape) or (box: Box) or (triple: Triple) or (say: () => number)
+too many values: TypeError: show takes (n: number) or (text: string, times?: number) or (flag: boolean) or (items: Iterable<number>) or (items: Iterable<number>) or (items: ReadonlyMap<string, number> | { readonly [name: string]: number }) or (shape: Shape) or (box: Box) or (triple: Triple) or (say: () => number)
+a box of a truth: TypeError: new Box takes (size: number) or (other: Box) or (text: string, more?: number)
+alone, it says what is wrong: TypeError: times must be a number, not a string
+27654321 27654321
+odd 1 2 its own static 3 1 3 4 undefined
+true true true true
+[ 41, 42, 43 ] false true true true
+0 wrong
+1 [ 'one' ]
+a function of another thread: MoreError: A function of JavaScript is only called on the thread that gave it: here another one called the library, or the Async form of a function did.
+a function of a thread that ended: MoreError: A function of JavaScript is only called on the thread that gave it: here another one called the library, or the Async form of a function did.
+0 [ 'one', 'two', 'three' ]
+a box posted to another thread: DataCloneError: Cannot clone object of unsupported type.
+[ 4 ] [ 41, 42, 43, 7 ]
+[ 'ends' ]
+[ 'inside' ]
+[ 'waits' ] 4
+5 4
+false box must be a Box, not a string
+left: 0
+from five workers: [ 0, 1, 2, 3, 4 ]
+eight at once: [
+  2, 3, 4, 5,
+  6, 7, 8, 9
+]
+true FLET2002 Division by zero.
+true FLET2002 Division by zero.
+true FLET2002 Division by zero.
+true FLET2002 Division by zero.
+true FLET2002 Division by zero.
+333833500 [ 1, 2 ]
+PixelsError ODD 1 has no half.
+2 [ [ 1, 0 ], [ 4, 0 ], [ 9, 0 ] ]
+1
+14 30 30
+9000045000050000 the program went on meanwhile: true
+[ 858540, 858540, 858540, 858540 ]
+only errors: true true
+still right: 4 6 1 101
+installed: 1 1
+-rw- package/index.cjs
+-rw- package/index.d.cts
+-rw- package/index.d.mts
+-rw- package/index.mjs
+-rw- package/library.cjs
+-rw- package/package.json
+-rw- package/prebuilds/<this machine>/more.node

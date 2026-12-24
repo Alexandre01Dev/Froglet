@@ -1,0 +1,43 @@
+// covers: ffi.library-packages ffi.library-jar ffi.program-for-pip
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Write a module in Froglet, and other languages use it as if it had been written for them: their types, their errors, their names, their package manager. Whoever installs the package needs no frog.
+        </p>
+        <Code text={"/// One jump, in centimetres.\nexport record Jump { distance: Int, height: Int, clean: Bool }\n\n/// The points of a jump: twice as many when the frog lands well.\nexport fun score(jump: Jump): Int {\n    Int points = jump.distance + 2 * jump.height;\n    return if (jump.clean) points * 2 else points;\n}"}/>
+        <Code text={"frog build --lib --for python scoring.flet"}/>
+        <Code text={"from scoring import Jump, score\n\nprint(score(Jump(120, 30, clean=True)))   # 360"}/>
+        <p>Each language named after <code>--for</code> gets a folder of its name in <code>build/</code>; <code>--for all</code> writes them all.</p>
+
+        <h2>What each language gets</h2>
+        <ul>
+            <li><strong>Python:</strong> a typed package and its wheel, without a compiler or another package.</li>
+            <li><strong>C#:</strong> a project to reference or to pack for NuGet, with no unsafe code in yours.</li>
+            <li><strong>Rust:</strong> a crate without dependencies, whose calls give a <code>Result</code>.</li>
+            <li><strong>C++:</strong> a header and a static library, with RAII objects and exceptions.</li>
+            <li><strong>JavaScript and TypeScript:</strong> an npm package with its types, for Node and Deno, whose functions have a second form that gives a promise.</li>
+            <li><strong>Go:</strong> a module, with error values and <code>Close</code>.</li>
+            <li><strong>Swift:</strong> a package for macOS and Linux, whose functions throw.</li>
+            <li><strong>Java and Kotlin:</strong> a jar, two ways: <code>--for java</code> keeps the library compiled for the machine, and <code>frog build --lib --target jvm scoring.flet</code> makes plain classes that run on every system. Both know Java 8.</li>
+            <li><strong>Any other language</strong> that calls C: the library and its header, which <Xref page="ffi/c-library">a C library from Froglet</Xref> describes.</li>
+        </ul>
+        <p>Names follow the habit of each language, comments become its documentation, an <code>Error</code> becomes its exception with the code kept, and an object is let go when that language drops it.</p>
+
+        <h2>What crosses</h2>
+        <p>Functions with their defaults and overloads, records, enums with what their cases hold, classes with their constructors, properties, methods and base classes, <code>List</code>, <code>Set</code>, <code>Map</code>, null, and functions given to the library, which may call them back. Any thread may call; the library does one thing at a time.</p>
+        <Note>
+            <p>What cannot cross, <code>Any</code> or a generic function, stops the build and says which function and why.</p>
+        </Note>
+
+        <h2>A whole program for pip or npm</h2>
+        <p>A file that exports nothing is a program, and the same option makes a package of the program itself: a command that anybody installs with pip, or with npm for <code>--for javascript</code>.</p>
+        <Code text={"frog build --for python jump-count.flet\npip install build/python\njump-count one two"}/>
+        <p>The command is the native program, so neither Python nor Node is started when it runs. From Python, <code>jump_count.run("one", "two")</code> runs it and gives what <code>subprocess.run</code> does; from JavaScript, <code>run(["one", "two"])</code>.</p>
+
+        <h2>Another system</h2>
+        <p>A native library is built for the machine frog runs on: build it on each system you publish for. The jar of plain classes is one file for all.</p>
+    </Page>;
+}

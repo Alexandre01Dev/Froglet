@@ -1,0 +1,4 @@
+include "chest.prizes" as chest;
+
+print(chest.open(6));
+print(chest.open(2));

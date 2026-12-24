@@ -16,6 +16,9 @@
 #include <stdint.h>
 #include "froglet-rt.h"
 #include "fletllvm-extern.h"
+#ifndef FROGLET_SHORT_CELLS
+#include "fletllvm-older.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -239,6 +242,9 @@ int64_t fletllvm_text_trim(uint64_t text, FrogletTextBuffer *into, FrogletStatus
 int64_t fletllvm_text_cased(uint64_t text, int32_t upper, FrogletTextBuffer *into, FrogletStatus *status);
 int64_t fletllvm_text_replaced(uint64_t text, uint64_t search, uint64_t replacement, FrogletTextBuffer *into, FrogletStatus *status);
 int64_t fletllvm_text_at(uint64_t text, int64_t at, FrogletStatus *status);
+int64_t fletllvm_text_padded(uint64_t text, int64_t width, uint64_t fill, int32_t at_start, FrogletStatus *status);
+int64_t fletllvm_text_repeated(uint64_t text, int64_t count, FrogletStatus *status);
+int64_t fletllvm_text_fixed(double value, int64_t digits, FrogletStatus *status);
 int64_t fletllvm_text_of_int(int64_t value, FrogletTextBuffer *into, FrogletStatus *status);
 int64_t fletllvm_int_of_real(double value, FrogletStatus *status);
 /* Where the map keeps the key's value, of a key that runs none of the program's code; for get, a null when it has no
@@ -247,6 +253,7 @@ const FrogletValue *fletllvm_map_get(uint64_t map, uint64_t payload, uint64_t ta
 const FrogletValue *fletllvm_map_at(uint64_t map, uint64_t payload, uint64_t tag, FrogletStatus *status);
 bool fletllvm_map_has(uint64_t map, uint64_t payload, uint64_t tag);
 void fletllvm_fail_pop(FrogletStatus *status);
+void fletllvm_fail_index(FrogletStatus *status);
 double fletllvm_math_sin(double x);
 double fletllvm_math_cos(double x);
 double fletllvm_math_tan(double x);
@@ -274,6 +281,10 @@ void fletllvm_future_then(FletLlvmModule *mod, const FrogletValue *future, const
 
 /* Last: the numbers of the module's classes, records and enums, in that order (NULL: none), and the cells of the enum
  * values that hold nothing. */
+#if defined(FROGLET_SHORT_CELLS)
+/* By another name, so that code written for the other header does not link with this runtime. */
+#define fletllvm_mod_types fletllvm_mod_numbered_types
+#endif
 void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatus *status);
 void fletllvm_mod_places(FletLlvmModule *mod, const uint32_t *tags, int32_t total, FrogletStatus *status);
 void fletllvm_init_module(FletLlvmModule *mod, FrogletStatus *status);

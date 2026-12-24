@@ -1,0 +1,13 @@
+include std.dom;
+import main.{news};
+
+fun Frog(name: String, cm: Int): Node {
+    return <p><strong>{name}</strong> {news(cm)}</p>;
+}
+
+export fun App(): Node {
+    return <main>
+        <Frog cm={215}/>
+        <Frog name="Lily" cm={180} color="blue"/>
+    </main>;
+}

@@ -1,0 +1,20 @@
+Installed
+  java:com.acme:words 1.0, as frog.lock pins it
+  1 package
+== a program, natively and as a jar
+hello ana
+hello ana
+nothing of the library ran while the program was built
+== the library is another file than the one that was pinned
+error FLET1396: <dir>/home/.frog/maven/com/acme/words/1.0/words-1.0.jar is not the file frog.lock names: its SHA-256 is <hash>, and <hash> was expected. Delete it, then `frog install` downloads it again.
+error FLET1396: <dir>/home/.frog/maven/com/acme/words/1.0/words-1.0.jar is not the file frog.lock names: its SHA-256 is <hash>, and <hash> was expected. Delete it, then `frog install` downloads it again.
+no jar was made
+== frog install says which file to delete, then brings it
+java:com.acme:words 1.0 is not the file frog.lock pins: its SHA-256 is <hash>, and <hash> was expected.
+A published version never changes: do not use this one before you know why. It was on this machine already: delete <dir>/home/.frog/maven/com/acme/words/1.0/words-1.0.jar, then install again.
+error: Not installed
+  coursier did not install java:com.acme:words: what it says is above.
+Installed
+  java:com.acme:words 1.0, as frog.lock pins it
+  1 package
+hello ana

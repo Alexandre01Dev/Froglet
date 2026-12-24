@@ -1,0 +1,4 @@
+import pets.{cat, weigh}
+
+print(cat().meow());
+print(weigh(3));

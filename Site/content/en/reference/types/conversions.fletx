@@ -21,14 +21,14 @@ export fun App(): Node {
             <thead><tr><th>From <code>S</code></th><th>To <code>T</code></th><th>Checked</th></tr></thead>
             <tbody>
                 <tr><td>an integer type</td><td>another integer type</td><td>the range, when it runs (<Diag code="FLET2005"/>)</td></tr>
-                <tr><td>an integer type</td><td>a float type</td><td>never fails</td></tr>
+                <tr><td>an integer type</td><td>a float type</td><td>never fails; some places keep the Int (<Xref page="reference/types/numbers">Numeric types</Xref>)</td></tr>
                 <tr><td>a float type</td><td>another float type</td><td>the range, when it runs (<Diag code="FLET2005"/>)</td></tr>
                 <tr><td>any number type</td><td><code>Number</code></td><td>never fails</td></tr>
                 <tr><td><code>T</code></td><td><code>T?</code>, <code>{"Optional<T>"}</code></td><td>never fails</td></tr>
                 <tr><td><code>T?</code></td><td><code>{"Optional<T>"}</code>, and back</td><td>never fails: one representation</td></tr>
                 <tr><td><code>Null</code></td><td>any nullable type, <code>Void</code></td><td>never fails</td></tr>
                 <tr><td>any non-null value</td><td><code>Any</code>; any value to <code>Any?</code></td><td>never fails</td></tr>
-                <tr><td><code>Any</code></td><td>any type</td><td>when it runs (<Diag code="FLET2005"/>, <Diag code="FLET2006"/>)</td></tr>
+                <tr><td><code>Any</code></td><td>any type</td><td>when it is put in a typed variable (<Diag code="FLET2005"/>; <Xref page="reference/types/overview">The type system</Xref>)</td></tr>
                 <tr><td>a class</td><td>its base classes and the interfaces it implements</td><td>never fails</td></tr>
                 <tr><td>a struct</td><td>the interfaces it implements</td><td>never fails</td></tr>
                 <tr><td><code>{"List<T>"}</code>, <code>{"Map<K, V>"}</code></td><td><code>{"ReadList<T>"}</code>, <code>{"ReadMap<K, V>"}</code>; the raw <code>List</code>, <code>Map</code></td><td>never fails</td></tr>
@@ -55,15 +55,18 @@ export fun App(): Node {
                 never fails. A Float comes back unchanged, NaN, the infinities and -0 included.</li>
             <li>Both take any number type, <code>Number</code> or <code>Any</code>. A String, a Bool, a Duration, an Angle
                 or a nullable number is <Diag code="FLET1216"/>; a value that is not a number when it runs
-                is <Diag code="FLET3002"/>. Neither reads text.</li>
-            <li>Both allocate nothing and may be called in real-time callbacks.</li>
+                is <Diag code="FLET3002"/>. Neither is made to read text: a native program takes a text of digits held in
+                an <code>Any</code>, and a page does not.</li>
         </ul>
         <Example id="reference/types/conversions/int-float"/>
         <Example id="reference/types/conversions/int-out-of-range"/>
         <Example id="reference/types/conversions/no-parse"/>
         <Example id="reference/types/conversions/dynamic-not-number"/>
         <p>
-            No function reads a number from text yet. A program reads the digits itself:
+            To read a number from text, decode it as JSON: <code>{"json.decode<Int>(text)"}</code> gives the number. It
+            stops with <Diag code="FLET3303"/> when the text is not JSON, and with <Diag code="FLET2010"/> when it is
+            another value, such as <code>4.5</code> (<Xref page="std/json">std: json</Xref>). A program can also read
+            the digits itself:
         </p>
         <Example id="reference/types/conversions/parse-digits"/>
         <p>
@@ -74,8 +77,8 @@ export fun App(): Node {
         <h2>To a String</h2>
         <Code text={"str(value: Any): String\nString(value: Any): String"}/>
         <ul>
-            <li><code>str(x)</code> and <code>String(x)</code> give the text <code>print</code> writes: numbers in the
-                invariant format, records as <code>Point(1, 2)</code>, collections with their elements, an object
+            <li><code>str(x)</code> and <code>String(x)</code> give the text <code>print</code> writes: numbers
+                the same way in every country, records as <code>Point(1, 2)</code>, collections with their elements, an object
                 through its <code>toString()</code> (<Xref page="reference/types/text">String and Char</Xref> has the
                 whole table).</li>
             <li>They refuse an argument whose static type is nullable (<Diag code="FLET1216"/>); interpolation
@@ -116,14 +119,6 @@ export fun App(): Node {
         <p>
             A cast between two number types is <Diag code="FLET1472"/>: <code>3.7 as Int</code> does not compile,
             nor does <code>n as Float</code> on an <code>Int</code> variable. Write <code>Int(x)</code> or <code>Float(x)</code>.
-        </p>
-
-        <h2>Tiers</h2>
-        <p>
-            <code>Int</code>, <code>Float</code>, <code>str</code> and <code>String</code> give the same results and
-            codes on the VM, typed IL, native C and the web build, which writes numbers in the same invariant format.
-            Typed IL converts an Int to a Float where the VM keeps the Int
-            (<Xref page="reference/types/numbers">Numeric types</Xref>).
         </p>
     </Page>;
 }

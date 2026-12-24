@@ -5,13 +5,16 @@ import site.{Page, Example, Code, Note, Warning, Xref};
 export fun App(): Node {
     return <Page needs={["std/index"]}>
         <p>
-            <code>std.trace</code> lets a program name instants and phases in the engine's black box (the last 30
-            seconds of every thread, written as a report on a slow frame, a crash or on demand), record numbers and
-            frames for a profiler, and ask for a report. It needs no capability, and it never fails a program: where
-            nothing listens, every call does nothing. The black box and its reports belong to LilyFrame, whose host
-            writes them: see <a href="https://lilyframe.dev/">lilyframe.dev</a>. <code>frog trace</code> has <Xref page="tools/frog/trace">a page of its own</Xref>, and Tracy
-            is in <Xref page="perf/profiling">Profiling a program</Xref>.
+            <code>std.trace</code> lets a program name instants and phases, record numbers and frames, and ask for a
+            report. In a page, they are in the browser's profiler. In an application of LilyFrame, they go to its black
+            box: the last 30 seconds of every thread, written as a report on a slow frame, a crash or on demand
+            (<a href="https://lilyframe.dev/">lilyframe.dev</a>). The module needs no
+            capability. <code>frog trace</code> has <Xref page="tools/frog/trace">a page of its own</Xref>.
         </p>
+        <Note>
+            Not in a native program yet: <code>frog run</code> stops at the first call with <code>FLET3001</code>. The
+            examples of this page run in the page.
+        </Note>
         <Code text={"include std.trace as trace;"}/>
 
         <h2>Functions</h2>
@@ -27,56 +30,43 @@ export fun App(): Node {
         </table>
         <Example id="std/trace/mark-measure"/>
         <p>
-            <code>report</code> answered false: <code>frog run</code> installs no black box. In a host that installs
-            one, the same calls land in the black box.
+            <code>report</code> answered false: a page has no black box.
         </p>
 
         <h2>measure</h2>
         <p>
             The body is a function value, <code>{"fun() { … }"}</code>, given in the parentheses: a trailing block
             after the call would build children (markup), not a block to run later. The phase ends on every way out
-            of the body (its end, an early <code>return</code>, a failure, caught or not), because the compiler writes
-            the call as a function with a <code>defer</code>. Only the synchronous part of the body is measured:
-            an <code>await</code> inside ends what is measured. <code>trace.measure</code> reached other than by a direct
-            call, as a function value, fails with <code>FLET3307</code>.
+            of the body: its end, an early <code>return</code>, a failure, caught or not. Only the synchronous part of the
+            body is measured: an <code>await</code> inside ends what is measured.
         </p>
         <Example id="std/trace/measure-failure"/>
 
         <h2>plot and frame</h2>
         <p>
-            <code>plot</code> and <code>frame</code> are for a profiler: in an instrumented native program
-            (<code>frog diagnose</code>, <code>frog run --native --tracy</code>) they are Tracy's plots and frame
-            marks, <code>measure</code> is a zone and <code>mark</code> a message. Elsewhere a sink may take them or
-            leave them; an engine marks its own frames.
+            <code>plot</code> writes a number under a name, and <code>frame</code> says that a frame has ended.
         </p>
         <Example id="std/trace/plot-frame"/>
 
-        <h2>Where the calls go</h2>
-        <ul>
-            <li><strong>Virtual machine and typed IL</strong>: the <code>IFletTraceSink</code> the host installs
-                on <code>StandardTraceModule</code> (<code>Mark</code>, <code>BeginMeasure</code>, <code>EndMeasure</code>, <code>Report</code>, and <code>Plot</code> and <code>Frame</code>, which a sink may leave out). Without
-                a sink every call does nothing and <code>report</code> answers false. An exception from a sink is
-                dropped.</li>
-            <li><strong>A native library</strong> (<code>frog build --lib</code>): the page host's operations 180 to 183,
-                in the category <code>froglet</code>. The page host keeps 120 bytes of a name and 1,000 of a detail
-                (cut at a character boundary), at most 64 open measures (deeper ones are not sent; those left open end
-                when the call into the logic returns) and 256 trace calls per call into the logic. It writes at most 5
-                page reports per process and one a minute, with the reason <code>page: "…"</code>, ranked below slow
-                frames, code reports and crashes. Without a host, nothing happens and <code>report</code> answers
-                false.</li>
-            <li><strong>The web build</strong>: the browser's <code>performance.mark</code> and <code>performance.measure</code>; <code>report</code> answers false. Every call is guarded.</li>
-        </ul>
+        <h2>In the browser's profiler</h2>
+        <table>
+            <thead><tr><th>Call</th><th>What the browser gets</th></tr></thead>
+            <tbody>
+                <tr><td><code>mark</code></td><td>a <code>performance.mark</code> of that name, with the detail</td></tr>
+                <tr><td><code>measure</code></td><td>a <code>performance.mark</code> when the phase starts, and a <code>performance.measure</code> when it ends</td></tr>
+                <tr><td><code>plot</code></td><td>a <code>performance.mark</code> of that name, whose detail is the number</td></tr>
+                <tr><td><code>frame</code></td><td>a <code>performance.mark</code> with the name given, or <code>frame</code></td></tr>
+                <tr><td><code>report</code></td><td>nothing: it answers false</td></tr>
+            </tbody>
+        </table>
 
         <h2>Turning the black box on and off</h2>
         <p>
-            The manifest's <code>blackbox</code> line turns the engine's black box on or off for the project, and sets
-            the slow-frame threshold that writes a report: a number from 1 to 600000, with or without <code>ms</code>.
-            Without a line it is on, at the engine's own threshold. An invalid line changes nothing and is the
-            warning <code>FLET1521</code> (<Xref page="tools/manifest/directives">manifest directives</Xref>).
+            The setting <code>blackbox</code> of <code>project.pad</code> turns the engine's black box on or off for the
+            project. Its <code>hitch</code> says how long a frame may take before it writes a report: a number of
+            milliseconds, from 1 to 600000. Without the setting it is on, at the engine's own threshold. The other
+            settings are in <Xref page="tools/manifest/directives">manifest directives</Xref>.
         </p>
-        <Code text={"blackbox on hitch 50     # a frame slower than 50 ms writes a report\nblackbox off"}/>
-        <p>
-            The names were French (<code>trace.marque</code>…) until 3 December 2026; they are English since.
-        </p>
+        <Code text={"blackbox { enabled = true, hitch = 50 }     // a frame slower than 50 ms writes a report\nblackbox { enabled = false }"}/>
     </Page>;
 }

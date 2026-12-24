@@ -14,10 +14,7 @@ export fun App(): Node {
         </p>
         <Code text={"import std.sync.{ Semaphore, Permit, Channel, Received }"}/>
         <p>
-            The module is written in Froglet (<code>Froglet/StandardLibrary/Sync/sync.flet</code>) and served
-            with <code>std</code> on every host. It runs on the virtual machine only: typed IL refuses async code
-            (<code>FLETIL1407</code>), and the native C backend refuses Futures (<code>FLETC1502</code>, <code>FLETC1503</code>). Its own failures carry the codes <code>SyncError</code> and <code>ChannelClosed</code>, reported at a line of the module, which the compiler
-            calls <code>{"<generated:std.sync>"}</code>.
+            Its own failures carry the codes <code>SyncError</code> and <code>ChannelClosed</code>.
         </p>
 
         <h2>Semaphore and Permit</h2>

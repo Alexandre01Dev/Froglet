@@ -1,0 +1,8 @@
+{
+    "id": "tools/packages/api/inside",
+    "expectCodes": [
+        "FLET1311",
+        "FLET1312"
+    ],
+    "expectExit": 1
+}

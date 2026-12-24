@@ -1,0 +1,22 @@
+a text that a reader keeps | a text that another one keeps
+a name in a list of items | a word in a table | a word in the same table | one more word in the table
+the title of a task | a title given once | the label of a leaf | a name in a loaded table
+the first of two names | the second of two names
+3 6 2 2
+FROG ring a text that is known <7> /home/ada
+a title
+done
+error FLET1391: `pool_init` (lives.h:53) cannot be used from Froglet: it gives a place in the memory that `memory` leads to, and Froglet lends that memory for the call only: write a C function that makes the memory, `malloc(size)`, and gives what is in it.
+  --> <dir>/refused.flet:3:15
+  |
+3 | import lives.{pool_init, vec_length}
+  |               ^^^^^^^^^
+
+error FLET1391: `vec_length` (lives.h:56) cannot be used from Froglet: C reads or frees what comes before the memory that `vec` leads to, as only a block that C made has it, and Froglet gives a copy: write a C function that makes it, uses it and frees it.
+  --> <dir>/refused.flet:3:26
+  |
+3 | import lives.{pool_init, vec_length}
+  |                          ^^^^^^^^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

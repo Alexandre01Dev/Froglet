@@ -1,0 +1,15 @@
+/// How high the water is at `x`: 0 at the bottom of the picture, 1 at its top.
+export fun wave(x: Float, time: Float): Float {
+    const swell = sin(x * 9.0 + time * 2.0) * 0.06
+    const ripple = sin(x * 17.0 - time * 3.0) * 0.02
+    return 0.45 + swell + ripple
+}
+
+export shader Sea(time: Float) {
+    pixel {
+        const up = 1.0 - uv.y
+        const water = mix(#0b3c49, #3fa796, up * 2.0)
+        const sky = mix(#ffe2b8, #9fd8e8, up)
+        color = if (up < wave(uv.x, time)) water else sky
+    }
+}

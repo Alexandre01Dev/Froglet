@@ -1,2 +1,0 @@
-error: Runtime error
-  <generated-il>:1:1 FLET2003: Arithmetic operation resulted in an overflow.

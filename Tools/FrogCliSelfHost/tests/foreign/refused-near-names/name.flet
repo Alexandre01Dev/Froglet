@@ -1,0 +1,5 @@
+using interop.c;
+
+import physics.{maen}
+
+print(maen([1.0, 2.0]));

@@ -1,0 +1,4 @@
+using interop.c;
+
+import physics.{mean}
+print(mean([1.0, 4.0]));

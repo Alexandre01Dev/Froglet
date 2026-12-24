@@ -1,7 +1,7 @@
-// A lambda written in the call may be the entry; a const it captures is copied to the worker.
+// A lambda written in the call may be the entry. The greeting is an argument: it is copied to the worker.
 fun main() {
     const greeting = "hello from another thread"
-    var worker = Worker.spawn(fun(): String { return greeting.toUpper() })
+    var worker = Worker.spawn(fun(text: String): String { return text.toUpper() }, greeting)
     print(await worker.join())
 }
 

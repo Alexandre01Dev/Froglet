@@ -1,0 +1,802 @@
+/*
+ * @NAME@.node: what a JavaScript engine loads to call the library @NAME@, which is in it. Written and compiled by
+ * `frog build --lib --for javascript`; library.cjs, beside it, is its only caller.
+ *
+ * Every function of the library goes one way. `enter` reads what JavaScript gives into parts, by the letters of the
+ * function's row in `functions`; its `run` hands them to the library as C's types; `answer` makes a value of JavaScript of
+ * what it gave. `enter_later` does the same on another thread, and gives a promise.
+ */
+#if !defined(_WIN32) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE 1
+#endif
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#if defined(_WIN32)
+#include <windows.h>
+#define SHOWN __declspec(dllexport)
+#define THIS_THREAD() ((uintptr_t)GetCurrentThreadId())
+typedef SRWLOCK Lock;
+#define LOCK_MADE(lock) InitializeSRWLock(lock)
+#define LOCK(lock) AcquireSRWLockExclusive(lock)
+#define UNLOCK(lock) ReleaseSRWLockExclusive(lock)
+#else
+#include <dlfcn.h>
+#include <pthread.h>
+#define SHOWN __attribute__((visibility("default")))
+#define THIS_THREAD() ((uintptr_t)pthread_self())
+typedef pthread_mutex_t Lock;
+#define LOCK_MADE(lock) pthread_mutex_init(lock, NULL)
+#define LOCK(lock) pthread_mutex_lock(lock)
+#define UNLOCK(lock) pthread_mutex_unlock(lock)
+#endif
+
+/* ── Node-API ──
+ * What this file uses of it, declared here: its ABI never changes, and no header of Node is needed to build this. The
+ * functions are those of the process that loads this file, whichever engine it is. */
+
+typedef struct napi_env__ *napi_env;
+typedef struct napi_value__ *napi_value;
+typedef struct napi_ref__ *napi_ref;
+typedef struct napi_handle_scope__ *napi_handle_scope;
+typedef struct napi_callback_info__ *napi_callback_info;
+typedef struct napi_deferred__ *napi_deferred;
+typedef struct napi_async_work__ *napi_async_work;
+typedef napi_value (*napi_callback)(napi_env, napi_callback_info);
+
+#define NODE_API(F) \
+    F(napi_add_env_cleanup_hook, napi_env, void (*)(void *), void *) \
+    F(napi_call_function, napi_env, napi_value, napi_value, size_t, const napi_value *, napi_value *) \
+    F(napi_close_handle_scope, napi_env, napi_handle_scope) \
+    F(napi_create_arraybuffer, napi_env, size_t, void **, napi_value *) \
+    F(napi_create_async_work, napi_env, napi_value, napi_value, void (*)(napi_env, void *), void (*)(napi_env, int32_t, void *), void *, napi_async_work *) \
+    F(napi_create_bigint_int64, napi_env, int64_t, napi_value *) \
+    F(napi_create_double, napi_env, double, napi_value *) \
+    F(napi_create_function, napi_env, const char *, size_t, napi_callback, void *, napi_value *) \
+    F(napi_create_int64, napi_env, int64_t, napi_value *) \
+    F(napi_create_object, napi_env, napi_value *) \
+    F(napi_create_promise, napi_env, napi_deferred *, napi_value *) \
+    F(napi_create_reference, napi_env, napi_value, uint32_t, napi_ref *) \
+    F(napi_create_string_utf8, napi_env, const char *, size_t, napi_value *) \
+    F(napi_delete_async_work, napi_env, napi_async_work) \
+    F(napi_delete_reference, napi_env, napi_ref) \
+    F(napi_get_and_clear_last_exception, napi_env, napi_value *) \
+    F(napi_get_boolean, napi_env, bool, napi_value *) \
+    F(napi_get_cb_info, napi_env, napi_callback_info, size_t *, napi_value *, napi_value *, void **) \
+    F(napi_get_reference_value, napi_env, napi_ref, napi_value *) \
+    F(napi_get_typedarray_info, napi_env, napi_value, int32_t *, size_t *, void **, napi_value *, size_t *) \
+    F(napi_get_undefined, napi_env, napi_value *) \
+    F(napi_get_value_bigint_int64, napi_env, napi_value, int64_t *, bool *) \
+    F(napi_get_value_bool, napi_env, napi_value, bool *) \
+    F(napi_get_value_double, napi_env, napi_value, double *) \
+    F(napi_get_value_int64, napi_env, napi_value, int64_t *) \
+    F(napi_get_value_string_utf8, napi_env, napi_value, char *, size_t, size_t *) \
+    F(napi_open_handle_scope, napi_env, napi_handle_scope *) \
+    F(napi_queue_async_work, napi_env, napi_async_work) \
+    F(napi_reject_deferred, napi_env, napi_deferred, napi_value) \
+    F(napi_resolve_deferred, napi_env, napi_deferred, napi_value) \
+    F(napi_set_named_property, napi_env, napi_value, const char *, napi_value) \
+    F(napi_throw, napi_env, napi_value) \
+    F(napi_throw_error, napi_env, const char *, const char *)
+
+#define DECLARED(name, ...) static int32_t (*name)(__VA_ARGS__);
+NODE_API(DECLARED)
+
+static void *found(const char *name) {
+#if defined(_WIN32)
+    return (void *)(uintptr_t)GetProcAddress(GetModuleHandleW(NULL), name);
+#else
+    return dlsym(RTLD_DEFAULT, name);
+#endif
+}
+
+@CALLS@
+
+typedef struct Function {
+    const char *name;
+    /* A letter a parameter: w a whole number, an object's too, r a real one, b a Bool, t a text, y bytes, f a function. */
+    const char *takes;
+    /* The same, 0 for nothing; o is an object, n a whole number that is always a bigint, s the bytes in `room`. */
+    char gives;
+    /* Whether it has a form that gives a promise. */
+    bool waits;
+    int32_t (*run)(void *runtime, const Part *p, Made *made);
+} Function;
+
+@FUNCTIONS@
+
+/* ── One environment of JavaScript ──
+ * The program's, or one of a worker: it shares nothing with the others but the library. */
+
+#define MEMORY 65536u
+#define TEXTS 1024u
+
+typedef struct State State;
+
+typedef struct Bound {
+    State *state;
+    const Function *function;
+} Bound;
+
+/* A function of JavaScript that the library holds. */
+typedef struct Given {
+    State *state;
+    napi_ref function;
+    struct Given *next;
+} Given;
+
+/* A text or bytes too long for a frame, or kept for another thread. */
+typedef struct Block {
+    struct Block *next;
+    char at[];
+} Block;
+
+/* One call: what it is given, what it gives. */
+typedef struct Frame {
+    Part parts[@PARTS@];
+    Made made;
+    Block *blocks;
+    size_t used;
+    char texts[TEXTS];
+} Frame;
+
+/* A call that runs on another thread. */
+typedef struct Task {
+    State *state;
+    const Function *function;
+    napi_deferred promise;
+    napi_async_work work;
+    int32_t status;
+    /* The library did not start for it. */
+    bool is_unstarted;
+    struct Task *next;
+    Frame frame;
+} Task;
+
+struct State {
+    napi_env env;
+    /* The thread it runs on; 0 once it has ended. */
+    _Atomic uintptr_t thread;
+    /* The environment, its tasks, and each of its functions that the library holds: the last to go frees this. */
+    _Atomic int32_t users;
+    /* Its lines to the library, where errors are left: for its own thread, and for its tasks, which run one after the other. */
+    void *runtime;
+    void *_Atomic tasks_runtime;
+    Task *first, *last;
+    /* What makes an Error, in library.cjs. */
+    napi_ref failure;
+    /* What library.cjs reads small results from. */
+    char *memory;
+    /* Where the function that is running puts what it gives. */
+    Text *answering;
+    /* The objects it holds, by a number's hash: let go of when it ends, for no JavaScript runs then. */
+    void **held;
+    size_t held_room, held_count;
+    /* The functions that another thread let go of: only this one may forget them. */
+    Lock lock;
+    Given *_Atomic returned;
+    Bound bound[COUNT];
+};
+
+static void leave(State *state) {
+    if (atomic_fetch_sub(&state->users, 1) == 1) {
+        free(state->held);
+        free(state);
+    }
+}
+
+/* ── The objects it holds ── */
+
+static size_t held_place(const State *state, const void *number) {
+    size_t place = (size_t)((uint64_t)(uintptr_t)number * 0x9E3779B97F4A7C15u >> 32) & (state->held_room - 1);
+    while (state->held[place] != NULL && state->held[place] != number)
+        place = (place + 1) & (state->held_room - 1);
+    return place;
+}
+
+static bool hold(State *state, void *number) {
+    if (state->held_count * 2 >= state->held_room) {
+        void **before = state->held;
+        size_t room = state->held_room;
+        void **after = (void **)calloc(room == 0 ? 64 : room * 2, sizeof *after);
+        if (after == NULL)
+            return false;
+        state->held = after;
+        state->held_room = room == 0 ? 64 : room * 2;
+        for (size_t k = 0; k < room; k++)
+            if (before[k] != NULL)
+                after[held_place(state, before[k])] = before[k];
+        free(before);
+    }
+    size_t place = held_place(state, number);
+    state->held_count += state->held[place] == NULL;
+    state->held[place] = number;
+    return true;
+}
+
+/* Whether it was held. */
+static bool unhold(State *state, const void *number) {
+    if (state->held_count == 0)
+        return false;
+    size_t place = held_place(state, number);
+    if (state->held[place] == NULL)
+        return false;
+    state->held[place] = NULL;
+    state->held_count--;
+    /* Those after it may have wanted its place. */
+    for (size_t next = (place + 1) & (state->held_room - 1); state->held[next] != NULL; next = (next + 1) & (state->held_room - 1)) {
+        void *moved = state->held[next];
+        state->held[next] = NULL;
+        state->held[held_place(state, moved)] = moved;
+    }
+    return true;
+}
+
+/* ── Values ── */
+
+static bool whole_of(napi_env env, napi_value value, int64_t *whole) {
+    bool exact = true;
+    return napi_get_value_int64(env, value, whole) == 0 || (napi_get_value_bigint_int64(env, value, whole, &exact) == 0 && exact);
+}
+
+/* Bytes for library.cjs: how many there are in `memory`, which it reads before anything else runs, or an ArrayBuffer. */
+static int32_t bytes_value(State *state, const char *at, size_t length, bool later, napi_value *value) {
+    void *room = state->memory;
+    int32_t status = length <= MEMORY && !later ? napi_create_int64(state->env, (int64_t)length, value)
+        : napi_create_arraybuffer(state->env, length, &room, value);
+    if (status == 0 && length > 0)
+        memcpy(room, at, length);
+    return status;
+}
+
+static char *block_of(Frame *frame, size_t size) {
+    Block *block = (Block *)malloc(sizeof *block + size);
+    if (block == NULL)
+        return NULL;
+    block->next = frame->blocks;
+    frame->blocks = block;
+    return block->at;
+}
+
+static void free_blocks(Frame *frame) {
+    while (frame->blocks != NULL) {
+        Block *next = frame->blocks->next;
+        free(frame->blocks);
+        frame->blocks = next;
+    }
+}
+
+static bool text_of(napi_env env, napi_value value, Frame *frame, Part *part) {
+    size_t left = TEXTS - frame->used, length = 0;
+    char *at = frame->texts + frame->used;
+    if (left > 8) {
+        if (napi_get_value_string_utf8(env, value, at, left, &length) != 0)
+            return false;
+        /* With room for one character more, none is missing. */
+        if (length + 5 <= left) {
+            frame->used += length;
+            part->bytes.at = at;
+            part->bytes.length = length;
+            return true;
+        }
+    }
+    if (napi_get_value_string_utf8(env, value, NULL, 0, &length) != 0 || (at = block_of(frame, length + 1)) == NULL)
+        return false;
+    part->bytes.at = at;
+    return napi_get_value_string_utf8(env, value, at, length + 1, &part->bytes.length) == 0;
+}
+
+/* Bytes are read where they are, but `kept` for another thread, which runs when library.cjs has written others there. */
+static bool bytes_of(napi_env env, const napi_value *given, Frame *frame, Part *part, bool kept) {
+    void *at = NULL;
+    size_t room = 0;
+    int64_t length = 0;
+    if (napi_get_typedarray_info(env, given[0], NULL, &room, &at, NULL, NULL) != 0 || !whole_of(env, given[1], &length) ||
+            length < 0 || (uint64_t)length > room)
+        return false;
+    if (kept) {
+        char *copy = block_of(frame, (size_t)length + 1);
+        if (copy == NULL)
+            return false;
+        memcpy(copy, at, (size_t)length);
+        at = copy;
+    }
+    part->bytes.at = (const char *)at;
+    part->bytes.length = (size_t)length;
+    return true;
+}
+
+/* ── Failures ── */
+
+static int32_t failure(State *state, const char *code, const char *message, napi_value *error) {
+    napi_env env = state->env;
+    napi_value none, make, said[2];
+    int32_t status = napi_get_undefined(env, &none);
+    status = status != 0 ? status : napi_get_reference_value(env, state->failure, &make);
+    status = status != 0 ? status : napi_create_string_utf8(env, code, strlen(code), &said[0]);
+    status = status != 0 ? status : napi_create_string_utf8(env, message, strlen(message), &said[1]);
+    return status != 0 ? status : napi_call_function(env, none, make, 2, said, error);
+}
+
+/* What the last call of `runtime` left. */
+static int32_t failure_of(State *state, const void *runtime, int32_t outcome, napi_value *error) {
+    if (outcome == UNFIT)
+        return failure(state, "FLETC1517", "The bytes of a record are not those of its fields.", error);
+    if (runtime == NULL)
+        return failure(state, "FLET9030", "The library could not start: there is no more memory.", error);
+    return failure(state, @CODE@(runtime), @MESSAGE@(runtime), error);
+}
+
+/* An engine has its own limits: a string of 2^29 characters, an ArrayBuffer of the memory there is. */
+static int32_t too_large(State *state, napi_value *error) {
+    napi_value left;
+    napi_get_and_clear_last_exception(state->env, &left);
+    return failure(state, "FLET9030", "What the library gave is larger than JavaScript can hold.", error);
+}
+
+/* The line of this thread to the library, made for its first call. False, with an exception, when the library does not start. */
+static bool started(State *state) {
+    if (state->runtime != NULL)
+        return true;
+    void *runtime = NULL;
+    napi_value error;
+    int32_t outcome = @SHARED@(&runtime);
+    if (outcome == 0) {
+        state->runtime = runtime;
+        return true;
+    }
+    if (failure_of(state, runtime, outcome, &error) == 0)
+        napi_throw(state->env, error);
+    @DESTROY@(runtime);
+    return false;
+}
+
+/* ── Functions of JavaScript ── */
+
+static void forget(Given *given) {
+    State *state = given->state;
+    if (atomic_load(&state->thread) != 0)
+        napi_delete_reference(state->env, given->function);
+    free(given);
+    leave(state);
+}
+
+static void forget_returned(State *state) {
+    LOCK(&state->lock);
+    Given *given = atomic_load(&state->returned);
+    atomic_store(&state->returned, NULL);
+    UNLOCK(&state->lock);
+    while (given != NULL) {
+        Given *next = given->next;
+        forget(given);
+        given = next;
+    }
+}
+
+#if @TAKES@
+int32_t @SET@(Text *, const char *, size_t);
+
+/* The library holds the function no more, says whichever thread is in it. */
+static void release_given(void *context) {
+    Given *given = (Given *)context;
+    State *state = given->state;
+    LOCK(&state->lock);
+    uintptr_t thread = atomic_load(&state->thread);
+    bool ours = thread == 0 || thread == THIS_THREAD();
+    if (!ours) {
+        given->next = atomic_load(&state->returned);
+        atomic_store(&state->returned, given);
+    }
+    UNLOCK(&state->lock);
+    if (ours)
+        forget(given);
+}
+
+static int32_t refuse(Text *result, const char *code, const char *message) {
+    char said[512];
+    char *to = said;
+    put_word(&to, strlen(code));
+    memcpy(to, code, strlen(code));
+    to += strlen(code);
+    put_word(&to, strlen(message));
+    memcpy(to, message, strlen(message));
+    @SET@(result, said, (size_t)(to - said) + strlen(message));
+    return 1;
+}
+
+static int32_t call_given(void *context, const char *arguments, size_t length, Text *result) {
+    const Given *given = (const Given *)context;
+    State *state = given->state;
+    napi_env env = state->env;
+    napi_handle_scope scope;
+    napi_value none, function, data, answered, left;
+    bool went = false;
+    if (atomic_load(&state->thread) != THIS_THREAD())
+        return refuse(result, "FLET3108", "A function of JavaScript is only called on the thread that gave it: here another one "
+            "called the library, or the Async form of a function did.");
+    if (napi_open_handle_scope(env, &scope) != 0)
+        return refuse(result, "FLET3108", "JavaScript is ending: its functions are not called any more.");
+    Text *outer = state->answering;
+    state->answering = result;
+    bool called = napi_get_undefined(env, &none) == 0 && napi_get_reference_value(env, given->function, &function) == 0 &&
+        bytes_value(state, arguments, length, false, &data) == 0 && napi_call_function(env, none, function, 1, &data, &answered) == 0 &&
+        napi_get_value_bool(env, answered, &went) == 0;
+    state->answering = outer;
+    /* library.cjs catches what the function throws: this is the end of the thread, or of its stack. */
+    if (!called)
+        napi_get_and_clear_last_exception(env, &left);
+    napi_close_handle_scope(env, scope);
+    if (!called)
+        return refuse(result, "FLET3108", "JavaScript stopped inside a function given to the library.");
+    return went ? 0 : 1;
+}
+
+static bool function_of(State *state, napi_value value, Part *part) {
+    Given *given = (Given *)calloc(1, sizeof *given);
+    if (given == NULL || napi_create_reference(state->env, value, 1, &given->function) != 0) {
+        free(given);
+        return false;
+    }
+    given->state = state;
+    atomic_fetch_add(&state->users, 1);
+    part->function.call = call_given;
+    part->function.context = given;
+    part->function.release = release_given;
+    return true;
+}
+
+/* answer(bytes, length): what a function of library.cjs gives, before it returns. */
+static napi_value answer_given(napi_env env, napi_callback_info info) {
+    napi_value given[2];
+    size_t count = 2;
+    State *state = NULL;
+    Frame frame;
+    frame.blocks = NULL;
+    if (napi_get_cb_info(env, info, &count, given, NULL, (void **)&state) == 0 && state->answering != NULL &&
+            bytes_of(env, given, &frame, &frame.parts[0], false))
+        @SET@(state->answering, frame.parts[0].bytes.at, frame.parts[0].bytes.length);
+    return NULL;
+}
+#endif
+
+/* ── Calls ── */
+
+/* Lets go of the functions among the first `count` parts, when the library was not called: else it does. */
+static void drop_functions(const Function *function, Frame *frame, int32_t count) {
+#if @TAKES@
+    for (int32_t k = 0; k < count && function->takes[k] != 0; k++)
+        if (function->takes[k] == 'f')
+            release_given(frame->parts[k].function.context);
+#else
+    (void)function, (void)frame, (void)count;
+#endif
+}
+
+/* What JavaScript gives, as parts. The functions come last: nothing fails once the library is to let go of them. */
+static bool take(State *state, const Function *function, const napi_value *given, Frame *frame, bool kept) {
+    napi_env env = state->env;
+    bool right = true;
+    frame->blocks = NULL;
+    frame->used = 0;
+    const napi_value *value = given;
+    for (int32_t k = 0; right && function->takes[k] != 0; k++) {
+        Part *part = &frame->parts[k];
+        switch (function->takes[k]) {
+        case 'w': right = whole_of(env, *value, &part->whole); break;
+        case 'r': right = napi_get_value_double(env, *value, &part->real) == 0; break;
+        case 'b': right = napi_get_value_bool(env, *value, &part->truth) == 0; break;
+        case 't': right = text_of(env, *value, frame, part); break;
+        case 'y': right = bytes_of(env, value++, frame, part, kept); break;
+        default: break;
+        }
+        value++;
+    }
+#if @TAKES@
+    value = given;
+    for (int32_t k = 0; right && function->takes[k] != 0; k++) {
+        if (function->takes[k] == 'f' && !function_of(state, *value, &frame->parts[k])) {
+            right = false;
+            drop_functions(function, frame, k);
+            break;
+        }
+        value += function->takes[k] == 'y' ? 2 : 1;
+    }
+#endif
+    if (!right) {
+        free_blocks(frame);
+        napi_throw_error(env, NULL, "@NAME@.node is for library.cjs alone: this is not what its function takes.");
+    }
+    return right;
+}
+
+/* What the library gave, as a value of JavaScript; `later`: which a promise gives. */
+static int32_t answer(State *state, char gives, Made *made, bool later, napi_value *value) {
+    napi_env env = state->env;
+    int32_t status;
+    switch (gives) {
+    case 'o':
+        /* Held from here on: the environment may end before JavaScript has it. */
+        if (made->whole != 0 && !hold(state, (void *)(uintptr_t)made->whole))
+            let_go_of((void *)(uintptr_t)made->whole);
+        return napi_create_int64(env, made->whole, value);
+    case 'w':
+        /* A number holds no other exactly: library.cjs refuses the bigint. */
+        if (made->whole <= 9007199254740991 && made->whole >= -9007199254740991)
+            return napi_create_int64(env, made->whole, value);
+        return napi_create_bigint_int64(env, made->whole, value);
+    case 'n': return napi_create_bigint_int64(env, made->whole, value);
+    case 'r': return napi_create_double(env, made->real, value);
+    case 'b': return napi_get_boolean(env, made->whole != 0, value);
+    case 's': return bytes_value(state, made->room, made->text.length, later, value);
+    case 't':
+    case 'y':
+        status = gives == 'y' ? bytes_value(state, made->text.utf8, made->text.length, later, value)
+            : napi_create_string_utf8(env, made->text.utf8 != NULL ? made->text.utf8 : "", made->text.length, value);
+        @FREE@(&made->text);
+        return status;
+    default: return napi_get_undefined(env, value);
+    }
+}
+
+static napi_value enter(napi_env env, napi_callback_info info) {
+    napi_value given[@VALUES@];
+    size_t count = @VALUES@;
+    const Bound *bound = NULL;
+    Frame frame;
+    napi_value value = NULL;
+    if (napi_get_cb_info(env, info, &count, given, NULL, (void **)&bound) != 0)
+        return NULL;
+    State *state = bound->state;
+    if (atomic_load_explicit(&state->returned, memory_order_relaxed) != NULL)
+        forget_returned(state);
+    if (!started(state) || !take(state, bound->function, given, &frame, false))
+        return NULL;
+    int32_t outcome = bound->function->run(state->runtime, frame.parts, &frame.made);
+    if (frame.blocks != NULL)
+        free_blocks(&frame);
+    if (outcome == 0 && answer(state, bound->function->gives, &frame.made, false, &value) == 0)
+        return value;
+    if (outcome == UNFIT)
+        drop_functions(bound->function, &frame, INT32_MAX);
+    if ((outcome == 0 ? too_large(state, &value) : failure_of(state, state->runtime, outcome, &value)) == 0)
+        napi_throw(env, value);
+    return NULL;
+}
+
+/* ── Calls on another thread ──
+ * One after the other, in the order they were made: the library does one thing at a time, and those that would wait for it
+ * would keep the engine's threads from reading its files. */
+
+static void free_task(Task *task) {
+    free_blocks(&task->frame);
+    leave(task->state);
+    free(task);
+}
+
+static void run_task(napi_env env, void *data) {
+    Task *task = (Task *)data;
+    State *state = task->state;
+    void *runtime = atomic_load(&state->tasks_runtime);
+    (void)env;
+    if (runtime == NULL) {
+        task->status = @SHARED@(&runtime);
+        task->is_unstarted = task->status != 0;
+        atomic_store(&state->tasks_runtime, runtime);
+    }
+    if (!task->is_unstarted)
+        task->status = task->function->run(runtime, task->frame.parts, &task->frame.made);
+}
+
+/* The tasks after `task` were not begun, and never will be. */
+static void drop_waiting(State *state, Task *task) {
+    while (task != NULL) {
+        Task *next = task->next;
+        if (task->work != NULL)
+            napi_delete_async_work(state->env, task->work);
+        free_task(task);
+        task = next;
+    }
+}
+
+static void end_task(napi_env env, int32_t cancelled, void *data) {
+    Task *task = (Task *)data;
+    State *state = task->state;
+    void *runtime = atomic_load(&state->tasks_runtime);
+    napi_handle_scope scope;
+    napi_value value = NULL;
+    (void)cancelled;
+    bool runs = napi_open_handle_scope(env, &scope) == 0;
+    if (runs) {
+        if (task->status == 0 && answer(state, task->function->gives, &task->frame.made, true, &value) == 0)
+            runs = napi_resolve_deferred(env, task->promise, value) == 0;
+        else
+            runs = (task->status == 0 ? too_large(state, &value) : failure_of(state, runtime, task->status, &value)) == 0 &&
+                napi_reject_deferred(env, task->promise, value) == 0;
+        napi_close_handle_scope(env, scope);
+    }
+    if (task->is_unstarted) {
+        atomic_store(&state->tasks_runtime, NULL);
+        @DESTROY@(runtime);
+    }
+    state->first = task->next;
+    task->next = NULL;
+    drop_waiting(state, task);
+    /* Nothing runs any more in an environment that ends: the tasks that wait go with it. */
+    if (!runs) {
+        drop_waiting(state, state->first);
+        state->first = NULL;
+    }
+    if (state->first == NULL)
+        state->last = NULL;
+    else
+        napi_queue_async_work(env, state->first->work);
+}
+
+static napi_value enter_later(napi_env env, napi_callback_info info) {
+    napi_value given[@VALUES@], promise = NULL, name;
+    size_t count = @VALUES@;
+    const Bound *bound = NULL;
+    if (napi_get_cb_info(env, info, &count, given, NULL, (void **)&bound) != 0)
+        return NULL;
+    State *state = bound->state;
+    Task *task = (Task *)calloc(1, sizeof *task);
+    if (task == NULL) {
+        napi_throw_error(env, NULL, "There is no more memory.");
+        return NULL;
+    }
+    if (!take(state, bound->function, given, &task->frame, true)) {
+        free(task);
+        return NULL;
+    }
+    task->state = state;
+    task->function = bound->function;
+    atomic_fetch_add(&state->users, 1);
+    if (napi_create_string_utf8(env, bound->function->name, strlen(bound->function->name), &name) != 0 ||
+            napi_create_promise(env, &task->promise, &promise) != 0 ||
+            napi_create_async_work(env, NULL, name, run_task, end_task, task, &task->work) != 0) {
+        free_task(task);
+        napi_throw_error(env, NULL, "There is no more memory.");
+        return NULL;
+    }
+    if (state->last != NULL)
+        state->last->next = task;
+    else
+        state->first = task;
+    state->last = task;
+    if (state->first == task)
+        napi_queue_async_work(env, task->work);
+    return promise;
+}
+
+/* ── The rest of what library.cjs calls ── */
+
+/* One argument, a whole number; false when it is not. */
+static bool number_given(napi_env env, napi_callback_info info, State **state, int64_t *number) {
+    napi_value given[1];
+    size_t count = 1;
+    return napi_get_cb_info(env, info, &count, given, NULL, (void **)state) == 0 && whole_of(env, given[0], number);
+}
+
+/* Holds the object `number`, held already or not; which object of the library it is. */
+static napi_value hold_object(napi_env env, napi_callback_info info) {
+    State *state;
+    int64_t number;
+    napi_value identity = NULL;
+    if (number_given(env, info, &state, &number) && number != 0) {
+        hold(state, (void *)(uintptr_t)number);
+        napi_create_int64(env, identity_of((void *)(uintptr_t)number), &identity);
+    }
+    return identity;
+}
+
+static napi_value release_object(napi_env env, napi_callback_info info) {
+    State *state;
+    int64_t number;
+    if (number_given(env, info, &state, &number) && unhold(state, (void *)(uintptr_t)number))
+        let_go_of((void *)(uintptr_t)number);
+    return NULL;
+}
+
+static napi_value type_object(napi_env env, napi_callback_info info) {
+    State *state;
+    int64_t number;
+    napi_value type = NULL;
+    if (number_given(env, info, &state, &number))
+        napi_create_int64(env, type_of((void *)(uintptr_t)number), &type);
+    return type;
+}
+
+/* How many objects this environment holds. */
+static napi_value count_objects(napi_env env, napi_callback_info info) {
+    State *state = NULL;
+    size_t count = 0;
+    napi_value held = NULL;
+    if (napi_get_cb_info(env, info, &count, NULL, NULL, (void **)&state) == 0)
+        napi_create_int64(env, (int64_t)state->held_count, &held);
+    return held;
+}
+
+static napi_value set_failure(napi_env env, napi_callback_info info) {
+    napi_value given[1];
+    size_t count = 1;
+    State *state = NULL;
+    if (napi_get_cb_info(env, info, &count, given, NULL, (void **)&state) == 0)
+        napi_create_reference(env, given[0], 1, &state->failure);
+    return NULL;
+}
+
+/* The end of the environment, on its thread: JavaScript runs no more. */
+static void end(void *with) {
+    State *state = (State *)with;
+    LOCK(&state->lock);
+    atomic_store(&state->thread, 0);
+    UNLOCK(&state->lock);
+    forget_returned(state);
+    for (size_t k = 0; k < state->held_room; k++)
+        if (state->held[k] != NULL)
+            let_go_of(state->held[k]);
+    @DESTROY@(state->runtime);
+    @DESTROY@(atomic_load(&state->tasks_runtime));
+    /* The first may be running still, where an engine does not wait for it: it is left, and what it uses with it. */
+    if (state->first != NULL) {
+        drop_waiting(state, state->first->next);
+        state->first->next = NULL;
+    }
+    leave(state);
+}
+
+static bool put_function(napi_env env, napi_value object, const char *name, napi_callback call, void *data) {
+    napi_value function;
+    return napi_create_function(env, name, strlen(name), call, data, &function) == 0 && napi_set_named_property(env, object, name, function) == 0;
+}
+
+/* What the engine calls when it loads this file, once in each environment. */
+SHOWN napi_value napi_register_module_v1(napi_env env, napi_value exports) {
+    const char *missing = NULL;
+#define FIND(name, ...) \
+    *(void **)(void *)&name = found(#name); \
+    missing = name != NULL ? missing : #name;
+    NODE_API(FIND)
+    if (missing != NULL || @VERSION@() != @ABI@) {
+        if (napi_throw_error != NULL)
+            napi_throw_error(env, NULL, missing != NULL ? "this engine is too old for @NAME@: Node 18, or one as recent, is needed"
+                : "@NAME@.node was not built with its library");
+        return NULL;
+    }
+    State *state = (State *)calloc(1, sizeof *state);
+    if (state == NULL)
+        return NULL;
+    stay_loaded();
+    state->env = env;
+    LOCK_MADE(&state->lock);
+    atomic_store(&state->users, 1);
+    atomic_store(&state->thread, THIS_THREAD());
+    napi_value calls, later, memory, built;
+    napi_ref kept;
+    void *at = NULL;
+    bool made = napi_create_object(env, &calls) == 0 && napi_create_object(env, &later) == 0 &&
+        napi_create_arraybuffer(env, MEMORY, &at, &memory) == 0 && napi_create_reference(env, memory, 1, &kept) == 0 &&
+        napi_create_string_utf8(env, "@BUILT@", strlen("@BUILT@"), &built) == 0;
+    state->memory = (char *)at;
+    for (size_t k = 0; made && functions[k].name != NULL; k++) {
+        state->bound[k] = (Bound){ state, &functions[k] };
+        made = put_function(env, calls, functions[k].name, enter, &state->bound[k]) &&
+            (!functions[k].waits || put_function(env, later, functions[k].name, enter_later, &state->bound[k]));
+    }
+    made = made && napi_set_named_property(env, exports, "calls", calls) == 0 && napi_set_named_property(env, exports, "later", later) == 0 &&
+        napi_set_named_property(env, exports, "memory", memory) == 0 && napi_set_named_property(env, exports, "built", built) == 0 &&
+        put_function(env, exports, "hold", hold_object, state) && put_function(env, exports, "release", release_object, state) &&
+        put_function(env, exports, "type", type_object, state) && put_function(env, exports, "count", count_objects, state) &&
+        put_function(env, exports, "onFailure", set_failure, state);
+#if @TAKES@
+    made = made && put_function(env, exports, "answer", answer_given, state);
+#endif
+    if (!made || napi_add_env_cleanup_hook(env, end, state) != 0) {
+        free(state);
+        return NULL;
+    }
+    return exports;
+}

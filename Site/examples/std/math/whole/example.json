@@ -1,0 +1,7 @@
+{
+  "id": "std/math/whole",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1215"
+  ]
+}

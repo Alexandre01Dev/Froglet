@@ -1,0 +1,10 @@
+using interop.java;
+
+import Things.{twice, thing, Thing};
+
+print(twice("a"));
+print(twice(1, 2));
+Thing it = thing();
+print(it.hidden());
+print(it.seen(1));
+String text = it.seen();

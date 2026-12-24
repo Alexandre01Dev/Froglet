@@ -1,0 +1,5 @@
+using interop.c;
+
+import told.{LIMB, plain}
+
+print("${plain()} ${LIMB}");

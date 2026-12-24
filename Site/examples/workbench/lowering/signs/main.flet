@@ -1,0 +1,4 @@
+include "pond.signs" as signs;
+
+print(signs.welcome());
+print(signs.closed());

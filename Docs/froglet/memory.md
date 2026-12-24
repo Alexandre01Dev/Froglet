@@ -119,7 +119,7 @@ purged. The gap is what the automatic trim closes: measured on a library at rest
 For a host's memory governor (frog-memory's `docs/FROGLET-CONTRACT.md`), the recommended account of a world is
 `bytes + collector_bytes`, set at each safe point on the world's thread: the collector's memory is outside the quota (so
 that a quota cannot stop it) but it is the world's all the same, and one account per world is simpler for the
-governor than a second one for a few dozen KiB (40 KiB reserved, more only while a large collection runs). The
+governor than a second one for a few dozen KiB (20 KiB reserved, more only while a large collection runs). The
 releaser is `froglet_world_trim` (`<lib>_memory_trim`).
 
 ## Giving memory back
@@ -172,6 +172,9 @@ Reference counting frees what is not on a cycle, the moment it is garbage. A cel
 zero, of a type that can be on a cycle, is a *candidate*. Candidates are collected:
 
 - when the buffer reaches the threshold (anywhere outside a release);
+- when a candidate comes while the world holds 8 MiB (`-DFROGLET_GC_BYTES_FLOOR`) and twice what the last collection left,
+  or three times when that one gave back less than a quarter: a few candidates can hold much memory. Not with a threshold
+  the host or `FROGLET_GC_THRESHOLD` sets, nor with `gc_idle_only`;
 - when an entry point returns (`froglet_gc_at_return`): all of them, or for `gc_budget_ns` at most, or not at all with
   `gc_idle_only`;
 - after an exported call of a library, by the same settings, when it is worth the walk (`froglet_gc_after_call`): the
@@ -184,6 +187,10 @@ zero, of a type that can be on a cycle, is a *candidate*. Candidates are collect
 A bounded collection takes the candidates in slices of 256 (`-DFROGLET_GC_SLICE`): trial deletion is sound on any
 subset, since it frees only what is held from inside what it traced; a waiting candidate the slice found to be garbage
 is freed with it.
+
+A collection lists the cells it reaches from its candidates, once each, and takes away the counts they give each other;
+what still has a count is held from outside and gets the counts of all it reaches back; the rest of the list is garbage.
+The list is the only memory it needs, 8 bytes a cell, and three walks of it are all its work.
 
 **A library driven by events** (`frog build --lib`, LilyFrame's `scalpel.dll`): its top-level code returns from
 `create`, and every event is an exported call (`<lib>_dom_dispatch`, `_dom_message`, a handle's release). While the
@@ -203,7 +210,7 @@ million instructions, 0.55 s. It held 13.8 MB before the calls and 18.3 MB at mo
 hold 18.3 MB at most too (4 collections), and 528 bytes at most in a library that keeps nothing (one at each return).
 
 **It never stops the process.** Its root buffer (and a spare), marking stack, garbage list and dying queue are
-reserved when the world opens (1024, 1024, 256, 256 entries of 16 bytes: 40 KiB — `-DFROGLET_GC_RESERVE_ENTRIES`), on
+reserved when the world opens (1024, 1024, 256, 256 entries of 8 bytes: 20 KiB — `-DFROGLET_GC_RESERVE_ENTRIES`), on
 the system allocator, outside the quota and the injected failures, so neither can reach them. Past the reserve they
 grow; if the system itself refuses:
 
@@ -211,9 +218,12 @@ grow; if the system itself refuses:
   its next decrement proposes it again);
 - a cell that does not fit on the marking stack is marked at once by recursion instead (the same result, a deeper C
   stack);
-- a collection whose garbage list cannot grow is given up before anything is freed: scan black restores every count
-  trial deletion took, and the roots are dropped;
+- a collection whose list cannot grow ends its walk by recursion and is given up before anything is freed: every count it
+  took comes back, and the roots are dropped;
 - a dead cell that does not fit in the dying queue is released at once, by recursion.
+
+Outside a collection, what dies with a cell is released by a call of its own 32 levels deep (`-DFROGLET_RELEASE_DEPTH`),
+then through that queue: a chain of a million objects, or maps in maps as deep, take no more of the C stack.
 
 The tests force each of these with `-DFROGLET_GC_NO_GROWTH -DFROGLET_GC_RESERVE_ENTRIES=4`.
 

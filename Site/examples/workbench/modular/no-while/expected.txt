@@ -1,0 +1,8 @@
+error FLET1759: 'while' is disabled by line 1 of main.flet ('disable while;').
+  --> main.flet:4:1
+  |
+4 | while (flies > 0) {
+  | ^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

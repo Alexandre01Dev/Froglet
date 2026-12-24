@@ -1,0 +1,18 @@
+using interop.python;
+
+import app.models.{User, Role, Account}
+import app.services.{promote, richest, role, Savings}
+import app.{newest, VERSION}
+include "scripts/words.py" as words;
+
+User ada = User(name: "ada", role: Role.GUEST);
+print("${promote(ada)} ${role(promote(ada))} ${newest([ada, promote(ada)]).name} ${VERSION}");
+Account plain = Account(ada);
+plain.add(3);
+Savings savings = Savings(promote(ada), rate: 0.25);
+print("${savings.add(10)} ${savings.interest()} ${savings.owner().name}");
+// Python knows a Savings where Froglet's type says Account.
+Account best = richest([plain, savings]);
+print("${best.owner()} ${best.entries()} ${best == savings}");
+if (best is Savings same) { print("its rate is ${same.rate()}"); }
+print(words.twice("hello"));

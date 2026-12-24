@@ -1,0 +1,9 @@
+using interop.c;
+
+import notes.*
+
+Notes notes = notes_open(":memory:") ?? throw Error("no notes");
+notes_add(notes, "buy flies");
+notes_add(notes, "sing in the rain 🐸");
+notes_each(notes, fun(number: Int, text: String?) => print("${number}. ${text}"));
+print("${notes_count(notes)} notes");

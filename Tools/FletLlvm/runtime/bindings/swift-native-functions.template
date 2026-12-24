@@ -1,0 +1,8 @@
+// Functions given to the library.
+typedef struct {
+    int32_t (*call)(void *context, const char *arguments, size_t length, swift_@NAME@_text *result);
+    void *context;
+    void (*release)(void *context);
+} swift_@NAME@_function;
+
+int32_t @SET@(swift_@NAME@_text *text, const void *bytes, size_t length);

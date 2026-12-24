@@ -1,0 +1,49 @@
+// The steps of a program's Python files: the tables of each, and the code that reads them, with the Python the program is for.
+// No Python is started, and none is needed to build.
+import Llvm.Bytecode.Module.{ShimDef};
+import Cli.ForeignStep.{ForeignStep, quotedPath};
+import Foreign.ForeignModel.{foreignPython};
+import Foreign.PythonHome.{pythonPlaces, pythonLibraries};
+import Foreign.PythonPlan.{cLiteral, cTexts};
+import Host.FileSystem.{combine};
+import Cli.PackagesPython.{holdPythonPackages};
+
+fun pythonStep(name: String, text: String, clang: String, runtime: String, folder: String): ForeignStep {
+    String path = combine(folder, name + ".c");
+    String object = combine(folder, name + ".o");
+    return ForeignStep(path, object, text, "${quotedPath(clang)} -O2 -I${quotedPath(runtime)} -c ${quotedPath(path)} -o ${quotedPath(object)}");
+}
+
+export fun pythonSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: String): List<ForeignStep> {
+    List<ForeignStep> steps = [];
+    List<String> modules = [];
+    List<String> home = ["NULL", "NULL", "0"];
+    List<String> declared = [];
+    var checked = false;
+    for (shim in shims) {
+        if (shim.language != foreignPython) {
+            continue;
+        }
+        steps.add(pythonStep(shim.name, "#include \"fletllvm-python.h\"\n" + shim.text, clang, runtime, folder));
+        declared.add("extern FletPythonModule ${shim.name}_module;");
+        modules.add("&${shim.name}_module");
+        if (shim.needs.length >= 3) {
+            home = [cLiteral(shim.needs[0]), cLiteral(shim.needs[1]), shim.needs[2]];
+        }
+        if (shim.needs.length > 3 && !checked) {
+            checked = true;
+            holdPythonPackages(shim.needs[3].replace("project ", ""), shim.needs[1]);
+        }
+    }
+    if (steps.length == 0) {
+        return steps;
+    }
+    modules.add("NULL");
+    // glibc declares RTLD_DEFAULT with it only.
+    List<String> text = ["/* Written by frog: the Python of a Froglet program. */", "#define _GNU_SOURCE", "#define FLETLLVM_PYTHON_RUNTIME", "#include \"fletllvm-python.h\"",
+        cTexts("flet_python_places", pythonPlaces()), cTexts("flet_python_libraries", pythonLibraries()), declared.join("\n"),
+        "static FletPythonModule *const flet_python_modules[] = { ${modules.join(", ")} };",
+        "const FletPythonHome flet_python_home = { ${home.join(", ")}, flet_python_places, flet_python_libraries, flet_python_modules };"];
+    steps.add(pythonStep("python", text.join("\n") + "\n", clang, runtime, folder));
+    return steps;
+}

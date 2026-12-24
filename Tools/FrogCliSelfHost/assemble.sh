@@ -32,9 +32,15 @@ cp "$root/Tools/Ccmel/src/Host/Numbers.flet" "$out/Host/Numbers.flet"
 # 3. FletLlvm's reader and full IR emitter under Llvm/, their imports renamed.
 mkdir -p "$out/Llvm/Bytecode" "$out/Llvm/Ir"
 for rel in Bytecode/ByteSource.flet Bytecode/Module.flet Bytecode/OpCode.flet Ir/StackEffects.flet \
-    Ir/Globals.flet Ir/Constructors.flet Ir/Kinds.flet Ir/Frames.flet Ir/FullEmitter.flet Ir/UnitShares.flet Ir/ExternCalls.flet; do
+    Ir/Globals.flet Ir/Constructors.flet Ir/Handlers.flet Ir/Kinds.flet Ir/Frames.flet Ir/FullEmitter.flet Ir/UnitShares.flet Ir/ExternCalls.flet; do
     sed -e 's/import Bytecode\./import Llvm.Bytecode./g' -e 's/import Ir\./import Llvm.Ir./g' \
         "$root/Tools/FletLlvm/$rel" > "$out/Llvm/$rel"
+done
+
+# 3b. FletJvm's full back end under Jvm/: it reads FletLlvm's module (Llvm/Bytecode), made in memory by Cli/NativeModule.flet.
+mkdir -p "$out/Jvm"
+for name in Asm ClassFile Code FullBody FullClasses FullEmitter FullFlow FullNatives FullOps FullPlan FullTypes JavaApi JavaTypes RuntimeClasses; do
+    cp "$root/Tools/FletJvm/Jvm/$name.flet" "$out/Jvm/$name.flet"
 done
 
 # 4. The bytecode machine `frog debug` runs a program on, under Vm/, its imports renamed: FletVm without its tiers and
@@ -45,7 +51,7 @@ for rel in $(cd "$root/Tools/FletVm" && find Bytecode Runtime Debugging -name '*
     sed -E 's/^import (Bytecode|Runtime|Debugging|Host|StandardLibrary)\./import Vm.\1./' "$root/Tools/FletVm/$rel" > "$out/Vm/$rel"
 done
 
-# 5. Tools/FrogCliSelfHost/src on top (Host/Files.flet, Host/FileSystem.flet, project.pad, main.flet, Cli/).
+# 5. Tools/FrogCliSelfHost/src on top (Host/Files.flet, Host/FileSystem.flet, Host/System.flet, project.pad, main.flet, Cli/).
 cp -R "$here/src/." "$out/"
 rm -f "$out/Bench.flet"
 

@@ -1,0 +1,26 @@
+OK main.flet
+foreign main.flet:1 using interop.c
+foreign main.flet:2 using interop.python
+foreign main.flet:3 using interop.rust
+foreign main.flet:8 include "csrc/top.h" as t (C: top.h)
+foreign main.flet:9 import first.{one} (Python: first.py)
+foreign main.flet:10 import shapes.{area} (Rust: lib.rs)
+foreign main.flet:11 import both.{both} using interop.rust (Rust: both.rs)
+foreign shapes/Cargo.toml goes with shapes/src/lib.rs
+foreign second.py goes with first.py
+foreign csrc/deep.c goes with csrc/top.h
+foreign csrc/deep.h goes with csrc/top.h
+foreign csrc/top.c goes with csrc/top.h
+foreign build/tools.flet:1 using interop.c
+foreign build/tools.flet:3 import build.made.{made} (C: made.h)
+foreign build/made.c goes with build/made.h
+foreign phys/phys.flet:3 import inner.{inner} (C: inner.h)
+foreign phys/inner.c goes with phys/inner.h
+foreign ../outside/far.flet:3 import beyond.{beyond} (C: beyond.h)
+foreign ../outside/beyond.c goes with ../outside/beyond.h
+dependency project.pad:5 phys path "phys"
+dependency project.pad:6 far path "../outside"
+dependency phys library with its own project.pad (audit it on its own)
+dependency frog.lock far 0.1.0 (granted ffi)
+dependency frog.lock phys 0.1.0 (granted ffi)
+audit: 24 items, no audit.lock

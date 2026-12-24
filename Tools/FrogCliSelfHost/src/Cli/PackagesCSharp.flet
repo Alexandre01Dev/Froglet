@@ -1,0 +1,189 @@
+// The NuGet packages of a project, through the .NET SDK: `dotnet restore` of a project that frog writes in its own folder, which is never
+// built, so that nothing of a package runs. NuGet chooses the versions and keeps the packages in its own folder of this machine;
+// frog.lock pins each by its version and by the hash of its content, which NuGet writes beside it and which is read again before a package
+// is used.
+import Cli.PackageJob.{PackageJob, runApart};
+import Cli.Registries.{registryAddress, isOfThisMachine};
+import Cli.ForeignCSharp.{DotnetSdk, findSdk, heldNuget};
+import Cli.Held.{HeldPackage, noteHeld, changedSince};
+import Cli.Json.{JsonValue, parseJson};
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, foreignNameRefusal, isForeignVersion, isSameForeign};
+import Foreign.ForeignModel.{foreignCSharp};
+import Foreign.ForeignPackages.{nugetPlace, nugetHash, missingNuget};
+import Host.Files.{readAllText, FileText, writeAllText, createFolder};
+import Host.FileSystem.{combine, separator};
+import Cli.Tools.{runTool};
+
+/// The project that asks NuGet for `asked`: `Humanizer.Core` to its versions.
+fun nugetProject(asked: Map<String, String>, major: Int): String {
+    List<String> lines = ["<Project Sdk=\"Microsoft.NET.Sdk\">", "  <!-- Written by frog, from project.pad: restored, and never built. -->", "  <PropertyGroup>",
+        "    <TargetFramework>net${major}.0</TargetFramework>", "    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>", "    <NuGetAudit>false</NuGetAudit>",
+        "    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>", "  </PropertyGroup>", "  <ItemGroup>"];
+    for (name in asked) {
+        lines.add("    <PackageReference Include=\"${name}\" Version=\"${asked[name]}\" ExcludeAssets=\"build;buildTransitive;analyzers\" />");
+    }
+    lines.add("  </ItemGroup>");
+    lines.add("</Project>");
+    return lines.join("\n") + "\n";
+}
+
+/// Restores `asked` into NuGet's folder and gives what NuGet's lock then says, or null after a refusal.
+fun restore(job: PackageJob, sdk: DotnetSdk, asked: Map<String, String>): JsonValue? {
+    String project = combine(job.folder, "packages.csproj");
+    String lock = combine(job.folder, "packages.lock.json");
+    // Nothing of a folder above is taken into this project.
+    for (name in ["Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"]) {
+        writeAllText(combine(job.folder, name), "<Project />\n");
+    }
+    writeAllText(combine(job.folder, "Directory.Build.rsp"), "\n");
+    writeAllText(project, nugetProject(asked, sdk.major));
+    writeAllText(lock, "");
+    List<String> words = [sdk.program(), "restore", project, "--force-evaluate", "--nologo", "--verbosity", "quiet"];
+    String address = registryAddress("FROG_NUGET_URL", "");
+    String nothing = combine(job.folder, "offline");
+    createFolder(nothing);
+    String source = if (job.isOffline) nothing else if (address.startsWith("https://") || isOfThisMachine(address)) address else "";
+    // The user's own sources, unless frog was told another one.
+    writeAllText(combine(job.folder, "nuget.config"), if (source == "") "<configuration />\n"
+        else "<configuration><packageSources><clear /><add key=\"frog\" value=\"${source}\"${if (isOfThisMachine(source)) " allowInsecureConnections=\"true\"" else ""} /></packageSources></configuration>\n");
+    runTool("rm", ["-f", lock]);
+    List<String> settings = ["DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1", "DOTNET_ROOT=${sdk.root}", "DOTNET_CLI_UI_LANGUAGE=en"];
+    for (word in words) {
+        settings.add(word);
+    }
+    if (runApart(job.folder, "env", settings) != 0) {
+        job.refuse("NuGet did not install ${job.shown()}: what it says is above.", if (job.isOffline) "Without --offline, frog install downloads what is missing." else null);
+        return null;
+    }
+    FileText? text = readAllText(lock);
+    JsonValue? frameworks = (if (text == null) null else parseJson(text.text))?.get("dependencies");
+    if (frameworks == null || frameworks.items.length == 0) {
+        job.refuse("NuGet wrote no lock of what it chose: frog reads ${lock}.");
+        return null;
+    }
+    return frameworks.items[0];
+}
+
+/// Has NuGet choose the versions, when it may, and download the packages.
+export fun installCSharp(job: PackageJob) {
+    if (job.asked.length == 0) {
+        return;
+    }
+    if (!job.mayChoose && missingNuget(job.pinned) == null) {
+        holdInstalled(job, job.pinned, []);
+        return;
+    }
+    if (separator() == "\\") {
+        job.refuse("${job.asked[0].key()} cannot be installed on Windows yet.");
+        return;
+    }
+    DotnetSdk? sdk = findSdk();
+    if (sdk == null) {
+        job.refuse("${job.asked[0].key()} is installed by the .NET SDK, version 10 or later, which was not found.", "https://dotnet.microsoft.com/download installs it, or set DOTNET_ROOT to its folder.");
+        return;
+    }
+    Map<String, String> asked = {};
+    if (job.mayChoose) {
+        for (dependency in job.asked) {
+            asked[dependency.name] = dependency.range;
+        }
+        // What is pinned stays: NuGet takes the lowest version that will do, and these are no lower than what was asked.
+        for (package in job.pinned) {
+            var isAsked = false;
+            for (dependency in job.asked) {
+                isAsked = isAsked || isSameForeign(foreignCSharp, dependency.name, package.name);
+            }
+            if (isAsked && !job.isFresh(package.name)) {
+                keepVersion(job, asked, package);
+            }
+        }
+    } else {
+        for (package in job.pinned) {
+            asked[package.name] = "[${package.version}]";
+        }
+    }
+    List<FletLockedForeign> absent = job.pinned.filter(fun(each: FletLockedForeign): Bool => nugetHash(each) == "");
+    JsonValue? chosen = restore(job, sdk, asked);
+    if (chosen == null) {
+        return;
+    }
+    for (package in absent) {
+        job.placed.add(package.key());
+    }
+    if (!job.mayChoose) {
+        FletLockedForeign? other = missingNuget(job.pinned);
+        if (other != null) {
+            String place = nugetPlace(other);
+            job.refuse("${other.key()} is not the package that frog.lock pins: the hash of its content is ${nugetHash(other)}, and ${other.hash} was expected.",
+                "A published version never changes: do not use this one before you know why.${if (absent.contains(other)) "" else " It was on this machine already: delete ${place}, then install again."}");
+            for (package in absent) {
+                // What this command brought and frog.lock does not know is not left for other projects.
+                if (nugetHash(package) != package.hash) {
+                    runTool("rm", ["-rf", nugetPlace(package)]);
+                }
+            }
+            return;
+        }
+        holdInstalled(job, job.pinned, absent);
+        return;
+    }
+    List<FletLockedForeign> found = [];
+    for (k in 0..chosen.keys.length) {
+        String name = chosen.keys[k];
+        String version = chosen.items[k].get("resolved")?.text ?? "";
+        String hash = chosen.items[k].get("contentHash")?.text ?? "";
+        if (foreignNameRefusal(foreignCSharp, name) != null || !isForeignVersion(version) || hash.length != 88) {
+            job.refuse("NuGet chose a package that frog cannot pin: '${name} ${version}'.");
+            return;
+        }
+        FletLockedForeign package = FletLockedForeign(foreignCSharp, name, version);
+        package.hash = "sha512:${hash}";
+        found.add(package);
+    }
+    holdInstalled(job, found, absent);
+    if (job.error != null) {
+        return;
+    }
+    for (k in 0..chosen.keys.length) {
+        JsonValue? needs = chosen.items[k].get("dependencies");
+        for (name in needs?.keys ?? List<String>()) {
+            FletLockedForeign? needed = PackageJob.versionIn(job.found, foreignCSharp, name);
+            if (needed != null) {
+                job.found[k].needs.add("${needed.name} ${needed.version}");
+            }
+        }
+    }
+}
+
+/// Gives `found` as installed, once each package is what it was when it came. `placed`: those that came now.
+fun holdInstalled(job: PackageJob, found: List<FletLockedForeign>, placed: List<FletLockedForeign>) {
+    List<HeldPackage> known = [];
+    List<HeldPackage> fresh = [];
+    for (package in found) {
+        HeldPackage held = heldNuget(package.name, package.version, package.hash);
+        if (!held.isNoted() || placed.any(fun(each: FletLockedForeign): Bool => each.key() == package.key())) {
+            fresh.add(held);
+        } else {
+            known.add(held);
+        }
+    }
+    Map<String, String> changed = changedSince(known);
+    for (held in known) {
+        if (changed.containsKey(held.key)) {
+            job.refuse("${held.key} is no longer the package that frog.lock pins: ${changed[held.key]} was changed on this machine.", "Delete ${held.folder}, then install again.");
+            return;
+        }
+    }
+    noteHeld(fresh);
+    job.found = found;
+}
+
+/// Asks for the version of `package` that is pinned, when the line of project.pad is one that it answers: a version alone, the lowest
+/// taken.
+fun keepVersion(job: PackageJob, asked: Map<String, String>, package: FletLockedForeign) {
+    for (dependency in job.asked) {
+        if (isSameForeign(foreignCSharp, dependency.name, package.name) && dependency.range == "*") {
+            asked[dependency.name] = "[${package.version}]";
+        }
+    }
+}

@@ -1,0 +1,1737 @@
+// What a Rust file offers: its `pub` functions, structs, enums, constants and the methods of its `impl` blocks, read from the
+// text without rustc. Bodies are skipped. An item written by a macro is not seen, and neither is what a `use` brings: a type
+// that this reader does not know makes the function that names it be left out, with its name. The shim is compiled by rustc
+// against the real file, which holds every type read here to its own.
+import Foreign.ForeignModel.{ForeignPlace};
+import Host.Chars.{codeUnitsOf};
+import Diagnostics.FixTable.{splitOn};
+
+export enum RustTokenKind { End, Name, Number, Text, Char, Lifetime, Symbol }
+
+export class RustToken {
+    var kind: RustTokenKind;
+    var text: String;
+    var line: Int;
+    var column: Int;
+    /// The `///` lines above it.
+    var doc: String = "";
+
+    init(kind: RustTokenKind, text: String, line: Int, column: Int) {
+        this.kind = kind;
+        this.text = text;
+        this.line = line;
+        this.column = column;
+    }
+}
+
+/// A type: `Vec<f64>` is the path Vec with one argument; `&mut [T]` a reference to a slice.
+export enum RustKind { Path, Reference, Slice, Array, Tuple, Function, Other }
+
+export class RustType {
+    var kind: RustKind;
+    /// Path: its last name. Other: what it is.
+    var name: String = "";
+    /// A path's arguments; a tuple's types; what a reference, a slice or an array is of; a function's parameters.
+    var parts: List<RustType> = [];
+    var result: RustType? = null;
+    var isMutable: Bool = false;
+    /// A path, all its names: `crate::error::Error`.
+    var path: String = "";
+    /// A function: `Fn`, `FnMut`, `FnOnce`, or `fn`; and how it is given: `dyn`, `impl`, or "".
+    var form: String = "";
+    /// It has to live as long as the program may, `'static`; it is copied, `F: Fn() + Copy`.
+    var isKept: Bool = false;
+    var isCopied: Bool = false;
+    var written: String = "";
+
+    init(kind: RustKind, name: String = "") {
+        this.kind = kind;
+        this.name = name;
+    }
+
+    fun isUnit(): Bool {
+        return this.kind == RustKind.Tuple && this.parts.length == 0;
+    }
+}
+
+export class RustParameter {
+    var name: String;
+    var type: RustType;
+
+    init(name: String, type: RustType) {
+        this.name = name;
+        this.type = type;
+    }
+}
+
+export class RustFunction {
+    var name: String;
+    var parameters: List<RustParameter> = [];
+    var result: RustType;
+    var doc: String = "";
+    var place: ForeignPlace;
+    /// "": none; "&": &self; "&mut": &mut self; "self": self.
+    var receiver: String = "";
+    var isAsync: Bool = false;
+    var isUnsafe: Bool = false;
+    var isGeneric: Bool = false;
+    /// The `#[cfg]` it has when only rustc can tell whether it holds, or "".
+    var condition: String = "";
+
+    init(name: String, place: ForeignPlace) {
+        this.name = name;
+        this.place = place;
+        this.result = RustType(RustKind.Tuple);
+    }
+
+    fun written(): String {
+        List<String> all = [this.receiver, this.result.written, "${this.isAsync} ${this.isUnsafe} ${this.isGeneric}"];
+        for (parameter in this.parameters) {
+            all.add(parameter.type.written);
+        }
+        return all.join("|");
+    }
+}
+
+export class RustField {
+    var name: String;
+    var type: RustType;
+    var isPublic: Bool;
+    var condition: String = "";
+    var doc: String = "";
+    var place: ForeignPlace;
+
+    init(name: String, type: RustType, isPublic: Bool, place: ForeignPlace) {
+        this.name = name;
+        this.type = type;
+        this.isPublic = isPublic;
+        this.place = place;
+    }
+}
+
+export class RustStruct {
+    var name: String;
+    var fields: List<RustField> = [];
+    var isTuple: Bool = false;
+    var isGeneric: Bool = false;
+    /// How many lifetimes it has when it has no other parameter, `Match<'h>`: it borrows what it is made from.
+    var lifetimes: Int = 0;
+    /// What it gives as an iterator, `impl Iterator for Matches<'r, 'h> { type Item = Match<'h>; }`.
+    var item: RustType? = null;
+    var isPublic: Bool = false;
+    var derives: List<String> = [];
+    var functions: List<RustFunction> = [];
+    var doc: String = "";
+    var place: ForeignPlace;
+
+    init(name: String, place: ForeignPlace) {
+        this.name = name;
+        this.place = place;
+    }
+}
+
+export class RustVariant {
+    var name: String;
+    var fields: List<RustField> = [];
+    /// `Circle { radius: f64 }` rather than `Circle(f64)`.
+    var isNamed: Bool = false;
+    var doc: String = "";
+    var place: ForeignPlace;
+
+    init(name: String, place: ForeignPlace) {
+        this.name = name;
+        this.place = place;
+    }
+}
+
+export class RustEnum {
+    var name: String;
+    var variants: List<RustVariant> = [];
+    var isGeneric: Bool = false;
+    var isPublic: Bool = false;
+    var functions: List<RustFunction> = [];
+    var doc: String = "";
+    var place: ForeignPlace;
+
+    init(name: String, place: ForeignPlace) {
+        this.name = name;
+        this.place = place;
+    }
+}
+
+export class RustConstant {
+    var name: String;
+    var type: RustType;
+    /// The tokens of its value, end to end; none when only rustc knows it.
+    var value: List<RustToken> = [];
+    var condition: String = "";
+    var doc: String = "";
+    var place: ForeignPlace;
+
+    init(name: String, type: RustType, place: ForeignPlace) {
+        this.name = name;
+        this.type = type;
+        this.place = place;
+    }
+}
+
+export class RustUnread {
+    var name: String;
+    var reason: String;
+    var place: ForeignPlace;
+
+    init(name: String, reason: String, place: ForeignPlace) {
+        this.name = name;
+        this.reason = reason;
+        this.place = place;
+    }
+}
+
+/// `mod regex;`, or `mod string { ... }`, whose items are `inside`.
+export class RustModule {
+    var name: String;
+    var isPublic: Bool;
+    var isHidden: Bool = false;
+    var inside: RustFile? = null;
+    /// The file `#[path = "..."]` names, or "".
+    var file: String = "";
+    var place: ForeignPlace;
+
+    init(name: String, isPublic: Bool, place: ForeignPlace) {
+        this.name = name;
+        this.isPublic = isPublic;
+        this.place = place;
+    }
+}
+
+/// One name that a `use` brings: `use crate::error::Error as Failure`; `*` is everything of a module.
+export class RustUse {
+    var path: List<String>;
+    var name: String;
+    var isPublic: Bool;
+
+    init(path: List<String>, name: String, isPublic: Bool) {
+        this.path = path;
+        this.name = name;
+        this.isPublic = isPublic;
+    }
+}
+
+/// `impl Iterator for Matches<'h> { type Item = Match<'h>; }`.
+export class RustIterator {
+    var type: RustType;
+    var item: RustType;
+
+    init(type: RustType, item: RustType) {
+        this.type = type;
+        this.item = item;
+    }
+}
+
+/// The functions of an `impl` whose type is declared elsewhere in the crate.
+export class RustImpl {
+    var type: RustType;
+    var functions: List<RustFunction>;
+
+    init(type: RustType, functions: List<RustFunction>) {
+        this.type = type;
+        this.functions = functions;
+    }
+}
+
+export class RustFile {
+    var path: String;
+    var doc: String = "";
+    var functions: List<RustFunction> = [];
+    var structs: List<RustStruct> = [];
+    var enums: List<RustEnum> = [];
+    var constants: List<RustConstant> = [];
+    /// `type Point = Vec2;`
+    var aliases: Map<String, RustType> = {};
+    /// The types for which `impl Display`, `impl Error`... is written: the trait, then the type.
+    var traits: List<String> = [];
+    var unread: List<RustUnread> = [];
+    /// For a file of a crate (Foreign/RustCrate.flet): what ties it to the others.
+    var modules: List<RustModule> = [];
+    var uses: List<RustUse> = [];
+    var impls: List<RustImpl> = [];
+    var iterators: List<RustIterator> = [];
+    /// It writes parts of lines, `print!`, or names the output and locks nothing: a thread that holds the lock of the output would stop
+    /// whoever asks for what is in it.
+    var prints: Bool = false;
+
+    init(path: String) {
+        this.path = path;
+    }
+}
+
+class RustTokens {
+    var text: String;
+    var codes: List<Int>;
+    var at: Int = 0;
+    var line: Int = 1;
+    var lineStart: Int = 0;
+    var tokens: List<RustToken> = [];
+    var doc: List<String> = [];
+    /// The `//!` lines.
+    var fileDoc: List<String> = [];
+
+    init(text: String) {
+        this.text = text;
+        this.codes = codeUnitsOf(text);
+    }
+
+    fun code(offset: Int): Int {
+        return if (offset < this.codes.length) this.codes[offset] else 0;
+    }
+
+    fun keep(kind: RustTokenKind, start: Int, line: Int, column: Int) {
+        RustToken token = RustToken(kind, this.text.substring(start, this.at - start), line, column);
+        if (this.doc.length > 0) {
+            token.doc = this.doc.join("\n");
+            List<String> none = [];
+            this.doc = none;
+        }
+        this.tokens.add(token);
+    }
+
+    fun isNameCode(c: Int): Bool {
+        return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || (c >= 48 && c <= 57) || c > 127;
+    }
+
+    fun readAll(): List<RustToken> {
+        while (this.at < this.codes.length) {
+            Int c = this.codes[this.at];
+            if (c == 10) {
+                this.at += 1;
+                this.line += 1;
+                this.lineStart = this.at;
+                continue;
+            }
+            if (c == 32 || c == 9 || c == 13 || c == 65279) {
+                this.at += 1;
+                continue;
+            }
+            if (c == 47 && this.code(this.at + 1) == 47) {
+                Int start = this.at;
+                while (this.at < this.codes.length && this.codes[this.at] != 10) {
+                    this.at += 1;
+                }
+                String comment = this.text.substring(start, this.at - start);
+                if (comment.startsWith("//!")) {
+                    this.fileDoc.add(comment.substring(3).trim());
+                } else if (comment.startsWith("///") && !comment.startsWith("////")) {
+                    this.doc.add(comment.substring(3).trim());
+                }
+                continue;
+            }
+            if (c == 47 && this.code(this.at + 1) == 42) {
+                this.blockComment();
+                continue;
+            }
+            Int start = this.at;
+            Int line = this.line;
+            Int column = this.at - this.lineStart;
+            // r"text", r#"text"#, b"text", br"text", c"text"
+            if (c == 114 || c == 98 || c == 99) {
+                var ahead = this.at + 1;
+                if (c != 114 && this.code(ahead) == 114) {
+                    ahead += 1;
+                }
+                Bool raw = c == 114 || ahead > this.at + 1;
+                var marks = 0;
+                while (raw && this.code(ahead) == 35) {
+                    marks += 1;
+                    ahead += 1;
+                }
+                if (this.code(ahead) == 34) {
+                    this.at = ahead + 1;
+                    if (raw) {
+                        this.rawText(marks);
+                    } else {
+                        this.quoted(34);
+                    }
+                    this.keep(RustTokenKind.Text, start, line, column);
+                    continue;
+                }
+                if (c == 98 && this.code(this.at + 1) == 39) {
+                    this.at += 2;
+                    this.quoted(39);
+                    this.keep(RustTokenKind.Char, start, line, column);
+                    continue;
+                }
+                // r#type: a name that is a word of Rust.
+                if (c == 114 && marks == 1) {
+                    this.at += 2;
+                    start = this.at;
+                }
+            }
+            if (c >= 48 && c <= 57) {
+                while (this.isNameCode(this.code(this.at)) || (this.code(this.at) == 46 && this.code(this.at + 1) >= 48 && this.code(this.at + 1) <= 57) ||
+                        ((this.code(this.at) == 45 || this.code(this.at) == 43) && (this.codes[this.at - 1] == 101 || this.codes[this.at - 1] == 69) &&
+                        !this.text.substring(start, 2).startsWith("0x"))) {
+                    this.at += 1;
+                }
+                // `1.` before anything but a name or another point is a number too.
+                if (this.code(this.at) == 46 && this.code(this.at + 1) != 46 && !this.isNameCode(this.code(this.at + 1))) {
+                    this.at += 1;
+                }
+                this.keep(RustTokenKind.Number, start, line, column);
+                continue;
+            }
+            if (this.isNameCode(c)) {
+                while (this.isNameCode(this.code(this.at))) {
+                    this.at += 1;
+                }
+                this.keep(RustTokenKind.Name, start, line, column);
+                continue;
+            }
+            if (c == 34) {
+                this.at += 1;
+                this.quoted(34);
+                this.keep(RustTokenKind.Text, start, line, column);
+                continue;
+            }
+            if (c == 39) {
+                // 'a: a lifetime, unless a quote closes it: 'a'.
+                Int second = this.code(this.at + 1);
+                if (second != 92 && this.isNameCode(second) && this.code(this.at + 2) != 39 && second < 128) {
+                    this.at += 1;
+                    while (this.isNameCode(this.code(this.at))) {
+                        this.at += 1;
+                    }
+                    this.keep(RustTokenKind.Lifetime, start, line, column);
+                } else {
+                    this.at += 1;
+                    this.quoted(39);
+                    this.keep(RustTokenKind.Char, start, line, column);
+                }
+                continue;
+            }
+            Int next = this.code(this.at + 1);
+            // `->`, `::`, `=>`; the others are single: `>>` closes two lists of types.
+            this.at += if ((c == 45 && next == 62) || (c == 58 && next == 58) || (c == 61 && next == 62)) 2 else 1;
+            this.keep(RustTokenKind.Symbol, start, line, column);
+        }
+        this.keep(RustTokenKind.End, this.at, this.line, 0);
+        return this.tokens;
+    }
+
+    fun blockComment() {
+        Int start = this.at;
+        var depth = 0;
+        while (this.at < this.codes.length) {
+            Int c = this.codes[this.at];
+            if (c == 47 && this.code(this.at + 1) == 42) {
+                depth += 1;
+                this.at += 2;
+                continue;
+            }
+            if (c == 42 && this.code(this.at + 1) == 47) {
+                depth -= 1;
+                this.at += 2;
+                if (depth == 0) {
+                    break;
+                }
+                continue;
+            }
+            if (c == 10) {
+                this.line += 1;
+                this.lineStart = this.at + 1;
+            }
+            this.at += 1;
+        }
+        String comment = this.text.substring(start, this.at - start);
+        if (comment.startsWith("/**") && comment.length > 5) {
+            for (row in splitOn(comment.substring(3, comment.length - 5), "\n")) {
+                String shown = row.trim();
+                this.doc.add(if (shown.startsWith("*")) shown.substring(1).trim() else shown);
+            }
+        }
+    }
+
+    fun quoted(quote: Int) {
+        while (this.at < this.codes.length) {
+            Int c = this.codes[this.at];
+            this.at += 1;
+            if (c == 92) {
+                if (this.code(this.at) == 10) {
+                    this.line += 1;
+                    this.lineStart = this.at + 1;
+                }
+                // The file may end here: it is being typed.
+                this.at = if (this.at < this.codes.length) this.at + 1 else this.at;
+            } else if (c == 10) {
+                this.line += 1;
+                this.lineStart = this.at;
+            } else if (c == quote) {
+                return;
+            }
+        }
+    }
+
+    fun rawText(marks: Int) {
+        while (this.at < this.codes.length) {
+            Int c = this.codes[this.at];
+            this.at += 1;
+            if (c == 10) {
+                this.line += 1;
+                this.lineStart = this.at;
+            } else if (c == 34) {
+                var closed = 0;
+                while (closed < marks && this.code(this.at + closed) == 35) {
+                    closed += 1;
+                }
+                if (closed == marks) {
+                    this.at += marks;
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// How deep a type may be nested: what is written of each holds what is written of those inside it, so that the time and the
+/// room grow with the square of the depth.
+const mostInside = 60;
+
+class RustParser {
+    var tokens: List<RustToken>;
+    var at: Int = 0;
+    var file: RustFile;
+    /// The bounds of the type parameters of the function being read that are functions: `F: Fn(i32) -> i32`.
+    var bounds: Map<String, RustType> = {};
+    /// Those that have `'static` before a `where` says that they are functions.
+    var keptNames: List<String> = [];
+    /// macos, linux or windows; aarch64 or x86_64.
+    var system: String;
+    var processor: String;
+    /// The features of the crate that are on, for `#[cfg(feature = "std")]`; null for a file that is no crate's.
+    var features: List<String>? = null;
+    /// The item being read has `#[doc(hidden)]`; the file that `#[path]` names.
+    var isHidden: Bool = false;
+    var pathGiven: String = "";
+    /// What of its `#[cfg]` only rustc can tell, `target_feature="avx2"`, or "".
+    var condition: String = "";
+
+    init(tokens: List<RustToken>, path: String, system: String, processor: String) {
+        this.system = system;
+        this.processor = processor;
+        this.tokens = tokens;
+        this.file = RustFile(path);
+    }
+
+    fun token(): RustToken {
+        return this.tokens[this.at];
+    }
+
+    fun ahead(count: Int): RustToken {
+        return this.tokens[min(this.at + count, this.tokens.length - 1)];
+    }
+
+    fun atEnd(): Bool {
+        return this.token().kind == RustTokenKind.End;
+    }
+
+    fun sees(text: String): Bool {
+        RustToken token = this.token();
+        return token.text == text && (token.kind == RustTokenKind.Symbol || token.kind == RustTokenKind.Name);
+    }
+
+    fun skipOne() {
+        if (this.at < this.tokens.length - 1) {
+            this.at += 1;
+        }
+    }
+
+    fun accepts(text: String): Bool {
+        if (this.sees(text)) {
+            this.skipOne();
+            return true;
+        }
+        return false;
+    }
+
+    fun place(token: RustToken): ForeignPlace {
+        return ForeignPlace(this.file.path, token.line, token.column, token.text.length);
+    }
+
+    fun skipBrackets() {
+        var depth = 0;
+        while (!this.atEnd()) {
+            RustToken token = this.token();
+            this.skipOne();
+            if (token.kind != RustTokenKind.Symbol) {
+                continue;
+            }
+            if (token.text == "(" || token.text == "[" || token.text == "{") {
+                depth += 1;
+            } else if (token.text == ")" || token.text == "]" || token.text == "}") {
+                depth -= 1;
+                if (depth <= 0) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Past `<...>`.
+    fun skipAngles() {
+        var depth = 0;
+        while (!this.atEnd()) {
+            if (this.sees("(") || this.sees("[") || this.sees("{")) {
+                this.skipBrackets();
+                continue;
+            }
+            if (this.sees("<")) {
+                depth += 1;
+            } else if (this.sees(">")) {
+                depth -= 1;
+            }
+            this.skipOne();
+            if (depth <= 0) {
+                return;
+            }
+        }
+    }
+
+    /// Past the end of the item here: a `;`, or a body.
+    fun skipItem() {
+        while (!this.atEnd()) {
+            if (this.sees("{")) {
+                this.skipBrackets();
+                return;
+            }
+            if (this.sees("(") || this.sees("[")) {
+                this.skipBrackets();
+                continue;
+            }
+            if (this.accepts(";")) {
+                return;
+            }
+            this.skipOne();
+        }
+    }
+
+    fun readFile(): RustFile {
+        while (!this.atEnd()) {
+            Int before = this.at;
+            this.readItem();
+            if (this.at == before) {
+                this.skipOne();
+            }
+        }
+        return this.file;
+    }
+
+    /// Past `#[...]`; the names a `derive` lists go to `derives`. False when the item is for tests, or for another system.
+    fun readAttributes(derives: List<String>): Bool {
+        var used = true;
+        this.condition = "";
+        while (this.sees("#")) {
+            this.skipOne();
+            this.accepts("!");
+            if (this.sees("[")) {
+                String name = this.ahead(1).text;
+                Int from = this.at;
+                this.skipBrackets();
+                for (k in from..this.at) {
+                    if (name == "derive" && this.tokens[k].kind == RustTokenKind.Name) {
+                        derives.add(this.tokens[k].text);
+                    }
+                    this.isHidden = this.isHidden || (name == "doc" && this.tokens[k].text == "hidden");
+                    if (name == "path" && this.tokens[k].kind == RustTokenKind.Text) {
+                        this.pathGiven = this.tokens[k].text.replace("\"", "");
+                    }
+                }
+                if (name == "non_exhaustive") {
+                    // Another crate cannot make one of its fields.
+                    derives.add(name);
+                }
+                if (name == "cfg") {
+                    Int end = this.at;
+                    this.at = from + 3;
+                    Bool? holds = this.readsCondition();
+                    used = used && holds != false;
+                    if (holds == null) {
+                        List<String> words = [];
+                        for (k in from + 3..end - 2) {
+                            words.add(this.tokens[k].text);
+                        }
+                        this.condition += "${if (this.condition == "") "" else ", "}${words.join("")}";
+                    }
+                    this.at = end;
+                }
+            }
+        }
+        return used;
+    }
+
+    /// The condition of a `#[cfg(...)]` that starts here: what a program compiled on this machine, without its tests, has; null when only
+    /// rustc can tell.
+    fun readsCondition(): Bool? {
+        String name = this.token().text;
+        this.skipOne();
+        if (this.accepts("(")) {
+            var some = false;
+            var unknown = false;
+            var all = true;
+            while (!this.atEnd() && !this.sees(")")) {
+                Bool? one = this.readsCondition();
+                unknown = unknown || one == null;
+                some = some || one == true;
+                all = all && one != false;
+                this.accepts(",");
+            }
+            this.accepts(")");
+            if (name == "all") {
+                return if (!all) false else if (unknown) null else true;
+            }
+            if (unknown && !some) {
+                return null;
+            }
+            return if (name == "not") !some else some;
+        }
+        if (this.accepts("=")) {
+            String value = this.token().text.replace("\"", "");
+            this.skipOne();
+            if (name == "target_feature") {
+                // Those that every processor of the kind has; the others are the choice of rustc's target.
+                Bool isBase = if (this.processor == "aarch64") value == "neon" else value == "sse" || value == "sse2";
+                return if (isBase) true else null;
+            }
+            if (name == "target_has_atomic") {
+                return if (value == "128") null else ["8", "16", "32", "64", "ptr"].contains(value);
+            }
+            if (name == "target_env" && this.system != "macos") {
+                return null;
+            }
+            return match (name) {
+                "target_os" => value == this.system,
+                "target_family" => value == (if (this.system == "windows") "windows" else "unix"),
+                "target_arch" => value == this.processor,
+                "target_pointer_width" => value == "64",
+                "target_endian" => value == "little",
+                "target_vendor" => value == (if (this.system == "macos") "apple" else if (this.system == "windows") "pc" else "unknown"),
+                "target_env" => value == "",
+                "feature" => this.features?.contains(value) ?? false,
+                "panic" => value == "unwind",
+                _ => false
+            };
+        }
+        return if (name == "unix") this.system != "windows" else name == "windows" && this.system == "windows";
+    }
+
+    fun readItem() {
+        String doc = this.token().doc;
+        List<String> derives = [];
+        this.isHidden = false;
+        this.pathGiven = "";
+        Bool used = this.readAttributes(derives);
+        String condition = this.condition;
+        if (doc == "") {
+            doc = this.token().doc;
+        }
+        Bool isPublic = this.accepts("pub");
+        if (isPublic && this.sees("(")) {
+            // pub(crate), pub(super): not for others.
+            this.skipBrackets();
+            isPublic = false;
+        }
+        if (!used) {
+            this.skipItem();
+            return;
+        }
+        // What a crate hides from its documentation is not for others, though they could name it.
+        isPublic = isPublic && !(this.isHidden && this.features != null);
+        var isAsync = false;
+        var isUnsafe = false;
+        while (this.sees("async") || this.sees("unsafe") || this.sees("default") || (this.sees("const") && (this.ahead(1).text == "fn" || this.ahead(1).text == "unsafe")) ||
+                (this.sees("extern") && this.ahead(1).kind == RustTokenKind.Text)) {
+            isAsync = isAsync || this.sees("async");
+            isUnsafe = isUnsafe || this.sees("unsafe");
+            if (this.sees("extern")) {
+                this.skipOne();
+            }
+            this.skipOne();
+        }
+        if (this.sees("fn")) {
+            RustFunction? function = this.readFunction(doc);
+            if (function != null && isPublic) {
+                function.isAsync = isAsync;
+                function.isUnsafe = isUnsafe;
+                function.condition = if (condition == "") function.condition else condition;
+                this.file.functions.add(function);
+            }
+            return;
+        }
+        if (condition != "" && !this.sees("const") && !this.sees("static") && !this.sees("impl")) {
+            if (isPublic && (this.sees("struct") || this.sees("enum"))) {
+                this.file.unread.add(RustUnread(this.ahead(1).text, dependsOn(condition), this.place(this.ahead(1))));
+            }
+            this.skipItem();
+            return;
+        }
+        if (this.sees("struct")) {
+            this.readStruct(doc, isPublic, derives);
+            return;
+        }
+        if (this.sees("enum")) {
+            this.readEnum(doc, isPublic);
+            return;
+        }
+        if (this.sees("impl")) {
+            this.readImpl(condition);
+            return;
+        }
+        if (this.sees("const") || this.sees("static")) {
+            Bool isStatic = this.sees("static");
+            this.skipOne();
+            this.accepts("mut");
+            RustToken name = this.token();
+            this.skipOne();
+            RustType type = RustType(RustKind.Other, "?");
+            if (this.accepts(":")) {
+                type = this.readType();
+            }
+            RustConstant constant = RustConstant(name.text, type, this.place(name));
+            constant.doc = doc;
+            constant.condition = condition;
+            if (this.accepts("=")) {
+                while (!this.atEnd() && !this.sees(";")) {
+                    constant.value.add(this.token());
+                    this.skipOne();
+                }
+            }
+            this.accepts(";");
+            if (isPublic) {
+                if (isStatic) {
+                    this.file.unread.add(RustUnread(name.text, "it is a `static`: write a function that returns it", constant.place));
+                } else {
+                    this.file.constants.add(constant);
+                }
+            }
+            return;
+        }
+        if (this.sees("type")) {
+            this.skipOne();
+            String name = this.token().text;
+            this.skipOne();
+            if (this.sees("=")) {
+                this.skipOne();
+                this.file.aliases[name] = this.readType();
+            }
+            this.skipItem();
+            return;
+        }
+        if (this.features != null && this.sees("mod")) {
+            this.readModule(isPublic);
+            return;
+        }
+        if (this.features != null && this.sees("use")) {
+            this.skipOne();
+            List<String> none = [];
+            this.readUse(none, isPublic);
+            this.accepts(";");
+            return;
+        }
+        if (isPublic && (this.sees("trait") || this.sees("mod") || this.sees("union"))) {
+            RustToken name = this.ahead(1);
+            String reason = if (this.sees("trait")) "it is a trait" else if (this.sees("union")) "it is a union" else "it is a module inside the file: Froglet reads the file's own items";
+            this.file.unread.add(RustUnread(name.text, reason, this.place(name)));
+        }
+        if (this.sees("macro_rules")) {
+            this.skipOne();
+            this.accepts("!");
+            this.skipOne();
+            this.skipBrackets();
+            this.accepts(";");
+            return;
+        }
+        this.skipItem();
+    }
+
+    /// `mod string { ... }` or `mod string;` of a crate.
+    fun readModule(isPublic: Bool) {
+        this.skipOne();
+        RustToken name = this.token();
+        this.skipOne();
+        RustModule module = RustModule(name.text, isPublic, this.place(name));
+        module.file = this.pathGiven;
+        this.file.modules.add(module);
+        if (!this.accepts("{")) {
+            this.accepts(";");
+            return;
+        }
+        RustFile around = this.file;
+        List<String> lateAround = this.late;
+        List<List<RustFunction>> functionsAround = this.lateFunctions;
+        List<RustType> typesAround = this.lateTypes;
+        this.file = RustFile(around.path);
+        this.late = List<String>();
+        this.lateFunctions = List<List<RustFunction>>();
+        this.lateTypes = List<RustType>();
+        while (!this.atEnd() && !this.sees("}")) {
+            Int before = this.at;
+            this.readItem();
+            if (this.at == before) {
+                this.skipOne();
+            }
+        }
+        this.accepts("}");
+        this.settleConditions();
+        this.placeLate();
+        module.inside = this.file;
+        this.file = around;
+        this.late = lateAround;
+        this.lateFunctions = functionsAround;
+        this.lateTypes = typesAround;
+    }
+
+    /// `crate::{error::Error, regex::string::*}`, after the names of `before`.
+    fun readUse(before: List<String>, isPublic: Bool) {
+        List<String> path = before[:];
+        this.accepts("::");
+        while (!this.atEnd()) {
+            if (this.accepts("{")) {
+                while (!this.atEnd() && !this.sees("}")) {
+                    this.readUse(path, isPublic);
+                    if (!this.accepts(",")) {
+                        break;
+                    }
+                }
+                this.accepts("}");
+                return;
+            }
+            if (this.accepts("*")) {
+                this.file.uses.add(RustUse(path, "*", isPublic));
+                return;
+            }
+            if (this.token().kind != RustTokenKind.Name) {
+                return;
+            }
+            path.add(this.token().text);
+            this.skipOne();
+            if (!this.accepts("::")) {
+                break;
+            }
+        }
+        if (path.length > 0 && path[path.length - 1] == "self") {
+            path.pop();
+        }
+        if (path.length == 0) {
+            return;
+        }
+        var name = path[path.length - 1];
+        if (this.accepts("as")) {
+            name = this.token().text;
+            this.skipOne();
+        }
+        this.file.uses.add(RustUse(path, name, isPublic));
+    }
+
+    /// `<T, 'a, F: Fn(i32) -> i32>`: whether a type is asked for that is not a function.
+    fun readGenerics(): Bool {
+        if (!this.sees("<")) {
+            return false;
+        }
+        this.skipOne();
+        var isGeneric = false;
+        while (!this.atEnd() && !this.sees(">")) {
+            if (this.token().kind == RustTokenKind.Lifetime) {
+                while (!this.atEnd() && !this.sees(",") && !this.sees(">")) {
+                    this.skipOne();
+                }
+            } else {
+                Bool constant = this.accepts("const");
+                String name = this.token().text;
+                this.skipOne();
+                this.boundIsKept = false;
+                RustType? bound = if (this.accepts(":")) this.readBound() else null;
+                if (!constant && bound != null) {
+                    this.bounds[name] = bound;
+                } else {
+                    isGeneric = true;
+                    if (this.boundIsKept) {
+                        this.keptNames.add(name);
+                    }
+                }
+                while (!this.atEnd() && !this.sees(",") && !this.sees(">")) {
+                    this.skipOne();
+                }
+            }
+            this.accepts(",");
+        }
+        this.accepts(">");
+        return isGeneric;
+    }
+
+    /// `Fn(i32) -> i32 + Send + 'static`: the function; or what stands for the bound, a text for `Into<String>`, a list for an
+    /// iterator; null for another one.
+    fun readBound(): RustType? {
+        RustType? function = null;
+        RustType? stands = null;
+        var isKept = false;
+        var isCopied = false;
+        while (!this.atEnd()) {
+            if (this.token().kind == RustTokenKind.Lifetime) {
+                isKept = isKept || this.token().text == "'static";
+                this.skipOne();
+            } else {
+                this.accepts("?");
+                RustType bound = this.readPath();
+                isCopied = isCopied || bound.name == "Copy";
+                if (bound.kind == RustKind.Function) {
+                    function = bound;
+                } else if (stands == null) {
+                    stands = standsFor(bound);
+                }
+            }
+            if (!this.accepts("+")) {
+                break;
+            }
+        }
+        this.boundIsKept = isKept;
+        this.boundIsCopied = isCopied;
+        if (function != null) {
+            this.keepBound(function);
+        }
+        return function ?? stands;
+    }
+
+    /// Whether the bound just read holds `'static`, `Copy`.
+    var boundIsKept: Bool = false;
+    var boundIsCopied: Bool = false;
+
+    fun keepBound(function: RustType) {
+        function.isKept = function.isKept || this.boundIsKept;
+        function.isCopied = function.isCopied || this.boundIsCopied;
+    }
+
+    fun readWhere(): Bool {
+        var isGeneric = false;
+        if (!this.accepts("where")) {
+            return false;
+        }
+        while (!this.atEnd() && !this.sees("{") && !this.sees(";")) {
+            String name = this.token().text;
+            if (this.token().kind == RustTokenKind.Name && this.ahead(1).text == ":") {
+                this.skipOne();
+                this.skipOne();
+                RustType? bound = this.readBound();
+                RustType? before = this.bounds.get(name);
+                if (bound != null) {
+                    // `<F: 'static> ... where F: Fn()`.
+                    bound.isKept = bound.isKept || (this.keptNames.contains(name) && bound.kind == RustKind.Function);
+                    this.bounds[name] = bound;
+                } else if (before != null && before.kind == RustKind.Function) {
+                    this.keepBound(before);
+                }
+            } else {
+                this.readType();
+                if (this.accepts(":")) {
+                    this.readBound();
+                }
+            }
+            if (!this.accepts(",")) {
+                break;
+            }
+        }
+        while (!this.atEnd() && !this.sees("{") && !this.sees(";")) {
+            this.skipOne();
+        }
+        return isGeneric;
+    }
+
+    fun readFunction(doc: String): RustFunction? {
+        this.skipOne();
+        RustToken name = this.token();
+        this.skipOne();
+        RustFunction function = RustFunction(name.text, this.place(name));
+        function.doc = doc;
+        Map<String, RustType> none = {};
+        this.bounds = none;
+        this.keptNames = List<String>();
+        List<String> named = [];
+        if (this.sees("<")) {
+            // The names, to see after the `where` which of them are functions.
+            Int from = this.at;
+            this.readGenerics();
+            var depth = 0;
+            for (k in from..this.at) {
+                RustToken token = this.tokens[k];
+                if (token.text == "<" || token.text == "(") {
+                    depth += 1;
+                } else if (token.text == ">" || token.text == ")") {
+                    depth -= 1;
+                } else if (depth == 1 && token.kind == RustTokenKind.Name && (this.tokens[k - 1].text == "<" || this.tokens[k - 1].text == ",")) {
+                    named.add(token.text);
+                }
+            }
+        }
+        if (!this.sees("(")) {
+            this.skipItem();
+            return null;
+        }
+        this.skipOne();
+        while (!this.atEnd() && !this.sees(")")) {
+            List<String> ignored = [];
+            Bool used = this.readAttributes(ignored);
+            function.condition = if (this.condition == "") function.condition else this.condition;
+            if (!this.readReceiver(function)) {
+                this.accepts("mut");
+                String parameter = this.token().text;
+                Bool plain = this.token().kind == RustTokenKind.Name && this.ahead(1).text == ":";
+                while (!this.atEnd() && !this.sees(":")) {
+                    if (this.sees("(") || this.sees("[") || this.sees("{")) {
+                        this.skipBrackets();
+                    } else {
+                        this.skipOne();
+                    }
+                }
+                this.accepts(":");
+                RustParameter read = RustParameter(if (plain && parameter != "_") parameter else "", this.readType());
+                if (used) {
+                    function.parameters.add(read);
+                }
+            }
+            if (!this.accepts(",")) {
+                break;
+            }
+        }
+        this.accepts(")");
+        if (this.accepts("->")) {
+            function.result = this.readType();
+        }
+        this.readWhere();
+        for (parameter in named) {
+            if (!this.bounds.containsKey(parameter)) {
+                function.isGeneric = true;
+            }
+        }
+        for (parameter in function.parameters) {
+            parameter.type = this.bound(parameter.type);
+        }
+        if (this.sees("{")) {
+            this.skipBrackets();
+        } else {
+            this.accepts(";");
+        }
+        return function;
+    }
+
+    /// `type`, or what stands for it when it is a parameter of the function, `S` for which `S: AsRef<str>`; the same inside it.
+    fun bound(type: RustType, depth: Int = 0): RustType {
+        RustType? stands = if (type.kind == RustKind.Path && type.parts.length == 0) this.bounds.get(type.name) else null;
+        if (stands != null) {
+            stands.form = if (stands.form == "") "impl" else stands.form;
+        }
+        RustType made = stands ?? type;
+        if (depth < 4 && made.kind != RustKind.Function) {
+            for (k in 0..made.parts.length) {
+                made.parts[k] = this.bound(made.parts[k], depth + 1);
+            }
+        }
+        return made;
+    }
+
+    /// `self`, `&self`, `&'a mut self`, `mut self`, `self: Box<Self>`.
+    fun readReceiver(function: RustFunction): Bool {
+        var k = 0;
+        var form = "self";
+        if (this.sees("&")) {
+            form = "&";
+            k = 1;
+            if (this.ahead(k).kind == RustTokenKind.Lifetime) {
+                k += 1;
+            }
+        }
+        if (this.ahead(k).text == "mut") {
+            if (form == "&") {
+                form = "&mut";
+            }
+            k += 1;
+        }
+        if (this.ahead(k).text != "self") {
+            return false;
+        }
+        for (skipped in 0..k + 1) {
+            this.skipOne();
+        }
+        if (this.accepts(":")) {
+            this.readType();
+            form = "other";
+        }
+        function.receiver = form;
+        return true;
+    }
+
+    fun readStruct(doc: String, isPublic: Bool, derives: List<String>) {
+        this.skipOne();
+        RustToken name = this.token();
+        if (name.kind != RustTokenKind.Name) {
+            // Its name is being typed.
+            return;
+        }
+        this.skipOne();
+        RustStruct made = RustStruct(name.text, this.place(name));
+        made.doc = doc;
+        made.isPublic = isPublic;
+        made.derives = derives;
+        made.isGeneric = this.sees("<");
+        made.lifetimes = this.readLifetimes();
+        this.readWhere();
+        if (this.accepts("(")) {
+            made.isTuple = true;
+            while (!this.atEnd() && !this.sees(")")) {
+                List<String> ignored = [];
+                Bool used = this.readAttributes(ignored);
+                Bool open = this.readVisibility() && this.condition == "";
+                RustField field = RustField(str(made.fields.length), this.readType(), open, this.place(name));
+                if (used) {
+                    made.fields.add(field);
+                }
+                if (!this.accepts(",")) {
+                    break;
+                }
+            }
+            this.accepts(")");
+            this.readWhere();
+            this.accepts(";");
+        } else if (this.accepts("{")) {
+            this.readFields(made.fields);
+        } else {
+            this.accepts(";");
+        }
+        this.file.structs.add(made);
+    }
+
+    /// Past `<'r, 'h>`: how many lifetimes there are, 0 when there is something else too.
+    fun readLifetimes(): Int {
+        if (!this.sees("<")) {
+            return 0;
+        }
+        Int from = this.at + 1;
+        this.skipAngles();
+        var count = 0;
+        var starts = true;
+        for (k in from..this.at - 1) {
+            RustToken token = this.tokens[k];
+            if (starts && token.kind != RustTokenKind.Lifetime) {
+                return 0;
+            }
+            count += if (starts) 1 else 0;
+            starts = token.text == ",";
+        }
+        return count;
+    }
+
+    fun readVisibility(): Bool {
+        if (!this.accepts("pub")) {
+            return false;
+        }
+        if (this.sees("(")) {
+            this.skipBrackets();
+            return false;
+        }
+        return true;
+    }
+
+    fun readFields(fields: List<RustField>) {
+        while (!this.atEnd() && !this.sees("}")) {
+            String doc = this.token().doc;
+            List<String> ignored = [];
+            Bool used = this.readAttributes(ignored);
+            String condition = this.condition;
+            if (doc == "") {
+                doc = this.token().doc;
+            }
+            // One that may not be there is not shown: a struct that has it is no record.
+            Bool open = this.readVisibility() && condition == "";
+            RustToken name = this.token();
+            this.skipOne();
+            this.accepts(":");
+            RustField field = RustField(name.text, this.readType(), open, this.place(name));
+            field.doc = doc;
+            field.condition = condition;
+            if (used) {
+                fields.add(field);
+            }
+            if (!this.accepts(",")) {
+                break;
+            }
+        }
+        this.accepts("}");
+    }
+
+    fun readEnum(doc: String, isPublic: Bool) {
+        this.skipOne();
+        RustToken name = this.token();
+        if (name.kind != RustTokenKind.Name) {
+            return;
+        }
+        this.skipOne();
+        RustEnum made = RustEnum(name.text, this.place(name));
+        made.doc = doc;
+        made.isPublic = isPublic;
+        made.isGeneric = this.sees("<");
+        if (this.sees("<")) {
+            this.skipAngles();
+        }
+        this.readWhere();
+        this.accepts("{");
+        while (!this.atEnd() && !this.sees("}")) {
+            String about = this.token().doc;
+            List<String> ignored = [];
+            Bool used = this.readAttributes(ignored);
+            var condition = this.condition;
+            if (about == "") {
+                about = this.token().doc;
+            }
+            RustToken variantName = this.token();
+            this.skipOne();
+            RustVariant variant = RustVariant(variantName.text, this.place(variantName));
+            variant.doc = about;
+            if (this.accepts("(")) {
+                while (!this.atEnd() && !this.sees(")")) {
+                    Bool isThere = this.readAttributes(ignored);
+                    condition = if (this.condition == "") condition else this.condition;
+                    RustField field = RustField(str(variant.fields.length), this.readType(), true, variant.place);
+                    if (isThere) {
+                        variant.fields.add(field);
+                    }
+                    if (!this.accepts(",")) {
+                        break;
+                    }
+                }
+                this.accepts(")");
+            } else if (this.accepts("{")) {
+                variant.isNamed = true;
+                this.readFields(variant.fields);
+                for (field in variant.fields) {
+                    condition = if (field.condition == "") condition else field.condition;
+                }
+            }
+            if (this.accepts("=")) {
+                while (!this.atEnd() && !this.sees(",") && !this.sees("}")) {
+                    this.skipOne();
+                }
+            }
+            if (used && condition != "" && made.isPublic) {
+                made.isPublic = false;
+                this.file.unread.add(RustUnread(made.name, "its variant `${variant.name}`: ${dependsOn(condition)}", variant.place));
+            }
+            if (used) {
+                made.variants.add(variant);
+            }
+            if (!this.accepts(",")) {
+                break;
+            }
+        }
+        this.accepts("}");
+        this.file.enums.add(made);
+    }
+
+    fun readImpl(condition: String) {
+        this.skipOne();
+        // `impl<'h> Match<'h>`: a lifetime is no type to choose.
+        var isGeneric = this.sees("<");
+        isGeneric = this.readLifetimes() == 0 && isGeneric;
+        this.accepts("!");
+        RustType first = this.readType();
+        if (this.accepts("for")) {
+            RustType type = this.readType();
+            this.file.traits.add("${first.name} ${type.name}");
+            Int from = this.at;
+            this.skipItem();
+            Int end = this.at;
+            if (first.name == "Iterator") {
+                for (k in from..end) {
+                    if (this.tokens[k].text == "type" && this.tokens[min(k + 1, end)].text == "Item" && this.tokens[min(k + 2, end)].text == "=") {
+                        this.at = k + 3;
+                        this.file.iterators.add(RustIterator(type, this.readType()));
+                        break;
+                    }
+                }
+                this.at = end;
+            }
+            return;
+        }
+        this.readWhere();
+        if (!this.accepts("{")) {
+            this.skipItem();
+            return;
+        }
+        List<RustFunction> functions = [];
+        while (!this.atEnd() && !this.sees("}")) {
+            Int before = this.at;
+            String doc = this.token().doc;
+            List<String> ignored = [];
+            this.isHidden = false;
+            Bool used = this.readAttributes(ignored);
+            String own = if (this.condition == "") condition else this.condition;
+            if (doc == "") {
+                doc = this.token().doc;
+            }
+            Bool open = this.readVisibility() && !(this.isHidden && this.features != null);
+            var isAsync = false;
+            var isUnsafe = false;
+            while (this.sees("async") || this.sees("unsafe") || (this.sees("const") && this.ahead(1).text == "fn") || (this.sees("extern") && this.ahead(1).kind == RustTokenKind.Text)) {
+                isAsync = isAsync || this.sees("async");
+                isUnsafe = isUnsafe || this.sees("unsafe");
+                if (this.sees("extern")) {
+                    this.skipOne();
+                }
+                this.skipOne();
+            }
+            if (this.sees("fn")) {
+                RustFunction? function = this.readFunction(doc);
+                if (function != null && open && used) {
+                    function.isAsync = isAsync;
+                    function.isUnsafe = isUnsafe;
+                    function.isGeneric = function.isGeneric || isGeneric;
+                    function.condition = if (own == "") function.condition else own;
+                    functions.add(function);
+                }
+            } else {
+                this.skipItem();
+            }
+            if (this.at == before) {
+                this.skipOne();
+            }
+        }
+        this.accepts("}");
+        functions = this.certain(functions, first.name + ".");
+        for (made in this.file.structs) {
+            if (made.name == first.name) {
+                for (function in functions) {
+                    made.functions.add(function);
+                }
+                return;
+            }
+        }
+        for (made in this.file.enums) {
+            if (made.name == first.name) {
+                for (function in functions) {
+                    made.functions.add(function);
+                }
+                return;
+            }
+        }
+        // The struct may be written after its impl.
+        this.late.add(first.name);
+        this.lateFunctions.add(functions);
+        this.lateTypes.add(first);
+    }
+
+    /// `functions` without those that may not be there, which are told by what they depend on. One of the two sides of a condition,
+    /// `X` and `not(X)`, always is: when both are written alike, it is offered.
+    fun certain(functions: List<RustFunction>, owner: String): List<RustFunction> {
+        List<RustFunction> kept = [];
+        for (one in functions) {
+            var isSure = one.condition == "";
+            var isSecond = false;
+            for (other in functions) {
+                if (!isSure && other.name == one.name && areSides(one.condition, other.condition) && other.written() == one.written()) {
+                    isSure = true;
+                    isSecond = kept.contains(other);
+                }
+            }
+            if (!isSure) {
+                this.file.unread.add(RustUnread(owner + one.name, dependsOn(one.condition), one.place));
+            } else if (!isSecond) {
+                kept.add(one);
+            }
+        }
+        return kept;
+    }
+
+    fun settleConditions() {
+        this.file.functions = this.certain(this.file.functions, "");
+        List<RustConstant> kept = [];
+        for (one in this.file.constants) {
+            var isSure = one.condition == "";
+            var isSecond = false;
+            for (other in this.file.constants) {
+                if (!isSure && other.name == one.name && areSides(one.condition, other.condition) && other.type.written == one.type.written) {
+                    isSure = true;
+                    isSecond = kept.contains(other);
+                    one.value = List<RustToken>();
+                }
+            }
+            if (!isSure) {
+                this.file.unread.add(RustUnread(one.name, dependsOn(one.condition), one.place));
+            } else if (!isSecond) {
+                kept.add(one);
+            }
+        }
+        this.file.constants = kept;
+    }
+
+    var late: List<String> = [];
+    var lateFunctions: List<List<RustFunction>> = [];
+    var lateTypes: List<RustType> = [];
+
+    // ── Types ──
+
+    /// How many types the one being read is inside.
+    var inside: Int = 0;
+
+    fun readType(): RustType {
+        Int from = this.at;
+        if (this.inside >= mostInside) {
+            if (this.sees("(") || this.sees("[")) {
+                this.skipBrackets();
+            } else {
+                this.skipOne();
+                if (this.sees("<")) {
+                    this.skipAngles();
+                }
+            }
+            return RustType(RustKind.Other, "a type nested more than ${mostInside} deep");
+        }
+        this.inside += 1;
+        RustType type = this.readTypeHere();
+        this.inside -= 1;
+        List<String> words = [];
+        for (k in from..this.at) {
+            String word = this.tokens[k].text;
+            Bool apart = word == "mut" || word == "dyn" || word == "impl" || word == "," || word == "->" || word == ";" || word == "+";
+            words.add(if (word == "->" || word == "+") " ${word} " else if (apart) word + " " else word);
+        }
+        type.written = words.join("").trim();
+        return type;
+    }
+
+    fun readTypeHere(): RustType {
+        if (this.accepts("&")) {
+            RustType reference = RustType(RustKind.Reference);
+            if (this.token().kind == RustTokenKind.Lifetime) {
+                reference.isKept = this.token().text == "'static";
+                this.skipOne();
+            }
+            reference.isMutable = this.accepts("mut");
+            reference.parts.add(this.readType());
+            return reference;
+        }
+        if (this.accepts("[")) {
+            RustType element = this.readType();
+            RustType list = RustType(RustKind.Slice);
+            if (this.accepts(";")) {
+                list = RustType(RustKind.Array);
+                if (this.token().kind == RustTokenKind.Number) {
+                    list.name = this.token().text;
+                }
+                while (!this.atEnd() && !this.sees("]")) {
+                    this.skipOne();
+                }
+            }
+            list.parts.add(element);
+            this.accepts("]");
+            return list;
+        }
+        if (this.accepts("(")) {
+            RustType tuple = RustType(RustKind.Tuple);
+            var comma = false;
+            while (!this.atEnd() && !this.sees(")")) {
+                tuple.parts.add(this.readType());
+                if (!this.accepts(",")) {
+                    break;
+                }
+                comma = true;
+            }
+            this.accepts(")");
+            return if (tuple.parts.length == 1 && !comma) tuple.parts[0] else tuple;
+        }
+        if (this.accepts("*")) {
+            this.skipOne();
+            this.readType();
+            return RustType(RustKind.Other, "a raw pointer");
+        }
+        if (this.accepts("!")) {
+            return RustType(RustKind.Tuple);
+        }
+        if (this.accepts("impl") || this.accepts("dyn")) {
+            String form = this.tokens[this.at - 1].text;
+            RustType? bound = this.readBound();
+            if (bound != null) {
+                bound.form = form;
+                return bound;
+            }
+            return RustType(RustKind.Other, "`${form} ...`");
+        }
+        while (this.sees("unsafe") || (this.sees("extern") && this.ahead(1).kind == RustTokenKind.Text) || this.sees("for")) {
+            if (this.sees("for")) {
+                this.skipOne();
+                this.skipAngles();
+                continue;
+            }
+            if (this.sees("extern")) {
+                this.skipOne();
+            }
+            this.skipOne();
+        }
+        if (this.sees("fn")) {
+            this.skipOne();
+            return this.readCallable("fn");
+        }
+        return this.readPath();
+    }
+
+    /// `std::collections::HashMap<K, V>`, `Fn(i32) -> i32`, `Self`.
+    fun readPath(): RustType {
+        if (this.accepts("<")) {
+            // <T as Trait>::Output
+            while (!this.atEnd() && !this.sees(">")) {
+                this.skipOne();
+            }
+            this.accepts(">");
+            while (this.accepts("::")) {
+                this.skipOne();
+            }
+            return RustType(RustKind.Other, "a type of a trait");
+        }
+        this.accepts("::");
+        RustType path = RustType(RustKind.Path, this.token().text);
+        path.path = path.name;
+        this.skipOne();
+        while (true) {
+            if (path.name == "Fn" || path.name == "FnMut" || path.name == "FnOnce") {
+                if (this.sees("(")) {
+                    return this.readCallable(path.name);
+                }
+            }
+            if (this.sees("<") || (this.sees("::") && this.ahead(1).text == "<")) {
+                this.accepts("::");
+                this.skipOne();
+                List<RustType> given = [];
+                while (!this.atEnd() && !this.sees(">")) {
+                    if (this.token().kind == RustTokenKind.Lifetime || this.token().kind == RustTokenKind.Number) {
+                        this.skipOne();
+                    } else if (this.token().kind == RustTokenKind.Name && this.ahead(1).text == "=") {
+                        Bool isItem = this.sees("Item");
+                        this.skipOne();
+                        this.skipOne();
+                        RustType associated = this.readType();
+                        if (isItem) {
+                            path.result = associated;
+                        }
+                    } else {
+                        given.add(this.readType());
+                    }
+                    while (this.accepts("+")) {
+                        this.skipOne();
+                    }
+                    if (!this.accepts(",")) {
+                        break;
+                    }
+                }
+                this.accepts(">");
+                path.parts = given;
+            }
+            if (!this.accepts("::")) {
+                return path;
+            }
+            String above = path.path;
+            path = RustType(RustKind.Path, this.token().text);
+            path.path = "${above}::${path.name}";
+            this.skipOne();
+        }
+        return path;
+    }
+
+    fun readCallable(form: String): RustType {
+        RustType function = RustType(RustKind.Function, form);
+        this.accepts("(");
+        while (!this.atEnd() && !this.sees(")")) {
+            if (this.token().kind == RustTokenKind.Name && this.ahead(1).text == ":") {
+                this.skipOne();
+                this.skipOne();
+            }
+            function.parts.add(this.readType());
+            if (!this.accepts(",")) {
+                break;
+            }
+        }
+        this.accepts(")");
+        function.result = if (this.accepts("->")) this.readType() else RustType(RustKind.Tuple);
+        return function;
+    }
+
+    fun placeLate() {
+        for (k in 0..this.late.length) {
+            var isPlaced = false;
+            for (made in this.file.structs) {
+                if (made.name == this.late[k]) {
+                    isPlaced = true;
+                    for (function in this.lateFunctions[k]) {
+                        made.functions.add(function);
+                    }
+                }
+            }
+            for (made in this.file.enums) {
+                if (made.name == this.late[k]) {
+                    isPlaced = true;
+                    for (function in this.lateFunctions[k]) {
+                        made.functions.add(function);
+                    }
+                }
+            }
+            if (!isPlaced) {
+                this.file.impls.add(RustImpl(this.lateTypes[k], this.lateFunctions[k]));
+            }
+        }
+    }
+}
+
+/// Why an item that has the `#[cfg]` `condition` is left out.
+fun dependsOn(condition: String): String {
+    return "it is there or not by `${condition}`, which only rustc can tell: write a function that is there in both cases";
+}
+
+fun areSides(first: String, second: String): Bool {
+    return first != "" && (second == "not(${first})" || first == "not(${second})");
+}
+
+/// The type a value of a trait crosses as: `impl Into<String>` is given a String, `impl Iterator<Item = T>` a list.
+fun standsFor(bound: RustType): RustType? {
+    RustType? item = bound.result;
+    if (item != null && ["Iterator", "IntoIterator", "ExactSizeIterator", "DoubleEndedIterator"].contains(bound.name)) {
+        RustType list = RustType(RustKind.Path, "Iterator");
+        list.written = "${bound.name}<Item = ${item.written}>";
+        list.parts.add(item);
+        return list;
+    }
+    String made = if (bound.parts.length == 1) bound.parts[0].name else "";
+    if (bound.name == "ToString" || bound.name == "Display" || ((bound.name == "Into" || bound.name == "AsRef") && (made == "String" || made == "str"))) {
+        return RustType(RustKind.Path, "String");
+    }
+    return if ((bound.name == "Into" || bound.name == "AsRef") && (made == "PathBuf" || made == "Path")) RustType(RustKind.Path, "PathBuf") else null;
+}
+
+/// What a Rust file declares, compiled for `system` (macos, linux, windows) and `processor` (aarch64, x86_64). `features`: those that
+/// are on, for a file of a crate, whose modules and `use`s are then read too.
+export fun readRust(text: String, path: String, system: String, processor: String, features: List<String>? = null): RustFile {
+    RustTokens tokens = RustTokens(text);
+    RustParser parser = RustParser(tokens.readAll(), path, system, processor);
+    parser.features = features;
+    RustFile file = parser.readFile();
+    parser.settleConditions();
+    parser.placeLate();
+    var names = false;
+    var locks = false;
+    for (k in 0..parser.tokens.length - 1) {
+        String word = parser.tokens[k].text;
+        file.prints = file.prints || (word == "print" && parser.tokens[k + 1].text == "!");
+        names = names || word == "stdout";
+        locks = locks || word == "lock";
+    }
+    file.prints = file.prints || (names && !locks);
+    for (iterator in file.iterators) {
+        for (made in file.structs) {
+            made.item = if (made.name == iterator.type.name) iterator.item else made.item;
+        }
+    }
+    file.doc = tokens.fileDoc.join("\n");
+    return file;
+}

@@ -1,0 +1,2 @@
+1
+FLET2017: Jar.eat(n = 2) breaks the invariant of Jar: this.flies >= 0

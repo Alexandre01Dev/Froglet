@@ -15,5 +15,6 @@ error FLET1231: A ref target must be a variable, field, index, or writable nativ
   |
 7 | addTen(ref 4)                        // a value
   |            ^
-error: Compilation failed: 3 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief

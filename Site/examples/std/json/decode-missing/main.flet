@@ -3,12 +3,12 @@ include std.json as json;
 record Order { id: Int, paid: Bool }
 
 try {
-    var order = json.decode<Order>("{\"id\": 1}")
+    var order = json.decode<Order>("{\"id\": 1}");
 } catch (e: Error) {
-    print(e.code, e.message)
+    print(e.code, e.message);
 }
 try {
-    var order = json.decode<Order>("{\"id\": 1.5, \"paid\": true}")
+    var order = json.decode<Order>("{\"id\": 1.5, \"paid\": true}");
 } catch (e: Error) {
-    print(e.code, e.message)
+    print(e.code, e.message);
 }

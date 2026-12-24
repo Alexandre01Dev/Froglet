@@ -1,0 +1,86 @@
+// from: c23ae715
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["backends/index"]}>
+        <p>
+            Pour faire un programme natif, frog a besoin de <code>clang</code>, un compilateur gratuit que beaucoup d’ordinateurs
+            ont déjà. Windows peut s’en passer, sur les processeurs x86-64 habituels. Enregistrez ceci sous le
+            nom <code>ready.flet</code> et tapez <code>frog run ready.flet</code>. Si la ligne s’affiche, il ne manque rien.
+        </p>
+        <Example id="backends/c-compilers/ready"/>
+        <p>Froglet ne peut pas encore être installé. La première version sera publiée sur GitHub.</p>
+
+        <h2>Ce qui demande clang</h2>
+        <table>
+            <thead><tr><th>Commande</th><th>macOS, Linux</th><th>Windows x86-64</th><th>Windows ARM64</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog check</code></td><td>non</td><td>non</td><td>non</td></tr>
+                <tr><td><code>frog build --target web</code></td><td>non</td><td>non</td><td>non</td></tr>
+                <tr><td><code>frog build --bytecode</code></td><td>non</td><td>non</td><td>non</td></tr>
+                <tr><td><code>frog run</code>, <code>frog test</code>, <code>frog build</code></td><td>oui</td><td>non, si le runtime est arrivé compilé</td><td>oui</td></tr>
+                <tr><td><code>frog build --lib</code></td><td>oui</td><td>oui</td><td>oui</td></tr>
+                <tr><td>Toute construction avec <code>--clang</code></td><td>oui</td><td>oui</td><td>oui</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Le runtime est la partie de Froglet, écrite en C, qui entre dans chaque programme natif. Sous Windows, une
+            installation peut l’apporter déjà compilé. Sinon, frog appelle clang une fois pour le compiler.
+        </p>
+        <p>
+            <code>gcc</code> ne peut pas remplacer clang. frog confie le programme en LLVM IR, un langage
+            que <code>gcc</code> ne lit pas. Sous Windows, clang a aussi besoin de l’éditeur de liens et des en-têtes des Visual
+            Studio Build Tools.
+        </p>
+
+        <h2>Est-ce que tout est là ?</h2>
+        <p>
+            <code>frog doctor</code> dit ce qu’il a trouvé sur votre ordinateur : le clang et sa version, les deux parties du
+            runtime, le dossier où frog garde ce qu’il compile. Quand la dernière ligne est <code>Status: OK</code>, vous pouvez
+            construire. Il le dit même quand le compilateur est <code>gcc</code> : lisez donc aussi la
+            ligne <code>version</code>.
+        </p>
+        <p>Deux messages disent qu’il manque quelque chose :</p>
+        <ul>
+            <li><code>No C compiler found</code>. Installez clang. Le message donne la commande pour chaque système.</li>
+            <li><code>The Froglet runtime is missing from this install</code>. Le runtime n’est plus à côté de frog. Installez Froglet de nouveau.</li>
+        </ul>
+
+        <h2>Quel clang, quel runtime</h2>
+        <p>Si vous en avez plusieurs, frog prend le premier qu’il trouve, dans cet ordre.</p>
+        <table>
+            <thead><tr><th></th><th>clang</th><th>Le runtime</th></tr></thead>
+            <tbody>
+                <tr><td>1</td><td><code>--cc chemin</code></td><td><code>--runtime dossier</code></td></tr>
+                <tr><td>2</td><td>La variable <code>FROGLET_CC</code></td><td>La variable <code>FROG_REPO_ROOT</code></td></tr>
+                <tr><td>3</td><td>La variable <code>CC</code></td><td>Le dossier <code>runtime</code> à côté de celui de frog</td></tr>
+                <tr><td>4</td><td>Le <code>clang</code> de votre PATH. Sous Windows, d’abord les dossiers de LLVM et de Visual Studio 2022</td><td>Les sources de Froglet, si frog ou le dossier où vous êtes se trouve dedans</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Beaucoup d’outils règlent <code>CC</code>. Si le vôtre désigne <code>gcc</code>, la construction échoue :
+            écrivez <code>FROGLET_CC=clang</code> devant la commande.
+        </p>
+
+        <h2>Ce que frog garde</h2>
+        <p>
+            La première construction est plus longue, car frog compile son runtime pour votre ordinateur. Il garde le résultat,
+            et les morceaux de chacun de vos programmes, dans le dossier que <code>frog doctor</code> montre à sa
+            ligne <code>cache</code>. Les constructions suivantes y reprennent tout ce qui n’a pas changé. frog compare le contenu
+            des fichiers, jamais leur date.
+        </p>
+        <ul>
+            <li>Pour libérer la place, videz ce dossier. La prochaine construction le remplira.</li>
+            <li>Pour construire une fois sans lui, écrivez <code>FROG_NO_CACHE=1</code> devant la commande.</li>
+            <li>
+                frog compile autant de morceaux à la fois que votre ordinateur a de processeurs, et moins quand la mémoire manque,
+                sous Linux et Windows. Pour choisir le nombre vous-même, écrivez <code>FROG_JOBS=2</code>.
+            </li>
+        </ul>
+        <p>
+            À lire ensuite : <Xref page="tools/frog/build">frog build</Xref>, avec toutes ses options,
+            ou <Xref page="ffi/native-libraries">lier des bibliothèques natives</Xref>.
+        </p>
+    </Page>;
+}

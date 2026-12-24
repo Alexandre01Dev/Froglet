@@ -1,0 +1,1 @@
+$ python3 -I "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/registry.py" . bash run.sh

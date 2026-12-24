@@ -9,5 +9,5 @@ error FLET1103: Expected CloseParenthesisToken, found NewLineToken.
   |
 1 | print("Hello);
   |               ^
-error: Compilation failed: 2 errors
-  → frog explain FLET1004 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)

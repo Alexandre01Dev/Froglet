@@ -9,6 +9,7 @@ import CompileDriver.{compileSource, CompiledSource, setBodyCache};
 import Compilation.BodyRecords.{BodyCache, ModuleBodyRecord, TextHash, readModuleBodyRecord, writeModuleBodyRecord};
 import Dump.ModuleDump.{writeModuleDump};
 import Cli.BuildStamp.{frogSourceStamp};
+import Cli.ForeignTools.{claimForeignFiles};
 import Cli.Languages.{InstalledLanguages};
 import Host.FileSystem.{combine, getFullPath};
 include std.fs as fs;
@@ -42,6 +43,16 @@ export fun targetWeb(host: FletHost, build: Bool): Void {
     }
 }
 
+/// Makes `host` the one of the jvm target, on this machine's platform (FROGLET_SPEC.md §15.4.16).
+export fun targetJvm(host: FletHost): Void {
+    host.buildTarget = FletBuildTarget.Jvm;
+    String? source = host.generatedSources.get("std.platform");
+    if (source != null) {
+        String named = source.replace("target(): String { return \"native\"; }", "target(): String { return \"jvm\"; }");
+        host.generatedSources["std.platform"] = named.replace("isNative(): Bool { return true; }", "isNative(): Bool { return false; }");
+    }
+}
+
 /// The default host surface (Cli/DefaultHostSurface.flet, about 250 KB of text), read the first time it is asked
 /// for and shared after that: a FletHost is not written once read, but for the three provider flags, which every
 /// caller sets to true, and the platform of a command that names one (Commands.loadHost). The surface's own platform
@@ -56,6 +67,8 @@ export fun defaultHost(): FletHost {
     host.mossProvider = true;
     host.htmlProvider = true;
     host.cssProvider = true;
+    // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
+    claimForeignFiles(host);
     host.languageFinder = InstalledLanguages();
     defaultHostOfProcess = host;
     return host;

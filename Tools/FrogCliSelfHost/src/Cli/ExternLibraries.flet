@@ -8,7 +8,7 @@
 // manifest only names (`native sqlite3`) is looked for by its name when the program runs, as the C# frog does.
 import Host.FileSystem.{combine, fileExists, getFullPath};
 import Llvm.Bytecode.Module.{ExternDef, ExternPlace};
-include std.process as process;
+import Cli.Tools.{toolOutput};
 
 /// A library whose file the project gives, and the symbols the program calls in it.
 export class GivenLibrary {
@@ -72,7 +72,7 @@ export fun givenFile(library: GivenLibrary, platform: String, onWindows: Bool): 
     }
     List<String> found = [];
     try {
-        found = pieces(process.output("sh", ["-c", followScript(), "sh", place.folder, path]), "\n");
+        found = pieces(toolOutput("sh", ["-c", followScript(), "sh", place.folder, path]), "\n");
     } catch (e: Error) {
         throw Error("FLET3102", "${line} is not there: '${path}' is missing, or its links lead nowhere.");
     }

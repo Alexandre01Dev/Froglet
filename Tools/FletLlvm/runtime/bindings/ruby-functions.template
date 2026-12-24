@@ -1,0 +1,85 @@
+# ── Functions given to the library ──
+module @MODULE@::Native_
+  SET = bind("@SET@", [WORD, POINTER, WORD])
+  # Those that the library holds, by a number.
+  GIVEN = {}
+
+  class Caller < Fiddle::Closure
+    # Called by the library. Nothing may leave it but its status: not an exception, nor a `break`.
+    def call(number, arguments, length, result)
+      out = Out.new
+      status = 1
+      begin
+        given = GIVEN.fetch(number)
+        data = From.new(length.zero? ? +"" : Fiddle::Pointer.new(arguments)[0, length])
+        fibers = INSIDE[Thread.current] ||= []
+        fibers.push(Fiber.current)
+        Thread.handle_interrupt(Object => :immediate) { given.answer(data, out) }
+        status = 0
+      rescue Exception => raised # rubocop:disable Lint/RescueException
+      end
+    ensure
+      unless fibers.nil?
+        fibers.pop
+        INSIDE.delete(Thread.current) if fibers.empty?
+      end
+      unless status.zero?
+        raised ||= if Thread.current.status == "aborting" then Stopped.new("the thread was stopped")
+                   else LocalJumpError.new("a function given to the library cannot be left by break, throw or return: raise an error, or go on to its end")
+                   end
+        Thread.current.thread_variable_set(:@NAME@_raised, raised)
+        out = Out.new
+        Native_.said(raised).each { |text| TYPES["String"].write(out, text) }
+      end
+      bytes = out.bytes
+      return SET.call(result, bytes, bytes.bytesize).zero? ? status : 1
+    end
+  end
+
+  class Releaser < Fiddle::Closure
+    def call(number)
+      GIVEN.delete(number)
+    end
+  end
+
+  CALLER = Caller.new(INT, [WORD, WORD, WORD, WORD])
+  RELEASER = Releaser.new(Fiddle::TYPE_VOID, [WORD])
+
+  class Given
+    def initialize(function, takes, gives)
+      @function = function
+      @takes = takes
+      @gives = gives
+    end
+
+    # The C struct by which the library calls it, and holds it until it says that it does not any more.
+    def pointer
+      GIVEN[object_id] = self
+      [CALLER.to_i, object_id, RELEASER.to_i].pack("q3")
+    end
+
+    def answer(data, out)
+      answer = @function.call(*@takes.map { |type| type.read(data) })
+      @gives&.write(out, answer)
+      # The library reads the objects that it holds after this.
+      @answer = answer
+    end
+  end
+
+  class Action
+    def initialize(takes, gives)
+      @takes = takes
+      @gives = gives
+    end
+
+    def takes
+      [POINTER]
+    end
+
+    def give(arguments, function, name)
+      raise TypeError, "#{name} must be a block, a lambda or a method, not #{Native_.kind_of(function)}" unless function.respond_to?(:call)
+
+      arguments << Given.new(function, @takes, @gives)
+    end
+  end
+end

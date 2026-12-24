@@ -1,0 +1,5 @@
+FLET2005: 'Odd.half' gave a text with half of a character (a surrogate alone), which a String does not hold: give its chars as an int[].
+FLET2005: 'Odd.high' gave a text with half of a character (a surrogate alone), which a String does not hold: give its chars as an int[].
+🐸
+StackOverflowError: 'Odd.type' has a value that holds itself, or that is nested too deep.
+StackOverflowError: 'Odd.itself' has a value that holds itself, or that is nested too deep.

@@ -1,0 +1,10 @@
+/// A library whose first lines fail: every call says so.
+fun level(): Int {
+    throw Error("NOT_TODAY", "The library does not start.");
+}
+
+Int start = level();
+
+export fun current(): Int {
+    return start;
+}

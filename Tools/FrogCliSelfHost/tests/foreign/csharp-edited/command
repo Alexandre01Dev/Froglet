@@ -1,0 +1,10 @@
+run main.flet
+$ printf 'public static class Tools { public static string Version() => Names.Second; }\n' > Tools.cs
+$ printf 'static class Names { public const string Second = "two, from a new file"; }\n' > Names.cs
+run main.flet
+$ printf 'static class Names { public const string Second = "three"; }\n' > Names.cs
+run main.flet
+$ printf 'public static class Tools\n{\n    public static string Version() => 3;\n}\n' > Tools.cs
+run main.flet
+$ printf 'public static class Tools { public static int Version(int more) => more; }\n' > Tools.cs
+check --no-fix main.flet

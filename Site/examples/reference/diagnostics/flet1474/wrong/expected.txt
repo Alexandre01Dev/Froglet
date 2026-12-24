@@ -3,5 +3,5 @@ error FLET1474: 'items' is never null here ('List<Int>'): remove the '?'. In a f
   |
 2 | for (item in items?) {
   |              ^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1474 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

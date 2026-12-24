@@ -1,6 +1,6 @@
 /// An export that cannot cross: refused with FLETC1515 (c-abi.md, "Refusals").
 
-/// Takes a nullable.
-export fun pick(value: Int?): Int {
-    return value ?? 0;
+/// Takes anything.
+export fun pick(value: Any): Int {
+    return 0;
 }

@@ -74,8 +74,8 @@ export fun App(): Node {
         <Example id="notes/casts/c-style-oops"/>
         <Example id="notes/casts/redundant-warning"/>
         <p>
-            A cast that cannot fail compiles and runs, and the compiler warns that it is redundant
-            with <Diag code="FLET1471"/> on the error output.
+            A cast that cannot fail compiles and runs, and <code>frog check --warnings</code> says that it is
+            redundant (<Diag code="FLET1471"/>).
         </p>
 
         <h2>Overloads chosen when the program runs</h2>

@@ -1,0 +1,8 @@
+error FLET4122: 'ring' has no implementation for android, ios: add a variant '@platform(android, ios)', a per-platform file, or remove android, ios from the 'targets' or 'platforms' line (on android, ios).
+  --> main.flet:1:14
+  |
+1 | abstract fun ring(times: Int): String;
+  |              ^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

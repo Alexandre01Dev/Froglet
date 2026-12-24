@@ -3,5 +3,6 @@ error FLET1299: The arms of a 'when platform' value have one type: 'Int' at line
   |
 3 |     desktop => "four"
   |                ^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

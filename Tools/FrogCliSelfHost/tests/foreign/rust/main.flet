@@ -1,0 +1,61 @@
+using interop.rust;
+
+import geometry.*
+
+print("a square has ${SIDES} sides");
+match (area(3.0, 4.5)) {
+    Ok(size) => print("area ${size}"),
+    Err(reason) => print("no area: ${reason}")
+}
+match (area(-1.0, 2.0)) {
+    Ok(size) => print("area ${size}"),
+    Err(reason) => match (reason) {
+        .Negative(width) => print("negative: ${width}"),
+        .Empty => print("empty")
+    }
+}
+print("${centroid([Point(x: 0.0, y: 0.0), Point(x: 2.0, y: 4.0)])}");
+List<Point> none = [];
+print("${centroid(none)}");
+Map<String, Int> counts = words("la grenouille voit la grenouille 🐸");
+print("la ${counts["la"]}, 🐸 ${counts["🐸"]}");
+match (parse("42")) { Ok(n) => print(n + 1), Err(e) => print(e.message) }
+match (parse("4x")) { Ok(n) => print(n), Err(e) => print("${e.code}: ${e.message}") }
+List<Int> numbers = [1, 2, 3];
+double(numbers);
+print(numbers);
+print(apply([1.0, 2.0, 3.0], fun(x: Float): Float => x * x));
+print(min_max([3.0, -1.0, 8.5]));
+try {
+    print(at([1, 2], 7));
+} catch (e: Error) {
+    print("${e.code}: ${e.message}");
+}
+try {
+    apply([1.0], fun(x: Float): Float { throw Error("STOP", "from the function"); });
+} catch (e: Error) {
+    print("${e.code}: ${e.message}");
+}
+
+fun count(): Void {
+    Counter mine = Counter(5);
+    mine.bump(2);
+    mine.set_label("mine");
+    print("${mine.label()} is at ${mine.value()}");
+    Counter other = Counter(100);
+    mine.absorb(other);
+    print("mine is at ${mine.value()}");
+    try {
+        other.value();
+    } catch (e: Error) {
+        print("${e.code} ${e.message}");
+    }
+    Counter small = Counter(2);
+    try {
+        small.each(fun(k: Int) { small.bump(1); });
+    } catch (e: Error) {
+        print("${e.code} ${e.message}");
+    }
+}
+count();
+print("end");

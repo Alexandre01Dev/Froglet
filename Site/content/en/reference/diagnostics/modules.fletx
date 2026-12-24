@@ -22,7 +22,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Correct the spelling, or create the file. A module of the standard library is written with its first word: "}<code>{"std.math"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1302/wrong"/>
             <Example id="reference/diagnostics/flet1302/fixed"/>
-            <p>{"See "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{", "}<Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{", "}<Xref page="ffi/foreign-files">{"Files in other languages beside your program"}</Xref>{"."}</p>
         </section>
         <section id="FLET1303">
             <h3><code>{"FLET1303"}</code></h3>
@@ -76,10 +76,9 @@ export fun App(): Node {
         </section>
         <section id="FLET1305">
             <h3><code>{"FLET1305"}</code></h3>
-            <p><code>{"Only functions, event contracts, classes, structs, records, enums, newtypes, interfaces, and constants (`export const NAME: Type = literal;`, an Int, Float, String or Bool literal) can be exported between source modules; variables can be exported from the entry module for C# interop."}</code></p>
+            <p><code>{"Only functions, event contracts, classes, structs, records, enums, newtypes, interfaces, and constants (`export const NAME: Type = literal;`, an Int, Float, String or Bool literal) can be exported between source modules; …"}</code></p>
             <p>{"This cannot be exported. A module exports functions, types, events, and constants whose value is a number, a string or a "}<code>{"Bool"}</code>{"; never a "}<code>{"var"}</code>{", nor a list."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep the variable in its module and export functions that read it and write it. For a list, export a function that returns it."}</p>
-            <Example id="reference/names/modules/export-variable"/>
             <p>{"See "}<Xref page="reference/items/visibility">{"Visibility and export"}</Xref>{", "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{"."}</p>
         </section>
         <section id="FLET1307">
@@ -97,12 +96,14 @@ export fun App(): Node {
             <ul><li><code>{"'…' of module '…' is internal to the project: only that package's own modules can import it. Use the package's exported API."}</code></li><li><code>{"'…' of module '…' is internal to package '…': only that package's own modules can import it. Use the package's exported API."}</code></li></ul>
             <p>{"The declaration is marked "}<code>{"internal"}</code>{": the modules of its own package can use it, and nobody else."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Use what the package exports. If the package is yours, write "}<code>{"export"}</code>{" in place of "}<code>{"internal"}</code>{"."}</p>
+            <p>{"See "}<Xref page="tools/packages/api">{"A package's public API, and packages without sources"}</Xref>{"."}</p>
         </section>
         <section id="FLET1312">
             <h3><code>{"FLET1312"}</code></h3>
             <p><code>{"Module '…' is not part of package '…''s API: its manifest's 'api' block lists …."}</code></p>
             <p>{"The package lists the modules that others may import, in the "}<code>{"api"}</code>{" block of its "}<code>{"project.pad"}</code>{", and this one is not in the list."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Import one of the modules that the message names. If the package is yours, add this module to its "}<code>{"api"}</code>{" block."}</p>
+            <p>{"See "}<Xref page="tools/packages/api">{"A package's public API, and packages without sources"}</Xref>{"."}</p>
         </section>
         <h2>{"Style sheets in CSS"}</h2>
         <section id="FLET1340">
@@ -111,6 +112,7 @@ export fun App(): Node {
             <p>{"A "}<code>{".css"}</code>{" file that the program includes cannot be read as CSS: a brace or a comment is not closed, or a brace closes nothing. The place given is in the CSS file."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the CSS file there."}</p>
             <Example id="reference/diagnostics/flet1340/wrong"/>
+            <p>{"See "}<Xref page="web/include-css">{"Including a style sheet"}</Xref>{"."}</p>
         </section>
         <section id="FLET1341">
             <h3><code>{"FLET1341"}</code></h3>
@@ -118,6 +120,7 @@ export fun App(): Node {
             <p>{"Each class of an included CSS file becomes a name of Froglet, "}<code>{".card-title"}</code>{" as "}<code>{"css.cardTitle"}</code>{". Here two names of the file give the same one, or one gives a keyword."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Rename one of them in the CSS file."}</p>
             <Example id="reference/diagnostics/flet1341/wrong"/>
+            <p>{"See "}<Xref page="web/include-css">{"Including a style sheet"}</Xref>{"."}</p>
         </section>
         <section id="FLET1342">
             <h3><code>{"FLET1342"}</code></h3>
@@ -125,6 +128,7 @@ export fun App(): Node {
             <p>{"Two CSS files of the program both style this class. A page that uses the two would mix their rules."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep the class in one file, or rename it in the other."}</p>
             <Example id="reference/diagnostics/flet1342/wrong"/>
+            <p>{"See "}<Xref page="web/include-css">{"Including a style sheet"}</Xref>{"."}</p>
         </section>
         <section id="FLET1343">
             <h3><code>{"FLET1343"}</code></h3>
@@ -132,6 +136,7 @@ export fun App(): Node {
             <p>{"The CSS file has no class that gives this name."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take the nearest one from the "}<code>{"help"}</code>{" line, or add the class to the CSS file. A class "}<code>{".card-title"}</code>{" is written "}<code>{"css.cardTitle"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1343/wrong"/>
+            <p>{"See "}<Xref page="web/include-css">{"Including a style sheet"}</Xref>{"."}</p>
         </section>
         <section id="FLET1344">
             <h3><code>{"FLET1344"}</code></h3>
@@ -140,6 +145,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Add that rule to the CSS file, or take one of the variants that the "}<code>{"help"}</code>{" line lists."}</p>
             <Example id="reference/diagnostics/flet1344/wrong"/>
             <Example id="reference/diagnostics/flet1344/fixed"/>
+            <p>{"See "}<Xref page="web/include-css">{"Including a style sheet"}</Xref>{"."}</p>
         </section>
         <section id="FLET1345">
             <h3><code>{"FLET1345"}</code></h3>
@@ -147,6 +153,7 @@ export fun App(): Node {
             <p>{"The variant exists, and does not have this value. The values of "}<code>{"BadgeTone"}</code>{" are those that the CSS file writes in "}<code>{".badge[data-tone=\"…\"]"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take one of the values that the message lists, or add the rule to the CSS file."}</p>
             <Example id="reference/diagnostics/flet1345/wrong"/>
+            <p>{"See "}<Xref page="web/include-css">{"Including a style sheet"}</Xref>{"."}</p>
         </section>
     </Page>;
 }

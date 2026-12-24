@@ -1,0 +1,74 @@
+// ── Objects ──
+
+@Native<Int32 Function(Pointer<Void>)>(symbol: '@TYPE@', isLeaf: true)
+external int _typeOf(Pointer<Void> handle);
+@Native<Int64 Function(Pointer<Void>)>(symbol: '@IDENTITY@', isLeaf: true)
+external int _identityOf(Pointer<Void> handle);
+
+/// A class of the library, and how it lets go of its objects.
+final class Kind {
+  final String name;
+  final NativeFinalizer _ends;
+  final void Function(Pointer<Void>) _release;
+
+  Kind(this.name, Pointer<NativeFunction<Void Function(Pointer<Void>)>> release) : _ends = NativeFinalizer(release), _release = release.asFunction(isLeaf: true);
+}
+
+/// An object that the library holds for Dart, by a number: never an address.
+final class Handle implements Finalizable {
+  final Kind _kind;
+  Pointer<Void> _number;
+
+  /// Two handles of one object have the same.
+  late final int identity = _number == nullptr ? 0 : _identityOf(_number);
+
+  Handle(this._number, this._kind) {
+    // The least that an object takes in the library: the collector does not see it.
+    _kind._ends.attach(this, _number, detach: this, externalSize: 128);
+  }
+
+  Pointer<Void> get number => _number == nullptr ? throw StateError('This ${_kind.name} was disposed.') : _number;
+
+  /// The number of its class.
+  int get type => _typeOf(_number);
+
+  bool isSame(Handle other) => identical(this, other) || (_number != nullptr && other._number != nullptr && identity == other.identity);
+
+  void dispose() {
+    if (_number == nullptr) return;
+    _kind._ends.detach(this);
+    final number = _number;
+    _number = nullptr;
+    _kind._release(number);
+    _forget?.call();
+  }
+}
+
+/// The object that a call gave, as `make` makes one of Dart.
+T made<T>(Kind kind, T Function(Handle handle) make) => make(Handle(answer.cast<Pointer<Void>>().value, kind));
+
+T? maybeMade<T>(Kind kind, T Function(Handle handle) make) => answer.cast<Pointer<Void>>().value == nullptr ? null : made(kind, make);
+
+extension ObjectsOfCall on Call {
+  Pointer<Void> object(Handle? handle) {
+    if (handle == null) return nullptr;
+    _held.add(handle);
+    return handle.number;
+  }
+}
+
+extension ObjectsOfReader on Reader {
+  T object<T>(Kind kind, T Function(Handle handle) make) => make(Handle(Pointer.fromAddress(whole()), kind));
+
+  T? maybeObject<T>(Kind kind, T Function(Handle handle) make) {
+    final number = whole();
+    return number == 0 ? null : make(Handle(Pointer.fromAddress(number), kind));
+  }
+}
+
+extension ObjectsOfWriter on Writer {
+  void object(Handle? handle) {
+    whole(handle == null ? 0 : handle.number.address);
+    if (handle != null) _held.add(handle);
+  }
+}

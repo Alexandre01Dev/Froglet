@@ -1,0 +1,5 @@
+{
+    "id": "web/include-html/catch",
+    "run": false,
+    "reason": "the program needs pond.html around it, and a block has no page. The command above makes one"
+}

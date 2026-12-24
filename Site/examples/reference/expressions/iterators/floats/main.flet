@@ -1,0 +1,4 @@
+const steps = [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
+var total = 0.0;
+for (step in steps) { total += step; }
+print(steps.sum(), total);

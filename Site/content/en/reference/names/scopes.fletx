@@ -33,7 +33,8 @@ export fun App(): Node {
                 inner one hides the outer one until its block ends.</li>
             <li>A variable may also take the name of a function. The variable then hides the function in its scope,
                 and a call through the name calls the variable's value: the compiler does not refuse it, and the call
-                fails when it runs (<Diag code="FLET2028"/>).</li>
+                fails when it runs (<Diag code="FLET2005"/> in a native program, <Diag code="FLET2028"/> in a
+                page).</li>
         </ul>
         <Example id="reference/names/scopes/blocks"/>
         <Example id="reference/names/scopes/redeclared"/>
@@ -58,15 +59,13 @@ export fun App(): Node {
                 call may come before the declaration.</li>
             <li>A local function is a declaration like a variable: it is visible from where it is declared
                 (<Diag code="FLET1204"/> before).</li>
-            <li>A global is set when its declaration runs. A function called before that reads it unset: on the
-                VM it is <code>null</code>, and an operation on it fails (<Diag code="FLET2001"/>); on typed IL
-                an <code>Int</code> global reads <code>0</code>. Declare globals before the statements that use
-                them.</li>
+            <li>A global is set when its declaration runs. A function called before that reads it unset: it
+                is <code>null</code>, and an operation on it fails (<Diag code="FLET2001"/>). Declare globals before
+                the statements that use them.</li>
         </ul>
         <Example id="reference/names/scopes/order"/>
         <Example id="reference/names/scopes/order-local"/>
         <Example id="reference/names/scopes/order-global"/>
-        <Example id="reference/names/scopes/order-global-il"/>
 
         <h2>Closures</h2>
         <ul>
@@ -80,7 +79,6 @@ export fun App(): Node {
                 iteration too. A variable declared before a <code>while</code> loop is one variable: closures made
                 in the loop all see its last value.</li>
             <li>Globals are not captured: a function reads them where they are.</li>
-            <li>A closure belongs to the VM instance that made it; calling it from another is <Diag code="FLET2028"/>.</li>
             <li>A closure cannot capture a <code>ref</code> parameter or alias (<Diag code="FLET1287"/>).</li>
         </ul>
         <Example id="reference/names/scopes/closures"/>
@@ -89,14 +87,5 @@ export fun App(): Node {
         <Note>
             Lambdas, their syntax and their types are in <Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>.
         </Note>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM and typed IL: the same scopes and captures; the examples above give the same output on both,
-                except the read of a global before its declaration. Typed IL refuses a call through a variable that
-                hides a function (<Diag code="FLETIL1317"/>), and the program runs on the VM.</li>
-            <li>An uncaptured local is a slot of its call frame; a captured one lives in a cell on the heap, shared
-                by the closures that use it.</li>
-        </ul>
     </Page>;
 }

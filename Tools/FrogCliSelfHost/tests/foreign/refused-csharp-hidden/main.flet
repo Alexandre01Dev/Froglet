@@ -1,0 +1,7 @@
+using interop.csharp;
+
+import Loose.{Add, Greet}
+import Quiet.{Known, Hidden, Quiet}
+import Person.{Person, Hello, Count, Half, Result}
+
+print(Add(1, 2));

@@ -1,0 +1,1380 @@
+// What a Java file declares: its classes, interfaces, records and enums, their members and their comments, read from the text
+// without javac. Bodies are skipped, and so is what is not public. A class is named here as the file writes it
+// (`Map.Entry`); Foreign/JavaPath.flet, which knows the other files, the jars and the JDK, gives it its JVM name. Then javac,
+// which compiles the real file, holds every member read here to its own (Tools/FletLlvm/runtime/fletllvm-jvm.java).
+import Foreign.JavaModel.{JavaClass, JavaForm, JavaMethod, JavaField, JavaParameter, JavaType, JavaKind, JavaVariable, javaArrayType, primitiveLetter};
+import Foreign.ForeignModel.{ForeignPlace, quotedText, floatLiteral};
+import Foreign.ClassReader.{isNullableName};
+import Host.Chars.{codeUnitsOf};
+import Host.Files.{readAllText, FileText};
+import Diagnostics.FixTable.{splitOn};
+
+export enum JavaTokenKind { End, Name, Number, Text, Char, Symbol }
+
+export class JavaToken {
+    var kind: JavaTokenKind;
+    var text: String;
+    var line: Int;
+    var column: Int;
+    /// The documentation comment just above it.
+    var doc: String = "";
+
+    init(kind: JavaTokenKind, text: String, line: Int, column: Int) {
+        this.kind = kind;
+        this.text = text;
+        this.line = line;
+        this.column = column;
+    }
+}
+
+export class JavaImport {
+    /// `java.util.List`, `java.util` for `java.util.*`.
+    var name: String;
+    var isStatic: Bool;
+    var isAll: Bool;
+
+    init(name: String, isStatic: Bool, isAll: Bool) {
+        this.name = name;
+        this.isStatic = isStatic;
+        this.isAll = isAll;
+    }
+}
+
+export class JavaSource {
+    var path: String;
+    /// `com.acme.shapes`, or "".
+    var package: String = "";
+    var imports: List<JavaImport> = [];
+    /// Every class of the file, each before those declared in it.
+    var classes: List<JavaClass> = [];
+    /// The words of the file: the other files it may need are among them.
+    var words: Set<String>;
+    /// Methods written outside a class, which no other file can call.
+    var loose: List<JavaToken> = [];
+
+    init(path: String) {
+        this.path = path;
+        this.words = Set<String>();
+    }
+}
+
+// ── Tokens ──
+
+class JavaTokens {
+    var text: String;
+    var codes: List<Int>;
+    var at: Int = 0;
+    var line: Int = 1;
+    var lineStart: Int = 0;
+    var tokens: List<JavaToken> = [];
+    var doc: String = "";
+
+    init(text: String) {
+        this.text = text;
+        this.codes = codeUnitsOf(text);
+    }
+
+    fun code(offset: Int): Int {
+        return if (offset < this.codes.length) this.codes[offset] else 0;
+    }
+
+    fun isNameCode(c: Int): Bool {
+        return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || c == 36 || (c >= 48 && c <= 57) || c > 127;
+    }
+
+    fun keepToken(kind: JavaTokenKind, start: Int, line: Int, column: Int) {
+        JavaToken token = JavaToken(kind, this.text.substring(start, this.at - start), line, column);
+        token.doc = this.doc;
+        this.doc = "";
+        this.tokens.add(token);
+    }
+
+    fun newLine() {
+        this.line += 1;
+        this.lineStart = this.at + 1;
+    }
+
+    fun readJavaTokens(): List<JavaToken> {
+        while (this.at < this.codes.length) {
+            Int c = this.codes[this.at];
+            if (c == 10) {
+                this.newLine();
+                this.at += 1;
+                continue;
+            }
+            if (c <= 32 || c == 65279) {
+                this.at += 1;
+                continue;
+            }
+            if (c == 47 && (this.code(this.at + 1) == 47 || this.code(this.at + 1) == 42)) {
+                this.readJavaComment();
+                continue;
+            }
+            Int start = this.at;
+            Int line = this.line;
+            Int column = this.at - this.lineStart;
+            if (c >= 48 && c <= 57 || (c == 46 && this.code(this.at + 1) >= 48 && this.code(this.at + 1) <= 57)) {
+                Bool hexadecimal = c == 48 && (this.code(this.at + 1) == 120 || this.code(this.at + 1) == 88);
+                while (this.isNameCode(this.code(this.at)) || this.code(this.at) == 46 ||
+                        ((this.code(this.at) == 43 || this.code(this.at) == 45) && this.at > start && isExponent(this.codes[this.at - 1], hexadecimal))) {
+                    this.at += 1;
+                }
+                this.keepToken(JavaTokenKind.Number, start, line, column);
+            } else if (this.isNameCode(c)) {
+                while (this.isNameCode(this.code(this.at))) {
+                    this.at += 1;
+                }
+                this.keepToken(JavaTokenKind.Name, start, line, column);
+            } else if (c == 34 || c == 39) {
+                Bool block = c == 34 && this.code(this.at + 1) == 34 && this.code(this.at + 2) == 34;
+                this.at += if (block) 3 else 1;
+                while (this.at < this.codes.length) {
+                    Int inside = this.codes[this.at];
+                    if (inside == 10) {
+                        if (!block) {
+                            break;
+                        }
+                        this.newLine();
+                    }
+                    if (inside == c && (!block || (this.code(this.at + 1) == 34 && this.code(this.at + 2) == 34))) {
+                        this.at += if (block) 3 else 1;
+                        break;
+                    }
+                    this.at += if (inside == 92 && this.code(this.at + 1) != 10) 2 else 1;
+                }
+                this.keepToken(if (c == 34) JavaTokenKind.Text else JavaTokenKind.Char, start, line, column);
+            } else {
+                Bool dots = c == 46 && this.code(this.at + 1) == 46 && this.code(this.at + 2) == 46;
+                Bool pair = (c == 45 && this.code(this.at + 1) == 62) || (c == 58 && this.code(this.at + 1) == 58);
+                this.at += if (dots) 3 else if (pair) 2 else 1;
+                this.keepToken(JavaTokenKind.Symbol, start, line, column);
+            }
+        }
+        this.keepToken(JavaTokenKind.End, this.at, this.line, 0);
+        return this.tokens;
+    }
+
+    /// `/** ... */`, or lines of `///`, is the documentation of what follows; other comments say nothing.
+    fun readJavaComment() {
+        Int start = this.at;
+        if (this.code(this.at + 1) == 47) {
+            while (this.at < this.codes.length && this.codes[this.at] != 10) {
+                this.at += 1;
+            }
+            String comment = this.text.substring(start, this.at - start);
+            if (comment.startsWith("///") && !comment.startsWith("////")) {
+                String line = comment.substring(3).trim();
+                this.doc = if (this.doc == "") line else this.doc + "\n" + line;
+            }
+            return;
+        }
+        this.at += 2;
+        while (this.at < this.codes.length && !(this.codes[this.at] == 42 && this.code(this.at + 1) == 47)) {
+            if (this.codes[this.at] == 10) {
+                this.newLine();
+            }
+            this.at += 1;
+        }
+        this.at = if (this.at + 2 > this.codes.length) this.codes.length else this.at + 2;
+        String comment = this.text.substring(start, this.at - start);
+        if (comment.startsWith("/**") && comment.length > 5) {
+            this.doc = javadocText(comment.substring(3, comment.length - 5));
+        }
+    }
+}
+
+/// Whether a sign after `c` belongs to the number: `1e-3`, `0x1p-3`, not `0xE-1`.
+fun isExponent(c: Int, hexadecimal: Bool): Bool {
+    return if (hexadecimal) c == 112 || c == 80 else c == 101 || c == 69;
+}
+
+/// What a documentation comment says, without its marks: `{@code x}` is `x` between backquotes, the tags of HTML go, a
+/// parameter and the result have a line each.
+export fun javadocText(comment: String): String {
+    List<String> lines = [];
+    for (row in splitOn(comment, "\n")) {
+        var line = row.trim();
+        if (line.startsWith("*")) {
+            line = line.substring(1).trim();
+        }
+        lines.add(line);
+    }
+    String plain = withoutTags(withoutInline(lines.join("\n")));
+    List<String> out = [];
+    // The lines of a block tag's text are one.
+    var inBlock = false;
+    for (line in splitOn(plain, "\n")) {
+        String shown = line.trim();
+        if (shown.startsWith("@")) {
+            String said = blockTag(shown);
+            inBlock = true;
+            if (said != "") {
+                out.add(said);
+            }
+            continue;
+        }
+        if (shown == "") {
+            if (out.length > 0 && out[out.length - 1] != "" && !inBlock) {
+                out.add("");
+            }
+        } else if (inBlock && out.length > 0) {
+            out[out.length - 1] = out[out.length - 1] + " " + shown;
+        } else {
+            out.add(shown);
+        }
+    }
+    while (out.length > 0 && out[out.length - 1] == "") {
+        out.removeAt(out.length - 1);
+    }
+    return out.join("\n");
+}
+
+fun blockTag(line: String): String {
+    Int space = line.indexOf(" ");
+    String tag = if (space < 0) line.substring(1) else line.substring(1, space - 1);
+    String rest = if (space < 0) "" else line.substring(space + 1).trim();
+    Int end = rest.indexOf(" ");
+    String name = if (end < 0) rest else rest.substring(0, end);
+    String said = if (end < 0) "" else ": " + rest.substring(end + 1).trim();
+    return match (tag) {
+        "param" => if (name.startsWith("<")) "" else "`${name}`${said}",
+        "return" => "Returns ${rest}",
+        "throws" => "Throws `${name}`${said}",
+        "exception" => "Throws `${name}`${said}",
+        "deprecated" => "Deprecated: ${rest}",
+        _ => ""
+    };
+}
+
+/// `{@code x}` and `{@literal x}` as `x`, `{@link A#b(C) d}` as d, or A.b, `{@inheritDoc}` as nothing.
+fun withoutInline(text: String): String {
+    List<String> parts = [];
+    var rest = text;
+    while (rest.contains("{@")) {
+        Int start = rest.indexOf("{@");
+        parts.add(rest.substring(0, start));
+        rest = rest.substring(start + 2);
+        // Braces inside it are its own.
+        List<Int> codes = codeUnitsOf(rest);
+        var depth = 1;
+        var end = 0;
+        while (end < codes.length && depth > 0) {
+            if (codes[end] == 123) {
+                depth += 1;
+            } else if (codes[end] == 125) {
+                depth -= 1;
+            }
+            end += 1;
+        }
+        String inside = rest.substring(0, if (depth == 0) end - 1 else end).replace("\n", " ");
+        rest = rest.substring(end);
+        Int space = inside.indexOf(" ");
+        String tag = if (space < 0) inside else inside.substring(0, space);
+        String said = if (space < 0) "" else inside.substring(space + 1).trim();
+        if (tag == "code" || tag == "literal" || tag == "snippet") {
+            parts.add("`${said}`");
+        } else if (tag == "link" || tag == "linkplain" || tag == "value") {
+            Int called = said.indexOf(")");
+            Int gap = if (called >= 0 && said.contains("(")) called + 1 else said.indexOf(" ");
+            String label = if (gap < 0 || gap >= said.length) "" else said.substring(gap).trim();
+            String target = if (gap < 0) said else said.substring(0, gap);
+            target = if (target.startsWith("#")) target.substring(1) else target.replace("#", ".");
+            parts.add(if (label != "") label else "`${target}`");
+        } else if (tag == "return") {
+            parts.add("Returns ${said}");
+        } else if (tag != "inheritDoc") {
+            parts.add(said);
+        }
+    }
+    parts.add(rest);
+    return parts.join("");
+}
+
+fun withoutTags(text: String): String {
+    if (!text.contains("<") && !text.contains("&")) {
+        return text;
+    }
+    List<String> parts = [];
+    var rest = text;
+    while (rest.contains("<")) {
+        Int start = rest.indexOf("<");
+        parts.add(rest.substring(0, start));
+        rest = rest.substring(start);
+        Int end = rest.indexOf(">");
+        String tag = if (end < 0) "" else rest.substring(1, end - 1).toLower();
+        String word = if (tag.startsWith("/")) tag.substring(1) else tag;
+        String name = if (word.contains(" ")) word.substring(0, word.indexOf(" ")) else word;
+        if (!["p", "p/", "br", "br/", "ul", "ol", "li", "pre", "code", "tt", "em", "i", "b", "strong", "a", "h1", "h2", "h3", "h4", "blockquote", "table",
+                "tr", "td", "th", "thead", "tbody", "caption", "dl", "dt", "dd", "sup", "sub", "var", "div", "span", "hr", "img", "cite", "kbd", "samp"].contains(name)) {
+            // `a < b` in a text.
+            parts.add("<");
+            rest = rest.substring(1);
+            continue;
+        }
+        if (name == "code" || name == "tt") {
+            parts.add("`");
+        } else if (tag == "li") {
+            parts.add("- ");
+        } else if (tag == "p" || tag == "p/") {
+            parts.add("\n");
+        }
+        rest = rest.substring(end + 1);
+    }
+    parts.add(rest);
+    return parts.join("").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&quot;", "\"").replace("&amp;", "&");
+}
+
+// ── Declarations ──
+
+/// The words before a declaration.
+class JavaModifiers {
+    var words: List<String> = [];
+    var isNullable: Bool = false;
+    var isFunctional: Bool = false;
+    var doc: String = "";
+
+    fun has(word: String): Bool {
+        return this.words.contains(word);
+    }
+}
+
+/// The value of a constant, computed as javac does.
+class JavaValue {
+    /// Int, Long, Float, String, Char or Bool.
+    var kind: String;
+    var whole: Int = 0;
+    var real: Float = 0.0;
+    var text: String = "";
+
+    init(kind: String) {
+        this.kind = kind;
+    }
+
+    fun shownText(): String {
+        return match (this.kind) {
+            "Float" => "",
+            "Bool" => if (this.whole == 1) "true" else "false",
+            "String" => this.text,
+            "Char" => this.text,
+            _ => str(this.whole)
+        };
+    }
+}
+
+class JavaParser {
+    var tokens: List<JavaToken>;
+    var at: Int = 0;
+    var file: JavaSource;
+    /// The constants read so far, by the name an expression gives them: `LIMIT`, `Limits.LIMIT`.
+    var values: Map<String, JavaValue> = {};
+
+    init(tokens: List<JavaToken>, path: String) {
+        this.tokens = tokens;
+        this.file = JavaSource(path);
+    }
+
+    fun token(): JavaToken {
+        return this.tokens[this.at];
+    }
+
+    fun ahead(count: Int): JavaToken {
+        return this.tokens[if (this.at + count < this.tokens.length) this.at + count else this.tokens.length - 1];
+    }
+
+    fun atEnd(): Bool {
+        return this.token().kind == JavaTokenKind.End;
+    }
+
+    fun sees(text: String): Bool {
+        JavaToken token = this.token();
+        return token.text == text && (token.kind == JavaTokenKind.Symbol || token.kind == JavaTokenKind.Name);
+    }
+
+    fun skipOne() {
+        if (this.at < this.tokens.length - 1) {
+            this.at += 1;
+        }
+    }
+
+    fun accepts(text: String): Bool {
+        if (this.sees(text)) {
+            this.skipOne();
+            return true;
+        }
+        return false;
+    }
+
+    fun placeOf(token: JavaToken): ForeignPlace {
+        return ForeignPlace(this.file.path, token.line, token.column, token.text.length);
+    }
+
+    /// Past the bracket here and what it closes.
+    fun skipBrackets() {
+        var depth = 0;
+        while (!this.atEnd()) {
+            JavaToken token = this.token();
+            this.skipOne();
+            if (token.kind != JavaTokenKind.Symbol) {
+                continue;
+            }
+            if (token.text == "(" || token.text == "[" || token.text == "{") {
+                depth += 1;
+            } else if (token.text == ")" || token.text == "]" || token.text == "}") {
+                depth -= 1;
+                if (depth <= 0) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Past the value of a field: to the `,` or the `;` that ends it. The commas between `<` and `>` are a type's.
+    fun skipValue() {
+        var angles = 0;
+        while (!this.atEnd()) {
+            if (this.sees("(") || this.sees("[") || this.sees("{")) {
+                this.skipBrackets();
+                continue;
+            }
+            if (this.sees(";") || this.sees("}") || (this.sees(",") && angles == 0)) {
+                return;
+            }
+            if (this.sees("<") && this.at > 0 && this.tokens[this.at - 1].kind == JavaTokenKind.Name) {
+                angles += 1;
+            } else if (this.sees(">") && angles > 0) {
+                angles -= 1;
+            }
+            this.skipOne();
+        }
+    }
+
+    fun dotted(): String {
+        List<String> parts = [this.token().text];
+        this.skipOne();
+        while (this.sees(".") && this.ahead(1).kind == JavaTokenKind.Name) {
+            this.skipOne();
+            parts.add(this.token().text);
+            this.skipOne();
+        }
+        return parts.join(".");
+    }
+
+    fun readJavaFile(): JavaSource {
+        for (token in this.tokens) {
+            if (token.kind == JavaTokenKind.Name) {
+                this.file.words.add(token.text);
+            }
+        }
+        while (!this.atEnd()) {
+            Int before = this.at;
+            JavaModifiers modifiers = this.readModifiers();
+            if (this.accepts("package")) {
+                this.file.package = this.dotted();
+            } else if (this.sees("import")) {
+                this.skipOne();
+                Bool isStatic = this.accepts("static");
+                // `import module java.base;`: everything the module exports.
+                if (this.sees("module") && this.ahead(1).kind == JavaTokenKind.Name) {
+                    this.skipOne();
+                    this.dotted();
+                } else {
+                    String name = this.dotted();
+                    this.file.imports.add(JavaImport(name, isStatic, this.accepts(".") && this.accepts("*")));
+                }
+            } else if (this.startsClass()) {
+                this.readJavaClass(modifiers, "", JavaForm.Class);
+            } else if (this.token().kind == JavaTokenKind.Name) {
+                this.readLoose();
+            }
+            if (this.at == before) {
+                this.skipOne();
+            }
+        }
+        return this.file;
+    }
+
+    /// A method or a variable outside a class: past it.
+    fun readLoose() {
+        var name = this.token();
+        while (!this.atEnd() && !this.sees(";")) {
+            if (this.sees("(")) {
+                this.file.loose.add(name);
+                this.skipBrackets();
+                continue;
+            }
+            if (this.sees("{")) {
+                this.skipBrackets();
+                return;
+            }
+            if (this.token().kind == JavaTokenKind.Name) {
+                name = this.token();
+            }
+            this.skipOne();
+        }
+    }
+
+    fun readModifiers(): JavaModifiers {
+        JavaModifiers modifiers = JavaModifiers();
+        while (!this.atEnd()) {
+            JavaToken token = this.token();
+            if (token.doc != "") {
+                modifiers.doc = token.doc;
+            }
+            if (token.text == "@" && token.kind == JavaTokenKind.Symbol && this.ahead(1).text != "interface") {
+                modifiers.isFunctional = modifiers.isFunctional || this.ahead(1).text == "FunctionalInterface";
+                modifiers.isNullable = this.readAnnotation() || modifiers.isNullable;
+                continue;
+            }
+            if (token.kind != JavaTokenKind.Name) {
+                break;
+            }
+            // `sealed` and the like are words only here.
+            if (token.text == "non" && this.ahead(1).text == "-" && this.ahead(2).text == "sealed") {
+                this.skipOne();
+                this.skipOne();
+                this.skipOne();
+                continue;
+            }
+            Bool contextual = token.text == "sealed" && this.ahead(1).kind == JavaTokenKind.Name;
+            Bool isDefault = token.text == "default" && this.ahead(1).text != ":" && this.ahead(1).text != "->";
+            if (!contextual && !isDefault && !["public", "protected", "private", "static", "final", "abstract", "native", "synchronized", "transient", "volatile", "strictfp"].contains(token.text)) {
+                break;
+            }
+            modifiers.words.add(token.text);
+            this.skipOne();
+        }
+        return modifiers;
+    }
+
+    /// Past an annotation; whether it is a `@Nullable`.
+    fun readAnnotation(): Bool {
+        this.skipOne();
+        String name = this.dotted();
+        if (this.sees("(")) {
+            this.skipBrackets();
+        }
+        var last = name;
+        while (last.contains(".")) {
+            last = last.substring(last.indexOf(".") + 1);
+        }
+        return isNullableName(last);
+    }
+
+    fun startsClass(): Bool {
+        JavaToken token = this.token();
+        if (token.text == "@" && this.ahead(1).text == "interface") {
+            return true;
+        }
+        if (token.kind != JavaTokenKind.Name || this.ahead(1).kind != JavaTokenKind.Name) {
+            return false;
+        }
+        return token.text == "class" || token.text == "interface" || token.text == "enum" ||
+            (token.text == "record" && (this.ahead(2).text == "(" || this.ahead(2).text == "<"));
+    }
+
+    // ── Types ──
+
+    fun readJavaType(): JavaType {
+        var nullable = false;
+        while (this.sees("@")) {
+            nullable = this.readAnnotation() || nullable;
+        }
+        JavaType type = JavaType(JavaKind.Unknown, "");
+        if (this.sees("?")) {
+            this.skipOne();
+            type = JavaType(JavaKind.Wildcard, "");
+            if (this.sees("extends") || this.sees("super")) {
+                type.name = this.token().text;
+                this.skipOne();
+                type.parts.add(this.readJavaType());
+            }
+            type.written = if (type.name == "") "?" else "? ${type.name} ${type.parts[0].written}";
+            return type;
+        }
+        if (this.token().kind != JavaTokenKind.Name) {
+            return type;
+        }
+        if (primitiveLetter(this.token().text) != "") {
+            type = JavaType(JavaKind.Primitive, this.token().text);
+            type.written = type.name;
+            this.skipOne();
+        } else {
+            type = JavaType(JavaKind.Class, this.token().text);
+            this.skipOne();
+            this.readArguments(type);
+            while (this.sees(".") && (this.ahead(1).kind == JavaTokenKind.Name || this.ahead(1).text == "@")) {
+                this.skipOne();
+                while (this.sees("@")) {
+                    nullable = this.readAnnotation() || nullable;
+                }
+                type.name = type.name + "." + this.token().text;
+                this.skipOne();
+                this.readArguments(type);
+            }
+            List<String> parts = [];
+            for (part in type.parts) {
+                parts.add(part.written);
+            }
+            type.written = type.name + (if (parts.length == 0) "" else "<${parts.join(", ")}>");
+        }
+        type.isNullable = nullable;
+        return this.readDimensions(type);
+    }
+
+    fun readArguments(type: JavaType) {
+        if (!this.accepts("<")) {
+            return;
+        }
+        List<JavaType> parts = [];
+        while (!this.atEnd() && !this.sees(">")) {
+            Int before = this.at;
+            parts.add(this.readJavaType());
+            this.accepts(",");
+            if (this.at == before) {
+                break;
+            }
+        }
+        this.accepts(">");
+        type.parts = parts;
+    }
+
+    /// `[]`, once or more, after a type or a name. An annotation before it is the array's own.
+    fun readDimensions(type: JavaType): JavaType {
+        var made = type;
+        while (this.sees("[") || (this.sees("@") && this.ahead(1).kind == JavaTokenKind.Name && this.dimensionFollows())) {
+            var nullable = false;
+            while (this.sees("@")) {
+                nullable = this.readAnnotation() || nullable;
+            }
+            this.skipBrackets();
+            JavaType array = javaArrayType(made);
+            array.written = made.written + "[]";
+            // `@Nullable String[] names`: the older annotations are the parameter's, whatever its type.
+            array.isNullable = nullable || made.isNullable;
+            made = array;
+        }
+        return made;
+    }
+
+    fun dimensionFollows(): Bool {
+        var k = 2;
+        while (this.ahead(k).text == "." && this.ahead(k + 1).kind == JavaTokenKind.Name) {
+            k += 2;
+        }
+        return this.ahead(k).text == "[" && this.ahead(k + 1).text == "]";
+    }
+
+    fun readVariables(): List<JavaVariable> {
+        List<JavaVariable> found = [];
+        if (!this.accepts("<")) {
+            return found;
+        }
+        while (!this.atEnd() && !this.sees(">")) {
+            Int before = this.at;
+            while (this.sees("@")) {
+                this.readAnnotation();
+            }
+            JavaVariable variable = JavaVariable(this.token().text);
+            this.skipOne();
+            if (this.accepts("extends")) {
+                variable.bounds.add(this.readJavaType());
+                while (this.accepts("&")) {
+                    variable.bounds.add(this.readJavaType());
+                }
+            }
+            found.add(variable);
+            this.accepts(",");
+            if (this.at == before) {
+                break;
+            }
+        }
+        this.accepts(">");
+        return found;
+    }
+
+    fun readTypes(): List<JavaType> {
+        List<JavaType> types = [this.readJavaType()];
+        while (this.accepts(",")) {
+            types.add(this.readJavaType());
+        }
+        return types;
+    }
+
+    // ── Classes ──
+
+    /// The class here, which `outer` declares, or none. A member of an interface is public without a word.
+    fun readJavaClass(modifiers: JavaModifiers, outer: String, outerForm: JavaForm) {
+        String word = this.token().text;
+        this.skipOne();
+        if (word == "@") {
+            this.skipOne();
+        }
+        JavaForm form = match (word) {
+            "interface" => JavaForm.Interface,
+            "enum" => JavaForm.Enum,
+            "record" => JavaForm.Record,
+            "@" => JavaForm.Annotation,
+            _ => JavaForm.Class
+        };
+        JavaToken named = this.token();
+        String package = if (this.file.package == "") "" else this.file.package.replace(".", "/") + "/";
+        JavaClass made = JavaClass(if (outer == "") package + named.text else "${outer}\$${named.text}", form, this.placeOf(named));
+        Bool inInterface = outerForm == JavaForm.Interface || outerForm == JavaForm.Annotation;
+        made.doc = modifiers.doc;
+        made.file = this.file.path;
+        made.isPublic = modifiers.has("public") || inInterface;
+        made.isStatic = outer == "" || modifiers.has("static") || inInterface || form != JavaForm.Class;
+        made.isAbstract = modifiers.has("abstract") || form == JavaForm.Interface;
+        made.isFinal = modifiers.has("final") || form == JavaForm.Record;
+        made.isFunctional = modifiers.isFunctional;
+        this.file.classes.add(made);
+        this.skipOne();
+        made.variables = this.readVariables();
+        if (form == JavaForm.Record && this.sees("(")) {
+            for (parameter in this.readParameters(null)) {
+                made.components.add(JavaField(parameter.name, parameter.type, made.place));
+            }
+        }
+        if (this.accepts("extends")) {
+            if (form == JavaForm.Interface) {
+                made.interfaces = this.readTypes();
+            } else {
+                made.superclass = this.readJavaType();
+            }
+        }
+        if (this.accepts("implements")) {
+            made.interfaces = this.readTypes();
+        }
+        if (this.sees("permits")) {
+            this.skipOne();
+            this.readTypes();
+        }
+        if (!this.accepts("{")) {
+            return;
+        }
+        if (form == JavaForm.Enum) {
+            this.readConstants(made);
+        }
+        while (!this.atEnd() && !this.sees("}")) {
+            Int before = this.at;
+            this.readMember(made);
+            if (this.at == before) {
+                this.skipOne();
+            }
+        }
+        this.accepts("}");
+        this.completeClass(made);
+    }
+
+    fun isPart(method: JavaMethod, made: JavaClass): Bool {
+        for (component in made.components) {
+            if (component.name == method.name && method.parameters.length == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Whether the constructor of a record whose body starts at `from` gives a part another value than the parameter of its name. Of the
+    /// short form, one that is given a value is; the long one says `this.x = x;` of each part that keeps its own.
+    fun changesIn(from: Int, parts: List<JavaField>, isShort: Bool): Bool {
+        List<String> kept = [];
+        for (k in from..this.at) {
+            JavaToken token = this.tokens[k];
+            var isPart = false;
+            for (part in parts) {
+                isPart = isPart || (part.name == token.text && token.kind == JavaTokenKind.Name);
+            }
+            Bool isField = k > from + 1 && this.tokens[k - 1].text == "." && this.tokens[k - 2].text == "this";
+            if (!isPart || (k > from && this.tokens[k - 1].text == "." && !isField) || k + 4 >= this.tokens.length) {
+                continue;
+            }
+            if (this.tokens[k + 1].text == "=" && isField && this.tokens[k + 2].text == token.text && this.tokens[k + 3].text == ";") {
+                kept.add(token.text);
+            } else if (this.isAssigned(k) || (k > from + 1 && this.isTwice(k - 2, ["+", "-"]))) {
+                return true;
+            }
+        }
+        return !isShort && kept.length < parts.length;
+    }
+
+    /// Whether the name at `k` is given a value: `x = 1`, `x += 1`, `x <<= 1`, `x++`. Each sign is a token of its own.
+    fun isAssigned(k: Int): Bool {
+        String first = this.tokens[k + 1].text;
+        String second = this.tokens[k + 2].text;
+        if (first == "=" || ["+", "-", "*", "/", "%", "&", "|", "^"].contains(first)) {
+            return (if (first == "=") second != "=" else second == "=") || this.isTwice(k + 1, ["+", "-"]);
+        }
+        return this.isTwice(k + 1, ["<", ">"]) && (this.tokens[k + 3].text == "=" || (this.tokens[k + 3].text == ">" && this.tokens[k + 4].text == "="));
+    }
+
+    /// `++`, `<<`: one of `signs`, two times with nothing between.
+    fun isTwice(k: Int, signs: List<String>): Bool {
+        JavaToken first = this.tokens[k];
+        JavaToken second = this.tokens[k + 1];
+        return signs.contains(first.text) && second.text == first.text && second.line == first.line && second.column == first.column + 1;
+    }
+
+    /// What the language gives a class without a line of it: a constructor, a record's readers.
+    fun completeClass(made: JavaClass) {
+        var hasConstructor = false;
+        for (method in made.methods) {
+            hasConstructor = hasConstructor || (method.name == "<init>" && (made.form != JavaForm.Record || sameParameters(method, made.components)));
+        }
+        if (!hasConstructor && (made.form == JavaForm.Class || made.form == JavaForm.Record)) {
+            JavaMethod constructor = JavaMethod("<init>", JavaType(JavaKind.Primitive, "void"), made.place);
+            constructor.isPublic = made.isPublic;
+            for (component in made.components) {
+                constructor.parameters.add(JavaParameter(component.name, component.type));
+            }
+            made.methods.add(constructor);
+        }
+        for (component in made.components) {
+            var isWritten = false;
+            for (method in made.methods) {
+                isWritten = isWritten || (method.name == component.name && method.parameters.length == 0);
+            }
+            if (!isWritten) {
+                JavaMethod reader = JavaMethod(component.name, component.type, component.place);
+                reader.isPublic = true;
+                made.methods.add(reader);
+            }
+        }
+    }
+
+    fun readConstants(made: JavaClass) {
+        while (!this.atEnd() && !this.sees(";") && !this.sees("}")) {
+            Int before = this.at;
+            String doc = this.token().doc;
+            while (this.sees("@")) {
+                this.readAnnotation();
+                doc = if (this.token().doc != "") this.token().doc else doc;
+            }
+            JavaToken named = this.token();
+            if (named.kind == JavaTokenKind.Name) {
+                JavaField constant = JavaField(named.text, JavaType(JavaKind.Class, made.simpleName()), this.placeOf(named));
+                constant.isPublic = true;
+                constant.isStatic = true;
+                constant.doc = doc;
+                made.constants.add(constant);
+                this.skipOne();
+            }
+            if (this.sees("(")) {
+                this.skipBrackets();
+            }
+            if (this.sees("{")) {
+                this.skipBrackets();
+            }
+            this.accepts(",");
+            if (this.at == before) {
+                this.skipOne();
+            }
+        }
+        this.accepts(";");
+    }
+
+    fun readMember(made: JavaClass) {
+        JavaModifiers modifiers = this.readModifiers();
+        if (this.accepts(";")) {
+            return;
+        }
+        if (this.sees("{")) {
+            this.skipBrackets();
+            return;
+        }
+        if (this.startsClass()) {
+            Int first = this.file.classes.length;
+            this.readJavaClass(modifiers, made.name, made.form);
+            made.nested.add(this.file.classes[first].name);
+            return;
+        }
+        Bool inInterface = made.form == JavaForm.Interface || made.form == JavaForm.Annotation;
+        List<JavaVariable> variables = this.readVariables();
+        // `<T> @Nullable T first(...)`
+        JavaToken named = this.token();
+        Bool isConstructor = named.text == made.simpleName() && this.ahead(1).text == "(";
+        if (made.form == JavaForm.Record && named.text == made.simpleName() && this.ahead(1).text == "{") {
+            // The short form of a record's constructor: its parameters are the record's.
+            this.skipOne();
+            Int body = this.at;
+            this.skipBrackets();
+            JavaMethod short = JavaMethod("<init>", JavaType(JavaKind.Primitive, "void"), this.placeOf(named));
+            short.changesParts = this.changesIn(body, made.components, true);
+            short.isPublic = modifiers.has("public") || made.isPublic;
+            short.doc = modifiers.doc;
+            for (component in made.components) {
+                short.parameters.add(JavaParameter(component.name, component.type));
+            }
+            made.methods.add(short);
+            return;
+        }
+        JavaType type = if (isConstructor) JavaType(JavaKind.Primitive, "void") else this.readJavaType();
+        if (modifiers.isNullable) {
+            type.isNullable = true;
+        }
+        named = this.token();
+        if (named.kind != JavaTokenKind.Name) {
+            this.skipValue();
+            this.accepts(";");
+            return;
+        }
+        this.skipOne();
+        if (this.sees("(")) {
+            JavaMethod method = JavaMethod(if (isConstructor) "<init>" else named.text, type, this.placeOf(named));
+            method.variables = variables;
+            method.doc = modifiers.doc;
+            method.isPublic = modifiers.has("public") || (inInterface && !modifiers.has("private"));
+            method.isStatic = modifiers.has("static");
+            method.parameters = this.readParameters(method);
+            method.result = this.readDimensions(type);
+            if (this.accepts("throws")) {
+                for (thrown in this.readTypes()) {
+                    method.throws.add(thrown.name);
+                }
+            }
+            if (this.accepts("default")) {
+                this.skipValue();
+            }
+            method.isAbstract = !this.sees("{") && !modifiers.has("native");
+            if (this.sees("{")) {
+                Int body = this.at;
+                this.skipBrackets();
+                Bool makes = isConstructor && sameParameters(method, made.components);
+                method.changesParts = made.form == JavaForm.Record && (if (isConstructor) makes && this.changesIn(body, made.components, false) else
+                    method.name == "hashCode" || method.name == "equals" || this.isPart(method, made));
+            }
+            this.accepts(";");
+            made.methods.add(method);
+            return;
+        }
+        while (!this.atEnd()) {
+            JavaField field = JavaField(named.text, this.readDimensions(type), this.placeOf(named));
+            field.doc = modifiers.doc;
+            field.isPublic = modifiers.has("public") || inInterface;
+            field.isStatic = modifiers.has("static") || inInterface;
+            field.isFinal = modifiers.has("final") || inInterface;
+            if (this.accepts("=")) {
+                Int start = this.at;
+                this.skipValue();
+                if (field.isStatic && field.isFinal) {
+                    this.readConstantValue(made, field, start, this.at);
+                }
+            }
+            made.fields.add(field);
+            if (!this.accepts(",")) {
+                break;
+            }
+            named = this.token();
+            this.skipOne();
+        }
+        this.accepts(";");
+    }
+
+    /// `(double x, @Nullable String... names)`. `method`: whose they are, or null for the parts of a record.
+    fun readParameters(method: JavaMethod?): List<JavaParameter> {
+        List<JavaParameter> found = [];
+        this.accepts("(");
+        while (!this.atEnd() && !this.sees(")")) {
+            Int before = this.at;
+            JavaModifiers modifiers = this.readModifiers();
+            JavaType type = this.readJavaType();
+            var several = false;
+            while (this.sees("@")) {
+                this.readAnnotation();
+            }
+            if (this.accepts("...")) {
+                several = true;
+            }
+            if (modifiers.isNullable) {
+                type.isNullable = true;
+            }
+            // `Outer.this`, or `this`: the object itself, which is no parameter.
+            JavaToken named = this.token();
+            if (named.text == "this") {
+                this.skipOne();
+                this.accepts(",");
+                continue;
+            }
+            this.skipOne();
+            type = this.readDimensions(type);
+            if (several) {
+                JavaType array = javaArrayType(type);
+                array.written = type.written + "...";
+                type = array;
+                if (method != null) {
+                    method.isVarargs = true;
+                }
+            }
+            found.add(JavaParameter(named.text, type));
+            if (!this.accepts(",") && !this.sees(")")) {
+                break;
+            }
+            if (this.at == before) {
+                break;
+            }
+        }
+        this.accepts(")");
+        return found;
+    }
+
+    // ── Constants ──
+
+    /// The value of a constant whose tokens are `start` to `end`, when it can be computed from the file.
+    fun readConstantValue(made: JavaClass, field: JavaField, start: Int, end: Int) {
+        if (field.type.kind == JavaKind.Array) {
+            return;
+        }
+        JavaValues reader = JavaValues(this.tokens, start, end, this.values);
+        JavaValue? computed = reader.expression(0);
+        if (computed == null || reader.at != end) {
+            return;
+        }
+        JavaValue value = computed;
+        String kind = match (field.type.name) {
+            "String" => "String",
+            "java.lang.String" => "String",
+            "boolean" => "Bool",
+            "char" => "Char",
+            "float" => "Float",
+            "double" => "Float",
+            "long" => "Long",
+            "int" => "Int",
+            "short" => "Int",
+            "byte" => "Int",
+            _ => ""
+        };
+        if ((kind == "Float") && (value.kind == "Int" || value.kind == "Long")) {
+            JavaValue wide = JavaValue("Float");
+            wide.real = Float(value.whole);
+            value = wide;
+        }
+        if (kind == "Long" && value.kind == "Int") {
+            JavaValue wide = JavaValue("Long");
+            wide.whole = value.whole;
+            value = wide;
+        }
+        if (value.kind != kind) {
+            return;
+        }
+        this.values[field.name] = value;
+        this.values["${made.simpleName()}.${field.name}"] = value;
+        String literal = match (kind) {
+            "Float" => if (field.type.name == "float") "" else floatLiteral(value.real),
+            "String" => quotedText(value.text),
+            "Char" => quotedText(value.text),
+            "Bool" => value.shownText(),
+            _ => str(value.whole)
+        };
+        // The smallest Int has no literal.
+        if (literal != "" && literal != "-9223372036854775808") {
+            field.literal = literal;
+            field.constantType = match (kind) {
+                "Long" => "Int",
+                "Char" => "String",
+                _ => kind
+            };
+        }
+    }
+}
+
+fun sameParameters(method: JavaMethod, components: List<JavaField>): Bool {
+    if (method.parameters.length != components.length) {
+        return false;
+    }
+    for (k in 0..components.length) {
+        if (method.parameters[k].type.written != components[k].type.written) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Computes a constant expression: literals, other constants of the file, `+ - * / % << >>`, comparisons left out.
+class JavaValues {
+    var tokens: List<JavaToken>;
+    var at: Int;
+    var end: Int;
+    var known: Map<String, JavaValue>;
+
+    init(tokens: List<JavaToken>, start: Int, end: Int, known: Map<String, JavaValue>) {
+        this.tokens = tokens;
+        this.at = start;
+        this.end = end;
+        this.known = known;
+    }
+
+    fun text(offset: Int = 0): String {
+        return if (this.at + offset < this.end && this.tokens[this.at + offset].kind == JavaTokenKind.Symbol) this.tokens[this.at + offset].text else "";
+    }
+
+    fun operand(): JavaValue? {
+        if (this.at >= this.end) {
+            return null;
+        }
+        JavaToken token = this.tokens[this.at];
+        this.at += 1;
+        if (token.kind == JavaTokenKind.Symbol) {
+            if (token.text == "(") {
+                JavaValue? inside = this.expression(0);
+                if (this.text() != ")") {
+                    return null;
+                }
+                this.at += 1;
+                return inside;
+            }
+            if (token.text != "-" && token.text != "+") {
+                return null;
+            }
+            // -9223372036854775808L is a number of its own.
+            JavaValue? inside = this.operand();
+            if (inside == null || token.text == "+") {
+                return inside;
+            }
+            JavaValue made = JavaValue(inside.kind);
+            made.whole = -inside.whole;
+            made.real = -inside.real;
+            return if (["Int", "Long", "Float"].contains(inside.kind)) made else null;
+        }
+        if (token.kind == JavaTokenKind.Text || token.kind == JavaTokenKind.Char) {
+            String? text = javaText(token.text);
+            JavaValue made = JavaValue(if (token.kind == JavaTokenKind.Text) "String" else "Char");
+            made.text = text ?? "";
+            return if (text == null) null else made;
+        }
+        if (token.kind == JavaTokenKind.Number) {
+            return javaNumber(token.text);
+        }
+        if (token.text == "true" || token.text == "false") {
+            JavaValue made = JavaValue("Bool");
+            made.whole = if (token.text == "true") 1 else 0;
+            return made;
+        }
+        var name = token.text;
+        while (this.text() == "." && this.at + 1 < this.end) {
+            name = name + "." + this.tokens[this.at + 1].text;
+            this.at += 2;
+        }
+        return this.known.get(name);
+    }
+
+    /// The operator here and how tightly it binds, 0 for none.
+    fun strength(): Int {
+        String c = this.text();
+        if ((c == "<" || c == ">") && this.text(1) == c) {
+            return if (this.text(2) == ">") 0 else 1;
+        }
+        return if (c == "+" || c == "-") 2 else if (c == "*" || c == "/" || c == "%") 3 else 0;
+    }
+
+    fun expression(above: Int): JavaValue? {
+        var left = this.operand();
+        while (this.strength() > above) {
+            JavaValue? before = left;
+            Int level = this.strength();
+            String operator = this.text();
+            this.at += if (level == 1) 2 else 1;
+            JavaValue? after = this.expression(level);
+            if (before == null || after == null) {
+                return null;
+            }
+            left = combined(before, operator, after);
+        }
+        return left;
+    }
+}
+
+fun combined(left: JavaValue, operator: String, right: JavaValue): JavaValue? {
+    if (left.kind == "String" || right.kind == "String") {
+        JavaValue joined = JavaValue("String");
+        joined.text = left.shownText() + right.shownText();
+        // How Java writes a double in a text is its own.
+        return if (operator == "+" && left.kind != "Float" && right.kind != "Float") joined else null;
+    }
+    List<String> numbers = ["Int", "Long", "Float"];
+    if (!numbers.contains(left.kind) || !numbers.contains(right.kind)) {
+        return null;
+    }
+    if (left.kind == "Float" || right.kind == "Float") {
+        Float a = if (left.kind == "Float") left.real else Float(left.whole);
+        Float b = if (right.kind == "Float") right.real else Float(right.whole);
+        JavaValue made = JavaValue("Float");
+        made.real = match (operator) {
+            "+" => a + b,
+            "-" => a - b,
+            "*" => a * b,
+            _ => if (b == 0.0) 0.0 else a / b
+        };
+        return if (operator == "%" || operator == "<" || operator == ">" || (operator == "/" && b == 0.0)) null else made;
+    }
+    JavaValue made = JavaValue(if (left.kind == "Long" || (right.kind == "Long" && operator != "<" && operator != ">")) "Long" else "Int");
+    Int a = left.whole;
+    Int b = right.whole;
+    if (((operator == "/" || operator == "%") && b == 0) || ((operator == "<" || operator == ">") && (b < 0 || b > 62))) {
+        return null;
+    }
+    try {
+        var scale = 1;
+        for (k in 0..(if (operator == "<" || operator == ">") b else 0)) {
+            scale *= 2;
+        }
+        made.whole = match (operator) {
+            "+" => a + b,
+            "-" => a - b,
+            "*" => a * b,
+            "/" => a / b,
+            "%" => a % b,
+            "<" => a * scale,
+            _ => if (a < 0) -((-a + scale - 1) / scale) else a / scale
+        };
+    } catch (e: Error) {
+        // Java goes round where Froglet stops.
+        return null;
+    }
+    return if (made.kind == "Int" && (made.whole > 2147483647 || made.whole < -2147483648)) null else made;
+}
+
+/// `1_000`, `0xFF`, `0b101`, `017`, `5L`, `1.5e-3`, `2f`; null for one an Int does not hold.
+fun javaNumber(written: String): JavaValue? {
+    var digits = written.replace("_", "").toLower();
+    Bool hexadecimal = digits.startsWith("0x");
+    if (!hexadecimal && (digits.contains(".") || digits.contains("e") || digits.endsWith("f") || digits.endsWith("d"))) {
+        String plain = if (digits.endsWith("f") || digits.endsWith("d")) digits.substring(0, digits.length - 1) else digits;
+        JavaValue made = JavaValue("Float");
+        Float? value = decimalNumber(plain);
+        made.real = value ?? 0.0;
+        return if (value == null) null else made;
+    }
+    if (digits.contains(".") || digits.contains("p")) {
+        return null;
+    }
+    JavaValue made = JavaValue(if (digits.endsWith("l")) "Long" else "Int");
+    digits = if (digits.endsWith("l")) digits.substring(0, digits.length - 1) else digits;
+    var base = 10;
+    if (hexadecimal || digits.startsWith("0b")) {
+        base = if (hexadecimal) 16 else 2;
+        digits = digits.substring(2);
+    } else if (digits.startsWith("0") && digits.length > 1) {
+        base = 8;
+        digits = digits.substring(1);
+    }
+    var value = 0;
+    for (k in 0..digits.length) {
+        Int digit = "0123456789abcdef".indexOf(digits.substring(k, 1));
+        if (digit < 0 || digit >= base || value > (9223372036854775807 - digit) / base) {
+            return null;
+        }
+        value = value * base + digit;
+    }
+    // 0xFFFFFFFF is -1; 2147483648 is only written after a minus.
+    if (made.kind == "Int" && value > 2147483647 && base != 10) {
+        value -= 4294967296;
+    }
+    made.whole = value;
+    return made;
+}
+
+/// `12.5e-3`, by its digits: the literal it is written with again is exact when Froglet reads the same ones.
+fun decimalNumber(text: String): Float? {
+    var mantissa = text;
+    var power = 0;
+    if (text.contains("e")) {
+        String exponent = text.substring(text.indexOf("e") + 1);
+        mantissa = text.substring(0, text.indexOf("e"));
+        Bool negative = exponent.startsWith("-");
+        for (c in codeUnitsOf(exponent.replace("-", "").replace("+", ""))) {
+            if (c < 48 || c > 57 || power > 400) {
+                return null;
+            }
+            power = power * 10 + c - 48;
+        }
+        power = if (negative) -power else power;
+    }
+    Int point = mantissa.indexOf(".");
+    String digits = mantissa.replace(".", "");
+    power -= if (point < 0) 0 else mantissa.length - point - 1;
+    var value = 0;
+    var kept = 0;
+    for (c in codeUnitsOf(digits)) {
+        if (c < 48 || c > 57) {
+            return null;
+        }
+        value = value * 10 + c - 48;
+        kept += if (value > 0) 1 else 0;
+        if (kept > 15) {
+            // More digits than a Float holds for sure.
+            return null;
+        }
+    }
+    if (power > 22 || power < -22) {
+        return null;
+    }
+    // Both are exact up to 10^22, so that one operation rounds as reading the number does.
+    var scale = 1.0;
+    for (k in 0..(if (power < 0) -power else power)) {
+        scale = scale * 10.0;
+    }
+    return if (power < 0) Float(value) / scale else Float(value) * scale;
+}
+
+/// The text a literal of Java writes, its quotes included; null for one with an escape of an unknown kind.
+fun javaText(literal: String): String? {
+    if (literal.startsWith("\"\"\"")) {
+        return null;
+    }
+    if (literal.length < 2) {
+        return null;
+    }
+    var rest = literal.substring(1, literal.length - 2);
+    List<String> parts = [];
+    while (rest.contains("\\")) {
+        Int at = rest.indexOf("\\");
+        parts.add(rest.substring(0, at));
+        String c = if (at + 1 < rest.length) rest.substring(at + 1, 1) else "";
+        String? plain = match (c) {
+            "n" => "\n",
+            "t" => "\t",
+            "r" => "\r",
+            "s" => " ",
+            "\"" => "\"",
+            "'" => "'",
+            "\\" => "\\",
+            _ => null
+        };
+        if (plain == null) {
+            return null;
+        }
+        parts.add(plain);
+        rest = rest.substring(at + 2);
+    }
+    parts.add(rest);
+    return parts.join("");
+}
+
+/// The package that the file at `path` says it is of, as folders: `com/acme`.
+export fun javaPackageIn(path: String): String {
+    FileText? text = readAllText(path);
+    if (text == null) {
+        return "";
+    }
+    List<JavaToken> tokens = JavaTokens(text.text).readJavaTokens();
+    for (k in 0..tokens.length) {
+        if (tokens[k].text == "package" && tokens[k].kind == JavaTokenKind.Name) {
+            List<String> parts = [];
+            for (n in k + 1..tokens.length) {
+                if (tokens[n].text == ";") {
+                    return parts.join("");
+                }
+                parts.add(if (tokens[n].text == ".") "/" else tokens[n].text);
+            }
+        }
+        if (tokens[k].text == "import" || tokens[k].text == "class") {
+            break;
+        }
+    }
+    return "";
+}
+
+/// What the Java file at `path` declares.
+export fun readJava(text: String, path: String): JavaSource {
+    return JavaParser(JavaTokens(text).readJavaTokens(), path).readJavaFile();
+}

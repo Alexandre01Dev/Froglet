@@ -1,6 +1,11 @@
-error FLET2503: Type 'String' does not support indexing.
-  --> main.flet:2:7
+error FLET2503: Type 'String' does not support slicing: a slice takes a List, and this one fails whenever the program runs.
+  --> main.flet:3:7
   |
-2 | print(word[0])
-  |       ^^^^^^^
-error: Runtime error
+3 | print(word[0:3])
+  |       ^^^^^^^^^
+  = help: A String's characters are taken with substring(start, length): word.substring(0, 3).
+  = write: print(word.substring(0, 3))
+
+error: Compilation failed: 1 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,14 @@
+error FLET1215: Cannot assign a value of type 'String' to variable 'columns' of type 'Int' (on web).
+  --> main.flet:4:12
+  |
+4 |     web => "two"
+  |            ^^^^^
+
+error FLET1299: The arms of a 'when platform' value have one type: 'Int' at line 2, 'String' here.
+  --> main.flet:4:12
+  |
+4 |     web => "two"
+  |            ^^^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

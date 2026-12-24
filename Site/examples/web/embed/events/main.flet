@@ -1,0 +1,15 @@
+include std.json as json;
+
+record RunEvent { kind: String, text: String?, code: Int?, reason: String? }
+
+// What a run sends back, in order.
+const sent = "[{\"kind\": \"started\"}, {\"kind\": \"stdout\", \"text\": \"Lily: 3 m\"}, {\"kind\": \"exit\", \"code\": 124, \"reason\": \"timeout\"}]";
+
+for (one in json.decode<List<RunEvent>>(sent)) {
+    match (one.kind) {
+        "started" => print("Running...")
+        "stdout" => print("It printed: ${one.text ?? ""}")
+        "exit" => print("It ended with ${one.code ?? 0} (${one.reason ?? "all is well"}).")
+        _ => {}
+    }
+}

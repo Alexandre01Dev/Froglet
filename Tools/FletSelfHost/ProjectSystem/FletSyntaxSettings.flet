@@ -695,14 +695,14 @@ export class FletSyntaxSettings {
         return tokens.length;
     }
 
-    /// `native c, m`, `native x` or `native x { osx-arm64 = "native/libx.dylib" }`; in the line format only the name is read.
+    /// `native c, m`, `native x` or `native x { osx-arm64 = "native/libx.dylib" }`, and the forms of the line format (nativeOnOneLine).
     /// Returns the index of the first token after it.
     static fun readNative(tokens: List<SyntaxToken>, start: Int, blockFormat: Bool, settings: FletSyntaxSettings): Int {
         List<ManifestWord> names = [];
         Int end = FletSyntaxSettings.readWords(tokens, start, names);
         Map<String, String> noFiles = {};
         if (!blockFormat && names.length > 1) {
-            settings.nativeFiles[names[0].text] = noFiles;
+            settings.nativeFiles[names[0].text] = FletSyntaxSettings.nativeOnOneLine(FletSyntaxSettings.lineWords(tokens, start));
         }
         if (!blockFormat || names.length == 0 || end >= tokens.length || tokens[end].kind != SyntaxKind.OpenBraceToken) {
             return end;
@@ -724,7 +724,7 @@ export class FletSyntaxSettings {
                 continue;
             }
             List<ManifestWord> value = [];
-            index = FletSyntaxSettings.readWords(tokens, nameEnd, value);
+            index = FletSyntaxSettings.readSetting(tokens, nameEnd, value);
             if (platform == "files" || platform == "defines") {
                 List<String> each = [];
                 for (word in value) {
@@ -739,6 +739,49 @@ export class FletSyntaxSettings {
         return close;
     }
 
+    /// `native x osx-arm64 native/libx.dylib` or `native x source csrc x.c -DN=1`, of the line format, as the same setting of a
+    /// project block.
+    static fun nativeOnOneLine(words: List<String>): Map<String, String> {
+        Map<String, String> files = {};
+        if (words.length < 3) {
+            return files;
+        }
+        files[words[1]] = words[2];
+        if (words[1] == "source") {
+            List<String> sources = [];
+            List<String> defines = [];
+            for (i in 3..words.length) {
+                if (words[i].startsWith("-D")) {
+                    defines.add(words[i].substring(2));
+                } else {
+                    sources.add(words[i]);
+                }
+            }
+            files["files"] = sources.join("\n");
+            files["defines"] = defines.join("\n");
+        }
+        return files;
+    }
+
+    /// The words of a line of the line format from the token at `start`, cut where it has a space.
+    static fun lineWords(tokens: List<SyntaxToken>, start: Int): List<String> {
+        List<String> words = [];
+        var end = -1;
+        var index = start;
+        while (index < tokens.length && tokens[index].kind != SyntaxKind.NewLineToken && tokens[index].kind != SyntaxKind.EndOfFileToken) {
+            SyntaxToken token = tokens[index];
+            String text = if (token.kind == SyntaxKind.StringToken && token.value is String) token.value as String else token.text;
+            if (token.position == end) {
+                words[words.length - 1] += text;
+            } else {
+                words.add(text);
+            }
+            end = token.position + token.text.length;
+            index += 1;
+        }
+        return words;
+    }
+
     /// The string `key = "..."` gives between two tokens, or null.
     static fun quotedIn(tokens: List<SyntaxToken>, start: Int, end: Int, key: String): String? {
         var index = start;
@@ -750,7 +793,7 @@ export class FletSyntaxSettings {
             }
             String name = FletSyntaxSettings.joined(tokens, index, nameEnd);
             List<ManifestWord> value = [];
-            index = FletSyntaxSettings.readWords(tokens, nameEnd, value);
+            index = FletSyntaxSettings.readSetting(tokens, nameEnd, value);
             if (name == key && value.length == 1 && value[0].quoted) {
                 return value[0].text;
             }
@@ -855,6 +898,14 @@ export class FletSyntaxSettings {
             index = FletSyntaxSettings.readWord(tokens, index, words);
         }
         return index;
+    }
+
+    /// What `key = "value"` gives in a block, where another entry may follow on the same line after a comma. Else as readWords.
+    static fun readSetting(tokens: List<SyntaxToken>, start: Int, words: List<ManifestWord>): Int {
+        if (start + 1 < tokens.length && tokens[start].kind == SyntaxKind.EqualsToken && tokens[start + 1].kind == SyntaxKind.StringToken) {
+            return FletSyntaxSettings.readWord(tokens, start + 1, words);
+        }
+        return FletSyntaxSettings.readWords(tokens, start, words);
     }
 
     /// One word at `index`: a string (quoted) or a name joined from adjacent tokens; returns the index after it.

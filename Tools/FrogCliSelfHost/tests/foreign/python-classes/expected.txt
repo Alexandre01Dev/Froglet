@@ -1,0 +1,16 @@
+AA A a
+1 5 BB 5 5 b true
+B
+Square of 4.0 true
+Square of 9 true
+5
+TypeError
+in it [1, 2]
+[a, b] {'b': 1, 'a': 2}
+2 3 [b, c]
+1 two 0 0
+Python's dispose equals 4 5 true
+2 20 hi
+FLET3107
+here 80 81
+7 1 More(a=7, b=1, c='c') c More(a=5, b=1, c='c')

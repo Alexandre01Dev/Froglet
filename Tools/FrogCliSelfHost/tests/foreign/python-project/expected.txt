@@ -1,0 +1,5 @@
+User(ADA, ADMIN) ADMIN ADA 2
+10 2.5 ADA
+User(ADA, ADMIN) [10] true
+its rate is 0.25
+hello hello

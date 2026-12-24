@@ -1,0 +1,195 @@
+// What a long-running program holds: `rounds <shape> <times>` makes the shape and drops it so many times, collects, and ends.
+// A shape that is given back takes the same memory for 10,000 rounds as for 40,000; ../memory.py compares them.
+include std.cli as cli;
+include std.memory as memory;
+
+class Node { var name: String = "a node"; var any: Any? = null; var other: Node? = null; }
+class Row { var id: Int; var name: String; init(id: Int, name: String) { this.id = id; this.name = name; } }
+class Group {
+    var list: List<Group> = [];
+    var map: Map<Int, Group> = {};
+    var set: Set<Group>? = null;
+    var deque: Deque<Group>? = null;
+    var queue: PriorityQueue<Group>? = null;
+    var sorted: SortedMap<Int, Group>? = null;
+    var slots: SlotMap<Group>? = null;
+    var fixed: PersistentList<Group>? = null;
+    var fixedMap: PersistentMap<Int, Group>? = null;
+}
+class Button { var press: fun(Int): Int; var count: Int; init() { this.press = fun(n: Int): Int => n; this.count = 0; } }
+class Bus { var all: List<fun(Int): Void> = []; }
+class Panel {
+    var bus: Bus;
+    var seen: Int = 0;
+    init(bus: Bus) { this.bus = bus; bus.all.add(fun(n: Int): Void { this.seen += n; }); }
+}
+class Holder { var waits: Future<Any>? = null; }
+class Page { var rows: List<PageRow> = []; }
+class PageRow { var page: Page; var text: String; init(page: Page, text: String) { this.page = page; this.text = text; } }
+record Card { owner: Map<String, Card>, label: String }
+enum Shape { dot, many(List<Shape>) }
+class Bad extends Error {
+    var from: Bad? = null;
+    init(message: String) { this.code = "BAD"; this.message = message; }
+}
+
+// ── A steady state: what a server or a game does all day ─────────────────────────────────────────────────────────
+
+Deque<Row> waiting = Deque<Row>();
+Map<String, List<Int>> cache = {};
+
+fun queue(k: Int): Int {
+    waiting.pushBack(Row(k, "row ${k}"));
+    return if (waiting.length > 1000) waiting.popFront().id % 2 else 0;
+}
+fun cached(k: Int): Int {
+    cache["key ${k}"] = [k, k + 1, k + 2];
+    if (k >= 1000) { cache.remove("key ${k - 1000}"); };
+    return cache.length % 2;
+}
+fun texts(k: Int): Int {
+    var text = "";
+    for (i in 0..20) { text = text + "piece ${i + k} "; };
+    return text.length % 9;
+}
+fun lists(k: Int): Int {
+    List<Row> rows = [];
+    for (i in 0..20) { rows.add(Row((i * 7 + k) % 20, "row")); };
+    rows.sort(fun(a: Row, b: Row): Int => a.id - b.id);
+    return rows.filter(fun(row: Row): Bool => row.id > 5).map(fun(row: Row): Int => row.id).length;
+}
+fun closures(k: Int): Int {
+    List<fun(): Int> all = [];
+    for (i in 0..5) { var x = i; all.add(fun(): Int { x += k; return x; }); };
+    var sum = 0;
+    for (one in all) { sum += one(); };
+    return sum % 5;
+}
+fun errors(k: Int): Int {
+    var n = 0;
+    try { throw Error("E", "failed ${k}"); } catch (e: Error) { n = e.message.length; };
+    return n % 3;
+}
+
+// ── Cycles, through each thing that can hold one ─────────────────────────────────────────────────────────────────
+
+fun objectCycle(k: Int): Int { Node a = Node(); a.other = a; return 1; }
+fun ring(k: Int): Int {
+    Node first = Node();
+    Node last = first;
+    for (i in 0..200) { Node next = Node(); last.other = next; last = next; };
+    last.other = first;
+    return 1;
+}
+fun listCycle(k: Int): Int { Group g = Group(); g.list.add(g); return 1; }
+fun mapCycle(k: Int): Int { Group g = Group(); g.map[k] = g; return 1; }
+fun setCycle(k: Int): Int { Group g = Group(); Set<Group> s = Set<Group>(); s.add(g); g.set = s; return 1; }
+fun dequeCycle(k: Int): Int { Group g = Group(); Deque<Group> s = Deque<Group>(); s.pushBack(g); g.deque = s; return 1; }
+fun queueCycle(k: Int): Int { Group g = Group(); PriorityQueue<Group> s = PriorityQueue<Group>(); s.push(g, 1); g.queue = s; return 1; }
+fun sortedCycle(k: Int): Int { Group g = Group(); SortedMap<Int, Group> s = SortedMap<Int, Group>(); s[k] = g; g.sorted = s; return 1; }
+fun slotsCycle(k: Int): Int { Group g = Group(); SlotMap<Group> s = SlotMap<Group>(); Int slot = s.insert(g); g.slots = s; return slot % 2; }
+fun fixedCycle(k: Int): Int { Group g = Group(); g.fixed = PersistentList<Group>().add(g); g.fixedMap = PersistentMap<Int, Group>().set(k, g); return 1; }
+fun anyCycle(k: Int): Int { List<Any> a = [k]; Map<String, Any> b = {}; a.add(b); b["a"] = a; return a.length; }
+fun closureCycle(k: Int): Int {
+    Button b = Button();
+    b.press = fun(n: Int): Int { b.count += n; return b.count; };
+    return b.press(1);
+}
+fun capturedCycle(k: Int): Int { List<fun(): Int> all = []; all.add(fun(): Int => all.length); return all[0](); }
+fun listenerCycle(k: Int): Int { Bus bus = Bus(); Panel panel = Panel(bus); for (f in bus.all) { f(k % 3); }; return panel.seen; }
+fun recordCycle(k: Int): Int { Map<String, Card> cards = {}; cards["a"] = Card(owner: cards, label: "x"); return cards.length; }
+fun enumCycle(k: Int): Int { List<Shape> all = [Shape.dot]; all.add(Shape.many(all)); return all.length; }
+fun errorCycle(k: Int): Int { Bad a = Bad("a"); Bad b = Bad("b"); a.from = b; b.from = a; return 1; }
+
+// One big cycle a round: the collector waits for 4,096 candidates, and each page is one.
+fun pageCycle(k: Int): Int {
+    Page page = Page();
+    for (i in 0..100) { page.rows.add(PageRow(page, "row ${i}")); };
+    return page.rows.length;
+}
+
+// ── What is not given back (Docs/froglet/native-memory.md) ───────────────────────────────────────────────────────
+
+fun again() { try { throw Error("A", "again"); } catch (e: Error) { throw; } }
+fun catchReturn(k: Int): Int { try { throw Error("E", "failed ${k}"); } catch (e: Error) { return 1; } }
+fun catchBreak(k: Int): Int {
+    for (i in 0..2) { try { throw Error("E", "failed ${k}"); } catch (e: Error) { break; } };
+    return 1;
+}
+fun catchContinue(k: Int): Int {
+    var n = 0;
+    for (i in 0..2) { try { throw Error("E", "failed ${k}"); } catch (e: Error) { n += 1; continue; } };
+    return n;
+}
+
+fun rounds(times: Int, one: fun(Int): Int): Int {
+    var sum = 0;
+    for (k in 0..times) { sum = (sum + one(k)) % 1000003; };
+    return sum;
+}
+
+async fun later(k: Int): Int { await sleep(0ms); return k; }
+async fun fails(k: Int): Int { await sleep(0ms); throw Error("E", "failed ${k}"); }
+async fun held(h: Holder): Any { await sleep(0ms); return h; }
+
+async fun awaited(times: Int, shape: String): Int {
+    var sum = 0;
+    for (k in 0..times) {
+        if (shape == "futures") {
+            sum = (sum + await later(k)) % 1000003;
+        } else if (shape == "future-cycle") {
+            Holder h = Holder();
+            Future<Any> f = held(h);
+            h.waits = f;
+            Any got = await f;
+            sum += 1;
+        } else {
+            try { sum += await fails(k); } catch (e: Error) { sum += 1; }
+        }
+    };
+    return sum;
+}
+
+async fun main(shape: String, times: Int) {
+    Int sum = match (shape) {
+        "queue" => rounds(times, queue),
+        "cache" => rounds(times, cached),
+        "texts" => rounds(times, texts),
+        "lists" => rounds(times, lists),
+        "closures" => rounds(times, closures),
+        "errors" => rounds(times, errors),
+        "object-cycle" => rounds(times, objectCycle),
+        "ring" => rounds(times, ring),
+        "list-cycle" => rounds(times, listCycle),
+        "map-cycle" => rounds(times, mapCycle),
+        "set-cycle" => rounds(times, setCycle),
+        "deque-cycle" => rounds(times, dequeCycle),
+        "queue-cycle" => rounds(times, queueCycle),
+        "sorted-cycle" => rounds(times, sortedCycle),
+        "slots-cycle" => rounds(times, slotsCycle),
+        "persistent-cycle" => rounds(times, fixedCycle),
+        "any-cycle" => rounds(times, anyCycle),
+        "closure-cycle" => rounds(times, closureCycle),
+        "captured-cycle" => rounds(times, capturedCycle),
+        "listener-cycle" => rounds(times, listenerCycle),
+        "record-cycle" => rounds(times, recordCycle),
+        "enum-cycle" => rounds(times, enumCycle),
+        "error-cycle" => rounds(times, errorCycle),
+        "page-cycle" => rounds(times, pageCycle),
+        "catch-return" => rounds(times, catchReturn),
+        "catch-break" => rounds(times, catchBreak),
+        "catch-continue" => rounds(times, catchContinue),
+        "nothing" => 0,
+        _ => await awaited(times, shape)
+    };
+    try { again(); } catch (e: Error) { sum += 0; };
+    Int freed = memory.collect();
+    print(sum);
+}
+fun number(digits: String): Int {
+    var value = 0;
+    for (i in 0..digits.length) { value = value * 10 + "0123456789".indexOf(digits.substring(i, 1)); };
+    return value;
+}
+
+main(cli.args()[0], number(cli.args()[1])).detach();

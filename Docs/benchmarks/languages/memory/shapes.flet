@@ -1,0 +1,71 @@
+// What a million of each thing takes: `shapes <shape>` builds them, prints one of them, and ends. The same shapes, by the
+// same names, are in shapes.c, shapes.cpp and shapes.rs; ../memory.py runs them all and compares the peaks.
+include std.cli as cli;
+
+const Int COUNT = 1000000;
+
+class One { var value: Int; init(value: Int) { this.value = value; } }
+class Three { var id: Int; var x: Float; var y: Float; init(id: Int, x: Float, y: Float) { this.id = id; this.x = x; this.y = y; } }
+class Flags { var a: Bool; var b: Bool; var c: Bool; var d: Bool; init(a: Bool) { this.a = a; this.b = !a; this.c = a; this.d = !a; } }
+class Link { var value: Int; var next: Link?; init(value: Int, next: Link?) { this.value = value; this.next = next; } }
+class Tree { var left: Tree?; var right: Tree?; init(left: Tree?, right: Tree?) { this.left = left; this.right = right; } }
+record Point { x: Float, y: Float }
+record Item { name: String, price: Float, count: Int }
+enum Shape { circle(Float), box(Float, Float) }
+
+fun build(depth: Int): Tree { return if (depth == 0) Tree(null, null) else Tree(build(depth - 1), build(depth - 1)); }
+
+fun ints() { List<Int> all = []; for (i in 0..COUNT) { all.add(i); }; print(all.length, all[77]); }
+fun bools() { List<Bool> all = []; for (i in 0..COUNT) { all.add(i % 3 == 0); }; print(all.length, all[77]); }
+fun optionals() { List<Int?> all = []; for (i in 0..COUNT) { all.add(if (i % 3 == 0) null else i); }; print(all.length, all[77] ?? 0); }
+fun points() { List<Point> all = []; for (i in 0..COUNT) { all.add(Point(x: i * 0.5, y: i * 0.25)); }; print(all.length, all[77].x); }
+fun ones() { List<One> all = []; for (i in 0..COUNT) { all.add(One(i)); }; print(all.length, all[77].value); }
+fun objects() { List<Three> all = []; for (i in 0..COUNT) { all.add(Three(i, i * 0.5, i * 0.25)); }; print(all.length, all[77].x); }
+fun flags() { List<Flags> all = []; for (i in 0..COUNT) { all.add(Flags(i % 2 == 0)); }; print(all.length, all[77].b); }
+fun chain() { Link? head = null; for (i in 0..COUNT) { head = Link(i, head); }; print(head?.value ?? 0); }
+fun tree() { Tree top = build(19); print(if (top.left == null) 0 else 1); }
+fun records() { List<Item> all = []; for (i in 0..COUNT) { all.add(Item(name: "lily", price: i * 0.5, count: i)); }; print(all.length, all[77].count); }
+fun enums() { List<Shape> all = []; for (i in 0..COUNT) { all.add(if (i % 2 == 0) Shape.circle(i * 0.5) else Shape.box(i * 0.5, 2.0)); }; print(all.length); }
+fun texts() { List<String> all = []; for (i in 0..COUNT) { all.add("item ${i}"); }; print(all.length, all[77]); }
+fun longTexts() { List<String> all = []; for (i in 0..COUNT) { all.add("a text of about a hundred characters, as a line of a log or of a page has, with a number at its end ${i}"); }; print(all.length, all[77].length); }
+fun lists() { List<List<Int>> all = []; for (i in 0..COUNT) { all.add([i, i + 1, i + 2]); }; print(all.length, all[77][1]); }
+fun emptyLists() { List<List<Int>> all = []; for (i in 0..COUNT) { List<Int> none = []; all.add(none); }; print(all.length, all[77].length); }
+fun closures() { List<fun(Int): Int> all = []; for (i in 0..COUNT) { all.add(fun(n: Int): Int => n + i); }; print(all.length, all[77](1)); }
+fun mapInt() { Map<Int, Int> all = {}; for (i in 0..COUNT) { all[i * 7] = i; }; print(all.length, all[77]); }
+fun mapText() { Map<String, Int> all = {}; for (i in 0..COUNT) { all["key ${i}"] = i; }; print(all.length, all["key 77"]); }
+fun setInt() { Set<Int> all = Set<Int>(); for (i in 0..COUNT) { all.add(i * 7); }; print(all.length, all.contains(77)); }
+fun deque() { Deque<Int> all = Deque<Int>(); for (i in 0..COUNT) { all.pushBack(i); }; print(all.length, all.front); }
+fun queue() { PriorityQueue<Int> all = PriorityQueue<Int>(); for (i in 0..COUNT) { all.push(i, i % 1000); }; print(all.length, all.peek()); }
+fun sortedMap() { SortedMap<Int, Int> all = SortedMap<Int, Int>(); for (i in 0..COUNT) { all[i * 7919 % 1000003] = i; }; print(all.length, all.first); }
+fun slots() { SlotMap<Int> all = SlotMap<Int>(); var last = 0; for (i in 0..COUNT) { last = all.insert(i); }; print(all.length, all[last]); }
+fun persistentList() { var all = PersistentList<Int>(); for (i in 0..COUNT) { all = all.add(i); }; print(all.length, all[77]); }
+fun persistentMap() { var all = PersistentMap<Int, Int>(); for (i in 0..COUNT) { all = all.set(i * 7, i); }; print(all.length, all.get(77) ?? 0); }
+
+match (cli.args()[0]) {
+    "ints" => ints(),
+    "bools" => bools(),
+    "optionals" => optionals(),
+    "points" => points(),
+    "ones" => ones(),
+    "objects" => objects(),
+    "flags" => flags(),
+    "chain" => chain(),
+    "tree" => tree(),
+    "records" => records(),
+    "enums" => enums(),
+    "texts" => texts(),
+    "long-texts" => longTexts(),
+    "lists" => lists(),
+    "empty-lists" => emptyLists(),
+    "closures" => closures(),
+    "map-int" => mapInt(),
+    "map-text" => mapText(),
+    "set-int" => setInt(),
+    "deque" => deque(),
+    "queue" => queue(),
+    "sorted-map" => sortedMap(),
+    "slots" => slots(),
+    "persistent-list" => persistentList(),
+    "persistent-map" => persistentMap(),
+    _ => print(0)
+}

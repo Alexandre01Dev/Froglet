@@ -1,0 +1,52 @@
+// from: f6713c8a
+include std.dom;
+import site.{Page, Example, Warning, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/26-capabilities"]}>
+        <p>
+            Un programme peut lire vos fichiers, lancer un autre programme ou appeler du code C. Ces pages disent ce que
+            Froglet vérifie, à quel moment, et ce qu’il vous reste à regarder vous-même.
+        </p>
+        <p>Ce programme lit un fichier, et son projet n’en dit rien :</p>
+        <Example id="security/index/unasked"/>
+        <p>
+            Ajoutez <code>capability fs-read "songs"</code> à <code>project.pad</code>, et le programme se compile. Il
+            s’arrête ensuite avec <Diag code="FLET3005"/>, parce qu’il n’y a pas de chanson à lire.
+        </p>
+
+        <h2>Ce qui est vérifié, et quand</h2>
+        <table>
+            <thead><tr><th>Quoi</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td>la plupart des fautes sur les types et sur <code>null</code>, et certaines qui échouent à tous les coups : <Xref page="security/guarantees">garanties</Xref></td><td>quand le programme se compile</td></tr>
+                <tr><td>que le projet, et chacun de ses paquets, a demandé ce que son code atteint : <Xref page="security/capabilities">capacités</Xref></td><td>quand il se compile</td></tr>
+                <tr><td>que vous avez accepté ce qu’un paquet demande : <Xref page="security/supply-chain">chaîne d’approvisionnement</Xref></td><td>quand on installe le paquet</td></tr>
+                <tr><td>que personne n’atteint ce que le projet refuse : <Xref page="security/forbid">forbid</Xref></td><td>quand on installe un paquet, et quand le programme se compile</td></tr>
+                <tr><td>quels fichiers et quelles variables du système un programme natif ouvre : <Xref page="security/grants">droits pendant l’exécution</Xref></td><td>pendant qu’il tourne</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Ouvrir le dossier d’un projet dans un éditeur ne lance pas son programme
+            (<Xref page="security/untrusted-folders">du code que vous n’avez pas écrit</Xref>).
+        </p>
+
+        <h2>Ce qui n’est pas vérifié</h2>
+        <ul>
+            <li>Celui qui écrit un programme écrit aussi son <code>project.pad</code>. Il peut y demander tout le
+                disque, du code C ou le droit de lancer d’autres programmes.</li>
+            <li>Le code C, et les programmes qu’un programme lance, atteignent tout ce que vous pouvez atteindre.</li>
+            <li>Un programme fait d’un seul fichier, sans projet, peut lui aussi tout atteindre.</li>
+            <li>Personne ne vous dit si un programme ou un paquet est honnête.</li>
+        </ul>
+        <Warning>
+            Ne lancez pas un programme parce que son <code>project.pad</code> a l’air modeste. Si vous ne lui faites pas
+            confiance, lancez-le dans une machine virtuelle ou un conteneur (<Xref page="security/sandboxes">bacs à
+            sable</Xref>), ou ne le lancez pas du tout.
+        </Warning>
+        <p>
+            <Xref page="tools/frog/audit">frog audit</Xref> dresse la liste des endroits où un projet se fie à quelque
+            chose que personne ne vérifie. Commencez par cette liste quand vous lisez le code de quelqu’un d’autre.
+        </p>
+    </Page>;
+}

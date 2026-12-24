@@ -1,0 +1,4 @@
+/// A tool for Java 8.
+export record Size { width: Int, height: Int }
+export fun area(size: Size): Int { return size.width * size.height; }
+export fun each(sizes: List<Size>, seen: fun(Size): Void) { for (size in sizes) { seen(size); } }

@@ -1,0 +1,11 @@
+// Only a worker calls Python, and is gone when the program ends: what Python has to do then is done all the same.
+using interop.python;
+
+import ending.{start}
+fun job(): Int { start(); return 1; }
+async fun work(): Void {
+    Worker<Int> one = Worker.spawn(job);
+    print(await one.join());
+    print("the program ends");
+}
+work().detach();

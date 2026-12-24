@@ -1,0 +1,25 @@
+using interop.c;
+
+import ui.{on_key, press}
+
+var heard = 0;
+fun listen(by: Int): Void {
+    on_key(fun(key: Int) { heard += by; });
+}
+var first = fun(key: Int) { heard += 1000; };
+on_key(first);
+// There is room for 63 more: 1 to 63.
+try {
+    for (k in 1..71) {
+        listen(k);
+    }
+} catch (e: Error) {
+    print("${e.code} ${e.message}");
+}
+press(1);
+print(heard);
+// One that C has already takes no more room: C calls it twice.
+heard = 0;
+on_key(first);
+press(1);
+print(heard);

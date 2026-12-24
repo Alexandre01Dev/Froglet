@@ -18,7 +18,7 @@ fun fetchWithRetry(url: String, attempts: Int): String? {
 }
 
 fun main() {
-    // Nothing listens on port 9; curl's exit code 7 means it could not connect.
+    // Nothing listens on port 9.
     var body = await fetchWithRetry("http://127.0.0.1:9/", 3)
     print(body ?? "gave up")
     print(await fetchWithRetry("http://127.0.0.1:8090/notes", 3) ?? "gave up")

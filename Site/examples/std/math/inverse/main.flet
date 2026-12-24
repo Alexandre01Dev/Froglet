@@ -1,0 +1,6 @@
+import std.math.{ atan2, sqrt, PI };
+
+fun asin(x: Float): Float { return atan2(x, sqrt(1 - x * x)); }
+fun acos(x: Float): Float { return atan2(sqrt(1 - x * x), x); }
+
+print(asin(1.0) * 180 / PI, acos(1.0) * 180 / PI);

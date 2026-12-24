@@ -1,0 +1,2 @@
+include calc using interop.c;
+print(twice(5));

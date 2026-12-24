@@ -1,0 +1,6 @@
+include std.fs as fs;
+
+export fun ring(times: Int): String {
+    fs.writeText("last-ring.txt", "${times}");
+    return "ding ".repeat(times).trim();
+}

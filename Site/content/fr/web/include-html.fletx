@@ -1,0 +1,120 @@
+// from: 1fdcb5f6
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/index"]}>
+        <p>
+            Quelqu’un a dessiné une page en HTML, avec un <code>id</code> sur chaque bouton et sur chaque texte qui
+            changera. Incluez la page, et vous retrouvez ces noms dans votre programme. frog lit la page pendant qu’il
+            compile : un nom qui n’y est pas donne une erreur, avant même que la page soit ouverte.
+        </p>
+        <Code text={"frog build --target web main.flet -o out"}/>
+        <Example id="web/include-html/catch"/>
+        <p>
+            Chaque clic sur « Catch a fly » ajoute une mouche, et « Let them go » vide le bocal. Dans le
+            HTML, <code>id="count"</code> donne <code>page.count</code>,
+            et <code>id="catch-one"</code> donne <code>page.catchOne</code>, sans le trait d’union. Lire et écrire sont des
+            appels : <code>page.count.text()</code> donne le texte, <code>{"page.count.setText(…)"}</code> le change.
+        </p>
+        <p>
+            Dans le dossier <code>out</code>, vous trouvez <code>pond.html</code>, avec une balise pour le programme ajoutée
+            à la fin, <code>main.js</code>, <code>froglet-vm.js</code>, et <code>pond.css</code>, parce que la page le
+            charge.
+        </p>
+
+        <h2>Un nom qui n’existe pas</h2>
+        <p>
+            Les deux lignes de ce programme sont fausses. frog connaît la page, et dit quel nom vous cherchiez sans doute.
+        </p>
+        <Example id="web/include-html/wrong-name"/>
+        <p>
+            <code>frog fix</code> écrit tout seul la deuxième réparation. Pour le nom mal écrit, il montre la ligne et vous
+            laisse décider.
+        </p>
+
+        <h2>Ce qu’on peut faire d’un élément</h2>
+        <table>
+            <thead><tr><th>Élément</th><th>Membres</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td>tous</td>
+                    <td><code>text()</code>, <code>{"setText(…)"}</code>, <code>hidden()</code>, <code>{"setHidden(…)"}</code>, <code>{"attribute(name)"}</code>, <code>{"setAttribute(name, value)"}</code>, <code>{"removeAttribute(name)"}</code>, <code>{"hasClass(name)"}</code>, <code>{"addClass(name)"}</code>, <code>{"removeClass(name)"}</code>, <code>{"onClick(listener)"}</code></td>
+                </tr>
+                <tr>
+                    <td><code>button</code></td>
+                    <td><code>disabled()</code>, <code>{"setDisabled(…)"}</code></td>
+                </tr>
+                <tr>
+                    <td><code>input</code>, <code>textarea</code>, <code>select</code></td>
+                    <td><code>value()</code>, <code>{"setValue(…)"}</code>, <code>checked()</code>, <code>{"setChecked(…)"}</code>, <code>disabled()</code>, <code>{"setDisabled(…)"}</code>, <code>{"onInput(listener)"}</code>, <code>{"onChange(listener)"}</code></td>
+                </tr>
+                <tr><td><code>form</code></td><td><code>{"onSubmit(listener)"}</code></td></tr>
+                <tr><td><code>img</code></td><td><code>src()</code>, <code>{"setSrc(…)"}</code>, <code>alt()</code>, <code>{"setAlt(…)"}</code></td></tr>
+                <tr><td><code>a</code></td><td><code>href()</code>, <code>{"setHref(…)"}</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>attribute</code> rend <code>null</code> quand l’élément n’a pas cet attribut. Pour tout le
+            reste, <code>page.count.element()</code> donne l’élément de <Xref page="std/dom">std.dom</Xref>. Si le programme
+            inclut aussi la feuille de style de la page, chaque élément a en
+            plus <code>addStyle</code> et <code>removeStyle</code> : voyez <Xref page="web/include-css">Inclure une feuille
+            de style</Xref>.
+        </p>
+        <p>
+            L’élément est cherché à chaque appel. Si votre programme l’a enlevé de la page, cet appel
+            donne <Diag code="FLET2010"/>.
+        </p>
+
+        <h2>Un morceau de HTML qui sert de composant</h2>
+        <p>
+            Un fichier qui contient un seul élément, sans <code>{"<html>"}</code> ni <code>{"<body>"}</code>, devient une
+            balise dont vous vous servez dans un <Xref page="web/components">écran</Xref>.
+        </p>
+        <Example id="web/include-html/badge"/>
+        <table>
+            <thead><tr><th>Dans badge.html</th><th>Dans la balise</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"<slot name=\"name\">Somebody</slot>"}</code></td><td><code>{"name=\"Kero\""}</code>, ou Somebody si vous ne dites rien</td></tr>
+                <tr><td><code>{"data-tone=\"plain\""}</code> sur l’élément extérieur</td><td><code>{"tone=\"green\""}</code>, ou plain</td></tr>
+                <tr><td><code>{"<slot></slot>"}</code>, sans nom</td><td>ce qui se trouve entre les deux balises</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les slots qui ont un nom et les attributs <code>data-</code> prennent des textes : pour un nombre,
+            écrivez <code>{"name={str(3)}"}</code>. Un <code>id</code> placé dans le morceau ne donne pas de nom à votre
+            programme, car le morceau peut se trouver plusieurs fois dans la page.
+        </p>
+        <p>
+            Ajoutez <code>{"<slot name=\"place\">here</slot>"}</code> au badge,
+            et <code>{"place=\"near the bank\""}</code> à la balise de Kero.
+        </p>
+
+        <h2>Limites</h2>
+        <ul>
+            <li>Un programme a une seule page entière, et autant de morceaux que vous voulez. Pour plusieurs pages, faites <Xref page="web/page-logic">un site</Xref>.</li>
+            <li>Incluez la page dans le fichier que vous construisez. Dans un autre fichier, ses noms sont vérifiés, mais la page n’est pas écrite.</li>
+            <li>frog copie la page, et les feuilles de style qu’elle charge par un simple chemin relatif. Les images, les icônes et les autres scripts, c’est à vous de les copier.</li>
+            <li><code>frog run</code> n’a pas de page à montrer, et le dit (<Diag code="FLET1776"/>).</li>
+        </ul>
+
+        <h2>Les erreurs</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qui s’est passé</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET1770"/></td><td>le HTML est cassé : un élément n’est pas fermé, par exemple</td></tr>
+                <tr><td><Diag code="FLET1771"/></td><td>aucun élément de la page n’a cet <code>id</code></td></tr>
+                <tr><td><Diag code="FLET1772"/></td><td>deux éléments donnent le même nom, ou l’un d’eux donne un mot que Froglet garde pour lui, comme <code>id="in"</code></td></tr>
+                <tr><td><Diag code="FLET1773"/></td><td>la balise a un attribut qui ne correspond à aucun slot, ni à aucun attribut <code>data-</code> du morceau</td></tr>
+                <tr><td><Diag code="FLET1774"/></td><td>le fichier n’est ni une page, ni un seul élément</td></tr>
+                <tr><td><Diag code="FLET1775"/></td><td>un membre est lu ou écrit sans son appel</td></tr>
+                <tr><td><Diag code="FLET1776"/></td><td><code>frog run</code> sur un programme qui a une page</td></tr>
+                <tr><td><Diag code="FLET1777"/></td><td>la balise d’un morceau donne à un attribut <code>data-</code> une valeur que la feuille de style incluse ne connaît pas, comme <code>{"tone=\"gren\""}</code></td></tr>
+                <tr><td><Diag code="FLET1778"/></td><td>à une lettre près, une classe de la page est celle d’une de ses feuilles de style. C’est un avertissement, que montre <code>--warnings</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="web/include-css">Inclure une feuille de style</Xref>.
+        </p>
+    </Page>;
+}

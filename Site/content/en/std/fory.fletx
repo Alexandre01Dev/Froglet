@@ -4,30 +4,17 @@ import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/index"]}>
-        <p>
-            Only the frog written in C# has these two modules. The one written in Froglet refuses them
-            (<code>FLET1725</code>).
-        </p>
+        <Note>
+            Not in <code>frog</code> yet: a program that includes one of these two modules is refused with <code>FLET1725</code>.
+        </Note>
         <p>
             <code>std.fory</code> and <code>std.codec</code>, <code>fory</code> and <code>codec</code> for short, turn a
             program's values into bytes and back. <code>fory</code> writes the Apache Fory XLang format (specification 1.7), the binary format Froglet
             chose for messages between programs, so that the same bytes are read by another Froglet program or by a
             program using one of the official Fory libraries (Java, Python, Go, Rust, C++, JavaScript). <code>codec</code> offers the same two operations behind a name: <code>"Json"</code>, <code>"Binary"</code> (this
-            format) or <code>"Raw"</code>. The module was written from the published specification; no code of the
-            Fory projects is in it.
+            format) or <code>"Raw"</code>.
         </p>
         <Code text={"include fory;\ninclude codec;"}/>
-
-        <h2>Where it runs</h2>
-        <p>
-            The modules live in their own .NET assembly, <code>Froglet.Fory</code>, which a host installs
-            with <code>builder.AddForyModules()</code>; <code>frog run</code> does, so every example below runs. They work
-            on the virtual machine and typed IL. The native C backend has no C version of them yet: a function that
-            calls one is refused as a whole (<code>FLETC1502</code>), and runs on the virtual machine instead. The web
-            build has neither. They need no capability. They are not a <code>frog add</code> package, because the
-            decoder needs the static type <code>T</code> of <code>{"fory.decode<T>"}</code>, which only the compiler has: a
-            native function may take type parameters, which the compiler passes as hidden leading arguments.
-        </p>
 
         <h2>fory</h2>
         <table>
@@ -103,9 +90,9 @@ export fun App(): Node {
         <Example id="std/fory/enum-union"/>
         <p>
             The last line is the specification's layout: header, not null, TYPED_UNION 3, case 1, not null, FLOAT64,
-            then 1.5 in eight bytes. A type with no XLang form fails when encoded:
+            then 1.5 in eight bytes. A type with no XLang form, such as a Deque, fails with <code>FLET3301</code> when it
+            is encoded.
         </p>
-        <Example id="std/fory/no-form"/>
 
         <h2>What is refused</h2>
         <p>
@@ -119,14 +106,7 @@ export fun App(): Node {
             Not supported: the compatible mode and its shared type definitions (a peer must use the schema-consistent
             mode: Java's <code>CompatibleMode.SCHEMA_CONSISTENT</code>, pyfory's <code>compatible=False</code>; the
             error says so), the per-struct version hash (the schema hash serves instead, once per connection), custom
-            serializers (EXT), TIMESTAMP, DATE, DECIMAL, float8, and out-of-band buffers. Where the specification is
-            ambiguous (the header bit, a meta string's header, a primitive array's length), the choice made
-            is written in <code>Froglet.Fory/README.md</code>.
+            serializers (EXT), TIMESTAMP, DATE, DECIMAL, float8, and out-of-band buffers.
         </Warning>
-        <p>
-            Whether Froglet and the official Python library read each other's bytes is checked by an internal tool,
-            described in <Xref page="internals/18-testing">testing Froglet</Xref>; the Python side has not been run
-            yet. The sizes and times of the codecs, measured, are in <Xref page="perf/benchmarks">benchmarks</Xref>.
-        </p>
     </Page>;
 }

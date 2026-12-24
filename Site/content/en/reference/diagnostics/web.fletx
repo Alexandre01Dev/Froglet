@@ -5,7 +5,7 @@ import site.{Diag, Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p><code>{"frog build --target web"}</code>{" accepts more than a page can run. What a page does not have (an "}<code>{"async"}</code>{" function, a worker, a "}<code>{"Set"}</code>{") is not refused when you build: the page stops when it reaches it, with "}<Diag code="FLET3301"/>{" in the console of the browser. The other codes of a page are with those of "}<Xref page="reference/diagnostics/runtime">{"running programs"}</Xref>{"."}</p>
+        <p><code>{"frog build --target web"}</code>{" accepts more than a page can run. What a page does not have, a worker for example, is not refused when you build: the page stops when it reaches it, with "}<Diag code="FLET3301"/>{" in the console of the browser. The other codes of a page are with those of "}<Xref page="reference/diagnostics/runtime">{"running programs"}</Xref>{"."}</p>
         <h2>{"Pages"}</h2>
         <section id="FLETJS005">
             <h3><code>{"FLETJS005"}</code> <small>{"in a web page"}</small></h3>
@@ -18,6 +18,7 @@ export fun App(): Node {
             <p><code>{"…: the page's Froglet script must name a .flet or .fletx file beside the page (src=\"logic.flet\"), not '…'."}</code></p>
             <p>{"The page loads its Froglet code from a file that is not beside it, or that does not end in "}<code>{".flet"}</code>{" or "}<code>{".fletx"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the name of a file of the same folder: "}<code>{"<script type=\"application/froglet\" src=\"logic.flet\"></script>"}</code>{"."}</p>
+            <p>{"See "}<Xref page="web/page-logic">{"Froglet as a page's logic: <script type=\"application/froglet\">"}</Xref>{"."}</p>
         </section>
     </Page>;
 }

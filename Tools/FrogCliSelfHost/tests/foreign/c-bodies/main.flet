@@ -1,0 +1,58 @@
+// Each line is what C gives when it is given what it asks for: a text that is still there, a number that the program says itself.
+using interop.c;
+
+import bodies.*
+
+for (k in 0..200) {
+    own_error(2);
+    own_place();
+    own_ending("main.flet");
+    own_pick(2);
+    own_name(1);
+}
+print("${own_greet("frog")} | ${own_error(2)} | ${own_place() != null} | ${own_ending("main" + ".flet")} | ${own_pick(2)} | ${own_name(1)}");
+
+fun made(text: String): String { return ["", text].join(""); }
+keep_or(made("a long enough first text"));
+keep_rest(made("12 pixels and more of it"));
+keep_found(made("the title of a long text"));
+keep_through(made("a text left through a place"));
+keep_field(made("a text in the field of a view"));
+keep_old(made("a text for an old function"), 0);
+keep_last(made("a text that a block gives"));
+keep_wide(made("a text for 64 bits only"));
+keep_deep(made("a text that goes down and up"), 3);
+keep_atomic([1.0, 2.0, 3.0, 4.0, 5.0]);
+set_style(Style(name: made("a style with a long name"), size: 3));
+node_add("one");
+node_add("two");
+stir();
+for (at in 0..9) { print("${kept(at)}"); }
+print("${kept_sum()} ${style_name()}");
+
+print("${path_length([0.0, 0.0, 3.0, 4.0], 2)} ${diagonal([2.0, 0.0, 0.0, 3.0], 2)} ${bits_set([255, 255], 16)} ${sum_bytes([1, 2, 3, 4], 8)}");
+print("${grid_sum([1.0, 2.0, 3.0], 2, 3, 1)} ${second_row([1, 2, 3, 4], 2, 2)}");
+List<Int> packed = [0, 0, 0, 0];
+print("${pack("axbxc", packed)} ${packed}");
+var tenth = 0;
+fib(10, ref tenth);
+print(tenth);
+
+var size = 0;
+print("${text_size("twelve chars", ref size)} ${size}");
+List<Int> room = [0, 0, 0];
+print("${squeeze(room, [7, 8, 9, 10])} ${room}");
+List<Int> data = [];
+for (k in 0..1000000) { data.add(k % 251); }
+var sum = 0;
+var runs = 0;
+var marks = 0;
+for (k in 0..300) {
+    sum = checksum(data);
+    runs = count_runs(data);
+    marks = count_marks(data);
+}
+print("${sum} ${runs} ${marks} ${megabytes() < 200}");
+keep_linked(made("a text in a list of links"));
+stir();
+print("${linked()}");

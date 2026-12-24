@@ -1,0 +1,72 @@
+// covers: backends.execution-modes-fbc backends.vm-fast-path backends.vm-model toolchain-cli.fbc-serialized-graph backends.vm.fletvm
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["backends/index"]}>
+        <p>
+            You want to stop a program at a line and look at its variables. That is hard to do with machine code.
+            So <code>frog debug</code> gives the program to FletVm, a virtual machine: a program that reads
+            the <Term id="bytecode">bytecode</Term> one step at a time, and can stop before any of them.
+        </p>
+
+        <h2>How it reads a program</h2>
+        <p>
+            It keeps a pile of values, called the stack. A step puts a value on top, or takes some off and puts the result
+            back. This small program does what FletVm does for <code>jump(5)</code>, which gives <code>5 * 3</code>. Each line
+            shows a step, then the stack after it.
+        </p>
+        <Example id="backends/vm/steps"/>
+        <p>
+            <code>Return</code> gives back the value on top. These are the real names of the steps,
+            and <Xref page="tools/frog/lower"><code>frog lower</code></Xref> prints those of any program. Add a step
+            named <code>Add</code> to the <code>match</code>: it takes two values and puts back their sum. Then
+            put <code>"LoadConstant", "Add"</code> before <code>"Return"</code> in the list. The last line shows <code>[18]</code>.
+        </p>
+
+        <h2>The bytecode file</h2>
+        <Code text={"$ frog build --bytecode jump.flet"}/>
+        <p>
+            This writes <code>build/jump.fletbc</code>, with the steps, the constants, the functions and the lines they came
+            from. The file is the same on every system, and you need no C compiler to make it. When the program has screens,
+            their HTML goes into a second file beside it, <code>jump.templates.html</code>.
+        </p>
+        <p>
+            No command of frog runs a <code>.fletbc</code> file. To give a program to people, make
+            a <Xref page="backends/native">native program</Xref> or a page. The file begins with the version of its format, 1.2.
+            FletVm reads every 1.x. It refuses the others with <Diag code="FLET6002"/>, and you then build the file again.
+        </p>
+
+        <h2>What it refuses</h2>
+        <p>
+            FletVm knows nearly all of Froglet, with <code>async</code> and every collection. When a program needs something that
+            it lacks, <code>frog debug</code> says so before the first line runs. For a program that reads JSON, the message has:
+        </p>
+        <Code text={"Native function 'std.json.parse' is not available in this virtual machine."}/>
+        <p>
+            It lacks workers, <code>std.json</code>, <code>std.http</code>, <code>std.trace</code>, <code>std.memory</code> and
+            also <code>std.system</code>. It has nothing of what belongs to pages, such as <code>std.dom</code> and
+            the drawings of <code>std.webgl</code>. It does not call libraries written in C either. To follow part of such a program in the debugger, call that part from a small
+            file of its own.
+        </p>
+
+        <h2>Compare it with a native program</h2>
+        <p>
+            <code>frog run --compare</code> runs a program as machine code, then in FletVm, and compares what the two print. It is
+            for those who work on Froglet itself, because it needs a FletVm built apart. When the two agree, it says:
+        </p>
+        <Code text={"same on native and fletvm"}/>
+        <p>
+            That FletVm is stricter than the debugger on two points. It stops at <code>text[0]</code> on a String
+            (<Diag code="FLET2503"/>). And where a typed function is expected, it refuses one written without the types of its
+            parameters (<Diag code="FLET2005"/>). <code>frog check --bytecode</code> finds both, and rewrites the line for you.
+        </p>
+        <p>
+            FletVm is slower than a native program, because it reads each step before it does the work.
+        </p>
+        <p>
+            Next: <Xref page="internals/06-bytecode-vm">Bytecode and the VM</Xref>, with every step and the format of the file,
+            or <Xref page="tools/frog/debug">frog debug</Xref>.
+        </p>
+    </Page>;
+}

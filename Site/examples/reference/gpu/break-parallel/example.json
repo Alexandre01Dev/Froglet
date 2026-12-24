@@ -1,1 +1,0 @@
-{"id":"reference/gpu/break-parallel","run":false,"reason":"frog.gpu is a package a host registers (FrogGpu.Register); the frog command does not, so use frog.gpu is FLET1601 there. The output shown is the one the package's tests (Tests/Froglet.Gpu.Tests) check on the VM, typed IL, the CPU cores and the GPU","expectExit":1,"expectCodes":["FLET1920"]}

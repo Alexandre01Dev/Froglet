@@ -1,0 +1,31 @@
+Built native executable: <dir>/build/jump-count
+  build/javascript: the program for npm. To use it:
+    npm install -g build/javascript/jump-count
+2 words 🐸 one|two
+3 words 🐸 a b|é|3
+2 null true no such jump
+true [ '1 words 🐸 1', '1 words 🐸 2', '1 words 🐸 3' ]
+TypeError the arguments of the program must be an array: ["a", "b"]
+Error ENOENT
+-rwx package/bin/jump-count
+-rw- package/index.cjs
+-rw- package/index.d.cts
+-rw- package/index.d.mts
+-rw- package/index.mjs
+-rw- package/package.json
+{
+  "name": "jump-count",
+  "version": "0.1.0",
+  "description": "The program jump-count.",
+  "main": "index.cjs",
+  "types": "index.d.cts",
+  "exports": {
+    ".": {
+      "import": { "types": "./index.d.mts", "default": "./index.mjs" },
+      "require": { "types": "./index.d.cts", "default": "./index.cjs" }
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": { "jump-count": "bin/jump-count" },
+  "engines": { "node": ">=18" }
+}

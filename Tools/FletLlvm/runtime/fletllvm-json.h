@@ -68,16 +68,23 @@ static const uint16_t fletllvm_json_references[1] = { (uint16_t)offsetof(FletLlv
 
 static const FrogletClassDef fletllvm_json_document_class = {
     "JsonDocument", (uint16_t)sizeof(FletLlvmJsonDocument), 2, false, fletllvm_json_document_references,
-    NULL, NULL, NULL, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST
+    NULL, NULL, NULL, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST, FROGLET_NUMBERED(JSON_DOCUMENT)
 };
 static const FrogletClassDef fletllvm_json_class = {
     "Json", (uint16_t)sizeof(FletLlvmJson), 1, false, fletllvm_json_references,
-    NULL, NULL, fletllvm_json_display, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST
+    NULL, NULL, fletllvm_json_display, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST, FROGLET_NUMBERED(JSON)
 };
 
 static inline bool fletllvm_is_json(const FrogletValue *value) {
-    return value->kind == FROGLET_OBJECT && froglet_as_object(*value)->klass == &fletllvm_json_class;
+    return value->kind == FROGLET_OBJECT && froglet_class_of(froglet_as_object(*value)) == &fletllvm_json_class;
 }
+
+/* What answers a member of a Json by its name, once there is one: a program that reads no JSON does not hold it. */
+typedef void (*FletLlvmJsonMembers)(FrogletValue receiver, const char *name, const FrogletValue *args, int32_t count, FrogletValue *out,
+    FrogletStatus *status);
+static FletLlvmJsonMembers fletllvm_json_members = NULL;
+static void fletllvm_json_member(FrogletValue receiver, const char *name, const FrogletValue *args, int32_t count,
+    FrogletValue *out, FrogletStatus *status);
 
 /* ── Failures ────────────────────────────────────────────────────────────────────────────────────────────── */
 
@@ -115,7 +122,7 @@ static const char *fletllvm_json_kind_of(const FrogletValue *value) {
         case FROGLET_FUNCTION: return "Function";
         case FROGLET_ERROR: return "Error";
         case FROGLET_OBJECT: {
-            const FrogletClassDef *klass = froglet_as_object(*value)->klass;
+            const FrogletClassDef *klass = froglet_class_of(froglet_as_object(*value));
 #ifdef FROGLET_RT_WORKERS
             if (klass == &froglet_worker_class || klass == &froglet_channel_class || klass == &froglet_worker_step_class)
                 return "Shared";
@@ -552,6 +559,8 @@ static FrogletValue fletllvm_json_new(FrogletValue document, uint32_t node, Frog
     if (froglet_failed(status))
         return froglet_null();
     FletLlvmJson *json = fletllvm_as_json(made);
+    if (fletllvm_json_members == NULL)
+        fletllvm_json_members = fletllvm_json_member;
     json->document = froglet_retain(document);
     json->identity = ++fletllvm_json_made;
     json->node = node;
@@ -582,8 +591,8 @@ static FrogletValue fletllvm_json_parse(const FletLlvmJsonCall *call, FrogletVal
     reader.values = 0;
     reader.out_of_memory = false;
     reader.error = 0;
-    bool read = text->wide ? fletllvm_json_read_units(&reader, text->units, true, text->length)
-        : fletllvm_json_read_units(&reader, text->units, false, text->length);
+    bool read = text->wide ? fletllvm_json_read_units(&reader, froglet_text_units(text), true, text->length)
+        : fletllvm_json_read_units(&reader, froglet_text_units(text), false, text->length);
     FrogletValue result = froglet_null();
     if (!read) {
         if (!quiet)

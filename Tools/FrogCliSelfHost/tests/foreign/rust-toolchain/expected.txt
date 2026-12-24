@@ -1,0 +1,2 @@
+42
+error FLET1392: tools.rs is compiled by rustc: rustup is here and has no compiler yet: `rustup default stable` downloads one.

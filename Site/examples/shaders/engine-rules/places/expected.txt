@@ -1,0 +1,6 @@
+dewVertexPosition at 0
+dewVertexNormal at 1
+dewVertexUv at 2
+picture at 1
+numbers at 0
+alpha multiplied: true

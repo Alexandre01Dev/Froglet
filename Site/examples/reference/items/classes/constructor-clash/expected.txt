@@ -3,5 +3,6 @@ error FLET1402: Named constructor 'Point.origin' conflicts with a member of the 
   |
 3 |     init origin() { }               // shares the static namespace
   |          ^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
