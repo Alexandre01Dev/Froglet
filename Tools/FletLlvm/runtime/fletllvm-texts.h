@@ -93,6 +93,24 @@ int64_t fletllvm_text_part(uint64_t text, int64_t from, int64_t count, FrogletTe
     return (int64_t)(uintptr_t)fletllvm_unit_cell(froglet_text_bytes(a)[from]);
 }
 
+uint64_t fletllvm_text_append_any(uint64_t a, uint64_t b, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status);
+
+/* a + b, for the count the caller has of a, which it keeps when this fails. Eight units or fewer go after those of a text no
+ * one else has as one word, when both blocks have room for one. */
+uint64_t fletllvm_text_append(uint64_t a, uint64_t b, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
+    FrogletString *text = fletllvm_text_cell(a);
+    const FrogletString *more = fletllvm_text_cell(b);
+    int64_t length = text->length, count = more->length;
+    if (text->references != 1 || text->wide || more->wide || count > 8 || more->capacity < 8 || length + 8 > text->capacity)
+        return fletllvm_text_append_any(a, b, spare, into, status);
+    uint64_t units;
+    memcpy(&units, froglet_text_bytes(more), 8);
+    memcpy(froglet_text_bytes(text) + length, &units, 8);
+    text->length = length + count;
+    text->hash = 0;
+    return a;
+}
+
 uint64_t fletllvm_text_join_int_any(uint64_t a, int64_t value, FrogletTextBuffer *into, FrogletStatus *status);
 uint64_t fletllvm_text_append_int_any(uint64_t a, int64_t value, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status);
 

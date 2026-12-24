@@ -1266,10 +1266,10 @@ static inline FrogletString *fletllvm_text_room(FrogletString *text, int64_t len
     return moved;
 }
 
-/* The same, for the count the caller has of a, which it keeps when this fails: b's units go after a's where they are
- * when no one else has a and there is room, else into a block with room for more (half as much again when `spare` is
- * 2: a text that grows in a loop is then moved a logarithmic number of times). */
-uint64_t fletllvm_text_append(uint64_t a, uint64_t b, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
+/* What fletllvm_text_append leaves: b's units go after a's where they are when no one else has a and there is room, else into
+ * a block with room for more (half as much again when `spare` is 2: a text that grows in a loop is then moved a logarithmic
+ * number of times). */
+uint64_t fletllvm_text_append_any(uint64_t a, uint64_t b, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = (FrogletString *)(uintptr_t)a, *more = (FrogletString *)(uintptr_t)b;
     if (more->length == 0 && !text->on_stack)
         return a;
