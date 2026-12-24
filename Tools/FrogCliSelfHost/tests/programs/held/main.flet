@@ -1,0 +1,48 @@
+// How std.process runs a program for one that is held to its project.pad (FROGLET_SPEC.md, std.process): main.txt holds
+// what the C# frog prints, with <here> for the working folder.
+include std.process as process;
+
+fun said(name: String, act: fun(): Any) {
+    try {
+        print(name + ":", act());
+    } catch (error: Error) {
+        print(name + ":", error.code, error.message);
+    }
+}
+
+fun shell(line: String): List<String> {
+    return ["-c", line];
+}
+
+/// A shell line that writes `count` letters.
+fun letters(count: Int): String {
+    return "head -c ${count} /dev/zero | tr '\\000' a";
+}
+
+// What it wrote, and how it ended.
+said("output", fun(): Any { return process.output("printf", ["%s|", "two words", "\$HOME", "*"]); });
+said("exit code", fun(): Any { return process.run("sh", shell("exit 7")); });
+said("a program's own words stay with it", fun(): Any { return process.run("sh", shell("echo shown; echo shown >&2")); });
+said("nothing to read", fun(): Any { return "[" + process.output("cat") + "]"; });
+said("a line it asks for", fun(): Any { return process.run("sh", shell("read line")); });
+said("a mark before UTF-8", fun(): Any { return process.output("printf", ["\\357\\273\\277é\\360\\237\\220\\270"]).length; });
+said("bytes that are no UTF-8", fun(): Any { return process.output("printf", ["a\\303"]) == "a�"; });
+said("killed", fun(): Any { return process.run("sh", shell("kill -9 \$\$")); });
+
+// Failures.
+said("failed", fun(): Any { return process.output("sh", shell("echo lost; exit 4")); });
+said("failed, with its reason", fun(): Any { return process.output("sh", shell("echo '  two  words ' >&2; echo é >&2; exit 5")); });
+said("failed, with a long reason", fun(): Any { return process.output("sh", shell(letters(1000) + " >&2; exit 6")); });
+said("killed, asked for its output", fun(): Any { return process.output("sh", shell("kill -9 \$\$")); });
+said("no such program", fun(): Any { return process.run("no-such-program", ["a"]); });
+said("no such path", fun(): Any { return process.output("./no-such-program"); });
+said("a file that is no program", fun(): Any { return process.output("./main.flet"); });
+said("no name", fun(): Any { return process.output(""); });
+
+// Bounds. The C# frog looks at what was written when the program ends, which may be before it has read it all: hence
+// the second it is given.
+said("as much as it may write", fun(): Any { return process.output("sh", shell(letters(1048576))).length; });
+said("one more", fun(): Any { return process.output("sh", shell(letters(1048577) + "; sleep 1")).length; });
+said("one more, on its error output", fun(): Any { return process.run("sh", shell(letters(1048577) + " >&2; sleep 1")); });
+said("what it leaves running", fun(): Any { return process.output("sh", shell("sleep 12 & echo left")).trim(); });
+said("too long", fun(): Any { return process.run("sh", shell("sleep 4321 & sh -c 'sleep 4321; :'; :")); });

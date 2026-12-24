@@ -1,0 +1,22 @@
+output: two words|$HOME|*|
+exit code: 7
+a program's own words stay with it: 0
+nothing to read: []
+a line it asks for: 1
+a mark before UTF-8: 3
+bytes that are no UTF-8: true
+killed: 137
+failed: FLET3005 'sh' exited with code 4.
+failed, with its reason: FLET3005 'sh' exited with code 5: two  words 
+é
+failed, with a long reason: FLET3005 'sh' exited with code 6: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…
+killed, asked for its output: FLET3005 'sh' exited with code 137.
+no such program: FLET3005 'no-such-program' cannot be started: An error occurred trying to start process 'no-such-program' with working directory '<here>'. No such file or directory
+no such path: FLET3005 './no-such-program' cannot be started: An error occurred trying to start process './no-such-program' with working directory '<here>'. No such file or directory
+a file that is no program: FLET3005 './main.flet' cannot be started: An error occurred trying to start process '<here>/./main.flet' with working directory '<here>'. Permission denied
+no name: FLET3002 A program is a non-empty String without NUL characters.
+as much as it may write: 1048576
+one more: FLET3005 'sh' printed more than 1048576 bytes and was stopped.
+one more, on its error output: FLET3005 'sh' printed more than 1048576 bytes and was stopped.
+what it leaves running: left
+too long: FLET3005 'sh' ran longer than 30 s and was stopped.

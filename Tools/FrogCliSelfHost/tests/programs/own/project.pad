@@ -1,0 +1,5 @@
+project own {
+    include std
+    capability process "Starts the programs of the test."
+    capability froglet-native "A command-line tool: it lends the programs it starts its terminal."
+}

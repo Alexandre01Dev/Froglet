@@ -11,7 +11,7 @@ root=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$work/home"
 work=$(cd "$work" && pwd -P)
 export HOME="$work/home" USERPROFILE="$work/home" FROG_REPO_ROOT="$root"
-printf 'import std.async.{sleep};\nasync fun main() {\n    print("up");\n    await sleep(600s);\n}\nmain().detach();\n' > "$work/server.flet"
+printf 'async fun main() {\n    print("up");\n    await sleep(600s);\n}\nmain().detach();\n' > "$work/server.flet"
 cat > "$work/stops.py" <<'PY'
 import os, pty, select, signal, subprocess, sys, time
 

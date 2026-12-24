@@ -1,0 +1,4 @@
+read one
+run: 3
+output: read two
+FLET3005 'sh' exited with code 4: why

@@ -5,11 +5,68 @@
 #else
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <libproc.h>
+#else
+#include <dirent.h>
+#endif
 #endif
 
+static void fletllvm_fail_saying(FrogletStatus *status, const char *code, const char *format, ...);
+
 #define FROGLET_OS_MAX_READ_BYTES ((size_t)64u * 1024u * 1024u)
+
+/* Whether the program is held to its project.pad (fletllvm_program_grants): the programs it starts then run as
+ * FROGLET_SPEC.md says of std.process, for 30 seconds at most, with 1 MiB of text on each output, no input, and nothing
+ * shown. One that is not, frog itself or a command-line tool (RuntimeGrants.flet), waits for as long as they take and
+ * lends them its terminal when it only asks for their exit code. */
+static bool froglet_os_programs_held;
+#define FROGLET_OS_HELD_MILLISECONDS 30000
+#define FROGLET_OS_HELD_UNITS ((int64_t)1 << 20)
+/* How long what a program left running may still write once it has ended. */
+#define FROGLET_OS_LEFT_MILLISECONDS 5000
+
+/* What a program wrote on one of its outputs, in UTF-8; `units` is its length as a String. */
+typedef struct FrogletHeard {
+    uint8_t *bytes;
+    size_t length, room;
+    int64_t units;
+    bool exceeded;
+} FrogletHeard;
+
+typedef struct FrogletOutcome {
+    FrogletHeard output, error;
+    int64_t code;
+    bool late; /* still running at the end of its time */
+} FrogletOutcome;
+
+static void froglet_os_hear(FrogletHeard *heard, const uint8_t *bytes, size_t length) {
+    int64_t limit = froglet_os_programs_held ? FROGLET_OS_HELD_UNITS : (int64_t)FROGLET_OS_MAX_READ_BYTES;
+    if (heard->exceeded)
+        return;
+    for (size_t i = 0; i < length; i++)
+        heard->units += (bytes[i] & 0xC0u) != 0x80u ? 1 + (bytes[i] >= 0xF0u) : 0;
+    if (heard->length + length > heard->room) {
+        size_t room = heard->room == 0 ? 8192 : heard->room * 2;
+        while (room < heard->length + length)
+            room *= 2;
+        uint8_t *grown = heard->units <= limit ? (uint8_t *)realloc(heard->bytes, room) : NULL;
+        if (grown == NULL) {
+            heard->exceeded = true;
+            return;
+        }
+        heard->bytes = grown;
+        heard->room = room;
+    }
+    memcpy(heard->bytes + heard->length, bytes, length);
+    heard->length += length;
+    heard->exceeded = heard->units > limit;
+}
 
 static bool froglet_os_string_has_nul(const FrogletString *text) {
     if (!text->wide) {
@@ -24,19 +81,19 @@ static bool froglet_os_string_has_nul(const FrogletString *text) {
     return false;
 }
 
-static char *froglet_os_validate_path(FrogletValue path_value, FrogletStatus *status) {
-    if (path_value.kind != FROGLET_STRING) {
-        froglet_fail(status, "FLET3002", "A path is a non-empty String without NUL characters.");
+static char *froglet_os_program_name(FrogletValue program, FrogletStatus *status) {
+    if (program.kind != FROGLET_STRING) {
+        froglet_fail(status, "FLET3002", "A program is a non-empty String without NUL characters.");
         return NULL;
     }
-    const FrogletString *text = froglet_as_text(path_value);
+    const FrogletString *text = froglet_as_text(program);
     if (text->length == 0 || froglet_os_string_has_nul(text)) {
-        froglet_fail(status, "FLET3002", "A path is a non-empty String without NUL characters.");
+        froglet_fail(status, "FLET3002", "A program is a non-empty String without NUL characters.");
         return NULL;
     }
     char *cstr = froglet_text_to_cstr(text);
     if (cstr == NULL) {
-        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory encoding path.");
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory starting process.");
         return NULL;
     }
     return cstr;
@@ -128,46 +185,37 @@ static bool froglet_win_buf_append_quoted(FrogletWinBuf *b, const wchar_t *arg) 
 
 typedef struct FrogletPipeDrain {
     HANDLE pipe;
-    uint8_t *data;
-    size_t len;
-    size_t cap;
-    bool exceeded;
+    FrogletHeard *heard;
 } FrogletPipeDrain;
 
 static DWORD WINAPI froglet_win_drain_pipe(LPVOID param) {
     FrogletPipeDrain *d = (FrogletPipeDrain *)param;
     uint8_t chunk[8192];
     DWORD got = 0;
-    while (ReadFile(d->pipe, chunk, sizeof chunk, &got, NULL) && got > 0) {
-        if (d->exceeded)
-            continue;
-        if (d->len + (size_t)got > FROGLET_OS_MAX_READ_BYTES) {
-            d->exceeded = true;
-            continue;
-        }
-        if (d->len + (size_t)got + 1 > d->cap) {
-            size_t ncap = d->cap == 0 ? 4096 : d->cap * 2;
-            while (ncap < d->len + (size_t)got + 1)
-                ncap *= 2;
-            uint8_t *g = (uint8_t *)realloc(d->data, ncap);
-            if (g == NULL) {
-                d->exceeded = true;
-                continue;
-            }
-            d->data = g;
-            d->cap = ncap;
-        }
-        memcpy(d->data + d->len, chunk, (size_t)got);
-        d->len += (size_t)got;
-        d->data[d->len] = '\0';
-    }
+    while (ReadFile(d->pipe, chunk, sizeof chunk, &got, NULL) && got > 0)
+        froglet_os_hear(d->heard, chunk, got);
     return 0;
 }
+
+/* A text of the system in UTF-8, on the heap, without the line breaks at its end. */
+static char *froglet_win_said(const wchar_t *wide) {
+    int length = (int)wcslen(wide);
+    while (length > 0 && wide[length - 1] <= L' ')
+        length--;
+    int needed = WideCharToMultiByte(CP_UTF8, 0, wide, length, NULL, 0, NULL, NULL);
+    char *text = (char *)malloc((size_t)needed + 1);
+    if (text != NULL) {
+        WideCharToMultiByte(CP_UTF8, 0, wide, length, text, needed, NULL, NULL);
+        text[needed] = 0;
+    }
+    return text;
+}
+
 #endif
 
 static char **froglet_os_collect_argv(FrogletValue program_val, FrogletValue args_val, bool has_args,
         int *out_argc, FrogletStatus *status) {
-    char *prog = froglet_os_validate_path(program_val, status);
+    char *prog = froglet_os_program_name(program_val, status);
     if (prog == NULL)
         return NULL;
     int64_t arg_count = 0;
@@ -271,11 +319,9 @@ static void froglet_os_wait_for(pid_t pid) {
         kill(pid, told);
 }
 
-/* `pid`'s end as waitpid says it; -1 when no program was started. */
-static int froglet_os_wait_ends(pid_t pid) {
-    int wstatus = 0;
+/* `pid` ended with `wstatus`, or no program was started (-1). */
+static void froglet_os_wait_over(pid_t pid, int wstatus) {
     if (pid > 0) {
-        while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
         for (int i = 0; i < FROGLET_OS_WAITS; i++) {
             pid_t mine = pid;
             if (atomic_compare_exchange_strong(&froglet_os_waited[i], &mine, 0))
@@ -298,9 +344,370 @@ static int froglet_os_wait_ends(pid_t pid) {
         }
     }
     pthread_mutex_unlock(&froglet_os_waits_lock);
+}
+
+/* `pid`'s end as waitpid says it; -1 when no program was started. */
+static int froglet_os_wait_ends(pid_t pid) {
+    int wstatus = 0;
+    if (pid > 0)
+        while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
+    froglet_os_wait_over(pid, wstatus);
     return wstatus;
 }
 #endif
+
+#if defined(_WIN32)
+/* Runs a program to its end, or to that of its time, and hears what it writes; false, the reason in `why` on the heap,
+ * when it cannot be started. */
+static bool froglet_os_hear_program(char **argv, int argc, FrogletOutcome *outcome, char **why) {
+    FrogletWinBuf cmd = { NULL, 0, 0 };
+    bool ok = true;
+    for (int i = 0; i < argc && ok; i++) {
+        wchar_t *warg = froglet_win_to_wide(argv[i]);
+        ok = warg != NULL && froglet_win_buf_append_quoted(&cmd, warg);
+        free(warg);
+    }
+    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+    HANDLE out_read = NULL, out_write = NULL, err_read = NULL, err_write = NULL;
+    HANDLE none = froglet_os_programs_held
+        ? CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL) : NULL;
+    ok = ok && cmd.data != NULL && CreatePipe(&out_read, &out_write, &sa, 0) && CreatePipe(&err_read, &err_write, &sa, 0);
+    PROCESS_INFORMATION pi;
+    memset(&pi, 0, sizeof pi);
+    if (ok) {
+        SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
+        SetHandleInformation(err_read, HANDLE_FLAG_INHERIT, 0);
+        STARTUPINFOW si;
+        memset(&si, 0, sizeof si);
+        si.cb = sizeof si;
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdOutput = out_write;
+        si.hStdError = err_write;
+        si.hStdInput = froglet_os_programs_held ? none : GetStdHandle(STD_INPUT_HANDLE);
+        ok = CreateProcessW(NULL, cmd.data, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &si, &pi);
+    }
+    if (!ok) {
+        wchar_t said[1024] = L"";
+        FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, GetLastError(), 0, said, 1024, NULL);
+        *why = froglet_win_said(said);
+    }
+    free(cmd.data);
+    if (out_write != NULL)
+        CloseHandle(out_write);
+    if (err_write != NULL)
+        CloseHandle(err_write);
+    if (none != NULL && none != INVALID_HANDLE_VALUE)
+        CloseHandle(none);
+    if (ok) {
+        /* What the program starts is of its job, and stops with it. */
+        HANDLE job = CreateJobObjectW(NULL, NULL);
+        bool jobbed = job != NULL && AssignProcessToJobObject(job, pi.hProcess);
+        FrogletPipeDrain drains[2] = { { out_read, &outcome->output }, { err_read, &outcome->error } };
+        HANDLE threads[2];
+        for (int i = 0; i < 2; i++)
+            threads[i] = CreateThread(NULL, 0, froglet_win_drain_pipe, &drains[i], 0, NULL);
+        ResumeThread(pi.hThread);
+        if (WaitForSingleObject(pi.hProcess, froglet_os_programs_held ? FROGLET_OS_HELD_MILLISECONDS : INFINITE) != WAIT_OBJECT_0) {
+            outcome->late = true;
+            if (!jobbed || !TerminateJobObject(job, 1))
+                TerminateProcess(pi.hProcess, 1);
+        }
+        for (int i = 0; i < 2; i++) {
+            if (threads[i] == NULL)
+                continue;
+            DWORD patience = outcome->late ? 0 : FROGLET_OS_LEFT_MILLISECONDS;
+            while (WaitForSingleObject(threads[i], patience) == WAIT_TIMEOUT) {
+                CancelSynchronousIo(threads[i]);
+                patience = 10;
+            }
+            CloseHandle(threads[i]);
+        }
+        DWORD exit_code = 0;
+        GetExitCodeProcess(pi.hProcess, &exit_code);
+        outcome->code = (int64_t)(int32_t)exit_code;
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        if (job != NULL)
+            CloseHandle(job);
+    }
+    if (out_read != NULL)
+        CloseHandle(out_read);
+    if (err_read != NULL)
+        CloseHandle(err_read);
+    return ok;
+}
+
+static char *froglet_os_folder(void) {
+    wchar_t folder[MAX_PATH + 1];
+    DWORD length = GetCurrentDirectoryW(MAX_PATH + 1, folder);
+    return length > 0 && length <= MAX_PATH ? froglet_win_said(folder) : NULL;
+}
+
+static bool froglet_os_is_beside(const char *program) {
+    (void)program;
+    return false;
+}
+#else
+static int64_t froglet_os_milliseconds(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+/* The programs `pid` started that still run, `room` of them at most. */
+static int froglet_os_children(pid_t pid, pid_t *children, int room) {
+#if defined(__APPLE__)
+    int count = proc_listchildpids(pid, children, room * (int)sizeof *children);
+    return count < 0 ? 0 : count < room ? count : room;
+#else
+    int count = 0;
+    DIR *all = opendir("/proc");
+    struct dirent *one;
+    while (all != NULL && count < room && (one = readdir(all)) != NULL) {
+        char path[64], stat[512];
+        long id = strtol(one->d_name, NULL, 10);
+        if (id <= 0)
+            continue;
+        snprintf(path, sizeof path, "/proc/%ld/stat", id);
+        int file = open(path, O_RDONLY | O_CLOEXEC);
+        ssize_t length = file >= 0 ? read(file, stat, sizeof stat - 1) : -1;
+        if (file >= 0)
+            close(file);
+        stat[length > 0 ? length : 0] = 0;
+        /* "id (name) state parent ...": the name may hold anything. */
+        const char *after = strrchr(stat, ')');
+        if (after != NULL && strlen(after) > 4 && strtol(after + 4, NULL, 10) == (long)pid)
+            children[count++] = (pid_t)id;
+    }
+    if (all != NULL)
+        closedir(all);
+    return count;
+#endif
+}
+
+/* Stops a program and all it started: held still first, so that it starts no other meanwhile. */
+static void froglet_os_stop_tree(pid_t pid) {
+    pid_t children[128];
+    kill(pid, SIGSTOP);
+    int count = froglet_os_children(pid, children, 128);
+    kill(pid, SIGKILL);
+    for (int i = 0; i < count; i++)
+        froglet_os_stop_tree(children[i]);
+}
+
+/* The file of a program, on the heap: a path as it is, a name in the folders of PATH; NULL when none has it. */
+static char *froglet_os_find_program(const char *name) {
+    const char *folders = strchr(name, '/') == NULL ? getenv("PATH") : NULL;
+    if (folders == NULL)
+        folders = strchr(name, '/') == NULL ? "/usr/bin:/bin" : NULL;
+    if (folders == NULL)
+        return strdup(name);
+    while (*folders != 0) {
+        size_t length = strcspn(folders, ":");
+        char *path = length > 0 ? (char *)malloc(length + strlen(name) + 2) : NULL;
+        if (path != NULL) {
+            struct stat facts;
+            memcpy(path, folders, length);
+            path[length] = '/';
+            strcpy(path + length + 1, name);
+            if (stat(path, &facts) == 0 && S_ISREG(facts.st_mode) && access(path, X_OK) == 0)
+                return path;
+            free(path);
+        }
+        folders += length + (folders[length] == ':');
+    }
+    return NULL;
+}
+
+static bool froglet_os_pipe(int ends[2]) {
+    if (pipe(ends) != 0)
+        return false;
+    fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+    fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+    return true;
+}
+
+/* Hears a started program until it has ended and its outputs are closed; gives its end as waitpid says it. */
+static int froglet_os_listen(pid_t pid, int output, int error, FrogletOutcome *outcome) {
+    struct pollfd heard[2] = { { output, POLLIN, 0 }, { error, POLLIN, 0 } };
+    FrogletHeard *kept[2] = { &outcome->output, &outcome->error };
+    uint8_t chunk[8192];
+    int64_t ends = froglet_os_programs_held ? froglet_os_milliseconds() + FROGLET_OS_HELD_MILLISECONDS : INT64_MAX;
+    int wstatus = 0, opened = 2, pause = 1;
+    bool over = false;
+    while (!over || opened > 0) {
+        if (!over) {
+            pid_t ended = waitpid(pid, &wstatus, WNOHANG);
+            over = ended == pid || (ended < 0 && errno != EINTR);
+            if (over) {
+                ends = froglet_os_milliseconds() + FROGLET_OS_LEFT_MILLISECONDS;
+                continue;
+            }
+        }
+        if (froglet_os_milliseconds() >= ends) {
+            if (!over) {
+                outcome->late = true;
+                froglet_os_stop_tree(pid);
+                while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
+            }
+            break;
+        }
+        /* The end of a program closes its outputs, which ends the wait at once; one that closed them before is asked again
+         * and again. */
+        pause = opened > 0 ? 20 : pause < 10 ? pause + 1 : 10;
+        if (poll(heard, 2, pause) <= 0)
+            continue;
+        for (int i = 0; i < 2; i++) {
+            if (heard[i].fd < 0 || heard[i].revents == 0)
+                continue;
+            ssize_t got = read(heard[i].fd, chunk, sizeof chunk);
+            if (got > 0) {
+                froglet_os_hear(kept[i], chunk, (size_t)got);
+            } else if (got == 0 || errno != EINTR) {
+                close(heard[i].fd);
+                heard[i].fd = -1;
+                opened--;
+                pause = 0;
+            }
+        }
+    }
+    for (int i = 0; i < 2; i++)
+        if (heard[i].fd >= 0)
+            close(heard[i].fd);
+    return wstatus;
+}
+
+/* Runs a program to its end, or to that of its time, and hears what it writes; false, the reason in `why` on the heap,
+ * when it cannot be started. */
+static bool froglet_os_hear_program(char **argv, int argc, FrogletOutcome *outcome, char **why) {
+    (void)argc;
+    char *path = froglet_os_find_program(argv[0]);
+    struct stat facts;
+    int refused = path == NULL ? ENOENT : stat(path, &facts) == 0 && S_ISDIR(facts.st_mode) ? EISDIR : 0;
+    int pipes[3][2] = { { -1, -1 }, { -1, -1 }, { -1, -1 } }; /* its output, its error output, why it did not start */
+    for (int i = 0; i < 3 && refused == 0; i++)
+        if (!froglet_os_pipe(pipes[i]))
+            refused = errno;
+    if (refused == 0) {
+        froglet_os_wait_begins();
+        pid_t pid = fork();
+        if (pid == 0) {
+            int none = froglet_os_programs_held ? open("/dev/null", O_RDONLY) : -1;
+            if (none > 0) {
+                dup2(none, STDIN_FILENO);
+                close(none);
+            }
+            signal(SIGPIPE, SIG_DFL);
+            dup2(pipes[0][1], STDOUT_FILENO);
+            dup2(pipes[1][1], STDERR_FILENO);
+            execv(path, argv);
+            refused = errno;
+            ssize_t told = write(pipes[2][1], &refused, sizeof refused);
+            _exit(told == (ssize_t)sizeof refused ? 127 : 126);
+        }
+        if (pid < 0) {
+            refused = errno;
+            froglet_os_wait_over(-1, 0);
+        } else {
+            froglet_os_wait_for(pid);
+            for (int i = 0; i < 3; i++) {
+                close(pipes[i][1]);
+                pipes[i][1] = -1;
+            }
+            ssize_t told;
+            while ((told = read(pipes[2][0], &refused, sizeof refused)) < 0 && errno == EINTR) {}
+            if (told != (ssize_t)sizeof refused)
+                refused = 0;
+            int wstatus = froglet_os_listen(pid, pipes[0][0], pipes[1][0], outcome);
+            pipes[0][0] = pipes[1][0] = -1;
+            froglet_os_wait_over(pid, wstatus);
+            outcome->code = WIFEXITED(wstatus) ? WEXITSTATUS(wstatus) : 128 + WTERMSIG(wstatus);
+        }
+    }
+    for (int i = 0; i < 6; i++)
+        if (pipes[i / 2][i % 2] >= 0)
+            close(pipes[i / 2][i % 2]);
+    free(path);
+    if (refused != 0)
+        *why = strdup(strerror(refused));
+    return refused == 0;
+}
+
+static char *froglet_os_folder(void) {
+    return getcwd(NULL, 0);
+}
+
+/* Whether a program is named by a path from the working folder, where there is such a file. */
+static bool froglet_os_is_beside(const char *program) {
+    return program[0] != '/' && strchr(program, '/') != NULL && access(program, F_OK) == 0;
+}
+#endif
+
+/* Runs a program to its end; fails with FLET3005 when it cannot be started, runs for too long or writes too much, in the
+ * words of StandardProcessModule.TryStart. */
+static bool froglet_os_ask_program(char **argv, int argc, FrogletOutcome *outcome, FrogletStatus *status) {
+    char *why = NULL;
+    memset(outcome, 0, sizeof *outcome);
+    if (!froglet_os_hear_program(argv, argc, outcome, &why)) {
+        char *folder = froglet_os_folder();
+        const char *in = folder != NULL ? folder : "";
+        bool beside = froglet_os_is_beside(argv[0]);
+        fletllvm_fail_saying(status, "FLET3005",
+            "'%s' cannot be started: An error occurred trying to start process '%s%s%s' with working directory '%s'. %s",
+            argv[0], beside ? in : "", beside ? "/" : "", argv[0], in, why != NULL ? why : "");
+        free(folder);
+        free(why);
+        return false;
+    }
+    if (outcome->late) {
+        fletllvm_fail_saying(status, "FLET3005", "'%s' ran longer than %d s and was stopped.", argv[0],
+            FROGLET_OS_HELD_MILLISECONDS / 1000);
+        return false;
+    }
+    if (outcome->output.exceeded || outcome->error.exceeded) {
+        fletllvm_fail_saying(status, "FLET3005", "'%s' printed more than %lld bytes and was stopped.", argv[0],
+            froglet_os_programs_held ? (long long)FROGLET_OS_HELD_UNITS : (long long)FROGLET_OS_MAX_READ_BYTES);
+        return false;
+    }
+    return true;
+}
+
+static void froglet_os_forget(char **argv, int argc, FrogletOutcome *outcome) {
+    for (int i = 0; i < argc; i++)
+        free(argv[i]);
+    free(argv);
+    free(outcome->output.bytes);
+    free(outcome->error.bytes);
+}
+
+/* What a program wrote, as a String: without the mark some start their UTF-8 with. */
+static FrogletValue froglet_os_heard_text(const FrogletHeard *heard, FrogletStatus *status) {
+    size_t mark = heard->length >= 3 && memcmp(heard->bytes, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+    return froglet_text_from_utf8(heard->length > 0 ? heard->bytes + mark : (const uint8_t *)"", heard->length - mark, status);
+}
+
+/* What `output` says of a program that did not end with 0: its error output, 400 units of it at most. */
+static void froglet_os_fail_code(const char *program, const FrogletOutcome *outcome, FrogletStatus *status) {
+    FrogletValue heard = froglet_os_heard_text(&outcome->error, status);
+    FrogletValue trimmed = froglet_failed(status) ? froglet_null() : froglet_text_trim(heard, NULL, status);
+    char *said = froglet_failed(status) ? NULL : froglet_text_to_cstr(froglet_as_text(trimmed));
+    if (said != NULL) {
+        size_t length = strlen(said), at = 0, cut = length;
+        for (int64_t units = 0; at < length;) {
+            size_t from = at;
+            units += froglet_utf8_next((const uint8_t *)said, length, &at) > 0xFFFFu ? 2 : 1;
+            if (units > 400) {
+                cut = from;
+                break;
+            }
+        }
+        fletllvm_fail_saying(status, "FLET3005", "'%s' exited with code %lld%s%.*s%s", program, (long long)outcome->code,
+            length > 0 ? ": " : ".", (int)cut, said, cut < length ? "\xE2\x80\xA6" : "");
+        free(said);
+    }
+    froglet_release(&trimmed);
+    froglet_release(&heard);
+}
 
 static int64_t froglet_os_process_run(FrogletValue program, FrogletValue args, bool has_args,
         FrogletStatus *status) {
@@ -308,6 +715,12 @@ static int64_t froglet_os_process_run(FrogletValue program, FrogletValue args, b
     char **argv = froglet_os_collect_argv(program, args, has_args, &argc, status);
     if (argv == NULL)
         return -1;
+    if (froglet_os_programs_held) {
+        FrogletOutcome outcome;
+        int64_t code = froglet_os_ask_program(argv, argc, &outcome, status) ? outcome.code : -1;
+        froglet_os_forget(argv, argc, &outcome);
+        return code;
+    }
 #if defined(_WIN32)
     FrogletWinBuf cmd = { NULL, 0, 0 };
     bool ok = true;
@@ -373,164 +786,14 @@ static FrogletValue froglet_os_process_output(FrogletValue program, FrogletValue
     char **argv = froglet_os_collect_argv(program, args, has_args, &argc, status);
     if (argv == NULL)
         return froglet_null();
-#if defined(_WIN32)
-    FrogletWinBuf cmd = { NULL, 0, 0 };
-    bool ok = true;
-    for (int i = 0; i < argc && ok; i++) {
-        wchar_t *warg = froglet_win_to_wide(argv[i]);
-        if (warg == NULL || !froglet_win_buf_append_quoted(&cmd, warg))
-            ok = false;
-        free(warg);
+    FrogletOutcome outcome;
+    FrogletValue result = froglet_null();
+    if (froglet_os_ask_program(argv, argc, &outcome, status)) {
+        if (outcome.code != 0)
+            froglet_os_fail_code(argv[0], &outcome, status);
+        else
+            result = froglet_os_heard_text(&outcome.output, status);
     }
-    for (int i = 0; i < argc; i++) free(argv[i]);
-    free(argv);
-    if (!ok || cmd.data == NULL) {
-        free(cmd.data);
-        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory building command line.");
-        return froglet_null();
-    }
-    SECURITY_ATTRIBUTES sa;
-    sa.nLength = sizeof sa;
-    sa.lpSecurityDescriptor = NULL;
-    sa.bInheritHandle = TRUE;
-    HANDLE out_read = NULL, out_write = NULL, err_read = NULL, err_write = NULL;
-    if (!CreatePipe(&out_read, &out_write, &sa, 0) || !CreatePipe(&err_read, &err_write, &sa, 0)) {
-        if (out_read) CloseHandle(out_read);
-        if (out_write) CloseHandle(out_write);
-        if (err_read) CloseHandle(err_read);
-        if (err_write) CloseHandle(err_write);
-        free(cmd.data);
-        froglet_fail(status, "FLET3005", "Cannot create process pipes.");
-        return froglet_null();
-    }
-    SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(err_read, HANDLE_FLAG_INHERIT, 0);
-
-    STARTUPINFOW si;
-    PROCESS_INFORMATION pi;
-    memset(&si, 0, sizeof si);
-    memset(&pi, 0, sizeof pi);
-    si.cb = sizeof si;
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdOutput = out_write;
-    si.hStdError = err_write;
-    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-    BOOL started = CreateProcessW(NULL, cmd.data, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
-    free(cmd.data);
-    CloseHandle(out_write);
-    CloseHandle(err_write);
-    if (!started) {
-        CloseHandle(out_read);
-        CloseHandle(err_read);
-        froglet_fail(status, "FLET3005", "Process could not be started.");
-        return froglet_null();
-    }
-    FrogletPipeDrain out_drain = { out_read, NULL, 0, 0, false };
-    FrogletPipeDrain err_drain = { err_read, NULL, 0, 0, false };
-    HANDLE err_thread = CreateThread(NULL, 0, froglet_win_drain_pipe, &err_drain, 0, NULL);
-    froglet_win_drain_pipe(&out_drain);
-    if (err_thread != NULL) {
-        WaitForSingleObject(err_thread, INFINITE);
-        CloseHandle(err_thread);
-    } else {
-        froglet_win_drain_pipe(&err_drain);
-    }
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD exit_code = 0;
-    GetExitCodeProcess(pi.hProcess, &exit_code);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
-    CloseHandle(out_read);
-    CloseHandle(err_read);
-    if (out_drain.exceeded || err_drain.exceeded) {
-        free(out_drain.data);
-        free(err_drain.data);
-        froglet_fail(status, "FLET3005", "Process output exceeded limit.");
-        return froglet_null();
-    }
-    if (exit_code != 0) {
-        free(out_drain.data);
-        free(err_drain.data);
-        froglet_fail(status, "FLET3005", "Process exited with non-zero status.");
-        return froglet_null();
-    }
-    FrogletValue result = froglet_text_from_utf8(out_drain.data != NULL ? out_drain.data : (const uint8_t *)"",
-        out_drain.len, status);
-    free(out_drain.data);
-    free(err_drain.data);
+    froglet_os_forget(argv, argc, &outcome);
     return result;
-#else
-    int pipefd[2];
-    if (pipe(pipefd) != 0) {
-        for (int i = 0; i < argc; i++) free(argv[i]);
-        free(argv);
-        froglet_fail(status, "FLET3005", "Cannot create process pipe.");
-        return froglet_null();
-    }
-    froglet_os_wait_begins();
-    pid_t pid = fork();
-    if (pid < 0) {
-        froglet_os_wait_ends(-1);
-        close(pipefd[0]);
-        close(pipefd[1]);
-        for (int i = 0; i < argc; i++) free(argv[i]);
-        free(argv);
-        froglet_fail(status, "FLET3005", "Process could not be started.");
-        return froglet_null();
-    }
-    if (pid == 0) {
-        close(pipefd[0]);
-        dup2(pipefd[1], STDOUT_FILENO);
-        int devnull = open("/dev/null", O_WRONLY);
-        if (devnull >= 0) {
-            dup2(devnull, STDERR_FILENO);
-            close(devnull);
-        }
-        close(pipefd[1]);
-        execvp(argv[0], argv);
-        _exit(127);
-    }
-    froglet_os_wait_for(pid);
-    close(pipefd[1]);
-    size_t cap = 4096, len = 0;
-    uint8_t *buf = (uint8_t *)malloc(cap);
-    uint8_t chunk[4096];
-    bool exceeded = false;
-    ssize_t n;
-    while ((n = read(pipefd[0], chunk, sizeof chunk)) > 0) {
-        if (exceeded || buf == NULL)
-            continue;
-        if (len + (size_t)n > FROGLET_OS_MAX_READ_BYTES) {
-            exceeded = true;
-            continue;
-        }
-        while (len + (size_t)n + 1 > cap) {
-            cap *= 2;
-            uint8_t *g = (uint8_t *)realloc(buf, cap);
-            if (g == NULL) { exceeded = true; break; }
-            buf = g;
-        }
-        if (!exceeded) {
-            memcpy(buf + len, chunk, (size_t)n);
-            len += (size_t)n;
-        }
-    }
-    close(pipefd[0]);
-    int wstatus = froglet_os_wait_ends(pid);
-    for (int i = 0; i < argc; i++) free(argv[i]);
-    free(argv);
-    if (exceeded || buf == NULL) {
-        free(buf);
-        froglet_fail(status, "FLET3005", "Process output exceeded limit.");
-        return froglet_null();
-    }
-    if (!WIFEXITED(wstatus) || WEXITSTATUS(wstatus) != 0) {
-        free(buf);
-        froglet_fail(status, "FLET3005", "Process exited with non-zero status.");
-        return froglet_null();
-    }
-    FrogletValue result = froglet_text_from_utf8(buf, len, status);
-    free(buf);
-    return result;
-#endif
 }

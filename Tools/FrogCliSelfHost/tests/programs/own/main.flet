@@ -1,0 +1,9 @@
+include std.process as process;
+
+print("run:", process.run("sh", ["-c", "read line; echo \"read \$line\"; exit 3"]));
+print("output:", process.output("sh", ["-c", "read line; echo \"read \$line\""]).trim());
+try {
+    process.output("sh", ["-c", "echo why >&2; exit 4"]);
+} catch (error: Error) {
+    print(error.code, error.message);
+}

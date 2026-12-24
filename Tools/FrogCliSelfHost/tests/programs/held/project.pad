@@ -1,0 +1,4 @@
+project held {
+    include std
+    capability process "Starts the programs of the test."
+}
