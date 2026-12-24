@@ -147,6 +147,8 @@ does not know (a callback of the runtime, an extern function, another thread) ma
   followed by those that extend it, then the records, then the variants of the enums (`FullEmitter.classOrder`,
   `fletllvm_number_types`): `is` compares the number with one range, and reads nothing else. A program has at most 65,504
   types. The runtime files compiled without that option keep the header of 16 bytes, for the C# compiler.
+- With the same option a String's header takes 16 bytes and its units come right after it, so one of 16 units or fewer
+  takes 32 bytes. Without it the header takes 40 and points to the units, which a constant of the C# compiler has elsewhere.
 - `Ir/Constructors.flet` finds the fields that every constructor sets before anything can read them: their first null is
   not a value of the program, and they take 8 bytes without being called absent.
 - A List whose elements all have a cell and one kind (Strings, objects, records, enum values, lists, maps, functions) holds
@@ -158,7 +160,8 @@ does not know (a callback of the runtime, an extern function, another thread) ma
   nothing else has the object (`Constructors.settles`). A chain or a tree built from its ends costs the collector nothing.
 - A method call whose receiver can only be of a few classes compares its class and calls each method directly.
 - An Int that is never below 0 (`Kinds.isNatural`) needs no path for an index counted from the end.
-- A list moves its version only where a loop or a sort looks at it (`Kinds.cellWatched`).
+- A list moves its version only where a loop or a sort looks at it (`Kinds.cellWatched`), and a loop looks at it only when
+  what it runs may change a collection (`Frames.still`).
 
 Before that, `Ir/Globals.flet` rewrites the code for what the top-level code tells of its global variables:
 
@@ -176,8 +179,8 @@ Before that, `Ir/Globals.flet` rewrites the code for what the top-level code tel
 leave the function that makes them, and the locals that need no count. They then take no heap:
 
 - An object or a function value is an `alloca`, which LLVM splits into registers.
-- A String gets 72 bytes of room there (`textRoom`). A longer one goes to the heap, so it is counted all the same. A
-  trim or a substring of a constant is a view of it.
+- A String gets 96 bytes of room there (`textRoom`). A longer one goes to the heap, so it is counted all the same. One made
+  only to be added to is added to where it is (`Frames.grown`).
 - A thing stays only when nothing can still hold what the same instruction made before. What is not sure is in the heap.
 
 A map or a set that takes a key built in a frame copies it (`froglet_map_keep_key`), and so does a reference by key.
@@ -195,6 +198,12 @@ plain variables, not a thread's own.
 The frog that builds the next one may be older: it writes its own code and links it with the runtime files of the tree. Such
 a frog does not say `FROGLET_SHORT_CELLS`; the runtime then keeps the long header, and `fletllvm-older.h` the functions whose
 parameters have changed since.
+
+A program holds what it names of the runtime, and no more: each native function, each method and property of the runtime's
+values, and what makes each kind of collection is a function of its own (`FLETLLVM_NATIVE`, `FLETLLVM_METHOD_NAMES`), which
+the code calls by its name; the linker drops the others. What the runtime does with a Deque, a PriorityQueue, a sorted, a
+persistent or a slot collection is in a table that the function which makes an empty one fills in (`fletllvm_family_of`). The
+functions that find a native or a method by its number are for older frogs and for what is only known when the program runs.
 
 In a program of one unit, and for a function that only its unit calls, the direct entry is `internal`: clang writes it in
 its callers and drops it.
