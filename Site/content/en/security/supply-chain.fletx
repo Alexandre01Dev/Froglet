@@ -47,7 +47,7 @@ export fun App(): Node {
         </p>
 
         <h2>With a registry</h2>
-        <Note>Not in <code>frog</code> yet. Today, packages come from folders on your machine.</Note>
+        <Note>Not in <code>frog</code> yet: packages come from folders on your machine.</Note>
         <table>
             <thead><tr><th>What the thief tries</th><th>What stops it</th></tr></thead>
             <tbody>

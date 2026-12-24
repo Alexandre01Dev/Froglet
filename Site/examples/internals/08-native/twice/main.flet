@@ -1,0 +1,4 @@
+fun twice(x) { return x + x; }
+
+print(twice(20));
+print(twice("ha"));

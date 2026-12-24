@@ -1,0 +1,4 @@
+import canon.crypto.{hex, sha256};
+
+print(hex(sha256(toUtf8("ribbit"))));
+print(hex(sha256(toUtf8("ribbit!"))));

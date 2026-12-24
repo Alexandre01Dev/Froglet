@@ -1,0 +1,18 @@
+// Copied from the compiler: how many letters to change to go from one word to another.
+fun editDistance(a: String, b: String): Int {
+    List<Int> previous = [];
+    for (j in 0..b.length + 1) { previous.add(j); }
+    for (i in 1..a.length + 1) {
+        List<Int> current = [i];
+        for (j in 1..b.length + 1) {
+            Int substitution = previous[j - 1] + (if (a.substring(i - 1, 1) == b.substring(j - 1, 1)) 0 else 1);
+            current.add(min(substitution, min(previous[j] + 1, current[j - 1] + 1)));
+        }
+        previous = current;
+    }
+    return previous[b.length];
+}
+
+for (name in ["jump", "print", "sleep"]) {
+    print("${name}: ${editDistance("jmup", name)}");
+}

@@ -1,0 +1,6 @@
+Map<String, Int> flies = {"Lily": 3, "Mint": 12, "Moss": 108}
+for (name, count in flies) {
+    print(name.padEnd(8, ".") + str(count).padStart(4))
+}
+print("=" * 12)
+print("ribbit ".repeat(2) + "!")

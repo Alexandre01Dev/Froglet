@@ -1,0 +1,5 @@
+List<fun(): Int> jumps = [];
+for (i in 1..4) {
+    jumps.add(fun(): Int { return i * 10; });
+}
+for (jump in jumps) { print(jump()); }

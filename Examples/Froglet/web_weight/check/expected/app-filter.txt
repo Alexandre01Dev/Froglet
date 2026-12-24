@@ -1,0 +1,17 @@
+#fruits li: 5
+#fruits li:nth-child(1): Apple
+#fruits li:nth-child(5): Mango
+#matches: 5 matches
+#empty: none
+#fruits li: 2
+#fruits li:nth-child(1): Banana
+#fruits li:nth-child(2): Mango
+#matches: 2 matches
+#fruits li: 2
+#fruits li:nth-child(1): Apple
+#fruits li:nth-child(2): Grape
+#fruits li: 0
+#matches: 0 matches
+#empty: No fruit matches.
+#fruits li: 5
+#empty: none

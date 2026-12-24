@@ -11,7 +11,6 @@
 // It is what `frog build --target web` does between reading the entry and writing the files (Cli/Commands.flet,
 // compileEntry, then Cli/PageWriter.flet, moduleJson), with the files in a map (Host/Files.flet).
 import Host.Files.{addFile, removeFile, readAllText, FileText};
-import Host.FileSystem.{getDirectoryName};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
@@ -182,7 +181,7 @@ fun pageCompile(path: String): String {
         lines = linesJson(mod);
         Map<String, String> found = templatesOfModule(mod);
         for (id in found) { templates.add(jsonText(id) + ":" + jsonText(found[id])); }
-        css = screenCss(mod, getDirectoryName(path) ?? "/") ?? "";
+        css = screenCss(mod) ?? "";
     }
     return "{\"module\":" + module + ",\"screen\":" + (if (screen) "true" else "false") + ",\"templates\":{" + templates.join(",") +
         "},\"css\":" + jsonText(css) + ",\"lines\":" + lines + ",\"diagnostics\":[" + diagnostics.join(",") + "],\"times\":[" + times.join(",") + "]}";

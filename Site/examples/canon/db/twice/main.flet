@@ -1,0 +1,24 @@
+import canon.db.{Database, DbError, DbValue, describeError};
+
+fun add(pond: Database, name: String): String {
+    return match (pond.execute("INSERT INTO frogs (name) VALUES (?)", [DbValue.text(name)])) {
+        Ok(_) => "${name} is number ${pond.lastInsertId()}",
+        Err(DbError.Constraint(what)) => "${name} is already there (${what})",
+        Err(error) => describeError(error)
+    };
+}
+
+fun demo(): Result<Bool, DbError> {
+    using var pond = Database.memory()? {
+        pond.execute("CREATE TABLE frogs (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)")?;
+        print(add(pond, "Kero"));
+        print(add(pond, "Lily"));
+        print(add(pond, "Kero"));
+        return Ok(true);
+    }
+}
+
+match (demo()) {
+    Ok(_) => print("done"),
+    Err(error) => print(describeError(error))
+}

@@ -1,0 +1,16 @@
+use pond.equal;
+
+@ByValue
+class Place {
+    Int x;
+    Int y;
+
+    init(x: Int, y: Int) {
+        this.x = x;
+        this.y = y;
+    }
+}
+
+var found = {Place(4, 2): "a fly"};
+print(Place(4, 2) == Place(4, 2));
+print(found[Place(4, 2)]);

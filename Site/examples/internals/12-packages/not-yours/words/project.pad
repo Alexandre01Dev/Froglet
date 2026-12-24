@@ -1,0 +1,4 @@
+project words {
+    version = "0.2.0"
+    include std
+}

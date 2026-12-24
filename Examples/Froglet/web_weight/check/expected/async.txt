@@ -1,0 +1,31 @@
+FLET2031 This Future is already complete; its completer can complete it only once.
+the end of the file comes first
+made by hand Ok(5)
+then Ok(42)
+both BY_HAND a failure
+one 2 30 [4, 5]
+loops 13
+then of a failure Err(Error(FAILS): told)
+guarded FAILS inner
+finally of between
+between 2
+both started
+woke quick
+woke slow
+quick slow
+woke b
+woke a
+all [a, b]
+woke early
+any early
+pond 2 5 5
+closure 15
+cancel true false
+Future 6 6
+MADE by hand
+resolved 7
+all fails FAILS in all
+woke late
+a tenth of a second true
+end of all
+last

@@ -1,0 +1,39 @@
+// covers: backends.jvm
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["backends/index"]}>
+        <p>
+            A program made for Java is a jar: one file that runs on Windows, macOS and Linux, as long as Java is there.
+        </p>
+        <Code text={"$ frog build --target jvm main.flet\n$ java -jar build/main.jar"}/>
+        <p>
+            You need no Java to make it. The computer that runs it needs Java 17 or later, or Java 8 or later when you
+            add <code>--java-release 8</code>.
+        </p>
+
+        <h2>When to take it</h2>
+        <ul>
+            <li>The people who run your program already have Java, on a server for instance, and you want to build it
+                once for all their systems.</li>
+            <li>A Java program has to call your functions. <code>frog build --lib --target jvm</code> makes a jar
+                for it: see <Xref page="ffi/java#froglet-from-java">Froglet from Java</Xref>.</li>
+        </ul>
+        <p>
+            For anything else, take the <Xref page="backends/native">native program</Xref>. It needs nothing on the
+            computer where it runs, and it starts at once, while a jar starts Java first.
+        </p>
+
+        <h2>What a jar cannot hold</h2>
+        <p>
+            Nothing native goes into a jar. A program that calls a C or Rust library is refused when you build it,
+            with <code>FLETJVM1001</code> and the name of what is missing. So is one that
+            uses <code>std.json</code>, <code>std.http</code> or <code>std.trace</code>, which a jar does not have yet.
+        </p>
+        <p>
+            In the other direction, a native program can use Java files and Java libraries:
+            see <Xref page="ffi/java">Java</Xref>.
+        </p>
+    </Page>;
+}

@@ -55,7 +55,7 @@ export fun App(): Node {
         <Note>
             If frog warns you with <Diag code="FLET1523"/>, your <code>project.pad</code> has one setting per line and no
             project block. It is read until 31 March 2027. Put the settings between the braces
-            of <code>{"project name { … }"}</code>: see <Xref page="tools/manifest/legacy">the line format</Xref>.
+            of <code>{"project name { … }"}</code>: see <Xref page="tools/manifest/project-pad">project.pad</Xref>.
         </Note>
     </Page>;
 }

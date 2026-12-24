@@ -1,0 +1,25 @@
+import paged_list.{PagedList, PagedListOptions};
+import paged_list.codecs.{intCodec};
+import folder.{Folder};
+include std.memory as memory;
+
+fun weigh(name: String, before: Int) {
+    memory.collect();
+    print(name, "holds", (memory.bytes() - before) / 1000, "KB");
+}
+
+var start = memory.bytes();
+List<Int> plain = [];
+for (visit in 0..150000) { plain.add(visit * 7); }
+weigh("the List", start);
+
+start = memory.bytes();
+var options = PagedListOptions();
+options.maxMemoryBytes = 65536;
+options.segmentBytes = 65536;
+var paged = PagedList(Folder("history"), intCodec(), options);
+for (visit in 0..150000) { paged.add(visit * 7); }
+weigh("the PagedList", start);
+
+print(paged.length, paged.get(0), paged.get(-1), paged.slice(700, 703));
+paged.close();

@@ -1,0 +1,8 @@
+[
+  {"call": "add", "with": [20, 22]},
+  {"call": "greet", "with": ["page", "?"]},
+  {"call": "total", "with": [[1, 2, 3]]},
+  {"call": "later", "with": [4]},
+  {"call": "add", "with": ["a", 1]},
+  {"call": "nowhere"}
+]

@@ -1,0 +1,18 @@
+// What a page and a native program do not say alike today: the check takes the answer of either.
+fun say(label: String, work: fun(): Any?) { try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); } }
+class T { var n: Int = 0; }; struct Pair { var a: Int = 0; var b: Int = 0; }; record R { a: Int }
+Any text = "t"; Any five = 5; Any list = [1]; Any yes = true; Any? none = null;
+say("Int of a text", fun(): Any? { Any v = "4x"; return Int(v); });
+say("Float of a Bool", fun(): Any? => Float(yes));
+say("t < t", fun(): Any? => text < text);
+say("truncate below zero", fun(): Any? { List<Int> l = [1]; l.truncate(-1); return l; });
+say("a sort of two kinds", fun(): Any? { List<Any> l = [1, "a"]; l.sort(); return l; });
+say("the last place of a text", fun(): Any? => text[-1]); say("a place past the end of a text", fun(): Any? => text[9]);
+say("minus zero as a key", fun(): Any? { Map<Float, Int> m = {}; m[-0.0] = 1; return m; });
+say("a struct changed after it was a key", fun(): Any? { Map<Pair, Int> m = {}; Pair p = Pair(); p.a = 1; m[p] = 1; p.a = 2; m[p] = 2; return m; });
+say("two Sets of the same values", fun(): Any? { Set<Int> a = Set<Int>(); Set<Int> b = Set<Int>(); a.add(1); b.add(1); return a == b; });
+say("a member a record has not", fun(): Any? { Any r = R(a: 1); return r.message; });
+say("t - 1", fun(): Any? => text - 1); say("5 + t", fun(): Any? => five + text); say("list < 5", fun(): Any? => list < five); say("true / 5", fun(): Any? => yes / five);
+Any words = [2, 1]; say("insert into a List", fun(): Any? { words.insert(5); return words; }); say("value of a text", fun(): Any? => text.value); say("a slice by a text", fun(): Any? => words[text:2]); say("a sort by 5", fun(): Any? { words.sort(five); return words; }); Any wrong = fun(a: Int, b: Int): String => "x"; say("a sort by a text", fun(): Any? { words.sort(wrong); return words; });
+record Pin { name: String, spot: Pair }; say("a struct inside a record, written there", fun(): Any? { Pin pin = Pin(name: "a", spot: Pair()); Pin other = pin with { name: "b" }; other.spot.a = 8; return [pin.spot.a, other.spot.a]; });
+say("null is Any", fun(): Any? => none is Any); say("typeOf an Error", fun(): Any? => typeOf(Error("a", "b")));

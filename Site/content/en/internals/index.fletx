@@ -1,0 +1,81 @@
+// covers: internals.start
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            You write four lines, and Kero jumps 40 cm. In between, frog reads your text, checks it, cuts it into small steps
+            and gives them to the machine. These pages follow the same four lines from one end to the other.
+        </p>
+        <Example id="internals/index/jump"/>
+        <p>
+            Change <code>40</code> to <code>"far"</code>. Kero no longer jumps: frog stops at the check, before the program
+            starts.
+        </p>
+
+        <h2>What the four lines become</h2>
+        <table>
+            <thead><tr><th>Stage</th><th>What frog has after it</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><Xref page="internals/02-loading">Loading</Xref></td>
+                    <td>the text, 106 characters, and the files it asks for (none here)</td>
+                </tr>
+                <tr>
+                    <td><Xref page="internals/03-lexing-parsing">Reading</Xref></td>
+                    <td>33 pieces, from <code>fun</code> to the end of the file, then a tree of 23 nodes</td>
+                </tr>
+                <tr>
+                    <td><Xref page="internals/04-checking">Checking</Xref></td>
+                    <td>a type for every expression: <code>jump("Kero", 40)</code> is a <code>String</code></td>
+                </tr>
+                <tr>
+                    <td><Xref page="internals/05-lowering">Lowering</Xref></td>
+                    <td>the same tree: these lines are simple enough as they are</td>
+                </tr>
+                <tr>
+                    <td><Xref page="internals/06-bytecode-vm">Bytecode</Xref></td>
+                    <td>18 small steps, such as <code>CallFlet</code> and <code>Add</code></td>
+                </tr>
+                <tr>
+                    <td><Xref page="internals/08-native">Native program</Xref></td>
+                    <td>code for your processor, in a file you can start</td>
+                </tr>
+                <tr>
+                    <td><Xref page="internals/09-web-wasm">Web page</Xref></td>
+                    <td>the 18 steps in a <code>main.js</code>, beside the script that runs them</td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            Up to the bytecode, frog does the same work for a computer and for a browser. The last two lines are two ways out.
+        </p>
+
+        <h2>Look at your own program</h2>
+        <p>
+            What these pages show was printed by frog, or by the part of frog that the page names. You can do the same with a
+            program of yours. The first command prints its steps, the second names each stage with the time it took, and the
+            third writes the page.
+        </p>
+        <Code text={"$ frog lower main.flet\n$ frog build --bytecode --verbose main.flet\n$ frog build --target web main.flet"}/>
+
+        <h2>Around the path</h2>
+        <ul>
+            <li><Xref page="internals/10-memory">Memory</Xref>: when a value is given back, and who finds the loops.</li>
+            <li><Xref page="internals/11-security">Capabilities</Xref>: how frog holds a program to what it asked for.</li>
+            <li><Xref page="internals/12-packages">Projects and packages</Xref>: <code>project.pad</code> and <code>frog.lock</code>.</li>
+            <li><Xref page="internals/13-tooling">Editors and the debugger</Xref>, built on the same reader and the same check.</li>
+            <li><Xref page="internals/14-workbench">The language workbench</Xref>, for a small language of your own.</li>
+            <li><Xref page="internals/15-ffi">Calls to C</Xref> and <Xref page="internals/16-shaders">shaders</Xref>.</li>
+            <li><Xref page="internals/17-selfhost">How frog builds frog</Xref>, and <Xref page="internals/18-testing">how it is tested</Xref>.</li>
+        </ul>
+        <p>
+            Each page ends with the files to open if you want to change that part. <Xref page="contributing">Contributing</Xref> says
+            how to build your change and try it.
+        </p>
+        <p>
+            Next: <Xref page="internals/01-overview">the whole path on one page</Xref>.
+        </p>
+    </Page>;
+}

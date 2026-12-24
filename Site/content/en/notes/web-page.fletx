@@ -35,34 +35,30 @@ export fun App(): Node {
             HTML, and <code>classList.toggle("invalid", badName)</code> adds or removes the error class in one call.
         </p>
 
-        <h2>Talk to a backend or parent frame with data-channel</h2>
+        <h2>Ask a server</h2>
         <Example id="notes/web-page/channel"/>
         <p>
-            The script tag's <code>data-channel</code> attribute chooses where <code>send(channel, payload)</code> goes
-            and how replies reach <code>onMessage</code>:
+            Froglet has no <code>fetch</code> in a page, so the page's own script asks the server. <code>send</code> gives
+            it a word and a text. <code>call</code> brings the answer back to <code>status</code>, an exported function.
+            The answer is JSON here, and <code>json.decode</code> makes a record of it.
         </p>
-        <table>
-            <thead><tr><th><code>data-channel</code></th><th>Transport</th></tr></thead>
-            <tbody>
-                <tr><td><code>console</code> (default)</td><td>logs outgoing messages to the browser console</td></tr>
-                <tr><td><code>none</code></td><td>drops outgoing messages</td></tr>
-                <tr><td><code>post</code></td><td><code>postMessage</code> with the parent frame or opener, checked against <code>data-origin</code></td></tr>
-                <tr><td><code>{"fetch:<url>"}</code></td><td><code>POST</code> JSON <code>{"{\"channel\",\"payload\"}"}</code> and delivers the JSON response to <code>onMessage</code></td></tr>
-                <tr><td><code>{"ws:<url>"}</code>, <code>{"wss:<url>"}</code></td><td>exchanges JSON frames over a WebSocket (queued until open)</td></tr>
-            </tbody>
-        </table>
         <p>
-            Host JavaScript can also replace the transport via <code>froglet.channel = (ch, payload) =&gt; ...</code> or
-            inject a message with <code>froglet.message(ch, payload)</code>.
+            Only the JavaScript calls <code>status</code>, and frog leaves out what the program itself does not call. So build
+            with one more option:
+        </p>
+        <Code text={"frog build --target web --keep-all site -o site-web"}/>
+        <p>
+            <Xref page="web/page-logic#talk-with-the-javascript-of-the-page">Talk with the JavaScript of the page</Xref> says
+            which values can go from one to the other.
         </p>
 
-        <h2>Export a Froglet module for JavaScript</h2>
+        <h2>Call Froglet from JavaScript</h2>
         <Example id="notes/web-page/js-module"/>
         <p>
-            Passing a single <code>.flet</code> file to <code>frog build --target web</code> emits a standalone ES
-            module whose exports match every <code>export fun</code>:
+            You can also give one <code>.flet</code> file to the command. You get a module for the scripts of a page. It
+            exports one function, <code>call</code>, which takes the name of a Froglet function, then its arguments:
         </p>
-        <Code text={"frog build --target web slug.flet -o web\n# writes web/slug.js\n\n// app.js\nimport { slugify } from \"./slug.js\";\nconsole.log(slugify(\"Hello, Froglet 0.1!\")); // hello-froglet-0-1"}/>
+        <Code text={"frog build --target web --keep-all slug.flet -o web\n# writes web/slug.js, and web/froglet-vm.js that it needs\n\n// app.js\nimport { call } from \"./slug.js\";\nconsole.log(call(\"slugify\", \"Hello, Froglet 0.1!\")); // hello-froglet-0-1"}/>
 
         <Note>
             For components without hand-written HTML, see <Xref page="web/components">Components</Xref>; for the

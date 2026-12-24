@@ -1,0 +1,40 @@
+import graphic.shader.{GlslShader, Program, Uniform, UniformWriter};
+import graphic.shader.{shaderFromGlsl};
+
+const POINTS = [
+    "#version 300 es",
+    "in vec2 place;",
+    "void main() { gl_Position = vec4(place, 0, 1); }"
+].join("\n");
+const COLORS = [
+    "#version 300 es",
+    "precision mediump float;",
+    "uniform vec3 tint;",
+    "uniform float light;",
+    "out vec4 color;",
+    "void main() { color = vec4(tint * light, 1); }"
+].join("\n");
+
+/// Prints each number that the card would receive.
+class Shown extends UniformWriter {
+    init() { super(); }
+
+    override fun float(place: Int, value: Float) {
+        print("  at ${place}: ${value}");
+    }
+}
+
+const water = shaderFromGlsl(POINTS, COLORS, "Water");
+for (one in water.program().uniforms) {
+    print(one.name, one.type, "at", one.place);
+}
+
+water.setAll("tint", [0.2, 0.6, 0.5]);
+water.set("light", 1.5);
+water.write(Shown());
+
+try {
+    water.set("ligth", 1.0);
+} catch (error) {
+    print(error.message);
+}

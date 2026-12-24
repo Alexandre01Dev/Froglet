@@ -1,0 +1,19 @@
+// Three things to do. Which one takes the longest?
+var slowest = "";
+var longest = 0s;
+
+fun part(name: String, work: fun(): Void) {
+    const start = now();
+    work();
+    const took = now() - start;
+    if (took > longest) { longest = took; slowest = name; }
+}
+
+List<Int> frogs = [];
+var found = 0;
+part("fill", fun() { for (i in 0..20000) { frogs.add(i); } });
+part("search", fun() {
+    for (i in 1..1000) { if (frogs.contains(-i)) { found += 1; } }
+});
+part("count", fun() { for (frog in frogs) { found += 1; } });
+print("the slowest part:", slowest);

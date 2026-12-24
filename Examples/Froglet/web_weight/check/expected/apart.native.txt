@@ -1,0 +1,23 @@
+Int of a text: FLET3002 Cannot parse Int.
+Float of a Bool: FLET3002 Cannot convert value to Float.
+t < t: FLET2001 Operator '<' requires numeric operands, found String and String.
+truncate below zero: FLET3002 truncate length cannot be negative.
+a sort of two kinds: FLET2508 sort() orders numbers or Strings, one kind per List; give sort a comparator.
+the last place of a text: FLET2501 String index out of bounds.
+a place past the end of a text: FLET2501 String index out of bounds.
+minus zero as a key: {-0: 1}
+a struct changed after it was a key: {Pair(2, 0): 1, Pair(2, 0): 2}
+two Sets of the same values: false
+a member a record has not: FLET2005 Unknown record property.
+t - 1: FLET2001 Operator '-' requires numeric operands, found String and Integer.
+5 + t: FLET2001 Operator '+' requires numeric operands, found Integer and String.
+list < 5: FLET2001 Operator '<' requires numeric operands, found List and Integer.
+true / 5: FLET2001 Operator '/' requires numeric operands, found Bool and Integer.
+insert into a List: FLET3004 Type 'List' has no method 'insert'.
+value of a text: FLET3004 Type 'String' has no property 'value'.
+a slice by a text: []
+a sort by 5: FLET2028 The called value is not a function belonging to this runtime.
+a sort by a text: FLET3002 A sort comparator returns an Int.
+a struct inside a record, written there: [8, 8]
+null is Any: true
+typeOf an Error: Error

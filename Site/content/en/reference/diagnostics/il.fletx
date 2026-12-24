@@ -1,9 +1,0 @@
-// covers: backends.typed-il-support-matrix toolchain-cli.diagnostics.il
-include std.dom;
-import site.{Page, Xref};
-
-export fun App(): Node {
-    return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"frog reports no code of this family. "}<Xref page="reference/diagnostics/index">{"All codes"}</Xref>{" lists those that it reports."}</p>
-    </Page>;
-}

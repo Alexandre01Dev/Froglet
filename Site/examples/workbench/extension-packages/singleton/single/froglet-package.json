@@ -1,0 +1,27 @@
+{
+    "schemaVersion": 1,
+    "id": "pond.single",
+    "version": "1.0.0",
+    "features": [{
+        "name": "pond.single",
+        "permissions": ["declarative", "compiler"],
+        "syntaxes": [{
+            "id": "singleton",
+            "category": "typeDeclaration",
+            "pattern": [
+                { "kind": "keyword", "text": "singleton" },
+                { "kind": "keyword", "text": "class" },
+                { "kind": "identifier", "capture": "name" },
+                { "kind": "classBody", "capture": "body" }
+            ],
+            "lowering": {
+                "declarations": [{
+                    "kind": "class",
+                    "name": { "capture": "name" },
+                    "body": { "capture": "body" },
+                    "handlers": [{ "id": "froglet.lowering.lazyInstance", "version": "1.0" }]
+                }]
+            }
+        }]
+    }]
+}

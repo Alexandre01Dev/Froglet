@@ -18,7 +18,7 @@ export fun App(): Node {
             <p><code>{"…: the page's Froglet script must name a .flet or .fletx file beside the page (src=\"logic.flet\"), not '…'."}</code></p>
             <p>{"The page loads its Froglet code from a file that is not beside it, or that does not end in "}<code>{".flet"}</code>{" or "}<code>{".fletx"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the name of a file of the same folder: "}<code>{"<script type=\"application/froglet\" src=\"logic.flet\"></script>"}</code>{"."}</p>
-            <p>{"See "}<Xref page="web/page-logic">{"Froglet as a page's logic: <script type=\"application/froglet\">"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/frog/build-web">{"frog build --target web"}</Xref>{", "}<Xref page="web/page-logic">{"Froglet in an HTML page"}</Xref>{"."}</p>
         </section>
     </Page>;
 }

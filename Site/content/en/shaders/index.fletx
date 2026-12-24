@@ -86,8 +86,8 @@ export fun App(): Node {
             <li>It draws nothing by itself. frog makes the text of the shader and lays out its values. Code of yours hands them
                 to the card: in a page with <code>std.webgl</code> (<Xref page="web/webgl">WebGL2 and shaders in a
                 page</Xref>), in a game with the engine.</li>
-            <li>It makes pictures only: no compute, geometry or tessellation shader. To calculate on the card,
-                see <Xref page="reference/gpu">@gpu functions</Xref>.</li>
+            <li>It makes pictures only: no compute, geometry or tessellation shader. For other
+                calculations, see <Xref page="perf/gpu">Calculations on the graphics card</Xref>.</li>
             <li>It has no <code>while</code>, and a function cannot call itself.</li>
             <li>There is no formatter, completion or coloring for it yet. These pages color it as Froglet.</li>
         </ul>

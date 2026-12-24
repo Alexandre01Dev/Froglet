@@ -1,0 +1,153 @@
+// covers: canon.db
+include std.dom;
+import site.{Page, Example, Code, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["canon/index", "notes/errors", "notes/resources"]}>
+        <p>
+            <code>canon.db</code> keeps your data in one file, and finds in it what you ask for in SQL, the language of
+            databases. It uses SQLite, which needs no server. This database is in memory, and disappears at the end:
+        </p>
+        <Example id="canon/db/first"/>
+        <p>
+            Write <code>Database.open("pond.db")</code> instead, and the frogs are still there tomorrow. The file is created when
+            it does not exist. For the second run, write <code>CREATE TABLE IF NOT EXISTS</code> and take the
+            two <code>INSERT</code> away, or the same frogs are added again.
+        </p>
+        <p>
+            These programs do not run yet: SQLite is
+            in <Xref page="canon/index#what-does-not-run-yet">a native library</Xref> that frog does not bring, and that a
+            browser cannot load.
+        </p>
+
+        <h2>Pass values with ?</h2>
+        <p>
+            Each <code>?</code> takes the next value of the list. The database never reads that value as SQL, so a visitor can
+            type anything:
+        </p>
+        <Example id="canon/db/values"/>
+        <Warning>
+            Never join a value to the text of a statement with <code>+</code> or <code>{"\${…}"}</code>.
+            In <code>executeScript</code>, the second name of this program would delete the table.
+            And <code>WHERE name = '…'</code> finds every row when somebody types <code>x' OR '1'='1</code>.
+        </Warning>
+        <p>
+            When there are many values, give them names: <code>:least</code> in the SQL, then the values in the order in which the
+            names first appear.
+        </p>
+
+        <h2>Make records of the rows</h2>
+        <Example id="canon/db/records"/>
+        <p>
+            <code>text</code>, <code>integer</code>, <code>real</code> and <code>blob</code> read a column by its name. In SQL,
+            a column without a value is NULL. There you read an empty text or 0, and the same for a column that does not exist, so
+            a wrong name goes unnoticed: <code>has(name)</code> and <code>isNull(name)</code> tell the difference.
+        </p>
+
+        <h2>All or nothing</h2>
+        <p>
+            Kero gives three flies to Lily, twice. He has five, and the table refuses a number under zero:
+        </p>
+        <Example id="canon/db/transaction"/>
+        <p>
+            The second time, Lily has already received her flies when Kero runs out of them. The transaction
+            gives <code>Err</code>, so both changes are undone. Without it, three flies would come from nowhere.
+        </p>
+
+        <h2>When the database refuses</h2>
+        <Example id="canon/db/twice"/>
+        <table>
+            <thead><tr><th><code>DbError</code></th><th>What happened</th></tr></thead>
+            <tbody>
+                <tr><td><strong>Constraint</strong></td><td>a rule of the table says no: <code>UNIQUE</code>, <code>NOT NULL</code> or <code>CHECK</code></td></tr>
+                <tr><td><strong>Sql</strong></td><td>the statement has a mistake or names an unknown table, there are not as many values as <code>?</code>, or there are two statements where one is expected</td></tr>
+                <tr><td><strong>Busy</strong></td><td>another program has been writing for more than 5 seconds; <code>setBusyTimeout</code> changes this time</td></tr>
+                <tr><td><strong>CannotOpen</strong></td><td>the folder does not exist, you may not read it, or there is no such file for <code>openReadOnly</code></td></tr>
+                <tr><td><strong>ReadOnly</strong></td><td>a change, after <code>openReadOnly</code></td></tr>
+                <tr><td><strong>Corrupt</strong></td><td>the file is damaged, or is no database</td></tr>
+                <tr><td><strong>Other</strong></td><td>another error of SQLite, with its number</td></tr>
+                <tr><td><strong>Type</strong></td><td>no function of the package gives it</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Foreign keys, which tie a row to a row of another table, are checked
+            after <code>executeScript("PRAGMA foreign_keys = ON")</code>, to run each time you open the database.
+        </p>
+
+        <h2>Many rows at once</h2>
+        <Example id="canon/db/many"/>
+        <p>
+            <code>prepare</code> reads the statement once. Then, for each row, <code>reset</code> makes it
+            ready, <code>bindAll</code> gives the values and <code>step()</code> runs it. In a file, the transaction also makes
+            one write to the disk instead of 365.
+        </p>
+        <p>
+            <code>query</code> loads all the rows. When they are too many for the memory, prepare the query, and read
+            one <code>row()</code> after each <code>step()</code> that gives true.
+        </p>
+
+        <h2>All of it</h2>
+        <p>
+            In these tables, <code>…</code> stands for <code>DbError</code>. Each <Xref page="notes/workers">worker</Xref> opens
+            its own <code>Database</code>: an open one cannot be shared.
+        </p>
+        <h3>Database</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Database.open(path: String): Result<Database, …>"}</code><br/><code>{"Database.openReadOnly(path: String): Result<Database, …>"}</code><br/><code>{"Database.memory(): Result<Database, …>"}</code></td><td>an open database, to close with <code>using</code></td></tr>
+                <tr><td><code>{"execute(sql: String, values: List<DbValue>? = null): Result<Int, …>"}</code></td><td>how many rows an <code>INSERT</code>, <code>UPDATE</code> or <code>DELETE</code> changed; one statement only</td></tr>
+                <tr><td><code>{"executeScript(sql: String): Result<Bool, …>"}</code></td><td>several statements are run, with a <code>;</code> between them, and no <code>?</code></td></tr>
+                <tr><td><code>{"query(sql: String, values: List<DbValue>? = null): Result<List<Row>, …>"}</code></td><td>all the rows</td></tr>
+                <tr><td><code>{"queryOne(sql: String, values: List<DbValue>? = null): Result<Row?, …>"}</code></td><td>the first row, or null</td></tr>
+                <tr><td><code>{"transaction(work: fun(Database): Result<Bool, DbError>): Result<Bool, …>"}</code></td><td>true once the changes of <code>work</code> are kept. If it gives an <code>Err</code>, they are undone, and you get that <code>Err</code></td></tr>
+                <tr><td><code>{"prepare(sql: String): Result<Statement, …>"}</code></td><td>a statement to run many times</td></tr>
+                <tr><td><code>lastInsertId(): Int</code><br/><code>changes(): Int</code></td><td>the number of the last new row; how many rows the last statement changed</td></tr>
+                <tr><td><code>setBusyTimeout(milliseconds: Int)</code></td><td>how long to wait for another program</td></tr>
+                <tr><td><code>isAutocommit(): Bool</code></td><td>true outside a transaction</td></tr>
+            </tbody>
+        </table>
+        <h3>DbValue</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>DbValue.text(value: String): DbValue</code><br/><code>DbValue.integer(value: Int): DbValue</code><br/><code>DbValue.real(value: Float): DbValue</code><br/><code>{"DbValue.blob(value: List<UInt8>): DbValue"}</code><br/><code>DbValue.none(): DbValue</code></td><td>a value for a <code>?</code>; <code>none()</code> is NULL</td></tr>
+                <tr><td><code>asText(): String</code><br/><code>asInt(): Int</code><br/><code>asFloat(): Float</code><br/><code>{"asBytes(): List<UInt8>"}</code><br/><code>isNull(): Bool</code></td><td>the value again, when you got it from <code>row.get(name)</code></td></tr>
+            </tbody>
+        </table>
+        <h3>Row</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>text(name: String): String</code><br/><code>integer(name: String): Int</code><br/><code>real(name: String): Float</code><br/><code>{"blob(name: String): List<UInt8>"}</code></td><td>what is in this column</td></tr>
+                <tr><td><code>has(name: String): Bool</code><br/><code>isNull(name: String): Bool</code></td><td>whether the row has this column; whether it is empty</td></tr>
+                <tr><td><code>get(name: String): DbValue</code><br/><code>{"names: List<String>"}</code></td><td>the value with its type; the names of the columns</td></tr>
+            </tbody>
+        </table>
+        <h3>Statement</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"bindAll(values: List<DbValue>): Result<Bool, …>"}</code><br/><code>{"bind(index: Int, value: DbValue): Result<Bool, …>"}</code><br/><code>{"bindNamed(name: String, value: DbValue): Result<Bool, …>"}</code></td><td>all the values are given, or one by its place, from 1, or by its name, <code>":least"</code></td></tr>
+                <tr><td><code>{"step(): Result<Bool, …>"}</code></td><td>true when there is a row to read, false at the end</td></tr>
+                <tr><td><code>row(): Row</code><br/><code>{"rows(): Result<List<Row>, …>"}</code></td><td>the row of this step; all that remain</td></tr>
+                <tr><td><code>reset(clear: Bool = false)</code></td><td>the statement is ready to run again, and with <code>true</code> its values are gone</td></tr>
+            </tbody>
+        </table>
+        <h3>Functions on their own</h3>
+        <table>
+            <thead><tr><th>Function</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>describeError(error: DbError): String</code></td><td>one line for a person</td></tr>
+                <tr><td><code>sqliteVersion(): String</code></td><td>the version of SQLite</td></tr>
+            </tbody>
+        </table>
+        <p>
+            To copy a database while it is open, run <code>execute("VACUUM INTO 'copy.db'")</code>: SQLite writes the copy in a
+            new file.
+        </p>
+        <p>
+            Read next: <Xref page="canon/crypto#store-a-password">Store a password</Xref>, before you keep one in a table.
+        </p>
+    </Page>;
+}

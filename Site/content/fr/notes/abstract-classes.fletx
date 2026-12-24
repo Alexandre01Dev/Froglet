@@ -1,0 +1,78 @@
+// from: 71e3e209
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/classes"]}>
+        <p>
+            Une classe abstraite contient ce que plusieurs classes ont en commun, et laisse vide ce qui change de l’une à
+            l’autre. On n’en fait jamais un objet. D’autres classes partent d’elle, et chacune remplit ce qui manque.
+        </p>
+
+        <h2>Une méthode sans corps</h2>
+        <Example id="notes/abstract-classes/tables"/>
+        <p>
+            Les deux formats montrent un tableau de la même façon, une ligne après l’autre : <code>show</code> n’est donc
+            écrite qu’une fois, dans <code>Table</code>. L’aspect d’une ligne dépend du
+            format : <code>abstract fun row</code> n’a pas de corps, et chaque classe écrit le sien.
+            Dans <code>show</code>, l’appel <code>this.row(cells)</code> trouve la méthode de l’objet qui est en train de
+            s’afficher.
+        </p>
+
+        <h2>Des champs et un constructeur</h2>
+        <Example id="notes/abstract-classes/fields"/>
+        <p>
+            Une classe abstraite peut avoir des champs, un <code>init</code> et des méthodes déjà écrites, comme toutes les
+            autres. Son constructeur est exécuté par les classes qui partent d’elle, avec <code>super(...)</code> à la
+            première ligne du leur.
+        </p>
+        <p>
+            La liste est une <code>{"List<Shape>"}</code>. Elle contient des carrés et des rectangles,
+            et <code>describe</code> marche sur les deux sans savoir lequel est lequel.
+        </p>
+
+        <h2>Ce que frog refuse</h2>
+        <Example id="notes/abstract-classes/not-built-oops"/>
+        <p>
+            Personne ne peut donner la surface d’une forme qui n’est qu’une forme : <code>Shape()</code> ne compile
+            pas (<Diag code="FLET1428"/>). Créez un carré, ou une autre classe qui part d’elle.
+        </p>
+        <Example id="notes/abstract-classes/missing-oops"/>
+        <p>
+            <code>Circle</code> part de <code>Shape</code> et oublie la surface. Le message donne le nom de la méthode à
+            écrire (<Diag code="FLET1426"/>). Il arrive aussi quand la méthode est là avec d’autres paramètres : ils doivent
+            être les mêmes. Et <code>abstract fun</code> est refusé dans une classe qui n’est pas
+            abstraite (<Diag code="FLET1418"/>).
+        </p>
+
+        <h2>Une étape à la fois</h2>
+        <Example id="notes/abstract-classes/in-steps"/>
+        <p>
+            Une classe peut remplir une partie et laisser le reste, si elle est abstraite elle
+            aussi. <code>Frog</code> connaît le cri de toutes les grenouilles, et <code>TreeFrog</code> n’a plus que son nom
+            à ajouter.
+        </p>
+
+        <h2>Classe abstraite ou interface ?</h2>
+        <p>
+            Une <Xref page="notes/interfaces">interface</Xref> donne une liste de méthodes et rien d’autre : ni champ, ni
+            code. Une classe peut en implémenter plusieurs. Une classe abstraite donne ses champs et son code, et une classe
+            ne part que d’une seule.
+        </p>
+        <p>
+            Commencez par une interface si les classes doivent seulement s’utiliser de la même façon. Prenez une classe
+            abstraite si elles répéteraient sinon les mêmes lignes. Les deux vont aussi ensemble :
+        </p>
+        <Example id="notes/abstract-classes/with-interface"/>
+        <p>
+            La liste demande des <code>Player</code>, quels qu’ils soient. <code>Drum</code> reçoit son volume et
+            son <code>play</code> de <code>Instrument</code>. <code>Radio</code> n’a rien d’un instrument, et
+            implémente <code>Player</code> toute seule.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/08-classes">Les classes</Xref> dans le livre ; <Xref page="reference/items/classes">Les classes</Xref> dans la référence.
+        </p>
+    </Page>;
+}

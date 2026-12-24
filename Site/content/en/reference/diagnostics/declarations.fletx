@@ -25,8 +25,8 @@ export fun App(): Node {
         </section>
         <section id="FLET1403">
             <h3><code>{"FLET1403"}</code></h3>
-            <ul><li><code>{"Class '…' has no field '…'."}</code></li><li><code>{"Class '…' has no field '…' (`…` is not narrowed here: a var field can change behind the compiler's back, in another method or an event handler…)."}</code></li><li><code>{"Class '…' has no field '…' (`…` is not narrowed here: …)."}</code></li><li><code>{"Class '…' has no method '…' (`…` is not narrowed here: a var field can change behind the compiler's back, in another method or an event handler…)."}</code></li></ul>
-            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"Class '…' has no method '…' (`…` is not narrowed here: …)."}</code></li></ul></details>
+            <ul><li><code>{"Class '…' has no field '…'."}</code></li><li><code>{"Class '…' has no field '…'. It is read by a call: `…()`."}</code></li><li><code>{"Class '…' has no field '…'. It is changed by a call: `set_…(...)`."}</code></li><li><code>{"Class '…' has no field '…' (`…` is not narrowed here: a var field can change behind the compiler's back, in another method or an event handler…). It is read by a call: `…()`."}</code></li></ul>
+            <details><summary>{"7 more messages with this code"}</summary><ul><li><code>{"Class '…' has no field '…' (`…` is not narrowed here: a var field can change behind the compiler's back, in another method or an event handler…). It is changed by a call: `set_…(...)`."}</code></li><li><code>{"Class '…' has no field '…' (`…` is not narrowed here: …). It is read by a call: `…()`."}</code></li><li><code>{"Class '…' has no field '…' (`…` is not narrowed here: …). It is changed by a call: `set_…(...)`."}</code></li><li><code>{"Class '…' has no method '…' (`…` is not narrowed here: a var field can change behind the compiler's back, in another method or an event handler…). It is read by a call: `…()`."}</code></li><li><code>{"Class '…' has no method '…' (`…` is not narrowed here: a var field can change behind the compiler's back, in another method or an event handler…). It is changed by a call: `set_…(...)`."}</code></li><li><code>{"Class '…' has no method '…' (`…` is not narrowed here: …). It is read by a call: `…()`."}</code></li><li><code>{"Class '…' has no method '…' (`…` is not narrowed here: …). It is changed by a call: `set_…(...)`."}</code></li></ul></details>
             <p>{"The class has no field or no method of this name. When the message says that something \"is not narrowed here\", a test such as "}<code>{"is"}</code>{" was made on a field of an object, and does not count for the lines after it: other code could have changed the field."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the name. For a field that was tested, give the value a name in the test: "}<code>{"if (this.guest is Dog dog) { print(dog.name); }"}</code>{"."}</p>
             <Example id="reference/items/classes/static-through-instance"/>
@@ -213,7 +213,7 @@ export fun App(): Node {
             <p>{"An "}<code>{"abstract"}</code>{" class is called as if it could be built."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Build a class that extends it, or remove "}<code>{"abstract"}</code>{"."}</p>
             <Example id="reference/items/classes/abstract-instance"/>
-            <p>{"See "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="notes/abstract-classes">{"Abstract classes"}</Xref>{"."}</p>
         </section>
         <section id="FLET1430">
             <h3><code>{"FLET1430"}</code></h3>
@@ -372,7 +372,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Remove it. To see an object as its parent, declare the variable: "}<code>{"Animal pet = dog;"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1471/wrong"/>
             <Example id="reference/diagnostics/flet1471/fixed"/>
-            <p>{"See "}<Xref page="reference/expressions/casts">{"Casts and is"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/casts">{"Casts and is"}</Xref>{", "}<Xref page="notes/casts">{"Casts and conversions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1472">
             <h3><code>{"FLET1472"}</code></h3>
@@ -392,6 +392,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"For a position and a value: "}<code>{"for (i, name in names.enumerate())"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1473/wrong"/>
             <Example id="reference/diagnostics/flet1473/fixed"/>
+            <p>{"See "}<Xref page="reference/statements/loops">{"while, for, break and continue"}</Xref>{"."}</p>
         </section>
         <section id="FLET1474">
             <h3><code>{"FLET1474"}</code></h3>

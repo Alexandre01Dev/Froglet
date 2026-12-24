@@ -1,0 +1,78 @@
+// from: b84babae
+// covers: canon.path
+include std.dom;
+import site.{Page, Example, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            Kero a une image, <code>pond/photos/kero.png</code>, et il en fait un JPEG qui doit porter le même
+            nom. <code>canon.path</code> coupe un chemin de fichier en morceaux, et sait aussi faire un chemin avec des
+            morceaux.
+        </p>
+        <Example id="canon/path/parts"/>
+        <p>
+            Il travaille sur le texte du chemin et ne regarde jamais le disque : le fichier n’a donc pas besoin d’exister. Pour
+            lire et écrire des fichiers, il y a <Xref page="std/fs">std.fs</Xref>.
+        </p>
+        <p>
+            Il marche dans un programme natif, et dans les exemples d’ici. Une page web que vous construisez ne peut pas encore
+            s’en servir : frog la refuse avec <Diag code="FLET4140"/>.
+        </p>
+
+        <h2>Joindre deux chemins</h2>
+        <p>
+            <code>join</code> écrit le séparateur entre deux morceaux, et <code>normalize</code> résout
+            les <code>..</code> et les <code>.</code> qui s’y trouvent. Avec <code>relativeTo</code>, ils disent si un nom tapé
+            par quelqu’un reste dans votre dossier :
+        </p>
+        <Example id="canon/path/inside"/>
+        <p>
+            <code>/etc/hosts</code> part de la racine du disque : <code>join</code> le rend donc tel quel,
+            sans <code>saves</code>. C’est pourquoi le programme vérifie le chemin qui sort de <code>join</code>.
+        </p>
+        <Note>
+            Un lien placé dans le dossier peut encore mener ailleurs, et <code>canon.path</code> ne le voit pas. La
+            ligne <code>capability fs "saves"</code> de <Xref page="std/fs">project.pad</Xref> l’empêche.
+        </Note>
+
+        <h2>Les chemins de Windows</h2>
+        <p>
+            Chaque fonction suit le système sur lequel tourne le programme. Un dernier argument vous laisse choisir : un
+            programme sous Linux peut ainsi lire un chemin qui vient de Windows.
+        </p>
+        <Example id="canon/path/windows"/>
+        <p>
+            Sans cet argument, les exemples d’ici suivent <code>Posix</code>, comme sur macOS et Linux.
+        </p>
+
+        <h2>Tout ce qu’il y a</h2>
+        <p>
+            Chaque fonction, sauf <code>nativeStyle</code>, prend aussi <code>{"style: PathStyle? = null"}</code> à la
+            fin : <code>PathStyle.Posix</code>, <code>PathStyle.Windows</code>, ou celui du système si vous ne l’écrivez pas.
+            Aucune ne peut échouer.
+        </p>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"fileName(path: String): String"}</code></td><td>le dernier morceau : <code>kero.png</code></td></tr>
+                <tr><td><code>{"stem(path: String): String"}</code></td><td>le même sans l’extension : <code>kero</code></td></tr>
+                <tr><td><code>{"extension(path: String): String"}</code></td><td>l’extension sans son point : <code>png</code>, et <code>gz</code> pour <code>a.tar.gz</code>. Un nom comme <code>.gitignore</code> n’en a pas : <code>""</code></td></tr>
+                <tr><td><code>{"withExtension(path: String, ext: String): String"}</code></td><td>le chemin avec une autre extension, écrite sans point ; <code>""</code> l’enlève</td></tr>
+                <tr><td><code>{"parent(path: String): String?"}</code></td><td>le dossier où il se trouve, ou <code>null</code> pour un nom seul et pour une racine</td></tr>
+                <tr><td><code>{"join(base: String, part: String): String"}</code></td><td>l’un après l’autre ; quand <code>part</code> commence à la racine, il remplace <code>base</code></td></tr>
+                <tr><td><code>{"joinAll(parts: List<String>): String"}</code></td><td>la même chose pour une liste</td></tr>
+                <tr><td><code>{"normalize(path: String): String"}</code></td><td>sans <code>.</code>, sans séparateurs doublés, et sans <code>..</code> partout où l’on peut le résoudre ; <code>.</code> quand il ne reste rien</td></tr>
+                <tr><td><code>{"relativeTo(path: String, base: String): String?"}</code></td><td>comment aller à <code>path</code> depuis le dossier <code>base</code> : <code>../../x</code> ; <code>null</code> quand c’est impossible, comme de <code>/a</code> à <code>b</code></td></tr>
+                <tr><td><code>{"segments(path: String): List<String>"}</code></td><td>les noms entre les séparateurs</td></tr>
+                <tr><td><code>{"isAbsolute(path: String): Bool"}</code></td><td>s’il part de la racine</td></tr>
+                <tr><td><code>{"root(path: String): String"}</code></td><td><code>/</code>, <code>C:\</code> ou <code>""</code></td></tr>
+                <tr><td><code>{"toPortable(path: String): String"}</code></td><td>avec <code>/</code> partout, comme dans une adresse web</td></tr>
+                <tr><td><code>{"separator(): String"}</code>, <code>{"nativeStyle(): PathStyle"}</code></td><td>ce qui sépare deux noms, et le style du système</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="std/fs">std.fs</Xref>, pour lire et écrire le fichier.
+        </p>
+    </Page>;
+}

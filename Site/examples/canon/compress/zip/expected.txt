@@ -1,0 +1,5 @@
+pond/song.txt 1400 bytes, stored in 20
+pond/flies.csv 20 bytes, stored in 19
+Ok(day,flies
+monday,12
+)

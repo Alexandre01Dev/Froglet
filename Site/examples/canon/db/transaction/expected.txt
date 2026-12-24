@@ -1,0 +1,5 @@
+three flies given
+constraint failed: CHECK constraint failed: count >= 0
+frog='Kero', count=2
+frog='Lily', count=3
+Ok(2)

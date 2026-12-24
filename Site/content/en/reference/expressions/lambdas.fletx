@@ -1,4 +1,5 @@
 // covers: lang.functions.lambdas language.closures language.closures-delivered language.grammar.anonymous-function
+// covers: language.lambdas.arrow
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
@@ -50,9 +51,9 @@ export fun App(): Node {
                 pass.</li>
             <li>A <code>ref</code> parameter or a <code>ref</code> alias cannot be captured (<Diag code="FLET1287"/>): the
                 closure could outlive the variable it points to.</li>
-            <li>A variable that a closure assigns is never narrowed by a null or type test, and a lambda sees the
-                narrowing of a variable only if the function never assigns it
-                (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
+            <li>A variable that a closure assigns is never narrowed by a null or type test. A lambda made after a test
+                counts on it (<Xref page="reference/expressions/casts">Casts and is</Xref>), so assign nothing to the
+                variable after that: the lambda reads the new value.</li>
         </ul>
         <Example id="reference/expressions/lambdas/capture"/>
         <Example id="reference/expressions/lambdas/loop-binding"/>

@@ -1,0 +1,1 @@
+{ "id": "perf/native/two-names", "reason": "a page keeps its texts another way, and both functions take about the same time there" }

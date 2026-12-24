@@ -1,0 +1,85 @@
+// covers: editors.language-metadata editors.language-registry editors.language.fletx editors.language.form-factor-variants editors.language.froglet editors.language.froglet-interface editors.language.froglet-project editors.language.generate editors.language.metadata editors.language.moss editors.language.registry editors.language.target-variants internals.debugger.dap internals.editors.clients internals.lsp.architecture internals.lsp.engine-awareness internals.lsp.handlers-and-features internals.lsp.language-registry internals.tools.mcp-server internals.tooling.today
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["internals/03-lexing-parsing", "internals/06-bytecode-vm"]}>
+        <p>
+            Your editor knows nothing about Froglet. It knows that you pressed a key, and where. So it
+            starts <code>frog lsp</code>, a program that answers its questions with the parts of the compiler.
+        </p>
+
+        <h2>What is under the mouse?</h2>
+        <p>
+            Put the mouse on <code>jump</code>, in the last of our four lines. The editor sends the line and the column, and
+            frog counts from the start of the text: character 88. It has the tree, looks for the word at this place, then for
+            what declares it. Here are three questions about our program, and what frog answers.
+        </p>
+        <table>
+            <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+            <tbody>
+                <tr><td>What is at 88?</td><td><code>fun jump(name: String, cm: Int): String</code></td></tr>
+                <tr><td>Where is <code>cm</code>?</td><td>at 23, where it is declared, and at 70, where it is used</td></tr>
+                <tr><td>May it be called <code>two words</code>?</td><td><code>'two words' contains the character ' ', which is not allowed in a name.</code></td></tr>
+            </tbody>
+        </table>
+        <p>The first step fits in a few lines:</p>
+        <Example id="internals/13-tooling/word"/>
+        <p>
+            Change <code>at</code> to 2, then to 14. This works on a program with mistakes too, and that matters: while you type,
+            there is a mistake most of the time.
+        </p>
+
+        <h2>The errors as you type</h2>
+        <p>
+            For the errors, frog compiles the file
+            as <Xref page="tools/frog/check"><code>frog check --no-fix</code></Xref> does, so the editor and the command find the
+            same ones. Only the text can differ: for an open file, it is the one of the editor, even if you have not saved it.
+        </p>
+
+        <h2>Stopping a program</h2>
+        <p>
+            <code>frog debug</code> runs the <Xref page="internals/06-bytecode-vm">steps</Xref> one by one, and before each, it
+            looks whether you want to stop there. When it stops, the variables keep their values. A table says which line the step
+            comes from, and that is the line you see.
+        </p>
+        <p>
+            A second thread reads what the editor sends, so that a click on Pause is heard while the program runs. When you ask
+            for the value of <code>cm + 1</code>, the compiler reads it like a line of your program. A call or an assignment is
+            refused, because looking at a program must not change it.
+        </p>
+
+        <h2>An assistant</h2>
+        <p>
+            <Xref page="tools/frog/mcp"><code>frog mcp</code></Xref> does the same for a coding assistant: check a file, repair it,
+            explain an error, find an example or a page of the documentation.
+        </p>
+
+        <h2>The colors</h2>
+        <p>
+            An editor colors a file before frog has answered, with a list of words and patterns. For VS Code, Neovim and the
+            JetBrains IDEs, these lists are written from one file, <code>froglet-language.json</code>. If you give the language a new
+            word, add it there, then run:
+        </p>
+        <Code text={"$ node Editors/Language/generate.mjs"}/>
+
+        <h2>Where to look</h2>
+        <table>
+            <thead><tr><th>File</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/Lsp.flet</code></td><td>the questions of an editor</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/LspSymbols.flet</code></td><td>the names of a file, where they are declared and used</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/LspAnalysis.flet</code></td><td>the errors as you type</td></tr>
+                <tr><td><code>Tools/FletVm/Debugging/Debugger.flet</code></td><td>when to stop, and what to show</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/DebugSession.flet</code></td><td>the messages of <code>frog debug</code></td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/Mcp.flet</code></td><td>the answers to an assistant</td></tr>
+                <tr><td><code>Editors/Language/froglet-language.json</code></td><td>the words of the language, for the colors</td></tr>
+                <tr><td><code>Editors/Languages/</code></td><td>which files belong to which language</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Next: <Xref page="internals/14-workbench">a language of your own</Xref>, or <Xref page="tools/editors/lsp">all the
+            questions</Xref> that an editor may ask.
+        </p>
+    </Page>;
+}

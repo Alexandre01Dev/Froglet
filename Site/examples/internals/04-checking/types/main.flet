@@ -1,0 +1,11 @@
+enum Tree { Number(Int), Text(String), Times(Tree, Tree) }
+
+fun typeOf(tree: Tree): String {
+    return match (tree) {
+        .Number(_) => "Int",
+        .Text(_) => "String",
+        .Times(a, b) => if (typeOf(a) == "Int" && typeOf(b) == "Int") "Int" else "refused",
+    };
+}
+print(typeOf(Tree.Times(Tree.Number(40), Tree.Number(2))));
+print(typeOf(Tree.Times(Tree.Text("Kero"), Tree.Number(2))));

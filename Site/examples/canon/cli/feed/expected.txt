@@ -1,0 +1,19 @@
+> feed Kero -c 3 --loud
+Kero eats 3
+RIBBIT!
+> feed Lily
+Lily eats 1
+> feed Kero --cuont 3
+unknown option '--cuont'
+> feed --help
+feed — Gives flies to a frog.
+
+usage: feed [options] <frog>
+
+arguments:
+  frog                   Who eats
+
+options:
+  -c, --count <N>        How many flies (default: 1)
+  -l, --loud             Croak at the end
+  -h, --help             show this help

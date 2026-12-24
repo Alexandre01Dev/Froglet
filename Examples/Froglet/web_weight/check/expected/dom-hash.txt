@@ -1,0 +1,15 @@
+start /index.html?mode=a#view=noeuds length 1 hash #view=noeuds search ?mode=a
+href /index.html?mode=a#view=noeuds
+popstate null at /index.html?mode=a#view=liste length 2
+hashchange /index.html?mode=a#view=noeuds -> /index.html?mode=a#view=liste at /index.html?mode=a#view=liste length 2
+kept /index.html?mode=a#view=liste length 2
+popstate null at /index.html?mode=a#view=carte length 3
+hashchange /index.html?mode=a#view=liste -> /index.html?mode=a#view=carte at /index.html?mode=a#view=carte length 3
+again /index.html?mode=a#view=carte length 3
+popstate null at /index.html?mode=a#view=carte length 3
+popstate null at /index.html?mode=a#view=liste length 3
+hashchange /index.html?mode=a#view=carte -> /index.html?mode=a#view=liste at /index.html?mode=a#view=liste length 3
+popstate null at /index.html?mode=a#view=noeuds length 3
+hashchange /index.html?mode=a#view=liste -> /index.html?mode=a#view=noeuds at /index.html?mode=a#view=noeuds length 3
+away /autre#view=carte length 2
+popstate null at /index.html?mode=a#view=noeuds length 2

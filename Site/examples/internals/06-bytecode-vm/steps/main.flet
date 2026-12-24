@@ -1,0 +1,24 @@
+enum Step { LoadLocal(Int), LoadConstant(String), Text, Add, Return }
+
+// The steps of jump, in the order frog lower gives them.
+List<Step> jump = [
+    Step.LoadLocal(0), Step.Text,
+    Step.LoadConstant(" jumps "), Step.Add,
+    Step.LoadLocal(1), Step.Text, Step.Add,
+    Step.LoadConstant(" cm"), Step.Add, Step.Return,
+];
+List<Any> locals = ["Kero", 40];
+List<Any> stack = [];
+
+for (step in jump) {
+    match (step) {
+        .LoadLocal(place) => { stack.add(locals[place]); }
+        .LoadConstant(text) => { stack.add(text); }
+        .Text => { stack.add(str(stack.pop())); }
+        .Add => {
+            const last = stack.pop();
+            stack.add(stack.pop() + last);
+        }
+        .Return => { print(stack.pop()); }
+    }
+}

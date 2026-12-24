@@ -1,0 +1,52 @@
+// from: 791c32ea
+// covers: perf.start
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/collections"]}>
+        <p>
+            Votre programme marche, mais il est lent, ou il prend beaucoup de mémoire. Cette partie vous aide à trouver les
+            lignes en cause, puis à les changer. Voici un programme lent, dont chaque ligne a pourtant l’air inoffensive :
+        </p>
+        <Example id="perf/index/looks"/>
+        <p>
+            Chaque nouvelle grenouille est comparée à toutes celles qui sont déjà dans la mare. Écrivez 2000 à la place de
+            1000 : deux fois plus de grenouilles, et quatre fois plus de regards. Un programme de ce genre est rapide avec
+            les dix grenouilles d’un essai, et très lent avec une vraie mare.
+        </p>
+        <p>La même mare, gardée dans un <code>Set</code> :</p>
+        <Example id="perf/index/set"/>
+        <p>
+            Un Set va droit à l’endroit où la grenouille serait : un seul regard suffit. Si elle y est
+            déjà, <code>add</code> ne fait rien. Commencez par ce genre de changement : vous y gagnerez bien plus qu’à mieux
+            écrire la même boucle. Le <Xref page="perf/memory#what-each-collection-does-fast">tableau des
+            collections</Xref> dit ce que chacune fait vite.
+        </p>
+
+        <h2>Où aller</h2>
+        <table>
+            <thead><tr><th>Ce qui se passe</th><th>La page à lire</th></tr></thead>
+            <tbody>
+                <tr><td>Le programme est lent, et vous ne savez pas où</td><td><Xref page="perf/profiling">Profiler un programme</Xref></td></tr>
+                <tr><td>Vous connaissez les lignes lentes d’un programme natif</td><td><Xref page="perf/native">Du code natif rapide</Xref></td></tr>
+                <tr><td>Il prend trop de mémoire</td><td><Xref page="perf/memory">La mémoire en pratique</Xref></td></tr>
+                <tr><td>Les données sont plus grandes que la mémoire</td><td><Xref page="perf/paged-collections">Des collections gardées sur le disque</Xref></td></tr>
+                <tr><td>frog met longtemps à le construire</td><td><Xref page="perf/compile-times">Temps de compilation</Xref></td></tr>
+                <tr><td>Une page est longue à charger</td><td><Xref page="web/build#what-is-left-out">Ce que contient une page</Xref></td></tr>
+                <tr><td>Une page calcule lentement</td><td><Xref page="backends/js#what-it-costs">Ce que coûte une page</Xref></td></tr>
+            </tbody>
+        </table>
+
+        <h2>Mesurez là où le programme tournera</h2>
+        <p>
+            <code>frog run</code> et <code>frog build</code> font un programme natif : tout votre code devient du code
+            machine. Dans une page, une petite machine lit le programme pas à pas, et un long calcul y prend beaucoup plus
+            de temps. Mesurez donc une page dans un navigateur, et un programme natif sur le genre d’ordinateur qu’ont vos
+            utilisateurs. Construisez-le avant de le chronométrer : avec <code>frog run</code>, vous compteriez aussi le temps
+            de la construction.
+        </p>
+        <p>Changez une seule chose, mesurez de nouveau, et ne gardez le changement que si vous voyez la différence.</p>
+        <p>À lire ensuite : <Xref page="perf/profiling">trouver la partie lente</Xref>.</p>
+    </Page>;
+}

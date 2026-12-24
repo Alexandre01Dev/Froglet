@@ -1,0 +1,3 @@
+import pond.jump.{jump};
+
+print(jump("Kero", 40));

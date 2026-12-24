@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { languageOf } from "./code-language.mjs";
 
 /** An example's folder: { id, folder, meta (example.json), files, expected }, or { problems }. */
 export function readExample(site, id) {
@@ -27,6 +28,17 @@ export function readExample(site, id) {
     return { id, folder, meta, expected, problems, files: names.map((name) => ({ name, text: lines(fs.readFileSync(path.join(folder, name), "utf8")) })) };
 }
 
+/** Why the page only shows an example, as a sentence (example.json, reason), or "". A name of code keeps its small letter. */
+const reasonOf = ({ reason }) => (reason ? `${/^\w+\.\w/.test(reason) ? reason : reason[0].toUpperCase() + reason.slice(1)}${/[.!?]$/.test(reason) ? "" : "."}` : "");
+
+/** All these sentences, once each: a page says them in its language (locales.mjs, the keys reason/…). */
+export function reasons(site) {
+    const folder = path.join(site, "examples");
+    const found = fs.readdirSync(folder, { recursive: true }).filter((name) => path.basename(name) === "example.json").sort()
+        .map((name) => fs.readFileSync(path.join(folder, name), "utf8")).filter((text) => text.includes('"reason"')).map((text) => reasonOf(JSON.parse(text)));
+    return [...new Set(found)].filter(Boolean);
+}
+
 /**
  * What shell/bloc.fletx draws for an example (its record Block). answer is what the example does in a page (inpage.mjs),
  * null when the site is built without its runtime. address(code) is the way to the page of an error code, "" without one.
@@ -38,7 +50,7 @@ export function exampleBlock(example, answer, address) {
         id: example.id, files: example.files,
         // What an example that is wrong is told is shown beside its code, in the place of what a terminal would print.
         expected: answer?.wrong ? "" : answer?.printed ?? example.expected, stdin: meta.stdin ?? "", way,
-        reason: way ? "" : meta.reason ? `${meta.reason[0].toUpperCase()}${meta.reason.slice(1)}${/[.!?]$/.test(meta.reason) ? "" : "."}` : "",
+        reason: way ? "" : reasonOf(meta),
         // The same words at the same line are said once: an emoji is two halves for the lexer, and each is unexpected.
         wrong: (answer?.wrong ?? []).map((one) => ({ ...one, message: one.message.toWellFormed() })).filter((one, at, all) => all.findIndex((other) => ["file", "line", "code", "message"].every((name) => other[name] === one[name])) === at).map(({ file, line, column, length, code, message }) => ({ file, line, column: column ?? 0, length: length ?? 0, code, message, address: address(code) })), ends: answer?.ends ?? "",
         // An exercise: what is added to the reader's program, and what it must then print (example.json, exercise).
@@ -47,7 +59,7 @@ export function exampleBlock(example, answer, address) {
 }
 
 /** The same for code that is shown and not run: <Code text={"…"}/>. */
-export const codeBlock = (text) => ({ id: "", files: [{ name: "main.flet", text }], expected: "", stdin: "", way: "", reason: "", wrong: [], ends: "", check: "", answer: "" });
+export const codeBlock = (text) => ({ id: "", files: [{ name: `code.${languageOf(text)}`, text }], expected: "", stdin: "", way: "", reason: "", wrong: [], ends: "", check: "", answer: "" });
 
 const trimmed = (text) => text.replace(/\r\n?/g, "\n").split("\n").map((line) => line.trimEnd()).join("\n").trimEnd();
 

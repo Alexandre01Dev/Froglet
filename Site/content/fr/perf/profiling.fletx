@@ -1,0 +1,67 @@
+// from: 272075cf
+// covers: tracing.frog-diagnose-tracy tracing.tracy perf.profiling.system
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["perf/index"]}>
+        <p>
+            Avant de changer un programme lent, cherchez quelle partie prend le temps. C’est rarement celle qu’on croit. Pour
+            commencer, une horloge autour de chaque partie suffit :
+        </p>
+        <Example id="perf/profiling/parts"/>
+        <p>
+            <code>now()</code> lit l’heure, avant et après le travail. Pour voir combien de temps prend chaque partie sur
+            votre ordinateur, affichez <code>took</code> dans <code>part</code>. Les nombres changent d’une fois à l’autre,
+            parce que l’ordinateur fait aussi autre chose : lancez le programme plusieurs fois.
+        </p>
+
+        <h2>Toutes les fonctions à la fois</h2>
+        <p>
+            Dans un grand programme, il faudrait trop d’horloges. Un profileur regarde le programme de l’extérieur, un grand
+            nombre de fois par seconde, et note quelle fonction est en train de tourner. macOS en a un, qui
+            s’appelle <code>sample</code>. Essayez-le sur cette mare, où une méthode fait presque tout le travail :
+        </p>
+        <Example id="perf/profiling/pond"/>
+        <p>
+            Copiez-la dans <code>pond.flet</code> et écrivez <code>const days = 100;</code>, pour que le programme tourne assez
+            longtemps. Construisez-le ensuite avec <code>--chunks 1</code>, qui garde dans le programme les noms de vos
+            fonctions :
+        </p>
+        <Code text={"$ frog build --chunks 1 pond.flet\n$ ./build/pond & sample $! 10"}/>
+        <p>Le rapport est long. Cherchez les lignes où se trouve <code>flcall_flet_f_</code> :</p>
+        <Code text={"6904 flcall_flet_f_Pond.search  (in pond) + 148\n   6 flcall_flet_f_Pond.feed  (in pond) + 92,120"}/>
+        <p>
+            Le premier nombre dit combien de fois le profileur a trouvé le programme à cet endroit : presque toujours
+            dans <code>search</code>. Un meilleur <code>feed</code> ne changerait rien. Que fait <code>search</code> ? Il
+            appelle <code>contains</code> sur une liste, et <code>contains</code> regarde toutes les grenouilles. Remplacez
+            la première ligne de la classe :
+        </p>
+        <Code text={"var frogs: Set<Int>;"}/>
+        <p>Construisez et relancez : les cent jours passent d’un coup.</p>
+        <p>
+            Sans <code>--chunks 1</code>, les fonctions d’un petit programme ont un numéro à la place de leur nom,
+            comme <code>flcall_flet_fn_1</code>. Nous avons essayé tout cela sur un Mac seulement. Sous Linux, l’outil
+            s’appelle <code>perf</code>.
+        </p>
+
+        <h2>Dans une page</h2>
+        <p>
+            Les navigateurs ont un profileur dans leurs outils de développement, sous « Performances ». Vos fonctions n’y
+            apparaissent pas sous leur nom. Nommez vous-même les parties que vous voulez voir,
+            avec <Xref page="std/trace"><code>trace.measure</code></Xref> :
+        </p>
+        <Code text={"include std.trace as trace;\n\ntrace.measure(\"search\", fun() { found = pond.search(); });"}/>
+        <p>Dans un programme natif, la même ligne lance votre fonction et ne mesure rien.</p>
+
+        <h2>Avec Tracy</h2>
+        <Note>Pas encore dans <code>frog</code>.</Note>
+        <p>
+            Tracy est un profileur gratuit, fait pour les jeux. Il dessine ce que le programme a fait, image après
+            image. <code>frog diagnose pond.flet</code> lancera le programme et enregistrera chaque fonction pour Tracy, avec
+            la mémoire qu’elle a prise. Gardez pour vous un programme construit ainsi.
+        </p>
+
+        <p>À lire ensuite : <Xref page="perf/native">Du code natif rapide</Xref>, une fois que vous savez quelles lignes changer.</p>
+    </Page>;
+}

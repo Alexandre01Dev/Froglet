@@ -1,0 +1,16 @@
+// The pond never takes the same frog twice, so it looks for each one first.
+var looks = 0;
+
+fun isIn(pond: List<Int>, frog: Int): Bool {
+    for (other in pond) {
+        looks += 1;
+        if (other == frog) { return true; }
+    }
+    return false;
+}
+
+List<Int> pond = [];
+for (frog in 0..1000) {
+    if (!isIn(pond, frog)) { pond.add(frog); }
+}
+print(pond.length, "frogs,", looks, "looks");

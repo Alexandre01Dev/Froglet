@@ -51,10 +51,10 @@ export fun App(): Node {
             low byte first). There are none for <code>web</code> and <code>opengl</code>, which take the text. An effect
             in several passes gives one set for each: <code>Name_1.vert</code>, <code>Name_2.vert</code>.
         </p>
-        <Warning>
-            A shader with a block of <code>glsl</code> in it gets no <code>.spv</code> file, and frog does not say so
-            here. Ask <code>--targets</code> first.
-        </Warning>
+        <p>
+            A shader with a block of <code>glsl</code> in it can only be made for <code>web</code> and <code>opengl</code>. For
+            the four others, frog refuses it (<Diag code="FLET1388"/>).
+        </p>
 
         <h2>Where does it work?</h2>
         <p>
@@ -62,7 +62,7 @@ export fun App(): Node {
             a block of GLSL, which only two of them can read:
         </p>
         <Code text={"export shader Dark(time: Float) {\n    pixel { glsl(color) { color.rgb *= 0.5 + 0.5 * sin(time); } }\n}"}/>
-        <Code text={"frog dew wave.dew --targets\nDark\n  web: ok\n  opengl: ok\n  vulkan: the glsl block of Dark needs a compiler of GLSL.\n  metal: the glsl block of Dark needs a compiler of GLSL.\n  d3d11: the glsl block of Dark needs a compiler of GLSL.\n  d3d12: the glsl block of Dark needs a compiler of GLSL.\nglsl       wave.dew:2  in Dark"}/>
+        <Code text={"frog dew wave.dew --targets\nDark\n  web: ok\n  opengl: ok\n  vulkan: Dark holds a glsl block, which exists for WebGL2 and OpenGL only: Dark cannot be made for Vulkan. …\n  metal: Dark holds a glsl block, which exists for WebGL2 and OpenGL only: Dark cannot be made for Metal. …\n  d3d11: Dark holds a glsl block, which exists for WebGL2 and OpenGL only: Dark cannot be made for Direct3D 11. …\n  d3d12: Dark holds a glsl block, which exists for WebGL2 and OpenGL only: Dark cannot be made for Direct3D 12. …\nglsl       wave.dew:2  in Dark"}/>
         <p>
             The last line names what is particular to a target. An <code>on metal</code> of the file is shown there as
             an <code>exception</code>. The exit code is 1 as soon as one target refuses one shader, so a build server can
@@ -83,10 +83,9 @@ export fun App(): Node {
             <li>A block of <code>glsl</code> is an error, and so is a <code>break</code> that leaves an <code>on</code>.</li>
             <li>The limits are those of Vulkan, whatever <code>--target</code> says.</li>
         </ul>
-        <Note>
-            Froglet's tests read this text with a compiler of HLSL, the language that Slang comes from. Slang's own compiler
-            has not been tried.
-        </Note>
+        <p>
+            Froglet's tests give this text to Slang's own compiler, for Vulkan, Metal and Direct3D.
+        </p>
 
         <h2>The habits of an engine</h2>
         <p>

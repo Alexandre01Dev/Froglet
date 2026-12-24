@@ -42,8 +42,9 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            <code>include std.json;</code> without a name gives the functions
-            bare: <code>parse(text)</code>, <code>quote(text)</code>.
+            <code>include std.json;</code> without a name
+            gives <code>parse</code>, <code>tryParse</code> and <code>quote</code> bare. <code>decode</code> and <code>encode</code> need
+            the name <code>json</code>, as above: <code>include std.json as json;</code>.
         </p>
         <Example id="std/json/alias-only"/>
 

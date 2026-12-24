@@ -1,0 +1,5 @@
+project jump {
+    version = "0.1.0"
+    include std
+    dependencies { words { path = "../words" } }
+}

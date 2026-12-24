@@ -1,0 +1,8 @@
+error FLET4101: 'windws' is not a platform name; did you mean 'windows'?
+  --> main.flet:1:10
+  |
+1 | platform windws, linux
+  |          ^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

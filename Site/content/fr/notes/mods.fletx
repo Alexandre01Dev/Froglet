@@ -1,0 +1,71 @@
+// from: 5591521a
+// from: 0
+include std.dom;
+import site.{Page, Code, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/interfaces"]}>
+        <p>
+            Un programme Froglet est compilé : les gens reçoivent du code machine. Il peut quand même accueillir du nouveau code
+            pendant qu’il tourne, écrit lui aussi en Froglet. Un joueur ajoute un mod à son jeu, un éditeur reçoit une extension,
+            quelqu’un écrit un petit script pour gagner du temps. La machine virtuelle de Froglet lit ce code : vous ne
+            reconstruisez rien, et le programme ne s’arrête pas.
+        </p>
+        <Note>Pas encore dans <code>frog</code>.</Note>
+
+        <h2>Dire ce que chacun peut demander à l’autre</h2>
+        <p>
+            Le jeu et ses mods importent le même fichier. Il contient deux interfaces : <code>Pond</code> est ce que le jeu prête,
+            et <code>Mod</code> ce qu’un mod doit savoir faire.
+        </p>
+        <Code text={"// api.flet\nexport interface Pond { fun say(text: String); }\nexport interface Mod {\n    fun start(pond: Pond);\n    fun score(flies: Int): Int;\n}"}/>
+
+        <h2>Écrire un mod</h2>
+        <p>C’est une classe qui répond à <code>Mod</code> :</p>
+        <Code text={"// twice.flet\nimport api.{Pond, Mod};\n\nexport class Twice : Mod {\n    fun start(pond: Pond) { pond.say(\"every fly counts twice\"); }\n    fun score(flies: Int): Int { return flies * 2; }\n}"}/>
+        <p>Son auteur en fait un seul fichier, le même pour Windows, macOS et Linux :</p>
+        <Code text={"$ frog build --bytecode twice.flet -o twice.fletbc"}/>
+
+        <h2>Le charger</h2>
+        <Code text={"// game.flet\ninclude std.plugins as plugins;\nimport api.{Pond, Mod};\n\nclass Game : Pond {\n    fun say(text: String) { print(\"[mod]\", text); }\n}\n\nMod mod = plugins.load<Mod>(\"twice.fletbc\", fuel: 100000);\nmod.start(Game());\nprint(mod.score(21));"}/>
+        <p>
+            Le jeu affiche <code>[mod] every fly counts twice</code>, puis <code>42</code>. Pour la suite du
+            jeu, <code>mod</code> est un objet comme un autre.
+        </p>
+
+        <h2>Le bac à sable</h2>
+        <p>
+            Un mod commence sans rien : ni fichiers, ni réseau, ni autres programmes. Il atteint les objets que vous lui donnez,
+            ici la mare, par leurs méthodes. Deux options de <code>load</code> disent le reste :
+        </p>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>fuel: 100000</code></td><td>un appel peut prendre ce nombre d’instructions, puis il est arrêté</td></tr>
+                <tr><td><code>caps: ["fs-read:maps"]</code></td><td>prête le dossier <code>maps</code>, en lecture. Un mod n’a jamais plus de droits que le jeu</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un mod qui veut des fichiers que vous n’avez pas prêtés est refusé avant sa première ligne (<code>FLET3112</code>). Un mod
+            qui ne finit jamais tombe à court de carburant (<Diag code="FLET5001"/>). Votre jeu attrape l’erreur et continue :
+        </p>
+        <Code text={"try { print(mod.score(21)); }\ncatch (error: Error) { print(\"this mod was stopped:\", error.code); }"}/>
+
+        <h2>Le changer pendant que le jeu tourne</h2>
+        <p>
+            <code>plugins.of(mod).reload("twice.fletbc")</code> met la nouvelle version à la place de l’ancienne. Si la nouvelle a une
+            erreur, l’ancienne reste. Après un rechargement, demandez le nouvel objet avec <code>main()</code>. Les variables que le mod
+            marque <code>store</code> gardent leur valeur.
+        </p>
+
+        <h2>Les mods de gens que vous ne connaissez pas</h2>
+        <p>
+            Pour ceux-là, un mod voyagera dans un seul fichier, <code>.fletmod</code>, que son auteur peut signer et que le jeu
+            vérifie avant de lancer quoi que ce soit (<Xref page="security/mods">Mods</Xref>). Une bibliothèque faite avec <code>frog build --lib</code> ne le remplace pas : elle tourne
+            dans votre jeu avec tous ses droits.
+        </p>
+        <p>
+            Ensuite : <Xref page="std/plugins">toutes les fonctions de std.plugins</Xref>, ou <Xref page="backends/vm">la machine virtuelle</Xref>.
+        </p>
+    </Page>;
+}

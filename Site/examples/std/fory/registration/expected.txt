@@ -1,6 +1,0 @@
-named: 32 bytes
-demo.Point: 35 bytes
-id 100: 25 bytes
-FLET3302 Malformed Fory XLang data at byte 4: expected String but the data holds Struct #100.
-[2, 255, 7, 14]
-[1, 255, 7, 14]

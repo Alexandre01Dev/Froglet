@@ -1,15 +1,6 @@
-fun padLeft(text: String, width: Int): String {
-    var result = text
-    while (result.length < width) {
-        result = " " + result
-    }
-    return result
-}
+print("[" + "7".padStart(3) + "]")
+print("[" + "frog".padStart(3) + "]")
+print("flies".padEnd(10, ".") + "12")
 
-fun twoDecimals(value: Float): String {
-    return str(Float(Int(value * 100)) / 100)
-}
-
-print("[" + padLeft("7", 3) + "]")
-print("[" + padLeft("frog", 3) + "]")
-print(twoDecimals(3.14159), twoDecimals(2.5))
+var pi = 3.14159
+print(pi.toFixed(2), (2.5).toFixed(2))

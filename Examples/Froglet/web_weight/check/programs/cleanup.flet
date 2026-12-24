@@ -1,0 +1,55 @@
+// finally, defer and using: they run on every way out of a block, in the order they were declared or its reverse, and what is
+// thrown or returned goes on after them.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+fun ways(n: Int): String {
+    try {
+        if (n == 0) { return "returned"; }
+        if (n == 1) { throw Error("ONE", "thrown"); }
+        if (n == 2) { throw Error("TWO", "thrown again"); }
+        print("to the end");
+    } catch (e: Error) {
+        if (e.code == "TWO") { throw Error("CAUGHT", e.message); }
+        print("caught", e.code);
+    } finally {
+        print("finally", n);
+    }
+    return "after";
+}
+for (n in 0..4) { say("way ${n}", fun(): Any? => ways(n)); }
+fun loops() {
+    for (i in 0..4) { try { if (i == 1) { continue; }; if (i == 3) { break; }; print("turn", i); } finally { print("left", i); } }
+}
+loops();
+fun deferred(n: Int): Int {
+    defer print("first declared");
+    defer print("second declared");
+    if (n == 1) { throw Error("DEFER", "after both"); }
+    print("body", n);
+    return n;
+}
+say("deferred", fun(): Any? => deferred(0));
+say("deferred and thrown", fun(): Any? => deferred(1));
+fun nested(): String {
+    var out = "";
+    try { try { out += "a"; throw Error("X", "x"); } finally { out += "b"; } } catch (e: Error) { out += e.code; } finally { out += "c"; }
+    return out;
+}
+print(nested());
+class Door : Disposable {
+    var name: String;
+    init(name: String) { this.name = name; print("open", name); }
+    fun dispose() { print("close", this.name); }
+}
+fun through(fails: Bool): String {
+    using var one = Door("one") {
+        using var two = Door("two") {
+            if (fails) { throw Error("DOOR", "stuck in ${two.name}"); }
+            print("inside", one.name, two.name);
+        }
+    }
+    return "through";
+}
+say("using", fun(): Any? => through(false));
+say("using, thrown", fun(): Any? => through(true));

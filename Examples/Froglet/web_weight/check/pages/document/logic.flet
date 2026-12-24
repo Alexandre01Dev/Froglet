@@ -1,0 +1,65 @@
+// Every member of std.dom that a page can call, what each refuses, and the order of its events and timers.
+include std.dom;
+
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+fun by(id: String): Element { return document.getElementById(id) as Element; }
+fun shape(e: Element): String { return e.tagName + (if (e.id == "") "" else "#" + e.id) + (if (e.className == "") "" else "." + e.className); }
+
+print(document.title, document.documentElement.tagName, document.body.childElementCount, document.activeElement == null);
+document.title = "Deep pond"; print(document.title);
+Element main = by("main"); Element first = by("first"); Element second = by("second"); Element field = by("field"); Element card = by("card"); Element ul = by("list");
+print(document.getElementById("none") == null, document.querySelector("p") == first, document.querySelectorAll("p").length, main.querySelector("b")?.textContent ?? "-", main.querySelectorAll("p, b").map(e -> shape(e)).collect());
+print(first.textContent, second.textContent, first.tagName, first.id, main.className, first.parentElement == main, first.nextElementSibling == second, second.previousElementSibling == first, main.firstElementChild == first, shape(main.lastElementChild as Element), main.childElementCount, main.children.length, first.children.length);
+first.textContent = "ONE"; first.id = "un"; first.className = "a b"; print(first.textContent, shape(first)); first.id = "first";
+first.classList.add("c"); first.classList.remove("a"); print(first.className, first.classList.contains("b"), first.classList.toggle("d"), first.classList.toggle("d"), first.classList.toggle("e", true), first.classList.toggle("e", true), first.classList.replace("b", "z"), first.className);
+print("${first.getAttribute("title")}", first.hasAttribute("title")); first.setAttribute("title", "a \"title\""); first.toggleAttribute("inert"); print(first.getAttribute("title") ?? "-", first.hasAttribute("inert"), first.toggleAttribute("inert"), first.toggleAttribute("inert", true)); first.removeAttribute("inert"); print(first.hasAttribute("inert"));
+print(first.dataset.get("depth") ?? "-", first.dataset.has("depth"), first.dataset.get("noSuch") == null); first.dataset.set("longName", "v"); print(first.getAttribute("data-long-name") ?? "-"); first.dataset.delete("depth"); print(first.dataset.has("depth"));
+second.style.setProperty("color", "teal"); second.style.setProperty("--deep", "4px"); print(second.style.getPropertyValue("color"), second.style.getPropertyValue("--deep")); second.style.removeProperty("color"); print(second.getAttribute("style") ?? "-");
+print(field.value, by("box").checked, field.disabled, field.hidden); field.value = "changed"; by("box").checked = true; field.disabled = true; field.hidden = true; print(field.value, by("box").checked, field.disabled, field.hidden); field.disabled = false; field.hidden = false;
+field.focus(); print(document.activeElement == field); field.blur(); print(document.activeElement == null);
+Element li = document.createElement("li"); Text words = document.createTextNode("words"); li.appendChild(words); ul.append(li); ul.prepend("before "); ul.append(" after"); print(ul.textContent, words.data, words.textContent, words.parentElement == li);
+words.data = "said"; print(li.textContent); words.textContent = "said again"; print(li.textContent); words.remove(); print(li.textContent == "");
+Element a = document.createElement("li"); a.textContent = "a"; Element z = document.createElement("li"); z.textContent = "z"; ul.insertBefore(a, li); li.after(z); li.before(document.createElement("hr")); li.replaceWith(document.createElement("br")); print(ul.children.map(e -> e.tagName + e.textContent).collect());
+ul.insertBefore(a, null); print(ul.children.map(e -> e.tagName + e.textContent).collect()); z.remove(); Element copy = ul.cloneNode(true); Element bare = ul.cloneNode(false); print(copy.childElementCount, bare.childElementCount, copy.id); ul.replaceChildren(); print(ul.childElementCount);
+DocumentFragment some = document.createDocumentFragment(); some.append(a); some.prepend(z); print(some.childElementCount, some.children.length, some.textContent, some.firstElementChild == z, some.lastElementChild == a, some.querySelector("li") == z, some.querySelectorAll("li").length, some.cloneNode(true).childElementCount); ul.append(some); print(some.childElementCount, ul.childElementCount); some.append("x"); some.replaceChildren(); print(some.textContent == "");
+Element mold = document.getElementById("mold") as Element; DocumentFragment made = mold.content.cloneNode(true); ul.append(made); print(ul.lastElementChild?.className ?? "-", ul.querySelector("i")?.closest("ul") == ul, ul.matches("ul#list"), ul.matches("ol"));
+DOMRect r = card.getBoundingClientRect(); print(r.left, r.top, r.x, r.y, r.width, r.height, r.right, r.bottom, card.scrollTop, card.scrollLeft); card.scrollTop = 5; card.scrollLeft = 6; print(card.scrollTop, card.scrollLeft, window.innerWidth > 0, window.innerHeight > 0, card.offsetLeft, card.offsetTop, card.offsetWidth, card.offsetHeight);
+fun more(ref v: Int): Void { v += 3; }
+more(ref card.scrollTop); print(card.scrollTop, card.scrollTop = 9, card.scrollTop); card.scrollIntoView();
+console.log("a line"); console.error("an error"); console.log(12); console.log([1, "two"]);
+
+say("an element that is not there", fun(): Any? => (document.getElementById("nowhere") as Element).textContent);
+say("a script", fun(): Any? => document.createElement("script")); say("a bad name", fun(): Any? => document.createElement("a b")); say("a handler", fun(): Any? { first.setAttribute("onclick", "x()"); return 0; });
+say("a script's address", fun(): Any? { first.setAttribute("href", "java\nscript:x()"); return 0; }); say("a script's address of a button", fun(): Any? { first.setAttribute("formaction", " javascript:x()"); return 0; }); say("a data address", fun(): Any? { first.setAttribute("src", "data:text/html,x"); return 0; }); say("a picture's address", fun(): Any? { first.setAttribute("src", "data:image/png;base64,AA"); return first.getAttribute("src"); });
+say("a style", fun(): Any? { first.setAttribute("style", "width: expression(1)"); return 0; }); say("a property", fun(): Any? { first.style.setProperty("co lor", "x"); return 0; }); say("a data name", fun(): Any? => first.dataset.get("a-b")); say("an attribute's name", fun(): Any? { first.setAttribute("1a", "x"); return 0; });
+say("the text of a style", fun(): Any? { document.documentElement.textContent = "gone"; return 0; }); say("a listener that is none", fun(): Any? { Any five = 5; first.addEventListener("click", five); return 0; }); say("a timer that is none", fun(): Any? { Any five = 5; return setTimeout(five, 1); }); say("content of what has none", fun(): Any? => first.content);
+
+record Card { name: String, open: Bool, note: String, big: Bool }
+bind(card, Card(name: "Mo", open: true, note: "seen", big: true)); print(card.textContent, card.querySelector("em")?.getAttribute("title") ?? "-", card.querySelector("em")?.className ?? "-"); bind(card, Card(name: "Al", open: false, note: "", big: false)); print(card.textContent, card.querySelector("em")?.hidden ?? false);
+var rows = 0;
+fun row(item: Card): Element { rows += 1; Element e = document.createElement("li"); e.textContent = item.name + str(rows); return e; }
+export fun start() {
+    print("started", rows); var cards = [Card(name: "x", open: true, note: "", big: true), Card(name: "y", open: true, note: "", big: true)]; list(ul, cards, fun(c: Card): String => c.name, row); print(ul.textContent);
+    cards = [cards[1], Card(name: "w", open: true, note: "", big: true)]; list(ul, cards, fun(c: Card): String => c.name, row); print(ul.textContent, ul.childElementCount); say("two of one key", fun(): Any? { list(ul, [cards[0], cards[0]], fun(c: Card): String => c.name, row); return ul.textContent; });
+}
+
+var presses = 0;
+fun pressed(e: Event) {
+    presses += 1; print("pressed", presses, e.type, shape(e.target as Element), shape(e.currentTarget as Element), e.key, e.code, e.altKey, e.ctrlKey, e.shiftKey, e.metaKey, e.repeat, e.button, e.clientX, e.clientY, e.deltaX, e.deltaY, e.detail);
+    if (presses == 2) { by("press").removeEventListener("click", pressed); }
+    if (presses == 1) { e.stopPropagation(); e.preventDefault(); }
+}
+by("press").addEventListener("click", pressed); main.addEventListener("click", fun(e: Event) { print("main heard", e.type); }); document.addEventListener("click", fun(e: Event) { print("document heard", e.type); }); window.addEventListener("resize", fun() { print("resized"); });
+by("press").addEventListener("dblclick", fun(e: Event) { print("fails next"); throw Error("HANDLER", "a handler that fails"); });
+field.addEventListener("input", fun(e: Event) { print("input", (e.target as Element).value); });
+fun gone(e: Event) { print("never"); }
+window.addEventListener("blur", gone); window.removeEventListener("blur", gone); document.addEventListener("keyup", gone); document.removeEventListener("keyup", gone);
+
+var ticks = 0; var every = 0; every = setInterval(fun() { ticks += 1; print("tick", ticks); if (ticks == 3) { clearInterval(every); }; }, 20);
+setTimeout(fun() { print("at 50"); }, 50); setTimeout(fun() { print("at 0"); }, 0); const never = setTimeout(fun() { print("never"); }, 10); clearTimeout(never); setTimeout(fun() { throw Error("TIMER", "a timer that fails"); }, 5);
+send("pond", "a message"); onMessage(fun(channel: String, payload: String) { print("told", channel, payload); });
+history.replaceState("s0", "/start?q=1#top"); print(location.pathname, location.search, location.hash, history.length, history.state ?? "-"); history.pushState("s1", "/next"); print(location.pathname, location.href.endsWith("/next"), history.length); window.addEventListener("popstate", fun(e: Event) { print("back at", location.pathname, e.state ?? "-"); });
+window.addEventListener("hashchange", fun(e: Event) { print("hash", location.hash, e.newURL.endsWith("#deep"), e.oldURL == e.newURL); }); location.hash = "deep";
+print("the end of the file");

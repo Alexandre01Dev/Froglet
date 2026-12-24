@@ -1,6 +1,7 @@
 // covers: backends.execution-modes-fbc backends.vm-fast-path backends.vm-model toolchain-cli.fbc-serialized-graph backends.vm.fletvm
+// covers: toolchain-cli.run.compare toolchain-cli.build-bytecode-templates
 include std.dom;
-import site.{Page, Example, Code, Xref, Diag, Term};
+import site.{Page, Example, Code, Note, Xref, Diag, Term};
 
 export fun App(): Node {
     return <Page needs={["backends/index"]}>
@@ -36,6 +37,14 @@ export fun App(): Node {
             a <Xref page="backends/native">native program</Xref> or a page. The file begins with the version of its format, 1.2.
             FletVm reads every 1.x. It refuses the others with <Diag code="FLET6002"/>, and you then build the file again.
         </p>
+
+        <h2>Scripts and mods</h2>
+        <p>
+            FletVm has a second job: it reads the code that a program loads while it runs, such as the mod of a player or the
+            script of a user. The program around it stays machine code. Since FletVm goes one step at a time, it can count the
+            steps of a mod, and stop one that never ends. The mod has no files and no network, unless the program lends them.
+        </p>
+        <Note>Not in <code>frog</code> yet. <Xref page="notes/mods">Scripts and mods</Xref> shows how it works.</Note>
 
         <h2>What it refuses</h2>
         <p>

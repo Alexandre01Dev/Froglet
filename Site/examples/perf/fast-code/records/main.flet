@@ -1,4 +1,4 @@
-// Small records of Floats are taken by the JIT: each field becomes a register or a slot of its own.
+// FletVm's JIT takes small records of Floats: each field becomes a register or a slot of its own.
 record Vec2 { x: Float, y: Float }
 
 fun add(a: Vec2, b: Vec2): Vec2 {

@@ -1,0 +1,86 @@
+// covers: perf.ai-writing
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/for-ai-agents"]}>
+        <p>
+            An AI model has read an enormous amount of Python, and almost no Froglet. Ask it for a function, and it
+            mixes in words of the languages that it knows:
+        </p>
+        <Example id="perf/ai-writing/foreign"/>
+        <p>
+            <code>let</code>, <code>of</code> and <code>console.log</code> come from JavaScript. <code>frog
+            fix</code> knows these habits, and repairs the three lines:
+        </p>
+        <Code text={"$ frog fix main.flet\nfixed main.flet:3 FLET1103 syntax hint.FLET1103.froglet-walks-a-collection-with-not\n  - for (depth of depths) {\n  + for (depth in depths) {\nfixed main.flet:9 FLET1202 names hint.FLET1202.froglet-prints-a-line-with-print\n  - console.log(deepest([3, 8, 5]));\n  + print(deepest([3, 8, 5]));\nfixed main.flet:2 FLET1214 types hint.FLET1214.froglet-declares-a-variable-with-not\n  - let best = 0;\n  + var best = 0;\nmain.flet compiles after 3 repairs."}/>
+        <p>
+            How far does this go? We measured it on 17 and 18 December 2026. All the figures below are from these two
+            days.
+        </p>
+
+        <h2>With the sheets of frog, and without</h2>
+        <p>
+            The sheets are short texts about Froglet that <code>frog ai skills</code> writes for an AI agent. Each model
+            got 120 small tasks that nobody had seen before, such as changing the words of a text or printing a table of
+            scores. It answered each one once, without any tool. Tests then said if the program was right.
+        </p>
+        <table>
+            <thead><tr><th>Model, at low effort</th><th>Without the sheets</th><th>With the sheets</th></tr></thead>
+            <tbody>
+                <tr><td>Claude Haiku 5.5</td><td>0 of 120</td><td>99 of 120</td></tr>
+                <tr><td>Claude Sonnet 5.5</td><td>0 of 120</td><td>108 of 120</td></tr>
+                <tr><td>Claude Opus 5.5</td><td>0 of 120</td><td>111 of 120</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Without the sheets, no answer of the three even compiled. With them, most of the wrong answers mixed up two
+            types, such as a number given where a text was expected. The tasks with <code>async</code> went worst: 17
+            right answers out of 30.
+        </p>
+        <p>
+            The sheets have a price. In this trial, a model read all of them for each question: 17,458 tokens, the
+            pieces of words that these services count.
+        </p>
+
+        <h2>Beside Python and Rust</h2>
+        <p>
+            Thirty other small tasks exist in Froglet, in Python and in Rust. Claude Haiku 5.5 answered them once in
+            each language, with a text of rules for Froglet and nothing for the two others.
+        </p>
+        <table>
+            <thead><tr><th>Language</th><th>Right answers</th><th>Tokens for each right answer</th></tr></thead>
+            <tbody>
+                <tr><td>Python</td><td>29 of 30</td><td>1,144</td></tr>
+                <tr><td>Rust</td><td>29 of 30</td><td>1,249</td></tr>
+                <tr><td>Froglet</td><td>25 of 30</td><td>7,333</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Thirty tasks are too few to say that 25 and 29 are really different. For the tokens there is no doubt: the
+            model has to read the rules of Froglet first, and its answers are longer.
+        </p>
+        <p>
+            The same model also wrote eight small screens, such as a list to tick and a text field with a limit. Six
+            worked in <code>.fletx</code>, and seven in plain HTML.
+        </p>
+
+        <h2>What the tools repair</h2>
+        <ul>
+            <li>The first trials of the month had left 510 wrong programs. <code>frog fix</code>, without any model,
+                made 163 of them pass their tests. It changed none of the 608 programs that were already right.</li>
+            <li>50 small programs were broken on purpose. Shown the program and the message of frog, Claude Haiku 5.5
+                repaired 49 of them at the first try. With 96 mistakes that it had really made, it repaired 48.</li>
+        </ul>
+        <p>
+            All these programs are small, a function or one short file. Nothing here says how a model does in a large
+            project, nor what an agent does when it can run <code>frog check</code> itself.
+        </p>
+
+        <h2>For your own project</h2>
+        <p>
+            <code>frog new</code> writes the files that tell an agent about Froglet, and makes it check its work after
+            each change. <Xref page="tools/for-ai-agents">For AI agents</Xref> has the details.
+        </p>
+    </Page>;
+}

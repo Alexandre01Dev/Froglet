@@ -1,0 +1,758 @@
+// The package canon.text, without its comments.
+export enum TextError {
+    Empty,
+    InvalidAt(Int),
+    Overflow,
+    BadLength(Int)
+}
+
+export fun describeError(error: TextError): String {
+    return match (error) {
+        TextError.Empty => "empty text",
+        TextError.InvalidAt(position) => "invalid character at byte ${position}",
+        TextError.Overflow => "the number does not fit in an Int",
+        TextError.BadLength(length) => "a length of ${length} is not allowed here"
+    };
+}
+
+fun minInt(): Int {
+    return -9223372036854775807 - 1;
+}
+
+export class StringBuilder {
+    var parts: List<String> = [];
+    var count: Int = 0;
+
+    fun append(text: String): StringBuilder {
+        if (text.length > 0) {
+            this.parts.add(text);
+            this.count = this.count + text.length;
+        }
+        return this;
+    }
+
+    fun appendChar(codePoint: Int): StringBuilder {
+        return this.append(fromCodePoint(codePoint));
+    }
+
+    fun appendInt(value: Int): StringBuilder {
+        return this.append(str(value));
+    }
+
+    fun appendFloat(value: Float): StringBuilder {
+        return this.append(str(value));
+    }
+
+    fun appendValue(value: Any?): StringBuilder {
+        if (value == null) {
+            return this.append("null");
+        }
+        return this.append(str(value));
+    }
+
+    fun appendLine(text: String = ""): StringBuilder {
+        this.append(text);
+        return this.append("\n");
+    }
+
+    fun length(): Int {
+        return this.count;
+    }
+
+    fun isEmpty(): Bool {
+        return this.count == 0;
+    }
+
+    fun clear() {
+        this.parts.clear();
+        this.count = 0;
+    }
+
+    fun toString(): String {
+        if (this.parts.length == 0) {
+            return "";
+        }
+        if (this.parts.length > 1) {
+            String whole = this.parts.join("");
+            this.parts.clear();
+            this.parts.add(whole);
+        }
+        return this.parts[0];
+    }
+}
+
+export fun charAt(text: String, index: Int): String? {
+    if (index < 0 || index >= text.length) {
+        return null;
+    }
+    return text.substring(index, 1);
+}
+
+export fun byteAt(text: String, index: Int): Int {
+    List<UInt8> bytes = toUtf8(text);
+    if (index < 0 || index >= bytes.length) {
+        return -1;
+    }
+    return bytes[index];
+}
+
+export fun fromCodePoint(codePoint: Int): String {
+    return fromUtf8(encodeCodePoint(codePoint));
+}
+
+export fun encodeCodePoint(codePoint: Int): List<UInt8> {
+    Int value = codePoint;
+    if (value < 0 || value > 1114111 || (value >= 55296 && value <= 57343)) {
+        value = 65533;
+    }
+    List<UInt8> bytes = [];
+    if (value < 128) {
+        UInt8 one = value;
+        bytes.add(one);
+    } else if (value < 2048) {
+        UInt8 first = 192 + value / 64;
+        UInt8 second = 128 + value % 64;
+        bytes.add(first);
+        bytes.add(second);
+    } else if (value < 65536) {
+        UInt8 first = 224 + value / 4096;
+        UInt8 second = 128 + (value / 64) % 64;
+        UInt8 third = 128 + value % 64;
+        bytes.add(first);
+        bytes.add(second);
+        bytes.add(third);
+    } else {
+        UInt8 first = 240 + value / 262144;
+        UInt8 second = 128 + (value / 4096) % 64;
+        UInt8 third = 128 + (value / 64) % 64;
+        UInt8 fourth = 128 + value % 64;
+        bytes.add(first);
+        bytes.add(second);
+        bytes.add(third);
+        bytes.add(fourth);
+    }
+    return bytes;
+}
+
+export fun isDigit(byte: Int): Bool {
+    return byte >= 48 && byte <= 57;
+}
+
+export fun isLetter(byte: Int): Bool {
+    return (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122);
+}
+
+export fun isSpace(byte: Int): Bool {
+    return byte == 32 || (byte >= 9 && byte <= 13);
+}
+
+export class StringView {
+    var bytes: List<UInt8> = [];
+    var start: Int = 0;
+    var end: Int = 0;
+
+    static fun of(text: String): StringView {
+        return StringView.ofBytes(toUtf8(text));
+    }
+
+    static fun ofBytes(bytes: List<UInt8>): StringView {
+        var view = StringView();
+        view.bytes = bytes;
+        view.start = 0;
+        view.end = bytes.length;
+        return view;
+    }
+
+    fun length(): Int {
+        return this.end - this.start;
+    }
+
+    fun isEmpty(): Bool {
+        return this.end == this.start;
+    }
+
+    fun byteAt(index: Int): Int {
+        if (index < 0 || index >= this.end - this.start) {
+            return -1;
+        }
+        return this.bytes[this.start + index];
+    }
+
+    fun slice(from: Int, to: Int): StringView {
+        Int length = this.end - this.start;
+        Int low = if (from < 0) 0 else (if (from > length) length else from);
+        Int high = if (to < low) low else (if (to > length) length else to);
+        var view = StringView();
+        view.bytes = this.bytes;
+        view.start = this.start + low;
+        view.end = this.start + high;
+        return view;
+    }
+
+    fun from(from: Int): StringView {
+        return this.slice(from, this.end - this.start);
+    }
+
+    fun toBytes(): List<UInt8> {
+        return this.bytes[this.start:this.end];
+    }
+
+    fun toString(): String {
+        if (this.start == 0 && this.end == this.bytes.length) {
+            return fromUtf8(this.bytes);
+        }
+        return fromUtf8(this.bytes[this.start:this.end]);
+    }
+
+    fun equalsView(other: StringView): Bool {
+        Int length = this.end - this.start;
+        if (length != other.end - other.start) {
+            return false;
+        }
+        Int index = 0;
+        while (index < length) {
+            if (this.bytes[this.start + index] != other.bytes[other.start + index]) {
+                return false;
+            }
+            index = index + 1;
+        }
+        return true;
+    }
+
+    fun equalsText(text: String): Bool {
+        return this.equalsView(StringView.of(text));
+    }
+
+    fun startsWith(prefix: String): Bool {
+        var other = StringView.of(prefix);
+        Int length = other.length();
+        return length <= this.length() && this.slice(0, length).equalsView(other);
+    }
+
+    fun endsWith(suffix: String): Bool {
+        var other = StringView.of(suffix);
+        Int length = this.length();
+        return other.length() <= length && this.slice(length - other.length(), length).equalsView(other);
+    }
+
+    fun indexOfByte(byte: Int, from: Int = 0): Int {
+        Int index = this.start + (if (from < 0) 0 else from);
+        while (index < this.end) {
+            if (this.bytes[index] == byte) {
+                return index - this.start;
+            }
+            index = index + 1;
+        }
+        return -1;
+    }
+
+    fun indexOf(search: String, from: Int = 0): Int {
+        List<UInt8> needle = toUtf8(search);
+        Int needleLength = needle.length;
+        Int length = this.end - this.start;
+        Int position = if (from < 0) 0 else from;
+        if (needleLength == 0) {
+            return if (position <= length) position else -1;
+        }
+        UInt8 first = needle[0];
+        while (position + needleLength <= length) {
+            if (this.bytes[this.start + position] == first) {
+                Int matched = 1;
+                while (matched < needleLength && this.bytes[this.start + position + matched] == needle[matched]) {
+                    matched = matched + 1;
+                }
+                if (matched == needleLength) {
+                    return position;
+                }
+            }
+            position = position + 1;
+        }
+        return -1;
+    }
+
+    fun contains(search: String): Bool {
+        return this.indexOf(search) >= 0;
+    }
+
+    fun trim(): StringView {
+        Int low = this.start;
+        Int high = this.end;
+        while (low < high && isSpace(this.bytes[low])) {
+            low = low + 1;
+        }
+        while (high > low && isSpace(this.bytes[high - 1])) {
+            high = high - 1;
+        }
+        return this.slice(low - this.start, high - this.start);
+    }
+
+    fun split(separator: String): List<StringView> {
+        List<StringView> parts = [];
+        Int separatorLength = toUtf8(separator).length;
+        if (separatorLength == 0) {
+            parts.add(this);
+            return parts;
+        }
+        Int position = 0;
+        Int found = this.indexOf(separator, 0);
+        while (found >= 0) {
+            parts.add(this.slice(position, found));
+            position = found + separatorLength;
+            found = this.indexOf(separator, position);
+        }
+        parts.add(this.slice(position, this.length()));
+        return parts;
+    }
+
+    fun lines(): List<StringView> {
+        List<StringView> result = [];
+        Int length = this.end - this.start;
+        Int lineStart = 0;
+        Int index = 0;
+        while (index < length) {
+            if (this.bytes[this.start + index] == 10) {
+                Int lineEnd = index;
+                if (lineEnd > lineStart && this.bytes[this.start + lineEnd - 1] == 13) {
+                    lineEnd = lineEnd - 1;
+                }
+                result.add(this.slice(lineStart, lineEnd));
+                lineStart = index + 1;
+            }
+            index = index + 1;
+        }
+        if (lineStart < length) {
+            Int lineEnd = length;
+            if (this.bytes[this.start + lineEnd - 1] == 13) {
+                lineEnd = lineEnd - 1;
+            }
+            result.add(this.slice(lineStart, lineEnd));
+        }
+        return result;
+    }
+
+    fun codePointAt(index: Int): Int {
+        Int length = this.codePointLength(index);
+        if (length == 0) {
+            return -1;
+        }
+        Int first = this.bytes[this.start + index];
+        if (length == 1) {
+            return if (first < 128) first else 65533;
+        }
+        Int value = if (length == 2) first % 32 else (if (length == 3) first % 16 else first % 8);
+        Int offset = 1;
+        while (offset < length) {
+            value = value * 64 + this.bytes[this.start + index + offset] % 64;
+            offset = offset + 1;
+        }
+        return value;
+    }
+
+    fun codePointLength(index: Int): Int {
+        Int length = this.end - this.start;
+        if (index < 0 || index >= length) {
+            return 0;
+        }
+        Int first = this.bytes[this.start + index];
+        Int expected = 0;
+        if (first < 128) {
+            expected = 1;
+        } else if (first < 194) {
+            expected = 0;
+        } else if (first < 224) {
+            expected = 2;
+        } else if (first < 240) {
+            expected = 3;
+        } else if (first < 245) {
+            expected = 4;
+        }
+        if (expected <= 1) {
+            return 1;
+        }
+        if (index + expected > length) {
+            return 1;
+        }
+        Int second = this.bytes[this.start + index + 1];
+        Int low = 128;
+        Int high = 191;
+        if (first == 224) {
+            low = 160;
+        } else if (first == 237) {
+            high = 159;
+        } else if (first == 240) {
+            low = 144;
+        } else if (first == 244) {
+            high = 143;
+        }
+        if (second < low || second > high) {
+            return 1;
+        }
+        Int offset = 2;
+        while (offset < expected) {
+            Int next = this.bytes[this.start + index + offset];
+            if (next < 128 || next > 191) {
+                return 1;
+            }
+            offset = offset + 1;
+        }
+        return expected;
+    }
+
+    fun parseInt(radix: Int = 10): Result<Int, TextError> {
+        return parseIntBytes(this.bytes, this.start, this.end, radix);
+    }
+}
+
+export fun split(text: String, separator: String): List<String> {
+    List<String> parts = [];
+    for (part in StringView.of(text).split(separator)) {
+        parts.add(part.toString());
+    }
+    return parts;
+}
+
+export fun lines(text: String): List<String> {
+    List<String> result = [];
+    for (line in StringView.of(text).lines()) {
+        result.add(line.toString());
+    }
+    return result;
+}
+
+export fun join(parts: List<String>, separator: String = ""): String {
+    return parts.join(separator);
+}
+
+export fun compare(left: String, right: String): Int {
+    if (left == right) {
+        return 0;
+    }
+    List<UInt8> a = toUtf8(left);
+    List<UInt8> b = toUtf8(right);
+    Int shorter = if (a.length < b.length) a.length else b.length;
+    Int index = 0;
+    while (index < shorter) {
+        if (a[index] != b[index]) {
+            return if (a[index] < b[index]) -1 else 1;
+        }
+        index = index + 1;
+    }
+    return if (a.length < b.length) -1 else 1;
+}
+
+export fun repeat(text: String, count: Int): String {
+    var builder = StringBuilder();
+    Int index = 0;
+    while (index < count) {
+        builder.append(text);
+        index = index + 1;
+    }
+    return builder.toString();
+}
+
+export fun padStart(text: String, width: Int, fill: String = " "): String {
+    if (text.length >= width || fill.length == 0) {
+        return text;
+    }
+    return repeat(fill, (width - text.length + fill.length - 1) / fill.length).substring(0, width - text.length) + text;
+}
+
+export fun padEnd(text: String, width: Int, fill: String = " "): String {
+    if (text.length >= width || fill.length == 0) {
+        return text;
+    }
+    return text + repeat(fill, (width - text.length + fill.length - 1) / fill.length).substring(0, width - text.length);
+}
+
+export fun format(template: String, values: ReadList<Any?>): String {
+    var builder = StringBuilder();
+    var view = StringView.of(template);
+    Int length = view.length();
+    Int index = 0;
+    Int literalStart = 0;
+    Int next = 0;
+    while (index < length) {
+        Int byte = view.byteAt(index);
+        if (byte == 123 && view.byteAt(index + 1) == 123) {
+            builder.append(view.slice(literalStart, index + 1).toString());
+            index = index + 2;
+            literalStart = index;
+        } else if (byte == 125 && view.byteAt(index + 1) == 125) {
+            builder.append(view.slice(literalStart, index + 1).toString());
+            index = index + 2;
+            literalStart = index;
+        } else if (byte == 123) {
+            Int close = view.indexOfByte(125, index + 1);
+            if (close < 0) {
+                index = length;
+            } else {
+                var inside = view.slice(index + 1, close);
+                Int position = -1;
+                if (inside.isEmpty()) {
+                    position = next;
+                    next = next + 1;
+                } else {
+                    match (inside.parseInt()) {
+                        Ok(number) => { position = number; },
+                        Err(_) => { position = -1; }
+                    }
+                }
+                if (position >= 0 && position < values.length) {
+                    builder.append(view.slice(literalStart, index).toString());
+                    builder.appendValue(values[position]);
+                    literalStart = close + 1;
+                }
+                index = close + 1;
+            }
+        } else {
+            index = index + 1;
+        }
+    }
+    builder.append(view.slice(literalStart, length).toString());
+    return builder.toString();
+}
+
+fun digitValue(byte: Int): Int {
+    if (byte >= 48 && byte <= 57) {
+        return byte - 48;
+    }
+    if (byte >= 97 && byte <= 122) {
+        return byte - 87;
+    }
+    if (byte >= 65 && byte <= 90) {
+        return byte - 55;
+    }
+    return -1;
+}
+
+export fun parseIntBytes(bytes: List<UInt8>, start: Int, end: Int, radix: Int = 10): Result<Int, TextError> {
+    if (radix < 2 || radix > 36) {
+        throw Error("CANON_RADIX", "a radix is 2 to 36, not ${radix}");
+    }
+    if (start >= end) {
+        return Err(TextError.Empty);
+    }
+    Int index = start;
+    Bool negative = false;
+    Int first = bytes[index];
+    if (first == 45 || first == 43) {
+        negative = first == 45;
+        index = index + 1;
+        if (index == end) {
+            return Err(TextError.InvalidAt(index - start));
+        }
+    }
+    Int value = 0;
+    Int smallest = minInt();
+    while (index < end) {
+        Int digit = digitValue(bytes[index]);
+        if (digit < 0 || digit >= radix) {
+            return Err(TextError.InvalidAt(index - start));
+        }
+        if (value < (smallest + digit) / radix) {
+            return Err(TextError.Overflow);
+        }
+        value = value * radix - digit;
+        index = index + 1;
+    }
+    if (negative) {
+        return Ok(value);
+    }
+    if (value == smallest) {
+        return Err(TextError.Overflow);
+    }
+    return Ok(-value);
+}
+
+export fun parseInt(text: String, radix: Int = 10): Result<Int, TextError> {
+    List<UInt8> bytes = toUtf8(text);
+    return parseIntBytes(bytes, 0, bytes.length, radix);
+}
+
+export fun parseIntOrNull(text: String, radix: Int = 10): Int? {
+    return match (parseInt(text, radix)) {
+        Ok(value) => value,
+        Err(_) => null
+    };
+}
+
+export fun intToString(value: Int, radix: Int = 10): String {
+    if (radix < 2 || radix > 36) {
+        throw Error("CANON_RADIX", "a radix is 2 to 36, not ${radix}");
+    }
+    if (radix == 10) {
+        return str(value);
+    }
+    if (value == 0) {
+        return "0";
+    }
+    List<UInt8> digits = [];
+    Int rest = if (value > 0) -value else value;
+    while (rest != 0) {
+        Int digit = -(rest % radix);
+        UInt8 byte = if (digit < 10) 48 + digit else 87 + digit;
+        digits.add(byte);
+        rest = rest / radix;
+    }
+    if (value < 0) {
+        UInt8 minus = 45;
+        digits.add(minus);
+    }
+    List<UInt8> ordered = [];
+    Int index = digits.length - 1;
+    while (index >= 0) {
+        ordered.add(digits[index]);
+        index = index - 1;
+    }
+    return fromUtf8(ordered);
+}
+
+fun base64Byte(value: Int, urlSafe: Bool): UInt8 {
+    if (value < 26) {
+        UInt8 upper = 65 + value;
+        return upper;
+    }
+    if (value < 52) {
+        UInt8 lower = 71 + value;
+        return lower;
+    }
+    if (value < 62) {
+        UInt8 digit = value - 4;
+        return digit;
+    }
+    UInt8 last = if (value == 62) (if (urlSafe) 45 else 43) else (if (urlSafe) 95 else 47);
+    return last;
+}
+
+export fun base64Encode(bytes: List<UInt8>, urlSafe: Bool = false): String {
+    List<UInt8> out = [];
+    Int length = bytes.length;
+    Int index = 0;
+    while (index + 2 < length) {
+        Int group = bytes[index] * 65536 + bytes[index + 1] * 256 + bytes[index + 2];
+        out.add(base64Byte(group / 262144, urlSafe));
+        out.add(base64Byte((group / 4096) % 64, urlSafe));
+        out.add(base64Byte((group / 64) % 64, urlSafe));
+        out.add(base64Byte(group % 64, urlSafe));
+        index = index + 3;
+    }
+    Int left = length - index;
+    UInt8 pad = 61;
+    if (left == 1) {
+        Int group = bytes[index] * 65536;
+        out.add(base64Byte(group / 262144, urlSafe));
+        out.add(base64Byte((group / 4096) % 64, urlSafe));
+        if (!urlSafe) {
+            out.add(pad);
+            out.add(pad);
+        }
+    } else if (left == 2) {
+        Int group = bytes[index] * 65536 + bytes[index + 1] * 256;
+        out.add(base64Byte(group / 262144, urlSafe));
+        out.add(base64Byte((group / 4096) % 64, urlSafe));
+        out.add(base64Byte((group / 64) % 64, urlSafe));
+        if (!urlSafe) {
+            out.add(pad);
+        }
+    }
+    return fromUtf8(out);
+}
+
+fun base64Value(byte: Int): Int {
+    if (byte >= 65 && byte <= 90) {
+        return byte - 65;
+    }
+    if (byte >= 97 && byte <= 122) {
+        return byte - 71;
+    }
+    if (byte >= 48 && byte <= 57) {
+        return byte + 4;
+    }
+    if (byte == 43 || byte == 45) {
+        return 62;
+    }
+    if (byte == 47 || byte == 95) {
+        return 63;
+    }
+    return -1;
+}
+
+export fun base64Decode(text: String): Result<List<UInt8>, TextError> {
+    List<UInt8> input = toUtf8(text);
+    Int length = input.length;
+    while (length > 0 && input[length - 1] == 61) {
+        length = length - 1;
+    }
+    if (input.length - length > 2 || length % 4 == 1) {
+        return Err(TextError.BadLength(input.length));
+    }
+    List<UInt8> out = [];
+    Int index = 0;
+    Int group = 0;
+    Int filled = 0;
+    while (index < length) {
+        Int value = base64Value(input[index]);
+        if (value < 0) {
+            return Err(TextError.InvalidAt(index));
+        }
+        group = group * 64 + value;
+        filled = filled + 1;
+        if (filled == 4) {
+            UInt8 first = group / 65536;
+            UInt8 second = (group / 256) % 256;
+            UInt8 third = group % 256;
+            out.add(first);
+            out.add(second);
+            out.add(third);
+            group = 0;
+            filled = 0;
+        }
+        index = index + 1;
+    }
+    if (filled == 2) {
+        UInt8 first = group / 16;
+        out.add(first);
+    } else if (filled == 3) {
+        UInt8 first = group / 1024;
+        UInt8 second = (group / 4) % 256;
+        out.add(first);
+        out.add(second);
+    }
+    return Ok(out);
+}
+
+export fun hexEncode(bytes: List<UInt8>): String {
+    List<UInt8> out = [];
+    for (byte in bytes) {
+        Int high = byte / 16;
+        Int low = byte % 16;
+        UInt8 first = if (high < 10) 48 + high else 87 + high;
+        UInt8 second = if (low < 10) 48 + low else 87 + low;
+        out.add(first);
+        out.add(second);
+    }
+    return fromUtf8(out);
+}
+
+export fun hexDecode(text: String): Result<List<UInt8>, TextError> {
+    List<UInt8> input = toUtf8(text);
+    if (input.length % 2 != 0) {
+        return Err(TextError.BadLength(input.length));
+    }
+    List<UInt8> out = [];
+    Int index = 0;
+    while (index < input.length) {
+        Int high = digitValue(input[index]);
+        if (high < 0 || high > 15) {
+            return Err(TextError.InvalidAt(index));
+        }
+        Int low = digitValue(input[index + 1]);
+        if (low < 0 || low > 15) {
+            return Err(TextError.InvalidAt(index + 1));
+        }
+        UInt8 byte = high * 16 + low;
+        out.add(byte);
+        index = index + 2;
+    }
+    return Ok(out);
+}

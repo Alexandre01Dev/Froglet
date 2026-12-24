@@ -1,0 +1,4 @@
+2026-02-28 is a Saturday
+2026-02-29 is refused: 2026-02 has no day 29
+2026-2-28 is refused: expected a two-digit month at byte 5
+28/02/2026 is refused: expected a four-digit year at byte 0

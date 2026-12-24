@@ -1,5 +1,0 @@
-event tick(dt: Float)
-on tick(dt) budget 1ms {
-    print(dt)
-}
-emit tick(0.5)

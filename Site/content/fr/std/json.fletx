@@ -1,4 +1,4 @@
-// from: c94f4070
+// from: 604dd0e3
 // covers: std.json std.json-bounds std.json.decode std.json.encode std.json.encode~e std.json~d
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};
@@ -43,8 +43,10 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            <code>include std.json;</code> sans nom donne les fonctions telles
-            quelles : <code>parse(text)</code>, <code>quote(text)</code>.
+            <code>include std.json;</code> sans nom
+            donne <code>parse</code>, <code>tryParse</code> et <code>quote</code> telles
+            quelles. <code>decode</code> et <code>encode</code> ont besoin du nom <code>json</code>, comme plus
+            haut : <code>include std.json as json;</code>.
         </p>
         <Example id="std/json/alias-only"/>
 

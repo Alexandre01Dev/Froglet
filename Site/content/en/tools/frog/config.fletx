@@ -1,4 +1,4 @@
-// covers: toolchain-cli.project-creator toolchain-cli.project-window toolchain-cli.config
+// covers: toolchain-cli.project-creator toolchain-cli.config
 include std.dom;
 import site.{Page, Code, Note, Xref};
 

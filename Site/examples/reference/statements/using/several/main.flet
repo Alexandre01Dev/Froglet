@@ -1,0 +1,11 @@
+class Door : Disposable {
+    var room: String
+    init(room: String) {
+        this.room = room
+        print("open the", room)
+    }
+    fun dispose() { print("close the", this.room) }
+}
+using (var kitchen = Door("kitchen"); var cellar = Door("cellar")) {
+    print("both doors are open")
+}

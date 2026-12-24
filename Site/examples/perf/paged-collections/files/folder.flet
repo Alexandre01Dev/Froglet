@@ -1,0 +1,51 @@
+import block_storage.{Storage};
+include std.fs as fs;
+
+// Each file of the storage is a file of one folder.
+export class Folder : Storage {
+    var folder: String;
+
+    init(folder: String) {
+        this.folder = folder;
+        fs.createFolder(folder);
+    }
+
+    fun path(name: String): String { return "${this.folder}/${name}"; }
+
+    fun content(name: String): List<UInt8> {
+        List<UInt8> none = [];
+        const place = this.path(name);
+        return if (fs.exists(place)) fs.readBytes(place) else none;
+    }
+
+    fun names(): List<String> { return fs.list(this.folder); }
+
+    fun size(name: String): Int {
+        return if (fs.exists(this.path(name))) this.content(name).length else -1;
+    }
+
+    fun read(name: String, at: Int, count: Int, into: List<UInt8>): Int {
+        var bytes = this.content(name);
+        if (at + count > bytes.length) { return -2; }
+        for (i in at..at + count) { into.add(bytes[i]); }
+        return count;
+    }
+
+    fun write(name: String, at: Int, bytes: List<UInt8>): Int {
+        var file = this.content(name);
+        if (at > file.length) { return -2; }
+        file.resize(at, 0);
+        for (byte in bytes) { file.add(byte); }
+        fs.writeBytes(this.path(name), file);
+        return bytes.length;
+    }
+
+    fun truncate(name: String, size: Int): Int {
+        List<UInt8> none = [];
+        return this.write(name, size, none);
+    }
+
+    fun remove(name: String): Int { return -3; }     // std.fs deletes nothing
+    fun modified(name: String): Int { return 0; }
+    fun now(): Int { return 0; }
+}

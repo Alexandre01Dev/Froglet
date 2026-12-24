@@ -1,0 +1,18 @@
+n = 3 n = 3! n = 34
+a String and an Int stops: FLET2001
+an Int and a String stops: FLET2001
+a String and a Float stops: FLET2001
+a String and a Bool stops: FLET2001
+a String and a list stops: FLET2001
+a String and an object stops: FLET2001
+a String and a case stops: FLET2001
+a String and a String gives n = n = 
+1 2
+3 6
+2
+[a, b] gives ab
+[a, 1] stops: FLET2001
+[1, a] stops: FLET2001
+[1, 2] gives 3
+[1, 2.5] gives 3.5
+FLET2001 a

@@ -30,7 +30,9 @@ export fun App(): Node {
         <Example id="notes/strings/concatenation"/>
         <p>
             The operator <code>+</code> joins two strings. Another value is turned into text first with the
-            function <code>str</code>, or <code>String</code>, its other name.
+            function <code>str</code>, or <code>String</code>, its other name. A list of strings becomes one
+            with <code>join</code>, which takes what goes between two: <code>{"names.join(\", \")"}</code>. It is with
+            the other methods of lists, in <Xref page="std/collections">std.collections</Xref>.
         </p>
         <Example id="notes/strings/concatenation-runtime-oops"/>
         <p>
@@ -68,8 +70,9 @@ export fun App(): Node {
         <h2>Formatting</h2>
         <Example id="notes/strings/formatting"/>
         <p>
-            There is no format function or padding method: build the text yourself. Strings have no
-            ordering with <code>{"<"}</code> and no split either, so a loop over the text uses the methods above.
+            <code>padStart</code> and <code>padEnd</code> fill a text up to a width, with spaces or with the text you give, and
+            leave a longer one as it is. <code>toFixed</code> writes a Float with as many decimals as you ask for. Strings
+            have no ordering with <code>{"<"}</code> and no split, so a loop over the text uses the methods above.
         </p>
 
         <p>

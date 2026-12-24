@@ -1,0 +1,46 @@
+1 true true true false false false false true true true true false false false false false true false
+1 false false false true true true true false false false false false
+300 true true true false false false false false false true true false false false false false true false
+300 false false false true true true true false false false false false
+-1 true true true false false false false false true false true false false false false false true false
+-1 false false false true true false true false false false false false
+1.5 false true true false false false false false false false true false false false false false true false
+1.5 false false false false true false false false true false false false
+big true true true false false false false false false true true false false false false false true false
+big false false false true true false false false false false false false
+s false false false true false false false false false false false false false false false false true false
+s false false false false false false false false false false false false
+true false false false false true false false false false false false false false false false false true false
+true false false false false false false false false false false false false
+null false false false false false false false false false false false false false false false false false false
+null false false false false false false false false false false false false
+list false false false false false true false false false false false false false false false false true false
+list false false false false false false false false false true false false
+map false false false false false false true false false false false false false false false false true false
+map false false false false false false false false false false true false
+dog false false false false false false false false false false false false true true false false true false
+dog false false false false false false false false false false false false
+cat false false false false false false false false false false false true false false true false true false
+cat false false false false false false false false false false false false
+point false false false false false false false false false false false false false false false false true false
+point true false false false false false false false false false false false
+shape false false false false false false false false false false false false false false false false true false
+shape false false true false false false false false false false false false
+ok false false false false false false false false false false false false false false false true true false
+ok false false false false false false false false false false false false
+err false false false false false false false false false false false false false false false true true false
+err false false false false false false false false false false false false
+error false false false false false false false false false false false false false false false false true true
+error false false false false false false false false false false false false
+true false false
+record FLET2005 Expected a value of type 'Pixel', found 'Point' (record type identity does not match).
+cast record FLET2012 Cannot cast a 'Point' to 'Pixel'.
+cast int FLET2012 Cannot cast an 'Int' to 'Point'.
+class FLET2005 Expected a value of type 'Dog', found 'Point' (record type identity does not match).
+byte FLET2005 Expected a value of type 'UInt8', found 'Int'.
+float 3.5
+float32 3.5
+float64 3.5
+null to a class FLET2012 Cannot cast null to 'Any'.
+cast null FLET2012 Cannot cast null to 'Dog'.
+as? true

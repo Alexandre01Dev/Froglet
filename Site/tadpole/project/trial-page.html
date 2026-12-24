@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><base href="/fr/"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>The page, with the pond</title></head>
+<body>
+<script type="module">
+// The live page, with this section in the place of the present one, and the scripts of Site/tadpole as they are now.
+const language = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "fr", page = new DOMParser().parseFromString(await (await fetch(`/${language}/tadpole.html`)).text(), "text/html");
+document.querySelector("base").href = `/${language}/`;
+document.documentElement.lang = language;
+for (const link of page.querySelectorAll('link[rel="stylesheet"]')) { const own = document.createElement("link"); own.rel = "stylesheet"; own.href = link.getAttribute("href").includes("tadpole-") ? "/tadpole-trial/style.css" : link.getAttribute("href"); document.head.append(own); }
+const mine = document.createElement("link"); mine.rel = "stylesheet"; mine.href = "/tadpole-trial/project/style.css"; document.head.append(mine);
+const place = page.querySelector("script[data-froglet]"), data = document.createElement("script"); for (const { name, value } of place.attributes) if (name.startsWith("data-")) data.setAttribute(name, value); document.head.append(data);
+const all = page.querySelector(".tadpole"), section = all.querySelector("#project"), words = await (await fetch(`/tadpole-trial/project/words-${language}.html`)).text();
+section.outerHTML = words;
+document.body.className = page.body.className;
+for (const { name, value } of page.documentElement.attributes) if (name !== "lang") document.documentElement.setAttribute(name, value);
+document.body.prepend(...page.body.children);
+await new Promise((done) => setTimeout(done, 400));
+await import("/tadpole-trial/page.js");
+const { Project } = await import("/tadpole-trial/project/project.js");
+window.project = new Project(document.getElementById("project"), { stage: window.tadpoleStage });
+</script></body></html>

@@ -1,0 +1,34 @@
+// From the package canon.text: the part that this program needs.
+export class StringBuilder {
+    var parts: List<String> = [];
+    var count: Int = 0;
+
+    fun append(text: String): StringBuilder {
+        if (text.length > 0) {
+            this.parts.add(text);
+            this.count = this.count + text.length;
+        }
+        return this;
+    }
+
+    fun appendInt(value: Int): StringBuilder {
+        return this.append(str(value));
+    }
+
+    fun appendLine(text: String = ""): StringBuilder {
+        this.append(text);
+        return this.append("\n");
+    }
+
+    fun toString(): String {
+        if (this.parts.length == 0) {
+            return "";
+        }
+        if (this.parts.length > 1) {
+            String whole = this.parts.join("");
+            this.parts.clear();
+            this.parts.add(whole);
+        }
+        return this.parts[0];
+    }
+}

@@ -1,0 +1,14 @@
+include canon.data.toml as toml;
+include canon.data.json as json;
+import canon.data.{Value, describeError};
+
+String text = "name = \"Lily pond\"\n\n[water]\ndepth = 3\nfish = [\"Nila\", \"Koi\"]\n";
+
+match (toml.parse(text)) {
+    Ok(pond) => {
+        print(pond.find("water.depth")?.asInt() ?? 0);
+        print(pond.find("water.fish[1]")?.asString() ?? "nobody");
+        print(json.pretty(pond));
+    }
+    Err(error) => print(describeError(error))
+}

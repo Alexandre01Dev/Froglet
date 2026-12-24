@@ -1,0 +1,28 @@
+import canon.net.{NetError, TcpServer, TcpStream};
+
+// One byte for the length, 255 at most, then the bytes of the message.
+fun send(to: TcpStream, text: String): Result<Void, NetError> {
+    List<UInt8> body = toUtf8(text);
+    UInt8 size = body.length;
+    to.write([size])?;
+    return to.write(body);
+}
+
+fun receive(from: TcpStream): Result<String, NetError> {
+    List<UInt8> size = from.readExact(1)?;
+    return Ok(fromUtf8(from.readExact(size[0])?));
+}
+
+fun talk(): Result<List<String>, NetError> {
+    using var server = TcpServer.listen("127.0.0.1", 0)? {
+        using var kero = TcpStream.connect("127.0.0.1", server.port(), 5000)? {
+            using var lily = server.accept(5000)? {
+                send(kero, "two lines\nin one message")?;
+                send(kero, "and another")?;
+                return Ok([receive(lily)?, receive(lily)?]);
+            }
+        }
+    }
+}
+
+print(talk());

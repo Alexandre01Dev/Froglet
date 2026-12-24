@@ -1,0 +1,11 @@
+import canon.regex.{Regex, Match, compileOrNull};
+
+const diary = "Kero woke at 7:30 and ate a fly at 12:05.";
+Regex? time = compileOrNull("(\\d+):(\\d+)");
+if (time != null) {
+    for (found in time.findAll(diary)) {
+        const hour = found.group(1) ?? "";
+        const minutes = found.group(2) ?? "";
+        print(found.text(), "hour", hour, "minutes", minutes);
+    }
+}

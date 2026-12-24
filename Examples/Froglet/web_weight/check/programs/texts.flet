@@ -1,0 +1,27 @@
+// The members of String on plain and on wide characters, what they refuse, and how every kind of value becomes a text.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+String s = "Frog & Lily"; String wide = "é→😀 ß İ ǅ";
+print(s.length, wide.length, wide.utf8Length, s.isEmpty, "".isEmpty, " ".isEmpty, s == "Frog & Lily", s != wide);
+print(s.contains("&"), s.contains(""), s.startsWith("Frog"), s.startsWith("rog"), s.endsWith("ly"), s.endsWith(""), s.indexOf("i"), s.indexOf("zz"), s.indexOf(""));
+print(s.substring(2), s.substring(0, 4), s.substring(11), "[${s.substring(4, 0)}]", wide.substring(2, 2), s.replace("l", "L"), "aaa".replace("aa", "b"), s.replace("Frog", ""));
+print("[${"\t both \n".trim()}]", s.toUpper(), s.toLower(), wide.toUpper(), wide.toLower(), "ABC".toLower() == "abc");
+print("ab".repeat(3), "[${"ab".repeat(0)}]", "7".padStart(3, "0"), "7".padEnd(3, "."), "long".padStart(2, "0"), "7".padStart(4, "ab"));
+print(s[0], s[5], str(s[2]));
+print("a${1}b${1.0}c${true}d${null}e${[1, "x"]}f${{"k": [2.5]}}", "tab\tquote\"back\\slash");
+print("line\nbreak", "${"nested ${"deep"}"}", "\$not ${"it"}", "{braces}");
+for (work in [fun(): Any? => s.replace("", "-"), fun(): Any? => s.substring(12), fun(): Any? => s.substring(-1), fun(): Any? => s.substring(2, 20), fun(): Any? => s[40], fun(): Any? => "ab".repeat(-1)]) { say("refused", work); }
+Any any = s;
+for (v in ["text", 1, 1.5, true, null, [1, [2, "in"]], {"a": 1, "b": {"c": null}}, any]) { print(str(v), "${v}", typeOf(v)); }
+List<Any> parts = ["x", 1, 2.0, false]; print(parts, "${parts}", str(parts).length);
+print(toUtf8("aé"), fromUtf8(toUtf8("frog")), len("héllo"), "a" + "b" + str(1.5), "n: ${9007199254740993}");
+String built = ""; for (i in 0..5) { built += "${i},"; }
+print(built, built.length, built.indexOf("3"), [built, "z"].join("|"), ["b", "a"].join(""), ["one"].join(", "));
+print("same".indexOf("m") == 2 && "same".contains("am"), "😀".length, "é".length);
+say("a member of another type", fun(): Any? { Any v = "text"; return v.message; });
+say("a method of another type", fun(): Any? { Any v = "text"; return v.push(1, 2); });
+say("a wrong argument", fun(): Any? { Any v = "text"; Any five = 5; return v.contains(five); });
+say("text + null", fun(): Any? { Any? v = null; return "a${v}"; });
+say("text * 2", fun(): Any? { Any v = "text"; return v * 2; });
+say("text < 1", fun(): Any? { Any v = "text"; return v < 1; });

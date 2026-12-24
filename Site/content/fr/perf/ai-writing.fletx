@@ -1,0 +1,88 @@
+// from: 150b2907
+// covers: perf.ai-writing
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/for-ai-agents"]}>
+        <p>
+            Un modèle d’IA a lu énormément de Python, et presque pas de Froglet. Demandez-lui une fonction, et il y mêle des
+            mots des langages qu’il connaît :
+        </p>
+        <Example id="perf/ai-writing/foreign"/>
+        <p>
+            <code>let</code>, <code>of</code> et <code>console.log</code> viennent de JavaScript. <code>frog fix</code> connaît
+            ces habitudes, et répare les trois lignes :
+        </p>
+        <Code text={"$ frog fix main.flet\nfixed main.flet:3 FLET1103 syntax hint.FLET1103.froglet-walks-a-collection-with-not\n  - for (depth of depths) {\n  + for (depth in depths) {\nfixed main.flet:9 FLET1202 names hint.FLET1202.froglet-prints-a-line-with-print\n  - console.log(deepest([3, 8, 5]));\n  + print(deepest([3, 8, 5]));\nfixed main.flet:2 FLET1214 types hint.FLET1214.froglet-declares-a-variable-with-not\n  - let best = 0;\n  + var best = 0;\nmain.flet compiles after 3 repairs."}/>
+        <p>
+            Jusqu’où cela va-t-il ? Nous l’avons mesuré les 17 et 18 décembre 2026. Tous les chiffres de cette page datent de
+            ces deux jours.
+        </p>
+
+        <h2>Avec les fiches de frog, et sans</h2>
+        <p>
+            Les fiches sont de courts textes sur Froglet, que <code>frog ai skills</code> écrit pour un agent IA. Chaque
+            modèle a reçu 120 petites tâches que personne n’avait encore vues, comme changer les mots d’un texte ou afficher
+            un tableau de scores. Il a répondu une seule fois à chacune, sans aucun outil. Des tests ont ensuite dit si le
+            programme était juste.
+        </p>
+        <table>
+            <thead><tr><th>Modèle, à effort réduit</th><th>Sans les fiches</th><th>Avec les fiches</th></tr></thead>
+            <tbody>
+                <tr><td>Claude Haiku 5.5</td><td>0 sur 120</td><td>99 sur 120</td></tr>
+                <tr><td>Claude Sonnet 5.5</td><td>0 sur 120</td><td>108 sur 120</td></tr>
+                <tr><td>Claude Opus 5.5</td><td>0 sur 120</td><td>111 sur 120</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Sans les fiches, aucune réponse des trois ne compilait. Avec elles, la plupart des mauvaises réponses confondaient
+            deux types, par exemple un nombre donné là où il fallait un texte. Les tâches avec <code>async</code> ont été les
+            plus difficiles : 17 bonnes réponses sur 30.
+        </p>
+        <p>
+            Les fiches ont un prix. Dans cet essai, un modèle les lisait toutes à chaque question : 17 458 tokens, les
+            morceaux de mots que comptent ces services.
+        </p>
+
+        <h2>À côté de Python et de Rust</h2>
+        <p>
+            Trente autres petites tâches existent en Froglet, en Python et en Rust. Claude Haiku 5.5 y a répondu une fois dans
+            chaque langage, avec un texte de règles pour Froglet et rien pour les deux autres.
+        </p>
+        <table>
+            <thead><tr><th>Langage</th><th>Bonnes réponses</th><th>Tokens par bonne réponse</th></tr></thead>
+            <tbody>
+                <tr><td>Python</td><td>29 sur 30</td><td>1 144</td></tr>
+                <tr><td>Rust</td><td>29 sur 30</td><td>1 249</td></tr>
+                <tr><td>Froglet</td><td>25 sur 30</td><td>7 333</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Trente tâches, c’est trop peu pour dire qu’il y a une vraie différence entre 25 et 29. Pour les tokens, il n’y a
+            pas de doute : le modèle doit d’abord lire les règles de Froglet, et ses réponses sont plus longues.
+        </p>
+        <p>
+            Le même modèle a aussi écrit huit petits écrans, comme une liste à cocher ou un champ de texte limité. Six
+            marchaient en <code>.fletx</code>, et sept en simple HTML.
+        </p>
+
+        <h2>Ce que les outils réparent</h2>
+        <ul>
+            <li>Les premiers essais du mois avaient laissé 510 programmes faux. <code>frog fix</code>, sans aucun modèle, en a
+                réparé 163, qui passent maintenant leurs tests. Il n’a changé aucun des 608 programmes déjà justes.</li>
+            <li>50 petits programmes ont été cassés exprès. Avec le programme et le message de frog sous les yeux, Claude
+                Haiku 5.5 en a réparé 49 du premier coup. Sur 96 erreurs qu’il avait vraiment faites, il en a réparé 48.</li>
+        </ul>
+        <p>
+            Tous ces programmes sont petits : une fonction, ou un fichier court. Rien ici ne dit comment un modèle s’en sort
+            dans un grand projet, ni ce que fait un agent quand il peut lancer <code>frog check</code> lui-même.
+        </p>
+
+        <h2>Pour votre projet</h2>
+        <p>
+            <code>frog new</code> écrit les fichiers qui présentent Froglet à un agent, et qui lui font vérifier son travail
+            après chaque changement. Les détails sont dans <Xref page="tools/for-ai-agents">Pour les agents IA</Xref>.
+        </p>
+    </Page>;
+}

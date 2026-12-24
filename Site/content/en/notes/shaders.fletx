@@ -1,0 +1,44 @@
+// covers: examples.shaders.wave-and-boat
+include std.dom;
+import site.{Page, Example, Live, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index"]}>
+        <p>
+            A shader shows a picture, never a number. When the picture is not the one that you want, print the numbers
+            behind it. Here is a pond, drawn by the graphics card:
+        </p>
+        <Live example="notes/shaders/pond-live"/>
+        <p>
+            Here is the height of its water after one second, at five places from left to right. The program that prints
+            it uses no graphics card:
+        </p>
+        <Example id="notes/shaders/heights"/>
+        <p>
+            <code>wave</code> is written once, in <code>pond.dew</code>. The shader calls it for each pixel, and the
+            program calls it like any other function. In <code>pond.dew</code>, write <code>0.05</code> in place
+            of <code>0.1</code>, and run: the waves are half as high.
+        </p>
+
+        <h2>What to do with it</h2>
+        <ul>
+            <li>Find a mistake. If a part of the picture stays white, print the function for the places of that part.</li>
+            <li>Make something float. A boat at the height <code>wave(x, time)</code> follows the water, as the raft
+                of <Xref page="shaders/froglet#the-same-function-on-both-sides">Shaders from Froglet</Xref> does.</li>
+            <li>Check it in a <Xref page="book/18-testing">test</Xref>, on a computer that has no screen:</li>
+        </ul>
+        <Code text={"fun testWaterStaysLow() {\n    for (x in 0..100) {\n        assert(wave(Float(x) / 10.0, 2.0) <= 0.1);\n    }\n}"}/>
+
+        <h2>Which functions</h2>
+        <p>
+            Froglet can call a function that has <code>export</code> before it, and that needs nothing from the card,
+            such as a texture. <code>sin</code>, products and sums give the same answer on both sides, up to the last
+            digits. <code>normalize</code> and <code>log</code> do not yet: the list is
+            in <Xref page="shaders/froglet#what-does-not-work-yet">What does not work yet</Xref>.
+        </p>
+        <p>
+            Next: <Xref page="shaders/stages">the two stages of a shader</Xref>,
+            or <Xref page="std/graphic-shader">graphic.shader</Xref>, the types that a shader is made of.
+        </p>
+    </Page>;
+}

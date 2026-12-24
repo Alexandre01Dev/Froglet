@@ -1,0 +1,74 @@
+// covers: internals.dew.compiler
+include std.dom;
+import site.{Page, Example, Code, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index", "internals/03-lexing-parsing"]}>
+        <p>
+            Graphics cards have languages of their own, and not the same ones everywhere. A <code>.dew</code> file is written once.
+            frog turns it into the text that each card reads, and into Froglet for the rest of the program.
+        </p>
+        <Example id="internals/16-shaders/jump"/>
+        <p>
+            The function <code>height</code> is used twice: by the shader, to draw Kero at the right place, and by our program, to
+            print the height in centimeters. Change its <code>PI</code> to <code>2.0 * PI</code>, and at 0.75 Kero is 40 cm under
+            the water.
+        </p>
+
+        <h2>On the card</h2>
+        <p>
+            <Xref page="tools/frog/dew"><code>frog dew pond.dew Pond</code></Xref> prints what a page gives to the card. This is
+            the end of it:
+        </p>
+        <Code text={"// height, pond.dew:2\nfloat height(float time) {\n    return sin(time * 3.14159265);\n}\n\nvoid main() {\n    DewSurface surface = DewSurface(vec4(1.0), dewUv);\n    // Pond, pond.dew:6\n    surface.color = vec4(0.0, 0.133333, 0.266667, 1.0);\n    if (distance(surface.uv, vec2(0.5, 1.0 - height(time))) < 0.05) {\n        surface.color = vec4(0.466667, 0.800000, 0.266667, 1.0);\n    }\n    dewColor = vec4(surface.color.rgb * surface.color.a, surface.color.a);\n}"}/>
+        <p>
+            Outside a page, many cards read <Term id="spir-v">SPIR-V</Term>, which is a list of numbers. frog writes it itself, and
+            needs no other tool.
+        </p>
+
+        <h2>In the program</h2>
+        <p>
+            For <code>import pond.{"{height}"};</code>, frog makes a Froglet module out of the file. Here are its last lines.
+        </p>
+        <Code text={"fun dewheight_(time_: Float): Float {\n    const t1 = (time_ * 3.14159265);\n    return dewMath.sin(t1);\n}\n/// How high Kero is, from 0 to 1, while the time goes from 0 to 1.\nexport fun height(time: Float): Float {\n    const dewGiven1 = dewheight_(time);\n    return dewGiven1;\n}"}/>
+        <p>
+            Above them is a class <code>Pond</code>, with the texts for the cards inside, and a line that says where to
+            write <code>time</code>: at byte 128, after two matrices.
+        </p>
+
+        <h2>From the file to the texts</h2>
+        <ol>
+            <li>Words, then a tree. DEW has a reader of its own, because a statement ends with its line.</li>
+            <li>The checks: names, types, and what each of the two stages may use.</li>
+            <li>
+                The weaving. A shader and all the ones that it uses become one program. A shader that draws and is used only once
+                is written right where it is used, without a function around it.
+            </li>
+            <li>
+                Which pixels run what. To choose the size of a picture, a card compares a pixel with its neighbors. Under
+                an <code>if</code> that some of them skip, it would compare with nothing, and frog says so.
+            </li>
+            <li>The places of the values in memory, the same on every card. Then the texts.</li>
+        </ol>
+
+        <h2>Where to look</h2>
+        <table>
+            <thead><tr><th>File in <code>Tools/FletSelfHost/Dew</code></th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>DewLanguage.flet</code></td><td>the words, the types and the limits, each written once</td></tr>
+                <tr><td><code>DewParser.flet</code>, <code>DewChecker.flet</code></td><td>the tree and the checks</td></tr>
+                <tr><td><code>DewMerge.flet</code>, <code>DewInPlace.flet</code></td><td>the weaving</td></tr>
+                <tr><td><code>DewFlow.flet</code></td><td>which pixels run what</td></tr>
+                <tr><td><code>DewGlsl.flet</code>, <code>DewSpirv.flet</code>, <code>DewSlang.flet</code></td><td>the texts</td></tr>
+                <tr><td><code>DewProcessor.flet</code>, <code>DewFroglet.flet</code></td><td>the Froglet module</td></tr>
+            </tbody>
+        </table>
+        <p>
+            To add a function to DEW, start in <code>DewLanguage.flet</code>, then teach it to the writers.
+        </p>
+        <p>
+            Next: <Xref page="internals/17-selfhost">how frog builds frog</Xref>, or <Xref page="shaders/index">drawing with
+            DEW</Xref>.
+        </p>
+    </Page>;
+}

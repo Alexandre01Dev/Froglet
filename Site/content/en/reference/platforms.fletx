@@ -1,5 +1,5 @@
 // covers: lang.when-platform-annotations language.module-abstract-fun language.platform-annotation
-// covers: language.when-platform
+// covers: language.when-platform language.names-of-platforms-unknown
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
@@ -123,7 +123,9 @@ export fun App(): Node {
             <li><code>name.flet</code>, when it exists, is the module's contract: every other file exports the same names
                 with the same kinds and signatures (<Diag code="FLET4120"/>), and may export more.</li>
             <li>A module the program imports and that has no file for a targeted platform is <Diag code="FLET4121"/>.</li>
-            <li>The choice applies to modules found by name (<code>import</code>, <code>include</code>) and to the entry file.</li>
+            <li>The choice is for the modules that an <code>import</code> or an <code>include</code> names. The file that a
+                program starts from is taken as it is: beside <code>main.flet</code>, <code>main.macos.flet</code> is not
+                read.</li>
         </ul>
         <Example id="reference/platforms/files"/>
         <Example id="reference/platforms/file-contract"/>

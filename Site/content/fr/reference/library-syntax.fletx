@@ -1,4 +1,4 @@
-// from: d9affc12
+// from: 1f9c39ce
 // covers: language.library-syntax language.shortcuts language.project-rules
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};
@@ -134,8 +134,10 @@ export fun App(): Node {
         </p>
         <Example id="reference/library-syntax/tally"/>
         <p>
-            Son fichier JSON décrit la ligne, puis le code qu’elle remplace. Un paquet ne fait que décrire : rien de
-            son code ne s’exécute pendant que votre programme est compilé.
+            Son fichier JSON décrit la ligne, puis le code qu’elle remplace. frog n’exécute rien du paquet pendant qu’il
+            compile votre programme. Un paquet peut aussi apporter une fonction qui écrit ce code
+            (voir <Xref page="workbench/extension-packages">les paquets d’extension</Xref>), et frog ne l’exécute que si
+            votre projet dit oui, avec <code>lowering-code</code> dans <code>features</code> (<Diag code="FLET1750"/>).
         </p>
 
         <h2>Quand un nom est faux</h2>

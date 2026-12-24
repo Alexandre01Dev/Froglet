@@ -1,0 +1,12 @@
+include std.webgl;
+
+var heights = Float32Array(9);
+heights.fill(1.0);
+heights.setAll([2.5, 3.0], 4);
+print(heights.length, heights.get(4), heights.part(3, 6).length);
+
+try {
+    heights.set(9, 1.0);
+} catch (error) {
+    print(error.code, error.message);
+}

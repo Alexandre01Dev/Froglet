@@ -236,6 +236,6 @@ tell apart, which the compiler does not write.
 
 See `HANDOVER-typed-codegen.md` for the parity runs, the fixed point and the times measured on the author's PC.
 
-On 23 December 2026, on an Apple M2 (macOS 26.1, clang 22.1.8), the geometric mean of the 39 kernels of
-`Tools/FrogletBenchmarks` was 0.766 of the time of the hand-written C, in cycles, where the frozen C# frog's programs took
-0.785 in the same run. The generator of 22 December took 7.5 over the 36 kernels it could run.
+On 24 December 2026, on an Apple M2 (macOS 26.1, clang 22.1.8), the geometric mean of the 39 kernels of
+`Tools/FrogletBenchmarks` was 0.758 of the time of the hand-written C, in cycles, where the frozen C# frog's programs took
+0.784 in the same run. The generator of 22 December took 7.5 over the 36 kernels it could run.

@@ -1,0 +1,6 @@
+import canon.math.bigint.{BigInt, factorial};
+
+// In how many ways can 30 frogs stand in a line?
+print(factorial(30).toString());
+// One lily pad that doubles every day, after 100 days:
+print(BigInt.of(2).pow(100).toString());

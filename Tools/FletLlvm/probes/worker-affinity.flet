@@ -1,0 +1,27 @@
+// Where a worker runs, asked for with each Affinity that every platform has, by a name, a value and from inside another worker; a case
+// of another enum is refused.
+import std.workers.{ Affinity }
+
+enum Speed { Any, Fast }
+
+fun square(n: Int): Int { return n * n; }
+
+fun placed(n: Int): Int {
+    var inner = Worker.spawn(square, n, affinity: Affinity.Performance);
+    return await inner.join();
+}
+
+fun main(): Void {
+    var plain = Worker.spawn(square, 2);
+    var any = Worker.spawn(square, 3, affinity: Affinity.Any);
+    var fast = Worker.spawn(square, 4, affinity: Affinity.Performance);
+    var slow = Worker.spawn(square, 5, affinity: Affinity.Efficiency);
+    print(await plain.join(), await any.join(), await fast.join(), await slow.join());
+    for (where in [Affinity.Any, Affinity.Performance, Affinity.Efficiency]) {
+        var one = Worker.spawn(square, 6, affinity: where);
+        print(where, await one.join());
+    }
+    var nested = Worker.spawn(placed, 7);
+    print(await nested.join());
+}
+main().detach();

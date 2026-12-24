@@ -1,5 +1,5 @@
 {
   "id": "notes/web-page/channel",
   "run": false,
-  "reason": "a browser page using data-channel fetch transport; built with frog build --target web"
+  "reason": "this is a site, and it asks a server. The command below makes the page"
 }

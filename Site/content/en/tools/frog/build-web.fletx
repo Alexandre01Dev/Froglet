@@ -1,4 +1,4 @@
-// covers: toolchain-cli.build-web toolchain-cli.frog-build-target-web toolchain-cli.fletx.frog-build
+// covers: toolchain-cli.build-web toolchain-cli.fletx.frog-build
 include std.dom;
 import site.{Page, Example, Code, Diag, Xref};
 

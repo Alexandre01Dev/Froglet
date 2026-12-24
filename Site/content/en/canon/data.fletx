@@ -1,0 +1,188 @@
+// covers: canon.data
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+// Two files side by side where the page is wide enough for both, one under the other elsewhere. The letters are a little smaller
+// than in the other blocks, so that more pairs fit.
+fun Pair(children: List<Node>): Node {
+    return <div style="display: flex; flex-wrap: wrap; gap: 0 14px; zoom: .88">{children}</div>;
+}
+
+// A text with its name above it: a file, or what a program makes of it.
+fun File(name: String, text: String): Node {
+    return <div style="flex: 1 1 auto; min-width: 0; max-width: 100%">
+        <p style="margin-bottom: -12px">{if (name.contains(".")) <code>{name}</code> else <strong>{name}</strong>}</p>
+        <Code text={text}/>
+    </div>;
+}
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            <code>canon.data</code> reads and writes JSON, CSV, TOML, INI and XML. When a text is wrong, your program gets the
+            line, the column and what was expected there, and goes on. Here is a CSV file, and the records it becomes:
+        </p>
+        <Pair>
+            <File name="frogs.csv" text={"name,jumps\nKero,60\n\"Lily, the small\",25"}/>
+            <File name="The records" text={"Frog(name: \"Kero\", jumps: 60)\nFrog(name: \"Lily, the small\", jumps: 25)"}/>
+        </Pair>
+        <Example id="canon/data/csv-records"/>
+        <p>
+            Every field of a <code>Table</code> is a text, as it was written: <code>001</code> stays <code>001</code>. The
+            program turns it into a number when it needs one. A row that is too short has empty fields, and a column that does
+            not exist gives null.
+        </p>
+        <p>
+            The package runs with <code>frog run</code>, and in a <Xref page="web/index">screen</Xref>, a web page written in
+            a <code>.fletx</code> file. Only numbers with a fraction, such as 1.5,
+            need <Xref page="canon/index#what-does-not-run-yet">a native library</Xref> that frog does not bring yet.
+            A <code>.flet</code> file built for the web, or as
+            bytecode, <Xref page="canon/index#in-a-web-page">cannot use the package</Xref>: there,
+            take <Xref page="std/json">std.json</Xref> and the modules of <Xref page="std/data">std.data</Xref>.
+        </p>
+
+        <h2>One value for three formats</h2>
+        <p>
+            JSON, TOML and INI all become a <code>Value</code>: a text, a number, true, false, null, a list, or an object with
+            its keys in order. So a file read in one format can be written in another.
+        </p>
+        <Pair>
+            <File name="pond.toml" text={"name = \"Lily pond\"\n\n[water]\ndepth = 3\nfish = [\"Nila\", \"Koi\"]"}/>
+            <File name="pond.json" text={"{\n  \"name\": \"Lily pond\",\n  \"water\": {\n    \"depth\": 3,\n    \"fish\": [\n      \"Nila\",\n      \"Koi\"\n    ]\n  }\n}"}/>
+        </Pair>
+        <Example id="canon/data/toml-json"/>
+        <p>
+            <code>{"find(\"water.fish[1]\")"}</code> follows a path, and gives null as soon as something is missing.
+            Then <code>asString()</code>, <code>asInt()</code>, <code>asFloat()</code> or <code>asBool()</code> gives what is
+            inside, or null when it is something else. For a key that has a dot in its name, use <code>get(key)</code>.
+        </p>
+
+        <h2>Which module to include</h2>
+        <table>
+            <thead><tr><th>Format</th><th>Module</th><th><code>parse(text)</code> gives</th><th>To write it</th></tr></thead>
+            <tbody>
+                <tr><td>JSON</td><td><strong>canon.data.json</strong></td><td>a <code>Value</code></td><td><code>stringify(value)</code> on one line, <code>pretty(value)</code> on several</td></tr>
+                <tr><td>CSV</td><td><strong>canon.data.csv</strong></td><td>the rows, a <code>{"List<List<String>>"}</code>; <code>parseWithHeader(text)</code> gives a <code>Table</code></td><td><code>format(rows)</code></td></tr>
+                <tr><td>TOML</td><td><strong>canon.data.toml</strong></td><td>a <code>Value</code>; a date in it is a text</td><td><code>format(value)</code></td></tr>
+                <tr><td>INI</td><td><strong>canon.data.ini</strong></td><td>a <code>Value</code> with an object for each section; every value in it is a text</td><td><code>format(value)</code></td></tr>
+                <tr><td>XML</td><td><strong>canon.data.xml</strong></td><td>the outermost element, an <code>XmlNode</code></td><td><code>toString()</code> or <code>pretty()</code> of the node</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Give each module a name when you include it, as in <code>include canon.data.json as json;</code>, because all of
+            them have a <code>parse</code>. It answers a <code>Result</code>. <code>parseOrNull</code> gives null in place of
+            the error, in every format but CSV.
+        </p>
+
+        <h2>When the text is wrong</h2>
+        <Example id="canon/data/wrong-text"/>
+        <p>
+            Lines and columns start at 1. JSON is read strictly, without comments and without a comma after the last element. A
+            key given twice is an error in TOML; in JSON and in INI, the last one wins. A JSON, TOML or XML text that goes more
+            than 500 levels deep is refused.
+        </p>
+
+        <h2>Build a value</h2>
+        <Example id="canon/data/build"/>
+        <p>
+            <code>set</code> replaces the value of a key where it stands, or adds the key at the end. It gives the object
+            back, and <code>add</code> gives the list back, so one call can follow another.
+        </p>
+
+        <h2>XML</h2>
+        <Example id="canon/data/xml"/>
+        <p>
+            A node has a <code>name</code>, its attributes and its <code>children</code>, which are elements, texts and
+            comments. The spaces between two elements are dropped, unless you ask for them
+            with <code>parse(text, true)</code>. A name keeps its prefix: <code>svg:rect</code>.
+        </p>
+        <p>
+            XML lets a file declare shortcuts of its own, the entities, and a few lines can then stand for gigabytes. A file
+            that uses one is refused. The five usual ones, such as <code>&amp;amp;</code>, are read.
+        </p>
+
+        <h2>Write CSV</h2>
+        <Example id="canon/data/csv-write"/>
+        <p>
+            The separator comes second, for reading and for writing; without it, a comma. Lines end
+            with <code>\r\n</code>, as the CSV standard says, unless the third argument says otherwise. Quotes are added where a
+            field needs them.
+        </p>
+
+        <h2>canon.data or std.json?</h2>
+        <table>
+            <thead><tr><th></th><th>std.json, std.csv, std.toml…</th><th>canon.data</th></tr></thead>
+            <tbody>
+                <tr><td>Runs</td><td>in a native program, in any web page, as bytecode</td><td>in a native program, in a screen</td></tr>
+                <tr><td>A wrong text</td><td>stops the program, unless you catch the error</td><td>is an <code>Err</code> with the line and the column</td></tr>
+                <tr><td>Records from JSON</td><td><code>{"json.decode<Frog>(text)"}</code> makes them</td><td>you make them from the <code>Value</code></td></tr>
+                <tr><td>A field of CSV</td><td>is a number when it looks like one</td><td>is always a text</td></tr>
+                <tr><td>Change what was read</td><td>no</td><td><code>set</code>, <code>add</code>, <code>remove</code></td></tr>
+            </tbody>
+        </table>
+
+        <h2>All of it</h2>
+        <h3>Value</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>Value.object(): Value</code><br/><code>Value.array(): Value</code></td><td>an empty object, an empty list</td></tr>
+                <tr><td><code>{"Value.arrayOf(items: List<Value>): Value"}</code><br/><code>{"Value.ofStrings(texts: List<String>): Value"}</code></td><td>a list with these elements</td></tr>
+                <tr><td><code>Value.ofString(text: String): Value</code><br/><code>Value.ofInt(integer: Int): Value</code><br/><code>Value.ofFloat(number: Float): Value</code><br/><code>Value.ofBool(flag: Bool): Value</code><br/><code>Value.ofNull(): Value</code></td><td>a single value</td></tr>
+                <tr><td><code>get(key: String): Value?</code><br/><code>at(index: Int): Value?</code><br/><code>find(path: String): Value?</code></td><td>what is under a key, at an index from 0, or at the end of a path; null when there is nothing</td></tr>
+                <tr><td><code>asString(): String?</code><br/><code>asInt(): Int?</code><br/><code>asFloat(): Float?</code><br/><code>asBool(): Bool?</code></td><td>the value itself, or null for another kind. <code>asFloat</code> also takes an Int; <code>asInt</code> refuses a Float</td></tr>
+                <tr><td><code>isNull(): Bool</code><br/><code>isArray(): Bool</code><br/><code>isObject(): Bool</code></td><td>its kind. The field <code>kind</code> says it too: <code>Kind.Null</code>, <code>Bool</code>, <code>Int</code>, <code>Float</code>, <code>String</code>, <code>Array</code> or <code>Object</code></td></tr>
+                <tr><td><code>length(): Int</code></td><td>the elements of a list or the keys of an object, 0 for the rest</td></tr>
+                <tr><td><code>{"keys(): List<String>"}</code><br/><code>has(key: String): Bool</code></td><td>the keys, in order; whether one is there</td></tr>
+                <tr><td><code>set(key: String, value: Value): Value</code><br/><code>add(item: Value): Value</code></td><td>the same object or list, changed</td></tr>
+                <tr><td><code>remove(key: String): Bool</code></td><td>whether the key was there</td></tr>
+                <tr><td><code>isEqual(other: Value): Bool</code></td><td>whether both hold the same data, whatever the order of the keys. <code>1</code> and <code>1.0</code> differ</td></tr>
+                <tr><td><code>toJson(indent: String): String</code><br/><code>toString(): String</code></td><td>the value as JSON, with that indent, or on one line</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The keys are searched one after the other. When there are thousands of them, copy them into
+            a <code>Map</code> once.
+        </p>
+        <h3>Table</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>length(): Int</code></td><td>the rows, without the line of names</td></tr>
+                <tr><td><code>get(row: Int, name: String): String?</code></td><td>a field, the rows counted from 0</td></tr>
+                <tr><td><code>{"columnValues(name: String): List<String>"}</code></td><td>a whole column</td></tr>
+                <tr><td><code>column(name: String): Int</code></td><td>the place of a column, or -1</td></tr>
+                <tr><td><code>{"names: List<String>"}</code><br/><code>{"rows: List<List<String>>"}</code></td><td>the first line, and the others</td></tr>
+            </tbody>
+        </table>
+        <h3>XmlNode</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>XmlNode.element(name: String): XmlNode</code><br/><code>XmlNode.textNode(text: String): XmlNode</code><br/><code>XmlNode.comment(text: String): XmlNode</code></td><td>a new node</td></tr>
+                <tr><td><code>name: String</code><br/><code>{"children: List<XmlNode>"}</code><br/><code>{"attributeNames: List<String>"}</code></td><td>its name, what is inside it, the names of its attributes</td></tr>
+                <tr><td><code>child(name: String): XmlNode?</code></td><td>the first element of that name</td></tr>
+                <tr><td><code>{"childrenNamed(name: String): List<XmlNode>"}</code><br/><code>{"elements(): List<XmlNode>"}</code></td><td>the elements of that name, or all of them</td></tr>
+                <tr><td><code>attribute(name: String): String?</code></td><td>an attribute, or null</td></tr>
+                <tr><td><code>textContent(): String</code></td><td>all the text inside</td></tr>
+                <tr><td><code>setAttribute(name: String, value: String): XmlNode</code><br/><code>append(child: XmlNode): XmlNode</code><br/><code>appendText(text: String): XmlNode</code></td><td>the same node, changed</td></tr>
+                <tr><td><code>isElement(): Bool</code></td><td>false for a text or a comment, whose words are in <code>text</code></td></tr>
+                <tr><td><code>pretty(indent: String): String</code><br/><code>toString(): String</code></td><td>the XML, on several lines or on one. Without an indent, <code>pretty()</code> takes two spaces</td></tr>
+            </tbody>
+        </table>
+        <h3>Errors, and small helpers</h3>
+        <p>
+            A <code>DataError</code> is <code>Syntax(message, line, column)</code>, or <code>Invalid(message)</code> when the
+            text is well written and its content does not fit, such as a CSV row with too many
+            fields. <code>describeError(error)</code> puts it on one line.
+        </p>
+        <p>
+            <code>quoteJson(text)</code> writes one JSON string, <code>quoteField(field)</code> one field of
+            CSV, <code>escapeText(text)</code> and <code>escapeAttribute(text)</code> a text for XML.
+        </p>
+        <p>
+            Read next: <Xref page="notes/json-tasks">JSON tasks</Xref>, and <Xref page="canon/fs">canon.fs</Xref> to read the
+            text from a file.
+        </p>
+    </Page>;
+}

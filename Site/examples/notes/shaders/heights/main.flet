@@ -1,0 +1,6 @@
+import pond.{wave};
+
+for (x in 0..5) {
+    var height = wave(Float(x), 1.0);
+    print(x, height.toFixed(4), "~".repeat(Int(height * 100.0) + 12));
+}

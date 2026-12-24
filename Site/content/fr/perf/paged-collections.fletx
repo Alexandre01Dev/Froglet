@@ -1,0 +1,162 @@
+// from: 48fb0927
+// covers: packages.append_log packages.append_log.format packages.append_log.guarantees packages.block_storage
+// covers: packages.bounded_cache packages.byte_buffer packages.family-guide packages.file_storage packages.lz4_block
+// covers: packages.measurements packages.overview packages.paged_list packages.paged_list.codecs
+// covers: packages.paged_list.design packages.paged_list.future packages.paged_map packages.paged_queue
+// covers: packages.paged-append-log packages.paged-byte-buffer packages.paged-list-queue-map
+// covers: packages.result-and-int-forms
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["perf/memory", "tools/frog/packages"]}>
+        <p>
+            Un historique qui s’allonge toute la journée peut finir par remplir la mémoire, alors que personne ne regarde plus
+            ce qui date du matin. Une <code>PagedList</code> garde en mémoire la partie dont on se sert, et écrit le reste
+            dans des fichiers. Voici les mêmes 150 000 nombres, gardés des deux façons :
+        </p>
+        <Example id="perf/paged-collections/files"/>
+        <p>
+            Écrivez 600000 à la place de 150000 : la List prend quatre fois plus de place, et la PagedList reste sous le
+            million d’octets. Lancez le programme une seconde fois, et <code>paged</code> commence avec ce que contient déjà
+            le dossier <code>history</code>.
+        </p>
+        <Note>
+            <code>PagedList</code> vient d’un paquet, et les paquets d’un registre ne sont pas encore dans <code>frog</code>.
+            Les programmes de cette page ont été lancés avec des copies des paquets, dans des dossiers.
+        </Note>
+
+        <h2>Quel paquet</h2>
+        <table>
+            <thead><tr><th>Vous gardez</th><th>Paquet</th><th>Ce qui reste en mémoire</th></tr></thead>
+            <tbody>
+                <tr><td>un historique, lu par position</td><td><code>paged_list</code></td><td>les dernières pages utilisées</td></tr>
+                <tr><td>du travail à faire, le plus ancien d’abord</td><td><code>paged_queue</code></td><td>les deux bouts de la file</td></tr>
+                <tr><td>des valeurs que l’on retrouve par un nom ou un numéro</td><td><code>paged_map</code></td><td>toutes les clés, et les dernières valeurs utilisées</td></tr>
+                <tr><td>des événements, dans un format à vous</td><td><code>append_log</code></td><td>l’endroit où se trouve chaque bloc d’événements</td></tr>
+                <tr><td>des fichiers qui peuvent partir quand ils sont vieux</td><td><code>bounded_cache</code></td><td>rien</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Chacun a un petit programme à copier : les trois premiers dans <Xref page="notes/paged-data">Garder de grandes
+            données sur le disque</Xref>, les deux autres dans <Xref page="notes/caching">Caches bornés et journaux</Xref>.
+        </p>
+
+        <h2>D’une List à une PagedList</h2>
+        <table>
+            <thead><tr><th>List</th><th>PagedList</th></tr></thead>
+            <tbody>
+                <tr><td><code>visits.add(7)</code>, <code>visits.length</code></td><td>la même chose</td></tr>
+                <tr><td><code>visits[0]</code>, <code>visits[-1]</code></td><td><code>visits.get(0)</code>, <code>visits.get(-1)</code></td></tr>
+                <tr><td><code>visits[10:20]</code></td><td><code>visits.slice(10, 20)</code>, qui donne une List</td></tr>
+                <tr><td><code>for (visit in visits)</code></td><td><code>{"visits.each(fun(visit) { … })"}</code></td></tr>
+                <tr><td><code>visits[0] = 7</code>, <code>removeAt</code>, <code>clear</code></td><td>rien : ce qui a été ajouté reste tel quel</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>get</code> rend un <code>Any</code>. Écrivez donc le type là où vous prenez la valeur : <code>Int first =
+            visits.get(0);</code>.
+        </p>
+
+        <h2>Fixer les limites</h2>
+        <table>
+            <thead><tr><th>Option</th><th>Si vous ne dites rien</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>maxMemoryBytes</code></td><td>8 Mio</td><td>la mémoire que les pages peuvent prendre, au plus. La liste l’estime, et garde toujours deux pages.</td></tr>
+                <tr><td><code>maxStoredBytes</code></td><td>pas de limite</td><td>la place que les fichiers peuvent prendre, au plus. Au-delà, le fichier le plus ancien est supprimé, et <code>firstAvailable()</code> dit où commence désormais la liste.</td></tr>
+                <tr><td><code>pageElements</code></td><td>256</td><td>combien d’éléments sont écrits, et relus, ensemble. La liste garde en mémoire l’endroit où se trouve chaque page : pour une très longue liste, prenez des pages plus grandes.</td></tr>
+                <tr><td><code>segmentBytes</code></td><td>4 Mio</td><td>la taille d’un fichier</td></tr>
+                <tr><td><code>name</code></td><td><code>"list"</code></td><td>le nom des fichiers. Deux listes dans un même dossier ont besoin de deux noms.</td></tr>
+                <tr><td><code>compress</code></td><td><code>true</code></td><td>réduit chaque page, avec LZ4</td></tr>
+                <tr><td><code>delta</code></td><td>rien</td><td>garde la différence entre un élément et le suivant</td></tr>
+            </tbody>
+        </table>
+        <p>Voici ce que change la dernière, pour une heure qui avance de cinq secondes à chaque visite :</p>
+        <Example id="perf/paged-collections/steps"/>
+        <p>
+            Les pas sont tous les mêmes, et LZ4 n’a presque plus rien à écrire. <code>intDelta()</code> est pour une liste de
+            nombres. Pour un type à vous, donnez deux fonctions, <code>DeltaTransform(step, back)</code> : la première calcule
+            le pas entre un élément et celui d’avant, la seconde refait l’élément.
+        </p>
+
+        <h2>Votre propre type</h2>
+        <p>
+            Un fichier contient des octets. La liste a donc besoin de deux fonctions : une qui change une page d’éléments en
+            octets, et une qui les relit. Le paquet les a pour les nombres et pour les
+            octets : <code>intCodec()</code>, <code>floatCodec()</code> et <code>bytesCodec()</code>. Pour un record,
+            écrivez-les avec le paquet <code>byte_buffer</code> :
+        </p>
+        <Example id="perf/paged-collections/visits"/>
+        <p>Lisez les champs dans l’ordre où vous les avez écrits.</p>
+
+        <h2>Où vont les pages</h2>
+        <p>
+            Tous les paquets ci-dessus écrivent dans un <code>Storage</code>, une interface de huit fonctions, qui vient du
+            paquet <code>block_storage</code>. Il y en a trois :
+        </p>
+        <ul>
+            <li><code>MemoryStorage()</code> garde les fichiers en mémoire. C’est pour les tests et pour les pages web, et la
+                mémoire n’y gagne pas grand-chose.</li>
+            <li><code>Folder</code>, dans le premier programme de cette page, est à vous si vous voulez le copier. Il relit
+                tout le fichier chaque fois qu’il ajoute une page : gardez donc un petit <code>segmentBytes</code>. Il ne
+                supprime rien, puisque <Xref page="std/fs">std.fs</Xref> n’a pas de fonction pour cela : ne touchez pas
+                à <code>maxStoredBytes</code>.</li>
+            <li><code>FileStorage(folder)</code>, du paquet <code>file_storage</code>, n’écrit que la nouvelle page, et
+                supprime les vieux fichiers. Il est écrit en C et demande la capacité <code>ffi</code>.</li>
+        </ul>
+
+        <h2>Quand une lecture échoue</h2>
+        <p>
+            Lire un vieil élément, c’est lire un fichier, et un fichier peut manquer ou être
+            abîmé. <code>get</code>, <code>slice</code> et <code>popFront</code> lancent alors une
+            erreur. <code>tryGet</code>, <code>trySlice</code> et <code>tryPopFront</code> donnent
+            un <Xref page="reference/types/optional-result">Result</Xref>. Les fonctions d’un <code>Storage</code> rendent un
+            nombre, et un nombre en dessous de zéro est un échec :
+        </p>
+        <table>
+            <thead><tr><th>Nombre</th><th>Ce qui s’est passé</th></tr></thead>
+            <tbody>
+                <tr><td>-1</td><td>ce fichier n’existe pas</td></tr>
+                <tr><td>-2</td><td>cet endroit est en dehors du fichier</td></tr>
+                <tr><td>-3</td><td>le système a refusé</td></tr>
+                <tr><td>-4, -16</td><td>le <code>Storage</code>, ou la liste, est fermé</td></tr>
+                <tr><td>-5</td><td>le nom du fichier n’est pas permis</td></tr>
+                <tr><td>-10 à -14</td><td>le fichier est abîmé, ou coupé</td></tr>
+                <tr><td>-17</td><td>cette partie a été supprimée pour faire de la place</td></tr>
+                <tr><td>-31</td><td>cette position est en dehors de la liste</td></tr>
+                <tr><td>-32</td><td>la file est vide</td></tr>
+                <tr><td>-33</td><td>le dictionnaire n’a pas cette clé</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Chaque bloc d’un fichier a une somme de contrôle, vérifiée quand le bloc est lu : un fichier abîmé par accident
+                donne donc une erreur. Quelqu’un qui change le fichier exprès peut aussi changer la somme.</li>
+            <li>Un programme qui s’arrête d’un coup perd les éléments qui n’étaient pas encore écrits : 255 au plus, un de moins
+                qu’une page. Appelez <code>sync()</code> à un moment calme pour les écrire.</li>
+            <li>Un seul programme à la fois peut écrire dans une liste. À deux, ils écriraient l’un par-dessus l’autre.</li>
+        </ul>
+
+        <h2>Sans figer l’écran</h2>
+        <p>
+            Lire 5 000 vieux éléments d’un coup fige l’écran. <code>paged_list.future</code> lit une page, laisse l’écran se
+            dessiner, puis lit la suivante :
+        </p>
+        <Code text={"import paged_list.future.{loadRange};\n\nfun showOld() {\n    const old = await loadRange(visits, 0, 5000);\n    print(\"read\", old.length);\n}\n\nshowOld();\nprint(\"the screen can draw\");"}/>
+        <p>La dernière ligne s’affiche d’abord, et <code>read 5000</code> vient après.</p>
+
+        <h2>La compression seule</h2>
+        <p>
+            Le paquet qui est sous tous les autres peut servir seul. <code>lz4_block</code> réduit des octets quand quelque
+            chose y revient souvent :
+        </p>
+        <Example id="perf/paged-collections/bytes"/>
+        <p>
+            Gardez la longueur d’origine à côté des octets réduits : ils ne la contiennent pas. C’est le format de bloc de LZ4.
+            Un fichier qui se termine par <code>.lz4</code> a d’autres choses autour, et ne s’ouvre pas avec ceci.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="notes/paged-data">Garder de grandes données sur le disque</Xref>, trois programmes à
+            copier.
+        </p>
+    </Page>;
+}

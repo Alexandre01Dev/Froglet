@@ -39,20 +39,17 @@ export fun App(): Node {
         <Code text={"#include \"scoring.h\"\n#include <stdio.h>\n#include <string.h>\n\nint main(void) {\n    scoring_runtime *rt = NULL;\n    if (scoring_runtime_create(&rt) != SCORING_OK) {\n        fprintf(stderr, \"%s\\n\", scoring_error_message(rt));\n        scoring_runtime_destroy(rt);\n        return 1;\n    }\n    scoring_Jump jump = { 120, 30, true };\n    int64_t points = 0;\n    if (scoring_score(rt, jump, &points) == SCORING_OK)\n        printf(\"points: %lld\\n\", (long long)points);\n\n    const char *name = \"  froggy  \";\n    scoring_string line = { NULL, 0 };\n    if (scoring_banner(rt, name, strlen(name), points, &line) == SCORING_OK) {\n        printf(\"%s\\n\", line.utf8);\n        scoring_string_free(&line);\n    }\n    scoring_runtime_destroy(rt);\n    return 0;\n}"}/>
         <Code text={"cc -std=c11 -I build main.c build/libscoring.a -lm -o scores\n./scores"}/>
 
-        <h2>Calling from Python, Rust, Swift and Go</h2>
+        <h2>Calling from another language</h2>
         <p>
-            Because the ABI uses standard C types and C struct layout, any language with a C FFI calls it directly:
+            Add <code>--for</code> and the name of the language. frog then makes a package too, which that language takes
+            like any other. For Python:
         </p>
-        <ul>
-            <li><strong>Python (<code>ctypes</code>):</strong> load the shared library with <code>ctypes.CDLL</code>,
-                mirror scalar records with <code>ctypes.Structure</code>, and declare <code>restype = ctypes.c_int32</code> and <code>argtypes</code>.</li>
-            <li><strong>Rust (no external crates):</strong> write an <code>extern "C"</code> block matching the header,
-                mirror scalar records with <code>#[repr(C)]</code>, and link <code>libscoring.a</code> from <code>build.rs</code>.</li>
-            <li><strong>Swift:</strong> import the header via a bridging header
-                (<code>swiftc -import-objc-header scoring.h main.swift libscoring.a</code>) or a module map. The runtime
-                and class handles appear as <code>OpaquePointer</code>, records as Swift structs and statuses as <code>Int32</code>.</li>
-            <li><strong>Go (<code>cgo</code>):</strong> include the header with <code>{"// #cgo LDFLAGS: -L\${SRCDIR}/build -lscoring -lm"}</code> and <code>// #include "scoring.h"</code> above <code>import "C"</code>.</li>
-        </ul>
+        <Code text={"$ frog build --lib --for python scoring.flet\n$ PYTHONPATH=build/python python3 main.py"}/>
+        <p>
+            <Xref page="ffi/foreign-files#every-language">Files in other languages</Xref> has the list of them, with a
+            program for each. For a language that is not in the list, use the header: it holds only types of C, so a
+            language that can call C can call your library.
+        </p>
 
         <h2>Building it for another system</h2>
         <p>

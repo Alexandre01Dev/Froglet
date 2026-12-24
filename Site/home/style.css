@@ -198,3 +198,9 @@ main>.auteur,.auteur{width:min(1120px,100% - 48px);margin:84px auto 0;display:fl
 .ouvre-ribbit.etroit{display:none}@media (max-width:1180px){.ouvre-ribbit.etroit{display:block}}
 .page-livre:has(canvas){padding:0;overflow:hidden;background:#0f7669}.bassin{display:block;width:100%}
 @media (max-width:900px){.etagere{overflow-x:auto;overflow-y:hidden;margin:0 -24px;padding:14px 24px 0;scrollbar-width:none;-webkit-overflow-scrolling:touch}.etagere::-webkit-scrollbar{display:none}.rayon{min-width:720px}.etagere .livre>span{font-size:15px}}
+/* un programme lance charge des scripts : le bac a sable */
+.sand-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 16px}.sand-title small{font-size:15px;font-weight:700;color:var(--doux)}
+.sand{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:26px 44px;margin-top:12px}.sand>div{display:flex;flex-direction:column;min-width:0}.sand>div>p:first-child{margin-bottom:22px}.sand .pastilles,#sandWindow{margin-top:auto}
+#sand{display:block;width:100%;height:auto;aspect-ratio:auto 1620/956;margin-top:26px;overflow:visible;pointer-events:none;scroll-margin-top:84px}.sand-time{margin-top:12px;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}.sand-said,.sand-said :empty{display:none}
+#sandWindow{display:flex;flex-direction:column;min-height:460px}#sandScript,#sandHost{flex:1 0 auto}.lecture.non{background:#4A2B2A}#sandCode{font:400 12px/1.6 "JB Mono",monospace;white-space:nowrap}
+@media (max-width:900px){.sand{grid-template-columns:minmax(0,1fr)}#sandWindow{min-height:450px}.sand-said{display:block;min-height:3.2em;margin-top:2px;font-size:15px;font-weight:700;color:var(--encre)}}@media (max-width:480px){#sandNames{gap:6px}#sandNames button{font-size:14px;padding:10px 8px}}

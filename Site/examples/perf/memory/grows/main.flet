@@ -1,0 +1,13 @@
+include std.memory as memory;
+
+List<String> visits = [];
+
+fun visit(frog: Int) {
+    visits.add("frog ${frog} came by");
+}
+
+for (day in 1..4) {
+    for (frog in 0..10000) { visit(frog); }
+    memory.collect();
+    print("day", day, "holds", memory.bytes() / 1000, "KB");
+}

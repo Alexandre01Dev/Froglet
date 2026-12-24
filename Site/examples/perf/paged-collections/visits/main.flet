@@ -1,0 +1,32 @@
+import paged_list.{PagedList, PagedListOptions, PageCodec};
+import block_storage.{MemoryStorage};
+import byte_buffer.{ByteWriter, ByteReader};
+
+record Visit { frog: Int, time: Int }
+
+fun write(visits: List<Visit>): List<UInt8> {
+    var writer = ByteWriter();
+    for (visit in visits) {
+        writer.varInt(visit.frog);
+        writer.varInt(visit.time);
+    }
+    return writer.bytes;
+}
+
+fun read(bytes: List<UInt8>): List<Visit> {
+    var reader = ByteReader(bytes);
+    List<Visit> visits = [];
+    while (!reader.failed && reader.remaining() > 0) {
+        visits.add(Visit(frog: reader.readVarInt(), time: reader.readVarInt()));
+    }
+    return visits;
+}
+
+const codec = PageCodec(write, read);
+var visits = PagedList(MemoryStorage(), codec, PagedListOptions());
+for (i in 0..1000) { visits.add(Visit(frog: i % 3, time: 8 * 60 + i)); }
+visits.sync();
+
+Visit last = visits.get(-1);
+print("frog", last.frog, "at minute", last.time);
+print(visits.length, "visits in", visits.storedBytes(), "bytes");

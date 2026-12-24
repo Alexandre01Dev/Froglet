@@ -1,0 +1,4 @@
+include canon.data.csv as csv;
+
+List<List<String>> rows = [["name", "says"], ["Kero", "hop, hop"], ["Lily", "\"now\""]];
+print(csv.format(rows, ";", "\n"));

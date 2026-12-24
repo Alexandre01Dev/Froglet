@@ -5,8 +5,8 @@ import site.{Page, Example, Xref};
 export fun App(): Node {
     return <Page needs={["notes/expressions"]}>
         <p>
-            Froglet has <code>if</code>, <code>while</code> and <code>for</code>. Conditions are always in
-            parentheses, and bodies are always blocks in braces.
+            Froglet has <code>if</code>, <code>while</code> and <code>for</code>. A body is always a block in braces, so the
+            parentheses around a condition may be left out: <code>{"if ready { … }"}</code>.
         </p>
 
         <h2>if and else</h2>

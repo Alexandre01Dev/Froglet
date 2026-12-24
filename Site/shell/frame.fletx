@@ -125,11 +125,14 @@ fun LanguageMenu(page: PageData): Node {
     </details>;
 }
 
-// Light or dark: web/site.js turns one into the other, and the footer has the choice of following the reader's system.
+// Light or dark: web/site.js turns one into the other, and the footer has the choice of following the reader's system. A
+// phone has no room for this button in its bar: there it is the last line of the menu, with its words (web/site.css).
+fun Moon(): Node {
+    return <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M16.5 11.8A7 7 0 0 1 8.2 3.5a7 7 0 1 0 8.3 8.3z" stroke-linejoin="round"/></svg>;
+}
+
 fun ThemeButton(): Node {
-    return <button class={s.menuButton} type="button" data-theme-turn="" aria-label={t.themeTurn()}>
-        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M16.5 11.8A7 7 0 0 1 8.2 3.5a7 7 0 1 0 8.3 8.3z" stroke-linejoin="round"/></svg>
-    </button>;
+    return <button class={s.menuButton} type="button" data-theme-turn="" aria-label={t.themeTurn()}><Moon/></button>;
 }
 
 // The site's top: the brand, the entries, the way to the search, the languages, the theme.
@@ -149,6 +152,7 @@ fun TopBar(page: PageData): Node {
                 <summary class={s.menuButton}>{t.menuButton()}</summary>
                 <nav class={s.menuList} aria-label={t.menuLabel()}>
                     {for (door in doors()) key(door.entry) <a class={s.menuLink(current: door.entry == page.entry)} href={href(door.page)}>{door.title}</a>}
+                    <button class={s.menuLink} type="button" data-theme-turn=""><Moon/>{t.themeTurn()}</button>
                 </nav>
             </details>
         </div>
@@ -325,7 +329,7 @@ fun Footer(): Node {
             <button type="button" data-theme-choice="light">{t.themeLight()}</button>
             <button type="button" data-theme-choice="dark">{t.themeDark()}</button>
         </span>
-        <span>{t.footerWritten()} {t.footerAlso()} <a href="https://lilyframe.dev">LilyFrame</a>. <a href={href("glossary")}>{t.footerGlossary()}</a></span>
+        <span>{t.footerWritten()} {t.footerAlso()} <a href="https://lilyframe.dev">LilyFrame</a>. <a href={href("ai")}>{t.footerAi()}</a>. <a href={href("glossary")}>{t.footerGlossary()}</a></span>
     </footer>;
 }
 

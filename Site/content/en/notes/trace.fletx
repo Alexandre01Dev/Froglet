@@ -10,11 +10,10 @@ export fun App(): Node {
             which keeps the last 30 seconds of every thread and writes a report on a slow frame, a crash, or when
             asked.
         </p>
-        <Note>
-            Not in a native program yet: <code>frog run</code> stops at the first call
-            with <Diag code="FLET3001"/>. The programs below run in the page. A page has no black box,
-            so <code>report</code> answers false.
-        </Note>
+        <p>
+            In any other native program they record nothing, and you can leave them in: <code>measure</code> runs its
+            body, and <code>report</code> answers false, as it does in a page, which has no black box.
+        </p>
 
         <h2>Nested phases</h2>
         <Example id="notes/trace/phases"/>

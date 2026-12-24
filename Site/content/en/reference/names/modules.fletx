@@ -1,4 +1,5 @@
 // covers: lang.modules.import-include-export language.modules.exclude language.modules.import language.modules.include language.modules.include-path-providers language.modules.module-variables
+// covers: language.modules.export-constants language.modules.dew-files
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
@@ -17,7 +18,9 @@ export fun App(): Node {
         <ul>
             <li>For your own modules, the segments of the path name a <code>.flet</code> or <code>.fletx</code> file relative to the entry
                 file's folder: <code>game.math</code> is <code>game/math.flet</code>. In
-                an <code>import</code>, the last segment is the name imported, so <code>import game.math.isOdd</code> reads <code>game/math.flet</code>.</li>
+                an <code>import</code>, the last segment is the name imported, so <code>import game.math.isOdd</code> reads <code>game/math.flet</code>.
+                Where neither file exists, <code>game/math.dew</code> is read: a shader file is a module too
+                (<Xref page="shaders/froglet">Shaders from Froglet</Xref>).</li>
             <li>A path such as <code>std</code> or <code>std.json</code> names a module that comes with
                 frog (<Xref page="std/index">std</Xref>).</li>
             <li>An import of a single segment is <Diag code="FLET1301"/>; a file that cannot be read
@@ -102,8 +105,8 @@ export fun App(): Node {
 
         <h2>include with a path</h2>
         <ul>
-            <li><code>include "path" as alias</code> names a file by its path relative to the including file. A <code>.flet</code> file
-                is a source module like any other.</li>
+            <li><code>include "path" as alias</code> names a file by its path relative to the including file. A <code>.flet</code> or
+                a <code>.dew</code> file is a module like any other.</li>
             <li>frog also reads style sheets, <code>.moss</code> and <code>.css</code>, and <code>.html</code> files.
                 Such a file becomes a set of constants, read through its alias, which it needs
                 (<Diag code="FLET1281"/>). An extension that nothing reads is <Diag code="FLET1280"/>.</li>

@@ -1,0 +1,109 @@
+// from: 9785e3c9
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["internals/17-selfhost"]}>
+        <p>
+            Pour tester un programme, on le lance, et on compare ce qu’il affiche avec ce qu’il devrait afficher. Voici un test entier.
+        </p>
+        <Example id="internals/18-testing/recorded"/>
+        <p>
+            Écrivez <code>hops</code> à la place de <code>jumps</code> dans la fonction. Le test montre ce qu’il attendait et ce qu’il a
+            eu. Les tests de frog lui-même font pareil, avec des fichiers. Pour un programme à vous,
+            voyez <Xref page="tools/frog/test"><code>frog test</code></Xref>.
+        </p>
+
+        <h2>Un programme et sa réponse</h2>
+        <p>
+            Le dossier <code>Tools/FletSelfHost/tests/backends/probes</code> avait 244 petits programmes le 23 décembre 2026. Chacun
+            essaie une seule chose, et le fichier à côté contient la réponse. Celui-ci, <code>int-division-truncation.flet</code>,
+            divise des nombres entiers.
+        </p>
+        <Example id="internals/18-testing/division"/>
+        <p>
+            Les mêmes programmes tournent en natif et dans FletVm, la machine du débogueur. Les deux doivent donner la même
+            réponse. <Xref page="backends/matrix">Un tableau</Xref> dit où ce n’est pas le cas.
+        </p>
+
+        <h2>Un script qui se sert de frog comme vous</h2>
+        <p>
+            Les autres tests appellent le vrai <code>frog</code> dans un dossier vide, et regardent ce qu’il dit et ce qu’il écrit.
+            Celui-ci donne à <code>frog fix</code> un style où s’est glissé un mot de CSS.
+        </p>
+        <Code text={"$ Tools/FrogCliSelfHost/tests/FixStyle.sh ./frog-next /tmp/fix-style"}/>
+        <Code text={"ok   dry run: the moss repair is shown\nok   dry run: read as a style, not as Froglet\nok   dry run: it compiles after the repair\nok   dry run: nothing written\nok   fix: the style is rewritten\nok   fix: a program that includes it compiles\nok   a style that compiles: nothing to fix\nok   a style that compiles: byte for byte\nok   another file: refused\nok   another file: says what frog fix repairs\n10 of 10 checks passed"}/>
+        <p>
+            Un script prend un frog et un dossier neuf. Il affiche une ligne pour chaque point vérifié, <code>ok</code> ou <code>FAIL</code>,
+            puis combien ont réussi. Les premières lignes de son fichier disent ce qu’il vérifie.
+        </p>
+
+        <h2>Lequel lancer</h2>
+        <p>
+            Commencez par celui qui est le plus proche de votre changement. Le premier dossier
+            est <code>Tools/FletSelfHost/tests</code>, le second <code>Tools/FrogCliSelfHost/tests</code>.
+        </p>
+        <table>
+            <thead><tr><th>Vous avez changé</th><th>Premier dossier</th><th>Second dossier</th></tr></thead>
+            <tbody>
+                <tr><td>la lecture de Froglet</td><td><code>bare_conditions.sh</code>, <code>shortcuts.sh</code></td><td></td></tr>
+                <tr><td>ce que la vérification refuse</td><td><code>late_failures.sh</code></td><td><code>Guarantees.sh</code>, <code>CheckFixes.sh</code></td></tr>
+                <tr><td>le bytecode</td><td><code>bytecode_gaps.sh</code></td><td></td></tr>
+                <tr><td>les programmes natifs</td><td><code>mixed_locals.sh</code></td><td><code>NativeValues.sh</code>, <code>WorkerValues.sh</code>, <code>LongRunning.sh</code></td></tr>
+                <tr><td>les appels à C</td><td></td><td><code>Extern.sh</code></td></tr>
+                <tr><td>les pages web</td><td><code>web_values.sh</code></td><td><code>PageValues.sh</code></td></tr>
+                <tr><td>les projets, les paquets, les capacités</td><td><code>project_capabilities.sh</code></td><td><code>Packages.sh</code>, <code>Audit.sh</code></td></tr>
+                <tr><td>les contrats, les shaders</td><td><code>contracts.sh</code>, <code>dew.sh</code></td><td></td></tr>
+                <tr><td>ce que demandent votre éditeur et le débogueur</td><td></td><td><code>Lsp.sh</code>, <code>Debug.sh</code></td></tr>
+                <tr><td><code>frog test</code>, <code>frog check --watch</code></td><td></td><td><code>TestCommand.sh</code>, <code>Watch.sh</code></td></tr>
+                <tr><td>la construction de frog</td><td></td><td><code>NativeModule.sh</code>, <code>BuildCache.sh</code>, <code>UnitCache.sh</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les éditeurs ont les leurs : <code>npm test</code> dans <code>Editors/VSCode</code>, et pour Neovim, depuis le dossier des
+            sources, <code>nvim --headless --clean -l Editors/Neovim/test/languages.lua</code>.
+        </p>
+
+        <h2>Le test voit-il quelque chose ?</h2>
+        <p>
+            Un test peut dire <code>ok</code> et ne rien regarder. Pour le savoir, cassez le programme exprès.
+        </p>
+        <Example id="internals/18-testing/blind-spot"/>
+        <p>
+            Changez <code>{"<="}</code> en <code>{"<"}</code>. La fonction est fausse, et le test dit encore <code>ok</code> : rien
+            n’essaie un écart de 40 tout juste. Ajoutez <code>&amp;&amp; canCross(40)</code> après la dernière vérification, et
+            l’erreur se voit.
+        </p>
+
+        <h2>Ce qu’un seul essai ne montre pas</h2>
+        <ul>
+            <li>La mémoire qui gonfle : <code>LongRunning.sh</code> fabrique 300 000 objets, chacun
+                dans <Xref page="internals/10-memory">une boucle de références</Xref>, et les oublie. Le programme n’a jamais le droit
+                de tenir plus de 24 Mo.</li>
+            <li>Une valeur prise pour une autre dans le code natif : avec la variable <code>FROG_CHECK_KINDS=1</code>, <code>frog run</code> fait
+                un programme qui vérifie chaque valeur dont le compilateur croit connaître le type.</li>
+            <li>Une réponse gardée trop longtemps : <code>frog check --replay-check main.flet</code> compile un programme trois fois. La
+                première fois, il garde ce qu’il trouve ; la deuxième, il le relit ; la troisième, il repart de rien. Les trois
+                résultats doivent être les mêmes.</li>
+        </ul>
+        <p>
+            Aucun test ne lance encore un programme natif avec un « sanitizer », un outil qui surveille chaque accès à la mémoire.
+        </p>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Dossier</th><th>Ce qu’on y trouve</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FletSelfHost/tests</code></td><td>le langage : lecture, vérification, bytecode, shaders, petits langages</td></tr>
+                <tr><td><code>Tools/FletSelfHost/tests/backends/probes</code></td><td>les petits programmes et leurs réponses</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/tests</code></td><td>les commandes de <code>frog</code>, les programmes natifs, les pages</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/tests/lsp_client.py</code>, <code>dap_client.py</code></td><td>deux petits programmes qui jouent l’éditeur, et questionnent le serveur de langage et le débogueur</td></tr>
+                <tr><td><code>Editors</code></td><td>chaque éditeur et ses tests</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="contributing">envoyer un changement</Xref>, ou <Xref page="selfhost/index">de quoi frog est
+            fait</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,71 @@
+// from: 6489676a
+include std.dom;
+import site.{Page, Example, Code, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["internals/index"]}>
+        <p>
+            frog travaille comme une cuisine : le plat passe de main en main, et personne ne cuisine ce que le poste d’avant a
+            refusé. Ce programme a deux erreurs : il manque un signe, et un type est faux.
+        </p>
+        <Example id="internals/01-overview/two-mistakes"/>
+        <p>
+            Seule la deuxième ligne est refusée. Le texte ne se lit pas jusqu’au bout, donc personne n’a encore regardé les
+            types. Ajoutez la parenthèse <code>)</code> qui manque avant le dernier <code>;</code>. Le texte se lit bien
+            maintenant, et la vérification s’arrête à la première ligne : <code>"40"</code> est un String, pas un Int.
+        </p>
+
+        <h2>Les postes</h2>
+        <table>
+            <thead><tr><th>Poste</th><th>Reçoit</th><th>Donne</th><th>Dossier</th></tr></thead>
+            <tbody>
+                <tr><td>Compilateur</td><td>votre texte</td><td>du bytecode</td><td><code>Tools/FletSelfHost</code></td></tr>
+                <tr><td>Écriture du bytecode</td><td>le bytecode</td><td>un fichier <code>.fletbc</code></td><td><code>Tools/Ccmel</code></td></tr>
+                <tr><td>Écriture du programme natif</td><td>le bytecode</td><td>du texte pour LLVM, puis du code machine</td><td><code>Tools/FletLlvm</code></td></tr>
+                <tr><td>Runtime en C</td><td></td><td>les chaînes, les listes et la mémoire des programmes natifs</td><td><code>Froglet/Native</code></td></tr>
+                <tr><td>Écriture de la page</td><td>le bytecode</td><td><code>main.js</code> et son script</td><td><code>Tools/FrogCliSelfHost</code></td></tr>
+                <tr><td>FletVm</td><td>le bytecode</td><td>une exécution que l’on peut arrêter, pour le débogueur</td><td><code>Tools/FletVm</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Ils se retrouvent tous au <Term id="bytecode">bytecode</Term>. Il a 82 sortes d’étapes. Pour ajouter une sortie, il
+            faut connaître ces étapes et les fonctions de <code>std</code> ; on peut oublier le reste du langage. La
+            commande <code>frog</code> elle-même, son aide et son serveur de langage sont aussi
+            dans <code>Tools/FrogCliSelfHost</code>.
+        </p>
+
+        <h2>Ce que dit une construction</h2>
+        <p>
+            Avec <code>--verbose</code>, frog nomme ce qu’il fait pendant qu’il construit. Voici les moments principaux pour les
+            quatre lignes de <Xref page="internals/index">la première page</Xref>. Après chacun, frog écrit un temps en secondes,
+            laissé de côté ici parce qu’il change d’une fois à l’autre.
+        </p>
+        <Code text={"entry lowered and parsed\nmodules read, lowered and parsed (the module graph)\nchecked and compiled to bytecode (one pass)\n  declarations\n  imports linked, hierarchies resolved\n  module variables and top-level code\n  function bodies checked and emitted (1)\n  whole-program analyses (captured cells, aliases, moves, workers)\n  module assembled (functions, classes, debug information)\nchecks of styles, pages and screens"}/>
+        <p>
+            La vérification et l’écriture du bytecode se font en un seul passage sur l’arbre, à la troisième ligne : les étapes
+            d’une expression sont écrites dès que son type est connu.
+        </p>
+        <p>
+            Le corps des fonctions vient après le code du premier niveau. Quand les deux ont une erreur, les messages sur le
+            premier niveau arrivent donc d’abord, même si la fonction est écrite plus haut.
+        </p>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FletSelfHost/CompileDriver.flet</code></td><td>appelle les postes dans l’ordre, du texte au bytecode</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/Commands.flet</code></td><td><code>check</code>, <code>run</code>, <code>build</code> : lit les options et choisit la sortie</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/assemble.sh</code></td><td>réunit tous ces dossiers pour faire les sources de frog</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Pour suivre un programme, ouvrez <code>CompileDriver.flet</code> et lisez <code>compileUnderPolicy</code> de haut en
+            bas. Cette fonction va du texte au bytecode.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="internals/02-loading">le chargement des fichiers</Xref>,
+            ou <Xref page="backends/index">quelle sortie choisir</Xref>.
+        </p>
+    </Page>;
+}

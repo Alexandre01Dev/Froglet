@@ -1,0 +1,43 @@
+// covers: gpu.fgpu.abi gpu.fgpu.backends gpu.fgpu.build-tools gpu.fgpu.callbacks gpu.fgpu.commands-sync
+// covers: gpu.fgpu.context-buffers gpu.fgpu.pipelines-shaders gpu.fgpu.run-1d gpu.future-backends gpu.host-integration
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["perf/index"]}>
+        <p>
+            A graphics card (GPU) does one small calculation on thousands of numbers at the same time. In Froglet, you
+            will ask for it with one word above a function, <code>@gpu</code>:
+        </p>
+        <Code text={"@gpu\nfun double(from: List<Float32>, to: List<Float32>) {\n    for (i in 0..from.length) {\n        to[i] = from[i] * 2.0;\n    }\n}"}/>
+        <Note>Not in <code>frog</code> yet.</Note>
+
+        <h2>What you can use today</h2>
+        <p>
+            For a long calculation, use all the cores of the processor. This counts, for each number up to 100,000, how
+            many steps it takes to come down to 1:
+        </p>
+        <Example id="perf/gpu/cores"/>
+        <p>
+            <code>sumBlocking</code> gives each core its share of the numbers, then adds up what they found. The other
+            functions are in <Xref page="std/parallel">std.parallel</Xref>.
+        </p>
+        <p>
+            For a picture, use the graphics card now, in a web page: a <Xref page="shaders/index">shader</Xref> is a
+            function that the card runs for each pixel.
+        </p>
+
+        <h2>When a graphics card is worth it</h2>
+        <ul>
+            <li>There are a great many numbers. Copying them to the card and back takes time, and for a few thousand
+                numbers the copy is longer than the calculation.</li>
+            <li>Each result can be found without the others. Adding a list from left to right is not like that: each
+                step waits for the one before.</li>
+            <li>It is made of numbers only: no texts, no objects.</li>
+        </ul>
+        <p>
+            <code>@gpu</code> will work on the cards of all makers, through Vulkan, Direct3D 12 or Metal, and on the
+            processor of a computer that has no such card.
+        </p>
+    </Page>;
+}

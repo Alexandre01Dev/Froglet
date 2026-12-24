@@ -1,0 +1,18 @@
+include std.memory as memory;
+
+Map<Int, String> small = {};      // small pictures, quick to draw again
+Map<Int, String> big = {};        // big pictures, slow to draw again
+
+fun makeRoom(budget: Int) {
+    if (memory.bytes() > budget) { small.clear(); }
+    if (memory.bytes() > budget) { big.clear(); }
+}
+
+for (page in 1..7) {
+    for (i in 0..1000) {
+        small[page * 1000 + i] = "small picture ${i}";
+        big[page * 1000 + i] = "big picture ".repeat(10) + "${i}";
+    }
+    makeRoom(1000 * 1000);
+    print("page", page, "keeps", small.length, "small and", big.length, "big");
+}

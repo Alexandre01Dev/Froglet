@@ -1,0 +1,5 @@
+loop <cycle>
+pair of pair of <cycle> pair of pair of <cycle>
+1
+! froglet: FLET2601: Value method 'Same.equals' called itself recursively.
+[stopped]

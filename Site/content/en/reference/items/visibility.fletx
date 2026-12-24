@@ -1,4 +1,4 @@
-// covers: language.modules.export
+// covers: language.modules.export language.modules.internal ffi.constants-exported
 include std.dom;
 import site.{Page, Example, Code, Diag, Note, Warning, Xref};
 
@@ -24,6 +24,10 @@ export fun App(): Node {
             <li>An extern block exports all its members with <code>export extern</code>, or one member
                 with <code>export</code> before it (<Xref page="reference/items/extern">extern blocks</Xref>). A constant of the block is then imported by its
                 name, <code>import lib.LIMIT</code>: an alias does not reach it.</li>
+            <li><code>internal</code>, in the place of <code>export</code>, shows a function, a type or a constant to the
+                modules of its own package only. Another package cannot import it by its name
+                (<Diag code="FLET1311"/>), and <code>*</code> leaves it out
+                (<Xref page="tools/packages/api">what a package shows</Xref>).</li>
         </ul>
         <Example id="reference/items/visibility/kinds"/>
         <Example id="reference/items/visibility/qualified"/>

@@ -1,0 +1,14 @@
+include std.memory as memory;
+
+enum Color { Green, Brown }
+const frogs = 100000;
+
+var before = memory.bytes();
+List<String> words = [];
+for (i in 0..frogs) { words.add("color ${i % 2}"); }
+print("as texts:", (memory.bytes() - before) / frogs, "bytes for each frog");
+
+before = memory.bytes();
+List<Color> colors = [];
+for (i in 0..frogs) { colors.add(if (i % 2 == 0) Color.Green else Color.Brown); }
+print("as an enum:", (memory.bytes() - before) / frogs, "bytes for each frog");

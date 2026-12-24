@@ -1,0 +1,6 @@
+import canon.time.{Date, DateTime, TimeOfDay};
+
+DateTime concert = Date(2026, 6, 21).at(TimeOfDay(21, 5, 0, 0), 2 * 3600);
+for (pattern in ["d MMMM yyyy", "EEE dd/MM/yy", "h:mm a", "HH:mm XXX", "'day' d 'of' MMMM"]) {
+    print(pattern, "->", concert.format(pattern));
+}

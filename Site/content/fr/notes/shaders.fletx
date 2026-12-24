@@ -1,0 +1,46 @@
+// from: 7e506dd4
+// covers: examples.shaders.wave-and-boat
+include std.dom;
+import site.{Page, Example, Live, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index"]}>
+        <p>
+            Un shader montre une image, jamais un nombre. Quand l’image n’est pas celle que vous voulez, affichez les nombres
+            qui sont derrière. Voici une mare, dessinée par la carte graphique :
+        </p>
+        <Live example="notes/shaders/pond-live"/>
+        <p>
+            Et voici la hauteur de son eau au bout d’une seconde, à cinq endroits, de gauche à droite. Le programme qui
+            l’affiche se passe de carte graphique :
+        </p>
+        <Example id="notes/shaders/heights"/>
+        <p>
+            <code>wave</code> est écrite une seule fois, dans <code>pond.dew</code>. Le shader l’appelle pour chaque pixel, et
+            le programme l’appelle comme n’importe quelle fonction. Dans <code>pond.dew</code>, écrivez <code>0.05</code> à la
+            place de <code>0.1</code>, puis relancez : les vagues sont deux fois moins hautes.
+        </p>
+
+        <h2>À quoi cela sert</h2>
+        <ul>
+            <li>Trouver une erreur. Si une partie de l’image reste blanche, affichez ce que donne la fonction à ces
+                endroits.</li>
+            <li>Faire flotter quelque chose. Un bateau posé à la hauteur <code>wave(x, time)</code> suit l’eau, comme le radeau
+                de la page <Xref page="shaders/froglet#the-same-function-on-both-sides">Des shaders depuis Froglet</Xref>.</li>
+            <li>La vérifier dans un <Xref page="book/18-testing">test</Xref>, sur un ordinateur qui n’a pas d’écran :</li>
+        </ul>
+        <Code text={"fun testWaterStaysLow() {\n    for (x in 0..100) {\n        assert(wave(Float(x) / 10.0, 2.0) <= 0.1);\n    }\n}"}/>
+
+        <h2>Pour quelles fonctions</h2>
+        <p>
+            Froglet peut appeler une fonction précédée de <code>export</code>, si elle n’a besoin de rien qui soit sur la carte,
+            comme une texture. <code>sin</code>, les produits et les sommes donnent la même réponse des deux côtés, aux derniers
+            chiffres près. Ce n’est pas encore le cas de <code>normalize</code> et de <code>log</code> : la liste est
+            dans <Xref page="shaders/froglet#what-does-not-work-yet">Ce qui ne marche pas encore</Xref>.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="shaders/stages">les deux étapes d’un shader</Xref>,
+            ou <Xref page="std/graphic-shader">graphic.shader</Xref>, les types dont un shader est fait.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,23 @@
+Int of a text: FLET3002 Int expects a number, but received 'String'.
+Float of a Bool: FLET3002 Float expects a number, but received 'Bool'.
+t < t: false
+truncate below zero: FLET3002 truncate expects a length from 0 to 2147483591.
+a sort of two kinds: FLET2508 sort() orders numbers or Strings, one kind per List, and cannot order 'String' here; give sort a comparator.
+the last place of a text: t
+a place past the end of a text: FLET2501 String index must be an Int within bounds.
+minus zero as a key: {0: 1}
+a struct changed after it was a key: {Pair(1, 0): 1, Pair(2, 0): 2}
+two Sets of the same values: true
+a member a record has not: FLET3004 Type 'R' has no property 'message'.
+t - 1: FLET2001 Operator '-' requires numeric operands, found String and Int.
+5 + t: FLET2001 Operator '+' requires numeric operands, found Int and String.
+list < 5: FLET2001 Operator '<' requires numeric operands, found List and Int.
+true / 5: FLET2001 Operator '/' requires numeric operands, found Bool and Int.
+insert into a List: FLET3002 insert index must be within the List bounds.
+value of a text: t
+a slice by a text: FLET2501 List slice bounds must be Int values.
+a sort by 5: FLET2028 sort expects a function fun(a, b): Int as its comparator, but received 'Int'.
+a sort by a text: FLET3002 A sort comparator returns an Int, but this one returned 'String'.
+a struct inside a record, written there: [0, 0]
+null is Any: false
+typeOf an Error: Any

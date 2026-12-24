@@ -1,0 +1,4 @@
+// A task that fails and that nothing awaits: FLET2032.
+async fun lost(): Int { await sleep(1ms); throw Error("LOST", "nobody waits"); }
+lost();
+print("started");

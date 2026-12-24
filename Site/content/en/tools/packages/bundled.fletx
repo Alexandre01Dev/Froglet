@@ -1,4 +1,4 @@
-// covers: packages.bundled-std
+// covers: packages.bundled-std packages.bundled-list packages.bundled-in-frog
 include std.dom;
 import site.{Page, Example, Note, Xref, Diag};
 

@@ -1,0 +1,3 @@
+toUpperCase: toUpper
+strip: trim
+upcase: not known

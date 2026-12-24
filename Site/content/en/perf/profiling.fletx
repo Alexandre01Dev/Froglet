@@ -1,0 +1,65 @@
+// covers: tracing.frog-diagnose-tracy tracing.tracy perf.profiling.system
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["perf/index"]}>
+        <p>
+            Before you change a slow program, find out which part takes the time. It is rarely the one that you expect.
+            A clock around each part is enough to begin:
+        </p>
+        <Example id="perf/profiling/parts"/>
+        <p>
+            <code>now()</code> reads the time, before and after the work. To see how long each part takes on your
+            computer, print <code>took</code> in <code>part</code>. The numbers change from one run to the next, because
+            the computer does other things too, so run the program a few times.
+        </p>
+
+        <h2>All the functions at once</h2>
+        <p>
+            In a large program you would need too many clocks. A profiler looks at the program from outside, many times
+            a second, and notes which function is running. macOS has one, called <code>sample</code>. Try it on this
+            pond, where one method does nearly all the work:
+        </p>
+        <Example id="perf/profiling/pond"/>
+        <p>
+            Copy it into <code>pond.flet</code>, and write <code>const days = 100;</code>, so that the program runs
+            long enough to be looked at. Then build it with <code>--chunks 1</code>, which keeps the names of your functions in the
+            program:
+        </p>
+        <Code text={"$ frog build --chunks 1 pond.flet\n$ ./build/pond & sample $! 10"}/>
+        <p>The report is long. Look for the lines that have <code>flcall_flet_f_</code>:</p>
+        <Code text={"6904 flcall_flet_f_Pond.search  (in pond) + 148\n   6 flcall_flet_f_Pond.feed  (in pond) + 92,120"}/>
+        <p>
+            The first number says how many times the profiler found the program there: nearly always
+            in <code>search</code>. A better <code>feed</code> would change nothing. What does <code>search</code> do?
+            It calls <code>contains</code> on a list, which looks at every frog. Replace the first line of the class:
+        </p>
+        <Code text={"var frogs: Set<Int>;"}/>
+        <p>Build it and run it again: the hundred days are over at once.</p>
+        <p>
+            Without <code>--chunks 1</code>, the functions of a small program have numbers in place of names, such
+            as <code>flcall_flet_fn_1</code>. We tried all this on a Mac only. On Linux, the tool
+            is <code>perf</code>.
+        </p>
+
+        <h2>In a page</h2>
+        <p>
+            Browsers have a profiler in their developer tools, under "Performance". Your functions do not appear in it
+            by their names. Give names yourself to the parts that you want to see,
+            with <Xref page="std/trace"><code>trace.measure</code></Xref>:
+        </p>
+        <Code text={"include std.trace as trace;\n\ntrace.measure(\"search\", fun() { found = pond.search(); });"}/>
+        <p>In a native program, the same line runs your function and measures nothing.</p>
+
+        <h2>With Tracy</h2>
+        <Note>Not in <code>frog</code> yet.</Note>
+        <p>
+            Tracy is a free profiler made for games. It draws what the program did, frame after
+            frame. <code>frog diagnose pond.flet</code> will run the program and record every function for it, with the
+            memory that each one took. Keep such a build for yourself.
+        </p>
+
+        <p>Next: <Xref page="perf/native">Fast native code</Xref>, once you know which lines to change.</p>
+    </Page>;
+}

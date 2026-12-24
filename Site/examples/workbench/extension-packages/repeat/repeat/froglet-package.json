@@ -1,0 +1,20 @@
+{
+    "schemaVersion": 1,
+    "id": "pond.repeat",
+    "version": "1.0.0",
+    "features": [{
+        "name": "pond.repeat",
+        "syntaxes": [{
+            "id": "repeat",
+            "category": "statement",
+            "pattern": [
+                { "kind": "keyword", "text": "repeat" },
+                { "kind": "expression", "capture": "count" },
+                { "kind": "tokens", "capture": "body" }
+            ],
+            "lowering": {
+                "declarations": [{ "kind": "grammar", "module": "repeat.fgram" }]
+            }
+        }]
+    }]
+}

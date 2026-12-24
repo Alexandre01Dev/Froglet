@@ -1,0 +1,23 @@
+include canon.data.csv as csv;
+import canon.data.csv.{Table};
+import canon.data.{describeError};
+import canon.text.{parseIntOrNull};
+
+record Frog {
+    name: String,
+    jumps: Int
+}
+
+fun frogsOf(table: Table): List<Frog> {
+    List<Frog> frogs = [];
+    for (row in 0..table.length()) {
+        String jumps = table.get(row, "jumps") ?? "";
+        frogs.add(Frog(name: table.get(row, "name") ?? "", jumps: parseIntOrNull(jumps) ?? 0));
+    }
+    return frogs;
+}
+
+match (csv.parseWithHeader("name,jumps\nKero,60\n\"Lily, the small\",25\n")) {
+    Ok(table) => print(frogsOf(table)),
+    Err(error) => print(describeError(error))
+}

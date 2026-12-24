@@ -129,7 +129,7 @@ export fun App(): Node {
             <li>A chain stays on one line: a line cannot begin or end with its dot. When it gets long, put the first half in a <code>const</code>, which is then a list.</li>
             <li><code>sort()</code> sorts a list in place and gives nothing back. Keep the chain in a <code>const</code>, then sort that.</li>
             <li>The function of a step can be a block: <code>{"cm -> { const m = cm / 100.0; m > 0.3 }"}</code>. Its last expression is its value.</li>
-            <li>A chain that ends with a number or a Bool allocates nothing, so a <Xref page="reference/runtime/realtime">handler that a game calls at each frame</Xref> may use it. One that builds a list is refused there (<Diag code="FLET5004"/>).</li>
+            <li>A chain that ends with a number or a Bool allocates nothing, so a handler that a game calls at each frame may use it. One that builds a list is refused there (<Diag code="FLET5004"/>).</li>
         </ul>
         <p>
             Next: <Xref page="reference/expressions/lambdas">lambdas</Xref>, the small functions you give to a chain,

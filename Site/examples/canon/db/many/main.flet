@@ -1,0 +1,21 @@
+import canon.db.{Database, DbError, DbValue, Row, Statement};
+
+fun fill(): Result<Int, DbError> {
+    using var pond = Database.memory()? {
+        pond.execute("CREATE TABLE jumps (day INTEGER, count INTEGER)")?;
+        pond.transaction(fun(inside: Database): Result<Bool, DbError> {
+            using var insert = inside.prepare("INSERT INTO jumps VALUES (?, ?)")? {
+                for (day in 1..366) {
+                    insert.reset(true);
+                    insert.bindAll([DbValue.integer(day), DbValue.integer(day % 7)])?;
+                    insert.step()?;
+                }
+            }
+            return Ok(true);
+        })?;
+        Row? total = pond.queryOne("SELECT SUM(count) AS total FROM jumps")?;
+        return Ok(total?.integer("total") ?? 0);
+    }
+}
+
+print(fill());

@@ -1,0 +1,35 @@
+finally 0
+way 0: returned
+caught ONE
+finally 1
+way 1: after
+finally 2
+way 2: CAUGHT thrown again
+to the end
+finally 3
+way 3: after
+turn 0
+left 0
+left 1
+turn 2
+left 2
+left 3
+body 0
+second declared
+first declared
+deferred: 0
+second declared
+first declared
+deferred and thrown: DEFER after both
+abXc
+open one
+open two
+inside one two
+close two
+close one
+using: through
+open one
+open two
+close two
+close one
+using, thrown: DOOR stuck in two

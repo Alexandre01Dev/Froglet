@@ -59,7 +59,7 @@ export fun App(): Node {
         <Example id="notes/classes/abstract"/>
         <p>
             An abstract class cannot be built; its abstract methods have no body, and every concrete subclass must
-            provide them.
+            provide them. They have a page of their own: <Xref page="notes/abstract-classes">Abstract classes</Xref>.
         </p>
 
         <h2>How an object prints</h2>

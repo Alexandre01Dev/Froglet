@@ -1,0 +1,5 @@
+d MMMM yyyy -> 21 June 2026
+EEE dd/MM/yy -> Sun 21/06/26
+h:mm a -> 9:05 PM
+HH:mm XXX -> 21:05 +02:00
+'day' d 'of' MMMM -> day 21 of June

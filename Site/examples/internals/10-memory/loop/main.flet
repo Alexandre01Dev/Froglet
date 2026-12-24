@@ -1,0 +1,16 @@
+// Who holds whom, and how many times each one is held in all.
+Map<String, List<String>> holds = {
+    "Kero": ["Lily"],
+    "Lily": ["Kero"],
+    "Moss": List<String>(),
+};
+Map<String, Int> count = { "Kero": 1, "Lily": 1, "Moss": 1 };
+
+// Take away the times they hold each other.
+for (frog in holds) {
+    for (other in holds[frog]) { count[other] -= 1; }
+}
+// What is left comes from the rest of the program.
+for (frog in count) {
+    print("${frog}: ${count[frog]} from outside");
+}

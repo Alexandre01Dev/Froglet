@@ -55,7 +55,8 @@ export fun App(): Node {
             through a guarded <code>extern "C"</code> shim: C++ classes become handles with a delete shim, <code>std::string</code>, <code>std::string_view</code>, <code>std::vector</code> and <code>std::span</code> map to pointer + length, C++ exceptions are caught and exposed through <code>{"<lib>_take_error"}</code>, and class/function templates are bound via <code>instantiate</code> rules.
         </p>
         <p>
-            Passing <code>--lang rust</code> is refused: bind a Rust crate through its own <code>extern "C"</code> wrapper crate declared with <code>{"native lib { cargo = \"folder\" }"}</code> (<Xref page="tools/packages/native">Packages with native libraries</Xref>).
+            Rust needs no binding: a program imports a <code>.rs</code> file, a Cargo folder or a crate as it is. The
+            page <Xref page="ffi/rust">Rust</Xref> shows how.
         </p>
 
         <h2>What it leaves to you</h2>

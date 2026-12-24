@@ -1,0 +1,28 @@
+class Pond {
+    var frogs: List<Int> = [];
+
+    fun arrive(count: Int) {
+        for (frog in 0..count) { this.frogs.add(frog); }
+    }
+    fun feed(): Int {
+        var eaten = 0;
+        for (frog in this.frogs) { eaten += frog % 3; }
+        return eaten;
+    }
+    fun search(): Int {
+        var found = 0;
+        for (frog in 1..200) { if (this.frogs.contains(-frog)) { found += 1; } }
+        return found;
+    }
+}
+
+const days = 1;
+var pond = Pond();
+pond.arrive(100000);
+var eaten = 0;
+var found = 0;
+for (day in 0..days) {
+    eaten += pond.feed();
+    found += pond.search();
+}
+print("eaten:", eaten, "found:", found);

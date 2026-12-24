@@ -1,0 +1,4 @@
+// Calls that never end: FLET2027, which the program can catch and go on after.
+fun down(n: Int): Int { return down(n + 1) + 1; }
+try { print(down(0)); } catch (e: Error) { print(e.code); }
+print("still here");

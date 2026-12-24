@@ -1,0 +1,112 @@
+// from: 18a4167c
+// covers: canon.image
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+// The picture that the first program writes: its bytes come from a run of it. Each pixel is shown ten times larger.
+const POND = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAiElEQVR4nGMUiVrAQA3AAoSDyyAmkEGko2dVCWgijCJZ2MNIxGEOhPHmQAqZXhOxgRqBbOKbIwSMQ/camikopuP1LCmBjVcliotETLA7B+oooCx1XITXUVQzCMVrb+7gixqQLL0DG+SoJ9gdBRInNfrfvACZJSIBS9lgLkGH4/TamzcwpxHndwDHVCBZZ38AYQAAAABJRU5ErkJggg==";
+
+fun Pond(): Node {
+    return <img src={POND} width="240" height="160" alt="Une feuille verte sur de l’eau bleue, et une luciole jaune au-dessus" style="image-rendering: pixelated; border-radius: 8px"/>;
+}
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            Pour <code>canon.image</code>, une image est une grille de pixels que vous lisez et changez un par un. Le paquet ouvre
+            les fichiers PNG et JPEG, et écrit du PNG. Ce programme dessine une mare :
+        </p>
+        <Example id="canon/image/pond"/>
+        <p>
+            Voici ce qu’il dessine, dix fois plus grand :
+        </p>
+        <Pond/>
+        <p>
+            Un pixel a son rouge, son vert et son bleu, de 0 à 255. Le premier pixel, à 0 et 0, est celui du haut à gauche.
+            Déplacez la luciole à 2 et 2, ou donnez une autre couleur à la feuille.
+        </p>
+        <p>
+            Tout marche avec <code>frog run</code>, et dans un <Xref page="web/index">écran</Xref>, une page web écrite
+            dans un fichier <code>.fletx</code>. Un fichier <code>.flet</code> construit pour le web, ou en
+            bytecode, <Xref page="canon/index#in-a-web-page">ne peut pas se servir du paquet</Xref>.
+        </p>
+
+        <h2>D’un fichier à un autre</h2>
+        <p>
+            Le paquet travaille sur des octets. <Xref page="std/fs">std.fs</Xref> les lit dans un fichier et les écrit dans un
+            autre :
+        </p>
+        <Code text={"include std.fs as fs;\nimport canon.image.{Image, ImageError, decodePng, describeError, encodePng};\n\nmatch (decodePng(fs.readBytes(\"pond.png\"))) {\n    Ok(picture) => {\n        picture.setPixel(2, 2, 250, 220, 0);\n        fs.writeBytes(\"pond-2.png\", encodePng(picture));\n    }\n    Err(error) => print(describeError(error))\n}"}/>
+        <p>
+            Pour un JPEG, prenez <code>decodeJpeg(bytes)</code>, de <code>canon.image.jpeg</code>. Le nom d’un fichier peut
+            mentir : <code>detectFormat(bytes)</code> regarde les premiers octets, et
+            répond <code>"png"</code>, <code>"jpeg"</code>, <code>"gif"</code>, <code>"webp"</code>, <code>"bmp"</code> ou un texte
+            vide.
+        </p>
+        <table>
+            <thead><tr><th>Format</th><th>Lire</th><th>Écrire</th></tr></thead>
+            <tbody>
+                <tr><td>PNG</td><td>toutes les sortes ; d’une animation, la première image</td><td>oui</td></tr>
+                <tr><td>JPEG</td><td>oui, sauf la sorte progressive, les couleurs pour l’impression (CMYK) et quelques sortes rares</td><td>non</td></tr>
+                <tr><td>GIF, WebP, BMP</td><td>non</td><td>non</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Changer tous les pixels</h2>
+        <p>
+            Aucune fonction ne met une image en gris ni ne la rend plus petite. Deux boucles le font :
+        </p>
+        <Example id="canon/image/grey"/>
+        <p>
+            Les trois nombres disent combien chaque couleur compte pour l’œil : le vert a l’air plus clair que le
+            bleu. <code>half</code> garde un pixel sur quatre. Tous les pixels passent par votre boucle, et une photo prise avec
+            un téléphone demande donc un moment : essayez d’abord avec une petite image.
+        </p>
+        <p>
+            Quand vous éclaircissez une image, arrêtez-vous à 255 : <code>setPixel</code> compte 256 comme 0, et un pixel blanc
+            deviendrait noir. Restez aussi dans l’image. Un pixel trop loin à droite change la ligne suivante, et rien ne le dit.
+        </p>
+
+        <h2>Une image abîmée, ou énorme</h2>
+        <Example id="canon/image/errors"/>
+        <p>
+            Quelques octets peuvent annoncer une image qui remplirait la mémoire. Le deuxième argument
+            de <code>decodePng</code> et de <code>decodeJpeg</code> est le nombre de pixels que vous acceptez. Une image plus
+            grande est refusée avant que ses pixels soient lus. Sans cet argument, la limite est de 67 108 864 pixels.
+        </p>
+
+        <h2>Tout ce qu’il y a</h2>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"decodePng(bytes: List<UInt8>, limit: Int = 67108864): Result<Image, ImageError>"}</code></td><td>l’image d’un fichier PNG</td></tr>
+                <tr><td><code>{"decodeJpeg(bytes: List<UInt8>, limit: Int = 67108864): Result<Image, ImageError>"}</code></td><td>l’image d’un fichier JPEG ; elle est dans <code>canon.image.jpeg</code></td></tr>
+                <tr><td><code>{"encodePng(image: Image, level: Int = 6): List<UInt8>"}</code></td><td>un fichier PNG ; le niveau va de 0 à 9, et 9 cherche plus longtemps un fichier plus petit</td></tr>
+                <tr><td><code>{"detectFormat(bytes: List<UInt8>): String"}</code></td><td>le format, d’après les premiers octets</td></tr>
+                <tr><td><code>describeError(error: ImageError): String</code></td><td>l’erreur en une phrase. C’est <code>Corrupt</code>, <code>Unsupported</code>, <code>TooLarge</code> ou <code>Invalid</code></td></tr>
+                <tr><td><code>maxPixels(): Int</code></td><td>la limite habituelle, 67108864</td></tr>
+            </tbody>
+        </table>
+        <h3>Image</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Image.create(width: Int, height: Int, limit: Int = 67108864): Result<Image, ImageError>"}</code></td><td>une image encore transparente partout</td></tr>
+                <tr><td><code>width: Int</code><br/><code>height: Int</code></td><td>sa taille en pixels</td></tr>
+                <tr><td><code>red(x: Int, y: Int): Int</code><br/><code>green(x: Int, y: Int): Int</code><br/><code>blue(x: Int, y: Int): Int</code><br/><code>alpha(x: Int, y: Int): Int</code></td><td>une partie d’un pixel, de 0 à 255 ; un alpha de 0 est transparent</td></tr>
+                <tr><td><code>setPixel(x: Int, y: Int, r: Int, g: Int, b: Int, a: Int = 255)</code></td><td>le pixel est changé</td></tr>
+                <tr><td><code>{"pixels: List<UInt8>"}</code></td><td>tous les pixels, une ligne après l’autre : rouge, vert, bleu et alpha, un octet chacun</td></tr>
+                <tr><td><code>hexAt(x: Int, y: Int): String</code></td><td>le pixel comme dans une page web, <code>#28aa3cff</code></td></tr>
+                <tr><td><code>isOpaque(): Bool</code></td><td>si aucun pixel ne laisse voir le fond</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un PNG avec 16 bits par couleur en ressort avec 8. Le profil de couleurs d’un fichier et le sens dans lequel le
+            téléphone était tenu ne sont pas lus : une photo peut donc sortir couchée sur le côté.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="shaders/index">les shaders</Xref>, où la carte graphique calcule tous les pixels,
+            ou <Xref page="canon/compress">canon.compress</Xref>, dont ce paquet se sert pour le PNG.
+        </p>
+    </Page>;
+}

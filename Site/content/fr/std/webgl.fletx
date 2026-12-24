@@ -1,0 +1,163 @@
+// from: 85b4a50f
+// covers: std.webgl.context std.webgl.arrays std.webgl.frames std.webgl.loading std.webgl.matrices std.webgl.members
+// covers: std.webgl.crossing
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/webgl"]}>
+        <p>
+            <code>std.webgl</code> dessine avec la carte graphique, dans une page web. Pour commencer,
+            lisez <Xref page="web/webgl">Dessiner sur la carte graphique</Xref>. Ici, vous trouverez un triangle à copier, puis
+            toutes les fonctions du module.
+        </p>
+        <Example id="std/webgl/triangle"/>
+        <p>
+            <code>POINTS</code> et <code>COLORS</code> sont écrits en GLSL, le langage des cartes
+            graphiques. <code>POINTS</code> place chaque coin : <code>-1</code> est la gauche ou le bas de la
+            toile, <code>1</code> la droite ou le haut. <code>COLORS</code> donne la couleur de chaque point. Les six nombres
+            de <code>corners</code> sont les trois coins. Changez le dernier, et le sommet se déplace.
+        </p>
+        <p>
+            Vous pouvez aussi écrire les textes destinés à la carte en DEW, le langage de Froglet pour
+            les <Xref page="shaders/index">shaders</Xref>.
+        </p>
+
+        <h2>Obtenir le contexte</h2>
+        <p>
+            <code>webgl2(canvas)</code> donne le contexte, l’objet qui a toutes les méthodes pour dessiner. Il
+            donne <code>null</code> quand l’élément n’est pas une toile, ou quand le navigateur n’a pas WebGL2 : vérifiez-le
+            d’abord. Un second argument reçoit les options du
+            navigateur : <code>{"webgl2(canvas, {\"alpha\": false, \"antialias\": false})"}</code>.
+        </p>
+        <p>
+            Le module ne marche que dans les pages web. Un programme natif qui s’en sert se construit, puis s’arrête au premier
+            appel avec <Diag code="FLET3001"/>.
+        </p>
+
+        <h2>Des images qui bougent</h2>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>requestAnimationFrame(callback): Int</code></td><td>appelle votre fonction une fois, avant l’image suivante, avec le temps en millisecondes, un Float. Redemandez-le dans la fonction.</td></tr>
+                <tr><td><code>cancelAnimationFrame(id)</code></td><td>annule cette demande</td></tr>
+                <tr><td><code>onPixels(element, changed)</code></td><td>appelle <code>changed(width, height)</code>, en pixels de l’écran, tout de suite, puis à chaque changement de taille</td></tr>
+                <tr><td><code>onScreen(element, changed)</code></td><td>appelle <code>changed(seen)</code> quand l’élément devient visible, et quand il ne l’est plus</td></tr>
+                <tr><td><code>onContent(element, changed)</code></td><td>appelle <code>changed()</code> quand quelque chose est ajouté ou retiré dans l’élément</td></tr>
+                <tr><td><code>lessMotion(): Bool</code></td><td>vrai quand le lecteur a demandé à son système moins de mouvement</td></tr>
+                <tr><td><code>copyPicture(from, to, width, height)</code></td><td>copie le coin en bas à gauche d’une toile dans une autre, qui prend cette taille</td></tr>
+            </tbody>
+        </table>
+        <p>Une erreur dans une de ces fonctions s’écrit dans la console du navigateur, et la page continue.</p>
+
+        <h2>Charger une image</h2>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>loadBytes(address, most, done)</code></td><td>charge un fichier et appelle <code>done(bytes)</code> avec un Uint8Array. Elle donne <code>null</code> quand le fichier n’existe pas, quand son site refuse, ou quand il dépasse <code>most</code> octets.</td></tr>
+                <tr><td><code>imageOf(bytes, type, done)</code></td><td>lit l’image que contiennent ces octets et appelle <code>done(image)</code>, ou <code>done(null)</code> s’il n’y en a pas. Le type est <code>"image/png"</code>, <code>"image/jpeg"</code>, etc.</td></tr>
+            </tbody>
+        </table>
+        <Code text={"loadBytes(\"pond.png\", 4000000, fun(bytes: Uint8Array?) {\n    if (bytes == null) { return; }\n    imageOf(bytes, \"image/png\", fun(image: Any?) {\n        if (image == null) { return; }\n        gl.bindTexture(GL.TEXTURE_2D, gl.createTexture());\n        gl.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, GL.RGBA,\n            GL.UNSIGNED_BYTE, image);\n        gl.generateMipmap(GL.TEXTURE_2D);\n    });\n});"}/>
+
+        <h2>Matrices</h2>
+        <p>
+            Une matrice est un Float32Array de 16 nombres, colonne après colonne, comme la carte les lit. Ces fonctions
+            écrivent dans un tableau que vous donnez : un programme peut donc garder le même pour toutes ses images.
+        </p>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>matrixProduct(into, left, right)</code></td><td>multiplie <code>left</code> par <code>right</code>. <code>into</code> peut être l’une des deux.</td></tr>
+                <tr><td><code>matrixInverse(into, from): Bool</code></td><td>la matrice qui défait l’autre. Quand il n’y en a pas, elle répond <code>false</code> et n’écrit rien.</td></tr>
+                <tr><td><code>matrixPlace(into, x, y, z, turnX, turnY, turnZ, sizeX, sizeY, sizeZ)</code></td><td>fait d’abord la taille, puis les rotations, en radians, puis le déplacement</td></tr>
+                <tr><td><code>matrixReach(matrix, x, y, z, radius, sight): Float</code></td><td>déplace une boule avec la matrice, et donne le carré de sa distance à l’œil, ou <code>-1.0</code> quand elle est hors de vue. <code>sight</code> a 27 nombres : six plans de quatre nombres, puis l’œil.</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Tableaux de nombres</h2>
+        <p>
+            La carte lit des tableaux où chaque nombre a une taille
+            fixe : <code>Float32Array</code>, <code>Int32Array</code>, <code>Uint32Array</code>, <code>Uint16Array</code> et <code>Uint8Array</code>.
+            Faites-en un à partir d’une longueur, d’une List ou d’un autre tableau.
+        </p>
+        <Example id="std/webgl/arrays"/>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>length: Int</code></td><td>combien il y a de nombres</td></tr>
+                <tr><td><code>get(index)</code>, <code>set(index, value)</code></td><td>lit ou écrit un nombre. En dehors du tableau, c’est <Diag code="FLET2501"/>.</td></tr>
+                <tr><td><code>setAll(values, start?)</code></td><td>écrit une List ou un tableau à partir de cette place</td></tr>
+                <tr><td><code>fill(value, start?, end?)</code></td><td>écrit le même nombre partout, ou de <code>start</code> à <code>end</code></td></tr>
+                <tr><td><code>part(start, end?)</code></td><td>une partie du tableau. Elle partage ses nombres : changer la partie, c’est changer le tableau. Une place en dessous de 0 se compte depuis la fin.</td></tr>
+                <tr><td><code>asInts(): Int32Array</code></td><td>pour un Float32Array, les mêmes octets lus comme des nombres entiers</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Il n’y a ni <code>heights[0]</code> ni <code>for (height in heights)</code>.
+                Écrivez <code>heights.get(0)</code>, et <code>for (i in 0..heights.length)</code>.</li>
+            <li>Un nombre trop grand pour sa place est coupé : 300 dans un Uint8Array se lit 44.</li>
+            <li>Un Float32Array garde moins de chiffres qu’un Float : 0.1 s’y lit 0.10000000149011612.</li>
+        </ul>
+
+        <h2>Ce que répond le navigateur</h2>
+        <p>
+            Les méthodes qui répondent plusieurs sortes de valeurs, comme <code>getParameter</code>, ont le
+            type <code>Any?</code>. Un nombre sans décimales revient comme un Int, même là où WebGL compte avec des
+            décimales : <code>gl.getParameter(GL.LINE_WIDTH)</code> donne <code>1</code>. Là où une méthode demande une liste
+            de nombres, donnez une List ou un tableau.
+        </p>
+        <p>
+            <code>getExtension</code> active une extension. Froglet n’en connaît pas les membres,
+            et <code>extension.loseContext()</code> ne compile pas (<Diag code="FLET1213"/>). Là où une extension ajoute une
+            constante, écrivez son nombre.
+        </p>
+
+        <h2>Tous les membres du contexte</h2>
+        <p>
+            Il y a 224 méthodes et 3 propriétés, sous les noms qu’elles ont dans tous les livres sur WebGL. Une méthode sans
+            type à la fin ne donne rien. Un <code>?</code> après le nom d’un paramètre dit que vous pouvez ne pas le donner ;
+            après un type, que la valeur peut être null.
+        </p>
+
+        <h3>Le contexte lui-même</h3>
+        <Code text={"canvas: Element\ndisable(cap: Int)\ndrawingBufferHeight: Int\ndrawingBufferWidth: Int\nenable(cap: Int)\nfinish()\nflush()\ngetContextAttributes(): Any?\ngetError(): Int\ngetExtension(name: String): Any?\ngetIndexedParameter(target: Int, index: Int): Any?\ngetParameter(pname: Int): Any?\ngetSupportedExtensions(): List<String>?\nhint(target: Int, mode: Int)\nisContextLost(): Bool\nisEnabled(cap: Int): Bool\npixelStorei(pname: Int, param: Any)"}/>
+
+        <h3>Questions à la carte, et ce qu’elle répond</h3>
+        <Code text={"beginQuery(target: Int, query: WebGLQuery)\nbeginTransformFeedback(primitiveMode: Int)\nbindTransformFeedback(target: Int, tf: WebGLTransformFeedback?)\nclientWaitSync(sync: WebGLSync, flags: Int, timeout: Int): Int\ncreateQuery(): WebGLQuery\ncreateTransformFeedback(): WebGLTransformFeedback\ndeleteQuery(query: WebGLQuery?)\ndeleteSync(sync: WebGLSync?)\ndeleteTransformFeedback(tf: WebGLTransformFeedback?)\nendQuery(target: Int)\nendTransformFeedback()\nfenceSync(condition: Int, flags: Int): WebGLSync?\ngetQuery(target: Int, pname: Int): WebGLQuery?\ngetQueryParameter(query: WebGLQuery, pname: Int): Any?\ngetSyncParameter(sync: WebGLSync, pname: Int): Any?\ngetTransformFeedbackVarying(program: WebGLProgram, index: Int): WebGLActiveInfo?\nisQuery(query: WebGLQuery?): Bool\nisSync(sync: WebGLSync?): Bool\nisTransformFeedback(tf: WebGLTransformFeedback?): Bool\npauseTransformFeedback()\nresumeTransformFeedback()\ntransformFeedbackVaryings(program: WebGLProgram, varyings: List<String>,\n    bufferMode: Int)\nwaitSync(sync: WebGLSync, flags: Int, timeout: Any)"}/>
+
+        <h3>Les valeurs de chaque point</h3>
+        <Code text={"bindVertexArray(array: WebGLVertexArrayObject?)\ncreateVertexArray(): WebGLVertexArrayObject\ndeleteVertexArray(vertexArray: WebGLVertexArrayObject?)\ndisableVertexAttribArray(index: Int)\nenableVertexAttribArray(index: Int)\ngetVertexAttrib(index: Int, pname: Int): Any?\ngetVertexAttribOffset(index: Int, pname: Int): Int\nisVertexArray(vertexArray: WebGLVertexArrayObject?): Bool\nvertexAttrib1f(index: Int, x: Float)\nvertexAttrib1fv(index: Int, values: Any)\nvertexAttrib2f(index: Int, x: Float, y: Float)\nvertexAttrib2fv(index: Int, values: Any)\nvertexAttrib3f(index: Int, x: Float, y: Float, z: Float)\nvertexAttrib3fv(index: Int, values: Any)\nvertexAttrib4f(index: Int, x: Float, y: Float, z: Float, w: Float)\nvertexAttrib4fv(index: Int, values: Any)\nvertexAttribDivisor(index: Int, divisor: Int)\nvertexAttribI4i(index: Int, x: Int, y: Int, z: Int, w: Int)\nvertexAttribI4iv(index: Int, values: Any)\nvertexAttribI4ui(index: Int, x: Int, y: Int, z: Int, w: Int)\nvertexAttribI4uiv(index: Int, values: Any)\nvertexAttribIPointer(index: Int, size: Int, type: Int, stride: Int, offset: Int)\nvertexAttribPointer(index: Int, size: Int, type: Int, normalized: Bool, stride: Int,\n    offset: Int)"}/>
+
+        <h3>Les valeurs d’un programme</h3>
+        <Code text={"getActiveUniform(program: WebGLProgram, index: Int): WebGLActiveInfo?\ngetActiveUniformBlockName(program: WebGLProgram, uniformBlockIndex: Int): String?\ngetActiveUniformBlockParameter(program: WebGLProgram, uniformBlockIndex: Int,\n    pname: Int): Any?\ngetActiveUniforms(program: WebGLProgram, uniformIndices: Any, pname: Int): Any?\ngetUniform(program: WebGLProgram, location: WebGLUniformLocation): Any?\ngetUniformBlockIndex(program: WebGLProgram, uniformBlockName: String): Int\ngetUniformIndices(program: WebGLProgram, uniformNames: List<String>): Any?\ngetUniformLocation(program: WebGLProgram, name: String): WebGLUniformLocation?\nuniform1f(location: WebGLUniformLocation?, x: Float)\nuniform1fv(location: WebGLUniformLocation?, data: Any, srcOffset?: Int, srcLength?: Int)\nuniform1i(location: WebGLUniformLocation?, x: Int)\nuniform1iv(location: WebGLUniformLocation?, data: Any, srcOffset?: Int, srcLength?: Int)\nuniform1ui(location: WebGLUniformLocation?, v0: Int)\nuniform1uiv(location: WebGLUniformLocation?, data: Any, srcOffset?: Int,\n    srcLength?: Int)\nuniform2f(location: WebGLUniformLocation?, x: Float, y: Float)\nuniform2fv(location: WebGLUniformLocation?, data: Any, srcOffset?: Int, srcLength?: Int)\nuniform2i(location: WebGLUniformLocation?, x: Int, y: Int)\nuniform2iv(location: WebGLUniformLocation?, data: Any, srcOffset?: Int, srcLength?: Int)\nuniform2ui(location: WebGLUniformLocation?, v0: Int, v1: Int)\nuniform2uiv(location: WebGLUniformLocation?, data: Any, srcOffset?: Int,\n    srcLength?: Int)\nuniform3f(location: WebGLUniformLocation?, x: Float, y: Float, z: Float)\nuniform3fv(location: WebGLUniformLocation?, data: Any, srcOffset?: Int, srcLength?: Int)\nuniform3i(location: WebGLUniformLocation?, x: Int, y: Int, z: Int)\nuniform3iv(location: WebGLUniformLocation?, data: Any, srcOffset?: Int, srcLength?: Int)\nuniform3ui(location: WebGLUniformLocation?, v0: Int, v1: Int, v2: Int)\nuniform3uiv(location: WebGLUniformLocation?, data: Any, srcOffset?: Int,\n    srcLength?: Int)\nuniform4f(location: WebGLUniformLocation?, x: Float, y: Float, z: Float, w: Float)\nuniform4fv(location: WebGLUniformLocation?, data: Any, srcOffset?: Int, srcLength?: Int)\nuniform4i(location: WebGLUniformLocation?, x: Int, y: Int, z: Int, w: Int)\nuniform4iv(location: WebGLUniformLocation?, data: Any, srcOffset?: Int, srcLength?: Int)\nuniform4ui(location: WebGLUniformLocation?, v0: Int, v1: Int, v2: Int, v3: Int)\nuniform4uiv(location: WebGLUniformLocation?, data: Any, srcOffset?: Int,\n    srcLength?: Int)\nuniformBlockBinding(program: WebGLProgram, uniformBlockIndex: Int,\n    uniformBlockBinding: Int)\nuniformMatrix2fv(location: WebGLUniformLocation?, transpose: Bool, data: Any,\n    srcOffset?: Int, srcLength?: Int)\nuniformMatrix2x3fv(location: WebGLUniformLocation?, transpose: Bool, data: Any,\n    srcOffset?: Int, srcLength?: Int)\nuniformMatrix2x4fv(location: WebGLUniformLocation?, transpose: Bool, data: Any,\n    srcOffset?: Int, srcLength?: Int)\nuniformMatrix3fv(location: WebGLUniformLocation?, transpose: Bool, data: Any,\n    srcOffset?: Int, srcLength?: Int)\nuniformMatrix3x2fv(location: WebGLUniformLocation?, transpose: Bool, data: Any,\n    srcOffset?: Int, srcLength?: Int)\nuniformMatrix3x4fv(location: WebGLUniformLocation?, transpose: Bool, data: Any,\n    srcOffset?: Int, srcLength?: Int)\nuniformMatrix4fv(location: WebGLUniformLocation?, transpose: Bool, data: Any,\n    srcOffset?: Int, srcLength?: Int)\nuniformMatrix4x2fv(location: WebGLUniformLocation?, transpose: Bool, data: Any,\n    srcOffset?: Int, srcLength?: Int)\nuniformMatrix4x3fv(location: WebGLUniformLocation?, transpose: Bool, data: Any,\n    srcOffset?: Int, srcLength?: Int)"}/>
+
+        <h3>Programmes et shaders</h3>
+        <Code text={"attachShader(program: WebGLProgram, shader: WebGLShader)\nbindAttribLocation(program: WebGLProgram, index: Int, name: String)\ncompileShader(shader: WebGLShader)\ncreateProgram(): WebGLProgram\ncreateShader(type: Int): WebGLShader?\ndeleteProgram(program: WebGLProgram?)\ndeleteShader(shader: WebGLShader?)\ndetachShader(program: WebGLProgram, shader: WebGLShader)\ngetActiveAttrib(program: WebGLProgram, index: Int): WebGLActiveInfo?\ngetAttachedShaders(program: WebGLProgram): List<WebGLShader>?\ngetAttribLocation(program: WebGLProgram, name: String): Int\ngetFragDataLocation(program: WebGLProgram, name: String): Int\ngetProgramInfoLog(program: WebGLProgram): String?\ngetProgramParameter(program: WebGLProgram, pname: Int): Any?\ngetShaderInfoLog(shader: WebGLShader): String?\ngetShaderParameter(shader: WebGLShader, pname: Int): Any?\ngetShaderPrecisionFormat(shadertype: Int,\n    precisiontype: Int): WebGLShaderPrecisionFormat?\ngetShaderSource(shader: WebGLShader): String?\nisProgram(program: WebGLProgram?): Bool\nisShader(shader: WebGLShader?): Bool\nlinkProgram(program: WebGLProgram)\nshaderSource(shader: WebGLShader, source: String)\nuseProgram(program: WebGLProgram?)\nvalidateProgram(program: WebGLProgram)"}/>
+
+        <h3>Tampons</h3>
+        <Code text={"bindBuffer(target: Int, buffer: WebGLBuffer?)\nbindBufferBase(target: Int, index: Int, buffer: WebGLBuffer?)\nbindBufferRange(target: Int, index: Int, buffer: WebGLBuffer?, offset: Int, size: Int)\nbufferData(target: Int, srcData: Any?, usage: Int, srcOffset?: Int, length?: Int)\nbufferSubData(target: Int, dstByteOffset: Int, srcData: Any, srcOffset?: Int,\n    length?: Int)\ncopyBufferSubData(readTarget: Int, writeTarget: Int, readOffset: Int, writeOffset: Int,\n    size: Int)\ncreateBuffer(): WebGLBuffer\ndeleteBuffer(buffer: WebGLBuffer?)\ngetBufferParameter(target: Int, pname: Int): Any?\ngetBufferSubData(target: Int, srcByteOffset: Int, dstBuffer: Any, dstOffset?: Int,\n    length?: Int)\nisBuffer(buffer: WebGLBuffer?): Bool"}/>
+
+        <h3>Textures et échantillonneurs</h3>
+        <Code text={"activeTexture(texture: Int)\nbindSampler(unit: Int, sampler: WebGLSampler?)\nbindTexture(target: Int, texture: WebGLTexture?)\ncompressedTexImage2D(target: Int, level: Int, internalformat: Int, width: Int,\n    height: Int, border: Int, srcData: Any, srcOffset?: Int, srcLengthOverride?: Int)\ncompressedTexImage3D(target: Int, level: Int, internalformat: Int, width: Int,\n    height: Int, depth: Int, border: Int, srcData: Any, srcOffset?: Int,\n    srcLengthOverride?: Int)\ncompressedTexSubImage2D(target: Int, level: Int, xoffset: Int, yoffset: Int, width: Int,\n    height: Int, format: Int, srcData: Any, srcOffset?: Int, srcLengthOverride?: Int)\ncompressedTexSubImage3D(target: Int, level: Int, xoffset: Int, yoffset: Int,\n    zoffset: Int, width: Int, height: Int, depth: Int, format: Int, srcData: Any,\n    srcOffset?: Int, srcLengthOverride?: Int)\ncopyTexImage2D(target: Int, level: Int, internalformat: Int, x: Int, y: Int, width: Int,\n    height: Int, border: Int)\ncopyTexSubImage2D(target: Int, level: Int, xoffset: Int, yoffset: Int, x: Int, y: Int,\n    width: Int, height: Int)\ncopyTexSubImage3D(target: Int, level: Int, xoffset: Int, yoffset: Int, zoffset: Int,\n    x: Int, y: Int, width: Int, height: Int)\ncreateSampler(): WebGLSampler\ncreateTexture(): WebGLTexture\ndeleteSampler(sampler: WebGLSampler?)\ndeleteTexture(texture: WebGLTexture?)\ngenerateMipmap(target: Int)\ngetSamplerParameter(sampler: WebGLSampler, pname: Int): Any?\ngetTexParameter(target: Int, pname: Int): Any?\nisSampler(sampler: WebGLSampler?): Bool\nisTexture(texture: WebGLTexture?): Bool\nsamplerParameterf(sampler: WebGLSampler, pname: Int, param: Float)\nsamplerParameteri(sampler: WebGLSampler, pname: Int, param: Int)\ntexImage2D(target: Int, level: Int, internalformat: Int, width: Int, height: Int,\n    border: Any, format?: Int, type?: Int, srcData?: Any?, srcOffset?: Int)\ntexImage3D(target: Int, level: Int, internalformat: Int, width: Int, height: Int,\n    depth: Int, border: Int, format: Int, type: Int, srcData: Any?, srcOffset?: Int)\ntexParameterf(target: Int, pname: Int, param: Float)\ntexParameteri(target: Int, pname: Int, param: Int)\ntexStorage2D(target: Int, levels: Int, internalformat: Int, width: Int, height: Int)\ntexStorage3D(target: Int, levels: Int, internalformat: Int, width: Int, height: Int,\n    depth: Int)\ntexSubImage2D(target: Int, level: Int, xoffset: Int, yoffset: Int, width: Int,\n    height: Int, format: Any, type?: Int, srcData?: Any?, srcOffset?: Int)\ntexSubImage3D(target: Int, level: Int, xoffset: Int, yoffset: Int, zoffset: Int,\n    width: Int, height: Int, depth: Int, format: Int, type: Int, srcData: Any?,\n    srcOffset?: Int)"}/>
+
+        <h3>Dessiner ailleurs que sur la toile</h3>
+        <Code text={"bindFramebuffer(target: Int, framebuffer: WebGLFramebuffer?)\nbindRenderbuffer(target: Int, renderbuffer: WebGLRenderbuffer?)\nblitFramebuffer(srcX0: Int, srcY0: Int, srcX1: Int, srcY1: Int, dstX0: Int, dstY0: Int,\n    dstX1: Int, dstY1: Int, mask: Int, filter: Int)\ncheckFramebufferStatus(target: Int): Int\nclearBufferfi(buffer: Int, drawbuffer: Int, depth: Float, stencil: Int)\nclearBufferfv(buffer: Int, drawbuffer: Int, values: Any, srcOffset?: Int)\nclearBufferiv(buffer: Int, drawbuffer: Int, values: Any, srcOffset?: Int)\nclearBufferuiv(buffer: Int, drawbuffer: Int, values: Any, srcOffset?: Int)\ncreateFramebuffer(): WebGLFramebuffer\ncreateRenderbuffer(): WebGLRenderbuffer\ndeleteFramebuffer(framebuffer: WebGLFramebuffer?)\ndeleteRenderbuffer(renderbuffer: WebGLRenderbuffer?)\ndrawBuffers(buffers: Any)\nframebufferRenderbuffer(target: Int, attachment: Int, renderbuffertarget: Int,\n    renderbuffer: WebGLRenderbuffer?)\nframebufferTexture2D(target: Int, attachment: Int, textarget: Int,\n    texture: WebGLTexture?, level: Int)\nframebufferTextureLayer(target: Int, attachment: Int, texture: WebGLTexture?,\n    level: Int, layer: Int)\ngetFramebufferAttachmentParameter(target: Int, attachment: Int, pname: Int): Any?\ngetInternalformatParameter(target: Int, internalformat: Int, pname: Int): Any?\ngetRenderbufferParameter(target: Int, pname: Int): Any?\ninvalidateFramebuffer(target: Int, attachments: Any)\ninvalidateSubFramebuffer(target: Int, attachments: Any, x: Int, y: Int, width: Int,\n    height: Int)\nisFramebuffer(framebuffer: WebGLFramebuffer?): Bool\nisRenderbuffer(renderbuffer: WebGLRenderbuffer?): Bool\nreadBuffer(src: Int)\nreadPixels(x: Int, y: Int, width: Int, height: Int, format: Int, type: Int,\n    dstData: Any?, dstOffset?: Int)\nrenderbufferStorage(target: Int, internalformat: Int, width: Int, height: Int)\nrenderbufferStorageMultisample(target: Int, samples: Int, internalformat: Int,\n    width: Int, height: Int)"}/>
+
+        <h3>Dessiner</h3>
+        <Code text={"blendColor(red: Float, green: Float, blue: Float, alpha: Float)\nblendEquation(mode: Int)\nblendEquationSeparate(modeRGB: Int, modeAlpha: Int)\nblendFunc(sfactor: Int, dfactor: Int)\nblendFuncSeparate(srcRGB: Int, dstRGB: Int, srcAlpha: Int, dstAlpha: Int)\nclear(mask: Int)\nclearColor(red: Float, green: Float, blue: Float, alpha: Float)\nclearDepth(depth: Float)\nclearStencil(s: Int)\ncolorMask(red: Bool, green: Bool, blue: Bool, alpha: Bool)\ncullFace(mode: Int)\ndepthFunc(func: Int)\ndepthMask(flag: Bool)\ndepthRange(zNear: Float, zFar: Float)\ndrawArrays(mode: Int, first: Int, count: Int)\ndrawArraysInstanced(mode: Int, first: Int, count: Int, instanceCount: Int)\ndrawElements(mode: Int, count: Int, type: Int, offset: Int)\ndrawElementsInstanced(mode: Int, count: Int, type: Int, offset: Int, instanceCount: Int)\ndrawRangeElements(mode: Int, start: Int, end: Int, count: Int, type: Int, offset: Int)\nfrontFace(mode: Int)\nlineWidth(width: Float)\npolygonOffset(factor: Float, units: Float)\nsampleCoverage(value: Float, invert: Bool)\nscissor(x: Int, y: Int, width: Int, height: Int)\nstencilFunc(func: Int, ref: Int, mask: Int)\nstencilFuncSeparate(face: Int, func: Int, ref: Int, mask: Int)\nstencilMask(mask: Int)\nstencilMaskSeparate(face: Int, mask: Int)\nstencilOp(fail: Int, zfail: Int, zpass: Int)\nstencilOpSeparate(face: Int, fail: Int, zfail: Int, zpass: Int)\nviewport(x: Int, y: Int, width: Int, height: Int)"}/>
+        <p>
+            <code>texImage2D</code> a une seconde forme, pour une image : <code>texImage2D(target, level, internalformat,
+            format, type, image)</code>. L’image vient de <code>imageOf</code>, ou c’est un
+            élément <code>img</code>, <code>canvas</code> ou <code>video</code>. <code>texSubImage2D</code> a la même.
+        </p>
+
+        <h2>Les autres types</h2>
+        <p>
+            <code>WebGLActiveInfo</code> a <code>name</code>, <code>size</code> et <code>type</code>. <code>WebGLShaderPrecisionFormat</code> a <code>precision</code>, <code>rangeMin</code> et <code>rangeMax</code>.
+            Les autres n’ont pas de membres, et vous ne faites que les rendre au
+            contexte : <code>WebGLBuffer</code>, <code>WebGLFramebuffer</code>, <code>WebGLProgram</code>, <code>WebGLQuery</code>, <code>WebGLRenderbuffer</code>, <code>WebGLSampler</code>, <code>WebGLShader</code>, <code>WebGLSync</code>, <code>WebGLTexture</code>, <code>WebGLTransformFeedback</code>, <code>WebGLUniformLocation</code> et <code>WebGLVertexArrayObject</code>.
+        </p>
+        <p>À lire ensuite : <Xref page="std/webgl-names">les constantes, comme <code>GL.TRIANGLES</code></Xref>.</p>
+    </Page>;
+}

@@ -1,4 +1,5 @@
 // covers: ffi.pointer-type ffi.ref-out-parameters ffi.type-mapping-lists ffi.type-mapping-records ffi.type-mapping-scalars
+// covers: ffi.clong
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 

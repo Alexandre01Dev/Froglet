@@ -98,20 +98,31 @@ export fun App(): Node {
                 type reach the override. Its result type must match (<Diag code="FLET1425"/>). <code>override</code> is optional,
                 but checked: on a method that overrides nothing it is <Diag code="FLET1430"/>.</li>
             <li><code>super.method(...)</code> calls the base version directly.</li>
-            <li><code>abstract class</code> cannot be instantiated (<Diag code="FLET1428"/>). It may declare <code>abstract fun</code> methods
-                without a body, which only an abstract class may have (<Diag code="FLET1418"/>) and every concrete
-                subclass must define (<Diag code="FLET1426"/>).</li>
             <li><code>is</code> and <code>as</code> test and convert along the hierarchy
                 (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
         </ul>
         <Example id="reference/items/classes/inheritance"/>
         <Example id="reference/items/classes/not-inherited"/>
         <Example id="reference/items/classes/super-late"/>
+        <Example id="reference/items/classes/override-nothing"/>
+        <Example id="reference/items/classes/override-signature"/>
+
+        <h2>Abstract classes</h2>
+        <ul>
+            <li><code>abstract class</code> cannot be instantiated (<Diag code="FLET1428"/>). It may have fields,
+                constructors and methods with a body, like any class.</li>
+            <li><code>abstract fun</code> declares a method without a body. Only an abstract class may have
+                one (<Diag code="FLET1418"/>).</li>
+            <li>A class that is not abstract must define every abstract method it inherits, with the same
+                parameters (<Diag code="FLET1426"/>). An abstract class may leave some to its own subclasses, those of its
+                interfaces included.</li>
+        </ul>
         <Example id="reference/items/classes/abstract"/>
         <Example id="reference/items/classes/abstract-instance"/>
         <Example id="reference/items/classes/missing-method"/>
-        <Example id="reference/items/classes/override-nothing"/>
-        <Example id="reference/items/classes/override-signature"/>
+        <p>
+            When to use one, step by step: <Xref page="notes/abstract-classes">Abstract classes</Xref>.
+        </p>
 
         <h2>Interfaces</h2>
         <p>

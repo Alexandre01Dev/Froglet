@@ -1,0 +1,15 @@
+const text = "print(jump(\"Kero\", 40));";
+List<String> words = [];
+var word = "";
+
+for (i in 0..text.length) {
+    const c = text.substring(i, 1);
+    if ("(),; ".contains(c)) {
+        if (word != "") { words.add(word); }
+        if (c != " ") { words.add(c); }
+        word = "";
+    } else {
+        word += c;
+    }
+}
+print(words.join("  "));
