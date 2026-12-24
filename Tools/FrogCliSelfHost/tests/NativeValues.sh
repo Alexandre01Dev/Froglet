@@ -13,6 +13,8 @@
 #             element, what a constructor does with the fields of its object, cycles through persistent collections
 #   caught-again  what a bare throw and the end of a finally throw again: the handler's own error (Ir/Handlers.flet), where
 #             the machine throws the one caught last, whichever handler that was
+#   cycles-at-random   a graph of every kind of cell changed and collected at random, against a model made of numbers; then
+#             with a collection at each candidate
 #   left      errors caught in handlers left early, and failures that were awaited: the program holds no more
 #   workers   400 workers started and joined one after the other: the whole program takes no more than for 40
 #   made-again   constructor-fields again and again: the program holds no more
@@ -403,6 +405,10 @@ async fun main() {
 }
 main().detach();
 END
+cp "$root/Tools/FletLlvm/probes/cycles-at-random.flet" "$work/cycles-at-random.flet"
+check cycles-at-random "Tools/FletLlvm/probes/cycles-at-random.flet" "true"
+FROGLET_GC_THRESHOLD=1 check cycles-at-random "the same, a collection at each candidate" "true"
+
 check left "the errors of handlers left by return, break and continue, and of futures that failed, are given back" "failed 1
 true
 true

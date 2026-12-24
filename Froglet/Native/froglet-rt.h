@@ -881,7 +881,6 @@ typedef struct FrogletList {
 #define FROGLET_COLOR_MASK 0x03u
 #define FROGLET_BLACK 0x00u
 #define FROGLET_GRAY 0x01u
-#define FROGLET_WHITE 0x02u
 #define FROGLET_PURPLE 0x03u
 #define FROGLET_BUFFERED 0x04u
 

@@ -260,11 +260,11 @@ typedef struct FrogletNodes {
 #define FROGLET_GC_RESERVE_ENTRIES 1024u
 #endif
 
-/* The root buffer, and how full it may get before a collection runs. A world's setting replaces it. */
 /* What an adaptive world holds before the bytes alone make a collection run (froglet_gc_measure). */
 #ifndef FROGLET_GC_BYTES_FLOOR
 #define FROGLET_GC_BYTES_FLOOR (8u << 20)
 #endif
+/* The root buffer, and how full it may get before a collection runs. A world's setting replaces it. */
 #ifndef FROGLET_CYCLE_THRESHOLD
 #define FROGLET_CYCLE_THRESHOLD 4096u
 #endif
@@ -329,7 +329,7 @@ struct FrogletWorld {
     /* The threshold collections run at now: gc_threshold, raised while collections find little garbage when the
      * world was given none (gc_adaptive); see froglet_gc_adapt. */
     uint64_t gc_threshold_live;
-    /* How many cells the last collection's trial deletion walked (marked gray): its cost, which froglet_gc_adapt
+    /* How many cells the last collection's trial deletion listed: its cost, which froglet_gc_adapt
      * weighs against the candidates it lets in before the next one. */
     uint64_t gc_last_walked;
     /* What the world held when a collection last left no candidate waiting (froglet_gc_after_call). */
@@ -1602,9 +1602,9 @@ FROGLET_RT_API void froglet_pool_drain(void) {
  * coloured purple and put in the root buffer — if it is a kind that can be on a cycle at all. When the buffer
  * fills, and when the unit's entry point returns, the collector subtracts every count that comes from inside
  * the subgraph reachable from those roots (mark gray); whatever is left with a count of zero is held only from
- * inside it (scan: white), anything with a count left is reachable from outside, and so is everything it
- * reaches (scan black, which puts the counts back); the white cells are freed. A cell that cannot be on a
- * cycle is never traversed: the collector releases it the ordinary way when a white cell holding it is freed.
+ * inside it, anything with a count left is reachable from outside, and so is everything it reaches (scan black,
+ * which puts the counts back); the cells still gray are freed. A cell that cannot be on a cycle is never
+ * traversed: the collector releases it the ordinary way when a cell holding it is freed.
  *
  * What makes "cannot be on a cycle" safe to decide statically is the type graph: the compiler marks a cell
  * cyclic when its type can reach itself through field, element and capture types (Any reaching everything),
@@ -1628,7 +1628,7 @@ static void froglet_set_color(void *cell, uint8_t type, uint8_t color) {
 
 /*
  * Visits a cell's children. With `cyclic_only`, only the children that can be on a cycle — the ones trial
- * deletion counts; without it, the others — the ones a freed white cell still has to release normally.
+ * deletion counts; without it, the others — the ones a freed cell still has to release normally.
  */
 typedef void (*FrogletVisit)(void *context, void *cell, uint8_t type);
 
@@ -2215,49 +2215,38 @@ FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type) {
 }
 
 /* ---- trial deletion --------------------------------------------------------------------------------------
- * Every pass walks with the world's marking stack. When the system refuses it more room, the cell that did not
- * fit is processed at once by recursion instead: same result, deeper C stack, no failure. */
+ * The cells the candidates reach are listed, each once, and the counts that come from inside that list are taken away.
+ * A cell of the list with a count left is held from outside: it, and what it reaches, gets its counts back. What is
+ * left gray is held only by itself. Two walks of what the cells hold, of which the second only through the live ones, and
+ * the rest reads the list from one end to the other. */
 
 typedef struct FrogletPass {
     FrogletWorld *world;
-    /* Cells scan turned white: an upper bound on the garbage, whose room is reserved before anything is freed. */
-    size_t whites;
-    /* Cells mark gray reached: the size of the walk, read by froglet_gc_adapt. */
-    size_t grays;
+    /* The cells the walk reached: its cost, read by froglet_gc_adapt. */
+    size_t walked;
+    /* The system refused the list more room: the walk went on by recursion, everything gets its counts back, and
+     * nothing is freed. */
+    bool given_up;
 } FrogletPass;
 
 static FrogletNode froglet_pop(FrogletNodes *nodes) { return nodes->items[--nodes->count]; }
 
-/* Mark gray: every count from inside the subgraph is subtracted, once per edge. */
+/* The count that comes from one place is taken away, and the cell takes its turn in the list. */
 static inline void froglet_gray_child(void *context, void *cell, uint8_t type) {
     FrogletPass *pass = (FrogletPass *)context;
     (*froglet_count_of(cell))--;
     if (froglet_color(cell, type) != FROGLET_GRAY) {
         froglet_set_color(cell, type, FROGLET_GRAY);
-        pass->grays++;
-        if (!froglet_nodes_push(&pass->world->work, cell, type))
+        pass->walked++;
+        if (!froglet_nodes_push(&pass->world->garbage, cell, type)) {
+            pass->given_up = true;
             froglet_visit_children(cell, type, true, froglet_gray_child, pass);
+        }
     }
 }
 
-static void froglet_mark_gray(FrogletPass *pass, void *cell, uint8_t type) {
-    if (froglet_color(cell, type) == FROGLET_GRAY)
-        return;
-    froglet_set_color(cell, type, FROGLET_GRAY);
-    pass->grays++;
-    FrogletNodes *work = &pass->world->work;
-    size_t base = work->count;
-    if (!froglet_nodes_push(work, cell, type)) {
-        froglet_visit_children(cell, type, true, froglet_gray_child, pass);
-        return;
-    }
-    while (work->count > base) {
-        FrogletNode node = froglet_pop(work);
-        froglet_visit_each(froglet_node_cell(node), froglet_node_type(node), true, froglet_gray_child, pass);
-    }
-}
-
-/* Scan black: a cell still counted from outside, and everything it reaches, gets its counts back. */
+/* A cell still counted from outside, and everything it reaches, gets its counts back. The work list only holds cells of
+ * the garbage list; without room for one, its turn is taken at once: same result, deeper C stack. */
 static inline void froglet_black_child(void *context, void *cell, uint8_t type) {
     FrogletPass *pass = (FrogletPass *)context;
     (*froglet_count_of(cell))++;
@@ -2270,88 +2259,15 @@ static inline void froglet_black_child(void *context, void *cell, uint8_t type) 
 
 static void froglet_scan_black(FrogletPass *pass, void *cell, uint8_t type) {
     froglet_set_color(cell, type, FROGLET_BLACK);
+    froglet_visit_each(cell, type, true, froglet_black_child, pass);
     FrogletNodes *work = &pass->world->work;
-    size_t base = work->count;
-    if (!froglet_nodes_push(work, cell, type)) {
-        froglet_visit_children(cell, type, true, froglet_black_child, pass);
-        return;
-    }
-    while (work->count > base) {
+    while (work->count > 0) {
         FrogletNode node = froglet_pop(work);
         froglet_visit_each(froglet_node_cell(node), froglet_node_type(node), true, froglet_black_child, pass);
     }
 }
 
-/* Scan: gray cells with a count left are live; the rest turn white, and so may what they reach. */
-static void froglet_scan_one(FrogletPass *pass, void *cell, uint8_t type);
-
-static inline void froglet_scan_child(void *context, void *cell, uint8_t type) {
-    FrogletPass *pass = (FrogletPass *)context;
-    if (froglet_color(cell, type) != FROGLET_GRAY)
-        return;
-    if (!froglet_nodes_push(&pass->world->work, cell, type))
-        froglet_scan_one(pass, cell, type);
-}
-
-static void froglet_scan_one(FrogletPass *pass, void *cell, uint8_t type) {
-    if (froglet_color(cell, type) != FROGLET_GRAY)
-        return;
-    if (*froglet_count_of(cell) > 0) {
-        froglet_scan_black(pass, cell, type);
-        return;
-    }
-    froglet_set_color(cell, type, FROGLET_WHITE);
-    pass->whites++;
-    froglet_visit_each(cell, type, true, froglet_scan_child, pass);
-}
-
-static void froglet_scan(FrogletPass *pass, void *cell, uint8_t type) {
-    FrogletNodes *work = &pass->world->work;
-    size_t base = work->count;
-    if (!froglet_nodes_push(work, cell, type)) {
-        froglet_scan_one(pass, cell, type);
-        return;
-    }
-    while (work->count > base) {
-        FrogletNode node = froglet_pop(work);
-        froglet_scan_one(pass, froglet_node_cell(node), froglet_node_type(node));
-    }
-}
-
-/* Collect white: every white cell not in the buffer is garbage held only from inside the cycle. Its room in the
- * garbage list was reserved before this runs, so the push below cannot fail. */
-static void froglet_white_one(FrogletPass *pass, void *cell, uint8_t type);
-
-static inline void froglet_white_child(void *context, void *cell, uint8_t type) {
-    FrogletPass *pass = (FrogletPass *)context;
-    if (!froglet_nodes_push(&pass->world->work, cell, type))
-        froglet_white_one(pass, cell, type);
-}
-
-static void froglet_white_one(FrogletPass *pass, void *cell, uint8_t type) {
-    uint8_t *state = froglet_state_of(cell, type);
-    if ((*state & FROGLET_COLOR_MASK) != FROGLET_WHITE || (*state & FROGLET_BUFFERED))
-        return;
-    *state = FROGLET_BLACK;
-    FrogletNodes *garbage = &pass->world->garbage;
-    garbage->items[garbage->count++] = froglet_node(cell, type);
-    froglet_visit_each(cell, type, true, froglet_white_child, pass);
-}
-
-static void froglet_collect_white(FrogletPass *pass, void *cell, uint8_t type) {
-    FrogletNodes *work = &pass->world->work;
-    size_t base = work->count;
-    if (!froglet_nodes_push(work, cell, type)) {
-        froglet_white_one(pass, cell, type);
-        return;
-    }
-    while (work->count > base) {
-        FrogletNode node = froglet_pop(work);
-        froglet_white_one(pass, froglet_node_cell(node), froglet_node_type(node));
-    }
-}
-
-/* A freed white cell still holds counts on its acyclic children, which trial deletion never touched. */
+/* A cell that is freed still holds counts on its acyclic children, which trial deletion never touched. */
 static void froglet_release_acyclic(void *context, void *cell, uint8_t type) {
     (void)context;
     if (type == FROGLET_CAPTURE_CELL) {
@@ -2414,72 +2330,78 @@ static uint64_t froglet_collect_some(FrogletWorld *world, size_t limit) {
     size_t kept = world->roots.count;
     froglet_cycle_root_count = world->roots.count;
 
-    FrogletPass pass = { world, 0, 0 };
+    FrogletPass pass = { world, 0, false };
     uint64_t freed = 0;
+    FrogletNodes *found = &world->garbage;
 
-    /* Mark roots: a purple root with a count is traced; anything else leaves the buffer, and a black one
-     * whose count reached zero meanwhile — released while listed — is freed now. */
-    size_t traced = 0;
+    /* A purple root with a count is traced, and what it reaches with it; anything else only leaves the buffer, and a black
+     * one whose count reached zero meanwhile (released while listed) is freed now. */
+    size_t traced = 0, walked = 0;
     for (size_t index = 0; index < roots.count; index++) {
         FrogletNode root = roots.items[index];
-        uint8_t *state = froglet_state_of(froglet_node_cell(root), froglet_node_type(root));
-        if ((*state & FROGLET_COLOR_MASK) == FROGLET_PURPLE && *froglet_count_of(froglet_node_cell(root)) > 0) {
-            froglet_mark_gray(&pass, froglet_node_cell(root), froglet_node_type(root));
-            roots.items[traced++] = root;
-            continue;
-        }
+        void *cell = froglet_node_cell(root);
+        uint8_t type = froglet_node_type(root);
+        uint8_t *state = froglet_state_of(cell, type);
+        uint8_t color = *state & FROGLET_COLOR_MASK;
         *state &= (uint8_t)~FROGLET_BUFFERED;
-        if ((*state & FROGLET_COLOR_MASK) == FROGLET_BLACK && *froglet_count_of(froglet_node_cell(root)) == 0) {
-            froglet_free_cell(froglet_node_cell(root), froglet_node_type(root));
+        if (color == FROGLET_BLACK && *froglet_count_of(cell) == 0) {
+            froglet_free_cell(cell, type);
             freed++;
         }
+        if (color != FROGLET_PURPLE || *froglet_count_of(cell) == 0)
+            continue;
+        roots.items[traced++] = root;
+        /* It stands for a place that holds it, whose count is not taken away. */
+        (*froglet_count_of(cell))++;
+        froglet_gray_child(&pass, cell, type);
+        for (; walked < found->count; walked++) {
+            FrogletNode node = found->items[walked];
+            froglet_visit_each(froglet_node_cell(node), froglet_node_type(node), true, froglet_gray_child, &pass);
+        }
     }
-    roots.count = traced;
 
-    for (size_t index = 0; index < roots.count; index++)
-        froglet_scan(&pass, froglet_node_cell(roots.items[index]), froglet_node_type(roots.items[index]));
-
-    /* Room for every white cell before anything is freed. When the system refuses it, the collection is given up
-     * cleanly: scan black from each white root restores every count trial deletion took, and the roots leave the
-     * buffer (counted as dropped). Nothing was freed yet, so nothing is lost but this pass's work. */
-    if (!froglet_nodes_reserve(world, &world->garbage, pass.whites)) {
-        for (size_t index = 0; index < roots.count; index++) {
+    /* Nothing was freed yet, so nothing is lost but this pass's work, and the traced roots, counted as dropped. */
+    if (pass.given_up) {
+        for (size_t index = 0; index < traced; index++) {
             FrogletNode root = roots.items[index];
-            *froglet_state_of(froglet_node_cell(root), froglet_node_type(root)) &= (uint8_t)~FROGLET_BUFFERED;
-            if (froglet_color(froglet_node_cell(root), froglet_node_type(root)) == FROGLET_WHITE)
-                froglet_scan_black(&pass, froglet_node_cell(root), froglet_node_type(root));
-            world->candidates_dropped++;
-        }
-        for (size_t index = 0; index < kept; index++) {
-            FrogletNode root = world->roots.items[index];
-            if (froglet_color(froglet_node_cell(root), froglet_node_type(root)) == FROGLET_WHITE)
+            if (froglet_color(froglet_node_cell(root), froglet_node_type(root)) == FROGLET_GRAY)
                 froglet_scan_black(&pass, froglet_node_cell(root), froglet_node_type(root));
         }
+        world->candidates_dropped += traced;
+        found->count = 0;
         goto finished;
     }
 
-    for (size_t index = 0; index < roots.count; index++) {
-        FrogletNode root = roots.items[index];
-        *froglet_state_of(froglet_node_cell(root), froglet_node_type(root)) &= (uint8_t)~FROGLET_BUFFERED;
-        froglet_collect_white(&pass, froglet_node_cell(root), froglet_node_type(root));
+    for (size_t index = 0; index < walked; index++) {
+        FrogletNode node = found->items[index];
+        void *cell = froglet_node_cell(node);
+        if (*froglet_count_of(cell) > 0 && froglet_color(cell, froglet_node_type(node)) == FROGLET_GRAY)
+            froglet_scan_black(&pass, cell, froglet_node_type(node));
     }
-    /* A slice: a waiting candidate this pass found white is garbage like the rest — it is only held from inside
-     * what is being freed — so it is collected now and leaves the buffer; left there white, its next turn would
-     * drop it with its counts still lowered. */
+
+    /* A slice: a waiting candidate that is still gray is garbage like the rest, only held from inside what is being freed: it
+     * leaves the buffer. */
     if (kept != 0) {
         size_t still = 0;
         for (size_t index = 0; index < kept; index++) {
             FrogletNode root = world->roots.items[index];
             uint8_t *state = froglet_state_of(froglet_node_cell(root), froglet_node_type(root));
-            if ((*state & FROGLET_COLOR_MASK) == FROGLET_WHITE) {
+            if ((*state & FROGLET_COLOR_MASK) == FROGLET_GRAY)
                 *state &= (uint8_t)~FROGLET_BUFFERED;
-                froglet_collect_white(&pass, froglet_node_cell(root), froglet_node_type(root));
-                continue;
-            }
-            world->roots.items[still++] = root;
+            else
+                world->roots.items[still++] = root;
         }
         world->roots.count = still;
         froglet_cycle_root_count = still;
+    }
+
+    found->count = 0;
+    for (size_t index = 0; index < walked; index++) {
+        FrogletNode node = found->items[index];
+        if (froglet_color(froglet_node_cell(node), froglet_node_type(node)) == FROGLET_GRAY) {
+            froglet_set_color(froglet_node_cell(node), froglet_node_type(node), FROGLET_BLACK);
+            found->items[found->count++] = node;
+        }
     }
 
     /* Each garbage cell lets go of its acyclic children the ordinary way, then its memory goes back. The
@@ -2501,12 +2423,12 @@ static uint64_t froglet_collect_some(FrogletWorld *world, size_t limit) {
     world->garbage.count = 0;
 
 finished:
-    world->gc_last_walked = pass.grays;
+    world->gc_last_walked = pass.walked;
     roots.count = 0;
     world->spare = roots;
     world->work.count = 0;
     froglet_nodes_trim(world, &world->work, FROGLET_GC_RESERVE_ENTRIES);
-    froglet_nodes_trim(world, &world->garbage, FROGLET_GC_RESERVE_ENTRIES / 4u);
+    froglet_nodes_trim(world, &world->garbage, FROGLET_GC_RESERVE_ENTRIES);
     froglet_nodes_trim(world, &world->dying, FROGLET_GC_RESERVE_ENTRIES / 4u);
     froglet_nodes_trim(world, &world->spare, FROGLET_GC_RESERVE_ENTRIES);
     froglet_cycle_root_count = world->roots.count;
