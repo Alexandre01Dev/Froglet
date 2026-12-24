@@ -27,7 +27,8 @@ export function inline(P, written, { X, exported, errors }) {
         for (const F of written) { F.simple = simple(F); F.simpleEnd = F.body[0]?.s; F.weight = F.simple ? weigh(F.simple) : 0; F.n = F.simple ? count(F) : null; }
         const changed = new Set();
         for (const G of every) {
-            // Expressions: from the inside out.
+            // Expressions: from the inside out. Taking a function in never changes how often G sets a variable: counted once.
+            let sets = null;
             const go = (o, k) => {
                 if (o[k].k === "fn") return;
                 for (const [p, i] of under(o[k])) go(p, i);
@@ -40,7 +41,7 @@ export function inline(P, written, { X, exported, errors }) {
                 for (let p = F.params - 1; p >= 0; p--) {
                     const v = F.local(p), a = e.a[p];
                     if (reads[p] === 0) { if (a.c < 3) continue; return; }
-                    if (a.k === "lit" || (a.k === "var" && !a.v.shared && !a.v.global && !a.v.fresh && steadyIn(G, a.v))) { swap(box, "x", v, a); continue; }
+                    if (a.k === "lit" || (a.k === "var" && !a.v.shared && !a.v.global && !a.v.fresh && steadyIn(G, a.v, (sets ??= count(G))))) { swap(box, "x", v, a); continue; }
                     if (reads[p] !== 1 || put(box, "x", v, a) !== "done") return;
                 }
                 o[k] = F.simpleEnd === "do" ? { k: "seq", a: [box.x, NIL], c: 3 } : box.x; F.calls--; some++; changed.add(G);
@@ -78,7 +79,7 @@ export function inline(P, written, { X, exported, errors }) {
 }
 const swap = (o, k, v, e) => { if (o[k].k === "var" && o[k].v === v) { o[k] = e.k === "var" ? { ...e } : e; return; } for (const [p, i] of under(o[k])) swap(p, i, v, e); };
 /** A variable that is set once, or a parameter that never is: the same wherever it is read. */
-const steadyIn = (G, v) => { if (v.of !== G) return false; const n = count(G).get(v); return !n || n.sets === (v.param ? 0 : 1); };
+const steadyIn = (G, v, counts) => { if (v.of !== G) return false; const n = counts.get(v); return !n || n.sets === (v.param ? 0 : 1); };
 /** Statements whose only end is the last one. */
 const straight = (l) => l.every((x, i) => (x.s === "ret" ? i === l.length - 1 : x.s === "rethrow" ? false : lists(x).every((y) => !hasRet(y))));
 const hasRet = (l) => l.some((x) => x.s === "ret" || lists(x).some(hasRet));
