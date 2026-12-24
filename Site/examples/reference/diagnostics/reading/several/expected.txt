@@ -9,5 +9,7 @@ error FLET1202: Undefined name 'cout'.
   |
 2 | print(cout)
   |       ^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1215 shows why, with an example and its fix.
+  = help: Nearest names: count (variable).
+  = write: print(count)
+
+error: Compilation failed: 2 error(s)

@@ -1,0 +1,2 @@
+[Moss, Lily]
+FLET2017: arrive(pond = [Moss, Lily], name = "Moss") breaks its ensures: pond.length == before(pond.length) + 1

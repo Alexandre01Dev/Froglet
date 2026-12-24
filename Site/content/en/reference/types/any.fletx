@@ -18,9 +18,8 @@ export fun App(): Node {
             <li>a parameter without a type: <code>fun twice(x)</code> takes an <code>Any?</code>;</li>
             <li>the elements of a raw <code>List</code>, of a <code>{"List<Any>"}</code>, and the keys and values of a
                 raw <code>Map</code>;</li>
-            <li>what a host or a decoder gives back without a type, such as a parsed JSON document
-                (<Xref page="std/json">std: json</Xref>), or a host object exposed by C#
-                (<Xref page="ffi/dotnet">Froglet and .NET</Xref>), whose members are checked when they are used.</li>
+            <li>what a decoder gives back without a type, such as a parsed JSON document
+                (<Xref page="std/json">std: json</Xref>).</li>
         </ul>
         <p>
             A variable declared with <code>var</code> and no type is dynamic too when its initializer is a number or
@@ -30,12 +29,17 @@ export fun App(): Node {
 
         <h2>What a dynamic value allows</h2>
         <ul>
-            <li>Any member read or method call, any index, any call, any operator compiles. When it runs, the value
-                must have that member (<Diag code="FLET3004"/>), be a function (<Diag code="FLET2028"/>), or fit
-                the operator (<Diag code="FLET2001"/>).</li>
+            <li>Any index, any call and any operator compiles, and so do the built-in members, such
+                as <code>length</code> or <code>add</code>. When it runs, the value must have that member
+                (<Diag code="FLET3004"/>), take an index (<Diag code="FLET2503"/>), fit the operator
+                (<Diag code="FLET2001"/>) or be a function (<Diag code="FLET2005"/> in a native
+                program, <Diag code="FLET2028"/> in a page).</li>
+            <li>A field or a method of one of your types is not found on an <code>Any</code> (<Diag code="FLET1213"/>),
+                and a field cannot be written through it (<Diag code="FLET1231"/>). Give the value its type first.</li>
             <li><code>==</code> and <code>!=</code> never fail, and <code>typeOf</code> gives the value's kind.</li>
-            <li>An <code>Any</code> is assignable to every type: the value is checked against the type when it gets
-                there (<Diag code="FLET2005"/>; <Diag code="FLET2006"/> for a result). An <code>Any?</code> is not, since
+            <li>An <code>Any</code> is assignable to every type: a typed variable checks the value when it gets
+                there (<Diag code="FLET2005"/>). An argument and a result are checked in a page
+                only (<Xref page="reference/types/overview">The type system</Xref>). An <code>Any?</code> is not, since
                 it may be null (<Diag code="FLET1215"/>): test it first.</li>
             <li>A test narrows it: after <code>value is Int n</code> or a non-null <code>as?</code>, the compiler knows
                 the type again (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
@@ -51,26 +55,18 @@ export fun App(): Node {
         <h2>Raw collections</h2>
         <ul>
             <li><code>List</code> and <code>Map</code> without type arguments are the raw forms: their elements are <code>Any</code>,
-                and any non-null value can be added. <code>{"List<Any>"}</code> is the same, written out.</li>
+                and any non-null value can be added.</li>
             <li>A raw collection refuses <code>null</code> as an element (<Diag code="FLET1216"/>), though a literal may hold
                 one; a <code>{"List<Any?>"}</code> takes it.</li>
-            <li>A typed List or Map is assignable to its raw form, and a raw one to a typed one, whose element
-                checks then apply (<Xref page="reference/types/collections">Collections</Xref>).</li>
+            <li>A typed List or Map is assignable to its raw form, and a raw one to a typed one: each element is then
+                checked when it is read into a typed variable
+                (<Xref page="reference/types/collections">Collections</Xref>). A <code>{"List<Any>"}</code> does not go into
+                a <code>{"List<Int>"}</code> (<Diag code="FLET1215"/>).</li>
+            <li>A variable written <code>List</code> keeps the element type of the list it starts with:
+                after <code>List xs = [1, 2]</code>, <code>xs.add("two")</code> is <Diag code="FLET1226"/>. A raw parameter, field
+                or Map stays raw.</li>
         </ul>
         <Example id="reference/types/any/raw-collections"/>
         <Example id="reference/types/any/raw-null"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: every dynamic operation is checked with the codes above.</li>
-            <li>typed IL: a dynamic value is a boxed VM value; its operations call the VM's rules and give the same
-                codes. The examples above give the same output.</li>
-            <li>native C: dynamic values are tagged values checked by the runtime; some reads through <code>Any</code> are
-                refused when the program is built, such as a List or a Map read from
-                an <code>Any</code> (<Diag code="FLETC1510"/>, <Diag code="FLETC1512"/>).</li>
-            <li>web: operators on dynamic values follow the same rules, but a member read or a method call on a value of unknown type is not in the web build yet (<Diag code="FLETJS007"/>): give it a type first.</li>
-            <li>Real-time callbacks may not call through a dynamic function value
-                (<Xref page="reference/runtime/realtime">Real-time rules</Xref>).</li>
-        </ul>
     </Page>;
 }

@@ -1,0 +1,5 @@
+project pond {
+    include std
+    syntax = [contracts]
+    contracts { checks = off }
+}

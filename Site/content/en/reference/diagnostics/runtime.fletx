@@ -1,7 +1,7 @@
 // Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.jsonl or diagnostics-pages.jsonl, never this page.
 // covers: ffi.resolution-failure-codes toolchain-cli.diagnostics.20 toolchain-cli.diagnostics.24-26 toolchain-cli.diagnostics.27 toolchain-cli.diagnostics.30-31 toolchain-cli.diagnostics.32-33
 include std.dom;
-import site.{Example, Page, Xref};
+import site.{Diag, Example, Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
@@ -23,15 +23,15 @@ export fun App(): Node {
             <p>{"A number was divided by zero, with "}<code>{"/"}</code>{" or "}<code>{"%"}</code>{". It fails for a "}<code>{"Float"}</code>{" as for an "}<code>{"Int"}</code>{". When the zero is written in the program, the compiler refuses the line."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Test the divisor first: "}<code>{"if (count == 0) { return 0; }"}</code>{"."}</p>
             <Example id="reference/expressions/operators/divide-by-zero"/>
-            <p>{"See "}<Xref page="reference/expressions/operators">{"Operators and precedence"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/operators">{"Operators and precedence"}</Xref>{", "}<Xref page="security/guarantees">{"What Froglet guarantees, and what it does not"}</Xref>{"."}</p>
         </section>
         <section id="FLET2003">
             <h3><code>{"FLET2003"}</code> <small>{"running"}</small></h3>
-            <ul><li><code>{"Integer arithmetic overflow."}</code></li><li><code>{"Length arithmetic overflow."}</code></li></ul>
+            <ul><li><code>{"Integer arithmetic overflow."}</code></li><li><code>{"Length arithmetic overflow."}</code></li><li><code>{"A native library returned a UInt64 past what an Int holds."}</code></li></ul>
             <p>{"The result of a calculation does not fit in an "}<code>{"Int"}</code>{", which goes from -9223372036854775808 to 9223372036854775807. The program stops rather than go on with a wrong number."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Compute with a "}<code>{"Float"}</code>{" if you do not need every digit: "}<code>{"Float(a) * b"}</code>{". Otherwise test the size of the numbers first."}</p>
             <Example id="reference/expressions/operators/overflow"/>
-            <p>{"See "}<Xref page="reference/expressions/operators">{"Operators and precedence"}</Xref>{", "}<Xref page="reference/tiers">{"Behaviour per tier"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/operators">{"Operators and precedence"}</Xref>{", "}<Xref page="reference/types/numbers">{"Numeric types"}</Xref>{"."}</p>
         </section>
         <section id="FLET2009">
             <h3><code>{"FLET2009"}</code> <small>{"running"}</small></h3>
@@ -50,7 +50,7 @@ export fun App(): Node {
             <p>{"A value is not of the type that is expected at this place. It came through something that has no type: "}<code>{"Any"}</code>{", a parameter without one, data read from a file."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Test it where it comes in: "}<code>{"if (input is Int n) { … }"}</code>{". With types written everywhere, the compiler finds these places."}</p>
             <Example id="reference/types/nullable/optional-absent"/>
-            <p>{"See "}<Xref page="reference/expressions/lambdas">{"Lambdas and closures"}</Xref>{", "}<Xref page="reference/lexical/literals">{"Literals"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/lexical/literals">{"Literals"}</Xref>{", "}<Xref page="reference/statements/loops">{"while, for, break and continue"}</Xref>{"."}</p>
         </section>
         <section id="FLET2006">
             <h3><code>{"FLET2006"}</code> <small>{"running"}</small></h3>
@@ -58,7 +58,7 @@ export fun App(): Node {
             <p>{"A function returns another function, and the one it returns does not have the parameters or the result that were announced. It is found with "}<code>{"frog build --bytecode"}</code>{" only."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the types of the function that is returned: "}<code>{"return fun(n: Int): Int => n + step;"}</code>{"."}</p>
             <Example id="reference/types/inference/function-result-contract"/>
-            <p>{"See "}<Xref page="reference/items/functions">{"Functions"}</Xref>{", "}<Xref page="reference/statements/return">{"return"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/types/inference">{"Type inference"}</Xref>{", "}<Xref page="reference/types/overview">{"The type system"}</Xref>{"."}</p>
         </section>
         <section id="FLET2012">
             <h3><code>{"FLET2012"}</code> <small>{"running"}</small></h3>
@@ -67,12 +67,12 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Test first, "}<code>{"if (pet is Dog dog) { … }"}</code>{", or write "}<code>{"pet as? Dog"}</code>{", which gives null."}</p>
             <Example id="reference/diagnostics/flet2012/wrong"/>
             <Example id="reference/diagnostics/flet2012/fixed"/>
-            <p>{"See "}<Xref page="reference/expressions/casts">{"Casts and is"}</Xref>{", "}<Xref page="notes/casts">{"Casts and conversions"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/casts">{"Casts and is"}</Xref>{", "}<Xref page="reference/statements/return">{"return"}</Xref>{"."}</p>
         </section>
         <section id="FLET2028">
             <h3><code>{"FLET2028"}</code> <small>{"running"}</small></h3>
-            <ul><li><code>{"The continuation is not a function belonging to this runtime."}</code></li><li><code>{"Worker.spawn needs a function of this runtime to run."}</code></li><li><code>{"The called value is not a function belonging to this runtime."}</code></li><li><code>{"sort expects a function fun(a, b): Int as its comparator, but received '…'."}</code></li></ul>
-            <details><summary>{"4 more messages with this code"}</summary><ul><li><code>{"A listener must be a function."}</code></li><li><code>{"A timer's callback must be a function."}</code></li><li><code>{"A message listener must be a function."}</code></li><li><code>{"A callback must be a function."}</code></li></ul></details>
+            <ul><li><code>{"The continuation is not a function belonging to this runtime."}</code></li><li><code>{"Worker.spawn needs a function of this runtime to run."}</code></li><li><code>{"The called value is not a function belonging to this runtime."}</code></li><li><code>{"A listener must be a function."}</code></li></ul>
+            <details><summary>{"4 more messages with this code"}</summary><ul><li><code>{"sort expects a function fun(a, b): Int as its comparator, but received '…'."}</code></li><li><code>{"A timer's callback must be a function."}</code></li><li><code>{"A message listener must be a function."}</code></li><li><code>{"A callback must be a function."}</code></li></ul></details>
             <p>{"Something is called that is not a function, or a function of another shape was given to compare or to listen. It came through a parameter or a variable that has no type. A native program answers "}<code>{"FLET2005: Value is not callable."}</code>{" to a plain call."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the type: "}<code>{"fun each(action: fun(Int): Void)"}</code>{". The compiler then refuses anything else."}</p>
             <Example id="reference/expressions/calls/not-a-function"/>
@@ -80,7 +80,8 @@ export fun App(): Node {
         </section>
         <section id="FLET2029">
             <h3><code>{"FLET2029"}</code> <small>{"running"}</small></h3>
-            <ul><li><code>{"The worker's function expects … argument(s), but received …."}</code></li><li><code>{"The function takes a different number of arguments."}</code></li><li><code>{"Function expects … argument(s), but received …."}</code></li></ul>
+            <ul><li><code>{"The worker's function expects … argument(s), but received …."}</code></li><li><code>{"The function takes a different number of arguments."}</code></li><li><code>{"A page call was given a wrong number of arguments."}</code></li><li><code>{"The listener takes more arguments than the page gives."}</code></li></ul>
+            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"Function expects … argument(s), but received …."}</code></li></ul></details>
             <p>{"A function held in a variable was called with too many or too few values. A native program answers "}<code>{"FLET2005: Wrong number of arguments in function call."}</code></p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the type of the variable, "}<code>{"fun(Int): Int"}</code>{": the compiler then counts the values."}</p>
             <Example id="reference/expressions/calls/indirect-runtime"/>
@@ -106,7 +107,7 @@ export fun App(): Node {
             <p>{"A property or a method is read on a value that has none of this name. The value came through something without a type."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the type of the variable: the compiler then finds the place."}</p>
             <Example id="reference/types/any/missing-member"/>
-            <p>{"See "}<Xref page="reference/types/any">{"Any and dynamic values"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/spec-differences">{"Differences between the specification and the compiler"}</Xref>{", "}<Xref page="reference/types/any">{"Any and dynamic values"}</Xref>{"."}</p>
         </section>
         <h2>{"The program stops itself"}</h2>
         <section id="FLET2010">
@@ -131,6 +132,7 @@ export fun App(): Node {
             <p>{"A function was called with values that its "}<code>{"requires"}</code>{" refuses. The message gives the function, its arguments and the condition."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the call. If the condition asks too much, change it."}</p>
             <Example id="reference/diagnostics/flet2016/wrong"/>
+            <p>{"See "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
         </section>
         <section id="FLET2017">
             <h3><code>{"FLET2017"}</code> <small>{"running"}</small></h3>
@@ -138,6 +140,7 @@ export fun App(): Node {
             <p>{"A function did not keep the promise of its "}<code>{"ensures"}</code>{", or a class that of its "}<code>{"invariant"}</code>{". The message gives the arguments, the condition and the result."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the body of the function. If it promises too much, change the condition."}</p>
             <Example id="reference/diagnostics/flet2017/wrong"/>
+            <p>{"See "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
         </section>
         <h2>{"Copies"}</h2>
         <section id="FLET2013">
@@ -146,7 +149,7 @@ export fun App(): Node {
             <p><code>{"deepClone()"}</code>{" went more than 1000 levels down. The value most often holds itself: a child that points to its parent, for example."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Copy the parts by hand, or share the object that comes back."}</p>
             <Example id="reference/diagnostics/flet2013/wrong"/>
-            <p>{"See "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone and readonly"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/memory/copies">{"Copies and read-only views"}</Xref>{"."}</p>
         </section>
         <h2>{"Futures"}</h2>
         <section id="FLET2031">
@@ -178,7 +181,7 @@ export fun App(): Node {
             <p>{"A value that can change was sent to a worker. It was typed "}<code>{"Any"}</code>{", so the compiler could not see it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give the value its real type. Then give it up with "}<code>{"move"}</code>{", or send a record, a "}<code>{"PersistentList"}</code>{" or a string."}</p>
             <Example id="reference/diagnostics/flet2040/wrong"/>
-            <p>{"See "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{", "}<Xref page="book/23-workers-and-actors">{"Workers and actors"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/concurrency/pools">{"pool: parallel loops"}</Xref>{", "}<Xref page="reference/concurrency/workers">{"Workers"}</Xref>{"."}</p>
         </section>
         <section id="FLET2041">
             <h3><code>{"FLET2041"}</code> <small>{"running"}</small></h3>
@@ -221,7 +224,7 @@ export fun App(): Node {
             <ul><li><code>{"The worker function sent on a WorkerChannel cannot cross: it captures …."}</code></li><li><code>{"Argument … of Worker.spawn is a worker function that cannot cross: it captures …."}</code></li></ul>
             <p>{"A function was sent to a worker, and holds a value that can change. The compiler could not see it, because this value is typed "}<code>{"Any"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give the value its real type, or pass it as an argument."}</p>
-            <p>{"See "}<Xref page="book/23-workers-and-actors">{"Workers and actors"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/concurrency/pools">{"pool: parallel loops"}</Xref>{", "}<Xref page="book/23-workers-and-actors">{"Workers and actors"}</Xref>{"."}</p>
         </section>
         <h2>{"Lists, maps and strings"}</h2>
         <section id="FLET2501">
@@ -246,8 +249,8 @@ export fun App(): Node {
         <section id="FLET2503">
             <h3><code>{"FLET2503"}</code> <small>{"compiling, running"}</small></h3>
             <ul><li><code>{"Type '…' does not support indexing."}</code></li><li><code>{"Type '…' does not support indexed assignment."}</code></li><li><code>{"Type '…' does not support slicing."}</code></li><li><code>{"Type '…' is not iterable."}</code></li></ul>
-            <p>{"The value has no positions: it cannot be read with "}<code>{"[ ]"}</code>{", cut with "}<code>{"[a:b]"}</code>{", or gone through with "}<code>{"for"}</code>{". A string and a "}<code>{"Set"}</code>{" are in this case. The compiler refuses it when it knows the type."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"For a string, "}<code>{"text.substring(i, 1)"}</code>{". For a set, "}<code>{"items.contains(x)"}</code>{", or "}<code>{"items.toList()[0]"}</code>{"."}</p>
+            <p>{"The value has no positions: it cannot be read with "}<code>{"[ ]"}</code>{", cut with "}<code>{"[a:b]"}</code>{", or gone through with "}<code>{"for"}</code>{". A "}<code>{"Set"}</code>{" is in this case. A string is read with "}<code>{"text[0]"}</code>{", and refuses the rest. The compiler says so when it knows the type."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"For a piece of a string, "}<code>{"text.substring(start, count)"}</code>{". For a set, "}<code>{"items.contains(x)"}</code>{", or "}<code>{"items.toList()[0]"}</code>{"."}</p>
             <Example id="reference/types/text/no-index"/>
             <p>{"See "}<Xref page="reference/expressions/collections">{"Collection literals and indexing"}</Xref>{", "}<Xref page="reference/types/text">{"String and Char"}</Xref>{"."}</p>
         </section>
@@ -257,7 +260,7 @@ export fun App(): Node {
             <p>{"A list, a map or a set changes while a "}<code>{"for"}</code>{" goes through it, or while "}<code>{"sort"}</code>{" puts it in order."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Go through a copy, "}<code>{"for (n in queue[:])"}</code>{", or note what to add and add it after the loop."}</p>
             <Example id="reference/types/collections/mutate-while-iterating"/>
-            <p>{"See "}<Xref page="reference/statements/loops">{"while, for, break and continue"}</Xref>{", "}<Xref page="reference/types/collections">{"List, Map, Set and the other collections"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/iterators">{"Iterator chains"}</Xref>{", "}<Xref page="reference/statements/loops">{"while, for, break and continue"}</Xref>{"."}</p>
         </section>
         <section id="FLET2505">
             <h3><code>{"FLET2505"}</code> <small>{"running"}</small></h3>
@@ -278,7 +281,7 @@ export fun App(): Node {
         <section id="FLET2507">
             <h3><code>{"FLET2507"}</code> <small>{"running"}</small></h3>
             <ul><li><code>{"max() requires a non-empty collection."}</code></li><li><code>{"min() requires a non-empty collection."}</code></li><li><code>{"first requires a non-empty List."}</code></li><li><code>{"last requires a non-empty List."}</code></li></ul>
-            <details><summary>{"9 more messages with this code"}</summary><ul><li><code>{"front requires a non-empty Deque."}</code></li><li><code>{"back requires a non-empty Deque."}</code></li><li><code>{"popFront() requires a non-empty Deque."}</code></li><li><code>{"popBack() requires a non-empty Deque."}</code></li><li><code>{"pop() requires a non-empty List."}</code></li><li><code>{"… requires a non-empty …."}</code></li><li><code>{"pop() requires a non-empty PriorityQueue."}</code></li><li><code>{"peek() requires a non-empty PriorityQueue."}</code></li><li><code>{"removeLast() requires a non-empty PersistentList."}</code></li></ul></details>
+            <details><summary>{"10 more messages with this code"}</summary><ul><li><code>{"front requires a non-empty Deque."}</code></li><li><code>{"back requires a non-empty Deque."}</code></li><li><code>{"popFront() requires a non-empty Deque."}</code></li><li><code>{"popBack() requires a non-empty Deque."}</code></li><li><code>{"pop() requires a non-empty List."}</code></li><li><code>{"… requires a non-empty …."}</code></li><li><code>{"last requires a non-empty PersistentList."}</code></li><li><code>{"pop() requires a non-empty PriorityQueue."}</code></li><li><code>{"peek() requires a non-empty PriorityQueue."}</code></li><li><code>{"removeLast() requires a non-empty PersistentList."}</code></li></ul></details>
             <p>{"The first or the last element of an empty collection is read or taken, or the largest of no numbers."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Test it before: "}<code>{"if (queue.length > 0) { … }"}</code>{"."}</p>
             <Example id="reference/types/collections/empty-read"/>
@@ -304,11 +307,11 @@ export fun App(): Node {
         <h2>{"Files, programs and the system"}</h2>
         <section id="FLET3001">
             <h3><code>{"FLET3001"}</code> <small>{"running"}</small></h3>
-            <ul><li><code>{"Unknown native function."}</code></li><li><code>{"Unsupported native function in FletLlvm runtime."}</code></li><li><code>{"Unsupported SortedSet or SortedMap method."}</code></li><li><code>{"Unsupported String method."}</code></li></ul>
-            <details><summary>{"7 more messages with this code"}</summary><ul><li><code>{"Unsupported List method."}</code></li><li><code>{"Unsupported Map method."}</code></li><li><code>{"Unsupported Set method."}</code></li><li><code>{"Unsupported PriorityQueue method."}</code></li><li><code>{"Unsupported PersistentList method."}</code></li><li><code>{"Unsupported Future method."}</code></li><li><code>{"Unsupported native method."}</code></li></ul></details>
-            <p>{"A native program calls something that it does not have. The line printed before this one names it: "}<code>{"[fletllvm] unsupported native function: …"}</code>{"."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Use another function. If the program passes "}<code>{"frog check"}</code>{", frog should have told you: report it."}</p>
-            <p>{"See "}<Xref page="tools/packages/bundled">{"Bundled packages: std"}</Xref>{", "}<Xref page="notes/files">{"Files and the environment"}</Xref>{"."}</p>
+            <ul><li><code>{"A native program has no …."}</code></li><li><code>{"Unknown native function."}</code></li><li><code>{"Unsupported SortedSet or SortedMap method."}</code></li><li><code>{"Unsupported String method."}</code></li></ul>
+            <details><summary>{"8 more messages with this code"}</summary><ul><li><code>{"Unsupported List method."}</code></li><li><code>{"Unsupported Map method."}</code></li><li><code>{"Unsupported Set method."}</code></li><li><code>{"Unsupported PriorityQueue method."}</code></li><li><code>{"Unsupported PersistentList method."}</code></li><li><code>{"Unsupported Future method."}</code></li><li><code>{"Unsupported native method."}</code></li><li><code>{"Unknown extern function."}</code></li></ul></details>
+            <p>{"A native program calls something that it does not have. The message, or the line printed just before it, names it."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Use another function. If nothing said so when the program was built ("}<Diag code="FLETC1502"/>{"), report it."}</p>
+            <p>{"See "}<Xref page="std/dom">{"std.dom"}</Xref>{"."}</p>
         </section>
         <section id="FLET3005">
             <h3><code>{"FLET3005"}</code> <small>{"compiling, running"}</small></h3>
@@ -316,12 +319,12 @@ export fun App(): Node {
             <details><summary>{"10 more messages with this code"}</summary><ul><li><code>{"File cannot be written."}</code></li><li><code>{"File is larger than 67108864 bytes."}</code></li><li><code>{"Folder cannot be listed."}</code></li><li><code>{"Folder cannot be created."}</code></li><li><code>{"Process could not be started."}</code></li><li><code>{"Cannot create process pipes."}</code></li><li><code>{"Process output exceeded limit."}</code></li><li><code>{"Process exited with non-zero status."}</code></li><li><code>{"Cannot create process pipe."}</code></li><li><code>{"A program being debugged cannot start '…': on Windows, frog debug cannot keep another program away from the editor's messages."}</code></li></ul></details>
             <p>{"The system could not do what the program asked: the file is not there, the folder cannot be written, the other program could not start."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Look at the path and at the rights of the file. A program that must go on puts the call in a "}<code>{"try"}</code>{"."}</p>
-            <p>{"See "}<Xref page="std/fs">{"std.fs and std.env"}</Xref>{", "}<Xref page="notes/files">{"Files and the environment"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="ffi/foreign-files">{"Files in other languages beside your program"}</Xref>{", "}<Xref page="std/fs">{"std.fs and std.env"}</Xref>{"."}</p>
         </section>
         <section id="FLET3006">
             <h3><code>{"FLET3006"}</code> <small>{"running"}</small></h3>
             <ul><li><code>{"The environment variable is not granted."}</code></li><li><code>{"Device or network share paths are never granted."}</code></li><li><code>{"Path cannot be resolved."}</code></li><li><code>{"Path leads to a device or share, which is never granted."}</code></li></ul>
-            <details><summary>{"8 more messages with this code"}</summary><ul><li><code>{"Path is outside the folders granted to write."}</code></li><li><code>{"Path is outside the folders granted to read."}</code></li><li><code>{"Device paths are never granted."}</code></li><li><code>{"Path leads to a device or cannot be resolved."}</code></li><li><code>{"std.system: this library is attached to no page host."}</code></li><li><code>{"std.project: this library is attached to no page host."}</code></li><li><code>{"std.unbound: this library is attached to no page host."}</code></li><li><code>{"std.project: a web page cannot run frog."}</code></li></ul></details>
+            <details><summary>{"10 more messages with this code"}</summary><ul><li><code>{"Path is outside the folders granted to write."}</code></li><li><code>{"Path is outside the folders granted to read."}</code></li><li><code>{"Device paths are never granted."}</code></li><li><code>{"Path leads to a device or cannot be resolved."}</code></li><li><code>{"…: this library is attached to no page host."}</code></li><li><code>{"…: the page host refused (it is not granted `…`, or older than …)."}</code></li><li><code>{"std.system: this library is attached to no page host."}</code></li><li><code>{"std.project: this library is attached to no page host."}</code></li><li><code>{"std.unbound: this library is attached to no page host."}</code></li><li><code>{"std.project: a web page cannot run frog."}</code></li></ul></details>
             <p>{"The program asks for something that it was not given: a file outside its folders, a variable of the system, another program. In a page, it asks for something that a page cannot do."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add the line to "}<code>{"project.pad"}</code>{": "}<code>{"capability fs \"data\""}</code>{" for a folder, "}<code>{"capability env \"HOME\""}</code>{" for a variable. "}<Xref page="std/permissions">{"Permissions"}</Xref>{" lists the words."}</p>
             <p>{"See "}<Xref page="notes/files">{"Files and the environment"}</Xref>{"."}</p>
@@ -332,17 +335,18 @@ export fun App(): Node {
             <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"The input is longer than 16777216 characters."}</code></li></ul></details>
             <p>{"What the program reads or writes could not be read or written: a closed output, a line that is too long."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"For a very long input, read it by pieces."}</p>
+            <p>{"See "}<Xref page="std/cli">{"std.cli"}</Xref>{"."}</p>
         </section>
         <h2>{"C libraries"}</h2>
         <section id="FLET3102">
-            <h3><code>{"FLET3102"}</code> <small>{"not reported yet, compiling, running"}</small></h3>
+            <h3><code>{"FLET3102"}</code> <small>{"compiling, running"}</small></h3>
             <p><code>{"Native library '…' could not be loaded: tried …."}</code></p>
             <p>{"The program starts, and the C library that it needs is not on this machine, or not where it looked. The message lists the places."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Install the library, or put its file beside the program."}</p>
             <p>{"See "}<Xref page="reference/items/extern">{"extern blocks"}</Xref>{", "}<Xref page="ffi/native-libraries">{"Linking native libraries"}</Xref>{"."}</p>
         </section>
         <section id="FLET3103">
-            <h3><code>{"FLET3103"}</code> <small>{"not reported yet, compiling, running"}</small></h3>
+            <h3><code>{"FLET3103"}</code> <small>{"compiling, running"}</small></h3>
             <p><code>{"Native library '…' does not export a symbol named '…'."}</code></p>
             <p>{"The C library is there, and has no function of this name."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Compare the name with the header of the library: a newer version may have changed it."}</p>
@@ -361,7 +365,7 @@ export fun App(): Node {
             <p><code>{"This … was used after dispose(), which released it."}</code></p>
             <p>{"An object of a C library is used after "}<code>{"dispose()"}</code>{", which gave it back."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Call "}<code>{"dispose()"}</code>{" last, or let "}<code>{"using"}</code>{" do it at the end of a block."}</p>
-            <p>{"See "}<Xref page="reference/items/extern">{"extern blocks"}</Xref>{", "}<Xref page="ffi/handles">{"Handles"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/extern">{"extern blocks"}</Xref>{", "}<Xref page="ffi/dotnet">{"Froglet and .NET"}</Xref>{"."}</p>
         </section>
         <h2>{"In a web page"}</h2>
         <section id="FLET3000">
@@ -372,52 +376,54 @@ export fun App(): Node {
         </section>
         <section id="FLET3301">
             <h3><code>{"FLET3301"}</code> <small>{"in a web page"}</small></h3>
-            <ul><li><code>{"… is not in the page written by this frog yet."}</code></li><li><code>{"The operation … is not in the page written by this frog yet."}</code></li></ul>
-            <p>{"A page uses something that its runtime does not have yet: an "}<code>{"async"}</code>{" function, a worker, a "}<code>{"Set"}</code>{", "}<code>{"std.json"}</code>{". The page stops there."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"The message names what is missing. Keep to lists and maps, and leave the waiting to the browser with "}<code>{"setTimeout"}</code>{"."}</p>
+            <ul><li><code>{"… is not in the page …"}</code></li><li><code>{"std.dom needs a page: the host attaches one with <lib>_dom_attach."}</code></li></ul>
+            <p>{"A page uses something that its runtime does not have, a worker for example. The page stops there."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"The message names what is missing: write this part in another way, or do it in a native program."}</p>
             <Example id="std/fory/no-form"/>
-            <p>{"See "}<Xref page="std/dom">{"std.dom"}</Xref>{", "}<Xref page="std/fory">{"fory and codec: binary serialization"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="std/fory">{"fory and codec: binary serialization"}</Xref>{", "}<Xref page="std/ui">{"std.ui"}</Xref>{"."}</p>
         </section>
         <section id="FLET3304">
             <h3><code>{"FLET3304"}</code> <small>{"in a web page"}</small></h3>
-            <ul><li><code>{"The receiver of a page call is null (an element that was not found?)."}</code></li><li><code>{"The element has no parent."}</code></li><li><code>{"content is a template element's."}</code></li><li><code>{"The receiver of '…' is null."}</code></li></ul>
+            <ul><li><code>{"The receiver of a page call is null (an element that was not found?)."}</code></li><li><code>{"The page has no such node."}</code></li><li><code>{"The element has no parent."}</code></li><li><code>{"content is a template element's."}</code></li></ul>
+            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"The receiver of '…' is null."}</code></li></ul></details>
             <p>{"In a page, something is asked of an element that was not found."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Test the result of "}<code>{"querySelector"}</code>{" for null: "}<code>{"const box = document.querySelector(\"#box\"); if (box != null) { … }"}</code>{"."}</p>
-            <p>{"See "}<Xref page="ffi/c-abi">{"The C ABI of a Froglet library"}</Xref>{"."}</p>
         </section>
         <section id="FLET3305">
             <h3><code>{"FLET3305"}</code> <small>{"in a web page"}</small></h3>
-            <ul><li><code>{"dom.list: two items have the key '…'."}</code></li><li><code>{"Two items of a for have the key '…'."}</code></li><li><code>{"A for lost the item '…'."}</code></li><li><code>{"dom.bind was given a value that is not JSON."}</code></li></ul>
+            <ul><li><code>{"The page refused the call."}</code></li><li><code>{"The page answered text that is not UTF-8."}</code></li><li><code>{"dom.list: two items have the key '…'."}</code></li><li><code>{"Two items of a for have the key '…'."}</code></li></ul>
+            <details><summary>{"2 more messages with this code"}</summary><ul><li><code>{"A for lost the item '…'."}</code></li><li><code>{"dom.bind was given a value that is not JSON."}</code></li></ul></details>
             <p>{"In a "}<code>{"{for (…) …}"}</code>{" of a screen, or in "}<code>{"dom.list"}</code>{", two items have the same key, and the page could not tell which one changed."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give each item a key of its own: "}<code>{"{for (item in items) key(item.id) <li>{item.name}</li>}"}</code>{"."}</p>
-            <p>{"See "}<Xref page="ffi/c-abi">{"The C ABI of a Froglet library"}</Xref>{", "}<Xref page="notes/dom">{"The DOM"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="web/state">{"State: what a screen remembers"}</Xref>{", "}<Xref page="notes/dom">{"The DOM"}</Xref>{"."}</p>
         </section>
         <section id="FLET3307">
-            <h3><code>{"FLET3307"}</code> <small>{"in a web page"}</small></h3>
-            <ul><li><code>{"The page has no template '…': build the page with its .fletx files (frog build)."}</code></li><li><code>{"The template '…' is empty."}</code></li></ul>
-            <p>{"A page starts without the elements that its screen needs."}</p>
+            <h3><code>{"FLET3307"}</code> <small>{"running"}</small></h3>
+            <ul><li><code>{"The page has no template '…': build the page with its .fletx files (frog build)."}</code></li><li><code>{"The template '…' is empty."}</code></li><li><code>{"std.trace.measure is called directly, not as a function value."}</code></li></ul>
+            <p>{"A page starts without the elements that its screen needs. The code also reports "}<code>{"std.trace.measure"}</code>{" used as a value, without a call."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Build the page again with "}<code>{"frog build --target web"}</code>{", and serve the whole folder that it writes."}</p>
-            <p>{"See "}<Xref page="tools/editors/lsp">{"The language server"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/editors/lsp">{"The language server"}</Xref>{", "}<Xref page="web/page-logic">{"Froglet as a page's logic: <script type=\"application/froglet\">"}</Xref>{"."}</p>
         </section>
         <section id="FLET3308">
             <h3><code>{"FLET3308"}</code> <small>{"in a web page"}</small></h3>
             <p><code>{"Effects keep writing the state they read: 1000 rounds in one flush."}</code></p>
             <p>{"An "}<code>{"effect"}</code>{" changes the "}<code>{"state"}</code>{" that it reads, so it starts itself again, a thousand times in a row."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Compute the value with "}<code>{"derived"}</code>{", or change the state in the function that answers to the click."}</p>
+            <p>{"See "}<Xref page="web/state">{"State: what a screen remembers"}</Xref>{"."}</p>
         </section>
         <h2>{"JSON"}</h2>
         <section id="FLET3303">
-            <h3><code>{"FLET3303"}</code> <small>{"in a web page"}</small></h3>
+            <h3><code>{"FLET3303"}</code> <small>{"running"}</small></h3>
             <ul><li><code>{"Not JSON: … at …."}</code></li><li><code>{"The JSON text is longer than … bytes."}</code></li><li><code>{"The JSON text is nested deeper than … levels."}</code></li><li><code>{"The JSON text holds more than … values."}</code></li></ul>
-            <p>{"In a page, a text that should be JSON is not, or is too large."}</p>
+            <p>{"A text that should be JSON is not, or is too large."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Look at the text at the position given. "}<code>{"json.tryParse(text)"}</code>{" gives null instead of an error."}</p>
             <Example id="std/json/parse-error"/>
             <p>{"See "}<Xref page="std/json">{"std.json"}</Xref>{"."}</p>
         </section>
         <section id="FLET3306">
-            <h3><code>{"FLET3306"}</code> <small>{"compiling, in a web page"}</small></h3>
+            <h3><code>{"FLET3306"}</code> <small>{"compiling, running"}</small></h3>
             <ul><li><code>{"json.decode needs the type it reads written out: json.decode<Order>(text)."}</code></li><li><code>{"json.decode takes one type and one argument: json.decode<Order>(text)."}</code></li><li><code>{"json.decode cannot read a '…': it reads Int, Float, Bool, String, Json, List<…>, Map<String, …>, optional types and the non-generic records declared in the same file."}</code></li><li><code>{"json.encode takes one type and one argument: json.encode<Order>(order)."}</code></li></ul>
-            <details><summary>{"8 more messages with this code"}</summary><ul><li><code>{"json.encode cannot write a '…': it writes Int, Float, Bool, String, Json, List<…>, Map<String, …>, optional types and the non-generic records declared in the same file."}</code></li><li><code>{"json.encode takes one argument: json.encode(order)."}</code></li><li><code>{"json.encode cannot tell this value's type: write it, json.encode<Order>(value)."}</code></li><li><code>{"json.encode without its type writes Int, Float, Bool, String, Json and the non-generic records declared in the same file, not a '…': write the type, json.encode<…>(value)."}</code></li><li><code>{"dom.bind reads a record declared in this file or a Json, not a '…' (check it for null first)."}</code></li><li><code>{"dom.bind reads a record declared in this file or a Json, not a '…'."}</code></li><li><code>{"dom.list takes a List of a record declared in this file, of Json, String or Int, not a '…'."}</code></li><li><code>{"More than … timers at once."}</code></li></ul></details>
+            <details><summary>{"10 more messages with this code"}</summary><ul><li><code>{"json.encode cannot write a '…': it writes Int, Float, Bool, String, Json, List<…>, Map<String, …>, optional types and the non-generic records declared in the same file."}</code></li><li><code>{"json.encode takes one argument: json.encode(order)."}</code></li><li><code>{"json.encode cannot tell this value's type: write it, json.encode<Order>(value)."}</code></li><li><code>{"json.encode without its type writes Int, Float, Bool, String, Json and the non-generic records declared in the same file, not a '…': write the type, json.encode<…>(value)."}</code></li><li><code>{"A page script may hold 65536 listeners at most."}</code></li><li><code>{"The page answered more elements than a list holds."}</code></li><li><code>{"dom.bind reads a record declared in this file or a Json, not a '…' (check it for null first)."}</code></li><li><code>{"dom.bind reads a record declared in this file or a Json, not a '…'."}</code></li><li><code>{"dom.list takes a List of a record declared in this file, of Json, String or Int, not a '…'."}</code></li><li><code>{"More than … timers at once."}</code></li></ul></details>
             <p><code>{"json.decode"}</code>{" and "}<code>{"json.encode"}</code>{" read and write numbers, strings, "}<code>{"Bool"}</code>{", lists, maps with string keys, and records declared in the same file. This type is none of them, or it is not written."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the type: "}<code>{"json.decode<Order>(text)"}</code>{". Put what you want to save in a record."}</p>
             <Example id="std/json/decode-unsupported"/>
@@ -430,6 +436,7 @@ export fun App(): Node {
             <details><summary>{"104 more messages with this code"}</summary><ul><li><code>{"Invalid csv input. Unclosed CSV quote."}</code></li><li><code>{"Invalid csv input. CSV headers must be nonempty and unique."}</code></li><li><code>{"Cannot write csv. Expected a nonempty array of objects."}</code></li><li><code>{"Cannot write csv. Inconsistent CSV fields."}</code></li><li><code>{"Cannot write csv. The given key was not present in the dictionary."}</code></li><li><code>{"Cannot write csv. Expected a string, number or boolean."}</code></li><li><code>{"Invalid dataset. Expected an array of rows."}</code></li><li><code>{"Invalid dataset. Missing id in row …."}</code></li><li><code>{"Invalid dataset. Expected String or Int ids."}</code></li><li><code>{"Invalid dataset. Duplicate or inconsistent id in row …."}</code></li><li><code>{"Invalid dotenv input. Data input exceeds four million characters."}</code></li><li><code>{"Invalid dotenv input. Expected NAME=value on line …."}</code></li><li><code>{"Invalid dotenv input. Duplicate variable on line …."}</code></li><li><code>{"Invalid dotenv input. Invalid quoted value on line …."}</code></li><li><code>{"Invalid dotenv input. Invalid escape on line …."}</code></li><li><code>{"Cannot write dotenv. Expected an object."}</code></li><li><code>{"Cannot write dotenv. Invalid variable name."}</code></li><li><code>{"Cannot write dotenv. Expected a string, number or boolean."}</code></li><li><code>{"Invalid ini input. Data input exceeds four million characters."}</code></li><li><code>{"Invalid ini input. Expected an INI section or key=value."}</code></li><li><code>{"Invalid ini input. An item with the same key has already been added. Key: {}"}</code></li><li><code>{"Cannot write ini. Expected an object."}</code></li><li><code>{"Cannot write ini. Invalid INI key."}</code></li><li><code>{"Cannot write ini. INI strings cannot contain line breaks or outer whitespace."}</code></li><li><code>{"Cannot write ini. Expected a string, number or boolean."}</code></li><li><code>{"Invalid kdl input. Data input exceeds four million characters."}</code></li><li><code>{"Invalid kdl input. Too many KDL blocks or comments."}</code></li><li><code>{"Invalid kdl input. An item with the same key has already been added. Key: […]"}</code></li><li><code>{"Invalid kdl input. Parse error at …: A comment is not closed."}</code></li><li><code>{"Invalid kdl input. Parse error at …: Unexpected end of file in children block"}</code></li><li><code>{"Invalid kdl input. Parse error at …: A type annotation is not closed."}</code></li><li><code>{"Invalid kdl input. Parse error at …: Expected white space between the parts of a node."}</code></li><li><code>{"Invalid kdl input. Parse error at …: Expected a property name before `=`."}</code></li><li><code>{"Invalid kdl input. Parse error at …: Expected node name"}</code></li><li><code>{"Invalid kdl input. Parse error at …: Expected value"}</code></li><li><code>{"Invalid kdl input. Parse error at …: Bare keyword '…' is not valid in KDL v2: write '#…'."}</code></li><li><code>{"Invalid kdl input. Parse error at …: '…' is not a value."}</code></li><li><code>{"Invalid kdl input. Parse error at …: Expected a string."}</code></li><li><code>{"Invalid kdl input. Parse error at …: Single-line strings cannot contain unescaped newlines. Use \"\"\" for multi-line strings."}</code></li><li><code>{"Invalid kdl input. Parse error at …: Invalid escape sequence '\\…'."}</code></li><li><code>{"Invalid kdl input. Invalid escape sequence in a string."}</code></li><li><code>{"Cannot write kdl. Expected an object."}</code></li><li><code>{"Cannot write kdl. KDL arguments must be scalar."}</code></li><li><code>{"Invalid toml input. Data input exceeds four million characters."}</code></li><li><code>{"Invalid toml input. … : error : Expected `]` after a table's name."}</code></li><li><code>{"Invalid toml input. … : error : Expected end-of-line after value."}</code></li><li><code>{"Invalid toml input. … : error : Expected a key."}</code></li><li><code>{"Invalid toml input. … : error : Expected `=` after key."}</code></li><li><code>{"Invalid toml input. … : error : Expected `,` or `]` in an array."}</code></li><li><code>{"Invalid toml input. … : error : Expected `,` or `}` in an inline table."}</code></li><li><code>{"Invalid toml input. … : error : Missing value after `=`."}</code></li><li><code>{"Invalid toml input. … : error : Unexpected token `…` while parsing a value."}</code></li><li><code>{"Invalid toml input. … : error : Invalid End-Of-File or newline in a string."}</code></li><li><code>{"Invalid toml input. … : error : Unexpected escape character […] in string."}</code></li><li><code>{"Invalid toml input. JSON has no number for `…`."}</code></li><li><code>{"Invalid toml input. Unexpected escape character in string."}</code></li><li><code>{"Cannot write toml. Expected an object."}</code></li><li><code>{"Cannot write toml. TOML cannot encode null."}</code></li><li><code>{"Invalid xml input. Data input exceeds four million characters."}</code></li><li><code>{"Invalid xml input. Root element is missing."}</code></li><li><code>{"Invalid xml input. Data at the root level is invalid.…"}</code></li><li><code>{"Invalid xml input. There are multiple root elements.…"}</code></li><li><code>{"Invalid xml input. Unexpected end of file has occurred. Line …, position …."}</code></li><li><code>{"Invalid xml input. For security reasons DTD is prohibited in this XML document."}</code></li><li><code>{"Invalid xml input. A name is expected.…"}</code></li><li><code>{"Invalid xml input. '…' is an undeclared prefix."}</code></li><li><code>{"Invalid xml input. XML nesting exceeds 60 levels."}</code></li><li><code>{"Invalid xml input. An attribute is written name=\"value\".…"}</code></li><li><code>{"Invalid xml input. '<', hexadecimal value 0x3C, is an invalid attribute character.…"}</code></li><li><code>{"Invalid xml input. '…' is a duplicate attribute name.…"}</code></li><li><code>{"Invalid xml input. '>' is expected.…"}</code></li><li><code>{"Invalid xml input. The '…' start tag does not match the end tag.…"}</code></li><li><code>{"Invalid xml input. Mixed XML content is unsupported."}</code></li><li><code>{"Invalid xml input. Reference to undeclared entity '…'."}</code></li><li><code>{"Invalid xml input. Invalid character reference."}</code></li><li><code>{"Cannot write xml. Expected an object of one field, the root element."}</code></li><li><code>{"Cannot write xml. An element outside a namespace cannot declare one: write its name as `{uri}…`."}</code></li><li><code>{"Cannot write xml. The namespace of the attribute '…' has no prefix."}</code></li><li><code>{"Cannot write xml. The value cannot be an empty string. (Parameter 'expandedName')"}</code></li><li><code>{"Cannot write xml. Name cannot begin with the '…' character, hexadecimal value 0x…."}</code></li><li><code>{"Cannot write xml. The '…' character, hexadecimal value 0x…, cannot be included in a name."}</code></li><li><code>{"Cannot write xml. '…', hexadecimal value 0x…, is an invalid character."}</code></li><li><code>{"Cannot write xml. Expected a string, number or boolean."}</code></li><li><code>{"Invalid yaml input. Data input exceeds four million characters."}</code></li><li><code>{"Invalid yaml input. Expected 'DocumentStart', got 'StreamEnd' (at Line: 1, Col: 1, Idx: 0)."}</code></li><li><code>{"Invalid yaml input. An item with the same key has already been added. Key: null"}</code></li><li><code>{"Invalid yaml input. …: Expected one document, and nothing after it."}</code></li><li><code>{"Invalid yaml input. …: Did not find expected '-' indicator."}</code></li><li><code>{"Invalid yaml input. …: While parsing a block mapping, did not find expected key."}</code></li><li><code>{"Invalid yaml input. …: While scanning for the next token, found character that cannot start any token."}</code></li><li><code>{"Invalid yaml input. …: A list or a `? key` is not allowed in this context."}</code></li><li><code>{"Invalid yaml input. …: Did not find expected end of the value."}</code></li><li><code>{"Invalid yaml input. …: While scanning a plain scalar value, found invalid mapping."}</code></li><li><code>{"Invalid yaml input. …: While scanning a multi-line plain scalar, found a mapping."}</code></li><li><code>{"Invalid yaml input. …: While scanning a block scalar, did not find expected comment or line break."}</code></li><li><code>{"Invalid yaml input. …: While parsing a flow collection, did not find expected ',' or ']'."}</code></li><li><code>{"Invalid yaml input. …: While parsing a flow collection, did not find expected ',' or '}'."}</code></li><li><code>{"Invalid yaml input. …: While parsing a flow node, did not find expected node content."}</code></li><li><code>{"Invalid yaml input. …: While scanning a quoted scalar, found unexpected end of stream."}</code></li><li><code>{"Invalid yaml input. …: While parsing a quoted scalar, found unknown escape character."}</code></li><li><code>{"Invalid yaml input. Tagged or anchored YAML keys are unsupported."}</code></li><li><code>{"Invalid yaml input. Expected plain YAML data, at most 60 levels deep, without tags, anchors or aliases."}</code></li><li><code>{"Invalid yaml input. While parsing a quoted scalar, did not find expected hexadecimal number."}</code></li><li><code>{"Cannot write yaml. …"}</code></li></ul></details>
             <p>{"A text does not follow the rules of its format (CSV, INI, TOML, YAML, XML, KDL, "}<code>{".env"}</code>{", a dataset), or a value cannot be written in it. The message says which rule."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the text where the message says. A program that reads a file from somebody else catches this code: "}<code>{"catch (e: Error)"}</code>{", then "}<code>{"e.code == \"FLET3309\""}</code>{"."}</p>
+            <p>{"See "}<Xref page="std/data">{"Data formats: CSV, INI, TOML, YAML, XML, KDL"}</Xref>{"."}</p>
         </section>
         <h2>{"@allow and typeOf"}</h2>
         <section id="FLET2721">

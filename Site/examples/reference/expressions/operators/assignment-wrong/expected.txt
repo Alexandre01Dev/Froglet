@@ -9,5 +9,6 @@ error FLET1274: Record field 'v' is immutable; use 'with' to copy-update it.
   |
 5 | r.v = 2
   |   ^
-error: Compilation failed: 2 errors
-  → frog explain FLET1206 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

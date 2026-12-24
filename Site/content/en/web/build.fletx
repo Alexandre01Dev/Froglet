@@ -1,0 +1,154 @@
+// covers: perf-memory.web-build-size web.app-manifest-link web.build-target web.froglet-page.web-export web.page-channels web.page-events-data-on web.page-logic-contract-effects web.page-root-attributes web.page-runtime-hooks web.build.output web.build.keep-all web.build.cannot-run web.build.differences web.own-page web.page-runtime.math-and-text
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/index"]}>
+        <p>
+            A browser cannot open a <code>.fletx</code> file. One command turns a screen into files that it can open.
+        </p>
+        <Example id="web/build/forecast"/>
+        <Code text={"frog build --target web main.fletx\nBuilt the screens for the web: …/build/web\n  main.html, main.js, froglet-vm.js, and main.css when it includes a .moss file"}/>
+        <table>
+            <thead><tr><th>File</th><th>What it is</th></tr></thead>
+            <tbody>
+                <tr><td><code>main.html</code></td><td>the page. It holds the HTML of your tags and loads the others</td></tr>
+                <tr><td><code>main.js</code></td><td>your program, as bytecode: a list of small instructions, with your texts among them</td></tr>
+                <tr><td><code>froglet-vm.js</code></td><td>the small machine that runs these instructions</td></tr>
+                <tr><td><code>main.css</code></td><td>the styles, when the screen includes a <Xref page="web/moss">MOSS</Xref> file</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The names follow yours: a screen called <code>index.fletx</code> gives <code>index.html</code>, the page that a
+            server shows first. Do not edit these files, the next build writes them again.
+        </p>
+        <p>
+            Anyone who visits the page can read all of them, <code>main.js</code> included. Keep passwords and keys on a
+            server.
+        </p>
+
+        <h2>Look at the page, then publish it</h2>
+        <p>
+            On your own machine, a small web server is enough. Python has one:
+        </p>
+        <Code text={"$ python3 -m http.server -d build/web 8000"}/>
+        <p>
+            Then open <code>http://localhost:8000/main.html</code>. If you open the file with a double click, the page stays
+            empty, because a browser does not load such a script from your disk.
+        </p>
+        <p>
+            To publish, copy the whole folder to a web host. Nothing of Froglet has to be installed there.
+        </p>
+
+        <h2>Several screens</h2>
+        <p>
+            Give a folder, and each file of it that exports <code>App</code> becomes a page. They share
+            one <code>froglet-vm.js</code>, which the browser loads once.
+        </p>
+        <Code text={"frog build --target web pond\nBuilt the screens for the web: …/pond/build/web\n  bank.html, bank.js, froglet-vm.js, and bank.css when it includes a .moss file\n  leaf.html, leaf.js, froglet-vm.js, and leaf.css when it includes a .moss file"}/>
+        <p>
+            <Xref page="web/index#what-to-give-to-the-command">The web</Xref> has the other things that you can give to the
+            command, and what each one makes.
+        </p>
+
+        <h2>Your own page around a screen</h2>
+        <p>
+            The page that frog writes has the name of the file as its title. It says no language, and loads no style sheet
+            but the one of MOSS. For a page to publish, write <code>index.html</code> yourself, and name the screen in it.
+        </p>
+        <Example id="web/build/own-page"/>
+        <Code text={"frog build --target web . -o out"}/>
+        <p>
+            <code>out/index.html</code> is your page, with your title and your colors. The block above only runs the
+            screen, so its button has no color. There is also a <code>main.html</code> in <code>out</code>, which you can
+            leave aside.
+        </p>
+        <p>
+            The rest of the folder is <Xref page="web/page-logic">copied as it is</Xref>, hidden files too. For a page that one
+            can install as an application, put its <code>manifest.json</code> there, and link it in your page.
+        </p>
+
+        <h2>What is left out</h2>
+        <p>
+            frog keeps the functions that the screen can reach, and the parts of the machine that they use. The rest is not in
+            the page, so a long library costs only what you call.
+        </p>
+        <p>
+            It cannot see what JavaScript will call. If the page's own script calls your functions,
+            add <code>--keep-all</code>: see <Xref page="web/page-logic#talk-with-the-javascript-of-the-page">Talk with the
+            JavaScript of the page</Xref>.
+        </p>
+
+        <h2>Phone, tablet or computer</h2>
+        <p>
+            When the page opens, its root element gets two attributes that a style sheet can use:
+        </p>
+        <Code text={"[data-form-factor=mobile] button { min-height: 44px; }"}/>
+        <table>
+            <thead><tr><th>Attribute</th><th>Value</th></tr></thead>
+            <tbody>
+                <tr><td><code>data-platform</code></td><td><code>web</code></td></tr>
+                <tr><td><code>data-form-factor</code></td><td><code>desktop</code> when there is a mouse. With a finger only, <code>tablet</code> if the shorter side of the screen has 600 pixels or more, and <code>mobile</code> if it has less</td></tr>
+            </tbody>
+        </table>
+        <p>
+            In MOSS, <Xref page="web/moss#small-windows-large-windows-night"><code>@mobile</code></Xref> does this for you.
+        </p>
+
+        <h2>What a page cannot do</h2>
+        <p>
+            A browser keeps a page away from the machine it runs on. This screen wants to read a file.
+        </p>
+        <Example id="web/build/no-files"/>
+        <table>
+            <thead><tr><th>Your program uses</th><th>What happens</th><th>What to do</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><code>std.fs</code>, <code>std.env</code>, <code>std.process</code>, <code>std.cli</code></td>
+                    <td>the build refuses it, <Diag code="FLET1725"/></td>
+                    <td>do this part on a server</td>
+                </tr>
+                <tr>
+                    <td>a worker, <code>std.parallel</code>, the server of <code>std.http</code></td>
+                    <td>the build warns you, and the page stops when it gets there, <Diag code="FLET3301"/></td>
+                    <td>use <code>async</code> functions, which take turns in a page</td>
+                </tr>
+                <tr>
+                    <td>a C library, with <code>extern</code></td>
+                    <td>refused when you build a <code>.flet</code> file, <Diag code="CCMEL04"/>. In a screen the build says nothing, and the page stops at the call, <Diag code="FLET3301"/></td>
+                    <td>call it on a server, or see if <Xref page="std/math">std.math</Xref> has what you need</td>
+                </tr>
+                <tr>
+                    <td><code>std.system</code></td>
+                    <td><code>available()</code> is false, and any other call is <Diag code="FLET3006"/></td>
+                    <td>ask <code>available()</code> first</td>
+                </tr>
+                <tr>
+                    <td>a loop that never ends</td>
+                    <td>the page freezes, without an error</td>
+                    <td>do a little at a time, with <code>setTimeout</code></td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            Numbers, text, collections, classes, <code>async</code>, JSON, mathematics and UTF-8 work as in a native program.
+            When one file must differ between a page and a native program, write <code>name.web.flet</code> beside <code>name.flet</code>:
+            see <Xref page="platforms/expect-actual">Platforms</Xref>.
+        </p>
+
+        <h2>When the page fails</h2>
+        <p>
+            An error that nobody catches goes to the console of the browser, for example <code>froglet: RAIN: it rains</code>.
+            But an error that you throw in a listener or in an <Xref page="web/state#when-an-effect-fails">effect</Xref> only
+            shows <code>[object Object]</code> there. Catch it, and write its message yourself:
+        </p>
+        <Code text={"try {\n    save(name);\n} catch (error: Error) {\n    console.log(error.message);\n}"}/>
+        <p>
+            Froglet cannot be installed yet. The release will come on GitHub.
+        </p>
+        <p>
+            Read next: <Xref page="web/webgl">WebGL2 and shaders in a page</Xref>, or <Xref page="backends/js">how a browser runs
+            Froglet</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,7 @@
+{
+    "id": "workbench/modular/light",
+    "expectCodes": [
+        "FLET1765"
+    ],
+    "expectExit": 1
+}

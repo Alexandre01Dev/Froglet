@@ -77,10 +77,10 @@ export fun App(): Node {
         <Code text={"project logstat {\n    include std\n    capability fs-read \"logs\"\n}"}/>
         <Code text={"include std.fs as fs;\n\nexport fun sampleLog(): String {\n    return fs.readText(\"logs/service.log\");\n}"}/>
         <p>
-            The project must name the folder it reads, or the program does not compile (<Diag code="FLET4202"/>). A
-            native program does not hold itself to that folder yet: <Xref page="notes/files">Files and the
-            environment</Xref> says what the line does today. When the file is not there, the program stops
-            with <code>FLET3005: File cannot be read.</code>
+            The project must name the folder it reads, or the program does not compile (<Diag code="FLET4202"/>).
+            It then reads that folder and nothing else: any other path stops it
+            with <Diag code="FLET3006"/> (<Xref page="notes/files">Files and the environment</Xref>). When the file
+            is not there, the program stops with <code>FLET3005: File cannot be read.</code>
         </p>
 
         <h2>Going further</h2>

@@ -1,0 +1,4 @@
+// Where one can go. The screen is in main.fletx, its menu in Menu.fletx.
+export fun places(): List<String> {
+    return ["Pond", "Bank", "Big leaf"];
+}

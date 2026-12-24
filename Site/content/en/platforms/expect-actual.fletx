@@ -1,0 +1,67 @@
+// covers: platforms.calling-the-system-natively platforms.per-platform-files platforms.per-target-files platforms.per-target-files~d platforms.types-restricted-never-varied
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/when-platform"]}>
+        <p>
+            <code>@platform</code> before a function says where that version is used. An <code>abstract fun</code> without a
+            body says what they all have in common, so that the rest of the program can call it.
+        </p>
+        <Example id="platforms/expect-actual/bell"/>
+        <p>
+            In Kotlin these are <code>expect</code> and <code>actual</code>. Every version has the same parameters and the
+            same result (<Diag code="FLET4125"/>). A platform without a version stops the compilation:
+        </p>
+        <Example id="platforms/expect-actual/no-phone"/>
+        <p>
+            A function with a body and no <code>@platform</code> serves all the platforms that have no version of their own.
+            If two versions cover one platform, the narrower name wins (<Xref page="platforms/support">the names</Xref>).
+        </p>
+
+        <h2>One file for each platform</h2>
+        <p>
+            When a whole module differs, put a second file beside it, with the name of the platform before <code>.flet</code>.
+            The program imports <code>nest</code> and does not know which one it gets.
+        </p>
+        <Example id="platforms/expect-actual/nest"/>
+        <p>
+            Here the page takes <code>nest.web.flet</code>. On macOS or Linux it would be <code>nest.unix.flet</code>, and on
+            Windows <code>nest.flet</code>. The narrowest name comes first: for an iPhone <code>nest.ios.flet</code>,
+            then <code>nest.apple.flet</code> or <code>nest.mobile.flet</code>, <code>nest.unix.flet</code>, <code>nest.native.flet</code> and
+            at last <code>nest.flet</code>.
+        </p>
+        <p>
+            <code>nest.flet</code> is the model. The others export the same names with the same types, and may add their own:
+        </p>
+        <Example id="platforms/expect-actual/other-nest"/>
+        <p>
+            If a platform finds no file at all, the import is <Diag code="FLET4121"/>. This works for a module imported by its
+            name. The file that you run, and one included by its path as in <code>include "nest.flet"</code>, are always
+            themselves.
+        </p>
+
+        <h2>Types</h2>
+        <p>
+            <code>@platform</code> before a class makes it exist on those platforms only. Two classes of one name can share the
+            platforms between them. If one of the two has no <code>@platform</code>, it is the same name
+            twice, <Diag code="FLET1402"/>.
+        </p>
+
+        <h2>Calling the system</h2>
+        <p>
+            Each system counts time with its own C function. The <code>extern</code> lines take <code>@platform</code> as well,
+            and the program sees one function, <code>ticks</code>:
+        </p>
+        <Code text={"abstract fun ticks(): Int;\n\n@platform(windows)\nextern \"kernel32\" fun GetTickCount64(): UInt64;\n@platform(windows)\nfun ticks(): Int { return Int(GetTickCount64()); }\n\n@platform(apple)\nextern \"c\" fun mach_absolute_time(): UInt64;\n@platform(apple)\nfun ticks(): Int { return Int(mach_absolute_time()); }\n\n@platform(unix)\nextern \"c\" fun clock(): Int64;\n@platform(unix)\nfun ticks(): Int { return Int(clock()); }"}/>
+        <p>
+            <code>project.pad</code> names both libraries, <code>native kernel32</code> and <code>native c</code>. A Mac never
+            looks for <code>kernel32</code>, because the Windows lines are not in its program. A page has no C:
+            leave <code>web</code> out of the project, or give it a <code>ticks</code> of its own.
+        </p>
+        <p>
+            <Xref page="ffi/extern-blocks">Declaring C functions</Xref> has the details of <code>extern</code>, and all the
+            rules of this page are in <Xref page="reference/platforms">Platform conditions</Xref>.
+        </p>
+    </Page>;
+}

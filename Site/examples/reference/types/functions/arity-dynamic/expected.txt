@@ -1,7 +1,2 @@
 2
-error FLET2029: Function expects 1 argument(s), but received 2.
-  --> main.flet:4:7
-  |
-4 | print(f(1, 2))
-  |       ^^^^^^^
-error: Runtime error
+FLET2029: Function expects 1 argument(s), but received 2.

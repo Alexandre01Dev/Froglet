@@ -1,0 +1,6 @@
+include std.dom;
+import main.{forecast};
+
+export fun App(): Node {
+    return <main><p>{forecast()}</p></main>;
+}

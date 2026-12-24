@@ -13,6 +13,8 @@ export fun App(): Node {
             options and its token commands are in <Xref page="tools/frog/registry">frog registry</Xref>.
         </p>
 
+        <Note>frogpkg is not published yet, and <code>frog</code> does not speak to a registry yet.</Note>
+
         <h2>The folder registry</h2>
         <Code text={"registry/\n  packages/\n    words/\n      index.json      every version, as the protocol serves it\n      0.1.0.zip       the archives, by version\n  tokens.json         only for frog registry serve with owners"}/>
         <ul>
@@ -27,10 +29,9 @@ export fun App(): Node {
             <li>Search ignores case and accents: <code>meteo</code> finds <code>Météo</code>.</li>
             <li>An archive is checked the same way by a folder, the small server and frogpkg.</li>
         </ul>
-        <Code text={"frog search WORDS --registry …/reg\n  words  0.1.0  A Froglet library"}/>
 
         <h2>frog registry serve</h2>
-        <Code text={"frog registry serve --root served --port 48791\nFroglet registry running on http://localhost:48791/\n  Storage     …/served · 1 package\n  Publishing  token required · 2 owners in tokens.json\n  Reading     open to anyone who reaches it\n  To use it   frog add <package> --registry http://localhost:48791\n  Ctrl+C to stop."}/>
+        <Code text={"frog registry serve --root served --port 48791"}/>
         <p>
             It serves the folder over protocol v1: the index of a package, its archives, search, and publishing
             (<Xref page="tools/frogpkg/api">the API</Xref>). Its root page lists the packages and the routes as
@@ -56,7 +57,7 @@ export fun App(): Node {
         </p>
 
         <h3>tokens.json</h3>
-        <Code text={"{\n  \"formatVersion\": 1,\n  \"tokens\": [\n    {\n      \"owner\": \"carol\",\n      \"sha256\": \"<sha256>\",\n      \"created\": \"2026-12-06T07:10:57.4278492\\u002B00:00\"\n    }\n  ]\n}"}/>
+        <Code text={"{\n  \"formatVersion\": 1,\n  \"tokens\": [\n    {\n      \"owner\": \"carol\",\n      \"sha256\": \"<sha256>\",\n      \"created\": \"2026-12-06T07:10:57Z\"\n    }\n  ]\n}"}/>
         <ul>
             <li>Each token is <code>frog_</code> and random bits, shown once by <code>frog registry token add</code>;
                 the file keeps its owner and its SHA-256. A presented token is compared in constant time with every
@@ -76,7 +77,7 @@ export fun App(): Node {
                 <tr><td>a published archive</td><td>50 MiB; then 413</td></tr>
                 <tr><td>an address</td><td>2048 characters; then 414</td></tr>
                 <tr><td>a request</td><td>2 minutes</td></tr>
-                <tr><td>headers and idle connections</td><td>20 s and 60 s on Windows; on Linux and macOS the listener's own 90 s and 15 s, with heads of 64 KiB</td></tr>
+                <tr><td>headers and idle connections</td><td>20 s and 60 s on Windows, 90 s and 15 s on Linux and macOS</td></tr>
                 <tr><td>port 0</td><td>a free port, on both loopback addresses (32 tries)</td></tr>
             </tbody>
         </table>
@@ -88,15 +89,11 @@ export fun App(): Node {
 
         <h2>A whole story on one machine</h2>
         <p>
-            <code>Examples/FrogPackages/run-sample.sh</code> in Froglet's repository builds frog, starts a registry
-            with a shared token, publishes two libraries, searches, then installs and runs an application that uses
-            them:
+            A registry with a shared token, two libraries published in it, then an application that uses them:
         </p>
-        <Code text={"frog registry serve --root \"$WORK/registry\" --port 4873 --token sample-token --plain &\nexport FROG_REGISTRY=http://localhost:4873 FROG_TOKEN=sample-token\n(cd libraries/text && frog publish)\n(cd libraries/json && frog install --allow-new && frog publish)\nfrog search json\n(cd weather && frog install --allow-new && frog list && frog run)\n{ \"city\": \"Lyon\", \"sky\": \"[sunny]\" }"}/>
+        <Code text={"frog registry serve --root registry --port 4873 --token sample-token &\nexport FROG_REGISTRY=http://localhost:4873 FROG_TOKEN=sample-token\n(cd libraries/text && frog publish)\n(cd libraries/json && frog install --allow-new && frog publish)\nfrog search json\n(cd weather && frog install --allow-new && frog list && frog run)"}/>
         <p>
-            <code>PORT</code> changes the port, and <code>KEEP=1</code> leaves the registry running for other
-            projects (<code>frog add json --registry http://localhost:4873 --allow-new</code>).
-            The <code>--allow-new</code> is there because the versions were published a second ago.
+            <code>--allow-new</code> is there because the versions were published a second ago.
         </p>
         <Note>
             A registry for private packages, reached with its own token, is

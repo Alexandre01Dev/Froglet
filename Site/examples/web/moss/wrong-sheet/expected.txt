@@ -1,0 +1,19 @@
+error LF1102: `seagreen` is not a valid background value use a colour, `linear-gradient(angle, colour, colour, …)` or `none`
+  --> pond.moss:4:17
+  |
+4 |     background: seagreen;
+  |                 ^^^^^^^^
+
+error LF1101: unknown style property `pading` did you mean `padding`?
+  --> pond.moss:5:5
+  |
+5 |     pading: 16px;
+  |     ^^^^^^
+
+error LF1112: unknown breakpoint `@medum` did you mean `@medium`?
+  --> pond.moss:6:5
+  |
+6 |     @medum { padding: 24px }
+  |     ^^^^^^
+
+error: Compilation failed: 3 error(s)

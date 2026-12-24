@@ -1,6 +1,1 @@
-error FLET4000: out of lives
-  --> main.flet:1:1
-  |
-1 | throw "out of lives";
-  | ^^^^^^^^^^^^^^^^^^^^
-error: Runtime error
+FLET4000: out of lives

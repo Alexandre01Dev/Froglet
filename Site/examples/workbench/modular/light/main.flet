@@ -1,0 +1,7 @@
+export fun brightness(distance: Float): Float {
+    return 1.0 / (1.0 + distance * distance);
+}
+
+export fun label(distance: Float): List<Float> {
+    return [distance, brightness(distance)];
+}

@@ -3,5 +3,5 @@ error FLET1259: 'PersistentList' is immutable: an indexed write cannot change it
   |
 3 | p[0] = 2
   | ^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)

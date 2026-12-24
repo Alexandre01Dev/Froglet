@@ -1,0 +1,4 @@
+// The words for the sky. The screen is in main.fletx, its style sheet in pond.css.
+export fun sky(drops: Int): String {
+    return if (drops == 0) "Kero sits on a dry leaf." else "Kero sits on a wet leaf.";
+}

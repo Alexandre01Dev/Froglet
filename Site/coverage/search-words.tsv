@@ -138,7 +138,7 @@ standard library | stdlib | std	std/index
 # The tools
 run | run a program | execute | run a file | go run | cargo run | node | launch	tools/frog/run	
 compile | build | compiler | executable | binary | exe | cargo build | gcc | javac	tools/frog/build backends/native	
-cross-compile | cross compilation | target | compile for windows | compile for linux	tools/frog/build#target	
+cross-compile | cross compilation | target | compile for windows | compile for linux	tools/frog/build	
 lint | linter | eslint | clippy | static analysis | tsc | mypy | type check | type checker	tools/frog/check	
 formatter | format code | prettier | gofmt | rustfmt | black | code style	tools/frog/fmt	
 autofix | fix errors | quick fix | codemod | auto correct	tools/frog/fix tools/frog/check	
@@ -195,11 +195,10 @@ reference counting | arc | rc | shared_ptr | smart pointer | weak reference | re
 borrow checker | ownership | borrow | borrowing | lifetime | lifetimes | move semantics | use after free | dangling reference	reference/memory/safety book/14-shared-or-copied reference/concurrency/workers#move	
 pass by value | value semantics | reference semantics | aliasing | copy on write | shared or copied	reference/memory/value-semantics book/14-shared-or-copied	
 memory limit | out of memory | memory quota	reference/runtime/budgets#memory	
-allocator | arena | mimalloc | memory pool | bump allocator	tools/frog/build#malloc perf/memory	
+allocator | arena | mimalloc | memory pool | bump allocator	perf/memory	
 simd | vectorization | sse | avx | neon	perf/automatic#vectors-and-simd	
-real-time | realtime | real time | audio callback	reference/runtime/realtime	
 jit | interpreter | bytecode | virtual machine | vm | aot | llvm	reference/tiers perf/automatic backends/index	
-fuel | instruction limit | budget | untrusted script	reference/runtime/budgets notes/mods	
+budget | time limit | untrusted script	reference/runtime/budgets	
 # Screens and the web
 react | jsx | tsx | component | components | vue | svelte | frontend | ui | html | user interface | fletx	reference/expressions/markup notes/fletx web/index	
 useState | state | hook | hooks | redux | useEffect	notes/fletx#state-derived-values-and-effects web/state	
@@ -214,14 +213,14 @@ conditional compilation | #ifdef | platform-specific code | expect actual | targ
 # Other languages
 ffi | call c | c library | ctypes | cgo | jni | p/invoke | pinvoke | extern "C" | native library | dllimport | c interop | interop	ffi/index reference/items/extern notes/call-c	
 bindings | bindgen | header file | swig | generate bindings	ffi/bind tools/frog/bind	
-shared library | dll | static library | call from python | call froglet from c | python extension | embed	ffi/c-library notes/expose-c ffi/embedding	
+shared library | dll | static library | call from python | call froglet from c | python extension | embed	ffi/c-library notes/expose-c	
 rust interop | call rust | rust crate	ffi/rust ffi/bind#c-and-rust-libraries	
 java interop | call java | jvm	ffi/java backends/jvm	
-.net | dotnet | c# | csharp | unity	ffi/dotnet ffi/embedding	
+.net | dotnet | c# | csharp	ffi/dotnet	
 pointer | pointers | void* | raw pointer | unsafe | opaque pointer | handle	ffi/types#pointer-and-pointer ffi/handles	
-mod | mods | plugin | plugins | modding | lua | scripting	notes/mods ffi/embedding	
+mod | mods | plugin | plugins | modding | lua | scripting	notes/mods	
 # Rights
-permission | permissions | capability | capabilities | sandbox | security | deno permissions | allow-read	security/index book/26-capabilities tools/manifest/directives#capabilities	
+permission | permissions | capability | capabilities | sandbox | security | deno permissions | allow-read	security/index book/26-capabilities tools/manifest/directives#capabilities-and-capability	
 supply chain | sign a package | signature | vulnerability | typosquatting	tools/frogpkg/signing tools/frogpkg/rules	
 contract | contracts | precondition | design by contract | requires | ensures | invariant	std/contracts	
 trace | tracing | black box | telemetry | crash report	std/trace notes/trace	
@@ -329,7 +328,6 @@ flux	std/streams	fr
 mémoire | ramasse-miettes | gestion de la mémoire | fuite de mémoire	reference/memory/reference-counting reference/memory/model notes/memory	fr
 référence | références | pointeur | pointeurs	reference/memory/safety ffi/types#pointer-and-pointer	fr
 partagé ou copié | passage par valeur	reference/memory/value-semantics book/14-shared-or-copied	fr
-temps réel	reference/runtime/realtime	fr
 page web | site web | navigateur	tools/frog/build-web web/build notes/web-page	fr
 composant | composants | interface graphique | écran	reference/expressions/markup notes/fletx web/index	fr
 bouton | clic	reference/expressions/markup#events	fr
@@ -337,7 +335,7 @@ feuille de style	web/moss web/include-css	fr
 carte graphique	reference/gpu notes/gpu	fr
 plateforme | plateformes | système d'exploitation	reference/platforms notes/platforms	fr
 appeler du c | bibliothèque c | appeler python | appeler java	ffi/index reference/items/extern notes/call-c	fr
-droit | droits | autorisation | autorisations | sécurité	security/index book/26-capabilities tools/manifest/directives#capabilities	fr
+droit | droits | autorisation | autorisations | sécurité	security/index book/26-capabilities tools/manifest/directives#capabilities-and-capability	fr
 glossaire | vocabulaire | définition	glossary	fr
 le | la | les | l | un | une | des | de | du | d | et | ou | à | au | aux | en | dans | pour | par | sur | avec | sans | ce | cette | ces | c | mon | ma | mes | est | sont | comment | quoi | que | qu | qui | quand | pourquoi | où | je | tu | on | vous | il | elle | faire | faut | peut | peux | puis | utiliser | froglet | y | n | s | se | ne | pas | plus | quel | quelle	-	fr
 el | la | los | las | un | una | de | del | en | y | o | a | con | para | por | como | cómo | que | qué | es | son | mi | se | puedo | usar | hacer | froglet	-	es

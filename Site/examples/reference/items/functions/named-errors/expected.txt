@@ -9,5 +9,6 @@ error FLET1293: Function 'area' is missing an argument for parameter 'height'.
   |
 2 | print(area(width: 2.0, heigth: 3.0))
   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

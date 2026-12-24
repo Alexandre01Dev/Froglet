@@ -1,0 +1,17 @@
+include std.dom;
+include std.ui;
+import main.{question};
+
+export fun App(): Node {
+    state asking = false;
+    const field: Element = <input placeholder="Kero"/>;
+    fun ask() {
+        asking = true;
+        flush();
+        field.focus();
+    }
+    return <main>
+        <button onClick={ask}>Add a frog</button>
+        <label hidden={!asking}>{question()} {field}</label>
+    </main>;
+}

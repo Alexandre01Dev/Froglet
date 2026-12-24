@@ -1,0 +1,7 @@
+fun supper(flies: Int): String {
+    return "${flies} flies, then ${flies} more";
+}
+
+Any word = "three";
+print(supper(word));
+Int flies = word;

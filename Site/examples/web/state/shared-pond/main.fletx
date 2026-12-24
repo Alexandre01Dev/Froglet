@@ -1,0 +1,10 @@
+include std.dom;
+include pond as pond;
+import feeder.{Feeder};
+
+export fun App(): Node {
+    return <main>
+        <Feeder/>
+        <p>Flies: {pond.flies()}. Guests: {pond.guests().join(", ")}.</p>
+    </main>;
+}

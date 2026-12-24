@@ -1,7 +1,7 @@
-error FLET1745: Syntax keyword 'twice' is claimed by package 'acme.twice' (feature 'acme.twice') and by package 'other.twice' (feature 'other.twice'); install only one of them.
+error FLET1745: Syntax keyword 'twice' is claimed by package 'acme.twice' (feature 'acme.twice') and by package 'other.twice' (feature 'other.twice'), and both are on here; turn one of them off (drop its use, its 'with syntax' or its name in the project's syntax list, or deny it with syntax.deny).
   --> main.flet:1:1
   |
 1 | use acme.twice;
   | ^
-error: Compilation failed: 1 error
-  → frog explain FLET1745 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

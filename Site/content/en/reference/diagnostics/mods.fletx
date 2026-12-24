@@ -1,10 +1,9 @@
-// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.jsonl or diagnostics-pages.jsonl, never this page.
 // covers:
 include std.dom;
 import site.{Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"A mod is a compiled file that a game loads while it runs. Only the frog written in C# makes and checks them, and its codes, "}<code>FLET6003</code>{" to "}<code>FLET6031</code>{", are reported by nothing in today's frog. "}<Xref page="notes/mods">{"Mods for a game"}</Xref>{" shows how that frog did it."}</p>
+        <p>{"A mod is a file that a game loads while it runs. frog does not make them yet, and reports no code about them. "}<Xref page="security/mods">{"Mods"}</Xref>{" says what a game can do until then."}</p>
     </Page>;
 }

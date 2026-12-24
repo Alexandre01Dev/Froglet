@@ -1,0 +1,5 @@
+include std.fs as fs;
+
+export fun load(name: String): String {
+    return fs.readText("songs/${name}.txt").trim();
+}

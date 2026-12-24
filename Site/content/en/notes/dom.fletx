@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Diag, Code, Note, Warning, Xref};
+import site.{Page, Example, Diag, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/closures", "notes/nullability"]}>
@@ -48,8 +48,7 @@ export fun App(): Node {
         <Example id="notes/dom/interval"/>
         <p>
             The functions <code>setInterval</code> and <code>setTimeout</code> take a delay in milliseconds and
-            return an id; <code>clearInterval</code> stops the countdown at zero. These are the page's timers,
-            the browser's or the native host's, not the virtual machine's <code>sleep</code>.
+            return an id; <code>clearInterval</code> stops the countdown at zero. These are the browser's own timers.
         </p>
 
         <h2>Writes that are refused</h2>
@@ -58,12 +57,8 @@ export fun App(): Node {
             An attribute that runs code, a <code>javascript:</code> URL in any case and with spaces before it, and
             a <code>script</code> element are refused with <Diag code="FLET3305"/>. A String given
             to <code>append</code> becomes text, never markup: the link reads <code>{"a link <b>bold?</b>"}</code> with the brackets shown. A failure inside a callback is written on the console, and the
-            page goes on.
+            page goes on: that is why each write above runs in a timer of its own.
         </p>
-        <Warning>
-            The web build has no <code>try</code> yet: a script with <code>try</code> or <code>catch</code> is
-            refused with <code>FLETJS002</code>. That is why each write above runs in a timer of its own.
-        </Warning>
 
         <h2>Nullable elements</h2>
         <Example id="notes/dom/nullable-oops"/>
@@ -73,8 +68,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            The same script also builds natively as a library with <code>frog build --lib</code>; how a
-            page names its script, and which events each host sends, is
+            How a page names its script is
             in <Xref page="web/page-logic">Froglet as a page's logic</Xref>. Every member, check and bound
             is in <Xref page="std/dom">std.dom</Xref>.
         </p>

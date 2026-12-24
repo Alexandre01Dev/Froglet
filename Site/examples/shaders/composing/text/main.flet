@@ -1,0 +1,4 @@
+import graphic.shader.{Program, Target};
+import drops.{Drops};
+
+print(Drops().program().pixel(Target.Web));

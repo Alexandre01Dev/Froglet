@@ -1,0 +1,3 @@
+import moss.clock.ring;
+
+print(ring(3));

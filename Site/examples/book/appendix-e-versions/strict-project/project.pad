@@ -1,4 +1,4 @@
 project notes {
-    edition = strict
+    edition = [2026, strict]
     include std
 }

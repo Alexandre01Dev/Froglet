@@ -1,0 +1,5 @@
+import colors.{LEAF, darker as shade}
+
+export fun pad(): Color {
+    return shade(LEAF)
+}

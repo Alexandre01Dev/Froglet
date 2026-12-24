@@ -3,5 +3,5 @@ error FLET1988: 'values' was moved to another worker on line 8 and is used here.
   |
 9 |     print(values.length, await worker.join());
   |           ^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1988 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

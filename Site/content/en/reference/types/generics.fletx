@@ -97,14 +97,5 @@ export fun App(): Node {
             Generic classes and methods, and constraints on type parameters, are not in the language yet; no
             syntax is decided.
         </Planned>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM and typed IL: both run the same erased contracts; every example above gives the same output on
-                both.</li>
-            <li>native C: a generic function or record whose values it can represent is emitted; a program whose
-                values it cannot represent is refused with a <code>FLETC15xx</code> reason, as any other.</li>
-            <li>web: generic functions, records and enums compile.</li>
-        </ul>
     </Page>;
 }

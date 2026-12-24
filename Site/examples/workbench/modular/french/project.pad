@@ -1,0 +1,9 @@
+project frenchpond {
+    include std
+    rename {
+        fonction = fun
+        rendre = return
+        si = if
+        sinon = else
+    }
+}

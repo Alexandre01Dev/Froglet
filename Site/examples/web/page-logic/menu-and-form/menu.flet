@@ -1,0 +1,9 @@
+// The button that opens and closes the list of places.
+include std.dom;
+
+export fun start() {
+    const places = document.getElementById("places");
+    document.getElementById("menu").addEventListener("click", fun() {
+        places.hidden = !places.hidden;
+    });
+}

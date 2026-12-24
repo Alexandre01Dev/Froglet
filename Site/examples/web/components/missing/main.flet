@@ -1,0 +1,4 @@
+// What one says of a frog. The screen itself is in main.fletx.
+export fun news(cm: Int): String {
+    return "jumped ${cm} cm";
+}

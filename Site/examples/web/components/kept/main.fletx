@@ -1,0 +1,25 @@
+include std.dom;
+import main.{sky};
+
+fun Frog(name: String, rain: Int): Node {
+    state jumps = 0;
+    return <p>
+        <button onClick={fun() { jumps += 1; }}>{name}: {jumps}</button> {sky(rain)}
+    </p>;
+}
+
+fun CalmFrog(name: String, rain: fun(): Int): Node {
+    state jumps = 0;
+    return <p>
+        <button onClick={fun() { jumps += 1; }}>{name}: {jumps}</button> {sky(rain())}
+    </p>;
+}
+
+export fun App(): Node {
+    state rain = 0;
+    return <main>
+        <Frog name="Kero" rain={rain}/>
+        <CalmFrog name="Lily" rain={fun(): Int { return rain; }}/>
+        <button onClick={fun() { rain += 1; }}>More rain</button>
+    </main>;
+}

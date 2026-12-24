@@ -5,10 +5,14 @@ import site.{Page, Code, Note, Xref};
 export fun App(): Node {
     return <Page needs={["tools/frog/packages"]}>
         <p>
-            Only the frog written in C# has this command. <code>frog bind</code> writes a Froglet package for a C or C++
+            <code>frog bind</code> writes a Froglet package for a C or C++
             library, from its headers, without touching the library. <Xref page="ffi/bind">Binding a C library</Xref> is
             the guide; this page is the command.
         </p>
+        <Note>
+            Not in <code>frog</code> yet. Until then, an extern block is written by
+            hand: <Xref page="ffi/extern-blocks">extern blocks</Xref>.
+        </Note>
 
         <h2>Synopsis</h2>
         <Code text={"frog bind <header…> --lang c|c++ --lib <name> --out <folder> [--package owner.name] [--prefix p_]\n          [--rules bind.rules] [-I dir]… [-D X=1]… [--clang path]\nfrog bind --out <folder>\nfrog bind --check --out <folder>"}/>
@@ -73,7 +77,11 @@ export fun App(): Node {
         </p>
 
         <h2>Rust</h2>
-        <Code text={"frog bind lib.rs --lang rust --lib x --out x\nerror: Invalid command\n  frog bind reads C and C++ headers; a Rust crate is bound through its extern \"C\" wrapper crate, written by hand and declared with native <lib> cargo <folder> (Examples/Froglet/interop/rust).\n  → Help: frog help bind"}/>
+        <p>
+            <code>frog bind</code> reads C and C++ headers only. For a Rust crate, write its <code>extern "C"</code> wrapper
+            by hand and declare it with <code>{"native lib { cargo = \"folder\" }"}</code>,
+            as <Xref page="tools/packages/native">packages with native libraries</Xref> says.
+        </p>
 
         <h2>Output and exit codes</h2>
         <p>
@@ -92,12 +100,7 @@ export fun App(): Node {
         </table>
         <p>
             It does not bind everything yet. C callbacks, arrays of records, structs given by pointer and records with
-            fields other than numbers are left to you: <Xref page="ffi/bind">the guide</Xref> says what to do. The
-            outputs on this page are taken from the sources of the command, not from a run.
+            fields other than numbers are left to you: <Xref page="ffi/bind">the guide</Xref> says what to do.
         </p>
-        <Note>
-            Without <code>frog bind</code>, an extern block is written by
-            hand: <Xref page="ffi/extern-blocks">extern blocks</Xref>.
-        </Note>
     </Page>;
 }

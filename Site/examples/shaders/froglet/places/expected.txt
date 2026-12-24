@@ -1,0 +1,6 @@
+dewModel: Mat4 at 0
+dewCamera: Mat4 at 64
+rings: Float at 128
+time: Float at 132
+ink: Color at 144
+the same program: true

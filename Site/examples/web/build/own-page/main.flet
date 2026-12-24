@@ -1,0 +1,4 @@
+// The words of the button. The page is index.html, its screen main.fletx, its colors look.css.
+export fun clicks(n: Int): String {
+    return if (n == 1) "Kero jumped once" else "Kero jumped ${n} times";
+}

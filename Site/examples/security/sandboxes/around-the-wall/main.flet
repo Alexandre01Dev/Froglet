@@ -1,0 +1,10 @@
+include std.fs as fs;
+
+extern "c" fun access(path: String, mode: Int32): Int32;
+
+try {
+    print("with std.fs:", fs.exists("/etc/hosts"));
+} catch (error) {
+    print("with std.fs:", error.code);
+}
+print("with C:", access("/etc/hosts", 0) == 0);

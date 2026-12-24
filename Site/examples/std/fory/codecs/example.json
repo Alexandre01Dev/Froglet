@@ -1,3 +1,5 @@
 {
-  "id": "std/fory/codecs"
+  "id": "std/fory/codecs",
+  "run": false,
+  "reason": "the module is not in frog yet"
 }

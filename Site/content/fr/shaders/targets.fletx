@@ -1,0 +1,127 @@
+// from: 250dcf62
+include std.dom;
+import site.{Page, Example, Live, Code, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["shaders/language"]}>
+        <p>
+            Une page dessine avec WebGL2, un jeu avec Vulkan, Metal ou Direct3D. Vous écrivez le shader une fois, et frog produit
+            le texte que chacun d’eux sait lire. Chacun est une <Term id="target">cible</Term>. Pour savoir où marche un shader,
+            demandez-le :
+        </p>
+        <Code text={"$ frog dew water.dew --targets\nWater\n  web: ok\n  opengl: ok\n  vulkan: ok\n  metal: ok\n  d3d11: ok\n  d3d12: ok"}/>
+        <table>
+            <thead><tr><th>Cible</th><th>Ce qu’elle reçoit</th><th>Essais faits</th></tr></thead>
+            <tbody>
+                <tr><td><code>web</code></td><td>du GLSL pour WebGL2 (ES 3.00)</td><td>dessin, sur cette page</td></tr>
+                <tr><td><code>opengl</code></td><td>du GLSL 3.30</td><td>dessin, sur un Mac</td></tr>
+                <tr><td><code>vulkan</code></td><td>du GLSL 4.50 et du <Term id="spir-v">SPIR-V</Term> 1.0</td><td>dessin, sur un Mac</td></tr>
+                <tr><td><code>metal</code></td><td>la même chose, à traduire dans le langage de Metal</td><td>dessin, sur un Mac</td></tr>
+                <tr><td><code>d3d12</code></td><td>la même chose, à traduire dans le langage de Direct3D</td><td>lecture par un compilateur, pas encore de dessin</td></tr>
+                <tr><td><code>d3d11</code></td><td>la même chose</td><td>le nom existe, mais rien ne dessine avec</td></tr>
+            </tbody>
+        </table>
+        <p>
+            frog écrit le SPIR-V lui-même. Il n’écrit pas les langages de Metal et de Direct3D : le moteur les tire du
+            SPIR-V. <Xref page="tools/frog/dew">frog dew</Xref> affiche chaque texte.
+        </p>
+
+        <h2>Une exception pour une cible</h2>
+        <p>
+            Une cible a parfois besoin d’autre chose. On le met dans <code>on</code>, et le <code>else</code> sert à toutes les
+            autres :
+        </p>
+        <Example id="shaders/targets/on"/>
+        <ul>
+            <li><code>on</code> prend le nom d’une cible, ou <code>pointSize</code>, qui est vrai là où un shader peut choisir la
+                taille d’un point : partout, sauf avec Direct3D.</li>
+            <li>Il se place où se place une instruction, dans <code>{"vertex { }"}</code>, <code>{"pixel { }"}</code> ou une
+                fonction. Il ne peut pas entourer des morceaux.</li>
+            <li>frog vérifie les deux côtés à chaque compilation, quelle que soit la cible.</li>
+            <li>Froglet ne peut pas appeler une fonction qui contient un <code>on</code>.</li>
+        </ul>
+
+        <h2>Quelques lignes de GLSL</h2>
+        <p>
+            Vous avez trouvé un beau grain de film, écrit en GLSL. Une étape peut le contenir tel quel. Entre les parenthèses,
+            dites ce que le bloc change :
+        </p>
+        <Live example="shaders/targets/grain-live"/>
+        <Example id="shaders/targets/grain"/>
+        <p>
+            Dans <code>film.dew</code>, <code>uv</code>, <code>color</code>, <code>time</code> et <code>strength</code> ont le même
+            sens dans le bloc qu’en DEW. Les instructions y finissent par <code>;</code>, puisque c’est du GLSL. Mettez 0.6
+            pour <code>strength</code>.
+        </p>
+        <ul>
+            <li>Le bloc est une étape entière, comme ici, ou une instruction parmi d’autres : <code>{"glsl(color) { color.rgb *= 0.5; }"}</code>.</li>
+            <li><code>{"glsl { … }"}</code>, écrit en dehors des shaders, contient des fonctions et des constantes pour les blocs du
+                fichier.</li>
+            <li>N’y mettez ni <code>#version</code>, ni <code>uniform</code>, <code>in</code>, <code>out</code> ou <code>main</code> :
+                frog les écrit (<Diag code="FLET1380"/>).</li>
+            <li>frog ne lit pas le GLSL d’une étape. Un mot faux est trouvé par la carte, au moment de dessiner, et une boucle sans
+                fin par personne.</li>
+        </ul>
+        <p>
+            Seuls <code>web</code> et <code>opengl</code> lisent le GLSL. Pour les
+            autres, <code>frog dew film.dew --targets</code> répond : <code>vulkan: Grain holds a glsl block, which exists for WebGL2 and OpenGL only: Film cannot be made for Vulkan.</code> Écrivez
+            le bloc en DEW, ou gardez-le dans <code>{"on opengl { }"}</code> avec un <code>else</code>. C’est une
+            erreur (<Diag code="FLET1388"/>) quand le projet nomme l’une de ces cibles, et un avertissement dans un programme natif
+            qui n’en nomme aucune.
+        </p>
+
+        <h2>Une fonction en Slang</h2>
+        <p>
+            <Term id="slang">Slang</Term> est le langage de shaders de plusieurs moteurs. Un fichier <code>.dew</code> peut prendre
+            une fonction dans un fichier <code>.slang</code>, et l’appeler comme l’une des siennes :
+        </p>
+        <Code text={"// fx/cloud.slang\npublic float density(float3 at, float time) {\n    return saturate(sin(at.x * 9.0 + time) * cos(at.y * 7.0));\n}\n\n// sky.dew\nimport fx.cloud.slang.{density}\n\nexport shader Sky(time: Float) {\n    pixel { color = mix(#3af, white, density(vec3(uv, 0.0), time)) }\n}"}/>
+        <p>
+            Pour lire ce fichier, frog lance un compilateur qui se trouve sur votre machine. Le projet doit l’autoriser
+            dans <code>project.pad</code>, nom par nom : le sien, puis celui de chaque paquet qui a des
+            fichiers <code>.slang</code>. Un tel paquet se nomme aussi dans son propre <code>project.pad</code>.
+        </p>
+        <Code text={"dew { slang = [game, acme.water] }"}/>
+        <ul>
+            <li>Il vous faut <code>slangc</code> et <code>spirv-cross</code>, qui viennent avec le SDK de Vulkan. frog les cherche
+                dans <code>$VULKAN_SDK/bin</code>, puis dans le <code>PATH</code>. Le programme que vous distribuez n’en a pas
+                besoin.</li>
+            <li>Cela marche sur macOS et sur Linux. Cette page ne peut pas lancer cet exemple.</li>
+            <li>La fonction prend et donne des <code>float</code>, <code>int</code>, <code>bool</code>, <code>float2</code> à <code>float4</code>, <code>float3x3</code> ou <code>float4x4</code>.
+                Elle n’est pas générique, elle n’a ni <code>out</code>, ni texture, ni tampon, et aucune autre fonction ne porte
+                son nom.</li>
+            <li>Dans un fichier où se trouve le mot <code>public</code>, on ne peut prendre que les
+                fonctions <code>public</code>.</li>
+        </ul>
+        <p>
+            Quand il manque quelque chose, le message dit quoi (<Diag code="FLET1390"/>). Pour donner votre shader à un moteur qui
+            lit Slang, utilisez <code>frog dew sky.dew Sky --slang</code>.
+        </p>
+
+        <h2>Ce qui tient sur une carte</h2>
+        <p>
+            Toutes les cartes promettent une certaine place, et DEW ne compte sur rien de plus :
+        </p>
+        <table>
+            <thead><tr><th>Cible</th><th>Textures</th><th>Rangées de paramètres</th><th>Rangées des points aux pixels</th></tr></thead>
+            <tbody>
+                <tr><td><code>web</code></td><td>16</td><td>224</td><td>15</td></tr>
+                <tr><td><code>opengl</code></td><td>16</td><td>256</td><td>15</td></tr>
+                <tr><td><code>vulkan</code></td><td>18</td><td>1 024</td><td>15</td></tr>
+                <tr><td><code>metal</code>, <code>d3d11</code>, <code>d3d12</code></td><td>18</td><td>1 024</td><td>29</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une rangée, c’est quatre nombres. Un paramètre prend une rangée, une <code>Mat4</code> en prend quatre, un struct autant
+            qu’il a de champs, et une liste autant que cela pour chaque élément. Les deux matrices que possède tout shader en
+            prennent huit. Trois cents étoiles, c’est donc trop pour le web :
+        </p>
+        <Example id="shaders/targets/too-many"/>
+        <p>
+            Un shader importé par un programme doit tenir sur toutes les cibles du projet, et sur les six quand le projet n’en nomme
+            aucune. Un jeu qui ne tourne jamais dans une page peut le dire
+            dans <code>project.pad</code>, avec <code>{"dew { targets = [vulkan, metal, d3d12] }"}</code> :
+            voyez <Xref page="shaders/engine-rules">Shaders et projet</Xref>.
+        </p>
+    </Page>;
+}

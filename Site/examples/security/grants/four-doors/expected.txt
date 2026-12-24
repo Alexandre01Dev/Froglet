@@ -1,0 +1,4 @@
+write diary/monday.txt - done
+read songs/moss.txt - Croak, croak, the moon is up.
+write songs/moss.txt - FLET3006
+read letters/lily.txt - FLET3006

@@ -1,0 +1,21 @@
+include std.dom;
+import main.{forecast};
+
+fun Panel(title: String, onClose: fun(): Void, children: List<Node>): Node {
+    return <section>
+        <h3>{title}</h3>
+        {children}
+        <button onClick={onClose}>Close</button>
+    </section>;
+}
+
+export fun App(): Node {
+    state open = true;
+    fun close() { open = false; }
+    return <main>
+        {if (open) <Panel title="Today" onClose={close}>
+            <p>{forecast()}</p>
+            <p>Moss stays in bed.</p>
+        </Panel> else <p>You have read it.</p>}
+    </main>;
+}

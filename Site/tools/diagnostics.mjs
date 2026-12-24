@@ -9,7 +9,8 @@
 //
 // The codes are in three files of coverage/:
 //   diagnostics-text.jsonl    by hand: why a code is reported and what to write instead. Never written here.
-//   diagnostics-pages.jsonl   by hand: the pages, what they say first, their groups of codes. Never written here.
+//   diagnostics-pages.jsonl   by hand: the pages, what they say first, their groups of codes. Never written here. A line
+//                             "never" lists codes that the sources hold and that no command of frog reports: no page has them.
 //   diagnostics.jsonl         all that is known of each code. Written here, like the pages: change the two others.
 //
 // The sources are read through Git, so a checkout that holds a few folders only will do. A code counts when a source
@@ -408,15 +409,12 @@ function makeData() {
     for (const code of unique([...today.keys(), ...waiting.keys(), ...places.keys()]).sort(byNumber)) {
         const hand = written.get(code) ?? {};
         const place = places.get(code);
+        if (place?.never) continue;
         const found = today.get(code) ?? waiting.get(code);
         const state = today.has(code) ? "today" : waiting.has(code) ? "next" : hand.by?.some(isOther) ? "elsewhere" : "none";
         if (found === null) { rows.push(before.get(code)); continue; }
-        if (state === "none") {
-            if (place.gone) rows.push({ code, state, was: place.gone });
-            else missing.push(`${code} is in a group of ${place.page}, and nothing reports it`);
-            continue;
-        }
-        if (!place || place.gone) missing.push(`${code} has no group in diagnostics-pages.jsonl: it stands at the end of its page`);
+        if (state === "none") { missing.push(`${code} is in a group of ${place.page}, and nothing reports it`); continue; }
+        if (!place) missing.push(`${code} has no group in diagnostics-pages.jsonl: it stands at the end of its page`);
         const page = `reference/diagnostics/${place?.page ?? pageByNumber(code)}`;
         const reports = found ?? [];
         // A machine that nobody has says the same things with other words: its texts count only for its own codes.
@@ -448,7 +446,7 @@ const inline = (text, rows, own = "") => text.split(/(`[^`]+`|\[[^\]]+\]\([a-z][
     if (/^`.+`$/.test(part)) return `<code>${literal(part.slice(1, -1))}</code>`;
     const link = /^\[(.+)\]\((.+)\)$/.exec(part);
     if (link) return xref(link[2], link[1]);
-    if (isCode(part)) return part !== own && rows.some((row) => row.code === part && row.page) ? `<Diag code="${part}"/>` : `<code>${part}</code>`;
+    if (isCode(part)) return part !== own && rows.some((row) => row.code === part) ? `<Diag code="${part}"/>` : `<code>${part}</code>`;
     return literal(part);
 }).join("");
 const code = (text) => `<code>${literal(text)}</code>`;
@@ -501,11 +499,10 @@ for (const row of jsonLines("features.jsonl")) homes.set(row.page, `${homes.get(
 
 function drawPages(rows) {
     const drawn = new Map();
-    const shown = rows.filter((row) => row.page);
     const pages = unique(plan.filter((row) => row.page).map((row) => row.page));
     for (const name of pages.filter((name) => name !== "index")) {
         const id = `reference/diagnostics/${name}`;
-        const own = shown.filter((row) => row.page === id);
+        const own = rows.filter((row) => row.page === id);
         const body = plan.filter((row) => row.page === name && row.intro).flatMap((row) => row.intro).map((text) => `<p>${inline(text, rows)}</p>`);
         for (const { group, text, table, codes } of [...plan.filter((row) => row.page === name && row.group), { group: "Not sorted yet" }]) {
             const list = own.filter((row) => row.group === group && (codes?.includes(row.code) ?? true));
@@ -516,17 +513,17 @@ function drawPages(rows) {
         }
         drawn.set(id, page(id, ["Diag", "Example", "Xref"], body));
     }
-    drawn.set("reference/diagnostics/index", drawIndex(rows, shown, pages));
+    drawn.set("reference/diagnostics/index", drawIndex(rows, pages));
     return drawn;
 }
 
-function drawIndex(rows, shown, pages) {
+function drawIndex(rows, pages) {
     const id = "reference/diagnostics/index";
     const body = plan.filter((row) => row.page === "index" && row.intro).flatMap((row) => row.intro).map((text) => `<p>${inline(text, rows)}</p>`);
     const link = (page, anchor) => `<a href={href("${page}") + "#${anchor}"}><code>${anchor}</code></a>`;
     const start = (text) => (text.length > 130 ? text.slice(0, 130).replace(/\s\S*$/, "") + " …" : text);
     for (const name of pages.filter((name) => name !== "index")) {
-        const own = shown.filter((row) => row.page === `reference/diagnostics/${name}`);
+        const own = rows.filter((row) => row.page === `reference/diagnostics/${name}`);
         if (own.length === 0) continue;
         body.push(`<h2>${literal(titles.get(own[0].page) ?? name)}</h2>`, `<table>`, "    <thead><tr><th>Code</th><th>Message</th><th>Found when</th></tr></thead>", "    <tbody>");
         for (const row of own) body.push(`        <tr><td>${link(row.page, row.anchor)}</td><td>${row.messages.length > 0 ? code(start(row.messages[0])) : row.says ? `<em>${literal(row.says)}</em>` : ""}</td><td>${literal([...when(row), ...state(row)].join(", "))}</td></tr>`);
@@ -535,14 +532,6 @@ function drawIndex(rows, shown, pages) {
     for (const row of plan.filter((row) => row.page === "index" && row.plain)) {
         body.push(`<h2>${literal(row.plain)}</h2>`, ...[row.text ?? []].flat().map((text) => `<p>${inline(text, rows)}</p>`), "<table>", "    <thead><tr><th>Message</th><th>What to do</th></tr></thead>", "    <tbody>",
             ...row.lines.map(([message, fix]) => `        <tr><td>${code(message)}</td><td>${inline(fix, rows)}</td></tr>`), "    </tbody>", "</table>");
-    }
-    // The codes that nothing reports any more, as long as a page still leads to one of them.
-    const old = rows.filter((row) => row.state === "none" && naming.has(row.code));
-    const about = plan.find((row) => row.page === "index" && row.old);
-    if (old.length > 0) {
-        body.push(`<h2>${literal(about.old)}</h2>`, `<p>${inline(about.text, rows)}</p>`, "<ul>");
-        for (const was of unique(old.map((row) => row.was))) body.push(`    <li>${literal(`${was}: `)}${old.filter((row) => row.was === was).map((row) => `<span id="${row.code}">${link(id, row.code)}</span>`).join(literal(", "))}${literal(".")}</li>`);
-        body.push("</ul>");
     }
     return page(id, ["Diag", "Xref", "href"], body);
 }
@@ -599,9 +588,9 @@ const count = (state) => rows.filter((row) => row.state === state).length;
 const machines = rows.filter((row) => row.state === "today" && row.by.every((by) => by === "machine")).length;
 const about = (name) => git("rev-parse", "--short", name).stdout.toString().trim();
 console.log(`${count("today")} codes reported at ${about(commit)}: ${count("today") - machines} by frog, by a program or by a page, ${machines} by machines that are not shipped`);
-console.log(`${count("next")} come with ${next}${later ? ` (${about(next)})` : ", which this clone does not have: as the last run knew them"}; ${count("elsewhere")} belong to other tools; ${count("none")} are reported by nothing`);
-const oldNames = rows.filter((row) => row.state === "none" && naming.has(row.code));
-if (oldNames.length > 0) console.log(`${oldNames.length} of the last are still named by ${unique(oldNames.flatMap((row) => naming.get(row.code))).length} pages: the index keeps them until then${args.includes("--named") ? "\n" + oldNames.map((row) => `  ${row.code}: ${naming.get(row.code).join(", ")}`).join("\n") : ""}`);
+console.log(`${count("next")} come with ${next}${later ? ` (${about(next)})` : ", which this clone does not have: as the last run knew them"}; ${count("elsewhere")} belong to other tools`);
+const lost = [...naming.keys()].filter((code) => !rows.some((row) => row.code === code)).sort(byNumber);
+if (lost.length > 0) console.log(`${lost.length} codes have no entry, and a page leads to them (<Diag>): the build refuses it\n${lost.map((code) => `  ${code}: ${naming.get(code).join(", ")}`).join("\n")}`);
 if (before.size > 0) {
     const say = (title, list) => { if (list.length > 0) console.log(`${title}: ${list.join(" ")}`); };
     const old = (row) => before.get(row.code);

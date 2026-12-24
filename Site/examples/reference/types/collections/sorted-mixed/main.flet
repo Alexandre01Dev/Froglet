@@ -1,5 +1,6 @@
-SortedSet<Any> keys = SortedSet()
-keys.add(2)
+SortedSet<Float> keys = SortedSet()
+keys.add(2.0)
 keys.add(1.5)
 print(keys)
-keys.add("two")
+Any two = "two"
+keys.add(two)

@@ -1,0 +1,7 @@
+{
+  "id": "reference/memory/copies/reading-method",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1621"
+  ]
+}

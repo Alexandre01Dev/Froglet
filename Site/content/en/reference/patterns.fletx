@@ -97,11 +97,5 @@ export fun App(): Node {
             The specification lets a <code>null</code> arm or <code>_</code> follow a type pattern that covers a
             nullable subject; the compiler refuses both (<Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>).
         </Note>
-
-        <h2>Tiers</h2>
-        <p>
-            Patterns are tested as on the VM on every tier that compiles the <code>match</code> (<Xref page="reference/statements/match">match</Xref>): a variant by its enum's and its own name, a record by
-            its nominal type, a type pattern as an <code>is</code>.
-        </p>
     </Page>;
 }

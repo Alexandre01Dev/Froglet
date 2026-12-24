@@ -4,5 +4,5 @@ print("available:", system.available())
 try {
     print(system.pid())
 } catch (e: Error) {
-    print(e.code, e.message)
+    print(e.code)
 }

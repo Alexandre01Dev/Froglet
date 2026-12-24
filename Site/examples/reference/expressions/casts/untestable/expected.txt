@@ -9,5 +9,6 @@ error FLET1279: A runtime type test cannot check 'Id': generic type arguments, t
   |
 5 |     print(v is Id)
   |                ^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

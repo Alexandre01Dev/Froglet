@@ -1,0 +1,8 @@
+// Nobody knows the type of `sent` before the program runs. The typed variable checks it.
+fun half(sent: Any): Int {
+    Int number = sent
+    return number / 2
+}
+
+print(half(10))
+print(half("ten"))

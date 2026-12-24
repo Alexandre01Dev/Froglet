@@ -1,0 +1,7 @@
+disable while;
+
+var flies = 3;
+while (flies > 0) {
+    print("${flies} flies left");
+    flies -= 1;
+}

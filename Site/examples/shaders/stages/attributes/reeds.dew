@@ -1,0 +1,10 @@
+/// Reeds that lean with the wind: each point says how much it bends.
+export shader Reeds(time: Float) {
+    attribute bend: Float
+    vary high: Float
+    vertex {
+        high = bend
+        position.x += sin(time + position.z) * bend
+    }
+    pixel { color = mix(#2f5d2a, #a9c46c, high) }
+}

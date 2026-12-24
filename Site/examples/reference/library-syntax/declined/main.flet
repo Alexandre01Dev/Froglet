@@ -1,0 +1,6 @@
+import std.contracts.* without syntax;
+
+fun jump(from: Int, by: Int): Int requires by > 0 {
+    return from + by;
+}
+print(jump(from: 2, by: 3));

@@ -1,5 +1,4 @@
-// frog build --target web scoring.flet makes build/web/scoring.js, whose export is score;
-// frog build --lib scoring.flet makes a C library with scoring_score.
+// Ten points for a hit, three less for a miss.
 export fun score(hits: Int, misses: Int): Int {
     return hits * 10 - misses * 3
 }

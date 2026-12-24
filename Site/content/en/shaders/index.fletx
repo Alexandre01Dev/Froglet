@@ -1,0 +1,117 @@
+// covers: dew.overview dew.not-yet examples.shaders
+include std.dom;
+import site.{Page, Example, Live, Code, Xref, Term};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            A <Term id="shader">shader</Term> is a small program that the graphics card runs for every pixel of a picture,
+            many times a second. Moving water, fog, fire and light are drawn that way. In Froglet you write shaders
+            in <Term id="dew">DEW</Term>, a language made for them, in files that end in <code>.dew</code>.
+        </p>
+        <Live example="shaders/index/water-live"/>
+        <p>
+            Here is the program that draws it. Open the tab <code>water.dew</code>, change a color and
+            press <strong>Run</strong>: your water shows under the code.
+        </p>
+        <Example id="shaders/index/water"/>
+        <table>
+            <thead><tr><th>In water.dew</th><th>What it is</th></tr></thead>
+            <tbody>
+                <tr><td><code>time: Float</code></td><td>A number that the program gives before each picture. DEW has no clock of its own</td></tr>
+                <tr><td><code>{"pixel { }"}</code></td><td>What the card does for each pixel</td></tr>
+                <tr><td><code>uv</code></td><td>Where the pixel is: (0, 0) at the top left, (1, 1) at the bottom right</td></tr>
+                <tr><td><code>distance(uv, vec2(0.5, 0.5))</code></td><td>How far the pixel is from the middle</td></tr>
+                <tr><td><code>sin(far * 90.0 - time * 4.0)</code></td><td>A wave between -1 and 1. It goes up and down as one leaves the middle, and the time pushes it outwards</td></tr>
+                <tr><td><code>mix(a, b, t)</code></td><td><code>a</code> when <code>t</code> is 0, <code>b</code> when it is 1, and the colors between them</td></tr>
+                <tr><td><code>color</code></td><td>The color of the pixel. What you put there is what one sees</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A statement ends with its line, without a semicolon. The two other files are Froglet. <code>main.fletx</code> gives
+            the time to the shader. <code>main.flet</code>, the same in all the examples of these pages, hands the shader to the
+            browser.
+        </p>
+
+        <h2>First the points, then the pixels</h2>
+        <p>
+            A shape is made of points. The card first places each of them: that is
+            the <Term id="vertex-stage">vertex stage</Term>. Then it fills the space between them, pixel by pixel: that is
+            the <Term id="pixel-stage">pixel stage</Term>. A shader can have both.
+        </p>
+        <Live example="shaders/index/waves-live"/>
+        <Example id="shaders/index/waves"/>
+        <p>
+            Here the vertex stage lifts each point of a flat square. <code>vary height</code> carries the height over to the
+            pixels, which turn white on the crests. In <code>waves.dew</code>, write <code>0.3</code> in place
+            of <code>0.12</code>. Every value that a stage can read or change is in <Xref page="shaders/stages">The two
+            stages</Xref>.
+        </p>
+
+        <h2>Small shaders, put together</h2>
+        <p>
+            A pond is easier to write in parts: the water, then a drop of rain. A third shader uses them like components:
+        </p>
+        <Code text={"export shader Rain(time: Float) {\n    Water()\n    Drop(time: time, place: vec2(0.3, 0.4))\n    Drop(time: time + 0.7, place: vec2(0.7, 0.6))\n}"}/>
+        <p>
+            frog weaves them into one program for the card, hence the name: Declarative Effects Weaver. This rain falls
+            in <Xref page="shaders/composing">Putting shaders together</Xref>.
+        </p>
+
+        <h2>A shader that gives a value</h2>
+        <p>
+            With a type after its parameters, a shader gives a value to those that use it. This one is a noise: numbers that look
+            random, but change softly from one place to the next. Clouds, sand and foam are made with it. Froglet can call it
+            too, like any function and without a graphics card:
+        </p>
+        <Example id="shaders/index/noise"/>
+
+        <h2>What you do with a .dew file</h2>
+        <table>
+            <thead><tr><th>You want to</th><th>Write</th></tr></thead>
+            <tbody>
+                <tr><td>use a shader in a program</td><td><code>{"import water.{Water};"}</code> (<Xref page="shaders/froglet">Shaders from Froglet</Xref>)</td></tr>
+                <tr><td>see what the file holds</td><td><code>frog dew noise.dew</code></td></tr>
+                <tr><td>read the text that the card gets</td><td><code>frog dew water.dew Water</code> (<Xref page="tools/frog/dew">frog dew</Xref>)</td></tr>
+                <tr><td>look for mistakes and warnings</td><td><code>frog check --warnings</code>, which reads the <code>.dew</code> files that a program imports (<Xref page="tools/frog/check">frog check</Xref>)</td></tr>
+            </tbody>
+        </table>
+        <Code text={"$ frog dew noise.dew\nvalue     Noise(p: Vec2, scale: Float = ...): Float\nvalue     hash(p: Vec2): Float"}/>
+        <p>
+            Froglet cannot be installed yet. The release will come on GitHub. The examples of these pages run in your browser.
+        </p>
+
+        <h2>What DEW does not do</h2>
+        <ul>
+            <li>It draws nothing by itself. frog makes the text of the shader and lays out its values. Code of yours hands them
+                to the card: in a page with <code>std.webgl</code> (<Xref page="web/webgl">WebGL2 and shaders in a
+                page</Xref>), in a game with the engine.</li>
+            <li>It makes pictures only: no compute, geometry or tessellation shader. To calculate on the card,
+                see <Xref page="reference/gpu">@gpu functions</Xref>.</li>
+            <li>It has no <code>while</code>, and a function cannot call itself.</li>
+            <li>There is no formatter, completion or coloring for it yet. These pages color it as Froglet.</li>
+        </ul>
+
+        <h2>The pages of this part</h2>
+        <table>
+            <thead><tr><th>Page</th><th>Read it to</th></tr></thead>
+            <tbody>
+                <tr><td><Xref page="shaders/composing">Putting shaders together</Xref></td><td>use shaders inside others: half transparent, side by side, several times</td></tr>
+                <tr><td><Xref page="shaders/stages">The two stages</Xref></td><td>know what <code>position</code>, <code>uv</code> or <code>color</code> is, and where one can use it</td></tr>
+                <tr><td><Xref page="shaders/effects">Effects</Xref></td><td>blur, bend or darken a picture that is already drawn</td></tr>
+                <tr><td><Xref page="shaders/language">The DEW language</Xref></td><td>look up a type, a statement, an operator</td></tr>
+                <tr><td><Xref page="shaders/functions">Functions</Xref></td><td>find a function, and see its curve</td></tr>
+                <tr><td><Xref page="shaders/targets">Targets</Xref></td><td>leave the web for OpenGL, Vulkan, Metal or Direct3D, or reuse GLSL and Slang</td></tr>
+                <tr><td><Xref page="shaders/engine-rules">Shaders and the project</Xref></td><td>follow the places that a game engine wants</td></tr>
+                <tr><td><Xref page="shaders/froglet">Shaders from Froglet</Xref></td><td>change the values of a shader while it runs</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The repository of Froglet has a larger world, in <code>Examples/Froglet/shaders</code>. Its <code>world.dew</code> puts
+            the sea and its foam (<code>sea.dew</code>) beside the sand, the grass and the rock (<code>land.dew</code>), then a
+            light and a fog over both. There are also up to four lamps, given as a list (<code>lamps.dew</code>), an
+            effect (<code>blur.dew</code>), the noise of this page, and a <code>main.flet</code> that reads them all without a
+            graphics card.
+        </p>
+    </Page>;
+}

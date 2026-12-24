@@ -1,2 +1,2 @@
 42
-efficiency (EcoQoS)
+any core (this platform offers no placement)

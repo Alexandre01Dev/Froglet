@@ -3,53 +3,9 @@ error FLET1103: Expected CloseParenthesisToken, found ColonToken.
   |
 1 | enum Shape { Circle(radius: Float) }
   |                           ^
+  = help: An enum case's payloads are positional in Froglet: write their types alone, Circle(Type, ...), and match them in that order.
+  = write: enum Shape { Circle(Float) }
 
-error FLET1101: Expected a comma, ';', or a line break between enum variants.
-  --> main.flet:1:27
-  |
-1 | enum Shape { Circle(radius: Float) }
-  |                           ^
-
-error FLET1103: Expected IdentifierToken, found ColonToken.
-  --> main.flet:1:27
-  |
-1 | enum Shape { Circle(radius: Float) }
-  |                           ^
-
-error FLET1101: Expected a comma, ';', or a line break between enum variants.
-  --> main.flet:1:27
-  |
-1 | enum Shape { Circle(radius: Float) }
-  |                           ^
-
-error FLET1101: Expected an enum variant, found ':'.
-  --> main.flet:1:27
-  |
-1 | enum Shape { Circle(radius: Float) }
-  |                           ^
-
-error FLET1101: Expected a comma, ';', or a line break between enum variants.
-  --> main.flet:1:34
-  |
-1 | enum Shape { Circle(radius: Float) }
-  |                                  ^
-
-error FLET1103: Expected IdentifierToken, found CloseParenthesisToken.
-  --> main.flet:1:34
-  |
-1 | enum Shape { Circle(radius: Float) }
-  |                                  ^
-
-error FLET1101: Expected a comma, ';', or a line break between enum variants.
-  --> main.flet:1:34
-  |
-1 | enum Shape { Circle(radius: Float) }
-  |                                  ^
-
-error FLET1101: Expected an enum variant, found ')'.
-  --> main.flet:1:34
-  |
-1 | enum Shape { Circle(radius: Float) }
-  |                                  ^
-error: Compilation failed: 9 errors
-  → frog explain FLET1103 shows why, with an example and its fix.
+error: Compilation failed: 1 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

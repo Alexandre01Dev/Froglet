@@ -4,10 +4,5 @@ error FLET1226: List element expects 'Float', but received 'String'.
 2 | floats.add("x")                           // the element type is Float
   |            ^^^
 
-error FLET1216: Argument for parameter 'xs' expects 'List<Int>', but received 'List<Any>'.
-  --> main.flet:4:13
-  |
-4 | print(total([]))                          // [] alone is a List<Any>
-  |             ^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1216 shows why, with an example and its fix.
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

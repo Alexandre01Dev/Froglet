@@ -1,0 +1,9 @@
+include std.json as json;
+
+record Point { x: Int, y: Float, label: String? }
+
+print(json.encode(Point(x: 1, y: 2.0, label: null)));
+print(json.encode<List<Float>>([0.1, 100000000000000000000.0]));
+print(json.encode<Map<String, Int>>({"zoe": 3, "adam": 7}));
+print(json.encode(json.parse("[ 9007199254740993, 1.50 ]")));
+print(json.encode("a \"quoted\" word\n"));

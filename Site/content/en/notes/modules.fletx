@@ -57,7 +57,8 @@ export fun App(): Node {
         <p>
             In a project, the file <code>project.pad</code> names the modules every file sees (here the standard
             module std) and may name a startup function. The command <code>frog run</code>, given no file, runs
-            the project: the entry file's statements first, then the startup function, whose result it prints.
+            the project: the entry file's statements first, then the startup function. An Int that the function
+            returns is the program's exit code.
             Given a file, <code>frog run main.flet</code> runs that file alone and ignores the startup line, which
             is why the site does not run this example. The repository's
             example <code>project_startup</code> works the same way.

@@ -1,0 +1,4 @@
+after 1 s: Vec2(3, 90.19)
+after 2 s: Vec2(6, 70.57)
+after 3 s: Vec2(9, 41.13999999999999)
+the mean of three numbers: 3, g = 9.81

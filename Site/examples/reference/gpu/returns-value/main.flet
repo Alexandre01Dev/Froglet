@@ -1,6 +1,0 @@
-use frog.gpu;
-
-@gpu
-fun k(xs: List<Float32>): Int {
-    for (i in 0..1) { }
-}

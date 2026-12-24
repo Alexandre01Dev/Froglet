@@ -1,0 +1,22 @@
+include std.webgl;
+include std.webgl.names as GL;
+import card.{Numbers, corners, load, place};
+import water.{Water};
+
+export fun draw(gl: WebGL2RenderingContext) {
+    const water = Water(time: 0.0);
+    const program = water.program();
+    const numbers = Numbers(program);
+    load(gl, program);
+    corners(gl, program);
+    place(gl, program);
+
+    fun frame(time: Float) {
+        water.time = time / 1000.0;
+        water.write(numbers);
+        gl.bufferSubData(GL.UNIFORM_BUFFER, 0, numbers.floats);
+        gl.drawArrays(GL.TRIANGLE_STRIP, 0, 4);
+        if (!lessMotion()) { requestAnimationFrame(frame); }
+    }
+    requestAnimationFrame(frame);
+}

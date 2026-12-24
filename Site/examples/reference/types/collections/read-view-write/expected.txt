@@ -9,5 +9,6 @@ error FLET1289: 'ReadList<Int>' is a read-only view, so its elements cannot be a
   |
 4 | view[0] = 5
   | ^^^^^^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

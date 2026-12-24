@@ -1,0 +1,11 @@
+include std.dom;
+include "pond.css" as css;
+import main.{sky};
+
+export fun App(): Node {
+    return <main>
+        <p class={css.laef}>{sky()}</p>
+        <p class={css.leaf(damp: true)}>{sky()}</p>
+        <p class={css.leaf(size: LeafSize.huge)}>{sky()}</p>
+    </main>;
+}

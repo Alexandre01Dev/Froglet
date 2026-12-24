@@ -3,5 +3,6 @@ error FLET1970: Future.failed needs an Error, but found 'String'.
   |
 1 | var f = Future.failed("not found")
   |                       ^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,7 +1,2 @@
 Infinity
-error FLET2003: Length arithmetic overflow.
-  --> main.flet:8:9
-  |
-8 |     w = w * 1000000
-  |         ^^^^^^^^^^^
-error: Runtime error
+FLET2003: Length arithmetic overflow.

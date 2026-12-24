@@ -33,38 +33,16 @@ export fun App(): Node {
         <Example id="notes/cli-args/env-std"/>
         <p>
             The function <code>get</code> answers null for a variable that is not set. The project names the variables it
-            reads in the <code>capability env</code> line of <code>project.pad</code>, between quotes. A native program
-            does not hold itself to that line yet (<Xref page="std/fs">std.fs and std.env</Xref>). The shell sets a
+            reads in the <code>capability env</code> line of <code>project.pad</code>, between quotes. Any other name
+            is <Diag code="FLET3006"/> (<Xref page="std/fs">std.fs and std.env</Xref>). The shell sets a
             variable for one command:
         </p>
         <Code text={"FROG_LEVEL=3 FROG_PLAYER=lily frog run main.flet\nlevel 3 for lily"}/>
-
-        <h2>With the frog written in C#</h2>
         <p>
-            The rest of this page needs the frog written in C#. Its <code>frog run</code> passes no words to a
-            program: <code>args</code> gives an empty list there. It has another way, <code>--invoke</code>, which runs
-            the top-level code of a file, then sends it an event with the values given:
-        </p>
-        <Example id="notes/cli-args/event"/>
-        <Code text={"frog run main.flet --invoke start --arg lily --arg 3\nready: frog run main.flet --invoke start --arg <name> --arg <rounds>\nround 1 for lily\nround 2 for lily\nround 3 for lily\n\nfrog run main.flet --invoke start --arg lily --arg three\nready: frog run main.flet --invoke start --arg <name> --arg <rounds>\nerror FLET2005: Parameter 'rounds' expects 'Int', but received 'String'.\n  --> main.flet:4:1\n  |\n4 | on start(name, rounds) {\n  | ^^^^^^^^^^^^^^^^^^^^^^^^\nerror: Runtime error"}/>
-        <p>
-            Each <code>--arg</code> is read as <code>null</code>, <code>true</code> or <code>false</code>, an
-            integer, a float, else a String, and the handler's parameters check it: a word where an Int is expected
-            is <Diag code="FLET2005"/>, a wrong count of values <Diag code="FLET4002"/>, both at run time with exit
-            status 2. A name made of digits only, such as <code>42</code>, arrives as an Int, so a String parameter
-            refuses it.
-        </p>
-        <p>
-            Several events may be sent in one call. They run in the order of the command line, in one run of the program,
-            so they share its variables:
-        </p>
-        <Example id="notes/cli-args/commands"/>
-        <Code text={"frog run main.flet --invoke add --arg \"buy flies\" --invoke add --arg \"clean the pond\" --invoke done --arg 1 --invoke list\n[x] 1. buy flies\n[ ] 2. clean the pond"}/>
-        <p>
-            That frog also builds a program that calls the C library's <code>getenv</code>, which answers NULL for a
-            variable that is not set; the declared <code>String?</code> turns it into null. The <code>native c</code> line
+            The C library has <code>getenv</code>, which answers NULL for a variable that is not set; the
+            declared <code>String?</code> turns it into null. The <code>native c</code> line
             of <code>project.pad</code> allows the C library (<Xref page="reference/items/extern">extern
-            blocks</Xref>).
+            blocks</Xref>). C is not held to the <code>capability env</code> line.
         </p>
         <Example id="notes/cli-args/env"/>
 

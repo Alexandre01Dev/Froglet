@@ -9,5 +9,6 @@ error FLET1439: Class 'ColorTag' cannot redeclare value method 'hashCode'; equal
   |
 7 |     fun hashCode(): Int { return 0 }
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

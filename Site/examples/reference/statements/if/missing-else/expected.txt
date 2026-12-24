@@ -3,5 +3,6 @@ error FLET1110: An if expression requires an 'else' branch.
   |
 3 | if (n > 2) print("big")
   |                        ^
-error: Compilation failed: 1 error
-  → frog explain FLET1110 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

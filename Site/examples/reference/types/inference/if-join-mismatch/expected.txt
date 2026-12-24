@@ -3,5 +3,6 @@ error FLET1299: If expression branches have incompatible types 'Int' and 'String
   |
 2 | var mixed = if (big) 10 else "small"
   |             ^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

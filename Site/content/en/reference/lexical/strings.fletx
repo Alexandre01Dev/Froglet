@@ -51,7 +51,7 @@ export fun App(): Node {
                 counted, so a map literal or a lambda body does not close it early.</li>
             <li>Each interpolation is evaluated once, from left to right, when the literal is evaluated.</li>
             <li>Each value is turned into text as <code>str</code> does: <code>null</code> as <code>null</code>,
-                numbers in the invariant culture (<code>3.0</code> as <code>3</code>), records and lists as
+                numbers the same way in every country (<code>3.0</code> as <code>3</code>), records and lists as
                 they print, and an object through its <code>toString()</code> method when its class declares one.
                 Unlike <code>print</code>, interpolation accepts a nullable value.</li>
             <li>The expression and its closing <code>{"}"}</code> must be on the line where <code>{"\${"}</code> is.</li>
@@ -66,15 +66,12 @@ export fun App(): Node {
         <Example id="reference/lexical/strings/empty-interpolation"/>
         <Example id="reference/lexical/strings/unclosed-interpolation"/>
 
-        <h2>Limits and tiers</h2>
+        <h2>Length and numbers</h2>
         <ul>
-            <li>Building an interpolated string allocates, which real-time code such as a game's frame handlers should
-                avoid; the compiler does not check it today (<Xref page="reference/runtime/realtime">Real-time
-                rules</Xref>).</li>
             <li><code>length</code> and indexing count UTF-16 code units: a character outside the Basic Multilingual
                 Plane, such as an emoji, counts 2.</li>
-            <li>Every tier builds the same text. On the web, numbers are written with .NET's
-                general format as on the VM (<code>1E+20</code>), not with JavaScript's.</li>
+            <li>A very large or very small number is written with an exponent, <code>1E+20</code>, the same in a
+                native program and in a page.</li>
         </ul>
         <p>
             String operations and members are in <Xref page="reference/types/text">String and Char</Xref> and the

@@ -1,11 +1,11 @@
 // Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.jsonl or diagnostics-pages.jsonl, never this page.
 // covers: toolchain-cli.diagnostics.18
 include std.dom;
-import site.{Diag, Example, Page, Xref};
+import site.{Example, Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"Three subjects meet here: files that ask for the strict rules, functions that come from a C library, and what is taken from Java or Python. Today's frog checks a declaration "}<code>{"extern"}</code>{", and cannot yet build the program that uses it ("}<Diag code="CCMEL04"/>{")."}</p>
+        <p>{"Three subjects meet here: files that ask for the strict rules, functions that come from a C library, and what is taken from Java or Python."}</p>
         <h2>{"Strict files"}</h2>
         <section id="FLET1801">
             <h3><code>{"FLET1801"}</code></h3>
@@ -13,20 +13,13 @@ export fun App(): Node {
             <p>{"The file is strict ("}<code>{"strict;"}</code>{" at its top, or in the project), and a condition is not a "}<code>{"Bool"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Compare: "}<code>{"if (count > 0)"}</code>{", "}<code>{"if (name != \"\")"}</code>{", "}<code>{"if (user != null)"}</code>{"."}</p>
             <Example id="reference/lexical/source-files/strict"/>
-            <p>{"See "}<Xref page="reference/lexical/source-files">{"Source files and encoding"}</Xref>{", "}<Xref page="reference/statements/if">{"if and else"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/editions">{"Editions"}</Xref>{", "}<Xref page="reference/lexical/source-files">{"Source files and encoding"}</Xref>{"."}</p>
         </section>
         <h2>{"Functions of a C library"}</h2>
-        <section id="FLET1850">
-            <h3><code>{"FLET1850"}</code></h3>
-            <p><code>{"Extern function '…' calls native code, which this host does not allow. A host enables native libraries with FletHostBuilder.AllowNativeLibraries()."}</code></p>
-            <p>{"The program calls C, and what runs it does not allow that. This is for programs that run Froglet inside themselves; "}<code>{"frog"}</code>{" allows it."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"In the program that hosts Froglet, allow native libraries."}</p>
-            <p>{"See "}<Xref page="reference/items/extern">{"extern blocks"}</Xref>{", "}<Xref page="ffi/native-libraries">{"Linking native libraries"}</Xref>{"."}</p>
-        </section>
         <section id="FLET1851">
             <h3><code>{"FLET1851"}</code></h3>
             <ul><li><code>{"Package '…' binds native library '…' without declaring it; its … needs the line 'native …'."}</code></li><li><code>{"Native library '…' is not authorized by …; add the line 'native …' to allow it."}</code></li></ul>
-            <p>{"A function comes from a C library, and "}<code>{"project.pad"}</code>{" does not say that the project may call it. Today's frog does not look at this yet: it accepts the declaration, and stops later, with "}<Diag code="CCMEL04"/>{"."}</p>
+            <p>{"A function comes from a C library, and "}<code>{"project.pad"}</code>{" does not say that the project may call it. A program without a "}<code>{"project.pad"}</code>{" needs no such line."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add the line "}<code>{"native m"}</code>{", with the name of the library, to "}<code>{"project.pad"}</code>{"."}</p>
             <Example id="reference/items/extern/not-listed"/>
             <p>{"See "}<Xref page="reference/items/extern">{"extern blocks"}</Xref>{", "}<Xref page="tools/packages/native">{"Packages with native libraries"}</Xref>{"."}</p>
@@ -130,7 +123,7 @@ export fun App(): Node {
         <section id="FLET1872">
             <h3><code>{"FLET1872"}</code></h3>
             <ul><li><code>{"… imports need a project.pad that embeds the runtime: create one with the line 'interop …' ('frog init' makes a project.pad)."}</code></li><li><code>{"… is off in this project: add the line 'interop …' to project.pad to embed … in its programs."}</code></li></ul>
-            <p>{"Python or Java is not part of this program. Today's frog embeds neither: whatever "}<code>{"project.pad"}</code>{" says, an "}<code>{"import python"}</code>{" ends here."}</p>
+            <p>{"Python or Java is not part of this program. frog embeds neither: whatever "}<code>{"project.pad"}</code>{" says, an "}<code>{"import python"}</code>{" ends here."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Run the Python code as a program of its own, with "}<code>{"std.process"}</code>{", or go through a C library."}</p>
             <Example id="reference/diagnostics/flet1872/wrong"/>
         </section>

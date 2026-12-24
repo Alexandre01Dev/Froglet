@@ -9,5 +9,5 @@ for (i in 0..1000) {
     hall.next = cellar
     cellar.next = hall               // a cycle of objects: legal
 }
+memory.collect()                     // reclaims them now, without waiting
 print("built 1000 cycles")
-print(memory.collect())              // 0 on the VM: .NET reclaims them on its own

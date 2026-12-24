@@ -5,52 +5,54 @@ import site.{Page, Note, Planned, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["ffi/types", "ffi/ownership"]}>
         <p>
-            Passing a Froglet function or closure to a C library as a C function pointer — for example, <code>qsort</code>'s comparator, <code>sqlite3_exec</code>'s row callback or curl's write callback — is not
-            yet implemented in <code>extern</code> or in the general C ABI. A function value parameter on an <code>extern</code> is currently refused with <Diag code="FLET1852"/>, and on an exported C library function
-            with <Diag code="FLETC1515"/>.
+            An <code>extern</code> cannot give C a Froglet function yet, as <code>qsort</code>'s comparator, <code>sqlite3_exec</code>'s row callback or curl's write callback would need: a parameter that is a function
+            is refused with <Diag code="FLET1852"/>. A function exported by <code>frog build --lib</code> cannot take one
+            from C either (<Diag code="FLETC1515"/>).
         </p>
 
         <h2>Planned design for callbacks</h2>
         <Planned>
             <p>
-                Callbacks across <code>extern</code> require two pieces working together across all three tiers:
+                A callback given to an <code>extern</code> takes two pieces that work together:
             </p>
             <ul>
-                <li><strong>A generated trampoline per signature:</strong> an <code>[UnmanagedCallersOnly]</code> entry
-                    point on the VM and typed IL tiers, and a static C function on the native C tier, so C receives a
+                <li><strong>A generated trampoline per signature:</strong> a static C function, so that C receives a
                     plain C function pointer with the exact ABI.</li>
                 <li><strong>Lifetime ownership:</strong> an owner keeping the Froglet closure and its captured state
                     alive for as long as the native library may invoke the callback, without leaking it once the library
                     is done.</li>
             </ul>
             <p>
-                This is the first item in the planned FFI follow-up sequence, ahead of structs by pointer and variadics.
+                Callbacks come first, before structs by pointer and variadic functions.
             </p>
         </Planned>
 
-        <h2>What exists today</h2>
-        <ul>
-            <li><strong>Pull-style APIs:</strong> many C libraries offer a step/poll alternative to callbacks — for
-                example, <code>sqlite3_prepare_v2</code> + <code>sqlite3_step</code> instead of <code>sqlite3_exec</code> — which works today with <Xref page="ffi/handles">handles</Xref>.</li>
-            <li><strong>Numbered DOM listeners in the C ABI:</strong> in a Froglet library built with <code>frog build --lib</code> that includes <code>std.dom</code>, the runtime keeps a table of up to
-                65,536 closures and hands 1-based integer listener IDs to the host, which calls back through <code>dom_dispatch</code> and <code>dom_message</code> and releases them with <code>dom_forget</code> (<Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>).</li>
-        </ul>
+        <h2>What to do meanwhile</h2>
+        <p>
+            Let frog read the header of the library, <code>import c "sqlite3.h" as sqlite</code>, instead of writing
+            an <code>extern</code>: there, a function pointer takes a Froglet function. See <Xref page="ffi/foreign-files#c">C, in
+            Files in other languages</Xref>. The headers of C itself, such as the <code>stdlib.h</code> of <code>qsort</code>, are
+            not read.
+        </p>
+        <p>
+            Many C libraries offer a step or poll alternative to callbacks — for
+            example, <code>sqlite3_prepare_v2</code> + <code>sqlite3_step</code> instead of <code>sqlite3_exec</code> — which works with <Xref page="ffi/handles">handles</Xref>.
+        </p>
 
         <h2>Other planned extern extensions</h2>
         <Planned>
             <p>
-                Alongside callbacks, the remaining C FFI gaps are tracked as targeted additions:
+                After callbacks:
             </p>
             <ul>
                 <li><strong>Structs by pointer and pointer/string record fields</strong> (unlocking <code>z_stream</code> and <code>struct tm</code>) — requires <code>ref</code> records and pointer fields.</li>
-                <li><strong>Variadic C functions</strong> (<code>printf</code>, <code>sqlite3_mprintf</code>, <code>curl_easy_setopt</code>) — last in priority because the VM's <code>calli</code> cannot
-                    express variadics and arm64 macOS passes variadic arguments on the stack.</li>
+                <li><strong>Variadic C functions</strong> (<code>printf</code>, <code>sqlite3_mprintf</code>, <code>curl_easy_setopt</code>) — last in priority, because arm64 macOS passes variadic
+                    arguments on the stack, unlike the others.</li>
                 <li><strong><code>char **</code> out-strings</strong> (such as <code>sqlite3_exec</code>'s error
-                    message) — receive as <code>Pointer?</code> today and release with the library's free function.</li>
+                    message) — receive as <code>Pointer?</code> and release with the library's free function.</li>
                 <li><strong>Exported extern constants</strong> and a <strong><code>borrowed</code> marker</strong> for
                     handle results so borrowed pointers keep their handle type without taking ownership.</li>
-                <li><strong>Declarations written from a header</strong> exist already, in the frog written in C#: with
-                    its <Xref page="ffi/bind">frog bind</Xref>, a header is read once, and you commit what was written. Reading a header at each build, with <code>import c "x.h"</code>, was rejected on purpose: a build would depend on the headers of the machine, and run a C preprocessor on packages nobody checked.</li>
+                <li><strong>Declarations written from a header</strong>: <Xref page="ffi/bind">frog bind</Xref> will read a header once, and you commit what it writes.</li>
             </ul>
         </Planned>
     </Page>;

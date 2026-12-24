@@ -1,0 +1,95 @@
+// The dialogue language: scenes of lines and choices, with Froglet in the holes. Declared as data
+// (Docs/DESIGN-LANG-WORKBENCH.md): frog lowers a .dlg file to the typed Froglet module below, the language server
+// derives colours, outline, folding, completion, navigation, rename and hover from this file alone.
+
+language dialogue {
+    version = "0.1.0"
+    froglet = "0.1"
+    forms   = module
+    start   = Script
+}
+
+tokens {
+    skip    ws      = /[ \t]+/
+    skip    comment = /#[^\n]*/              as comment
+    token   NEWLINE = /\r?\n/
+    keywords "dialogue" "scene" "end" "choice" "if" as keyword
+    token   NAME    = /[A-Z][A-Za-z0-9_]*/   as type
+    token   IDENT   = /[a-z_][A-Za-z0-9_]*/  as variable
+    token   ARROW   = "->"                   as operator
+    token   COLON   = ":"                    as operator
+    token   LPAREN  = "("                    push froglet.parameters until ")"
+    token   RPAREN  = ")"
+    token   LBRACE  = "{"                    push froglet.expression until "}"
+    token   RBRACE  = "}"
+    token   QUOTE   = "\""                   as string push string
+}
+
+// Inside a quoted text: words, escapes, and Froglet holes. A line break ends an unclosed text.
+mode string {
+    token   TEXT    = /[^"{}\\\n]+/          as string
+    token   ESCAPE  = /\\["{}\\n]/           as regexp
+    token   LBRACE  = "{"                    push froglet.expression until "}"
+    token   RBRACE  = "}"
+    token   QUOTE   = "\""                   as string pop
+    token   NEWLINE = /\r?\n/                pop
+}
+
+rules {
+    Script    = NEWLINE* header:Header (NEWLINE / scenes:Scene)* EOF
+                @scope(file)
+    Header    = "dialogue" name:IDENT LPAREN params:froglet.parameters RPAREN NEWLINE
+                @node(outline: name, symbol: function)
+    Scene     = "scene" name:IDENT NEWLINE (NEWLINE / lines:Line)* "end" NEWLINE?
+                @define(scene, name, unique)
+                @node(outline: name, symbol: namespace, fold)
+    Line      = Say / Choice
+    Say       = speaker:NAME COLON text:Text NEWLINE
+                @node(outline: speaker, symbol: string, detail: text)
+    Choice    = "choice" label:Text ARROW target:IDENT ("if" condition:Condition)? NEWLINE
+                @ref(scene, target)
+    Text      = QUOTE parts:(TEXT / ESCAPE / Hole)* QUOTE
+    Hole      = LBRACE value:froglet.expression RBRACE
+    Condition = LBRACE value:froglet.expression RBRACE
+
+    recover Line until NEWLINE
+}
+
+lower {
+    Script = """
+        // Generated from {file.name} by the dialogue language. Do not edit.
+        include "runtime/dialogue.flet" as __dlg;
+
+        export enum {header.name:pascal}Scene { {each scenes.name sep ", " or "__none"} }
+
+        // The dialogue, built from the header's parameters: the holes read them.
+        export class {header.name:pascal} {
+            __dlg.Dialogue dialogue;
+
+            init({header.params}) {
+                var __d = __dlg.Dialogue("{header.name}");
+                {each scenes sep "\n        "}
+                this.dialogue = __d;
+            }
+
+            // Plays the dialogue from a scene and prints it; picks[n] is the option taken at the n-th choice.
+            fun run(start: {header.name:pascal}Scene, picks: List<Int>): Int {
+                return this.dialogue.run(str(start), picks);
+            }
+        }
+    """
+
+    Scene = """
+        __d.scene(str({Script.header.name:pascal}Scene.{name}), [
+                    {each lines sep ",\n            "}
+                ]);
+    """
+
+    Say       = """__dlg.say("{speaker}", {text: String})"""
+    Choice    = """__dlg.choice({label: String}, str({Script.header.name:pascal}Scene.{target}), {each condition or "true"})"""
+    Condition = "{value: Bool}"
+    Text      = """{each parts sep " + " or "\"\""}"""
+    TEXT      = "\"{escape(text)}\""
+    ESCAPE    = "\"{escape(unescape(text))}\""
+    Hole      = "str({value})"
+}

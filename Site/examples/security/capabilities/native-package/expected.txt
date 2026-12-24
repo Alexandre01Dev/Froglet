@@ -1,0 +1,8 @@
+error FLET1736: Package 'moss.rhythm' 0.3.0 reaches native code (extern "c" fun abs), which needs the 'ffi' capability (native code through extern, which can do anything the program can), but the package does not declare it, so it cannot be compiled into this project. Its project.pad must list it ('capabilities ffi'); if you did not write 'moss.rhythm', remove it or report it to its author.
+  --> rhythm/rhythm.flet:1:1
+  |
+1 | extern "c" fun abs(value: Int32): Int32;
+  | ^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

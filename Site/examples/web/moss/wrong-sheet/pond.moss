@@ -1,0 +1,7 @@
+page { }
+
+style pad {
+    background: seagreen;
+    pading: 16px;
+    @medum { padding: 24px }
+}

@@ -6,5 +6,5 @@ set 3
 set 1
 deque 0
 deque 1
-sorted a
-sorted b
+sorted a 2
+sorted b 1

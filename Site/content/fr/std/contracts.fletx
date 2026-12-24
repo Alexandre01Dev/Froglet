@@ -1,0 +1,154 @@
+// from: 87a76e3a
+// covers: std.contracts.words std.contracts.functions std.contracts.settings packages.contracts-z3
+include std.dom;
+import site.{Page, Example, Code, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions"]}>
+        <p>
+            Douze mouches pour quatre grenouilles, c’est facile. Douze mouches pour zéro grenouille, cela n’a pas de
+            sens. Un contrat écrit cette règle à côté de la fonction. Un appel qui ne la respecte pas arrête tout de
+            suite le programme, et vous voyez les valeurs en cause.
+        </p>
+        <Example id="std/contracts/first"/>
+        <p>
+            Changez le dernier 0 en 6, et le programme va jusqu’au bout.
+        </p>
+        <p>
+            Les mots de cette page restent inactifs tant que vous ne les demandez
+            pas. <code>import std.contracts.* with syntax;</code> les active dans un fichier. Pour tout un projet,
+            écrivez <code>syntax = [contracts]</code> dans <code>project.pad</code> (<Xref page="reference/library-syntax">Activer
+            et désactiver une syntaxe</Xref>).
+        </p>
+
+        <h2>Avant et après</h2>
+        <p>
+            <code>requires</code> est ce que doit respecter celui qui appelle. <code>ensures</code> est ce que la
+            fonction promet, et on peut y parler de <code>result</code>, la valeur rendue.
+        </p>
+        <Example id="std/contracts/ensures"/>
+        <p>
+            Quand un <code>requires</code> n’est pas respecté, regardez l’appel. Quand c’est un <code>ensures</code>,
+            regardez la fonction. Celle-ci est fausse : deux fois zéro ne fait pas plus que zéro.
+        </p>
+        <p>
+            <code>before(…)</code> est la valeur qu’avait quelque chose au début de la fonction.
+        </p>
+        <Example id="std/contracts/before"/>
+        <p>
+            Moss était déjà dans la mare, et la liste n’a donc pas grandi. Gardez le nombre,
+            avec <code>before(pond.length)</code>. Dans <code>before(pond).length</code>, la liste serait celle de
+            maintenant, car elle n’est pas copiée.
+        </p>
+
+        <h2>Une classe qui reste juste</h2>
+        <p>
+            Un <code>invariant</code> est une règle sur les champs d’une classe. Il est vérifié
+            après <code>init</code> et après chaque méthode.
+        </p>
+        <Example id="std/contracts/invariant"/>
+        <p>
+            Si quelqu’un écrit <code>jar.flies = -1</code> du dehors, rien ne s’arrête à cet endroit. La règle est
+            vérifiée à la fin de la méthode suivante.
+        </p>
+
+        <h2>Donner un nom à une règle</h2>
+        <p>
+            Un <code>contract</code> réunit des conditions sous un nom, une par ligne. C’est une fonction qui rend un
+            Bool, et vous pouvez donc aussi l’appeler dans un <code>if</code>.
+        </p>
+        <Example id="std/contracts/named"/>
+        <p>
+            Ses lignes peuvent aussi dire <code>requires</code> ou <code>ensures</code>. Avec <code>uses</code>, une
+            fonction prend alors les deux moitiés d’un coup :
+        </p>
+        <Example id="std/contracts/uses"/>
+        <p>
+            Dix contrats sont déjà prêts :
+        </p>
+        <Example id="std/contracts/ready"/>
+        <table>
+            <thead><tr><th>Nom</th><th>Vrai quand</th></tr></thead>
+            <tbody>
+                <tr><td><code>NonEmpty(xs)</code></td><td>il y a quelque chose dans la liste</td></tr>
+                <tr><td><code>NotBlank(text)</code></td><td>le texte n’a pas que des espaces</td></tr>
+                <tr><td><code>InRange(x, low, high)</code></td><td><code>x</code> est entre les deux, bornes comprises</td></tr>
+                <tr><td><code>Positive(x)</code>, <code>NonNegative(x)</code></td><td><code>x</code> dépasse 0, ou vaut au moins 0</td></tr>
+                <tr><td><code>Sorted(xs)</code>, <code>Distinct(xs)</code></td><td>la liste va en montant, ou n’a pas deux fois la même valeur</td></tr>
+                <tr><td><code>SameLength(a, b)</code>, <code>SameElements(a, b)</code></td><td>deux listes ont autant de valeurs, ou les mêmes</td></tr>
+                <tr><td><code>OneOf(x, xs)</code></td><td><code>x</code> est dans la liste</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À part les deux premiers, ils ne prennent que des Int et des listes d’Int.
+        </p>
+
+        <h2>Quand une règle n’est pas respectée</h2>
+        <p>
+            C’est une erreur comme une autre, et <code>catch</code> l’attrape. Son code
+            est <Diag code="FLET2016"/> pour <code>requires</code> et <Diag code="FLET2017"/> pour les autres.
+        </p>
+        <Example id="std/contracts/caught"/>
+        <p>
+            Attrapez-la pour la noter quelque part. Pour réparer le programme, corrigez l’appel ou la fonction.
+        </p>
+
+        <h2>Laisser frog chercher une erreur</h2>
+        <p>
+            Cette fonction a l’air juste, et elle l’est sur toutes les listes qui viennent à l’esprit.
+        </p>
+        <Example id="std/contracts/largest"/>
+        <p>
+            <code>frog test --contracts</code> l’appelle avec cent listes que <code>requires</code> accepte. Quand
+            l’une d’elles échoue, il cherche la plus courte qui échoue encore.
+        </p>
+        <Code text={"frog test --contracts main.flet\nFAIL largest(jumps = [-1]): FLET2017: largest(jumps = [-1]) breaks its ensures: jumps.contains(result) (result = 0)\n     shrunk from largest(jumps = [-6]) in 2 steps\nContracts: 0 passed, 1 failed, 0 skipped"}/>
+        <p>
+            Écrivez <code>var best = jumps[0];</code>, et le test passe. <code>--runs 500</code> essaie plus de
+            listes, <code>--seed 2</code> en essaie d’autres, et <code>--filter largest</code> n’essaie qu’une
+            fonction. Il ne sait inventer que des Int, des Float, des Bool, des String et des listes de tout cela :
+            une fonction qui demande autre chose est comptée comme sautée, « skipped ».
+        </p>
+
+        <h2>Les réglages</h2>
+        <Example id="std/contracts/off"/>
+        <table>
+            <thead><tr><th>Dans <code>{"contracts { }"}</code></th><th>Ce que cela fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>checks = all</code></td><td>vérifie tout, comme sans cette ligne</td></tr>
+                <tr><td><code>checks = requires</code></td><td>ne vérifie que les appels</td></tr>
+                <tr><td><code>checks = off</code></td><td>ne vérifie rien pendant que le programme tourne. Une règle mal écrite reste une erreur.</td></tr>
+                <tr><td><code>inputs = 100</code></td><td>le nombre d’appels que fait <code>frog test --contracts</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Pour une seule fois,
+            écrivez <code>frog run --no-contracts</code>. <code>frog build</code> et <code>frog test</code> prennent
+            la même option.
+        </p>
+
+        <h2>Ce qu’une règle peut dire, et où</h2>
+        <p>
+            Une règle est une condition du langage, et doit être un Bool. Un nombre est refusé :
+        </p>
+        <Example id="std/contracts/not-bool"/>
+        <ul>
+            <li><code>a implies b</code> n’existe que dans une règle. Quand <code>a</code> est vrai, <code>b</code> doit l’être aussi : <code>discount &gt; 0 implies result &lt; total</code>.</li>
+            <li>Les règles se mettent sur les fonctions, sur les méthodes et sur les fonctions qui sont dedans. Une lambda, un <code>init</code>, une fonction async et une méthode d’interface ne peuvent pas en avoir (<Diag code="FLET1371"/>).</li>
+            <li>Une méthode qui remplace celle de sa classe de base n’en a pas les règles. Elle peut avoir son propre <code>ensures</code>, jamais de <code>requires</code> (<Diag code="FLET1372"/>).</li>
+            <li><code>result</code> est refusé dans une fonction qui rend <code>Void</code> (<Diag code="FLET1373"/>). Si vous connaissez <code>old(…)</code> d’un autre langage, écrivez <code>before(…)</code> (<Diag code="FLET1374"/>).</li>
+            <li>Dans une fonction qui a un <code>ensures</code>, il ne peut pas y avoir de <code>return</code> à l’intérieur d’un <code>try</code> suivi d’un <code>catch</code> : le <code>catch</code> cacherait la promesse non tenue (<Diag code="FLET1375"/>). Gardez la valeur dans une variable, et rendez-la après le <code>try</code>.</li>
+        </ul>
+        <Planned>
+            frog essaiera de prouver une règle avant que le programme tourne, pour qu’il ne reste rien à vérifier. Le
+            paquet <code>contracts.z3</code> posera les questions difficiles au solveur Z3. Ses
+            réglages <code>solver</code>, <code>solverTimeout</code> et <code>solverPath</code> sont déjà acceptés
+            dans <code>{"contracts { }"}</code>, et ne font rien pour le moment.
+        </Planned>
+        <p>
+            À lire ensuite : <Xref page="tools/frog/test">frog test</Xref>,
+            et <Xref page="reference/statements/try">try et throw</Xref> pour ce qui peut mal tourner dans un
+            programme juste, comme un fichier qui manque.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,3 @@
+import flies.{Flies};
+
+print(Flies(3).count);

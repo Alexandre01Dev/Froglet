@@ -1,0 +1,4 @@
+// Four coins a fly, and the fourth one is free. The screen itself is in main.fletx.
+export fun price(flies: Int): Int {
+    return (flies - flies / 4) * 4;
+}

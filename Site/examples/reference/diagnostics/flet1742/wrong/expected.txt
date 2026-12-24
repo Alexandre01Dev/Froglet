@@ -3,5 +3,5 @@ error FLET1742: Package file 'froglet-package.json' is invalid: features['acme.t
   |
 1 | use acme.twice;
   | ^
-error: Compilation failed: 1 error
-  → frog explain FLET1742 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

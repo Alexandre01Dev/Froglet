@@ -36,9 +36,9 @@ export fun App(): Node {
                 unit.</li>
             <li>Comparisons and <code>==</code> take two values of the same dimension (Lengths of the same
                 unit). <code>1s == 1000ms</code> is true.</li>
-            <li>Two dimensions in one operation are <Diag code="FLET1247"/>; so are <code>{"Duration / Duration"}</code> and <code>{"Duration * Duration"}</code>. A
-                dimensional value with a plain number in <code>+</code>, <code>-</code> or a comparison
-                is <Diag code="FLET1246"/>.</li>
+            <li>Any other use of <code>+</code>, <code>-</code>, <code>*</code> and <code>/</code> is <Diag code="FLET1247"/>: two different
+                dimensions, a plain number added to a Duration, a Duration divided by another. Comparing two
+                dimensions, a dimension and a plain number, or a <code>Duration?</code> and a <code>Duration</code>, is <Diag code="FLET1246"/>.</li>
             <li>Two Lengths of different units are <Diag code="FLET1246"/> when the units are known statically,
                 and <Diag code="FLET2001"/> when the line runs otherwise. No unit is converted into another: there
                 is no viewport, font or container to convert against.</li>
@@ -57,8 +57,8 @@ export fun App(): Node {
             <li><code>Duration</code> and <code>Angle</code> are a Float when the program runs. Statically they are
                 assignable to neither <code>Float</code>, <code>Number</code> nor each other
                 (<Diag code="FLET1215"/>).</li>
-            <li>They are erased: <code>typeOf</code> gives <code>Float</code>, and a value reaching
-                an <code>Angle</code> through <code>Any</code> is only checked to be a Float. Going
+            <li>They are erased: <code>typeOf</code> gives <code>Float</code>, and an Angle that reaches
+                a <code>Duration</code> through <code>Any</code> passes, since both are Floats. Going
                 through <code>Any</code> is also the only way to take the number out
                 (<Xref page="reference/types/conversions">Conversions</Xref>).</li>
             <li>A Duration displays in seconds and an Angle in radians, as plain numbers.</li>
@@ -66,9 +66,14 @@ export fun App(): Node {
                 displays as <code>32px</code>. <code>typeOf</code> gives <code>Length</code>.</li>
             <li>A <code>LengthUnit</code> has no constant that can be named: <code>LengthUnit.px</code> is <Diag code="FLET1202"/>. Compare
                 with the unit of a literal, <code>{"w.unit == 1rem.unit"}</code>.</li>
-            <li>A variable or field declared without a value holds <code>0</code> (a Duration or an Angle)
-                or <code>0px</code> (a Length).</li>
+            <li>A variable declared without a value holds <code>0</code> (a Duration or an Angle)
+                or <code>0px</code> (a Length). A field of a class needs a value (<Diag code="FLET1433"/>).</li>
         </ul>
+        <Warning>
+            In a native program, a variable or a record field written <code>Angle</code> stops
+            with <Diag code="FLET2005"/>. Leave its type out, <code>var quarter = 90deg</code>: the compiler knows it. A
+            parameter written <code>Angle</code> works, and so do a Duration and a Length everywhere.
+        </Warning>
         <Example id="reference/types/units/not-a-number"/>
         <Example id="reference/types/units/erased"/>
         <Example id="reference/types/units/to-number"/>
@@ -82,13 +87,5 @@ export fun App(): Node {
             with <code>.value</code>. Newtypes are described with the other type declarations
             in <Xref page="reference/items/type-aliases">Type aliases and newtypes</Xref>.
         </p>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM and typed IL: the same rules and codes; every example above gives the same output on both. Typed
-                IL carries a Duration or an Angle as a Float64.</li>
-            <li>web: Duration and Angle compile; a Length is refused
-                (<Xref page="reference/diagnostics/web">FLETJS002</Xref>).</li>
-        </ul>
     </Page>;
 }

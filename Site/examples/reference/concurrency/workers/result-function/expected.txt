@@ -3,5 +3,6 @@ error FLET1991: A worker's result crosses back to the runtime that joins it, and
   |
 5 |     var worker = Worker.spawn(makeAdder)
   |                               ^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

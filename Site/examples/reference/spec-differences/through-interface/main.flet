@@ -1,0 +1,13 @@
+interface Moves { fun move(): Void; }
+
+struct Fly : Moves {
+    var x: Int;
+    init(x: Int) { this.x = x; }
+    fun move(): Void { this.x += 1; }
+}
+
+fun push(what: Moves) { what.move(); }
+
+var fly = Fly(1);
+push(fly);
+print(fly.x);

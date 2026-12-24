@@ -1,0 +1,76 @@
+// covers: toolchain-cli.audit toolchain-cli.audit-lock toolchain-cli.audit-limits
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/check"]}>
+        <p>
+            The compiler checks your Froglet code. It cannot check what that code hands to somebody else: a function
+            written in C, a file on your disk, a check that you turned off. <code>frog audit</code> lists those places,
+            each with its file and line. Read them first when somebody sends you code, or when an agent wrote it.
+        </p>
+        <p>
+            This small project reads a file, and refuses the word <code>while</code> in its own code:
+        </p>
+        <Example id="tools/frog/audit/best-jump"/>
+        <Code text={"frog audit\nfrog audit: ~/pond\nWhat this project trusts without checking. Review these first: the compiler checks the rest.\n…\nWhat project.pad asks of the system (capabilities, interop): 1\n  project.pad:3  capability fs-read \".\"\n\nHost modules the code uses that reach outside the program: 1\n  main.flet:1  std.fs (capability fs)\n\nChecks turned off or changed (@allow, edition, contracts, syntax, extensions, fix): 1\n  project.pad:4  syntax.deny while\n…\naudit: 3 items, no audit.lock"}/>
+        <p>
+            The files are only read, never compiled and never run. You can use <code>frog audit</code> on code that you do
+            not trust yet.
+        </p>
+
+        <h2>Accept the list, and be told when it grows</h2>
+        <p>
+            Once you have read the list, <code>--update</code> writes it to <code>audit.lock</code>, beside
+            the <code>project.pad</code>. Commit that file. From then on, <code>--strict</code> fails as soon as
+            something new appears. Here somebody has added a function of the C library:
+        </p>
+        <Code text={"frog audit --update\nwrote ~/pond/audit.lock (3 items)\n\nfrog audit --strict --format agent\nforeign main.flet:6 extern \"m\" fun cbrt(x: Float): Float [new]\ncapability project.pad:3 capability fs-read \".\"\nreaches main.flet:1 std.fs (capability fs)\nchecks project.pad:4 syntax.deny while\naudit: 4 items, 1 new since audit.lock, 0 gone\nfrog audit --strict: 1 item(s) not in audit.lock: review them, then frog audit --update."}/>
+        <p>
+            The exit code is then 1, so a build server stops there. <code>audit.lock</code> keeps no line numbers, so you
+            can move code around. An item that has gone is mentioned and does not fail.
+        </p>
+
+        <h2>What is listed</h2>
+        <table>
+            <thead><tr><th>Section</th><th>What is in it</th></tr></thead>
+            <tbody>
+                <tr><td><code>foreign</code></td><td><Xref page="ffi/extern-blocks">extern</Xref> functions, handles and constants, imports of Java and Python, <code>.fleti</code> interface files</td></tr>
+                <tr><td><code>native</code></td><td>the C libraries that <code>project.pad</code> lets the code load</td></tr>
+                <tr><td><code>capability</code></td><td>what <code>project.pad</code> asks of the system: files, network, programs, interop</td></tr>
+                <tr><td><code>reaches</code></td><td>modules that go outside the program, such as <code>std.fs</code> and <code>std.process</code>, where they are included</td></tr>
+                <tr><td><code>checks</code></td><td>what was turned off or changed: <code>@allow</code>, <code>edition</code>, <code>contracts</code>, <code>syntax</code>, <code>syntax.deny</code>, <code>extensions</code>, <code>fix</code>; and a file that could not be read whole because of a mistake in it</td></tr>
+                <tr><td><code>dependency</code></td><td>the packages, their exact versions in <code>frog.lock</code> and the capabilities you granted them</td></tr>
+            </tbody>
+        </table>
+        <Warning>
+            The list has holes. A <code>native</code> block with a <code>source</code> or a <code>url</code> is left out,
+            unless the library's name starts with <code>lib</code>. The <code>forbid</code> lines of the project are not
+            shown. The code of the installed packages is not read: audit a package in its own folder.
+        </Warning>
+        <p>
+            Folders called <code>build</code>, <code>bin</code>, <code>obj</code> and <code>node_modules</code>, and
+            those whose name starts with a dot, are skipped. A folder with its own <code>project.pad</code> is named and
+            not opened.
+        </p>
+
+        <h2>Command</h2>
+        <Code text={"frog audit [folder | file] [--format agent] [--update] [--strict]"}/>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td>nothing</td><td>the project of the current folder</td></tr>
+                <tr><td><code>--format agent</code></td><td>one line for each item, without the titles</td></tr>
+                <tr><td><code>--update</code></td><td>writes <code>audit.lock</code>, the only file that this command ever writes</td></tr>
+                <tr><td><code>--strict</code></td><td>exit code 1 when an item is not in <code>audit.lock</code>, or when there is no such file</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Otherwise the exit code is 0, however long the list. It is 1 for a folder that does not exist.
+        </p>
+        <p>
+            What a dependency may do is decided in <Xref page="security/capabilities">capabilities</Xref>, and what can
+            go wrong at a call to C is in <Xref page="ffi/index">calling other languages</Xref>.
+        </p>
+    </Page>;
+}

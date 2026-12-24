@@ -1,0 +1,24 @@
+include std.fs as fs;
+include std.json as json;
+
+record Order {
+    id: Int,
+    customer: Customer,
+    items: List<Item>,
+    paid: Bool
+}
+record Customer {
+    name: String,
+    phone: String?
+}
+record Item {
+    name: String,
+    price: Float
+}
+
+Order order = json.decode<Order>(fs.readText("order.json"));
+Float total = order.items[0].price + order.items[1].price;
+print("${order.customer.name} pays ${total}");
+
+// The way back: a record becomes a JSON text.
+print(json.encode(order));

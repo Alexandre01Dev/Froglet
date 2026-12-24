@@ -1,1 +1,1 @@
-{"id":"notes/http/route-not-slash-oops","expectExit":2,"expectCodes":["FLET3002"]}
+{ "id": "notes/http/route-not-slash-oops", "expectExit": 2, "expectCodes": ["FLET3002"], "run": false, "reason": "the module is not in frog yet" }

@@ -1,0 +1,8 @@
+error FLET1381: 'lerp' is not a function here: write mix.
+  --> fade.dew:2:21
+  |
+2 |     pixel { color = lerp(#0f5c63, white, amount) }
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,4 +1,4 @@
-// from: 9e600a5b
+// from: fd7d3b47
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Warning, Recap, Try, Diag, Xref, Term};
 
@@ -10,10 +10,8 @@ export fun App(): Node {
             ce travail : dites ce que vous voulez demander, et appelez.
         </Lead>
         <Warning>
-            Une page web n’a pas de bibliothèque C : elle ne peut pas lancer ces programmes. Ce qu’ils affichent a été
-            enregistré avec l’ancien frog, écrit en C#. Le frog d’aujourd’hui appelle du C sur macOS. Sous Windows, il
-            refuse, et sous Linux, personne n’a encore essayé. Il fait passer les textes, les <code>Bool</code> et la
-            plupart des nombres, et ne construit pas un programme qui envoie un record (<Diag code="CCMEL04"/>).
+            Une page web n’a pas de bibliothèque C : elle ne peut pas lancer ces programmes. Ce qu’ils affichent ici
+            vient de <code>frog run</code>, sur un Mac.
         </Warning>
 
         <h2>Demander à la mare d’à côté</h2>
@@ -36,9 +34,9 @@ export fun App(): Node {
             est dans <Xref page="ffi/types">Correspondance des types</Xref>.
         </p>
         <Margin kind="cpp">
-            Aucun fichier d’en-tête n’est lu. Vous déclarez les fonctions dont vous avez besoin, une par une. Pour une
-            grande bibliothèque, le frog écrit en C# tire les déclarations d’un fichier d’en-tête,
-            avec <Xref page="ffi/bind">frog bind</Xref>.
+            <code>extern</code> ne lit aucun fichier d’en-tête. Vous déclarez les fonctions dont vous avez besoin, une par
+            une. Pour une grande bibliothèque, <Xref page="ffi/bind">frog bind</Xref> tirera les déclarations du fichier
+            d’en-tête. Cette commande n’est pas encore dans <code>frog</code>.
         </Margin>
 
         <h2>Dire qui a le droit d’entrer</h2>
@@ -53,21 +51,20 @@ export fun App(): Node {
             faudra votre propre machine.
         </p>
         <p>
-            Tous les systèmes ont <code>c</code> et <code>m</code>. Pour une autre bibliothèque, mettez son fichier dans
-            le dossier de votre projet, et dites où il est :
+            Tous les systèmes ont <code>c</code> et <code>m</code>. Une autre bibliothèque, tally par exemple, demande sa
+            propre ligne, <code>native tally</code>. frog la trouve quand elle est installée dans le système. Sinon,
+            mettez son fichier à côté de votre programme : <code>libtally.dylib</code> sur
+            un Mac, <code>libtally.so</code> sous Linux, <code>tally.dll</code> sous Windows.
         </p>
-        <Code text={"native tally { osx-arm64 = \"native/libtally.dylib\" }"}/>
         <p>
-            Le frog d’aujourd’hui le prend là et nulle part ailleurs. Celui qui est écrit en C# cherche aussi parmi les
-            bibliothèques du système. Un paquet qui appelle du C doit le dire lui aussi : c’est dans
+            Un paquet qui appelle du C doit le dire lui aussi : c’est dans
             le <Xref page="book/26-capabilities">chapitre suivant</Xref>.
         </p>
 
         <h2>Un nom que personne ne connaît</h2>
         <p>
-            La bibliothèque n’a pas de fonction <code>sqaure</code>. Ce qui s’affiche vient du frog écrit en C#, qui
-            cherche la fonction au premier appel : le programme démarre, puis s’arrête en arrivant là. Le frog
-            d’aujourd’hui le dit plus tôt, quand il construit le programme, avec le même code d’erreur.
+            La bibliothèque n’a pas de fonction <code>sqaure</code>. frog cherche une fonction au premier appel : le
+            programme démarre, puis s’arrête en arrivant là.
         </p>
         <Example id="book/25-calling-c/missing-symbol"/>
         <p>

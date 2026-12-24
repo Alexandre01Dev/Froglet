@@ -3,5 +3,6 @@ error FLET1446: 'super(...)' can only be the first statement of a constructor.
   |
 7 |         super()                     // only as the first statement
   |         ^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1446 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

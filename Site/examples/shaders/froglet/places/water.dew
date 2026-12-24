@@ -1,0 +1,8 @@
+/// Rings on the pond.
+export shader Water(time: Float, rings: Float = 14.0, ink: Color = #7fd6c2) {
+    pixel {
+        const far = distance(uv, vec2(0.5, 0.5))
+        const wave = sin(far * rings * 2.0 * PI - time * 4.0)
+        color = mix(#0f5c63, ink, wave * 0.5 + 0.5)
+    }
+}

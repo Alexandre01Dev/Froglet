@@ -4,5 +4,6 @@ error FLET1211: A ref cannot be stored in a collection: an element outlives the 
 2 | var cells = [ref x]
   |              ^^^^^
   = help: Drop 'ref' to store the value, or store the index or the key that locates the storage.
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

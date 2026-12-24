@@ -74,7 +74,7 @@ export fun App(): Node {
             (<Diag code="FLET1411"/>), and so is <code>print(jar.flies);</code>.
         </p>
         <Margin kind="careful">
-            Only fields can be private today, methods cannot. And a <code>readonly</code> field is closed to the rest of the
+            Only fields can be private, methods cannot. And a <code>readonly</code> field is closed to the rest of the
             program, but any method of the class can still write it.
         </Margin>
 

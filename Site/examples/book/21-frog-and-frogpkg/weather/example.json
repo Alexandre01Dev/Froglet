@@ -1,1 +1,1 @@
-{ "id": "book/21-frog-and-frogpkg/weather", "run": false, "reason": "needs the packages json and text from a registry: frog install fetches them before frog run" }
+{ "id": "book/21-frog-and-frogpkg/weather", "run": false, "reason": "it needs the packages json and text, which a page does not have" }

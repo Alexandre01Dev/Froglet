@@ -1,0 +1,8 @@
+error FLET1383: rgb(...) takes 3 numbers, not 1.
+  --> grey.dew:2:21
+  |
+2 |     pixel { color = rgb(0.5) }
+  |                     ^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

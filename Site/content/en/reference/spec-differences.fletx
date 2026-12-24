@@ -1,0 +1,105 @@
+// covers: process.diagnostics-pass-and-reconciliation process.spec-differences
+include std.dom;
+import site.{Page, Example, Xref, Diag};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Froglet has a specification, the file <code>FROGLET_SPEC.md</code> of its repository, which says what the
+            language should do. In a few places frog does something else. They are listed here, for the day a program
+            copied from the specification surprises you.
+        </p>
+        <Example id="reference/spec-differences/same-level"/>
+        <p>
+            The specification reads this line as <code>gate ?? (false || true)</code>,
+            and <code>open(false)</code> would be false. Frog reads <code>(gate ?? false) || true</code>. With
+            parentheses, both agree.
+        </p>
+        <p>
+            Everywhere else, the Reference describes what frog does. This list was checked against the specification
+            of 23 December 2026.
+        </p>
+
+        <h2>Written there, refused by frog</h2>
+        <table>
+            <thead><tr><th>In the specification</th><th>What frog says</th><th>What to write</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"defer { a(); b(); }"}</code></td><td>a syntax error</td><td><code>defer</code> with one call</td></tr>
+                <tr><td>an arm <code>null</code> or <code>_</code> after <code>{"Frog frog =>"}</code>, for a <code>Frog?</code></td><td><Diag code="FLET1255"/></td><td>the arm <code>null</code> first</td></tr>
+                <tr><td><code>{"on rain { }"}</code></td><td>a syntax error</td><td><code>{"on rain() { }"}</code></td></tr>
+                <tr><td><code>{"on visit(name) when name == \"Lily\" { }"}</code></td><td>a syntax error</td><td>an <code>if</code> in the handler</td></tr>
+                <tr><td><code>budget 1ms</code> and <code>at 60hz</code> on a handler</td><td>a syntax error</td><td>nothing yet</td></tr>
+                <tr><td><code>e.kind</code>, <code>e.context</code>, <code>e.cause</code> on an error</td><td><Diag code="FLET1213"/></td><td><code>e.code</code> and <code>e.message</code></td></tr>
+                <tr><td><code>File.read</code>, <code>Json.parse</code>, <code>Memory.stats</code></td><td><Diag code="FLET1202"/></td><td><Xref page="std/fs">std.fs</Xref>, <Xref page="std/json">std.json</Xref>, <Xref page="std/memory">std.memory</Xref></td></tr>
+                <tr><td><code>typeByName("Frog")</code></td><td><Diag code="FLET1204"/></td><td>nothing yet</td></tr>
+            </tbody>
+        </table>
+        <p>
+            For two actions at the end of a block, put them in a function.
+        </p>
+        <Example id="reference/spec-differences/defer-one"/>
+        <p>
+            And here is the order of the arms that frog refuses. Put <code>null</code> first and it runs.
+        </p>
+        <Example id="reference/spec-differences/null-arm"/>
+
+        <h2>Done another way</h2>
+        <p>
+            <strong>The order of <code>defer</code> and <code>finally</code>.</strong> By the specification,
+            a <code>defer</code> of the function runs when the function ends, so after the <code>finally</code> inside
+            it. When the <code>try</code> returns, frog runs the <code>defer</code> first.
+        </p>
+        <Example id="reference/spec-differences/defer-finally"/>
+        <p>
+            <strong>A struct behind an interface.</strong> A struct is copied when you pass it. If the parameter has
+            the type of an interface, it is not, and the function changes yours.
+        </p>
+        <Example id="reference/spec-differences/through-interface"/>
+        <p>
+            Write <code>what: Fly</code> instead of <code>what: Moves</code>, and <code>fly.x</code> stays at 1.
+        </p>
+        <p>
+            <strong>A test for <code>null</code> before a lambda.</strong> By the specification, a lambda may count on
+            the test only if nothing assigns the variable afterwards. Frog does not check that, and this program stops
+            while it runs.
+        </p>
+        <Example id="reference/spec-differences/after-lambda"/>
+        <p>
+            Write <code>const name = start;</code>, take out <code>name = null</code>, and it prints 4. A variable at
+            the top of the file has the same weakness: after <code>if (name != null)</code>, another function can
+            still set it to <code>null</code>.
+        </p>
+        <p>
+            <strong>The short form of a case.</strong> Where the enum is known, <code>.Sun</code> is enough. A case
+            that carries a value needs the name of its enum in frog: <code>Weather.Rain(12)</code>.
+        </p>
+        <Example id="reference/spec-differences/short-case"/>
+        <p>
+            <strong>What is shown when a program stops.</strong> The specification shows the line and every call that
+            led there. Frog shows the message, such as <code>FLET2002: Division by zero.</code>
+        </p>
+        <p>
+            <strong>An object that is printed.</strong> Give its class a <code>toString()</code>. Without one, a page
+            shows <code>&lt;Frog #1&gt;</code> and a native program stops with <Diag code="FLET9032"/>.
+        </p>
+
+        <h2>In frog and not in the specification</h2>
+        <ul>
+            <li>A character of a text by its place, as below. The specification still calls it future work.</li>
+            <li><code>enum</code> is a keyword. The words <code>yield task wait after every at budget persist state goto public</code>, which the specification keeps for later, are ordinary names today (<Xref page="reference/lexical/tokens">Tokens</Xref>).</li>
+            <li>The files <code>.dew</code>, the library <code>graphic.shader</code> and <code>std.webgl</code>, with their errors <Diag code="FLET1380"/> to <Diag code="FLET1389"/>.</li>
+        </ul>
+        <Example id="reference/spec-differences/text-index"/>
+
+        <h2>Codes</h2>
+        <p>
+            The specification names some codes that frog never gives, such as <code>FLET1626</code>, the advice to
+            write <code>readonly</code> before a parameter. <Xref page="reference/diagnostics/index">Every
+            code</Xref> that frog gives is explained in the Reference.
+        </p>
+        <p>
+            Next: <Xref page="reference/editions">Editions</Xref>, or
+            the <Xref page="reference/grammar">grammar</Xref> that frog reads.
+        </p>
+    </Page>;
+}

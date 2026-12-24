@@ -1,0 +1,11 @@
+error FLET1103: Expected IdentifierToken, found ConstKeyword.
+  --> main.flet:3:6
+  |
+3 | for (const frog of frogs) {
+  |      ^^^^^
+  = help: A 'for' header names its variable with no 'var', 'let' or 'const', and walks with 'in': for (x in xs).
+  = write: for (frog in frogs) {
+
+error: Compilation failed: 1 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

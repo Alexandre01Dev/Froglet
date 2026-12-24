@@ -1,4 +1,0 @@
-// The same program under typed IL: the sum is made at the width of Int32.
-Int32 a = 2147483647
-Int32 b = 1
-print(a + b)

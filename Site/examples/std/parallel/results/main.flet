@@ -1,0 +1,10 @@
+include std.parallel as parallel;
+
+fun share(frogs: Int): Int {
+    if (frogs == 0) { throw Error("Nobody", "no frog to feed"); }
+    return 100 / frogs;
+}
+
+for (outcome in parallel.mapResultsBlocking([4, 0, 10], share)) {
+    print(match (outcome) { Ok(flies) => "${flies} flies each", Err(error) => error.code });
+}

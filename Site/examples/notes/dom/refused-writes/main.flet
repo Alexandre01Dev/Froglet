@@ -1,7 +1,7 @@
 include std.dom;
 
-// Writes that could run code are refused. The web build has no try yet: each write runs in its
-// own timer, and a refused one fails that callback only, reported on the console.
+// Writes that could run code are refused. Each write runs in its own timer: a refused one fails
+// that callback only, reported on the console.
 fun attempt(what: String, delay: Int, write: fun(): Void) {
     setTimeout(fun() {
         write()

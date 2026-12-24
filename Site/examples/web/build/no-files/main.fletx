@@ -1,0 +1,7 @@
+include std.dom;
+include std.fs as fs;
+import main.{title};
+
+export fun App(): Node {
+    return <p>{title()} {fs.readText("weather.txt")}</p>;
+}

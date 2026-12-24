@@ -54,7 +54,7 @@ export fun App(): Node {
             <li><code>Never</code>, the type of <code>panic(...)</code> and <code>throw</code>, is produced by the
                 checker and cannot be written. <code>Object</code>, <code>Function</code> and <code>NativeObject</code> are
                 not type names either: a class instance is typed by its class or <code>Any</code>, a function by its
-                function type, a host object by the type its module declares.</li>
+                function type, an object of the standard library by the type its module declares.</li>
             <li><code>Void</code> is the result type of a function that returns nothing; the only value it holds
                 is <code>null</code>.</li>
             <li>Types are nominal: two records, classes or newtypes with the same fields are still two types.</li>
@@ -67,9 +67,10 @@ export fun App(): Node {
                 type (<Xref page="reference/types/conversions">Conversions</Xref> lists the cases). Anything else
                 is <Diag code="FLET1215"/> for a declaration or an assignment, <Diag code="FLET1216"/> for an
                 argument, <Diag code="FLET1226"/> for a collection element.</li>
-            <li>A variable without a type, <code>var x = 0</code>, takes the type of its initializer for its operators
-                and members, but accepts any value later. An operator whose operand types are known and do not fit
-                is <Diag code="FLET1224"/>.</li>
+            <li>A variable without a type accepts any value later. One that starts with a String, a collection or an
+                object, <code>var name = "Ada"</code>, keeps that type for its operators and members; one that starts with
+                a number or a Bool is dynamic (<Xref page="reference/types/inference">Type inference</Xref>). An operator
+                whose operand types are known and do not fit is <Diag code="FLET1224"/>.</li>
             <li>A variable declared without an initializer must have a type, and that type a default value
                 (<Diag code="FLET1234"/>; <Xref page="reference/items/variables">Variables</Xref>).</li>
         </ul>
@@ -85,13 +86,18 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Place</th><th>Code</th></tr></thead>
             <tbody>
-                <tr><td>an argument, a typed declaration or assignment, a field, an element, a width</td><td><Diag code="FLET2005"/></td></tr>
-                <tr><td>a function's result</td><td><Diag code="FLET2006"/></td></tr>
+                <tr><td>a typed declaration or assignment, a field of a record, a payload of an enum, the range of a sized number</td><td><Diag code="FLET2005"/></td></tr>
                 <tr><td>an operator on values of the wrong kinds</td><td><Diag code="FLET2001"/></td></tr>
                 <tr><td>a cast with <code>as</code></td><td><Diag code="FLET2012"/></td></tr>
             </tbody>
         </table>
         <Example id="reference/types/overview/boundary"/>
+        <p>
+            An argument and a result are not checked in a native program, which goes on with the value it was given; a
+            page stops there, with <Diag code="FLET2005"/> or <Diag code="FLET2006"/>. A value of unknown type that
+            enters a collection or a field of a class is checked in neither. A typed variable always checks, so put
+            the value in one first, as above. Here a native program gives back a String where an Int is promised:
+        </p>
         <Example id="reference/types/overview/return-contract"/>
         <Example id="reference/types/overview/dynamic-operators"/>
 
@@ -106,11 +112,11 @@ export fun App(): Node {
         </p>
         <Example id="reference/types/overview/runtime-types"/>
 
-        <h2>Editions</h2>
+        <h2>Strict code</h2>
         <p>
-            A project is gradual by default. The strict edition is chosen by the line <code>edition = strict</code> in
-            the project's <code>project.pad</code> (<Xref page="tools/manifest/directives">Manifest directives</Xref>),
-            or for one file by <code>strict;</code> as its first statement. Strict code adds two rules:
+            Code is gradual by default. The line <code>edition = [2026, strict]</code> in <code>project.pad</code> makes
+            a whole project strict (<Xref page="tools/manifest/directives">Manifest directives</Xref>), and <code>strict;</code> as
+            the first statement of a file makes that file strict. Strict code adds two rules:
         </p>
         <ul>
             <li>the condition of an <code>if</code> expression must be a <code>Bool</code> (<Diag code="FLET1801"/>);
@@ -120,17 +126,5 @@ export fun App(): Node {
                 warning <Diag code="FLET1961"/> (<Xref page="reference/concurrency/async">async</Xref>).</li>
         </ul>
         <Example id="reference/types/overview/strict"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>The static rules are the compiler's and the same for every tier.</li>
-            <li>VM: every check of the tables above is made, with the codes shown.</li>
-            <li>typed IL: a function whose types all map to CLR types is compiled with them, so most checks vanish;
-                values of unknown type are checked with the VM's codes. A function it cannot type runs on the VM.</li>
-            <li>native C: the same codes; some dynamic forms are refused when the program is built
-                (<Xref page="reference/diagnostics/native">FLETC</Xref>).</li>
-            <li>web: the sized numbers and several types (classes, structs, the collections other than List and
-                Map) are refused (<Xref page="reference/diagnostics/web">FLETJS</Xref>).</li>
-        </ul>
     </Page>;
 }

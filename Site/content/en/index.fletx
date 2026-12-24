@@ -47,27 +47,26 @@ export fun App(): Node {
           </div>
         </section>
         <section class="bloc" id="autres">
-          <div class="danse-tete envers2">
-            <svg id="cirque" role="img" aria-label="The frog keeps its balance on a wheel that rolls one turn"></svg>
-            <div>
-              <h2>Keep the code you already have.</h2>
-              <p>Java, Rust, Python, C# or C: put the file next to your program and import it. C++, Go and Swift too, with one more line. Froglet picks up the types and the documentation. The other way round, those languages and JavaScript call your Froglet like a library of their own.</p>
-              <div class="sens" role="group" aria-label="Which way"><button type="button" data-sens="in">Their code in Froglet</button><button type="button" data-sens="out">Froglet in their code</button></div>
-              <div class="pastilles" id="langages" role="tablist" aria-label="Language"></div>
-            </div>
-          </div>
+          <h2>Keep the code you already have.</h2>
+          <div class="tete-autres"><p>Put your file beside the program and import it. A library is imported by its name, after a <code>frog add</code>. Froglet takes the types and the documentation. The other way round, these languages call your Froglet like a library of their own.</p></div>
+          <div class="sens" role="group" aria-label="Which way"><button type="button" data-sens="in">Their code in Froglet</button><button type="button" data-sens="out">Froglet in their code</button></div>
+          <div class="pins" id="langages" role="tablist" aria-label="Language"></div>
           <div class="fenetres" id="fenetres">
-            <div class="ribbit">
-              <div class="onglets"><span class="puce" id="nomEtranger"></span><small id="noteEtranger"></small></div>
+            <div class="carte" id="carte">
+              <div class="carte-tete"><b id="nomEtranger"></b><small id="noteEtranger"></small></div>
+              <pre class="sortie" id="avant"></pre>
               <div class="volet" id="etranger"></div>
+              <pre class="sortie" id="apres" aria-live="polite"></pre>
             </div>
-            <div class="ribbit">
+            <div class="ribbit" id="fenetre">
               <div class="onglets"><span class="puce" id="nomPropre">main.flet</span><button class="geste doux" type="button" id="trompe">Get it wrong on purpose</button></div>
+              <pre class="sortie" id="ajoute"></pre>
               <div class="volet" id="importe"></div>
               <p class="fiche" id="fiche"></p>
               <pre class="sortie" id="sortie" aria-live="polite"></pre>
             </div>
           </div>
+          <svg id="fils-langues" aria-hidden="true"></svg>
         </section>
         <section class="bloc" id="syntaxe">
           <div class="danse-tete">
@@ -94,26 +93,22 @@ export fun App(): Node {
             <div class="etat"><span class="ok" id="regleEtat" aria-live="polite">No problems</span></div>
           </div>
         </section>
-        <section class="bloc" id="ia">
-          <div class="danse-tete envers2 large2">
-            <svg id="robot" role="img" aria-label="A robot types code while the frog drinks its chocolate in a deck chair"></svg>
-            <div>
-              <h2>Your AI already writes it.</h2>
-              <p><code>frog new</code> puts the rules of the language in the project, beside the code. When your AI hesitates, it asks <code>frog</code>, which reads the code again, explains and repairs. Ask it something yourself.</p>
+        <section class="bloc ia" id="ia">
+          <div>
+            <h2>Your AI already writes it.</h2>
+            <p><code>frog new</code> puts the rules of the language in the project, beside the code. When your AI hesitates, it asks <code>frog</code>, which reads the code again, explains and repairs. Ask it something yourself.</p>
+            <div class="questions" role="group" aria-label="What your AI asks">
+              <button type="button" data-commande="frog new shop"><b>Let's start a shop.</b><code>frog new shop</code></button>
+              <button type="button" data-commande="cat shop/AGENTS.md" data-avant="frog new shop"><b>Which rules do I follow?</b><code>cat shop/AGENTS.md</code></button>
+              <button type="button" data-commande="frog doc std.json"><b>How do I read JSON?</b><code>frog doc std.json</code></button>
+              <button type="button" data-commande="frog check main.flet"><b>Read my code and repair it.</b><code>frog check main.flet</code></button>
+              <button type="button" data-commande="frog explain FLET1103"><b>What does FLET1103 mean?</b><code>frog explain FLET1103</code></button>
+              <button type="button" data-commande="frog run main.flet"><b>Run it.</b><code>frog run main.flet</code></button>
             </div>
           </div>
-          <div class="ribbit term"><div class="onglets"><span class="puce">Terminal</span></div>
-            <div class="demande">
-              <div class="questions" role="group" aria-label="What your AI asks">
-                <button type="button" data-commande="frog new shop"><b>Let's start a shop.</b><code>frog new shop</code></button>
-                <button type="button" data-commande="cat shop/AGENTS.md" data-avant="frog new shop"><b>Which rules do I follow?</b><code>cat shop/AGENTS.md</code></button>
-                <button type="button" data-commande="frog doc std.json"><b>How do I read JSON?</b><code>frog doc std.json</code></button>
-                <button type="button" data-commande="frog check main.flet"><b>Read my code and repair it.</b><code>frog check main.flet</code></button>
-                <button type="button" data-commande="frog explain FLET1103"><b>What does FLET1103 mean?</b><code>frog explain FLET1103</code></button>
-                <button type="button" data-commande="frog run main.flet"><b>Run it.</b><code>frog run main.flet</code></button>
-              </div>
-              <div class="terminal2" id="terminal"></div>
-            </div>
+          <div class="poste">
+            <svg id="robot" role="img" aria-label="A robot types code while the frog drinks its chocolate in a deck chair"></svg>
+            <div class="ecran-ia"><div class="terminal2" id="terminal"></div></div>
           </div>
         </section>
         <section class="bloc" id="reflexes">
@@ -179,5 +174,6 @@ export fun App(): Node {
           </ol>
           <p class="gestes"><a class="plein" href={href("book/01-hello")}>Start</a><a href={href("compare/index")}>Compare with your language</a></p>
         </section>
+        <p class="auteur"><b>Froglet is created by Alexandre Taillet.</b> <small>Kodee, the Kotlin mascot, is by JetBrains s.r.o., under the CC BY 4.0 licence. Redrawn here, smaller and rounder.</small></p>
     </Home>;
 }

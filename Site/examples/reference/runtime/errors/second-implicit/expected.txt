@@ -1,7 +1,2 @@
 slot-1
-error FLET2401: Invalid field access for class 'LoadError'.
-  --> main.flet:8:17
-  |
-8 | print(LoadError("level.json").message)
-  |                 ^^^^^^^^^^^^
-error: Runtime error
+FLET2401: Invalid field access for the object's class.

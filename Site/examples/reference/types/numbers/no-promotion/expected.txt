@@ -3,5 +3,6 @@ error FLET1215: Cannot assign a value of type 'Number' to variable 'next' of typ
   |
 3 | UInt64 next = count + step
   |               ^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1215 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

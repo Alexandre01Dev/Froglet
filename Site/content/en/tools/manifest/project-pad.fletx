@@ -1,7 +1,7 @@
 // covers: manifest.file manifest.grammar manifest.limits manifest.project-block manifest.project-header
 // covers: manifest.project-pad manifest.project-pad~f toolchain-cli.project-discovery
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+import site.{Page, Example, Code, Warning, Term, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
@@ -24,21 +24,16 @@ export fun App(): Node {
             folder, so <code>frog run</code> works from any subfolder of a project and starts the
             project's <code>startup</code> file:
         </p>
-        <Code text={"cd sub/deeper\nfrog run\ntop-level code\nmain returned this"}/>
+        <Code text={"cd sub/deeper\nfrog run"}/>
         <p>
-            Here the manifest says <code>{"startup { file = \"main.flet\", function = main }"}</code>: the
-            file's top-level code runs, then <code>main</code>, whose result is printed. A command that needs a
+            When the manifest says <code>{"startup { file = \"main.flet\", function = main }"}</code>, the
+            file's top-level code runs, then <code>main</code>. A command that needs a
             project and finds none says so:
         </p>
-        <Code text={"frog run\nerror: Failed\n  Nothing to run here: no file given and no Froglet project in this folder.\n  → Run a file directly (frog run hello.flet), or create a project: frog init"}/>
+        <Code text={"frog run\nerror: no file given and no project.pad found in '…'."}/>
         <p>
-            In each folder frog looks for <code>project.pad</code> first, then for <code>froglet.fletproj</code>, the
-            manifest's former name, which is still read with the warning <Diag code="FLET1523"/> until 2027-03-31
-            (<Xref page="tools/manifest/legacy">the old format</Xref>). When a folder holds both, <code>project.pad</code> is
-            read; <code>frog migrate</code> refuses to choose, and <code>frog publish</code> refuses to pack both. A
-            package archive holds one of the two at its root. Inside a project, <code>run</code>, <code>check</code>, <code>test</code> and <code>build</code> install
-            the dependencies first when they need it: no lock, a lock
-            out of date, a package not unpacked, a native library to build or download.
+            Inside a project, <code>run</code>, <code>check</code>, <code>test</code> and <code>build</code> install
+            the dependencies first when there is no lock, or when it is out of date.
         </p>
 
         <h2>The standard library is an include</h2>
@@ -111,11 +106,6 @@ export fun App(): Node {
             A key nobody knows is <Diag code="FLET1501"/>:
         </p>
         <Example id="tools/manifest/project-pad/unknown-key"/>
-        <Note>
-            <code>frog run</code>, <code>check</code> and <code>publish</code> print most manifest errors
-            as <code>The project.pad manifest is invalid</code> with the line and the message, without the code. The
-            language server shows each one with its code, underlined on the faulty value.
-        </Note>
 
         <h2>The package name</h2>
         <p>
@@ -140,32 +130,28 @@ export fun App(): Node {
                 <tr><td><code>version</code></td><td>P; a <Term id="semver">SemVer</Term> string</td><td>not publishable</td><td>the package version; <Diag code="FLET1514"/></td></tr>
                 <tr><td><code>froglet</code></td><td>P; <code>"major.minor"</code></td><td>no minimum</td><td>the language version the package needs; <Diag code="FLET1515"/></td></tr>
                 <tr><td><code>description</code>, <code>license</code>, <code>repository</code></td><td>P; strings</td><td>none</td><td>shown by registries; a registry requires <code>license</code></td></tr>
-                <tr><td><code>authors</code>, <code>keywords</code></td><td>P; lists of strings</td><td>none</td><td>keywords feed <code>frog search</code></td></tr>
+                <tr><td><code>authors</code>, <code>keywords</code></td><td>P; lists of strings</td><td>none</td><td>keywords feed the search of a registry</td></tr>
                 <tr><td><code>registry</code></td><td>P; a URL or a folder</td><td>the user's registry</td><td>the registry this project uses; <Diag code="FLET1518"/></td></tr>
-                <tr><td><code>edition</code></td><td>P; <code>gradual</code> or <code>strict</code></td><td><code>gradual</code></td><td>the language edition; <Diag code="FLET1509"/>, <Diag code="FLET1510"/></td></tr>
+                <tr><td><code>edition</code></td><td>P; a year, <code>gradual</code> or <code>strict</code></td><td><code>[2026, gradual]</code></td><td>the language edition; <Diag code="FLET1509"/>, <Diag code="FLET1510"/></td></tr>
                 <tr><td><code>include</code></td><td>S, repeatable; module names</td><td>nothing (no <code>std</code>)</td><td>modules included in every file; <Diag code="FLET1502"/>, <Diag code="FLET1504"/></td></tr>
-                <tr><td><code>startup</code></td><td>P (a file) or B (<code>file</code> and <code>function</code> or <code>event</code>)</td><td><code>main.flet</code></td><td>what <code>frog run</code> starts; <Diag code="FLET1505"/>, <Diag code="FLET1506"/></td></tr>
-                <tr><td><code>dependencies</code></td><td>B; name = range or Git source</td><td>no dependency</td><td>the packages the project uses; <Diag code="FLET1516"/></td></tr>
-                <tr><td><code>capabilities</code></td><td>S; <code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code>, <code>ffi</code>…</td><td>none for a package; no limit for the project's code</td><td>what the code may reach; <Diag code="FLET1519"/></td></tr>
-                <tr><td><code>forbid</code></td><td>S, repeatable; capabilities, <code>module m</code>, <code>package p</code></td><td>nothing forbidden</td><td>what nobody in the project may use (held by the frog written in C# only); <Diag code="FLET1526"/></td></tr>
+                <tr><td><code>startup</code></td><td>P (a file) or B (<code>file</code> and <code>function</code>)</td><td><code>main.flet</code></td><td>what <code>frog run</code> starts; <Diag code="FLET1505"/>, <Diag code="FLET1506"/></td></tr>
+                <tr><td><code>dependencies</code></td><td>B; for each name, a range, a Git source or a folder</td><td>no dependency</td><td>the packages the project uses; <Diag code="FLET1516"/></td></tr>
+                <tr><td><code>capabilities</code></td><td>S; <code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code>, <code>ffi</code>…</td><td>none for a package</td><td>what the code may reach; <Diag code="FLET1519"/></td></tr>
+                <tr><td><code>forbid</code></td><td>S, repeatable; capabilities, <code>module m</code>, <code>package p</code></td><td>nothing forbidden</td><td>what nobody in the project may use; <Diag code="FLET1526"/></td></tr>
                 <tr><td><code>native</code></td><td>S (library names) or B (one library's files or sources)</td><td>no <code>extern</code> library</td><td>native libraries; <Diag code="FLET1512"/></td></tr>
-                <tr><td><code>upstream</code></td><td>B, repeatable; <code>url</code>, <code>version</code></td><td>none</td><td>where repackaged code comes from; <Diag code="FLET1520"/></td></tr>
-                <tr><td><code>features</code></td><td>B; name = list of permissions</td><td>none</td><td>authorizes language features; <Diag code="FLET1507"/>, <Diag code="FLET1508"/></td></tr>
+                <tr><td><code>upstream</code></td><td>B, repeatable; <code>url</code>, <code>version</code></td><td>none</td><td>where repackaged code comes from</td></tr>
+                <tr><td><code>features</code></td><td>B; name = list of permissions</td><td>none</td><td>authorizes language features; <Diag code="FLET1601"/></td></tr>
                 <tr><td><code>extensions</code></td><td>P; list of paths</td><td>none</td><td>JSON language-extension packages; <Diag code="FLET1706"/></td></tr>
-                <tr><td><code>blackbox</code></td><td>B; <code>enabled</code>, <code>hitch</code></td><td>on, the engine's threshold</td><td>the engine's black box; <Diag code="FLET1521"/> (a warning)</td></tr>
+                <tr><td><code>blackbox</code></td><td>B; <code>enabled</code>, <code>hitch</code></td><td>on, the engine's threshold</td><td>the engine's black box</td></tr>
                 <tr><td><code>platforms</code></td><td>S; platform names and families</td><td>every platform</td><td>where the program runs</td></tr>
-                <tr><td><code>capability</code></td><td>S, repeatable; a name, a reason, options</td><td>none</td><td>a device capability an application asks for</td></tr>
+                <tr><td><code>capability</code></td><td>S, repeatable; a name, then a folder, a variable or a reason</td><td>none</td><td>what the program asks for when it runs: files, other programs, the camera…; <Diag code="FLET4202"/></td></tr>
                 <tr><td><code>app</code>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code></td><td>B; settings</td><td>defaults of each platform</td><td>the application's identity and platform settings</td></tr>
-                <tr><td>a host's word (<code>web</code>…)</td><td>S or B</td><td></td><td>read by the host that claims it; <Diag code="FLET1511"/></td></tr>
+                <tr><td><code>sources</code>, <code>site</code></td><td>P; a folder</td><td>the project's folder; no screens</td><td>where the modules are; where the screens are</td></tr>
+                <tr><td><code>targets</code></td><td>S; names</td><td>nothing</td><td>what the project is built for; it changes no build</td></tr>
             </tbody>
         </table>
         <p>
             <Xref page="tools/manifest/directives">Every directive</Xref> gives each one's forms, checks and effect.
-        </p>
-        <p>
-            Three more name the folders of the project: the modules (<code>sources</code>), the screens
-            (<code>site</code>) and the files copied as they are (<code>public</code>). A last
-            one, <code>targets</code>, says what the project is built for. That page says which frog reads each.
         </p>
 
         <h2>Limits</h2>
@@ -196,7 +182,6 @@ export fun App(): Node {
                 <tr><td><Diag code="FLET1501"/></td><td>an unknown key, or an invalid module name after <code>include</code></td></tr>
                 <tr><td><Diag code="FLET1503"/></td><td>the manifest cannot be read</td></tr>
                 <tr><td><Diag code="FLET1522"/></td><td>a malformed block: an unexpected token, a missing <code>{"}"}</code> or <code>=</code>, an interpolation, a value that is not data, text after the closing brace</td></tr>
-                <tr><td><Diag code="FLET1523"/></td><td>a warning: the line format, or the name <code>froglet.fletproj</code>, read until 2027-03-31</td></tr>
                 <tr><td><Diag code="FLET1524"/></td><td>a known key in the wrong shape (<code>dependencies = …</code>, <code>version = 1.2</code>), an unknown key inside a nested block</td></tr>
                 <tr><td><Diag code="FLET1525"/></td><td>a limit exceeded</td></tr>
             </tbody>
@@ -209,8 +194,7 @@ export fun App(): Node {
         <h2>What a manifest can do</h2>
         <p>
             Nothing in a manifest runs: no line starts a program, downloads a file at read time or reaches the
-            network. Lines a package's manifest holds for a host that is not there are skipped when the package is
-            installed, and unknown lines such as <code>postinstall</code> are never run. The
+            network. There are no lines such as <code>postinstall</code>. The
             page <Xref page="security/capabilities">capabilities</Xref> says what each line can and can never grant.
         </p>
         <Warning>
@@ -220,13 +204,8 @@ export fun App(): Node {
 
         <h2>In the editor</h2>
         <p>
-            The editors register the language <code>froglet-project</code> for <code>project.pad</code>,
-            any <code>*.pad</code> and <code>froglet.fletproj</code>. The language server checks the file with the exact
-            position of each fault, completes keys and fixed values (<code>edition</code>, capabilities, platforms),
-            explains a key on hover, and offers to convert an old manifest
-            (<Xref page="tools/editors/overview">editors</Xref>). How the file is parsed, lowered to entries and
-            migrated is in <Xref page="internals/12-packages">the internals</Xref>, and the
-            editors' grammar in <Xref page="internals/13-tooling">the tooling internals</Xref>.
+            The editors know the file and colour it (<Xref page="tools/editors/overview">editors</Xref>). <code>frog
+            check</code> reports its faults, each with its code and its place.
         </p>
     </Page>;
 }

@@ -1,5 +1,5 @@
-attempt 1 failed: 'curl' exited with code 7.
-attempt 2 failed: 'curl' exited with code 7.
-attempt 3 failed: 'curl' exited with code 7.
+attempt 1 failed: Process exited with non-zero status.
+attempt 2 failed: Process exited with non-zero status.
+attempt 3 failed: Process exited with non-zero status.
 gave up
-[{"id":2,"text":"buy \u0022fresh\u0022 flies","done":false}]
+[{"id":2,"text":"clean the pond","done":false},{"id":3,"text":"buy \"fresh\" flies","done":false}]

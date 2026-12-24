@@ -1,0 +1,4 @@
+include "pond.toml" using interop.toml as pond;
+
+print(pond.owner, "has", pond.water.lilies, "lily pads");
+print(pond.water.depth * 100, "cm deep");

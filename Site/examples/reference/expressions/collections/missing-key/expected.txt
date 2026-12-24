@@ -1,7 +1,2 @@
 10
-error FLET2502: Map does not contain key 'newt'.
-  --> main.flet:3:7
-  |
-3 | print(scores["newt"])
-  |       ^^^^^^^^^^^^^^
-error: Runtime error
+FLET2502: Map does not contain key 'newt'.

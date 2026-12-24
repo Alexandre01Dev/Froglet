@@ -1,7 +1,2 @@
 6 3
-error FLET2001: Operator '*' requires numeric operands, found String and Integer.
-  --> main.flet:2:12
-  |
-2 |     return x * 2
-  |            ^^^^^
-error: Runtime error
+FLET2001: This operator requires numeric operands.

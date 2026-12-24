@@ -3,5 +3,6 @@ error FLET1264: Event parameter 'points' expects 'Int', but the handler declares
   |
 2 | on scored(points: String) { print(points) }
   |                   ^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,1 +1,1 @@
-FLET3002 A program is a non-empty String without NUL characters.
+FLET3002 A path is a non-empty String without NUL characters.

@@ -1,0 +1,4 @@
+/// Seconds since the pond opened.
+export fun now(): Int {
+    return 86400;
+}

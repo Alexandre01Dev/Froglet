@@ -1,0 +1,10 @@
+class Frog { var name: String = "Lily"; }
+class King extends Frog { var crown: String = "gold"; }
+
+fun visit(readonly frog: Frog) {
+    if (frog is King king) { king.crown = "stolen"; }
+}
+
+const king = King();
+visit(king);
+print(king.crown);

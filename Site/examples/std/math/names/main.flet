@@ -1,0 +1,4 @@
+import std.math.{ sqrt, PI };
+
+const pond = 2.5;
+print(sqrt(16), PI * pond * pond);

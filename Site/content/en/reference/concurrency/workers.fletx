@@ -39,9 +39,9 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Value</th><th>Crosses</th></tr></thead>
             <tbody>
-                <tr><td><code>null</code>, Bool, numbers, String, Duration, Angle, Length, Error; records and enums of such values; Result and optionals; PersistentList and PersistentMap of such values; channels and worker handles</td><td>by copy (on the VM the value itself, since nothing can write through it)</td></tr>
-                <tr><td>a mutable List, Map, Set, Deque, PriorityQueue, SortedSet, SortedMap or SlotMap whose elements are immutable; an object of a self-contained class</td><td>by <code>move</code> only: the object itself goes, and the receiver owns it</td></tr>
-                <tr><td>a worker's result, whatever it is, but for the last row</td><td>handed back without a copy, since the worker's heap is gone</td></tr>
+                <tr><td><code>null</code>, Bool, numbers, String, Duration, Angle, Length, Error; records and enums of such values; Result and optionals; PersistentList and PersistentMap of such values; channels and worker handles</td><td>by copy</td></tr>
+                <tr><td>a mutable List, Map or Set whose elements are immutable; an object of a self-contained class</td><td>by <code>move</code> only: the receiver owns it</td></tr>
+                <tr><td>a worker's result, whatever it is, but for the last row</td><td>handed back, without <code>move</code>: the worker has ended</td></tr>
                 <tr><td>a function, a Future, a native object, a struct, a record with a mutable field, a mutable value without <code>move</code></td><td>never (<Diag code="FLET1980"/>)</td></tr>
             </tbody>
         </table>
@@ -52,6 +52,8 @@ export fun App(): Node {
             <li>A result that is a function, a Future, a reference or a native object is <Diag code="FLET1991"/> when the
                 entry's return type says so. A mutable result belongs to the first runtime that joins
                 (<Diag code="FLET2044"/> for another); a worker cannot join itself (<Diag code="FLET2045"/>).</li>
+            <li>A Deque, a PriorityQueue, a SortedSet, a SortedMap or a SlotMap does not move yet: the program stops
+                with <Diag code="FLET2043"/>. Send its items in a List.</li>
             <li>A value typed <code>Any</code> is checked when it crosses: one that cannot is <Diag code="FLET2040"/>,
                 one written <code>move x</code> that cannot move is <Diag code="FLET2043"/>.</li>
         </ul>
@@ -101,25 +103,18 @@ export fun App(): Node {
                 the run. A worker that failed while nothing joined it fails the run with <Diag code="FLET2041"/>.</li>
             <li>When every runtime of the program waits, for a channel value or a worker's end, with nothing runnable,
                 no timer and no message in flight, the run fails with <Diag code="FLET2042"/> instead of hanging. A
-                thread blocked in <code>receiveBlocking</code> or <code>joinBlocking</code> is not counted, and a runtime
-                whose host drains its scheduler can always be called again: the check may miss a deadlock, never invent
+                thread blocked in <code>receiveBlocking</code> or <code>joinBlocking</code> is not counted: the check may miss a deadlock, never invent
                 one.</li>
-            <li>A worker runs under the instruction budget of the entry point that spawned it, counted apart, then runs
-                its own queue to the end. Under a test clock it has a test clock of its own, starting at its parent's time.</li>
+            <li>A worker runs its own queue to the end before it ends.</li>
         </ul>
         <Example id="reference/concurrency/workers/failure"/>
         <Example id="reference/concurrency/workers/unjoined"/>
         <Example id="reference/concurrency/workers/deadlock"/>
 
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: the parent runs on the VM, which awaits its workers. A host chooses where a worker's function runs
-                (<code>FletHostBuilder.RunWorkersOn</code>): on the worker's VM, the default, or on typed IL when the
-                function lowers there (typed, no capture, no await, no static read), each worker with an IL module of
-                its own. <code>worker.tier()</code> says which. Code on typed IL uses the blocking channel operations.</li>
-            <li>typed IL: cannot spawn a worker.</li>
-            <li>native C: a program that spawns a worker or makes a channel is refused whole (<Diag code="FLETC1530"/>).</li>
-            <li>web: refused: <code>Worker</code> has no JavaScript implementation (<Diag code="FLETJS001"/>), and async code is refused as well (<Diag code="FLETJS010"/>).</li>
-        </ul>
+        <h2>In a page</h2>
+        <p>
+            A page has no threads. <code>frog build --target web</code> warns about a program that starts a worker, and
+            the page stops with <Diag code="FLET3301"/> when it gets there.
+        </p>
     </Page>;
 }

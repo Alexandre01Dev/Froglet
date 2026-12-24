@@ -1,0 +1,5 @@
+project pond {
+    include std
+    forbid fs
+    dependencies { moss.clock { path = "clock" } }
+}

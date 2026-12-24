@@ -1,0 +1,7 @@
+error FLET1621: 'jump' may change its object, so it cannot be called through the read-only view 'Read<Frog>'. A method can be called through a view when it assigns no field, calls only such methods on its object and its fields, and hands them to no other function except through a Read or readonly parameter.
+  --> main.flet:9:5
+  |
+9 |     frog.jump(5);
+  |     ^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

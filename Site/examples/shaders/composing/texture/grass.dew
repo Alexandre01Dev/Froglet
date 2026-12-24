@@ -1,0 +1,4 @@
+export shader Grass() {
+    texture grain = "textures/grain.png"
+    pixel { color = #6fae3f * texture(grain, uv * 4.0) }
+}

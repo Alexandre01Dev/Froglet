@@ -1,7 +1,7 @@
-error FLET4202: 'std.process' uses the system's programs, started by std.process: add 'capability process "<why your app uses it>"' to project.pad.
-  --> main.flet:1:9
+error FLET4202: 'std.process' needs the 'process' capability (starting programs), which project.pad does not grant, so the project must request it: add 'capability process "<why your app uses it>"' to project.pad.
+  --> main.flet:1:1
   |
 1 | include std.process as process;
-  |         ^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

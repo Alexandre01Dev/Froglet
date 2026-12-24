@@ -1,0 +1,123 @@
+// covers: manifest.capabilities manifest.capabilities-line security.manifest-capabilities-of-lines toolchain-cli.capability-flag security.capabilities.today security.capabilities.forms security.webgl-network
+include std.dom;
+import site.{Page, Example, Code, Diag, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/26-capabilities"]}>
+        <p>
+            A <Term id="capability">capability</Term> is the right to reach something outside the program: files, the
+            variables of the system, another program, a camera. A project asks for it in <code>project.pad</code>, and
+            the compiler refuses code that reaches more than what was asked.
+        </p>
+        <Example id="security/capabilities/songbook"/>
+        <p>
+            Remove the <code>capability</code> line. The program is refused with <Diag code="FLET4202"/>, and the
+            message gives the line to write.
+        </p>
+
+        <h2>Two words that look alike</h2>
+        <table>
+            <thead><tr><th>Line</th><th>Who writes it</th><th>What it says</th></tr></thead>
+            <tbody>
+                <tr><td><code>capability fs "songs"</code></td><td>an application</td><td>what the program will open when it runs, one line for each thing</td></tr>
+                <tr><td><code>capabilities fs, env</code></td><td>a package</td><td>everything that its own code reaches</td></tr>
+            </tbody>
+        </table>
+        <p>
+            An application may write <code>capabilities</code> as well. Its own code is then held to that list too, and
+            reaching anything else is <Diag code="FLET1736"/>.
+        </p>
+
+        <h2>The names</h2>
+        <table>
+            <thead><tr><th>Name</th><th>What needs it</th></tr></thead>
+            <tbody>
+                <tr><td><code>fs</code>, <code>fs-read</code></td><td><Xref page="std/fs">std.fs</Xref>, to read and write files, or to read only</td></tr>
+                <tr><td><code>env</code></td><td>std.env, the variables of the system</td></tr>
+                <tr><td><code>process</code></td><td><Xref page="std/process">std.process</Xref>, to start other programs</td></tr>
+                <tr><td><code>system</code></td><td><Xref page="std/system">std.system</Xref>, the processes of the machine and their memory</td></tr>
+                <tr><td><code>net</code></td><td><Xref page="std/http">std.http</Xref>, to answer requests</td></tr>
+                <tr><td><code>ffi</code></td><td>a package that calls C. Your own project writes <code>native c</code> instead (<Xref page="ffi/extern-blocks">extern</Xref>)</td></tr>
+                <tr><td><code>camera</code>, <code>microphone</code>, <code>location</code> and the other device names</td><td><Xref page="std/permissions">std.permissions</Xref>. The list is in <Xref page="platforms/manifest">the platforms line and platform settings</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Calculating, text, collections and <code>print</code> need none. This package declares nothing, and the
+            project that uses it has nothing to grant:
+        </p>
+        <Example id="security/capabilities/pure-package"/>
+        <p>The same package with a C function inside is refused, even for a function as harmless as <code>abs</code>:</p>
+        <Example id="security/capabilities/native-package"/>
+        <p>
+            Nobody checks C code, so <code>ffi</code> gives a package everything that the other names guard. If the
+            package is yours, write <code>capabilities ffi</code> and <code>native c</code> in
+            its <code>project.pad</code>. Whoever uses it is then asked to accept <code>ffi</code>.
+        </p>
+
+        <h2>The forms of the line</h2>
+        <table>
+            <thead><tr><th>Line</th><th>Meaning</th></tr></thead>
+            <tbody>
+                <tr><td><code>capability fs "songs"</code></td><td>this folder, and what is under it</td></tr>
+                <tr><td><code>capability fs-read "songs", "words"</code></td><td>two folders</td></tr>
+                <tr><td><code>capability fs</code></td><td>the whole folder of <code>project.pad</code></td></tr>
+                <tr><td><code>capability camera "Why you want it."</code></td><td>a device, with the reason that the person will read</td></tr>
+                <tr><td><code>capability fs off</code></td><td>takes back the lines above it that ask for <code>fs</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            While the program runs, <Xref page="security/grants">grants</Xref> keep it in these folders. An unknown name
+            is refused:
+        </p>
+        <Example id="security/capabilities/unknown-word"/>
+        <p>
+            When the project targets macOS or iOS, a device needs its reason (<Diag code="FLET4204"/>), because Apple's
+            systems stop an application that asks without one. <code>frog check --warnings</code> also shows a line that
+            nothing uses (<Diag code="FLET4203"/>).
+        </p>
+
+        <h2>Saying yes to a package</h2>
+        <p>
+            What a package declares is a request, and frog stops until you accept it. Here is a clock that wants files,
+            kept in a folder of the project:
+        </p>
+        <Code text={"frog run\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • moss.clock 0.2.0 (not granted anything in frog.lock yet) wants fs (reading and writing files)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability fs."}/>
+        <Code text={"frog install --allow-capability fs\nInstalled\n  + moss.clock 0.2.0\n  1 package\n  granted: moss.clock 0.2.0 may use fs (reading and writing files)"}/>
+        <p>
+            Your answer is kept in <code>frog.lock</code>, for each package (<Xref page="tools/packages/lock">the
+            lock</Xref>). The option takes several names, <code>--allow-capability env,fs</code>, and it counts for every
+            package of the command.
+        </p>
+        <p>
+            Your own <code>capability</code> lines hold the package too. If the project asks for no files, this clock is
+            stopped when it opens one, even after your yes.
+        </p>
+
+        <h2>What the check does not see</h2>
+        <ul>
+            <li>A file that belongs to no project is not checked.</li>
+            <li>On a page, a package that declares nothing can still make the browser load an address, with an image in the
+                page it draws or with <code>webgl.loadBytes</code>. The browser's own rules between sites are the only limit
+                there.</li>
+            <li>A package can use what you hand to it. If you give it a function that writes a file, it can write that
+                file.</li>
+        </ul>
+
+        <h2>The other lines of project.pad</h2>
+        <p>None of them runs a command. This is the most that each can do:</p>
+        <table>
+            <thead><tr><th>Line</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>include</code></td><td>opens a group of modules that Froglet knows. Another name is <Diag code="FLET1504"/></td></tr>
+                <tr><td><code>native</code></td><td>allows a C library by its name. Your program loads it at the first call</td></tr>
+                <tr><td><code>dependencies</code></td><td>names packages. Installing them runs none of their code</td></tr>
+                <tr><td><code>startup</code></td><td>names the file that <code>frog run</code> starts</td></tr>
+                <tr><td><code>extensions</code></td><td>adds syntax to the language, from a folder of the project. That folder can hold code: see <Xref page="security/untrusted-folders">Opening code you did not write</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            To refuse a capability to the project and to everything it borrows, there
+            is <Xref page="security/forbid">forbid</Xref>.
+        </p>
+    </Page>;
+}

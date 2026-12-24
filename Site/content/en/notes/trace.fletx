@@ -5,13 +5,15 @@ import site.{Page, Example, Diag, Code, Note, Xref};
 export fun App(): Node {
     return <Page needs={["notes/closures"]}>
         <p>
-            The module <code>std.trace</code> writes into the engine's black box: named instants, named phases,
-            numbers for a profiler, and a request for a report. The black box keeps the last 30 seconds of every
-            thread of a game or a page, and writes a report on a slow frame, a crash, or when asked.
+            The module <code>std.trace</code> names what a program is doing: instants, phases, and numbers. In a
+            page, they are in the browser's profiler. In an application of LilyFrame, they go to its black box,
+            which keeps the last 30 seconds of every thread and writes a report on a slow frame, a crash, or when
+            asked.
         </p>
         <Note>
-            <code>frog run</code> installs no black box, so in these programs every call of <code>std.trace</code> does nothing and <code>report</code> answers false. The same code in a host
-            that installs a black box records what it says. The calls never fail a program.
+            Not in a native program yet: <code>frog run</code> stops at the first call
+            with <Diag code="FLET3001"/>. The programs below run in the page. A page has no black box,
+            so <code>report</code> answers false.
         </Note>
 
         <h2>Nested phases</h2>
@@ -30,12 +32,10 @@ export fun App(): Node {
         </p>
 
         <h2>Phases and await</h2>
-        <Example id="notes/trace/await-inside-oops"/>
+        <Example id="notes/trace/await-inside"/>
         <p>
-            A body that awaits is async, and returns a Future where <code>measure</code> wants a function that
-            returns nothing. The compiler lets it through, and the call stops the run
-            with <Diag code="FLET2005"/>. Measure the synchronous parts, and put a <code>mark</code> after
-            each <code>await</code>.
+            The phase ends at the first <code>await</code> of its body: what comes after it runs later, outside the
+            phase. Measure the synchronous parts, and put a <code>mark</code> after each <code>await</code>.
         </p>
 
         <h2>How measure is written</h2>
@@ -57,10 +57,9 @@ export fun App(): Node {
         </p>
         <Example id="notes/trace/blackbox-bad-line"/>
         <p>
-            A threshold must be 1 to 600,000 ms. A wrong block is ignored, and the program runs; the compiler
-            warns with <Diag code="FLET1521"/> on its standard error:
+            A threshold must be 1 to 600,000 ms. A wrong block is ignored without a word, and the program
+            runs.
         </p>
-        <Code text={"warning FLET1521: The blackbox block of line 3 is ignored: expected 'enabled = true' or 'enabled = false', and optionally 'hitch = <ms>' with a number of milliseconds from 1 to 600000.\n  --> project.pad:3:5"}/>
 
         <h2>Reading a report</h2>
         <p>
@@ -71,10 +70,10 @@ export fun App(): Node {
         <Code text={"FROG_TRACE_DIR=emptytraces frog trace --list\nerror: No black box report in emptytraces.\n  Only folders holding .frog-trace-report count. The engine writes one on a slow frame,\n  a crash, Ctrl+Alt+F12 or trace.report(), unless the project says 'blackbox off'.\n  → FROG_TRACE_DIR sets the folder the engine writes to and frog trace reads."}/>
         <p>
             What a report holds (<code>resume.md</code>, <code>trace.json</code>, the logs) and how to read it
-            belongs to LilyFrame, whose host writes the reports: see <a href="https://lilyframe.dev/">lilyframe.dev</a>. The functions <code>plot</code> and <code>frame</code> feed the Tracy profiler, in <Xref page="perf/profiling">Profiling a program</Xref>.
+            belongs to LilyFrame, whose host writes the reports: see <a href="https://lilyframe.dev/">lilyframe.dev</a>.
         </p>
         <p>
-            More: <Xref page="std/trace">std.trace</Xref>; <Xref page="perf/profiling">Profiling a program</Xref>; <Xref page="tools/frog/trace">frog trace and frog diagnose</Xref>; <Xref page="notes/profile">Find what is slow</Xref>.
+            More: <Xref page="std/trace">std.trace</Xref>; <Xref page="perf/profiling">Profiling a program</Xref>; <Xref page="tools/frog/trace">frog trace</Xref>; <Xref page="notes/profile">Find what is slow</Xref>.
         </p>
     </Page>;
 }

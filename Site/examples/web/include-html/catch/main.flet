@@ -1,0 +1,14 @@
+// Counts the flies that Lily catches. The page is pond.html.
+include std.dom;
+include "pond.html" as page;
+
+var flies = 0;
+
+fun show() {
+    page.count.setText("${flies} flies in the jar");
+    page.free.setDisabled(flies == 0);
+}
+
+page.catchOne.onClick(fun() { flies += 1; show(); });
+page.free.onClick(fun() { flies = 0; show(); });
+show();

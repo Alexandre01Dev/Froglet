@@ -8,7 +8,7 @@ export fun App(): Node {
             Froglet is a programming language with a structured syntax in the line of Java and Haxe, the light touch
             of Python, and the error handling of modern languages (<code>Result</code>, <code>match</code>, a
             postfix <code>?</code>). It was made as the native scripting language of a game engine, and it
-            now also builds command-line tools, web servers, user interfaces and C libraries. Source files end
+            now also builds command-line tools, web pages, user interfaces and C libraries. Source files end
             in <code>.flet</code>, are read as UTF-8, and are compiled before anything runs.
         </p>
 
@@ -38,8 +38,7 @@ export fun App(): Node {
             </li>
         </ul>
         <p>
-            The rule behind both is written in the project's decisions: the language stays technical, and the tools
-            make a code base readable (<Xref page="history/decisions">The big decisions and why</Xref>).
+            One rule is behind both: the language stays technical, and the tools make a code base readable.
         </p>
 
         <h2>The principle</h2>
@@ -76,47 +75,39 @@ export fun App(): Node {
         <h2>From source to execution</h2>
         <p>
             The compiler reads the source as text, splits it into tokens (the lexer), builds a syntax tree (the
-            parser), checks names, types and flow (the checker), and emits bytecode. The syntax tree exists for
-            checking and code generation only; it is never walked while the program runs.
+            parser), checks names, types and flow (the checker), and emits <Term id="bytecode">bytecode</Term>. The syntax
+            tree exists for checking and code generation only; it is never walked while the program runs.
         </p>
-        <Code text={".flet source -> lexer -> parser -> syntax tree -> checks -> bytecode -> a tier runs it"}/>
+        <Code text={".flet source -> lexer -> parser -> syntax tree -> checks -> bytecode -> a program, a library or a page"}/>
         <p>
-            The compiler and its runtime are written in C# and do not depend on the game engine: an engine, an editor
-            or any other host registers its functions, objects and events with the Froglet host, and Froglet sees only
-            those. Froglet is not transpiled JavaScript and its markup is not JSX, even where it looks alike.
+            Froglet does not depend on the game engine: an engine, an editor or any other host registers its functions,
+            objects and events, and Froglet sees only those. Froglet is not transpiled JavaScript and its markup is not
+            JSX, even where it looks alike.
         </p>
         <p>
-            The bytecode can then be run by one of several <Term id="tier">tiers</Term>. They give the same results
-            and the same error codes; they differ in speed, in where they run, and in which features they take today:
+            From the bytecode, frog makes what you ask for:
         </p>
         <ul>
             <li>
-                <strong>The virtual machine</strong> (<code>frog run</code>, or <code>--vm</code>): a stack-based
-                bytecode VM in C#. It runs every feature of the language and is the default.
+                <strong>A native program</strong> (<code>frog run</code>, <code>frog build</code>): one file of machine
+                code. <code>frog run</code> makes it and starts it. On most systems this needs clang, a free C compiler.
             </li>
             <li>
-                <strong>Typed IL</strong> (<code>frog run --il</code>): eligible functions are compiled to .NET IL and
-                optimized by the .NET JIT. A function the tier cannot take stays on the VM, and the reason is reported
-                with a <code>FLETIL</code> code; the program's meaning does not change.
+                <strong>A library</strong> (<code>frog build --lib</code>): the functions of a module, for a program written
+                in C, Python, Rust or another language.
             </li>
             <li>
-                <strong>Native C</strong> (<code>frog run --native</code>, <code>frog build --lib</code>): the program
-                becomes C, built with clang or gcc, on a runtime that counts references and collects cycles. It needs a
-                C compiler, and refuses a function it cannot represent with a <code>FLETC</code> code.
+                <strong>A web page</strong> (<code>frog build --target web</code>): a folder with the page and its scripts,
+                for any browser. A page has no files, no workers and no C libraries.
             </li>
             <li>
-                <strong>The web</strong> (<code>frog build --target web</code>): a site or a module becomes plain HTML,
-                CSS and JavaScript. It takes a subset of the language (records instead of classes, for example), and
-                refuses the rest with a <code>FLETJS</code> code.
-            </li>
-            <li>
-                <strong>WebAssembly</strong> is not a backend of its own yet: the route is the native runtime compiled to
-                WebAssembly, and it is not finished.
+                <strong>A bytecode file</strong> (<code>frog build --bytecode</code>): the checked program itself, the same
+                on every system.
             </li>
         </ul>
         <p>
-            There is no file format for precompiled bytecode yet: <code>frog run</code> compiles from source each
-            time, in memory. <Xref page="book/appendix-c-tiers">Appendix C</Xref> compares the tiers, and
+            Where one of them cannot take something yet, frog says so with a
+            code. <Xref page="book/appendix-c-tiers">Appendix C</Xref> compares them, and
             the <Xref page="backends/index">Backends</Xref> part documents each one.
         </p>
 
@@ -125,7 +116,7 @@ export fun App(): Node {
             Two commands connect a project to an AI agent. <code>frog ai skills</code> writes a skill file that tells
             the agent how Froglet is written in this project (its edition, its packages, the commands that check and
             test) and registers <code>frog mcp</code>, a server that gives the agent the compiler's own tools: the
-            diagnostics of a file, the explanation of a code, the references of a symbol, the tests.
+            diagnostics of a file, the repairs that frog knows, the explanation of a code, examples and the documentation.
         </p>
         <Code text={"frog ai skills      # .agents/skills/froglet/SKILL.md and .mcp.json\nfrog mcp            # started by the agent, not by hand"}/>
         <p>
@@ -143,11 +134,11 @@ export fun App(): Node {
 
         <h2>How the book is organized</h2>
         <p>
-            Chapters 1 and 2 install the tools and build a small game. Chapters 3 to 11 teach the language: variables,
-            types, functions, control flow, values and memory, records, classes and structs, enums and matching,
-            modules, collections, errors, generics, interfaces, closures and events. Chapters 12 to 21 turn to programs:
-            tests, a command-line tool, packages, concurrency, user interfaces, the web, platforms, C, capabilities, and
-            a web server. The appendices list keywords, operators, tiers, tools and versions.
+            Chapters 1 and 2 are a first program and a small game. Chapters 3 to 20 teach the language: values,
+            functions, conditions and loops, records, structs and classes, enums, null, collections, lambdas, iterators,
+            references, errors, tests, modules, generics and interfaces. Chapters 21 to 27 turn to larger programs:
+            packages, async code, workers, the web, C, capabilities, and a project from start to end. The appendices list
+            the keywords, the operators, what frog can build, the tools and the versions.
         </p>
             </Page>;
 }

@@ -1,2 +1,3 @@
-// No 'include http;' here: the manifest includes it in every file.
-print(escapeHtml("<b>bold</b>"));
+// No include line here: the manifest includes std.json in every file.
+var pond = parse("{\"frogs\": 3}")
+print(pond.get("frogs").int)

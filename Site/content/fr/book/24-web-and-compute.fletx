@@ -1,6 +1,6 @@
-// from: 7808cc90
+// from: 725f8f20
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
+import site.{Page, Lead, Example, Code, Margin, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/12-lambdas", "book/21-frog-and-frogpkg"]}>
@@ -132,10 +132,6 @@ export fun App(): Node {
             rien ne vous le dit à la construction : le programme s’arrête avec <Diag code="FLET3301"/> quand il arrive à
             cette ligne. Essayez donc tous les boutons avant de donner la page à quelqu’un.
         </p>
-        <Note>
-            Le frog de cette page est plus récent que celui de la branche main de Froglet. Celui-là construit une page
-            qui inclut <code>std.fs</code>, et c’est la page qui s’arrête ensuite, avec <Diag code="FLET3301"/>.
-        </Note>
 
         <Recap>
             <ul>

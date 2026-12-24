@@ -1,0 +1,88 @@
+// covers: language.workbench workbench.frog-lang-commands workbench.limits workbench.overview workbench.safety
+include std.dom;
+import site.{Page, Example, Code, Note, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/names/modules", "tools/manifest/project-pad"]}>
+        <p>
+            Some things are tiring to write as code: the lines of a dialogue, the prizes of a game, a list of exercises.
+            With the workbench, your project gets a small language made for them. You describe it in one file, and frog
+            turns every text written in it into ordinary Froglet.
+        </p>
+        <Example id="workbench/index/chest"/>
+        <p>
+            Open <code>chest.prizes</code> and make the 4 win a frog. Roll a 4 in <code>main.flet</code>, and run. Then
+            write <code>win</code> in place of one of the <code>wins</code>. frog
+            answers <code>unexpected 'win'; expected 'wins'</code>, at that word of that line.
+        </p>
+        <p>
+            <code>prizes.fgram</code> is the description. It says which words exist (<code>tokens</code>), in which
+            order they come (<code>rules</code>), and what each line becomes in Froglet (<code>lower</code>).
+            The <Xref page="workbench/tutorial">tutorial</Xref> builds this file from nothing.
+        </p>
+
+        <h2>Or change Froglet itself, a little</h2>
+        <p>
+            For your own code, a whole language is often too much. In <code>project.pad</code> or at the top of a file,
+            you can also:
+        </p>
+        <ul>
+            <li>give a word another spelling, such as <code>rendre</code> for <code>return</code>;</li>
+            <li>use another module in place of one, for a test, without changing the code that imports it;</li>
+            <li>forbid a word, or everything that allocates memory.</li>
+        </ul>
+        <p>
+            <Xref page="workbench/modular">Renaming a word, replacing a module</Xref> shows each of them. To add one new
+            word to Froglet, a package is enough:
+            see <Xref page="reference/library-syntax">the words of a library</Xref>.
+        </p>
+
+        <h2>What it can do to a project</h2>
+        <p>
+            frog reads a <code>.fgram</code> file and never runs it. All that a language can do is produce Froglet, which is
+            then checked like the rest. <code>frog lower chest.prizes</code> prints what it produces.
+        </p>
+        <p>
+            A grammar that you name in <code>project.pad</code>, as above, has the same rights as your own code. When
+            somebody gives you a language, put it in <Xref page="workbench/editor">a folder of its own</Xref>,
+            under <code>.froglet/languages/</code>. There it may include only the files of its folder
+            (<Diag code="FLET1738"/>), and can neither read a file nor open a connection, even where your project may
+            (<Diag code="FLET1736"/>). A language that comes in a package has the rights that you gave to this package.
+        </p>
+        <table>
+            <thead><tr><th>What</th><th>Limit</th></tr></thead>
+            <tbody>
+                <tr><td>a <code>.fgram</code> file</td><td>512 KiB, 256 kinds of words, 256 rules</td></tr>
+                <tr><td>one pattern</td><td>256 characters, and nothing that needs to look back</td></tr>
+                <tr><td>rules inside rules, in a text</td><td>512 deep</td></tr>
+                <tr><td>the Froglet produced</td><td>16 times the size of the text, and 1 MiB at least</td></tr>
+            </tbody>
+        </table>
+        <p>Beyond them, frog stops with an error.</p>
+
+        <h2>What it cannot do</h2>
+        <ul>
+            <li>Give a meaning to indentation, as Python does. Use a word such as <code>end</code>.</li>
+            <li>Choose what to produce from the type of an expression.</li>
+            <li>Have types of its own. The types are Froglet's.</li>
+            <li>Step through your text in a debugger, which shows the Froglet produced.</li>
+        </ul>
+
+        <Planned>
+            <p>
+                Three commands: <code>frog new language --workbench</code> to start a language, <code>frog lang dev</code> to
+                try it while you write it, and <code>frog lang eject</code> to go on in Froglet when the description is no longer
+                enough.
+            </p>
+        </Planned>
+
+        <h2>The pages of this guide</h2>
+        <ul>
+            <li><Xref page="workbench/tutorial">Tutorial</Xref>: a small language, one step at a time.</li>
+            <li><Xref page="workbench/grammars">Grammars</Xref>: words, rules, and names that must exist.</li>
+            <li><Xref page="workbench/lowering">Lowering</Xref>: what a text becomes.</li>
+            <li><Xref page="workbench/editor">In the editor</Xref>: colors, suggestions and errors for your language.</li>
+            <li><Xref page="workbench/modular">Renaming a word, replacing a module</Xref>.</li>
+        </ul>
+    </Page>;
+}

@@ -1,0 +1,3 @@
+const guests = ["Moss", "Lily"].toSet();
+const mine = guests.clone();
+print(mine);

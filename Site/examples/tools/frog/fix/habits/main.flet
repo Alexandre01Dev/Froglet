@@ -1,0 +1,5 @@
+let frogs = ["Kero", "Lily"];
+frogs.push("Moss");
+for (const frog of frogs) {
+    print("Hello, " + frog);
+}

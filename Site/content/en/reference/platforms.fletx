@@ -47,7 +47,7 @@ export fun App(): Node {
                 implementation is found on a Windows machine. A diagnostic that holds on some platforms only ends
                 with them, <code>(on linux)</code>.</li>
             <li>Code for a platform the project does not target is neither checked nor compiled, and reported once by
-                the warning <Diag code="FLET4110"/>.</li>
+                the warning <Diag code="FLET4110"/>. <code>frog check --warnings</code> prints the warnings.</li>
         </ul>
 
         <h2>when platform</h2>
@@ -129,13 +129,11 @@ export fun App(): Node {
         <Example id="reference/platforms/file-contract"/>
         <Example id="reference/platforms/file-missing"/>
 
-        <h2>Order and tiers</h2>
+        <h2>Order</h2>
         <p>
             The choice runs after parsing and after extension lowering, before names are resolved: modules to files,
             then each group to one declaration, then each <code>when platform</code> to one arm. What remains is an
-            ordinary program, so every tier, the VM, typed IL, native C and the web build, sees no platform code.
-            A lowered declaration keeps its <code>@platform</code>, which is how <code>@gpu</code> and <code>@platform</code> stack
-            in either order (<Xref page="reference/gpu">@gpu functions</Xref>). The diagnostics are listed
+            ordinary program, without platform code. The diagnostics are listed
             in <Xref page="reference/diagnostics/platforms">FLET40xx-42xx</Xref>.
         </p>
     </Page>;

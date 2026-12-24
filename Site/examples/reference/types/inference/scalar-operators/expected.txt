@@ -1,6 +1,1 @@
-error FLET2001: Operator '+' requires numeric operands, found Integer and String.
-  --> main.flet:2:7
-  |
-2 | print(count + "a")
-  |       ^^^^^^^^^^^
-error: Runtime error
+FLET2001: This operator requires numeric operands.

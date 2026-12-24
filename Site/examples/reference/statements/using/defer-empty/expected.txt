@@ -3,5 +3,7 @@ error FLET1106: Expected a cleanup expression after 'defer'.
   |
 2 |     defer
   |     ^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+  = help: 'defer' takes its cleanup call on the same line: defer file.close().
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

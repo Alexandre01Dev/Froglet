@@ -1,7 +1,8 @@
 include std.json as json;
 
-var n = json.parse("[9007199254740993, 2.75, -2.75, 12345678901234567890, 1e400, \"7\"]")
-for (v in n.items()) {
-    print(v.text, v.int, v.float)
+const text = "[9007199254740993, 2.75, -2.75, " +
+    "12345678901234567890, 1e400, \"7\"]";
+for (v in json.parse(text).items()) {
+    print(v.text, v.int, v.float);
 }
-print(json.parse("true").bool, json.parse("1").bool)
+print(json.parse("true").bool, json.parse("1").bool);

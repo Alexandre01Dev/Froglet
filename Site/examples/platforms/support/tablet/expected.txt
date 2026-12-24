@@ -1,0 +1,8 @@
+error FLET4101: 'tablet' is a form, decided at run time (platform.form()), not a platform: a tablet runs android or ios, whose family is 'mobile'.
+  --> main.flet:1:11
+  |
+1 | @platform(tablet)
+  |           ^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

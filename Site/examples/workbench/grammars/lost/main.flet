@@ -1,0 +1,7 @@
+include "swamp.pads" as swamp;
+
+const start = "home";
+
+for (pad in swamp.jumps(start)) {
+    print("From ${start}, you can jump to ${pad}.");
+}

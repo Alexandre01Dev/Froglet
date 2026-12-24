@@ -15,15 +15,14 @@ export fun App(): Node {
 
         <h2>A project ready for an agent</h2>
         <p>
-            Two ways are written, for the day of the release. With Node.js, one command will install frog in the
-            project, make the site and build it once. Without Node.js, an installer puts frog on the machine first.
-            Then, with frog there:
+            <code>frog new</code> makes one. With <code>--ui</code>, it has a screen too:
         </p>
-        <Code text={"frog new my-site --template lilyframe\ncd my-site\nfrog build"}/>
+        <Code text={"frog new my-site --ui\ncd my-site\nfrog build --target web ui -o out"}/>
         <ul>
-            <li>It writes the screen <code>ui/app.fletx</code> and its style <code>ui/app.moss</code>.</li>
+            <li>The first command writes a small program, the screen <code>ui/app.fletx</code> and its
+                style <code>ui/app.moss</code>.</li>
             <li>It writes the agent files below, in the project and nowhere else.</li>
-            <li>The build writes the page, <code>build/web/app.html</code>, with its style and its scripts beside it.</li>
+            <li>The build writes the page, <code>out/app.html</code>, with its style and its scripts beside it.</li>
         </ul>
 
         <h2>What the project holds for the agent</h2>
@@ -32,12 +31,12 @@ export fun App(): Node {
             <tbody>
                 <tr><td><code>AGENTS.md</code></td><td>Codex, Cursor, Claude Code</td><td>How to write Froglet, where its rules and examples are, which commands to run</td></tr>
                 <tr><td><code>CLAUDE.md</code></td><td>Claude Code</td><td>One line, <code>@AGENTS.md</code></td></tr>
-                <tr><td><code>.mcp.json</code></td><td>Claude Code, Cursor</td><td>frog's MCP server: <code>frog_check</code>, <code>frog_explain</code>, <code>frog_example</code>, <code>frog_doc</code></td></tr>
+                <tr><td><code>.mcp.json</code></td><td>Claude Code, Cursor</td><td><Xref page="tools/frog/mcp">frog's MCP server</Xref>: <code>frog_check</code>, <code>frog_fix</code>, <code>frog_explain</code>, <code>frog_example</code>, <code>frog_doc</code></td></tr>
                 <tr><td><code>.claude/settings.json</code></td><td>Claude Code</td><td>A hook that runs <code>frog fix --hook</code> after each Write or Edit, and <code>FROG_FORMAT=agent</code> for the commands Claude runs</td></tr>
             </tbody>
         </table>
         <p>
-            <code>frog new</code> writes the same files, and <code>--no-agent-files</code> leaves them out. Claude Code
+            <code>--no-agent-files</code> leaves these files out. Claude Code
             asks the person before it trusts the folder and before it starts the MCP server. frog does not answer for
             them.
         </p>

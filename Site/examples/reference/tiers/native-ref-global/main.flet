@@ -1,4 +1,0 @@
-fun bump(ref n: Int) { n += 1 }
-var a = 1
-bump(ref a)
-print(a)

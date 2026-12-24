@@ -1,0 +1,138 @@
+// covers: registry.runnable.third-party-embed security.embed-loading web.embed-code-block web.embed-protocol web.embed-surfaces-and-embedding
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["web/playground"]}>
+        <p>
+            On the page of a package, an example has a Run button. The page itself runs nothing: it sends the code to a hidden
+            frame, which runs it and sends back what it printed. What the two say to each other is a protocol, <code>froglet-embed/2</code>,
+            written down here for whoever works on such a page.
+        </p>
+        <Warning>
+            You cannot use this frame on a site of your own: a registry of packages serves it to its own pages only. To put a
+            Froglet program in a page of yours, <Xref page="web/build">build it for the web</Xref>. You get a script and its
+            page, and need no frame.
+        </Warning>
+
+        <h2>One run, from end to end</h2>
+        <p>The page opens the frame and waits. The frame says that it is there, and the page names the package to load.</p>
+        <Code text={"frame  { protocol: \"froglet-embed/2\", type: \"ready\", surfaces: [\"console\"] }\npage   { protocol: \"froglet-embed/2\", type: \"init\", package: { name: \"words\", version: \"0.1.0\" } }\nframe  { protocol: \"froglet-embed/2\", type: \"status\", state: \"loaded\", ms: … }"}/>
+        <p>Then the page sends a program, and the frame answers with events, in order.</p>
+        <Code text={"page   { …, type: \"run\", runId: \"r1\", files: { \"main.flet\": \"print(6 * 7);\" } }\nframe  { …, type: \"event\", runId: \"r1\", kind: \"started\" }\nframe  { …, type: \"event\", runId: \"r1\", kind: \"stdout\", text: \"42\\n\", truncated: false }\nframe  { …, type: \"event\", runId: \"r1\", kind: \"exit\", code: 0, wallMs: … }"}/>
+        <p>
+            Each message is a plain object, sent with the browser's <code>postMessage</code>. To show a run, the page reads the
+            events one by one. Here is that work, in Froglet.
+        </p>
+        <Example id="web/embed/events"/>
+        <p>
+            This run took too long. To make it end well, write 0 for the code and take the reason out of the last event.
+        </p>
+
+        <h2>What the page sends</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Fields</th><th>What it asks</th></tr></thead>
+            <tbody>
+                <tr><td><code>init</code></td><td><code>package?</code>, <code>surfaces?</code></td><td>Load Froglet and the package with what it depends on. Sent once: a frame serves one version of one package.</td></tr>
+                <tr><td><code>run</code></td><td><code>runId</code>, <code>files</code>, <code>stdin?</code>, <code>caps?</code>, <code>budget?</code>, <code>trace?</code></td><td>Run <code>main.flet</code>. The other files are modules it can import. A new run cancels the one in progress.</td></tr>
+                <tr><td><code>stop</code></td><td><code>runId?</code></td><td>Stop that run, or all of them.</td></tr>
+                <tr><td><code>lsp</code></td><td><code>requestId</code>, <code>message</code></td><td>Ask the language server, for completion or for errors.</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>stdin</code> is what <code>readLine()</code> reads. <code>caps</code> are
+            the <Term id="capability">capabilities</Term> that the example declares. The frame gives none, so an
+            example that needs one is not run: it ends with code 69, and the page shows the output its author wrote.
+        </p>
+        <table>
+            <thead><tr><th>Limit of a run</th><th>Value</th></tr></thead>
+            <tbody>
+                <tr><td>Files</td><td>16, one of them <code>main.flet</code>, named with lowercase letters, digits and <code>_</code></td></tr>
+                <tr><td>Size</td><td>64 KiB for one file, 256 KiB for all</td></tr>
+                <tr><td>Input, and output</td><td>64 KiB each</td></tr>
+                <tr><td>Instructions</td><td>10 million, or up to 100 million with <code>budget</code></td></tr>
+                <tr><td>Time</td><td>5 seconds</td></tr>
+                <tr><td>Capabilities</td><td>16 names</td></tr>
+                <tr><td>One message for the language server</td><td>256 KiB</td></tr>
+            </tbody>
+        </table>
+
+        <h2>What the frame answers</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Fields</th><th>What it says</th></tr></thead>
+            <tbody>
+                <tr><td><code>ready</code></td><td><code>surfaces</code></td><td>The frame's script is there. Nothing else is loaded.</td></tr>
+                <tr><td><code>status</code></td><td><code>state</code>, <code>message?</code>, <code>packages?</code>, <code>ms?</code></td><td><code>loading</code>, <code>loaded</code> or <code>failed</code>.</td></tr>
+                <tr><td><code>event</code></td><td><code>runId</code>, <code>kind</code> and what goes with it</td><td>A step of a run, below.</td></tr>
+                <tr><td><code>lsp</code></td><td><code>requestId</code>, <code>messages</code> or <code>error</code></td><td>The language server's answer.</td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>Kind of event</th><th>What it carries</th></tr></thead>
+            <tbody>
+                <tr><td><code>started</code></td><td>Nothing</td></tr>
+                <tr><td><code>stdout</code></td><td><code>text</code>, <code>truncated</code></td></tr>
+                <tr><td><code>stderr</code></td><td><code>text</code></td></tr>
+                <tr><td><code>values</code></td><td>When the run asked for <code>trace</code>: for each line, the variable's name, how many times it was given a value, the last one and up to 50 of the first</td></tr>
+                <tr><td><code>diagnostics</code></td><td>For each error: <code>code</code>, <code>message</code>, <code>severity</code>, <code>file</code>, <code>phase</code> (<code>compile</code>, <code>runtime</code> or <code>host</code>) and its place, counted from 1</td></tr>
+                <tr><td><code>exit</code></td><td><code>code</code>, <code>wallMs</code>, <code>reason?</code></td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>Exit code</th><th>Reason</th><th>What happened</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td></td><td>It ran to its end</td></tr>
+                <tr><td>1</td><td></td><td>It does not compile</td></tr>
+                <tr><td>2</td><td></td><td>It failed while running. When it used up its instructions, the code is <Diag code="FLET5001"/></td></tr>
+                <tr><td>65</td><td><code>invalid</code></td><td>The example is not valid: a file name, a size, an unknown capability</td></tr>
+                <tr><td>69</td><td><code>not-runnable</code></td><td>Not run: it needs something that the frame does not give</td></tr>
+                <tr><td>70</td><td><code>failed</code></td><td>The runner itself failed</td></tr>
+                <tr><td>124</td><td><code>timeout</code></td><td>Out of time</td></tr>
+                <tr><td>130</td><td><code>stopped</code>, <code>cancelled</code></td><td>Stopped, or replaced by a newer run</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A message that does not have this form is dropped without an answer. Both sides also
+            read <code>froglet-embed/1</code>, a simpler form with one file and no input.
+        </p>
+
+        <h2>The block that becomes an editor</h2>
+        <p>
+            The code on the page is an ordinary <code>pre</code>. When the reader clicks in it, the
+            script <code>froglet-code.js</code> puts line numbers and a text field over it, in the same letters and colors. It knows
+            nothing of packages or of the protocol. It only ever writes text in the page, so what a program prints is
+            never read as HTML.
+        </p>
+        <Code text={"import { CodeBlock, loadStyles } from \"./froglet-code.js\";\n\nawait loadStyles();\nconst block = new CodeBlock(pre, { onChange, onRun, language: { complete: (source, offset) => items } });\nblock.edit({ point });\nblock.showDiagnostics(diagnostics);\nblock.showValues(values);"}/>
+        <p>
+            Ctrl+Enter runs, Ctrl+Space shows what can be written there, and Tab indents the selected lines. After a run, each
+            line can show in grey the value it gave. The author of an example turns that off with <code>values=off</code>.
+        </p>
+
+        <h2>Where the output goes</h2>
+        <p>
+            The place where the events are shown is called a surface. There is one, <code>console</code>, the text under the
+            block. A page adds its own with <code>registerSurface(name, factory)</code>. The factory receives the block and returns an object
+            with an <code>element</code> and four functions: <code>start(runId)</code>, <code>status(text)</code>, <code>event(event)</code> and <code>dispose()</code>. An example chooses its surface on the line that opens its code block, for
+            instance <code>froglet run surface=console</code>.
+        </p>
+
+        <h2>Why the frame is on another host</h2>
+        <p>
+            The code that it runs was written by strangers. A browser keeps apart what comes from two hosts, so the frame
+            cannot reach the cookies or the pages of the registry. It may not open a window, send a form or lead the page
+            elsewhere. The only thing it asks the network for is packages, without cookies, and it checks each archive against
+            the SHA-256 that the registry published. A registry sets the other host with <code>--run-origin</code>. For a registry
+            on your own machine, it is <code>run.localhost</code>.
+        </p>
+        <p>
+            None of this is loaded while one only reads the page. The first Run or Edit loads the scripts, the frame, Froglet and
+            the package, and the next runs use them again. The browser may keep the files for a year: their address changes with
+            each build.
+        </p>
+        <p>
+            Next: <Xref page="tools/frogpkg/runnable">writing a runnable example</Xref>, or <Xref page="web/build">building
+            a page of your own</Xref>.
+        </p>
+    </Page>;
+}

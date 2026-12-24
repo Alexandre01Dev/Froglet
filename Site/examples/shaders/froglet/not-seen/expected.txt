@@ -1,0 +1,8 @@
+error FLET1306: Module 'colors' does not export 'SAND'.
+  --> main.flet:1:1
+  |
+1 | import colors.{SAND};
+  | ^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

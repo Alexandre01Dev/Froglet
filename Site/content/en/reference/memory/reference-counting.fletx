@@ -8,8 +8,8 @@ export fun App(): Node {
             Reference counting frees a value the moment the last reference to it goes, with no pause and no tracing.
             Alone it cannot free a cycle, values that hold each other. Froglet splits the heap so that half of it
             can never hold a cycle, and counts alone reclaim that half; only the other half needs a cycle collector.
-            The native runtime works this way; the VM leaves memory to .NET's collector, which reclaims cycles too,
-            so a program behaves the same on both.
+            A native program works this way. A page leaves its memory to the browser, which reclaims cycles too, so a
+            program behaves the same in both.
         </p>
 
         <h2>The acyclic half</h2>
@@ -38,11 +38,6 @@ export fun App(): Node {
             equal but distinct list is another key.
         </p>
         <Example id="reference/memory/reference-counting/hash-stable"/>
-        <Warning>
-            The rule binds implementations: making a mutable container traversable by equality, hashing or display
-            would let the program above build a cycle, and counting alone would leak it. The compiler's tests assert
-            that a record's hash does not move when a container it holds changes.
-        </Warning>
         <p>
             No weak reference exists, and no keyword expresses one: the acyclic half does not need them, and the
             cyclic half has a collector.
@@ -56,32 +51,23 @@ export fun App(): Node {
         </p>
         <Example id="reference/memory/reference-counting/object-cycle"/>
         <p>
-            In the native runtime, counting frees such a value as soon as nothing refers to it. A value whose count
+            In a native program, counting frees such a value as soon as nothing refers to it. A value whose count
             drops without reaching zero, of a type that can be on a cycle, becomes a candidate. The candidates are
             examined by trial deletion (Bacon and Rajan), which frees the ones that only the cycle holds:
         </p>
         <ul>
-            <li>when 4,096 candidates are waiting (<code>FROGLET_GC_THRESHOLD</code>);</li>
-            <li>when an entry point returns, and after each call into a library: all of them, or for a bounded
+            <li>when enough candidates are waiting: 4,096 at first, then more when the last collections freed little.
+                The environment variable <code>FROGLET_GC_THRESHOLD</code> fixes the number;</li>
+            <li>in a library, after each call into it: all of them, or for a bounded
                 time (<code>FROGLET_GC_BUDGET_NS</code>), or none with <code>FROGLET_GC_IDLE_ONLY</code>;</li>
-            <li>when the program asks, <code>memory.collect()</code> or <code>memory.collectFor(microseconds)</code> (<Xref page="std/memory">std.memory</Xref>), or its host does;</li>
+            <li>when the program asks, <code>memory.collect()</code> or <code>memory.collectFor(microseconds)</code> (<Xref page="std/memory">std.memory</Xref>);</li>
             <li>under memory pressure, before the pressure handler runs.</li>
         </ul>
         <p>
-            A bounded collection works in slices of 256 candidates. The collector reserves its own memory when a
-            world opens, outside any quota, and never stops the process: when it cannot grow it remembers fewer
-            candidates or gives up a collection before freeing anything. The counts are not atomic: one thread
-            at a time uses a runtime, and each worker has its own.
+            A bounded collection works in slices of 256 candidates. The collector reserves its own memory when the
+            program starts, outside any quota, and never stops the process: when it cannot grow it remembers fewer
+            candidates or gives up a collection before freeing anything. Each worker has a memory and a collector of
+            its own.
         </p>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM and typed IL: no counts; .NET's tracing collector reclaims everything, cycles included, when it
-                chooses. <code>memory.collect()</code> asks it to collect and answers 0.</li>
-            <li>native C: counts, the cycle collector above, a pool of small cells, and an escape analysis that keeps
-                objects, records and strings that do not leave a function on the C stack. Its settings, its leak
-                reports and its measurements are in <Xref page="perf/memory">Memory in practice</Xref>.</li>
-            <li>web: the JavaScript engine's collector.</li>
-        </ul>
     </Page>;
 }

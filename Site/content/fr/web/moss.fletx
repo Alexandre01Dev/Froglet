@@ -1,0 +1,127 @@
+// from: a5b36353
+include std.dom;
+import site.{Page, Example, Code, Diag, Term, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/components"]}>
+        <p>
+            Les couleurs, les tailles et les espaces vont dans un fichier <Term id="moss">MOSS</Term>, qui ressemble
+            beaucoup à du CSS. Incluez-le dans un écran, et ses styles sont des valeurs que frog vérifie. À la construction,
+            frog écrit le CSS et le charge dans la page.
+        </p>
+        <Example id="web/moss/lily-pad"/>
+        <p>
+            Un <code>style</code> a un nom, et <code>s.pad</code> le donne à un élément. <code>variant wet</code> est un oui
+            ou un non : ce qu’il contient s’applique quand l’écran dit <code>wet: true</code>. Dans <code>pond.moss</code>,
+            arrondissez davantage le nénuphar mouillé : <code>{"variant wet { background: #4682b4; radius: 40px }"}</code>.
+        </p>
+
+        <h2>Commencer le fichier par page</h2>
+        <p>
+            Sans <code>{"page { }"}</code>, un fichier MOSS remet aussi toute la page à zéro : plus de marges, des titres
+            aussi petits que le texte, des listes sans puces. Voici les trois mêmes éléments, dans une page construite par
+            frog :
+        </p>
+        <table>
+            <thead><tr><th>Avec <code>{"page { }"}</code></th><th>Sans</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><strong style={{"font-size": "1.9em"}}>La mare</strong><br/><br/>Deux grenouilles y vivent :<br/><br/>• Kero<br/>• Lily</td>
+                    <td>La mare<br/>Deux grenouilles y vivent :<br/>KeroLily</td>
+                </tr>
+            </tbody>
+        </table>
+        <Warning>
+            Sans cette ligne, l’attribut <code>hidden</code> ne cache plus les paragraphes ni les listes.
+        </Warning>
+        <p>
+            Un <code>{"page { }"}</code> vide suffit pour l’éviter. C’est aussi la place des règles qui portent sur des
+            éléments entiers : <code>{"page { body { margin: 0px } }"}</code>. Même avec cette ligne, un style qui
+            règle <code>display</code> l’emporte sur <code>hidden</code>. Dans les blocs de ce site, elle ne change rien.
+        </p>
+
+        <h2>Un choix parmi plusieurs</h2>
+        <Example id="web/moss/sizes"/>
+        <p>
+            La variante <code>size</code> du style <code>fly</code> donne un enum, <code>FlySize</code>. Le
+            mot <code>default</code> marque la valeur prise quand l’écran ne dit rien, comme dans <code>s.fly</code>.
+            Ajoutez une taille <code>huge</code>, et ne la donnez qu’à Zoom.
+        </p>
+        <p>
+            Pour mettre deux styles sur le même élément, incluez <Xref page="std/ui">std.ui</Xref> et
+            joignez-les : <code>{"class={className(s.fly) + \" \" + className(s.pad)}"}</code>. Pour choisir entre
+            deux : <code>{"class={if (night) s.dark else s.light}"}</code>.
+        </p>
+
+        <h2>Petite fenêtre, grande fenêtre, nuit</h2>
+        <Example id="web/moss/window"/>
+        <p>
+            Rétrécissez cette fenêtre, puis élargissez-la : le ciel prend plus de place quand il y en a. Les couleurs de la
+            nuit se voient dans une page construite par frog. Dans les blocs de ce site, <code>@dark</code> ne fait rien.
+        </p>
+        <p>
+            Trois largeurs sont prévues : <code>compact</code> à partir de 0 pixel, <code>medium</code> à partir de 768
+            et <code>wide</code> à partir de 1200. Chacune s’arrête là où commence la suivante. Une fenêtre large ne prend
+            donc rien de <code>@medium</code>, alors qu’en CSS on écrit d’habitude « à partir de 768 ». Pour choisir vos
+            propres largeurs :
+        </p>
+        <Code text={"breakpoints { small: 0px; large: 900px }"}/>
+        <p>
+            Un « token » est une valeur qui a un nom, comme <code>color.sky</code>. <code>tokens @dark</code> lui donne une
+            autre valeur la nuit, et tous les styles qui s’en servent suivent.
+        </p>
+        <table>
+            <thead><tr><th>Bloc</th><th>S’applique quand</th></tr></thead>
+            <tbody>
+                <tr><td><code>@compact</code>, <code>@medium</code>, <code>@wide</code></td><td>la fenêtre a cette largeur</td></tr>
+                <tr><td><code>@light</code>, <code>@dark</code></td><td>la racine de la page le dit avec <code>data-theme</code>, ou sinon le système du visiteur</td></tr>
+                <tr><td><code>@mobile</code>, <code>@tablet</code>, <code>@desktop</code></td><td>la page est ouverte sur un tel appareil, quelle que soit la largeur de la fenêtre. Dans les blocs de ce site, ils ne font rien</td></tr>
+                <tr><td><code>@reduced-motion</code></td><td>le visiteur a demandé moins de mouvement</td></tr>
+                <tr><td><code>@print</code></td><td>la page est imprimée</td></tr>
+                <tr><td><code>@web</code>, <code>@native</code></td><td>on est dans un navigateur, dans une fenêtre native</td></tr>
+                <tr><td><code>@windows</code>, <code>@macos</code>, <code>@linux</code>, <code>@android</code>, <code>@ios</code></td><td>on est dans une fenêtre native sur ce système, jamais dans un navigateur</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Quand deux blocs règlent la même propriété, l’appareil l’emporte sur la largeur, dans n’importe quel ordre. Une
+            variante l’emporte sur le style à toutes les largeurs : si elle doit s’adapter, donnez-lui son
+            propre <code>@medium</code>.
+        </p>
+
+        <h2>Des erreurs</h2>
+        <Example id="web/moss/wrong-sheet"/>
+        <p>
+            Une couleur s’écrit <code>#2e8b57</code>. Une vingtaine de noms, comme <code>green</code> ou <code>white</code>,
+            sont connus aussi, mais pas tous ceux de CSS. Les codes qui commencent par LF parlent du fichier
+            MOSS : <Xref page="reference/diagnostics/moss">les voici tous</Xref>. Un nom faux dans l’écran a un autre
+            code, <Diag code="FLET1202"/> pour un style et <Diag code="FLET1290"/> pour une variante.
+        </p>
+        <p>
+            MOSS fait partie de LilyFrame, et tout ce qu’un style peut dire est décrit
+            sur <a href="https://lilyframe.dev/">lilyframe.dev</a>.
+        </p>
+
+        <h2>Où va le CSS</h2>
+        <table>
+            <thead><tr><th>Vous construisez</th><th>Le fichier</th><th>Chargé</th></tr></thead>
+            <tbody>
+                <tr><td>un écran, <code>main.fletx</code></td><td><code>main.css</code>, avec tous les fichiers MOSS que l’écran inclut</td><td>oui</td></tr>
+                <tr><td><Xref page="web/page-logic">un site</Xref>, ou un programme avec <Xref page="web/include-html">une page incluse</Xref></td><td><code>pond.css</code> pour <code>pond.moss</code></td><td>ajoutez cette ligne à votre page : <code>{"<link rel=\"stylesheet\" href=\"pond.css\">"}</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Rien ne s’appelle <code>pad</code> dans ce CSS. Chaque ligne d’un style y devient une classe, avec un nom
+            comme <code>lf-19d733a4080d</code>, et un autre nom quand vous changez la ligne. N’écrivez jamais ces noms
+            vous-même. Quand un test ou un script doit trouver un élément, donnez à cet élément un nom à lui :
+        </p>
+        <Code text={"<p class={s.pad} data-part=\"leaf\">Kero sits on the leaf.</p>"}/>
+        <p>
+            <code>document.querySelector("[data-part=leaf]")</code> le trouve alors.
+        </p>
+
+        <p>
+            À lire ensuite : <Xref page="web/build">Construire pour le web</Xref>, ou <Xref page="web/include-css">Inclure
+            une feuille de style</Xref> si vous avez déjà du CSS.
+        </p>
+    </Page>;
+}

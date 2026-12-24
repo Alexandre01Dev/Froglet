@@ -7,7 +7,7 @@ export fun App(): Node {
         <p>
             Recipes with files: read a text line by line, keep data between two runs, add a line to a log, walk a
             folder. They use <Xref page="std/fs">std.fs</Xref>, which needs one line in <code>project.pad</code>. A
-            relative path starts in the folder where the program was started.
+            relative path starts in the folder of <code>project.pad</code>.
         </p>
 
         <h2>Read a text file line by line</h2>
@@ -17,10 +17,10 @@ export fun App(): Node {
             makes a file written on Windows split like any other; a last line without its line break is kept. The
             line <code>capability fs-read "texts"</code> asks for reading only, in that folder and below.
         </p>
-        <Warning>
-            Natively that line is not held yet: the program can read and write every file that the person who runs it
-            can. <Xref page="notes/files">Files and the environment</Xref> shows what is checked, and by which frog.
-        </Warning>
+        <p>
+            A write there, or a read elsewhere, stops the program:
+            see <Xref page="notes/files">Files and the environment</Xref>.
+        </p>
 
         <h2>Keep data between runs</h2>
         <Example id="notes/working-with-files/save"/>
@@ -28,11 +28,7 @@ export fun App(): Node {
             The first run finds no file and starts from a fresh state; each run writes the state back. The second and
             third runs print <code>run 2 score 65 best 65</code> and <code>run 3 score 90 best 90</code>. <code>writeText</code> makes
             the file but not its folder, hence <code>createFolder</code>, which does nothing when the folder is
-            there.
-        </p>
-        <p>
-            Today this program needs the frog written in C#: <code>std.json</code> stops a native program
-            with <Diag code="FLET3001"/>. <Xref page="notes/json-tasks">Parse and produce JSON</Xref> has more
+            there. <Xref page="notes/json-tasks">Parse and produce JSON</Xref> has more
             on <code>encode</code> and <code>decode</code>.
         </p>
 
@@ -57,9 +53,7 @@ export fun App(): Node {
 
         <h2>With the C library</h2>
         <p>
-            The same can be done with the C library's <code>stdio</code>, through an <code>extern</code> block. The frog
-            written in C# runs these two programs. The frog written in Froglet checks an <code>extern</code>, and cannot
-            build a program that calls one yet (<code>CCMEL04</code>).
+            The same can be done with the C library's <code>stdio</code>, through an <code>extern</code> block.
         </p>
         <Example id="notes/working-with-files/c-read"/>
         <p>

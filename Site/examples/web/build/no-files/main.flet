@@ -1,0 +1,4 @@
+// Wrong on purpose: main.fletx reads a file, and a page has none.
+export fun title(): String {
+    return "The weather:";
+}

@@ -1,0 +1,7 @@
+error FLET1933: The state 'jumps' is assigned inside an expression: assign it in a statement of its own (a function written with '=>' takes a block: fun(e: Event) { jumps = …; }).
+  --> main.fletx:6:35
+  |
+6 |     return <button onClick={() -> jumps += 1}>{label(jumps)}</button>;
+  |                                   ^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,2 @@
+const name = "Kero";
+print(name[0]);

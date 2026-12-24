@@ -1,0 +1,4 @@
+project store {
+    include std
+    replace { clock = testclock }
+}

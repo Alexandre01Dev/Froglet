@@ -1,1 +1,0 @@
-{"id":"reference/runtime/startup/startup-event","run":false,"reason":"the startup block applies when frog run is given no file in the project folder; the site runs frog run main.flet, which ignores it. The output shown is what frog run printed in the folder."}

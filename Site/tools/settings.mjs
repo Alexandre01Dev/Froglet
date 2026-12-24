@@ -1,7 +1,6 @@
 // The settings of the site, settings.json:
 //
 //   address    where the site is served: the canonical addresses, the site map, llms.txt and the error page start from it
-//   version    what the top bar says of the Froglet that the pages describe
 //   languages  the folders of the site, in the order of the menu; the first is the one the pages are written in
 //   icon       the picture of a browser's tab (SVG), from Site/
 //   preview    the picture that goes with a link sent to somebody (PNG, 1200 x 630), from Site/

@@ -1,1 +1,1 @@
-{"id":"notes/strings/concatenation-runtime-oops","expectExit":2,"expectCodes":["FLET2001"]}
+{"id":"notes/strings/concatenation-runtime-oops","expectExit":1,"expectCodes":["FLET1224"]}

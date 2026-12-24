@@ -1,14 +1,13 @@
 // covers: packages.owner-names registry.frogpkg.owner-names registry.verified-domain
 include std.dom;
-import site.{Page, Example, Code, Note, Xref, Diag};
+import site.{Page, Example, Note, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/packages/overview"]}>
         <p>
             A package is named <code>owner.name</code>, such as <code>ada.weather</code>. The name is written once,
             after <code>project</code> in its manifest, and used everywhere else: in the dependencies of the projects
-            that use it, in their imports, on the registry. Only the frog written in C# checks these rules: the one
-            written in Froglet takes any name, and loads no package yet.
+            that use it, in their imports, on the registry.
         </p>
 
         <h2>The rules of a name</h2>
@@ -28,6 +27,9 @@ export fun App(): Node {
         <Example id="tools/packages/names/invalid"/>
 
         <h2>Who may publish under a name</h2>
+        <Note>
+            Publishing and registries are not in <code>frog</code> yet.
+        </Note>
         <p>
             The owner is an account or an organisation of the registry. Only that account, or the members of that
             organisation, publish under its name. <code>std</code> and <code>froglet</code> belong to the language:
@@ -43,18 +45,11 @@ export fun App(): Node {
 
         <h2>Names without an owner</h2>
         <p>
-            A single word, such as <code>paged_map</code>, is a name from before owners. Manifests, locks and registries
-            still read them. A folder registry and <code>frog registry serve</code> still take a new one,
-            and <code>frog publish</code> warns; frogpkg refuses it. With a token for each publisher, the first one to
-            publish such a name owns it:
+            A single word, such as <code>paged_map</code>, is a name without an owner. A project, a folder registry
+            and <code>frog registry serve</code> take one; frogpkg refuses it. With a token for each publisher, the first one
+            to publish such a name owns it. A new name one letter away from somebody else's is refused too. On a folder
+            registry, or one with a single shared token, every publisher is the same owner.
         </p>
-        <Code text={"frog publish --registry http://localhost:48791 --token <bob's token>\nerror: Publishing refused\n  http://localhost:48791: 'words' belongs to alice: only its owners publish new versions. Publish under another name, or ask an owner of the package."}/>
-        <p>
-            A new name one letter away from somebody else's is refused too. On a folder registry, or one with a single
-            shared token, every publisher is the same owner.
-        </p>
-        <Code text={"error: Publishing refused\n  http://localhost:48791: 'wrods' is too close to the existing package 'words', which belongs to someone else: a reader could take one for the other. Choose a name that differs by more than one letter."}/>
-
         <h2>When a package gets an owner</h2>
         <p>
             The registry marks the old name as moved, with <code>frogpkg admin alias old owner.name</code> or, in a folder
@@ -64,9 +59,7 @@ export fun App(): Node {
             <li>whoever asks for the old name gets the new package, with a note that says so at each install;</li>
             <li><code>frog.lock</code> pins the new name and keeps the old one under <code>aliases</code>, so the old
                 imports still compile;</li>
-            <li><code>frog add</code> of the old name writes the new one;</li>
-            <li><code>frog migrate</code> rewrites the manifest and the sources of a project, and with <code>--owner
-                name</code> the project's own name too (<Xref page="tools/frog/migrate">frog migrate</Xref>).</li>
+            <li><code>frog add</code> of the old name writes the new one.</li>
         </ul>
         <Note>
             Next: <Xref page="tools/packages/lock">the lock</Xref>, which pins the exact version of each name.

@@ -6,11 +6,11 @@ export fun App(): Node {
     return <Page needs={["reference/expressions/operators", "reference/types/nullable"]}>
         <p>
             Three operators work with values that may be null: <code>?.</code> reads through one, <code>??</code> gives
-            a fallback for one, and <code>??=</code> fills a variable that is null. Nullable types themselves
+            a fallback for one, and <code>??=</code> fills a place that is null. Nullable types themselves
             (<code>T?</code>) are in <Xref page="reference/types/nullable">Nullable types</Xref>; a tour is
             in <Xref page="book/10-null-and-optional">Nullability</Xref>.
         </p>
-        <Code text={"safeAccess = postfix \"?.\" IDENT [ \"(\" [ arguments ] \")\" ] ;\ncoalesce   = orElse \"??\" { NL } and ;             (* the level of || *)\nfillNull   = IDENT \"??=\" expression ;"}/>
+        <Code text={"safeAccess = postfix \"?.\" IDENT [ \"(\" [ arguments ] \")\" ] ;\nsafeIndex  = postfix \"?[\" expression \"]\" ;\ncoalesce   = orElse \"??\" { NL } and ;             (* the level of || *)\nfillNull   = ( IDENT | postfix \".\" IDENT | postfix \"[\" expression \"]\" ) \"??=\" expression ;"}/>
 
         <h2>?. reads through a nullable value</h2>
         <ul>
@@ -22,7 +22,7 @@ export fun App(): Node {
             <li>A member read with <code>.</code> on a nullable value is <Diag code="FLET1245"/>: use <code>?.</code>, or
                 test the value against null first, which narrows it
                 (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
-            <li>There is no <code>?[</code>: index a nullable List after a null test.</li>
+            <li><code>a?[i]</code> is <code>null</code> when <code>a</code> is null, and <code>a[i]</code> otherwise.</li>
         </ul>
         <Example id="reference/expressions/null-operators/safe-access"/>
         <Example id="reference/expressions/null-operators/chain-wrong"/>
@@ -51,30 +51,20 @@ export fun App(): Node {
             (<Xref page="reference/statements/if">if and else</Xref>).
         </p>
 
-        <h2>??= fills a null variable</h2>
+        <h2>??= fills a null place</h2>
         <ul>
             <li><code>x ??= v</code> evaluates <code>v</code> and assigns it only when <code>x</code> is null. Its
                 value is the value of <code>x</code> afterwards.</li>
-            <li><code>x</code> must be a variable of a nullable type (<Diag code="FLET1236"/>).</li>
+            <li><code>x</code> is a variable, a field or an element of a List or a Map, of a nullable type
+                (<Diag code="FLET1236"/>).</li>
         </ul>
         <Example id="reference/expressions/null-operators/assign-if-null"/>
         <Example id="reference/expressions/null-operators/assign-if-null-wrong"/>
-        <Warning>
-            On a field or a list or map element (<code>this.item ??= v</code>, <code>map[key] ??= v</code>) the
-            compiler stops with an internal error instead of a diagnostic. Write the test
-            out: <code>{"if (this.item == null) { this.item = v }"}</code>.
-        </Warning>
 
         <h2>Printing a nullable value</h2>
         <p>
             <code>print</code> and <code>str</code> refuse a value whose static type is nullable (<Diag code="FLET1216"/>).
             Interpolate it, which shows <code>null</code>, or give a fallback with <code>??</code>.
-        </p>
-
-        <h2>Tiers</h2>
-        <p>
-            The three operators compile to ordinary tests and jumps, and run alike on the VM, typed IL, native C and
-            the web build.
         </p>
     </Page>;
 }
