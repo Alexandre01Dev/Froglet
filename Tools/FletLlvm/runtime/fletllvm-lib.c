@@ -420,7 +420,7 @@ static bool fletllvm_lib_do(FletLibErrand run, void *with) {
  * those a call left, the collector walks all that the cells it was told of reach: a method of an object that holds a million
  * others would cost what a million do. A walk that found next to nothing is made up for by the calls that follow,
  * FLET_LIB_WALK cells each, before there is another; a buffer that fills up is collected all the same
- * (froglet_cycle_candidate). */
+ * (froglet_cycle_candidate), and so is a library that grew by a quarter (froglet_gc_has_grown). */
 #define FLET_LIB_WALK 16u
 static uint64_t fletllvm_lib_owed;
 
@@ -430,7 +430,7 @@ static void fletllvm_lib_ends(void) {
         froglet_lib_leave();
         return;
     }
-    if (fletllvm_lib_owed > FLET_LIB_WALK) {
+    if (fletllvm_lib_owed > FLET_LIB_WALK && !froglet_gc_has_grown()) {
         fletllvm_lib_owed -= FLET_LIB_WALK;
         froglet_cycle_root_count = 0;
         froglet_lib_leave();

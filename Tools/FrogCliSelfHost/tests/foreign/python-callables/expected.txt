@@ -1,0 +1,14 @@
+11
+13
+509500
+6
+own 5
+8
+7
+own 6
+9
+ValueError no way
+FLET2005 Value is not callable.
+FLET2005 Wrong number of arguments in function call.
+left
+[11, 12, 13]

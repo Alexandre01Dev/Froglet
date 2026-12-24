@@ -39,11 +39,18 @@ cold() {
     compiled "$1" tiny_lib.c
     test -s "$cache/fletllvm-lib-$2.o"
 }
-no_dead_strip() { if grep -Fq -- '-Wl,-dead_strip' "$CC_LOG"; then return 1; fi; }
+# What no function of the header reaches is left out on a Mac, in every profile; elsewhere the linker is not asked.
+left_out() {
+    if [ "$(uname)" = Darwin ]; then
+        grep -Fq -- '-Wl,-dead_strip' "$CC_LOG"
+    elif grep -Fq -- '-Wl,-dead_strip' "$CC_LOG"; then
+        return 1
+    fi
+}
 
 build
 cold 2 rel
-no_dead_strip
+left_out
 cp "$work/exports" "$work/default.exports"
 cp "$out/tiny.h" "$work/default.h"
 
@@ -52,11 +59,7 @@ build
 cold z z
 cmp "$work/exports" "$work/default.exports"
 cmp "$out/tiny.h" "$work/default.h"
-if [ "$(uname)" = Darwin ]; then
-    grep -Fq -- '-Wl,-dead_strip' "$CC_LOG"
-else
-    no_dead_strip
-fi
+left_out
 
 # Both compact modes use the same runtime and IR. Only the C bridge is rebuilt.
 build --dev
@@ -69,11 +72,11 @@ build
 compiled 2 tiny.ll
 compiled 2 tiny_lib.c
 if grep -Fq '/fletllvm-lib.c ' "$CC_LOG"; then exit 1; fi
-no_dead_strip
+left_out
 
 # Unrecognized values are ignored, never passed through as compiler arguments.
 export FROG_LIB_OPT=other
 build --dev
 cold 1 dev
-no_dead_strip
+left_out
 echo 'Compact C library options, exports and cache OK.'

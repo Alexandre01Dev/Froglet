@@ -4,7 +4,8 @@
 // units' functions and what that code names, which is what FullUnits.key says a unit's IR is written from:
 //   - of every function of the module: its symbol, its parameter count and how it is called (Facts.shapes, valued);
 //   - of every extern: the name of its descriptor;
-//   - whether == may run an equals of the program, and whether it shows where it fails;
+//   - whether == may run an equals of the program, whether it shows where it fails, and whether another language
+//     gives it values;
 //   - of each unit: its name, its table (UnitRefs), what the emitter reads of each thing the table names (a constant and how a
 //     type is tested by it, a class's field count and what a new instance holds, an enum's variant arities, a record's and an
 //     enum's parts, a closure's captures, a native function's name), and its functions' code, with what is known of its
@@ -12,7 +13,7 @@
 // The thread makes from it a module where everything else is missing, with the module's own indices, and writes each
 // unit with the same code as FullUnits.unitIr (functionUnitIr): the same text, byte for byte
 // (FROG_CHECK_NATIVE_MODULE=1 compares them).
-import Bytecode.Module.{Module, ModulePlaces, Constant, Parameter, Capture, Function, isFloatName, ClassField, ClassDef, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, ExternDef};
+import Bytecode.Module.{Module, ModulePlaces, Constant, Parameter, Capture, Function, isFloatName, ClassField, ClassDef, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, ExternDef, ShimDef};
 import Ir.FullEmitter.{FullUnits, UnitRefs, functionUnitIr, newInstance, firstVariant, cellsOf, cellName, typeOfParameter};
 import Ir.Kinds.{Facts, givesFloat, Layout, layoutWith};
 
@@ -31,7 +32,7 @@ export fun shareOf(units: FullUnits, which: List<Int>): UnitShare {
     List<Int> operands = module.operands;
     List<Int> operands2 = module.operands2;
     Facts facts = units.facts;
-    out.add((if (facts.check) 1 else 0) + (if (facts.ownEquals) 2 else 0) + (if (facts.ordered) 4 else 0) + (if (facts.unwinds) 8 else 0) + (if (module.places != null) 16 else 0));
+    out.add((if (facts.check) 1 else 0) + (if (facts.ownEquals) 2 else 0) + (if (facts.ordered) 4 else 0) + (if (facts.unwinds) 8 else 0) + (if (module.places != null) 16 else 0) + (if (module.shims.length > 0) 32 else 0));
     out.add(module.functions.length);
     for (fi in 0..module.functions.length) {
         out.add(module.functions[fi].parameters.length);
@@ -245,9 +246,12 @@ export class ShareReader {
         facts.ownEquals = program / 2 % 2 == 1;
         facts.ordered = program / 4 % 2 == 1;
         facts.unwinds = program / 8 % 2 == 1;
-        if (program >= 16) {
+        if (program / 16 % 2 == 1) {
             List<String> none = [];
             module.places = ModulePlaces("", none);
+        }
+        if (program >= 32) {
+            module.shims = [ShimDef("", "", "", "")];
         }
         Map<Int, List<Parameter>> parameters = {};
         Parameter parameter = Parameter("", null, false);

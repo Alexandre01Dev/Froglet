@@ -9,11 +9,20 @@ _Static_assert(sizeof(FletValue) == sizeof(FrogletValue) && offsetof(FletValue, 
 #define FLET_STATUS(CALL) ((FrogletStatus *)(CALL)->status)
 #define FLET_MODULE(CALL) ((FletLlvmModule *)(CALL)->module)
 
+/* What each thread has of its own here, in a program without workers too, where the rest of the runtime is one thread's: a function
+ * of the program that the other side calls from a thread it started is then told from one that may run (flet_enter). A library
+ * without workers may be called from one thread after another. */
+#ifdef FLETLLVM_NO_MAIN
+#define FLET_OWN FROGLET_RT_TLS
+#else
+#define FLET_OWN _Thread_local
+#endif
+
 /* The call the thread is in: a function of the program called back from it fails it. */
-static FROGLET_RT_TLS FletCall *flet_running = NULL;
+static FLET_OWN FletCall *flet_running = NULL;
 /* The call in which a function of the program failed, and how often C went on calling since. */
-static FROGLET_RT_TLS FletCall *flet_deaf = NULL;
-static FROGLET_RT_TLS uint32_t flet_unheard = 0;
+static FLET_OWN FletCall *flet_deaf = NULL;
+static FLET_OWN uint32_t flet_unheard = 0;
 
 /* What a call lets go when it ends: a block, a callback that was kept for it, or an object it used. */
 typedef struct FletLent {
@@ -100,8 +109,8 @@ static const FletDynamic flet_dynamic_members;
 static void flet_meet(void) { __atomic_store_n(&flet_dynamic, &flet_dynamic_members, __ATOMIC_RELAXED); }
 
 /* The last failure that said where it came from. An Error that ends the program is told to be that one by its message. */
-static FROGLET_RT_TLS char flet_where[1024];
-static FROGLET_RT_TLS char flet_where_message[256];
+static FLET_OWN char flet_where[1024];
+static FLET_OWN char flet_where_message[256];
 
 void flet_say_where(FletCall *call, const char *where) {
     const FrogletStatus *status = FLET_STATUS(call);
@@ -111,9 +120,9 @@ void flet_say_where(FletCall *call, const char *where) {
 }
 
 /* The exit that the last SystemExit asked for, and its text. */
-static FROGLET_RT_TLS bool flet_asks_exit;
-static FROGLET_RT_TLS int32_t flet_exit;
-static FROGLET_RT_TLS char flet_exit_text[1024];
+static FLET_OWN bool flet_asks_exit;
+static FLET_OWN int32_t flet_exit;
+static FLET_OWN char flet_exit_text[1024];
 
 void flet_say_exit(FletCall *call, int32_t exit, const char *text) {
     char none[] = "";
@@ -639,7 +648,7 @@ FletOrigin flet_origin(const FletValue *value) {
 }
 
 /* How many functions of the program this thread's other side may call now: one of them may change a list that is lent. */
-static FROGLET_RT_TLS uint32_t flet_kept_live = 0;
+static FLET_OWN uint32_t flet_kept_live = 0;
 
 static void *flet_lend_list(FletCall *call, const FletValue *list, char letter, int64_t exact, size_t *count, bool written) {
     if (count != NULL)
@@ -1367,10 +1376,10 @@ typedef struct FletKept {
     int32_t next;
 } FletKept;
 
-static FROGLET_RT_TLS FletKept **flet_kept = NULL;
-static FROGLET_RT_TLS uint32_t flet_kept_count = 0;
-static FROGLET_RT_TLS uint32_t flet_kept_room = 0;
-static FROGLET_RT_TLS int32_t flet_kept_free = -1;
+static FLET_OWN FletKept **flet_kept = NULL;
+static FLET_OWN uint32_t flet_kept_count = 0;
+static FLET_OWN uint32_t flet_kept_room = 0;
+static FLET_OWN int32_t flet_kept_free = -1;
 static uint32_t flet_kept_ever = 0;
 
 static FletCallback *flet_number_of(uint32_t index, uint32_t serial) {
@@ -1489,7 +1498,7 @@ static void flet_stop_failed(const FletCall *call, const char *what) {
 }
 
 FletCall *flet_enter(FletCallback *number, FletCall *call, const char *name) {
-    static FROGLET_RT_TLS FrogletStatus idle;
+    static FLET_OWN FrogletStatus idle;
     FletKept *kept = flet_find_callback(number);
     if (kept == NULL)
         flet_stop("FLET3108", name, "called a function of the program that is no longer kept, or from another thread than the one that gave it: "
@@ -1547,8 +1556,9 @@ bool flet_take_error(FletCall *call, FletValue *error) {
     /* No handler is given what a program may not catch, memory that ran out for one. */
     if (!flet_failed(call) || !froglet_catchable(FLET_STATUS(call)))
         return false;
-    FrogletStatus boxing = FROGLET_OK;
-    flet_put(error, froglet_error_box(froglet_catch(FLET_STATUS(call)), &boxing));
+    FrogletValue caught = froglet_null();
+    fletllvm_catch(FLET_MODULE(call), -1, 0, FLET_STATUS(call), &caught);
+    flet_put(error, caught);
     return true;
 }
 
