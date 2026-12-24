@@ -1,1 +1,1 @@
-A method in an object is not compiled yet: write name: () => ... there.
+The 'this' of a method in an object is not compiled yet: only a method of a class, and an arrow function in it, has one.

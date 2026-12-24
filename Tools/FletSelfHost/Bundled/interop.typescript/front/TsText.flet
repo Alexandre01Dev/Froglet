@@ -87,6 +87,8 @@ export class TsText {
 export class TsProblem extends Error {
     var start: Int;
     var end: Int;
+    /// The file it is in, when that is not the one being read.
+    var source: TsText? = null;
 
     init(code: String, message: String, start: Int, end: Int) {
         this.code = code;

@@ -87,6 +87,7 @@ class FrogletReader {
                     TsType type = TsType(TsTypeKind.Object);
                     TsObject object = TsObject(name, "${this.alias}.${name}");
                     object.isClass = true;
+                    object.isSettled = true;
                     type.object = object;
                     this.file.exports[name] = this.symbolOf(TsSymbolKind.Class, name, object.written, type);
                     classes.add(held);

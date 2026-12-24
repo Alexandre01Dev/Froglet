@@ -5,6 +5,7 @@ import TypeScript.TsText.{TsText, TsProblem};
 import TypeScript.TsSyntax.{TsNode, TsType, TsTypeKind, TsObject, TsSymbol, TsSymbolKind, TsFile, TsImport};
 import TypeScript.TsChecker.{TsChecker, tail, tsOption, tsMaybe, tsType, tsInside, tsOpen, tsGoesOn, tsEmptyOf, tsIsNothing};
 import TypeScript.TsChecker.{tsArray, tsParts, tsIsFunction, tsHolds, tsIsMath, tsMathValue, tsDeclares};
+import TypeScript.TsChecker.{tsSame, tsSuperCall};
 import TypeScript.TsModules.{tsFolder};
 
 /// The Froglet written, and for each run of it four numbers: where it starts, the file, and the bounds there.
@@ -62,6 +63,10 @@ export class TsWriter {
     var owner: TsObject? = null;
     /// The file being written is only imported for its types: its classes have fields and no code, and nothing else is written.
     var isShell: Bool = false;
+    /// How many functions the text being written is in.
+    var deep: Int = 0;
+    /// In the values given to super(...), which come first in Froglet: the parameters that have a first value, not worked out yet.
+    var early: List<TsNode> = [];
 
     init(checker: TsChecker, files: List<TsFile>, isEntry: Bool) {
         this.checker = checker;
@@ -156,13 +161,41 @@ export class TsWriter {
             TsTypeKind.Text => "String",
             TsTypeKind.Bool => "Bool",
             TsTypeKind.Array => "List<${this.type(element)}>",
-            TsTypeKind.Object => type.object?.written ?? "Any",
+            TsTypeKind.Object => this.tsTypeName(type.object),
             TsTypeKind.Option => if (element == null) "Any?" else if (element.kind == TsTypeKind.Function) "Optional<${this.type(element)}>" else "${this.type(element)}?",
             TsTypeKind.Function => "fun(${type.parameters.map(fun(one: TsType): String => this.type(one)).join(", ")}): ${if (this.isVoid(element)) "Void" else this.type(element)}",
             TsTypeKind.Undefined => "Any?",
             TsTypeKind.Null => "Any?",
             _ => "Void"
         };
+    }
+
+    /// The type of the values of `object`: its class, or the interface that it is when several classes are one.
+    fun tsTypeName(object: TsObject?): String {
+        TsObject? own = object?.tsSelf();
+        return if (own == null) "Any" else if (own.isOpen) own.like else own.written;
+    }
+
+    /// The type of a field as its class has it.
+    fun tsStored(field: TsSymbol): String {
+        TsSymbol first = field.tsFirst();
+        TsType? type = first.type;
+        return this.type(if (first.mayLack && type != null) tsOption(type) else type);
+    }
+
+    /// `text`, of the type `from`, as a `to`.
+    fun tsCast(text: String, from: TsType, to: TsType): String {
+        String wanted = this.type(to);
+        if (this.type(from) == wanted) { return text; }
+        TsType one = if (from.kind == TsTypeKind.Option) (from.element ?? from) else from;
+        TsType other = if (to.kind == TsTypeKind.Option) (to.element ?? to) else to;
+        if (one.kind == TsTypeKind.Array) { return "((${text} as Any) as ${wanted})"; }
+        TsObject? own = one.object?.tsSelf();
+        TsObject? above = other.object?.tsSelf();
+        Bool isWider = from.kind != TsTypeKind.Option || to.kind == TsTypeKind.Option;
+        // An open type is an interface of Froglet, which is not another one, though each class that has the one has the other.
+        Bool goes = own == null || above == null || own == above || (!own.isOpen && (own.tsExtends(above) || own.answers.contains(above)));
+        return if (isWider && goes) text else "(${text} as ${wanted})";
     }
 
     /// The type of the variable that holds `symbol`: null until it has its value, when something may read it before.
@@ -172,7 +205,7 @@ export class TsWriter {
     }
 
     fun isVoid(type: TsType?): Bool {
-        return type == null || type.kind == TsTypeKind.Void;
+        return type == null || type.kind == TsTypeKind.Void || type.kind == TsTypeKind.Never;
     }
 
     // ==== the program ====
@@ -198,6 +231,7 @@ export class TsWriter {
     fun tsTried(work: fun(): Void) {
         TsNode here = this.here;
         String indent = this.indent;
+        Int deep = this.deep;
         try {
             work();
         } catch (problem: TsProblem) {
@@ -205,6 +239,7 @@ export class TsWriter {
             this.checker.tsNote(problem);
             this.here = here;
             this.indent = indent;
+            this.deep = deep;
         }
     }
 
@@ -223,7 +258,13 @@ export class TsWriter {
             }
         }
         for (object in this.checker.objects) {
-            if (!object.isClass) { this.shape(object); }
+            if (!object.isClass && object.stands == null) { this.shape(object); }
+        }
+        for (i in 0..this.checker.inside.length) {
+            // A class of Froglet is at the top.
+            this.file = this.checker.insideOf[i];
+            this.isShell = !this.file.runs;
+            TsNode saved = this.tsEnter(this.checker.inside[i]); this.classText(this.checker.inside[i]); this.tsLeave(saved);
         }
         for (file in this.out.files) {
             this.file = file;
@@ -265,7 +306,9 @@ export class TsWriter {
         String name = this.checker.unique("started${this.count}");
         this.tsLine("fun ${name}Now(): Bool {");
         this.into();
+        this.deep += 1;
         for (node in run) { this.tsTried(fun() { this.statement(node); }); }
+        this.deep -= 1;
         this.tsLine("return true;");
         this.outside();
         this.tsLine("}");
@@ -278,8 +321,11 @@ export class TsWriter {
 
     fun shape(object: TsObject) {
         // The class of an interface is exported when anything of the program can name it.
+        String exported = if (this.isEntry) "" else "export ";
+        this.file = object.file ?? this.file;
         this.tsLine("");
-        this.tsLine("${if (this.isEntry) "" else "export "}class ${object.written} {");
+        if (object.isOpen) { this.tsAsked(object, exported); }
+        this.tsLine("${exported}class ${object.written}${this.tsLikes(object)} {");
         this.into();
         List<String> given = [];
         for (name in object.fields) {
@@ -297,8 +343,126 @@ export class TsWriter {
         }
         this.outside();
         this.tsLine("}");
+        this.tsAnswers(object);
         this.outside();
         this.tsLine("}");
+    }
+
+    /// What `class Dog` says after its base: the interfaces that it is, and that its base is not.
+    fun tsLikes(object: TsObject): String {
+        List<String> all = object.answers.filter(fun(one: TsObject): Bool => !tsAnswered(object.base,
+            one)).map(fun(one: TsObject): String => one.like);
+        if (object.isOpen) { all.add(object.like); }
+        return if (all.length == 0) "" else " : ${all.join(", ")}";
+    }
+
+    /// An interface whose values are of several classes: each field is read, called or given a value through a method, and each
+    /// class has it for what it is there.
+    fun tsAsked(object: TsObject, exported: String) {
+        this.tsLine("${exported}interface ${object.like} {");
+        this.into();
+        for (name in object.fields) {
+            TsSymbol field = object.members[name];
+            TsType? type = field.type;
+            if (type == null) { continue; }
+            this.file = field.file ?? this.file;
+            TsNode saved = this.tsEnter(field.node);
+            if (isRead(field)) { this.tsLine("fun ${farName("get", object, field)}(): ${this.type(type)};"); }
+            if (type.kind == TsTypeKind.Function) {
+                this.tsLine("fun ${farName("do", object, field)}(${this.tsTakes(type)}): ${this.tsGives(type)};");
+            }
+            if (field.setAt != null) { this.tsLine("fun ${farName("set", object, field)}(value: ${this.type(type)}): Void;"); }
+            this.tsLeave(saved);
+        }
+        this.outside();
+        this.tsLine("}");
+    }
+
+    fun tsTakes(type: TsType): String {
+        List<String> all = [];
+        for (one in type.parameters) { all.add("a${all.length}: ${this.type(one)}"); }
+        return all.join(", ");
+    }
+
+    fun tsGives(type: TsType): String {
+        return if (this.isVoid(type.element)) "Void" else this.type(type.element);
+    }
+
+    /// The methods of the interfaces that the class of `object` is.
+    fun tsAnswers(object: TsObject) {
+        List<TsObject> all = object.answers[:];
+        if (object.isOpen) { all.add(object); }
+        for (other in all) {
+            Bool again = other != object && tsAnswered(object.base, other);
+            for (name in other.fields) {
+                // The class above answers for what it has.
+                if (again && (object.base?.member(name) != null || object.member(name) == null)) { continue; }
+                TsSymbol field = other.members[name];
+                TsNode saved = this.tsEnter(field.node);
+                TsFile here = this.file;
+                this.file = field.file ?? here;
+                this.tsAnswerText(object, other, field, if (again) "override fun" else "fun");
+                this.file = here;
+                this.tsLeave(saved);
+            }
+        }
+    }
+
+    fun tsAnswerText(object: TsObject, other: TsObject, field: TsSymbol, start: String) {
+        TsType? type = field.type;
+        TsSymbol? own = object.member(field.name);
+        TsType? mine = own?.type;
+        if (type == null) { return; }
+        TsType wanted = if (type.kind == TsTypeKind.Option) (type.element ?? type) else type;
+        if (isRead(field)) {
+            String text = if (own == null || mine == null) "null" else if (own.kind == TsSymbolKind.Method) this.tsMethodValue(own, mine,
+                wanted) else this.tsReadText("this", own, mine, type);
+            this.tsLine("${start} ${farName("get", other, field)}(): ${this.type(type)} { ${this.tsShellOr("return ${text};")} }");
+        }
+        if (type.kind == TsTypeKind.Function && own != null && mine != null) {
+            String call = this.tsCallText(own, mine, type);
+            this.tsLine("${start} ${farName("do", other, field)}(${this.tsTakes(type)}): ${this.tsGives(type)} { ${this.tsShellOr(if (this.isVoid(type.element)) "${call};" else "return ${call};")} }");
+        }
+        if (field.setAt != null && own != null) {
+            TsSymbol? setter = object.member("set ${field.name}");
+            this.tsLine("${start} ${farName("set", other, field)}(value: ${this.type(type)}): Void { ${this.tsShellOr(if (setter == null) "this.${own.written} = value;" else "this.${setter.written}(value);")} }");
+        }
+    }
+
+    fun tsShellOr(text: String): String {
+        return if (this.isShell) "throw Error(\"Error\", \"never made\");" else text;
+    }
+
+    /// The field or the getter `own` of `holder`, as a `to`.
+    fun tsReadText(holder: String, own: TsSymbol, mine: TsType, to: TsType): String {
+        TsSymbol first = own.tsFirst();
+        TsType kept = first.type ?? mine;
+        if (own.kind == TsSymbolKind.Getter) {
+            return this.tsCast(this.tsCast("${holder}.${own.written}()", kept.element ?? kept, mine.element ?? mine), mine.element ?? mine, to);
+        }
+        String text = "${holder}.${own.written}";
+        return this.tsCast(if (first.mayLack) "js.fieldHeld(${text}, \"${own.name}\")" else text, mine, to);
+    }
+
+    /// A call of the method or of the function `own` of `this` with what is given to a `type`, `a0`, `a1`...
+    fun tsCallText(own: TsSymbol, mine: TsType, type: TsType): String {
+        TsType kept = own.tsFirst().type ?? mine;
+        List<String> given = [];
+        for (i in 0..kept.parameters.length) {
+            if (i < type.parameters.length && i < mine.parameters.length) { given.add(this.tsCast("a${i}", type.parameters[i], mine.parameters[i])); }
+            else { given.add(this.tsEmpty(kept.parameters[i])); }
+        }
+        String call = "${if (own.kind == TsSymbolKind.Method) "this.${own.written}" else this.tsReadText("this", own, mine, mine)}(${given.join(", ")})";
+        TsType? gives = type.element;
+        TsType? from = mine.element;
+        if (gives == null || from == null || this.isVoid(gives) || this.isVoid(from)) { return call; }
+        return this.tsCast(this.tsCast(call, kept.element ?? from, from), from, gives);
+    }
+
+    /// The method `own` of `this`, as a function.
+    fun tsMethodValue(own: TsSymbol, mine: TsType, type: TsType): String {
+        String call = this.tsCallText(own, mine, type);
+        return if (this.isVoid(type.element)) "fun(${this.tsTakes(type)}) { ${call}; }" else "fun(${this.tsTakes(type)}): ${this.tsGives(type)} => ${call}";
     }
 
     fun tsTop(node: TsNode) {
@@ -309,7 +473,7 @@ export class TsWriter {
                 TsNode saved = this.tsEnter(first); this.tsTop(first); this.tsLeave(saved);
             } else {
                 TsSymbol? symbol = this.file.exports.get("default");
-                if (symbol != null) {
+                if (symbol != null && symbol.node == node) {        // not a name for what is declared elsewhere
                     this.tsPut("${this.indent}var ${symbol.written}: ${this.tsKept(symbol)} = ");
                     this.value(first);
                     this.tsPut(";\n");
@@ -360,13 +524,15 @@ export class TsWriter {
         TsObject? base = object.base;
         this.tsLine("");
         this.comment(node);
-        this.tsPut("${this.indent}${this.exported(symbol)}class ");
+        if (object.isOpen) { this.tsAsked(object, this.exported(symbol)); }
+        this.tsPut("${this.indent}${this.exported(symbol)}${if (object.isAbstract) "abstract " else ""}class ");
         this.named(node.a, symbol.written);
-        this.tsPut("${if (base == null) "" else " extends ${base.written}"} {\n");
+        this.tsPut("${if (base == null) "" else " extends ${base.written}"}${this.tsLikes(object)} {\n");
         this.into();
         for (name in object.fields) {
             TsSymbol field = object.members[name];
-            TsNode saved = this.tsEnter(field.node); this.tsLine("var ${field.written}: ${this.type(field.type)};"); this.tsLeave(saved);
+            if (field.over != null) { continue; }                   // the class above has it
+            TsNode saved = this.tsEnter(field.node); this.tsLine("var ${field.written}: ${this.tsStored(field)};"); this.tsLeave(saved);
         }
         TsNode? made = null;
         for (one in node.tsList()) {
@@ -374,24 +540,71 @@ export class TsWriter {
         }
         this.constructorText(node, object, made);
         for (one in node.tsList()) {
-            if (one.kind != nMethod && one.kind != nGetter) { continue; }
+            if (one.kind != nMethod && one.kind != nGetter && one.kind != nSetter) { continue; }
             TsSymbol? method = one.a?.symbol;
-            if (method == null || one.c == null) { continue; }
-            Bool again = base != null && base.member(method.name) != null;
+            if (method == null || method.node != one || method.isStatic || (one.c == null && !one.has(kAbstract))) { continue; }
             TsNode before2 = this.tsEnter(one);
-            this.tsPut("${this.indent}${if (again) "override " else ""}fun ${method.written}");
-            this.functionRest(one, method.type, false);
+            this.tsPut("${this.indent}${if (one.has(kAbstract)) "abstract " else ""}${if (method.over != null) "override " else ""}fun ${method.written}");
+            if (one.c == null) {
+                this.parameters(one, method.type, false);
+                this.tsPut(": ${this.tsGives(method.type ?? this.checker.nothing)};");
+            } else {
+                this.functionRest(one, method.tsFirst().type, false);
+            }
             this.tsPut("\n");
             this.tsLeave(before2);
         }
+        this.tsAnswers(object);
+        if (symbol.isExported && !this.isEntry) { this.tsStaticsOffered(node, object); }
         this.outside();
         this.tsLine("}");
         this.owner = before;
+        if (!this.isShell) { this.tsStatics(node); }
+    }
+
+    /// The static methods of a class, where the files of Froglet that import it look for them.
+    fun tsStaticsOffered(node: TsNode, object: TsObject) {
+        for (one in node.tsList()) {
+            TsSymbol? method = one.a?.symbol;
+            TsType? type = method?.type;
+            if (one.kind != nMethod || method == null || type == null || !method.isStatic || method.node != one || one.has(kPrivate) ||
+                object.member(method.name) != null) {
+                continue;
+            }
+            TsNode saved = this.tsEnter(one);
+            this.tsPut("${this.indent}static fun ${this.checker.member(method.name)}");
+            this.parameters(one, type, false);
+            List<String> given = [];
+            for (each in one.tsList()) { given.add("${each.a?.symbol?.written ?? ""}${if (each.c != null) "Given_" else ""}"); }
+            String call = "${method.written}(${given.join(", ")});";
+            this.tsPut(": ${this.tsGives(type)} { ${this.tsShellOr(if (this.isVoid(type.element)) call else "return ${call}")} }\n");
+            this.tsLeave(saved);
+        }
+    }
+
+    /// What is `static` in a class: variables and functions of the module, which the class of Froglet does not hold.
+    fun tsStatics(node: TsNode) {
+        for (one in node.tsList()) {
+            TsSymbol? symbol = one.a?.symbol;
+            TsNode? value = one.c;
+            if (symbol == null || !symbol.isStatic || symbol.node != one) { continue; }
+            TsNode saved = this.tsEnter(one);
+            if (one.kind == nField) {
+                this.tsPut("${this.indent}var ${symbol.written}: ${this.tsKept(symbol)} = ");
+                if (value != null) { this.value(value); } else { this.tsPut("null"); }
+                this.tsPut(";\n");
+            } else {
+                this.tsPut("${this.indent}fun ${symbol.written}");
+                this.functionRest(one, symbol.type, false);
+                this.tsPut("\n");
+            }
+            this.tsLeave(saved);
+        }
     }
 
     fun constructorText(node: TsNode, object: TsObject, made: TsNode?) {
         TsObject? base = object.base;
-        TsType? maker = object.maker ?? base?.maker;
+        TsType? maker = object.tsMaker();
         List<String> given = [];
         TsNode before3 = this.tsEnter(made ?? node);
         this.tsPut("${this.indent}init");
@@ -414,17 +627,20 @@ export class TsWriter {
             this.tsLeave(before3);
             return;
         }
-        if (made != null) { this.defaults(made); }
+        this.deep += 1;
         TsNode? body = made?.c;
         List<TsNode> statements = body?.tsList() ?? List<TsNode>();
         var next = 0;
         if (made == null && base != null) {
             this.tsLine("super(${given.map(fun(one: String): String => one.substring(0, one.indexOf(":"))).join(", ")});");
         }
-        if (statements.length > 0 && isSuperCall(statements[0])) {
+        if (made != null && statements.length > 0 && tsSuperCall(statements[0]) != null) {
+            this.early = made.tsList().filter(fun(one: TsNode): Bool => one.c != null);
             this.statement(statements[0]);
+            this.early = List<TsNode>();
             next = 1;
         }
+        if (made != null) { this.defaults(made); }
         for (one in made?.tsList() ?? List<TsNode>()) {
             TsNode? name = one.a;
             if (one.modifiers != null && name != null) {
@@ -433,19 +649,20 @@ export class TsWriter {
         }
         for (one in node.tsList()) {
             TsSymbol? field = one.a?.symbol;
-            if (one.kind != nField || field == null) { continue; }
+            if (one.kind != nField || field == null || field.isStatic) { continue; }
             TsNode? value = one.c;
             TsNode before4 = this.tsEnter(one);
             if (value != null) {
                 this.tsPut("${this.indent}this.${field.written} = ");
                 this.value(value);
                 this.tsPut(";\n");
-            } else if (field.type?.kind == TsTypeKind.Option) {
+            } else if (!(one.has(kDeclare) && field.over != null) && (field.type?.kind == TsTypeKind.Option || field.tsFirst().mayLack)) {
                 this.tsLine("this.${field.written} = null;");
             }
             this.tsLeave(before4);
         }
         this.tsAll(statements[next:]);
+        this.deep -= 1;
         this.outside();
         this.tsLine("}");
         this.tsLeave(before3);
@@ -466,8 +683,11 @@ export class TsWriter {
             this.tsPut("${if (i > 0) ", " else ""}${name}${if (one.c != null) "Given_" else ""}: ${this.type(of)}${if (optional) " = null" else ""}");
             this.tsLeave(before5);
         }
-        // What asks for it gives more than it takes.
-        for (i in all.length..types.length) { this.tsPut("${if (i > 0) ", " else ""}unused${i}_: ${this.type(types[i])}"); }
+        // What asks for it gives more than it takes, or the method that it replaces takes more.
+        for (i in all.length..types.length) {
+            Bool optional = !isValue && types[i].kind == TsTypeKind.Option && i >= (type?.least ?? 0);
+            this.tsPut("${if (i > 0) ", " else ""}unused${i}_: ${this.type(types[i])}${if (optional) " = null" else ""}");
+        }
         this.tsPut(")");
     }
 
@@ -496,6 +716,7 @@ export class TsWriter {
         if (!this.isVoid(gives)) { this.tsPut(": ${this.type(gives)}"); }
         this.tsPut(" {\n");
         this.into();
+        this.deep += 1;
         if (!this.isShell) { this.defaults(node); }
         TsNode? body = node.c;
         if (this.isShell) {
@@ -512,6 +733,7 @@ export class TsWriter {
                 else if (!leaves || !plainEnd(body)) { this.tsLine("throw Error(\"Stopped\", \"never reached\");"); }
             }
         }
+        this.deep -= 1;
         this.outside();
         this.tsPut("${this.indent}}");
         this.turns = turns;
@@ -535,6 +757,15 @@ export class TsWriter {
     /// The statements of one block. A function declared in it is known in the whole block, and Froglet knows one from its
     /// declaration on: it is written as soon as what it names is declared, and what uses it before then is refused.
     fun tsAll(all: List<TsNode>) {
+        for (node in all) {
+            if (node.kind != nVar) { continue; }
+            for (one in node.tsList()) {
+                // A function reads it above its declaration: it is there from the start, without a value.
+                TsSymbol? symbol = one.a?.symbol;
+                if (symbol == null || !symbol.isLate) { continue; }
+                TsNode saved = this.tsEnter(one); this.tsLine("var ${symbol.written}: ${this.tsKept(symbol)} = null;"); this.tsLeave(saved);
+            }
+        }
         List<TsNode> functions = [];
         List<TsSymbol> names = [];
         List<Set<TsSymbol>> uses = [];
@@ -572,7 +803,7 @@ export class TsWriter {
             for (j in 0..all.length) {
                 for (name in tsDeclares([all[j]])) {
                     TsSymbol? symbol = name.symbol;
-                    if (all[j].kind != nFunctionDecl && symbol != null && uses[i].contains(symbol)) { place = j + 1; needs = name.text; }
+                    if (all[j].kind != nFunctionDecl && symbol != null && !symbol.isLate && uses[i].contains(symbol)) { place = j + 1; needs = name.text; }
                 }
             }
             for (j in 0..place) {
@@ -638,10 +869,13 @@ export class TsWriter {
                 TsSymbol? symbol = name?.symbol;
                 if (name == null || symbol == null) { this.tsLost(one, "This declaration is not compiled yet."); continue; }
                 TsNode before7 = this.tsEnter(one);
+                Bool isAhead = symbol.isLate;                       // a function above it reads it: tsAll wrote its variable
                 // A value whose functions name the variable itself: Froglet knows the name once its declaration is over.
                 if (value != null && isKept(value, [symbol])) {
                     TsNode bare = tsPlain(value);
-                    if (bare.kind == nArrow || bare.kind == nFunction) {
+                    if (isAhead) {
+                        // It is there already, without a value.
+                    } else if (bare.kind == nArrow || bare.kind == nFunction) {
                         this.tsPromised(symbol);
                     } else {
                         if (symbol.type?.kind == TsTypeKind.Option) {
@@ -656,7 +890,7 @@ export class TsWriter {
                     this.tsLeave(before7);
                     continue;
                 }
-                this.tsPut("${this.indent}var ${symbol.written}: ${this.tsKept(symbol)} = ");
+                this.tsPut("${this.indent}${if (isAhead) symbol.written else "var ${symbol.written}: ${this.tsKept(symbol)}"} = ");
                 if (value != null) { this.value(value); } else { this.tsPut("null"); }
                 this.tsPut(";\n");
                 this.tsLeave(before7);
@@ -769,9 +1003,7 @@ export class TsWriter {
             this.tsSwitchText(node, first);
         } else if (kind == nTry && first != null) {
             this.tsTryText(node, first);
-        } else if (kind == nClassDecl) {
-            this.classText(node);
-        } else if (kind != nEmpty && kind != nInterface && kind != nTypeAlias && !(kind == nFunctionDecl && node.c == null)) {
+        } else if (kind != nEmpty && kind != nInterface && kind != nClassDecl && kind != nTypeAlias && !(kind == nFunctionDecl && node.c == null)) {
             this.tsLost(node, "This statement is not compiled yet.");
         }
     }
@@ -984,6 +1216,18 @@ export class TsWriter {
         this.tsPut("\n");
     }
 
+    /// What stands for a value of `type` that nothing gives.
+    fun tsEmpty(type: TsType?): String {
+        if (type == null) { return "null"; }
+        return match (type.kind) {
+            TsTypeKind.Number => "0.0",
+            TsTypeKind.Text => "\"\"",
+            TsTypeKind.Bool => "false",
+            TsTypeKind.Array => "${this.type(type)}()",
+            _ => "null"
+        };
+    }
+
     // ==== values ====
 
     /// An expression for what it does alone, as a statement of Froglet without its `;`.
@@ -1045,7 +1289,7 @@ export class TsWriter {
             if (under != null && left.kind == nParen) { this.tsChange(node, under, used); return; }
             this.tsLost(left, "This assignment is not compiled yet: give the value to the name itself.");
         }
-        Bool isLength = left.kind == nMember && symbol == null;
+        Bool isLength = left.kind == nMember && symbol == null && left.setter == null;
         if (right != null && (node.op == tNullishAssign || node.op == tOrOrAssign || node.op == tAndAndAssign)) {
             this.tsPlaced(left, "", fun(place: TsNode) {
                 this.tsPut(if (node.op == tOrOrAssign) "if (!(" else "if (");
@@ -1058,8 +1302,13 @@ export class TsWriter {
             });
             return;
         }
+        if (left.setter != null || isOpenField(symbol)) {
+            if (used) { this.tsLost(node, "The value of this assignment is not compiled yet: write it on a line of its own."); }
+            this.tsFarSet(node, left, right);
+            return;
+        }
         // The type of the place, which may hold more than what is read there.
-        String kept = if (symbol == null) this.type(left.type) else if (left.kind == nName) this.tsKept(symbol) else this.type(symbol.type);
+        String kept = if (symbol == null) this.type(left.type) else if (left.kind == nName || symbol.isStatic) this.tsKept(symbol) else this.tsStored(symbol);
         if (node.op == tAssign && right != null) {
             Bool differs = used && kept != this.type(node.type);
             this.tsPut(if (differs) "(" else "");
@@ -1114,7 +1363,6 @@ export class TsWriter {
     /// `place += right`, or `place = place / right` where Froglet has no `+=` for it.
     fun tsStepOf(node: TsNode, place: TsNode, right: TsNode?, plain: Bool) {
         Int op = node.op;
-        Bool isText = place.type?.kind == TsTypeKind.Text;
         Bool isLength = place.kind == nMember && place.symbol == null;
         Bool calls = op == tSlashAssign || op == tPercentAssign || op == tPowerAssign;
         TsNode? list = place.a;
@@ -1128,14 +1376,45 @@ export class TsWriter {
             this.target(place);
             this.tsPut(if (plain) " ${sign}= " else " = ");
         }
-        if (!plain) {
-            if (calls) { this.tsPut(if (op == tSlashAssign) "js.divide(" else if (op == tPercentAssign) "js.modulo(" else "js.power("); }
-            this.value(place);
-            this.tsPut(if (calls) ", " else " ${sign} ");
-        }
-        if (right == null) { this.tsPut("1.0"); } else if (isText) { this.text(right); } else { this.value(right); }
-        this.tsPut(if (calls) ")" else "");
+        if (plain) { this.tsStepBy(place, right); } else { this.tsStepped(node, place, right); }
         this.tsPut(if (isLength) ")" else "");
+    }
+
+    /// What `place += right` and the like give to the place.
+    fun tsStepped(node: TsNode, place: TsNode, right: TsNode?) {
+        Int op = node.op;
+        String call = if (op == tSlashAssign) "js.divide(" else if (op == tPercentAssign) "js.modulo(" else if (op == tPowerAssign) "js.power(" else "";
+        String sign = if (op == tPlusPlus || op == tPlusAssign) "+" else if (op == tMinusMinus || op == tMinusAssign) "-" else "*";
+        this.tsPut(call);
+        this.value(place);
+        this.tsPut(if (call != "") ", " else " ${sign} ");
+        this.tsStepBy(place, right);
+        this.tsPut(if (call != "") ")" else "");
+    }
+
+    fun tsStepBy(place: TsNode, right: TsNode?) {
+        if (right == null) { this.tsPut("1.0"); } else if (place.type?.kind == TsTypeKind.Text) { this.text(right); } else { this.value(right); }
+    }
+
+    /// An assignment that is a call: of a setter, or of the method that an open type has for its field.
+    fun tsFarSet(node: TsNode, left: TsNode, right: TsNode?) {
+        TsSymbol? field = left.symbol;
+        TsSymbol? setter = left.setter;
+        TsObject? owner = field?.owner?.tsSelf();
+        String name = if (setter != null) setter.written else if (field != null && owner != null) farName("set", owner, field) else "";
+        Bool isStatic = setter?.isStatic ?? false;
+        fun give(place: TsNode) {
+            TsNode? holder = place.a;
+            TsNode? value = right;
+            if (holder != null && !isStatic) {
+                this.value(holder);
+                this.tsPut(".");
+            }
+            this.tsPut("${name}(");
+            if (node.op == tAssign && value != null) { this.value(value); } else { this.tsStepped(node, place, value); }
+            this.tsPut(")");
+        }
+        if (isStatic || node.op == tAssign) { give(left); } else { this.tsPlaced(left, "", give); }
     }
 
     /// The left of an assignment: the place itself, whatever a test said of its value.
@@ -1144,6 +1423,8 @@ export class TsWriter {
         TsNode? at = node.b;
         TsNode saved = this.tsEnter(node);
         if (node.kind == nName && node.symbol != null) {
+            this.tsPut(node.symbol?.written ?? node.text);
+        } else if (node.kind == nMember && node.symbol != null && (node.symbol?.isStatic ?? false)) {
             this.tsPut(node.symbol?.written ?? node.text);
         } else if (node.kind == nMember && left != null && node.symbol != null && node.symbol?.kind == TsSymbolKind.Field) {
             this.value(left);
@@ -1169,7 +1450,7 @@ export class TsWriter {
         if (kind == nName || kind == nThis || kind == nNumber || kind == nString || kind == nTrue || kind == nFalse || kind == nNull) { return true; }
         if ((kind == nParen || kind == nNonNull) && left != null) { return this.tsSteady(left); }
         if (kind == nMember && left != null) {
-            return node.symbol?.kind != TsSymbolKind.Getter && (tsIsMath(left) || left.type?.kind == TsTypeKind.Module || this.tsSteady(left));
+            return node.symbol?.kind != TsSymbolKind.Getter && !isOpenField(node.symbol) && (tsIsMath(left) || left.type?.kind == TsTypeKind.Module || this.tsSteady(left));
         }
         return kind == nIndex && left != null && right != null && this.tsSteady(left) && this.tsSteady(right);
     }
@@ -1253,6 +1534,7 @@ export class TsWriter {
             else if (inside == TsTypeKind.Text) { this.tsPut(" ?? \"\") != \"\""); }
             else if (inside == TsTypeKind.Bool) { this.tsPut(" ?? false)"); }
             else if (number) { this.tsPut(" ?? 0.0)"); }
+            else if (this.tsForgets()) { this.tsPut(" != null == true)"); }
             else { this.tsPut(" != null)"); }
         }
         this.tsLeave(before9);
@@ -1271,7 +1553,7 @@ export class TsWriter {
                 if (empty == asked || loose) {
                     this.tsPut("(");
                     this.tsBare(other);
-                    this.tsPut(if (same) " == null)" else " != null)");
+                    this.tsPut("${if (same) " == null" else " != null"}${if (this.tsForgets()) " == true)" else ")"}");
                     return;
                 }
             }
@@ -1296,6 +1578,9 @@ export class TsWriter {
         this.tsBare(right);
         this.tsPut(")");
     }
+
+    /// After a test of a variable of the program itself, Froglet refuses null for it in the block: it does not see through `== true`.
+    fun tsForgets(): Bool { return this.isEntry && this.deep == 0; }
 
     /// The value as the text that a template or a `+` makes of it, or the one that console.log shows.
     fun text(node: TsNode) {
@@ -1334,21 +1619,29 @@ export class TsWriter {
     fun value(node: TsNode) {
         TsNode saved = this.tsEnter(node);
         TsType? wanted = node.wanted;
+        TsType? type = node.type;
+        TsType? goes = node.goes;
+        if (type?.kind == TsTypeKind.Never) { this.tsLost(node, "This never gives a value: call it on a line of its own."); }
+        TsType inside = tsInside(type ?? tsType(TsTypeKind.Void));
+        Bool isOther = type != null && goes != null && this.type(type) != this.type(goes);
+        // Froglet takes a Dog for an Animal by itself, but no List<Dog> for a List<Animal>, and `if (ok) dog else cat` for neither.
+        Bool isList = isOther && inside.kind == TsTypeKind.Array;
+        Bool says = isOther && inside.kind == TsTypeKind.Object && (node.mustSay || (inside.object?.tsSelf()?.isOpen ?? false));
+        this.tsPut(if (isList) "((" else if (says) "(" else "");
         if (node.bare) {
             node.bare = false;
+            node.goes = null;
             this.tsBare(node);
+            node.goes = goes;
             node.bare = true;
-            this.tsLeave(saved);
-            return;
-        }
-        if (node.type?.kind == TsTypeKind.Never) { this.tsLost(node, "This never gives a value: call it on a line of its own."); }
-        if (wanted == null) {
+        } else if (wanted == null) {
             this.valueText(node);
         } else {
             node.wanted = null;
             this.tsWanted(node, wanted);
             node.wanted = wanted;
         }
+        this.tsPut(if (isList) " as Any) as ${this.type(goes)})" else if (says) " as ${this.type(goes)})" else "");
         this.tsLeave(saved);
     }
 
@@ -1454,7 +1747,9 @@ export class TsWriter {
         if (kind == nObject) {
             TsObject? object = node.type?.object;
             if (object == null) { this.tsLost(node, "This object is not compiled yet: write its type."); return; }
-            this.tsPut("${object.written}(");
+            TsObject made = object.tsSelf();
+            // Beside a value of another class, Froglet does not look for what both are.
+            this.tsPut("${if (made.isOpen) "(" else ""}${made.written}(");
             List<TsNode> items = node.tsList();
             for (i in 0..items.length) {
                 TsNode? value = items[i].b;
@@ -1463,7 +1758,7 @@ export class TsWriter {
                 this.tsPut("${if (i > 0) ", " else ""}${field.written}: ");
                 this.value(value);
             }
-            this.tsPut(")");
+            this.tsPut(if (made.isOpen) ") as ${made.like})" else ")");
             return;
         }
         if (kind == nArrow || kind == nFunction) { this.functionValue(node, node.type); return; }
@@ -1517,6 +1812,21 @@ export class TsWriter {
             this.tsIndexText(node, left, right, false);
         } else if (kind == nConditional && right != null) {
             TsNode? third = node.c;
+            Bool stops = right.type?.kind == TsTypeKind.Never;
+            if (third != null && (stops || third.type?.kind == TsTypeKind.Never)) {
+                TsNode kept = if (stops) third else right;
+                if (tsOpen(kept).kind == TsTypeKind.Option || tsIsNothing(tsOpen(kept)) || node.mixed) {
+                    this.tsLost(node, "One of these two never gives a value, and the other may be nothing: write it with if.");
+                }
+                this.tsPut("js.orElse((if (");
+                this.truth(left);
+                this.tsPut(if (stops) ") null else " else ") ");
+                this.value(kept);
+                this.tsPut(if (stops) "), fun() { " else " else null), fun() { ");
+                this.effect(if (stops) right else third);
+                this.tsPut("; })");
+                return;
+            }
             this.tsPut("(if (");
             this.truth(left);
             this.tsPut(") ");
@@ -1540,11 +1850,16 @@ export class TsWriter {
         List<TsNode> items = node.tsList();
         TsType? element = node.type?.element;
         String type = this.type(element);
-        Bool isPlain = items.all(fun(one: TsNode): Bool => one.kind != nSpread && this.type(one.type) == type);
         if (items.length == 0) { this.tsPut("List<${type}>()"); return; }
+        // In an array, and in `ok ? [a] : [b]`, Froglet does not look for what all of them are: each says it.
+        Bool isPlain = items.all(fun(one: TsNode): Bool => one.kind != nSpread && (this.type(one.type) == type ||
+            (element?.kind == TsTypeKind.Object && one.type?.kind == TsTypeKind.Object)));
         if (isPlain) {
             this.tsPut("[");
-            this.many(items);
+            for (i in 0..items.length) {
+                if (i > 0) { this.tsPut(", "); }
+                this.tsValueAs(items[i], element);
+            }
             this.tsPut("]");
             return;
         }
@@ -1554,11 +1869,16 @@ export class TsWriter {
             TsNode? spread = one.a;
             this.tsPut(", ");
             if (one.kind == nSpread && spread != null) {
+                TsType? goes = spread.goes;
+                TsType from = spread.type?.element ?? tsType(TsTypeKind.Void);
+                spread.goes = null;                                 // its values go one by one
                 this.value(spread);
-                TsType? from = spread.type?.element;
-                if (this.type(from) != type) { this.tsPut(".map(fun(one_: ${this.type(from)}): ${type} => one_)"); }
+                spread.goes = goes;
+                if (this.type(from) != type) {
+                    this.tsPut(".map(fun(one_: ${this.type(from)}): ${type} => ${this.tsCast("one_", from, element ?? from)})");
+                }
             } else {
-                this.value(one);
+                this.tsValueAs(one, element);
             }
             this.tsPut(")");
         }
@@ -1568,7 +1888,25 @@ export class TsWriter {
     fun nameOf(node: TsNode): String {
         TsSymbol? symbol = node.symbol;
         if (symbol == null) { return node.text; }
+        for (one in this.early) {
+            TsNode? given = one.c;
+            if (one.a?.symbol?.name == symbol.name && symbol.kind == TsSymbolKind.Variable && given != null) {
+                return "(${symbol.written}Given_ ?? ${this.tsPlainText(given)})";
+            }
+        }
         return if (symbol.isLate) "js.there<${this.type(symbol.type)}>(${symbol.written}, \"${symbol.name}\")" else symbol.written;
+    }
+
+    /// A first value that is a literal.
+    fun tsPlainText(node: TsNode): String {
+        TsNode? inside = node.a;
+        if (node.kind == nNumber) { return numberLiteral(node.text); }
+        if (node.kind == nString) { return "\"${escaped(node.text)}\""; }
+        if (node.kind == nUnary && inside != null) {
+            return if (node.op == tMinus) "(-${this.tsPlainText(inside)})" else if (node.op == tBang) "(!${this.tsPlainText(inside)})" else this.tsPlainText(inside);
+        }
+        if (node.kind == nParen && inside != null) { return this.tsPlainText(inside); }
+        return if (node.kind == nTrue) "true" else if (node.kind == nFalse) "false" else "null";
     }
 
     fun binaryText(node: TsNode, left: TsNode, right: TsNode) {
@@ -1632,6 +1970,14 @@ export class TsWriter {
             return;
         }
         if (open.kind != TsTypeKind.Option && (op == tNullish || (always && op == tOrOr))) { this.tsSide(node, left); return; }
+        if (op == tNullish && right.type?.kind == TsTypeKind.Never) {
+            this.tsPut("js.orElse(");
+            this.tsBare(left);
+            this.tsPut(", fun() { ");
+            this.effect(right);
+            this.tsPut("; })");
+            return;
+        }
         if (!node.mixed && (op == tNullish || (always && op == tOrOr))) {
             TsType? type = node.type;
             // Froglet takes the type of the left side for both.
@@ -1687,24 +2033,39 @@ export class TsWriter {
     fun memberText(node: TsNode, left: TsNode, bare: Bool) {
         TsSymbol? symbol = node.symbol;
         if (tsIsMath(left) && left.symbol == null) { this.tsPut(tsMathValue(node.text)); return; }
-        if (left.type?.kind == TsTypeKind.Module && symbol != null) { this.tsPut(this.nameOf(node)); return; }
-        Bool isLength = node.text == "length" && symbol == null;
-        if (symbol == null && !isLength) { this.tsLost(node, "'${node.text}' is not compiled as a value yet."); }
         Bool cast = node.op == 1 && !bare;
+        Bool isGetter = symbol?.kind == TsSymbolKind.Getter;
         // A field that was tested can be changed by any call since.
         Bool isOpen = cast && !(symbol?.isConst ?? false);
+        String sure = ", ${quoted(this.checker.shortText(node))})";
+        if (symbol != null && (left.type?.kind == TsTypeKind.Module || symbol.isStatic)) {
+            this.tsPut(if (isOpen) "js.sure<${this.type(node.type)}>(" else if (cast) "(" else "");
+            this.tsPut("${this.nameOf(node)}${if (isGetter) "()" else ""}");
+            this.tsPut(if (isOpen) sure else if (cast) " as ${this.type(node.type)})" else "");
+            return;
+        }
+        Bool isLength = node.text == "length" && symbol == null;
+        if (symbol == null && !isLength) { this.tsLost(node, "'${node.text}' is not compiled as a value yet."); }
         Bool maybe = node.inner != null || (bare && node.optional && tsOpen(left).kind == TsTypeKind.Option);
-        this.tsPut(if (isOpen) "js.sure<${this.type(node.type)}>(" else if (cast) "(" else "");
-        this.tsPut(if (isLength && maybe) "js.lengthOr(" else if (isLength) "Float(" else "");
+        // A getter that says more here than the one that it replaces.
+        TsType? own = if (isGetter && symbol?.over != null) symbol?.type?.element else null;
+        TsType? first = symbol?.tsFirst()?.type?.element;
+        Bool says = own != null && first != null && !tsSame(own, first) && !cast;
+        TsObject? owner = symbol?.owner?.tsSelf();
+        Bool mayLack = symbol != null && symbol.kind == TsSymbolKind.Field && symbol.tsFirst().mayLack && !maybe && !isOpen;
+        this.tsPut(if (isOpen) "js.sure<${this.type(node.type)}>(" else if (cast || says) "(" else "");
+        this.tsPut(if (mayLack) "js.fieldHeld(" else if (isLength && maybe) "js.lengthOr(" else if (isLength) "Float(" else "");
         Int of = tsPlain(left).kind;
         // Froglet takes a field that may be null for the object, after a call: a type written there says what it is.
         Bool typed = maybe && !isLength && of != nName && of != nMember && of != nThis;
         this.tsPut(if (typed) "(" else "");
         if (maybe) { this.tsBare(left); } else { this.value(left); }
         this.tsPut(if (typed) " as ${this.type(tsMaybe(tsInside(tsOpen(left)), 1))})" else "");
-        this.tsPut("${if (maybe) "?." else "."}${symbol?.written ?? node.text}${if (symbol?.kind == TsSymbolKind.Getter) "()" else ""}");
-        this.tsPut(if (isLength) ")" else "");
-        this.tsPut(if (isOpen) ", ${quoted(this.checker.shortText(node))})" else if (cast) " as ${this.type(node.type)})" else "");
+        String name = if (symbol != null && owner != null && isOpenField(symbol)) "${farName("get", owner, symbol)}()"
+            else "${symbol?.written ?? node.text}${if (isGetter) "()" else ""}";
+        this.tsPut("${if (maybe) "?." else "."}${name}");
+        this.tsPut(if (mayLack) ", \"${node.text}\")" else if (isLength) ")" else "");
+        this.tsPut(if (isOpen) sure else if (cast) " as ${this.type(node.type)})" else if (says) " as ${this.type(if (maybe) tsMaybe(tsInside(own ?? first ?? tsType(TsTypeKind.Void)), 1) else own)})" else "");
     }
 
     /// `xs[at]`: past the end it stops the program, or gives null when `bare`.
@@ -1764,17 +2125,34 @@ export class TsWriter {
             return;
         }
         Bool whole = tsInside(left.type ?? tsType(TsTypeKind.Void)).element?.isWhole ?? false;
+        TsNode function = tsPlain(left);
+        TsNode? of1 = function.a;
+        TsSymbol? method = function.symbol;
+        TsObject? owner = method?.owner?.tsSelf();
+        // A method that says more here than the one that it replaces.
+        TsType? kept = if (method?.over != null && method?.kind == TsSymbolKind.Method) method?.tsFirst()?.type else null;
+        Bool givesThis = method?.kind == TsSymbolKind.Method && method?.node?.b?.kind == nTThis;
+        TsType? first = if (givesThis) (kept ?? method?.type)?.element else kept?.element;
+        TsType? own = if (givesThis) tsInside(node.type ?? tsType(TsTypeKind.Void)) else method?.type?.element;
+        Bool says = used && first != null && own != null && !this.isVoid(own) && !tsSame(own, first);
+        this.tsPut(if (says) "(" else "");
         this.tsPut(if (whole) "Float(" else "");
+        // The field of an open type is called through its method.
+        Bool isFar = function.kind == nMember && isOpenField(method) && method?.type?.kind == TsTypeKind.Function;
         if (maybe && holder != null) {
             TsNode saved = this.tsEnter(left);
             this.tsBare(holder);
-            this.tsPut("?.${left.symbol?.written ?? left.text}");
+            this.tsPut("?.${if (isFar && method != null && owner != null) farName("do", owner, method) else left.symbol?.written ?? left.text}");
             this.tsLeave(saved);
+        } else if (isFar && of1 != null && method != null && owner != null) {
+            this.value(of1);
+            this.tsPut(".${farName("do", owner, method)}");
         } else {
             this.value(left);
         }
-        this.tsGivenText(node, left, given);
+        this.tsGivenText(node, function, given);
         this.tsPut(if (whole) ")" else "");
+        this.tsPut(if (says) " as ${this.type(if (maybe) tsMaybe(tsInside(tsOpen(node)), 1) else node.type)})" else "");
     }
 
     /// `work` writes what is done with the value at `node` when it is there; null, or nothing, when it is not.
@@ -1797,7 +2175,7 @@ export class TsWriter {
         List<TsType> takes = called.parameters;
         // A function at the top, a method and a function of Froglet have their first values in Froglet too.
         Bool isTop = symbol != null && (symbol.place > 0 || (symbol.file?.alias ?? "") != "");
-        Bool knows = symbol?.kind == TsSymbolKind.Method || (symbol?.kind == TsSymbolKind.Function && isTop);
+        Bool knows = !isOpenField(symbol) && (symbol?.kind == TsSymbolKind.Method || (symbol?.kind == TsSymbolKind.Function && isTop));
         this.tsPut("(");
         for (i in 0..given.length) {
             Bool asInt = i < takes.length && takes[i].isWhole;
@@ -1807,6 +2185,12 @@ export class TsWriter {
         }
         if (!knows) {
             for (i in given.length..takes.length) { this.tsPut(if (i > 0) ", null" else "null"); }
+        } else if (symbol != null && symbol.over != null) {
+            // What the method that it replaces takes, and that this one leaves out.
+            TsType first = symbol.tsFirst().type ?? called;
+            for (i in given.length..first.parameters.length) {
+                if (i < first.least || i < takes.length) { this.tsPut("${if (i > 0) ", " else ""}${this.tsEmpty(first.parameters[i])}"); }
+            }
         }
         this.tsPut(")");
     }
@@ -1959,7 +2343,9 @@ export class TsWriter {
         }
         this.parameters(node, type, true);
         this.tsPut(": ${this.type(gives)} => ");
+        this.deep += 1;
         if (node.asked == 1) { this.truth(body); } else { this.tsValueAs(body, gives); }
+        this.deep -= 1;
     }
 
     /// The function at `node` as one of the type `wanted`: Froglet has no other fit there. One that takes less, or that gives
@@ -1984,10 +2370,13 @@ export class TsWriter {
         List<String> passed = [];
         for (i in 0..given.length) {
             named.add("given${i}_: ${this.type(given[i])}");
-            if (i < takes.length) { passed.add("given${i}_"); }
+            if (i < takes.length) { passed.add(this.tsCast("given${i}_", given[i], takes[i])); }
         }
         String call = "${if (maybe) "(${held} as ${this.type(from)})" else held}(${passed.join(", ")})";
-        String made = "fun(${named.join(", ")})${if (this.isVoid(wanted.element)) " { ${call}; }" else ": ${this.type(wanted.element)} => ${call}"}";
+        TsType? gives = from.element;
+        TsType? asked = wanted.element;
+        String result = if (gives == null || asked == null || this.isVoid(asked) || this.isVoid(gives)) call else this.tsCast(call, gives, asked);
+        String made = "fun(${named.join(", ")})${if (this.isVoid(asked)) " { ${call}; }" else ": ${this.type(asked)} => ${result}"}";
         this.tsPut("(fun(${held}: ${this.type(node.type)}): ${type} => ${if (maybe) "(if (${held} == null) null else ${made})" else made})(");
         this.valueText(node);
         this.tsPut(")");
@@ -2048,6 +2437,7 @@ fun copyOf(node: TsNode, left: TsNode, at: TsNode?): TsNode {
     made.type = node.type;
     made.declared = node.declared;
     made.symbol = node.symbol;
+    made.setter = node.setter;
     return made;
 }
 
@@ -2095,7 +2485,7 @@ fun isKept(node: TsNode?, own: List<TsSymbol>): Bool {
 /// Whether working out `node` only reads: it calls nothing and changes nothing.
 fun isCalm(node: TsNode): Bool {
     Int kind = node.kind;
-    if (kind == nNew || kind == nAssign || kind == nUpdate || node.symbol?.kind == TsSymbolKind.Getter) { return false; }
+    if (kind == nNew || kind == nAssign || kind == nUpdate || node.symbol?.kind == TsSymbolKind.Getter || isOpenField(node.symbol)) { return false; }
     if (kind == nCall) {
         // A method of a text or of an array, but those that change it or that call a function.
         TsNode? called = node.a;
@@ -2126,9 +2516,23 @@ fun relativePath(folder: String, path: String): String {
     return up + path.substring(if (from == "/") 1 else from.length + 1);
 }
 
-fun isSuperCall(node: TsNode): Bool {
-    TsNode? call = node.a;
-    return node.kind == nExpressionStatement && call != null && call.kind == nCall && call.a?.kind == nSuper;
+/// Whether the class of `object` is the interface that `other` is.
+fun tsAnswered(object: TsObject?, other: TsObject): Bool {
+    return object != null && (object.answers.contains(other) || tsAnswered(object.base, other));
+}
+
+/// The method of an open interface that gives, takes or calls a field.
+fun farName(what: String, object: TsObject, field: TsSymbol): String {
+    return "${what}_${object.like}_${field.written}";
+}
+
+/// Whether something reads the field: a function is only called, but where one takes it out.
+fun isRead(field: TsSymbol): Bool {
+    return field.type?.kind != TsTypeKind.Function || field.heldAt != null;
+}
+
+fun isOpenField(symbol: TsSymbol?): Bool {
+    return symbol != null && !symbol.isStatic && (symbol.owner?.tsSelf()?.isOpen ?? false);
 }
 
 /// Parameters, those that must be given first.
