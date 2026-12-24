@@ -398,8 +398,8 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
         switch (x.s) {
             case "if": {
                 if (!x.b.length && x.a.length === 1 && x.a[0].s === "do") { const q = bare(x.q); return alone(put(q.k === "un" && q.o === "!" ? { ...bin("||", bare(q.e), x.a[0].e), c: 3 } : { ...bin("&&", q, x.a[0].e), c: 3 }, 2)) + ";"; }
-                const a = arm(x.a, loop), dangling = x.b.length && x.a.length === 1 && x.a[0].s === "if" && !x.a[0].b.length;
-                return `if(${put(bare(x.q), 1)})${dangling ? `{${tidy(a)}}` : a}${x.b.length ? `else${/^\{/.test(arm(x.b, loop)) ? "" : " "}${arm(x.b, loop)}` : ""}`;
+                const a = arm(x.a, loop), b = x.b.length ? arm(x.b, loop) : "", dangling = x.b.length && x.a.length === 1 && x.a[0].s === "if" && !x.a[0].b.length;
+                return `if(${put(bare(x.q), 1)})${dangling ? `{${tidy(a)}}` : a}${b && `else${b[0] === "{" ? "" : " "}${b}`}`;
             }
             case "loop": return loopText(x, "", false);
             case "of": { const label = needsLabel(x.body, x.l, true) ? `${lab(x.l)}:` : "", body = block(x.body, x.l), q = put(x.q, 2); return `${label}for(let ${x.v.name} of ${q})${x.body.length === 1 && x.body[0].s !== "let" ? body : `{${tidy(body)}}`}`; }
