@@ -394,11 +394,13 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
         const t = block(l, loop);
         return l.length === 1 && l[0].s !== "let" ? t : `{${tidy(t)}}`;
     };
+    // Whether the text of a statement ends with an `if` that would take an `else` written after it.
+    const open = (x) => (x.s === "if" ? !x.b.length || (x.b.length === 1 && open(x.b[0])) : (x.s === "loop" || x.s === "of") && x.body.length === 1 && open(x.body[0]));
     const one = (x, loop) => {
         switch (x.s) {
             case "if": {
                 if (!x.b.length && x.a.length === 1 && x.a[0].s === "do") { const q = bare(x.q); return alone(put(q.k === "un" && q.o === "!" ? { ...bin("||", bare(q.e), x.a[0].e), c: 3 } : { ...bin("&&", q, x.a[0].e), c: 3 }, 2)) + ";"; }
-                const a = arm(x.a, loop), b = x.b.length ? arm(x.b, loop) : "", dangling = x.b.length && x.a.length === 1 && x.a[0].s === "if" && !x.a[0].b.length;
+                const a = arm(x.a, loop), b = x.b.length ? arm(x.b, loop) : "", dangling = x.b.length && x.a.length === 1 && open(x.a[0]);
                 return `if(${put(bare(x.q), 1)})${dangling ? `{${tidy(a)}}` : a}${b && `else${b[0] === "{" ? "" : " "}${b}`}`;
             }
             case "loop": return loopText(x, "", false);

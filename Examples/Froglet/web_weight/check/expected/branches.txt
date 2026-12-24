@@ -1,0 +1,13 @@
+both a only not a not a
+one two many not a not a
+big 3 none did not look at 2 did not look at 0
+4 1 -10
+even 6 past 9 stays at 9 even 12
+in [3] nowhere not looked for
+b
+/
+/ c
+nothing
+d
+e
+nothing
