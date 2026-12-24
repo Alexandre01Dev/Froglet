@@ -51,6 +51,78 @@ class StringPool {
     }
 }
 
+/// The bytes fletllvm_mod_load reads, as LLVM writes them in a String constant.
+class TableWriter {
+    var parts: List<String> = [];
+    var size: Int = 0;
+    var texts: StringPool;
+    /// Where the length of each text of `texts` is.
+    var places: List<Int> = [];
+    var escapes: List<String> = [];
+
+    init() {
+        this.texts = StringPool();
+        for (b in 0..256) {
+            this.escapes.add("\\${hexDigit(b / 16)}${hexDigit(b % 16)}");
+        }
+    }
+
+    fun byte(value: Int) {
+        this.parts.add(this.escapes[value]);
+        this.size += 1;
+    }
+
+    /// 7 bits in each byte, the lowest first, and 128 in every byte but the last; one below 0, such as the tag of a wide place,
+    /// as its 32 bits.
+    fun number(value: Int) {
+        var rest = if (value < 0) value + 4294967296 else value;
+        while (rest >= 128) {
+            this.byte(rest % 128 + 128);
+            rest = rest / 128;
+        }
+        this.byte(rest);
+    }
+
+    /// One that may be below 0: twice it, or one less than twice its opposite.
+    fun signed(value: Int) {
+        Int size = if (value < 0) -1 - value else value;
+        Int low = size % 64 * 2 + (if (value < 0) 1 else 0);
+        if (size < 64) {
+            this.byte(low);
+        } else {
+            this.byte(low + 128);
+            this.number(size / 64);
+        }
+    }
+
+    /// A Float as LLVM writes it, 0x and 16 digits: its 8 bytes, the lowest first.
+    fun real(hex: String) {
+        for (k in 0..8) {
+            this.parts.add("\\" + hex.substring(16 - 2 * k, 2));
+        }
+        this.size += 8;
+    }
+
+    /// 0 for null; 1, the length, the bytes and a 0; or 2 more than the place of the length of the same text before.
+    fun text(value: String?) {
+        if (value == null) {
+            this.byte(0);
+            return;
+        }
+        Int id = this.texts.intern(value as String);
+        if (id < this.places.length) {
+            this.number(this.places[id] + 2);
+            return;
+        }
+        this.byte(1);
+        this.places.add(this.size);
+        this.number(this.texts.byteLengths[id]);
+        this.parts.add(this.texts.literals[id]);
+        this.size += this.texts.byteLengths[id];
+        this.byte(0);
+    }
+}
+
 fun encodeLlvmCString(bytes: List<UInt8>): String {
     List<String> parts = [];
     for (i in 0..bytes.length) {
@@ -7164,28 +7236,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @llvm.assume(i1)");
     out.add("declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg)");
     out.add("declare void @fletllvm_mod_set_collector(i64)");
-    out.add("declare void @fletllvm_mod_init(ptr, i32, i32, i32, i32, i32, i32, i32, ptr)");
-    out.add("declare void @fletllvm_mod_set_global_name(ptr, i32, ptr)");
-    out.add("declare void @fletllvm_mod_set_native(ptr, i32, ptr)");
-    out.add("declare void @fletllvm_mod_set_const_null(ptr, i32)");
-    out.add("declare void @fletllvm_mod_set_const_bool(ptr, i32, i1 zeroext)");
-    out.add("declare void @fletllvm_mod_set_const_i64(ptr, i32, i64)");
-    out.add("declare void @fletllvm_mod_set_const_f64(ptr, i32, double)");
-    out.add("declare void @fletllvm_mod_set_const_str(ptr, i32, ptr, i64, ptr)");
-    out.add("declare void @fletllvm_mod_set_const_length(ptr, i32, double, i32)");
-    out.add("declare void @fletllvm_mod_set_const_length_unit(ptr, i32, i32)");
-    out.add("declare void @fletllvm_mod_set_func(ptr, i32, ptr, ptr, i32, i32, ptr)");
-    out.add("declare void @fletllvm_mod_set_direct(ptr, i32, ptr)");
-    out.add("declare void @fletllvm_mod_set_func_param(ptr, i32, i32, ptr, ptr, i1 zeroext)");
-    out.add("declare void @fletllvm_mod_set_class(ptr, i32, i32, ptr, i32, i1 zeroext, i1 zeroext, i32, i32, i32)");
-    out.add("declare void @fletllvm_mod_set_class_field(ptr, i32, i32, ptr, ptr, i1 zeroext, i32, i64, double, ptr, i64, ptr)");
-    out.add("declare void @fletllvm_mod_set_class_method(ptr, i32, i32, ptr, i32, i32)");
-    out.add("declare void @fletllvm_mod_set_class_assignable(ptr, i32, i32, ptr)");
-    out.add("declare void @fletllvm_mod_set_enum(ptr, i32, i32, ptr, i32)");
-    out.add("declare void @fletllvm_mod_set_enum_variant(ptr, i32, i32, ptr)");
-    out.add("declare void @fletllvm_mod_set_record(ptr, i32, i32, ptr, i32)");
-    out.add("declare void @fletllvm_mod_set_record_key(ptr, i32, ptr)");
-    out.add("declare void @fletllvm_mod_set_record_field(ptr, i32, i32, ptr, ptr)");
+    out.add("declare void @fletllvm_mod_load(ptr, ptr, ptr, ptr, ptr)");
     out.add("declare void @fletllvm_val_release(ptr)");
     out.add("declare void @fletllvm_val_copy(ptr, ptr, ptr, ptr)");
     out.add("declare void @fletllvm_store_global(ptr, i32, ptr)");
@@ -7333,12 +7384,6 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare i64 @fletllvm_new_object(ptr, i32, ptr)");
     out.add("declare i64 @fletllvm_new_record(ptr, i32, ptr)");
     out.add("declare i64 @fletllvm_new_variant(ptr, i32, i32, i32, ptr)");
-    out.add("declare void @fletllvm_mod_numbered_types(ptr, ptr, ptr)");
-    out.add("declare void @fletllvm_mod_places(ptr, ptr, i32, ptr)");
-    out.add("declare void @fletllvm_mod_set_class_field_form(ptr, i32, i32, i32)");
-    out.add("declare void @fletllvm_mod_set_enum_arity(ptr, i32, i32, i32)");
-    out.add("declare void @fletllvm_mod_set_record_row(ptr, i32, i32)");
-    out.add("declare void @fletllvm_mod_set_record_part(ptr, i32, i32, i32, i32, i32)");
     out.add("declare void @fletllvm_get_field(ptr, ptr, i32, i32, ptr, ptr)");
     out.add("declare void @fletllvm_set_field(ptr, ptr, i32, i32, ptr, i1 zeroext, ptr)");
     out.add("declare void @fletllvm_call_method(ptr, ptr, i32, ptr, i32, ptr, ptr)");
@@ -7626,190 +7671,153 @@ fun commonlyEntered(facts: Facts?, id: Int): Bool {
     return known.reached[id] && known.shapes[id].length == 0;
 }
 
-/// The module's initialization: every table (globals, natives, constants, functions, classes, enums, records), one
-/// call each. It runs once, and clang takes most of a unit's time to optimize its tens of thousands of calls (44 s of
-/// the self-hosted frog's unit at -O2, 3 s with optnone): it is not optimized. It is written in several functions, as
-/// some of clang's passes take a time that is the square of a block's length.
-fun emitModuleInit(module: Module, pool: StringPool, unit: List<String>, symbols: List<String>?, facts: Facts?) {
-    List<String> out = [];
-    if (facts != null && (facts as Facts).collectorThreshold > 0) {
-        out.add("  call void @fletllvm_mod_set_collector(i64 ${(facts as Facts).collectorThreshold})");
+/// The module's initialization: every table (globals, natives, constants, functions, classes, enums, records) as the bytes
+/// fletllvm_mod_load reads, in its order, and the addresses of the functions beside them.
+fun emitModuleInit(module: Module, unit: List<String>, symbols: List<String>?, facts: Facts?) {
+    TableWriter t = TableWriter();
+    for (count in [module.globalNames.length, module.constants.length, module.functions.length, module.classes.length, module.enums.length, module.records.length, module.nativeNames.length]) {
+        t.number(count);
     }
-    out.add("  call void @fletllvm_mod_init(ptr %mod, i32 ${module.globalNames.length}, i32 ${module.constants.length}, i32 ${module.functions.length}, i32 ${module.classes.length}, i32 ${module.enums.length}, i32 ${module.records.length}, i32 ${module.nativeNames.length}, ptr %status)");
-    for (g in 0..module.globalNames.length) {
-        Int sid = pool.intern(module.globalNames[g]);
-        out.add("  call void @fletllvm_mod_set_global_name(ptr %mod, i32 ${g}, ptr @.str.${sid})");
+    for (name in module.nativeNames) {
+        t.text(name);
     }
-    for (n in 0..module.nativeNames.length) {
-        Int sid = pool.intern(module.nativeNames[n]);
-        out.add("  call void @fletllvm_mod_set_native(ptr %mod, i32 ${n}, ptr @.str.${sid})");
-    }
-    for (c in 0..module.constants.length) {
-        Constant k = module.constants[c];
-        if (k.kind == 0) {
-            out.add("  call void @fletllvm_mod_set_const_null(ptr %mod, i32 ${c})");
-        } else if (k.kind == 1) {
-            out.add("  call void @fletllvm_mod_set_const_bool(ptr %mod, i32 ${c}, i1 false)");
-        } else if (k.kind == 2) {
-            out.add("  call void @fletllvm_mod_set_const_bool(ptr %mod, i32 ${c}, i1 true)");
-        } else if (k.kind == 3) {
-            out.add("  call void @fletllvm_mod_set_const_i64(ptr %mod, i32 ${c}, i64 ${k.intValue})");
-        } else if (k.kind == 4) {
-            out.add("  call void @fletllvm_mod_set_const_f64(ptr %mod, i32 ${c}, double ${k.text})");
-        } else if (k.kind == 5) {
-            Int sid = pool.intern(k.text);
-            Int blen = pool.byteLengths[sid];
-            out.add("  call void @fletllvm_mod_set_const_str(ptr %mod, i32 ${c}, ptr @.str.${sid}, i64 ${blen}, ptr %status)");
-        } else if (k.kind == 6) {
-            out.add("  call void @fletllvm_mod_set_const_length(ptr %mod, i32 ${c}, double ${k.text}, i32 ${k.unit})");
-        } else if (k.kind == 7) {
-            out.add("  call void @fletllvm_mod_set_const_length_unit(ptr %mod, i32 ${c}, i32 ${k.unit})");
+    for (k in module.constants) {
+        t.number(k.kind);
+        tableConstant(t, k);
+        if (k.kind == 6 || k.kind == 7) {
+            t.number(k.unit);
         }
+    }
+    List<String> code = [];
+    Map<Int, Bool> direct = {};
+    for (fi in knownDirectly(module, facts)) {
+        direct[fi] = true;
     }
     for (fi in 0..module.functions.length) {
         Function f = module.functions[fi];
-        Int nid = pool.intern(f.name);
-        String retStr = "null";
-        if (f.returnTypeName != null) {
-            Int rid = pool.intern(f.returnTypeName ?? "");
-            retStr = "@.str.${rid}";
+        Bool common = commonlyEntered(facts, fi);
+        t.text(f.name);
+        t.number(4 * f.parameters.length + (if (direct.containsKey(fi)) 2 else 0) + (if (common) 1 else 0));
+        t.number(f.captures.length);
+        if (common) {
+            code.add("ptr @${symbolOf(symbols, fi)}");
         }
-        out.add("  call void @fletllvm_mod_set_func(ptr %mod, i32 ${fi}, ptr @${if (commonlyEntered(facts, fi)) symbolOf(symbols, fi) else "fletllvm_unreached_fn"}, ptr @.str.${nid}, i32 ${f.parameters.length}, i32 ${f.captures.length}, ptr ${retStr})");
-        for (pi in 0..f.parameters.length) {
-            Parameter p = f.parameters[pi];
-            Int pn = pool.intern(p.name);
-            String pt = "null";
-            if (p.typeName != null) {
-                Int ptid = pool.intern(p.typeName ?? "");
-                pt = "@.str.${ptid}";
-            }
-            String refFlag = if (p.isReference) "true" else "false";
-            out.add("  call void @fletllvm_mod_set_func_param(ptr %mod, i32 ${fi}, i32 ${pi}, ptr @.str.${pn}, ptr ${pt}, i1 ${refFlag})");
+        if (direct.containsKey(fi)) {
+            code.add("ptr @${directSymbolOf(symbolOf(symbols, fi))}");
         }
     }
-    for (fi in knownDirectly(module, facts)) {
-        out.add("  call void @fletllvm_mod_set_direct(ptr %mod, i32 ${fi}, ptr @${directSymbolOf(symbolOf(symbols, fi))})");
+    // What makes the collections that fields start with, by ClassField.defaultKind less 2.
+    List<String> empties = [];
+    for (k in 0..9) {
+        empties.add("ptr null");
     }
+    var starts = false;
     for (ci in 0..module.classes.length) {
         ClassDef cls = module.classes[ci];
-        Int cn = pool.intern(cls.name);
-        String isSt = if (cls.isStruct) "true" else "false";
-        String isEr = if (cls.isError) "true" else "false";
-        out.add("  call void @fletllvm_mod_set_class(ptr %mod, i32 ${ci}, i32 ${cls.id}, ptr @.str.${cn}, i32 ${cls.baseClassId}, i1 ${isSt}, i1 ${isEr}, i32 ${cls.fields.length}, i32 ${cls.methods.length}, i32 ${cls.assignableNames.length})");
+        t.number(cls.id);
+        t.text(cls.name);
+        t.signed(cls.baseClassId);
+        t.number((if (cls.isStruct) 1 else 0) + (if (cls.isError) 2 else 0));
+        t.number(cls.fields.length);
+        t.number(cls.methods.length);
+        t.number(cls.assignableNames.length);
         for (fi in 0..cls.fields.length) {
-            ClassField fl = cls.fields[fi];
-            Int fnId = pool.intern(fl.name);
-            String ft = "null";
-            if (fl.typeName != null) {
-                Int ftId = pool.intern(fl.typeName ?? "");
-                ft = "@.str.${ftId}";
+            ClassField field = cls.fields[fi];
+            t.text(field.name);
+            if (field.defaultKind == 0) {
+                Int kind = field.defaultConstant.kind;
+                t.number(if (kind <= 5) kind else 0);
+                if (kind <= 5) {
+                    tableConstant(t, field.defaultConstant);
+                }
+                continue;
             }
-            String ro = if (fl.isReadOnly) "true" else "false";
-            Constant dc = fl.defaultConstant;
-            Int dKind = if (fl.defaultKind != 0) 100 + fl.defaultKind else dc.kind;
-            Int dI64 = if (dKind == 3) dc.intValue else 0;
-            String dF64 = if (dKind == 4) dc.text else "0.0";
-            String dStr = "null";
-            Int dStrLen = 0;
-            if (dKind == 5) {
-                Int dsId = pool.intern(dc.text);
-                dStr = "@.str.${dsId}";
-                dStrLen = pool.byteLengths[dsId];
-            }
-            out.add("  call void @fletllvm_mod_set_class_field(ptr %mod, i32 ${ci}, i32 ${fi}, ptr @.str.${fnId}, ptr ${ft}, i1 ${ro}, i32 ${dKind}, i64 ${dI64}, double ${dF64}, ptr ${dStr}, i64 ${dStrLen}, ptr %status)");
-        }
-        for (fi in 0..cls.fields.length) {
-            // The list a new instance starts with, held as its field's fact says.
+            t.number(100 + field.defaultKind);
+            // The list a new instance starts with is held as its field's fact says.
             Int fact = if (facts == null) 0 else (facts as Facts).fields[ci][fi];
-            if (cls.fields[fi].defaultKind > 0 && fact % 64 != 47 && fact >= 64) {
-                out.add("  call void @fletllvm_mod_set_class_field_form(ptr %mod, i32 ${ci}, i32 ${fi}, i32 ${fact / 64})");
+            t.number(if (fact % 64 != 47) fact / 64 else 0);
+            if (field.defaultKind >= 2 && field.defaultKind <= 10) {
+                starts = true;
+                empties[field.defaultKind - 2] = "ptr @fletllvm_create_kind_${[7, 17, 18, 19, 22, 23, 24, 20, 21][field.defaultKind - 2]}";
             }
         }
-        for (mi in 0..cls.methods.length) {
-            ClassMethod mt = cls.methods[mi];
-            Int mn = pool.intern(mt.name);
-            out.add("  call void @fletllvm_mod_set_class_method(ptr %mod, i32 ${ci}, i32 ${mi}, ptr @.str.${mn}, i32 ${mt.functionId}, i32 ${mt.parameterCount})");
+        for (method in cls.methods) {
+            t.text(method.name);
+            t.signed(method.functionId);
+            t.number(method.parameterCount);
         }
-        for (ai in 0..cls.assignableNames.length) {
-            Int an = pool.intern(cls.assignableNames[ai]);
-            out.add("  call void @fletllvm_mod_set_class_assignable(ptr %mod, i32 ${ci}, i32 ${ai}, ptr @.str.${an})");
+        for (name in cls.assignableNames) {
+            t.text(name);
         }
     }
-    for (ei in 0..module.enums.length) {
-        EnumDef en = module.enums[ei];
-        Int enId = pool.intern(en.name);
-        out.add("  call void @fletllvm_mod_set_enum(ptr %mod, i32 ${ei}, i32 ${en.id}, ptr @.str.${enId}, i32 ${en.variants.length})");
-        for (vi in 0..en.variants.length) {
-            EnumVariantDef ev = en.variants[vi];
-            Int vnId = pool.intern(ev.name);
-            out.add("  call void @fletllvm_mod_set_enum_variant(ptr %mod, i32 ${ei}, i32 ${vi}, ptr @.str.${vnId})");
-            if (ev.payloadTypes.length > 0) {
-                out.add("  call void @fletllvm_mod_set_enum_arity(ptr %mod, i32 ${ei}, i32 ${vi}, i32 ${ev.payloadTypes.length})");
-            }
+    for (e in module.enums) {
+        t.number(e.id);
+        t.text(e.name);
+        t.number(e.variants.length);
+        for (variant in e.variants) {
+            t.text(variant.name);
+            t.number(variant.payloadTypes.length);
         }
+    }
+    for (record in module.records) {
+        t.number(record.id);
+        t.text(record.name);
+        t.number(record.fields.length);
+        t.text(record.key);
+        for (field in record.fields) {
+            t.text(field.name);
+            t.text(field.typeName);
+        }
+    }
+    FullWriter w = FullWriter(module, StringPool());
+    if (facts != null) {
+        w.know(facts);
     }
     for (ri in 0..module.records.length) {
-        RecordDef rec = module.records[ri];
-        Int rnId = pool.intern(rec.name);
-        out.add("  call void @fletllvm_mod_set_record(ptr %mod, i32 ${ri}, i32 ${rec.id}, ptr @.str.${rnId}, i32 ${rec.fields.length})");
-        out.add("  call void @fletllvm_mod_set_record_key(ptr %mod, i32 ${ri}, ptr @.str.${pool.intern(rec.key)})");
-        for (fi in 0..rec.fields.length) {
-            RecordFieldDef rf = rec.fields[fi];
-            Int fnId = pool.intern(rf.name);
-            Int ftId = pool.intern(rf.typeName);
-            out.add("  call void @fletllvm_mod_set_record_field(ptr %mod, i32 ${ri}, i32 ${fi}, ptr @.str.${fnId}, ptr @.str.${ftId})");
-        }
+        recordRow(w, ri, t, facts != null);
     }
-    if (facts != null) {
-        FullWriter w = FullWriter(module, StringPool());
-        w.know(facts);
-        for (ri in 0..module.records.length) {
-            recordRow(w, ri, out);
-        }
+    List<Int> orders = if (facts == null) noNumbers() else (facts as Facts).orders;
+    t.number(orders.length);
+    for (order in orders) {
+        t.number(order);
     }
-    List<String> orders = [];
-    if (facts != null) {
-        for (order in (facts as Facts).orders) {
-            orders.add("i32 ${order}");
-        }
+    List<Int> places = placeTags(module, facts);
+    t.number(places.length);
+    for (tag in places) {
+        t.number(tag);
     }
-    out.add("  call void @fletllvm_mod_numbered_types(ptr %mod, ptr ${if (orders.length > 0) "@fl_type_orders" else "null"}, ptr %status)");
-    List<String> places = placeTags(module, facts);
-    if (places.length > 0) {
-        out.add("  call void @fletllvm_mod_places(ptr %mod, ptr @fl_type_places, i32 ${places.length}, ptr %status)");
+    unit.add("@fl_tables = internal unnamed_addr constant [${t.size} x i8] c\"" + t.parts.join("") + "\"");
+    if (code.length > 0) {
+        unit.add("@fl_code = internal constant [${code.length} x ptr] [" + code.join(", ") + "]");
     }
-    Int parts = (out.length + 999) / 1000;
-    for (part in 0..parts) {
-        unit.add("define internal void @fletllvm_init_part_${part}(ptr %mod, ptr %status) noinline optnone {");
-        unit.add("entry:");
-        for (i in 1000 * part..1000 * part + 1000) {
-            if (i < out.length) {
-                unit.add(out[i]);
-            }
-        }
-        unit.add("  ret void");
-        unit.add("}");
-        unit.add("");
+    if (starts) {
+        unit.add("@fl_empties = internal constant [9 x ptr] [" + empties.join(", ") + "]");
     }
-    unit.add("define void @fletllvm_init_module(ptr %mod, ptr %status) noinline optnone {");
+    unit.add("define void @fletllvm_init_module(ptr %mod, ptr %status) {");
     unit.add("entry:");
-    for (part in 0..parts) {
-        unit.add("  call void @fletllvm_init_part_${part}(ptr %mod, ptr %status)");
+    if (facts != null && (facts as Facts).collectorThreshold > 0) {
+        unit.add("  call void @fletllvm_mod_set_collector(i64 ${(facts as Facts).collectorThreshold})");
     }
+    unit.add("  call void @fletllvm_mod_load(ptr %mod, ptr @fl_tables, ptr ${if (code.length > 0) "@fl_code" else "null"}, ptr ${if (starts) "@fl_empties" else "null"}, ptr %status)");
     unit.add("  ret void");
     unit.add("}");
-    if (orders.length > 0) {
-        unit.add("@fl_type_orders = internal constant [${orders.length} x i32] [${orders.join(", ")}]");
-    }
-    if (places.length > 0) {
-        unit.add("@fl_type_places = internal constant [${places.length} x i32] [${places.join(", ")}]");
-    }
     unit.add("");
 }
 
+/// What follows the kind of an Int, a Float, a String or a Length.
+fun tableConstant(t: TableWriter, k: Constant) {
+    if (k.kind == 3) {
+        t.signed(k.intValue);
+    } else if (k.kind == 4 || k.kind == 6) {
+        t.real(k.text);
+    } else if (k.kind == 5) {
+        t.text(k.text);
+    }
+}
+
 /// The layouts of the program's types for the runtime (fletllvm_mod_places); none when nothing is known of them.
-fun placeTags(module: Module, facts: Facts?): List<String> {
-    List<String> words = [];
+fun placeTags(module: Module, facts: Facts?): List<Int> {
+    List<Int> words = [];
     if (facts == null) {
         return words;
     }
@@ -7819,33 +7827,36 @@ fun placeTags(module: Module, facts: Facts?): List<String> {
         if (type >= before) {
             Int e = type - before;
             for (v in 0..module.enums[e].variants.length) {
-                words.add("i32 ${enumVariantArity(module, e, v)}");
+                words.add(enumVariantArity(module, e, v));
             }
-            words.add("i32 ${layouts[type].tags.length}");
+            words.add(layouts[type].tags.length);
         }
         for (tag in layouts[type].tags) {
-            // As a signed number of 32 bits.
-            words.add("i32 ${if (tag >= packedEnum()) tag - 2 * packedEnum() else tag}");
+            words.add(tag);
         }
     }
     return words;
 }
 
-/// How a list lays the records of number `ri`, when their values are held by parts that are only numbers and Bools: the kind
-/// and the first word of each (fletllvm_mod_set_record_row).
-fun recordRow(w: FullWriter, ri: Int, out: List<String>) {
+/// How a list lays the records of number `ri`, when their values are held by parts that are only numbers and Bools: one more
+/// than their words, then the kind of each, its first word and the record it is (fletllvm_mod_set_record_part); 0 for any
+/// other.
+fun recordRow(w: FullWriter, ri: Int, t: TableWriter, known: Bool) {
     Int fact = 4 + 64 * (ri + 1);
-    List<Int>? parts = w.factsOfParts(fact);
+    List<Int>? parts = if (known) w.factsOfParts(fact) else null;
     if (parts == null || !w.inRow(fact)) {
+        t.number(0);
         return;
     }
-    out.add("  call void @fletllvm_mod_set_record_row(ptr %mod, i32 ${ri}, i32 ${w.wordTypes(fact).length})");
+    t.number(w.wordTypes(fact).length + 1);
     var word = 0;
     List<Int> facts = parts as List<Int>;
-    for (i in 0..facts.length) {
-        Int inner = if (facts[i] >= 64) facts[i] / 64 - 1 else -1;
-        out.add("  call void @fletllvm_mod_set_record_part(ptr %mod, i32 ${ri}, i32 ${i}, i32 ${facts[i] % 64}, i32 ${word}, i32 ${inner})");
-        word += w.wordTypes(facts[i]).length;
+    t.number(facts.length);
+    for (part in facts) {
+        t.number(part % 64);
+        t.number(word);
+        t.signed(if (part >= 64) part / 64 - 1 else -1);
+        word += w.wordTypes(part).length;
     }
 }
 
@@ -8111,7 +8122,7 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
         w.emitBody("flet_fn_${fi}", fi, f.entryPoint, ends[fi], f.localCount, f.parameters.length, f.capturedLocals);
     }
     List<String> initOut = [];
-    emitModuleInit(module, pool, initOut, null, facts);
+    emitModuleInit(module, initOut, null, facts);
     emitProgramMain(module, entryFuncName, initOut);
 
     List<String> out = [];
@@ -8688,7 +8699,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 12", "${this.unitName(i)} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 13", "${this.unitName(i)} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
@@ -8906,9 +8917,8 @@ export class FullUnits {
             return u.join("\n");
         }
         if (i == this.count() - 1) {
-            StringPool pool = StringPool();
             List<String> initOut = [];
-            emitModuleInit(module, pool, initOut, this.symbols, this.facts);
+            emitModuleInit(module, initOut, this.symbols, this.facts);
             u.add("; Generated by FletLlvm FullEmitter — unit_init (module initialization).");
             u.add("");
             emitRuntimeDecls(u);
@@ -8921,7 +8931,6 @@ export class FullUnits {
                 u.add(directDeclaration(module, fi, directSymbolOf(this.symbols[fi]), this.facts));
             }
             u.add("");
-            pool.emitGlobals(u);
             refTableDefinitions(this.tables, u);
             u.add("");
             for (line in initOut) {

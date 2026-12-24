@@ -6255,6 +6255,212 @@ void fletllvm_call_extern(FletLlvmModule *mod, FletLlvmExtern *function, const F
     fletllvm_set_last_error(last);
 }
 
+/* ── A module's tables, as data ──────────────────────────────────────────────────────────────────────────── */
+
+/* (With the header of 8 bytes only: the code that brings such tables was written for it, and must not link with the other.) */
+#if defined(FROGLET_SHORT_CELLS)
+/* What is left to read of the tables that TableWriter (FullEmitter.flet) wrote. */
+typedef struct FletLlvmTables {
+    const uint8_t *start;
+    const uint8_t *at;
+} FletLlvmTables;
+
+/* A number: 7 bits in each byte, the lowest first, and 128 in every byte but the last. */
+FROGLET_SMALL static uint64_t fletllvm_next(FletLlvmTables *tables) {
+    uint64_t value = 0;
+    int shift = 0;
+    for (; *tables->at & 128; shift += 7)
+        value |= (uint64_t)(*tables->at++ & 127) << shift;
+    return value | (uint64_t)*tables->at++ << shift;
+}
+
+FROGLET_SMALL static int32_t fletllvm_next_int(FletLlvmTables *tables) { return (int32_t)fletllvm_next(tables); }
+
+/* A number that may be below 0: twice it, or one less than twice its opposite. */
+FROGLET_SMALL static int64_t fletllvm_next_signed(FletLlvmTables *tables) {
+    uint64_t value = fletllvm_next(tables);
+    return (int64_t)(value >> 1 ^ (0 - (value & 1)));
+}
+
+FROGLET_SMALL static double fletllvm_next_real(FletLlvmTables *tables) {
+    uint64_t bits = 0;
+    double real;
+    for (int shift = 0; shift < 64; shift += 8)
+        bits |= (uint64_t)*tables->at++ << shift;
+    memcpy(&real, &bits, sizeof real);
+    return real;
+}
+
+/* A text: 0 is NULL; 1 is followed by its length, its bytes and a 0; any other number is, but for 2, the place of the length of
+ * a text already read. */
+FROGLET_SMALL static const char *fletllvm_next_text(FletLlvmTables *tables, int64_t *length) {
+    uint64_t place = fletllvm_next(tables);
+    if (place == 0)
+        return NULL;
+    FletLlvmTables before = { tables->start, tables->start + (place > 1 ? place - 2 : 0) };
+    FletLlvmTables *from = place > 1 ? &before : tables;
+    *length = (int64_t)fletllvm_next(from);
+    const char *text = (const char *)from->at;
+    if (place == 1)
+        tables->at += *length + 1;
+    return text;
+}
+
+/* `count` numbers of 32 bits, on the heap; NULL without memory. */
+FROGLET_SMALL static uint32_t *fletllvm_next_words(FletLlvmTables *tables, int32_t count, FrogletStatus *status) {
+    uint32_t *words = (uint32_t *)calloc((size_t)count + 1, sizeof *words);
+    if (words == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory initializing module metadata.");
+        return NULL;
+    }
+    for (int32_t i = 0; i < count; i++)
+        words[i] = (uint32_t)fletllvm_next(tables);
+    return words;
+}
+
+FROGLET_SMALL static void fletllvm_load_constants(FletLlvmModule *mod, FletLlvmTables *tables, FrogletStatus *status) {
+    int64_t length = 0;
+    for (int32_t i = 0; i < mod->const_count; i++) {
+        switch (fletllvm_next(tables)) {
+            case 1: mod->consts[i] = froglet_from_bool(false); break;
+            case 2: mod->consts[i] = froglet_from_bool(true); break;
+            case 3: mod->consts[i] = froglet_from_i64(fletllvm_next_signed(tables)); break;
+            case 4: mod->consts[i] = froglet_from_f64(fletllvm_next_real(tables)); break;
+            case 5: {
+                const char *text = fletllvm_next_text(tables, &length);
+                fletllvm_mod_set_const_str(mod, i, text, length, status);
+                break;
+            }
+            case 6: {
+                double value = fletllvm_next_real(tables);
+                mod->consts[i] = froglet_from_length(value, (uint8_t)fletllvm_next(tables));
+                break;
+            }
+            case 7: mod->consts[i] = froglet_from_length_unit((uint8_t)fletllvm_next(tables)); break;
+            default: mod->consts[i] = froglet_null(); break;
+        }
+    }
+}
+
+FROGLET_SMALL static void fletllvm_load_class(FletLlvmModule *mod, int32_t index, FletLlvmTables *tables, FrogletStatus *status) {
+    int64_t length = 0;
+    int32_t id = fletllvm_next_int(tables);
+    const char *name = fletllvm_next_text(tables, &length);
+    int32_t base = (int32_t)fletllvm_next_signed(tables);
+    uint64_t flags = fletllvm_next(tables);
+    int32_t fields = fletllvm_next_int(tables), methods = fletllvm_next_int(tables), assignable = fletllvm_next_int(tables);
+    fletllvm_mod_set_class(mod, index, id, name, base, (flags & 1) != 0, (flags & 2) != 0, fields, methods, assignable);
+    for (int32_t i = 0; i < fields; i++) {
+        name = fletllvm_next_text(tables, &length);
+        int32_t kind = fletllvm_next_int(tables);
+        int64_t whole = kind == 3 ? fletllvm_next_signed(tables) : 0;
+        double real = kind == 4 ? fletllvm_next_real(tables) : 0;
+        const char *text = kind == 5 ? fletllvm_next_text(tables, &length) : NULL;
+        fletllvm_set_class_field(mod, index, i, name, NULL, false, kind, whole, real, text, length, status);
+        if (kind >= 100)
+            fletllvm_mod_set_class_field_form(mod, index, i, fletllvm_next_int(tables));
+    }
+    for (int32_t i = 0; i < methods; i++) {
+        name = fletllvm_next_text(tables, &length);
+        int32_t function = (int32_t)fletllvm_next_signed(tables);
+        fletllvm_mod_set_class_method(mod, index, i, name, function, fletllvm_next_int(tables));
+    }
+    for (int32_t i = 0; i < assignable; i++)
+        fletllvm_mod_set_class_assignable(mod, index, i, fletllvm_next_text(tables, &length));
+}
+
+FROGLET_SMALL static void fletllvm_load_record(FletLlvmModule *mod, int32_t index, FletLlvmTables *tables) {
+    int64_t length = 0;
+    int32_t id = fletllvm_next_int(tables);
+    const char *name = fletllvm_next_text(tables, &length);
+    int32_t fields = fletllvm_next_int(tables);
+    fletllvm_mod_set_record(mod, index, id, name, fields);
+    fletllvm_mod_set_record_key(mod, index, fletllvm_next_text(tables, &length));
+    for (int32_t i = 0; i < fields; i++) {
+        name = fletllvm_next_text(tables, &length);
+        fletllvm_mod_set_record_field(mod, index, i, name, fletllvm_next_text(tables, &length));
+    }
+}
+
+typedef void (*FletLlvmCode)(void);
+
+/* Fills a module from its tables (FullEmitter.flet, emitModuleInit), which stay as long as the program. `code`: of each function that
+ * has them, one after the other, its common entry and its direct one. `empties`: what makes the collections that the classes'
+ * fields start with, as fletllvm_empties has them; NULL when none does. A worker reads its own constants and texts, and shares the rest. */
+FROGLET_SMALL void fletllvm_mod_load(FletLlvmModule *mod, const uint8_t *data, const FletLlvmCode *code, const FletLlvmMake *empties, FrogletStatus *status) {
+    FletLlvmTables reader = { data, data }, *tables = &reader;
+    int32_t counts[7];
+    int64_t length = 0;
+    for (int32_t i = 0; i < 7; i++)
+        counts[i] = fletllvm_next_int(tables);
+    fletllvm_mod_init(mod, counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], counts[6], status);
+    if (froglet_failed(status))
+        return;
+    for (int32_t i = 0; empties != NULL && !mod->shared && i < 9; i++)
+        fletllvm_empties[i] = empties[i];
+    for (int32_t i = 0; i < counts[6]; i++) {
+        const char *name = fletllvm_next_text(tables, &length);
+#ifdef FLETLLVM_PAGE
+        fletllvm_mod_set_native(mod, i, name);
+#else
+        /* Its number is not looked for: the code calls the natives' own functions. */
+        if (!mod->shared)
+            mod->natives[i] = name;
+#endif
+    }
+#ifndef FLETLLVM_PAGE
+    if (!mod->shared) {
+        free(mod->native_ids);
+        mod->native_ids = NULL;
+    }
+#endif
+    fletllvm_load_constants(mod, tables, status);
+    for (int32_t i = 0; i < counts[2]; i++) {
+        const char *name = fletllvm_next_text(tables, &length);
+        int32_t shape = fletllvm_next_int(tables);
+        FletLlvmFn entry = shape & 1 ? (FletLlvmFn)*code++ : fletllvm_unreached_fn;
+        fletllvm_mod_set_func(mod, i, entry, name, shape >> 2, fletllvm_next_int(tables), NULL);
+        if (shape & 2)
+            fletllvm_mod_set_direct(mod, i, (FletLlvmDirect)*code++);
+    }
+    for (int32_t i = 0; i < counts[3]; i++)
+        fletllvm_load_class(mod, i, tables, status);
+    for (int32_t i = 0; i < counts[4]; i++) {
+        int32_t id = fletllvm_next_int(tables);
+        const char *name = fletllvm_next_text(tables, &length);
+        int32_t variants = fletllvm_next_int(tables);
+        fletllvm_mod_set_enum(mod, i, id, name, variants);
+        for (int32_t v = 0; v < variants; v++) {
+            fletllvm_mod_set_enum_variant(mod, i, v, fletllvm_next_text(tables, &length));
+            int32_t arity = fletllvm_next_int(tables);
+            if (arity > 0)
+                fletllvm_mod_set_enum_arity(mod, i, v, arity);
+        }
+    }
+    for (int32_t i = 0; i < counts[5]; i++)
+        fletllvm_load_record(mod, i, tables);
+    for (int32_t i = 0; i < counts[5]; i++) {
+        int32_t words = fletllvm_next_int(tables);
+        if (words == 0)
+            continue;
+        fletllvm_mod_set_record_row(mod, i, words - 1);
+        for (int32_t f = fletllvm_next_int(tables), at = 0; at < f; at++) {
+            int32_t kind = fletllvm_next_int(tables), word = fletllvm_next_int(tables);
+            fletllvm_mod_set_record_part(mod, i, at, kind, word, (int32_t)fletllvm_next_signed(tables));
+        }
+    }
+    int32_t count = fletllvm_next_int(tables);
+    uint32_t *orders = fletllvm_next_words(tables, count, status);
+    fletllvm_mod_types(mod, count > 0 ? (const int32_t *)orders : NULL, status);
+    free(orders);
+    count = fletllvm_next_int(tables);
+    uint32_t *places = fletllvm_next_words(tables, count, status);
+    if (count > 0 && places != NULL)
+        fletllvm_mod_places(mod, places, count, status);
+    free(places);
+}
+#endif
+
 /* ── std.workers ─────────────────────────────────────────────────────────────────────────────────────────── */
 
 #ifdef FROGLET_RT_WORKERS

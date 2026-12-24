@@ -7280,9 +7280,10 @@ static void global(const char *p) {
     if (ext) return;
     int t = type(&p);
     need(&p, " ");
-    if (abi.elf && *p == '@') ro = false; /* an address, written when the program starts */
+    bool addresses = t == T_ARR && !strncmp(p, "[ptr ", 5);
+    if (abi.elf && (*p == '@' || addresses)) ro = false; /* addresses, written when the program starts */
     Sec *d = &sec[ro ? RDATA : DATA];
-    if (t != T_ARR || *p != 'c') alignSec(d, t == T_ARR ? 4 : 8, 0);
+    if (t != T_ARR || *p != 'c') alignSec(d, t == T_ARR && !addresses ? 4 : 8, 0);
     S[y].sec = ro ? RDATA : DATA;
     S[y].ext = !local;
     S[y].off = d->n;
@@ -7305,6 +7306,17 @@ static void global(const char *p) {
         need(&p, "[");
         while (*p != ']') {
             eat(&p, ", ");
+            if (addresses) {
+                need(&p, "ptr ");
+                if (!eat(&p, "null")) {
+                    need(&p, "@");
+                    const char *o = ident(&p, &n);
+                    rel(d, d->n, symOf(o, n), 1);
+                }
+                put4(d, 0);
+                put4(d, 0);
+                continue;
+            }
             need(&p, "i32 ");
             put4(d, (u32)number(&p));
         }
