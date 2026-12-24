@@ -3314,6 +3314,13 @@ FletLlvmDirect fletllvm_callee(uint64_t payload, uint64_t tag, int32_t argc, Fro
     return (FletLlvmDirect)closure->typed;
 }
 
+/* The same where another language's function or object may be there, or a wrong value: NULL for what fletllvm_call_value calls
+ * or refuses. */
+FletLlvmDirect fletllvm_direct_of(uint64_t payload, uint64_t tag, int32_t argc) {
+    const FrogletClosure *closure = (const FrogletClosure *)(uintptr_t)payload;
+    return (uint8_t)tag == FROGLET_FUNCTION && closure->definition->parameter_count == argc ? (FletLlvmDirect)closure->typed : NULL;
+}
+
 FROGLET_SMALL void fletllvm_fail_call(FrogletStatus *status) {
     froglet_fail(status, "FLET2005", "Value is not callable.");
 }

@@ -2609,15 +2609,20 @@ FROGLET_RT_API void froglet_gc_at_return(void) {
  */
 FROGLET_RT_API void froglet_gc_after_call(void) {
     FrogletWorld *world = froglet_world_now;
+    if (world != NULL && (world->gc_last_walked <= FROGLET_GC_CALL_WALK || froglet_gc_has_grown()))
+        froglet_gc_at_return();
+}
+
+FROGLET_RT_API bool froglet_gc_has_grown(void) {
+    const FrogletWorld *world = froglet_world_now;
     if (world == NULL)
-        return;
+        return false;
     uint64_t kept = world->gc_bytes_after;
     uint64_t grown = world->bytes > kept ? world->bytes - kept : 0;
     uint64_t may_grow = kept / 4u + FROGLET_GC_CALL_GROWTH;
     if (world->quota != 0 && (kept >= world->quota || (world->quota - kept) / 2u < may_grow))
         may_grow = kept >= world->quota ? 0 : (world->quota - kept) / 2u;
-    if (world->gc_last_walked <= FROGLET_GC_CALL_WALK || grown >= may_grow)
-        froglet_gc_at_return();
+    return grown >= may_grow;
 }
 
 FROGLET_RT_API int64_t froglet_memory_collect(void) {

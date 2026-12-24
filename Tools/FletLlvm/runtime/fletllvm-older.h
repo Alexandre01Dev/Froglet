@@ -7,6 +7,7 @@
 #define fletllvm_text_join fletllvm_text_join_into
 #define fletllvm_text_append fletllvm_text_append_into
 #define fletllvm_text_part fletllvm_text_part_into
+#define fletllvm_text_rest fletllvm_text_rest_into
 #define fletllvm_text_trim fletllvm_text_trim_into
 #define fletllvm_text_of_int fletllvm_text_of_int_into
 #define fletllvm_store_upvalue fletllvm_store_captured
@@ -17,6 +18,7 @@
 #undef fletllvm_text_join
 #undef fletllvm_text_append
 #undef fletllvm_text_part
+#undef fletllvm_text_rest
 #undef fletllvm_text_trim
 #undef fletllvm_text_of_int
 #undef fletllvm_store_upvalue
@@ -32,6 +34,10 @@ uint64_t fletllvm_text_append(uint64_t a, uint64_t b, int64_t spare, FrogletStat
 
 int64_t fletllvm_text_part(uint64_t text, int64_t from, int64_t count, FrogletStatus *status) {
     return fletllvm_text_part_into(text, from, count, NULL, status);
+}
+
+int64_t fletllvm_text_rest(uint64_t text, int64_t from, FrogletStatus *status) {
+    return fletllvm_text_rest_into(text, from, NULL, status);
 }
 
 int64_t fletllvm_text_trim(uint64_t text, FrogletStatus *status) {

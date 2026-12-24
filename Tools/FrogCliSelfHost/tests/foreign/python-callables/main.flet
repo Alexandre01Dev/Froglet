@@ -1,0 +1,24 @@
+using interop.python;
+
+import loose.*
+
+// A function of Python that the program holds is called as one of its own, wherever it went.
+
+fun apply(f: Any, x: Any): Any { return f(x); }
+Any plus = adder(10);
+print(plus(1));
+print(plus(1, 2));
+var sum = 0;
+for (k in 0..1000) { sum += plus(k) as Int; }
+print(sum);
+List<Any> several = [adder(1), fun(x: Any): Any => "own ${x}", adder(3)];
+for (f in several) { print(f(5)); }
+for (f in several) { print(apply(f, 6)); }
+Any bad = failing();
+try { bad(); } catch (error: Error) { print("${error.code} ${error.message}"); }
+Any none = 5;
+try { none(1); } catch (error: Error) { print("${error.code} ${error.message}"); }
+Any own = fun(a: Any, b: Any): Any => a;
+try { own(1); } catch (error: Error) { print("${error.code} ${error.message}"); }
+print(own("left", "right"));
+print([1, 2, 3].map(plus));

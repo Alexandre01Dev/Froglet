@@ -196,6 +196,8 @@ FROGLET_RT_API void froglet_gc_at_return(void);
 /* The same after a library's exported call, when it is worth the walk: a world that keeps much waits until it grew by a
  * quarter. */
 FROGLET_RT_API void froglet_gc_after_call(void);
+/* Whether the world grew by that much since a collection last left no candidate waiting. */
+FROGLET_RT_API bool froglet_gc_has_grown(void);
 /*
  * Collects for at most about `budget_ns` nanoseconds: the buffered candidates are taken a slice at a time, and what
  * the time did not reach waits for the next call. For an idle moment or the end of a frame. Returns the candidates

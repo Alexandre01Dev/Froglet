@@ -3748,10 +3748,15 @@ class FullWriter {
 
     /// CallValue of the entry below the `argc` arguments: the one function it can be, or the code its closure holds, called
     /// as every function it can be is (Facts.shapes); of any other value, the code it holds when it is a function that
-    /// takes that many arguments.
+    /// takes that many arguments. Where other languages give the program values, one of their functions or objects can be there
+    /// too: it goes through fletllvm_call_value, the operands lent.
     fun callHeldValue(ip: Int, argc: Int, kind: Int) {
         Int flag = this.flagAt(ip) % 4;
         VEntry callee = this.top(argc);
+        if (flag == 0 && (this.facts == null || this.module.shims.length > 0)) {
+            this.callAnyValue(argc, kind);
+            return;
+        }
         this.pin();
         Int? known = if (flag > 0) (this.facts as Facts).targets.get(ip) else null;
         List<Int> shape = if (known != null) this.shapeOf(known as Int) else noNumbers();
@@ -3786,6 +3791,32 @@ class FullWriter {
         }
         this.checkStatus(false);
         this.finish(argc + 1, this.given(r, fact, kind));
+    }
+
+    /// callHeldValue of a value that need not be a function of the program.
+    fun callAnyValue(argc: Int, kind: Int) {
+        VEntry callee = this.top(argc);
+        this.pin();
+        String direct = this.freshLabel("direct");
+        String slow = this.freshLabel("slow");
+        String join = this.freshLabel("join");
+        String code = this.op("call ptr @fletllvm_direct_of(i64 ${callee.bits}, i64 ${callee.tag}, i32 ${argc})");
+        this.unlikely(this.op("icmp eq ptr ${code}, null"), slow, direct);
+        this.label(direct);
+        String args = this.argumentWords(noNumbers(), argc);
+        String r = this.op("call { i64, i64 } ${code}(ptr %mod, ptr ${this.cell(callee)}, ptr %status${args})");
+        this.checkStatus(false);
+        VEntry quick = this.given(r, 47, kind);
+        String quickEnd = this.block;
+        this.line("br label %${join}");
+        List<String> hot = this.aside(slow);
+        this.lendTop(argc + 1);
+        VEntry other = this.result("call void @fletllvm_call_value(ptr %mod, ptr %s0, ptr ${if (argc > 0) "%s1" else "null"}, i32 ${argc}, ptr %tmp, ptr %status)", kind);
+        String slowEnd = this.block;
+        this.line("br label %${join}");
+        this.back(hot);
+        this.label(join);
+        this.finish(argc + 1, this.merge(kind, 5, [quick, other], [quickEnd, slowEnd]));
     }
 
     // ── Arithmetic ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -7378,6 +7409,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare i64 @fletllvm_new_closure(ptr, i32, ptr)");
     out.add("declare ptr @fletllvm_global_cell(ptr, i32, ptr)");
     out.add("declare ptr @fletllvm_callee(i64, i64, i32, ptr)");
+    out.add("declare ptr @fletllvm_direct_of(i64, i64, i32)");
     out.add("declare void @fletllvm_fail_call(ptr)");
     out.add("declare void @fletllvm_list_as(ptr, ptr, i32, ptr)");
     for (name in ["has", "has_start", "has_end"]) {
