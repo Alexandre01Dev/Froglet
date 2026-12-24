@@ -3586,7 +3586,8 @@ class FullWriter {
 
     /// Add of a String, or an Int's digits, to a String. The left one's units are only copied when something else has it: the
     /// count of a value just made is given up for the result, and so is a local's when the result goes into that local
-    /// (`s = s + x`), which makes a text built piece by piece as long to build as it is long.
+    /// (`s = s + x`), which makes a text built piece by piece as long to build as it is long. One in the frame has a place that
+    /// is only its own where Frames says so (Frames.grown).
     fun joinTexts(ip: Int) {
         VEntry a = this.top(1);
         VEntry b = this.top(0);
@@ -3608,7 +3609,7 @@ class FullWriter {
         String room = this.textRoom(ip);
         var text = "call i64 @fletllvm_text_join${digits}(i64 ${a.bits}, i64 ${b.bits}, ${room}, ptr %status)";
         if (grows || a.state == 5) {
-            text = "call i64 @fletllvm_text_append${digits}(i64 ${a.bits}, i64 ${b.bits}, i64 ${if (grows) "2" else "0"}, ${room}, ptr %status)";
+            text = "call i64 @fletllvm_text_append${digits}(i64 ${a.bits}, i64 ${b.bits}, i64 ${if (grows) "2" else if (this.flagAt(ip) == 6) "1" else "0"}, ${room}, ptr %status)";
         }
         String bits = this.op(text);
         this.checkStatus(false);

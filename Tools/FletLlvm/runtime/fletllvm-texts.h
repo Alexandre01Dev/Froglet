@@ -95,13 +95,19 @@ int64_t fletllvm_text_part(uint64_t text, int64_t from, int64_t count, FrogletTe
 
 uint64_t fletllvm_text_append_any(uint64_t a, uint64_t b, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status);
 
+/* Whether the units of `text` can be written where they are, for the count the caller has of it: it is the only one, or the
+ * first of a String of the frame whose place Frames has for this code alone (`spare` is 1). */
+static inline bool fletllvm_text_alone(const FrogletString *text, int64_t spare) {
+    return text->references == 1 || (spare == 1 && text->references == FROGLET_TEXT_IMMORTAL && text->on_stack);
+}
+
 /* a + b, for the count the caller has of a, which it keeps when this fails. Eight units or fewer go after those of a text no
  * one else has as one word, when there is room for one: every block of units has sixteen bytes to read. */
 uint64_t fletllvm_text_append(uint64_t a, uint64_t b, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = fletllvm_text_cell(a);
     const FrogletString *more = fletllvm_text_cell(b);
     int64_t length = text->length, count = more->length;
-    if (text->references != 1 || text->wide || more->wide || count > 8 || length + 8 > froglet_text_capacity(text))
+    if (!fletllvm_text_alone(text, spare) || text->wide || more->wide || count > 8 || length + 8 > froglet_text_capacity(text))
         return fletllvm_text_append_any(a, b, spare, into, status);
     uint64_t units;
     memcpy(&units, froglet_text_bytes(more), 8);
@@ -119,7 +125,7 @@ uint64_t fletllvm_text_append_int_any(uint64_t a, int64_t value, int64_t spare, 
 uint64_t fletllvm_text_append_int(uint64_t a, int64_t value, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = fletllvm_text_cell(a);
     int64_t length = text->length;
-    if (text->references != 1 || text->wide || (uint64_t)value >= 100 || length + 2 > froglet_text_capacity(text))
+    if (!fletllvm_text_alone(text, spare) || text->wide || (uint64_t)value >= 100 || length + 2 > froglet_text_capacity(text))
         return fletllvm_text_append_int_any(a, value, spare, into, status);
     uint8_t *end = froglet_text_bytes(text) + length;
     if (value < 10) {

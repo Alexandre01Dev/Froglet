@@ -1256,7 +1256,7 @@ uint64_t fletllvm_text_join_int_any(uint64_t a, int64_t value, FrogletTextBuffer
 static inline FrogletString *fletllvm_text_room(FrogletString *text, int64_t length, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
     if (length <= froglet_text_capacity(text))
         return text;
-    int64_t room = spare ? length + (length >> 1) : length;
+    int64_t room = spare == 2 ? length + (length >> 1) : length;
     FrogletString *moved = froglet_text_allocate_in(room > FROGLET_TEXT_MAX_LENGTH ? length : room, text->wide, into, status);
     if (moved != NULL)
         froglet_text_copy(moved, 0, text, 0, text->length);
@@ -1265,19 +1265,19 @@ static inline FrogletString *fletllvm_text_room(FrogletString *text, int64_t len
 
 /* What fletllvm_text_append leaves: b's units go after a's where they are when no one else has a and there is room, else into
  * a block with room for more (half as much again when `spare` is 2: a text that grows in a loop is then moved a logarithmic
- * number of times). */
+ * number of times). `spare` is 1 for one that no one else has when it is in the frame (fletllvm_text_alone). */
 uint64_t fletllvm_text_append_any(uint64_t a, uint64_t b, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = (FrogletString *)(uintptr_t)a, *more = (FrogletString *)(uintptr_t)b;
     if (more->length == 0 && !text->on_stack)
         return a;
-    if (text->references == 1 && text != more && text->wide >= more->wide) {
+    if (fletllvm_text_alone(text, spare) && text != more && text->wide >= more->wide) {
         FrogletString *target = fletllvm_text_room(text, text->length + more->length, spare, into, status);
         if (target == NULL)
             return a;
         froglet_text_copy(target, text->length, more, 0, more->length);
         target->length = text->length + more->length;
         target->hash = 0;
-        if (target != text)
+        if (target != text && !text->on_stack)
             froglet_release_text(text);
         return (uint64_t)(uintptr_t)target;
     }
@@ -1291,7 +1291,7 @@ uint64_t fletllvm_text_append_any(uint64_t a, uint64_t b, int64_t spare, Froglet
 
 uint64_t fletllvm_text_append_int_any(uint64_t a, int64_t value, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = (FrogletString *)(uintptr_t)a;
-    if (text->references == 1 && !text->wide) {
+    if (fletllvm_text_alone(text, spare) && !text->wide) {
         char digits[24];
         int start = froglet_format_i64(value, digits);
         FrogletString *target = fletllvm_text_room(text, text->length + 24 - start, spare, into, status);
@@ -1300,7 +1300,7 @@ uint64_t fletllvm_text_append_int_any(uint64_t a, int64_t value, int64_t spare, 
         memcpy(froglet_text_bytes(target) + text->length, digits + start, (size_t)(24 - start));
         target->length = text->length + 24 - start;
         target->hash = 0;
-        if (target != text)
+        if (target != text && !text->on_stack)
             froglet_release_text(text);
         return (uint64_t)(uintptr_t)target;
     }
