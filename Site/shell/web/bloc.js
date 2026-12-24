@@ -16,6 +16,7 @@
     const compiler = once(async () => { const page = await import(place(froglet + "froglet-page.js")); await page.charge(); return page; });
     const line = once(async () => { const frog = await import(place(froglet + "frog-cli.js")); await frog.charge(); return frog; });
     const desk = once(() => import(place(ribbit + "ribbit-ide.js")));
+    const drawing = once(() => import(place(ribbit + "maker.js")));
     const colours = once(() => import(place(painter)));
     const choices = once(() => import(place(home + "choix.js")));
     const pages = once(async () => (await fetch(place(codes))).json());
@@ -356,10 +357,12 @@
         }
         /** The same files in Ribbit, over the page; what the reader changes there comes back here. */
         async open() {
-            const [{ ouvre }, page] = await Promise.all([desk(), compiler()]);
+            const [{ ouvre }, { maker }, page] = await Promise.all([desk(), drawing(), compiler()]);
+            // What the program draws or prints is beside it, unless it reads files or arguments: that one has the terminal.
+            const { compile, runner } = this.way === "frog" ? page : maker({ froglet: place(froglet), locale: document.documentElement.lang });
             await ouvre({
                 files: this.texts(), actif: this.shown.name, depuis: this.figure, projet: (this.figure.dataset.example ?? "").split("/").pop(), langue: document.documentElement.lang,
-                compile: page.compile, frog: line,
+                compile, runner, frog: line,
                 onFerme: (texts) => { this.put(texts); if (this.changed) this.run(); },
             });
         }
