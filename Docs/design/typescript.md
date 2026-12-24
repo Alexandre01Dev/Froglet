@@ -187,6 +187,26 @@ Counted in npm itself, 174 packages: 39 carry `.d.ts` files, none carries its `.
 - **Read, not run**: `.d.ts`. The prototype's parser reads Deno's 23,337 lines of them and 438 of 439 symbols come back the same. They type what a program names; they hold no code.
 - **Out**: `.js` packages, `.jsx` and `.tsx`, `node:` modules, native add-ons. The prototype says so: `'lodash' is a package: its code is JavaScript, which has no types to compile from.`
 
+### A project that keeps its JavaScript
+
+Asked by the author on 24 December 2026, for Unbound, which runs on LilyFrame applications written for Electron: a project mixes TypeScript, JavaScript and Froglet; its JavaScript stays in the engine
+that the application has already (Node for the main process, V8 for the pages), and as much of its TypeScript as possible becomes machine code. No engine is added, so section 2 stands.
+
+frog sorts the project's `.ts` files. What it compiles becomes one native package, by the way that `frog build --lib --for javascript` has today, and a module of the same name and the same exports
+takes the file's place; all the rest is left as it is. Here a form that frog does not compile is no error: a report names each file, compiled or left, and the line that keeps it out.
+
+A file is compiled when all of this holds:
+
+1. frog compiles it, and every file that it imports: compiled code calls the engine only through a function it was given.
+2. What crosses means the same on both sides. A plain object is copied when it crosses, so a file is left when it changes an object it was given, keeps one, or gives one that it goes on changing. An
+   object of a class crosses as itself.
+3. It is worth it. On an Apple M2 a call costs 0.1 microsecond, one with a short text 0.4, one with a list of 1,000 numbers 20 ([libraries.md](../froglet/libraries.md)): long work gains, a thousand small calls
+   lose. The report gives the time of both, measured on the project's own run, and a file that loses is left. Section 5 says where V8 is still ahead.
+
+- **The sources are needed.** An application already published holds JavaScript, most often made small, and no types.
+- **JavaScript alone** goes through the same front end, which lacks only its types. Those that comments (JSDoc) or a `.d.ts` beside the file give may do, checked when a value comes in: to be tried after this, on real files.
+- **Not known yet**: how a page reaches the native package, since it has no Node; what becomes of the state of a module that several workers load; `async` exports; a bundler that already joins the files.
+
 ## 7. Slices, in order
 
 Each ends with its cases in `tests/`, a script `Tools/FrogCliSelfHost/tests/TypeScript.sh`, an example in `Examples/Interop/typescript/` and its lines in `Docs/froglet/`. From slice 3 on,
@@ -197,10 +217,13 @@ a generator also writes random well-typed programs, for which frog must print wh
 2. **JavaScript's library.** The trial's library, tidied, with R11 and R13. Test: the Froglet side of its 30 cases, which needs no front end. Done when none differs from Node, `math-last-digit` apart.
 3. **The types.** Unions, narrowing, literals as classes, dictionaries, tuples, inheritance, generics, computed types, destructuring, every statement, any value thrown. Test: the modules store, machine, format, validator and
    inject, and the small programs, compiled by frog and no longer by hand. Done when each prints Node's output.
-4. **Order.** Generators, iterators, `async`, promises, timers, uncaught errors, import cycles, a constant read too early. Test: the modules lru, parser, entities and graph; the event-loop and promise cases.
-5. **The editor.** Hover, completion, definition and rename through `.ts` files, `tsconfig.json`, `--watch`. Test: `Lsp.sh`.
-6. **Speed.** R1 to R10 (each can start now, apart from this branch), then `Int` proved by the front end. Test: the eleven programs, outputs compared, instructions counted. Done when none is slower than Node.
-7. **Everywhere.** Linux, Windows, jars, web pages. Test: slices 1 to 4 on each target.
+4. **Beside JavaScript.** The sorting, the replaced modules and the report of section 6, for a program that Node runs; then the main process of an application on `unbound-electron`; then its pages. Test: a
+   project of `.ts`, `.js` and `.flet` files gives the same output with and without frog, each rule that leaves a file has a program that would differ without it, and one real application runs. Done when
+   the report's gain is measured, and no file that loses is compiled.
+5. **Order.** Generators, iterators, `async`, promises, timers, uncaught errors, import cycles, a constant read too early. Test: the modules lru, parser, entities and graph; the event-loop and promise cases.
+6. **The editor.** Hover, completion, definition and rename through `.ts` files, `tsconfig.json`, `--watch`. Test: `Lsp.sh`.
+7. **Speed.** R1 to R10 (each can start now, apart from this branch), then `Int` proved by the front end. Test: the eleven programs, outputs compared, instructions counted. Done when none is slower than Node.
+8. **Everywhere.** Linux, Windows, jars, web pages. Test: slices 1 to 3, and 5, on each target.
 
 ## 8. For the author to decide
 
@@ -208,7 +231,8 @@ a generator also writes random well-typed programs, for which frog must print wh
 2. **A cast or a guard that lies** (`JSON.parse(text) as User`, and the text holds something else). Node goes on with the wrong value; frog can stop with `FLET2012`. Recommended: stop.
    In the trial's program of lies, five lines differ from Node, all because of this.
 3. **Does frog replace TypeScript's checker?** Recommended: no. frog finds the types it needs and refuses what it cannot work out; `tsc`, in the developer's editor, stays the judge of the rest.
-4. **JavaScript packages of npm.** Recommended: refuse them with a clear message, as section 6 says, and look again after slice 6. The only other way is an engine, which the request excludes.
+4. **JavaScript packages of npm.** Recommended: refuse them with a clear message, as section 6 says, and look again after slice 7. The only other way is an engine, which the request excludes;
+   a project that has one already keeps them in it (section 6).
 
 ## 9. What is not known yet
 
