@@ -1,0 +1,12 @@
+check --no-fix object.flet
+check object.flet
+check type.flet
+check enum.flet
+check --no-fix record.flet
+check record.flet
+$ cat record.flet
+check elsewhere.flet
+$ cat elsewhere.flet
+check --no-fix two.flet
+check --format agent --no-fix froglet.flet
+check froglet.flet

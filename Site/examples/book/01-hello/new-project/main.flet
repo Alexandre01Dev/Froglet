@@ -1,0 +1,6 @@
+fun main(): Int {
+    print("Hello from hello!");
+    return 0;
+}
+
+main();

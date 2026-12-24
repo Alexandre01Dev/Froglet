@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" class="froglet-f-petit" role="img" aria-label="Froglet">
+  <title>Froglet</title>
+  <!-- Le F redessiné pour 48, 32, 24 et 16 px (favicon, icône de fichier) : plus trapu, œil plus gros, sans reflet. 10 unités = 1 pixel à 16 px. -->
+
+  <!-- LES COULEURS. On change un code ici, tout le dessin suit.
+       grenouille   le corps, la tête et le bras (le F)
+       iris         le jaune de l'œil
+       pupille      le carré foncé
+       (Ne rien écrire entre les accolades en dehors des couleurs : macOS afficherait du noir.) -->
+  <style>
+    :root, .froglet-f-petit { --grenouille: #79B03A; --iris: #FFD25A; --pupille: #173D2B }
+    .grenouille { fill: var(--grenouille) }
+    .iris { fill: var(--iris) }
+    .pupille { fill: var(--pupille) }
+  </style>
+
+  <g id="grenouille">
+    <path id="corps-et-tete" class="grenouille" d="
+      M20,139.5 L20,51 C20,39.4 29.4,30 41,30 L120,30 C124.4,30 128.4,32.8 129.9,37
+      C131.4,41.3 130,46 126.5,48.7 C112.2,60.1 95.3,69.4 76.8,77 C73.7,78.3 71.9,81.4 72.2,84.7
+      C72.5,88 74.9,90.7 78.1,91.3 L96,95 C101.7,96.1 105.6,101.4 105.1,107.2 L105,108.7
+      C104.4,114.9 98.9,119.6 92.6,119.1 L63.2,116.9 C60.3,116.6 57.4,117.6 55.1,119.6
+      C52.9,121.5 51.6,124.3 51.4,127.3 L50.7,140.3 C50.3,148 44,154 36.2,154 L34.5,154
+      C26.5,154 20,147.5 20,139.5 Z
+    "/>
+    <g id="oeil">
+      <circle id="iris" class="iris" cx="62.5" cy="35" r="26"/>
+      <rect id="pupille" class="pupille" x="60" y="25" width="20" height="20" rx="3"/>
+    </g>
+  </g>
+</svg>

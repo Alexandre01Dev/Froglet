@@ -1,0 +1,5 @@
+include std.fs as fs;
+
+fs.createFolder("diary");
+fs.writeText("diary/monday.txt", "Ate five flies. Slept.");
+print(fs.readText("diary/monday.txt"));

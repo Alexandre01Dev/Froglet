@@ -1,0 +1,37 @@
+{
+ "id": "applications-F4",
+ "about": "A null in a text.",
+ "files": [
+  {
+   "file": "name.flet",
+   "language": "froglet",
+   "command": "frog check name.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1215: Cannot assign a value of type 'Null' to variable 'name' of type 'String'.\n  --> name.flet:1:15\n  |\n1 | String name = null;\n  |               ^^^^\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "name.cs",
+   "language": "csharp",
+   "command": "dotnet run name.cs",
+   "version": ".NET SDK 10.0.405",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "name.cs(1,15): warning CS8600: Converting null literal or possible null value to non-nullable type.\nname.cs(2,19): warning CS8602: Dereference of a possibly null reference.\nUnhandled exception. System.NullReferenceException: Object reference not set to an instance of an object.\n   at Program.<Main>$(String[] args) in name.cs:line 2",
+   "exit": 134
+  },
+  {
+   "file": "strict.cs",
+   "language": "csharp",
+   "command": "dotnet run strict.cs",
+   "version": ".NET SDK 10.0.405",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "strict.cs(2,15): error CS8600: Converting null literal or possible null value to non-nullable type.\nstrict.cs(3,19): error CS8602: Dereference of a possibly null reference.\n\nThe build failed. Fix the build errors and run again.",
+   "exit": 1,
+   "shows": "The same program, with the line that makes C# refuse."
+  }
+ ]
+}

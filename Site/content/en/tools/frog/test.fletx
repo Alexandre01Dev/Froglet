@@ -7,7 +7,7 @@ export fun App(): Node {
         <p>
             <code>frog test</code> runs a project's tests: the functions of its <code>*_test.flet</code> files. It
             needs no test framework and no configuration. <Xref page="book/18-testing">Writing tests</Xref> in the
-            book teaches how to write them, and <Xref page="notes/testing">Testing by example</Xref> shows short
+            book teaches how to write them, and <Xref page="notes/testing">Tests</Xref>, in Field Notes, shows short
             ones; this page is the command.
         </p>
 

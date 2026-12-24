@@ -1,0 +1,36 @@
+{
+ "id": "systems-F14",
+ "about": "Mistakes in a screen and in its style.",
+ "files": [
+  {
+   "file": "shop.fletx",
+   "language": "froglet",
+   "command": "frog check --target web shop.fletx",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1913: <buton> is not an HTML element. A component's name starts with an upper-case letter.\n  --> shop.fletx:6:10\n  |\n6 |         <buton>Buy</buton>\n  |          ^^^^^\n\nerror FLET1920: <a> has no attribute 'hreff'.\n  --> shop.fletx:7:12\n  |\n7 |         <a hreff=\"/shop\">Shop</a>\n  |            ^^^^^\n\nerror: Compilation failed: 2 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "total.fletx",
+   "language": "froglet",
+   "command": "frog check --target web total.fletx",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1922: A 'Map<String, Int>' cannot be a child: markup shows a String, an Int, a Float, a node, a List<Node>, a List<Element>, or one of these or null.\n  --> total.fletx:5:16\n  |\n5 |     return <p>{prices}</p>;\n  |                ^^^^^^\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "card.fletx",
+   "language": "froglet",
+   "command": "frog check --target web card.fletx",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error LF1101: unknown style property `colour` did you mean `color`?\n  --> card.moss:2:5\n  |\n2 |     colour: #1b2130\n  |     ^^^^^^\n\nerror LF1102: `blu` is not a valid background value use a colour, `linear-gradient(angle, colour, colour, …)` or `none`\n  --> card.moss:3:17\n  |\n3 |     background: blu\n  |                 ^^^\n\nerror: Compilation failed: 2 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  }
+ ]
+}

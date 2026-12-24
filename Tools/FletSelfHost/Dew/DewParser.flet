@@ -231,7 +231,18 @@ class DewParser {
                     return;
                 }
                 this.next();
-                engine.attributes[attribute.text] = this.placeAfter("at", 15);
+                Int place = this.placeAfter("at", 15);
+                for (name, other in engine.attributes) {
+                    if (this.failed) {
+                        break;
+                    }
+                    if (name == attribute.text) {
+                        this.problems.error("FLET1380", "'${name}' already has a place in ${engine.name}.", this.source, attribute.span());
+                    } else if (other == place) {
+                        this.problems.error("FLET1380", "'${name}' stands at ${place} already: each attribute has a place of its own.", this.source, attribute.span());
+                    }
+                }
+                engine.attributes[attribute.text] = place;
             } else if (word.text == "parameters") {
                 engine.parameters = this.placeAfter("at", 1000);
             } else if (word.text == "textures") {

@@ -7,18 +7,25 @@ import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.TextPosition.{TextPosition};
-import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax};
-import Host.FileSystem.{getDirectoryName, getFullPath, combine, endsWithIgnoreCase, separator, lastIndexOf, getFileName};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, InteropDirectiveSyntax};
+import Host.FileSystem.{getDirectoryName, getFullPath, combine, endsWithIgnoreCase, separator, lastIndexOf, getFileName, fileExists};
 import Host.Files.{listDir, readTextAlone};
 import Diagnostics.FixTable.{splitOn, isWordChar};
 import Dew.DewLanguage.{dewExtension};
-import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf};
+import Workbench.Catalog.{dataLanguages};
+import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf, foreignMaker, foreignRust};
+import Foreign.ForeignNames.{bareName};
+import Foreign.RustPackage.{RustPackage, rustPackageIn};
+import Compilation.InteropLines.{InteropLine, interopLine};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.Json.{JsonValue};
 import Cli.LspJson.{member, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{rangeJson, offsetIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, flatten, inScopeAt, pathTo, identifierAt};
-import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, projectRootOf, builtInTypes};
-import Cli.LspModules.{moduleNamed, modulesNamedBy, modulesSeenBy};
+import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, builtInTypes};
+import Cli.LspModules.{importFoldersOf, moduleNamed, modulesNamedBy, modulesSeenBy};
+import Cli.LspOverloads.{overloadFor, parameterName};
 import Cli.LspTypes.{Receiver, MemberItem, classBehind, receiverBeforeDot, membersOfReceiver, membersOfModule, membersOfType, typeOfExpression, detailOf, documentationOf, completionKindOf, declarationItem};
 import Cli.LspNames.{NameTarget, calleeOf};
 
@@ -164,12 +171,14 @@ export fun isCompletionWanted(text: String, offset: Int, trigger: String): Bool 
     if (trigger != " " && trigger != "{") {
         return true;
     }
-    return importAt(text, if (offset > text.length) text.length else offset) != null;
+    Int at = if (offset > text.length) text.length else offset;
+    return importAt(text, at) != null || (trigger == " " && announcementAt(text, at) != null);
 }
 
 /// The completion list at `offset` (Ctrl+Space as well as a trigger character). By what precedes the word under the
 /// caret:
 /// - in a comment, nothing; in a string, nothing, but the files an `include "…"` or an `import c "…"` can name;
+/// - after `using`, at the end of an import or above them, the languages that a file can be in (languagesAnnounced);
 /// - in an import or an include, the modules, the languages, or the names the module offers (importNames);
 /// - after a dot, the members of what the chain before it is (Cli/LspTypes.flet): an included page's elements, a
 ///   module's names, a type's fields and methods, a library type's members;
@@ -192,6 +201,13 @@ export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace
     if (context == 1) {
         filesInString(file, workspace, found, trimmedLine);
         return found.json();
+    }
+    AnnouncementWritten? announced = announcementAt(text, start);
+    if (announced != null) {
+        languagesAnnounced(file, found, announced);
+        if (announced.isNamed || announced.importing != "") {
+            return found.json();
+        }
     }
     ImportWritten? written = importAt(text, start);
     if (written != null) {
@@ -243,6 +259,72 @@ class ImportWritten {
     var module: String = "";
     var inBraces: Bool = false;
     var isDone: Bool = false;
+}
+
+/// The `using` that is written before an offset, where the name of a language goes: the import that it ends, or "" when it is above them,
+/// and whether `interop.` is written too.
+class AnnouncementWritten {
+    var importing: String = "";
+    var isNamed: Bool = false;
+}
+
+/// `import physics.{step} using `, `using interop.`: what is before the name of a language at `start`, or null where none goes.
+fun announcementAt(text: String, start: Int): AnnouncementWritten? {
+    AnnouncementWritten written = AnnouncementWritten();
+    String line = lineBefore(text, start);
+    written.isNamed = line.endsWith("interop.");
+    if (written.isNamed) {
+        line = line.substring(0, line.length - 8);
+    }
+    if (line.trim() == "using") {
+        // The one of a resource, `using File f = ...`, is in a function: a line of its own.
+        return if (line.startsWith("using")) written else null;
+    }
+    if (!line.trim().endsWith(" using") || line.contains("//")) {
+        return null;
+    }
+    written.importing = trimStart(line);
+    if (importKeyword(written.importing) == "") {
+        // The end of a list between braces that began above.
+        Int open = lastOf(text, "{", start);
+        written.importing = if (open < 0 || lastOf(text, ";", start) > open) "" else trimStart(lineBefore(text, open));
+    }
+    return if (importKeyword(written.importing) == "") null else written;
+}
+
+/// The languages that `using` may name there: those that Froglet calls, that of the file which the import asks for first; and those of
+/// data for an include, which has a file of theirs as a module.
+fun languagesAnnounced(file: ParsedFile, found: Completions, written: AnnouncementWritten) {
+    String start = if (written.isNamed) "" else "interop.";
+    String rest = written.importing.substring(importKeyword(written.importing).length);
+    List<String> stems = [];
+    String quoted = if (rest.startsWith("\"")) splitOn(rest, "\"")[1] else "";
+    if (rest != "" && quoted == "") {
+        String name = splitOn(splitOn(rest, " ")[0], "{")[0];
+        name = if (name.endsWith(".")) name.substring(0, name.length - 1) else name;
+        stems.add(name.replace(".", "/"));
+        if (name.contains(".")) {
+            // `import physics.step`
+            stems.add(name.substring(0, lastIndexOf(name, ".")).replace(".", "/"));
+        }
+    }
+    String folder = getDirectoryName(file.path) ?? ".";
+    for (language in foreignLanguages()) {
+        var isIts = foreignLanguageOf(quoted)?.name == language.name;
+        for (stem in stems) {
+            for (extension in language.extensions) {
+                isIts = isIts || fileExists(combine(folder, stem + extension));
+            }
+        }
+        String what = if (written.importing == "") "The files of ${language.shown} that this file imports." else "What is imported here is a file of ${language.shown}.";
+        found.add(start + language.name, 14, language.shown, what, (if (isIts) "0" else "1") + language.name);
+    }
+    if (written.importing.startsWith("include ")) {
+        for (name in dataLanguages()) {
+            String short = name.substring(8);
+            found.add(start + short, 14, "data", "The file is read as ${short} when compiling, and is a module.", (if (quoted.endsWith("." + short)) "0" else "2") + short);
+        }
+    }
 }
 
 /// The keyword an import or an include starts with, or "".
@@ -697,24 +779,15 @@ fun isSecond(path: String, language: ForeignLanguage, files: List<String>): Bool
 /// After `include` or `import`: the project's modules, whatever language each is written in, then the library's. `typed`:
 /// what is written of the name.
 fun moduleNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, typed: String) {
-    String root = projectRootOf(file.path);
-    String folder = getDirectoryName(file.path) ?? root;
     List<String> files = workspace.moduleFilesOf(file.path);
     for (path in files) {
         ForeignLanguage? language = foreignLanguageOf(path);
         if (path == file.path || (language != null && isSecond(path, language, files))) {
             continue;
         }
-        // Named from the file's own folder, else from the root of the project.
-        for (start in [folder, root]) {
-            if (path.startsWith(start + separator())) {
-                String relative = path.substring(start.length + 1);
-                String name = relative.substring(0, lastIndexOf(relative, ".")).replace(separator(), ".");
-                if (!name.contains("-") && !name.contains(" ")) {
-                    found.moduleName(name, typed, if (language == null) (if (path.endsWith(".flet")) null else getFileName(path)) else "${getFileName(path)}, ${language.shown}", null, "1");
-                }
-                break;
-            }
+        String? name = moduleNameFor(file, path);
+        if (name != null) {
+            found.moduleName(name, typed, if (language == null) (if (path.endsWith(".flet")) null else getFileName(path)) else "${getFileName(path)}, ${language.shown}", null, "1");
         }
     }
     for (name in workspace.functionsByModule) {
@@ -851,13 +924,6 @@ fun signatureJson(label: String, parameters: List<String>, documentation: String
     return jsonObject(fields);
 }
 
-/// `ref speed: Vec2` is `speed`.
-fun parameterName(shown: String): String {
-    String name = if (shown.startsWith("ref ")) shown.substring(4) else shown;
-    Int end = name.indexOf(":");
-    return (if (end < 0) name else name.substring(0, end)).replace("?", "").trim();
-}
-
 fun parameterAbout(shown: String, documentation: String): String {
     String start = "`${parameterName(shown)}`: ";
     for (line in splitOn(documentation, "\n")) {
@@ -889,7 +955,7 @@ fun signaturesOf(target: NameTarget, file: ParsedFile, workspace: LspWorkspace, 
     }
     if (isTypeKind(d.kind)) {
         for (child in d.children) {
-            if (child.kind == DeclarationKind.Constructor) {
+            if (child.kind == DeclarationKind.Constructor && !(child.name == foreignMaker && holder.foreign != null)) {
                 called.add(child);
             }
         }
@@ -921,12 +987,13 @@ export fun signatureHelpJson(file: ParsedFile, offset: Int, workspace: LspWorksp
     }
     Int from = call.openParenthesisToken.span().end();
     Int active = argumentIndex(file.text, from, offset);
+    Int chosen = overloadFor(parameters, call, if (call.arguments.length > active) call.arguments.length else active + (if (call.arguments.length == 0) 0 else 1), file, workspace);
     // An argument given by its name is that parameter, wherever it is written.
     for (argument in call.arguments) {
         if (argument is NamedArgumentSyntax named) {
             if (named.nameToken.span().start <= offset && argumentIndex(file.text, from, named.nameToken.span().start) == active) {
-                for (k in 0..parameters[0].length) {
-                    if (parameterName(parameters[0][k]) == named.nameToken.text) {
+                for (k in 0..parameters[chosen].length) {
+                    if (parameterName(parameters[chosen][k]) == named.nameToken.text) {
                         active = k;
                         break;
                     }
@@ -935,7 +1002,7 @@ export fun signatureHelpJson(file: ParsedFile, offset: Int, workspace: LspWorksp
             }
         }
     }
-    return jsonObject([jsonField("signatures", jsonArray(signatures)), intField("activeSignature", 0), intField("activeParameter", active)]);
+    return jsonObject([jsonField("signatures", jsonArray(signatures)), intField("activeSignature", chosen), intField("activeParameter", active)]);
 }
 
 // ---- quick fixes ----
@@ -969,7 +1036,7 @@ fun actionJson(title: String, diagnostic: JsonValue, uri: String, edits: List<St
 }
 
 /// The line `frog fix` would write for a diagnostic, its `write`, on the diagnostic's line after its indentation, the
-/// next line emptied when the write joins it: preferred when certain, marked "to check" when frog fix only proposes it.
+/// next line emptied when the write joins it, or on the line that `data` names: preferred when certain, marked "to check" when frog fix only proposes it.
 fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? {
     JsonValue? data = member(diagnostic, "data");
     String? write = stringMember(data, "write");
@@ -979,7 +1046,7 @@ fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? 
     // frog fix applies the certain repairs and proposes the others ("to check"): the editor offers both, the certain
     // one preferred, as a person picks the quick fix.
     Bool certain = boolMember(data, "certain") ?? false;
-    Int line = intMember(member(member(diagnostic, "range"), "start"), "line") ?? -1;
+    Int line = intMember(data, "line") ?? intMember(member(member(diagnostic, "range"), "start"), "line") ?? -1;
     SourceText source = file.source;
     if (line < 0 || line >= source.lineCount()) {
         return null;
@@ -997,36 +1064,69 @@ fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? 
         Int nextStart = source.getLineStart(line + 1);
         edits.add(editJson(source, TextSpan(nextStart, source.getLineEnd(line + 1) - nextStart), ""));
     }
-    String shown = if ((write as String).length > 60) (write as String).substring(0, 57) + "..." else write as String;
+    // The title is one line, even when the repair adds a line.
+    String oneLine = write.replace("\n", " ");
+    String shown = if (oneLine.length > 60) oneLine.substring(0, 57) + "..." else oneLine;
     return actionJson(if (certain) "Write `" + shown + "`" else "Write `" + shown + "` (to check)", diagnostic, uri, edits, certain);
 }
 
-/// The module name another project file has for `file`: its path from the file's folder, dots for separators, when
-/// it lies under that folder (AutoImportHelper.ComputeModuleName). The file may be of another language: physics.h is physics.
+/// The name `file` imports `target` by: its path from the folder that imports start from, dots for separators
+/// (AutoImportHelper.ComputeModuleName). A file of another language has one too, `physics.h` is `physics`, and a folder that is a
+/// package has its own: `app/__init__.py` is `app`, `shapes/src/lib.rs` is `shapes` when that folder holds the Cargo.toml. Null for
+/// what no import can name, as the other files of such a package.
 fun moduleNameFor(file: ParsedFile, target: String): String? {
-    String? folder = getDirectoryName(getFullPath(file.path));
-    if (folder == null || !(endsWithIgnoreCase(target, ".flet") || endsWithIgnoreCase(target, dewExtension) || foreignLanguageOf(target) != null)) {
+    ForeignLanguage? language = foreignLanguageOf(target);
+    if (language == null && !(endsWithIgnoreCase(target, ".flet") || endsWithIgnoreCase(target, ".fletx") || endsWithIgnoreCase(target, dewExtension))) {
         return null;
     }
-    String root = folder as String;
     String full = getFullPath(target);
-    if (full.length <= root.length + 1 || full.substring(0, root.length).toLower() != root.toLower()) {
-        return null;
+    for (root in importFoldersOf(file)) {
+        if (full.length <= root.length + 1 || full.substring(0, root.length + 1).toLower() != (root + separator()).toLower()) {
+            continue;
+        }
+        String? named = if (language == null) full else foreignModulePath(full, root, language);
+        if (named == null) {
+            return null;
+        }
+        String rest = named.substring(root.length + 1);
+        String name = (if (named == full) rest.substring(0, lastIndexOf(rest, ".")) else rest).replace("\\", ".").replace("/", ".");
+        return if (name.length == 0 || name.startsWith(".") || name.contains("..") || name.contains("-") || name.contains(" ")) null else name;
     }
-    String rest = full.substring(root.length + 1, lastIndexOf(full, ".") - root.length - 1);
-    String name = rest.replace("\\", ".").replace("/", ".");
-    if (name.length == 0 || name.startsWith(".") || name.contains("..")) {
-        return null;
+    return null;
+}
+
+/// The path that names a file of another language under `root`: its own, or its folder's when that is the package it is the root of.
+fun foreignModulePath(full: String, root: String, language: ForeignLanguage): String? {
+    String folder = getDirectoryName(full) ?? root;
+    if (getFileName(full) == "__init__.py") {
+        return if (folder.length > root.length) folder else null;
     }
-    return name;
+    if (language.name != foreignRust) {
+        return full;
+    }
+    String above = folder;
+    while (above.length > root.length) {
+        RustPackage? package = rustPackageIn(above);
+        if (package != null) {
+            return if (getFullPath(package.root) == full) above else null;
+        }
+        above = getDirectoryName(above) ?? "";
+    }
+    return full;
 }
 
 /// The edit that imports `name` from `moduleName` (AutoImportHelper.CreateImportEdit): into the module's grouped
 /// import when there is one, else a new import after the last, else at the top.
-fun importEdit(file: ParsedFile, moduleName: String, name: String): String {
+fun importEdit(file: ParsedFile, moduleName: String, name: String, announced: String = ""): String {
     String newline = if (file.text.contains("\r\n")) "\r\n" else "\n";
     ImportDeclarationSyntax? last = null;
+    var top = 0;
     for (statement in file.tree.root.statements) {
+        if (statement is InteropDirectiveSyntax header) {
+            // An import comes after what the file announces.
+            Int next = file.source.getPosition(header.span().end()).line;
+            top = if (next < file.source.lineCount()) file.source.getLineStart(next) else file.text.length;
+        }
         if (statement is ImportDeclarationSyntax importNode) {
             last = importNode;
             SyntaxToken? close = importNode.closeBraceToken;
@@ -1048,7 +1148,40 @@ fun importEdit(file: ParsedFile, moduleName: String, name: String): String {
         }
         return editJson(file.source, TextSpan(file.text.length, 0), newline + statement + newline);
     }
-    return editJson(file.source, TextSpan(0, 0), statement + newline);
+    return editJson(file.source, TextSpan(top, 0), (if (announced == "") "" else announced + newline) + statement + newline);
+}
+
+/// What `file` has to announce to import `path`, `using interop.c;`, or "" when it needs not (SourceModuleGraph.checkAnnounced).
+fun announcementOf(file: ParsedFile, path: String): String {
+    ForeignLanguage? language = foreignLanguageOf(path);
+    if (language == null) {
+        return "";
+    }
+    for (statement in file.tree.root.statements) {
+        if (statement is InteropDirectiveSyntax header) {
+            if (header.language.text == language.name) {
+                return "";
+            }
+        }
+    }
+    FletProjectManifest? manifest = FletProjectManifestLoader.discover(file.path).manifest;
+    return if (manifest != null && manifest.interop.contains(language.name)) "" else "using interop.${language.name};";
+}
+
+/// The edits that import `name` of the module `path` stands for: the import, and what the file has to announce first.
+fun importEdits(file: ParsedFile, path: String, moduleName: String, name: String): List<String> {
+    String announced = announcementOf(file, path);
+    for (statement in file.tree.root.statements) {
+        if (announced != "" && (statement is ImportDeclarationSyntax || statement is IncludeDeclarationSyntax)) {
+            InteropLine? line = interopLine(file.tree, (foreignLanguageOf(path) as ForeignLanguage).name);
+            if (line != null) {
+                Int start = file.source.getLineStart(line.line - 1);
+                TextSpan span = TextSpan(start, file.source.getLineEnd(line.line - 1) - start);
+                return [importEdit(file, moduleName, name), editJson(file.source, span, line.write)];
+            }
+        }
+    }
+    return [importEdit(file, moduleName, name, announced)];
 }
 
 /// The imports that would declare the unknown name of a FLET1202, FLET1204 or FLET1214: an exported declaration of
@@ -1086,7 +1219,8 @@ fun importActions(file: ParsedFile, uri: String, diagnostic: JsonValue, code: St
         }
         // A file that does not write the name is not read further; one of another language may write it otherwise.
         String text = readTextAlone(path) ?? "";
-        ParsedFile? other = if (foreignLanguageOf(path) != null || text.contains(name)) workspace.includedModule(path) else null;
+        Bool writes = if (foreignLanguageOf(path) == null) text.contains(name) else bareName(text).contains(bareName(name));
+        ParsedFile? other = if (writes) workspace.includedModule(path) else null;
         if (other == null) {
             continue;
         }
@@ -1096,7 +1230,7 @@ fun importActions(file: ParsedFile, uri: String, diagnostic: JsonValue, code: St
             }
             String qualified = (moduleName as String) + "." + name;
             offered[qualified] = true;
-            actions.add(actionJson("Import '" + qualified + "'", diagnostic, uri, [importEdit(file, moduleName as String, name)], false));
+            actions.add(actionJson("Import '" + qualified + "'", diagnostic, uri, importEdits(file, path, moduleName as String, name), false));
             break;
         }
     }

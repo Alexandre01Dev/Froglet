@@ -16,6 +16,7 @@ import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod, FletStaticField, FletConstructor};
 import Bytecode.FletEnum.{FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler, FletExportedGlobal};
 import Bytecode.OpCode.{opCodeCount};
+import Bytecode.DebugTable.{DebugTable, DebugLocal};
 import Runtime.Length.{FletLength, FletLengthUnit, lengthUnitCount};
 import Host.Floats.{isFiniteFloat};
 
@@ -58,6 +59,9 @@ export class FletBytecodeReader {
     var enums: List<FletEnumDefinition> = [];
     var records: List<FletRecordDefinition> = [];
     var events: List<FletEventHandler> = [];
+    /// Set by a debugger before `read`: the debug section is then kept in the module's debugTable.
+    var keepsDebug: Bool = false;
+    var debugTable: DebugTable? = null;
 
     init(bytes: List<UInt8>) {
         this.data = bytes;
@@ -66,7 +70,9 @@ export class FletBytecodeReader {
 
     fun read(): BytecodeModule {
         this.readSections();
-        return BytecodeModule(this.sources, this.constants, this.ops, this.operands, this.operands2, this.sourceIndexes, this.spanStarts, this.spanLengths, this.globalNames, this.exported, this.functions, this.classes, this.enums, this.records, this.events, this.nativeNames, this.nativeIsGlobal);
+        BytecodeModule module = BytecodeModule(this.sources, this.constants, this.ops, this.operands, this.operands2, this.sourceIndexes, this.spanStarts, this.spanLengths, this.globalNames, this.exported, this.functions, this.classes, this.enums, this.records, this.events, this.nativeNames, this.nativeIsGlobal);
+        module.debugTable = this.debugTable;
+        return module;
     }
 
     /// Walks the header and the sections in their fixed order, handing each known one to its reader.
@@ -587,31 +593,38 @@ export class FletBytecodeReader {
         }
     }
 
-    /// Locals: read and checked, not kept (the virtual machine never reads debug information).
-    fun locals(source: ByteSource, instructionCount: Int) {
+    /// The variables of one function, checked, and added to `kept` when a debugger asked for them.
+    fun locals(source: ByteSource, instructionCount: Int, kept: List<DebugLocal>?) {
         Int count = source.readCount();
         for (i in 0..count) {
-            this.str(source);
-            source.readIndex();
-            this.flags(source, 3);
-            this.optStr(source);
+            String name = this.str(source);
+            Int slot = source.readIndex();
+            Int localFlags = this.flags(source, 3);
+            String? typeName = this.optStr(source);
             Int offset = source.offset();
             Int start = source.readIndex();
             Int end = source.readIndex();
             if (start > end || end > instructionCount) {
                 throw formatError("FLET6001", "a local's range ${start}..${end} is not in the code.", offset);
             }
+            if (kept != null) {
+                kept.add(DebugLocal(name, slot, hasBit(localFlags, 1), hasBit(localFlags, 2), typeName, start, end));
+            }
         }
     }
 
-    /// ReadDebug: the debug section, checked as C# checks it, then dropped (FletDebugInfo is for debuggers).
+    /// ReadDebug: the debug section, checked as C# checks it, then dropped unless a debugger asked for it (keepsDebug).
     fun readDebug(source: ByteSource, instructionCount: Int, functionCount: Int, globalCount: Int) {
+        DebugTable? table = if (this.keepsDebug) DebugTable(instructionCount) else null;
         Int sequenceCount = source.readCount();
         for (i in 0..sequenceCount) {
-            instructionIndex(source, instructionCount);
-            this.sourceIndex(source);
-            source.readIndex();
-            source.readIndex();
+            Int instruction = instructionIndex(source, instructionCount);
+            Int index = this.sourceIndex(source);
+            Int line = source.readIndex();
+            Int column = source.readIndex();
+            if (table != null) {
+                table.addPoint(instruction, index, line, column);
+            }
         }
         Int valueCount = source.readCount();
         for (i in 0..valueCount) {
@@ -626,16 +639,22 @@ export class FletBytecodeReader {
                 throw formatError("FLET6001", "instruction ${result} of ${instructionCount}.", offset);
             }
         }
-        this.locals(source, instructionCount);
+        this.locals(source, instructionCount, if (table == null) null else table.moduleLocals);
         Int functionsOffset = source.offset();
         if (source.readCount() != functionCount) {
             throw formatError("FLET6001", "the debug information counts other functions.", functionsOffset);
         }
         for (function in 0..functionCount) {
-            this.locals(source, instructionCount);
+            List<DebugLocal> locals = [];
+            List<String?> captures = [];
+            this.locals(source, instructionCount, if (table == null) null else locals);
             Int names = source.readCount();
             for (name in 0..names) {
-                this.optStr(source);
+                captures.add(this.optStr(source));
+            }
+            if (table != null) {
+                table.functionLocals.add(locals);
+                table.captureNames.add(captures);
             }
         }
         Int globalsOffset = source.offset();
@@ -643,10 +662,15 @@ export class FletBytecodeReader {
             throw formatError("FLET6001", "the debug information counts other globals.", globalsOffset);
         }
         for (slot in 0..globalCount) {
-            this.optStr(source);
-            source.readIndex();
+            String? typeName = this.optStr(source);
+            Int declared = source.readIndex();
+            if (table != null) {
+                table.globalTypeNames.add(typeName);
+                table.globalDeclarations.add(declared);
+            }
         }
         source.expectEnd();
+        this.debugTable = table;
     }
 }
 
@@ -688,5 +712,13 @@ export fun hexText(value: Int): String {
 /// FletBytecodeFile.Read: the module the bytes describe; throws an Error (FLET6001, FLET6002) for a file it refuses.
 export fun readBytecode(bytes: List<UInt8>): BytecodeModule {
     FletBytecodeReader reader = FletBytecodeReader(bytes);
+    return reader.read();
+}
+
+/// readBytecode with the module's debugTable filled, for a debugger. The table stays null when the file has no debug
+/// section.
+export fun readBytecodeForDebugger(bytes: List<UInt8>): BytecodeModule {
+    FletBytecodeReader reader = FletBytecodeReader(bytes);
+    reader.keepsDebug = true;
     return reader.read();
 }

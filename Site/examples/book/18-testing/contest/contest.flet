@@ -1,0 +1,8 @@
+// The longest jump of the list, in centimeters.
+export fun best(jumps: List<Int>): Int {
+    var longest = 0;
+    for (jump in jumps) {
+        if (jump > longest) { longest = jump; }
+    }
+    return longest;
+}

@@ -1,0 +1,4 @@
+frog reads 'LIMB' as 32LL, and this C compiler does not: the file decides it with an #if or a macro that frog reads otherwise
+frog reads 'Range' with nothing after 'high', and this C compiler does not: the file decides it with an #if or a macro that frog reads otherwise
+frog reads 'load_t' as another type, and this C compiler does not: the file decides it with an #if or a macro that frog reads otherwise
+8 1.11 - 2 1

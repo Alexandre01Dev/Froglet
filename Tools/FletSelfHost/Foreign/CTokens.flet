@@ -5,6 +5,42 @@ import Host.Chars.{codeUnitsOf};
 import Host.FileSystem.{lastIndexOf};
 import Diagnostics.FixTable.{splitOn};
 
+/// The words of a C name: split at `_` and where a capital follows a small letter.
+export fun wordsOf(name: String): List<String> {
+    List<String> words = [];
+    List<Int> codes = codeUnitsOf(name);
+    var start = 0;
+    for (k in 0..codes.length + 1) {
+        Bool ends = k == codes.length || codes[k] == 95;
+        Bool turns = !ends && k > start && codes[k] >= 65 && codes[k] <= 90 && !(codes[k - 1] >= 65 && codes[k - 1] <= 90);
+        if (ends || turns) {
+            if (k > start) {
+                words.add(name.substring(start, k - start));
+            }
+            start = if (ends) k + 1 else k;
+        }
+    }
+    return words;
+}
+
+export fun smallWords(name: String): List<String> {
+    List<String> words = [];
+    for (word in wordsOf(name)) {
+        words.add(word.toLower());
+    }
+    return words;
+}
+
+/// Whether a number of this name counts bytes, whatever is beside it: `nbytes`, `byte_length`.
+export fun isByteCountName(name: String): Bool {
+    for (word in smallWords(name)) {
+        if (["byte", "bytes", "nbyte", "nbytes"].contains(word)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 export enum CTokenKind { End, Name, Number, Text, Char, Symbol, Directive }
 
 export class CToken {
@@ -64,6 +100,9 @@ export class CTokens {
     var cpp: List<CToken> = [];
     /// For each file, the number of the one that included it, or -1.
     var includedBy: List<Int> = [];
+    /// The folders of the project where an `#include "name"` was found, other than the one of the file that has it: a C compiler looks
+    /// there only when it is told.
+    var folders: List<String> = [];
 
     init() {
     }

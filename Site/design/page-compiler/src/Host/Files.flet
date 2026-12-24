@@ -1,0 +1,84 @@
+// The files of a compilation in a page: a map of paths to texts, filled by the page before it compiles (addFile).
+// It takes the place of Tools/FrogCliSelfHost/src/Host/Files.flet, with the same functions and the same answers: a file
+// that is not there is null, and nothing here reads a disk, an environment or a clock.
+import Host.Chars.{codeUnitsOf};
+
+/// The text of a file: the String and its UTF-16 code units.
+export class FileText {
+    var text: String;
+    var codes: List<Int>;
+    init(text: String, codes: List<Int>) {
+        this.text = text;
+        this.codes = codes;
+    }
+}
+
+Map<String, FileText> files = {};
+
+/// Gives the file `path` the text `text` (a new file, or the new text of one).
+export fun addFile(path: String, text: String): Void {
+    files[path] = FileText(text, codeUnitsOf(text));
+}
+
+/// Takes the file `path` away.
+export fun removeFile(path: String): Void {
+    if (files.containsKey(path)) {
+        files.remove(path);
+    }
+}
+
+/// Whether a file of this path was given.
+export fun hasFile(path: String): Bool {
+    return files.containsKey(path);
+}
+
+/// The paths of the files given.
+export fun filePaths(): List<String> {
+    List<String> paths = [];
+    for (path in files) { paths.add(path); }
+    return paths;
+}
+
+export fun readAllText(path: String): FileText? {
+    return files.get(path);
+}
+
+export fun readAllBytes(path: String): List<UInt8>? {
+    FileText? file = files.get(path);
+    if (file == null) {
+        return null;
+    }
+    return toUtf8((file as FileText).text);
+}
+
+export fun writeAllText(path: String, text: String): Bool {
+    addFile(path, text);
+    return true;
+}
+
+export fun writeAllBytes(path: String, bytes: List<UInt8>): Bool {
+    addFile(path, fromUtf8(bytes));
+    return true;
+}
+
+export fun createFolder(path: String): Bool {
+    return true;
+}
+
+/// The names in the folder `path`: its files, and the folders its files are in.
+export fun listDir(path: String): List<String>? {
+    String folder = if (path.endsWith("/")) path else path + "/";
+    List<String> names = [];
+    for (file in files) {
+        if (!file.startsWith(folder)) { continue; }
+        String rest = file.substring(folder.length);
+        Int slash = rest.indexOf("/");
+        String name = if (slash < 0) rest else rest.substring(0, slash);
+        if (!names.contains(name)) { names.add(name); }
+    }
+    return if (names.length == 0) null else names;
+}
+
+export fun environmentVariable(name: String): String? {
+    return null;
+}

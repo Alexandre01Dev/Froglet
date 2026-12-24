@@ -1,0 +1,33 @@
+true true true true true true true true
+4294967295 65528 -56 -2147483648 -1 -2147483648 4096 0 0.10000000149011612
+4 64 5
+Config(x, 3) Config(y, 4)
+Quit true
+5
+2 [2, 3] 6 21
+error FLET1391: `cell` (exact.rs:74) cannot be used from Froglet: it gives a `Option<Option<i32>>`: null would say both `None` and `Some(None)`.
+  --> <dir>/refused.flet:3:15
+  |
+3 | import exact.{cell, describe, plain, only_wide}
+  |               ^^^^
+
+error FLET1391: `describe` (exact.rs:75) cannot be used from Froglet: its parameter `cell` is a `Option<Option<i32>>`: null would say both `None` and `Some(None)`.
+  --> <dir>/refused.flet:3:21
+  |
+3 | import exact.{cell, describe, plain, only_wide}
+  |                     ^^^^^^^^
+
+error FLET1391: `plain` (exact.rs:76) cannot be used from Froglet: its parameter `f` is a `fn(i32) -> i32`: a function of the program goes where an `impl Fn` or a `Box<dyn Fn>` is taken.
+  --> <dir>/refused.flet:3:31
+  |
+3 | import exact.{cell, describe, plain, only_wide}
+  |                               ^^^^^
+
+error FLET1391: `only_wide` (exact.rs:37) cannot be used from Froglet: it is there or not by `target_feature="avx512f"`, which only rustc can tell: write a function that is there in both cases.
+  --> <dir>/refused.flet:3:38
+  |
+3 | import exact.{cell, describe, plain, only_wide}
+  |                                      ^^^^^^^^^
+
+error: Compilation failed: 4 error(s)
+help: Froglet's rules in one page: frog brief

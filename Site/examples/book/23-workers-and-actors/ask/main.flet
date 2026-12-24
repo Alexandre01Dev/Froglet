@@ -1,0 +1,20 @@
+import std.actors.{Reply, spawn, send, call, answer};
+
+enum Wish { Put(Int), HowMany(Reply<Int>) }
+
+async fun keep(flies: Int, wish: Wish): Int {
+    match (wish) {
+        .Put(count) => { return flies + count; }
+        .HowMany(reply) => { answer(reply, flies); }
+    }
+    return flies;
+}
+
+fun afternoon() {
+    const moss = spawn(name: "Moss", initial: 0, handle: keep);
+    await send(moss, Wish.Put(5));
+    Int flies = await call(moss, reply -> Wish.HowMany(reply));
+    print("Moss says", flies);
+}
+
+afternoon().detach();

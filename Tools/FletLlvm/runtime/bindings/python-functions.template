@@ -22,7 +22,7 @@ def _call(number, arguments, length, result) -> int:
         if given.write is not None:
             given.write(out, answer)
         # The library reads what it holds after this returns.
-        given.answer = answer
+        given.answer = answer, out.held
     except BaseException as raised:
         _own.raised = raised
         out, status = Writer(), 1

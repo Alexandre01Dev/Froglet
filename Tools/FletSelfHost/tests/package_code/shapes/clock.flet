@@ -1,0 +1,3 @@
+export fun lower(text: String, file: String): String {
+    return "// " + str(now());
+}

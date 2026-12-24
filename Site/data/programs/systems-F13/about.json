@@ -1,0 +1,26 @@
+{
+ "id": "systems-F13",
+ "about": "A null where an object is needed.",
+ "files": [
+  {
+   "file": "greet.flet",
+   "language": "froglet",
+   "command": "frog check greet.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1216: Argument for parameter 'p' expects 'Person', but received 'Person?'.\n  --> greet.flet:9:13\n  |\n9 | print(greet(who));\n  |             ^^^\n  = help: who is a 'Person?', which may be null; 'p' needs a 'Person': add a fallback with '??', or test for null first.\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "greet.nim",
+   "language": "nim",
+   "command": "nim c greet.nim && ./greet",
+   "version": "2.4.4",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "Traceback (most recent call last)\ngreet.nim(7) greet\ngreet.nim greet\nSIGSEGV: Illegal storage access. (Attempt to read from nil?)\nSegmentation fault",
+   "exit": 139
+  }
+ ]
+}

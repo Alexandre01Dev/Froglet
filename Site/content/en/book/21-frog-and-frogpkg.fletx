@@ -1,164 +1,155 @@
 // covers: examples.frogpackages.walkthrough.add examples.frogpackages.walkthrough.lock
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
-import site.{Diag, Xref, Term};
+import site.{Page, Lead, Example, Code, Margin, Note, Warning, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/19-modules-and-projects"]}>
         <Lead>
-            You have used <code>frog run</code> since the first page. The same command builds your program for other
-            targets, fetches the libraries it depends on, and publishes your own to frogpkg, the registry. This
-            chapter follows a dependency from <code>frog add</code> to <code>frog update</code>, then a library to its
-            first release.
+            Kero is getting ready for a night trip. He has no bag, and Moss has a good one, so he borrows it. Programs borrow
+            too. When somebody has already written what you need, you say so in your project, and frog brings it.
         </Lead>
 
-        <h2>One program, several targets</h2>
+        <h2>Borrow a project from a folder</h2>
         <p>
-            <code>frog run</code> runs a program on the virtual machine. Two options run the same program on other
-            tiers, and two build commands turn it into something other than a running program.
+            Moss's bag is a project like yours: a <code>project.pad</code> with a name and a version, and a module that exports
+            what others may use. A project that others use is a <Term id="package">package</Term>. Kero names it
+            under <code>dependencies</code>, with the folder where it is.
         </p>
-        <Code text={"frog run main.flet --il          # compiled to .NET IL, optimised by the JIT\nfrog run main.flet --native      # compiled to C, built with clang or gcc, cached\nfrog build --lib mylib.flet      # a C library of the exported functions, and its header\nfrog build --target web site/    # plain HTML, CSS and JavaScript for a browser"}/>
+        <Example id="book/21-frog-and-frogpkg/bag"/>
         <p>
-            A tier that cannot take part of a program says so with a code and offers the virtual machine; nothing runs
-            half on one tier and half on another. <code>frog run --native</code> and <code>frog build --lib</code> need a C compiler, and <code>frog doctor</code> says whether one is found.
+            The name has two parts, the owner and the package: <code>moss.bag</code>. After that, an <code>import</code> is
+            written as for a module of your own. Change the text in <code>bag/bag.flet</code> and run: frog reads the folder
+            where it is, so the trip sees the change at once.
         </p>
         <p>
-            <Xref page="book/appendix-c-tiers">Appendix C</Xref> says what each tier takes, <Xref page="book/24-web-and-compute">chapter 24</Xref> covers the web build, and <Xref page="book/25-calling-c">chapter 25</Xref> the C library.
+            Here the bag is in the folder of the trip, to fit in one example. Two projects side by side
+            write <code>{"path = \"../bag\""}</code>.
         </p>
 
-        <h2>Where packages come from</h2>
+        <h2>frog.lock keeps the list</h2>
         <p>
-            A package is a project published under a name and a version, and <code>frog</code> finds it in a registry.
-            The registry is chosen in this order: the <code>--registry</code> option, the <code>FROG_REGISTRY</code> variable, the <code>registry</code> line of <code>project.pad</code>, the <code>registry</code> of the file <code>~/.frog/config</code> (which <code>frog setup</code> writes), and last a folder on your own disk, <code>~/.frog/registry</code>, which works offline.
+            There is one file in that example that nobody typed, <code>frog.lock</code>. frog writes it the first time you run
+            the project, or when you ask:
         </p>
-        <Code text={"frog add json --registry <your registry's address>\nFROG_REGISTRY=<your registry's address> frog install"}/>
+        <Code text={"frog install\nInstalled\n  + moss.bag 0.2.0\n  1 package"}/>
         <p>
-            A registry is either a frogpkg server, reached over HTTP, or a folder, which <code>frog registry serve</code> can also put on HTTP for a team.
+            This <Term id="lock-file">lock file</Term> has the exact version of each package, and of the packages that those ones
+            borrow. Keep it with your sources, in Git for example. Then everybody who works on the project has the same
+            versions as you. For a folder it cannot promise more than the version: what is in the folder may still change.
         </p>
+
+        <h2>You may use what you named</h2>
         <p>
-            The examples below use two small libraries, <code>text</code> and <code>json</code> (which depends on <code>text</code>), and an application, <code>weather</code>, that uses <code>json</code>. They are in the
-            repository under <code>Examples/FrogPackages</code>. The library <code>text</code> is an ordinary project
-            with a name, a version, a description, a license and a module named after it. Its <code>main.flet</code> is a try-out that runs without any registry.
+            Moss's lamp needs a battery, which belongs to Lily. Kero borrowed the lamp, and now he wants to look at the
+            battery too.
         </p>
-        <Example id="book/21-frog-and-frogpkg/text-library"/>
+        <Example id="book/21-frog-and-frogpkg/battery"/>
+        <p>
+            The battery is there, because the lamp needs it. But it is Moss who asked for it. If he changes his lamp for one
+            without a battery, Kero's program breaks, and nothing in his project says why. So frog wants him to name it. In
+            the <code>project.pad</code> of the trip, the one beside <code>main.flet</code>, add the battery:
+        </p>
+        <Code text={"dependencies {\n    moss.lamp { path = \"lamp\" }\n    lily.battery { path = \"battery\" }\n}"}/>
+        <p>
+            The message speaks of <code>frog add</code>, which writes that line for you. The frog of this page does not have it
+            yet. It does have <code>frog list</code>, which shows who borrows what:
+        </p>
+        <Code text={"frog list\nkero.trip 0.1.0\n└── moss.lamp 1.0.0\n    └── lily.battery 0.3.0\n1 direct dependency, 1 indirect"}/>
+
+        <h2>Borrow from a stranger</h2>
+        <p>
+            Most of what you borrow comes from people whose folders you do not have. They publish it in
+            a <Term id="registry">registry</Term>, a place where packages are kept. The one of Froglet
+            is <Xref page="tools/frogpkg/overview">frogpkg</Xref>. It is not open yet, and a team can have its own.
+        </p>
+        <Warning>
+            There are two programs called frog. The older one, written in C#, speaks to registries, and the outputs from here to
+            the end of the chapter are its own. Today's frog, written in Froglet, knows folders only. Do not run
+            its <code>frog install</code> on a project that borrows from a registry. The frog of this page refuses and changes
+            nothing, but the one of the main branch replaces your <code>frog.lock</code> with an empty one. If yours is in
+            Git, <code>git checkout frog.lock</code> brings it back.
+        </Warning>
+        <Code text={"frog add json"}/>
+        <p>
+            This finds the package <code>json</code>, writes it in your <code>project.pad</code>, downloads it with what
+            it needs, and puts everything in <code>frog.lock</code>, with a checksum of each package. If one byte of a
+            package is not the same the next time, frog refuses it.
+        </p>
+        <Code text={"dependencies { json = \"^1.0.0\" }"}/>
+        <p>
+            In place of a folder there is a version. <code>^1.0.0</code> means 1.0.0 or a later one, and never 2.0.0: a new
+            first number says that something has changed for those who use the package. The other ways to write it are
+            in <Xref page="tools/manifest/dependencies">Dependencies and version ranges</Xref>. A name without an owner,
+            like <code>json</code>, dates from before owners, and still works.
+        </p>
+        <Note>
+            <strong>Does it run code?</strong> A package has no script that runs when it is installed. There is one way in: a
+            package written in Rust may be built on your machine, when you add it by its name, and its build script is code of
+            that package (<Xref page="tools/packages/native">native packages</Xref>).
+        </Note>
 
         <h2>A new version waits a day</h2>
         <p>
-            <code>frog add</code> writes the dependency into <code>project.pad</code>, resolves it, and installs it with
-            what it depends on. But it refuses a version published less than a day ago.
+            Say that <code>json</code> came out a moment ago, and that you ask for it without a version.
         </p>
         <Code text={"frog add json\nerror: Failed\n  Every version of 'json' was published less than 24 hours ago (the newest, 1.0.0, 0 seconds ago).\n  frog waits before using a new version, so that one published from a hijacked account can be caught and yanked first.\n  → Name it to take it now: frog add json@1.0.0 (or pass --allow-new)."}/>
         <p>
-            This is the cooldown. A version published from a stolen account is usually found and yanked within hours;
-            waiting a day keeps projects from picking it up in between. Nothing changes when it refuses (exit code 1).
-            A version you know, because you published it, is taken by naming it or with <code>--allow-new</code>.
-        </p>
-        <Code text={"frog add json --allow-new\nAdded json ^1.0.0\n  + json 1.0.0\n  + text 0.1.0\n  2 packages in 92 ms · 1 downloaded (3.7 KiB)"}/>
-        <p>
-            The cooldown applies to registries reached over HTTP. A folder registry holds only what someone with
-            access to the disk put there, often your own <code>frog publish</code>, so it is not held back.
+            Somebody may have stolen the account of the author and published a trap under a known name. A day leaves time to notice. If you know the version, because it is yours, give its number. A registry in a folder of your disk has
+            no such wait.
         </p>
 
-        <h2>Only what you name is yours to import</h2>
+        <h2>You say when to move</h2>
         <p>
-            <code>project.pad</code> now holds <code>{"dependencies { json = \"^1.0.0\" }"}</code>: any 1.x version from
-            1.0.0 up. <code>text</code> came along because <code>json</code> needs it, but the application cannot
-            import it. Only the packages a project names in its own manifest are importable, so a dependency of a
-            dependency never leaks into your code.
+            A newer <code>text</code> comes out. Nothing happens in your project, because <code>frog.lock</code> keeps
+            the old one. To move, write <code>frog update</code>, for one package or for all.
         </p>
-        <Example id="book/21-frog-and-frogpkg/weather"/>
+        <Code text={"frog update text@0.1.1\nUpdated\n  ~ text 0.1.0 → 0.1.1\n  2 packages in 399 ms · 1 downloaded (1.9 KiB)"}/>
         <p>
-            <code>import json.format.{"{object}"}</code> reaches a module inside the package, <code>json/format.flet</code>. The command <code>frog list</code> shows the tree, and <code>frog remove</code> takes the entry out and
-            uninstalls what nothing needs any more.
-        </p>
-        <Code text={"frog list\nweather 0.1.0\n└── json 1.0.0\n    └── text 0.1.0\n1 direct dependency, 1 indirect\n\nfrog remove json\nRemoved json\n  - json 1.0.0\n  - text 0.1.0"}/>
-        <Margin kind="js">
-            <code>npm install x</code> is <code>frog add x</code>, <code>package.json</code> is <code>project.pad</code>, and the lock file is <code>frog.lock</code>. Unlike npm, a package that only came in as a dependency
-            of another cannot be imported.
-        </Margin>
-
-        <h2>The lock holds still</h2>
-        <p>
-            The first install writes <code>frog.lock</code> beside the manifest. This <Term id="lock-file">lock file</Term> holds the exact version of every package of the graph, the SHA-256 of its archive, the
-            language version it declares, the exact versions of its own dependencies, the key that signed it when it is
-            signed, and the capabilities the project granted it. Commit it.
-        </p>
-        <Code text={"{\n  \"formatVersion\": 1,\n  \"requires\": {\n    \"json\": \"^1.0.0\"\n  },\n  \"packages\": {\n    \"json\": {\n      \"version\": \"1.0.0\",\n      \"integrity\": \"sha256:a0d905ebaa7ef3d1067db7530f3415255a95980005f5e74ccce0f7918e32b6bc\",\n      \"froglet\": \"0.1\",\n      \"dependencies\": {\n        \"text\": \"0.1.0\"\n      }\n    },\n    \"text\": { … }\n  }\n}"}/>
-        <p>
-            Every later install, on any machine, takes exactly these versions and checks exactly these bytes. <code>frog install --frozen</code> installs what the lock says and refuses to write one, which is what a continuous
-            integration server runs; without a lock it fails.
-        </p>
-        <Code text={"frog install --frozen\nerror: Failed\n  There is no frog.lock, and --frozen requires one.\n  → Run 'frog install' without --frozen, then commit the new lock."}/>
-
-        <h2>Moving is a decision</h2>
-        <p>
-            A newer version does not move the lock. Once <code>text 0.1.1</code> is published, the range <code>^0.1.0</code> allows it, yet <code>frog install</code> says <code>Already up to date</code>. You move
-            with <code>frog update</code>, which also respects the cooldown, and the change to the lock is what you
-            review and commit.
-        </p>
-        <Code text={"frog update text\nUpdated\n  2 packages, all up to date\n  text 0.1.1 is held back for 23 hours more (published 1 second ago); take it now with frog update text@0.1.1\n\nfrog update text@0.1.1\nUpdated\n  ~ text 0.1.0 → 0.1.1\n  2 packages in 399 ms · 1 downloaded (1.9 KiB)"}/>
-        <Margin kind="hood">
-            Installing never runs a package's code: packages have no install scripts. The one exception is the build
-            script of a Rust crate that you add by name (<Xref page="tools/packages/native">native packages</Xref>).
-        </Margin>
-        <p>
-            When a package's new version wants to reach more of the system than the lock grants it (the network, the
-            files, other programs, native code), <code>frog update</code> refuses and says what it wants. Only an
-            explicit <code>--allow-capability</code> grants it, as <Xref page="book/26-capabilities">chapter 26</Xref> shows.
+            Then run your tests, look at what changed in <code>frog.lock</code>, and keep it. When the new version asks
+            for more than the old one, the network for example, <code>frog update</code> stops and asks you first
+            (<Xref page="book/26-capabilities">chapter 26</Xref>). On a server that builds the project, <code>frog
+            install --frozen</code> takes what <code>frog.lock</code> says and fails if it would have to change it.
         </p>
 
-        <h2>Publishing a library</h2>
+        <h2>Lend your own</h2>
         <p>
-            A project with a <code>name</code> and a <code>version</code> can be published. <code>frog publish --dry-run</code> does everything but the upload: it compiles the library, packs it, runs the examples of its
-            documentation, and lists the files that would go.
+            Your project can go to a registry too, once it has a name, a version and a licence. Ask first what would
+            leave:
         </p>
         <Code text={"frog publish --dry-run\nReady to publish text 0.2.0 (dry run)\n  6 files · 1.9 KiB · sha256:b915e9b80bf6…\n  no runnable example\n    README.md\n    docs/api.json\n    docs/frogdoc.json\n    docs/index.md\n    project.pad\n    text.flet\n  warning: No LICENSE file: license = \"MIT\" is required, the full text is recommended."}/>
         <p>
-            The <code>docs/</code> files are the library's documentation package, built from its <code>///</code> comments and its <code>README.md</code>; <code>frog doc</code> builds it alone, and the registry shows it.
+            Read that list. A file with a password in it would be there too, and what is published can be
+            copied. <code>frog publish</code>, without <code>--dry-run</code>, sends it. From then on that version never changes:
+            people count on it. To repair a mistake, publish the next one.
         </p>
         <p>
-            Before the first real publish, create a signing key and register it with the registry, which then refuses
-            unsigned publishes from you.
+            A version with a bad mistake can be withdrawn, which is called a <Term id="yank">yank</Term>. New projects
+            no longer get it, and those whose <code>frog.lock</code> already has it still do.
         </p>
-        <Code text={"frog key generate\nCreated a signing key\n  private key ~/.frog/keys/default.ed25519 (only you can read it; back it up, never share it)\n  public key  …\n  key id      ed25519:…\n  Register it: frog key register --registry <url> --token <token>, or paste the public key on your account page.\n\nfrog publish\nPublished text 0.2.0"}/>
-
-        <h2>A published version never changes</h2>
+        <Code text={"frog yank json@1.0.0\nYanked json 1.0.0\n  Ranges no longer pick it. Projects whose frog.lock holds it still install it: tell them to update."}/>
         <p>
-            Projects depend on a version's exact bytes, so it is never replaced. A version with a bug or a leaked
-            secret is yanked instead: a range no longer picks it, while a project whose lock holds it keeps installing
-            it until its authors update. <code>--undo</code> restores it.
+            <Xref page="notes/build-library">Publish a library</Xref> does it all from the first file to the last command, and
+            the options are in <Xref page="tools/frog/packages">frog add, remove, install, update</Xref> and <Xref page="tools/frog/publish">frog
+            publish</Xref>.
         </p>
-        <Code text={"frog yank json@1.0.0\nYanked json 1.0.0\nProjects whose frog.lock holds it still install it\n\nfrog yank json@1.0.0 --undo\nRestored json 1.0.0"}/>
-        <p>
-            <code>frog search json</code> lists what a registry offers (<code>json  1.0.0  Write simple JSON objects from Froglet</code>). The registry's site, accounts, tokens and the rules it applies to names and
-            versions are in the toolchain part (<Xref page="tools/frogpkg/overview">frogpkg</Xref>).
-        </p>
-
-        <h2>The rest of frog</h2>
-        <table>
-            <thead><tr><th>Command</th><th>What it does</th></tr></thead>
-            <tbody>
-                <tr><td><code>frog check</code></td><td>compiles the project's entry, library module and test files without running anything</td></tr>
-                <tr><td><code>frog explain FLET1204</code></td><td>prints what a code means, how to fix it, and a failing and a working program</td></tr>
-                <tr><td><code>frog doctor</code></td><td>lists what is installed around frog (the language server, the editor extension, a C compiler, the registry) and the command that fixes each missing part</td></tr>
-                <tr><td><code>frog setup</code>, <code>frog update --self</code></td><td>installs those parts, asking first; updates frog</td></tr>
-                <tr><td><code>frog mcp</code>, <code>frog ai skills</code></td><td>serve the compiler's checks to an AI agent</td></tr>
-            </tbody>
-        </table>
-        <p>
-            <Xref page="book/appendix-d-tools">Appendix D</Xref> lists the tools around Froglet. Every command and
-            option is in <Xref page="tools/frog/packages">frog's package commands</Xref> and the <Xref page="tools/frog/overview">frog reference</Xref>; the sample packages are the project of <Xref page="notes/build-library">Publish a library</Xref>.
-        </p>
+        <Margin kind="js">
+            <code>project.pad</code> is your <code>package.json</code>, <code>frog.lock</code> your lock file,
+            and <code>^1.0.0</code> means the same. One thing is stricter: a package that only came with another one cannot be
+            imported.
+        </Margin>
 
         <Recap>
             <ul>
-                <li><code>--il</code>, <code>--native</code>, <code>build --lib</code> and <code>build --target web</code> take one program to other targets.</li>
-                <li>A registry is chosen by <code>--registry</code>, <code>FROG_REGISTRY</code>, the manifest, the user's config, or the local folder.</li>
-                <li><code>frog add</code>, <code>list</code>, <code>remove</code>, <code>install</code> and <code>update</code> manage dependencies, and a new version waits a day.</li>
-                <li><code>frog.lock</code> pins exact versions and hashes: commit it, and update on purpose.</li>
-                <li><code>frog publish</code> checks before it uploads; a published version never changes, it is yanked.</li>
+                <li>A package is a project that others use. You name it under <code>dependencies</code>, with a folder or a version.</li>
+                <li>You can import the packages that you named, and only those.</li>
+                <li><code>frog.lock</code> keeps the exact versions. Keep it with your sources.</li>
+                <li>A package from a registry does not move until you write <code>frog update</code>.</li>
+                <li>A published version never changes. It can be withdrawn.</li>
             </ul>
-            <Try>Add <code>json</code> to a new project, then find in <code>frog.lock</code> the version of <code>text</code> it pinned.</Try>
         </Recap>
+        <Exercise id="book/21-frog-and-frogpkg/try-lamp">
+            Moss lends his lamp as well. It is already in the <code>project.pad</code> of the trip, and nobody uses it. Look for
+            what it exports, import that into <code>main.flet</code>, and print what it gives.
+        </Exercise>
     </Page>;
 }

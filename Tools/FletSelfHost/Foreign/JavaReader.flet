@@ -766,6 +766,55 @@ class JavaParser {
         this.completeClass(made);
     }
 
+    fun isPart(method: JavaMethod, made: JavaClass): Bool {
+        for (component in made.components) {
+            if (component.name == method.name && method.parameters.length == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Whether the constructor of a record whose body starts at `from` gives a part another value than the parameter of its name. Of the
+    /// short form, one that is given a value is; the long one says `this.x = x;` of each part that keeps its own.
+    fun changesIn(from: Int, parts: List<JavaField>, isShort: Bool): Bool {
+        List<String> kept = [];
+        for (k in from..this.at) {
+            JavaToken token = this.tokens[k];
+            var isPart = false;
+            for (part in parts) {
+                isPart = isPart || (part.name == token.text && token.kind == JavaTokenKind.Name);
+            }
+            Bool isField = k > from + 1 && this.tokens[k - 1].text == "." && this.tokens[k - 2].text == "this";
+            if (!isPart || (k > from && this.tokens[k - 1].text == "." && !isField) || k + 4 >= this.tokens.length) {
+                continue;
+            }
+            if (this.tokens[k + 1].text == "=" && isField && this.tokens[k + 2].text == token.text && this.tokens[k + 3].text == ";") {
+                kept.add(token.text);
+            } else if (this.isAssigned(k) || (k > from + 1 && this.isTwice(k - 2, ["+", "-"]))) {
+                return true;
+            }
+        }
+        return !isShort && kept.length < parts.length;
+    }
+
+    /// Whether the name at `k` is given a value: `x = 1`, `x += 1`, `x <<= 1`, `x++`. Each sign is a token of its own.
+    fun isAssigned(k: Int): Bool {
+        String first = this.tokens[k + 1].text;
+        String second = this.tokens[k + 2].text;
+        if (first == "=" || ["+", "-", "*", "/", "%", "&", "|", "^"].contains(first)) {
+            return (if (first == "=") second != "=" else second == "=") || this.isTwice(k + 1, ["+", "-"]);
+        }
+        return this.isTwice(k + 1, ["<", ">"]) && (this.tokens[k + 3].text == "=" || (this.tokens[k + 3].text == ">" && this.tokens[k + 4].text == "="));
+    }
+
+    /// `++`, `<<`: one of `signs`, two times with nothing between.
+    fun isTwice(k: Int, signs: List<String>): Bool {
+        JavaToken first = this.tokens[k];
+        JavaToken second = this.tokens[k + 1];
+        return signs.contains(first.text) && second.text == first.text && second.line == first.line && second.column == first.column + 1;
+    }
+
     /// What the language gives a class without a line of it: a constructor, a record's readers.
     fun completeClass(made: JavaClass) {
         var hasConstructor = false;
@@ -847,8 +896,10 @@ class JavaParser {
         if (made.form == JavaForm.Record && named.text == made.simpleName() && this.ahead(1).text == "{") {
             // The short form of a record's constructor: its parameters are the record's.
             this.skipOne();
+            Int body = this.at;
             this.skipBrackets();
             JavaMethod short = JavaMethod("<init>", JavaType(JavaKind.Primitive, "void"), this.placeOf(named));
+            short.changesParts = this.changesIn(body, made.components, true);
             short.isPublic = modifiers.has("public") || made.isPublic;
             short.doc = modifiers.doc;
             for (component in made.components) {
@@ -886,7 +937,11 @@ class JavaParser {
             }
             method.isAbstract = !this.sees("{") && !modifiers.has("native");
             if (this.sees("{")) {
+                Int body = this.at;
                 this.skipBrackets();
+                Bool makes = isConstructor && sameParameters(method, made.components);
+                method.changesParts = made.form == JavaForm.Record && (if (isConstructor) makes && this.changesIn(body, made.components, false) else
+                    method.name == "hashCode" || method.name == "equals" || this.isPart(method, made));
             }
             this.accepts(";");
             made.methods.add(method);

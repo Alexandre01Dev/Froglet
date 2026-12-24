@@ -10,6 +10,7 @@ import Compilation.BodyRecords.{BodyCache, ModuleBodyRecord, TextHash, readModul
 import Dump.ModuleDump.{writeModuleDump};
 import Cli.BuildStamp.{frogSourceStamp};
 import Cli.ForeignTools.{claimForeignFiles};
+import Cli.Languages.{InstalledLanguages};
 import Host.FileSystem.{combine, getFullPath};
 include std.fs as fs;
 include std.env as env;
@@ -68,6 +69,7 @@ export fun defaultHost(): FletHost {
     host.cssProvider = true;
     // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
     claimForeignFiles(host);
+    host.languageFinder = InstalledLanguages();
     defaultHostOfProcess = host;
     return host;
 }

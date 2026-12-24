@@ -21,6 +21,13 @@ A language that calls C through functions of a shape of its own (Java's native m
 gives `made.bridge`, a `BindingBridge` with that C, the names its loader looks for, and what to do with the shared library frog
 makes of it and of the objects of the library, usually `made.data(path, bytes)`. The user needs no C compiler.
 
+PHP and Lua go through C too, and share what JavaScript has: `NativeCalls.flet` writes one `run` for each function, which takes parts
+(`native-calls.template`), and an array of them all; `php-bridge.template` and `lua-module.template` are what is their own.
+`Scripting.flet` holds what the writers of languages without types share.
+
+Dart calls the functions of the library as they are, but one of its own only from the isolate that gave it: `dart-bridge.template` is the C
+that knows which isolate calls, and keeps the functions given to the library.
+
 No other file changes. A writer never looks at the module, the header or the machine: when the description lacks something,
 the description is what must change.
 
@@ -50,6 +57,8 @@ program of ten lines there that calls `readDescription` and the writer runs with
   never waits.
 - **Write names as the language does**: `snakeCase`, `pascalCase`, `camelCase` and `upperSnakeCase` in `Description.flet`; a word
   the language keeps gets what is usual there. Overloads: `function.overload` is the end that tells one from the others.
+- **Two names that are one there** are told apart before your writer is called: give your language its `NameHabits` in `Bindings.flet`, the
+  function that says what it makes of a name, and whether a field's setter is a function. `tests/foreign/lib-one-name` has them all.
 - **Keep your own names out of the way.** A library may have a type called `Path`, `Reader` or `Box`, and a parameter called
   `result` or `value`: what the code you write uses for itself goes in a module, a namespace or under a name that no library would
   have. `tests/foreign/lib-names` is full of such names.

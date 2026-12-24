@@ -1,0 +1,34 @@
+import things.{Thing, Stone, Mood, find};
+
+const root = Thing("root");
+const twig = Thing("twig");
+const leaf = Thing("leaf");
+root.kids.add(twig);
+twig.parent = root;
+twig.kids.add(leaf);
+leaf.parent = twig;
+print("depth ${leaf.depth()}, kids ${root.kids.length}");
+twig.leave();
+print("depth ${leaf.depth()}, kids ${root.kids.length}");
+
+const found = find([root, twig, leaf], "twig");
+if (found != null) { print("found ${found.name} with ${found.kids.length}"); }
+const none = find([root], "twig");
+print("absent ${none?.kids?.length ?? -1}");
+
+const named: Map<String, Thing> = {"a": leaf};
+const mapped = named.get("a");
+if (mapped != null) { print("mapped ${mapped.name}"); }
+
+const stones: Map<String, Stone> = {"big": Stone(weight: 12)};
+const stone = stones.get("big");
+if (stone != null) { print("weight ${stone.weight}"); }
+
+const moods: Map<String, Mood> = {"now": Mood.Loud(3)};
+const mood = moods.get("now");
+if (mood != null) {
+    match (mood) {
+        Calm => print("calm"),
+        Loud(level) => print("loud ${level}")
+    }
+}

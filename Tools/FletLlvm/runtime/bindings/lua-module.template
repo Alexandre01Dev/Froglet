@@ -1,0 +1,1783 @@
+/*
+ * @MODULE@.so: what `require "@MODULE@"` loads, the library with it. Written and compiled by `frog build --lib --for lua`.
+ *
+ * It needs no header and no library of Lua: the functions of Lua are those of the program that loads it, whichever Lua that is,
+ * 5.1 to 5.5 or LuaJIT. Every function of the library is a row of `functions`, and `call` is what they all go through: it reads
+ * what Lua gives into parts, by the types of the row, and makes a value of Lua of what the library gives.
+ *
+ * An error of Lua leaves a C function by a jump. So nothing here holds memory that only its own frame knows, and no jump ever
+ * goes through the library: what it calls runs in a protected call.
+ */
+#if !defined(_WIN32) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE 1
+#endif
+#include <float.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#if defined(_WIN32)
+#include <windows.h>
+#define SHOWN __declspec(dllexport)
+typedef SRWLOCK Lock;
+#define LOCK_MADE(lock) InitializeSRWLock(lock)
+#define LOCK(lock) AcquireSRWLockExclusive(lock)
+#define UNLOCK(lock) ReleaseSRWLockExclusive(lock)
+#else
+#include <dlfcn.h>
+#include <pthread.h>
+#define SHOWN __attribute__((visibility("default")))
+typedef pthread_mutex_t Lock;
+#define LOCK_MADE(lock) pthread_mutex_init(lock, NULL)
+#define LOCK(lock) pthread_mutex_lock(lock)
+#define UNLOCK(lock) pthread_mutex_unlock(lock)
+#endif
+
+/* ── Lua ── */
+
+typedef struct lua_State lua_State;
+typedef int (*Entrance)(lua_State *);
+
+enum { NIL, BOOLEAN, LIGHT, NUMBER, STRING, TABLE, FUNCTION, USERDATA };
+
+/* What every version has. A number of an element is an int before 5.3: these are small enough for both. */
+#define LUA_ALWAYS(F) \
+    F(int, luaL_argerror, lua_State *, int, const char *) \
+    F(void, luaL_where, lua_State *, int) \
+    F(int, lua_checkstack, lua_State *, int) \
+    F(void, lua_createtable, lua_State *, int, int) \
+    F(int, lua_error, lua_State *) \
+    F(int, lua_getmetatable, lua_State *, int) \
+    F(int, lua_gettop, lua_State *) \
+    F(int, lua_next, lua_State *, int) \
+    F(void, lua_pushboolean, lua_State *, int) \
+    F(void, lua_pushcclosure, lua_State *, Entrance, int) \
+    F(void, lua_pushlightuserdata, lua_State *, void *) \
+    F(void, lua_pushlstring, lua_State *, const char *, size_t) \
+    F(void, lua_pushnil, lua_State *) \
+    F(void, lua_pushnumber, lua_State *, double) \
+    F(void, lua_pushstring, lua_State *, const char *) \
+    F(void, lua_pushvalue, lua_State *, int) \
+    F(int, lua_rawequal, lua_State *, int, int) \
+    F(void, lua_rawget, lua_State *, int) \
+    F(void, lua_rawgeti, lua_State *, int, int64_t) \
+    F(void, lua_rawset, lua_State *, int) \
+    F(void, lua_rawseti, lua_State *, int, int64_t) \
+    F(int, lua_setmetatable, lua_State *, int) \
+    F(void, lua_settop, lua_State *, int) \
+    F(int, lua_toboolean, lua_State *, int) \
+    F(const char *, lua_tolstring, lua_State *, int, size_t *) \
+    F(void *, lua_touserdata, lua_State *, int) \
+    F(int, lua_type, lua_State *, int) \
+    F(const char *, lua_typename, lua_State *, int)
+
+/* What only some have: one of each pair, and what tells the versions apart. */
+#define LUA_SOMETIMES(F) \
+    F(void, lua_call, lua_State *, int, int) \
+    F(void, lua_callk, lua_State *, int, int, intptr_t, void *) \
+    F(int, lua_pcall, lua_State *, int, int, int) \
+    F(int, lua_pcallk, lua_State *, int, int, int, intptr_t, void *) \
+    F(void, lua_copy, lua_State *, int, int) \
+    F(void, lua_replace, lua_State *, int) \
+    F(void *, lua_newuserdata, lua_State *, size_t) \
+    F(void *, lua_newuserdatauv, lua_State *, size_t, int) \
+    F(size_t, lua_objlen, lua_State *, int) \
+    F(size_t, lua_rawlen, lua_State *, int) \
+    F(double, lua_tonumber, lua_State *, int) \
+    F(double, lua_tonumberx, lua_State *, int, int *) \
+    F(int64_t, lua_tointegerx, lua_State *, int, int *) \
+    F(void, lua_pushinteger, lua_State *, int64_t) \
+    F(int, lua_isinteger, lua_State *, int) \
+    F(const char *, lua_pushexternalstring, lua_State *, const char *, size_t, void *, void *)
+
+#define DECLARED(type, name, ...) static type (*name)(__VA_ARGS__);
+LUA_ALWAYS(DECLARED)
+LUA_SOMETIMES(DECLARED)
+
+/* Where the registry is, and the values that a function holds. */
+static int registry, held;
+/* Whether it has whole numbers of 64 bits, as 5.3 and later. The others have doubles, which hold 53. */
+static bool has_integers;
+#define EXACT 9007199254740992
+
+static void *found(const char *name) {
+#if defined(_WIN32)
+    const char *places[] = { NULL, "lua55.dll", "lua54.dll", "lua53.dll", "lua52.dll", "lua51.dll" };
+    for (size_t k = 0; k < sizeof places / sizeof places[0]; k++) {
+        HMODULE place = GetModuleHandleA(places[k]);
+        void *at = place == NULL ? NULL : (void *)(uintptr_t)GetProcAddress(place, name);
+        if (at != NULL)
+            return at;
+    }
+    return NULL;
+#else
+    return dlsym(RTLD_DEFAULT, name);
+#endif
+}
+
+static const char *find_lua(void) {
+    const char *missing = NULL;
+#define FIND(type, name, ...) *(void **)(void *)&name = found(#name);
+#define NEED(type, name, ...) FIND(type, name) missing = name != NULL ? missing : #name;
+    LUA_ALWAYS(NEED)
+    LUA_SOMETIMES(FIND)
+    has_integers = lua_isinteger != NULL;
+    registry = lua_pushexternalstring != NULL ? -(INT_MAX / 2 + 1000) : lua_callk != NULL ? -1001000 : -10000;
+    held = lua_callk != NULL ? registry : -10002;
+    return missing;
+}
+
+static void call_lua(lua_State *L, int given, int wanted) {
+    if (lua_callk != NULL)
+        lua_callk(L, given, wanted, 0, NULL);
+    else
+        lua_call(L, given, wanted);
+}
+
+static int try_lua(lua_State *L, int given, int wanted) {
+    return lua_pcallk != NULL ? lua_pcallk(L, given, wanted, 0, 0, NULL) : lua_pcall(L, given, wanted, 0);
+}
+
+/* The last value takes the place of the one at `index`, which is not counted from the end. */
+static void replace(lua_State *L, int index) {
+    if (lua_copy != NULL) {
+        lua_copy(L, -1, index);
+        lua_settop(L, -2);
+    } else {
+        lua_replace(L, index);
+    }
+}
+
+static void *new_userdata(lua_State *L, size_t size) {
+    return lua_newuserdatauv != NULL ? lua_newuserdatauv(L, size, 0) : lua_newuserdata(L, size);
+}
+
+static size_t length_of(lua_State *L, int index) {
+    return lua_rawlen != NULL ? lua_rawlen(L, index) : lua_objlen(L, index);
+}
+
+static double real_at(lua_State *L, int index) {
+    return lua_tonumberx != NULL ? lua_tonumberx(L, index, NULL) : lua_tonumber(L, index);
+}
+
+/* What this file keeps in the registry goes by the address of something of its own. */
+static void push_kept(lua_State *L, const void *key) {
+    lua_pushlightuserdata(L, (void *)(uintptr_t)key);
+    lua_rawget(L, registry);
+}
+
+/* Keeps the last value. */
+static void keep(lua_State *L, const void *key) {
+    lua_pushlightuserdata(L, (void *)(uintptr_t)key);
+    lua_pushvalue(L, -2);
+    lua_rawset(L, registry);
+    lua_settop(L, -2);
+}
+
+/* A table's field, which is the last value. */
+static void put_field(lua_State *L, int table, const char *name) {
+    int value = lua_gettop(L);
+    lua_pushstring(L, name);
+    lua_pushvalue(L, value);
+    lua_rawset(L, table);
+    lua_settop(L, value - 1);
+}
+
+static bool is_null(lua_State *L, int index) {
+    int type = lua_type(L, index);
+    return type <= NIL || (type == LIGHT && lua_touserdata(L, index) == NULL);
+}
+
+@CALLS@
+
+@LINE@
+
+/* ── What the library has, as tables ── */
+
+typedef struct Type Type;
+struct Type {
+    /* i a whole number, d a real one, b a Bool, t a text, y bytes, n what may be null, l a list, s a set, m a map, e an enum whose
+     * cases hold nothing, c one whose cases do, r a record or such a case, o an object, f a function. */
+    char kind;
+    /* What it is called in Lua. */
+    const char *name;
+    /* The least and the greatest of a whole number; for an object, its class, and whether it may be null; `most` is 1 for a Float32. */
+    int64_t least, most;
+    /* How many parts, fields or cases there are. After those of a function, what it gives, or NULL. */
+    int32_t count;
+    const Type *const *parts;
+    const char *const *names;
+};
+
+typedef struct Param {
+    const char *name;
+    const Type *type;
+    /* What it is when a call leaves it out: 0 when that may not be, or the letter of `takes`. */
+    char given;
+    int64_t whole;
+    double real;
+    const char *text;
+    size_t length;
+} Param;
+
+typedef struct Function {
+    /* A letter a parameter: w a whole number, an object's too, r a real one, b a Bool, t a text, y bytes, f a function. */
+    const char *takes;
+    /* The same; 0 for nothing, o an object, s the bytes in `room`. */
+    char gives;
+    /* Whether an Err is given back, after nil. */
+    bool tells;
+    int32_t (*run)(void *runtime, const Part *p, Made *made);
+    const Param *params;
+    const Type *type;
+} Function;
+
+typedef struct Class {
+    const char *name;
+    int32_t number;
+    /* Its place in `classes`, those of what it extends and implements, the nearest first, then -1. */
+    const int32_t *is;
+    /* What writes it, or -1. */
+    int32_t text;
+} Class;
+
+/* What a class, or the module for class -1, has: m a method, f a function, g and s what reads and writes a field. */
+typedef struct Member {
+    int32_t owner;
+    char role;
+    const char *name;
+    int32_t function;
+} Member;
+
+@FUNCTIONS@
+
+/* ── One state of Lua ── */
+
+/* Memory for one call. It is found again if an error of Lua ends the call: in the state, or in a userdata. */
+typedef struct Frame {
+    char *bytes;
+    size_t length, room;
+    /* Where the entries of the maps that are being written begin, and their values. */
+    size_t *marks;
+    size_t marks_length, marks_room;
+    Text text;
+    bool is_busy;
+} Frame;
+
+typedef struct Given Given;
+
+/* What the functions that the library holds know of their state, which may be gone. */
+typedef struct Shared {
+    Lock lock;
+    /* The state, and each function. */
+    int32_t users;
+    bool is_closed;
+    /* Those that another thread let go of: only this one may forget them. */
+    Given *_Atomic returned;
+} Shared;
+
+struct Given {
+    Shared *shared;
+    double number;
+    Given *next;
+};
+
+typedef struct State {
+    Shared *shared;
+    double count;
+    Frame spare;
+    /* What a function of Lua failed with last, as the library says it; the value itself is kept under this address. */
+    Text raised;
+} State;
+
+typedef struct Object {
+    void *handle;
+} Object;
+
+/* The states that are in the library on this thread, the last one first. */
+typedef struct Entry {
+    State *state;
+    lua_State *L;
+    struct Entry *outer;
+    int32_t depth;
+} Entry;
+
+static _Thread_local Entry *entered;
+
+/* Calls one inside the other, through functions of Lua: LuaJIT does not count them, and the stack of C ends. */
+#define NESTED 190
+
+/* The addresses that the registry knows things by. */
+static char state_key, module_key, functions_key, objects_key, frame_key, error_key, runner_key, failed_key, answer_key, class_key, equal_key;
+static char tables[@CLASSES@], metatables[@CLASSES@];
+
+/* A call of Lua, as what reads and writes values knows it. */
+typedef struct Call {
+    lua_State *L;
+    State *state;
+    Frame *frame;
+    /* Which argument is read; 0 for what a function of Lua gives. */
+    int argument;
+    /* A whole number that this Lua does not hold came from the library. */
+    bool is_inexact;
+    int64_t inexact;
+} Call;
+
+static void empty_frame(Frame *frame) {
+    free(frame->bytes);
+    free(frame->marks);
+    @FREE@(&frame->text);
+    memset(frame, 0, sizeof *frame);
+}
+
+static int end_frame(lua_State *L) {
+    empty_frame((Frame *)lua_touserdata(L, 1));
+    return 0;
+}
+
+/* The frame of a call. When the state's own is in use, another, which stays among the values of the call. */
+static Frame *frame_of(Call *c) {
+    if (c->frame == NULL) {
+        Frame *frame = &c->state->spare;
+        if (frame->is_busy) {
+            frame = (Frame *)new_userdata(c->L, sizeof *frame);
+            memset(frame, 0, sizeof *frame);
+            push_kept(c->L, &frame_key);
+            lua_setmetatable(c->L, -2);
+        }
+        frame->is_busy = true;
+        frame->length = 0;
+        frame->marks_length = 0;
+        c->frame = frame;
+    }
+    return c->frame;
+}
+
+static void leave_frame(Call *c) {
+    Frame *frame = c->frame;
+    if (frame == NULL)
+        return;
+    @FREE@(&frame->text);
+    if (frame->room > 1u << 20)
+        empty_frame(frame);
+    frame->is_busy = false;
+    c->frame = NULL;
+}
+
+/* ── Errors ── */
+
+/* Where a value is in an argument: `member.seat`, `names[3]`. */
+typedef struct Where {
+    const struct Where *outer;
+    const char *name;
+    int64_t at;
+} Where;
+
+static size_t place_of(const Where *where, char *to, size_t room) {
+    size_t used = where->outer != NULL ? place_of(where->outer, to, room) : 0;
+    if (used + 1 >= room)
+        return used;
+    int more = where->name != NULL ? snprintf(to + used, room - used, "%s%s", where->outer != NULL ? "." : "", where->name)
+        : snprintf(to + used, room - used, "[%lld]", (long long)where->at);
+    return more < 0 ? used : used + (size_t)more < room ? used + (size_t)more : room - 1;
+}
+
+/* Raises the error of an argument, as Lua's own functions say it. Never comes back. */
+static void refuse(Call *c, const Where *where, const char *form, ...) {
+    char said[600];
+    size_t used = 0;
+    if (where->outer != NULL || c->argument == 0) {
+        used = place_of(where, said, 300);
+        memcpy(said + used, ": ", 2);
+        used += 2;
+    }
+    va_list more;
+    va_start(more, form);
+    vsnprintf(said + used, sizeof said - used, form, more);
+    va_end(more);
+    leave_frame(c);
+    if (c->argument > 0)
+        luaL_argerror(c->L, c->argument, said);
+    lua_pushstring(c->L, said);
+    lua_error(c->L);
+}
+
+/* What a value is, for a sentence. */
+static const char *kind_at(lua_State *L, int index) {
+    const char *name = NULL;
+    int top = lua_gettop(L);
+    if (lua_type(L, index) == USERDATA && lua_getmetatable(L, index)) {
+        lua_pushlightuserdata(L, &class_key);
+        lua_rawget(L, -2);
+        const Class *class = lua_type(L, -1) == LIGHT ? (const Class *)lua_touserdata(L, -1) : NULL;
+        name = class != NULL ? class->name : NULL;
+    }
+    lua_settop(L, top);
+    return is_null(L, index) ? "nil" : name != NULL ? name : lua_typename(L, lua_type(L, index));
+}
+
+static void expect(Call *c, const Where *where, const char *what, int index) {
+    refuse(c, where, "%s expected, got %s", what, kind_at(c->L, index));
+}
+
+static void no_memory(Call *c) {
+    leave_frame(c);
+    lua_pushstring(c->L, "not enough memory");
+    lua_error(c->L);
+}
+
+/* ── Values that go to the library ── */
+
+static char *room_for(Call *c, size_t size) {
+    Frame *frame = c->frame;
+    if (frame->length + size > frame->room) {
+        size_t room = (frame->room + size) * 2 + 256;
+        char *bytes = (char *)realloc(frame->bytes, room);
+        if (bytes == NULL)
+            no_memory(c);
+        frame->bytes = bytes;
+        frame->room = room;
+    }
+    frame->length += size;
+    return frame->bytes + frame->length - size;
+}
+
+static void write_word(Call *c, uint64_t word) {
+    char *to = room_for(c, 8);
+    put_word(&to, word);
+}
+
+static void write_bytes(Call *c, const char *bytes, size_t length) {
+    write_word(c, length);
+    memcpy(room_for(c, length), bytes, length);
+}
+
+static int64_t whole_of(Call *c, const Type *type, int index, const Where *where) {
+    lua_State *L = c->L;
+    int64_t whole = 0;
+    int is_whole = 0;
+    if (lua_type(L, index) != NUMBER)
+        expect(c, where, "integer", index);
+    double real = real_at(L, index);
+    if (has_integers) {
+        whole = lua_tointegerx(L, index, &is_whole);
+    } else if (real >= -(double)EXACT && real <= (double)EXACT) {
+        whole = (int64_t)real;
+        is_whole = (double)whole == real;
+    }
+    if (!is_whole)
+        refuse(c, where, real >= -(double)EXACT && real <= (double)EXACT ? "integer expected, got %.17g" : "%.17g is no integer that Lua holds exactly", real);
+    if (whole < type->least || whole > type->most)
+        refuse(c, where, "%lld is outside %lld..%lld", (long long)whole, (long long)type->least, (long long)type->most);
+    return whole;
+}
+
+/* The least number that a Float32 would hold as infinity. */
+#define SINGLE_END 3.4028235677973366e38
+
+static double real_of(Call *c, const Type *type, int index, const Where *where) {
+    if (lua_type(c->L, index) != NUMBER)
+        expect(c, where, "number", index);
+    double real = real_at(c->L, index);
+    if (type->most == 1 && (real >= SINGLE_END || real <= -SINGLE_END) && real >= -DBL_MAX && real <= DBL_MAX)
+        refuse(c, where, "%.14g is too large for a Float32", real);
+    return real;
+}
+
+static bool truth_of(Call *c, int index, const Where *where) {
+    if (lua_type(c->L, index) != BOOLEAN)
+        expect(c, where, "boolean", index);
+    return lua_toboolean(c->L, index) != 0;
+}
+
+/* The bytes stay where they are while the value does. */
+static const char *text_of(Call *c, int index, const Where *where, size_t *length) {
+    if (lua_type(c->L, index) != STRING)
+        expect(c, where, "string", index);
+    return lua_tolstring(c->L, index, length);
+}
+
+/* Which of the names of `type` the text at `index` is. */
+static int32_t name_of(Call *c, const Type *type, int index, const Where *where) {
+    size_t length;
+    const char *name = lua_type(c->L, index) == STRING ? lua_tolstring(c->L, index, &length) : NULL;
+    char all[400] = "";
+    for (int32_t k = 0; k < type->count; k++) {
+        if (name != NULL && strcmp(name, type->names[k]) == 0)
+            return k;
+        size_t used = strlen(all);
+        snprintf(all + used, sizeof all - used, "%s\"%s\"", k > 0 ? ", " : "", type->names[k]);
+    }
+    if (name != NULL)
+        refuse(c, where, "one of %s expected, got \"%.60s\"", all, name);
+    refuse(c, where, "one of %s expected, got %s", all, kind_at(c->L, index));
+    return 0;
+}
+
+static bool is_below(const Class *class, int32_t wanted) {
+    for (const int32_t *k = class->is; *k >= 0; k++)
+        if (*k == wanted)
+            return true;
+    return false;
+}
+
+/* The object of the library at `index`, when it is of the class `wanted`; else NULL. */
+static Object *object_at(lua_State *L, int index, int32_t wanted) {
+    Object *object = NULL;
+    if (lua_type(L, index) == USERDATA && lua_getmetatable(L, index)) {
+        lua_pushlightuserdata(L, &class_key);
+        lua_rawget(L, -2);
+        const Class *class = lua_type(L, -1) == LIGHT ? (const Class *)lua_touserdata(L, -1) : NULL;
+        if (class >= classes && class < classes + @CLASSES@ && is_below(class, wanted))
+            object = (Object *)lua_touserdata(L, index);
+        lua_settop(L, -3);
+    }
+    return object;
+}
+
+static void *handle_of(Call *c, const Type *type, int index, const Where *where) {
+    if (type->most != 0 && is_null(c->L, index))
+        return NULL;
+    Object *object = object_at(c->L, index, (int32_t)type->least);
+    if (object == NULL)
+        expect(c, where, type->name, index);
+    if (object->handle == NULL)
+        refuse(c, where, "this %s was closed", type->name);
+    return object->handle;
+}
+
+#define DEPTH 200
+
+static void write_value(Call *c, const Type *type, int index, const Where *where, int depth);
+
+/* The fields of the table at `index`, one after the other. */
+static void write_fields(Call *c, const Type *type, int index, const Where *where, int depth) {
+    lua_State *L = c->L;
+    if (type->count == 0)
+        *room_for(c, 1) = 0;
+    for (int32_t k = 0; k < type->count; k++) {
+        Where field = { where, type->names[k], 0 };
+        lua_pushstring(L, type->names[k]);
+        lua_rawget(L, index);
+        write_value(c, type->parts[k], lua_gettop(L), &field, depth + 1);
+        lua_settop(L, -2);
+    }
+}
+
+static _Thread_local struct { const char *bytes; char kind; } sorting;
+
+/* Two entries of a map, by their keys. */
+static int compare_entries(const void *a, const void *b) {
+    const size_t *one = (const size_t *)a, *other = (const size_t *)b;
+    const char *first = sorting.bytes + one[0], *second = sorting.bytes + other[0];
+    if (sorting.kind == 't') {
+        size_t length = one[1] - one[0] - 8, others = other[1] - other[0] - 8;
+        int order = memcmp(first + 8, second + 8, length < others ? length : others);
+        return order != 0 ? order : length < others ? -1 : length > others;
+    }
+    if (sorting.kind == 'i' || sorting.kind == 'e') {
+        int64_t left = (int64_t)next_word(&first), right = (int64_t)next_word(&second);
+        return left < right ? -1 : left > right;
+    }
+    size_t length = one[1] - one[0], others = other[1] - other[0];
+    int order = memcmp(first, second, length < others ? length : others);
+    return order != 0 ? order : length < others ? -1 : length > others;
+}
+
+/* Lua gives the entries of a table in an order that changes from one run to the next: they cross in that of their keys. */
+static void sort_entries(Call *c, char kind, size_t from, size_t marks) {
+    Frame *frame = c->frame;
+    size_t count = (frame->marks_length - marks) / 3;
+    if (count > 1) {
+        char *sorted = (char *)malloc(frame->length - from), *to = sorted;
+        if (sorted == NULL)
+            no_memory(c);
+        sorting.bytes = frame->bytes;
+        sorting.kind = kind;
+        qsort(frame->marks + marks, count, 3 * sizeof(size_t), compare_entries);
+        for (size_t k = 0; k < count; k++) {
+            const size_t *entry = frame->marks + marks + 3 * k;
+            memcpy(to, frame->bytes + entry[0], entry[2] - entry[0]);
+            to += entry[2] - entry[0];
+        }
+        memcpy(frame->bytes + from, sorted, frame->length - from);
+        free(sorted);
+    }
+    frame->marks_length = marks;
+}
+
+static void mark(Call *c, size_t at) {
+    Frame *frame = c->frame;
+    if (frame->marks_length == frame->marks_room) {
+        size_t room = frame->marks_room * 2 + 48;
+        size_t *marks = (size_t *)realloc(frame->marks, room * sizeof *marks);
+        if (marks == NULL)
+            no_memory(c);
+        frame->marks = marks;
+        frame->marks_room = room;
+    }
+    frame->marks[frame->marks_length++] = at;
+}
+
+/* The entries of a map, or the elements of a set: `{ [value] = true }`, or a list of them. */
+static void write_entries(Call *c, const Type *type, int index, const Where *where, int depth) {
+    lua_State *L = c->L;
+    size_t count_at = c->frame->length, marks = c->frame->marks_length;
+    int64_t count = 0;
+    write_word(c, 0);
+    size_t from = c->frame->length;
+    for (lua_pushnil(L); lua_next(L, index) != 0; lua_settop(L, -2)) {
+        int value = lua_gettop(L);
+        bool is_element = type->kind == 's' && lua_type(L, value) == BOOLEAN;
+        if (is_element && !lua_toboolean(L, value))
+            continue;
+        Where entry = { where, lua_type(L, value - 1) == STRING ? lua_tolstring(L, value - 1, NULL) : NULL, ++count };
+        mark(c, c->frame->length);
+        write_value(c, type->parts[0], type->kind == 'm' || is_element ? value - 1 : value, &entry, depth + 1);
+        mark(c, c->frame->length);
+        if (type->kind == 'm')
+            write_value(c, type->parts[1], value, &entry, depth + 1);
+        mark(c, c->frame->length);
+    }
+    char *to = c->frame->bytes + count_at;
+    put_word(&to, (uint64_t)count);
+    sort_entries(c, type->parts[0]->kind, from, marks);
+}
+
+static void write_value(Call *c, const Type *type, int index, const Where *where, int depth) {
+    lua_State *L = c->L;
+    size_t length;
+    const char *bytes;
+    if (depth > DEPTH || !lua_checkstack(L, 10))
+        refuse(c, where->outer != NULL && depth > DEPTH ? &(Where){ NULL, "a value", 0 } : where, "it holds itself, or too many values one in the other");
+    if (strchr("lsmcr", type->kind) != NULL && lua_type(L, index) != TABLE)
+        expect(c, where, type->kind == 'c' || type->kind == 'r' ? type->name : "table", index);
+    switch (type->kind) {
+    case 'i':
+        write_word(c, (uint64_t)whole_of(c, type, index, where));
+        break;
+    case 'd': {
+        double real = real_of(c, type, index, where);
+        char *to = room_for(c, 8);
+        put_real(&to, real);
+        break;
+    }
+    case 'b': {
+        bool truth = truth_of(c, index, where);
+        *room_for(c, 1) = truth;
+        break;
+    }
+    case 't':
+    case 'y':
+        bytes = text_of(c, index, where, &length);
+        write_bytes(c, bytes, length);
+        break;
+    case 'n': {
+        bool is_there = !is_null(L, index);
+        *room_for(c, 1) = is_there;
+        if (is_there)
+            write_value(c, type->parts[0], index, where, depth);
+        break;
+    }
+    case 'l': {
+        int64_t count = (int64_t)length_of(L, index);
+        if (count == 0) {
+            lua_pushnil(L);
+            if (lua_next(L, index) != 0)
+                refuse(c, where, "a list expected, got a table with other keys than 1, 2, 3...");
+        }
+        write_word(c, (uint64_t)count);
+        for (int64_t k = 1; k <= count; k++) {
+            Where element = { where, NULL, k };
+            lua_rawgeti(L, index, k);
+            write_value(c, type->parts[0], lua_gettop(L), &element, depth + 1);
+            lua_settop(L, -2);
+        }
+        break;
+    }
+    case 's':
+    case 'm':
+        write_entries(c, type, index, where, depth);
+        break;
+    case 'e':
+        write_word(c, (uint64_t)name_of(c, type, index, where));
+        break;
+    case 'c': {
+        Where kind = { where, "kind", 0 };
+        lua_pushstring(L, "kind");
+        lua_rawget(L, index);
+        int32_t place = name_of(c, type, lua_gettop(L), &kind);
+        lua_settop(L, -2);
+        write_word(c, (uint64_t)place);
+        if (type->parts[place]->count > 0)
+            write_fields(c, type->parts[place], index, where, depth);
+        break;
+    }
+    case 'r':
+        write_fields(c, type, index, where, depth);
+        break;
+    case 'o':
+        write_word(c, (uint64_t)(uintptr_t)handle_of(c, type, index, where));
+        break;
+    default:
+        expect(c, where, type->name, index);
+    }
+}
+
+/* ── Values that come from the library ── */
+
+/* Lets go of what the library holds; a function of Lua that goes with it is forgotten at once. */
+static void let_go(State *state, lua_State *L, void *handle) {
+    Entry entry = { state, L, entered, entered != NULL ? entered->depth : 0 };
+    entered = &entry;
+    let_go_of(handle);
+    entered = entry.outer;
+}
+
+/* The object of Lua for one that the library gave: the same for the same. */
+static void push_object(State *state, lua_State *L, void *handle, int32_t kind) {
+    if (handle == NULL) {
+        lua_pushnil(L);
+        return;
+    }
+    double identity = (double)identity_of(handle);
+    push_kept(L, &objects_key);
+    int objects = lua_gettop(L);
+    lua_pushnumber(L, identity);
+    lua_rawget(L, objects);
+    Object *known = (Object *)lua_touserdata(L, -1);
+    if (known != NULL && known->handle != NULL) {
+        let_go(state, L, handle);
+        replace(L, objects);
+        return;
+    }
+    lua_settop(L, objects);
+    /* What is given as a Game may be of a class of the library that extends it. */
+    int32_t number = type_of(handle);
+    for (int32_t k = 0; k < @CLASSES@; k++)
+        if (classes[k].number == number)
+            kind = k;
+    Object *object = (Object *)new_userdata(L, sizeof *object);
+    object->handle = NULL;
+    push_kept(L, &metatables[kind]);
+    lua_setmetatable(L, -2);
+    object->handle = handle;
+    lua_pushnumber(L, identity);
+    lua_pushvalue(L, -2);
+    lua_rawset(L, objects);
+    replace(L, objects);
+}
+
+static void push_whole(Call *c, int64_t whole) {
+    if (has_integers) {
+        lua_pushinteger(c->L, whole);
+    } else if (whole >= -EXACT && whole <= EXACT) {
+        lua_pushnumber(c->L, (double)whole);
+    } else {
+        c->is_inexact = true;
+        c->inexact = whole;
+        lua_pushnil(c->L);
+    }
+}
+
+static void read_value(Call *c, const char **from, const Type *type);
+
+/* Tables hold no nil: null is `null` in them. */
+static void read_part(Call *c, const char **from, const Type *type) {
+    read_value(c, from, type);
+    if (lua_type(c->L, -1) == NIL) {
+        lua_settop(c->L, -2);
+        lua_pushlightuserdata(c->L, NULL);
+    }
+}
+
+static void read_fields(Call *c, const char **from, const Type *type, int table) {
+    if (type->count == 0)
+        next_truth(from);
+    for (int32_t k = 0; k < type->count; k++) {
+        lua_pushstring(c->L, type->names[k]);
+        read_value(c, from, type->parts[k]);
+        lua_rawset(c->L, table);
+    }
+}
+
+static void read_value(Call *c, const char **from, const Type *type) {
+    lua_State *L = c->L;
+    /* The library gives none that is deeper than what it takes. */
+    if (!lua_checkstack(L, 10))
+        no_memory(c);
+    switch (type->kind) {
+    case 'i':
+        push_whole(c, (int64_t)next_word(from));
+        break;
+    case 'd':
+        lua_pushnumber(L, next_real(from));
+        break;
+    case 'b':
+        lua_pushboolean(L, next_truth(from));
+        break;
+    case 't':
+    case 'y': {
+        size_t length = (size_t)next_word(from);
+        *from += length;
+        lua_pushlstring(L, *from - length, length);
+        break;
+    }
+    case 'n':
+        if (next_truth(from))
+            read_value(c, from, type->parts[0]);
+        else
+            lua_pushnil(L);
+        break;
+    case 'l': {
+        int64_t count = (int64_t)next_word(from);
+        lua_createtable(L, count < 1 << 24 ? (int)count : 1 << 24, 0);
+        for (int64_t k = 1; k <= count; k++) {
+            read_part(c, from, type->parts[0]);
+            lua_rawseti(L, -2, k);
+        }
+        break;
+    }
+    case 's':
+    case 'm': {
+        int64_t count = (int64_t)next_word(from);
+        lua_createtable(L, 0, count < 1 << 24 ? (int)count : 1 << 24);
+        for (int64_t k = 0; k < count; k++) {
+            read_part(c, from, type->parts[0]);
+            if (type->kind == 'm')
+                read_part(c, from, type->parts[1]);
+            else
+                lua_pushboolean(L, 1);
+            lua_rawset(L, -3);
+        }
+        break;
+    }
+    case 'e':
+        lua_pushstring(L, type->names[next_word(from)]);
+        break;
+    case 'c': {
+        int32_t place = (int32_t)next_word(from);
+        lua_createtable(L, 0, type->parts[place]->count + 1);
+        int table = lua_gettop(L);
+        lua_pushstring(L, type->names[place]);
+        put_field(L, table, "kind");
+        if (type->parts[place]->count > 0)
+            read_fields(c, from, type->parts[place], table);
+        push_kept(L, type);
+        lua_setmetatable(L, table);
+        break;
+    }
+    case 'r': {
+        lua_createtable(L, 0, type->count);
+        int table = lua_gettop(L);
+        read_fields(c, from, type, table);
+        push_kept(L, type);
+        lua_setmetatable(L, table);
+        break;
+    }
+    default:
+        push_object(c->state, L, (void *)(uintptr_t)next_word(from), (int32_t)type->least);
+    }
+}
+
+/* Refuses a number that would have been rounded, once every object that came with it has its own of Lua. */
+static void check_exact(Call *c) {
+    if (!c->is_inexact)
+        return;
+    char said[120];
+    snprintf(said, sizeof said, "%lld came from the library: this Lua holds whole numbers of 53 bits", (long long)c->inexact);
+    leave_frame(c);
+    luaL_where(c->L, 1);
+    lua_pushstring(c->L, said);
+    /* Joined by hand: lua_concat may call a metamethod. */
+    size_t first, second;
+    const char *where = lua_tolstring(c->L, -2, &first), *what = lua_tolstring(c->L, -1, &second);
+    char whole[600];
+    snprintf(whole, sizeof whole, "%.400s%s", where, what);
+    lua_pushstring(c->L, whole);
+    lua_error(c->L);
+}
+
+/* ── Functions of Lua that the library holds ── */
+
+static void leave_shared(Shared *shared) {
+    LOCK(&shared->lock);
+    bool is_last = --shared->users == 0;
+    UNLOCK(&shared->lock);
+    if (is_last)
+        free(shared);
+}
+
+static void forget(lua_State *L, Given *given) {
+    push_kept(L, &functions_key);
+    lua_pushnumber(L, given->number);
+    lua_pushnil(L);
+    lua_rawset(L, -3);
+    lua_settop(L, -2);
+    Shared *shared = given->shared;
+    free(given);
+    leave_shared(shared);
+}
+
+static void forget_returned(State *state, lua_State *L) {
+    Shared *shared = state->shared;
+    LOCK(&shared->lock);
+    Given *given = atomic_load(&shared->returned);
+    atomic_store(&shared->returned, NULL);
+    UNLOCK(&shared->lock);
+    while (given != NULL) {
+        Given *next = given->next;
+        forget(L, given);
+        given = next;
+    }
+}
+
+/* The library holds it no more, says whichever thread is in it. */
+static void release_given(void *context) {
+    Given *given = (Given *)context;
+    Shared *shared = given->shared;
+    if (entered != NULL && entered->state->shared == shared && lua_checkstack(entered->L, 5)) {
+        forget(entered->L, given);
+        return;
+    }
+    LOCK(&shared->lock);
+    bool is_closed = shared->is_closed;
+    if (!is_closed) {
+        given->next = atomic_load(&shared->returned);
+        atomic_store(&shared->returned, given);
+    }
+    UNLOCK(&shared->lock);
+    if (is_closed) {
+        free(given);
+        leave_shared(shared);
+    }
+}
+
+/* What the library asks of a function, for what runs in a protected call. */
+typedef struct Request {
+    State *state;
+    const Given *given;
+    const char *arguments;
+    Text *result;
+} Request;
+
+static int run_given(lua_State *L) {
+    const Request *request = (const Request *)lua_touserdata(L, 1);
+    const char *from = request->arguments;
+    Call c = { .L = L, .state = request->state };
+    push_kept(L, &functions_key);
+    lua_pushnumber(L, request->given->number);
+    lua_rawget(L, -2);
+    lua_rawgeti(L, -1, 1);
+    lua_rawgeti(L, -2, 2);
+    const Type *type = (const Type *)lua_touserdata(L, -1);
+    lua_settop(L, -2);
+    for (int32_t k = 0; k < type->count; k++)
+        read_value(&c, &from, type->parts[k]);
+    check_exact(&c);
+    const Type *gives = type->parts[type->count];
+    call_lua(L, type->count, gives != NULL ? 1 : 0);
+    if (gives != NULL) {
+        int answer = lua_gettop(L);
+        /* The library reads the objects in it after this. */
+        lua_pushvalue(L, answer);
+        keep(L, &answer_key);
+        frame_of(&c);
+        write_value(&c, gives, answer, &(Where){ NULL, "what the function gives", 0 }, 0);
+        bool is_put = put_text(request->result, c.frame->bytes, c.frame->length);
+        leave_frame(&c);
+        if (!is_put)
+            no_memory(&c);
+    }
+    return 0;
+}
+
+static bool is_error(lua_State *L, int index) {
+    bool is_ours = false;
+    if (lua_type(L, index) == TABLE && lua_getmetatable(L, index)) {
+        push_kept(L, &error_key);
+        is_ours = lua_rawequal(L, -1, -2) != 0;
+        lua_settop(L, -3);
+    }
+    return is_ours;
+}
+
+static const char *text_field(lua_State *L, int index, const char *name) {
+    lua_pushstring(L, name);
+    lua_rawget(L, index);
+    return lua_type(L, -1) == STRING ? lua_tolstring(L, -1, NULL) : "";
+}
+
+/* What a function failed with: kept, to come out as itself, and told to the library as a code and a message. */
+static int say_failed(lua_State *L) {
+    const Request *request = (const Request *)lua_touserdata(L, 1);
+    lua_pushvalue(L, 2);
+    keep(L, &request->state->raised);
+    char other[80];
+    const char *code = "LuaError", *message = other;
+    snprintf(other, sizeof other, "(error object is a %s value)", lua_typename(L, lua_type(L, 2)));
+    if (is_error(L, 2)) {
+        code = text_field(L, 2, "code");
+        message = text_field(L, 2, "message");
+    } else if (lua_type(L, 2) == STRING) {
+        message = lua_tolstring(L, 2, NULL);
+    }
+    put_error(request->result, code, message);
+    put_text(&request->state->raised, request->result->utf8, request->result->length);
+    return 0;
+}
+
+static int32_t call_given(void *context, const char *arguments, size_t length, Text *result) {
+    const Given *given = (const Given *)context;
+    (void)length;
+    if (entered == NULL || entered->state->shared != given->shared) {
+        put_error(result, "FLET3108", "A function of Lua is only called by the state that gave it: here another one called the library.");
+        return 1;
+    }
+    lua_State *L = entered->L;
+    Request request = { entered->state, given, arguments, result };
+    if (!lua_checkstack(L, 10)) {
+        put_error(result, "FLET3108", "Lua has no room left for a call.");
+        return 1;
+    }
+    int top = lua_gettop(L);
+    push_kept(L, &runner_key);
+    lua_pushlightuserdata(L, &request);
+    int status = try_lua(L, 1, 0);
+    if (status != 0) {
+        push_kept(L, &failed_key);
+        lua_pushlightuserdata(L, &request);
+        lua_pushvalue(L, top + 1);
+        /* No room, or no memory, is left even for that. */
+        if (try_lua(L, 2, 0) != 0)
+            put_error(result, "LuaError", lua_type(L, top + 1) == STRING ? lua_tolstring(L, top + 1, NULL) : "stack overflow");
+    }
+    lua_settop(L, top);
+    return status != 0;
+}
+
+/* Has the library hold the function at `index`. */
+static LibFunction give_function(Call *c, const Type *type, int index) {
+    lua_State *L = c->L;
+    double number = ++c->state->count;
+    push_kept(L, &functions_key);
+    lua_pushnumber(L, number);
+    lua_createtable(L, 2, 0);
+    lua_pushvalue(L, index);
+    lua_rawseti(L, -2, 1);
+    lua_pushlightuserdata(L, (void *)(uintptr_t)type);
+    lua_rawseti(L, -2, 2);
+    lua_rawset(L, -3);
+    lua_settop(L, -2);
+    Given *given = (Given *)calloc(1, sizeof *given);
+    if (given == NULL)
+        no_memory(c);
+    given->shared = c->state->shared;
+    given->number = number;
+    LOCK(&given->shared->lock);
+    given->shared->users++;
+    UNLOCK(&given->shared->lock);
+    return (LibFunction){ call_given, given, release_given };
+}
+
+static bool is_callable(lua_State *L, int index) {
+    bool is_one = lua_type(L, index) == FUNCTION;
+    if (!is_one && lua_getmetatable(L, index)) {
+        lua_pushstring(L, "__call");
+        lua_rawget(L, -2);
+        is_one = lua_type(L, -1) != NIL;
+        lua_settop(L, -3);
+    }
+    return is_one;
+}
+
+/* ── Calls ── */
+
+static void take(Call *c, char letter, const Param *param, Part *part) {
+    lua_State *L = c->L;
+    int index = c->argument;
+    Where where = { NULL, param->name, 0 };
+    if (param->given != 0 && lua_type(L, index) == NIL) {
+        switch (letter) {
+        case 'w': part->whole = param->whole; return;
+        case 'r': part->real = param->real; return;
+        case 'b': part->truth = param->whole != 0; return;
+        case 't': part->bytes.at = param->text; part->bytes.length = param->length; return;
+        default: break;
+        }
+    }
+    switch (letter) {
+    case 'w':
+        part->whole = param->type->kind == 'o' ? (int64_t)(uintptr_t)handle_of(c, param->type, index, &where)
+            : param->type->kind == 'e' ? name_of(c, param->type, index, &where) : whole_of(c, param->type, index, &where);
+        break;
+    case 'r': part->real = real_of(c, param->type, index, &where); break;
+    case 'b': part->truth = truth_of(c, index, &where); break;
+    case 't': part->bytes.at = text_of(c, index, &where, &part->bytes.length); break;
+    case 'f':
+        if (!is_callable(L, index))
+            expect(c, &where, "function", index);
+        break;
+    default:
+        frame_of(c);
+        /* Where it begins: the bytes move while others follow. */
+        part->bytes.length = c->frame->length;
+        write_value(c, param->type, index, &where, 0);
+    }
+}
+
+/* Pushes what the library failed with: what a function of Lua raised, as itself, or an error of its own. */
+static void push_failure(Call *c, Text *said) {
+    lua_State *L = c->L;
+    State *state = c->state;
+    if (state->raised.utf8 != NULL) {
+        bool is_same = state->raised.length == said->length && memcmp(state->raised.utf8, said->utf8, said->length) == 0;
+        @FREE@(&state->raised);
+        push_kept(L, &state->raised);
+        lua_pushnil(L);
+        keep(L, &state->raised);
+        if (is_same)
+            return;
+        lua_settop(L, -2);
+    }
+    const char *from = said->utf8;
+    lua_createtable(L, 0, 3);
+    int table = lua_gettop(L);
+    for (int32_t k = 0; k < 2; k++) {
+        size_t length = from == NULL ? 0 : (size_t)next_word(&from);
+        lua_pushlstring(L, from == NULL ? "" : from, length);
+        from = from == NULL ? NULL : from + length;
+        put_field(L, table, k == 0 ? "code" : "message");
+    }
+    luaL_where(L, 1);
+    put_field(L, table, "where");
+    push_kept(L, &error_key);
+    lua_setmetatable(L, table);
+}
+
+/* Every function of this file that needs it holds the state first, then what it is about. */
+static State *state_of(lua_State *L) {
+    return (State *)lua_touserdata(L, held - 1);
+}
+
+static int call(lua_State *L) {
+    const Function *function = (const Function *)lua_touserdata(L, held - 2);
+    Call c = { .L = L, .state = state_of(L) };
+    Part parts[@PARTS@];
+    Made made;
+    int32_t count = (int32_t)strlen(function->takes);
+    if (c.state->shared == NULL)
+        return luaL_argerror(L, 1, "Lua is ending: the library is not called any more");
+    lua_settop(L, count);
+    if (!lua_checkstack(L, 20))
+        no_memory(&c);
+    if (entered != NULL && entered->depth >= NESTED) {
+        lua_pushstring(L, "stack overflow: too many calls of the library, one inside the other");
+        return lua_error(L);
+    }
+    if (atomic_load_explicit(&c.state->shared->returned, memory_order_relaxed) != NULL)
+        forget_returned(c.state, L);
+    for (int32_t k = 0; k < count; k++) {
+        c.argument = k + 1;
+        take(&c, function->takes[k], &function->params[k], &parts[k]);
+    }
+    for (int32_t k = 0; k < count; k++) {
+        if (function->takes[k] != 'y')
+            continue;
+        size_t from = parts[k].bytes.length, end = c.frame->length;
+        for (int32_t next = k + 1; next < count; next++) {
+            if (function->takes[next] == 'y') {
+                end = parts[next].bytes.length;
+                break;
+            }
+        }
+        parts[k].bytes.at = c.frame->bytes + from;
+        parts[k].bytes.length = end - from;
+    }
+    /* Once everything is right: from there on the library says when it is done with a function. */
+    for (int32_t k = 0; k < count; k++)
+        if (function->takes[k] == 'f')
+            parts[k].function = give_function(&c, function->params[k].type, k + 1);
+    memset(&made.text, 0, sizeof made.text);
+    Text said = { NULL, 0 };
+    int32_t outcome = 0;
+    void *line = line_of_thread(&said, &outcome);
+    if (line != NULL) {
+        Entry entry = { c.state, L, entered, entered != NULL ? entered->depth + 1 : 1 };
+        entered = &entry;
+        outcome = function->run(line, parts, &made);
+        entered = entry.outer;
+        if (outcome > 0)
+            put_error(&said, @CODE@(line), @MESSAGE@(line));
+    }
+    if (outcome == UNFIT)
+        put_error(&said, "FLETC1517", "The bytes of a record are not those of its fields.");
+    if (line == NULL || outcome == UNFIT) {
+        for (int32_t k = 0; k < count; k++)
+            if (function->takes[k] == 'f')
+                forget(L, (Given *)parts[k].function.context);
+    }
+    if (outcome != 0) {
+        /* In the frame: an error of Lua may end this before it is read. */
+        frame_of(&c)->text = said;
+        push_failure(&c, &c.frame->text);
+        leave_frame(&c);
+        if (!function->tells || outcome != 1)
+            return lua_error(L);
+        lua_pushnil(L);
+        lua_pushvalue(L, -2);
+        return 2;
+    }
+    switch (function->gives) {
+    case 0:
+        leave_frame(&c);
+        return 0;
+    case 'o':
+        push_object(c.state, L, (void *)(uintptr_t)made.whole, (int32_t)function->type->least);
+        break;
+    case 'r': lua_pushnumber(L, made.real); break;
+    case 'b': lua_pushboolean(L, made.whole != 0); break;
+    case 't':
+    case 'y':
+        frame_of(&c)->text = made.text;
+        if (function->gives == 't') {
+            lua_pushlstring(L, made.text.utf8 != NULL ? made.text.utf8 : "", made.text.length);
+        } else {
+            const char *from = made.text.utf8;
+            read_value(&c, &from, function->type);
+        }
+        break;
+    case 's': {
+        const char *from = made.room;
+        read_value(&c, &from, function->type);
+        break;
+    }
+    default:
+        if (function->type->kind == 'e')
+            lua_pushstring(L, function->type->names[made.whole]);
+        else
+            push_whole(&c, made.whole);
+    }
+    leave_frame(&c);
+    check_exact(&c);
+    return 1;
+}
+
+/* ── What objects, records and errors answer ── */
+
+/* The class table of `class`, or of what it extends, that has the text at `key`: pushes what it has, or nil. */
+static void push_member(lua_State *L, const Class *class, int key) {
+    for (const int32_t *k = class->is; *k >= 0; k++) {
+        push_kept(L, &tables[*k]);
+        lua_pushvalue(L, key);
+        lua_rawget(L, -2);
+        if (lua_type(L, -1) != NIL)
+            return;
+        lua_settop(L, -3);
+    }
+    lua_pushnil(L);
+}
+
+/* object.name: a field, or a method. */
+static int index_object(lua_State *L) {
+    lua_settop(L, 2);
+    lua_pushvalue(L, 2);
+    lua_rawget(L, held - 3);
+    if (lua_type(L, -1) != NIL) {
+        lua_pushvalue(L, 1);
+        call_lua(L, 1, 1);
+    } else {
+        push_member(L, (const Class *)lua_touserdata(L, held - 2), 2);
+    }
+    return 1;
+}
+
+static int set_field(lua_State *L) {
+    const Class *class = (const Class *)lua_touserdata(L, held - 2);
+    lua_settop(L, 3);
+    lua_pushvalue(L, 2);
+    lua_rawget(L, held - 3);
+    if (lua_type(L, -1) == NIL) {
+        char said[200];
+        snprintf(said, sizeof said, "a %s has no '%.60s' to set", class->name, lua_type(L, 2) == STRING ? lua_tolstring(L, 2, NULL) : "");
+        return luaL_argerror(L, 2, said);
+    }
+    lua_pushvalue(L, 1);
+    lua_pushvalue(L, 3);
+    call_lua(L, 2, 0);
+    return 0;
+}
+
+/* What a class has of those it extends. */
+static int index_class(lua_State *L) {
+    push_member(L, (const Class *)lua_touserdata(L, held - 2), 2);
+    return 1;
+}
+
+static int end_object(lua_State *L) {
+    Object *object = (Object *)lua_touserdata(L, 1);
+    void *handle = object != NULL && lua_type(L, 1) == USERDATA ? object->handle : NULL;
+    if (handle != NULL) {
+        object->handle = NULL;
+        let_go(state_of(L), L, handle);
+    }
+    return 0;
+}
+
+static int show_object(lua_State *L) {
+    const Class *class = (const Class *)lua_touserdata(L, held - 2);
+    const Object *object = (const Object *)lua_touserdata(L, 1);
+    if (class->text >= 0 && object != NULL && object->handle != NULL) {
+        lua_pushvalue(L, held - 1);
+        lua_pushlightuserdata(L, (void *)(uintptr_t)&functions[class->text]);
+        lua_pushcclosure(L, call, 2);
+        lua_pushvalue(L, 1);
+        call_lua(L, 1, 1);
+        return 1;
+    }
+    char said[200];
+    snprintf(said, sizeof said, object != NULL && object->handle == NULL ? "%s (closed)" : "%s: %p", class->name, (const void *)object);
+    lua_pushstring(L, said);
+    return 1;
+}
+
+/* Class.is(value) */
+static int is_object(lua_State *L) {
+    const Class *class = (const Class *)lua_touserdata(L, held - 2);
+    lua_settop(L, 1);
+    lua_pushboolean(L, object_at(L, 1, (int32_t)(class - classes)) != NULL);
+    return 1;
+}
+
+/* Whether two values are equal, tables by what they hold. */
+static bool is_equal(lua_State *L, int a, int b, int depth) {
+    if (lua_rawequal(L, a, b))
+        return true;
+    if (lua_type(L, a) != TABLE || lua_type(L, b) != TABLE || depth > DEPTH || !lua_checkstack(L, 8))
+        return false;
+    int top = lua_gettop(L);
+    int64_t count = 0;
+    bool is_same = true;
+    for (lua_pushnil(L); is_same && lua_next(L, a) != 0; lua_settop(L, is_same ? top + 1 : top)) {
+        count++;
+        lua_pushvalue(L, top + 1);
+        lua_rawget(L, b);
+        is_same = is_equal(L, top + 2, top + 3, depth + 1);
+    }
+    lua_settop(L, top);
+    for (lua_pushnil(L); is_same && lua_next(L, b) != 0; lua_settop(L, top + 1))
+        count--;
+    lua_settop(L, top);
+    return is_same && count == 0;
+}
+
+static int equal_values(lua_State *L) {
+    lua_settop(L, 2);
+    lua_pushboolean(L, is_equal(L, 1, 2, 0));
+    return 1;
+}
+
+static void show(Call *c, const char *text, size_t length) {
+    memcpy(room_for(c, length), text, length);
+}
+
+static void show_value(Call *c, const Type *type, int index, int depth) {
+    lua_State *L = c->L;
+    char number[40];
+    if (depth > 8 || !lua_checkstack(L, 8)) {
+        show(c, "...", 3);
+        return;
+    }
+    switch (lua_type(L, index)) {
+    case NUMBER: {
+        double real = real_at(L, index);
+        if (has_integers && lua_isinteger(L, index))
+            snprintf(number, sizeof number, "%lld", (long long)lua_tointegerx(L, index, NULL));
+        else
+            snprintf(number, sizeof number, "%.14g%s", real, has_integers && real < 1e14 && real > -1e14 && real == (double)(int64_t)real ? ".0" : "");
+        show(c, number, strlen(number));
+        return;
+    }
+    case STRING: {
+        size_t length;
+        const char *text = lua_tolstring(L, index, &length);
+        show(c, "\"", 1);
+        show(c, text, length);
+        show(c, "\"", 1);
+        return;
+    }
+    case BOOLEAN:
+        show(c, lua_toboolean(L, index) ? "true" : "false", lua_toboolean(L, index) ? 4 : 5);
+        return;
+    case TABLE:
+        break;
+    default:
+        show(c, kind_at(L, index), strlen(kind_at(L, index)));
+        return;
+    }
+    if (type != NULL && type->kind == 'c') {
+        int32_t place = -1;
+        const char *kind = text_field(L, index, "kind");
+        for (int32_t k = 0; k < type->count; k++)
+            place = strcmp(kind, type->names[k]) == 0 ? k : place;
+        lua_settop(L, -2);
+        type = place >= 0 ? type->parts[place] : NULL;
+        if (type != NULL && type->count == 0) {
+            show(c, type->name, strlen(type->name));
+            return;
+        }
+    }
+    if (type != NULL && type->kind == 'r') {
+        show(c, type->name, strlen(type->name));
+        show(c, "{", 1);
+        for (int32_t k = 0, shown = 0; k < type->count; k++) {
+            lua_pushstring(L, type->names[k]);
+            lua_rawget(L, index);
+            if (lua_type(L, -1) != NIL) {
+                const Type *part = type->parts[k]->kind == 'n' ? type->parts[k]->parts[0] : type->parts[k];
+                show(c, ", ", shown++ > 0 ? 2 : 0);
+                show(c, type->names[k], strlen(type->names[k]));
+                show(c, " = ", 3);
+                show_value(c, part, lua_gettop(L), depth + 1);
+            }
+            lua_settop(L, -2);
+        }
+        show(c, "}", 1);
+        return;
+    }
+    const Type *part = type != NULL && type->count > 0 && strchr("lm", type->kind) != NULL ? type->parts[type->count - 1] : NULL;
+    int64_t length = (int64_t)length_of(L, index), shown = 0;
+    show(c, "{", 1);
+    for (int64_t k = 1; k <= length && shown < 20; k++) {
+        lua_rawgeti(L, index, k);
+        show(c, ", ", shown++ > 0 ? 2 : 0);
+        show_value(c, part, lua_gettop(L), depth + 1);
+        lua_settop(L, -2);
+    }
+    for (lua_pushnil(L); length == 0 && shown < 20 && lua_next(L, index) != 0; lua_settop(L, -2)) {
+        int value = lua_gettop(L);
+        show(c, ", ", shown++ > 0 ? 2 : 0);
+        show(c, "[", 1);
+        show_value(c, NULL, value - 1, depth + 1);
+        show(c, "] = ", 4);
+        show_value(c, part, value, depth + 1);
+    }
+    show(c, "}", 1);
+}
+
+/* tostring() of a record, or of a case. */
+static int show_record(lua_State *L) {
+    Call c = { .L = L, .state = state_of(L) };
+    lua_settop(L, 1);
+    frame_of(&c);
+    show_value(&c, (const Type *)lua_touserdata(L, held - 2), 1, 0);
+    lua_pushlstring(L, c.frame->bytes, c.frame->length);
+    leave_frame(&c);
+    return 1;
+}
+
+/* Record{ name = ... }: the table itself, which is one from there on. A name that it has not is an error. */
+static int make_record(lua_State *L) {
+    const Type *type = (const Type *)lua_touserdata(L, held - 2);
+    char said[200];
+    lua_settop(L, 1);
+    if (lua_type(L, 1) != TABLE) {
+        snprintf(said, sizeof said, "table expected, got %s", kind_at(L, 1));
+        return luaL_argerror(L, 1, said);
+    }
+    for (lua_pushnil(L); lua_next(L, 1) != 0; lua_settop(L, -2)) {
+        const char *name = lua_type(L, -2) == STRING ? lua_tolstring(L, -2, NULL) : "[...]";
+        bool is_one = false;
+        for (int32_t k = 0; k < type->count; k++)
+            is_one = is_one || strcmp(name, type->names[k]) == 0;
+        if (!is_one) {
+            snprintf(said, sizeof said, "a %s has no '%.60s'", type->name, name);
+            return luaL_argerror(L, 1, said);
+        }
+    }
+    push_kept(L, type);
+    lua_setmetatable(L, 1);
+    return 1;
+}
+
+/* Enum.Case(value): a table with its kind and its values. */
+static int make_case(lua_State *L) {
+    const Type *type = (const Type *)lua_touserdata(L, held - 2);
+    int32_t place = (int32_t)real_at(L, held - 3);
+    const Type *one = type->parts[place];
+    lua_settop(L, one->count);
+    lua_createtable(L, 0, one->count + 1);
+    int table = lua_gettop(L);
+    lua_pushstring(L, type->names[place]);
+    put_field(L, table, "kind");
+    for (int32_t k = 0; k < one->count; k++) {
+        lua_pushvalue(L, k + 1);
+        put_field(L, table, one->names[k]);
+    }
+    push_kept(L, type);
+    lua_setmetatable(L, table);
+    return 1;
+}
+
+/* Error.new(code, message): for a function given to the library. */
+static int make_error(lua_State *L) {
+    lua_settop(L, 2);
+    for (int k = 1; k <= 2; k++)
+        if (lua_type(L, k) != STRING)
+            return luaL_argerror(L, k, "string expected");
+    lua_createtable(L, 0, 3);
+    for (int k = 1; k <= 2; k++) {
+        lua_pushvalue(L, k);
+        put_field(L, 3, k == 1 ? "code" : "message");
+    }
+    luaL_where(L, 1);
+    put_field(L, 3, "where");
+    push_kept(L, &error_key);
+    lua_setmetatable(L, 3);
+    return 1;
+}
+
+static int show_error(lua_State *L) {
+    Call c = { .L = L, .state = state_of(L) };
+    lua_settop(L, 1);
+    if (lua_type(L, 1) != TABLE)
+        return luaL_argerror(L, 1, "an error expected");
+    frame_of(&c);
+    for (int k = 0; k < 3; k++) {
+        const char *text = text_field(L, 1, k == 0 ? "where" : k == 1 ? "code" : "message");
+        show(&c, text, strlen(text));
+        if (k == 1 && *text != 0)
+            show(&c, ": ", 2);
+        lua_settop(L, 1);
+    }
+    lua_pushlstring(L, c.frame->bytes, c.frame->length);
+    leave_frame(&c);
+    return 1;
+}
+
+/* ── The module ── */
+
+/* The end of the state: its functions are not called any more. */
+static int end_state(lua_State *L) {
+    State *state = (State *)lua_touserdata(L, 1);
+    Shared *shared = state->shared;
+    if (shared == NULL)
+        return 0;
+    LOCK(&shared->lock);
+    shared->is_closed = true;
+    Given *given = atomic_load(&shared->returned);
+    atomic_store(&shared->returned, NULL);
+    UNLOCK(&shared->lock);
+    while (given != NULL) {
+        Given *next = given->next;
+        free(given);
+        leave_shared(shared);
+        given = next;
+    }
+    empty_frame(&state->spare);
+    @FREE@(&state->raised);
+    state->shared = NULL;
+    leave_shared(shared);
+    return 0;
+}
+
+static void push_function(lua_State *L, int state, Entrance function, const void *with) {
+    lua_pushvalue(L, state);
+    lua_pushlightuserdata(L, (void *)(uintptr_t)with);
+    lua_pushcclosure(L, function, 2);
+}
+
+/* The same for a function that also holds the value at `more`. */
+static void push_function_with(lua_State *L, int state, Entrance function, const void *with, int more) {
+    lua_pushvalue(L, state);
+    lua_pushlightuserdata(L, (void *)(uintptr_t)with);
+    lua_pushvalue(L, more);
+    lua_pushcclosure(L, function, 3);
+}
+
+/* A table that the registry knows by `key`: a metatable for what is called `name`. */
+static int new_metatable(lua_State *L, const char *name) {
+    lua_createtable(L, 0, 8);
+    int table = lua_gettop(L);
+    lua_pushstring(L, name);
+    put_field(L, table, "__name");
+    return table;
+}
+
+/* What is in the class at `place` under `role`, with what it has of those it extends, the nearest last. */
+static void put_members(lua_State *L, int state, int table, int32_t place, char role) {
+    const int32_t *is = classes[place].is;
+    int32_t count = 0;
+    while (is[count] >= 0)
+        count++;
+    for (int32_t at = count - 1; at >= 0; at--) {
+        for (const Member *member = members; member->name != NULL; member++) {
+            if (member->owner == is[at] && member->role == role) {
+                push_function(L, state, call, &functions[member->function]);
+                put_field(L, table, member->name);
+            }
+        }
+    }
+}
+
+static void put_class(lua_State *L, int state, int module, int32_t place) {
+    const Class *class = &classes[place];
+    lua_createtable(L, 0, 8);
+    int table = lua_gettop(L);
+    push_function(L, state, is_object, class);
+    put_field(L, table, "is");
+    for (const Member *member = members; member->name != NULL; member++) {
+        if (member->owner == place && (member->role == 'm' || member->role == 'f')) {
+            push_function(L, state, call, &functions[member->function]);
+            put_field(L, table, member->name);
+        }
+    }
+    lua_createtable(L, 0, 1);
+    push_function(L, state, index_class, class);
+    put_field(L, table + 1, "__index");
+    lua_setmetatable(L, table);
+    lua_pushvalue(L, table);
+    keep(L, &tables[place]);
+    put_field(L, module, strchr(class->name, '.') + 1);
+
+    int meta = new_metatable(L, class->name);
+    lua_pushlightuserdata(L, &class_key);
+    lua_pushlightuserdata(L, (void *)(uintptr_t)class);
+    lua_rawset(L, meta);
+    lua_createtable(L, 0, 8);
+    put_members(L, state, meta + 1, place, 'g');
+    push_function_with(L, state, index_object, class, meta + 1);
+    put_field(L, meta, "__index");
+    lua_settop(L, meta);
+    lua_createtable(L, 0, 8);
+    put_members(L, state, meta + 1, place, 's');
+    push_function_with(L, state, set_field, class, meta + 1);
+    put_field(L, meta, "__newindex");
+    lua_settop(L, meta);
+    push_function(L, state, end_object, class);
+    put_field(L, meta, "__gc");
+    push_function(L, state, end_object, class);
+    put_field(L, meta, "__close");
+    push_function(L, state, show_object, class);
+    put_field(L, meta, "__tostring");
+    keep(L, &metatables[place]);
+}
+
+/* An enum or a record. */
+static void put_type(lua_State *L, int state, int module, const Type *type) {
+    const char *name = strchr(type->name, '.') + 1;
+    if (type->kind != 'e') {
+        int meta = new_metatable(L, type->name);
+        push_function(L, state, show_record, type);
+        put_field(L, meta, "__tostring");
+        /* The same for all: before 5.3 it is asked only when both have it. */
+        push_kept(L, &equal_key);
+        put_field(L, meta, "__eq");
+        keep(L, type);
+    }
+    if (type->kind == 'r') {
+        push_function(L, state, make_record, type);
+        put_field(L, module, name);
+        return;
+    }
+    lua_createtable(L, 0, type->count);
+    int table = lua_gettop(L);
+    for (int32_t k = 0; k < type->count; k++) {
+        if (type->kind == 'e') {
+            lua_pushstring(L, type->names[k]);
+        } else {
+            lua_pushnumber(L, k);
+            push_function_with(L, state, make_case, type, table + 1);
+            replace(L, table + 1);
+            if (type->parts[k]->count == 0)
+                call_lua(L, 0, 1);
+        }
+        put_field(L, table, type->names[k]);
+    }
+    put_field(L, module, name);
+}
+
+SHOWN int luaopen_@MODULE@(lua_State *L) {
+    const char *missing = find_lua();
+    if (missing != NULL) {
+        fprintf(stderr, "@MODULE@: %s is not among the functions of the program that loads it: Lua 5.1 to 5.5 or LuaJIT is needed.\n", missing);
+        return 0;
+    }
+    if (@VERSION@() != @ABI@ || !lua_checkstack(L, 30)) {
+        lua_pushstring(L, "@MODULE@ was not built with its library");
+        return lua_error(L);
+    }
+    push_kept(L, &module_key);
+    if (lua_type(L, -1) == TABLE)
+        return 1;
+    stay_loaded();
+    State *state = (State *)new_userdata(L, sizeof *state);
+    int own = lua_gettop(L);
+    memset(state, 0, sizeof *state);
+    lua_createtable(L, 0, 1);
+    lua_pushcclosure(L, end_state, 0);
+    put_field(L, own + 1, "__gc");
+    lua_setmetatable(L, own);
+    state->shared = (Shared *)calloc(1, sizeof *state->shared);
+    if (state->shared == NULL) {
+        lua_pushstring(L, "not enough memory");
+        return lua_error(L);
+    }
+    LOCK_MADE(&state->shared->lock);
+    state->shared->users = 1;
+    lua_pushvalue(L, own);
+    keep(L, &state_key);
+
+    lua_createtable(L, 0, 0);
+    keep(L, &functions_key);
+    /* The objects are there as long as something else holds them. */
+    lua_createtable(L, 0, 0);
+    lua_createtable(L, 0, 1);
+    lua_pushstring(L, "v");
+    put_field(L, own + 2, "__mode");
+    lua_setmetatable(L, own + 1);
+    keep(L, &objects_key);
+    lua_createtable(L, 0, 1);
+    lua_pushcclosure(L, end_frame, 0);
+    put_field(L, own + 1, "__gc");
+    keep(L, &frame_key);
+    lua_pushcclosure(L, run_given, 0);
+    keep(L, &runner_key);
+    lua_pushcclosure(L, say_failed, 0);
+    keep(L, &failed_key);
+    lua_pushcclosure(L, equal_values, 0);
+    keep(L, &equal_key);
+
+    lua_createtable(L, 0, 16);
+    int module = lua_gettop(L);
+    int meta = new_metatable(L, "@MODULE@.@ERROR@");
+    push_function(L, own, show_error, NULL);
+    put_field(L, meta, "__tostring");
+    keep(L, &error_key);
+    lua_createtable(L, 0, 1);
+    push_function(L, own, make_error, NULL);
+    put_field(L, module + 1, "new");
+    put_field(L, module, "@ERROR@");
+    lua_pushlightuserdata(L, NULL);
+    put_field(L, module, "null");
+    lua_pushstring(L, "@PACKAGE_VERSION@");
+    put_field(L, module, "_VERSION");
+    for (const Type *const *type = types; *type != NULL; type++)
+        put_type(L, own, module, *type);
+    for (int32_t place = 0; place < @CLASSES@ && classes[place].name != NULL; place++)
+        put_class(L, own, module, place);
+    for (const Member *member = members; member->name != NULL; member++) {
+        if (member->owner < 0) {
+            push_function(L, own, call, &functions[member->function]);
+            put_field(L, module, member->name);
+        }
+    }
+    lua_pushvalue(L, module);
+    keep(L, &module_key);
+    return 1;
+}

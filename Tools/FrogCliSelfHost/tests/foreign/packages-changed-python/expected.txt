@@ -1,0 +1,36 @@
+$ frog run main.flet
+HELLO!
+== a clone whose environment says it holds what is pinned
+$ frog check main.flet
+OK main.flet
+$ frog run main.flet
+error FLET1396: python:small-numbers 0.3.1 is in <dir>/clone/.venv, and frog did not put it there from what frog.lock pins: `frog install` does.
+exit 1
+$ frog install
+Installed
+  python:small-numbers 0.3.1, as frog.lock pins it
+  python:tiny-words 1.2.0, as frog.lock pins it
+  2 packages
+$ frog run main.flet
+HELLO!
+$ frog install
+Already up to date
+  2 packages, all up to date
+== a file changed since, in one that no import reads
+$ frog run main.flet
+error FLET1396: python:small-numbers 0.3.1 is no longer the package that frog.lock pins: <dir>/clone/.venv/lib/python3.x/site-packages/small_numbers/__init__.py was changed on this machine. `frog install` puts it back.
+exit 1
+$ frog install
+Installed
+  python:small-numbers 0.3.1, as frog.lock pins it
+  2 packages
+$ frog run main.flet
+HELLO!
+== another hash in frog.lock
+$ frog run main.flet
+error FLET1396: python:tiny-words 1.2.0 is in <dir>/clone/.venv, and frog did not put it there from what frog.lock pins: `frog install` does.
+exit 1
+$ frog install --offline
+error: Not installed
+  pip did not install the packages that frog.lock pins: what it says is above.
+exit 1

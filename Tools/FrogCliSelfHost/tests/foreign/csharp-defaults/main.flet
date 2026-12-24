@@ -1,4 +1,6 @@
 // What C# gives a parameter that is left out, whatever way it is written.
+using interop.csharp;
+
 import Defaults.*
 
 print(Most(), Least(), Unsigned(), All());

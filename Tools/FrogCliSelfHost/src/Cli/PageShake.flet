@@ -153,13 +153,14 @@ fun declaredName(text: String, kind: String): String {
     return text.substring(skip, end - skip);
 }
 
-/// The script cut into its top-level statements: a line that starts a declaration at depth 0 starts one.
+/// The script cut into its top-level statements: a declaration at depth 0 starts one, at the start of a line or after the
+/// `;` of another (`const A=new Map;const f=...`: each stays for its own name).
 fun statementsOf(script: String): List<Statement> {
     List<Int> c = codeUnitsOf(script);
     List<Int> depth = depthsOf(c);
     List<Int> starts = [0];
     for (i in 1..c.length) {
-        if (c[i - 1] == 10 && depth[i] == 0 && startKind(script.substring(i, if (c.length - i < 17) c.length - i else 17)) != "") {
+        if ((c[i - 1] == 10 || c[i - 1] == 59) && depth[i] == 0 && startKind(script.substring(i, if (c.length - i < 17) c.length - i else 17)) != "") {
             starts.add(i);
         }
     }
@@ -220,7 +221,7 @@ fun cutNatives(text: String, usage: PageUsage): String {
 }
 
 /// $mem's cases kept: a run of labels goes with its body when none of its names is used, unless it is the last case
-/// of its switch (its body then holds the switch's end).
+/// of its switch (its body then holds the switch's end) or names no member (`case"":`, a Map asked by an object's key).
 fun cutMembers(text: String, usage: PageUsage): String {
     List<Int> starts = [];
     List<Int> ends = [];
@@ -242,7 +243,7 @@ fun cutMembers(text: String, usage: PageUsage): String {
         while (j + 1 < starts.length && starts[j + 1] == ends[j]) { j += 1; }
         var used = false;
         for (m in k..j + 1) {
-            if (usage.members.containsKey(names[m])) { used = true; }
+            if (names[m] == "" || usage.members.containsKey(names[m])) { used = true; }
         }
         if (!used && j + 1 < starts.length) {
             Int segmentEnd = starts[j + 1];

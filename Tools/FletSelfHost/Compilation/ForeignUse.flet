@@ -246,6 +246,19 @@ fun declaredName(declared: StatementSyntax): String {
     return if (declared is VariableDeclarationSyntax constant) constant.identifier.text else "";
 }
 
+/// The words that the program writes, in the modules that are not foreign files.
+export fun programWords(graph: SourceModuleGraph): Set<String> {
+    Set<String> words = Set<String>();
+    for (module in graph.modules) {
+        if (module.foreign == null) {
+            for (word in wordsOf(module.syntaxTree.text, TextSpan(0, module.syntaxTree.text.length()))) {
+                words.add(word);
+            }
+        }
+    }
+    return words;
+}
+
 /// The words written in `span`.
 fun wordsOf(source: SourceText, span: TextSpan): Set<String> {
     Set<String> words = Set<String>();

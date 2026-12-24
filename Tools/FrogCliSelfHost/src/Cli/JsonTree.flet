@@ -1,0 +1,109 @@
+// JSON written indented, as the C# frog writes it: Utf8JsonWriter with Indented, two spaces a level, with either of the two
+// encoders its commands use.
+import Cli.Json.{JsonValue};
+import Host.Chars.{codeUnitsOf};
+import Host.JsonEscapes.{jsonQuoted};
+
+export fun jsonText(text: String): JsonValue {
+    JsonValue value = JsonValue();
+    value.kind = 3;
+    value.text = text;
+    return value;
+}
+
+export fun jsonNumber(number: Int): JsonValue {
+    JsonValue value = JsonValue();
+    value.kind = 2;
+    value.text = "${number}";
+    return value;
+}
+
+export fun jsonBool(flag: Bool): JsonValue {
+    JsonValue value = JsonValue();
+    value.kind = 1;
+    value.text = if (flag) "true" else "false";
+    return value;
+}
+
+/// A text, or null.
+export fun jsonTextOrNull(text: String?): JsonValue {
+    return if (text == null) JsonValue() else jsonText(text as String);
+}
+
+export fun jsonList(): JsonValue {
+    JsonValue value = JsonValue();
+    value.kind = 4;
+    return value;
+}
+
+export fun jsonObject(): JsonValue {
+    JsonValue value = JsonValue();
+    value.kind = 5;
+    return value;
+}
+
+export fun jsonTexts(texts: List<String>): JsonValue {
+    JsonValue value = jsonList();
+    for (text in texts) { value.items.add(jsonText(text)); }
+    return value;
+}
+
+export fun putJson(object: JsonValue, key: String, value: JsonValue) {
+    object.keys.add(key);
+    object.items.add(value);
+}
+
+/// A string as JavaScriptEncoder.Default writes it: ASCII alone, without the characters HTML gives a meaning.
+export fun jsonStrict(text: String): String {
+    List<String> parts = ["\""];
+    List<Int> codes = codeUnitsOf(text);
+    for (i in 0..codes.length) {
+        Int code = codes[i];
+        if (code == 92) { parts.add("\\\\"); }
+        else if (code == 8) { parts.add("\\b"); }
+        else if (code == 9) { parts.add("\\t"); }
+        else if (code == 10) { parts.add("\\n"); }
+        else if (code == 12) { parts.add("\\f"); }
+        else if (code == 13) { parts.add("\\r"); }
+        else if (code >= 32 && code < 127 && ![34, 38, 39, 43, 60, 62, 96].contains(code)) { parts.add(text.substring(i, 1)); }
+        else {
+            var hex = "";
+            var rest = code;
+            for (digit in 0..4) {
+                hex = "0123456789ABCDEF".substring(rest % 16, 1) + hex;
+                rest = rest / 16;
+            }
+            parts.add("\\u" + hex);
+        }
+    }
+    parts.add("\"");
+    return parts.join("");
+}
+
+fun writeJson(value: JsonValue, strict: Bool, indent: String, out: List<String>) {
+    if (value.kind == 3) {
+        out.add(if (strict) jsonStrict(value.text) else jsonQuoted(value.text));
+        return;
+    }
+    if (value.kind != 4 && value.kind != 5) {
+        out.add(if (value.kind == 0) "null" else value.text);
+        return;
+    }
+    out.add(if (value.kind == 5) "{" else "[");
+    String inner = indent + "  ";
+    for (i in 0..value.items.length) {
+        out.add((if (i > 0) ",\n" else "\n") + inner);
+        if (value.kind == 5) { out.add((if (strict) jsonStrict(value.keys[i]) else jsonQuoted(value.keys[i])) + ": "); }
+        writeJson(value.items[i], strict, inner, out);
+    }
+    if (value.items.length > 0) { out.add("\n" + indent); }
+    out.add(if (value.kind == 5) "}" else "]");
+}
+
+/// `strict`: with JavaScriptEncoder.Default (what JsonNode and most of the frog's writers use), else with
+/// UnsafeRelaxedJsonEscaping.
+export fun jsonIndented(value: JsonValue, strict: Bool = true): String {
+    List<String> out = [];
+    writeJson(value, strict, "", out);
+    return out.join("");
+}

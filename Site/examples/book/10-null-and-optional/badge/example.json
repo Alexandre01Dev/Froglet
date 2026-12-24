@@ -1,0 +1,7 @@
+{
+    "id": "book/10-null-and-optional/badge",
+    "expectCodes": [
+        "FLET1245"
+    ],
+    "expectExit": 1
+}

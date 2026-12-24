@@ -1,0 +1,43 @@
+// What a Python program would say of its own objects, a Froglet one says too: each line is Python's answer.
+using interop.python;
+import shop.{Price, price, show, Tag, tag, same, port, next_port, Plain, plain}
+import zoo.{Shape, Big, make, fee}
+import states.{Status, last, is_cancelled, Perm, both, nothing, can_write, named, Color, favourite}
+import loose.{load, kind, file_name}
+import page.{node, data, empty, listed}
+import menu.{MENU, menu, size}
+import stubbed.{cost}
+import python "re" as re
+import python "hashlib" as hashlib
+include froglet.python;
+
+fun attempt(name: String, what: fun(): Any?): Void {
+    try { print("${name}: ${what()}"); } catch (e: Error) { print("${name}: ${e.code}: ${e.message}"); }
+}
+
+// A dataclass whose constructor changes what it is given, or whose == leaves a field out, is a class: made once.
+Price ten = price(10.0);
+print("made ${ten.amount()}, shown ${show(ten)}, made here ${Price(amount: 10.0).amount()}");
+print("tags ${tag("a", 1) == tag("a", 2)} ${same(tag("a", 1), tag("a", 2))}, port ${next_port(port("80"))}, plain ${plain(Plain(x: 1)).x}");
+
+// What a call leaves out is left out: each class has its own default.
+Shape shape = make(true);
+print("${make(false).scale()}, ${shape.scale()}, ${Big().scale()}, ${shape.scale(2)}, ${Big().both("t")}");
+print("${fee()} ${fee(10.0)} ${cost(1.0)}");
+
+// Two names of one member are one value; the members of a Flag add up.
+print("${last()} ${last() == Status.CANCELLED} ${is_cancelled(Status.CANCELLED)} ${match (last()) { Status.ACTIVE => "active", Status.CANCELLED => "cancelled" }}");
+print("${both()} ${nothing()} ${can_write(both())} ${can_write(Perm.READ)} ${can_write(Perm.READ + Perm.WRITE)} ${Perm.ALL} ${Perm.LATE()} ${named(Perm.ALL)}");
+print("${favourite()} ${favourite() == Color.GREEN}");
+
+// Without annotations, what Python gave goes back as Python gave it.
+for (k in 0..10) { print("  ${load(k)} | ${kind(load(k))}"); }
+List<UInt8> letters = [97, 98];
+print("${hashlib.new("md5", pyBytes(letters)).hexdigest()} ${re.findall("a", "aA", re.IGNORECASE)} ${re.findall("a", "aA", flags: re.I)}");
+attempt("a file name of other bytes", fun(): Any? => file_name());
+
+// A class that the file imports is that class, whatever its name.
+print("${node("hello").data} ${data(node("hello"))} ${empty().elts} ${listed([1, 2])}");
+
+// menu.py is in Latin-1.
+print("${MENU} ${menu()} ${size()}");

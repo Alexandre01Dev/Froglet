@@ -3116,6 +3116,19 @@ sources with `froglet_boundary.hpp` on the include path, whose `froglet::guard` 
 code the package's Froglet wrapper turns into a Froglet `Error`; boundary functions are `noexcept`, so a missed guard
 terminates instead of unwinding through Froglet.
 
+**The frog written in Froglet** builds externs in native programs and in C libraries, with every type above. A page and a
+bytecode file refuse them (`CCMEL04`), with one reason, whatever `project.pad` says; a C library refuses those of a
+library that is a file of the project (below), which it would look for where the project was.
+
+**Which file a library is.** Where the project's manifest gives a file for the platform (`native x { osx-arm64 =
+"native/libx.dylib" }`), for its own externs or for a package's, the library is that file and no other. The file stays
+inside the project's folder once its links are followed (they are not followed on Windows). A file or a symbol that is
+missing is `FLET3102` or `FLET3103` when building, and again when running if it went away since; and a program that finds
+another file loaded in its place, as `DYLD_LIBRARY_PATH` can do, stops with `FLET3102` before it calls it. For a package's
+extern the project must give the file: without one, the build is refused (`FLET3102`). `c` and `m` are the system's. The
+project's own extern of a library its manifest only names (`native sqlite3`) is looked for by its name (§14.6.5), as is
+that of a file without a project.
+
 #### 14.6.5 Resolution and failure
 
 A library is loaded and its symbol resolved on the first call to an extern, not when the module loads, so a program
@@ -3128,7 +3141,7 @@ declaration, never a crash, and the next call tries again:
 | `FLET3102` | the library could not be loaded; the message lists every file tried |
 | `FLET3103` | the library does not export the symbol |
 | `FLET3104` | the runtime cannot generate the native call stub (no dynamic code, e.g. NativeAOT) |
-| `FLET3105` | the library returned `NULL`, or left it in a `ref Pointer`, where the declaration promises a String, a Pointer or a handle |
+| `FLET3105` | the library returned `NULL`, or left it in a `ref Pointer`, where the declaration promises a String, a Pointer or a handle; a C function of a file wrote past the end of what it was given, and the program stops |
 | `FLET3107` | a handle that holds no pointer — disposed, released, or never filled — was passed to the library |
 
 Libraries are never unloaded: a function pointer held by generated code has no owner that could know its last

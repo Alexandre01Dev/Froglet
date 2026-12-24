@@ -1,0 +1,17 @@
+struct Spot {
+    var x: Int = 0;
+    var y: Int = 0;
+
+    fun hop(right: Int, ahead: Int) {
+        this.x += right;
+        this.y += ahead;
+    }
+    fun isHome(): Bool {
+        return this.x == 0 && this.y == 0;
+    }
+}
+
+var lily = Spot();
+print(lily.isHome());
+lily.hop(3, 2);
+print(lily, lily.isHome());

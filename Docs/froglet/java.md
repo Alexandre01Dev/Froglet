@@ -5,7 +5,7 @@
 | a Froglet program that runs where Java is | `frog run --target jvm main.flet`, `frog build --target jvm main.flet` | `build/main.jar`, for `java -jar` |
 | a Froglet module in a Java or Kotlin program | `frog build --lib --target jvm scoring.flet` | `build/scoring.jar`, a plain Java library |
 | the same module, compiled for the machine | `frog build --lib --for java scoring.flet` | `build/java/scoring.jar`, which holds a native library: [libraries.md](libraries.md#java-and-kotlin) |
-| Java in a Froglet program | `import Pond.{greet}` for the file `Pond.java`, `import java "java.time.LocalDate" as dates` | direct calls |
+| Java in a Froglet program | `using interop.java;`, then `import Pond.{greet}` for the file `Pond.java`, `import java "java.time.LocalDate" as dates` | direct calls |
 
 The jars of `--target jvm` hold class files and nothing native: one jar runs on every system. Building one takes no JDK, unless the program has
 Java files of its own; running it takes a Java 17 or later, or 8 or later when it was built with `--java-release 8`. `Examples/Interop/java-jar` does all of this in
@@ -36,6 +36,8 @@ public class Words {
 
 ```froglet
 // main.flet
+using interop.java;
+
 import Words.{greet, longest}
 
 print(greet("frog"));                      // hello frog
@@ -75,32 +77,41 @@ a function of the module.
 | `boolean` | `Bool` |
 | `byte`, `short`, `int`, `long` | `Int`. A number that does not fit is an error, never cut |
 | `float`, `double` | `Float` |
+| `byte[]` | `List<UInt8>`: from 0 to 255, where a `byte` alone goes from -128 to 127. An array is given with numbers of either kind |
 | `char` | `String`, of one character |
 | `String`, `CharSequence`, `char[]` | `String` |
 | `Integer`, `Double`, `Boolean`... | what the primitive is |
 | `T[]`, `List<T>`, `Collection<T>`, `Iterable<T>` | `List<T>` |
 | `Set<T>`, `Map<K, V>` | `Set<T>`, `Map<K, V>` |
 | `Optional<T>`, `@Nullable T` | `T?` |
-| a record | a record with the same fields |
+| a record | a record with the same fields; one whose constructor changes what it is given, or that writes its own readers or `equals`, is a class |
 | an enum | an enum with the same names; one of a library that has methods is a class, `ChronoUnit.DAYS().between(a, b)` |
 | a class, an interface | a class, an interface, with the public methods and fields |
 | an interface that a function can stand for: `Function`, `Predicate`, `Runnable`, `Comparator`, or one of yours | a function |
-| `Object`, a type parameter | `Any`: numbers, texts, lists, and the types of the program's Java modules |
+| `Object`, a type parameter | `Any`: numbers, texts, lists, and the types of the program's Java modules. See below for the box of a number |
 
 - **Lists, sets, maps, arrays and records are copied.** When Java changes a list or an array that it was given, the Froglet list has the
   change after the call: `Collections.sort(words)` sorts yours. A set or a map does not.
 - **The last argument of a method with `...`** is a list, which may be left out: `format("%d of %d", [1, 2])`.
+- **The box of a number.** Where Java takes an `Object`, an `Int` is what the same number written in Java is: an `Integer`, or a `Long` when it is
+  too large for one; a `Float` is a `Double`. An object that a method gives as `Cache<Long, Double>` knows its types: `ponds.has(1)` asks it for
+  a `Long`. One that Froglet makes, `Cache()`, does not.
+- **A text with half of a character**, a surrogate alone, is an Error, `FLET2005`: a String holds whole characters. In a jar, whose Strings are Java's,
+  it crosses as it is.
 - **Type parameters**: a static method of a file's class keeps them, `first<T>(List<T>): T`. The methods of a class have `Any` in their place.
 
 ### Null
 
 Java does not say which references may be null, so Froglet believes the declaration: a `String` result is a `String`. When null comes
-anyway, the call throws the Error `FLET3111`, which names the method. Write `@Nullable` before the type, of any package, or give an
-`Optional`, and the Froglet type is `String?`:
+anyway, the call throws the Error `FLET3111`, which names the method. Give an `Optional`, or write `@Nullable` before the type, and the
+Froglet type is `String?`:
 
 ```java
-public static @Nullable String find(String word) { ... }     // find(word: String): String?
+public static Optional<String> find(String word) { ... }     // find(word: String): String?
+public static @Nullable String last(String word) { ... }     // last(word: String): String?
 ```
+
+Java has no `@Nullable` of its own: take the one of a library you use, of any package, or declare it in one line, `@interface Nullable {}`.
 
 An argument is held to the same rule: null is refused by the compiler where the parameter is no `@Nullable`.
 
@@ -108,7 +119,7 @@ An argument is held to the same rule: null is refused by the compiler where the 
 
 Names are Java's, with a `_` after one that is a word of Froglet (`in_`). A field `name` is read by `name()` and written by
 `setName(value)`. A constant that is a number, a text or a Bool is a constant: `Frog.LEGS`. Any other, `Locale.FRANCE()`, is read by a
-function, and so is a negative number in a class, `Integer.MIN_VALUE()`.
+function, and so is a negative number in a class that has objects, `Year.MIN_VALUE()`.
 
 Java often has several methods of one name. Froglet has them too when their types are apart: `print(text: String)` and `print(flag: Bool)`.
 For those it would confuse:
@@ -117,6 +128,10 @@ For those it would confuse:
 - `max(long, long)` and `max(double, double)` differ only by the kind of number: the one with more whole numbers keeps the name, and the
   other says its types, `maxFloat`.
 - a method that takes `Object` beside others is named `printAny`.
+- of `quote(String)` and `quote(char)`, the first keeps the name, and the other is `quoteChar`.
+- a class may add `over(int)` to the `over(Object)` of the class it extends. Java then chooses by the type of the object and of what is given, and
+  Froglet does not guess: the new one is `overInt`, and `over` on an object of that class is refused (`FLET1391`), with the names to choose from. On
+  a variable of the type of the other class, `Shape shape = big;`, it is `over(Object)`, as in Java.
 
 The doc comment of a method that has another name says which one of Java it is.
 
@@ -135,10 +150,8 @@ print(text);                               // frog and 42
 - `dispose()` lets it go at once. On an object that is `AutoCloseable`, it closes it; without that call, it is never closed.
 - **Classes made from others** are so in Froglet: `Ring extends Circle`, `Circle : Shape`. What Java gives as a `Shape` is a `Circle` when it is one: `if (shape is Circle
   circle)`.
-- A method that overrides another one has the type of the first one: `frog.moved(1.0)` is a `Moving` when the interface says so, even if the class
-  `Frog` says `Frog`; `as Frog` gives it back.
-- An interface with a type parameter that its class binds, `TextBox implements Box<String>`, is reached by a method: `box.asBox()`. So is the
-  second of two interfaces whose methods of one name differ.
+- An interface whose methods take a type parameter that the class binds, `TextBox implements Box<String>`, is reached by a method: `box.asBox()`. So is
+  the second of two interfaces whose methods of one name differ.
 - A class written in Froglet is no object of Java, even with the methods of its interface: give Java functions instead.
 
 ### Functions given to Java
@@ -199,7 +212,7 @@ one whose content is another is refused (`FLET1396`). See [packages of other lan
 - **Running** takes a Java, which the program looks for in the same places, starting with the JDK that built it. It holds its classes and its libraries: it runs from any folder.
   With no Java, the first call throws `FLET3110`, which says where it looked.
 - The program needs a Java at least as recent as the JDK that built it. `--java-release 17` builds for Java 17 and later, down to 8, and refuses what the JDK of that version does
-  not have.
+  not have. The tests have run such programs on Java 8, 25 and 27.
 - Java shares the process: `System.exit` ends the program. Its shutdown hooks do not run when a Froglet program ends.
 
 ### What it costs
@@ -361,6 +374,8 @@ What [Calling Java from a Froglet program](#calling-java-from-a-froglet-program)
 the same natively and as a jar:
 
 ```froglet
+using interop.java;
+
 import Pond.{greet, Frog}                       // Pond.java, beside this file
 import java "java.time.LocalDate" as dates
 

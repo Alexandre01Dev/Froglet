@@ -1,0 +1,3 @@
+// The part of std.platform frog reads: the machine programs are compiled for (PLATFORM, else Node's).
+import Bridge.host.{call};
+export fun name(): String { return call("platform"); }

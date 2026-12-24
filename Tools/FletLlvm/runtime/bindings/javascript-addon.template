@@ -93,42 +93,7 @@ static void *found(const char *name) {
 #endif
 }
 
-/* ── The library ── */
-
-typedef struct Text {
-    char *utf8;
-    size_t length;
-} Text;
-
-typedef struct LibFunction {
-    int32_t (*call)(void *context, const char *arguments, size_t length, Text *result);
-    void *context;
-    void (*release)(void *context);
-} LibFunction;
-
-int32_t @SHARED@(void **);
-void @DESTROY@(void *);
-const char *@CODE@(const void *);
-const char *@MESSAGE@(const void *);
-void @FREE@(Text *);
-int32_t @VERSION@(void);
-
-/* What a function is given. */
-typedef union Part {
-    int64_t whole;
-    double real;
-    bool truth;
-    struct { const char *at; size_t length; } bytes;
-    LibFunction function;
-} Part;
-
-/* What it gives: one of these. */
-typedef struct Made {
-    int64_t whole;
-    double real;
-    Text text;
-    char room[@ROOM@];
-} Made;
+@CALLS@
 
 typedef struct Function {
     const char *name;
@@ -140,44 +105,6 @@ typedef struct Function {
     bool waits;
     int32_t (*run)(void *runtime, const Part *p, Made *made);
 } Function;
-
-/* What `run` answers besides the library's statuses: the bytes given are not those of the record. */
-#define UNFIT (-1)
-
-static inline uint64_t next_word(const char **from) {
-    uint64_t word = 0;
-    const unsigned char *at = (const unsigned char *)*from;
-    for (int32_t k = 7; k >= 0; k--)
-        word = word << 8 | at[k];
-    *from += 8;
-    return word;
-}
-
-static inline double next_real(const char **from) {
-    uint64_t word = next_word(from);
-    double real;
-    memcpy(&real, &word, sizeof real);
-    return real;
-}
-
-static inline bool next_truth(const char **from) {
-    return *(*from)++ != 0;
-}
-
-static inline void put_word(char **to, uint64_t word) {
-    for (int32_t k = 0; k < 8; k++, word >>= 8)
-        *(*to)++ = (char)(word & 255);
-}
-
-static inline void put_real(char **to, double real) {
-    uint64_t word;
-    memcpy(&word, &real, sizeof word);
-    put_word(to, word);
-}
-
-static inline void put_truth(char **to, bool truth) {
-    *(*to)++ = truth;
-}
 
 @FUNCTIONS@
 
@@ -819,18 +746,6 @@ static void end(void *with) {
         state->first->next = NULL;
     }
     leave(state);
-}
-
-/* The library goes on for the other threads of the process when the one that loaded this file ends, and the engine unloads it. */
-static void stay_loaded(void) {
-#if defined(_WIN32)
-    HMODULE own;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, (LPCWSTR)(uintptr_t)&stay_loaded, &own);
-#else
-    Dl_info own;
-    if (dladdr((void *)(uintptr_t)&stay_loaded, &own) != 0 && own.dli_fname != NULL)
-        dlopen(own.dli_fname, RTLD_LAZY | RTLD_NODELETE);
-#endif
 }
 
 static bool put_function(napi_env env, napi_value object, const char *name, napi_callback call, void *data) {

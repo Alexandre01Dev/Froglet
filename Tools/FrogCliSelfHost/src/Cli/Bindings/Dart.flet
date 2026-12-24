@@ -1,0 +1,892 @@
+// The Dart package of a library, for Dart and for Flutter: no dependency, the library inside. lib/<name>.dart is what a program
+// imports, lib/src/library.dart what calls the library, lib/src/native.dart its functions in C, and hook/build.dart tells Dart's
+// tools which file the library is. Dart 3.10 and later: the first whose tools ask a package for that by themselves.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundEnum, BoundCase, BoundClass, camelCase, pascalCase, snakeCase, docLines, isWhole, isReal, rangeOf};
+import Cli.Bindings.Files.{BindingBridge, BindingPackage, BindingTarget};
+import Cli.Json.{JsonValue, jsonQuote};
+import Cli.LibTypes.{LibType};
+
+/// The words that Dart keeps.
+fun dartWords(): List<String> {
+    return ["assert", "await", "break", "case", "catch", "class", "const", "continue", "default", "do", "else", "enum", "extends", "factory", "false",
+        "final", "finally", "for", "if", "in", "is", "new", "null", "operator", "rethrow", "return", "super", "switch", "this", "throw", "true",
+        "try", "var", "void", "while", "with", "yield"];
+}
+
+/// A name of the library in Dart. One that Dart keeps, or that what follows has a use for, ends with a `_`.
+fun dartName(name: String): String {
+    String own = camelCase(name);
+    Bool hides = dartWords().contains(own) || ["bool", "double", "dynamic", "ffi", "flet", "identical", "int", "native", "num", "override"].contains(own);
+    return if (hides) own + "_" else own;
+}
+
+/// A name inside a type, where every object has some already.
+fun dartMember(name: String): String {
+    return if (["hashCode", "letGo", "noSuchMethod", "runtimeType", "toString"].contains(name)) name + "_" else name;
+}
+
+/// The name of a type. A program that imports the package goes on with the types of Dart that everybody writes.
+fun dartTypeName(name: String): String {
+    String own = pascalCase(name);
+    Bool hides = ["Enum", "Function", "Future", "Iterable", "List", "Map", "Never", "Null", "Object", "Record", "Set", "String", "Type", "Uint8List"].contains(own);
+    return if (hides) own + "_" else own;
+}
+
+fun dartUnique(wanted: String, taken: List<String>): String {
+    var free = wanted;
+    var next = 2;
+    while (taken.contains(free)) {
+        free = "${wanted}${next}";
+        next += 1;
+    }
+    taken.add(free);
+    return free;
+}
+
+/// A text in Dart's quotes.
+fun dartText(text: String): String {
+    return "'${text.replace("\\", "\\\\").replace("'", "\\'").replace("$", "\\$").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}'";
+}
+
+/// The name of the package: Dart takes no other form.
+fun dartPackageName(name: String): String {
+    String own = snakeCase(name);
+    return if (dartWords().contains(own)) own + "_library" else own;
+}
+
+class DartWriter {
+    var library: BoundLibrary;
+    var target: BindingTarget;
+    var out: List<String> = [];
+    /// What each thing is called, by what has the name: a type of the library, `Medal.Gold`, `Ending.Win!` for the class of a case,
+    /// the symbol of a function.
+    var names: Map<String, String> = {};
+    var types: List<String> = [];
+    var errorName: String;
+    /// The classes whose objects are let go of by `letGo`, for they have a `dispose` of their own.
+    var disposers: List<String> = [];
+    /// What the names of a class and of those above it are, by its name.
+    var visible: Map<String, List<String>> = {};
+
+    init(library: BoundLibrary, target: BindingTarget) {
+        this.library = library;
+        this.target = target;
+        this.errorName = pascalCase(library.name) + "Exception";
+        this.nameDart();
+    }
+
+    // ───────────────────────────── names ─────────────────────────────
+
+    fun nameDart() {
+        for (name in this.library.typeNames()) { this.names[name] = dartUnique(dartTypeName(name), this.types); }
+        this.errorName = dartUnique(this.errorName, this.types);
+        for (one in this.library.enums) {
+            List<String> taken = [];
+            if (one.isPlain) { taken = ["index", "name", "values"]; }
+            for (case in one.cases) {
+                this.names["${one.name}.${case.name}"] = dartUnique(dartMember(dartName(case.name)), taken);
+                if (!one.isPlain) { this.names["${one.name}.${case.name}!"] = dartUnique(this.names[one.name] + pascalCase(case.name), this.types); }
+            }
+        }
+        for (klass in this.library.classes) { this.nameDartClass(klass); }
+        var isDone = false;
+        while (!isDone) {
+            isDone = true;
+            for (klass in this.library.classes) {
+                for (base in klass.bases) {
+                    if (this.disposers.contains(klass.name) == this.disposers.contains(base)) { continue; }
+                    this.disposers.add(if (this.disposers.contains(base)) klass.name else base);
+                    isDone = false;
+                }
+            }
+        }
+        List<String> taken = [];
+        for (function in this.library.functions) { this.names[function.link] = dartUnique(dartName(function.name + "_" + function.overload), taken); }
+    }
+
+    /// The names of a class's members: a method that takes the place of one above it has that one's.
+    fun nameDartClass(klass: BoundClass) {
+        if (this.visible.containsKey(klass.name)) { return; }
+        List<String> above = [];
+        for (base in klass.bases) {
+            this.nameDartClass(this.library.boundClass(base) as BoundClass);
+            for (name in this.visible[base]) { above.add(name); }
+        }
+        List<String> taken = above[:];
+        List<String> makers = [];
+        for (member in klass.members) {
+            if (member.role != "new") { continue; }
+            // `Card`, `Game.blitz`, `Box.fromStringInt`.
+            String wanted = if (member.name != "new") camelCase(member.name + "_" + member.overload) else if (member.overload == "") "" else "from" + pascalCase(member.overload);
+            this.names[member.link] = dartUnique(if (wanted == "") "" else dartMember(dartName(wanted)), makers);
+            if (wanted != "") { taken.add(this.names[member.link]); }
+        }
+        for (member in klass.members) {
+            if (member.role == "new") { continue; }
+            BoundFunction? over = this.dartAbove(klass, member);
+            if (over != null) {
+                this.names[member.link] = this.names[over.link];
+                taken.add(this.names[member.link]);
+                continue;
+            }
+            if (member.role == "set") {
+                for (other in klass.members) {
+                    if (other.role == "get" && other.name == member.name) { this.names[member.link] = this.names[other.link]; }
+                }
+                if (this.names.containsKey(member.link)) { continue; }
+            }
+            String own = dartName(member.name + "_" + member.overload);
+            this.names[member.link] = dartUnique(if (this.isDartText(member)) own else dartMember(own), taken);
+            if (this.names[member.link] == "dispose") { this.disposers.add(klass.name); }
+        }
+        this.visible[klass.name] = taken;
+    }
+
+    /// Whether `member` is the text of its object, as Dart's `toString` is.
+    fun isDartText(member: BoundFunction): Bool {
+        return member.name == "toString" && member.role == "" && !member.isStatic && member.params.length == 0 && member.returns != null && (member.returns as BoundValue).type.text() == "String";
+    }
+
+    fun dartTakes(function: BoundFunction): String {
+        List<String> takes = [];
+        for (p in function.params) { takes.add(p.type.text()); }
+        return takes.join(", ");
+    }
+
+    /// The member of a class or an interface above `klass` whose place `member` takes, the highest one.
+    fun dartAbove(klass: BoundClass, member: BoundFunction): BoundFunction? {
+        if (member.isStatic || member.role == "new") { return null; }
+        for (base in klass.bases) {
+            BoundClass above = this.library.boundClass(base) as BoundClass;
+            BoundFunction? higher = this.dartAbove(above, member);
+            if (higher != null) { return higher; }
+            for (other in above.members) {
+                if (!other.isStatic && other.name == member.name && other.role == member.role && this.dartTakes(other) == this.dartTakes(member)) { return other; }
+            }
+        }
+        return null;
+    }
+
+    fun dartFieldNames(record: BoundRecord): List<String> {
+        List<String> found = [];
+        List<String> taken = ["copyWith"];
+        for (field in record.fields) { found.add(dartUnique(dartMember(dartName(field.name)), taken)); }
+        return found;
+    }
+
+    fun dartCaseFields(case: BoundCase): List<String> {
+        List<String> found = [];
+        for (k in 0..case.fields.length) { found.add(if (case.fields.length == 1) "value" else "value${k + 1}"); }
+        return found;
+    }
+
+    fun dartParameters(function: BoundFunction): List<String> {
+        List<String> found = [];
+        List<String> taken = [];
+        for (p in function.params) { found.add(dartUnique(dartName(p.name), taken)); }
+        return found;
+    }
+
+    // ───────────────────────────── types ─────────────────────────────
+
+    fun isDartPlainEnum(type: LibType): Bool {
+        BoundEnum? one = this.library.boundEnum(type.name);
+        return one != null && one.isPlain;
+    }
+
+    fun dartType(type: LibType): String {
+        if (type.isNullable) { return this.dartType(type.present()) + "?"; }
+        if (type.name == "fun") {
+            List<String> takes = [];
+            for (k in 0..type.parts.length - 1) { takes.add(this.dartType(type.parts[k])); }
+            LibType gives = type.parts[type.parts.length - 1];
+            return "${if (gives.name == "Void") "void" else this.dartType(gives)} Function(${takes.join(", ")})";
+        }
+        if (isWhole(type)) { return "int"; }
+        if (isReal(type)) { return "double"; }
+        if (type.name == "Bool") { return "bool"; }
+        if (type.name == "String") { return "String"; }
+        if (type.isBytes()) { return "Uint8List"; }
+        if (type.name == "List" || type.name == "Set") { return "${type.name}<${this.dartType(type.parts[0])}>"; }
+        if (type.name == "Map") { return "Map<${this.dartType(type.parts[0])}, ${this.dartType(type.parts[1])}>"; }
+        return this.dartNamed(type.name);
+    }
+
+    /// The type of a parameter: a list may be anything that has elements, bytes any list of numbers.
+    fun dartGivenType(type: LibType): String {
+        if (type.name != "List") { return this.dartType(type); }
+        return (if (type.isBytes()) "List<int>" else "Iterable<${this.dartType(type.parts[0])}>") + (if (type.isNullable) "?" else "");
+    }
+
+    /// The type of a number or an enum in C, as dart:ffi calls it.
+    fun dartNative(type: LibType): String {
+        return match (type.name) {
+            "Int" => "Int64",
+            "Float" => "Double",
+            "Float64" => "Double",
+            "Float32" => "Float",
+            "Bool" => "Bool",
+            _ => if (isWhole(type)) type.name.replace("UInt", "Uint") else "Int32"
+        };
+    }
+
+    fun dartOfNative(type: LibType): String {
+        return if (type.name == "Bool") "bool" else if (isReal(type)) "double" else "int";
+    }
+
+    /// `value`, a number, a Bool or an enum, as C takes it: a number that its type does not hold is refused.
+    fun dartToNative(type: LibType, value: String, name: String): String {
+        if (this.isDartPlainEnum(type)) { return value + ".index"; }
+        if (!isWhole(type) || type.name == "Int" || type.name == "Int64") { return value; }
+        List<String> range = rangeOf(type);
+        return "flet.within(${value}, ${range[0]}, ${range[1]}, ${dartText(name)})";
+    }
+
+    // ───────────────────────────── default values ─────────────────────────────
+
+    fun isDartOptional(p: BoundValue): Bool {
+        return p.isOptional || p.givenMany != null;
+    }
+
+    fun dartDefault(p: BoundValue): String {
+        if (p.givenMany != null) { return " = const ${this.dartMany(p.givenMany as JsonValue, p.type)}"; }
+        return if (p.given == null) "" else " = ${this.dartOne(p.given ?? "", p.type)}";
+    }
+
+    fun dartOne(text: String, type: LibType): String {
+        return if (type.name == "String") dartText(text) else text;
+    }
+
+    fun dartMany(value: JsonValue, type: LibType): String {
+        // kind 0 is JSON's null, 4 an array.
+        if (value.kind != 4) { return if (value.kind == 0) "null" else this.dartOne(value.text, type); }
+        List<String> parts = [];
+        if (type.name == "Map") {
+            for (k in 0..value.items.length / 2) { parts.add("${this.dartMany(value.items[2 * k], type.parts[0])}: ${this.dartMany(value.items[2 * k + 1], type.parts[1])}"); }
+        } else {
+            for (item in value.items) { parts.add(this.dartMany(item, type.parts[0])); }
+        }
+        return if (type.name == "List") "[${parts.join(", ")}]" else "{${parts.join(", ")}}";
+    }
+
+    // ───────────────────────────── comments ─────────────────────────────
+
+    fun dartDoc(doc: String, indent: String) {
+        for (line in docLines(doc)) { this.out.add(if (line == "") indent + "///" else "${indent}/// ${line.replace("\r", "")}"); }
+    }
+
+    // ───────────────────────────── values as bytes ─────────────────────────────
+
+    /// What reads a value of `type` from `$r`.
+    fun dartRead(type: LibType): String {
+        if (this.library.boundClass(type.name) != null) {
+            String name = this.dartNamed(type.name);
+            return "\$r.${if (type.isNullable) "maybeObject" else "object"}(${name}._kind, _as${name})";
+        }
+        if (type.isNullable) { return "\$r.maybe(${this.dartReader(type.present())})"; }
+        if (isWhole(type)) { return "\$r.whole()"; }
+        if (isReal(type)) { return "\$r.real()"; }
+        if (type.name == "Bool") { return "\$r.truth()"; }
+        if (type.name == "String") { return "\$r.text()"; }
+        if (type.isBytes()) { return "\$r.blob()"; }
+        if (type.name == "List") { return "\$r.list(${this.dartReader(type.parts[0])})"; }
+        if (type.name == "Set") { return "\$r.set(${this.dartReader(type.parts[0])})"; }
+        if (type.name == "Map") { return "\$r.map(${this.dartReader(type.parts[0])}, ${this.dartReader(type.parts[1])})"; }
+        if (this.isDartPlainEnum(type)) { return "${this.dartNamed(type.name)}.values[\$r.whole()]"; }
+        return "_read${this.dartNamed(type.name)}(\$r)";
+    }
+
+    /// The function that reads one.
+    fun dartReader(type: LibType): String {
+        String read = this.dartRead(type);
+        return if (read.startsWith("_read")) read.replace("(\$r)", "") else "(\$r) => ${read}";
+    }
+
+    /// What writes `value`, of `type`, to `$w`.
+    fun dartWrite(type: LibType, value: String): String {
+        if (this.library.boundClass(type.name) != null) { return "\$w.object(${value}${if (type.isNullable) "?" else ""}._handle)"; }
+        if (type.isNullable) { return "\$w.maybe(${value}, ${this.dartWriter(type.present())})"; }
+        if (isWhole(type)) { return "\$w.whole(${value})"; }
+        if (isReal(type)) { return "\$w.real(${value})"; }
+        if (type.name == "Bool") { return "\$w.truth(${value})"; }
+        if (type.name == "String") { return "\$w.text(${value})"; }
+        if (type.isBytes()) { return "\$w.blob(${value})"; }
+        if (type.name == "List" || type.name == "Set") { return "\$w.list(${value}, ${this.dartWriter(type.parts[0])})"; }
+        if (type.name == "Map") { return "\$w.map(${value}, ${this.dartWriter(type.parts[0])}, ${this.dartWriter(type.parts[1])})"; }
+        if (this.isDartPlainEnum(type)) { return "\$w.whole(${value}.index)"; }
+        return "_write${this.dartNamed(type.name)}(\$w, ${value})";
+    }
+
+    fun dartWriter(type: LibType): String {
+        String write = this.dartWrite(type, "\$v");
+        return if (write.startsWith("_write")) write.replace("(\$w, \$v)", "") else "(\$w, \$v) => ${write}";
+    }
+
+    // ───────────────────────────── enums and records ─────────────────────────────
+
+    fun dartEnum(one: BoundEnum) {
+        String name = this.dartNamed(one.name);
+        this.dartDoc(one.doc, "");
+        if (one.isPlain) {
+            this.out.add("enum ${name} {");
+            for (k in 0..one.cases.length) {
+                this.dartDoc(one.cases[k].doc, "  ");
+                this.out.add("  ${this.names["${one.name}.${one.cases[k].name}"]}${if (k + 1 < one.cases.length) "," else ";"}");
+            }
+            this.out.add("}");
+            this.out.add("");
+            return;
+        }
+        this.out.add("sealed class ${name} {");
+        this.out.add("  const ${name}._();");
+        this.out.add("");
+        for (case in one.cases) {
+            List<String> fields = this.dartCaseFields(case);
+            List<String> takes = [];
+            for (k in 0..fields.length) { takes.add("${this.dartType(case.fields[k].type)} ${fields[k]}"); }
+            this.dartDoc(case.doc, "  ");
+            this.out.add("  const factory ${name}.${this.names["${one.name}.${case.name}"]}(${takes.join(", ")}) = ${this.names["${one.name}.${case.name}!"]};");
+        }
+        this.out.add("}");
+        this.out.add("");
+        for (case in one.cases) {
+            String own = this.names["${one.name}.${case.name}!"];
+            List<String> fields = this.dartCaseFields(case);
+            List<String> takes = [];
+            this.dartDoc(case.doc, "");
+            this.out.add("final class ${own} extends ${name} {");
+            for (k in 0..fields.length) {
+                this.out.add("  final ${this.dartType(case.fields[k].type)} ${fields[k]};");
+                takes.add("this.${fields[k]}");
+            }
+            this.out.add("  const ${own}(${takes.join(", ")}) : super._();");
+            this.out.add("");
+            List<String> shown = [];
+            for (field in fields) { shown.add("\$${field}"); }
+            this.dartValueLines(own, fields, case.fields, "${name}.${this.names["${one.name}.${case.name}"]}${if (fields.length == 0) "" else "(${shown.join(", ")})"}");
+        }
+        this.out.add("${name} _read${name}(flet.Reader \$r) => switch (\$r.whole()) {");
+        for (k in 0..one.cases.length) {
+            BoundCase case = one.cases[k];
+            List<String> reads = [];
+            for (field in case.fields) { reads.add(this.dartRead(field.type)); }
+            // One of them is what is left: the library gives no other number.
+            this.out.add("  ${if (k + 1 < one.cases.length) "${case.value}" else "_"} => ${if (reads.length == 0) "const " else ""}${this.names["${one.name}.${case.name}!"]}(${reads.join(", ")}),");
+        }
+        this.out.add("};");
+        this.out.add("");
+        this.out.add("void _write${name}(flet.Writer \$w, ${name} \$v) {");
+        this.out.add("  switch (\$v) {");
+        for (case in one.cases) {
+            List<String> fields = this.dartCaseFields(case);
+            this.out.add("    case ${this.names["${one.name}.${case.name}!"]}():");
+            this.out.add("      \$w.whole(${case.value});");
+            for (k in 0..fields.length) { this.out.add("      ${this.dartWrite(case.fields[k].type, "\$v.${fields[k]}")};"); }
+        }
+        this.out.add("  }");
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    /// `==`, `hashCode` and the text of a value, and the end of its class.
+    fun dartValueLines(name: String, names: List<String>, fields: List<BoundValue>, shown: String) {
+        List<String> same = ["\$other is ${name}"];
+        List<String> hashes = [];
+        for (k in 0..names.length) {
+            Bool isMany = ["List", "Set", "Map"].contains(fields[k].type.name);
+            same.add(if (isMany) "flet.same(\$other.${names[k]}, ${names[k]})" else "\$other.${names[k]} == ${names[k]}");
+            hashes.add(if (isMany) "flet.hash(${names[k]})" else names[k]);
+        }
+        this.out.add("  @override");
+        this.out.add("  bool operator ==(Object \$other) => ${same.join(" && ")};");
+        this.out.add("");
+        this.out.add("  @override");
+        this.out.add("  int get hashCode => ${if (hashes.length == 0) "${dartText(name)}.hashCode" else if (hashes.length == 1) "flet.hash(${names[0]})" else "Object.hashAll([${hashes.join(", ")}])"};");
+        this.out.add("");
+        this.out.add("  @override");
+        this.out.add("  String toString() => '${shown}';");
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    fun dartRecord(record: BoundRecord) {
+        String name = this.dartNamed(record.name);
+        List<String> names = this.dartFieldNames(record);
+        List<String> takes = [];
+        List<String> shown = [];
+        List<String> reads = [];
+        this.dartDoc(record.doc, "");
+        this.out.add("final class ${name} {");
+        for (k in 0..names.length) {
+            LibType type = record.fields[k].type;
+            this.dartDoc(record.fields[k].doc, "  ");
+            this.out.add("  final ${this.dartType(type)} ${names[k]};");
+            takes.add("${if (type.isNullable) "" else "required "}this.${names[k]}");
+            shown.add("${names[k]}: \$${names[k]}");
+            reads.add("${names[k]}: ${this.dartRead(type)}");
+        }
+        if (names.length > 0) { this.out.add(""); }
+        this.out.add("  const ${name}(${if (names.length == 0) "" else "{${takes.join(", ")}}"});");
+        this.out.add("");
+        if (names.length > 0) { this.dartCopyLines(record, name, names); }
+        this.dartValueLines(name, names, record.fields, "${name}(${shown.join(", ")})");
+        if (names.length == 0) {
+            this.out.add("${name} _read${name}(flet.Reader \$r) {");
+            this.out.add("  \$r.truth();");
+            this.out.add("  return const ${name}();");
+            this.out.add("}");
+        } else {
+            this.out.add("${name} _read${name}(flet.Reader \$r) => ${name}(${reads.join(", ")});");
+        }
+        this.out.add("");
+        this.out.add("void _write${name}(flet.Writer \$w, ${name} \$v) {");
+        if (names.length == 0) { this.out.add("  \$w.truth(false);"); }
+        for (k in 0..names.length) { this.out.add("  ${this.dartWrite(record.fields[k].type, "\$v.${names[k]}")};"); }
+        this.out.add("}");
+        this.out.add("");
+        if (record.isStruct) { this.dartStruct(record, name, names); }
+    }
+
+    /// `copyWith`, whose fields that may be null can be made so.
+    fun dartCopyLines(record: BoundRecord, name: String, names: List<String>) {
+        List<String> takes = [];
+        List<String> given = [];
+        List<String> gives = [];
+        for (k in 0..names.length) {
+            String type = this.dartType(record.fields[k].type);
+            takes.add("${type} ${names[k]}");
+            given.add("Object? ${names[k]} = flet.unchanged");
+            gives.add("${names[k]}: identical(${names[k]}, flet.unchanged) ? this.${names[k]} : ${names[k]} as ${type}");
+        }
+        this.out.add("  /// The same with other values for the fields that are named.");
+        this.out.add("  ${name} Function({${takes.join(", ")}}) get copyWith =>");
+        this.out.add("      ({${given.join(", ")}}) => ${name}(${gives.join(", ")});");
+        this.out.add("");
+    }
+
+    /// A record of numbers as C has it, which goes to the library as it is.
+    fun dartStruct(record: BoundRecord, name: String, names: List<String>) {
+        List<String> fills = [];
+        List<String> gives = [];
+        this.out.add("final class _${name}Struct extends ffi.Struct {");
+        for (k in 0..names.length) {
+            LibType type = record.fields[k].type;
+            if (this.library.boundRecord(type.name) != null) {
+                this.out.add("  external _${this.dartNamed(type.name)}Struct ${names[k]};");
+                fills.add("${names[k]}.\$fill(\$v.${names[k]});");
+                gives.add("${names[k]}: ${names[k]}.\$value");
+                continue;
+            }
+            this.out.add("  @ffi.${this.dartNative(type)}()");
+            this.out.add("  external ${this.dartOfNative(type)} ${names[k]};");
+            fills.add("${names[k]} = ${this.dartToNative(type, "\$v.${names[k]}", names[k])};");
+            gives.add("${names[k]}: ${if (this.isDartPlainEnum(type)) "${this.dartNamed(type.name)}.values[${names[k]}]" else names[k]}");
+        }
+        this.out.add("");
+        this.out.add("  void \$fill(${name} \$v) {");
+        for (fill in fills) { this.out.add("    " + fill); }
+        this.out.add("  }");
+        this.out.add("");
+        this.out.add("  ${name} get \$value => ${name}(${gives.join(", ")});");
+        this.out.add("}");
+        this.out.add("");
+    }
+
+    // ───────────────────────────── functions ─────────────────────────────
+
+    /// What a call takes, between its parentheses: what may be left out goes by its name. `shape`: the function whose parameters
+    /// Dart sees, which for a method that takes another's place are those of that one.
+    fun dartHead(shape: BoundFunction): String {
+        List<String> names = this.dartParameters(shape);
+        List<String> takes = [];
+        List<String> named = [];
+        for (k in 0..names.length) {
+            BoundValue p = shape.params[k];
+            if (this.isDartOptional(p)) { named.add("${this.dartGivenType(p.type)} ${names[k]}${this.dartDefault(p)}"); } else { takes.add("${this.dartGivenType(p.type)} ${names[k]}"); }
+        }
+        if (named.length > 0) { takes.add("{${named.join(", ")}}"); }
+        return takes.join(", ");
+    }
+
+    /// A function of Dart, as one that reads what the library gives it and writes what it answers.
+    fun dartGiven(type: LibType, name: String): String {
+        LibType gives = type.parts[type.parts.length - 1];
+        List<String> given = [];
+        for (k in 0..type.parts.length - 1) { given.add(this.dartRead(type.parts[k])); }
+        String call = "${name}(${given.join(", ")})";
+        return "(\$r, \$w) => ${if (gives.name == "Void") call else this.dartWrite(gives, call)}";
+    }
+
+    /// What reads the answer of a call.
+    fun dartAnswer(returns: BoundValue): String {
+        LibType type = returns.type;
+        String name = this.dartNamed(type.name);
+        if (returns.cross == "text") { return "flet.text()"; }
+        if (returns.cross == "bytes") { return "flet.taken(${this.dartReader(type)})"; }
+        if (returns.cross == "object") { return "flet.${if (type.isNullable) "maybeMade" else "made"}(${name}._kind, _as${name})"; }
+        if (returns.cross == "struct") { return "flet.answer.cast<_${name}Struct>().ref.\$value"; }
+        String value = "flet.answer.cast<ffi.${this.dartNative(type)}>().value";
+        return if (this.isDartPlainEnum(type)) "${name}.values[${value}]" else value;
+    }
+
+    /// What a type of the library is called; another type's own name.
+    fun dartNamed(name: String): String {
+        return this.names.get(name) ?? name;
+    }
+
+    /// The lines of a function's body. `gives`: what returns its answer, when that is not as usual.
+    fun dartBody(function: BoundFunction, shape: BoundFunction, hasSelf: Bool, gives: String, indent: String) {
+        List<String> names = this.dartParameters(shape);
+        List<String> given = ["flet.line"];
+        List<String> lines = [];
+        if (hasSelf) { given.add("\$self.number"); }
+        for (k in 0..names.length) {
+            BoundValue p = function.params[k];
+            if (p.cross == "number") {
+                given.add(this.dartToNative(p.type, names[k], names[k]));
+                continue;
+            }
+            if (p.cross == "text" || p.cross == "bytes") {
+                lines.add("final (\$p${k}, \$n${k}) = \$call.${if (p.cross == "text") "text(${names[k]})" else "bytes((\$w) => ${this.dartWrite(p.type, names[k])})"};");
+                given.add("\$p${k}");
+                given.add("\$n${k}");
+                continue;
+            }
+            given.add("\$p${k}");
+            if (p.cross == "object") {
+                lines.add("final \$p${k} = \$call.object(${names[k]}${if (p.type.isNullable) "?" else ""}._handle);");
+            } else if (p.cross == "function") {
+                lines.add("final \$p${k} = \$call.function(${this.dartGiven(p.type, names[k])});");
+            } else {
+                String layout = "_${this.dartNamed(p.type.name)}Struct";
+                lines.add("final \$p${k} = \$call.room(ffi.sizeOf<${layout}>()).cast<ffi.Void>();");
+                lines.add("\$p${k}.cast<${layout}>().ref.\$fill(${names[k]});");
+            }
+        }
+        if (function.returns != null) { given.add("flet.answer"); }
+        String call = "native.${function.link}(${given.join(", ")})";
+        String answer = if (gives != "") "return ${gives};" else if (function.returns == null) "" else "return ${this.dartAnswer(function.returns as BoundValue)};";
+        if (hasSelf) { this.out.add("${indent}final \$self = _handle;"); }
+        if (lines.length == 0) {
+            this.out.add("${indent}flet.done(${call});");
+            if (answer != "") { this.out.add(indent + answer); }
+            return;
+        }
+        this.out.add("${indent}final \$call = flet.Call();");
+        this.out.add("${indent}try {");
+        for (line in lines) { this.out.add("${indent}  ${line}"); }
+        this.out.add("${indent}  \$call.done(${call});");
+        if (answer != "") { this.out.add("${indent}  ${answer}"); }
+        this.out.add("${indent}} finally {");
+        this.out.add("${indent}  \$call.end();");
+        this.out.add("${indent}}");
+    }
+
+    fun dartResult(function: BoundFunction): String {
+        return if (function.returns == null) "void" else this.dartType((function.returns as BoundValue).type);
+    }
+
+    /// A function of the library, or a member of `klass`.
+    fun dartFunction(function: BoundFunction, klass: BoundClass?) {
+        String indent = if (klass == null) "" else "  ";
+        String name = this.names[function.link];
+        BoundFunction? over = if (klass == null) null else this.dartAbove(klass as BoundClass, function);
+        BoundFunction shape = if (over == null) function else over as BoundFunction;
+        Bool isStatic = klass != null && function.isStatic;
+        this.dartDoc(function.doc, indent);
+        if (over != null || (klass != null && this.isDartText(function))) { this.out.add(indent + "@override"); }
+        String before = indent + (if (isStatic) "static " else "");
+        if (function.role == "get") {
+            this.out.add("${before}${this.dartResult(function)} get ${name} {");
+        } else if (function.role == "set") {
+            this.out.add("${before}set ${name}(${this.dartHead(shape)}) {");
+        } else {
+            this.out.add("${before}${this.dartResult(function)} ${name}(${this.dartHead(shape)}) {");
+        }
+        this.dartBody(function, shape, klass != null && !isStatic, "", indent + "  ");
+        this.out.add(indent + "}");
+        this.out.add("");
+    }
+
+    // ───────────────────────────── classes ─────────────────────────────
+
+    fun dartParent(klass: BoundClass): BoundClass? {
+        for (base in klass.bases) {
+            BoundClass above = this.library.boundClass(base) as BoundClass;
+            if (!above.isInterface && !klass.isInterface) { return above; }
+        }
+        return null;
+    }
+
+    fun dartInterfaces(klass: BoundClass): List<String> {
+        List<String> found = [];
+        for (base in klass.bases) {
+            if ((this.library.boundClass(base) as BoundClass).isInterface) { found.add(this.dartNamed(base)); }
+        }
+        return found;
+    }
+
+    /// Whether `klass`, or a class it extends, has what takes the place of `member`, one of an interface's.
+    fun hasDartMember(klass: BoundClass, member: BoundFunction): Bool {
+        for (own in klass.members) {
+            if (!own.isStatic && own.name == member.name && own.role == member.role && this.dartTakes(own) == this.dartTakes(member)) { return true; }
+        }
+        BoundClass? parent = this.dartParent(klass);
+        return parent != null && this.hasDartMember(parent as BoundClass, member);
+    }
+
+    /// The members of the interfaces of `klass` that no class has written: the library has them all the same.
+    fun dartMissing(klass: BoundClass, of: BoundClass, found: List<BoundFunction>) {
+        for (base in of.bases) {
+            BoundClass above = this.library.boundClass(base) as BoundClass;
+            if (!above.isInterface) { continue; }
+            for (member in above.members) {
+                var isThere = this.hasDartMember(klass, member);
+                for (other in found) { isThere = isThere || this.names[other.link] == this.names[member.link] && other.role == member.role; }
+                if (!isThere) { found.add(member); }
+            }
+            this.dartMissing(klass, above, found);
+        }
+    }
+
+    fun dartDisposer(klass: BoundClass): String {
+        return if (this.disposers.contains(klass.name)) "letGo" else "dispose";
+    }
+
+    /// `==` and `hashCode` of an object, and how it is let go of. `name`: what it is compared as.
+    fun dartObjectLines(klass: BoundClass, name: String, isOver: Bool) {
+        this.out.add("  /// Whether both are one object of the library.");
+        this.out.add("  @override");
+        this.out.add("  bool operator ==(Object \$other) => \$other is ${name} && _handle.isSame(\$other._handle);");
+        this.out.add("");
+        this.out.add("  @override");
+        this.out.add("  int get hashCode => _handle.identity;");
+        this.out.add("");
+        this.out.add("  /// Lets go of the object at once: any use of it is then an error. Without it, that happens some time after its last use.");
+        if (isOver) { this.out.add("  @override"); }
+        this.out.add("  void ${this.dartDisposer(klass)}() => _handle.dispose();");
+    }
+
+    fun dartKind(klass: BoundClass): String {
+        return "  static final _kind = flet.Kind(${dartText(this.dartNamed(klass.name))}, ffi.Native.addressOf(native.${klass.release}));";
+    }
+
+    fun dartClass(klass: BoundClass) {
+        String name = this.dartNamed(klass.name);
+        BoundClass? parent = this.dartParent(klass);
+        List<String> interfaces = this.dartInterfaces(klass);
+        String also = if (interfaces.length == 0) "" else " implements " + interfaces.join(", ");
+        this.dartDoc(klass.doc, "");
+        if (klass.isInterface) {
+            this.out.add("abstract final class ${name}${also} {");
+            this.out.add(this.dartKind(klass));
+            this.out.add("  flet.Handle get _handle;");
+            this.out.add("");
+            for (member in klass.members) {
+                this.dartDoc(member.doc, "  ");
+                BoundFunction? over = this.dartAbove(klass, member);
+                this.out.add(if (member.role == "get") "  ${this.dartResult(member)} get ${this.names[member.link]};" else if (member.role == "set") "  set ${this.names[member.link]}(${this.dartHead(member)});" else "  ${this.dartResult(member)} ${this.names[member.link]}(${this.dartHead(if (over == null) member else over as BoundFunction)});");
+            }
+            this.out.add("");
+            this.out.add("  /// Lets go of the object at once: any use of it is then an error. Without it, that happens some time after its last use.");
+            this.out.add("  void ${this.dartDisposer(klass)}();");
+            this.out.add("}");
+            this.out.add("");
+            this.out.add("/// An object of a class that only the library knows.");
+            this.out.add("final class _${name} implements ${name} {");
+            this.out.add("  @override");
+            this.out.add("  final flet.Handle _handle;");
+            this.out.add("  _${name}(this._handle);");
+        } else {
+            this.out.add("final class ${name}${if (parent == null) "" else " extends " + this.dartNamed(parent.name)}${also} {");
+            this.out.add(this.dartKind(klass));
+            if (parent == null) {
+                if (also != "") { this.out.add("  @override"); }
+                this.out.add("  final flet.Handle _handle;");
+                this.out.add("  ${name}._(this._handle);");
+            } else {
+                this.out.add("  ${name}._(super.handle) : super._();");
+            }
+        }
+        this.out.add("");
+        for (member in klass.members) {
+            if (klass.isInterface && !member.isStatic) { this.dartForward(member); continue; }
+            if (member.role != "new") { this.dartFunction(member, klass); continue; }
+            String own = this.names[member.link];
+            this.dartDoc(member.doc, "  ");
+            this.out.add("  factory ${name}${if (own == "") "" else "." + own}(${this.dartHead(member)}) {");
+            this.dartBody(member, member, false, "flet.made(_kind, ${name}._)", "    ");
+            this.out.add("  }");
+            this.out.add("");
+        }
+        List<BoundFunction> missing = [];
+        this.dartMissing(klass, klass, missing);
+        for (member in missing) { this.dartForward(member); }
+        if (parent == null) { this.dartObjectLines(klass, name, also != "" || klass.isInterface); }
+        if (this.out[this.out.length - 1] == "") { this.out.pop(); }
+        this.out.add("}");
+        this.out.add("");
+        List<String> ways = [];
+        for (other in this.library.below(klass.name)) {
+            if (!other.isInterface) { ways.add("  ${other.number} => ${this.dartNamed(other.name)}._(\$handle),"); }
+        }
+        String plain = if (klass.isInterface) "_${name}(\$handle)" else "${name}._(\$handle)";
+        this.out.add("${name} _as${name}(flet.Handle \$handle) => ${if (ways.length == 0) plain + ";" else "switch (\$handle.type) {"}");
+        if (ways.length > 0) {
+            for (way in ways) { this.out.add(way); }
+            this.out.add("  _ => ${plain},");
+            this.out.add("};");
+        }
+        this.out.add("");
+    }
+
+    /// A member of an interface, by the function that the interface has for it.
+    fun dartForward(member: BoundFunction) {
+        String head = if (member.role == "get") "${this.dartResult(member)} get ${this.names[member.link]}" else "${if (member.role == "set") "set " else this.dartResult(member) + " "}${this.names[member.link]}(${this.dartHead(member)})";
+        this.out.add("  @override");
+        this.out.add("  ${head} {");
+        this.dartBody(member, member, true, "", "    ");
+        this.out.add("  }");
+        this.out.add("");
+    }
+
+    // ───────────────────────────── the files ─────────────────────────────
+
+    fun publicDart(): List<String> {
+        this.out = List<String>();
+        for (one in this.library.enums) { this.dartEnum(one); }
+        for (record in this.library.records) { this.dartRecord(record); }
+        for (klass in this.library.classes) { this.dartClass(klass); }
+        for (function in this.library.functions) { this.dartFunction(function, null); }
+        if (this.library.skipped.length > 0) { this.out.add("// Exported by ${this.library.source}, but not here:"); }
+        for (reason in this.library.skipped) { this.out.add("//   - ${reason.replace("\n", " ")}"); }
+        while (this.out[this.out.length - 1] == "") { this.out.pop(); }
+        List<String> written = this.out;
+        String text = written.join("\n");
+        this.out = ["// Written by `frog build --lib --for dart` from ${this.library.source}: a change here is lost with the next build.", "// dart format off",
+            "// ignore_for_file: unused_element, unused_field", ""];
+        this.dartDoc(if (this.library.doc == "") "The library ${this.library.source}." else this.library.doc, "");
+        this.out.add("library;");
+        this.out.add("");
+        if (text.contains("ffi.")) { this.out.add("import 'dart:ffi' as ffi;"); }
+        if (text.contains("Uint8List")) { this.out.add("import 'dart:typed_data' show Uint8List;"); }
+        this.out.add("");
+        this.out.add("import 'src/library.dart' as flet;");
+        this.out.add("import 'src/native.dart' as native;");
+        this.out.add("");
+        this.out.add("export 'src/library.dart' show ${this.errorName};");
+        this.out.add("");
+        for (line in written) { this.out.add(line); }
+        return this.out;
+    }
+
+    fun nativeDart(): List<String> {
+        String package = dartPackageName(this.library.name);
+        this.out = ["// dart format off", "// ignore_for_file: non_constant_identifier_names", "", "/// The functions of the library in C.",
+            "@DefaultAsset('package:${package}/${package}.dart')", "library;", "", "import 'dart:ffi';", ""];
+        for (function in this.library.functions) { this.dartPrototype(function, false); }
+        for (klass in this.library.classes) {
+            for (member in klass.members) { this.dartPrototype(member, member.role != "new" && !member.isStatic); }
+            this.out.add("@Native<Void Function(Pointer<Void>)>()");
+            this.out.add("external void ${klass.release}(Pointer<Void> handle);");
+        }
+        return this.out;
+    }
+
+    fun dartPrototype(function: BoundFunction, hasSelf: Bool) {
+        List<String> native = ["Pointer<Void>"];
+        List<String> takes = ["Pointer<Void> line"];
+        if (hasSelf) {
+            native.add("Pointer<Void>");
+            takes.add("Pointer<Void> self");
+        }
+        for (k in 0..function.params.length) {
+            BoundValue p = function.params[k];
+            if (p.cross == "number") {
+                native.add(this.dartNative(p.type));
+                takes.add("${this.dartOfNative(p.type)} p${k}");
+            } else if (p.cross == "text" || p.cross == "bytes") {
+                native.add("Pointer<Uint8>, Size");
+                takes.add("Pointer<Uint8> p${k}, int n${k}");
+            } else {
+                native.add("Pointer<Void>");
+                takes.add("Pointer<Void> p${k}");
+            }
+        }
+        if (function.returns != null) {
+            native.add("Pointer<Void>");
+            takes.add("Pointer<Void> answer");
+        }
+        this.out.add("@Native<Int32 Function(${native.join(", ")})>()");
+        this.out.add("external int ${function.link}(${takes.join(", ")});");
+    }
+
+    /// Room for what a call answers: a text, a number, or the largest record of numbers.
+    fun dartRoom(): Int {
+        var room = 16;
+        for (record in this.library.records) {
+            if (record.isStruct && record.size > room) { room = record.size; }
+        }
+        return (room + 15) / 16 * 16;
+    }
+
+    fun dartSpecialWords(): Map<String, String> {
+        return { "ERROR": this.errorName, "PACKAGE": dartPackageName(this.library.name), "FILE": this.library.name, "ROOM": "${this.dartRoom()}", "LENT": "65536",
+            "ASYNC": if (this.library.takesFunctions()) "import 'dart:async';\n" else "" };
+    }
+
+    fun libraryDart(): List<String> {
+        Map<String, String> words = this.dartSpecialWords();
+        List<String> lines = ["// dart format off", this.target.template("dart", this.library, words)];
+        if (this.library.classes.length > 0) {
+            lines.add("");
+            lines.add(this.target.template("dart-objects", this.library, words));
+        }
+        if (this.library.takesFunctions()) {
+            lines.add("");
+            lines.add(this.target.template("dart-functions", this.library, words));
+        }
+        return lines;
+    }
+
+    fun bridgeDart(): String {
+        Map<String, String> words = this.dartSpecialWords();
+        words["FUNCTIONS"] = if (this.library.takesFunctions()) this.target.template("dart-bridge-functions", this.library, words) else "static void forget_all(struct Given *given) {\n    (void)given;\n}";
+        return this.target.template("dart-bridge", this.library, words) + "\n";
+    }
+
+    /// The functions that the package looks for in the library.
+    fun dartSymbols(): List<String> {
+        List<String> found = [];
+        for (word in ["begin", "end", "enter", "allocate", "free"]) { found.add("${this.library.name}_dart_${word}"); }
+        if (this.library.takesFunctions()) {
+            for (word in ["give", "take_back", "dropped"]) { found.add("${this.library.name}_dart_${word}"); }
+        }
+        for (key in ["version", "code", "message", "free", "type", "identity", "set"]) {
+            String symbol = this.library.own.get(key) ?? "";
+            if (symbol != "") { found.add(symbol); }
+        }
+        for (function in this.library.everyFunction()) { found.add(function.link); }
+        for (klass in this.library.classes) { found.add(klass.release); }
+        return found;
+    }
+}
+
+/// The Dart package of `library`.
+export fun dartPackage(library: BoundLibrary, target: BindingTarget): BindingPackage {
+    BindingPackage made = BindingPackage();
+    DartWriter writer = DartWriter(library, target);
+    String package = dartPackageName(library.name);
+    String about = if (library.doc == "") "The Froglet library ${library.name}." else docLines(library.doc)[0];
+    made.add("${package}/lib/${package}.dart", writer.publicDart());
+    made.add("${package}/lib/src/library.dart", writer.libraryDart());
+    made.add("${package}/lib/src/native.dart", writer.nativeDart());
+    made.add("${package}/hook/build.dart", [target.template("dart-hook", library, writer.dartSpecialWords())]);
+    made.addOnce("${package}/pubspec.yaml", ["# This file stays as it is when the library is built again.", "name: ${package}", "description: ${jsonQuote(about)}", "version: ${target.version}", "",
+        "environment:", "  sdk: ^3.10.0"]);
+    made.bridge = BindingBridge(writer.bridgeDart(), writer.dartSymbols(), fun(bytes: List<UInt8>) {
+        made.data("${package}/native/${target.system}-${if (target.processor == "x86_64") "x64" else target.processor}/${target.sharedFile}", bytes);
+    });
+    made.tryIt = ["cd <your program>", "dart pub add '${package}:{\"path\":\"{full}/${package}\"}'", "or, for Flutter: flutter pub add with the same words"];
+    return made;
+}

@@ -1,0 +1,46 @@
+// Parameters that come as an Int, a Bool or a Float and take a text or an object, and the other way round. Each
+// function is called with one kind of value: what a parameter can hold is worked out over the whole program.
+class Thing {
+    var name: String = "thing";
+}
+
+fun named(n: Int): String {
+    return "text ${n}";
+}
+
+fun intToText(given: Any): Any {
+    given = named(1);
+    return given;
+}
+
+fun textToInt(given: Any): Any {
+    given = 3;
+    return given;
+}
+
+fun boolToObject(given: Any): String {
+    given = Thing();
+    return (given as Thing).name;
+}
+
+fun objectToBool(given: Any): Any {
+    given = true;
+    return given;
+}
+
+fun floatToList(given: Any): Any {
+    given = [named(2), named(3)];
+    return given;
+}
+
+fun listToFloat(given: Any, times: Int): Any {
+    for (n in 0..times) {
+        given = [named(n), named(n)];
+        given = 2.5;
+    }
+    return given;
+}
+
+print(intToText(1), textToInt(named(9)));
+print(boolToObject(false), objectToBool(Thing()));
+print(floatToList(1.5), listToFloat([named(4)], 3));

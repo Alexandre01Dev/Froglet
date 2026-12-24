@@ -1,0 +1,14 @@
+using interop.c;
+
+import cam.{Picture, camera_last, light, paint, shape_make, shape_sum}
+
+var picture = camera_last() ?? throw Error("none");
+print("${picture.width} x ${picture.height}, ${picture.pixels.length} bytes, ${picture.pixels[0]} and ${picture.pixels[picture.pixels.length - 1]}");
+print(light(picture));
+paint(ref picture, 1);
+print(light(picture));
+
+var shape = shape_make(5);
+print(shape);
+shape.grid[1][2] = 60;
+print(shape_sum(shape));

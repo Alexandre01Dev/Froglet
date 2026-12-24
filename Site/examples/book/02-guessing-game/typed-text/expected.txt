@@ -1,0 +1,8 @@
+error FLET1216: Argument for parameter 'guess' expects 'Int', but received 'String'.
+  --> main.flet:12:14
+   |
+12 | print(answer("50"));
+   |              ^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

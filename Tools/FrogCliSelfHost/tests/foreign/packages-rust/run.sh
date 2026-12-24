@@ -3,7 +3,7 @@ source "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/packages.sh"
 cd app
 say search rust tiny
 say check main.flet | head -4
-say add rust tiny-words
+say add rust tiny_words
 cat project.pad
 hashes < frog.lock
 say list

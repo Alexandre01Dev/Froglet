@@ -1,0 +1,83 @@
+/// A page's library, driven by host.c: each export asks the host something else.
+include std.dom;
+include std.system as system;
+include std.platform as platform;
+include std.trace as trace;
+
+var clicks = 0;
+
+export fun start() {
+    Element box = document.getElementById("box") ?? document.body;
+    box.addEventListener("click", fun(e: Event) {
+        clicks += 1;
+        box.textContent = "clicked ${clicks} at ${e.clientX}";
+    });
+    setTimeout(fun() { box.textContent = "late"; }, 10);
+    onMessage(fun(channel: String, payload: String) { send(channel, "got ${payload}"); });
+}
+
+/// What the types of page values are when the program asks.
+export fun types(): String {
+    Any? box = document.getElementById("box");
+    Any page = document;
+    List<String> said = [];
+    if (box is Element) { said.add("box is Element"); }
+    if (box is Node) { said.add("box is Node"); }
+    if (box is Document) { said.add("box is Document"); }
+    if (page is Document) { said.add("page is Document"); }
+    if (page is Element) { said.add("page is Element"); }
+    Element again = box as Element;
+    said.add("again ${again.textContent}");
+    try {
+        Document wrong = box as Document;
+        said.add("cast ${wrong.title}");
+    } catch (e: Error) {
+        said.add(e.code);
+    }
+    return said.join(", ");
+}
+
+/// A refusal of the host's is an Error with its reason, which a later one does not change.
+export fun refusals(): String {
+    List<String> said = [];
+    Error? first = null;
+    for (selector in ["refused", "gone", "bound"]) {
+        try {
+            document.querySelector(selector);
+            said.add("nothing");
+        } catch (e: Error) {
+            if (first == null) { first = e; }
+            said.add("${e.code} ${e.message}");
+        }
+    }
+    said.add(first?.message ?? "none");
+    said.add(if (document.getElementById("missing") == null) "null" else "found");
+    return said.join("; ");
+}
+
+export fun rows(): Int {
+    var width = 0;
+    for (row in document.querySelectorAll(".row")) { width += row.offsetWidth; }
+    return width;
+}
+
+export fun device(): String {
+    return "${platform.name()} ${platform.isMobile()} ${system.available()}";
+}
+
+export fun traced(): Int {
+    trace.mark("open", "a detail");
+    var answer = 0;
+    trace.measure("work", fun() { answer = 42; });
+    return answer;
+}
+
+/// Asks for a page that is not there.
+export fun fails(): String {
+    return document.title;
+}
+
+/// A listener of its own each time: the host lets them go.
+export fun listens(count: Int) {
+    for (i in 0..count) { setTimeout(fun() { clicks += i; }, 1); }
+}

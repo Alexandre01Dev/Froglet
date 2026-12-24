@@ -1,0 +1,3 @@
+interop java
+import java "java.util.ArrayList"
+print("ready")

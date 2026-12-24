@@ -21,8 +21,9 @@
 import Foreign.JavaModel.{JavaClass, JavaForm, JavaMethod, JavaField, JavaParameter, JavaType, JavaKind, JavaVariable, simpleJavaName, javaPackageOf, javaClassType};
 import Foreign.JavaPath.{JavaPath, descriptorOf, outerJavaName};
 import Foreign.JavaReader.{JavaSource, JavaToken};
-import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignProblem, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, parameterText, symbolText, foreignJava};
+import Foreign.ForeignModel.{ForeignModule, ForeignImport, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, ForeignProblem, ForeignUnsure, ForeignPlace, foreignOption, foreignList, foreignPair, frogletName, parameterText, symbolText, foreignJava};
 import Foreign.ForeignModuleText.{foreignModuleText};
+import Foreign.ForeignNeeds.{missingClasses};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Diagnostics.FixTable.{splitOn};
@@ -96,6 +97,17 @@ class JavaOffer {
     }
 }
 
+/// A method that Java would call for some of what `over` takes, which has the plain name here.
+class JavaNearer {
+    var offer: JavaOffer;
+    var over: JavaOffer;
+
+    init(offer: JavaOffer, over: JavaOffer) {
+        this.offer = offer;
+        this.over = over;
+    }
+}
+
 /// A method as a class has it: its own, or one it inherits, with what the type parameters of the declaring class stand for.
 class JavaInherited {
     var method: JavaMethod;
@@ -105,12 +117,21 @@ class JavaInherited {
     var through: String;
     /// What tells a method from the others that its object has: its name and types (methodKey).
     var key: String = "";
+    /// The class or the interface that declares it first, and the method that this one overrides with a more precise answer.
+    var root: String;
+    var over: JavaInherited? = null;
 
     init(method: JavaMethod, owner: JavaClass, bound: Map<String, JavaType>) {
         this.method = method;
         this.owner = owner;
         this.bound = bound;
         this.through = owner.name;
+        this.root = owner.name;
+    }
+
+    /// What it answers, a type parameter as the class it can only be.
+    fun gives(): JavaType {
+        return firstBound(substituted(this.method.result, this.bound), this);
     }
 }
 
@@ -120,8 +141,10 @@ class JavaLine {
     var interfaces: List<String> = [];
     /// The interfaces it has in Java and not here.
     var others: List<String> = [];
-    /// The methods its instances have, by what tells them apart in Java, each from what declares it first.
+    /// The methods its instances have, by what tells them apart in Java, each from what declares it first, or from what answers
+    /// with a more precise type: `again` are those that this class declares again for that.
     var methods: Map<String, JavaInherited> = {};
+    var again: List<String> = [];
 }
 
 class JavaPlanner {
@@ -153,9 +176,15 @@ class JavaPlanner {
     var received: Set<String>;
     /// The type parameters of the static method being read, which its function has too.
     var generic: List<String> = [];
+    /// The class whose object the method being read is called on, or null.
+    var receiver: JavaClass? = null;
+    /// The type parameters of that method itself.
+    var methodTypes: List<String> = [];
     /// The static methods of the module's class are the module's functions; `shared`: those that the class has too.
     var staticsApart: Bool = true;
     var shared: List<JavaOffer> = [];
+    /// Of the class whose methods are being named: those that Java would call for some of what another takes.
+    var nearer: List<JavaNearer> = [];
 
     init(path: JavaPath, main: JavaClass, unit: ForeignUnit, prefix: String, earlier: List<ForeignUnit>) {
         this.path = path;
@@ -392,6 +421,9 @@ class JavaPlanner {
                 return false;
             }
         }
+        if (changesParts(made)) {
+            return false;
+        }
         this.building.add(made.name);
         var crosses = true;
         for (component in made.components) {
@@ -555,10 +587,14 @@ class JavaPlanner {
             // Its row first: the letters of its parts may name others.
             Int place = this.addRow(name, "");
             List<String> rows = [];
+            // Its parts are read by themselves, whatever method names it.
+            JavaClass? receiver = this.receiver;
+            this.receiver = null;
             for (component in made.components) {
                 JavaCrossing? crossing = this.crossJava(component.type, made.variables, false);
                 rows.add("{ ${javaCText(component.name)}, ${javaCText("()" + descriptorOf(component.type, made.variables))}, ${javaCText(if (crossing == null) "A" else crossing.code)}, 0 }");
             }
+            this.receiver = receiver;
             this.types[place] = "{ .kind = 'R', .name = ${javaCText(name)}, .number = &${this.prefix}_records[${number}], .descriptor = ${javaCText(recordMaker(made))}, " +
                 ".parts = ${this.partsText(rows)}, .count = ${rows.length} }";
             return place;
@@ -671,10 +707,9 @@ class JavaPlanner {
         }
     }
 
-    /// What the class `name` is made from in Froglet. Java lets a method answer with a more precise type than the one it overrides,
-    /// and binds the type parameters of an interface. In Froglet a method keeps the types of what declares it first: a class has
-    /// an interface when that costs it no more than the precision of an answer, and says with a method `as...` that it has the
-    /// others.
+    /// What the class `name` is made from in Froglet. A method takes what the one it overrides takes, and may answer with a more
+    /// precise type, as in Java (BytecodeCompiler.haveMatchingSignatures). An interface whose type parameters a class binds asks
+    /// it for other types, and two may ask for methods of one name: the class then says with a method `as...` that it has it.
     fun lineOf(name: String): JavaLine {
         JavaLine? known = this.lines.get(name);
         if (known != null) {
@@ -752,8 +787,14 @@ class JavaPlanner {
             }
         }
         for (key in own) {
-            if (!line.methods.containsKey(key)) {
+            JavaInherited? inherited = line.methods.get(key);
+            if (inherited == null) {
                 line.methods[key] = own[key];
+            } else if (answersBetter(own[key], inherited)) {
+                own[key].root = inherited.root;
+                own[key].over = inherited;
+                line.methods[key] = own[key];
+                line.again.add(key);
             }
         }
         if (owner == null) {
@@ -778,15 +819,12 @@ class JavaPlanner {
             if (known != "" && known != groupOf(asked, asked[key].method.name)) {
                 return false;
             }
-            JavaInherited? fixed = settled.get(key);
-            JavaInherited? has = if (fixed == null) own.get(key) else fixed;
+            JavaInherited? has = own.get(key) ?? settled.get(key);
             if (has == null || typesKey(has) != typesKey(asked[key])) {
                 return false;
             }
-            JavaType gives = firstBound(substituted(has.method.result, has.bound), has);
-            JavaType wanted = firstBound(substituted(asked[key].method.result, asked[key].bound), asked[key]);
-            // A class that no module declares is no obstacle: a method that gives one crosses nowhere.
-            if (typeKey(gives) != typeKey(wanted) && !(fixed == null && !isPlainJava(wanted.name) && this.isMadeFrom(gives.name, wanted.name, 0))) {
+            String wanted = typeKey(asked[key].gives());
+            if (typeKey(has.gives()) != wanted && !wanted.startsWith("java/lang/Object<") && !this.isMadeFrom(has.gives().name, asked[key].gives().name, 0)) {
                 return false;
             }
         }
@@ -872,11 +910,11 @@ class JavaPlanner {
                         return this.crossJava(bound, variables, toJava, depth + 1);
                     }
                     if (bound.kind == JavaKind.Class && bound.name != "java/lang/Object") {
-                        return JavaCrossing(ForeignType(ForeignKind.Any, own, type.shown()), if (toJava) "N${this.plainRow(bound.name)};" else if (own == "") "A" else "!A");
+                        return this.crossOwnType(type, JavaCrossing(ForeignType(ForeignKind.Any, own, type.shown()), if (toJava) "N${this.plainRow(bound.name)};" else if (own == "") "A" else "!A"), toJava);
                     }
                 }
             }
-            return JavaCrossing(ForeignType(ForeignKind.Any, own, type.shown()), if (toJava || own == "") "A" else "!A");
+            return this.crossOwnType(type, JavaCrossing(ForeignType(ForeignKind.Any, own, type.shown()), if (toJava || own == "") "A" else "!A"), toJava);
         }
         if (type.kind == JavaKind.Unknown) {
             return this.fails("`${type.shown()}` is not in the project, in a jar it depends on, nor in the JDK");
@@ -935,7 +973,11 @@ class JavaPlanner {
                 _ => ForeignKind.Object
             };
             String mark = match (form) { "record" => "R", "enum" => "E", _ => "H" };
-            return JavaCrossing(ForeignType(of, this.nameOf(name), type.shown()), "${mark}${row};");
+            JavaCrossing crossing = JavaCrossing(ForeignType(of, this.nameOf(name), type.shown()), "${mark}${row};");
+            String known = if (toJava || of != ForeignKind.Object) "" else this.typesOf(type);
+            crossing.type.generic = known;
+            crossing.code = known + crossing.code;
+            return crossing;
         }
         JavaClass? made = this.path.findJavaClass(name);
         if (made == null) {
@@ -946,6 +988,37 @@ class JavaPlanner {
         }
         return this.fails(if (!made.isPublic) "`${type.shown()}` is not public" else
             "`${type.shown()}` is not among the classes this module reads: import java \"${made.writtenName()}\" in the same file adds it");
+    }
+
+    /// `crossing`, of a type parameter: when it is one of the class whose object is called, the object knows what stands for it.
+    fun crossOwnType(type: JavaType, crossing: JavaCrossing, toJava: Bool): JavaCrossing {
+        JavaClass? receiver = this.receiver;
+        if (!toJava || receiver == null || crossing.type.name != "") {
+            return crossing;
+        }
+        for (k in 0..min(receiver.variables.length, 10)) {
+            if (receiver.variables[k].name == type.name && !this.methodTypes.contains(type.name)) {
+                crossing.type.generic = "P${k}";
+                crossing.code = "P${k}" + crossing.code;
+            }
+        }
+        return crossing;
+    }
+
+    /// What is said of the types of an object that Java gives, `Cache<Integer, String>`: the letters of their boxes, or "" when it has none.
+    fun typesOf(type: JavaType): String {
+        JavaClass? receiver = this.receiver;
+        List<String> letters = [];
+        var isKnown = false;
+        var isSame = receiver != null && type.name == receiver.name && type.parts.length > 0;
+        for (k in 0..type.parts.length) {
+            JavaType part = type.parts[k];
+            String letter = if (part.kind == JavaKind.Class) boxLetter(part.name) else "";
+            letters.add(if (letter == "") "-" else letter);
+            isKnown = isKnown || letter != "";
+            isSame = isSame && receiver != null && k < receiver.variables.length && part.kind == JavaKind.Variable && part.name == receiver.variables[k].name;
+        }
+        return if (isSame) "W*;" else if (isKnown) "W${type.name}:${letters.join("")};" else "";
     }
 
     /// The type argument `index`; a type written without its arguments holds anything.
@@ -1022,7 +1095,11 @@ class JavaPlanner {
             // The method's own signature is erased: a primitive of it comes in its box.
             rows.add("{ 0, 0, ${javaCText(if (parameter.type.kind == JavaKind.Primitive) crossing.code.toLower() else crossing.code)}, 0 }");
         }
+        // Java may call the function from another object's method: what this one knows is not said of it.
+        JavaClass? receiver = this.receiver;
+        this.receiver = null;
         JavaCrossing? answer = this.crossJava(substituted(method.result, bound), variables, true, depth + 1);
+        this.receiver = receiver;
         if (answer == null) {
             return null;
         }
@@ -1062,6 +1139,8 @@ class JavaPlanner {
             }
         }
         this.generic = own;
+        this.receiver = if (receiver == "") null else this.path.findJavaClass(receiver);
+        this.methodTypes = method.variables.map(fun(variable: JavaVariable): String => variable.name);
         if (receiver != "") {
             takes.add(this.receiverCode(receiver));
         }
@@ -1133,7 +1212,7 @@ class JavaPlanner {
         for (offer in offers) {
             var place = -1;
             for (k in 0..kept.length) {
-                if (kept[k].name == offer.name && sameTypes(kept[k].types(), offer.types()) && (offer.wanted == "" || kept[k].wanted == "")) {
+                if (kept[k].name == offer.name && sameTypes(kept[k].types(), offer.types()) && isChars(kept[k]) == isChars(offer) && (offer.wanted == "" || kept[k].wanted == "")) {
                     place = k;
                 }
             }
@@ -1162,6 +1241,9 @@ class JavaPlanner {
             var name = plain;
             List<ForeignType> types = offer.types();
             JavaOffer? clash = if (offer.wanted == "") clashIn(named, name, offer) else null;
+            if (clash != null && !isMaker && clash.how != "n" && this.isNearer(offer, clash)) {
+                this.nearer.add(JavaNearer(offer, clash));
+            }
             if (offer.wanted != "") {
                 name = offer.wanted;
             } else if (clash != null || (reserved.contains(name) && !isMaker)) {
@@ -1170,7 +1252,7 @@ class JavaPlanner {
                 List<ForeignType> others = if (clash == null) alone else clash.types();
                 for (k in 0..types.length) {
                     String word = typeWord(types[k]);
-                    Bool differs = k >= others.length || types[k].wide() != others[k].wide();
+                    Bool differs = k >= others.length || types[k].wide() != others[k].wide() || isCharType(types[k]) != isCharType(others[k]);
                     if (differs && !words.contains(word)) {
                         words.add(word);
                     }
@@ -1213,6 +1295,84 @@ class JavaPlanner {
         return out;
     }
 
+    /// Whether Java would call `offer`, and not `other`, for some of what `other` takes: no type of it is wider, and one is narrower.
+    fun isNearer(offer: JavaOffer, other: JavaOffer): Bool {
+        List<ForeignType> left = offer.types();
+        List<ForeignType> right = other.types();
+        var isNarrower = false;
+        for (k in 0..left.length) {
+            Int width = if (left.length == right.length) this.widthBeside(left[k], right[k]) else 1;
+            if (width > 0) {
+                return false;
+            }
+            isNarrower = isNarrower || width < 0;
+        }
+        return isNarrower;
+    }
+
+    /// -1 when `type` is narrower than `other`, 0 when it is the same, 1 when it is wider or another.
+    fun widthBeside(type: ForeignType, other: ForeignType): Int {
+        if (type.kind == ForeignKind.Option || other.kind == ForeignKind.Option) {
+            return this.widthBeside(if (type.kind == ForeignKind.Option) type.parts[0] else type, if (other.kind == ForeignKind.Option) other.parts[0] else other);
+        }
+        if (type.kind == ForeignKind.Any || other.kind == ForeignKind.Any) {
+            return if (type.kind == other.kind) 0 else if (type.kind == ForeignKind.Any) 1 else -1;
+        }
+        if (isCharType(type) != isCharType(other)) {
+            return 1;
+        }
+        List<String> widths = ["Int8", "Int16", "Int32", "Int64", "Float32", "Float"];
+        Int own = widths.indexOf(type.name);
+        Int beside = widths.indexOf(other.name);
+        if (own >= 0 && beside >= 0) {
+            return if (own < beside) -1 else if (own == beside) 0 else 1;
+        }
+        if (type.wide() == other.wide()) {
+            return if (type.written == "String" && other.written == "CharSequence") -1 else 0;
+        }
+        // A class, and one that it is made from.
+        String made = "";
+        String from = "";
+        for (name in this.names) {
+            made = if (this.names[name] == type.name) name else made;
+            from = if (this.names[name] == other.name) name else from;
+        }
+        for (unit in this.earlier) {
+            for (name in unit.declares) {
+                made = if (made == "" && this.nameOf(name) == type.name) name else made;
+                from = if (from == "" && this.nameOf(name) == other.name) name else from;
+            }
+        }
+        return if (made != "" && from != "" && this.isMadeFrom(made, from, 0)) -1 else 1;
+    }
+
+    /// Says of the methods of the class `name`, whose names are settled now, which calls Java would send to a nearer one.
+    fun sayNearer(name: String) {
+        List<JavaOffer> done = [];
+        for (one in this.nearer) {
+            if (done.contains(one.over)) {
+                continue;
+            }
+            done.add(one.over);
+            List<String> chosen = [];
+            for (other in this.nearer) {
+                if (other.over == one.over) {
+                    chosen.add("`${other.offer.name}` is its `${other.offer.member}(${javaTypes(other.offer)})`");
+                }
+            }
+            List<String> types = [];
+            for (parameter in one.over.function.parameters) {
+                types.add(parameterText(parameter));
+            }
+            String base = if (this.formOf(one.over.owner) == "") "" else this.nameOf(one.over.owner);
+            String other = if (base == "" || base == this.names[name]) "" else ", or `${one.over.name}` on a variable of the type `${base}`";
+            this.module.unsure.add(ForeignUnsure(this.names[name], one.over.name, types,
+                "For some of what `${one.over.name}` takes, Java calls another method of a `${this.names[name]}`: ${chosen.join(", ")}. Call the one you mean${other}."));
+        }
+        List<JavaNearer> none = [];
+        this.nearer = none;
+    }
+
     fun writeRow(offer: JavaOffer) {
         Int number = this.functions.length;
         offer.function.glue = "${this.prefix}_${number}";
@@ -1223,6 +1383,9 @@ class JavaPlanner {
     /// The reader of a field, and its writer when it can be written.
     fun offerField(owner: JavaClass, field: JavaField, receiver: String, shown: String): List<JavaOffer> {
         List<JavaOffer> offers = [];
+        this.receiver = if (receiver == "") null else this.path.findJavaClass(receiver);
+        List<String> none = [];
+        this.methodTypes = none;
         JavaCrossing? read = this.crossJava(field.type, owner.variables, false);
         if (read == null) {
             this.leaveOut(shown, "it is a `${field.type.shown()}`: ${this.trouble}", field.place);
@@ -1430,6 +1593,7 @@ class JavaPlanner {
         ForeignRecord record = ForeignRecord(this.names[made.name], made.writtenName(), made.place);
         record.jvm = made.name;
         record.doc = made.doc;
+        this.receiver = null;
         List<String> except = ["equals", "hashCode"];
         for (k in 0..made.components.length) {
             JavaField component = made.components[k];
@@ -1557,11 +1721,22 @@ class JavaPlanner {
                     wanted.add(given);
                 }
             }
-            if (wanted.length == 0 && (above.containsKey(key) || this.isBrought(line, key))) {
+            Bool isAgain = line.again.contains(key);
+            String? base = inherited.get(key);
+            if (isAgain && base != null) {
+                wanted.add(base);
+            }
+            if (wanted.length == 0 && !isAgain && (above.containsKey(key) || this.isBrought(line, key))) {
                 continue;
             }
             for (given in if (wanted.length == 0) [""] else wanted) {
-                JavaOffer? offer = this.offerJava(line.methods[key], made.name, "${name}.${line.methods[key].method.name}");
+                String label = "${name}.${line.methods[key].method.name}";
+                JavaInherited? over = line.methods[key].over;
+                JavaOffer? offer = this.offerJava(line.methods[key], made.name, label);
+                if (offer == null && over != null) {
+                    // The class it answers with is not public, or too far: the method it overrides says less.
+                    offer = this.offerJava(over, made.name, label);
+                }
                 if (offer == null) {
                     continue;
                 }
@@ -1571,7 +1746,8 @@ class JavaPlanner {
                 }
                 offer.function.place = if (written == null) null else written.method.place;
                 offer.wanted = given;
-                if (isInterface && given != "") {
+                offer.function.isOverride = given != "" && given == base;
+                if (isInterface && given != "" && !isAgain) {
                     brought.add(offer);
                 } else {
                     offers.add(offer);
@@ -1597,7 +1773,10 @@ class JavaPlanner {
             settled.add(offer);
             taken.add(offer.function.name);
         }
+        List<JavaNearer> before = [];
+        this.nearer = before;
         List<JavaOffer> added = this.settleNames(offers, settled, hooks);
+        this.sayNearer(made.name);
         Map<String, String> names = {};
         for (key in inherited) {
             names[key] = inherited[key];
@@ -1833,6 +2012,35 @@ export fun javaCText(text: String): String {
     return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"")}\"";
 }
 
+/// Whether a record does more with its parts than hold them: one made again of them would not be the same. A class file says so by the
+/// length of its code, which javac writes in one way when the source has no line of it.
+fun changesParts(made: JavaClass): Bool {
+    // aload_0, invokespecial; aload_0, a load, putfield for each part; return.
+    var makes = 5;
+    var place = 1;
+    for (component in made.components) {
+        makes += if (place > 3) 6 else 5;
+        place += if (component.type.kind == JavaKind.Primitive && (component.type.name == "long" || component.type.name == "double")) 2 else 1;
+    }
+    for (method in made.methods) {
+        var expected = 0;
+        if (method.name == "<init>" && method.descriptor == recordMaker(made)) {
+            expected = makes;
+        } else if (method.name == "equals" && isObjectMethod(method)) {
+            expected = 8;
+        } else if (method.name == "hashCode" && isObjectMethod(method)) {
+            expected = 7;
+        }
+        for (component in made.components) {
+            expected = if (component.name == method.name && method.parameters.length == 0) 5 else expected;
+        }
+        if (method.changesParts || (method.codeLength > 0 && expected > 0 && method.codeLength != expected)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 fun recordMaker(made: JavaClass): String {
     List<String> given = [];
     for (component in made.components) {
@@ -1887,13 +2095,21 @@ fun groupOf(methods: Map<String, JavaInherited>, name: String): String {
     for (key in methods) {
         if (methods[key].method.name == name) {
             keys.add(key);
-            if (!owners.contains(methods[key].owner.name)) {
-                owners.add(methods[key].owner.name);
+            if (!owners.contains(methods[key].root)) {
+                owners.add(methods[key].root);
             }
         }
     }
     keys.sort();
     return keys.join(" ") + (if (owners.length < 2) "" else " of ${owners.join(" ")}");
+}
+
+/// Whether `own` answers with a more precise type than `other`, which it overrides. Not with a list, since one of circles is no
+/// list of shapes, nor with what may be null where the other is not.
+fun answersBetter(own: JavaInherited, other: JavaInherited): Bool {
+    JavaType gives = own.gives();
+    JavaType wanted = other.gives();
+    return typeKey(gives) != typeKey(wanted) && wanted.kind != JavaKind.Array && collectionCode(wanted.name, false) == "" && !(gives.isNullable && !wanted.isNullable);
 }
 
 /// A type parameter of `of` or of its class as the class that it can only be: `T extends Shape` is a Shape.
@@ -2095,7 +2311,24 @@ fun letterName(index: Int): String {
 
 /// How much of a number's width a type keeps, for the choice between two overloads that are one here.
 fun codeWidth(code: String): Int {
-    return match (code) { "J" => 4, "D" => 4, "I" => 3, "F" => 3, "S" => 2, "B" => 1, "T" => 2, "X" => 1, "K" => 1, _ => 2 };
+    return match (code) { "J" => 4, "D" => 4, "I" => 3, "F" => 3, "S" => 2, "B" => 1, "C" => 1, "c" => 1, "T" => 2, "X" => 1, "K" => 1, _ => 2 };
+}
+
+/// A char, or its box: a text here, that Java tells from one.
+fun isCharType(type: ForeignType): Bool {
+    return if (type.kind == ForeignKind.Option) isCharType(type.parts[0]) else type.kind == ForeignKind.Text && type.written == "char";
+}
+
+/// The parameters that are chars, as `0 1`.
+fun isChars(offer: JavaOffer): String {
+    List<String> places = [];
+    List<ForeignType> types = offer.types();
+    for (k in 0..types.length) {
+        if (isCharType(types[k])) {
+            places.add(str(k));
+        }
+    }
+    return places.join(" ");
 }
 
 fun sameTypes(left: List<ForeignType>, right: List<ForeignType>): Bool {
@@ -2114,7 +2347,8 @@ fun sameTypes(left: List<ForeignType>, right: List<ForeignType>): Bool {
 fun rankOf(offer: JavaOffer): Int {
     var rank = 0;
     for (type in offer.types()) {
-        rank += if (type.kind == ForeignKind.Any) 8 else if (type.kind == ForeignKind.Float) 1 else 0;
+        // A text takes the name before a char, which is a text of one letter here.
+        rank += if (type.kind == ForeignKind.Any) 8 else if (type.kind == ForeignKind.Float || isCharType(type)) 1 else 0;
     }
     return if (rank > 63) 63 else rank;
 }
@@ -2196,6 +2430,9 @@ fun typeWord(type: ForeignType): String {
     if (type.kind == ForeignKind.Option) {
         return typeWord(type.parts[0]);
     }
+    if (isCharType(type)) {
+        return "Char";
+    }
     String family = typeFamily(type);
     if (family == "Named") {
         return if (type.name == "") "Any" else type.name.substring(type.name.indexOf(".") + 1);
@@ -2275,7 +2512,10 @@ export fun loadJavaUnit(path: JavaPath, file: String, name: String, earlier: Lis
     ForeignUnit unit = planJava(path, main ?? none, roots, name, file.replace("\\", "/"), earlier);
     if (source.classes.length == 0) {
         ForeignPlace? place = if (source.loose.length == 0) null else ForeignPlace(file, source.loose[0].line, source.loose[0].column, source.loose[0].text.length);
-        unit.module.problems.add(ForeignProblem("FLET1390", "${own}.java declares no class: put its methods in `public class ${own} { ... }`, so that others can call them.", place));
+        unit.module.problems.add(ForeignProblem("FLET1398", "${own}.java declares no class: put its methods in `public class ${own} { ... }`, so that others can call them.", place));
+    }
+    for (problem in missingClasses(path, source)) {
+        unit.module.problems.add(problem);
     }
     for (needed in path.filesNeeded(file)) {
         if (!unit.module.files.contains(needed)) {

@@ -15,11 +15,12 @@ import Hosting.FletHost.{FletHost};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.SourceText.{SourceText};
 import Cli.Json.{JsonValue, parseJson};
+import Cli.Framing.{writeMessage};
 import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{LspDocument, uriToPath, pathToUri, offsetIn, rangeJson};
 import Cli.LspNavigation.{NamedModule, LspWorkspace, ParsedFile, ProjectHit, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, locationJson};
 import Cli.LspNames.{NameTarget, targetAt, hoverAnswer, definitionsAt, typeDefinitionsAt, usesOf, placesOfItem};
-import Cli.LspModules.{modulesNamedBy, modulesSeenBy, namesBrought};
+import Cli.LspModules.{importRootOf, modulesNamedBy, modulesSeenBy, namesBrought};
 import Cli.LspTypes.{MemberItem, offeredBy};
 import Cli.LspRename.{RenameEdit, renameEdits, renameTargetRefusal};
 import Cli.LspEditing.{CompletionAsked, isCompletionWanted, completionJson, signatureHelpJson, codeActionsJson};
@@ -27,7 +28,7 @@ import Cli.LspPages.{isIncludedSheet, sheetHover, sheetDefinition, sheetCompleti
 import Cli.LspSymbols.{Declaration, ModuleUse, flatten, renameRefusal};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
-import Cli.LspAnalysis.{LspAnalysis, analyzeFile, checkHost, sourceOf, diagnosticJson, isQuiet, millisSince};
+import Cli.LspAnalysis.{LspAnalysis, analyzeFile, checkHost, checkHostFor, headedTarget, sourceOf, diagnosticJson, isQuiet, millisSince};
 import Cli.LspInput.{lspReader, lspTimer};
 include std.cli as cli;
 include std.memory as memory;
@@ -51,6 +52,8 @@ fun hasFrogletTree(path: String): Bool {
 export class LspServer {
     var documents: Map<String, LspDocument> = {};
     var host: FletHost? = null;
+    /// The hosts of the programs headed `target jvm` or `target web` (hostFor).
+    var targetHosts: Map<String, FletHost> = {};
     var initialized = false;
     var shutdownAsked = false;
     var exitAsked = false;
@@ -108,30 +111,24 @@ export class LspServer {
         }
     }
 
-    // ---- framing ----
-
-    /// Writes one message, whole: writeText neither cuts a long text nor turns "\n" into "\r\n" on Windows, as
-    /// print does.
-    fun send(json: String) {
-        cli.writeText("Content-Length: " + str(toUtf8(json).length) + "\r\n\r\n" + json);
-    }
+    // ---- messages ----
 
     fun reply(id: String, result: String) {
-        this.send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":" + result + "}");
+        writeMessage("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":" + result + "}");
     }
 
     fun replyError(id: String, code: Int, message: String) {
-        this.send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":" + str(code) + ",\"message\":" + lspQuote(message) + "}}");
+        writeMessage("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"error\":{\"code\":" + str(code) + ",\"message\":" + lspQuote(message) + "}}");
     }
 
     fun notify(method: String, params: String) {
-        this.send("{\"jsonrpc\":\"2.0\",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
+        writeMessage("{\"jsonrpc\":\"2.0\",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
     }
 
     fun request(method: String, params: String): String {
         String id = lspQuote("frog-" + str(this.nextRequestId));
         this.nextRequestId += 1;
-        this.send("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
+        writeMessage("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":" + lspQuote(method) + ",\"params\":" + params + "}");
         return id;
     }
 
@@ -825,9 +822,12 @@ export class LspServer {
         LspDocument doc = found as LspDocument;
         // Saving changes nothing a check reads: an open buffer is read before the disk. But a file of another language that
         // does not read, whose last interface was kept while it was being edited, is now as its author wants it.
-        ForeignUnitSource? units = this.host?.foreignUnits;
-        if (units is KeptForeignUnits kept) {
-            if (kept.keepsEarlier(doc.path)) {
+        List<ForeignUnitSource?> units = [this.host?.foreignUnits];
+        for (target in this.targetHosts) {
+            units.add(this.targetHosts[target].foreignUnits);
+        }
+        for (each in units) {
+            if (each is KeptForeignUnits && (each as KeptForeignUnits).keepsEarlier(doc.path)) {
                 for (other in this.dependentsOf(doc.path)) {
                     other.isStale = true;
                 }
@@ -1010,6 +1010,20 @@ export class LspServer {
         return pathToUri(path);
     }
 
+    /// What a program for `target` is checked with: "" is this machine, "jvm" and "web" what the first lines of a program say.
+    fun hostFor(target: String): FletHost {
+        if (target == "") {
+            return this.host as FletHost;
+        }
+        FletHost? known = this.targetHosts.get(target);
+        if (known != null) {
+            return known;
+        }
+        FletHost made = checkHostFor(target);
+        this.targetHosts[target] = made;
+        return made;
+    }
+
     /// Checks `doc` and publishes its diagnostics, unless what came in during the check made them outdated (its text
     /// changed, or something every document reads): then it is checked again, from its new text, once the input is
     /// handled.
@@ -1026,7 +1040,10 @@ export class LspServer {
         List<Observation> observed = [];
         doc.isStale = false;
         try {
-            observeInto(observed, fun() { made = analyzeFile(doc.path, FileText(doc.text, doc.codes), this.host as FletHost); });
+            observeInto(observed, fun() {
+                ParsedFile file = this.workspace.parse(doc.path, doc.text, doc.codes);
+                made = analyzeFile(doc.path, FileText(doc.text, doc.codes), this.hostFor(headedTarget(file.tree)), importRootOf(file, this.workspace));
+            });
         } catch (error: Error) {
             cli.eprint("frog lsp: the check of " + doc.path + " failed: " + error.message);
         }
@@ -1056,6 +1073,17 @@ export class LspServer {
             this.collectAfterCheck();
             return;
         }
+        try {
+            this.publishAnalysis(doc, analysis);
+        } catch (error: Error) {
+            // A reader that fails on a text being typed costs this answer, never the server.
+            cli.eprint("frog lsp: what the check of " + doc.path + " found is not shown: " + error.message);
+        }
+        this.collectAfterCheck();
+    }
+
+    /// Publishes what a check found, in its file, in the others it speaks of and in the open sheets.
+    fun publishAnalysis(doc: LspDocument, analysis: LspAnalysis) {
         this.publishDocument(doc, analysis);
         Map<String, List<String>> elsewhere = {};
         for (path in analysis.files) {
@@ -1076,7 +1104,6 @@ export class LspServer {
         }
         this.keepFound(doc.uri, elsewhere);
         this.checkOpenSheets();
-        this.collectAfterCheck();
     }
 
     /// A check leaves cycles behind (syntax trees, the module graph). The frog's runtime collects them only past

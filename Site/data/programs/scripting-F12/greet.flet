@@ -1,0 +1,7 @@
+print("start");
+
+fun greet(name: String): String {
+    return "Hello " + nmae;
+}
+
+print(greet("Kero"));

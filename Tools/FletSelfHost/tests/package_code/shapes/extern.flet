@@ -1,0 +1,4 @@
+extern "m" fun cos(x: Float): Float
+export fun lower(text: String, file: String): String {
+    return "// " + str(cos(0.0));
+}

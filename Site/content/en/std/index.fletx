@@ -1,6 +1,6 @@
 // covers: toolchain-cli.host-modules
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page>
@@ -30,29 +30,29 @@ export fun App(): Node {
 
         <h2>The modules</h2>
         <table>
-            <thead><tr><th>Module</th><th>Reached by</th><th>Tiers</th><th>Capability</th><th>Status</th></tr></thead>
+            <thead><tr><th>Module</th><th>Reached by</th><th>Tiers</th><th>Capability</th></tr></thead>
             <tbody>
-                <tr><td><Xref page="std/prelude">prelude</Xref>: print, str, typeOf, range, assert, panic, now, sleep</td><td>global</td><td>all; <code>sleep</code> on the VM only</td><td>none</td><td>released</td></tr>
-                <tr><td><Xref page="std/core">core</Xref>: strings, numbers, conversions, min, max, clamp</td><td>global</td><td>all</td><td>none</td><td>released</td></tr>
-                <tr><td><Xref page="std/collections">collections</Xref>: List, Map, Set, Deque, PriorityQueue, the persistent and sorted ones, SlotMap</td><td>global</td><td>all</td><td>none</td><td>released; <code>list.sort</code> on a branch</td></tr>
-                <tr><td><Xref page="std/utf8">UTF-8</Xref>: text to bytes and back</td><td>global</td><td>VM, IL, C</td><td>none</td><td>released</td></tr>
-                <tr><td><Xref page="std/clock">clock</Xref>: now, sleep, Duration</td><td>global</td><td>VM, IL, web; C on a branch</td><td>none</td><td>released</td></tr>
-                <tr><td><Xref page="std/json">std.json</Xref>: parse, decode, quote</td><td><code>include</code></td><td>all</td><td>none</td><td>released; <code>encode</code>, <code>tryParse</code> on branches</td></tr>
-                <tr><td><Xref page="std/fs">std.fs, std.env</Xref>: files and the environment</td><td><code>include</code></td><td>VM, IL</td><td><code>fs</code>, <code>fs-read</code>, <code>env</code></td><td>on a branch</td></tr>
-                <tr><td><Xref page="std/process">std.process</Xref>: run another program</td><td><code>include</code></td><td>VM, IL</td><td><code>process</code></td><td>released</td></tr>
-                <tr><td><Xref page="std/http">http</Xref>: an HTTP/1.1 server</td><td><code>include http</code></td><td>VM, IL</td><td>none in the release</td><td>released</td></tr>
-                <tr><td><Xref page="std/sync">std.sync</Xref>: Semaphore, Channel</td><td><code>import</code></td><td>VM</td><td>none</td><td>released</td></tr>
-                <tr><td><Xref page="std/streams">std.streams</Xref>: asynchronous streams</td><td><code>import</code></td><td>VM</td><td>none</td><td>released</td></tr>
-                <tr><td><Xref page="std/workers">std.workers</Xref>: functions on other threads</td><td>built in (<code>Worker</code>); <code>import</code></td><td>VM, IL</td><td>none</td><td>released</td></tr>
-                <tr><td><Xref page="std/actors">std.actors</Xref>: actors and supervisors</td><td><code>import</code></td><td>VM</td><td>none</td><td>released</td></tr>
-                <tr><td><Xref page="std/memory">std.memory</Xref>: collection and byte counts</td><td><code>include</code></td><td>all</td><td>none</td><td>released</td></tr>
-                <tr><td><Xref page="std/trace">std.trace</Xref>: marks and phases for the black box</td><td><code>include</code></td><td>all</td><td>none</td><td>released</td></tr>
-                <tr><td><Xref page="std/system">std.system</Xref>: the machine's processes</td><td><code>include</code></td><td>VM, IL, C</td><td><code>system</code>, granted</td><td>on a branch</td></tr>
-                <tr><td><Xref page="std/permissions">std.platform, std.permissions</Xref>: where the program runs, device permissions</td><td><code>include</code></td><td>all</td><td>the device capability asked</td><td>released</td></tr>
-                <tr><td><Xref page="std/dom">std.dom</Xref>: a page's DOM</td><td><code>include</code></td><td>C (page host), web</td><td>none</td><td>released</td></tr>
-                <tr><td><Xref page="std/ui">std.ui</Xref>: what <code>.fletx</code> compiles to</td><td><code>include</code></td><td>C (page host), web</td><td>none</td><td>on a branch</td></tr>
-                <tr><td><Xref page="std/fory">fory, codec</Xref>: Apache Fory XLang, JSON and raw bytes</td><td><code>include</code></td><td>VM, IL</td><td>none</td><td>released</td></tr>
-                <tr><td><Xref page="std/gpu">frog.gpu</Xref>: <code>@gpu</code> kernels, GpuArray</td><td><code>use</code></td><td>VM, IL of a host that installs it</td><td>none</td><td>released, not in <code>frog</code></td></tr>
+                <tr><td><Xref page="std/prelude">prelude</Xref>: print, str, typeOf, range, assert, panic, now, sleep</td><td>global</td><td>all; <code>sleep</code> on the VM only</td><td>none</td></tr>
+                <tr><td><Xref page="std/core">core</Xref>: strings, numbers, conversions, min, max, clamp</td><td>global</td><td>all</td><td>none</td></tr>
+                <tr><td><Xref page="std/collections">collections</Xref>: List, Map, Set, Deque, PriorityQueue, the persistent and sorted ones, SlotMap</td><td>global</td><td>all</td><td>none</td></tr>
+                <tr><td><Xref page="std/utf8">UTF-8</Xref>: text to bytes and back</td><td>global</td><td>VM, IL, C</td><td>none</td></tr>
+                <tr><td><Xref page="std/clock">clock</Xref>: now, sleep, Duration</td><td>global</td><td>native programs; a page has <code>now</code>, not <code>sleep</code></td><td>none</td></tr>
+                <tr><td><Xref page="std/json">std.json</Xref>: parse, decode, encode</td><td><code>include</code></td><td>a page, and the frog written in C#; not a native program yet</td><td>none</td></tr>
+                <tr><td><Xref page="std/fs">std.fs, std.env</Xref>: files and the environment</td><td><code>include</code></td><td>native programs</td><td><code>fs</code>, <code>fs-read</code>, <code>env</code></td></tr>
+                <tr><td><Xref page="std/process">std.process</Xref>: run another program</td><td><code>include</code></td><td>VM, IL</td><td><code>process</code></td></tr>
+                <tr><td><Xref page="std/http">std.http</Xref>: an HTTP/1.1 server</td><td><code>include</code></td><td>the frog written in C# only</td><td><code>net</code></td></tr>
+                <tr><td><Xref page="std/sync">std.sync</Xref>: Semaphore, Channel</td><td><code>import</code></td><td>VM</td><td>none</td></tr>
+                <tr><td><Xref page="std/streams">std.streams</Xref>: asynchronous streams</td><td><code>import</code></td><td>VM</td><td>none</td></tr>
+                <tr><td><Xref page="std/workers">std.workers</Xref>: functions on other threads</td><td>built in (<code>Worker</code>); <code>import</code></td><td>VM, IL</td><td>none</td></tr>
+                <tr><td><Xref page="std/actors">std.actors</Xref>: actors and supervisors</td><td><code>import</code></td><td>VM</td><td>none</td></tr>
+                <tr><td><Xref page="std/memory">std.memory</Xref>: collection and byte counts</td><td><code>include</code></td><td>all</td><td>none</td></tr>
+                <tr><td><Xref page="std/trace">std.trace</Xref>: marks and phases for the black box</td><td><code>include</code></td><td>all</td><td>none</td></tr>
+                <tr><td><Xref page="std/system">std.system</Xref>: the machine's processes</td><td><code>include</code></td><td>a library that LilyFrame's host has loaded</td><td><code>system</code>, granted</td></tr>
+                <tr><td><Xref page="std/permissions">std.platform, std.permissions</Xref>: where the program runs, device permissions</td><td><code>include</code></td><td>all</td><td>the device capability asked</td></tr>
+                <tr><td><Xref page="std/dom">std.dom</Xref>: a page's DOM</td><td><code>include</code></td><td>C (page host), web</td><td>none</td></tr>
+                <tr><td><Xref page="std/ui">std.ui</Xref>: what <code>.fletx</code> compiles to</td><td><code>include</code></td><td>C (page host), web</td><td>none</td></tr>
+                <tr><td><Xref page="std/fory">std.fory, std.codec</Xref>: Apache Fory XLang, JSON and raw bytes</td><td><code>include</code></td><td>the frog written in C# only</td><td>none</td></tr>
+                <tr><td><Xref page="std/gpu">frog.gpu</Xref>: <code>@gpu</code> kernels, GpuArray</td><td><code>use</code></td><td>VM, IL of a host that installs it; not in <code>frog</code></td><td>none</td></tr>
             </tbody>
         </table>
         <p>
@@ -74,10 +74,10 @@ export fun App(): Node {
         <p>
             How the standard library ships as packages of the toolchain, which <code>frog add</code> and <code>frog doc</code> know, is <Xref page="tools/packages/bundled">bundled packages</Xref>.
         </p>
-        <Upcoming branch="feat/std-packages">
-            The modules become bundled packages: <code>http</code>, <code>fory</code> and <code>codec</code> are then
-            named <code>std.http</code>, <code>std.fory</code> and <code>std.codec</code>, the old names kept as
-            aliases.
-        </Upcoming>
+        <p>
+            <code>http</code>, <code>fory</code> and <code>codec</code> are short forms
+            of <code>std.http</code>, <code>std.fory</code> and <code>std.codec</code>: <code>include http;</code> still
+            works.
+        </p>
     </Page>;
 }

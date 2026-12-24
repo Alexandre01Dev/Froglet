@@ -2,8 +2,10 @@
 // variables, and the macros that are constants. Bodies and initial values are skipped. What this reader does not know
 // ends at the next `;` and says so in `problems`: the C compiler, which compiles the real file, has the last word.
 import Foreign.CTokens.{CToken, CTokenKind, CTokens, CMacro, wholeNumber};
-import Foreign.COwnership.{givesNewBlock};
+import Foreign.CMacros.{CMacros};
+import Foreign.COwnership.{CKnown, givesItsOwn, givesNewBlock};
 import Host.Chars.{codeUnitsOf};
+import Host.Numbers.{tryParseFloat};
 
 export enum CKind { Void, Bool, Int, Float, Pointer, Array, Function, Record, Enum, Unknown }
 
@@ -15,6 +17,8 @@ export class CType {
     var isVolatile: Bool = false;
     /// `char` itself, neither signed nor unsigned; and size_t.
     var isChar: Bool = false;
+    /// `uint8_t`, under any name: a byte, where `unsigned char` may be one of a text.
+    var isByte: Bool = false;
     var isSize: Bool = false;
     /// Pointer and Array: what it leads to. Function: what it gives.
     var target: CType? = null;
@@ -50,6 +54,7 @@ export class CType {
         this.isConst = other.isConst;
         this.isVolatile = other.isVolatile;
         this.isChar = other.isChar;
+        this.isByte = other.isByte;
         this.isSize = other.isSize;
         this.target = other.target;
         this.parameters = other.parameters;
@@ -109,7 +114,7 @@ export fun functionTypeText(type: CType, name: String): String {
 }
 
 /// Froglet's name of a width, in C.
-fun cName(name: String): String {
+export fun cName(name: String): String {
     return match (name) {
         "Int8" => "signed char",
         "UInt8" => "unsigned char",
@@ -126,21 +131,123 @@ fun cName(name: String): String {
     };
 }
 
+/// A call of a body that is given a parameter of it, or what holds one: `strlen(text)`, `reader_size(&reader, size)`.
+export class CGiven {
+    var name: String;
+    /// The place of the argument.
+    var place: Int;
+    /// What of the parameter it is given (CHeld.origins), itself; and the fields of a struct that hold it, when it is given that struct.
+    var isWhole: Bool = false;
+    var origins: Set<String>;
+    var fields: Set<String>;
+    /// The struct is a variable of the body, whose address is worth nothing after it; and the body ends it, `deflateEnd(&stream)`.
+    var isLocal: Bool = true;
+    var isEnded: Bool = true;
+    /// It is a place inside the block that the parameter leads to: `text - header`.
+    var isMoved: Bool = false;
+    /// The arguments that lead out of the body: what the function called leaves there stays after the call. And those that are a parameter
+    /// of the body, with its place.
+    var outside: Set<Int>;
+    var passed: Map<Int, Int> = {};
+    /// Those of them that lead inside what the parameter leads to: `&state->inner`; and those that are a variable of the body, or lead into one.
+    var inside: Set<Int>;
+    var local: Set<Int>;
+    /// Those that are where a field of a parameter leads: `stream->state`.
+    var behind: Map<Int, CLeft> = {};
+    /// The arguments that are a number of the body as it is given, with its name.
+    var numbers: Map<Int, String> = {};
+    /// What it lets go would be the caller's: more than an address that C gave.
+    var isItself: Bool = false;
+
+    init(name: String, place: Int) {
+        this.name = name;
+        this.place = place;
+        this.origins = Set<String>();
+        this.fields = Set<String>();
+        this.outside = Set<Int>();
+        this.inside = Set<Int>();
+        this.local = Set<Int>();
+    }
+}
+
+/// `reader->text = text;`: what a body leaves in the struct that its parameter `place` leads to.
+export class CLeft {
+    var place: Int;
+    var field: String;
+    /// It is not in the struct itself but where its field leads: `reader->items[n] = text;`.
+    var isBehind: Bool;
+
+    init(place: Int, field: String, isBehind: Bool) {
+        this.place = place;
+        this.field = field;
+        this.isBehind = isBehind;
+    }
+
+    fun isSame(other: CLeft): Bool {
+        return this.place == other.place && this.field == other.field && this.isBehind == other.isBehind;
+    }
+}
+
 export class CParameter {
     var name: String;
     var type: CType;
     /// `float m[16]`: the length the file says an array parameter has, or -1.
     var count: Int;
-    /// `__counted_by(n)`: the parameter that says how many.
+    /// `__counted_by(n)`, `float m[n]`: the parameter that says how many, or what else the file says there.
     var countedBy: String = "";
+    /// `float m[]`: several values.
+    var isArray: Bool = false;
     var isNonNull: Bool = false;
     /// A `char *` that is only read, though its type does not say so.
     var isText: Bool = false;
+    /// Its name in the body of the function, which may not be the one of the header.
+    var inBody: String = "";
+    /// What the body of the function shows (Foreign/CKeeping.flet): whether C keeps it after the function returns, and the calls that the
+    /// body gives it to.
+    var kept: Int = 0;
+    var givenTo: List<CGiven> = [];
+    /// What of it C keeps, and what of it C frees: "" for itself, the name of a field of the record that it leads to, "*" for what it leads to.
+    var keptOf: Set<String>;
+    var freedOf: Set<String>;
+    /// The structs of its caller that it is left in; and it is given to a function whose body was not read.
+    var leftIn: List<CLeft> = [];
+    var isGivenUnread: Bool = false;
+    /// C frees it, or has it for good and frees it later. Or it frees, or reads, the block that it is a part of: `free(text - header)`, `text[-1]`.
+    var isFreed: Bool = false;
+    var isPart: Bool = false;
+    /// C takes more than the first value that it leads to; or only the first, `*count = 3`.
+    var isIndexed: Bool = false;
+    var isOne: Bool = false;
+    /// A place in it is a product, `m[i * n + j]`, or a part of an element, `bits[i / 8]`: no number that the function is given is how many there are.
+    /// The numbers that it is a product of.
+    var isProduct: Bool = false;
+    var factors: Set<String>;
+    /// The numbers of the body that are not how many there are: `i < size * size`, `values[count]`, two values for each.
+    var miscounted: Set<String>;
+    /// The functions of which more has to be known to say what is kept: the body that has this parameter is read again after theirs (CFollower.isMovedOn).
+    var asks: Set<String>;
+    /// What the body frees of it, by itself or by a function that it gives it to: "", itself, and its fields.
+    var lets: Set<String>;
+    /// Of a number: it counts bytes, `size / sizeof(int)`.
+    var isByteCount: Bool = false;
+    /// The place of `last` in `(const int *first, const int *last)`, the pointer that it is compared with; or -1.
+    var endsAt: Int;
+    /// What of it the function gives, as `keptOf` says it, "." for a struct that holds it; and the parameters by which it is left: `*slot = text`.
+    var givenBack: Set<String>;
+    var leavesIn: List<Int> = [];
 
     init(name: String, type: CType) {
         this.name = name;
         this.type = type;
         this.count = -1;
+        this.endsAt = -1;
+        this.keptOf = Set<String>();
+        this.freedOf = Set<String>();
+        this.factors = Set<String>();
+        this.miscounted = Set<String>();
+        this.asks = Set<String>();
+        this.lets = Set<String>();
+        this.givenBack = Set<String>();
     }
 }
 
@@ -205,6 +312,8 @@ export class CEnum {
     var tag: String;
     var alias: String = "";
     var values: List<CEnumerator> = [];
+    /// The type of its values.
+    var width: String = "Int32";
     var doc: String = "";
     var file: Int = 0;
     var line: Int = 0;
@@ -228,6 +337,9 @@ export class CFunction {
     var isInline: Bool = false;
     /// Its body is in the text read.
     var isDefined: Bool = false;
+    /// Its body was read, here or in the project's source; and it only looks: it calls nothing, and gives something it worked out.
+    var isRead: Bool = false;
+    var isLook: Bool = false;
     /// The header says that it cannot be called here.
     var isUnavailable: Bool = false;
     /// Its body is in a C++ file: what it throws has to be caught.
@@ -235,10 +347,23 @@ export class CFunction {
     /// `__attribute__((malloc(engine_free)))`: what it gives is the caller's, who lets it go with this function (`free` without
     /// one); "" when nothing says so.
     var releasedBy: String = "";
+    /// Its body shows that the text it gives stays its own.
+    var givesItsOwn: Bool = false;
+    /// It gives a block that it made, as `void *`; and all that it gives was made for its caller, as far as its body and those that it calls show.
+    var makesBlock: Bool = false;
+    var givesNew: Bool = false;
+    /// It leaves one where a parameter leads, `*text = malloc(n)`.
+    var leavesBlock: Bool = false;
+    /// The place of the parameter that the body gives back, `return state;`, or -1.
+    var givesBack: Int;
+    /// Where its body is in the tokens read; 0 when it is not there.
+    var bodyStart: Int = 0;
+    var bodyEnd: Int = 0;
     /// `int f(a, b) int a; char *b; { ... }`: the C of before 1989.
     var isOldStyle: Bool = false;
 
     init(name: String, type: CType, file: Int, line: Int) {
+        this.givesBack = -1;
         this.name = name;
         this.type = type;
         this.file = file;
@@ -289,14 +414,17 @@ export class CConstant {
     var name: String;
     var type: String;
     var literal: String;
+    /// Its value as C writes it, for the C compiler to compare.
+    var written: String;
     var doc: String;
     var file: Int;
     var line: Int;
 
-    init(name: String, type: String, literal: String, doc: String, file: Int, line: Int) {
+    init(name: String, type: String, literal: String, written: String, doc: String, file: Int, line: Int) {
         this.name = name;
         this.type = type;
         this.literal = literal;
+        this.written = written;
         this.doc = doc;
         this.file = file;
         this.line = line;
@@ -336,7 +464,7 @@ export class CDeclarations {
 }
 
 /// An integer of C, by C's rules: its value, and whether its type is unsigned and 64 bits wide.
-/// A number of an `#if` or a constant. One of 64 bits without a sign that no Int holds is the negative Int of the same bits.
+/// One of 64 bits without a sign that no Int holds is the negative Int of the same bits.
 class CInteger {
     var value: Int;
     var isUnsigned: Bool;
@@ -397,8 +525,8 @@ export class CReader {
     var enumerators: Map<String, Int> = {};
     var functionPlaces: Map<String, Int> = {};
     var variablePlaces: Map<String, Int> = {};
-    /// Macros being read, against one that names itself.
-    var expanding: List<String> = [];
+    /// It reads the condition of an `#if`: every number there has 64 bits.
+    var isCondition: Bool = false;
 
     init(source: CTokens, shortLong: Bool = false) {
         this.source = source;
@@ -537,23 +665,27 @@ export class CReader {
             if (start.isTypedef) {
                 this.defineType(declarator, first, start.type);
             } else if (declarator.type.kind == CKind.Function) {
+                Bool isKnown = this.functionPlaces.containsKey(declarator.name);
                 CFunction function = this.keepFunction(declarator, start, first);
                 if (declarator.isOldStyle) {
-                    function.isOldStyle = true;
-                    while (!this.atEnd() && !this.sees("{") && !this.sees(";")) {
-                        this.skipOne();
-                        // The declarations of the parameters end with `;` before the body.
-                        if (this.sees(";") && this.tokenAfter(1).text != "") {
-                            this.skipOne();
-                        }
-                    }
+                    // A declaration before it, as in its header, says how it is called.
+                    function.isOldStyle = !isKnown || function.type.parameters.length != declarator.type.parameters.length;
+                    this.readOldTypes(declarator.type.parameters);
                 }
                 if (this.sees("{")) {
                     function.isDefined = true;
                     Int body = this.at + 1;
                     this.skipBrackets();
-                    if (function.releasedBy == "" && givesText(function.type) && givesNewBlock(this.tokens, body, this.at)) {
-                        function.releasedBy = "free";
+                    function.bodyStart = body;
+                    function.bodyEnd = this.at - 1;
+                    for (k in 0..min(function.type.parameters.length, declarator.type.parameters.length)) {
+                        function.type.parameters[k].inBody = declarator.type.parameters[k].name;
+                    }
+                    if (givesText(function.type)) {
+                        function.givesItsOwn = givesItsOwn(this.tokens, body, function.bodyEnd, CKnown(null));
+                        if (function.releasedBy == "" && givesNewBlock(this.tokens, body, function.bodyEnd, Set<String>())) {
+                            function.releasedBy = "free";
+                        }
                     }
                     return;
                 }
@@ -577,6 +709,33 @@ export class CReader {
         if (!this.accepts(";")) {
             this.unread(this.token(), this.token().text, "Froglet expected `;` here");
             this.skipDeclaration();
+        }
+    }
+
+    /// The types that `int open(path, mode) const char *path; int mode; {` gives its parameters, up to the body.
+    fun readOldTypes(parameters: List<CParameter>) {
+        while (!this.atEnd() && !this.sees("{")) {
+            Int before = this.at;
+            CStart start = this.readStart();
+            while (!start.isEmpty && !this.atEnd() && !this.sees(";") && !this.sees("{")) {
+                CDeclarator declarator = this.readDeclarator(start.type);
+                for (parameter in parameters) {
+                    if (parameter.name == declarator.name) {
+                        parameter.type = declarator.type;
+                        if (declarator.type.kind == CKind.Array) {
+                            parameter.type = CType(CKind.Pointer);
+                            parameter.type.target = declarator.type.target;
+                        }
+                    }
+                }
+                if (!this.accepts(",")) {
+                    break;
+                }
+            }
+            this.accepts(";");
+            if (this.at == before) {
+                this.skipOne();
+            }
         }
     }
 
@@ -644,25 +803,11 @@ export class CReader {
 
     /// The typedefs whose width their name says, whatever `long` is on this system.
     fun knownWidth(name: String, type: CType) {
-        String width = match (name) {
-            "int8_t" => "Int8",
-            "int16_t" => "Int16",
-            "int32_t" => "Int32",
-            "int64_t" => "Int64",
-            "uint8_t" => "UInt8",
-            "uint16_t" => "UInt16",
-            "uint32_t" => "UInt32",
-            "uint64_t" => "UInt64",
-            "intptr_t" => "Int64",
-            "uintptr_t" => "UInt64",
-            "ptrdiff_t" => "Int64",
-            "ssize_t" => "Int64",
-            "size_t" => "UInt64",
-            _ => ""
-        };
+        String width = widthNamed(name);
         if (width != "" && type.kind == CKind.Int) {
             type.name = width;
             type.isChar = false;
+            type.isByte = width == "UInt8";
             type.isSize = name == "size_t";
         }
     }
@@ -966,8 +1111,14 @@ export class CReader {
         }
     }
 
+    /// `__attribute__((packed))` here: the enum has the smallest type that holds its values.
+    fun seesPacked(): Bool {
+        return this.token().text.startsWith("__attribute") && ["packed", "__packed__"].contains(this.tokenAfter(3).text);
+    }
+
     fun readEnum(): CType {
         this.skipOne();
+        var isPacked = this.seesPacked();
         this.skipAttributes();
         CToken place = this.token();
         String tag = "";
@@ -998,6 +1149,7 @@ export class CReader {
         }
         type.enumeration = enumeration;
         if (!this.accepts("{")) {
+            type.name = if (known != null) known.width else type.name;
             return type;
         }
         enumeration.file = place.file;
@@ -1034,6 +1186,7 @@ export class CReader {
             this.accepts(",");
         }
         this.accepts("}");
+        isPacked = isPacked || this.seesPacked();
         this.skipAttributes();
         // Values that need more than 32 bits, or an unsigned type.
         var low = 0;
@@ -1045,7 +1198,10 @@ export class CReader {
         }
         if (type.name == "Int32" && high > 2147483647) {
             type.name = if (low < 0 || high > 4294967295) "Int64" else "UInt32";
+        } else if (type.name == "Int32" && isPacked && low >= -32768 && high <= (if (low < 0) 32767 else 65535)) {
+            type.name = if (low < 0) (if (low >= -128 && high <= 127) "Int8" else "Int16") else if (high <= 255) "UInt8" else "UInt16";
         }
+        enumeration.width = type.name;
         return type;
     }
 
@@ -1070,7 +1226,7 @@ export class CReader {
             if (word == "__counted_by" || word == "__sized_by" || word == "__counted_by_or_null") {
                 this.skipOne();
                 if (this.sees("(") && word != "__sized_by") {
-                    declarator.countedBy = this.tokenAfter(1).text;
+                    declarator.countedBy = this.countHere(1);
                 }
                 this.skipBrackets();
             } else if (word.startsWith("__attribute") || word == "__declspec" || word == "asm" || word == "__asm" || word == "__asm__") {
@@ -1079,7 +1235,7 @@ export class CReader {
                     // __attribute__((counted_by(n)))
                     for (k in 1..5) {
                         if (this.tokenAfter(k).text == "counted_by" || this.tokenAfter(k).text == "__counted_by__") {
-                            declarator.countedBy = this.tokenAfter(k + 2).text;
+                            declarator.countedBy = this.countHere(k + 2);
                         }
                     }
                     declarator.releasedBy = this.releaserHere(declarator.releasedBy);
@@ -1095,6 +1251,13 @@ export class CReader {
                 return;
             }
         }
+    }
+
+    /// The parameter that a count between brackets names, `count` tokens from here, or `?` for one that is computed.
+    fun countHere(count: Int): String {
+        CToken name = this.tokenAfter(count);
+        CToken after = this.tokenAfter(count + 1);
+        return if (name.kind == CTokenKind.Name && (after.text == ")" || after.text == "]")) name.text else "?";
     }
 
     /// Past the attribute at `(`: the function that its `malloc` says, else `known`.
@@ -1201,9 +1364,13 @@ export class CReader {
                 this.skipOne();
             }
             if (!this.sees("]")) {
+                String said = this.countHere(0);
                 CInteger? count = this.readExpression(2);
                 if (count != null) {
                     array.count = count.value;
+                } else if (declarator.countedBy == "") {
+                    // `double x[n]` in the parameters of a function.
+                    declarator.countedBy = said;
                 }
             }
             while (!this.atEnd() && !this.sees("]")) {
@@ -1230,6 +1397,11 @@ export class CReader {
         if (this.token().kind == CTokenKind.Name && !this.startsType(this.token().text) && (this.tokenAfter(1).text == "," || this.tokenAfter(1).text == ")")) {
             declarator.isOldStyle = true;
             while (!this.atEnd() && !this.accepts(")")) {
+                if (this.token().kind == CTokenKind.Name) {
+                    CType plain = CType(CKind.Int);
+                    plain.name = "Int32";
+                    function.parameters.add(CParameter(this.token().text, plain));
+                }
                 this.skipOne();
             }
             return;
@@ -1252,6 +1424,7 @@ export class CReader {
                 CType pointer = CType(CKind.Pointer);
                 pointer.target = type.target;
                 parameter.count = type.count;
+                parameter.isArray = true;
                 parameter.type = pointer;
             } else if (type.kind == CKind.Function) {
                 CType pointer = CType(CKind.Pointer);
@@ -1336,19 +1509,38 @@ export class CReader {
                 this.accepts(":");
                 CInteger? no = this.readExpression(2);
                 left = if (left == null) null else if (left.value != 0) yes else no;
+                if (left != null && left.value < 0 && (yes?.isUnsigned ?? true) != (no?.isUnsigned ?? true)) {
+                    // (1 ? -1 : 0u) is 4294967295: the two sides become one type.
+                    left = null;
+                }
                 continue;
             }
             CInteger? right = this.readExpression(here + 1);
-            left = if (left == null || right == null) null else computeC(operator.text, left, right, this.shortLong);
+            if (left != null && ((operator.text == "&&" && left.value == 0) || (operator.text == "||" && left.value != 0))) {
+                // The right side is not looked at: it may divide by zero.
+                left = CInteger(if (operator.text == "&&") 0 else 1);
+                continue;
+            }
+            left = if (left == null || right == null) null else computeC(operator.text, this.widened(left), this.widened(right), this.shortLong);
         }
         return left;
+    }
+
+    /// `value`, of 64 bits in an `#if`.
+    fun widened(value: CInteger): CInteger {
+        return if (this.isCondition) CInteger(value.value, value.isUnsigned, true) else value;
     }
 
     fun readUnary(): CInteger? {
         CToken token = this.token();
         if (token.kind == CTokenKind.Number) {
             this.skipOne();
-            return readCInteger(token.text, this.shortLong);
+            CInteger? number = readCInteger(token.text, this.shortLong);
+            if (number != null && this.isCondition) {
+                // 0xFFFFFFFF fits 64 bits with a sign: only its `u` takes the sign away.
+                return CInteger(number.value, number.isTooLarge() || token.text.toLower().contains("u"), true);
+            }
+            return number;
         }
         if (token.kind == CTokenKind.Char) {
             this.skipOne();
@@ -1377,7 +1569,7 @@ export class CReader {
                 this.skipBrackets();
                 return null;
             }
-            return this.macroInteger(token.text);
+            return null;
         }
         if (this.accepts("(")) {
             // A cast to an integer type keeps the value when it fits.
@@ -1420,28 +1612,9 @@ export class CReader {
 
     // ── Macros ──
 
-    fun macroInteger(name: String): CInteger? {
-        CMacro? macro = this.source.macros.get(name);
-        if (macro == null || macro.takesParameters || macro.value == "" || this.expanding.contains(name)) {
-            return null;
-        }
-        this.expanding.add(name);
-        List<CToken> outer = this.tokens;
-        Int place = this.at;
-        this.tokens = valueTokens(macro);
-        this.at = 0;
-        CInteger? value = this.readExpression(2);
-        if (!this.atEnd()) {
-            value = null;
-        }
-        this.tokens = outer;
-        this.at = place;
-        this.expanding.pop();
-        return value;
-    }
-
     /// The macros the project's own files define, or those of every file: a number, a text, or something else.
     fun readMacros() {
+        CMacros macros = CMacros(this.source);
         for (name in this.source.macroNames) {
             CMacro? macro = this.source.macros.get(name);
             if (macro == null || (this.source.system[macro.file] && !this.ofEveryFile) || this.source.files[macro.file].startsWith("<") || name.startsWith("_")) {
@@ -1450,7 +1623,7 @@ export class CReader {
             if (macro.value == "" && !macro.takesParameters) {
                 continue;
             }
-            CConstant? constant = if (macro.takesParameters) null else this.constantOf(macro);
+            CConstant? constant = if (macro.takesParameters) null else this.constantOf(macro, unwrapped(macros.valueOf(macro)));
             if (constant == null) {
                 this.out.otherMacros.add(macro);
             } else {
@@ -1459,8 +1632,8 @@ export class CReader {
         }
     }
 
-    fun constantOf(macro: CMacro): CConstant? {
-        List<CToken> tokens = this.unwrapped(valueTokens(macro), 0);
+    /// `macro`, whose value is `tokens`, as a constant of Froglet; null when it is none.
+    fun constantOf(macro: CMacro, tokens: List<CToken>): CConstant? {
         // Texts end to end are one.
         var texts = tokens.length > 1;
         List<String> parts = [];
@@ -1473,76 +1646,92 @@ export class CReader {
         }
         if (texts) {
             String? literal = frogletText(parts.join(""));
-            return if (literal == null) null else CConstant(macro.name, "String", literal, macro.doc, macro.file, macro.line);
+            return if (literal == null) null else CConstant(macro.name, "String", literal, "\"${parts.join("\" \"")}\"", macro.doc, macro.file, macro.line);
         }
         // A number with a point or an exponent.
-        var sign = "";
-        var place = 0;
-        if (tokens.length == 3 && tokens[0].text == "-") {
-            sign = "-";
-            place = 1;
-        }
-        if (tokens.length == place + 2 && tokens[place].kind == CTokenKind.Number) {
-            String? real = realLiteral(tokens[place].text);
+        String sign = if (tokens[0].text == "-") "-" else "";
+        List<CToken> number = if (sign == "") tokens else unwrapped(tokens[1:tokens.length]);
+        if (number.length == 2 && number[0].kind == CTokenKind.Number) {
+            String? real = realLiteral(number[0].text);
             if (real != null) {
-                return CConstant(macro.name, "Float", sign + real, macro.doc, macro.file, macro.line);
+                return CConstant(macro.name, "Float", sign + real, sign + real, macro.doc, macro.file, macro.line);
             }
         }
-        CInteger? value = this.macroInteger(macro.name);
-        if (value == null || value.isTooLarge()) {
+        List<CToken> outer = this.tokens;
+        Int here = this.at;
+        this.tokens = tokens;
+        this.at = 0;
+        CInteger? value = this.readExpression(2);
+        Bool whole = this.atEnd();
+        this.tokens = outer;
+        this.at = here;
+        if (value == null || !whole || value.isTooLarge()) {
             return null;
         }
-        return CConstant(macro.name, "Int", str(value.value), macro.doc, macro.file, macro.line);
+        return CConstant(macro.name, "Int", str(value.value), integerText(value.value), macro.doc, macro.file, macro.line);
     }
 
-    /// `tokens` without the brackets around all of them, and a name alone as the macro it is.
-    fun unwrapped(tokens: List<CToken>, depth: Int): List<CToken> {
-        if (depth > 16) {
-            return tokens;
-        }
-        Int last = tokens.length - 2;
-        if (tokens.length > 3 && tokens[0].text == "(" && tokens[last].text == ")") {
-            var open = 0;
-            for (k in 0..last) {
-                if (tokens[k].text == "(") {
-                    open += 1;
-                } else if (tokens[k].text == ")") {
-                    open -= 1;
-                    if (open == 0) {
-                        return tokens;
-                    }
-                }
-            }
-            List<CToken> inner = tokens[1:last];
-            inner.add(tokens[tokens.length - 1]);
-            return this.unwrapped(inner, depth + 1);
-        }
-        if (tokens.length == 2 && tokens[0].kind == CTokenKind.Name) {
-            CMacro? macro = this.source.macros.get(tokens[0].text);
-            if (macro != null && !macro.takesParameters && macro.value != "") {
-                return this.unwrapped(valueTokens(macro), depth + 1);
-            }
-        }
-        return tokens;
-    }
 }
 
-/// The tokens of a macro's value, ended.
-fun valueTokens(macro: CMacro): List<CToken> {
-    List<CToken> tokens = macro.body[:];
-    tokens.add(CToken(CTokenKind.End, "", macro.file, macro.line));
-    return tokens;
+/// The type of Froglet that a name of <stdint.h> or <stddef.h> has, or "".
+export fun widthNamed(name: String): String {
+    return match (name) {
+        "int8_t" => "Int8",
+        "int16_t" => "Int16",
+        "int32_t" => "Int32",
+        "int64_t" => "Int64",
+        "uint8_t" => "UInt8",
+        "uint16_t" => "UInt16",
+        "uint32_t" => "UInt32",
+        "uint64_t" => "UInt64",
+        "intptr_t" => "Int64",
+        "uintptr_t" => "UInt64",
+        "ptrdiff_t" => "Int64",
+        "ssize_t" => "Int64",
+        "size_t" => "UInt64",
+        _ => ""
+    };
+}
+
+/// The Int `value` as C writes it.
+export fun integerText(value: Int): String {
+    // C has no literal for the smallest one.
+    return if (value < -9223372036854775807) "(-9223372036854775807LL - 1)" else "${value}LL";
+}
+
+/// `tokens`, ended, without the brackets around all of them.
+fun unwrapped(tokens: List<CToken>): List<CToken> {
+    Int last = tokens.length - 2;
+    if (last < 2 || tokens[0].text != "(" || tokens[last].text != ")") {
+        return tokens;
+    }
+    var open = 0;
+    for (k in 0..last) {
+        if (tokens[k].text == "(") {
+            open += 1;
+        } else if (tokens[k].text == ")") {
+            open -= 1;
+            if (open == 0) {
+                return tokens;
+            }
+        }
+    }
+    List<CToken> inner = tokens[1:last];
+    inner.add(tokens[tokens.length - 1]);
+    return unwrapped(inner);
 }
 
 /// Whether the condition of an `#if` holds: `tokens` are numbers and operators, ended.
 export fun conditionHolds(tokens: List<CToken>, shortLong: Bool): Bool {
     CTokens source = CTokens();
     source.tokens = tokens;
-    CInteger? value = CReader(source, shortLong).readExpression(2);
+    CReader reader = CReader(source, shortLong);
+    reader.isCondition = true;
+    CInteger? value = reader.readExpression(2);
     return value != null && value.value != 0;
 }
 
-fun isTypeWord(word: String): Bool {
+export fun isTypeWord(word: String): Bool {
     return ["void", "char", "short", "int", "long", "float", "double", "signed", "unsigned", "_Bool", "bool", "_Complex", "__signed",
         "__signed__", "__unsigned__", "__int128", "__int128_t", "__uint128_t", "_Float16", "_Float32", "_Float64", "_Float128", "__float128",
         "__fp16", "__complex__", "_Decimal32", "_Decimal64", "_Decimal128"].contains(word);
@@ -1618,8 +1807,36 @@ fun readCInteger(text: String, shortLong: Bool): CInteger? {
 fun computeC(operator: String, left: CInteger, right: CInteger, shortLong: Bool): CInteger? {
     Bool isWide = left.isWide || right.isWide;
     Bool isUnsigned = (left.isUnsigned && left.isWide == isWide) || (right.isUnsigned && right.isWide == isWide);
-    Int a = left.value;
-    Int b = right.value;
+    var a = left.value;
+    var b = right.value;
+    if (operator == "<<" || operator == ">>") {
+        // The type is the left side's.
+        if (b < 0 || b > 62 || (a < 0 && operator == "<<")) {
+            return null;
+        }
+        var value = a;
+        for (k in 0..b) {
+            if (operator == ">>") {
+                Bool first = value < 0 && left.isUnsigned;
+                value = if (value < 0 && value % 2 != 0) (value - 1) / 2 else value / 2;
+                if (first) {
+                    // The bit of a sign that it does not have.
+                    value = value + 9223372036854775807 + 1;
+                }
+            } else {
+                if (value > 4611686018427387903) {
+                    return null;
+                }
+                value = value * 2;
+            }
+        }
+        return wrapC(value, left.isUnsigned, left.isWide);
+    }
+    if (isUnsigned && !isWide) {
+        // `-1 < 0u` compares 4294967295.
+        a = if (a < 0) a + 4294967296 else a;
+        b = if (b < 0) b + 4294967296 else b;
+    }
     if (["==", "!=", "<", ">", "<=", ">=", "&&", "||"].contains(operator)) {
         if (isUnsigned && isWide && (a < 0) != (b < 0)) {
             // The one whose first bit is set is the larger.
@@ -1646,24 +1863,6 @@ fun computeC(operator: String, left: CInteger, right: CInteger, shortLong: Bool)
             _ => a != 0 || b != 0
         };
         return CInteger(if (holds) 1 else 0);
-    }
-    if (operator == "<<" || operator == ">>") {
-        // The type is the left side's.
-        if (b < 0 || b > 62 || a < 0) {
-            return null;
-        }
-        var value = a;
-        for (k in 0..b) {
-            if (operator == ">>") {
-                value = value / 2;
-            } else {
-                if (value > 4611686018427387903) {
-                    return null;
-                }
-                value = value * 2;
-            }
-        }
-        return wrapC(value, left.isUnsigned, left.isWide);
     }
     if ((operator == "/" || operator == "%") && b == 0) {
         return null;
@@ -1773,6 +1972,28 @@ fun characterCode(literal: String): Int? {
     };
 }
 
+/// The `float` of C nearest to `value`, which has no sign; null past the largest one.
+fun floatOf(value: Float): Float? {
+    // A Froglet number has no exponent: 10 to the 39.
+    if (value > 1000000000000000000000000000000000000000.0) {
+        return null;
+    }
+    // What the last of its 24 bits is worth.
+    var unit = 1.0;
+    while (value / unit >= 16777216.0) {
+        unit = unit * 2.0;
+    }
+    var halved = 0;
+    while (value / unit < 8388608.0 && halved < 149) {
+        unit = unit / 2.0;
+        halved += 1;
+    }
+    Int whole = Int(value / unit);
+    Float left = value / unit - Float(whole);
+    Float near = Float(if (left > 0.5 || (left == 0.5 && whole % 2 == 1)) whole + 1 else whole) * unit;
+    return if (near > 340282346638528859811704183484516925440.0) null else near;
+}
+
 /// A C number with a point or an exponent as Froglet writes it, or null for another.
 export fun realLiteral(text: String): String? {
     var body = text.toLower();
@@ -1783,7 +2004,17 @@ export fun realLiteral(text: String): String? {
         return null;
     }
     if (body.endsWith("f")) {
-        body = body.substring(0, body.length - 1);
+        // 0.1f is 0.10000000149011612.
+        String? plain = realLiteral(body.substring(0, body.length - 1));
+        if (plain == null) {
+            return null;
+        }
+        Float? value = floatOf(tryParseFloat(plain) ?? 0.0);
+        if (value == null) {
+            return null;
+        }
+        String text = "${value}";
+        return realLiteral(if (text.contains(".") || text.contains("E")) text else text + ".0");
     }
     if (body.startsWith(".")) {
         body = "0" + body;

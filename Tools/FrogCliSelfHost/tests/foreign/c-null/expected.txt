@@ -1,0 +1,10 @@
+21 84 21 63
+error FLET1216: Argument for parameter 'pool' expects 'Pool', but received 'Null'.
+  --> <dir>/refused.flet:5:14
+  |
+5 | print(labour(null, 21));
+  |              ^^^^
+  = help: pool.h does not say that `pool` may be NULL. When it may, say it there, `Pool *_Nullable pool`; in a header that is not yours, call it from a C function of your own that gives NULL.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

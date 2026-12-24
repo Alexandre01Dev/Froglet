@@ -1,6 +1,9 @@
+using interop.python;
+
 import app.models.{User, Role, Account}
 import app.services.{promote, richest, role, Savings}
 import app.{newest, VERSION}
+include "scripts/words.py" as words;
 
 User ada = User(name: "ada", role: Role.GUEST);
 print("${promote(ada)} ${role(promote(ada))} ${newest([ada, promote(ada)]).name} ${VERSION}");
@@ -12,3 +15,4 @@ print("${savings.add(10)} ${savings.interest()} ${savings.owner().name}");
 Account best = richest([plain, savings]);
 print("${best.owner()} ${best.entries()} ${best == savings}");
 if (best is Savings same) { print("its rate is ${same.rate()}"); }
+print(words.twice("hello"));

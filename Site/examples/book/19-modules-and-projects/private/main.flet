@@ -1,0 +1,4 @@
+import shop.{price, discount};
+
+print("ten flies cost", price(10));
+print("you save", discount(10));

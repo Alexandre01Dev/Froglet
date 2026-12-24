@@ -1,0 +1,2 @@
+class Box { readonly const size: Int = 1; }
+print(Box().size);

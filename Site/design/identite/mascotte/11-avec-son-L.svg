@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 990 930" class="froglet-avec-son-l" role="img" aria-label="Froglet : avec son l">
+  <title>Froglet : avec son l</title>
+  <!-- La mascotte de Froglet : avec son l. Chaque membre est un groupe qui tourne autour de son articulation (transform-origin). -->
+
+  <!-- LES COULEURS. On change un code ici, tout le dessin suit.
+       L            le bleu-vert du L : nénuphar, couverture, petits signes
+       grenouille   la grenouille
+       iris         le jaune de l'œil
+       pupille      le carré de l'œil, les traits foncés
+       reflet       le petit point de lumière
+       (Ne rien écrire entre les accolades en dehors des couleurs : macOS afficherait du noir.) -->
+  <style>
+    :root, .froglet-avec-son-l { --L: #138A7A; --grenouille: #86C440; --iris: #FFD25A; --pupille: #173D2B; --reflet: #FFFFFF }
+    .L { fill: var(--L) }
+    .grenouille { fill: var(--grenouille) }
+    .iris { fill: var(--iris) }
+    .pupille { fill: var(--pupille) }
+    .reflet { fill: var(--reflet) }
+    .trait-pupille { fill: none; stroke: var(--pupille); stroke-linecap: round; stroke-linejoin: round }
+  </style>
+
+  <!-- L'ANIMATION. Elle dort. Pour la lancer : ajouter le mot anime à la classe du dessin (class="froglet-avec-son-l anime"). -->
+  <style>
+    .froglet-avec-son-l.anime #paupiere { animation: avec-son-l-cligne 5.2s infinite }
+    @keyframes avec-son-l-cligne { 0%, 93%, 98%, 100% { opacity: 0 } 94%, 97% { opacity: 1 } }
+    .froglet-avec-son-l.anime #bout-de-corde { animation: avec-son-l-serre 2.6s ease-in-out infinite }
+    .froglet-avec-son-l.anime #main { animation: avec-son-l-main 2.6s ease-in-out infinite }
+    @keyframes avec-son-l-serre { 0%, 30%, 100% { transform: none } 55%, 72% { transform: scaleY(1.2) } }
+    @keyframes avec-son-l-main { 0%, 30%, 100% { transform: none } 55%, 72% { transform: translateX(-4px) } }
+    @media (prefers-reduced-motion: reduce) { .froglet-avec-son-l.anime * { animation: none !important } }
+  </style>
+
+  <!-- LE L : un seul trait de pinceau -->
+  <g id="L">
+    <!-- la corde : son début devant le bras, la grande boucle, puis la barre (le cou) -->
+    <path id="boucle-et-cou" class="L" d="
+      M254.6,436.5 C256.6,466 255.7,494.9 267,523 C285,567.7 326.2,597.5 372.8,606.6
+      C436.9,619.1 502.1,593.7 552.5,555 C642.3,486 704.5,370.1 734.9,262.6
+      C746.9,220.1 758.9,166.6 754.9,122.3 C751,79.3 730.6,42.1 683,40 C639.5,38.1 609.1,68.8 587.7,103
+      C575.3,122.7 563.7,145.7 552.9,169.7 C552.4,170.8 552.6,172.1 553.4,173
+      C556.5,176.2 559,180.1 560.7,184.5 C565.9,198.1 562,214.3 550.7,223.6 C542,230.8 532.4,237.8 522.3,244.6
+      C521.8,245 521.4,245.5 521.2,246 L514.2,263.8 L402,548.5 C401.6,549.4 401.7,550.5 402.3,551.3
+      C402.8,552.1 403.8,552.6 404.7,552.6 C433,552.8 461.1,543.5 486.2,529.6
+      C486.8,529.3 487.2,528.7 487.5,528.1 L581.2,290.2 C599.8,242.8 620.4,181 644.9,137
+      C653,122.4 664.3,103 683,102 C694.1,101.4 697.9,121.6 699.4,129.6 C706.5,166.7 699.3,214.1 689.6,250.1
+      C663.4,347.5 606.1,456.3 525.5,519 C485.4,550.2 432.7,573.1 381.2,563.4 C349.2,557.4 319.4,538 307,507
+      C298.3,485.4 299.1,456.7 297.4,433.5 C296.5,420.5 287.5,412.6 274.5,413.6
+      C261.5,414.5 253.6,423.5 254.6,436.5 Z
+    "/>
+    <!-- la suite de la barre, la petite boucle et la base -->
+    <path id="pied-du-L" class="L" fill-rule="evenodd" d="
+      M373,622.3 L371.6,625.8 C358.5,659 345.8,696.2 330.7,730.6 C328.9,734.8 324.2,737 319.8,735.6
+      C298,728.8 275.3,724.7 252.1,723.5 C206.6,721.2 151.6,744.2 151.5,797 C151.4,845.7 197.9,877.2 243,878
+      C288.8,878.9 325.7,851.6 355.4,813.9 C358.4,810 364,809.3 367.9,812.3 C418.9,851.5 472.7,889.1 539,889
+      C633,888.9 718.3,851 796.1,801.6 L775.6,760.7 C702.4,799 622.2,824.9 539,825
+      C487.5,825.1 439.1,801.6 397.4,773.2 L393.8,770.8 C389.9,768.2 388.6,763.1 390.9,759
+      C411.1,721.6 426.6,682.4 438.6,652.2 L450.2,622.8 C450.6,621.8 450.4,620.6 449.7,619.8
+      C449,618.9 447.9,618.5 446.8,618.7 C423.6,623.3 399.9,624.2 376.2,620.4 C374.8,620.2 373.5,621 373,622.3 Z
+      M194.5,797 C194.5,772.2 231.2,765.5 249.9,766.5 C266.5,767.3 282.6,770.4 298.2,775.4
+      C300.3,776 301.9,777.6 302.7,779.7 C303.4,781.8 303.1,784.1 301.9,785.9 C288,807 269.4,826.4 243,828
+      C224.1,829.2 194.5,820.2 194.5,797 Z
+    "/>
+    <!-- le bout de la corde, qui pend derrière le bras -->
+    <path id="bout-de-corde" class="L" style="transform-origin: 247px 529px" d="
+      M210.8,515 C209.6,523.8 208.5,532.7 208,541.7 C206.2,575.6 211.6,609.7 223.6,641.3
+      C227.1,650.9 237.7,655.9 247.3,652.4 C256.9,648.9 261.9,638.3 258.4,628.7
+      C249.1,601.6 245.9,572.7 248,544.3 C248.5,536.4 249.5,528.6 250.7,520.8
+      C250.9,519.2 249.8,517.7 248.2,517.4 L214.2,512.4 C212.6,512.2 211.1,513.3 210.8,515 Z
+    "/>
+    <g id="fleche">
+      <path class="L" d="
+        M788.9,806.1 C801.6,798.2 814.1,790 826.3,781.6 C828.5,780.1 831.3,779.8 833.8,780.8
+        C836.3,781.8 838.1,783.9 838.7,786.5 C845.2,817 857.4,844.8 866.6,875
+        C868.9,882.4 876.1,887.1 883.8,886.2 C891.5,885.2 897.5,878.9 897.9,871.1
+        C901.2,807.5 916.8,754.5 948,690.4 C949.9,686.5 949.6,681.8 947.1,678.3
+        C944.6,674.7 940.3,672.8 936,673.2 C853.4,681.9 791.9,659.3 719.5,642.5
+        C711.5,640.7 703.3,645 700.4,652.7 C697.4,660.4 700.6,669 707.8,673 C740.9,691.4 769.6,713.4 801.7,732.6
+        C804.2,734 805.7,736.7 805.6,739.5 C805.6,742.4 804.1,745 801.6,746.4
+        C790.9,752.6 779.9,758.5 768.8,764.2 L788.9,806.1 Z
+      "/>
+    </g>
+  </g>
+
+  <g id="grenouille">
+    <!-- le F, avec le bras jusqu'à la corde -->
+    <path id="corps" class="grenouille" d="
+      M54.3,857.8 C23.4,638.3 45.2,423.2 96.1,229.5 C102.9,203.7 125.9,185.5 152.6,184.8 L527.4,175
+      C536.7,174.8 545.2,180.4 548.5,189.1 C551.9,197.8 549.4,207.7 542.3,213.7
+      C471,273 302.7,339.9 174.4,384.7 C168.2,386.9 164.1,392.9 164.4,399.5
+      C164.7,406.1 169.3,411.8 175.7,413.4 C197.8,419 217.8,427.2 239.5,434.1
+      C240.6,434.5 241.5,435.5 241.5,436.7 C243.1,458.7 243.2,479.6 247,500.1 C247.2,501 246.9,502 246.2,502.7
+      C245.6,503.4 244.6,503.7 243.6,503.6 C222.8,500.6 202.8,498.9 182.1,494.5
+      C171.3,492.2 160,494.8 151.2,501.5 C142.4,508.2 137,518.4 136.3,529.4
+      C129.3,648.1 126.2,747.7 107.6,858.5 C105.4,871.6 94,881.2 80.6,881 C67.3,880.8 56.1,871 54.3,857.8 Z
+    "/>
+    <!-- le bout du bras, de l'autre côté de la corde -->
+    <path id="main" class="grenouille" d="
+      M315.5,455.6 C336.5,461.1 357.7,466.4 378.8,471.6 C393.9,474.8 403.6,489.7 400.4,504.8
+      C397.2,519.9 382.3,529.6 367.2,526.4 L330,519.3 C329.2,519.2 328.6,518.8 328.1,518.2
+      C324.5,513.3 321.4,508 319,502.2 C314.1,490 312.5,474.1 311.7,458.7 C311.7,457.8 312.1,456.8 312.8,456.2
+      C313.5,455.6 314.5,455.4 315.5,455.6 Z
+    "/>
+    <g id="oeil">
+      <g id="oeil-ouvert">
+        <circle id="iris" class="iris" cx="241" cy="205" r="62"/>
+        <g id="regard">
+          <rect id="pupille" class="pupille" x="231" y="179" width="54" height="54" rx="9"/>
+          <circle id="reflet" class="reflet" cx="271" cy="193" r="8.8"/>
+        </g>
+      </g>
+      <g id="paupiere" opacity="0">
+        <circle class="grenouille" cx="241" cy="205" r="63.5"/>
+        <path id="cils" class="trait-pupille" stroke-width="11.5" d="M208,202 C222,230 260,230 275,202"/>
+      </g>
+    </g>
+  </g>
+</svg>

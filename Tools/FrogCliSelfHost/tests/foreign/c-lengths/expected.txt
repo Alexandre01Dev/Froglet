@@ -1,0 +1,41 @@
+// unsaid.h, a C file: 7 names for Froglet.
+// In a program beside it: import unsaid.{Point, where} using interop.c
+
+/// A place. What follows it is offered: one value, or a list.
+record Point(x: Float, y: Float)
+
+fun where(ref at: Point, ref angle: Float)
+
+fun shout(text: List<Int>)
+
+fun trace(m: List<Float>, rows: Int32, columns: Int32): Float
+
+fun matrix(m: List<Float>)
+
+fun load(points: List<Point>, sizes: List<Int>)
+
+fun mark(items: List<Int>, points: List<Point>)
+
+// 14 names that Froglet cannot use:
+//   darken (unsaid.h:4): C writes in `pixels`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+//   blur (unsaid.h:5): C writes in `image`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+//   color_name (unsaid.h:6): C writes in `out`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+//   axpy (unsaid.h:7): C writes in `y`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+//   squares (unsaid.h:8): C writes in `out`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+//   parse (unsaid.h:9): C writes in `values`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+//   grow (unsaid.h:10): C writes in `x`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+//   rows_of (unsaid.h:11): its parameter `cells` is a `double[3] *`.
+//   read_all (unsaid.h:12): `size` and `count` say together how much `to` holds: write a C function that takes a pointer and one length.
+//   split (unsaid.h:13): C may leave several pointers in `out`, and says to nobody who frees what they lead to: write a C function that gives them one at a time.
+//   node_list (unsaid.h:14): C may leave several pointers in `out`, and says to nobody who frees what they lead to: write a C function that gives them one at a time.
+//   every (unsaid.h:15): C writes in `x`, whose length is not one of the parameters but is made from them: write a C function that takes the length.
+//   paint (unsaid.h:16): C writes in `data`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+//   spread (unsaid.h:26): C writes in `points`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+error FLET1391: `darken` (unsaid.h:4) cannot be used from Froglet: C writes in `pixels`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+  --> <dir>/main.flet:3:16
+  |
+3 | import unsaid.{darken}
+  |                ^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

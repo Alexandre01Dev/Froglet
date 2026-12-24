@@ -1,0 +1,1 @@
+{ "id": "a", "analyzer": "regex", "workbench": { "grammar": "a.fgram" } }

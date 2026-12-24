@@ -1,0 +1,61 @@
+// Port of Froglet/Extensions/FletFreshNames.cs. C#'s Local and Template are `localName` and `templateName`; the
+// regular expression `__fl[0-9]+` is a scan of the code units (GAPS.md §37).
+import Text.SourceText.{SourceText};
+
+/// One allocator per module. A key belongs to a single expansion (its `scope`, compared by identity), never to the
+/// spelling at the call site.
+export class FletFreshNames {
+    var reservedNames: Map<String, Bool> = {};
+    var namesByScope: Map<Any, Map<String, String>> = {};
+    var nextNumber: Int = 0;
+
+    /// A caller can use another lexer or hide a name in a string interpolation, so the whole text is searched.
+    init(source: SourceText) {
+        List<Int> codes = source.codeUnits();
+        String text = source.toString();
+        var at = 0;
+        while (at + 4 < codes.length) {
+            // "__fl" and a digit
+            if (codes[at] != 95 || codes[at + 1] != 95 || codes[at + 2] != 102 || codes[at + 3] != 108 || codes[at + 4] < 48 || codes[at + 4] > 57) {
+                at += 1;
+                continue;
+            }
+            Int start = at;
+            at += 5;
+            while (at < codes.length && codes[at] >= 48 && codes[at] <= 57) {
+                at += 1;
+            }
+            this.reservedNames[text.substring(start, at - start)] = true;
+        }
+    }
+
+    fun localName(scope: Any, key: String): String {
+        Map<String, String>? known = this.namesByScope.get(scope);
+        if (known != null) {
+            String? name = known.get(key);
+            if (name != null) {
+                return name;
+            }
+        }
+        var made = "__fl${this.nextNumber}";
+        this.nextNumber += 1;
+        while (this.reservedNames.containsKey(made)) {
+            made = "__fl${this.nextNumber}";
+            this.nextNumber += 1;
+        }
+        this.reservedNames[made] = true;
+        if (known != null) {
+            known[key] = made;
+        } else {
+            Map<String, String> names = {};
+            names[key] = made;
+            this.namesByScope[scope] = names;
+        }
+        return made;
+    }
+
+    /// Only literal templates can ask for a fresh identifier. Captures are always caller-owned.
+    fun templateName(scope: Any, name: String): String {
+        return if (name.startsWith("__local_")) this.localName(scope, name) else name;
+    }
+}

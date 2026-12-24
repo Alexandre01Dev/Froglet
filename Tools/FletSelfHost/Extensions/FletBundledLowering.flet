@@ -316,6 +316,9 @@ export class FletBundledLowering {
                     open = at;
                 } else if (depth == 0 && (kind == SyntaxKind.SemicolonToken || kind == SyntaxKind.ArrowToken || kind == SyntaxKind.CloseBraceToken)) {
                     break;
+                } else if (depth == 0 && kind == SyntaxKind.FunKeyword && at + 1 < tokens.length && tokens[at + 1].kind == SyntaxKind.IdentifierToken) {
+                    // One without a body, as each of the thousands of externs of a C header is, ends where the next starts.
+                    break;
                 }
                 at += 1;
             }

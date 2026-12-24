@@ -1,0 +1,73 @@
+// The lowering function a package names, compiled to the bytecode PackageCodeMachine.flet runs, or why it may not run: a
+// lowering calls the pure part of std and std.math, no other module and no native code (FletFrogletLowering.Compile).
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletExternFunction.{FletExternFunction};
+import Bytecode.Instruction.{Instruction};
+import Ccmel.BytecodeWriter.{writeBytecode};
+import Cli.AnalysisSession.{defaultHost};
+import CompileDriver.{CompiledSource, compileApart};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{getFileName};
+import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+
+export class PackageProgram {
+    var bytes: List<UInt8> = [];
+    var source: SourceText;
+    var problem: String = "";
+
+    init(source: SourceText) {
+        this.source = source;
+    }
+}
+
+export fun compilePackageCode(path: String): PackageProgram {
+    FileText? file = readAllText(path);
+    PackageProgram program = PackageProgram(if (file == null) SourceText.from("", path) else SourceText.fromCodes((file as FileText).text, (file as FileText).codes, path));
+    String name = getFileName(path);
+    if (file == null) {
+        program.problem = "'${name}' could not be read";
+        return program;
+    }
+    FletHost host = defaultHost();
+    CompiledSource compiled = compileApart(program.source, host);
+    BytecodeModule? found = compiled.module;
+    if (found == null) {
+        List<String> errors = [];
+        for (diagnostic in compiled.diagnostics) {
+            if (str(diagnostic.severity).endsWith("Error") && errors.length < 5) {
+                TextPosition position = diagnostic.position;
+                errors.add("${getFileName(diagnostic.filePath)}:${position.line}:${position.column} ${diagnostic.code}: ${diagnostic.message}");
+            }
+        }
+        program.problem = "'${name}' does not compile without capabilities: ${errors.join("; ")}";
+        return program;
+    }
+    BytecodeModule module = found as BytecodeModule;
+    if (module.externs.length > 0) {
+        program.problem = "'${name}' declares extern '${module.externs[0].name}': a lowering calls no native code";
+        return program;
+    }
+    for (instruction in module.instructions) {
+        String op = str(instruction.opCode);
+        if (op.endsWith("CallExtern")) {
+            program.problem = "'${name}' calls an extern: a lowering calls no native code";
+            return program;
+        }
+        if (!op.endsWith("CallNative")) { continue; }
+        NativeFunctionDescriptor native = host.getFunction(instruction.operand);
+        // What std has of the clock, the machine and threads is not in the pure part of it.
+        if (["std.now", "std.cpuCount", "std.sleep", "std.Worker", "std.WorkerChannel"].contains(native.qualifiedName)) {
+            program.problem = "'${name}' does not compile without capabilities: it calls ${native.qualifiedName}";
+            return program;
+        }
+        if (native.moduleName != "std" && native.moduleName != "nativemath") {
+            program.problem = "'${name}' does not compile without capabilities: it calls ${native.qualifiedName}, of ${native.moduleName}, and a lowering may call std and std.math only";
+            return program;
+        }
+    }
+    program.bytes = writeBytecode(module, host);
+    return program;
+}

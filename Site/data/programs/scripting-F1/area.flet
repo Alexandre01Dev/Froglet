@@ -1,0 +1,9 @@
+enum Shape { Circle(Int), Square(Int) }
+
+fun area(shape: Shape): Int {
+    return match (shape) {
+        Shape.Circle(r) => 3 * r * r
+    };
+}
+
+print(area(Shape.Square(2)));

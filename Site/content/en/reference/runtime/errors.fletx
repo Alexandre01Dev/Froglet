@@ -63,9 +63,9 @@ export fun App(): Node {
         <Example id="reference/runtime/errors/error-class"/>
         <Example id="reference/runtime/errors/error-class-init"/>
         <Warning>
-            Only the first error class of a program that relies on the implicit constructor gets a working one: the
-            implicit constructor of a second one stops with <Diag code="FLET2401"/> when it is called, on 0.1.0 as on
-            the branch. Give every error class but one an <code>init</code>.
+            Only the first error class of a program that relies on the implicit constructor gets a working one. The
+            implicit constructor of a second one stops with <Diag code="FLET2401"/> when it is called. Give every error
+            class but one an <code>init</code>.
         </Warning>
         <Example id="reference/runtime/errors/second-implicit"/>
 

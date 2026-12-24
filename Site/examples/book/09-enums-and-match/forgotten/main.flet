@@ -1,0 +1,10 @@
+enum Weather { Sun, Rain(Int), Storm }
+
+fun plan(weather: Weather): String {
+    return match (weather) {
+        .Sun => "a nap on a lily pad",
+        .Rain(mm) => "${mm} mm, a good bath",
+    };
+}
+
+print(plan(Weather.Rain(12)));

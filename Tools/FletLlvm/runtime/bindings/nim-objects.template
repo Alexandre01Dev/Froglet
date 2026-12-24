@@ -1,0 +1,12 @@
+# ── Which object it is ──
+
+proc fletIdentity(handle: pointer): int64 {.importc: "@IDENTITY@", cdecl, gcsafe, noSideEffect, raises: [].}
+proc fletTypeOf*(handle: pointer): int32 {.importc: "@TYPE@", cdecl, gcsafe, raises: [].}
+
+func fletIsSame*[T: FletObject](a, b: T): bool =
+  if cast[pointer](a) == cast[pointer](b): true
+  elif fletHandle(a) == nil or fletHandle(b) == nil: false
+  else: fletHandle(a) == fletHandle(b) or fletIdentity(fletHandle(a)) == fletIdentity(fletHandle(b))
+
+func fletObjectHash*[T: FletObject](value: T): Hash =
+  if fletHandle(value) == nil: Hash(0) else: hash(fletIdentity(fletHandle(value)))

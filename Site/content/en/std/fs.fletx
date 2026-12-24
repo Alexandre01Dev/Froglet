@@ -1,66 +1,88 @@
-// covers: std.fs-env
+// covers: std.fs-env std.fs.folders-bytes std.fs.no-limits-yet
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/index"]}>
-        <Upcoming branch="feat/caps-grants">
-            Both modules of this page exist only on that branch. In the release, <code>include std.fs</code> is read
-            as a file <code>std/fs.flet</code> of the project and fails with <code>FLET1302</code>, and a program has
-            no file or environment access of its own: a host gives it what it needs, or an <code>extern</code> block
-            calls the C library (<Xref page="ffi/extern-blocks">extern blocks</Xref>).
-        </Upcoming>
         <p>
-            <code>std.fs</code> reads and writes text files, and <code>std.env</code> reads environment variables,
-            within what the application's manifest grants. Every call is checked when it runs, on the virtual machine
-            and on typed IL alike; a call outside the grants fails with <code>FLET3006</code>, whose message names
-            the line to add to <code>project.pad</code>. The grants are described
-            in <Xref page="security/grants">run-time grants</Xref>.
+            <code>std.fs</code> reads and writes files, and <code>std.env</code> reads environment variables. In a
+            project, <code>project.pad</code> asks for them with one line each.
         </p>
+        <Example id="std/fs/saves"/>
+        <Warning>
+            A native program is not held to the folders and variables of these lines yet. With <code>capability fs
+            "saves"</code> it can still read and write every file that the person who runs it can, and read every
+            variable. Do not count on these lines to contain a program that you do not
+            trust: <a href="#what-the-lines-of-project-pad-hold-back">what they hold back today</a> is below.
+        </Warning>
 
         <h2>std.fs</h2>
         <Code text={"include std.fs as fs;"}/>
         <table>
-            <thead><tr><th>Signature</th><th>Returns</th><th>Grant needed</th></tr></thead>
+            <thead><tr><th>Function</th><th>What it does</th></tr></thead>
             <tbody>
-                <tr><td><code>{"readText(path: String): String"}</code></td><td>the whole file, decoded as UTF-8; at most 64 MiB</td><td>read</td></tr>
-                <tr><td><code>{"writeText(path: String, text: String): Void"}</code></td><td>writes the file in UTF-8 without a byte order mark, replacing it</td><td>write</td></tr>
-                <tr><td><code>{"exists(path: String): Bool"}</code></td><td>whether a file or a folder is there</td><td>read</td></tr>
-                <tr><td><code>{"list(folder: String): List<String>"}</code></td><td>the names in a folder, sorted by code unit</td><td>read</td></tr>
+                <tr><td><code>{"readText(path: String): String"}</code></td><td>the whole file, read as UTF-8, up to 64 MiB</td></tr>
+                <tr><td><code>{"writeText(path: String, text: String)"}</code></td><td>writes the file in UTF-8, without a byte order mark, and replaces the one that was there</td></tr>
+                <tr><td><code>{"exists(path: String): Bool"}</code></td><td>whether a file or a folder is there</td></tr>
+                <tr><td><code>{"list(folder: String): List<String>"}</code></td><td>the names in a folder, sorted by code unit; files and folders are not told apart</td></tr>
+                <tr><td><code>{"createFolder(folder: String)"}</code></td><td>makes the folder and the missing ones above it; does nothing when it is there</td></tr>
+                <tr><td><code>{"readBytes(path: String): List<UInt8>"}</code></td><td>the whole file as bytes, up to 64 MiB</td></tr>
+                <tr><td><code>{"writeBytes(path: String, bytes: List<UInt8>)"}</code></td><td>writes the bytes, and replaces the file that was there</td></tr>
             </tbody>
         </table>
-        <Code text={"// project.pad: capability fs ./saves\ninclude std.fs as fs;\n\nfs.writeText(\"saves/slot1.txt\", \"level 3\")\nprint(fs.readText(\"saves/slot1.txt\"))     // level 3\nprint(fs.list(\"saves\"))                   // [slot1.txt]\nprint(fs.exists(\"saves/slot2.txt\"))       // false"}/>
+        <ul>
+            <li>A relative path starts in the folder where the program was started, not in the one
+                of <code>project.pad</code>.</li>
+            <li>Writing makes the file, never its folder: call <code>createFolder</code> first.</li>
+            <li>Give a list of bytes its type, <code>{"List<UInt8> raw = [0, 255, 10]"}</code>. Without it the list is
+                a <code>{"List<Int>"}</code>, which <code>writeBytes</code> refuses (<Diag code="FLET1216"/>).</li>
+            <li>Nothing here appends to a file, renames it or deletes it.</li>
+        </ul>
         <p>
-            A relative path is taken from the folder of the manifest, not from the folder the program was started in.
-            Links, junctions and dangling links are resolved before the check, so a link inside a granted folder that
-            leads outside it is refused. A device or a network share is never granted.
-        </p>
-        <p>
-            Failures: <code>FLET3006</code> outside the grants; <code>FLET3005</code> for a file that cannot be read,
-            written or listed (missing, locked, larger than 64 MiB), with the system's reason; <code>FLET3002</code> for
-            an empty path or one holding a NUL character. The module exists on Windows, macOS, Linux and Android.
+            A file that cannot be read, written or listed, or that is larger than 64 MiB, is <Diag code="FLET3005"/>.
+            The message is short, <code>File cannot be read.</code>, and gives neither the path nor the reason: catch the
+            error and name the file yourself. An empty path, or one that holds a NUL character,
+            is <Diag code="FLET3002"/>.
         </p>
 
         <h2>std.env</h2>
-        <Code text={"include std.env as env;\n\n// project.pad: capability env HOME FROG_*\nprint(env.get(\"HOME\") ?? \"no home\")"}/>
+        <Code text={"include std.env as env;\n\n// project.pad: capability env HOME\nprint(env.get(\"HOME\") ?? \"no home\")"}/>
         <p>
-            <code>{"get(name: String): String?"}</code> returns the variable's value, or null when it is not set. A name
-            the manifest does not grant fails with <code>FLET3006</code>, whether the variable is set or not, so a
-            program cannot even learn which variables exist. A name that is empty or holds <code>=</code> or a NUL
-            character is <code>FLET3002</code>. The module exists on Windows, macOS, Linux, Android and iOS.
+            <code>{"get(name: String): String?"}</code> answers the variable's value, or null when it is not set. A
+            name that is empty, or that holds <code>=</code> or a NUL character, is <Diag code="FLET3002"/>.
         </p>
 
-        <h2>The grants</h2>
-        <Code text={"project saves {\n    include std\n    capability fs ./saves            // read and write under saves/\n    capability fs-read ./assets      // read only under assets/\n    capability env HOME FROG_*       // these names; a trailing * is a prefix\n    capability net localhost:8080    // http's listen (std/http)\n}"}/>
+        <h2>What the lines of project.pad hold back</h2>
+        <Code text={"project game {\n    include std\n    capability fs \"saves\"            // read and write, in saves/ and below\n    capability fs-read \"assets\"      // read only, in assets/ and below\n    capability env HOME, \"FROG_*\"    // HOME, and every name in FROG_\n}"}/>
         <p>
-            <code>frog run</code> and <code>frog test</code> grant exactly what these lines write, and nothing to a
-            file that belongs to no project. A program embedded in a host stays unrestricted unless the host
-            calls <code>FletHostBuilder.UseGrants</code>. The compiler knows <code>fs</code>, <code>fs-read</code>, <code>env</code> and <code>net</code> itself.
+            Write a folder, and a name that ends in <code>*</code>, between double quotes. A plain name needs none.
         </p>
+        <table>
+            <thead><tr><th></th><th>The frog written in Froglet</th><th>The frog written in C#</th></tr></thead>
+            <tbody>
+                <tr><td>a file of the project includes the module, and its line is missing</td><td>does not compile: <Diag code="FLET4202"/>, with the line to write</td><td>compiles, then every call is <Diag code="FLET3006"/></td></tr>
+                <tr><td>the program reaches a folder or a variable that no line names</td><td><strong>nothing stops it</strong></td><td><Diag code="FLET3006"/>, with the line to write</td></tr>
+                <tr><td><code>forbid fs</code></td><td><strong>not read</strong></td><td>the module is refused (<Diag code="FLET1739"/>); with a <code>capability fs</code> line beside it, the manifest is (<Diag code="FLET1526"/>)</td></tr>
+                <tr><td>a file that belongs to no project</td><td>compiles, and reaches every file</td><td>reaches none: <Diag code="FLET3006"/></td></tr>
+            </tbody>
+        </table>
         <p>
-            A package whose code reaches one of these modules declares the capability in its <code>capabilities</code> line (<code>FLET1736</code> otherwise); <code>capabilities fs?</code> makes it optional, and only the code
-            that reaches it is refused when the application does not grant it (<code>FLET1739</code>). An application
-            can refuse it outright with <code>forbid fs</code>; a <code>forbid</code> and a <code>capability</code> line for the same capability are <code>FLET1522</code> (<Xref page="security/forbid">forbid</Xref>).
+            A library writes <code>capabilities fs</code> instead. Once <code>project.pad</code> has
+            a <code>capabilities</code> line, a module that is not in the list does not compile
+            (<Diag code="FLET1736"/>). The frog written in C# also reads <code>capabilities fs?</code>, for a library
+            that works without files too, and its rules on folders and names are
+            in <Xref page="security/grants">run-time grants</Xref>. A .NET program that hosts Froglet grants
+            everything, unless it calls <code>FletHostBuilder.UseGrants</code>.
         </p>
+
+        <h2>In a web page</h2>
+        <p>
+            A page has neither files nor variables. The build accepts the program, and the page stops at the first call
+            with <Diag code="FLET3301"/>.
+        </p>
+        <Note>
+            Next: <Xref page="notes/files">short programs with files</Xref>, then <Xref page="notes/working-with-files">read
+            line by line, save between runs, walk a folder</Xref>.
+        </Note>
     </Page>;
 }

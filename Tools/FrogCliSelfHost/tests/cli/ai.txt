@@ -1,0 +1,192 @@
+$ frog ai list
+error: Failed
+  No Froglet project here: no project.pad in '@work/p' or above.
+  → Create one with: frog init
+= exit 1
+$ frog ai list
+error: Failed
+  There is no frog.lock here.
+  → Run frog install first.
+= exit 1
+$ frog ai
+error: Invalid command
+  frog ai needs an action: skills, list, show, enable, disable or export
+  → Help: frog help ai
+= exit 64
+$ frog ai zap
+error: Invalid command
+  unknown action 'frog ai zap': skills, list, show, enable, disable or export.
+  → Help: frog help ai
+= exit 64
+$ frog ai list
+AI skills
+  ada.knots 1.0.0
+    bends (hand-written) enabled
+      Joining two ropes
+    recipes (hand-written) enabled
+      How to tie knots with ada.knots
+  ada.ropes 1.0.0
+    lengths (hand-written) enabled
+      Choosing a rope
+  Read one with frog ai show <package>/<skill>; skills stay off until frog ai enable.
+= exit 0
+$ frog ai export --check
+error: The AI skill exports are out of date
+  written .agents/skills/frogpkg-ada-knots/SKILL.md
+  written .agents/skills/frogpkg-ada-ropes/SKILL.md
+  formats: agents
+  → Run frog ai export.
+= exit 1
+$ frog ai export --to agents,zap
+error: Failed
+  Unknown export format 'zap'.
+  → Use one or more of: agents, claude, agents-md, cursor, copilot.
+= exit 1
+$ frog ai export --to agents-md,cursor
+AI skills exported
+  written .agents/skills/frogpkg-ada-knots/SKILL.md
+  written .agents/skills/frogpkg-ada-ropes/SKILL.md
+  written .cursor/rules/frogpkg-ada-knots.mdc
+  written .cursor/rules/frogpkg-ada-ropes.mdc
+  written AGENTS.md
+  formats: agents, agents-md, cursor
+= exit 0
+$ find .
+./.agents/skills/frogpkg-ada-knots/SKILL.md
+./.agents/skills/frogpkg-ada-ropes/SKILL.md
+./.cursor/rules/frogpkg-ada-knots.mdc
+./.cursor/rules/frogpkg-ada-ropes.mdc
+./.frog/ai-export.json
+./.frog/packages/ada.knots/ai-skills/bends.md
+./.frog/packages/ada.knots/ai-skills/recipes.md
+./.frog/packages/ada.knots/knots.flet
+./.frog/packages/ada.knots/project.pad
+./.frog/packages/ada.ropes/ai-skills/lengths.md
+./.frog/packages/ada.ropes/project.pad
+./.frog/packages/ada.ropes/ropes.flet
+./AGENTS.md
+./frog.lock
+./project.pad
+= end
+$ cat AGENTS.md
+<!-- frog ai export: begin (written by frog ai export; edit outside these lines) -->
+## Third-party package skills
+
+Enabled in frog.lock, written by each package's publisher. Read one only when working with its package.
+
+- ada.knots: .agents/skills/frogpkg-ada-knots/SKILL.md
+- ada.ropes: .agents/skills/frogpkg-ada-ropes/SKILL.md
+<!-- frog ai export: end -->
+= end
+$ frog ai export
+AI skill exports already up to date
+  5 unchanged
+  formats: agents, agents-md, cursor
+= exit 0
+$ frog ai export --check
+AI skill exports up to date
+  formats: agents, agents-md, cursor
+= exit 0
+$ frog ai disable ada.knots/bends
+Skill disabled
+  - ada.knots/bends
+  written .agents/skills/frogpkg-ada-knots/SKILL.md
+  written .cursor/rules/frogpkg-ada-knots.mdc
+  3 unchanged
+  formats: agents, agents-md, cursor
+= exit 0
+$ frog ai disable ada.knots/bends
+Nothing to disable
+  ada.knots/bends is not enabled.
+= exit 0
+$ frog ai disable ada.zap
+error: Failed
+  ada.zap is not in frog.lock.
+= exit 1
+$ frog ai disable
+error: Invalid command
+  name one package, or one skill as <package>/<skill> (tool:<name>/<skill> for a project tool): frog ai show alice.json/recipes
+  → Help: frog help ai
+= exit 64
+$ cat frog.lock
+{
+  "formatVersion": 2,
+  "requires": {
+    "ada.knots": "^1.0",
+    "ada.ropes": "^1.0"
+  },
+  "packages": {
+    "ada.knots": {
+      "version": "1.0.0",
+      "integrity": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "froglet": "0.1",
+      "dependencies": {},
+      "aiSkills": {
+        "recipes": "sha256:9a85ced800554f0612120ffae29c7b12da556cb971b2d12b8c051db82fbe87d1"
+      }
+    },
+    "ada.ropes": {
+      "version": "1.0.0",
+      "integrity": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "froglet": "0.1",
+      "dependencies": {},
+      "aiSkills": {
+        "lengths": "sha256:686cc2e382e573fa6e1db7cd5e10f170dc3ed8651369d983d61c456bee7f8ecf"
+      }
+    }
+  }
+}
+= end
+$ frog ai export --to claude
+AI skills exported
+  written .claude/skills/frogpkg-ada-knots/SKILL.md
+  written .claude/skills/frogpkg-ada-ropes/SKILL.md
+  removed .agents/skills/frogpkg-ada-knots/SKILL.md
+  removed .agents/skills/frogpkg-ada-ropes/SKILL.md
+  removed .cursor/rules/frogpkg-ada-knots.mdc
+  removed .cursor/rules/frogpkg-ada-ropes.mdc
+  removed AGENTS.md
+  formats: claude
+= exit 0
+$ find .
+./.claude/skills/frogpkg-ada-knots/SKILL.md
+./.claude/skills/frogpkg-ada-ropes/SKILL.md
+./.frog/ai-export.json
+./.frog/packages/ada.knots/ai-skills/bends.md
+./.frog/packages/ada.knots/ai-skills/recipes.md
+./.frog/packages/ada.knots/knots.flet
+./.frog/packages/ada.knots/project.pad
+./.frog/packages/ada.ropes/ai-skills/lengths.md
+./.frog/packages/ada.ropes/project.pad
+./.frog/packages/ada.ropes/ropes.flet
+./frog.lock
+./project.pad
+= end
+$ frog ai disable ada.knots
+Skill disabled
+  - ada.knots/recipes
+  removed .claude/skills/frogpkg-ada-knots/SKILL.md
+  1 unchanged
+  formats: claude
+= exit 0
+$ frog ai export
+  warning: ada.ropes: the installed 'lengths' differs from the bytes frog.lock accepted: not exported (frog ai show ada.ropes/lengths).
+AI skills exported
+  removed .claude/skills/frogpkg-ada-ropes/SKILL.md
+  formats: claude
+= exit 0
+$ cat AGENTS.md
+(none)
+= end
+$ find .
+./.frog/ai-export.json
+./.frog/packages/ada.knots/ai-skills/bends.md
+./.frog/packages/ada.knots/ai-skills/recipes.md
+./.frog/packages/ada.knots/knots.flet
+./.frog/packages/ada.knots/project.pad
+./.frog/packages/ada.ropes/ai-skills/lengths.md
+./.frog/packages/ada.ropes/project.pad
+./.frog/packages/ada.ropes/ropes.flet
+./frog.lock
+./project.pad
+= end

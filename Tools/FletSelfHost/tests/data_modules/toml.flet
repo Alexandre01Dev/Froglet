@@ -1,0 +1,89 @@
+// std.toml: what parse and stringify answer, and what they refuse (tests/data_modules.sh).
+include std.toml as toml;
+include std.json as json;
+
+/// A refusal, up to its reason: the reason is in C#'s own words only where C# writes it.
+fun refusal(error: Error): String {
+    return error.code + ": " + error.message.substring(0, error.message.indexOf(". ") + 1);
+}
+
+fun read(text: String) {
+    try {
+        print(json.encode(toml.parse(text)));
+    } catch (error: Error) {
+        print(refusal(error));
+    }
+}
+
+fun write(text: String) {
+    try {
+        print(toml.stringify(json.parse(text)) + "|");
+    } catch (error: Error) {
+        print(refusal(error));
+    }
+}
+
+read("a = 2020-01-01\nb = 1979-05-27T07:32:00Z\nc = 1979-05-27T07:32:00.5-07:00\ne = 1979-05-27 07:32:00\n");
+read("a = 1\na.b = 2\n");
+read("[a]\nb = 1\n[a]\nc = 2\n");
+read("a = [1, 'x', [true]]\n");
+read("a = {b = 1, c.d = 2}\nd.e = 3\nd.f = 4\n");
+read("[[p]]\nx = 1\n[[p]]\nx = 2\n[p.q]\ny = 3\n");
+read("a = \"\\u00e9\\t\\\\\"\nb = 'x\\y'\nc = \"\"\"\\\n   z\"\"\"\n");
+read("\"q k\" = 1\n'l' = 2\n3 = 4\n");
+read("a = +5\nb = 0o17\nc = 0b101\nd = 1e3\ne = 1_0.5\nf = -0.0\ng = 0xFF_FF\n");
+read("a = nan\n");
+read("a = -inf\n");
+read("a = 01\n");
+read("a = 1 b = 2\n");
+read("a\n");
+read("= 1\n");
+read("a = \"x\n");
+read("[a\n");
+read("a = [1, 2\n");
+read("a = tru\n");
+read("# only a comment\n");
+read("");
+read("a = 9223372036854775808\n");
+read("a = [\n 1, # c\n 2,\n]\n");
+read("a = {b = 1,}\n");
+read("a.b = 1\n[a]\nc = 2\n");
+read("[a.b]\nc = 1\n[a]\nd = 2\n");
+read("a = 1.\n");
+read("a = .5\n");
+read("a = \"\\q\"\n");
+read("a = {}\n[b]\n");
+write("{\"a\":1}");
+write("{\"b\":\"x\",\"t\":{\"k\":1.50,\"u\":{\"z\":true}},\"a\":[1,2],\"e\":[],\"o\":{}}");
+write("[1]");
+write("1");
+write("{\"a\":null}");
+write("{\"a\":{\"b\":[{\"c\":1},{\"c\":2,\"d\":{\"e\":1}}]}}");
+write("{\"a b\":1,\"\":2,\"é\":3,\"a.b\":4,\"\\\"q\":5}");
+write("{\"s\":\"\",\"s1\":\" x\",\"s2\":\"a\\nb\",\"s3\":\"a\\\"b\\\\c\",\"s4\":\"tab\\t\",\"s5\":\"é😀\",\"s6\":\"true\",\"s7\":\"1\",\"s8\":\"null\",\"s9\":\"a: b\",\"s10\":\"# c\",\"s11\":\"-\",\"s12\":\"1.5\",\"s13\":\"~\",\"s14\":\"'x'\",\"s15\":\"\\u0001\"}");
+write("{\"n\":1.0,\"n2\":1e3,\"n3\":12345678901234567890,\"n4\":-0.5,\"n5\":1e300,\"n6\":0.00001,\"n7\":100000000000000000000}");
+write("{\"m\":[[1,2],[3]],\"x\":[1,\"a\",true,1.5]}");
+write("{\"a\":[{\"x\":1,\"y\":{\"z\":2}},{\"x\":2}],\"b\":1}");
+write("{}");
+write("{\"a\":{\"b\":{\"c\":1}}}");
+write("{\"a\":{\"b\":{}}}");
+write("{\"a\":{\"b\":{\"c\":1},\"d\":2}}");
+write("{\"a\":[],\"b\":[[]],\"c\":[{}]}");
+write("{\"a\":1.0,\"b\":-0.0,\"c\":0.1,\"d\":1e15,\"e\":1e16,\"f\":1e400,\"g\":123456789012.5,\"h\":0.0001,\"i\":1.5e-7}");
+write("{\"a\":\"\\u007f\\u0080\\u2028\\b\\f\\r\\u001b\\u0000x\"}");
+write("{\"a-b\":1,\"a_b\":2,\"1\":3,\"a/b\":4,\"A\":5}");
+write("{\"a b\":{\"c.d\":{\"x\":1}}}");
+write("{\"a\":[{\"b\":[{\"c\":1}]}]}");
+write("{\"a\":[null]}");
+write("{\"t\":{\"a\":[{\"x\":1}]},\"u\":1}");
+write("{\"a\":{\"x\":1},\"b\":{\"y\":2},\"c\":3}");
+write("{\"a\":[1,[2,{\"b\":3}]]}");
+write("{\"a\":true,\"b\":false}");
+write("{\"a\":[{\"x\":1},2]}");
+write("{\"a\":[1,{\"x\":1}]}");
+write("{\"a\":{\"b\":[{\"x\":1}],\"c\":{\"d\":1}}}");
+write("{\"a\":[{\"x\":1},{\"y\":{\"z\":1}}]}");
+write("{\"\\u00e9\":1}");
+write("{\"a\\nb\":1}");
+write("{\"'\":1}");
+write("{\"\\t\":1}");

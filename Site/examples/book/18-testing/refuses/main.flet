@@ -1,0 +1,17 @@
+fun flies(total: Int, frogs: Int): Int {
+    if (frogs == 0) { throw Error("NO_FROGS", "nobody to feed"); }
+    return total / frogs;
+}
+
+fun testNobody() {
+    try {
+        flies(12, 0);
+    } catch (e) {
+        assert(e.code == "NO_FROGS", "got ${e.code}");
+        return;
+    }
+    panic("no error for zero frogs");
+}
+
+testNobody();
+print("testNobody passes");

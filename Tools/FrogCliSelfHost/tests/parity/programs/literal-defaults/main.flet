@@ -1,0 +1,8 @@
+// A list or a map literal as a parameter's default takes the parameter's type.
+fun total(values: List<Int> = [], names: Map<String, Int> = {}): Int { return values.length + names.length; }
+fun sum(values: List<Float> = [1.5, 2.5]): Float {
+    var all = 0.0;
+    for (value in values) { all += value; }
+    return all;
+}
+print(total(), total([1, 2]), total([], {a: 1}), sum(), sum([]));

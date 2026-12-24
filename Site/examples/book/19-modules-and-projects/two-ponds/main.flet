@@ -1,0 +1,5 @@
+include north as north;
+include south as south;
+
+print("north:", north.depth(), "cm");
+print("south:", south.depth(), "cm");

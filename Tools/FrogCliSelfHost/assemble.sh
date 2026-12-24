@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Assembles the unified pure-Froglet CLI source tree, as assemble.ps1 does, for Linux and macOS (no PowerShell):
-# Tools/FletSelfHost, Tools/Ccmel/src (bytecode writer, Host/Numbers.flet), Tools/FletLlvm (under Llvm/) and
-# Tools/FrogCliSelfHost/src on top.
+# Tools/FletSelfHost, Tools/Ccmel/src (bytecode writer, Host/Numbers.flet), Tools/FletLlvm (under Llvm/), Tools/FletVm
+# (under Vm/, for frog debug) and Tools/FrogCliSelfHost/src on top.
 #
 #   Tools/FrogCliSelfHost/assemble.sh                 # into Tools/FrogCliSelfHost/build/src
 #   Tools/FrogCliSelfHost/assemble.sh /tmp/frog-src   # into another folder (replaced)
@@ -42,12 +42,19 @@ for name in Asm ClassFile Code FullBody FullClasses FullEmitter FullFlow FullNat
     cp "$root/Tools/FletJvm/Jvm/$name.flet" "$out/Jvm/$name.flet"
 done
 
-# 4. Tools/FrogCliSelfHost/src on top (Host/Files.flet, Host/FileSystem.flet, Host/System.flet, project.pad, main.flet,
-#    Cli/).
+# 4. The bytecode machine `frog debug` runs a program on, under Vm/, its imports renamed: FletVm without its tiers and
+#    its C runtime (Host/Files.flet), which this frog's own sources cannot declare.
+for rel in $(cd "$root/Tools/FletVm" && find Bytecode Runtime Debugging -name '*.flet') Host/Floats.flet Host/Text.flet \
+    StandardLibrary/StandardFletModule.flet; do
+    mkdir -p "$out/Vm/$(dirname "$rel")"
+    sed -E 's/^import (Bytecode|Runtime|Debugging|Host|StandardLibrary)\./import Vm.\1./' "$root/Tools/FletVm/$rel" > "$out/Vm/$rel"
+done
+
+# 5. Tools/FrogCliSelfHost/src on top (Host/Files.flet, Host/FileSystem.flet, Host/System.flet, project.pad, main.flet, Cli/).
 cp -R "$here/src/." "$out/"
 rm -f "$out/Bench.flet"
 
-# 5. What the frog is built from, in Cli/BuildStamp.flet: the SHA-256 of every assembled file but that one and of the
+# 6. What the frog is built from, in Cli/BuildStamp.flet: the SHA-256 of every assembled file but that one and of the
 #    runtime sources, and that of Llvm/ alone (the IR writer). The frog's identity for its build cache and its LLVM
 #    object cache (Cli/BuildCache.flet), known without reading its own executable. Left empty if a digest fails.
 if command -v sha256sum > /dev/null 2>&1; then sum256="sha256sum"; else sum256="shasum -a 256"; fi

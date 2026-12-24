@@ -1,0 +1,9 @@
+fun best<T>(things: List<T>): T {
+    var winner = things[0];
+    for (thing in things) {
+        if (thing > winner) { winner = thing; }
+    }
+    return winner;
+}
+
+print(best([40, 210, 180]));

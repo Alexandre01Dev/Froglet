@@ -1,7 +1,7 @@
 error FLET1736: Package 'capped' reaches native code (physics.h), which needs the 'ffi' capability (native code through extern, which can do anything the program can), but its project.pad does not declare it; add 'ffi' to its 'capabilities' line.
-  --> <dir>/main.flet:1:1
+  --> <dir>/main.flet:3:1
   |
-1 | import physics.{mean}
+3 | import physics.{mean}
   | ^^^^^^^^^^^^^^^^^^^^^
 
 error: Compilation failed: 1 error(s)

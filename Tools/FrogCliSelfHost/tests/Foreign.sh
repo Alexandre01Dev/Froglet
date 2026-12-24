@@ -9,7 +9,8 @@
 #   command        frog's arguments (default: run main.flet), one command a line; a line `$ ...` is for the shell, with
 #                  the folder in $dir and frog in $frog
 #   needs          programs or headers without which the folder is skipped, one a line (`rustc`, `sqlite3.h`; `libpython`: Python's library;
-#                  `coursier`: the resolver of Maven that `frog add java` keeps, or $FROG_COURSIER; `network`: only with FOREIGN_NETWORK=1)
+#                  `coursier`: the resolver of Maven that `frog add java` keeps, or $FROG_COURSIER; `java8`: a Java 8 in $JAVA8_HOME;
+#                  `network`: only with FOREIGN_NETWORK=1)
 # The folders are copied first: nothing is written in the repository. Four run at a time. `FOREIGN_ACCEPT=1` writes each
 # expected.txt from what was printed, to be read before it is kept. Exit 0 when every folder that ran gave what it holds.
 set -u
@@ -42,6 +43,8 @@ has() { # <program>: on PATH, or where its installer puts it. On a Mac, /usr/bin
     local found; found=$(command -v "$1" 2> /dev/null)
     if [ -n "$found" ] && { [ "$found" != "/usr/bin/$1" ] || [ "$(uname -s)" != Darwin ]; }; then return 0; fi
     case "$1" in
+        # The one of macOS is real.
+        ruby) [ -x /usr/bin/ruby ] ;;
         rustc) ls "$RUSTUP_HOME"/toolchains/*/bin/rustc > /dev/null 2>&1 || [ -x "$CARGO_HOME/bin/rustc" ] ;;
         javac) ls /opt/homebrew/opt/ 2> /dev/null | grep -q '^openjdk' || ls /usr/lib/jvm/*/bin/javac > /dev/null 2>&1 ;;
         libpython) ls /opt/homebrew/opt/python@3.*/Frameworks/Python.framework/Versions/3.*/Python /usr/local/opt/python@3.*/Frameworks/Python.framework/Versions/3.*/Python \
@@ -51,8 +54,10 @@ has() { # <program>: on PATH, or where its installer puts it. On a Mac, /usr/bin
         # Without Apple's tools, Homebrew's Swift needs a linker and zig's headers (swift_here, foreign/tools.sh).
         swift) xcode-select -p > /dev/null 2>&1 || { ls /opt/homebrew/opt/swift/bin/swift /opt/homebrew/opt/lld*/bin/ld64.lld /opt/homebrew/opt/llvm*/bin/llvm-libtool-darwin > /dev/null 2>&1 && has zig; } ;;
         coursier) [ -f "$FROG_COURSIER" ] ;;
+        java8) [ -x "${JAVA8_HOME:-/nowhere}/bin/java" ] ;;
         network) [ "${FOREIGN_NETWORK:-}" = 1 ] ;;
-        *.h) ls "/usr/include/$1" "/usr/local/include/$1" "/opt/homebrew/include/$1" /opt/homebrew/opt/*/include/"$1" 2> /dev/null | grep -q . ;;
+        *.h) ls "/usr/include/$1" "/usr/local/include/$1" "/opt/homebrew/include/$1" /opt/homebrew/opt/*/include/"$1" \
+            "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/$1" 2> /dev/null | grep -q . ;;
         *) return 1 ;;
     esac
 }

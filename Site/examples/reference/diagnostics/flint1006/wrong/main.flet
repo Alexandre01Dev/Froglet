@@ -1,0 +1,4 @@
+fun half(n: Int): Result<Int, String> {
+    return if (n % 2 == 0) Ok(n / 2) else Err("odd");
+}
+half(3);

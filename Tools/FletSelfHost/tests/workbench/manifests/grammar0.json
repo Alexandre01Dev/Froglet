@@ -1,0 +1,2 @@
+{ "schemaVersion": 1, "id": "plain", "kind": "language", "displayName": "X",
+  "match": { "extensions": [".pln"] }, "analyzer": "workbench", "workbench": { "grammar": "C:x.fgram" } }

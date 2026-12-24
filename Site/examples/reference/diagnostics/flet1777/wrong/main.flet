@@ -1,0 +1,2 @@
+import view.{Ready};
+print("ready");

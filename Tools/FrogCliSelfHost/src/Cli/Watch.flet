@@ -21,6 +21,7 @@
 //     frog check --watch                       # the project of the current folder
 //     frog check --watch --format agent main.flet
 import Host.Files.{readAllText, listDir, setReadInstead, FileText};
+import Cli.Install.{installIfNeeded};
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, combine, lastIndexOf};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -452,6 +453,7 @@ export class WatchState {
         var compiling = now();
         if (whole) {
             this.needWhole = false;
+            installIfNeeded(this.args, this.root);
             CompiledSource compiled = this.compileEntry();
             this.current = compiled.diagnostics;
             this.needWhole = this.stoppedEarly(compiled.diagnostics);
@@ -574,7 +576,7 @@ export class WatchState {
             cli.eprint("${mark} ${this.place(d)} ${d.code} ${text}");
             String? write = d.write;
             if (write != null && mark != "-") {
-                cli.eprint("  write: ${write}");
+                cli.eprint(d.shownWrite("  write"));
             }
             return;
         }
@@ -583,7 +585,7 @@ export class WatchState {
         cli.eprint("  ${label} ${kind} ${d.code} ${this.place(d)} ${text}");
         String? write = d.write;
         if (write != null && mark != "-") {
-            cli.eprint("        write: ${write}");
+            cli.eprint(d.shownWrite("        write"));
         }
     }
 }

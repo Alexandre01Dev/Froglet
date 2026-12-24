@@ -1,0 +1,32 @@
+// Where the direction of a surface is known to be one long, a second normalize of it is work for nothing.
+
+/// It asks twice for what the program starts from: no normalize of it is left.
+export shader Straight(from: Vec3 = vec3(0.0, 1.0, 0.0)) {
+    pixel {
+        const facing = max(dot(normalize(normal), from), 0.0)
+        color.rgb *= facing
+    }
+    Edge()
+}
+
+shader Edge() {
+    pixel {
+        color.r += 1.0 - abs(normalize(normal).z)
+    }
+}
+
+/// A piece bends the direction: the one after it has to make it one long again.
+export shader Bent() {
+    pixel {
+        normal.x += uv.x
+    }
+    Edge()
+}
+
+/// The words of GLSL may write anywhere: nothing is taken away beside them.
+export shader Foreign() {
+    pixel glsl(normal) {
+        normal.x += 0.5;
+    }
+    Edge()
+}

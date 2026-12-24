@@ -1,0 +1,4 @@
+include std.fs as fs;
+export fun lower(text: String, file: String): String {
+    return fs.readText("game.flet");
+}

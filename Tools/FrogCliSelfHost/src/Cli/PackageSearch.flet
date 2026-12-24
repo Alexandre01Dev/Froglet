@@ -14,8 +14,8 @@ import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageNamed, foreignC, fo
 import Diagnostics.FixTable.{splitOn};
 import Host.Files.{readAllText, FileText, environmentVariable};
 import Host.FileSystem.{combine, fileExists, isDirectory};
+import Cli.Tools.{toolOutput};
 include std.cli as cli;
-include std.process as process;
 include std.platform as platform;
 
 class FoundPackage {
@@ -94,7 +94,7 @@ class LanguageSearch {
             for (word in words) {
                 arguments.add(word);
             }
-            for (line in splitOn(process.output("apt-cache", arguments), "\n")) {
+            for (line in splitOn(toolOutput("apt-cache", arguments), "\n")) {
                 Int dash = line.indexOf(" - ");
                 if (dash > 0 && line.substring(0, dash).endsWith("-dev") && this.found.length < this.most) {
                     FoundPackage library = FoundPackage(line.substring(0, dash), "");
@@ -198,6 +198,17 @@ class LanguageSearch {
 fun searchAddress(variable: String, usual: String): String {
     String address = registryAddress(variable, usual);
     return if (address.startsWith("https://") || isOfThisMachine(address)) address else usual;
+}
+
+/// How crates.io writes `name`. A program says `use unicode_ident::...` of the crate unicode-ident, and cargo finds a crate by the registry's own
+/// spelling only. `name` as it is when the registry does not say.
+export fun crateSpelling(name: String): String {
+    if (!name.contains("_") && !name.contains("-")) {
+        return name;
+    }
+    JsonValue? crate = fetchAll(["${searchAddress("FROG_CRATES_URL", "https://crates.io")}/api/v1/crates/${urlWord(name)}"])[0].json()?.get("crate");
+    String found = if (crate == null) "" else textOf(crate, "name");
+    return if (plainForeignName(foreignRust, found) == plainForeignName(foreignRust, name)) found else name;
 }
 
 fun textOf(value: JsonValue, key: String): String {
@@ -337,7 +348,7 @@ export fun runSearch(args: CliArguments): Int {
     }
     if (words.length == 0) {
         cli.eprint("usage: frog search [${packageLanguages().join("|")}|c] <words>   (without a language: a few of each)");
-        return 2;
+        return 64;
     }
     List<LanguageSearch> searches = [];
     List<String> urls = [];

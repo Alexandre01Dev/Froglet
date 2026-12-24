@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+"""The frog written in Froglet against the C# frog, on every program of the repository that has a known answer.
+
+  parity.py run   --frog cs|new|node [--set site,examples,conformance,evals] [--match TEXT] [--jobs 2] [--seconds 55] [--again]
+  parity.py table [--write]      # the counts and the differences by cause; --write: Docs/design/frog-parity.{md,tsv}
+  parity.py show  <case id>      # both answers of one case
+  parity.py import <report>...   # the C# frog's answers for `site`, `evals` and `tests`, from `frog examples check <folder> --json --output`
+
+  CSFROG  the C# frog (the reference)      NEWFROG  the frog written in Froglet
+  NODEFROG  the folder node/build.sh made: the frog written in Froglet, run by Node
+  PARITY  the work folder (answers, caches; default ~/build/frog-parity)
+  FROG_REPO_ROOT  the tree whose runtimes NEWFROG builds with (default this one: another while this one changes)
+
+`run` keeps each answer under $PARITY/answers/<frog>/, keyed by the frog and the case's files, and stops starting cases
+after --seconds: run it again until it says 0 left. A case past its time limit is kept as `timeout` and tried again,
+alone, by the next run with --again: a slow machine is not a difference.
+
+`run --frog node` needs no native build, of frog nor of the programs: one process checks hundreds of programs, builds each
+for the web, and Node runs it. The table takes a case's native answer when there is one, else Node's; a program that a page
+cannot run (native code, files, threads) is only checked there, and waits for a native answer.
+
+Cases: `programs`, those a difference was once found on, kept beside this script; `site`, Site/examples/** with what example.json and expected.txt say; `examples`, each program of Examples/;
+`conformance`, Tests/Froglet.Conformance; `platforms`, its platform cases, held to the diagnostics they write; `evals`, the solutions of the suites Parity.sh compares; `tests`, the programs
+written in the C# tests. A case is the same when
+the exit code, the first diagnostic code and, for a program that ends well, the output are the C# frog's. `causes.tsv`
+beside this script names the cause of a difference by what the new frog says.
+"""
+import argparse, collections, concurrent.futures, glob, hashlib, json, os, re, shutil, subprocess, sys, threading, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, "../../../.."))
+WORK = os.path.expanduser(os.environ.get("PARITY", "~/build/frog-parity"))
+SUITES = ["froglet-usage", "froglet-core", "froglet-wide", "froglet-exam"]
+CODE = re.compile(r"\b((?:FLET|FLW|FLETPG|FLETSH|CCMEL|FLETJS|FLETC|FLETVM|LF|FROG)[0-9]{2,5})\b")
+
+
+def read(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def files_of(folder):
+    found = []
+    for d, dirs, names in os.walk(folder):
+        dirs[:] = sorted(x for x in dirs if x not in ("build", "bin", "obj", ".git"))
+        found += [os.path.join(d, n) for n in sorted(names)]
+    return found
+
+
+class Case:
+    def __init__(self, group, id, folder, entry, expected=None, exit=None, codes=None, tier="vm", skip="", platform=""):
+        self.platform = platform
+        self.group, self.id, self.folder, self.entry = group, id, folder, entry
+        self.expected, self.exit, self.codes, self.tier, self.skip = expected, exit, codes, tier, skip
+
+    def key(self, frog):
+        h = hashlib.sha256(frog.encode())
+        for p in files_of(self.folder) if self.group != "evals" else [os.path.join(self.folder, self.entry)]:
+            if os.path.getsize(p) < 1 << 20:
+                h.update(os.path.relpath(p, self.folder).encode() + b"\0" + open(p, "rb").read())
+        return h.hexdigest()[:24]
+
+
+def site():
+    for path in sorted(glob.glob(ROOT + "/Site/examples/**/example.json", recursive=True)):
+        folder = os.path.dirname(path)
+        j = json.loads(read(path))
+        text = folder + "/expected.txt"
+        expected = read(text) if os.path.exists(text) else j.get("expected")
+        codes = j.get("expectCodes") or []
+        yield Case("site", "site/" + j["id"], folder, "main.flet", expected, j.get("expectExit", 0), codes,
+                   (j.get("tiers") or ["vm"])[0], j.get("reason", "") if j.get("run") is False else "")
+
+
+def examples():
+    """A program of Examples/: the `startup` of a project.pad, else main.flet, else each .flet file beside the manifest
+    that is no module of another; a file of Examples/Froglet itself."""
+    for path in sorted(glob.glob(ROOT + "/Examples/Froglet/*.flet")):
+        yield Case("examples", "examples/Froglet/" + os.path.basename(path), os.path.dirname(path), os.path.basename(path))
+    for pad in sorted(glob.glob(ROOT + "/Examples/**/project.pad", recursive=True)):
+        folder = os.path.dirname(pad)
+        rel = os.path.relpath(folder, ROOT + "/Examples")
+        if rel == "Froglet":
+            continue
+        start = re.search(r'(?m)^\s*startup\s*=\s*"([^"]+\.fletx?)"', read(pad))
+        entries = [start.group(1)] if start else [n for n in ("main.flet", "main.fletx", "app.fletx", "App.fletx") if os.path.exists(folder + "/" + n)]
+        if not entries:
+            entries = [os.path.basename(p) for p in sorted(glob.glob(folder + "/*.flet")) if not p.endswith("_test.flet")]
+        for entry in entries[:1] if start or entries[0:1] == ["main.flet"] else entries:
+            yield Case("examples", "examples/" + rel + ("" if entry == "main.flet" else "/" + entry), folder, entry)
+
+
+def conformance():
+    for main in sorted(glob.glob(ROOT + "/Tests/Froglet.Conformance/**/main.flet", recursive=True)):
+        folder = os.path.dirname(main)
+        if "/platforms/cases/" in folder:
+            continue
+        yield Case("conformance", "conformance/" + os.path.relpath(folder, ROOT + "/Tests/Froglet.Conformance"), folder, "main.flet")
+
+
+def platforms():
+    """The cases of FROGLET_SPEC.md §15.4 (Tests/Froglet.Conformance/platforms/README.md), each compiled for every platform
+    its project targets, as PlatformConformanceTests.cs does: every diagnostic, with its place, as the case writes it. The
+    C# frog is not asked: the cases are its own tests. A native frog compiles for the machine it is on; `--frog node` for all."""
+    base = ROOT + "/Tests/Froglet.Conformance/platforms/"
+    all_platforms = ["windows", "macos", "linux", "android", "ios", "web"]
+    families = {"desktop": all_platforms[:3], "mobile": all_platforms[3:5], "native": all_platforms[:5]}
+    for j in json.loads(read(base + "cases.json"))["cases"]:
+        if j["kind"] != "check":
+            continue
+        folder, wanted = base + j["path"], [" ".join(l.split()[1:4]) for l in read(base + j["expected"]).splitlines() if l.startswith("diagnostic ")]
+        named = re.search(r"(?m)^\s*platforms\b([^\n/]*)", read(folder + "/project.pad")) if os.path.exists(folder + "/project.pad") else None
+        targets = j["compileFor"]
+        if targets == "targeted":
+            targets = [p for w in re.split(r"[ ,]+", named[1].strip()) for p in families.get(w.lower(), [w.lower()])] if named else [this_platform()]
+        uses_host = any(w in read(f) for f in files_of(folder) if f.endswith(".flet") for w in ("testcamera", "testhaptics"))
+        for platform in dict.fromkeys(p for p in targets if p in all_platforms):
+            yield Case("platforms", f"platforms/{j['id']}@{platform}", folder, "main.flet", "\n".join(sorted(wanted)), platform=platform,
+                       skip="needs the modules the C# tests register in their host" if uses_host else "")
+
+
+def this_platform():
+    return {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
+
+def evals():
+    for suite in SUITES:
+        base = f"{ROOT}/Tools/FrogletEvals/suites/{suite}/tasks"
+        for task in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+            source = f"{base}/{task}/solution.flet"
+            if not os.path.exists(source):
+                continue
+            folder = f"{WORK}/evals/{suite}/{task}"
+            os.makedirs(folder, exist_ok=True)
+            entry = task.replace("-", "_") + ".flet"
+            text = read(source)
+            if os.path.exists(f"{base}/{task}/driver.flet"):
+                text += '\nprint("==== checks ====")\n' + read(f"{base}/{task}/driver.flet") + "\n"
+            if not os.path.exists(f"{folder}/{entry}") or read(f"{folder}/{entry}") != text:
+                open(f"{folder}/{entry}", "w", encoding="utf-8").write(text)
+            yield Case("evals", f"evals/{suite}/{task}", folder, entry)
+
+
+def tests():
+    '''The programs written in the C# tests (Tests/**/*.cs, texts between """ that read as Froglet), each as a file of its own.
+    What the test does with one is not known here: both frogs are given the same file and must say the same of it.'''
+    program = re.compile(r"\bprint\(|\bfun \w+|\bclass \w+|\brecord \w+|\bvar \w+ =|\b(Int|String|Float|Bool) \w+ =|\benum \w+")
+    # Left out: what would write files, start programs or wait for a caller, on whoever's machine runs this.
+    other = re.compile(r"^\s*[<{\[]|using System|namespace |^#include|public static|std\.process|writeText|writeBytes|createFolder|HttpServer|listen\(")
+    seen = set()
+    for path in sorted(glob.glob(ROOT + "/Tests/**/*.cs", recursive=True)):
+        text, n = read(path).lstrip("\ufeff").replace("\r\n", "\n"), 0
+        for m in re.finditer(r'(?<![$"])"""(?!")[^\n]*\n(.*?)\n([ \t]*)"""(?!")', text, re.S):
+            source = "\n".join(l[len(m[2]):] if not l[:len(m[2])].strip() else l for l in m[1].split("\n")) + "\n"
+            if not program.search(source) or other.search(source) or source in seen:
+                continue
+            seen.add(source)
+            n += 1
+            name = os.path.basename(path)[:-3]
+            folder = f"{WORK}/tests/{name}/{n:03}"
+            if not os.path.exists(folder + "/main.flet") or read(folder + "/main.flet") != source:
+                os.makedirs(folder, exist_ok=True)
+                open(folder + "/main.flet", "w", encoding="utf-8").write(source)
+                open(folder + "/expected.txt", "w").write("?\n")
+                json.dump({"id": f"tests/{name}/{n:03}"}, open(folder + "/example.json", "w"))
+            yield Case("tests", f"tests/{name}/{n:03}", folder, "main.flet")
+
+
+def programs():
+    """What a difference was once found on: each folder of programs/ beside this script."""
+    for entry in sorted(glob.glob(HERE + "/programs/*/main.flet")):
+        yield Case("programs", "programs/" + os.path.basename(os.path.dirname(entry)), os.path.dirname(entry), "main.flet")
+
+
+GROUPS = {"programs": programs, "site": site, "examples": examples, "conformance": conformance, "platforms": platforms, "evals": evals, "tests": tests}
+
+
+def cases(names, match=""):
+    return [c for n in names for c in GROUPS[n]() if match in c.id]
+
+
+def frog_of(which):
+    name = {"cs": "CSFROG", "new": "NEWFROG", "node": "NODEFROG"}[which]
+    path = os.environ.get(name, "")
+    if not os.path.exists(path):
+        sys.exit(f"set {name} to the frog to run")
+    s = os.stat(path + "/out/frogjs.js" if which == "node" else path)
+    return path, f"{which}:{s.st_size}:{int(s.st_mtime)}"
+
+
+def clean(text, folder):
+    text = text.replace(os.path.realpath(folder) + "/", "").replace(folder + "/", "").replace("\r\n", "\n")
+    return "\n".join(l.rstrip() for l in text.split("\n")).strip("\n")
+
+
+def codes_in(out, err, code):
+    said = (err + "\n" + out) if code != 0 else err
+    errors = [m.group(1) for m in re.finditer(r"(?m)^(?:error|runtime error|panic)?\s*(?:error )?((?:FLET|FLW|CCMEL|FLETSH|FLETJS|LF)[A-Z]*[0-9]+)", said)]
+    if code != 0:  # the program's own codes: `throw Error("E9", "...")`
+        errors += [m.group(1) for m in re.finditer(r"(?m)^(?:error )?([A-Za-z_]\w*)(?:#\d+)?: ", err) if m.group(1) not in errors + ["error"]]
+    return list(dict.fromkeys(errors or (CODE.findall(said) if code != 0 else [])))[:8]
+
+
+def answer(case, which, path, limit):
+    env = dict(os.environ, NO_COLOR="1", FROG_REPO_ROOT=os.environ.get("FROG_REPO_ROOT", ROOT))
+    if which == "new":
+        env["USERPROFILE"] = WORK + "/home"
+        # A program that must not compile needs no machine code: the check says the same.
+        checked = case.group == "platforms" or (case.exit == 1 and case.codes)
+        words = ["check", "--no-fix", "--warnings", case.entry] if checked else ["run", case.entry]
+    else:
+        words = ["run", "--" + case.tier, case.entry]
+    start = time.time()
+    process = subprocess.Popen([path] + words, cwd=case.folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        out, err = process.communicate(timeout=limit)
+        code = process.returncode
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, 9)
+        out, err = process.communicate()
+        code = "timeout"
+    out, err = (clean(x.decode("utf-8", "replace"), case.folder) for x in (out, err))
+    return {"id": case.id, "exit": code, "codes": codes_in(out, err, code), "stdout": out[:20000], "stderr": err[:6000], "seconds": round(time.time() - start, 1)}
+
+
+def node_answers(todo, args, keep):
+    """Every case of `todo` through the frog on Node: checked, or built for the web and run (node/frog.mjs --serve)."""
+    folder = os.environ["NODEFROG"]
+    work = f"{WORK}/node"
+    os.makedirs(work, exist_ok=True)
+    env = dict(os.environ, NO_COLOR="1", FROG_REPO_ROOT=ROOT, USERPROFILE=WORK + "/home")
+    by_id = {c.id: c for c in todo}
+    must_fail = lambda c: c.group == "platforms" or (c.exit == 1 and c.codes)
+    job = lambda c, words: json.dumps({"id": c.id, "cwd": c.folder, "args": words + [os.path.join(c.folder, c.entry)]})
+
+    def serve(cases, words, name, seconds):
+        # A process compiles for one platform.
+        shares, said = [], []
+        for platform in sorted({c.platform for c in cases}):
+            own = [c for c in cases if c.platform == platform]
+            shares += [own] if platform else [own[i::args.jobs] for i in range(args.jobs)]
+        for i, share in enumerate(shares):
+            if share:
+                jobs, results = f"{work}/{name}-{i}.jobs", f"{work}/{name}-{i}.out"
+                open(jobs, "w", encoding="utf-8").write("\n".join(job(c, words(c)) for c in share))
+                open(results, "w").close()
+                own = dict(env, PLATFORM=share[0].platform) if share[0].platform else env
+                command = ["node", "--stack-size=60000", folder + "/frog.mjs", "--serve", jobs, results, str(seconds)]
+                said.append((subprocess.Popen(command, env=own, cwd=ROOT, stderr=subprocess.DEVNULL), results))
+        for process, results in said:
+            process.wait()
+        return {x["id"]: x for _, results in said for x in map(json.loads, open(results, encoding="utf-8"))}
+
+    page = lambda c: f"{work}/pages/{c.id}"
+    checks = [c for c in todo if must_fail(c)]
+    programs = [c for c in todo if not must_fail(c)]
+    got = serve(checks, lambda c: ["check", "--no-fix", "--warnings"], "check", args.seconds / 2)
+    built = serve(programs, lambda c: ["build", "--target", "web", "--keep-all", "-o", page(c)], "build", args.seconds)
+
+    def run_page(c):
+        x = built[c.id]
+        scripts = [p for p in glob.glob(page(c) + "/*.js") if not p.endswith("/froglet-vm.js")]
+        if x["exit"] == 0 and scripts:
+            shutil.copy(folder + "/runtime.js", page(c) + "/froglet-vm.js")
+            open(page(c) + "/package.json", "w").write('{"type":"module"}')
+            try:
+                p = subprocess.run(["node", "--stack-size=8000", ROOT + "/Tools/FrogCliSelfHost/tests/page_values.mjs", scripts[0]],
+                                   cwd=c.folder, capture_output=True, text=True, timeout=args.limit)
+                x = dict(x, exit=p.returncode, stdout=p.stdout, stderr=re.sub(r"(?m)^froglet: ", "error ", p.stderr))
+            except subprocess.TimeoutExpired:
+                x = dict(x, exit="timeout", stdout="", stderr="")
+            shutil.rmtree(page(c))
+        elif re.search(PAGE_LACKS, x["stderr"] + x["stdout"]):
+            x = dict(x, exit="page")
+        return c, x
+
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        for c, x in list(pool.map(run_page, [by_id[i] for i in built])) + [(by_id[i], got[i]) for i in got]:
+            out, err = clean(x["stdout"], c.folder), clean(x["stderr"], c.folder)
+            if re.search(PAGE_LACKS, err):
+                x["exit"] = "page"
+            keep(c, {"id": c.id, "exit": x["exit"], "codes": codes_in(out, err, x["exit"]), "stdout": out[:20000], "stderr": err[:6000], "seconds": x["seconds"]})
+
+
+# What a page says of a program that needs a machine: native code, a module or a platform the web does not have, threads.
+PAGE_LACKS = r"CCMEL04|does not provide it \(a web build|This compilation is for web|has no implementation for web|is not in the page written by this frog"
+
+
+def saved(which, case, frog):
+    p = f"{WORK}/answers/{which}/{case.id}.json"
+    if os.path.exists(p):
+        j = json.loads(read(p))
+        if j["key"] == case.key(frog):
+            return j
+    return None
+
+
+def latest(which, case):
+    p = f"{WORK}/answers/{which}/{case.id}.json"
+    return json.loads(read(p)) if os.path.exists(p) else None
+
+
+def run(args):
+    path, frog = frog_of(args.frog)
+    todo = []
+    for c in cases(args.set.split(","), args.match):
+        if c.skip or (c.group == "platforms" and (args.frog == "cs" or (args.frog == "new" and c.platform != this_platform()))):
+            continue
+        a = saved(args.frog, c, frog)
+        if args.checks and not (c.exit == 1 and c.codes):
+            continue
+        if a is None or (args.again and a["exit"] == "timeout") or args.force:
+            todo.append(c)
+    stop = time.time() + args.seconds
+    done = collections.Counter()
+    lock = threading.Lock()
+
+    def one(c):
+        if time.time() > stop:
+            return
+        keep(c, answer(c, args.frog, path, args.limit))
+
+    def keep(c, a):
+        a["key"] = c.key(frog)
+        p = f"{WORK}/answers/{args.frog}/{c.id}.json"
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(a, f, ensure_ascii=False)
+        with lock:
+            done["timeout" if a["exit"] == "timeout" else "answered"] += 1
+
+    if args.frog == "node":
+        node_answers(todo, args, keep)
+    else:
+        with concurrent.futures.ThreadPoolExecutor(1 if args.again else args.jobs) as pool:
+            list(pool.map(one, todo))
+    print(f"{args.frog}: {sum(done.values())} run ({done['timeout']} past the limit), {len(todo) - sum(done.values())} left")
+
+
+def verdict(case, cs, new):
+    """('same' | 'beyond' | 'differs' | 'waiting', detail). For a site example the C# frog must first give what the
+    example expects: where it does not, the example is newer than it, and the new frog is held to the example."""
+    if case.group == "platforms":
+        if new is None:
+            return "waiting", ""
+        said = re.findall(r"(?m)^(error|warning) (FLET[0-9]+): .*\n\s*--> (\S+?:[0-9]+:[0-9]+)", new["stderr"] + "\n" + new["stdout"])
+        found = "\n".join(sorted({f"{severity} {code} {place}" for severity, code, place in said}))
+        return ("same", "") if found == case.expected else ("differs", "other diagnostics")
+    if new is None or cs is None:
+        return "waiting", ""
+    if "timeout" in (new["exit"], cs["exit"]):
+        return "waiting", "past the time limit"
+    if new["exit"] == "page":
+        return "waiting", "needs a machine"
+    want_exit, want_codes, want_out = cs["exit"], cs["codes"][:1], cs["stdout"]
+    if case.group == "site":
+        good = cs["exit"] == case.exit and set(case.codes) <= set(cs["codes"]) and (case.exit != 0 or same_text(cs["stdout"], case.expected))
+        if not good:
+            want_exit, want_codes, want_out = case.exit, case.codes[:1], case.expected or ""
+    if case.group == "site" and (new["exit"] == 0) == (case.exit == 0) and (
+            set(case.codes) & set(new["codes"]) if case.codes else case.exit != 0 or same_text(new["stdout"], case.expected)):
+        return "same", ""  # what the page says: its runner allows no native code, which the C# frog itself runs
+    if case.group in ("examples", "conformance", "tests") and want_exit != 0 and new["exit"] == 0:
+        return "beyond", ""  # the C# frog refuses it or has not what it needs; the new one runs it
+    problems = []
+    if (new["exit"] == 0) != (want_exit == 0):
+        problems.append(f"exit {new['exit']} for {want_exit}")
+    elif want_exit != 0 and want_codes and not set(want_codes) & set(new["codes"]):
+        problems.append(f"{(new['codes'] or ['no code'])[0]} for {want_codes[0]}")
+    elif want_exit == 0 and not same_text(new["stdout"], want_out):
+        problems.append("another output")
+    return ("differs", problems[0]) if problems else ("same", "")
+
+
+def same_text(a, b):
+    # An answer keeps the first 20,000 characters of an output.
+    a, b = ((t or "").strip() for t in (a, b))
+    if max(len(a), len(b)) > 19900:
+        a, b = a[:19900], b[:19900]
+    strip = lambda t: "\n".join(l.rstrip() for l in t.split("\n"))
+    return strip(a) == strip(b)
+
+
+def first_error(a):
+    for line in (a["stderr"] + "\n" + a["stdout"]).split("\n"):
+        if CODE.search(line) or line.startswith(("error", "Segmentation", "froglet:")):
+            return line.strip()[:240]
+    return (a["stderr"] or a["stdout"]).strip().split("\n")[0][:240]
+
+
+def cause_of(case, new, detail):
+    for line in read(HERE + "/causes.tsv").splitlines():
+        if line and not line.startswith("#"):
+            pattern, name = line.split("\t")[:2]
+            if re.search(pattern, f"{case.id}\t{detail}\t{first_error(new)}\t{new['stderr'][:1500]}"):
+                return name
+    code = (new["codes"] or [""])[0]
+    return f"not sorted: {code or detail}"
+
+
+def table(args):
+    native = 0
+    rows, by_group, by_cause = [], collections.defaultdict(collections.Counter), collections.defaultdict(list)
+    for c in cases(list(GROUPS)):
+        if c.skip:
+            by_group[c.group]["not run"] += 1
+            continue
+        cs, new = latest("cs", c), latest("new", c) or latest("node", c)
+        state, detail = verdict(c, cs, new)
+        native += latest("new", c) is not None
+        by_group[c.group][state] += 1
+        if state == "differs":
+            cause = cause_of(c, new, detail)
+            by_cause[cause].append(c.id)
+            rows.append((c.id, cause, detail, first_error(new)))
+    lines = ["| Programs | Same | New frog only | Different | Waiting | Not run by either |", "|---|---:|---:|---:|---:|---:|"]
+    total = collections.Counter()
+    for g in GROUPS:
+        n = by_group[g]
+        total.update(n)
+        lines.append(f"| {g} | {n['same']} | {n['beyond']} | {n['differs']} | {n['waiting']} | {n['not run']} |")
+    lines.append(f"| **all** | **{total['same']}** | {total['beyond']} | **{total['differs']}** | {total['waiting']} | {total['not run']} |")
+    lines += ["", f"{native} answers of the frog written in Froglet are those of native programs; the others are those of pages that Node ran (`run --frog node`)."]
+    lines += ["", "| Cause | Programs | For example |", "|---|---:|---|"]
+    for cause, ids in sorted(by_cause.items(), key=lambda x: (-len(x[1]), x[0])):
+        lines.append(f"| {cause} | {len(ids)} | `{'`, `'.join(ids[:3])}` |")
+    print("\n".join(lines))
+    if args.write:
+        base = ROOT + "/Docs/design/frog-parity"
+        head = ("# The frog written in Froglet against the C# frog\n\nWritten by `python3 Tools/FrogCliSelfHost/tests/parity/parity.py table "
+                "--write`, whose first lines say how a case is run and compared. The rows are in `frog-parity.tsv`.\n\n")
+        open(base + ".md", "w", encoding="utf-8").write(head + "\n".join(lines) + "\n")
+        open(base + ".tsv", "w", encoding="utf-8").write("case\tcause\tdifference\tthe new frog says\n" + "".join("\t".join(x.replace("\t", " ") for x in r) + "\n" for r in rows))
+
+
+def import_reports(args):
+    """One process of the C# frog runs a whole folder of examples: far cheaper than one a case."""
+    known = {c.id: c for c in cases(["site", "evals", "tests"])}
+    _, frog = frog_of("cs")
+    n = 0
+    for report in args.reports:
+        for e in json.loads(read(report))["examples"]:
+            c, r = known.get("site/" + e["id"]) or known.get(e["id"]), e.get("result")
+            if c is None or not r:
+                continue
+            codes = list(dict.fromkeys(d["code"] for d in r["diagnostics"] if d["severity"] == "error"))
+            a = {"id": c.id, "exit": r["exitCode"], "codes": codes[:8], "stdout": clean(r["stdout"], c.folder),
+                 "stderr": clean(r["stderr"], c.folder)[:6000], "seconds": 0, "key": c.key(frog)}
+            p = f"{WORK}/answers/cs/{c.id}.json"
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(a, f, ensure_ascii=False)
+            n += 1
+    print(f"cs: {n} answers read")
+
+
+def show(args):
+    for c in cases(list(GROUPS)):
+        if c.id == args.id:
+            for w in ("cs", "new", "node"):
+                a = latest(w, c)
+                print(f"== {w}: " + (f"exit {a['exit']} {a['codes']} {a['seconds']} s\n{a['stdout'][:3000]}\n-- stderr\n{a['stderr'][:3000]}" if a else "no answer"))
+            print("== expected:", c.exit, c.codes, "\n" + (c.expected or "")[:1500])
+
+
+def main():
+    p = argparse.ArgumentParser()
+    s = p.add_subparsers(dest="what", required=True)
+    r = s.add_parser("run")
+    r.add_argument("--frog", choices=["cs", "new", "node"], required=True)
+    r.add_argument("--set", default=",".join(GROUPS))
+    r.add_argument("--match", default="")
+    r.add_argument("--jobs", type=int, default=2)
+    r.add_argument("--seconds", type=float, default=55)
+    r.add_argument("--limit", type=float, default=60)
+    r.add_argument("--again", action="store_true")
+    r.add_argument("--force", action="store_true")
+    r.add_argument("--checks", action="store_true", help="only the site's programs that must not compile")
+    t = s.add_parser("table")
+    t.add_argument("--write", action="store_true")
+    w = s.add_parser("show")
+    w.add_argument("id")
+    m = s.add_parser("import")
+    m.add_argument("reports", nargs="+")
+    a = p.parse_args()
+    {"import": import_reports, "run": run, "table": table, "show": show}[a.what](a)
+
+
+main()

@@ -1,0 +1,256 @@
+// Port of Froglet/StandardLibrary/Data/DataFormats.cs (the readers) and DotEnv.cs, for the data languages of the
+// compiler: a text becomes the JSON value C# makes of it. No object constructors, includes or tag resolvers.
+//
+// C# reads YAML, TOML, KDL and XML with libraries (YamlDotNet, Tomlyn, KdlSharp, System.Xml). Workbench/
+// MarkupFormats.flet reads what a data file of these languages holds; its own messages stand for the libraries' ones.
+import Workbench.JsonText.{JsonReader, JsonItem, JsonKind};
+import Workbench.TextTools.{trimmed, isPlainName, splitAt};
+import Workbench.DataScalars.{scalarOf};
+import Workbench.MarkupFormats.{YamlReader, TomlReader, KdlReader, XmlReader, DataProblem};
+import Host.Chars.{codeUnitsOf};
+
+/// Reads one text. A text that is not what its format says throws, with the exception's text in `problem`.
+export class DataReader {
+    var text: String = "";
+    var problem: String? = null;
+
+    init(text: String) {
+        this.text = text;
+    }
+
+    fun invalid(message: String): Error {
+        this.problem = message;
+        return Error("Format", message);
+    }
+
+    fun readData(format: String): JsonItem {
+        if (this.text.length > 4194304) {
+            throw this.invalid("Data input exceeds four million characters.");
+        }
+        if (format == "json" || format == "dataset") {
+            return this.readJson();
+        }
+        if (format == "csv") {
+            return this.readCsv();
+        }
+        if (format == "env" || format == "dotenv") {
+            return this.readDotEnv();
+        }
+        if (format == "ini") {
+            return this.readIni();
+        }
+        DataProblem said = DataProblem();
+        try {
+            if (format == "xml") {
+                return XmlReader(this.text, said).readDocument();
+            }
+            if (format == "yaml") {
+                return YamlReader(this.text, said).readDocument();
+            }
+            if (format == "toml") {
+                return TomlReader(this.text, said).readDocument();
+            }
+            if (format == "kdl") {
+                return KdlReader(this.text, said).readDocument();
+            }
+        } catch (error) {
+            String? message = said.message;
+            if (message == null) {
+                throw error;
+            }
+            throw this.invalid(message);
+        }
+        throw this.invalid("Unknown data format '" + format + "'.");
+    }
+
+    fun readJson(): JsonItem {
+        JsonReader reader = JsonReader(this.text);
+        reader.uniqueKeys = true;
+        try {
+            return reader.readDocument();
+        } catch (error) {
+            String? message = reader.problem;
+            if (message == null) {
+                throw error;
+            }
+            throw this.invalid(if (reader.repeatedKey) message else message + " Path: \$ | LineNumber: ${reader.line} | BytePositionInLine: ${reader.column}.");
+        }
+        return JsonItem(JsonKind.Null);
+    }
+
+    /// Table.Add.
+    fun addField(table: JsonItem, key: String, value: JsonItem) {
+        if (table.propertyOf(key) != null) {
+            throw this.invalid("An item with the same key has already been added. Key: " + key);
+        }
+        table.keys.add(key);
+        table.items.add(value);
+    }
+
+    /// The lines StringReader.ReadLine answers.
+    static fun linesOf(text: String): List<String> {
+        List<String> lines = splitAt(text.replace("\r\n", "\n").replace("\r", "\n"), 10);
+        if (lines[lines.length - 1].length == 0) {
+            lines.pop();
+        }
+        return lines;
+    }
+
+    fun readIni(): JsonItem {
+        JsonItem root = JsonItem(JsonKind.Object);
+        var current = root;
+        for (raw in DataReader.linesOf(this.text)) {
+            String line = trimmed(raw);
+            if (line.length == 0 || line.startsWith(";") || line.startsWith("#")) {
+                continue;
+            }
+            String section = if (line.length >= 2 && line.startsWith("[") && line.endsWith("]")) trimmed(line.substring(1, line.length - 2)) else "";
+            Int equals = line.indexOf("=");
+            if (section.length > 0) {
+                current = JsonItem(JsonKind.Object);
+                this.addField(root, section, current);
+            } else if (equals > 0) {
+                this.addField(current, trimmed(line.substring(0, equals)), scalarOf(trimmed(line.substring(equals + 1, line.length - equals - 1))));
+            } else {
+                throw this.invalid("Expected an INI section or key=value.");
+            }
+        }
+        return root;
+    }
+
+    /// Text only: never expand process variables, run a command, or include input values in errors.
+    fun readDotEnv(): JsonItem {
+        JsonItem values = JsonItem(JsonKind.Object);
+        var number = 0;
+        for (raw in DataReader.linesOf(this.text)) {
+            number += 1;
+            var line = trimmed(raw);
+            if (line.length == 0 || line.startsWith("#")) {
+                continue;
+            }
+            if (line.startsWith("export ") || line.startsWith("export\t")) {
+                line = trimmed(line.substring(6, line.length - 6), true, false);
+            }
+            Int equals = line.indexOf("=");
+            String name = if (equals < 1) "" else trimmed(line.substring(0, equals), false, true);
+            if (!isPlainName(name)) {
+                throw this.invalid("Expected NAME=value on line ${number}.");
+            }
+            String value = this.dotEnvValue(trimmed(line.substring(equals + 1, line.length - equals - 1), true, false), number);
+            if (values.propertyOf(name) != null) {
+                throw this.invalid("Duplicate variable on line ${number}.");
+            }
+            values.keys.add(name);
+            values.items.add(JsonItem.ofText(JsonKind.String, value));
+        }
+        return values;
+    }
+
+    fun dotEnvValue(raw: String, number: Int): String {
+        if (!raw.startsWith("\"") && !raw.startsWith("'")) {
+            Int comment = raw.indexOf("#");
+            return if (comment < 0) raw else trimmed(raw.substring(0, comment), false, true);
+        }
+        List<Int> codes = codeUnitsOf(raw);
+        var end = 1;
+        while (end < codes.length && codes[end] != codes[0]) {
+            if (codes[0] == 34 && codes[end] == 92) {
+                end += 1;
+            }
+            end += 1;
+        }
+        String tail = if (end >= codes.length) "" else trimmed(raw.substring(end + 1, raw.length - end - 1), true, false);
+        if (end >= codes.length || (tail.length > 0 && !tail.startsWith("#"))) {
+            throw this.invalid("Invalid quoted value on line ${number}.");
+        }
+        if (codes[0] == 39) {
+            return raw.substring(1, end - 1);
+        }
+        JsonReader reader = JsonReader(raw.substring(0, end + 1));
+        try {
+            return reader.readDocument().text;
+        } catch (error) {
+            if (reader.problem == null) {
+                throw error;
+            }
+        }
+        throw this.invalid("Invalid escape on line ${number}.");
+    }
+
+    fun readCsv(): JsonItem {
+        JsonItem rows = JsonItem(JsonKind.Array);
+        List<Int> codes = codeUnitsOf(this.text);
+        List<String> header = [];
+        var headerRead = false;
+        var offset = 0;
+        while (offset < codes.length) {
+            List<String> cells = [];
+            while (true) {
+                Int start = offset;
+                if (offset < codes.length && codes[offset] == 34) {
+                    offset += 1;
+                    while (true) {
+                        while (offset < codes.length && codes[offset] != 34) {
+                            offset += 1;
+                        }
+                        if (offset >= codes.length) {
+                            throw this.invalid("Unclosed CSV quote.");
+                        }
+                        offset += 1;
+                        if (offset >= codes.length || codes[offset] != 34) {
+                            break;
+                        }
+                        offset += 1;
+                    }
+                    cells.add(this.text.substring(start + 1, offset - start - 2).replace("\"\"", "\""));
+                } else {
+                    // Up to , CR LF or a quote.
+                    while (offset < codes.length && codes[offset] != 44 && codes[offset] != 13 && codes[offset] != 10 && codes[offset] != 34) {
+                        offset += 1;
+                    }
+                    cells.add(this.text.substring(start, offset - start));
+                }
+                if (offset >= codes.length) {
+                    break;
+                }
+                Int separator = codes[offset];
+                offset += 1;
+                if (separator == 44) {
+                    continue;
+                }
+                if (separator != 13 && separator != 10) {
+                    throw this.invalid("Unexpected character in CSV field.");
+                }
+                if (separator == 13 && offset < codes.length && codes[offset] == 10) {
+                    offset += 1;
+                }
+                break;
+            }
+            if (!headerRead) {
+                Set<String> names = Set<String>();
+                for (cell in cells) {
+                    if (trimmed(cell).length == 0 || names.contains(cell)) {
+                        throw this.invalid("CSV headers must be nonempty and unique.");
+                    }
+                    names.add(cell);
+                }
+                header = cells;
+                headerRead = true;
+                continue;
+            }
+            if (cells.length != header.length) {
+                throw this.invalid("Wrong number of fields in CSV row ${rows.items.length + 2}.");
+            }
+            JsonItem row = JsonItem(JsonKind.Object);
+            for (i in 0..cells.length) {
+                row.keys.add(header[i]);
+                row.items.add(scalarOf(cells[i]));
+            }
+            rows.items.add(row);
+        }
+        if (!headerRead) {
+            throw this.invalid("Missing CSV header.");
+        }
+        return rows;
+    }
+}

@@ -1,0 +1,98 @@
+// What Froglet sees of a .dew file, and the names it cannot be given: a module is written from the file (DewFroglet.flet),
+// so a word of Froglet there would be an error in a text nobody reads.
+import Text.TextSpan.{TextSpan};
+import Dew.DewLanguage.{DewField, DewProblems, DewType, DewTypeKind, dewIsFrogletName};
+import Dew.DewSyntax.{DewDef, DewFile, DewParameter, DewStructDef, DewVariable};
+import Dew.DewProcessor.{dewOnlyOnCard};
+
+/// What the written module takes from graphic.shader.
+export fun dewLibraryNames(): List<String> {
+    return ["Shader", "Program", "Uniform", "TextureSlot", "Attribute", "UniformWriter", "Texture", "Vec2", "Vec3", "Vec4",
+        "Color", "Mat3", "Mat4", "Mat3Of", "Mat4Of", "Target", "spirvOfText"];
+}
+
+/// Whether Froglet sees `def`: as a class, or as a function that it can run too.
+export fun dewIsSeen(def: DewDef): Bool {
+    if (!def.exported) {
+        return false;
+    }
+    return if (def.givesValue()) dewOnlyOnCard(def) == "" else !def.hasSlots();
+}
+
+/// Refuses the names of `file` that its module cannot have. `files` are those of its compilation, it included.
+export fun dewCheckNames(file: DewFile, files: List<DewFile>, problems: DewProblems) {
+    List<DewType> seen = [];
+    List<String> names = [];
+    List<String> none = [];
+    // What a class has from Shader.
+    List<String> members = ["passes", "program", "write"];
+    for (def in file.defs) {
+        if (!dewIsSeen(def)) {
+            continue;
+        }
+        names.add(def.name);
+        checkName(def.name, reservedNames(), file, def.span, problems);
+        for (parameter in def.parameters) {
+            checkName(parameter.name, if (def.givesValue()) none else members, file, parameter.span, problems);
+            DewVariable? variable = parameter.variable;
+            if (variable != null) {
+                addStructs(variable.type, seen);
+            }
+        }
+        addStructs(def.result, seen);
+    }
+    for (def in file.structs) {
+        DewType? type = def.type;
+        if (def.exported && type != null) {
+            addStructs(type, seen);
+        }
+    }
+    // This file last: of two structs of one name, its own is the one to change. DewFroglet.useStruct says the same, in
+    // the same words, of a file a program imports.
+    for (i in 0..files.length) {
+        DewFile each = files[files.length - 1 - i];
+        for (def in each.structs) {
+            DewType? type = def.type;
+            if (type == null || !seen.contains(type)) {
+                continue;
+            }
+            if (names.contains(def.name)) {
+                problems.error("FLET1381", "'${def.name}' is a struct of ${each.shortName()}, and something else of that name is exported here: Froglet knows one class of a name in a file. Give one of them another name.", each.source, def.span);
+            }
+            names.add(def.name);
+            checkName(def.name, reservedNames(), each, def.span, problems);
+            for (field in 0..def.fieldNames.length) {
+                checkName(def.fieldNames[field], none, each, def.fieldSpans[field], problems);
+            }
+        }
+    }
+}
+
+/// What a class or a function of the module cannot be named like: something of the library, or a type that Froglet has
+/// already and that no class hides.
+fun reservedNames(): List<String> {
+    List<String> names = dewLibraryNames();
+    for (name in ["Result", "Length", "ReadList", "ReadMap"]) {
+        names.add(name);
+    }
+    return names;
+}
+
+fun checkName(name: String, taken: List<String>, file: DewFile, span: TextSpan, problems: DewProblems) {
+    if (!dewIsFrogletName(name)) {
+        problems.error("FLET1381", "'${name}' is a word of Froglet, which sees what a file exports: choose another name.", file.source, span);
+    } else if (taken.contains(name)) {
+        problems.error("FLET1381", "'${name}' already means something to Froglet, which sees what a file exports: choose another name.", file.source, span);
+    }
+}
+
+fun addStructs(type: DewType, seen: List<DewType>) {
+    if (type.kind == DewTypeKind.Array) {
+        addStructs(type.element as DewType, seen);
+    } else if (type.kind == DewTypeKind.Struct && !seen.contains(type)) {
+        seen.add(type);
+        for (field in type.fields) {
+            addStructs(field.type, seen);
+        }
+    }
+}

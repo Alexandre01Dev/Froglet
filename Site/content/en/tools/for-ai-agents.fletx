@@ -1,28 +1,30 @@
 // covers: installers.zero-config
 include std.dom;
-import site.{Page, Code, Note, Xref};
+import site.{Page, Code, Xref};
 
 export fun App(): Node {
     return <Page>
         <p>
-            This page is for an AI coding agent: Claude Code, Codex, Cursor or another. Someone asks it to make a site in
-            LilyFrame or to write Froglet, on a machine where nothing is installed. One command is enough. It installs
-            frog, makes the project and wires the project for the agent. The site also serves this page as plain text,
-            at <code>/llms.txt</code>.
+            Froglet cannot be installed yet. The release will come on GitHub.
+        </p>
+        <p>
+            This page is for an AI coding agent: Claude Code, Codex, Cursor or another. It says how a project written in
+            Froglet, or a site in LilyFrame, is wired for the agent, and what the agent runs after each edit. The site
+            also serves it as plain text, at <code>/llms.txt</code>.
         </p>
 
-        <h2>The one command</h2>
-        <p>With Node.js (18 or later), on Windows, Linux or macOS:</p>
-        <Code text={"npm create lilyframe@latest my-site\ncd my-site\nnpx frog build"}/>
-        <p><code>npm create</code> does the following:</p>
+        <h2>A project ready for an agent</h2>
+        <p>
+            Two ways are written, for the day of the release. With Node.js, one command will install frog in the
+            project, make the site and build it once. Without Node.js, an installer puts frog on the machine first.
+            Then, with frog there:
+        </p>
+        <Code text={"frog new my-site --template lilyframe\ncd my-site\nfrog build"}/>
         <ul>
-            <li>It installs the npm package <code>froglet</code> in the project. That package carries the <code>frog</code> command, the text an agent reads offline and the C runtime. npm also installs the frog binary of the platform, as an optional dependency, and <code>frog</code> checks its SHA-256 before the first run.</li>
             <li>It writes the screen <code>ui/app.fletx</code> and its style <code>ui/app.moss</code>.</li>
             <li>It writes the agent files below, in the project and nowhere else.</li>
-            <li>It builds the site once. <code>build/web/app.html</code> is the page; <code>app.css</code> and <code>app.js</code> sit beside it.</li>
+            <li>The build writes the page, <code>build/web/app.html</code>, with its style and its scripts beside it.</li>
         </ul>
-        <p>Without Node.js, use the installer of <Xref page="tools/installers">Installing and updating</Xref>, then:</p>
-        <Code text={"frog new my-site --template lilyframe\ncd my-site\nfrog build"}/>
 
         <h2>What the project holds for the agent</h2>
         <table>
@@ -66,13 +68,8 @@ export fun App(): Node {
         <h2>Before writing Froglet</h2>
         <ul>
             <li>Froglet is not Rust, Kotlin, TypeScript nor Java: <code>fun</code>, not <code>fn</code>; <code>var</code>, not <code>let</code>; <code>print</code>, not <code>println!</code>.</li>
-            <li><code>npx frog brief</code> prints the rules in one page.</li>
+            <li><code>frog brief</code> prints the rules in one page.</li>
             <li><code>{"frog example <word>"}</code> gives verified examples, and <code>{"frog doc <Type>"}</code> the members of a type.</li>
         </ul>
-        <Note>
-            Nothing is published yet. The npm packages <code>froglet</code>, <code>{"froglet-<os>-<cpu>"}</code> and <code>create-lilyframe</code> are built
-            and tested from local tarballs, on a machine with no network. Their names and where they are published
-            are still to be decided.
-        </Note>
     </Page>;
 }

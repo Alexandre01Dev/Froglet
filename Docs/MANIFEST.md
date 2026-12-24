@@ -111,8 +111,8 @@ B block, S statement.
 | `sandbox fs cwd data`, `sandbox env NO_COLOR` | `sandbox { fs = [cwd, data], fs-read = [project], net = ["api.example.org:443"], env = ["NO_COLOR"] }` | B | narrows the commands' capabilities at run time; each key needs its capability; places `cwd`, `project`, `data`, `temp`, bare or quoted; `FLET1528` |
 | `json-errors pond 1` | `json-errors { pond = 1, kind = "error" }` | B | the envelope of frog's own refusals of the commands when their arguments hold `--json`: one JSON line, these fields then `error`, `message`, `command`; names a letter then letters, digits, `_`, `-` (not `error`, `message`, `command`), values integers or strings, at most 8; `FLET1527`; Docs/PACKAGES.md, « Command-line tools » |
 | `tool alice.fmt ^1.4` | `tools { alice.fmt = "^1.4" }` | B | tools the project runs with `frog x`, locked under `"tools"` in `frog.lock`; never also a dependency; `FLET1529` |
-| `native m` | `native m, kernel32` | S | the C FFI authorization; a quoted path is allowed |
-| `native lib <platform> <path>` | `native lib { osx-arm64 = "native/libx.dylib" }` | B | |
+| `native m` | `native m, kernel32` | S | the C FFI authorization; a quoted path is allowed. A library of the project's own externs that is only named is looked for by its name when the program runs. A package's extern needs the next line, in the project that uses the package |
+| `native lib <platform> <path>` | `native lib { osx-arm64 = "native/libx.dylib" }` | B | the library is that file and no other, for the project's externs and its packages': inside the project's folder, checked when building and once loaded (`FLET3102`, `FLET3103`) |
 | `native lib <platform> <url> sha256:<hex>` | `native lib { win-x64 { url = "https://…", sha256 = "<hex>" } }` | B | |
 | `native lib source <dir> a.c -DX=1` | `native lib { source = "dir", files = ["a.c"], defines = ["X=1"] }` | B | `files`, `defines` optional |
 | `native lib cargo <dir>` | `native lib { cargo = "dir" }` | B | |

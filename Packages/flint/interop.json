@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "flint.interop",
+  "version": "0.1.0",
+  "froglet": { "minimumVersion": "0.1" },
+  "documentation": "Each import of a file of another language names that language on its own line. Read by the frog written in Froglet.",
+  "features": [
+    { "name": "flint.interop", "validationRules": ["explicit-interop"] }
+  ]
+}

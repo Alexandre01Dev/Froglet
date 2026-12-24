@@ -1,0 +1,8 @@
+4
+FLET3105: 'position' wrote past the end of 'at', in memory that is not its own: it leads to more values than the program gave. Say in the header how many, or write a C function that takes their count.
+FLET3105: 'bounds' wrote past the end of 'box', in memory that is not its own: it leads to more values than the program gave. Say in the header how many, or write a C function that takes their count.
+[97, 32, 118, 101, 114, 121]
+FLET3105: 'name_of' wrote past the end of 'out', in memory that is not its own: it leads to more values than the program gave. Say in the header how many, or write a C function that takes their count.
+[1]
+FLET3105: 'identity' wrote past the end of 'm', in memory that is not its own: it leads to more values than the program gave. Say in the header how many, or write a C function that takes their count.
+FLET3105: 'ponds' wrote past the end of 'pond', in memory that is not its own: it leads to more values than the program gave. Say in the header how many, or write a C function that takes their count.

@@ -1,0 +1,3 @@
+import contest.{best};
+
+print("Kero's best jump:", best([180, 215, 190]), "cm");

@@ -11,10 +11,14 @@ _Static_assert(sizeof(FletValue) == sizeof(FrogletValue) && offsetof(FletValue, 
 
 /* The call the thread is in: a function of the program called back from it fails it. */
 static FROGLET_RT_TLS FletCall *flet_running = NULL;
+/* The call in which a function of the program failed, and how often C went on calling since. */
+static FROGLET_RT_TLS FletCall *flet_deaf = NULL;
+static FROGLET_RT_TLS uint32_t flet_unheard = 0;
 
 /* What a call lets go when it ends: a block, a callback that was kept for it, or an object it used. */
 typedef struct FletLent {
-    struct FletLent *next;
+    /* What follows is memory for any type: on 16 bytes, as malloc gives it. */
+    _Alignas(16) struct FletLent *next;
     FletCallback *callback;
     void *held;
 } FletLent;
@@ -29,6 +33,7 @@ FletCall *flet_begin(FletCall *call, void *module, void *status, const char *nam
     call->name = name;
     call->lent = NULL;
     call->used = 0;
+    call->stays = 0;
     call->outer = flet_running;
     flet_running = call;
     return call;
@@ -50,6 +55,8 @@ void flet_end(FletCall *call) {
         lent = next;
     }
     call->lent = NULL;
+    if (flet_deaf == call)
+        flet_deaf = NULL;
     flet_running = call->outer;
 }
 
@@ -97,6 +104,31 @@ void flet_say_where(FletCall *call, const char *where) {
     snprintf(flet_where_message, sizeof flet_where_message, "%s", status->message != NULL ? status->message : "");
 }
 
+/* The exit that the last SystemExit asked for, and its text. */
+static FROGLET_RT_TLS bool flet_asks_exit;
+static FROGLET_RT_TLS int32_t flet_exit;
+static FROGLET_RT_TLS char flet_exit_text[1024];
+
+void flet_say_exit(FletCall *call, int32_t exit, const char *text) {
+    char none[] = "";
+    flet_say_where(call, none);
+    flet_asks_exit = true;
+    flet_exit = exit;
+    snprintf(flet_exit_text, sizeof flet_exit_text, "%s", text != NULL ? text : "");
+}
+
+/* Whether the Error that ends the program is that one: says its text, and gives its status in `*exit`. */
+static bool flet_exits(const FrogletStatus *status, int *exit) {
+    const char *message = status->message != NULL ? status->message : "";
+    if (!flet_asks_exit || strcmp(status->code, "SystemExit") != 0 || strncmp(message, flet_where_message, sizeof flet_where_message - 1) != 0)
+        return false;
+    fflush(stdout);
+    if (flet_exit_text[0] != '\0')
+        fprintf(stderr, "%s\n", flet_exit_text);
+    *exit = (int)((uint32_t)flet_exit & 0xFF);
+    return true;
+}
+
 static void flet_show_where(const FrogletStatus *status) {
     const char *message = status->message != NULL ? status->message : "";
     if (flet_where[0] != '\0' && strncmp(message, flet_where_message, sizeof flet_where_message - 1) == 0)
@@ -123,6 +155,127 @@ static FletLent *flet_lend(FletCall *call, size_t size) {
 void *flet_room(FletCall *call, size_t size) {
     FletLent *lent = flet_lend(call, size == 0 ? 1 : size);
     return lent == NULL ? NULL : (void *)(lent + 1);
+}
+
+/* A stop with a message: nothing of the program can go on from here. */
+static void flet_stop(const char *code, const char *name, const char *reason) {
+    fflush(stdout);
+    fprintf(stderr, "%s%s: '%s' %s\n", fletllvm_failure_mark, code, name, reason);
+    fflush(stderr);
+    abort();
+}
+
+/* Zeros first, where a text without its last zero ends. */
+static unsigned char flet_guard_at(size_t place) {
+    return place < 8 ? 0 : 0xA5;
+}
+
+void flet_set_guard(void *guard) {
+    for (size_t k = 0; k < FLET_GUARD; k++)
+        ((unsigned char *)guard)[k] = flet_guard_at(k);
+}
+
+void flet_check_guard(FletCall *call, const void *guard, const char *parameter) {
+    size_t k = 0;
+    while (k < FLET_GUARD && ((const unsigned char *)guard)[k] == flet_guard_at(k))
+        k++;
+    if (k == FLET_GUARD)
+        return;
+    char reason[512];
+    snprintf(reason, sizeof reason, "wrote past the end of '%s', in memory that is not its own: it leads to more values than the program gave. "
+        "Say in the header how many, or write a C function that takes their count.", parameter);
+    flet_stop("FLET3105", call->name, reason);
+}
+
+void *flet_items(FletCall *call, size_t count, size_t size) {
+    if (count > (SIZE_MAX / 2 - FLET_GUARD) / size) {
+        froglet_fail(FLET_STATUS(call), FROGLET_OUT_OF_MEMORY, "Out of memory.");
+        return NULL;
+    }
+    char *items = (char *)flet_room(call, count * size + FLET_GUARD);
+    if (items != NULL)
+        flet_set_guard(items + count * size);
+    return items;
+}
+
+void flet_check_items(FletCall *call, const void *items, size_t size, const char *parameter) {
+    if (items != NULL)
+        flet_check_guard(call, (const char *)items + size, parameter);
+}
+
+/* A block that stays, before its content: one for each content, so that a text given a thousand times is kept once. */
+typedef struct FletStay {
+    struct FletStay *next;
+    uint64_t hash;
+    size_t size;
+    size_t padding;
+} FletStay;
+
+static FletStay **flet_stays = NULL;
+static size_t flet_stays_room = 0, flet_stays_count = 0;
+static char flet_stays_lock = 0;
+
+static FletStay *flet_find_stay(const void *data, size_t size, uint64_t hash) {
+    FletStay *stay = flet_stays_room == 0 ? NULL : flet_stays[hash & (flet_stays_room - 1)];
+    while (stay != NULL && (stay->hash != hash || stay->size != size || memcmp(stay + 1, data, size) != 0))
+        stay = stay->next;
+    return stay;
+}
+
+static FletStay *flet_make_stay(const void *data, size_t size, uint64_t hash) {
+    if (flet_stays_count >= flet_stays_room) {
+        size_t room = flet_stays_room == 0 ? 64 : flet_stays_room * 2;
+        FletStay **larger = (FletStay **)calloc(room, sizeof *larger);
+        if (larger == NULL)
+            return NULL;
+        for (size_t k = 0; k < flet_stays_room; k++) {
+            for (FletStay *stay = flet_stays[k], *next; stay != NULL; stay = next) {
+                next = stay->next;
+                stay->next = larger[stay->hash & (room - 1)];
+                larger[stay->hash & (room - 1)] = stay;
+            }
+        }
+        free(flet_stays);
+        flet_stays = larger;
+        flet_stays_room = room;
+    }
+    FletStay *made = (FletStay *)malloc(sizeof *made + size);
+    if (made == NULL)
+        return NULL;
+    memcpy(made + 1, data, size);
+    made->hash = hash;
+    made->size = size;
+    made->next = flet_stays[hash & (flet_stays_room - 1)];
+    flet_stays[hash & (flet_stays_room - 1)] = made;
+    flet_stays_count++;
+    return made;
+}
+
+void *flet_stay(FletCall *call, const void *data, size_t size) {
+    if (flet_failed(call) || data == NULL)
+        return NULL;
+    uint64_t hash = 14695981039346656037u;
+    for (size_t k = 0; k < size; k++)
+        hash = (hash ^ ((const unsigned char *)data)[k]) * 1099511628211u;
+    hash ^= hash >> 32;
+    while (__atomic_test_and_set(&flet_stays_lock, __ATOMIC_ACQUIRE))
+        ;
+    FletStay *stay = flet_find_stay(data, size, hash);
+    if (stay == NULL)
+        stay = flet_make_stay(data, size, hash);
+    __atomic_clear(&flet_stays_lock, __ATOMIC_RELEASE);
+    if (stay == NULL)
+        froglet_fail(FLET_STATUS(call), FROGLET_OUT_OF_MEMORY, "Out of memory.");
+    return stay == NULL ? NULL : (void *)(stay + 1);
+}
+
+void *flet_give_away(FletCall *call, const void *data, size_t size) {
+    void *made = data == NULL ? NULL : malloc(size == 0 ? 1 : size);
+    if (made != NULL)
+        memcpy(made, data, size);
+    else if (data != NULL)
+        froglet_fail(FLET_STATUS(call), FROGLET_OUT_OF_MEMORY, "Out of memory.");
+    return made;
 }
 
 /* The virtual machine's message for a value that is not of its contract. */
@@ -153,6 +306,11 @@ int64_t flet_to_int(FletCall *call, const FletValue *value, char letter) {
         return 0;
     }
     return froglet_as_i64(given);
+}
+
+void flet_fail_bits(FletCall *call, const FletValue *value, const char *field) {
+    if (!flet_failed(call))
+        flet_fail_saying(call, "FLET2005", " was given %lld for '%s', whose bits do not hold it.", (long long)froglet_as_i64(FLET_VALUE(value)), field);
 }
 
 double flet_to_real(FletCall *call, const FletValue *value) {
@@ -203,9 +361,10 @@ const char *flet_to_bytes(FletCall *call, const FletValue *value, size_t *length
     }
     size_t size = 0;
     char *text = flet_utf8_of(given, &size);
-    char *lent = text == NULL ? NULL : (char *)flet_room(call, size + 1);
+    char *lent = text == NULL ? NULL : call->stays ? (char *)flet_stay(call, text, size + 1) : (char *)flet_room(call, size + 1);
     if (lent != NULL) {
-        memcpy(lent, text, size);
+        if (!call->stays)
+            memcpy(lent, text, size);
         *length = size;
     } else if (text == NULL) {
         froglet_fail(FLET_STATUS(call), FROGLET_OUT_OF_MEMORY, "Out of memory.");
@@ -412,7 +571,53 @@ bool flet_next_entry(FletCall *call, const FletValue *map, int64_t *at, FletValu
     return true;
 }
 
-void *flet_lend_numbers(FletCall *call, const FletValue *list, char letter, int64_t exact, size_t *count) {
+int64_t flet_size(const FletValue *value) {
+    return value->kind == FROGLET_LIST ? froglet_as_list(FLET_VALUE(value))->count
+        : value->kind == FROGLET_SET || value->kind == FROGLET_MAP ? froglet_as_map(FLET_VALUE(value))->count : 0;
+}
+
+void flet_fail_changed(FletCall *call, const FletValue *value) {
+    flet_fail_saying(call, "FLET2005", " was given a %s that the program changed while it was read: give it a copy.",
+        value->kind == FROGLET_LIST ? "List" : value->kind == FROGLET_SET ? "Set" : "Map");
+}
+
+/* The same lists and sets as those of the program, under other addresses. */
+static const FrogletListDef flet_tuple_def = { "List<Any>", FROGLET_INTEGER, sizeof(FrogletValue), NULL, true, true };
+static const FrogletListDef flet_bytes_def = { "List<Any>", FROGLET_INTEGER, sizeof(FrogletValue), NULL, true, true };
+static const FrogletMapDef flet_frozen_def = {
+    "Set<Any>", FROGLET_MAP_ANY, FROGLET_NULL, (uint16_t)sizeof(FletLlvmSetEntry), (uint16_t)offsetof(FletLlvmSetEntry, key), 0, true
+};
+
+void flet_set_origin(FletValue *value, FletOrigin origin) {
+    if (value->kind == FROGLET_LIST && !fletllvm_holds_bytes(froglet_as_list(FLET_VALUE(value))) && (origin == FLET_FROM_TUPLE || origin == FLET_FROM_BYTES))
+        froglet_as_list(FLET_VALUE(value))->definition = origin == FLET_FROM_TUPLE ? &flet_tuple_def : &flet_bytes_def;
+    else if (value->kind == FROGLET_SET && origin == FLET_FROM_FROZEN)
+        froglet_as_map(FLET_VALUE(value))->definition = &flet_frozen_def;
+}
+
+FletOrigin flet_origin(const FletValue *value) {
+    if (value->kind == FROGLET_SET)
+        return froglet_as_map(FLET_VALUE(value))->definition == &flet_frozen_def ? FLET_FROM_FROZEN : FLET_FROM_LIST;
+    if (value->kind != FROGLET_LIST)
+        return FLET_FROM_LIST;
+    const FrogletList *list = froglet_as_list(FLET_VALUE(value));
+    if (list->definition == &flet_tuple_def)
+        return FLET_FROM_TUPLE;
+    if (fletllvm_holds_bytes(list))
+        return FLET_FROM_BYTES;
+    /* The program may have put something else in it since. */
+    bool holds_bytes = list->definition == &flet_bytes_def;
+    for (int64_t k = 0; holds_bytes && k < list->count; k++) {
+        FrogletValue item = ((const FrogletValue *)list->items)[k];
+        holds_bytes = item.kind == FROGLET_INTEGER && froglet_as_i64(item) >= 0 && froglet_as_i64(item) <= 255;
+    }
+    return holds_bytes ? FLET_FROM_BYTES : FLET_FROM_LIST;
+}
+
+/* How many functions of the program this thread's other side may call now: one of them may change a list that is lent. */
+static FROGLET_RT_TLS uint32_t flet_kept_live = 0;
+
+static void *flet_lend_list(FletCall *call, const FletValue *list, char letter, int64_t exact, size_t *count, bool written) {
     if (count != NULL)
         *count = 0;
     FrogletList *given = flet_list_of(call, list);
@@ -420,11 +625,11 @@ void *flet_lend_numbers(FletCall *call, const FletValue *list, char letter, int6
         return NULL;
     if (count != NULL)
         *count = (size_t)given->count;
-    if (given->count == 0)
+    if (given->count == 0 && !written)
         return NULL;
-    if (letter == 'h' && fletllvm_holds_bytes(given))
+    if (letter == 'h' && fletllvm_holds_bytes(given) && !written && flet_kept_live == 0)
         return given->items;
-    char *numbers = (char *)flet_room(call, (size_t)given->count * fletllvm_scalar_width(letter));
+    char *numbers = (char *)flet_items(call, (size_t)given->count, fletllvm_scalar_width(letter));
     if (numbers == NULL)
         return NULL;
     int64_t misfit = fletllvm_elements_out(letter, given, numbers);
@@ -442,16 +647,53 @@ void *flet_lend_numbers(FletCall *call, const FletValue *list, char letter, int6
     return numbers;
 }
 
+void *flet_lend_numbers(FletCall *call, const FletValue *list, char letter, int64_t exact, size_t *count) {
+    return flet_lend_list(call, list, letter, exact, count, false);
+}
+
+void *flet_lend_written(FletCall *call, const FletValue *list, char letter, int64_t exact, size_t *count) {
+    return flet_lend_list(call, list, letter, exact, count, true);
+}
+
 static void flet_fail_range(FletCall *call) {
     flet_fail_saying(call, FROGLET_OVERFLOW, " gave a number above Int64.MaxValue, which an Int cannot hold.");
 }
 
-void flet_take_numbers(FletCall *call, const FletValue *list, char letter, const void *numbers) {
+void flet_take_numbers(FletCall *call, const FletValue *list, char letter, const void *numbers, size_t count) {
     FrogletList *given = flet_list_of(call, list);
     if (given == NULL || numbers == NULL || numbers == (const void *)given->items)
         return;
-    if (!fletllvm_elements_in(letter, given, (const char *)numbers))
+    if (!fletllvm_elements_in(letter, given, (const char *)numbers, (int64_t)count))
         flet_fail_range(call);
+}
+
+void flet_take_written(FletCall *call, const FletValue *list, char letter, const void *numbers, size_t count, const char *parameter) {
+    /* A list lent as it is has no guard. */
+    if (list->kind != FROGLET_LIST || froglet_as_list(FLET_VALUE(list))->items != numbers)
+        flet_check_items(call, numbers, count * fletllvm_scalar_width(letter), parameter);
+    flet_take_numbers(call, list, letter, numbers, count);
+}
+
+void flet_same_count(FletCall *call, size_t count, size_t other) {
+    if (count != other)
+        flet_fail_saying(call, "FLET2005", " takes lists of the same length, and was given %lld and %lld.", (long long)count, (long long)other);
+}
+
+void flet_has_room(FletCall *call, size_t count, int64_t needed, const char *parameter) {
+    if (needed > (int64_t)count)
+        flet_fail_saying(call, "FLET2005", " may write %lld elements in '%s', and was given a list of %lld.", (long long)needed, parameter, (long long)count);
+}
+
+void flet_put_item(FletCall *call, const FletValue *list, int64_t index, FletValue *item) {
+    FrogletList *given = flet_list_of(call, list);
+    if (given != NULL && index < given->count && !fletllvm_holds_bytes(given)) {
+        FrogletValue before = ((FrogletValue *)given->items)[index];
+        ((FrogletValue *)given->items)[index] = FLET_VALUE(item);
+        given->version++;
+        froglet_release(&before);
+    } else {
+        flet_drop(item);
+    }
 }
 
 void flet_refill_list(FletCall *call, const FletValue *list, FletValue *items, int64_t count) {
@@ -536,6 +778,20 @@ void flet_give_text(FletCall *call, FletValue *to, const char *text) {
     flet_give_bytes(call, to, text, text == NULL ? 0 : strlen(text));
 }
 
+void flet_give_text_of(FletCall *call, FletValue *to, const char *text, int64_t length) {
+    flet_give_bytes(call, to, text, text == NULL ? 0 : length < 0 ? strlen(text) : (size_t)length);
+}
+
+void flet_give_text_within(FletCall *call, FletValue *to, const char *text, int64_t length) {
+    const void *zero = text == NULL || length <= 0 ? NULL : memchr(text, 0, (size_t)length);
+    flet_give_text_of(call, to, text, zero == NULL ? length : (const char *)zero - text);
+}
+
+void flet_not_null(FletCall *call, const void *given) {
+    if (given == NULL)
+        flet_fail_saying(call, "FLET3111", " gave NULL, and its header says that it never does.");
+}
+
 void flet_give_characters(FletCall *call, FletValue *to, const char *text, size_t size) {
     size_t length = 0;
     while (length < size && text[length] != '\0')
@@ -568,7 +824,7 @@ void flet_give_numbers(FletCall *call, FletValue *to, char letter, const void *n
     for (size_t k = 0; k < count; k++)
         ((FrogletValue *)list->items)[k] = froglet_null();
     list->count = (int64_t)count;
-    if (count > 0 && !fletllvm_elements_in(letter, list, (const char *)numbers))
+    if (count > 0 && !fletllvm_elements_in(letter, list, (const char *)numbers, (int64_t)count))
         flet_fail_range(call);
     flet_put(to, made);
 }
@@ -629,6 +885,7 @@ typedef struct FletHeld {
     int32_t calls;      /* that use it now */
     bool manual;        /* let go by the program only */
     const FletOpen *open;   /* of one an Any holds, without an instance */
+    const char *note;
 } FletHeld;
 
 static void flet_let_go(FletHeld *held) {
@@ -728,6 +985,13 @@ void *flet_take_held(FletCall *call, const FletValue *value, int32_t klass) {
     return address;
 }
 
+void *flet_replace_held(FletCall *call, const FletValue *value, int32_t klass) {
+    FletHeld *held = flet_held_of(flet_held_field(call, value, klass));
+    if (held == NULL || held->address == NULL || flet_is_busy(call, held, 0))
+        return NULL;
+    return flet_to_held(call, value, klass);
+}
+
 static void flet_hold_in(FletCall *call, FrogletValue *field, void *address, void (*release)(void *address), bool manual) {
     FletHeld *known = flet_held_of(field);
     if (known != NULL)
@@ -746,17 +1010,25 @@ static void flet_hold_in(FletCall *call, FrogletValue *field, void *address, voi
         held->calls = 0;
         held->manual = manual;
         held->open = NULL;
+        held->note = NULL;
     }
     froglet_release(field);
     *field = made;
 }
 
 void flet_hold(FletCall *call, const FletValue *value, void *address, void (*release)(void *address)) {
-    FrogletValue *field = flet_held_field(call, value, -1);
-    if (field != NULL)
-        flet_hold_in(call, field, address, release, true);
-    else if (address != NULL && release != NULL)
+    /* What C left there is kept even when a function of the program failed meanwhile; what it left alone stays as it is. */
+    FrogletStatus quiet = FROGLET_OK;
+    FletCall aside = *call;
+    aside.status = &quiet;
+    FrogletValue *field = flet_held_field(&aside, value, -1);
+    FletHeld *known = flet_held_of(field);
+    if (field == NULL && address != NULL && release != NULL)
         release(address);
+    else if (field != NULL && (known == NULL ? NULL : known->address) != address)
+        flet_hold_in(&aside, field, address, release, true);
+    if (froglet_failed(&quiet) && !flet_failed(call))
+        froglet_fail(FLET_STATUS(call), FROGLET_OUT_OF_MEMORY, "Out of memory.");
 }
 
 static void flet_give_object(FletCall *call, FletValue *to, int32_t klass, void *address, void (*release)(void *address), bool manual) {
@@ -842,6 +1114,7 @@ void flet_give_open(FletCall *call, FletValue *to, void *address, const FletOpen
         held->calls = 0;
         held->manual = false;
         held->open = open;
+        held->note = NULL;
     } else if (open->release != NULL) {
         open->release(address);
     }
@@ -855,6 +1128,17 @@ static FletHeld *flet_held_in(FrogletValue given) {
     FletHeld *held = flet_open_of(given);
     FletLlvmClassDesc *of = held == NULL ? fletllvm_class_of(froglet_as_object(given)->klass) : NULL;
     return of != NULL && of->field_count > 0 ? flet_held_of(&((FletLlvmObjectCell *)(void *)froglet_as_object(given))->fields[0]) : held;
+}
+
+void flet_set_note(const FletValue *value, const char *note) {
+    FletHeld *held = flet_held_in(FLET_VALUE(value));
+    if (held != NULL)
+        held->note = note;
+}
+
+const char *flet_note(const FletValue *value) {
+    FletHeld *held = flet_held_in(FLET_VALUE(value));
+    return held == NULL || held->note == NULL ? "" : held->note;
 }
 
 void *flet_open_address(FletCall *call, const FletValue *value, const FletOpen *open) {
@@ -1064,6 +1348,7 @@ static void flet_forget_callback(FletCallback *number) {
         FrogletValue function = kept->callback.function;
         kept->callback.function = froglet_null();
         kept->live = false;
+        flet_kept_live--;
         kept->next = flet_kept_free;
         flet_kept_free = (int32_t)(((uint64_t)(uintptr_t)number & 0xFFFFFFFF) >> 4) - 1;
         froglet_release(&function);
@@ -1097,6 +1382,7 @@ static FletCallback *flet_place_callback(FletCall *call, FrogletValue function) 
     kept->callback.module = FLET_MODULE(call);
     kept->serial = __atomic_add_fetch(&flet_kept_ever, 1, __ATOMIC_RELAXED);
     kept->live = true;
+    flet_kept_live++;
     kept->stays = false;
     return flet_number_of((uint32_t)index, kept->serial);
 }
@@ -1135,24 +1421,44 @@ FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool
     return number;
 }
 
-/* A call from the other side that no Error can answer: nothing of the program is waiting for it, or its memory is not this
+/* FLET3108, a call from the other side that no Error can answer: nothing of the program is waiting for it, or its memory is not this
  * thread's. */
-static void flet_stop(const char *name, const char *reason) {
-    fflush(stdout);
-    fprintf(stderr, "%sFLET3108: '%s' %s\n", fletllvm_failure_mark, name, reason);
-    fflush(stderr);
-    abort();
+int flet_take_slot(FletCall *call, FletCallback **slots, FletCallback *kept) {
+    if (kept == NULL || flet_failed(call))
+        return 0;
+    for (int k = 0; k < FLET_SLOTS; k++) {
+        FletCallback *none = NULL;
+        if (__atomic_compare_exchange_n(&slots[k], &none, kept, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) || none == kept)
+            return k;
+    }
+    flet_fail_saying(call, "FLET2005", " keeps every function it is given, and can be given %d: give it one that it has already, which may call another.", FLET_SLOTS);
+    return 0;
+}
+
+#define FLET_MOST_UNHEARD 100000
+
+static void flet_stop_failed(const FletCall *call, const char *what) {
+    const FrogletStatus *status = FLET_STATUS(call);
+    char reason[512];
+    snprintf(reason, sizeof reason, "called a function of the program that failed, and %s: %s: %s", what, status->code, status->message != NULL ? status->message : "");
+    flet_stop("FLET3108", call->name, reason);
 }
 
 FletCall *flet_enter(FletCallback *number, FletCall *call, const char *name) {
     static FROGLET_RT_TLS FrogletStatus idle;
     FletKept *kept = flet_find_callback(number);
     if (kept == NULL)
-        flet_stop(name, "called a function of the program that is no longer kept, or from another thread than the one that gave it: "
+        flet_stop("FLET3108", name, "called a function of the program that is no longer kept, or from another thread than the one that gave it: "
             "a function is kept while the call it is given to runs, or for ever when the name of what takes it says so (on_, set_, add_, register_).");
     FletCall *outer = flet_running;
     if (outer == NULL)
         idle = FROGLET_OK;
+    if (outer != NULL && flet_failed(outer)) {
+        flet_unheard = flet_deaf == outer ? flet_unheard + 1 : 1;
+        flet_deaf = outer;
+        if (flet_unheard > FLET_MOST_UNHEARD)
+            flet_stop_failed(outer, "goes on calling though it is answered 0");
+    }
     return flet_begin(call, kept->callback.module, outer == NULL ? (void *)&idle : outer->status, name);
 }
 
@@ -1169,15 +1475,26 @@ void flet_call_back(FletCall *call, FletCallback *number, FletValue *given, int3
     flet_put(back, flet_failed(call) ? froglet_null() : answer);
 }
 
+/* A function of the program that failed where no call of it is outside: the last use of an object of the other side is gone, or the
+ * program ends. Nothing can catch the Error: it is told, and the program goes on, as after a __del__ of Python. */
+static bool flet_told(FletCall *call) {
+    FletValue error;
+    if (!flet_take_error(call, &error))
+        return false;
+    const char *code, *message;
+    flet_error_texts(call, &error, &code, &message);
+    fflush(stdout);
+    fprintf(stderr, "%s: %s\n  '%s' called a function of the program that failed, and nothing is there to catch it: the program goes on.\n",
+        code, message, call->name);
+    fflush(stderr);
+    flet_drop(&error);
+    return true;
+}
+
 void flet_leave(FletCall *call, FletValue *back) {
     flet_drop(back);
-    if (call->outer == NULL && flet_failed(call)) {
-        FrogletStatus *status = FLET_STATUS(call);
-        char reason[512];
-        snprintf(reason, sizeof reason, "called a function of the program that failed, and nothing is there to catch it: %s: %s", status->code,
-            status->message != NULL ? status->message : "");
-        flet_stop(call->name, reason);
-    }
+    if (call->outer == NULL && flet_failed(call) && !flet_told(call))
+        flet_stop_failed(call, "nothing is there to catch it");
     flet_end(call);
 }
 

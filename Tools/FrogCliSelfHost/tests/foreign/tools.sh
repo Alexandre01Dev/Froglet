@@ -83,6 +83,7 @@ go_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its heade
 swift_here() { # <build|run> <arguments>: SwiftPM in this folder, without the network, quiet but for warnings and errors
     local verb=$1; shift
     if [ -z "${without_apple:-}" ]; then
+        newest_swift
         swift "$verb" --disable-automatic-resolution -q "$@"
         return
     fi
@@ -102,7 +103,16 @@ swift_library() { # <name> <source>: lib<name>.dylib or lib<name>.so, and its he
         without_xcode
         linker=(-use-ld="$(ls /opt/homebrew/opt/lld*/bin/ld64.lld | tail -1)")
     fi
+    [ -n "${without_apple:-}" ] || newest_swift
     ${without_apple:+never_xcrun} swiftc -parse-as-library -emit-library -emit-clang-header-path "lib$1.h" "$2" -o "lib$1.$ending" ${linker[@]+"${linker[@]}"} 2>&1 | grep -v '^ld64.lld: warning'
+}
+
+newest_swift() { # puts Homebrew's Swift first when the one of Apple's tools is older than 6.3, which first had @c
+    local own; own=$(ls -d /opt/homebrew/opt/swift/Swift-*.xctoolchain/usr/bin 2> /dev/null | tail -1)
+    if [ -n "$own" ] && ! swift --version 2> /dev/null | grep -qE 'version (6\.([3-9]|[1-9][0-9])|[7-9])'; then
+        PATH="$own:$PATH"
+        export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path)}"
+    fi
 }
 
 never_xcrun() { # <command>, which may start none of the empty shells that open a dialog to ask for Apple's tools
@@ -159,4 +169,50 @@ java_run() { # <jar> <class> [java's options]: runs a class of the folder `class
 
 kotlin_jar() { # <jar> <file.kt> <out.jar>: compiles Kotlin that uses the library of a jar, with what Kotlin needs to run
     kotlinc -cp "$1" "$2" -include-runtime -d "$3"
+}
+
+every_ruby() { # <arguments>: runs them with each Ruby of this machine, and prints once what they all print. macOS has 2.6, Homebrew one of its own.
+    with_every "$(command -v ruby)" /opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby -- -w -E UTF-8 "$@"
+}
+
+every_lua() { # <arguments>: the same with each Lua, and LuaJIT
+    with_every "$(command -v lua)" "$(command -v luajit)" "$(command -v lua5.4)" "$(command -v lua5.3)" "$(command -v lua5.2)" "$(command -v lua5.1)" -- "$@"
+}
+
+with_every() { # <program...> -- <arguments>: runs each program that is there, and prints what the first prints, then where another differs
+    local programs=() program first=
+    while [ "$1" != -- ]; do programs+=("$1"); shift; done
+    shift
+    for program in "${programs[@]}"; do
+        [ -x "$program" ] || continue
+        "$program" "$@" > "$dir/this.txt" 2>&1 || echo "it ended with $?" >> "$dir/this.txt"
+        if [ -z "$first" ]; then first=$program; cat "$dir/this.txt"; mv "$dir/this.txt" "$dir/first.txt"
+        else diff "$dir/first.txt" "$dir/this.txt" || echo "$program does not print what $first does"; fi
+    done
+}
+
+php_requests() { # <count> <file> [options of php]: as many requests of a web server, one after the other in one process, without its own headers
+    local count=$1 file=$2; shift 2
+    REDIRECT_STATUS=1 REQUEST_METHOD=GET SCRIPT_FILENAME="$PWD/$file" php-cgi -q -d display_errors=1 -d html_errors=0 -d log_errors=0 "$@" -T "$count" "$file" 2>&1 |
+        tr -d '\r' | grep -v -E '^(X-Powered-By|Content-type|Elapsed time|$)' | sed -E 's/ in .* on line [0-9]+$//'
+}
+
+lua_host() { # <file.c>: a program that holds Lua, `host`, with the headers of the newest Lua of this machine
+    local lua; lua=$(ls -d /opt/homebrew/opt/lua/include/lua /usr/local/include/lua /usr/include/lua 2> /dev/null | head -1)
+    c "$1" -I"$lua" -L"${lua%/include/lua}/lib" -llua -Wl,-rpath,"${lua%/include/lua}/lib" -lpthread -o host
+}
+
+zig_here() { # <arguments>: zig, its cache kept from one folder to the next
+    ZIG_GLOBAL_CACHE_DIR="$dir/../home/zig" zig "$@"
+}
+
+nim_here() { # <arguments>: nim, its files in the folder, quiet but for warnings and errors. Without Apple's tools zig compiles its C.
+    local cc=()
+    [ -z "${without_apple:-}${CC:-}" ] || cc=(--cc:clang "--clang.exe:$dir/cc" "--clang.linkerexe:$dir/cc")
+    [ ${#cc[@]} = 0 ] || { printf '#!/bin/sh\nexec %s "$@"\n' "${CC:-zig cc}" > "$dir/cc" && chmod +x "$dir/cc"; }
+    nim "$1" --hints:off "--nimcache:$dir/nimcache" ${cc[@]+"${cc[@]}"} "${@:2}"
+}
+
+dart_here() { # <arguments>: dart without the network, its files in the folder, telling nobody. `run` reads the packages by itself
+    PUB_CACHE="$dir/pub" dart --suppress-analytics "$@"
 }

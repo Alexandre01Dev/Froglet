@@ -1,10 +1,13 @@
 // Java's classes, interfaces and enums made from others.
+using interop.java;
+
 import Family.*
 
 Frog frog = Frog("pond", 2.0);
 print("${frog} ${frog.legs()} ${frog.where()} ${frog.jump()} ${Frog.LEGS} ${Frog.named("new")}");
 
-// A method answers with the type of the interface that declares it first; `is` finds the class again.
+// A method may answer with a more precise type than its interface or the class it extends, as in Java.
+print("${frog.moved(3.0).jump()} ${TreeFrog("fir").moved(1.0).height()}");
 Moving far = frog.moved(3.0);
 print("${far} ${far.at()} ${far is Frog} ${far is TreeFrog}");
 if (far is Frog f) { print(f.jump()); }
@@ -22,6 +25,7 @@ print("${walk([frog, tree, movingStill()])} ${call(frog)} ${call(tree)}");
 // An object whose class is not public is known by its interface.
 Moving still = movingStill();
 print("${still} ${still.at()} ${still.where()} ${still.moved(5.0)} ${still == movingStill()} ${still == still}");
+print("${Rock().moved(2.0)} ${Rock().where()}");
 for (one in pond()) { print("${one} ${one is Frog} ${one is Animal}"); }
 
 // Type parameters are not seen by Froglet: the interface has Any, the class its own types.

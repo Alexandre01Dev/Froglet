@@ -1,0 +1,130 @@
+[9.0, 10.0, 9.223372036854776e+18]
+hello you | hello hello Zoé 🐸! (ça va) | hello you (x)
+Club::Table(from: Club::Spot(row: 2, seat: 2), open: true, size: 3.0)
+[:beginner, :master, nil, 4, nil]
+Club::Member(name: "KIM", level: :master, rating: 1000, seat: nil, friends: ["Zoé", "Lou", "the club"], points: {"a"=>2, "b"=>3, "promoted"=>1})
+{"Kim"=>nil, "KIM"=>1000}
+[:club]
+2
+["a draw", "Zoé won", "3 points, 0.5", "2 games: a draw; Kim won", "a draw, then Club"]
+2 games: a draw; x won, then nothing
+a draw
+score 3 0.5
+Club::Ending::After(value1: Club::Ending::Draw, value2: :club)
+true
+true
+true
+found
+true
+[Club::Game, Club::Timed]
+1.5
+timed t1
+["timed t1: -", "game blitz 5: fast"]
+nil
+g0
+4
+50
+2
+found again: true 0 1 false
+["clock", 2, "timed clock", true, true, #<Club::Timed>]
+dark 7 false
+game dark
+"a" 0
+"Zoé 🐸" 1
+6
+1
+3
+["t1"]
+2
+5
+-1
+it went well | ZeroDivisionError: divided by 0 | EMPTY: There is no number.
+[1, 2, 3]
+20000
+["\x00cba", "", "\xFF\x01", 12, 4]
+no number: Club::Error: There is no number.
+a move back: Club::Error: A move is not taken back.
+an Int8 of 200: RangeError: a is 200, outside -128..127
+a UInt64 above the greatest Int: RangeError: d is 9223372036854775808, outside 0..9223372036854775807
+a UInt64 of -1: RangeError: d is -1, outside 0..9223372036854775807
+a text for a number: TypeError: a number must be an Integer, not String
+a number for a text: TypeError: name must be a String, not Integer
+a number for a truth: TypeError: warmly must be true or false, not Integer
+half a letter: EncodingError: name is not valid UTF-8
+a level that is none: ArgumentError: a value must be one of :beginner, :club, :master, not :queen
+a member for what has a label: TypeError: named must be a Club::Named, not Club::Member
+a class of the program's that says it has a label: TypeError: named must be a Club::Named of the library, not #<Class:...>
+one member for several: TypeError: a list must be an Array, not Club::Member
+a text for a list: TypeError: a list must be an Array, not String
+a seat of 300: RangeError: table.from.seat is 300, outside 0..255
+a seat of 300 in a member: RangeError: a number is 300, outside 0..255
+a member without friends: ArgumentError: Club::Member needs friends
+a member with a hat: ArgumentError: Club::Member has no hat: it has name, level, rating, seat, friends, points
+a spot of three: ArgumentError: Club::Spot has 2 values (row, seat), not 3
+an ending that is none: TypeError: a Club::Ending expected, not Integer
+a list for a map: TypeError: a map must be a Hash, not Array
+a number for a function: TypeError: say must be a block, a lambda or a method, not Integer
+no function: TypeError: say must be a block, a lambda or a method, not nil
+a function that gives a text: TypeError: a number must be an Integer, not String
+a function that fails: KeyError: key not found: :hat
+a function of one parameter: ArgumentError: wrong number of arguments (given 2, expected 1)
+a function left by a break: LocalJumpError: a function given to the library cannot be left by break, throw or return: raise an error, or go on to its end
+a function left by a throw: LocalJumpError: a function given to the library cannot be left by break, throw or return: raise an error, or go on to its end
+a copy of a game: TypeError: a Club::Timed cannot be copied: it is not Ruby's
+a game written down: TypeError: a Club::Timed cannot be dumped: it is not Ruby's
+a game that was let go of: ArgumentError: self was let go of by release!
+an error of the program's: Club::Error: why not
+its code: EMPTY
+a function that takes too long is stopped, and the library goes on: 4
+a thread that was stopped: the thread was stopped, and the library goes on: 4
+a thread that was stopped: the thread was stopped, and the library goes on: 4
+a call around a fiber: Club::Error: A fiber was left in the middle of a function given to the library: no other may call it before that one ends.
+["a", true, "b", 35, 1]
+true
+1000000
+rings that are left: true
+memory: as before
+8 threads: 0 wrong answers
+in a child: 4 game g0
+[-9223372036854775808, 9223372036854775807, 4611686018427387905, 9223372036854775807]
+2^63: RangeError: n is 9223372036854775808, outside -9223372036854775808..9223372036854775807
+3.0 for a whole number: TypeError: n must be an Integer, not Float
+[[0, 0], [1, 9223372036854775807]]
+{1=>"1", 1152921504606846976=>"1152921504606846976"}
+-9223372036854775803
+["a\u0000b", "🐸\u0000", "", "café"]
+0.10000000149011612
+[3, 4, 6]
+[5, 5, "crate: 3"]
+[3, 7]
+["a number", "a text 3", "a shape", "a map of 1", "a function"]
+[3, "a side", "its own", "static", 3, 3]
+14
+5
+["from a thread", "deep", "deeper"]
+0
+[0, 1, 2]
+[0, 1, 2]
+["a", 1, 2, Names::Path]
+[123, "Zoé Some", "read true 0.5", 6]
+a box of 0
+a box of 0
+3
+0
+Names::Action::Then(value: Names::Action::Go(value: :default))
+2
+true
+false
+333833500
+[1, 2]
+2
+a half on another core: Pixels::Error: 1 has no half.
+20
+a library that cannot start: Unlucky::Error: Division by zero.
+a library that cannot start: Unlucky::Error: Division by zero.
+a library that cannot start: Unlucky::Error: Division by zero.
+Ruby's own name: 8
+installed: 4 club-0.1.0-<this machine> true
+360 points for Kim gold
+the best first: Kim, Lou
+FOUL: A frog does not jump backwards.

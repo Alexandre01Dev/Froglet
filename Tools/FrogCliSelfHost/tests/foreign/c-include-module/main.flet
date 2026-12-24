@@ -1,3 +1,5 @@
+using interop.c;
+
 include physics;
 
 Vec2 speed = Vec2(x: 3.0, y: 0.0);

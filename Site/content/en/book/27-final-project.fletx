@@ -1,167 +1,132 @@
 // covers:
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try, Upcoming};
-import site.{Diag, Xref};
+import site.{Page, Lead, Example, Code, Margin, Warning, Recap, Exercise, Diag, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/18-testing", "book/17-errors"]}>
+    return <Page needs={["book/17-errors", "book/18-testing", "book/19-modules-and-projects"]}>
         <Lead>
-            You have used <code>grep</code>, or something like it: give it a word, and it prints the lines that
-            contain it. This chapter builds that tool, <code>seek</code>, from strings, lists, records, <code>Result</code>,
-            modules and tests. It also meets the edge of what Froglet does today, and is built so the missing parts
-            plug in later without touching the rest.
+            Lily has kept a diary all year, and she wants to know on which days a frog sang. Reading it all again would
+            take the evening. In this chapter you write the tool that does it for her. Its name is <code>seek</code>:
+            you give it a word, and it prints the lines that have it.
         </Lead>
 
-        <h2>Two inputs are missing, so plan for them</h2>
+        <h2>Cut the text into lines</h2>
         <p>
-            Two inputs a command-line tool usually has are missing from <code>frog run</code> today: the words typed
-            after the command, and the keyboard. Reading files is done on a branch, not released.
+            A file is one long text. Where a line ends, there is a character that you do not see,
+            written <code>{"\"\\n\""}</code> in a program. The first piece of the tool looks for it, takes what is
+            before, and starts again with the rest.
         </p>
+        <Example id="book/27-final-project/cut"/>
         <p>
-            So the tool gets its text from a function, and its command line through an event
-            that <code>frog run --invoke</code> dispatches, which is the one way to hand values to a program from the
-            command line.
-        </p>
-        <Margin kind="new">
-            A program whose input is written in it prints the same thing every time. That is a gift while you build:
-            you can check the output, and so can a test.
-        </Margin>
-
-        <h2>Split by what each part knows</h2>
-        <Code text={"frog new seek\ncd seek"}/>
-        <p>
-            <code>seek.flet</code> is the logic: it reads the options, searches, and formats the result, and it knows
-            nothing about where the text or the options come from. <code>pond.flet</code> is the one function that
-            knows where the text comes from. The entry files only connect the two.
-        </p>
-        <p>
-            This is the shape that makes the logic testable with plain values, and the input replaceable.
-        </p>
-
-        <h2>First, the lines</h2>
-        <p>
-            The tool works line by line. Strings have no <code>split</code>, so the first function cuts a text into its
-            lines with <code>indexOf</code> and <code>substring</code>, whose second argument is a length
-            (see <Xref page="book/03-values">Strings and text</Xref>).
-        </p>
-        <Example id="book/27-final-project/lines"/>
-        <p>
-            The last line of the output checks the edges: a text without a line break is one line, an empty text is
-            one empty line, and a text that ends with a line break has an empty last line, as in most tools.
+            <code>substring(0, end)</code> takes <code>end</code> characters from the beginning,
+            and <code>substring(end + 1)</code> takes all that comes after the line break. What is left at the end is
+            the last line. Print <code>diary[2]</code> as well, and check that nothing is lost.
         </p>
         <Margin kind="new">
-            Build a program in small steps, and run each one before writing the next. When something breaks, it is in
-            the few lines you just added.
+            Write a small piece, run it, then write the next one. When something breaks, it is in the few lines that you
+            have just added.
         </Margin>
 
-        <h2>Then, a first search</h2>
+        <h2>Find the right ones</h2>
         <p>
-            Searching is then a filter over the lines. The first version compares the text exactly as written, so
-            "the" finds the first line and not "The pond".
+            Now <code>search</code> goes through the lines and keeps those that contain the word, each with its number.
+            It has moved to a file of its own, <code>seek.flet</code>, with <code>lines</code>.
         </p>
-        <Example id="book/27-final-project/search"/>
-
-        <h2>A mistake the user makes is a value</h2>
+        <Example id="book/27-final-project/first-find"/>
         <p>
-            The real tool takes two options: <code>-i</code> ignores case, <code>-n</code> shows line numbers, and
-            they combine as <code>-in</code>. Reading them can fail, with an unknown flag or no word to search for.
-        </p>
-        <p>
-            Such a failure is expected, not exceptional: the user typed something wrong. So <code>parseConfig</code> returns
-            a <code>{"Result<Config, Error>"}</code> instead of throwing, and the caller decides what to do with
-            an <code>Err</code> (<Xref page="book/17-errors">Result and Optional</Xref>). Here is the complete
-            project, with the module, the text, the tests and an entry file that runs five command lines.
-        </p>
-        <Example id="book/27-final-project/seek"/>
-        <ul>
-            <li><code>Config</code> holds what the user asked for and <code>Hit</code> one line found. Both are
-                records: plain data, compared by value, easy to build in a test.</li>
-            <li>Ignoring case lowers both the query and each line before comparing, and keeps the line as it was for
-                printing.</li>
-            <li><code>report</code> returns the lines to print rather than printing them, so a test can check the exact
-                output.</li>
-            <li><code>main.flet</code> prints a mistake as a message and goes on; it never throws, so one bad command
-                line does not stop the others.</li>
-        </ul>
-
-        <h2>Tests need no input at all</h2>
-        <p>
-            The tests check each piece with values, without any input or output.
-        </p>
-        <Code text={"frog test"}/>
-        <Code text={"ok    seek_test.flet › testCaseSensitive (38 ms)\nok    seek_test.flet › testIgnoreCase (1 ms)\nok    seek_test.flet › testLineNumbers (1 ms)\nok    seek_test.flet › testUnknownFlag (1 ms)\nok    seek_test.flet › testEmptyQuery (1 ms)\n5 tests passed\n  1 file · 494 ms"}/>
-
-        <h2>A command line, through an event</h2>
-        <p>
-            <code>frog run --invoke name --arg value …</code> runs a file's top-level code, then dispatches the
-            event <code>name</code> with the values given. Each <code>--arg</code> is read as <code>null</code>, a Bool,
-            a number, or else text, and checked against the handler's parameter types.
-        </p>
-        <p>
-            A second entry file, <code>cli.flet</code>, declares the event and answers it with the same module.
-        </p>
-        <Code text={"// The command-line front of seek: frog run cli.flet --invoke seek --arg <word> --arg <flags>\nimport seek.{parseConfig, search, report};\nimport pond.{pondText};\n\nevent seek(query: String, flags: String)\n\non seek(query: String, flags: String) {\n    match (parseConfig(query, flags)) {\n        Ok(config) => {\n            for (line in report(config, search(config, pondText()))) {\n                print(line)\n            }\n        }\n        Err(error) => {\n            throw error\n        }\n    }\n}"}/>
-        <Code text={"frog run cli.flet --invoke seek --arg frog --arg -in\n2: A frog with nothing to do.\n4: and Frogs are never blue.\n\nfrog run cli.flet --invoke seek --arg pond --arg \"\"\nThe pond is wide and green,"}/>
-        <p>
-            Here a mistake is thrown: the run ends with exit code 2 and the error's message, which is what a script
-            calling the tool checks.
-        </p>
-        <Code text={"frog run cli.flet --invoke seek --arg frog --arg -q\nerror Usage: unknown flag '-q': use -i, -n or both\n   --> seek.flet:27:28\n   …\nerror: Runtime error"}/>
-        <Margin kind="careful">
-            Because each <code>--arg</code> is parsed, <code>--arg 12</code> is the number 12, and a handler that
-            takes a <code>String</code> refuses it (<code>FLET2005</code>). An event also takes a fixed number of
-            arguments (<code>FLET4002</code> otherwise), so <code>seek</code> takes its flags as one word. Both limits go
-            away when programs can read their command line.
-        </Margin>
-
-        <h2>When files arrive, one file changes</h2>
-        <Upcoming branch="feat/caps-grants">
-            The module <code>std.fs</code> reads and writes files (<code>readText</code>, <code>writeText</code>, <code>exists</code> and
-            the function <code>list</code>), and <code>std.env</code> reads environment variables. A program reaches only the folders
-            its project grants: <code>frog run</code> grants nothing that <code>project.pad</code> does not write, and a
-            refused path is the runtime error <code>FLET3006</code>, whose message names the line to add.
-        </Upcoming>
-        <p>
-            With that branch, <code>pond.flet</code> is the only file that changes. The manifest grants the tool a
-            folder to read, and the function reads a file in it.
-        </p>
-        <Code text={"project seek {\n    include std\n    capability fs-read \"texts\"\n}"}/>
-        <Code text={"include std.fs as fs;\n\nexport fun pondText(): String {\n    return fs.readText(\"texts/pond.txt\")\n}"}/>
-        <p>
-            Nothing else moves: <code>seek.flet</code> and its tests never knew where the text came from. Capabilities
-            are the subject of <Xref page="book/26-capabilities">the previous chapter</Xref>; the recipes for files
-            and for the command line are in the field notes, on <Xref page="notes/working-with-files">files</Xref> and
-            on <Xref page="notes/cli-args">command-line arguments</Xref> in turn.
+            Line 4 is about frogs too, and it is not there: <code>"Frogs"</code> begins with a capital letter,
+            and <code>"frog"</code> does not. Sometimes this is what you want, and sometimes not. So the person who uses
+            the tool has to be able to say.
         </p>
 
-        <h2>Where to go next</h2>
+        <h2>Let people choose</h2>
         <p>
-            The best next step is to write programs of your own, a little more ambitious each time: a quiz with its
-            questions in a list of records, a budget that adds up expenses by category in a map, a text that counts
-            its own words. The same tool, built further, is
-            the <Xref page="notes/build-cli-tool">command-line tool project</Xref>, and
-            the <Xref page="notes/build-library">library project</Xref> shows how to publish one.
+            Many tools take short options after a dash. Ours has two: <code>-i</code> finds capital and small letters
+            alike, and <code>-n</code> shows the numbers of the lines. <code>-in</code> asks for both.
+        </p>
+        <Example id="book/27-final-project/flags"/>
+        <p>
+            Anybody can type <code>-x</code> by mistake. That is no reason to stop the program,
+            so <code>read</code> returns a <Xref page="book/17-errors">Result</Xref>, with the options or with a
+            sentence that says what is wrong. Add a call with <code>"-nope"</code>, and look at which letter it
+            complains about.
+        </p>
+
+        <h2>The words after the command</h2>
+        <p>
+            In a terminal, what you write after <code>--</code> is for the program. <code>cli.args()</code> gives it as
+            a list of texts. This program takes the first one.
+        </p>
+        <Code text={"frog run main.flet -- frog\nlooking for frog"}/>
+        <p>
+            It works for the person who wrote it, who never forgets the word. Here is the same program, started without
+            one.
+        </p>
+        <Example id="book/27-final-project/no-word"/>
+        <p>
+            The list is empty, so it has no first item. Look at its length before you take one. In place of the
+            line <code>const word</code>, write:
+        </p>
+        <Code text={"const word = if (cli.args().length > 0) cli.args()[0] else \"frog\";"}/>
+
+        <h2>The whole tool</h2>
+        <p>
+            All the pieces are here. <code>seek.flet</code> has the functions that you know, with the options
+            added. <code>main.flet</code> takes the words, reads the diary from its file, and prints.
+        </p>
+        <Example id="book/27-final-project/whole"/>
+        <p>
+            On this page nobody types a word, so it looks for <code>frog</code>. In a terminal, in the folder of the
+            project:
+        </p>
+        <Code text={"frog run main.flet -- frog -in\n2: A frog sang.\n4: Frogs everywhere!\n\nfrog run main.flet -- frog -x\nseek: I do not know x"}/>
+        <p>
+            <code>cli.eprint</code> prints apart from the rest, on what is called the standard error, so that a message
+            is not taken for a line of the diary. If another program has to know that something went wrong, throw an
+            error instead: the program then ends with the code 2.
+        </p>
+        <Warning>
+            Without the line <code>capability fs-read "texts"</code>, the program does not compile
+            (<Diag code="FLET4202"/>). With it, a program made by today's frog can still read the other files of your
+            disk. <Xref page="book/26-capabilities">Chapter 26</Xref> says what the line does and does not do.
+        </Warning>
+
+        <h2>Test it without a file</h2>
+        <p>
+            Look at <code>seek.flet</code> again. Nothing in it speaks of a file or of a terminal: it takes texts and
+            gives texts. So the tests, in <code>seek_test.flet</code>, call its functions with two short lines.
+        </p>
+        <Code text={"frog test\nok    seek_test.flet › testCase (6 ms)\nok    seek_test.flet › testNumbers (1 ms)\nok    seek_test.flet › testUnknownFlag (69 ms)\n3 tests passed\n  1 file · 558 ms"}/>
+        <p>
+            Do the same in your own programs. Files, the network and the words that somebody types go in one small
+            place. The rest goes in functions that only take values.
+        </p>
+
+        <h2>Now one of yours</h2>
+        <p>
+            You have come to the end of the course. The best way to go on is to write something that you would use: a
+            quiz with its questions in a list of records, the expenses of the month added up in a map, a page that
+            counts the days until the holidays. Take a small one, and finish it.
         </p>
         <p>
-            A comfortable editor helps. <code>frog setup</code> installs the language server and the extension for
-            VS Code, which colour your code and underline mistakes as you type.
-        </p>
-        <Code text={"frog setup --only lsp,vscode"}/>
-        <p>
-            The page on <Xref page="tools/editors/overview">editors</Xref> covers VS Code, JetBrains IDEs and Neovim.
-            When you need to look something up, <Xref page="reference/index">the reference</Xref> has every rule, and
-            the <Xref page="glossary">glossary</Xref> every word.
+            <Xref page="notes/build-cli-tool">A command-line tool</Xref> takes this project further,
+            and <Xref page="notes/build-library">Publish a library</Xref> shows how to lend your code. An editor that
+            knows Froglet underlines mistakes while you type: see <Xref page="tools/editors/overview">Editors</Xref>.
+            For a rule, look in <Xref page="reference/index">the reference</Xref>, and for a word, in
+            the <Xref page="glossary">glossary</Xref>.
         </p>
 
         <Recap>
             <ul>
-                <li>Keep the logic in functions of values, the input in one replaceable function, and the entry files thin.</li>
-                <li>Build in small steps, and run each one before the next.</li>
-                <li>Expected failures are <code>Result</code> values; an entry point decides whether to print or throw them.</li>
-                <li><code>frog run --invoke event --arg …</code> passes values to a program from the command line today.</li>
-                <li>Files come with <code>std.fs</code> and a <code>capability</code> line, on a branch for now.</li>
+                <li>Build a program piece by piece, and run each piece before you write the next one.</li>
+                <li><code>cli.args()</code> gives the words typed after <code>--</code>. The list can be empty.</li>
+                <li>A mistake of the person who uses the tool is an <code>Err</code>, with a sentence that helps.</li>
+                <li>Functions that only take values are easy to test. Keep files and typing out of them.</li>
             </ul>
-            <Try>Add a <code>-c</code> flag to <code>seek</code> that prints only the number of matching lines, with a test.</Try>
         </Recap>
+        <Exercise id="book/27-final-project/try-count">
+            Lily now wants to know how many lines there are, without reading them. When <code>count</code> is true,
+            make <code>report</code> return a list with one text, the number of lines that were found.
+        </Exercise>
     </Page>;
 }

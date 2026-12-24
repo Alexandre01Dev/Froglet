@@ -1,0 +1,16 @@
+class Frog {
+    var jumps: Int = 0;
+
+    fun jump() {
+        this.jumps += 1;
+    }
+}
+
+const kero = Frog();
+const champion = kero;
+champion.jump();
+print(kero.jumps);
+
+const lily = Frog();
+lily.jump();
+print(kero == champion, kero == lily);

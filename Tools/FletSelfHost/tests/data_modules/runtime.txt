@@ -1,0 +1,21 @@
+id,name,price
+1,potion,25
+2,"tea, green",5
+[audio]
+volume=80
+
+[window]
+width = 1280
+
+"server" {
+"port" 8080
+}
+
+<game>
+  <lives>3</lives>
+</game>
+player:
+  speed: 12
+
+25
+fr

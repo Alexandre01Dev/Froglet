@@ -1,0 +1,195 @@
+// std.ini (Docs/DATA.md): INI text as a Json object, and back. An ordinary module on std.json. Its text is also in
+// the host surface (Tools/FrogCliSelfHost/surface/cli-host-surface.txt); tests/data_modules.sh compares the two.
+include std.json as json;
+
+fun invalid(message: String): Error {
+    return Error("FLET3309", "Invalid ini input. " + message);
+}
+
+fun cannotWrite(message: String): Error {
+    return Error("FLET3309", "Cannot write ini. " + message);
+}
+
+/// key=value lines, then one level of [sections], each an object. true, false and numbers are read as such.
+export fun parse(text: String): Json {
+    if (text.length > 4194304) {
+        throw invalid("Data input exceeds four million characters.");
+    }
+    Map<String, String> root = {};
+    Map<String, String> fields = {};
+    String? section = null;
+    for (raw in linesOf(text)) {
+        String line = raw.trim();
+        if (line == "" || line.startsWith(";") || line.startsWith("#")) {
+            continue;
+        }
+        String name = if (line.length > 2 && line.startsWith("[") && line.endsWith("]")) line.substring(1, line.length - 2).trim() else "";
+        Int equals = line.indexOf("=");
+        if (name != "") {
+            // A section keeps its place among the keys, and is written once it is read.
+            if (section != null) {
+                root[section] = objectText(fields);
+            }
+            addField(root, name, "{}");
+            section = name;
+            Map<String, String> none = {};
+            fields = none;
+        } else if (equals > 0) {
+            addField(if (section == null) root else fields, line.substring(0, equals).trim(), scalar(line.substring(equals + 1).trim()));
+        } else {
+            throw invalid("Expected an INI section or key=value.");
+        }
+    }
+    if (section != null) {
+        root[section] = objectText(fields);
+    }
+    return json.parse(objectText(root));
+}
+
+/// `value`, a JSON text, under a key that `table` must not have.
+fun addField(table: Map<String, String>, key: String, value: String) {
+    if (table.containsKey(key)) {
+        throw invalid("An item with the same key has already been added. Key: " + key);
+    }
+    table[key] = value;
+}
+
+fun objectText(table: Map<String, String>): String {
+    List<String> fields = [];
+    for (key in table) {
+        fields.add(json.quote(key) + ":" + table[key]);
+    }
+    return "{" + fields.join(",") + "}";
+}
+
+fun linesOf(text: String): List<String> {
+    List<UInt8> bytes = toUtf8(text.replace("\r\n", "\n").replace("\r", "\n"));
+    List<String> lines = [];
+    var start = 0;
+    for (at in 0..bytes.length) {
+        if (bytes[at] == 10) {
+            lines.add(fromUtf8(bytes[start:at]));
+            start = at + 1;
+        }
+    }
+    if (start < bytes.length) {
+        lines.add(fromUtf8(bytes[start:]));
+    }
+    return lines;
+}
+
+/// `text` as a JSON value: true, false, an Int as Froglet writes it, a finite Float, else a String.
+fun scalar(text: String): String {
+    String? number = if (text == "true" || text == "false") null else decimal(text.trim());
+    if (number == null) {
+        return if (text == "true" || text == "false") text else json.quote(text);
+    }
+    if (!text.contains(".") && !text.contains("e") && !text.contains("E")) {
+        return if (number == text && text != "-0" && fitsInt(text)) text else json.quote(text);
+    }
+    Float value = json.parse(number).float;
+    return if (value - value == 0.0) str(value) else json.quote(text);
+}
+
+/// The JSON number `text` writes, a sign, zeros in front and a bare point allowed; null when it is no number.
+fun decimal(text: String): String? {
+    List<UInt8> bytes = toUtf8(text);
+    Bool signed = text.startsWith("-") || text.startsWith("+");
+    Int start = if (signed) 1 else 0;
+    var at = pastDigits(bytes, start);
+    var whole = text.substring(start, at - start);
+    var fraction = "";
+    if (at < bytes.length && bytes[at] == 46) {
+        Int point = at;
+        at = pastDigits(bytes, at + 1);
+        fraction = if (at == point + 1) "" else text.substring(point, at - point);
+    }
+    if (whole + fraction == "") {
+        return null;
+    }
+    var exponent = "";
+    if (at < bytes.length && (bytes[at] == 69 || bytes[at] == 101)) {
+        Int mark = at;
+        at += if (at + 1 < bytes.length && (bytes[at + 1] == 43 || bytes[at + 1] == 45)) 2 else 1;
+        Int digits = at;
+        at = pastDigits(bytes, at);
+        if (at == digits) {
+            return null;
+        }
+        exponent = text.substring(mark, at - mark);
+    }
+    if (at < bytes.length) {
+        return null;
+    }
+    while (whole.length > 1 && whole.startsWith("0")) {
+        whole = whole.substring(1);
+    }
+    return (if (text.startsWith("-")) "-" else "") + (if (whole == "") "0" else whole) + fraction + exponent;
+}
+
+fun pastDigits(bytes: List<UInt8>, start: Int): Int {
+    var at = start;
+    while (at < bytes.length && bytes[at] >= 48 && bytes[at] <= 57) {
+        at += 1;
+    }
+    return at;
+}
+
+/// Whether an Int holds the digits of `text`.
+fun fitsInt(text: String): Bool {
+    String digits = if (text.startsWith("-")) text.substring(1) else text;
+    if (digits.length != 19) {
+        return digits.length < 19;
+    }
+    List<String> ordered = [digits, if (text.startsWith("-")) "9223372036854775808" else "9223372036854775807"];
+    ordered.sort();
+    return ordered[0] == digits;
+}
+
+/// An object of scalars and of objects of scalars: the keys first, then a [section] for each object.
+export fun stringify(value: Json): String {
+    if (!value.isObject) {
+        throw cannotWrite("Expected an object.");
+    }
+    List<String> lines = [];
+    for (sections in [false, true]) {
+        for (name in value.keys()) {
+            Json item = value.get(name) as Json;
+            if (item.isObject != sections) {
+                continue;
+            }
+            if (!sections) {
+                writeKey(lines, name, item);
+                continue;
+            }
+            lines.add("[" + clean(name) + "]\n");
+            for (key in item.keys()) {
+                writeKey(lines, key, item.get(key) as Json);
+            }
+        }
+    }
+    return lines.join();
+}
+
+fun writeKey(lines: List<String>, name: String, value: Json) {
+    String key = clean(name);
+    if (key == "" || key.startsWith(";") || key.startsWith("#") || key.startsWith("[") || key.contains("=")) {
+        throw cannotWrite("Invalid INI key.");
+    }
+    lines.add(key + "=" + clean(fieldText(value)) + "\n");
+}
+
+fun clean(text: String): String {
+    if (text.trim() != text || text.contains("\n") || text.contains("\r")) {
+        throw cannotWrite("INI strings cannot contain line breaks or outer whitespace.");
+    }
+    return text;
+}
+
+/// A scalar as text, a number as it is written.
+fun fieldText(value: Json): String {
+    if (value.isObject || value.isArray || value.isNull) {
+        throw cannotWrite("Expected a string, number or boolean.");
+    }
+    return value.text;
+}

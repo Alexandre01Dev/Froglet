@@ -1,0 +1,39 @@
+/// shape Name { a; b } → class Name { var count: Int = 2; }
+export fun lower(text: String, file: String): String {
+    Int open = text.indexOf("{");
+    String name = text.substring(6, open - 6).trim();
+    Int count = 0;
+    Int i = open;
+    while (i < text.length) {
+        if (text.substring(i, 1) == ";") {
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    return "export class " + name + " {\n    var count: Int = ${count};\n}\nexport fun " + name.toLower() +
+        "File(): String {\n    return \"" + file + "\";\n}\n";
+}
+
+export fun spin(text: String, file: String): String {
+    Int n = 0;
+    while (true) {
+        n = n + 1;
+    }
+    return "";
+}
+
+export fun hog(text: String, file: String): String {
+    String s = "x";
+    while (true) {
+        s = s + s;
+    }
+    return s;
+}
+
+export fun broken(text: String, file: String): String {
+    return "export class {\n";
+}
+
+export fun refuse(text: String, file: String): String {
+    return "!2:5: TS01: this shape has no sides\n";
+}

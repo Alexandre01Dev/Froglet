@@ -1,0 +1,4 @@
+project demo {
+    include std
+    edition = 2030
+}

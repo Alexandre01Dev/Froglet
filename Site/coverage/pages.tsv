@@ -1,368 +1,436 @@
-page	level	title
-index	all	Froglet
-book/index	intermediate	The Froglet Book
-book/foreword	intermediate	Foreword
-book/introduction	intermediate	Introduction: who Froglet is for
-book/01-hello	beginner	Installing Froglet and saying hello
-book/02-guessing-game	beginner	A guessing game
-book/03-values	beginner	Values, var and const
-book/04-functions	beginner	Functions
-book/05-deciding-and-repeating	beginner	Deciding and repeating
-book/06-records	intermediate	Records: values that never change
-book/07-structs	intermediate	Structs: small values that copy
-book/08-classes	intermediate	Classes and objects
-book/09-enums-and-match	intermediate	Enums and match
-book/10-null-and-optional	intermediate	Null, Optional and the ? that saves you
-book/11-collections	intermediate	Lists, maps and sets
-book/12-lambdas	intermediate	Lambdas: s -> s * 2
-book/13-iterators	intermediate	Iterators: describing a loop instead of writing it
-book/14-shared-or-copied	intermediate	Shared or copied?
-book/15-ref	intermediate	ref: changing in place
-book/16-clone-and-readonly	intermediate	clone, deepClone and readonly
-book/17-errors	intermediate	Errors, Result and ?
-book/18-testing	intermediate	Testing
-book/19-modules-and-projects	intermediate	Modules and projects
-book/20-generics-and-interfaces	intermediate	Generics and interfaces
-book/21-frog-and-frogpkg	intermediate	frog and frogpkg
-book/22-async	advanced	async and await
-book/23-workers-and-actors	advanced	Workers and actors
-book/24-web-and-compute	intermediate	The web, and compute fun in WebAssembly
-book/25-calling-c	advanced	Calling C
-book/26-capabilities	intermediate	Capabilities: what a program may do
-book/27-final-project	intermediate	Final project: a command-line tool
-book/appendix-a-keywords	reference	Appendix A: keywords
-book/appendix-b-operators	reference	Appendix B: operators and symbols
-book/appendix-c-tiers	reference	Appendix C: the five ways to run Froglet
-book/appendix-d-tools	reference	Appendix D: useful tools
-book/appendix-e-versions	reference	Appendix E: versions and editions
-notes/index	all	Field Notes
-notes/several-platforms	advanced	Writing for several platforms
-notes/web-server	advanced	A multi-threaded web server
-notes/hello	beginner	Hello world and printing
-notes/primitives	beginner	Primitive types and literals
-notes/strings	beginner	Strings, interpolation and formatting
-notes/casts	intermediate	Casts and conversions
-notes/variables	beginner	Variable bindings
-notes/expressions	beginner	Expressions and operators
-notes/flow	beginner	Flow of control
-notes/functions	beginner	Functions
-notes/closures	intermediate	Closures
-notes/records	intermediate	Records and with
-notes/classes	intermediate	Classes
-notes/structs	intermediate	Structs and statics
-notes/enums	intermediate	Enums
-notes/match	intermediate	match and patterns
-notes/generics	intermediate	Generics
-notes/interfaces	intermediate	Interfaces
-notes/collections	intermediate	Collections
-notes/persistent-collections	advanced	Persistent collections
-notes/nullability	intermediate	Nullability and defaults
-notes/errors	intermediate	Error handling
-notes/resources	intermediate	Resource cleanup with using
-notes/events	intermediate	Events
-notes/modules	intermediate	Modules
-notes/async	advanced	async and await
-notes/workers	advanced	Workers
-notes/actors	advanced	Actors
-notes/json	intermediate	JSON
-notes/files	intermediate	Files and the environment
-notes/process	intermediate	Running processes
-notes/http	intermediate	HTTP client and server
-notes/time	intermediate	Clocks and timers
-notes/memory	advanced	Memory inspection
-notes/trace	advanced	Tracing and the black box
-notes/testing	intermediate	Tests
-notes/ffi	advanced	extern blocks
-notes/dom	intermediate	The DOM
-notes/fletx	intermediate	fletx components
-notes/gpu	advanced	@gpu functions
-notes/platforms	advanced	when platform
-notes/working-with-files	intermediate	Working with files
-notes/json-tasks	intermediate	JSON tasks
-notes/text	intermediate	Work with text and UTF-8
-notes/cli-args	intermediate	Read command-line arguments
-notes/http-server	intermediate	Serve HTTP
-notes/http-client	intermediate	Call an HTTP API
-notes/processes	intermediate	Run another program
-notes/concurrency	advanced	Do work in parallel
-notes/measuring-time	intermediate	Measuring time
-notes/data-structures	intermediate	Pick a data structure
-notes/paged-data	advanced	Keep large data on disk: paged collections
-notes/caching	intermediate	Bounded caches and append logs
-notes/call-c	advanced	Call a C library
-notes/expose-c	advanced	Expose Froglet to C
-notes/web-page	intermediate	Script a web page
-notes/publish	intermediate	Publish a package
-notes/private-package	intermediate	Share a package privately
-notes/mods	advanced	Load mods safely
-notes/profile	advanced	Find what is slow
-notes/build-cli-tool	intermediate	Build a command-line tool, end to end
-notes/build-library	intermediate	Build and publish a library
-reference/index	reference	The Froglet Reference
-reference/notation	reference	Notation
-reference/lexical/source-files	reference	Source files and encoding
-reference/lexical/tokens	reference	Tokens, identifiers and keywords
-reference/lexical/comments	reference	Comments
-reference/lexical/literals	reference	Literals
-reference/lexical/strings	reference	String literals and interpolation
-reference/items/functions	reference	Functions
-reference/items/variables	reference	Variables and constants
-reference/items/records	reference	Records
-reference/items/classes	reference	Classes
-reference/items/structs	reference	Structs
-reference/items/enums	reference	Enums
-reference/items/interfaces	reference	Interfaces
-reference/items/type-aliases	reference	Type aliases and newtypes
-reference/items/extern	reference	extern blocks
-reference/items/events	reference	Events and handlers
-reference/items/attributes	reference	Attributes and annotations
-reference/items/visibility	reference	Visibility and export
-reference/expressions/overview	reference	Expressions
-reference/expressions/operators	reference	Operators and precedence
-reference/expressions/calls	reference	Calls, named and default arguments
-reference/expressions/lambdas	reference	Lambdas and closures
-reference/expressions/null-operators	reference	?. ?? and ??=
-reference/expressions/collections	reference	Collection literals and indexing
-reference/expressions/with	reference	with expressions
-reference/expressions/casts	reference	Casts and is
-reference/expressions/await	reference	await
-reference/expressions/markup	reference	Markup expressions (.fletx)
-reference/statements/overview	reference	Statements and blocks
-reference/statements/if	reference	if and else
-reference/statements/loops	reference	while, for, break and continue
-reference/statements/match	reference	match
-reference/statements/try	reference	try, catch, finally and throw
-reference/statements/using	reference	using
-reference/statements/return	reference	return
-reference/patterns	reference	Patterns
-reference/types/overview	reference	The type system
-reference/types/numbers	reference	Numeric types
-reference/types/text	reference	String and Char
-reference/types/bool	reference	Bool
-reference/types/nullable	reference	Nullable types
-reference/types/any	reference	Any and dynamic values
-reference/types/functions	reference	Function types
-reference/types/collections	reference	List, Map, Set and the other collections
-reference/types/persistent	reference	Persistent collections
-reference/types/optional-result	reference	Optional and Result
-reference/types/generics	reference	Generics and constraints
-reference/types/units	reference	Units and newtypes
-reference/types/inference	reference	Type inference
-reference/types/conversions	reference	Conversions
-reference/names/scopes	reference	Names and scopes
-reference/names/modules	reference	Modules, import and include
-reference/names/qualified	reference	Qualified and type modules
-reference/memory/model	reference	The memory model
-reference/memory/reference-counting	reference	Reference counting and cycles
-reference/memory/value-semantics	reference	Value and reference semantics
-reference/memory/safety	reference	Reference safety
-reference/concurrency/async	reference	async functions and futures
-reference/concurrency/workers	reference	Workers
-reference/concurrency/actors	reference	Actors and messages
-reference/concurrency/sync	reference	Synchronisation
-reference/runtime/startup	reference	Program startup and the entry point
-reference/runtime/errors	reference	Runtime errors and panics
-reference/runtime/budgets	reference	Instruction and memory budgets
-reference/platforms	reference	Platform conditions: expect, actual, when platform
-reference/gpu	reference	@gpu functions
-reference/grammar	reference	Grammar
-reference/tiers	reference	Behaviour per tier
-reference/spec-differences	reference	Differences between the specification and the compiler
-reference/diagnostics/index	reference	Diagnostics index
-reference/diagnostics/reading	reference	Reading a diagnostic
-reference/diagnostics/lexical	reference	FLET10xx-11xx: characters, strings and syntax
-reference/diagnostics/names-types	reference	FLET12xx: names and types
-reference/diagnostics/modules	reference	FLET13xx: modules, imports and exports
-reference/diagnostics/declarations	reference	FLET14xx: functions, classes and members
-reference/diagnostics/project	reference	FLET15xx: the project manifest
-reference/diagnostics/control	reference	FLET16xx: language features
-reference/diagnostics/classes	reference	FLET17xx: packages and language extensions
-reference/diagnostics/generics	reference	FLET18xx: extern functions and strict mode
-reference/diagnostics/markup	reference	FLET19xx: project analysis, GPU kernels, workers and markup
-reference/diagnostics/runtime	reference	FLET20xx-33xx: calls, objects, collections, analyzers and the standard library
-reference/diagnostics/platforms	reference	FLET40xx-42xx: program errors, platforms and capabilities
-reference/diagnostics/packages	reference	FLET50xx and FLET90xx: budgets, real time and VM consistency
-reference/diagnostics/mods	reference	FLET60xx: mods
-reference/diagnostics/native	reference	FLETC: native C
-reference/diagnostics/il	reference	FLETIL: IL tier
-reference/diagnostics/web	reference	FLETJS: web build
-reference/diagnostics/workbench	reference	FLW: language workbench
-reference/diagnostics/docs	reference	FD and FROGGEN: docs and generators
-reference/runtime/realtime	reference	Real-time rules
-std/index	reference	The standard library
-std/prelude	reference	Globals and the prelude
-std/core	reference	core: numbers, strings, conversions
-std/collections	reference	Collections
-std/json	reference	std.json
-std/fs	reference	std.fs and std.env
-std/process	reference	std.process
-std/http	reference	std.http
-std/clock	reference	clock and timers
-std/streams	reference	Streams
-std/sync	reference	std.sync
-std/workers	reference	Workers
-std/actors	reference	Actors
-std/memory	reference	std.memory
-std/trace	reference	std.trace
-std/system	reference	std.system
-std/permissions	reference	std.permissions and std.platform
-std/dom	reference	std.dom
-std/ui	reference	std.ui
-std/gpu	reference	frog.gpu
-std/utf8	reference	UTF-8 helpers
-std/planned	reference	Planned modules
-std/fory	reference	fory and codec: binary serialization
-tools/index	reference	The toolchain
-tools/frog/overview	reference	frog: overview, arguments and output
-tools/frog/new	reference	frog new, frog init and the project wizard
-tools/frog/run	reference	frog run
-tools/frog/build	reference	frog build
-tools/frog/build-lib	reference	frog build --lib
-tools/frog/build-web	reference	frog build --target web
-tools/frog/check	reference	frog check
-tools/frog/test	reference	frog test
-tools/frog/fmt	reference	frog fmt
-tools/frog/explain	reference	frog explain
-tools/frog/debug	reference	frog debug
-tools/frog/trace	reference	frog trace and frog diagnose
-tools/frog/lower	reference	frog lower
-tools/frog/migrate	reference	frog migrate
-tools/frog/packages	reference	frog add, remove, install, update, list, search
-tools/frog/publish	reference	frog publish and frog yank
-tools/frog/registry	reference	frog registry
-tools/frog/tool	reference	frog tool install and frog x
-tools/frog/bind	reference	frog bind
-tools/frog/setup	reference	frog setup, doctor and update
-tools/frog/mcp	reference	frog mcp and the AI mode
-tools/frog/env	reference	Environment variables
-tools/frog/files	reference	Files and folders frog uses
-tools/frog/exit-codes	reference	Exit codes
-tools/manifest/project-pad	reference	project.pad
-tools/manifest/directives	reference	Every project.pad directive
-tools/manifest/dependencies	reference	Dependencies and version ranges
-tools/manifest/legacy	reference	The old froglet.fletproj format
-tools/packages/overview	reference	Packages
-tools/packages/names	reference	Package names: owner.name
-tools/packages/lock	reference	frog.lock, installation and the cache
-tools/packages/native	reference	Packages with native libraries
-tools/packages/git	reference	Git sources and folder dependencies
-tools/packages/packs	reference	Packs
-tools/packages/bundled	reference	Bundled packages: std
-tools/packages/docs	reference	Documenting a package
-tools/frogpkg/overview	reference	frogpkg
-tools/frogpkg/using	reference	Finding and reading packages
-tools/frogpkg/publishing	reference	Publishing
-tools/frogpkg/signing	reference	Signatures and keys
-tools/frogpkg/rules	reference	Names, reservations, look-alikes, yanks and cooldown
-tools/frogpkg/runnable	reference	Runnable examples
-tools/frogpkg/private	reference	Private registries and read tokens
-tools/frogpkg/server	reference	Running a registry: frog registry serve
-tools/frogpkg/api	reference	The registry API
-tools/editors/overview	reference	Editors
-tools/editors/vscode	reference	VS Code
-tools/editors/jetbrains	reference	JetBrains IDEs
-tools/editors/neovim	reference	Neovim
-tools/editors/lsp	reference	The language server
-tools/editors/debugger	reference	The debugger
-tools/installers	reference	Installing and updating
-tools/for-ai-agents	reference	For AI agents: one command, no setup
-tools/frog-docs	reference	frog-docs and doc packages
-tools/frogpkg/operating	reference	Operating frogpkg: deployment, storage and administration
-ffi/index	advanced	FFI and embedding
-ffi/extern-blocks	advanced	extern blocks
-ffi/types	advanced	Type mapping across the boundary
-ffi/ownership	advanced	Ownership across the boundary
-ffi/strings-buffers	advanced	Strings, UTF-8 and buffers
-ffi/handles	advanced	Handles
-ffi/callbacks	advanced	Callbacks
-ffi/native-libraries	advanced	Linking native libraries
-ffi/files	advanced	Files of other languages
-ffi/foreign-packages	advanced	Packages of other languages
-ffi/packages-for	advanced	A library for other languages
-ffi/bind	advanced	Generating bindings with frog bind
-ffi/c-library	advanced	Building a C library from Froglet
-ffi/c-abi	advanced	The C ABI of a Froglet library
-ffi/embedding	advanced	Embedding Froglet in a host
-ffi/dotnet	advanced	Froglet and .NET
-ffi/swift-kotlin	advanced	Swift and Kotlin glue
-ffi/what-can-go-wrong	advanced	What can go wrong
-backends/index	advanced	Backends
-backends/vm	advanced	The bytecode VM
-backends/il	advanced	The IL tier
-backends/native	advanced	Native: Froglet to C
-backends/js	advanced	JavaScript
-backends/wasm	advanced	WebAssembly
-backends/matrix	reference	Support matrix
-backends/c-compilers	advanced	C compilers and the native cache
-web/index	intermediate	The web
-web/dom	intermediate	The DOM API
-web/build	intermediate	Building for the web
-web/playground	intermediate	The playground
-web/embed	advanced	The embedding protocol
-web/page-logic	intermediate	Froglet as a page's logic: <script type="application/froglet">
-security/index	intermediate	Security
-security/capabilities	intermediate	Capabilities
-security/forbid	intermediate	forbid: refusing rights to a project and its dependencies
-security/grants	intermediate	Fine-grained grants at run time
-security/supply-chain	intermediate	Supply chain: lock, signatures, cooldown, look-alikes
-security/mods	advanced	Mods: .fletmod and .fletbc
-security/sandboxes	advanced	Sandboxes and confinement
-security/tool-commands	intermediate	Tool commands and their rights
-security/reporting	intermediate	Reporting a vulnerability
-security/untrusted-folders	intermediate	Opening code you did not write
-platforms/index	intermediate	Platforms
-platforms/support	reference	Platform support
-platforms/manifest	intermediate	The platforms line and platform settings
-platforms/expect-actual	advanced	expect, actual and @platform
-platforms/when-platform	intermediate	when platform
-platforms/components	intermediate	Device components
-platforms/mobile	advanced	Android and iOS
-workbench/index	advanced	The language workbench
-workbench/grammars	advanced	Grammars in .fgram
-workbench/lowering	advanced	Lowering to Froglet
-workbench/editor	advanced	Editor support for a new language
-workbench/translators	advanced	Translators
-workbench/tutorial	advanced	Tutorial: a dialogue language
-workbench/extension-packages	advanced	Language-extension packages: froglet-package.json, features and use
-perf/index	advanced	Performance and memory
-perf/automatic	advanced	How Froglet speeds up your code
-perf/fast-code	advanced	Code that stays fast
-perf/tier-benchmarks	advanced	Benchmarks of the tiers
-perf/memory	advanced	Memory in practice
-perf/allocators	advanced	Allocators
-perf/native	advanced	Fast native code
-perf/compile-times	advanced	Compile times
-perf/profiling	advanced	Profiling with Tracy
-perf/black-box	advanced	The black box
-perf/frog-memory	advanced	frog-memory: budgets and governors
-perf/gpu	advanced	GPU computing with @gpu
-perf/benchmarks	advanced	Benchmark results
-perf/frog-gpu	advanced	frog-gpu: the fgpu compute library
-perf/paged-collections	advanced	Paged collections and their storage packages
-internals/index	internals	How Froglet works
-internals/01-overview	internals	Overview and tiers
-internals/02-loading	internals	Loading: manifest, packages, module graph
-internals/03-lexing-parsing	internals	Lexing and parsing
-internals/04-checking	internals	Checking
-internals/05-lowering	internals	Lowering: async, closures, synthesis
-internals/06-bytecode-vm	internals	Bytecode and the VM
-internals/07-il	internals	Typed lowering and the IL tier
-internals/08-native	internals	Native C and its runtime
-internals/09-web-wasm	internals	The web build and WASM
-internals/10-memory	internals	Memory across tiers
-internals/11-security	internals	Capabilities, the verifier and mods
-internals/12-packages	internals	Projects, packages and the registry
-internals/13-tooling	internals	Language server, debugger and editors
-internals/14-workbench	internals	The language workbench
-internals/15-ffi	internals	FFI glue
-internals/17-selfhost	internals	Self-hosting
-internals/18-testing	internals	Testing Froglet
-selfhost/index	internals	Froglet written in Froglet
-history/index	all	How Froglet was made
-history/timeline	all	Timeline
-history/decisions	all	The big decisions and why
-history/tried-and-dropped	all	Tried and dropped
-changelog/index	all	Changelog
-glossary	all	Glossary
-search	all	Search
-contributing	all	Contributing to Froglet and to this site
+page	level	title	group
+index	all	Froglet	
+install	all	Install Froglet	
+compare/index	all	Froglet beside other languages	
+benchmarks	all	Benchmarks	
+enterprise	all	Enterprise	
+search	all	Search	
+404	all	Page not found	
+book/index	intermediate	The Froglet Book	Before you start
+book/foreword	intermediate	Foreword	Before you start
+book/introduction	intermediate	Introduction: who Froglet is for	Before you start
+book/01-hello	beginner	Saying hello	First hops
+book/02-guessing-game	beginner	A guessing game	First hops
+book/03-values	beginner	Values, var and const	First hops
+book/04-functions	beginner	Functions	First hops
+book/05-deciding-and-repeating	beginner	Deciding and repeating	First hops
+book/06-records	intermediate	Records: values that never change	Shapes of data
+book/07-structs	intermediate	Structs: small values that copy	Shapes of data
+book/08-classes	intermediate	Classes and objects	Shapes of data
+book/09-enums-and-match	intermediate	Enums and match: one value among several cases	Shapes of data
+book/10-null-and-optional	intermediate	Null: when there is nothing there	Shapes of data
+book/11-collections	intermediate	Lists, maps and sets	Many things at once
+book/12-lambdas	intermediate	Lambdas: s -> s * 2	Many things at once
+book/13-iterators	intermediate	Chains: describing a loop instead of writing it	Many things at once
+book/14-shared-or-copied	intermediate	Shared or copied?	Sharing and changing
+book/15-ref	intermediate	ref: changing in place	Sharing and changing
+book/16-clone-and-readonly	intermediate	clone, deepClone and readonly	Sharing and changing
+book/17-errors	intermediate	Errors, Result and ?	When things go wrong
+book/18-testing	intermediate	Testing	When things go wrong
+book/19-modules-and-projects	intermediate	Modules and projects	Bigger programs
+book/20-generics-and-interfaces	intermediate	Generics and interfaces	Bigger programs
+book/21-frog-and-frogpkg	intermediate	Borrowing code: frog and frogpkg	Bigger programs
+book/22-async	advanced	async and await	At the same time
+book/23-workers-and-actors	advanced	Workers and actors	At the same time
+book/24-web-and-compute	intermediate	Froglet in a web page	Out of the pond
+book/25-calling-c	advanced	Calling C	Out of the pond
+book/26-capabilities	intermediate	Capabilities: handing out the keys	Out of the pond
+book/27-final-project	intermediate	Final project: a command-line tool	Out of the pond
+book/appendix-a-keywords	reference	Appendix A: keywords	Appendices
+book/appendix-b-operators	reference	Appendix B: operators and symbols	Appendices
+book/appendix-c-tiers	reference	Appendix C: what frog can build	Appendices
+book/appendix-d-tools	reference	Appendix D: useful tools	Appendices
+book/appendix-e-versions	reference	Appendix E: versions and editions	Appendices
+notes/index	all	Field Notes	First programs
+notes/hello	beginner	Hello world and printing	First programs
+notes/primitives	beginner	Primitive types and literals	First programs
+notes/strings	beginner	Strings, interpolation and formatting	First programs
+notes/casts	intermediate	Casts and conversions	First programs
+notes/variables	beginner	Variable bindings	First programs
+notes/expressions	beginner	Expressions and operators	First programs
+notes/flow	beginner	Flow of control	First programs
+notes/functions	beginner	Functions	First programs
+notes/closures	intermediate	Closures	First programs
+notes/records	intermediate	Records and with	Shapes of data
+notes/classes	intermediate	Classes	Shapes of data
+notes/structs	intermediate	Structs and statics	Shapes of data
+notes/enums	intermediate	Enums	Shapes of data
+notes/match	intermediate	match and patterns	Shapes of data
+notes/generics	intermediate	Generics	Shapes of data
+notes/interfaces	intermediate	Interfaces	Shapes of data
+notes/nullability	intermediate	Nullability and defaults	Shapes of data
+notes/errors	intermediate	Error handling	Shapes of data
+notes/resources	intermediate	Resource cleanup with using	Shapes of data
+notes/collections	intermediate	Collections	Collections, modules, a tool
+notes/persistent-collections	advanced	Persistent collections	Collections, modules, a tool
+notes/data-structures	intermediate	Pick a data structure	Collections, modules, a tool
+notes/modules	intermediate	Modules	Collections, modules, a tool
+notes/events	intermediate	Events	Collections, modules, a tool
+notes/text	intermediate	Work with text and UTF-8	Collections, modules, a tool
+notes/testing	intermediate	Tests	Collections, modules, a tool
+notes/cli-args	intermediate	Read command-line arguments	Collections, modules, a tool
+notes/build-cli-tool	intermediate	Build a command-line tool, end to end	Collections, modules, a tool
+notes/files	intermediate	Files and the environment	Files, data, programs, time
+notes/working-with-files	intermediate	Working with files	Files, data, programs, time
+notes/json	intermediate	JSON	Files, data, programs, time
+notes/json-tasks	intermediate	JSON tasks	Files, data, programs, time
+notes/process	intermediate	Running processes	Files, data, programs, time
+notes/processes	intermediate	Run another program	Files, data, programs, time
+notes/time	intermediate	Clocks and timers	Files, data, programs, time
+notes/measuring-time	intermediate	Measuring time	Files, data, programs, time
+notes/async	advanced	async and await	Tasks and network
+notes/workers	advanced	Workers	Tasks and network
+notes/actors	advanced	Actors	Tasks and network
+notes/concurrency	advanced	Do work in parallel	Tasks and network
+notes/http	intermediate	HTTP client and server	Tasks and network
+notes/http-server	intermediate	Serve HTTP	Tasks and network
+notes/http-client	intermediate	Call an HTTP API	Tasks and network
+notes/web-server	advanced	A multi-threaded web server	Tasks and network
+notes/fletx	intermediate	fletx components	Screens and pages
+notes/dom	intermediate	The DOM	Screens and pages
+notes/web-page	intermediate	Script a web page	Screens and pages
+notes/shaders	intermediate	Shaders	Shaders and GPU
+notes/gpu	advanced	@gpu functions	Shaders and GPU
+notes/ffi	advanced	extern blocks	C
+notes/call-c	advanced	Call a C library	C
+notes/expose-c	advanced	Expose Froglet to C	C
+notes/platforms	advanced	when platform	Platforms
+notes/several-platforms	advanced	Writing for several platforms	Platforms
+notes/build-library	intermediate	Build and publish a library	Packages and mods
+notes/publish	intermediate	Publish a package	Packages and mods
+notes/private-package	intermediate	Share a package privately	Packages and mods
+notes/mods	advanced	Load mods safely	Packages and mods
+notes/profile	advanced	Find what is slow	Speed and memory
+notes/trace	advanced	Tracing and the black box	Speed and memory
+notes/memory	advanced	Memory inspection	Speed and memory
+notes/paged-data	advanced	Keep large data on disk: paged collections	Speed and memory
+notes/caching	intermediate	Bounded caches and append logs	Speed and memory
+reference/index	reference	The Froglet Reference	Start here
+reference/notation	reference	Notation	Start here
+reference/tiers	reference	Behaviour per tier	Start here
+reference/editions	reference	Editions	Start here
+reference/spec-differences	reference	Differences between the specification and the compiler	Start here
+reference/lexical/source-files	reference	Source files and encoding	Files and words
+reference/lexical/tokens	reference	Tokens, identifiers and keywords	Files and words
+reference/lexical/comments	reference	Comments	Files and words
+reference/lexical/literals	reference	Literals	Files and words
+reference/lexical/strings	reference	String literals and interpolation	Files and words
+reference/grammar	reference	Grammar	Files and words
+reference/library-syntax	reference	Turning syntax on and off	Files and words
+reference/names/scopes	reference	Names and scopes	Names
+reference/names/modules	reference	Modules, import and include	Names
+reference/names/qualified	reference	Qualified and type modules	Names
+reference/items/functions	reference	Functions	Declarations
+reference/items/variables	reference	Variables and constants	Declarations
+reference/items/visibility	reference	Visibility and export	Declarations
+reference/items/records	reference	Records	Declarations
+reference/items/classes	reference	Classes	Declarations
+reference/items/structs	reference	Structs	Declarations
+reference/items/enums	reference	Enums	Declarations
+reference/items/interfaces	reference	Interfaces	Declarations
+reference/items/type-aliases	reference	Type aliases and newtypes	Declarations
+reference/items/events	reference	Events and handlers	Declarations
+reference/items/attributes	reference	Attributes and annotations	Declarations
+reference/items/extern	reference	extern blocks	Declarations
+reference/types/overview	reference	The type system	Types
+reference/types/numbers	reference	Numeric types	Types
+reference/types/text	reference	String and Char	Types
+reference/types/bool	reference	Bool	Types
+reference/types/nullable	reference	Nullable types	Types
+reference/types/optional-result	reference	Optional and Result	Types
+reference/types/collections	reference	List, Map, Set and the other collections	Types
+reference/types/persistent	reference	Persistent collections	Types
+reference/types/functions	reference	Function types	Types
+reference/types/generics	reference	Generics and constraints	Types
+reference/types/units	reference	Units and newtypes	Types
+reference/types/any	reference	Any and dynamic values	Types
+reference/types/inference	reference	Type inference	Types
+reference/types/conversions	reference	Conversions	Types
+reference/expressions/overview	reference	Expressions	Expressions
+reference/expressions/operators	reference	Operators and precedence	Expressions
+reference/expressions/calls	reference	Calls, named and default arguments	Expressions
+reference/expressions/lambdas	reference	Lambdas and closures	Expressions
+reference/expressions/collections	reference	Collection literals and indexing	Expressions
+reference/expressions/iterators	reference	Iterator chains	Expressions
+reference/expressions/null-operators	reference	?. ?? and ??=	Expressions
+reference/expressions/with	reference	with expressions	Expressions
+reference/expressions/casts	reference	Casts and is	Expressions
+reference/expressions/await	reference	await	Expressions
+reference/expressions/markup	reference	Markup expressions (.fletx)	Expressions
+reference/statements/overview	reference	Statements and blocks	Statements and patterns
+reference/statements/if	reference	if and else	Statements and patterns
+reference/statements/loops	reference	while, for, break and continue	Statements and patterns
+reference/statements/match	reference	match	Statements and patterns
+reference/patterns	reference	Patterns	Statements and patterns
+reference/statements/using	reference	using	Statements and patterns
+reference/statements/return	reference	return	Statements and patterns
+reference/statements/try	reference	try, catch, finally and throw	Statements and patterns
+reference/memory/model	reference	The memory model	Memory
+reference/memory/value-semantics	reference	Value and reference semantics	Memory
+reference/memory/copies	reference	Copies and read-only views	Memory
+reference/memory/safety	reference	Reference safety	Memory
+reference/memory/reference-counting	reference	Reference counting and cycles	Memory
+reference/concurrency/async	reference	async functions and futures	Tasks
+reference/concurrency/sync	reference	Synchronisation	Tasks
+reference/concurrency/actors	reference	Actors and messages	Tasks
+reference/concurrency/workers	reference	Workers	Tasks
+reference/concurrency/pools	reference	pool: parallel loops	Tasks
+reference/runtime/startup	reference	Program startup and the entry point	Running
+reference/runtime/errors	reference	Runtime errors and panics	Running
+reference/runtime/budgets	reference	Instruction and memory budgets	Running
+reference/platforms	reference	Platform conditions: @platform and when platform	Running
+reference/gpu	reference	@gpu functions	Running
+reference/runtime/realtime	reference	Real-time rules	Running
+reference/diagnostics/index	reference	Diagnostics index	Start here
+reference/diagnostics/reading	reference	Reading a diagnostic	Start here
+reference/diagnostics/lexical	reference	FLET10xx-11xx: characters, strings and syntax	Families
+reference/diagnostics/names-types	reference	FLET12xx: names and types	Families
+reference/diagnostics/modules	reference	FLET13xx: modules, imports and exports	Families
+reference/diagnostics/shaders	reference	FLET1380-1389: DEW shaders	Families
+reference/diagnostics/declarations	reference	FLET14xx: functions, classes and members	Families
+reference/diagnostics/project	reference	FLET15xx: the project manifest	Families
+reference/diagnostics/control	reference	FLET16xx, 135x and 137x: language features, copies, chains and contracts	Families
+reference/diagnostics/classes	reference	FLET17xx: packages and language extensions	Families
+reference/diagnostics/generics	reference	FLET18xx: extern functions and strict mode	Families
+reference/diagnostics/markup	reference	FLET19xx: project analysis, workers and markup	Families
+reference/diagnostics/runtime	reference	FLET20xx-33xx: calls, objects, collections and the standard library	Families
+reference/diagnostics/platforms	reference	FLET40xx-42xx: program errors, platforms and capabilities	Families
+reference/diagnostics/packages	reference	FLET50xx and FLET90xx: budgets, real time and VM consistency	Families
+reference/diagnostics/mods	reference	FLET60xx: mods	Families
+reference/diagnostics/native	reference	FLETC: native C	Families
+reference/diagnostics/web	reference	FLETJS: web build	Families
+reference/diagnostics/moss	reference	LF: MOSS style sheets	Families
+reference/diagnostics/flint	reference	FLINT: rules a project turns on	Families
+reference/diagnostics/docs	reference	FD and FROGGEN: docs and generators	Families
+reference/diagnostics/workbench	reference	FLW: language workbench	Families
+reference/diagnostics/il	reference	FLETIL: IL tier	Families
+reference/diagnostics/engines	reference	FLETVM, FLETJ, FLETJVM, FLETLLVM: the other machines	Families
+std/index	reference	The standard library	Every program
+std/prelude	reference	Globals and the prelude	Every program
+std/core	reference	core: numbers, strings, conversions	Every program
+std/collections	reference	Collections	Every program
+std/math	reference	std.math	Every program
+std/utf8	reference	UTF-8 helpers	Every program
+std/json	reference	std.json	Every program
+std/data	reference	Data formats: CSV, INI, TOML, YAML, XML, KDL	Every program
+std/contracts	reference	std.contracts	Every program
+std/fs	reference	std.fs and std.env	The system
+std/process	reference	std.process	The system
+std/cli	reference	std.cli	The system
+std/clock	reference	clock and timers	The system
+std/permissions	reference	std.permissions and std.platform	The system
+std/system	reference	std.system	The system
+std/http	reference	std.http	The system
+std/trace	reference	std.trace	The system
+std/streams	reference	Streams	Several tasks
+std/sync	reference	std.sync	Several tasks
+std/actors	reference	Actors	Several tasks
+std/workers	reference	Workers	Several tasks
+std/parallel	reference	std.parallel	Several tasks
+std/plugins	reference	std.plugins and std.store	Several tasks
+std/dom	reference	std.dom	Pages and pictures
+std/ui	reference	std.ui	Pages and pictures
+std/graphic-shader	reference	graphic.shader	Pages and pictures
+std/webgl	reference	std.webgl	Pages and pictures
+std/webgl-names	reference	std.webgl.names: the constants of WebGL2	Pages and pictures
+std/gpu	reference	frog.gpu	Pages and pictures
+std/memory	reference	std.memory	Memory, binary data, what is planned
+std/fory	reference	fory and codec: binary serialization	Memory, binary data, what is planned
+std/planned	reference	Planned modules	Memory, binary data, what is planned
+canon/index	reference	Canon: a base library, one package a subject	Runs today
+canon/text	reference	canon.text: text, bytes, reading numbers	Runs today
+canon/path	reference	canon.path: file paths as text	Runs today
+canon/regex	reference	canon.regex: regular expressions	Runs today
+canon/math	reference	canon.math: exact and random numbers	Runs today
+canon/cli	reference	canon.cli: command-line options	Runs today
+canon/concurrent	reference	canon.concurrent: time limits, retries, groups of tasks	Runs today
+canon/fs	reference	canon.fs: files and folders	Files, time, data
+canon/process	reference	canon.process: running programs	Files, time, data
+canon/log	reference	canon.log: logs	Files, time, data
+canon/test	reference	canon.test: assertions and snapshots	Files, time, data
+canon/time	reference	canon.time: dates and times	Files, time, data
+canon/data	reference	canon.data: JSON, CSV and other formats	Files, time, data
+canon/crypto	reference	canon.crypto: hashes, signatures, encryption	Files, time, data
+canon/net	reference	canon.net: TCP, UDP and TLS	Network, databases, pictures
+canon/http	reference	canon.http: HTTP client and server	Network, databases, pictures
+canon/ws	reference	canon.ws: WebSocket	Network, databases, pictures
+canon/db	reference	canon.db: SQLite	Network, databases, pictures
+canon/compress	reference	canon.compress: gzip and zip	Network, databases, pictures
+canon/image	reference	canon.image: PNG and JPEG	Network, databases, pictures
+canon/i18n	reference	canon.i18n: plurals, numbers and dates by language	Network, databases, pictures
+tools/index	reference	The toolchain	Every day
+tools/frog/overview	reference	frog: overview, arguments and output	Every day
+tools/frog/new	reference	frog new, frog init and the project wizard	Every day
+tools/frog/run	reference	frog run	Every day
+tools/frog/build	reference	frog build	Every day
+tools/frog/check	reference	frog check	Every day
+tools/frog/fix	reference	frog fix	Every day
+tools/frog/test	reference	frog test	Every day
+tools/frog/explain	reference	frog explain	Every day
+tools/frog/fmt	reference	frog fmt	Every day
+tools/for-ai-agents	reference	For AI agents: one command, no setup	Agents, checks, settings
+tools/frog/mcp	reference	frog mcp and the AI mode	Agents, checks, settings
+tools/frog/lookup	reference	frog brief, frog example and frog doc	Agents, checks, settings
+tools/frog/audit	reference	frog audit	Agents, checks, settings
+tools/frog/env	reference	Environment variables	Agents, checks, settings
+tools/frog/files	reference	Files and folders frog uses	Agents, checks, settings
+tools/frog/exit-codes	reference	Exit codes	Agents, checks, settings
+tools/frog/lower	reference	frog lower	Agents, checks, settings
+tools/frog/migrate	reference	frog migrate	Agents, checks, settings
+tools/frog/build-web	reference	frog build --target web	Other builds, the debugger
+tools/frog/build-lib	reference	frog build --lib	Other builds, the debugger
+tools/frog/dew	reference	frog dew	Other builds, the debugger
+tools/frog/bind	reference	frog bind	Other builds, the debugger
+tools/frog/debug	reference	frog debug	Other builds, the debugger
+tools/installers	reference	Installing and updating	Installing, and what only the C# frog has
+tools/frog/setup	reference	frog setup, doctor and update	Installing, and what only the C# frog has
+tools/frog/config	reference	frog config and the project window	Installing, and what only the C# frog has
+tools/frog/packages	reference	frog add, remove, install, update, list, search	Installing, and what only the C# frog has
+tools/frog/tool	reference	frog tool install and frog x	Installing, and what only the C# frog has
+tools/frog/extension	reference	frog extension	Installing, and what only the C# frog has
+tools/frog/publish	reference	frog publish and frog yank	Installing, and what only the C# frog has
+tools/frog/registry	reference	frog registry	Installing, and what only the C# frog has
+tools/frog/trace	reference	frog trace and frog diagnose	Installing, and what only the C# frog has
+tools/manifest/project-pad	reference	project.pad	The manifest
+tools/manifest/directives	reference	Every project.pad directive	The manifest
+tools/manifest/dependencies	reference	Dependencies and version ranges	The manifest
+tools/manifest/legacy	reference	The old froglet.fletproj format	The manifest
+tools/packages/overview	reference	Packages	Packages
+tools/packages/names	reference	Package names: owner.name	Packages
+tools/packages/lock	reference	frog.lock, installation and the cache	Packages
+tools/packages/git	reference	Git sources and folder dependencies	Packages
+tools/packages/packs	reference	Packs	Packages
+tools/packages/bundled	reference	Bundled packages: std	Packages
+tools/packages/native	reference	Packages with native libraries	Packages
+tools/packages/api	reference	A package's public API, and packages without sources	Packages
+tools/packages/docs	reference	Documenting a package	Packages
+tools/packages/ai-skills	reference	AI skills in packages	Packages
+tools/frog-docs	reference	frog-docs and doc packages	Packages
+tools/frogpkg/overview	reference	frogpkg	frogpkg
+tools/frogpkg/using	reference	Finding and reading packages	frogpkg
+tools/frogpkg/publishing	reference	Publishing	frogpkg
+tools/frogpkg/signing	reference	Signatures and keys	frogpkg
+tools/frogpkg/rules	reference	Names, reservations, look-alikes, yanks and cooldown	frogpkg
+tools/frogpkg/runnable	reference	Runnable examples	frogpkg
+tools/frogpkg/private	reference	Private registries and read tokens	frogpkg
+tools/frogpkg/server	reference	Running a registry: frog registry serve	frogpkg
+tools/frogpkg/api	reference	The registry API	frogpkg
+tools/frogpkg/operating	reference	Operating frogpkg: deployment, storage and administration	frogpkg
+tools/editors/overview	reference	Editors	Editors
+tools/editors/vscode	reference	VS Code	Editors
+tools/editors/jetbrains	reference	JetBrains IDEs	Editors
+tools/editors/neovim	reference	Neovim	Editors
+tools/editors/lsp	reference	The language server	Editors
+tools/editors/debugger	reference	The debugger	Editors
+web/index	intermediate	The web	
+web/components	intermediate	Components	
+web/state	intermediate	State: what a screen remembers	
+web/moss	intermediate	Styles with MOSS	
+web/include-css	intermediate	Including a style sheet	
+web/include-html	intermediate	Including an HTML page	
+web/page-logic	intermediate	Froglet as a page's logic: <script type="application/froglet">	
+web/build	intermediate	Building for the web	
+web/webgl	advanced	WebGL2 and shaders in a page	
+web/playground	intermediate	The playground	
+web/embed	advanced	The embedding protocol	
+shaders/index	intermediate	Shaders: the DEW language	
+shaders/composing	intermediate	Putting shaders together	
+shaders/stages	reference	The two stages and the values they share	
+shaders/effects	intermediate	Effects: changing a finished picture	
+shaders/language	reference	The DEW language	
+shaders/functions	reference	DEW functions and ready values	
+shaders/targets	advanced	Targets, exceptions, GLSL and limits	
+shaders/engine-rules	advanced	Shaders and the project: targets and engine rules	
+shaders/froglet	intermediate	Shaders from Froglet	
+ffi/index	advanced	FFI and embedding	Froglet calls them
+ffi/foreign-files	intermediate	Files in other languages beside your program	Froglet calls them
+ffi/foreign-packages	intermediate	Packages of other languages	Froglet calls them
+ffi/extern-blocks	advanced	extern blocks	Froglet calls them
+ffi/types	advanced	Type mapping across the boundary	Froglet calls them
+ffi/ownership	advanced	Ownership across the boundary	Froglet calls them
+ffi/strings-buffers	advanced	Strings, UTF-8 and buffers	Froglet calls them
+ffi/handles	advanced	Handles	Froglet calls them
+ffi/callbacks	advanced	Callbacks	Froglet calls them
+ffi/native-libraries	advanced	Linking native libraries	Froglet calls them
+ffi/bind	advanced	Generating bindings with frog bind	Froglet calls them
+ffi/rust	advanced	Froglet and Rust	Froglet calls them
+ffi/python	advanced	Froglet and Python	Froglet calls them
+ffi/java	advanced	Froglet and Java	Froglet calls them
+ffi/what-can-go-wrong	advanced	What can go wrong	Froglet calls them
+ffi/c-library	advanced	Building a C library from Froglet	They call Froglet
+ffi/c-abi	advanced	The C ABI of a Froglet library	They call Froglet
+ffi/packages-for	intermediate	A library for other languages	They call Froglet
+ffi/swift-kotlin	advanced	Swift and Kotlin glue	They call Froglet
+ffi/dotnet	advanced	Froglet and .NET	.NET
+ffi/embedding	advanced	Embedding Froglet in a host	.NET
+platforms/index	intermediate	Platforms	
+platforms/support	reference	Platform support	
+platforms/when-platform	intermediate	when platform	
+platforms/expect-actual	advanced	@platform: a version for each platform	
+platforms/manifest	intermediate	The platforms line and platform settings	
+platforms/mobile	advanced	Android and iOS	
+security/index	intermediate	Security	
+security/guarantees	intermediate	What Froglet guarantees, and what it does not	
+security/capabilities	intermediate	Capabilities	
+security/forbid	intermediate	forbid: refusing rights to a project and its dependencies	
+security/grants	intermediate	Fine-grained grants at run time	
+security/supply-chain	intermediate	Supply chain: lock, signatures, cooldown, look-alikes	
+security/untrusted-folders	intermediate	Opening code you did not write	
+security/tool-commands	intermediate	Tool commands and their rights	
+security/sandboxes	advanced	Sandboxes and confinement	
+security/mods	advanced	Mods: .fletmod and .fletbc	
+security/reporting	intermediate	Reporting a vulnerability	
+workbench/index	advanced	The language workbench	
+workbench/modular	advanced	Renaming a word, replacing a module	
+workbench/grammars	advanced	Grammars in .fgram	
+workbench/lowering	advanced	Lowering to Froglet	
+workbench/editor	advanced	Editor support for a new language	
+workbench/tutorial	advanced	Tutorial: a dialogue language	
+workbench/extension-packages	advanced	Language-extension packages: froglet-package.json, features and use	
+perf/index	advanced	Performance and memory	
+perf/fast-code	advanced	Code that stays fast	
+perf/automatic	advanced	How Froglet speeds up your code	
+perf/native	advanced	Fast native code	
+perf/memory	advanced	Memory in practice	
+perf/profiling	advanced	Profiling a program	
+perf/compile-times	advanced	Compile times	
+perf/benchmarks	advanced	Benchmark results	
+perf/tier-benchmarks	advanced	Benchmarks of the tiers	
+perf/ai-writing	intermediate	How well AI models write Froglet	
+perf/paged-collections	advanced	Paged collections and their storage packages	
+perf/frog-memory	advanced	frog-memory: budgets and governors	
+perf/gpu	advanced	GPU computing with @gpu	
+backends/index	advanced	Backends	
+backends/native	advanced	Native programs	
+backends/c-compilers	advanced	What frog needs to build a program	
+backends/js	advanced	How a browser runs Froglet	
+backends/wasm	advanced	WebAssembly	
+backends/vm	advanced	The bytecode VM	
+backends/jvm	advanced	The Java virtual machine	
+backends/matrix	reference	Support matrix	
+internals/index	internals	How Froglet works	
+internals/01-overview	internals	Overview and tiers	
+internals/02-loading	internals	Loading: manifest, packages, module graph	
+internals/03-lexing-parsing	internals	Lexing and parsing	
+internals/04-checking	internals	Checking	
+internals/05-lowering	internals	Lowering: async, closures, synthesis	
+internals/06-bytecode-vm	internals	Bytecode and the VM	
+internals/08-native	internals	Native C and its runtime	
+internals/09-web-wasm	internals	The web build and WASM	
+internals/10-memory	internals	Memory across tiers	
+internals/11-security	internals	Capabilities, the verifier and mods	
+internals/12-packages	internals	Projects, packages and the registry	
+internals/13-tooling	internals	Language server, debugger and editors	
+internals/14-workbench	internals	The language workbench	
+internals/15-ffi	internals	FFI glue	
+internals/16-shaders	internals	From .dew files to one program	
+internals/17-selfhost	internals	Self-hosting	
+internals/18-testing	internals	Testing Froglet	
+selfhost/index	internals	Froglet written in Froglet	
+history/index	all	How Froglet was made	
+history/timeline	all	Timeline	
+history/decisions	all	The big decisions and why	
+history/tried-and-dropped	all	Tried and dropped	
+changelog/index	all	Changelog	
+contributing	all	Contributing to Froglet and to this site	
+glossary	all	Glossary	

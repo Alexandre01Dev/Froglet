@@ -12,6 +12,7 @@ answers the server's own requests (workspace/configuration) and keeps every noti
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import threading
@@ -152,6 +153,12 @@ class Client:
 
 def uri_of(path):
     return pathlib.Path(path).resolve().as_uri()
+
+
+def path_of(uri):
+    from urllib.parse import unquote, urlparse
+    from urllib.request import url2pathname
+    return url2pathname(unquote(urlparse(uri).path))
 
 
 def same_uri(left, right):
@@ -583,8 +590,10 @@ def run_checks(frog, repo, work):
     if c.passed != c.total and client.stderr:
         print("     server's standard error (last lines):\n       " + "\n       ".join(client.stderr[-15:]))
     check_modules(c, frog, work)
+    check_places(c, frog, work)
     check_life(c, frog, work)
     check_languages(c, frog, work)
+    check_unfinished(c, frog, work)
     check_named(c, frog, work)
     check_every_rename(c, frog, work)
     check_long_header(c, frog, work)
@@ -659,7 +668,10 @@ CLIB = """export extern "c" {
 export extern "m" fun power(base: Float, exponent: Float = 2.0): Float as "pow"
 """
 
-MODULES_MAIN = """import physics.{step, Vec2, GRAVITY}
+MODULES_MAIN = """using interop.c;
+using interop.rust;
+
+import physics.{step, Vec2, GRAVITY}
 import words.{most_used}
 import util.{increase, Shape, Place, LIMIT}
 include clib as c
@@ -852,7 +864,7 @@ def check_modules(c, frog, work):
     c.check("definition of a module: its file", [p[:2] for p in program.places("definition", "main.flet", "physics.{", 0, 1)] == [("physics.h", 1)])
     c.check("typeDefinition of a value a C function gives", program.places("typeDefinition", "main.flet", "at.x", 0, 1) == [("physics.h", 7, "Vec2")])
     r = program.places("references", "main.flet", "step(Vec2", 0, 1)
-    c.check("references of a C function: the import, the call, the header", sorted(r) == [("main.flet", 1, "step"), ("main.flet", 8, "step"), ("physics.h", 14, "step")], r)
+    c.check("references of a C function: the import, the call, the header", sorted(r) == [("main.flet", 4, "step"), ("main.flet", 11, "step"), ("physics.h", 14, "step")], r)
     r = program.ask("documentHighlight", "main.flet", "speed = ", 0, 1) or []
     c.check("documentHighlight: a variable and its use, not the parameter of that name", len(r) == 2, r)
 
@@ -880,6 +892,15 @@ def check_modules(c, frog, work):
     c.check('completion in import c "|": the C files first', labels(program.complete("main.flet", 'import c "|"', '"'))[:1] == ["physics.h"])
     c.check('completion in include "|": the files of other languages too', {"physics.h", "words.rs"} <= set(labels(program.complete("main.flet", 'include "|"', '"'))))
     c.check('completion in import rust "native/|"', labels(program.complete("main.flet", 'import rust "native/|"', "/")) == ["tools.rs"])
+    five = ["interop.c", "interop.csharp", "interop.java", "interop.python", "interop.rust"]
+    c.check("completion after import physics.{step} using: the languages that frog calls, that of the file first", labels(program.complete("main.flet", "import physics.{step} using |", " ")) == five)
+    c.check("completion after import words.{count} using: Rust first", labels(program.complete("main.flet", "import words.{count} using |", " "))[:1] == ["interop.rust"])
+    c.check("completion after using interop., at the end of an import over several lines", labels(program.complete("main.flet", "import words.{\n    count\n} using interop.|", "."))
+            == ["rust", "c", "csharp", "java", "python"])
+    c.check("completion after using interop. on a line of its own", labels(program.complete("main.flet", "using interop.|", ".")) == ["c", "csharp", "java", "python", "rust"])
+    items = labels(program.complete("main.flet", 'include "words.rs" using interop.| as other;', "."))
+    c.check("completion after using in an include: the language of the file, then the others, then those of data", items[:1] == ["rust"] and items[5:7] == ["csv", "dataset"], items)
+    c.check("completion after the using of a resource: no language", "interop.c" not in labels(program.complete("main.flet", "fun f() {\n    using |\n}")))
     c.check("a { or a space elsewhere offers nothing", program.complete("main.flet", "if (true) {|", "{") == [] and program.complete("main.flet", "var a = |", " ") == [])
     offered = labels(program.complete("main.flet", "|"))
     c.check("completion where a statement starts: extern and handle too", {"extern", "handle", "step", "shape"} <= set(offered), offered)
@@ -901,8 +922,7 @@ def check_modules(c, frog, work):
     for needle, delta, new_name in [("increase(LIMIT", 1, "add"), ("LIMIT, by", 1, "MOST"), ("Place place", 1, "Spot"), ("shape.size", 7, "extent"),
                                     ("Shape shape", 1, "Figure"), ("place.row", 7, "line")]:
         r = program.rename("main.flet", needle, new_name, 0, delta)
-        since = program.edit("main.flet", program.texts["main.flet"] + "\n")
-        d = program.errors("main.flet", since)
+        d = program.errors_now("main.flet")
         c.check("rename of %s, imported: the program still compiles" % needle.split("(")[0], isinstance(r, dict) and {"main.flet", "util.flet"} == set(r) and d == [], (r, d))
     r = program.rename("clib.flet", "fgetc", "next_byte", 0, 1)
     c.check("rename of an extern without `as` keeps its C symbol", 'fun next_byte(file: File): Int32 as "fgetc"' in program.texts["clib.flet"], program.texts["clib.flet"])
@@ -919,9 +939,128 @@ def check_modules(c, frog, work):
     program.client.stop()
 
 
+TOOL_JAVA = """import java.time.LocalDate;
+
+/** Tools: put, count. */
+public class Tool {
+    private final String name;
+
+    public Tool(String name, int size) {
+        this.name = name;
+    }
+
+    /** One. */
+    public static String put(String a) {
+        return a;
+    }
+
+    /** Two. */
+    public static String put(String a, int b) {
+        return a + b;
+    }
+
+    /** The day it opened. */
+    public LocalDate opened() {
+        return LocalDate.of(2026, 1, 2);
+    }
+
+    public static int scaled(int count, int by) {
+        return count * by;
+    }
+}
+"""
+
+WORLD_H = """/** A Body has a place.
+ *  x and y are in metres, mass in kilograms. */
+typedef struct {
+    double x;
+    double y;
+} Body;
+/** Moves a Body by dt seconds. */
+Body moved(
+    Body body,
+    double dt);
+"""
+
+
+def check_places(c, frog, work):
+    """A file of a subfolder, a program for the JVM, functions that share a name, declarations a comment speaks of, packages."""
+    rules = "using interop.c;\n\nimport pond.{step}\n\nexport fun two(): Int {\n    return step(2);\n}\n"
+    for folder, extra in (("in a project", {"project.pad": "name rules\n"}), ("without a project", {})):
+        program = Program(frog, work, "subfolder " + folder, {**extra, "pond.h": "int step(int a);\n", "game/rules.flet": rules,
+                                                              "main.flet": "import game.rules.{two}\nprint(two());\n"})
+        d = program.errors("game/rules.flet", program.open("game/rules.flet"))
+        h = program.hover("game/rules.flet", "step(2", 0, 1)
+        c.check("a file of a subfolder, %s: its imports start where its program's do" % folder, d == [] and "fun step" in h, (d, h))
+        d = program.errors("game/rules.flet", program.edit("game/rules.flet", rules.replace("pond", "lake")))
+        c.check("a file of a subfolder, %s: a module that is nowhere is an error" % folder, "FLET1302" in (d or []), d)
+        program.client.stop()
+
+    program = Program(frog, work, "headed", {"jvm.flet": 'target jvm\n\nprint(fall_speed(2.0));\nInt x = "a";\n', "web.flet": 'target web\n\nInt x = "a";\n'})
+    d = program.errors("jvm.flet", program.open("jvm.flet"))
+    c.check("a program headed `target jvm` is checked for it", d is not None and set(d) == {"FLET1204", "FLET1215"}, d)
+    d = program.errors("web.flet", program.open("web.flet"))
+    c.check("a program headed `target web` is checked for it", d == ["FLET1215"], d)
+    program.client.stop()
+
+    main = ('using interop.c;\nusing interop.java;\nusing interop.python;\nusing interop.rust;\n\nimport world.{Body, moved}\nimport Tool.{Tool, LocalDate}\nimport app.{make_user}\nimport shapes.{area}\n\n'
+            'Body b = moved(Body(x: 1.0, y: 2.0), dt: 0.5);\nprint(Tool.put("x", 2));\nprint(Tool.put("x"));\nTool tool = Tool("n", 4);\n'
+            'print(tool.opened().plusDays(1));\nprint(Tool.scaled(3, 4));\n')
+    program = Program(frog, work, "places", {
+        "world.h": WORLD_H, "Tool.java": TOOL_JAVA, "app/__init__.py": "from app.models import make_user\n", "app/models.py": "def make_user() -> str:\n    return 'a'\n",
+        "shapes/Cargo.toml": '[package]\nname = "shapes"\nversion = "0.1.0"\nedition = "2021"\n', "shapes/src/lib.rs": "mod inner;\npub fn area(a: f64) -> f64 {\n    a\n}\n",
+        "shapes/src/inner.rs": "pub fn deep() {}\n", "main.flet": main})
+    program.errors("main.flet", program.open("main.flet"))
+    p = program.places("definition", "main.flet", "Body b", 0, 1)
+    c.check("definition of a struct whose name ends it: that name, not the comment", p == [("world.h", 6, "Body")], p)
+    p = program.places("definition", "main.flet", "dt: 0.5", 0, 1)
+    c.check("definition of an argument's name: the parameter, not the comment", p == [("world.h", 10, "dt")], p)
+    h = program.hover("main.flet", 'put("x", 2', 0, 1)
+    p = program.places("definition", "main.flet", 'put("x", 2', 0, 1)
+    c.check("a call with two arguments: hover and definition are of the function that takes two", "Two." in h and "b: Int32" in h and p[0][1] == 17, (h, p))
+    h = program.hover("main.flet", 'put("x")', 0, 1)
+    c.check("a call with one argument: hover is of the function that takes one", "One." in h, h)
+    s = program.ask("signatureHelp", "main.flet", '"x", 2', 0, 5) or {}
+    shown = (s.get("signatures") or [{}])[s.get("activeSignature", 0)].get("label", "")
+    c.check("signature help shows the function that has the argument being written", "b: Int32" in shown and s.get("activeParameter") == 1, s)
+    s = program.ask("signatureHelp", "main.flet", '("n", 4)', 0, 2) or {}
+    c.check("signature help of a Java class: its constructors only", [x["label"] for x in s.get("signatures") or []] == ["Tool(name: String, size: Int32)"], s)
+    h = program.hover("main.flet", "plusDays", 0, 1)
+    p = program.places("definition", "main.flet", "plusDays", 0, 1)
+    c.check("a method of a class of the JDK: the class's name, and no place", "java.time.LocalDate" in h and p == [], (h, p))
+    ofClass = labels(program.complete("main.flet", "Tool.|"))
+    ofObject = labels(program.complete("main.flet", "tool.|"))
+    c.check("completion after a class: its static members", "put" in ofClass and "opened" not in ofClass and "foreign" not in ofClass, ofClass)
+    c.check("completion after an object: its methods", "opened" in ofObject and "put" not in ofObject, ofObject)
+    modules = labels(program.complete("main.flet", "import |"))
+    c.check("completion offers a package by its folder, not its files", "app" in modules and "shapes" in modules and not [m for m in modules if "__init__" in m or m.startswith("shapes.")], modules)
+    program.errors("main.flet", program.edit("main.flet", main))
+    program.open("Tool.java", language="java")
+    d = program.errors("main.flet", program.edit("Tool.java", TOOL_JAVA.replace("scaled(int count, int by) {", "scaled(int co")), 2)
+    h = program.hover("main.flet", "scaled(3", 0, 1)
+    c.check("Java's parameters being typed: the method stays as it was", d in (None, []) and "count: Int32, by: Int32" in h, (d, h))
+    program.client.stop()
+
+    program = Program(frog, work, "hidden maker", {"Tool.java": TOOL_JAVA, "main.flet": "using interop.java;\n\nimport Tool.{Tool}\n\nTool t = Tool.foreign(null);\n"})
+    d = program.errors("main.flet", program.open("main.flet"))
+    c.check("the constructor made for the classes of a class cannot be called", d == ["FLET1438"], d)
+    program.client.stop()
+
+    program = Program(frog, work, "python names", {"main.flet": 'import python "re" as re, "csv" as csv\n\nprint(re.IGNORECASE);\nprint(csv.QUOTE_ALL);\nprint(re.compile("a"));\n'})
+    program.errors("main.flet", program.open("main.flet"))
+    for name in ("IGNORECASE", "QUOTE_ALL", "compile"):
+        found = program.client.request("textDocument/definition", {"textDocument": {"uri": program.uri("main.flet")},
+                                                                   "position": position_of(program.texts["main.flet"], name, 0, 1)}).get("result") or []
+        found = found if isinstance(found, list) else [found]
+        lines = [read_text(path_of(f["uri"])).split("\n")[f["range"]["start"]["line"]] for f in found]
+        c.check("definition of %s of a module of Python: a line that declares it, or none" % name,
+                all(re.match(r"\s*(def |class |from |import |.*import )?.*\b%s\b" % name, one) and '"' not in one.split(name)[0] for one in lines), lines)
+    program.client.stop()
+
+
 def check_life(c, frog, work):
     """Files edited, saved, made and removed under an open program, and the errors of the files of other languages."""
-    main = "import physics.{step, Vec2}\nimport util.{increase}\n\nvar speed = Vec2(x: 0.0, y: 0.0);\nprint(step(speed, ref speed, 0.5).x);\nprint(increase(1));\n"
+    main = "using interop.c;\n\nimport physics.{step, Vec2}\nimport util.{increase}\n\nvar speed = Vec2(x: 0.0, y: 0.0);\nprint(step(speed, ref speed, 0.5).x);\nprint(increase(1));\n"
     program = Program(frog, work, "life", {"physics.h": PHYSICS, "util.flet": UTIL, "main.flet": main})
     d = program.errors("main.flet", program.open("main.flet"))
     c.check("the program that is open: no diagnostic", d == [], d)
@@ -960,7 +1099,7 @@ def check_life(c, frog, work):
     program.write("other.py", "x = 1\n")
     program.tell("other.py", 1)
     c.check("a file the program does not name: it is not checked again", runs() == before, (before, runs()))
-    program.open("util.flet")
+    program.errors("util.flet", program.open("util.flet"))
     d = program.errors("main.flet", program.edit("util.flet", UTIL.replace("by: Int = 1", "by: Int")))
     c.check("an imported Froglet file edited, not saved: the program is checked again", d == ["FLET1205"], d)
     d = program.errors("main.flet", program.close("util.flet"))
@@ -969,15 +1108,15 @@ def check_life(c, frog, work):
     # Errors of a header, in it and at the import.
     program.write("odd.h", '#include "nowhere.h"\nint known(int a);\nint log_all(const char *format, ...);\n')
     program.write("odd.flet.txt", "")
-    program.write("uses.flet", "import odd.{known, log_all}\nimport odd.{Known}\nprint(known(1));\n")
+    program.write("uses.flet", "using interop.c;\nimport odd.{known, log_all}\nimport odd.{Known}\nprint(known(1));\n")
     since = program.open("uses.flet")
     found = program.client.diagnostics(program.uri("uses.flet"), since) or []
     c.check("a header that includes a missing one: said at the import, and in the header",
-            any(d["code"] == "FLET1390" and d["range"]["start"] == {"line": 0, "character": 7} and "odd.h:1" in d["message"]
+            any(d["code"] == "FLET1397" and d["range"]["start"] == {"line": 1, "character": 7} and "odd.h:1" in d["message"]
                 and d["relatedInformation"][0]["location"]["uri"].endswith("odd.h") for d in found)
-            and program.errors("odd.h", since) == ["FLET1390"], found)
+            and program.errors("odd.h", since) == ["FLET1397"], found)
     left_out = next((d for d in found if d["code"] == "FLET1391"), {})
-    c.check("a name that cannot be used: the error on the name, with the place where C declares it", left_out.get("range", {}).get("start") == {"line": 0, "character": 19}
+    c.check("a name that cannot be used: the error on the name, with the place where C declares it", left_out.get("range", {}).get("start") == {"line": 1, "character": 19}
             and left_out["relatedInformation"][0]["location"]["range"]["start"] == {"line": 2, "character": 4}, left_out)
     other_case = next((d for d in found if d["code"] == "FLET1306"), {})
     c.check("a name in another case: the help says the right one", "`known`" in other_case.get("message", "") and "import odd.{known};" not in other_case, other_case)
@@ -990,7 +1129,14 @@ def check_life(c, frog, work):
     found = program.client.diagnostics(program.uri("wants.flet"), program.open("wants.flet")) or []
     actions = program.client.request("textDocument/codeAction", {"textDocument": {"uri": program.uri("wants.flet")}, "range": found[0]["range"] if found else {},
                                                                  "context": {"diagnostics": found}}).get("result") or []
-    c.check("codeAction on a name that a header beside the program declares: its import", "Import 'physics.world_new'" in [a["title"] for a in actions], (found, actions))
+    c.check("codeAction on a name that a header beside the program declares: its import, and the line that announces C", "Import 'physics.world_new'" in [a["title"] for a in actions]
+            and "using interop.c;" in json.dumps(actions), (found, actions))
+    program.write("silent.flet", "import physics.{step}\nprint(1);\n")
+    found = program.client.diagnostics(program.uri("silent.flet"), program.open("silent.flet")) or []
+    actions = program.client.request("textDocument/codeAction", {"textDocument": {"uri": program.uri("silent.flet")}, "range": found[0]["range"] if found else {},
+                                                                 "context": {"diagnostics": found}}).get("result") or []
+    c.check("codeAction on an import whose language is not announced: the line that announces it, preferred", [d["code"] for d in found] == ["FLET1399"]
+            and any(a.get("isPreferred") and "using interop.c;\\nimport physics.{step}" in json.dumps(a["edit"]) for a in actions), (found, actions))
     contract = "/// The square root.\nnative fun sqrt(value: Number): Float;\nnative type Window {\n    native property title: String;\n}\n"
     program.write("math.fleti", contract)
     since = program.open("math.fleti", language="froglet-interface")
@@ -1015,7 +1161,7 @@ def check_languages(c, frog, work):
     for language, (file, function, text) in SQUARES.items():
         module = file.split(".")[0]
         program = Program(frog, work, "square in " + language.replace("#", "sharp"),
-                          {file: text, "main.flet": "import %s.{%s}\n\nprint(%s(4.0));\n" % (module, function, function)})
+                          {file: text, "main.flet": "using interop.%s;\n\nimport %s.{%s}\n\nprint(%s(4.0));\n" % (language.lower().replace("#", "sharp"), module, function, function)})
         said = subprocess.run([frog, "doc", file], cwd=program.folder, env=server_env(work), capture_output=True, text=True).stdout
         if "does not call yet" in said:
             print("     skip %s: this frog does not call it" % language)
@@ -1053,6 +1199,30 @@ def children_time():
     return (now.children_user + now.children_system) * 1000
 
 
+def check_unfinished(c, frog, work):
+    """An import being typed, one letter after the other: the server lives and says something of each text."""
+    whole = 'import %s "java.util.UUID" as x\n'
+    for language in ("java", "csharp", "python", "rust", "c"):
+        line = whole % language
+        program = Program(frog, work, "unfinished " + language, {"main.flet": "print(1);\n"})
+        program.open("main.flet")
+        answered = []
+        try:
+            for end in (len("import ") + len(language) + 2, line.index("java.") + 5, line.index("util") + 5, len(line) - 1):
+                for closing in ("", '"'):
+                    since = program.edit("main.flet", line[:end] + closing + "\nprint(1);\n")
+                    program.errors("main.flet", since)
+                    answered.append(end)
+            alive = program.hover("main.flet", "print") is not None
+        except Exception as error:
+            alive, answered = False, answered + [repr(error)[:200]]
+        c.check("import %s being typed never ends the server" % language, alive and len(answered) == 8, answered)
+        try:
+            program.client.stop()
+        except Exception:
+            pass
+
+
 def check_named(c, frog, work):
     """A class of the JDK, a type of .NET, a module of Python: read once, however often the program that names it is checked."""
     for language, (text, member, signature, value, offered) in NAMED.items():
@@ -1079,7 +1249,10 @@ def check_named(c, frog, work):
         c.check("%s: an edit of the program takes less than 150 ms of the processor" % language, said == [[]] * 12 and used < 150, (said, used))
 
 
-RENAMED_MAIN = """import physics.{step, Vec2, GRAVITY}
+RENAMED_MAIN = """using interop.c;
+using interop.rust;
+
+import physics.{step, Vec2, GRAVITY}
 import words.{most_used}
 import util.{increase, Shape, Place, LIMIT}
 include clib as c
@@ -1144,7 +1317,7 @@ def check_every_rename(c, frog, work):
     kept = dict(program.texts)
     done, refused, broken = 0, set(), []
     for name in names:
-        plain = re.sub(r'"[^"\n]*"|//[^\n]*', lambda found: " " * len(found.group()), kept[name])
+        plain = re.sub(r'"[^"\n]*"|//[^\n]*|using interop[^\n]*', lambda found: " " * len(found.group()), kept[name])
         for word in re.finditer(r"[A-Za-z_]\w*", plain):
             place = utf16_position(plain, word.start())
             changed = program.rename_at(name, place, "zz_new")
@@ -1175,7 +1348,7 @@ def check_long_header(c, frog, work):
                  "int holder_%d_add(Holder%d *holder, Thing%d thing, double weight);" % (count, count, count), "Holder%d *holder_%d_new(void);" % (count, count),
                  "void holder_%d_free(Holder%d *holder);" % (count, count), "enum Mode%d { MODE%d_ON, MODE%d_OFF = 7 };" % (count, count, count), ""]
         count += 1
-    main = 'import big.{make_thing_3, LIMIT_4}\n\nprint(make_thing_3(1, "a").x);\nprint(LIMIT_4);\n'
+    main = 'using interop.c;\n\nimport big.{make_thing_3, LIMIT_4}\n\nprint(make_thing_3(1, "a").x);\nprint(LIMIT_4);\n'
     files = {"big.h": "\n".join(rows) + "\n", "main.flet": main}
 
     def server(edits):

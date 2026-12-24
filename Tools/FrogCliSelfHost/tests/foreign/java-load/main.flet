@@ -1,4 +1,7 @@
 // A hundred thousand calls hold no more memory than ten thousand, values as long as one likes cross, and every thread calls.
+using interop.java;
+using interop.c;
+
 import Load.*
 import memory.{resident};
 include std.parallel as parallel;
@@ -22,7 +25,7 @@ print("${all} ${if (before > 0 && grown < 16000) "and no leak" else "from ${befo
 
 String long = "grenouille 🐸 é ".repeat(200000);
 print("${characters(long)} ${long.length} ${echo(long) == long} ${characters(echo(""))}");
-print("${half()} ${half().length}");
+try { print(half()); } catch (e) { print(e.message); }
 List<Int> many = counted(300000);
 print("${many.length} ${many[299999]} ${summed(many)} ${doubles([1.0, 3.0])}");
 

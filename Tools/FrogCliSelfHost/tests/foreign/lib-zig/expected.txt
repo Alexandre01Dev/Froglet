@@ -1,0 +1,82 @@
+9 10 9.5
+hello hello Zoé 🐸! (ça va)
+.{ .from = .{ .row = 2, .seat = 2 }, .open = true, .size = 3 }
+.beginner null 4 null
+KIM master 1000 null the club
+  b 3
+  a 2
+  promoted 1
+1000 null null
+2 true false
+2
+draw: a draw
+Zoé won
+score 3 0.5
+match: 2 games: a draw; Kim won
+after: a draw, then Club
+2 games: a draw; x won, then nothing
+a/ 2 a true
+{ 0, 2, 1 } {  } 12 4
+true 1.5 timed t1
+timed t1: -
+game blitz 5: fast
+true
+4 50 2
+clock 2 timed clock true
+a move back: NO_WAY_BACK: A move is not taken back.
+kept: 2
+a game let go: FLETC1517: Parameter 'self' of 'Game.play' is not a live club_Game handle of this runtime.
+a game let go, its text: FLETC1517: Parameter 'self' of 'Game.title' is not a live club_Game handle of this runtime.
+a game let go, changed: FLETC1517: Parameter 'self' of 'Timed.seconds' is not a live club_Timed handle of this runtime.
+a game let go, in a list: FLETC1517: Parameter 'entries' of 'labels' is not the bytes of a List<Entry>: an object in them is not a live one of its type.
+3 2
+a function that fails: NoName
+2
+Lou!! 2
+5 -1 1
+still there: 1
+it went well
+MINE: no
+EMPTY: There is no number.
+pressed twice: 3
+5000050000 100000
+4
+no number: EMPTY: There is no number.
+a UInt64 above the greatest Int: FLETC1517: Parameter 'd' of 'widths' is above 9223372036854775807, the greatest number that Froglet holds.
+half a letter: FLETC1517: Parameter 'name' of 'greeting' is not UTF-8 (or is NULL with a length).
+a value without end: FLETC1517: A value holds itself.
+an error of the function's own: NotToday
+no memory left: OutOfMemory
+no memory left, for objects: OutOfMemory
+false
+its code: true
+true true
+true -4611686018427387904
+8 threads: 0 wrong answers
+2 9 3
+42 text .{ }
+self_ self_
+a! true 1 { null, .{ .row = 7, .column = 0 } }
+xx ab true
+1
+file a
+what the library keeps to itself 99
+a socket b 3 file b
+2 open
+99, 0 open, It has no text.
+u rl 4 given
+123 9 4 a box of 4
+11 0
+39
+4
+0
+some stop
+2 3
+x Default read true 0.5
+100000 games dropped, left: 0
+functions, lists of games and answers dropped, left: 0
+this program's memory: ok
+formatted, as zig fmt does
+360 points for Kim gold
+the best first: Kim Lou
+FOUL: A frog does not jump backwards.

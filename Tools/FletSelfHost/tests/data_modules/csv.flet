@@ -1,0 +1,49 @@
+// std.csv: what parse and stringify answer, and what they refuse (tests/data_modules.sh).
+include std.csv as csv;
+include std.json as json;
+
+/// A refusal, with its reason.
+fun refusal(error: Error): String {
+    return error.code + ": " + error.message;
+}
+
+fun read(text: String) {
+    try {
+        print(json.encode(csv.parse(text)));
+    } catch (error: Error) {
+        print(refusal(error));
+    }
+}
+
+fun write(text: String) {
+    try {
+        print(csv.stringify(json.parse(text)) + "|");
+    } catch (error: Error) {
+        print(refusal(error));
+    }
+}
+
+read("id,name\n1,\"a \"\"q\"\" b\"\n2,c\n");
+read("a,b\n1\n");
+read("");
+read("a,a\n1,2\n");
+read("a, \n1,2\n");
+read("a\n\"x");
+read("a\n\"x\"y\n");
+read("a,b\r\n1.0,true\r\n2.5e3,false\r\n");
+read("a\n\"l1\nl2\"\n");
+read("a,b\n1,\n,2\n");
+read("a\n 1.5\n 5\n007\n-0\n1e400\n.5\n5.\n");
+read("a");
+read("a\n\n");
+read("\"a\",\"b,c\"\n1,2\r3,4");
+read("é,b\n😀,ü\n");
+write("[{\"a\":1,\"b\":\"x\"},{\"b\":\"y\",\"a\":2}]");
+write("[{\"a\":\"x,y\",\"b\":\"q\\\"r\",\"c\":\"l\\nm\"}]");
+write("[{\"a\":1},{\"a\":1,\"b\":2}]");
+write("[{\"a\":1},{\"b\":1}]");
+write("[{\"a\":null}]");
+write("[{\"a\":[1]}]");
+write("[{\"a\":1.50,\"b\":true,\"c\":\"\"}]");
+write("[{}]");
+write("[{},{}]");

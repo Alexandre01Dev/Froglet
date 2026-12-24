@@ -1,5 +1,6 @@
 // The C of the addon by which JavaScript calls a library (Cli/Bindings/JavaScript.flet): its functions, each with one that hands
-// it what JavaScript gave, between the parts of javascript-addon.template. frog compiles it, with the library in it.
+// it what JavaScript gave, between the parts of javascript-addon.template. frog compiles it, with the library in it. The functions
+// are written the same way for PHP and Lua (Cli/Bindings/NativeCalls.flet).
 import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundClass, isReal};
 import Cli.Bindings.Files.{BindingTarget};
 import Cli.Bindings.JavaScriptShape.{ScriptShape, isBig, isBytesPart};
@@ -167,19 +168,33 @@ export class ScriptAddon extends ScriptShape {
         return "'${letter}'";
     }
 
+    /// The bytes of the largest record of numbers.
+    fun largestRecord(): Int {
+        var largest = 1;
+        for (record in this.library.records) {
+            Int size = if (record.isStruct) this.bytesOfRecord(record) else 0;
+            if (size > largest) { largest = size; }
+        }
+        return largest;
+    }
+
+    fun writeStructs() {
+        for (record in this.library.records) {
+            if (record.isStruct) { this.writeStructCode(record); }
+        }
+    }
+
+    /// What is the same in the C of every language.
+    fun sharedCode(target: BindingTarget): String {
+        return target.template("native-calls", this.library, { "ROOM": "${this.largestRecord()}" });
+    }
+
     fun addonCode(target: BindingTarget, built: String): List<String> {
         this.out = List<String>();
         List<String> rows = [];
         var parts = 1;
         var values = 1;
-        var room = 1;
-        for (record in this.library.records) {
-            if (record.isStruct) {
-                this.writeStructCode(record);
-                Int size = this.bytesOfRecord(record);
-                if (size > room) { room = size; }
-            }
-        }
+        this.writeStructs();
         var takesFunctions = false;
         for (klass in this.library.classes) {
             for (member in klass.members) { this.writeRow(member, member.role != "new" && !member.isStatic, rows); }
@@ -203,10 +218,10 @@ export class ScriptAddon extends ScriptShape {
         this.out.add("");
         this.writeObjectCode();
         return [target.template("javascript-addon", this.library, {
+            "CALLS": this.sharedCode(target),
             "FUNCTIONS": this.out.join("\n"),
             "PARTS": "${parts}",
             "VALUES": "${values}",
-            "ROOM": "${room}",
             "TAKES": if (takesFunctions) "1" else "0",
             "BUILT": built
         })];

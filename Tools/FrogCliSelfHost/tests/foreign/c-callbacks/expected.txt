@@ -1,0 +1,22 @@
+save on 83
+quit on 83
+[3, 2, 1]
+0.0
+0.1
+after 0
+1.0
+1.1
+after 1
+event 0 at 0
+event 1 at 0.5
+no more events
+node 0
+node 10
+no more nodes
+sure 0
+5
+FLET2005 'on_key' keeps every function it is given, and can be given 64: give it one that it has already, which may call another.
+3016
+4016
+before
+FLET3108: 'work_until' called a function of the program that failed, and goes on calling though it is answered 0: tired: the frog sleeps

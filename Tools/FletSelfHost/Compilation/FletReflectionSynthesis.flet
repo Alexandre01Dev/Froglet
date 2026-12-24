@@ -1,0 +1,157 @@
+// Port of Froglet/Compilation/FletReflectionSynthesis.cs: `typeOf<Player>()` answers a TypeInfo that the compiler writes
+// as plain Froglet for each closed type a module asks for (Docs/REFLECTION.md); nothing is read when the program runs.
+import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
+import Compilation.Semantics.GenericTypeNames.{GenericTypeNames};
+import Moss.MossText.{sortOrdinal};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, SyntaxNode, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, RecordDeclarationSyntax, RecordFieldSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, EnumVariantSyntax, VariableDeclarationSyntax, GenericConstructionExpressionSyntax, TypeReferenceSyntax, TypeParameterListSyntax};
+
+/// The function that answers the descriptor of `type`.
+export fun typeInfoEntry(type: String): String {
+    return "__typeInfo_" + FletSourceSynthesisDetection.mangle(type);
+}
+
+/// What the module gets for its `typeOf<T>()` calls, or null when it has none.
+export fun reflectionSource(tree: SyntaxTree): String? {
+    if (!tree.text.toString().contains("typeOf")) { return null; }
+    List<TypeReferenceSyntax> asked = [];
+    for (node in tree.root.descendantsAndSelf()) {
+        if (node is GenericConstructionExpressionSyntax call) {
+            if (call.type.baseName() == "typeOf" && call.type.typeArguments.length == 1 && !call.type.isNullable() && call.arguments.length == 0) {
+                asked.add(call.type.typeArguments[0]);
+            }
+        }
+    }
+    if (asked.length == 0) { return null; }
+    Map<String, StatementSyntax> declarations = {};
+    for (statement in tree.root.statements) {
+        StatementSyntax node = if (statement is ExportDeclarationSyntax exported) exported.declaration else statement;
+        var name = "";
+        if (node is FunctionDeclarationSyntax function) {
+            if (function.identifier.text == "typeOf" && function.typeParameters != null) { return null; }
+        } else if (node is RecordDeclarationSyntax shape) {
+            name = shape.identifier.text;
+        } else if (node is ClassDeclarationSyntax owner) {
+            name = owner.identifier.text;
+        } else if (node is InterfaceDeclarationSyntax contract) {
+            name = contract.identifier.text;
+        } else if (node is NewtypeDeclarationSyntax named) {
+            name = named.identifier.text;
+        } else if (node is EnumDeclarationSyntax choice) {
+            name = choice.identifier.text;
+        }
+        if (name.length > 0 && !declarations.containsKey(name)) { declarations[name] = node; }
+    }
+    TypeInfoWriter writer = TypeInfoWriter(declarations);
+    for (type in asked) { writer.write(type); }
+    return writer.source();
+}
+
+class TypeInfoWriter {
+    var declarations: Map<String, StatementSyntax>;
+    var written: List<String> = [];
+    var parts: List<String> = [];
+
+    init(declarations: Map<String, StatementSyntax>) {
+        this.declarations = declarations;
+    }
+
+    fun source(): String {
+        List<String> lines = [
+            "record FieldInfo { name: String, typeName: String, isReadOnly: Bool }",
+            "record TypeInfo {",
+            "    name: String, fullName: String, kind: String, isNullable: Bool,",
+            "    arguments: List<TypeInfo>, fields: List<FieldInfo>, methods: List<String>, variants: List<String>",
+            "}"
+        ];
+        for (part in this.parts) { lines.add(part); }
+        lines.add("");
+        lines.add("fun typeByName(fullName: String): TypeInfo? {");
+        List<String> names = [];
+        for (name in this.written) { names.add(name); }
+        sortOrdinal(names);
+        for (name in names) { lines.add("    if (fullName == ${quotedName(name)}) { return ${typeInfoEntry(name)}(); }"); }
+        lines.add("    return null;");
+        lines.add("}");
+        return lines.join("\n") + "\n";
+    }
+
+    fun write(type: TypeReferenceSyntax) {
+        if (this.written.contains(type.name())) { return; }
+        this.written.add(type.name());
+        List<String> arguments = [];
+        for (argument in type.typeArguments) {
+            this.write(argument);
+            arguments.add(typeInfoEntry(argument.name()) + "()");
+        }
+        StatementSyntax? declaration = this.declarations.get(type.baseName());
+        var kind = if (type.isFunction()) "function" else if (type.typeArguments.length > 0) "generic" else
+            if (["String", "Int", "Bool", "Float", "Number", "Byte", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64"].contains(type.baseName())) "primitive" else "named";
+        List<String> fields = [];
+        List<String> methods = [];
+        List<String> variants = [];
+        if (declaration is RecordDeclarationSyntax shape) {
+            kind = "record";
+            Map<String, String> given = {};
+            TypeParameterListSyntax? parameters = shape.typeParameters;
+            if (parameters != null) {
+                List<SyntaxToken> names = (parameters as TypeParameterListSyntax).parameters;
+                for (i in 0..min(names.length, type.typeArguments.length)) { given[names[i].text] = type.typeArguments[i].name(); }
+            }
+            for (field in shape.fields) { fields.add(fieldInfo(field.identifier.text, GenericTypeNames.substitute(field.type.name(), given), true)); }
+        } else if (declaration is ClassDeclarationSyntax owner) {
+            kind = if (owner.isStruct()) "struct" else "class";
+            for (member in owner.members) {
+                if (member is VariableDeclarationSyntax field) {
+                    if (field.privateKeyword != null || field.staticKeyword != null) { continue; }
+                    TypeReferenceSyntax? own = field.type;
+                    SyntaxToken? keyword = field.keyword;
+                    fields.add(fieldInfo(field.identifier.text, if (own == null) "Any" else (own as TypeReferenceSyntax).name(),
+                        field.readonlyKeyword != null || (keyword != null && (keyword as SyntaxToken).text == "const")));
+                }
+            }
+            methods = methodNames(owner.members);
+        } else if (declaration is InterfaceDeclarationSyntax contract) {
+            kind = "interface";
+            methods = methodNames(contract.members);
+        } else if (declaration is NewtypeDeclarationSyntax named) {
+            kind = "newtype";
+            fields.add(fieldInfo("value", named.underlyingType.name(), true));
+        } else if (declaration is EnumDeclarationSyntax choice) {
+            kind = "enum";
+            for (variant in choice.variants) { variants.add(quotedName(variant.identifier.text)); }
+        }
+        this.parts.add("");
+        this.parts.add("fun ${typeInfoEntry(type.name())}(): TypeInfo {");
+        this.parts.add("    return TypeInfo(name: ${quotedName(type.baseName())}, fullName: ${quotedName(type.name())}, kind: ${quotedName(kind)}, " +
+            "isNullable: ${type.isNullable()}, arguments: ${listText("TypeInfo", arguments)}, fields: ${listText("FieldInfo", fields)}, " +
+            "methods: ${listText("String", methods)}, variants: ${listText("String", variants)});");
+        this.parts.add("}");
+    }
+}
+
+fun methodNames(members: List<StatementSyntax>): List<String> {
+    List<String> names = [];
+    for (member in members) {
+        if (member is FunctionDeclarationSyntax method) {
+            String name = quotedName(method.identifier.text);
+            if (method.staticKeyword == null && !names.contains(name)) { names.add(name); }
+        }
+    }
+    return names;
+}
+
+/// Only identifiers and the names of types are written here.
+fun quotedName(text: String): String {
+    return "\"" + text + "\"";
+}
+
+fun fieldInfo(name: String, type: String, readOnly: Bool): String {
+    return "FieldInfo(name: ${quotedName(name)}, typeName: ${quotedName(type)}, isReadOnly: ${readOnly})";
+}
+
+fun listText(element: String, items: List<String>): String {
+    return if (items.length == 0) "List<${element}>()" else "[${items.join(", ")}]";
+}

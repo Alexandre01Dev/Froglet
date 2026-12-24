@@ -5,6 +5,7 @@ import Host.Numbers.{tryParseInt};
 import Text.SourceText.{SourceText};
 import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletExternFunction.{FletExternFunction};
 import Bytecode.FletFunction.{FletFunction};
 import Dump.ModuleDump.{writeModuleDump};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setContractChecks, setBytecodeBackend, setBodyCache};
@@ -15,6 +16,8 @@ import Cli.Jvm.{writeProgramJar, buildJavaLibrary, JavaLibrary, javaProgram, jav
 import Compilation.BodyRecords.{BodyCache};
 import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import Cli.SlangTools.{SlangTools};
+import Dew.DewSlangFile.{DewSlangTools};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest, warnOldManifest};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
@@ -23,7 +26,8 @@ import Cli.ManifestEdit.{newManifest};
 import Cli.Packages.{runAdd, runRemove, runUpdate};
 import Cli.PackageSearch.{runSearch};
 import Cli.TestRunner.{runTests};
-import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
+import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, noteUndone, agentDiagnostics, printAgentReport, withoutRepeats};
+import Cli.NativeNames.{missingFromRuntime};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
 import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Llvm.Bytecode.Module.{Module, readModule};
@@ -32,10 +36,11 @@ import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
 import Cli.BuildCache.{BuildCache, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled, placeLibraries};
 import Host.InputLog.{inputLogIndex};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
-import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, templatesHtml, templatesOfModule};
+import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax, FileSelectionHeader};
 import Syntax.SyntaxToken.{SyntaxToken};
+import Cli.PageBeside.{PagePlace, isApplicationFile, nativeEntry, pagePlaceOf};
 import Cli.PageShake.{PageUsage};
 import Cli.Bindings.Bindings.{bindingNames};
 import Cli.Bindings.Files.{BindingTarget};
@@ -46,6 +51,7 @@ import Cli.AgentFiles.{agentsText, skillRelativePath, claudeSkillRelativePath, u
 import Cli.Mcp.{runMcpServer};
 import Cli.Hook.{runHook};
 import Cli.Lsp.{runLspServer};
+import Cli.DebugSession.{runDebugSession};
 import Cli.Lookup.{LookupAnswer, lookupExample, lookupDoc, briefText, newFromTemplate, aiHome};
 import Cli.ToolSkills.{writePackageAgentFiles};
 import Cli.Fix.{runFix, laterRounds, LaterRounds, repairBeforeCheck, CheckRepairs};
@@ -55,10 +61,18 @@ import Cli.Dew.{runDew};
 import Cli.ForeignTools.{claimForeignFiles, foreignMachine};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.CTokens.{wholeNumber};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Cli.Watch.{runCheckWatch};
+import Cli.Languages.{runLower};
+import Cli.CommandNames.{canonicalCommand, refuseCommand, refuseOption, unportedOptions};
+import Cli.HelpTopics.{printHelpTopic};
+import Cli.Ported.{runPorted};
+import Cli.PackageCodeMachine.{MachineOfPackageCode};
+import Extensions.PackageCode.{setPackageCodeRunner};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.ScreenChecks.{screenRepeatsKept};
+import Cli.Tools.{toolOutput};
 include std.cli as cli;
 include std.process as process;
 
@@ -104,12 +118,21 @@ fun printHelp() {
     print("  doc <physics.h> [word]       What a C, Rust... file offers to Froglet as a module, and what it cannot, with the reason;");
     print("                               rust:regex, python:numpy, java:java.util.UUID, csharp:System.Math: the same by a name");
     print("  brief [--lines]              The rules to read before writing Froglet (--lines: lines for AGENTS.md)");
+    print("  doc [folder] --json          The public API of a package as its sources declare it (api.json); api diff <old> [<new>]:");
+    print("                               what changed between two of them, and whether the version number says as much");
     print("  init                         Initialize a Froglet project in the current folder");
+    print("  config [list|get|set|…]      Read and change the settings of project.pad, comments and layout kept");
+    print("  bundled [list|export]        The packages that ship with Froglet: nothing to install");
+    print("  examples check [path…]       Run the runnable examples of folders and Markdown pages, compare what they print");
+    print("  trace [app] [--list]         The engine's newest black box report");
+    print("  ai list|export|disable       The AI skills of the installed packages, and which are enabled");
     print("  ai skills [folder] [--user]  Write a project's agent skill and its sheets (one per structure), AGENTS.md, CLAUDE.md,");
     print("                               .mcp.json, and the accepted skills and MCP servers of its packages and tools (--user: the skill in ~/.claude)");
     print("  mcp                          Serve the MCP tools over stdio (frog_check, frog_fix, frog_explain, frog_example, frog_doc)");
     print("  lsp [--verbose]              Serve the Language Server Protocol over stdio, for any editor (diagnostics of check --no-fix)");
-    print("  lower [file]                 Emit compiled module / bytecode disassembly dump");
+    print("  debug                        Serve the Debug Adapter Protocol over stdio, for any editor: breakpoints, steps, variables");
+    print("  lower <file> [--map]         The Froglet a file of another language becomes (tavern.dlg); --map: which text comes from which");
+    print("  lower [file.flet]            Emit compiled module / bytecode disassembly dump");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (runtime, clang, MSVC/vcvars)");
     print("  search [language] <words>    Packages of rust, python, java, csharp or c, in crates.io, PyPI, Maven Central, NuGet, Homebrew");
@@ -121,7 +144,7 @@ fun printHelp() {
     print("                               for what project.pad asks for anew (--frozen: refuse to change it)");
     print("  list                         The dependency tree frog.lock pins, with the capabilities granted");
     print("  facts [file] | api [file]    Print compiled module facts or exported function API");
-    print("  version | help               Print version or this help");
+    print("  version | help [command]     Print version, this help, or a command's (frog <command> --help)");
     print("");
     print("Options:");
     print("  -o, --output <path>          Output file or folder");
@@ -249,6 +272,12 @@ fun loadHost(args: CliArguments): FletHost {
     String? release = args.getValue("java-release");
     chosen.javaRelease = if (target == "jvm") javaRelease(release) else wholeNumber(release ?? "") ?? 0;
     chosen.isForPage = args.getValue("target") == "web";
+    chosen.takesExtern = args.command != "build" || !(chosen.isForPage || args.hasFlag("bytecode"));
+    if (!args.hasFlag("bytecode")) {
+        DewSlangTools none = DewSlangTools();
+        DewSlangTools tools = SlangTools();
+        chosen.slang = if (["build", "run", "check", "test"].contains(args.command)) tools else none;
+    }
     return chosen;
 }
 
@@ -448,6 +477,7 @@ fun compileEntry(entryPath: String, args: CliArguments): FrontendResult {
         // frog check applies frog fix's certain repairs to the project's files first, printing each change, then
         // reports what is left (Cli.Fix.repairBeforeCheck; --no-fix and project.pad's `fix { auto = off }` turn it off).
         CheckRepairs repairs = repairBeforeCheck(entryPath, compiled.diagnostics, args, host);
+        noteUndone(repairs.undone);
         CompiledSource? again = repairs.compiled;
         if (again != null) {
             compiled = again as CompiledSource;
@@ -651,41 +681,6 @@ fun cmdCheck(args: CliArguments): Int {
     return 0;
 }
 
-/// Whether the .fletx file at `path` is an application, as the C# frog's site build decides it (FletPage.IsApplication):
-/// it exports App, and every parameter of App has a default. A file that does not parse counts as one, so that the
-/// build compiles it and says what is wrong with it.
-fun isApplicationFile(path: String): Bool {
-    FileText? read = readAllText(path);
-    if (read == null) {
-        return false;
-    }
-    SyntaxTree tree = SyntaxTree.parse(SourceText.fromCodes((read as FileText).text, (read as FileText).codes, path));
-    if (tree.diagnostics.length > 0) {
-        return true;
-    }
-    CompilationUnitSyntax unit = tree.root;
-    List<StatementSyntax> statements = unit.statements;
-    for (statement in statements) {
-        if (statement is ExportDeclarationSyntax exported) {
-            StatementSyntax declaration = exported.declaration;
-            if (declaration is FunctionDeclarationSyntax function) {
-                SyntaxToken identifier = function.identifier;
-                if (identifier.text == "App") {
-                    List<ParameterSyntax> parameters = function.parameters;
-                    for (parameter in parameters) {
-                        ParameterSyntax one = parameter;
-                        if (one.defaultValue == null) {
-                            return false;
-                        }
-                    }
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
-}
-
 /// What a folder built as a site holds, as the C# frog's site build sorts it (FletWebSite.Build), paths relative to
 /// the folder, in order: its applications (applicationsUnder), its pages (an .html file frog did not write: each
 /// Froglet script it names is built, the page written with the modules in their place) and the files copied as they
@@ -884,7 +879,7 @@ fun buildScreens(args: CliArguments, input: String): Int {
             written.add("${name}.js (no App: no page)");
             continue;
         }
-        String? css = screenCss(built, getDirectoryName(file) ?? folder);
+        String? css = screenCss(built);
         String? sheet = null;
         if (css != null) {
             createFolder(pageDir);
@@ -1005,6 +1000,11 @@ fun cmdBuild(args: CliArguments): Int {
         args.values["target"] = "jvm";
         args.flags["lib"] = true;
     }
+    if (args.hasFlag("python")) {
+        // And `--python` the one for Python programs.
+        args.values["for"] = "python";
+        args.flags["lib"] = true;
+    }
     if (args.getValue("target") == "jvm") {
         return if (args.hasFlag("lib")) javaLibrary(args, target) else jvmProgram(args, target, false);
     }
@@ -1014,6 +1014,7 @@ fun cmdBuild(args: CliArguments): Int {
     Bool forProgram = args.getValue("for") != null && !args.hasFlag("lib") && (args.hasFlag("native") || exportsNothing(target.entryPath));
     Bool wantLib = args.hasFlag("lib") || (args.getValue("for") != null && !forProgram);
     Bool wantNative = args.hasFlag("native") || args.hasFlag("ccmel") || args.hasFlag("llvm") || (!wantWeb && !wantBytecode && !wantLib);
+    if (wantLib) { target.entryPath = nativeEntry(target.entryPath); }
 
     ProjectManifest? proj = target.project;
     String baseName = if (proj != null && proj.name.length > 0) proj.name else getFileNameWithoutExtension(target.entryPath);
@@ -1064,12 +1065,20 @@ fun cmdBuild(args: CliArguments): Int {
     var compiled = now();
     // The bytecode file is written only when one is asked for (--bytecode, or FROG_KEEP_BYTECODE=1 for the copy a
     // native build keeps beside its units): a native build hands the module to the LLVM back end in memory.
-    // A module with an extern is refused as bytecode (CCMEL04), so for the web too: a native program and a C library call
-    // externs, and keep no copy.
+    // A native program and a C library call externs, and keep no copy.
     Bool nativeProgram = wantNative && !wantWeb && !wantLib;
     Bool keepBytecode = wantBytecode || (nativeProgram && mod.externs.length == 0 && keepBytecodeAsked());
+    if (mod.externs.length > 0) {
+        // A page runs in a browser or from its bytecode, wherever it comes from. A C library calls externs, but for those of a
+        // file of this project (Cli/LibBuild.flet).
+        String refused = if (wantBytecode) "a bytecode file" else if (wantWeb) "a page" else "";
+        if (refused != "") {
+            cli.eprint("error CCMEL04: ${refused} holds no native code: '${mod.externs[0].name}' is a function of the native library '${mod.externs[0].library}' (extern), which only a native program calls (frog build, frog run).");
+            return 1;
+        }
+    }
     List<UInt8> bcBytes = [];
-    if (keepBytecode || (mod.externs.length > 0 && !nativeProgram && !wantLib)) {
+    if (keepBytecode) {
         bcBytes = writeBytecode(mod, res.host);
     }
     if (args.hasFlag("verbose")) {
@@ -1087,12 +1096,13 @@ fun cmdBuild(args: CliArguments): Int {
             cli.eprint("error: cannot write '${fullOut}'.");
             return 1;
         }
-        // The screens' templates, for whoever puts the program in a page. (Not kept: a build reused gives one file.)
-        const templates = templatesOfModule(mod);
-        if (templates.length > 0) {
+        // The screens' style sheets and templates, for whoever puts the program in a page. (Not kept: a build reused gives
+        // one file.)
+        String? parts = partsOfModule(mod);
+        if (parts != null) {
             const beside = getFileNameWithoutExtension(fullOut) + ".templates.html";
             const written = if (parent == null) beside else combine(parent as String, beside);
-            if (!writeAllText(written, templatesHtml(templates))) {
+            if (!writeAllText(written, parts)) {
                 cli.eprint("error: cannot write '${written}'.");
                 return 1;
             }
@@ -1134,9 +1144,18 @@ fun cmdBuild(args: CliArguments): Int {
     }
 
     if (wantLib) {
+        if (proj != null && (proj as ProjectManifest).folderProblem != null) {
+            cli.eprint("error ${(proj as ProjectManifest).folderProblem as String}");
+            return 1;
+        }
+        PagePlace? place = pagePlaceOf(target.entryPath, proj, args.getValue("page"));
         // The C library of Docs/froglet/c-abi.md (Cli/LibEmitter.flet): it compiles the module again with the glue of
         // its exported classes, and names the library after --name, else the project or the file.
-        String outDir = getFullPath(args.getValue("output") ?? defaultOutDir);
+        // An application's library is named after its page, and goes where the page's host looks for it.
+        Bool own = place != null && args.getValue("page") == null;
+        String libraryName = if (own) (place as PagePlace).name() else baseName;
+        String outDir = getFullPath(args.getValue("output") ??
+            (if (own && proj != null && (proj as ProjectManifest).siteFolder != null) combine((place as PagePlace).folder(), ".lily/froglet") else defaultOutDir));
         Bool wantStatic = args.hasFlag("static") || !args.hasFlag("shared");
         Bool wantShared = args.hasFlag("shared") || !args.hasFlag("static");
         String version = if (proj != null) proj.version else "0.1.0";
@@ -1147,7 +1166,7 @@ fun cmdBuild(args: CliArguments): Int {
         for (option in ["java-package", "class"]) {
             if (args.getValue(option) != null) { asked[option] = args.getValue(option) ?? ""; }
         }
-        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), baseName, outDir, wantStatic, wantShared, args.getValue("for") ?? "", version, asked, args.hasFlag("dev"), args.hasFlag("quiet"))) {
+        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), libraryName, outDir, wantStatic, wantShared, args.getValue("for") ?? "", version, asked, args.hasFlag("dev"), args.hasFlag("quiet"), place)) {
             return 1;
         }
         String placed = placeLibraries(inputLogIndex(), combine(outDir, "library"));
@@ -1166,6 +1185,7 @@ fun cmdBuild(args: CliArguments): Int {
         }
         String? entryFn = entry.name;
         Int chunks = chunksFor(args, mod.functions.length);
+        warnOfRuntime(mod, res.host, entryFn);
         String workDir = workFolder(tc, "work", baseName, target.entryPath);
         var converted = now();
         Module? made = nativeModuleOrNull(mod, res.host);
@@ -1184,7 +1204,9 @@ fun cmdBuild(args: CliArguments): Int {
         if (!ok) {
             return 1;
         }
-        cache.store(outPath);
+        if (!placesLibrary(mod)) {
+            cache.store(outPath);
+        }
         String placed = placeLibraries(inputLogIndex(), outPath);
         if (!args.hasFlag("quiet")) {
             print("Built native executable: ${outPath}${exeAdded}${placed}");
@@ -1231,6 +1253,11 @@ fun nativeModuleOrNull(module: BytecodeModule, host: FletHost): Module? {
     }
 }
 
+/// Says, without `--warnings` too, what the program may ask of the runtime of native code and that it does not have.
+fun warnOfRuntime(mod: BytecodeModule, host: FletHost, entryFn: String?) {
+    printDiagnostics(missingFromRuntime(mod, host, entryFn), true);
+}
+
 /// FROG_KEEP_BYTECODE=1: a native build also writes its bytecode, kept beside its LLVM units as module.fletbc
 /// (tests/RebuildTime.sh compares it with a build from scratch). Unset or not granted by the host: no.
 fun keepBytecodeAsked(): Bool {
@@ -1240,6 +1267,17 @@ fun keepBytecodeAsked(): Bool {
     } catch (e: Error) {
         return false;
     }
+}
+
+/// Whether project.pad says which file a native library of the program is. That file is no part of what a kept build
+/// observes: it is looked at again each time (NativeToolchain.placeLibraries).
+fun placesLibrary(mod: BytecodeModule): Bool {
+    for (function in mod.externs) {
+        if (function.libraryFiles.length > 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// FROG_CHECK_NATIVE_MODULE=1: checks that the module made in memory (Cli/NativeModule.flet) gives, unit by unit, the
@@ -1366,6 +1404,7 @@ fun cmdRun(args: CliArguments): Int {
         cli.eprint("error ${entry.error}");
         return 1;
     }
+    warnOfRuntime(res.module as BytecodeModule, res.host, entry.name);
     Module? native = nativeModuleOrNull(res.module as BytecodeModule, res.host);
     if (native == null) {
         return 1;
@@ -1377,7 +1416,9 @@ fun cmdRun(args: CliArguments): Int {
     if (!buildNativeFromModule(tc, native, null, binPath, entry.name, dev, chunks, workDir, args.hasFlag("verbose"))) {
         return 1;
     }
-    cache.store(binPath);
+    if (!placesLibrary(res.module as BytecodeModule)) {
+        cache.store(binPath);
+    }
     return process.run(binPath, args.passthrough);
 }
 
@@ -1472,6 +1513,8 @@ fun cmdAi(args: CliArguments): Int {
 }
 
 fun cmdLower(args: CliArguments): Int {
+    String? file = args.firstPositional();
+    if (file != null && !(file as String).toLower().endsWith(".flet") && !isDirectory(file as String)) { return runLower(args, file as String); }
     ResolvedTarget target = resolveEntryTarget(args);
     if (target.error != null) {
         cli.eprint("error: ${target.error}");
@@ -1531,7 +1574,7 @@ fun cmdDiagnose(args: CliArguments): Int {
     print("  llvm-rt:   ${tc.llvmRtDir}");
     print("  cache:     ${tc.cacheDir}");
     try {
-        String ver = process.output(tc.clang, ["--version"]).trim();
+        String ver = toolOutput(tc.clang, ["--version"]).trim();
         Int nl = ver.indexOf("\n");
         String first = if (nl >= 0) ver.substring(0, nl).trim() else ver;
         print("  version:   ${first}");
@@ -1585,23 +1628,32 @@ fun cmdFactsOrApi(args: CliArguments, isApi: Bool): Int {
 }
 
 export fun runCli(rawArgs: List<String>): Int {
+    setPackageCodeRunner(MachineOfPackageCode());
     // An editor starts `frog lsp` with arguments of its own (--stdio, --clientProcessId=…): the server reads them.
     if (rawArgs.length > 0 && rawArgs[0] == "lsp") {
         return runLspServer(rawArgs[1:]);
+    }
+    if (rawArgs.length > 0 && rawArgs[0] == "debug") {
+        return runDebugSession(rawArgs[1:]);
     }
     CliArguments args = parseCliArgs(rawArgs);
     if (args.error != null) {
         cli.eprint("frog: ${args.error}");
         cli.eprint("Help: frog help");
-        return 2;
+        return 64;
     }
+    args.command = canonicalCommand(args.command);
     if (args.hasFlag("version") || args.command == "version") {
         print(cliVersion());
         return 0;
     }
     if (args.hasFlag("help") || args.command.length == 0 || args.command == "help") {
+        if (printHelpTopic(if (args.command == "help") canonicalCommand(args.firstPositional() ?? "") else args.command)) { return 0; }
         printHelp();
         return 0;
+    }
+    for (option in unportedOptions(args.command)) {
+        if (args.hasFlag(option) || args.getValue(option) != null) { return refuseOption(args.command, option); }
     }
     // Contracts (DESIGN-CONTRACTS.md): checked unless --no-contracts; tests drawn from them; two engines compared.
     setContractChecks(!args.hasFlag("no-contracts"));
@@ -1627,6 +1679,8 @@ export fun runCli(rawArgs: List<String>): Int {
             return if (compiled.errorCount > 0) null else compiled.module;
         });
     }
+    Int? ported = runPorted(args, fun(words: List<String>): Int => runCli(words));
+    if (ported != null) { return ported as Int; }
     if (args.command == "new") { return cmdNewOrInit(args, true); }
     if (args.command == "init") { return cmdNewOrInit(args, false); }
     if (args.command == "ai") { return cmdAi(args); }
@@ -1645,7 +1699,5 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "list" || args.command == "info") { return cmdInstallOrList(args, false); }
     if (args.command == "facts") { return cmdFactsOrApi(args, false); }
     if (args.command == "api") { return cmdFactsOrApi(args, true); }
-    cli.eprint("frog: unknown command '${args.command}'.");
-    cli.eprint("Help: frog help");
-    return 2;
+    return refuseCommand(args.command);
 }

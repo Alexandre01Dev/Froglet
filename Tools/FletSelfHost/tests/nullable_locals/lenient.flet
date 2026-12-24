@@ -1,0 +1,66 @@
+// Constants whose type, `Thing?`, is worked out and not written, given where a Thing is needed: accepted with a warning.
+import things.{Thing, find};
+
+class Box {
+    var held: Thing;
+
+    init(held: Thing) {
+        this.held = held;
+    }
+}
+
+const all = [Thing("root"), Thing("twig")];
+
+fun asserted(name: String) {
+    const found = find(all, name);
+    assert(found != null, "no ${name}");
+    const thing: Thing = found;
+    print("asserted ${thing.name}, ${found.kids.length} kids");
+}
+
+fun stopped(name: String): Thing {
+    const found = find(all, name);
+    if (found == null) { panic("no ${name}"); }
+    found.kids.add(Thing("bud"));
+    return found;
+}
+
+fun nameOf(thing: Thing): String {
+    return thing.name;
+}
+
+fun given(name: String) {
+    const found = find(all, name);
+    print("given ${nameOf(found)}, ${nameOf(thing: found)}, ${nameOf((found))}");
+    List<Thing> kept = [];
+    kept.add(found);
+    print("kept ${kept[0].name}, held ${Box(found).held.name}");
+}
+
+/// A member of nothing, or nothing given for a Thing, is an error where the program runs.
+fun absent(ask: fun(): Void) {
+    try {
+        ask();
+        print("nothing was said");
+    } catch (error: Error) {
+        print("refused");
+    }
+}
+
+asserted("twig");
+print("stopped ${stopped("twig").kids.length}");
+given("root");
+absent(fun() { stopped("leaf"); });
+absent(fun() {
+    const found = find(all, "leaf");
+    print(found.name);
+});
+absent(fun() {
+    const found = find(all, "leaf");
+    const thing: Thing = found;
+    print(thing.name);
+});
+absent(fun() {
+    const found = find(all, "leaf");
+    print(nameOf(found));
+});

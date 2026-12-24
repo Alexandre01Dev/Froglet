@@ -125,8 +125,7 @@ export fun App(): Node {
                 and interfaces have no constructor.</li>
             <li>Instance methods take <code>self</code> after <code>runtime</code> (<code>{"<lib>_<Class>_<m>(runtime, self, ...)"}</code>); <code>static fun</code> omits <code>self</code>.</li>
             <li>Public <code>var x</code> gets <code>_get_x</code> and <code>_set_x</code> (setters enforce field
-                contracts); <code>readonly</code> and <code>const</code> fields get a getter only;
-                <code>static var</code> omits <code>self</code>; private fields are omitted.</li>
+                contracts); <code>readonly</code> and <code>const</code> fields get a getter only; <code>static var</code> omits <code>self</code>; private fields are omitted.</li>
             <li>Overloaded constructors and methods carry type suffixes (<code>geo_Point_new_float_float</code>, <code>geo_Point_new_point</code>).</li>
             <li><strong>Inheritance:</strong> a subclass handle is accepted wherever its base class or implemented
                 interface is expected. The header provides zero-cost upcast helpers such as <code>{"static inline geo_Point *geo_Point3_as_Point(geo_Point3 *)"}</code> (no reference count change).

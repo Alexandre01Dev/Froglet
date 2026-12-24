@@ -8,7 +8,7 @@ export fun App(): Node {
             <code>using</code> owns a resource for the length of a block and disposes of it however the block is
             left. <code>defer</code> runs an expression when the enclosing block ends. Both are cleanup tied to a
             scope, where <code>finally</code> is tied to a statement (<Xref page="reference/statements/try">try and throw</Xref>). A tour is
-            in <Xref page="notes/resources">By Example: resources</Xref>.
+            in <Xref page="notes/resources">Resource cleanup with using</Xref>.
         </p>
         <Code text={"usingStatement = 'using' ( typeRef | \"var\" ) IDENT \"=\" expression block ;\ndeferStatement = \"defer\" expression ;"}/>
 

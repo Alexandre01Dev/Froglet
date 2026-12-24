@@ -1,412 +1,164 @@
 // covers: docs-tooling.guide.syntax-types
 include std.dom;
-import site.{Page, Lead, Example, Code, Margin, Recap, Try};
-import site.{Diag, Xref, Term};
+import site.{Page, Lead, Example, Nodes, Margin, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/02-guessing-game"]}>
         <Lead>
-            Every program keeps things to use later: a score, a name, whether the game is over. It gives each one a
-            name, and each one is a value of some type. This chapter is about both: how to name a value, what a type
-            on that name promises, and which numbers, texts and other values Froglet gives you.
+            It is jumping day at the pond, and Lily writes everything down: who jumps, how far, how many flies there are to
+            share, who fell in the water. A program keeps such things too. It gives each one a name, to find it again.
         </Lead>
 
         <h2>var can change, const cannot</h2>
         <p>
-            Froglet has two kinds of named storage: variables, declared with <code>var</code>, which can be assigned
-            again, and constants, declared with <code>const</code>, which cannot. Either may carry a type.
+            Kero keeps his name all day, so it is a <code>const</code>. His jumps go up, so they are a <code>var</code>.
         </p>
-        <Example id="book/03-values/declare"/>
-        <Margin kind="new">
-            A variable is a name that holds a value. Declaring it says the name once, with <code>var</code>; after
-            that, the name alone stands for the value, and <code>name = value</code> puts a new one in it.
-        </Margin>
+        <Example id="book/03-values/change"/>
         <p>
-            A type can be written in two places, and both mean the same thing to the checker. After the name, with a
-            colon (<code>var name: String</code>), as in TypeScript, Kotlin or Haxe. Before the name, as in Java or C#
-            (<code>Int lives</code>): there, <code>var</code> may be left out, while <code>const</code> must stay. One
-            declaration declares one name; <code>var a = 1, b = 2</code> is not Froglet.
+            In a program, <code>=</code> means "put this value under this name". So <code>jumps = jumps + 1</code> takes
+            the 3, adds one, and puts 4 in its place. Write <code>var</code> or <code>const</code> once, the first time,
+            and only the name after that. A name whose value can change is a variable, the other one is a constant.
         </p>
         <p>
-            A constant must be given its value in its declaration, and assigning it later is refused:
-        </p>
-        <Example id="book/03-values/const-assign"/>
-
-        <h2>const fixes the name, not the value</h2>
-        <p>
-            <code>const</code> fixes the binding, not the value it holds. A constant list is still a list that can
-            grow; to have a value nobody can change, use an immutable type such as a record
-            (<Xref page="book/06-records">Records</Xref>) or a persistent collection.
-        </p>
-        <Example id="book/03-values/const-binding"/>
-
-        <h2>A type is a promise</h2>
-        <p>
-            Froglet uses <Term id="gradual-typing">gradual typing</Term>. A declaration without a type accepts any
-            value, and can hold a number now and a string later:
-        </p>
-        <Example id="book/03-values/gradual"/>
-        <p>
-            A declaration with a type accepts only values of that type. When the compiler can see the value's type,
-            it refuses a wrong one before the program runs:
-        </p>
-        <Example id="book/03-values/typed-assign"/>
-        <p>
-            When the value comes from an untyped declaration, the compiler cannot know its type, and the check moves to
-            the moment the value arrives. The program then stops with a runtime error, exit code 2, at the typed
-            declaration:
-        </p>
-        <Example id="book/03-values/typed-assign-runtime"/>
-        <p>
-            So a type is a promise checked twice: by the compiler where it has the information, and at run time at
-            every boundary where an untyped value enters typed code. A typed variable never holds a value of another
-            type.
-        </p>
-        <Margin kind="csharp">
-            <code>var x = 42</code> does not give <code>x</code> the type <code>Int</code> for good, as C#'s
-            inference would. Without a written type the variable is untyped; only a written type is a promise.
-        </Margin>
-        <p>
-            A declaration without a type is not entirely blind. The compiler remembers what its initial value was and
-            reports what is certainly wrong (<code>var s = "x"</code> then <code>s - 1</code> is refused before
-            running), but it accepts what could be right, and after the variable is assigned again it knows nothing
-            more. Write the type when you want the guarantee. <Xref page="reference/types/inference">Type
-            inference</Xref> gives the exact rules.
+            Try <code>name = "Lily"</code>: it is refused (<Diag code="FLET1206"/>). A name that you mistype, such
+            as <code>jumsp = 5</code>, is refused too (<Diag code="FLET1202"/>), and frog shows you the nearest one it knows.
         </p>
 
-        <h2>A type can supply the first value</h2>
+        <h2>Four kinds of values</h2>
         <p>
-            A typed declaration may leave out its value when the type has a default: zero for
-            numbers, <code>false</code> for <code>Bool</code>, <code>null</code> for a nullable type, an empty
-            collection for a collection.
+            A name, a number of flies, a distance, a yes or a no: most of what Lily writes is one of these.
         </p>
-        <Example id="book/03-values/defaults"/>
+        <Nodes id="book/03-values/kinds"/>
         <p>
-            A <code>String</code> has no default, an untyped <code>var</code> has nothing to go on, and a constant
-            always needs its value. All three are <Diag code="FLET1234"/>:
-        </p>
-        <Example id="book/03-values/no-initializer"/>
-
-        <h2>A name lives in its block</h2>
-        <p>
-            Scope is lexical: a name is visible from its declaration to the end of the block that declares it, and in
-            the blocks inside that one. The top level of a file, a function body, the body of an <code>if</code> or
-            a loop, and a bare pair of braces are blocks.
-        </p>
-        <Example id="book/03-values/scopes"/>
-        <ul>
-            <li>
-                A top-level variable is visible in every function of the file, even one declared above it, and a
-                function can assign it. Top-level code itself cannot use a name before its declaration.
-            </li>
-            <li>
-                An inner block, a function or a parameter may declare a name that an outer scope already has; the inner
-                one hides the outer one until its block ends.
-            </li>
-            <li>
-                Assignment always targets the nearest declaration of the name. Assigning a name that nothing declares is
-                an error: Froglet never creates a variable by assignment.
-            </li>
-            <li>
-                A loop body is a new block on each iteration, so a <code>const</code> inside a loop gets a fresh value
-                every time.
-            </li>
-        </ul>
-        <p>
-            A function that refers to a variable of an enclosing function keeps it alive and shares it: that is a
-            closure, the subject of <Xref page="book/12-lambdas">Closures and function values</Xref>.
+            In Froglet the kind of a value is its <Term id="type">type</Term>. A text is a <code>String</code>. A whole
+            number is an <code>Int</code>, and a number with a point is a <code>Float</code>. <code>true</code> and <code>false</code>,
+            for yes and no, are a <code>Bool</code>. You will see these four names in the messages of frog. Change the values,
+            in the code or in the nodes.
         </p>
 
-        <h2>Three mistakes the rules catch</h2>
-        <p>A name used after its block has ended:</p>
-        <Example id="book/03-values/out-of-scope"/>
-        <p>The same name declared twice in one block:</p>
-        <Example id="book/03-values/redeclare"/>
-        <p>And a misspelled name in an assignment, which other languages may take as a new variable:</p>
-        <Example id="book/03-values/undeclared"/>
+        <h2>Seven flies for two frogs</h2>
+        <p>
+            Kero and Lily share seven flies. Each gets three, and one is left.
+        </p>
+        <Example id="book/03-values/share"/>
+        <p>
+            Between two whole numbers, <code>/</code> gives a whole number and drops the rest. <code>%</code> gives that
+            rest. When one of the two numbers has a point, the division goes on after the point. Try with eight flies.
+        </p>
+        <p>
+            Dividing by zero stops the program (<Diag code="FLET2002"/>). So does a calculation whose result is too large
+            for an <code>Int</code> (<Diag code="FLET2003"/>), and there is room before that: an <code>Int</code> goes past
+            nine billion billion.
+        </p>
         <Margin kind="python">
-            In Python, assigning a name creates it, so a typo makes a new variable silently. In Froglet the
-            assignment is refused, because only <code>var</code> and <code>const</code> declare.
+            Here <code>7 / 2</code> is 3, where Python gives 3.5. And <code>-7 / 2</code> is -3, where
+            Python's <code>-7 // 2</code> gives -4.
         </Margin>
 
-        <h2>Names</h2>
+        <h2>How far, on average</h2>
         <p>
-            A name starts with a Unicode letter or <code>_</code>, followed by letters, digits or <code>_</code>, and
-            case matters (<code>score</code> and <code>Score</code> are two names). The conventions
-            are <code>camelCase</code> for variables and functions, <code>PascalCase</code> for types,
-            and <code>UPPER_SNAKE_CASE</code> for global constants where it helps.
+            Three jumps, of 2.5, 3.25 and 1.9 meters. What is the average?
+        </p>
+        <Example id="book/03-values/distance"/>
+        <p>
+            The second line has a long tail. A computer keeps numbers with a point in binary, where most of them have to be
+            rounded, very slightly. For people, write <code>toFixed(2)</code>, which gives a text with two digits after the
+            point.
         </p>
         <p>
-            Keywords such as <code>var</code>, <code>class</code> or <code>in</code> cannot be names; contextual words
-            such as <code>match</code>, <code>record</code>, <code>type</code> or <code>step</code> can, outside the
-            place where they are keywords. <Xref page="book/appendix-a-keywords">Appendix A</Xref> lists them all.
-            Some words the specification lists as reserved for later (<code>yield</code>, <code>task</code>, <code>wait</code>, <code>every</code> and
-            others) are accepted as names by the compiler today. A program that uses them may break when they become
-            keywords; avoid them.
-        </p>
-
-        <h2>Int is 64 bits, and checked</h2>
-        <p>
-            Every Froglet value has a type at run time, whether or not the program wrote one. The first
-            is <code>Int</code> (also written <code>Int64</code>), a signed 64-bit integer, and the type of every
-            integer literal without an annotation. Literals are written in decimal digits only: Froglet has no
-            hexadecimal, binary or exponent notation and no digit separators yet.
-        </p>
-        <Example id="book/03-values/integers"/>
-        <Margin kind="new">
-            A whole number, written without a decimal point, is an <code>Int</code>. A number written with a point,
-            such as <code>7.0</code>, is a <code>Float</code>. The difference shows when you divide: <code>7 / 2</code> is
-            3, and <code>7.0 / 2</code> is 3.5.
-        </Margin>
-        <p>
-            Integer division truncates toward zero, and the remainder <code>%</code> takes the sign of the dividend, as
-            in C, C#, Java and Rust (not as in Python). Arithmetic is checked: a result outside the 64-bit range is a
-            runtime error, never a wrapped value.
-        </p>
-        <Example id="book/03-values/overflow"/>
-
-        <h2>Exact widths for storage</h2>
-        <p>
-            For storage that must have an exact size (a file format, a C library, a GPU buffer) there are exact-width
-            types: <code>Int8</code>, <code>Int16</code>, <code>Int32</code>, <code>UInt8</code> (or <code>Byte</code>), <code>UInt16</code>, <code>UInt32</code> and <code>UInt64</code>. A
-            literal is checked against the range of its declaration; arithmetic promotes to at least 32 bits, so the
-            result of two <code>UInt8</code>s is an ordinary integer, checked again when it is stored.
-        </p>
-        <Example id="book/03-values/widths"/>
-        <Example id="book/03-values/width-literal"/>
-        <Example id="book/03-values/width-runtime"/>
-        <Margin kind="hood">
-            The virtual machine stores every integer in 64 bits and enforces the declared width at each store, so it
-            cannot hold a <code>UInt64</code> above the largest <code>Int</code>. Typed IL and the native tier store
-            the exact width and support the whole range.
-        </Margin>
-        <p>
-            <Xref page="reference/types/numbers">Numbers</Xref> has the promotion rules for every pair of widths.
+            <code>Int(average)</code> cuts everything after the point. You have to ask for it: <code>Int meters =
+            2.5</code> is refused, because half a meter would be lost without a word. The other way needs no call:
+            a <code>Float</code> takes a whole number.
         </p>
 
-        <h2>Float, and a conversion that goes one way</h2>
+        <h2>Text joins with text</h2>
         <p>
-            <code>Float</code> (also <code>Float64</code>) is a 64-bit IEEE 754 number, and the type of every literal
-            with a decimal point. <code>Float32</code> is the 32-bit form. <code>print</code> shows a Float in its
-            shortest exact form, without a trailing <code>.0</code>; <code>toFixed(n)</code> gives a String with n
-            decimals.
-        </p>
-        <Example id="book/03-values/floats"/>
-        <p>
-            Conversions between integers and Floats go one way implicitly. An integer widens to a Float wherever a Float
-            is expected. A Float never becomes an integer by itself, because that loses the fraction:
-            write <code>Int(x)</code>, which truncates toward zero and fails with <Diag code="FLET2009"/> on NaN, an
-            infinity or a value outside the <code>Int</code> range.
-        </p>
-        <Example id="book/03-values/float-to-int"/>
-
-        <h2>An integer in a Float becomes a Float</h2>
-        <p>
-            An integer stored in a <code>Float</code> declaration is stored as a Float, on every tier, so the
-            division <code>/</code> then divides as floats: the program below prints 1.5 twice.
-        </p>
-        <Example id="book/03-values/widened-division"/>
-        <Margin kind="careful">
-            A list is the exception for now: on the virtual machine, <code>{"List<Float> xs = [1, 2]"}</code> holds
-            two integers. Write the elements with a decimal point (<code>[1.0, 2.0]</code>).
-        </Margin>
-
-        <h2>Dividing by zero is an error</h2>
-        <p>
-            Division by zero is the runtime error <Diag code="FLET2002"/> on the virtual machine, for Floats as well as
-            integers: Froglet does not produce an infinity or a NaN from a division. Other operations can still produce
-            them (a product that grows past the largest Float prints <code>Infinity</code>).
-        </p>
-        <Example id="book/03-values/division-by-zero"/>
-        <p>
-            <code>Number</code> is the gradual supertype of every numeric type: a <code>Number</code> variable accepts
-            any number, and needs <code>Int(…)</code> or <code>Float(…)</code> to be stored in a precise type.
-        </p>
-
-        <h2>Bool, and what counts as false</h2>
-        <p>
-            <code>Bool</code> has two values, <code>true</code> and <code>false</code>. <code>&amp;&amp;</code>, <code>||</code> and <code>!</code> work
-            on them and short-circuit. Equality compares numbers by value across types (<code>1 == 1.0</code>); values
-            of unrelated kinds are simply not equal.
-        </p>
-        <p>
-            A condition does not have to be a <code>Bool</code>. In ordinary (gradual) code, seven values count as
-            false: <code>false</code>, <code>null</code>, <code>0</code>, <code>0.0</code>, the empty
-            string <code>""</code>, the empty list <code>[]</code> and the empty map <code>{"{}"}</code>. Every other
-            value counts as true, including the string <code>"0"</code> and a list holding a zero.
-        </p>
-        <Example id="book/03-values/bools"/>
-        <p>
-            A project can choose the <em>strict</em> edition, with <code>edition = "strict"</code> in its manifest or
-            a <code>strict;</code> line at the top of a file. Today the strict edition changes one rule: the condition
-            of an <code>if</code> expression must be a <code>Bool</code>. The other conditions still use truthiness.
-        </p>
-        <Example id="book/03-values/strict-edition"/>
-
-        <h2>Text joins only with text</h2>
-        <p>
-            <code>String</code> is immutable Unicode text between double quotes. <code>+</code> joins two Strings and
-            nothing else: a number does not turn into text by itself.
+            <code>+</code> adds two numbers, and it also joins two texts. Here somebody wants to join a number to a
+            text, and frog refuses.
         </p>
         <Example id="book/03-values/text-and-numbers"/>
         <p>
-            <code>str(value)</code> (or <code>String(value)</code>) gives the text <code>print</code> would show,
-            and <code>{"\${…}"}</code> inside a string literal inserts it. Neither parses: there is no function that
-            turns <code>"42"</code> into a number in the standard library yet, and <code>Int</code> accepts only
-            numbers.
-        </p>
-        <Example id="book/03-values/conversions"/>
-        <Example id="book/03-values/parse-text"/>
-
-        <h2>Any, null and T?</h2>
-        <p>
-            <code>Any</code> is the type of every value except <code>null</code>. A value of type <code>Any</code> can
-            be tested with <code>is</code> (<code>value is String</code>) and narrowed with a checked
-            cast, <code>value as Int</code>, which fails at run time with <Diag code="FLET2012"/> if the value is not an
-            Int. A cast tests; it never converts (<code>3.7 as Int</code> is refused: use <code>Int(3.7)</code>). C-style
-            casts such as <code>(Int) x</code> do not exist.
+            Put the number inside the text, with a dollar sign and braces: <code>{"print(\"Kero jumped \${meters} meters\");"}</code>.
+            Between these braces you can write a calculation as well, such as <code>{"\${meters * 2}"}</code>.
         </p>
         <p>
-            <code>null</code> is the absence of a value. A type <code>T</code> never holds it; the
-            type <code>T?</code> does. <code>?.</code> reads a member only if the value is present, <code>??</code> supplies
-            a fallback, and <code>??=</code> assigns only when the variable is null. <code>typeOf(value)</code> names
-            the run-time type of any value, <code>null</code> included. <Xref page="book/10-null-and-optional">Nullability</Xref> is
-            the chapter on them.
+            A text can also hold a quote, written <code>{"\\\""}</code>, and a line break, written <code>{"\\n"}</code>.
         </p>
 
-        <h2>Units are types of their own</h2>
+        <h2>What you can ask a text</h2>
         <p>
-            A number followed directly by a unit is a unit literal. <code>ms</code>, <code>s</code> and <code>min</code> make
-            a <code>Duration</code>, stored in seconds; <code>deg</code>, <code>rad</code> and <code>turn</code> make
-            an <code>Angle</code>, stored in radians; <code>px</code>, <code>em</code>, <code>rem</code>, <code>vw</code>, <code>vh</code>, <code>%</code> and <code>fr</code> make
-            a <code>Length</code>, which keeps its unit.
+            Write a dot after a name, then what you want to know or to get.
         </p>
-        <Example id="book/03-values/units"/>
+        <Example id="book/03-values/ask-a-text"/>
         <p>
-            Two values of the same unit type add and subtract; a unit value multiplies or divides by a plain number. A
-            Duration is not a Float and not an Angle, even though both are Floats at run time, and lengths in different
-            units are never converted without a layout to measure them against:
+            In the last line, Moss is still <code>Moss</code>. A text never changes. <code>toUpper</code> and <code>replace</code> give
+            a new one, that you can keep under a name.
         </p>
-        <Example id="book/03-values/unit-mismatch"/>
-
-        <h2>The other types have chapters of their own</h2>
-        <table>
-            <thead><tr><th>Type</th><th>What it is</th><th>Chapter</th></tr></thead>
-            <tbody>
-                <tr><td><code>{"List<T>"}</code>, <code>{"Map<K, V>"}</code></td><td>mutable list; map keeping insertion order</td><td><Xref page="book/11-collections">Lists</Xref></td></tr>
-                <tr><td><code>Set</code>, <code>Deque</code>, <code>PriorityQueue</code>, sorted and persistent collections</td><td>the other collections</td><td><Xref page="book/11-collections">Maps and sets</Xref></td></tr>
-                <tr><td><code>record</code></td><td>immutable value with named fields</td><td><Xref page="book/06-records">Records</Xref></td></tr>
-                <tr><td><code>class</code></td><td>object with identity, fields and methods</td><td><Xref page="book/08-classes">Classes</Xref></td></tr>
-                <tr><td><code>struct</code></td><td>value copied on assignment</td><td><Xref page="book/07-structs">Structs</Xref></td></tr>
-                <tr><td><code>enum</code></td><td>closed set of variants, with optional payloads</td><td><Xref page="book/09-enums-and-match">Enums</Xref></td></tr>
-                <tr><td><code>{"Result<T, E>"}</code>, <code>{"Optional<T>"}</code></td><td>success or error; explicit optional</td><td><Xref page="book/17-errors">Result and Optional</Xref></td></tr>
-                <tr><td><code>fun(Int): String</code></td><td>function values and closures</td><td><Xref page="book/12-lambdas">Closures</Xref></td></tr>
-                <tr><td><code>type UserId = Int</code></td><td>a newtype, distinct from its underlying type</td><td><Xref page="book/20-generics-and-interfaces">Generics</Xref></td></tr>
-            </tbody>
-        </table>
         <p>
-            Two more pieces of syntax belong with types. A <code>match</code> chooses a branch by comparing a value
-            with literals, variants or types (<Xref page="book/09-enums-and-match">Pattern matching</Xref>). A parameter
-            written <code>ref</code> receives a reference to the caller's variable instead of a copy, and references
-            follow strict rules so that they never outlive what they point to
-            (<Xref page="book/14-shared-or-copied">Values, references and memory</Xref>). Every type and its rules
-            are in <Xref page="reference/types/overview">Types</Xref>.
+            <code>substring(0, 2)</code> starts at position 0, which is the first letter, and takes two letters. The
+            second number says how many letters to take, not where to stop. Asking for more than there are stops the
+            program (<Diag code="FLET3002"/>). The page <Xref page="std/core">std: core</Xref> has the whole list.
         </p>
 
-        <h2>A String never changes</h2>
+        <h2>A type is a promise</h2>
         <p>
-            A <code>String</code> is immutable Unicode text. Every operation that seems to change a String returns a
-            new one, so a String can be shared freely: no function you pass it to can alter it.
+            You can write the type before the name. Froglet then watches that name for you.
         </p>
-        <Example id="book/03-values/basics"/>
+        <Example id="book/03-values/promise"/>
         <p>
-            A literal is written between double quotes, on one line. <code>+</code> joins two Strings, and only two
-            Strings: a number must be converted first (<code>str(n)</code>) or interpolated. <code>==</code> compares
-            contents, character by character.
+            <code>jumps</code> will only ever hold whole numbers. Add <code>jumps = "four";</code> and the program does not
+            start. <code>anything</code> has no type, so it takes any value, and nobody warns you when a text
+            arrives where you expected a number.
+        </p>
+        <p>
+            You choose, one name after the other: this is <Term id="gradual-typing">gradual typing</Term>. Now
+            write <code>jumps = anything;</code> on the last line. frog cannot tell what <code>anything</code> holds, so the
+            program starts, and stops when the text arrives in <code>jumps</code> (<Diag code="FLET2005"/>). The type may
+            also come after the name: <code>var jumps: Int = 3</code> says the same.
+        </p>
+        <p>
+            Functions have a gap here. When frog cannot tell what <code>anything</code> holds, a function that takes
+            an <code>Int</code> lets the text in without a word. The program stops further on, or not at all.
+        </p>
+        <Margin kind="csharp">
+            <code>var jumps = 3</code> does not make <code>jumps</code> an <code>Int</code> for good. Write <code>Int jumps =
+            3</code> for that.
+        </Margin>
+
+        <h2>A name lives in its block</h2>
+        <p>
+            What stands between two braces is a block. A name that you create there is gone after the closing brace.
+        </p>
+        <Example id="book/03-values/block"/>
+        <p>
+            Kero won a fly, and it is lost at the end. The second <code>var</code> made another <code>prize</code>, which
+            hides the first one until the brace. Take that <code>var</code> away, and the line changes the
+            first <code>prize</code>: Kero keeps his fly.
         </p>
 
-        <h2>Escapes and interpolation</h2>
+        <h2>For later</h2>
         <p>
-            Inside a literal, a backslash starts an escape: <code>{"\\n"}</code> (line break), <code>{"\\r"}</code>, <code>{"\\t"}</code> (tab), <code>{"\\\""}</code>, <code>{"\\\\"}</code> and <code>{"\\$"}</code>. Any
-            other letter after a backslash is an error. <code>{"\${expression}"}</code> evaluates the expression and
-            inserts its text, as <code>str</code> shows it; a <code>$</code> not followed by <code>{"{"}</code> is an
-            ordinary character.
-        </p>
-        <Example id="book/03-values/escapes"/>
-        <Example id="book/03-values/unknown-escape"/>
-        <p>
-            Interpolations are evaluated once each, from left to right, and may contain strings and other
-            interpolations. An empty <code>{"\${}"}</code> (<Diag code="FLET1109"/>) and a missing
-            closing <code>{"}"}</code> (<Diag code="FLET1006"/>) are compile errors. There are no multi-line literals
-            and no raw strings yet: join lines with <code>{"\\n"}</code>.
-        </p>
-
-        <h2>The methods of String</h2>
-        <table>
-            <thead><tr><th>Member</th><th>Result</th></tr></thead>
-            <tbody>
-                <tr><td><code>length</code>, <code>len(s)</code></td><td>the number of UTF-16 code units</td></tr>
-                <tr><td><code>isEmpty</code></td><td>whether the length is 0</td></tr>
-                <tr><td><code>contains(t)</code>, <code>startsWith(t)</code>, <code>endsWith(t)</code></td><td>ordinal tests</td></tr>
-                <tr><td><code>indexOf(t)</code></td><td>the first position of <code>t</code>, or -1</td></tr>
-                <tr><td><code>substring(start)</code>, <code>substring(start, length)</code></td><td>a part, given by a start and a <em>length</em> (not an end)</td></tr>
-                <tr><td><code>replace(old, new)</code></td><td>every occurrence replaced</td></tr>
-                <tr><td><code>trim()</code></td><td>without surrounding white space</td></tr>
-                <tr><td><code>toUpper()</code>, <code>toLower()</code></td><td>invariant case conversion (no locale)</td></tr>
-                <tr><td><code>utf8Length</code></td><td>the number of bytes in UTF-8</td></tr>
-            </tbody>
-        </table>
-        <Example id="book/03-values/methods"/>
-        <p>
-            Searches are ordinal: they compare code units, without culture rules. A position or a length outside the
-            String is a runtime error:
-        </p>
-        <Example id="book/03-values/bounds"/>
-
-        <h2>length counts UTF-16 code units</h2>
-        <p>
-            <code>length</code> counts UTF-16 code units, as C#, Java and JavaScript do: a character outside the Basic
-            Multilingual Plane, such as most emoji, counts as two. <code>utf8Length</code> is the size in UTF-8, the
-            size a C function receiving the String sees. <code>toUtf8(s)</code> gives the bytes as
-            a <code>{"List<UInt8>"}</code>, and <code>fromUtf8(bytes)</code> decodes them, replacing ill-formed bytes
-            with U+FFFD. The module for bytes and encodings is <Xref page="std/utf8">std.utf8</Xref>.
-        </p>
-        <Example id="book/03-values/length-and-utf8"/>
-
-        <h2>What String does not have yet</h2>
-        <p>
-            Some operations common elsewhere are missing from Froglet 0.1. Each has a workaround:
-        </p>
-        <ul>
-            <li><strong>Indexing</strong> (<code>s[0]</code>) is a runtime error; use <code>s.substring(i, 1)</code>.</li>
-            <li><strong>Iteration</strong> (<code>for (c in s)</code>) is refused; loop over positions.</li>
-            <li><strong>Ordering</strong> with <code>{"<"}</code> and <code>{">"}</code> is refused between
-                Strings. <code>list.sort()</code> does sort Strings, ordinally by UTF-16 code unit.</li>
-            <li><strong>split</strong>, <strong>join</strong>, padding and parsing numbers are not in the standard library;
-                they are a few lines with <code>indexOf</code> and <code>substring</code> (below).</li>
-            <li><strong>Repetition</strong> (<code>"ab" * 3</code>) is not an operator.</li>
-        </ul>
-        <Example id="book/03-values/no-index"/>
-        <Example id="book/03-values/no-compare"/>
-        <Example id="book/03-values/building"/>
-        <p>
-            Building a String allocates: <code>+</code>, interpolation and every method that returns a String are not
-            allowed in a game's real-time callbacks. In a loop, collect parts in a list and join them once, as above.
-            The full rules are in <Xref page="reference/lexical/strings">String literals</Xref> and the
-            page <Xref page="reference/types/text">Text</Xref>; variables and scopes
-            in <Xref page="reference/items/variables">Variables</Xref> and <Xref page="reference/names/scopes">Scopes</Xref>.
+            Froglet also writes <Xref page="reference/types/units">times and lengths</Xref>, such
+            as <code>250ms</code> and <code>12px</code>. It has <Xref page="reference/types/numbers">numbers of an exact
+            size</Xref>, for files and for C. A name that may hold nothing has its
+            own <Xref page="book/10-null-and-optional">chapter</Xref>, and so
+            have <Xref page="book/11-collections">lists</Xref>. One surprise to know before you get there: a list
+            under a <code>const</code> can still grow. The name keeps the same list, and
+            the <Xref page="reference/items/variables">list itself can change</Xref>.
         </p>
 
         <Recap>
             <ul>
-                <li><code>var</code> can be assigned again, <code>const</code> cannot, and <code>const</code> fixes the binding, not the value.</li>
-                <li>A written type is checked before running where the compiler can see, and at run time where it cannot.</li>
-                <li>A name lives from its declaration to the end of its block, and assignment never declares one.</li>
-                <li><code>Int</code> is 64-bit and checked; integers widen to <code>Float</code>, the reverse needs <code>Int(x)</code>.</li>
-                <li><code>+</code> joins a String only with a String; <code>str</code> and <code>{"\${…}"}</code> make text, nothing parses it yet.</li>
-                <li>Strings are immutable, <code>substring</code> takes a start and a length, and <code>length</code> counts UTF-16 code units.</li>
+                <li><code>const</code> for what stays, <code>var</code> for what changes.</li>
+                <li><code>String</code>, <code>Int</code>, <code>Float</code> and <code>Bool</code> are the types you meet every day.</li>
+                <li>Two whole numbers divide into a whole number. A point in one of them keeps the rest.</li>
+                <li><code>{"\"\${meters} meters\""}</code> puts a value in a text.</li>
+                <li>A type in front of a name is a promise, and frog checks it.</li>
             </ul>
-            <Try>Write a function <code>padLeft(s, width)</code> that adds spaces in front of a String until it is <code>width</code> long.</Try>
         </Recap>
+        <Exercise id="book/03-values/try-sentence">
+            Each frog jumps twice. Make <code>result</code> give back a sentence such as <code>Lily jumped 3.75 meters</code>,
+            with the name of the frog and the sum of its two jumps.
+        </Exercise>
     </Page>;
 }

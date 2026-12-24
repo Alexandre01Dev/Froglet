@@ -1,32 +1,7 @@
 // covers: language.enum-imports language.grammar.enum-decl language.match-enums types.enums
 // covers: language.match-and-enums-delivered
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Xref, href};
-
-// A diagnostic code, linked to its entry in the generated diagnostics pages.
-fun diag(code: String): Node {
-    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
-}
-
-fun family(code: String): String {
-    if (code.startsWith("FLETC")) { return "native" }
-    if (code.startsWith("FLETIL")) { return "il" }
-    if (code.startsWith("FLETJS")) { return "web" }
-    var two = code.substring(4, 2);
-    if (two == "10" || two == "11") { return "lexical" }
-    if (two == "12") { return "names-types" }
-    if (two == "13") { return "modules" }
-    if (two == "14") { return "declarations" }
-    if (two == "15") { return "project" }
-    if (two == "16") { return "control" }
-    if (two == "17") { return "classes" }
-    if (two == "18") { return "generics" }
-    if (two == "19") { return "markup" }
-    if (two == "40" || two == "41" || two == "42") { return "platforms" }
-    if (two == "50" || two == "90") { return "packages" }
-    if (two == "60") { return "mods" }
-    return "runtime";
-}
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/notation"]}>
@@ -40,7 +15,7 @@ export fun App(): Node {
         <h2>Declaration</h2>
         <ul>
             <li>Variants are separated by commas, semicolons or line breaks. An enum declares at least one variant,
-                and a variant name appears once ({diag("FLET1252")} for both).</li>
+                and a variant name appears once (<Diag code="FLET1252"/> for both).</li>
             <li>A payload is a list of types, by position. Payload values have no names: <code>Circle(radius: Float)</code> is
                 a syntax error. For named parts, carry a record: <code>Circle(Disc)</code>.</li>
             <li>Variant names are scoped to their enum: two enums may both have a <code>Red</code>.</li>
@@ -52,21 +27,21 @@ export fun App(): Node {
         <Example id="reference/items/enums/named-payload"/>
         <Warning>
             An enum is declared at the top level of a module. The compiler accepts one declared inside a function
-            but cannot find it afterwards: every use is {diag("FLET1202")}.
+            but cannot find it afterwards: every use is <Diag code="FLET1202"/>.
         </Warning>
         <Example id="reference/items/enums/local"/>
 
         <h2>Values</h2>
         <ul>
             <li><code>Enum.Variant</code> is a variant without payload; <code>Enum.Variant(a, b)</code> builds one with
-                its payload, each value checked against its type ({diag("FLET1215")}). A variant without payload is one
+                its payload, each value checked against its type (<Diag code="FLET1215"/>). A variant without payload is one
                 shared value.</li>
             <li>Where an enum type is expected, the enum name may be left out: <code>.Variant</code>. That holds in a
                 typed declaration or assignment, a field assignment, a positional argument, a <code>return</code> with
                 a result type, a record construction or <code>with</code>, and a <code>match</code> arm on an enum.
-                Where no enum type is expected, or the enum has no such variant, the form is {diag("FLET1253")}.</li>
-            <li>A variant the enum does not have, written with the enum name, is reported as {diag("FLET1202")} on the
-                enum name and {diag("FLET1213")} on the variant.</li>
+                Where no enum type is expected, or the enum has no such variant, the form is <Diag code="FLET1253"/>.</li>
+            <li>A variant the enum does not have, written with the enum name, is reported as <Diag code="FLET1202"/> on the
+                enum name and <Diag code="FLET1213"/> on the variant.</li>
         </ul>
         <Example id="reference/items/enums/contextual"/>
         <Example id="reference/items/enums/payload-type"/>
@@ -92,8 +67,8 @@ export fun App(): Node {
         <h2>Matching</h2>
         <p>
             A <code>match</code> on an enum lists variants as patterns, binds payload values by position, and may nest
-            patterns in them. It must cover every variant, or have a <code>_</code> arm ({diag("FLET1254")}, naming the
-            missing ones); a variant matched twice or after a covering arm is {diag("FLET1255")}. The full rules
+            patterns in them. It must cover every variant, or have a <code>_</code> arm (<Diag code="FLET1254"/>, naming the
+            missing ones); a variant matched twice or after a covering arm is <Diag code="FLET1255"/>. The full rules
             are in <Xref page="reference/statements/match">match</Xref> and <Xref page="reference/patterns">Patterns</Xref>.
         </p>
         <Example id="reference/items/enums/match"/>
@@ -108,7 +83,7 @@ export fun App(): Node {
             <code>export enum</code> makes an enum importable, plain, with payloads or generic. An importing module
             names it as imported (<code>{"import m.{Direction}"}</code> or <code>import m.*</code>) or through an
             alias (<code>include m as c</code>, then <code>c.Direction.West</code>). An enum's identity stays with its
-            module. Two different enums with one name visible in a module are {diag("FLET1310")}.
+            module. Two different enums with one name visible in a module are <Diag code="FLET1310"/>.
         </p>
         <Example id="reference/items/enums/modules"/>
 
@@ -117,7 +92,7 @@ export fun App(): Node {
             <li>VM: every form on this page; a payload value is checked when the variant is built.</li>
             <li>IL: an enum with payloads becomes generated variant classes; payloads are held as dynamic values.</li>
             <li>native C: an enum is a C value struct, a tag and its payloads. A conversion or a check the backend cannot
-                express with it is refused with {diag("FLETC1512")}.</li>
+                express with it is refused with <Diag code="FLETC1512"/>.</li>
             <li>web: enums compile to JavaScript, with their equality, display and matching.</li>
         </ul>
     </Page>;

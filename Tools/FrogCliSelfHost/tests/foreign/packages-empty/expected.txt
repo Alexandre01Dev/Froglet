@@ -1,0 +1,4 @@
+$ frog add java org.example:tiny-words
+Added java:org.example:tiny-words 1.2.0
+$ frog doc java:org.example:tiny-words
+org.example:tiny-words 1.2.0 is on this machine and has no class of its own; it brings others: frog doc java:org.example:small-numbers.

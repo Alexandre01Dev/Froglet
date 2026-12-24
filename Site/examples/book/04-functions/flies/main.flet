@@ -1,0 +1,7 @@
+fun flies(frogs: Int, days: Int): Int {
+    return frogs * days * 3;
+}
+
+const week = flies(3, 7);
+print(week);
+print(flies(1, 7) + 10);

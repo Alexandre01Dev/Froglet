@@ -1,0 +1,533 @@
+// Port of Froglet/Extensions/FletModulePolicy.cs, .Scopes.cs and .Restrictions.cs: what a project's own files may write
+// beside plain Froglet, turned into it before they are parsed, each edit kept in a source map so that a diagnostic
+// points at what the author wrote (Text/FletSourceMap.flet).
+//
+//     disable async;                         at the head of a file: `async` and `await` are FLET1759 there
+//     use random fast_random;                at the head of a file: `random.` is that module's in the file
+//     with disable(for) { ... }              the same for one block
+//     with allocator(arena) { ... }          `allocator.` is that module's in the block
+//     import combat.{hit} from balance;      that import reads another module, which must have the same signatures
+//     fonction lire() { }                    a spelling the project's `rename` gives a core keyword
+//
+// - Files in a language of the project's `languages` are lowered here too (lowerFile), by the workbench
+//   (Workbench/Engine.flet).
+// - CheckEffects (`profile = shader`, `syntax.deny = [allocation]`) is Extensions/FletEffects.flet's.
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Extensions.FletPackageLimits.{FletCoreKeywords};
+import Extensions.FletFreshNames.{FletFreshNames};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import Lexing.Lexer.{Lexer};
+import ProjectSystem.FletModularity.{FletModularity, isModulePath, extensionOf};
+import Workbench.Catalog.{GrammarFile, localGrammar};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
+import Host.FileSystem.{getFileName, getDirectoryName};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExtensionDeclarationSyntax, ExtensionExpressionSyntax, AnnotationStatementSyntax};
+import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+
+/// One edit of a source: the text put in place of a span, and the module it stands for when it selects a provider.
+class PolicyEdit {
+    var span: TextSpan;
+    var text: String;
+    var contract: String?;
+
+    init(span: TextSpan, text: String, contract: String? = null) {
+        this.span = span;
+        this.text = text;
+        this.contract = contract;
+    }
+}
+
+/// A name turned off in a part of a file.
+class RestrictedBlock {
+    var name: String;
+    var start: Int;
+    var end: Int;
+
+    init(name: String, start: Int, end: Int) {
+        this.name = name;
+        this.start = start;
+        this.end = end;
+    }
+}
+
+/// `with allocator(arena) {`, or `with disable(for) {`, while its block is open.
+class PolicyScope {
+    var depth: Int;
+    var start: Int;
+    var role: String;
+    var provider: String;
+
+    init(depth: Int, start: Int, role: String, provider: String) {
+        this.depth = depth;
+        this.start = start;
+        this.role = role;
+        this.provider = provider;
+    }
+}
+
+/// Where a scan of the tokens is.
+class TokenCursor {
+    var at: Int;
+
+    init(at: Int) {
+        this.at = at;
+    }
+}
+
+export class FletModulePolicy {
+    var policy: FletSyntaxPolicy;
+    var modularity: FletModularity;
+    /// By file: what its edits moved, the names it turns off, and the blocks that turn one off.
+    var maps: Map<String, FletSourceMap> = {};
+    var fileDenials: Map<String, List<FletSyntaxSetting>> = {};
+    var blocks: Map<String, List<RestrictedBlock>> = {};
+    /// "<file>\n<position in the edited source>" of a module path a provider replaced: the module it stands for.
+    var contracts: Map<String, String> = {};
+
+    init(policy: FletSyntaxPolicy) {
+        this.policy = policy;
+        this.modularity = policy.settings.modularity;
+    }
+
+    fun remap(diagnostics: List<Diagnostic>): List<Diagnostic> {
+        return FletSourceMap.remapAll(diagnostics, this.maps);
+    }
+
+    /// The `disable` headers of the file, and the project's `syntax.deny` before them.
+    fun denials(filePath: String): List<FletSyntaxSetting> {
+        List<FletSyntaxSetting> found = [];
+        for (entry in this.policy.settings.entries) {
+            if (entry.deny) { found.add(entry); }
+        }
+        List<FletSyntaxSetting> none = [];
+        for (entry in this.fileDenials.get(filePath) ?? none) { found.add(entry); }
+        return found;
+    }
+
+    /// What turns `pool` off in the file: the project, or its own `without syntax` or `disable`.
+    fun deniedPool(filePath: String): FletSyntaxSetting? {
+        List<FletSyntaxSetting> none = [];
+        for (entry in this.fileDenials.get(filePath) ?? none) {
+            if (entry.name == "pool" || entry.name == FletSyntaxPolicy.poolPackage) { return entry; }
+        }
+        return this.policy.deniedPool();
+    }
+
+    /// The module a provider named at `position` of the edited `source` stands for, or null.
+    fun contractAt(source: SourceText, position: Int): String? {
+        return this.contracts.get("${source.filePath}\n${position}");
+    }
+
+    /// Whether `source` may hold any of the forms above; most files do not, and are left as they are.
+    fun concerns(source: SourceText): Bool {
+        if (this.modularity.keywords.length > 0 || this.modularity.replacements.length > 0) { return true; }
+        for (entry in this.policy.settings.entries) {
+            if (entry.deny) { return true; }
+        }
+        String text = source.toString();
+        return text.contains("disable") || text.contains("with") || text.contains("from") || text.contains("use");
+    }
+
+    /// One of the project's own files, its forms turned into plain Froglet. What is wrong goes to `errors`.
+    fun prepare(source: SourceText, errors: DiagnosticBag): SourceText {
+        if (this.modularity.languageOf(source.filePath) != null) {
+            LoweredDocument? lowered = this.lowerFile(source, null, this.policy.settings, errors);
+            return if (lowered == null) source else SourceText.from((lowered as LoweredDocument).froglet ?? "", source.filePath);
+        }
+        if (!this.concerns(source)) { return source; }
+        List<SyntaxToken> tokens = [];
+        for (token in Lexer(source).lexAll()) {
+            if (token.kind != SyntaxKind.NewLineToken) { tokens.add(token); }
+        }
+        Int before = errors.count();
+        List<PolicyEdit> edits = [];
+        List<FletSyntaxSetting> own = [];
+        Map<String, String> file = {};
+        var i = 0;
+        while (i + 1 < tokens.length) {
+            if (tokens[i].text == "use" && i + 2 < tokens.length && tokens[i + 1].kind == SyntaxKind.IdentifierToken &&
+                tokens[i + 2].kind == SyntaxKind.IdentifierToken && !endsDirective(source, tokens, i + 1) && !endsDirective(source, tokens, i + 2)) {
+                Int first = i;
+                String role = tokens[i + 1].text;
+                TokenCursor cursor = TokenCursor(i + 2);
+                String provider = moduleName(tokens, cursor);
+                i = cursor.at;
+                if (!endsDirective(source, tokens, i) || !isModulePath(provider) || file.containsKey(role)) {
+                    errors.report("FLET1763", "Invalid or duplicate provider for '${role}'.", source, tokens[first].span());
+                    return source;
+                }
+                file[role] = provider;
+                if (i < tokens.length && tokens[i].text == ";") { i += 1; }
+                edits.add(PolicyEdit(TextSpan.fromBounds(tokens[first].position, tokens[i - 1].span().end()), ""));
+                continue;
+            }
+            if (tokens[i].text != "disable" || ["(", "=", "."].contains(tokens[i + 1].text)) { break; }
+            Int start = i;
+            var name = tokens[i + 1].text;
+            i += 2;
+            while (i + 1 < tokens.length && tokens[i].text == ".") {
+                name = name + "." + tokens[i + 1].text;
+                i += 2;
+            }
+            if (!FletSyntaxSettings.isValidName(name) || !endsDirective(source, tokens, i)) {
+                errors.report("FLET1763", "Write disable followed by a feature or keyword.", source, tokens[start].span());
+                return source;
+            }
+            if (i < tokens.length && tokens[i].text == ";") { i += 1; }
+            TextSpan span = TextSpan.fromBounds(tokens[start].position, tokens[i - 1].span().end());
+            own.add(FletSyntaxSetting(name, true, source.getPosition(span.start).line, source.getText(span), span, getFileName(source.filePath)));
+            edits.add(PolicyEdit(span, ""));
+        }
+        this.fileDenials[source.filePath] = own;
+        this.applyScopes(source, errors, edits, tokens, i, file, own);
+        this.checkWords(source, errors, edits, tokens, i);
+        return if (errors.count() == before) this.rewrite(source, edits) else source;
+    }
+
+    /// Each renamed keyword put back in its core spelling, and FLET1759 on each keyword that is off where it stands.
+    fun checkWords(source: SourceText, errors: DiagnosticBag, edits: List<PolicyEdit>, tokens: List<SyntaxToken>, first: Int) {
+        Map<Int, Int> removed = {};
+        for (edit in edits) {
+            if (edit.text.length == 0) { removed[edit.span.start] = edit.span.end(); }
+        }
+        List<FletSyntaxSetting> denied = this.denials(source.filePath);
+        var i = first;
+        while (i < tokens.length) {
+            SyntaxToken token = tokens[i];
+            Int? end = removed.get(token.position);
+            i += 1;
+            if (end != null) {
+                while (i < tokens.length && tokens[i].position < (end as Int)) { i += 1; }
+                continue;
+            }
+            var word = token.text;
+            String? keyword = if (token.kind == SyntaxKind.IdentifierToken) this.modularity.keywords.get(word) else null;
+            if (keyword != null && (i == 1 || tokens[i - 2].text != ".")) {
+                edits.add(PolicyEdit(token.span(), keyword as String));
+                word = keyword as String;
+            }
+            if (token.kind == SyntaxKind.StringToken || !FletCoreKeywords.isKeyword(word)) { continue; }
+            FletSyntaxSetting? deny = null;
+            for (entry in denied) {
+                if (deny == null && (entry.name == word || entry.name == token.text || (word == "await" && entry.name == "async"))) { deny = entry; }
+            }
+            if (deny != null) {
+                errors.report(FletSyntaxPolicy.deniedKeywordCode, "'${word}' is disabled by ${(deny as FletSyntaxSetting).origin()}.", source, token.span());
+                continue;
+            }
+            for (name in this.disabledAt(source.filePath, token.position)) {
+                if (name == word || name == token.text || (name == "async" && word == "await")) {
+                    errors.report(FletSyntaxPolicy.deniedKeywordCode, "'${word}' is disabled in this block.", source, token.span());
+                    break;
+                }
+            }
+        }
+    }
+
+    /// LowerFile: a file in a language of the project (`languages { monc = "minic.fgram" }`, or `reader`, the data
+    /// language an include names), lowered to Froglet by the workbench; null once something was reported.
+    fun lowerFile(source: SourceText, reader: String?, owner: FletSyntaxSettings, errors: DiagnosticBag): LoweredDocument? {
+        String? selected = reader ?? owner.modularity.languageOf(source.filePath);
+        String root = owner.projectDirectory ?? getDirectoryName(source.filePath) ?? "";
+        TextSpan start = TextSpan(0, 0);
+        if (selected == null) {
+            errors.report(WorkbenchCodes.declaration, "Unknown data language '${reader ?? ""}'.", source, start);
+            return null;
+        }
+        String extension = extensionOf(source.filePath);
+        GrammarFile file = localGrammar(root, selected as String, [extension]);
+        LanguageDeclaration? found = file.language;
+        if (found == null) {
+            errors.report(WorkbenchCodes.declaration, file.problem, source, start);
+            return null;
+        }
+        LanguageDeclaration language = found as LanguageDeclaration;
+        if (!language.module) {
+            errors.report(WorkbenchCodes.declaration, "The grammar must declare the module form.", source, start);
+            return null;
+        }
+        for (entry in owner.entries) {
+            if (entry.deny && (entry.name == language.id || "." + entry.name == extension)) {
+                errors.report(FletSyntaxPolicy.deniedKeywordCode, "Language '${language.id}' is disabled by the project.", source, start);
+                return null;
+            }
+        }
+        LoweredDocument result = lowerDocument(language, source);
+        for (problem in result.diagnostics) { errors.report(problem.code, problem.message, source, problem.span); }
+        FletSourceMap? map = result.map;
+        if (!result.isClean()) { return null; }
+        if (map != null) { this.maps[source.filePath] = FletSourceMap(source.filePath, source, (map as FletSourceMap).segments); }
+        return result;
+    }
+
+    fun disabledAt(path: String, offset: Int): List<String> {
+        List<String> names = [];
+        List<RestrictedBlock> none = [];
+        for (block in this.blocks.get(path) ?? none) {
+            if (offset >= block.start && offset <= block.end) { names.add(block.name); }
+        }
+        return names;
+    }
+
+    fun restrict(source: SourceText, name: String, start: Int, end: Int) {
+        if (!this.blocks.containsKey(source.filePath)) {
+            List<RestrictedBlock> fresh = [];
+            this.blocks[source.filePath] = fresh;
+        }
+        this.blocks[source.filePath].add(RestrictedBlock(name, start, end));
+    }
+
+    /// The offset in the file as written of one in its edited text.
+    fun originalPosition(source: SourceText, offset: Int): Int {
+        FletSourceMap? map = this.maps.get(source.filePath);
+        TextSpan? span = if (map == null) null else (map as FletSourceMap).tryMapToSource(TextSpan(offset, 0));
+        return if (span == null) offset else (span as TextSpan).start;
+    }
+
+    /// FLET1759 on each library construct and annotation a block turns off, before anything is lowered: a loop a
+    /// lowering writes is not the author's.
+    fun checkBlocks(tree: SyntaxTree, diagnostics: DiagnosticBag) {
+        SourceText source = tree.text;
+        if (!this.blocks.containsKey(source.filePath)) { return; }
+        for (node in tree.root.descendantsAndSelf()) {
+            SyntaxToken? head = null;
+            var feature = "";
+            if (node is ExtensionDeclarationSyntax declaration) {
+                head = declaration.keywordToken;
+                feature = declaration.featureName;
+            } else if (node is ExtensionExpressionSyntax expression) {
+                head = expression.keywordToken;
+                feature = expression.featureName;
+            } else if (node is AnnotationStatementSyntax annotation) {
+                head = annotation.atToken;
+                feature = annotation.qualifiedName();
+            }
+            if (head == null) { continue; }
+            SyntaxToken word = head as SyntaxToken;
+            List<String> denied = this.disabledAt(source.filePath, this.originalPosition(source, word.position));
+            if (denied.contains(feature) || denied.contains(word.text)) {
+                diagnostics.report(FletSyntaxPolicy.deniedKeywordCode, "'${feature}' is disabled in this block.", source, word.span());
+            }
+        }
+    }
+
+    /// What `role` stands for outside any block: the file's `use`, else the project's `replace`.
+    fun providerOf(role: String, file: Map<String, String>): String? {
+        return file.get(role) ?? this.modularity.replacements.get(role);
+    }
+
+    /// False, with FLET1760, when a denial names the role or the module chosen for it.
+    fun mayProvide(role: String, provider: String, token: SyntaxToken, denied: List<FletSyntaxSetting>, source: SourceText, errors: DiagnosticBag): Bool {
+        for (name in [role, provider]) {
+            for (deny in denied) {
+                if (deny.name == name) {
+                    errors.report(FletSyntaxPolicy.deniedDirectiveCode, "Cannot select '${provider}' for '${role}' because of ${deny.origin()}.", source, token.span());
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    fun applyScopes(source: SourceText, errors: DiagnosticBag, edits: List<PolicyEdit>, tokens: List<SyntaxToken>, first: Int, file: Map<String, String>, own: List<FletSyntaxSetting>) {
+        List<FletSyntaxSetting> denied = this.denials(source.filePath);
+        List<PolicyScope> disabled = [];
+        List<PolicyScope> scopes = [];
+        Map<String, String> aliases = {};
+        FletFreshNames? names = null;
+        var depth = 0;
+        var i = first;
+        while (i < tokens.length - 1) {
+            SyntaxToken token = tokens[i];
+            Int here = i;
+            i += 1;
+            if (token.kind == SyntaxKind.StringToken) { continue; }
+            if (token.text == "{") { depth += 1; }
+            if (token.text == "}") {
+                if (scopes.length > 0 && scopes[scopes.length - 1].depth == depth) { scopes.pop(); }
+                if (disabled.length > 0 && disabled[disabled.length - 1].depth == depth) {
+                    PolicyScope ended = disabled.pop();
+                    this.restrict(source, ended.role, ended.start, token.position);
+                }
+                depth -= 1;
+            }
+            if (token.text == "with" && here + 2 < tokens.length && tokens[here + 1].text == "disable" && tokens[here + 2].text == "(") {
+                var end = here + 3;
+                var name = "";
+                while (end < tokens.length && ![")", "{", ";", "}"].contains(tokens[end].text)) {
+                    name = name + tokens[end].text;
+                    end += 1;
+                }
+                if (end + 1 >= tokens.length || tokens[end].text != ")" || tokens[end + 1].text != "{" || !FletSyntaxSettings.isValidName(name)) {
+                    errors.report("FLET1763", "Write with disable(keyword) { ... }.", source, token.span());
+                    return;
+                }
+                disabled.add(PolicyScope(depth + 1, tokens[end + 1].span().end(), name, ""));
+                edits.add(PolicyEdit(TextSpan.fromBounds(token.position, tokens[end].span().end()), ""));
+                i = end + 1;
+                continue;
+            }
+            // Every other `with` (`with syntax` too) is its own parser's.
+            if (token.text == "with" && here + 5 < tokens.length && tokens[here + 1].kind == SyntaxKind.IdentifierToken && tokens[here + 2].text == "(") {
+                TokenCursor cursor = TokenCursor(here + 3);
+                String provider = moduleName(tokens, cursor);
+                Int end = cursor.at;
+                if (end + 1 < tokens.length && tokens[end].text == ")" && tokens[end + 1].text == "{" && isModulePath(provider)) {
+                    scopes.add(PolicyScope(depth + 1, 0, tokens[here + 1].text, provider));
+                    edits.add(PolicyEdit(TextSpan.fromBounds(token.position, tokens[end].span().end()), ""));
+                    i = end + 1;
+                    continue;
+                }
+            }
+            if (depth == 0 && (token.text == "import" || token.text == "include")) {
+                Int path = here + 1;
+                TokenCursor cursor = TokenCursor(path);
+                var module = moduleName(tokens, cursor);
+                if (module.length == 0) { continue; }
+                var end = cursor.at;
+                var pathEnd = end;
+                if (token.text == "import") {
+                    if (end + 1 < tokens.length && tokens[end].text == "." && (tokens[end + 1].text == "{" || tokens[end + 1].text == "*")) {
+                        end += 2;
+                        if (tokens[end - 1].text == "{") {
+                            while (end < tokens.length && tokens[end].text != "}") { end += 1; }
+                            end += 1;
+                        }
+                    } else if (lastDot(module) > 0) {
+                        module = module.substring(0, lastDot(module));
+                        pathEnd -= 2;
+                    } else {
+                        continue;
+                    }
+                }
+                String? provider = this.providerOf(module, file);
+                if (token.text == "import" && end < tokens.length && tokens[end].text == "from") {
+                    Int from = end;
+                    TokenCursor named = TokenCursor(end + 1);
+                    String chosen = moduleName(tokens, named);
+                    end = named.at;
+                    if (!isModulePath(chosen)) {
+                        errors.report("FLET1763", "Expected a provider module after 'from'.", source, tokens[from].span());
+                        return;
+                    }
+                    provider = chosen;
+                    edits.add(PolicyEdit(TextSpan.fromBounds(tokens[from].position, tokens[end - 1].span().end()), ""));
+                }
+                if (end + 1 < tokens.length && tokens[end].text == "as") { end += 2; }
+                if (end + 1 < tokens.length && tokens[end].text == "without" && tokens[end + 1].text == "syntax" && !this.policy.namesContracts(module)) {
+                    TextSpan span = TextSpan.fromBounds(tokens[end].position, tokens[end + 1].span().end());
+                    own.add(FletSyntaxSetting(provider ?? module, true, source.getPosition(span.start).line, source.getText(span), span, getFileName(source.filePath)));
+                    edits.add(PolicyEdit(span, ""));
+                    end += 2;
+                }
+                if (provider != null && (provider as String) != module && this.mayProvide(module, provider as String, token, denied, source, errors)) {
+                    edits.add(PolicyEdit(TextSpan.fromBounds(tokens[path].position, tokens[pathEnd - 1].span().end()), provider as String, module));
+                }
+                i = if (end > i) end else i;
+                continue;
+            }
+            if (tokens[here + 1].text != "." || (here > 0 && tokens[here - 1].text == ".")) { continue; }
+            var selected: String? = null;
+            var at = scopes.length - 1;
+            while (at >= 0 && selected == null) {
+                if (scopes[at].role == token.text) { selected = scopes[at].provider; }
+                at -= 1;
+            }
+            selected = selected ?? this.providerOf(token.text, file);
+            if (selected == null || !this.mayProvide(token.text, selected as String, token, denied, source, errors)) { continue; }
+            String key = "${token.text}\n${selected as String}";
+            String? alias = aliases.get(key);
+            if (alias == null) {
+                FletFreshNames made = names ?? FletFreshNames(source);
+                names = made;
+                alias = made.localName(token, token.text);
+                aliases[key] = alias as String;
+                // An include is a module declaration: where it stands has no effect on what runs first.
+                TextSpan last = TextSpan(source.length(), 0);
+                edits.add(PolicyEdit(last, "\ninclude "));
+                edits.add(PolicyEdit(last, selected as String, token.text));
+                edits.add(PolicyEdit(last, " as ${alias as String};\n"));
+            }
+            edits.add(PolicyEdit(token.span(), alias as String));
+        }
+        for (open in disabled) { this.restrict(source, open.role, open.start, source.length()); }
+    }
+
+    /// The source with its edits, in the order of their spans (equal starts in the order given), and the map back.
+    fun rewrite(source: SourceText, edits: List<PolicyEdit>): SourceText {
+        if (edits.length == 0) { return source; }
+        List<PolicyEdit> ordered = [];
+        for (edit in edits) {
+            var at = ordered.length;
+            ordered.add(edit);
+            while (at > 0 && ordered[at - 1].span.start > edit.span.start) {
+                ordered[at] = ordered[at - 1];
+                at -= 1;
+            }
+            ordered[at] = edit;
+        }
+        List<String> output = [];
+        List<FletSourceMapSegment> segments = [];
+        var length = 0;
+        var cursor = 0;
+        for (edit in ordered) {
+            if (edit.span.start < cursor) { continue; }
+            if (edit.span.start > cursor) {
+                TextSpan kept = TextSpan.fromBounds(cursor, edit.span.start);
+                segments.add(FletSourceMapSegment(TextSpan(length, kept.length), kept, true));
+                output.add(source.getText(kept));
+                length += kept.length;
+            }
+            String? contract = edit.contract;
+            if (contract != null) { this.contracts["${source.filePath}\n${length}"] = contract as String; }
+            if (edit.text.length > 0) {
+                segments.add(FletSourceMapSegment(TextSpan(length, edit.text.length), edit.span, false));
+                output.add(edit.text);
+                length += edit.text.length;
+            }
+            cursor = edit.span.end();
+        }
+        if (source.length() > cursor) {
+            TextSpan rest = TextSpan.fromBounds(cursor, source.length());
+            segments.add(FletSourceMapSegment(TextSpan(length, rest.length), rest, true));
+            output.add(source.getText(rest));
+        }
+        this.maps[source.filePath] = FletSourceMap(source.filePath, source, segments);
+        return SourceText.from(output.join(""), source.filePath);
+    }
+}
+
+/// Whether a directive may end before the token at `i`: a `;`, the end of the file, or a line of its own.
+fun endsDirective(source: SourceText, tokens: List<SyntaxToken>, i: Int): Bool {
+    return i >= tokens.length || tokens[i].text == ";" || tokens[i].text == "" ||
+        source.getPosition(tokens[i].position).line != source.getPosition(tokens[i - 1].position).line;
+}
+
+/// The dotted name at the cursor, which moves past it; "" when there is none.
+fun moduleName(tokens: List<SyntaxToken>, cursor: TokenCursor): String {
+    if (cursor.at >= tokens.length || tokens[cursor.at].kind != SyntaxKind.IdentifierToken) { return ""; }
+    var name = tokens[cursor.at].text;
+    cursor.at += 1;
+    while (cursor.at + 1 < tokens.length && tokens[cursor.at].text == "." && tokens[cursor.at + 1].kind == SyntaxKind.IdentifierToken) {
+        name = name + "." + tokens[cursor.at + 1].text;
+        cursor.at += 2;
+    }
+    return name;
+}
+
+fun lastDot(text: String): Int {
+    var at = text.length - 1;
+    while (at >= 0 && text.substring(at, 1) != ".") { at -= 1; }
+    return at;
+}

@@ -1,0 +1,5 @@
+import pond.weather.forecast;
+
+export fun greet(name: String): String {
+    return "hello ${name}, ${forecast()}";
+}

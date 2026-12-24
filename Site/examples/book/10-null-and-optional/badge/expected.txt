@@ -1,0 +1,7 @@
+error FLET1245: Optional receiver 'String?' requires '?.' or a non-null check.
+  --> main.flet:2:20
+  |
+2 |     return nickname.toUpper();
+  |                    ^
+
+error: Compilation failed: 1 error(s)

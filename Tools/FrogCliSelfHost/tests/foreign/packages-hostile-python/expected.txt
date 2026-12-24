@@ -2,7 +2,7 @@
 $ frog add python tiny-words
 error: Not installed
   pip did not choose the packages that tiny-words takes: what it says is above.
-  → When it finds no version, the package may have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
+  → When it finds no version at all, look at the name first: https://pypi.org. A package may also have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
   project.pad and frog.lock are as they were.
 exit 1
 no project.pad, no frog.lock: 
@@ -10,7 +10,7 @@ no project.pad, no frog.lock:
 $ frog add python tiny-words
 error: Not installed
   pip did not choose the packages that tiny-words takes: what it says is above.
-  → When it finds no version, the package may have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
+  → When it finds no version at all, look at the name first: https://pypi.org. A package may also have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
   project.pad and frog.lock are as they were.
 exit 1
 no project.pad, no frog.lock: 
@@ -28,7 +28,7 @@ locked: "python:small-numbers 0.3.0" "python:tiny-words 1.1.0"
 $ frog add python tiny-words
 error: Not installed
   pip did not choose the packages that tiny-words takes: what it says is above.
-  → When it finds no version, the package may have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
+  → When it finds no version at all, look at the name first: https://pypi.org. A package may also have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
   project.pad and frog.lock are as they were.
 exit 1
 no project.pad, no frog.lock: 
@@ -48,9 +48,48 @@ $ frog install --offline --frozen
 Already up to date
   2 packages, all up to date
 no program of the clone was run
-== an environment made by a Python that is in the clone
+== an environment made by a Python that is in the clone, named as it is, then through a link to it
 $ frog install --offline
 error: Not installed
-  the environment <dir>/clone/.venv was made by a Python that is not on this machine.
+  the environment <dir>/fresh/.venv was made by a Python that is not on this machine.
   → Delete that folder, then `frog install` makes it again.
+exit 1
+no program of the clone was run
+$ frog install --offline
+error: Not installed
+  the environment <dir>/fresh/.venv was made by a Python that is not on this machine.
+  → Delete that folder, then `frog install` makes it again.
+exit 1
+no program of the clone was run
+== a package that is built, in an environment whose python is the clone's
+$ frog add python source-only --allow-build source-only
+error: Not installed
+  the environment <dir>/fresh/.venv has another python than the one it was made with, which would build the package.
+  → Delete that folder, then `frog install` makes it again.
+  project.pad and frog.lock are as they were.
+exit 1
+no program of the clone was run
+== an environment that leads out of the project: whole, by its packages, by the list that frog keeps in it
+$ frog install
+error: Not installed
+  the environment <dir>/fresh/.venv has a link that leads out of it, where packages would be written.
+  → Delete that folder, then `frog install` makes it again.
+exit 1
+bin
+pyvenv.cfg
+$ frog install
+error: Not installed
+  the environment <dir>/fresh/.venv has a link that leads out of it, where packages would be written.
+  → Delete that folder, then `frog install` makes it again.
+exit 1
+$ frog install
+error: Not installed
+  the environment <dir>/fresh/.venv has a link that leads out of it, where packages would be written.
+  → Delete that folder, then `frog install` makes it again.
+exit 1
+of the user
+$ frog install
+error: Not installed
+  <dir>/fresh/.venv is a link: packages would be written where it leads.
+  → Remove it, then `frog install` makes the environment there.
 exit 1

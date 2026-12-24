@@ -1,0 +1,16 @@
+using interop.c;
+
+import texts.*
+
+print([by_cast(1), by_choice(2), by_middle(3), by_hook(4), by_table(5), by_struct(6), by_result(7), by_address(8)]);
+stir();
+for (k in 0..8) {
+    print("${k}: ${kept(k)}");
+}
+// A gigabyte, were they not freed.
+var letters = 0;
+for (k in 0..350000) {
+    letters += (plain(k) ?? "").length + (tested(k) ?? "").length + (grown(k) ?? "").length;
+}
+print(letters);
+print("${greet_hello("Ada")}, ${greet_bye("Ada")}, ${greet_static()}: ${freed()} freed");

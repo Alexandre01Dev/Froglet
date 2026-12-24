@@ -1,0 +1,2 @@
+export record Item { name: String, price: Int }
+export fun byId(id: Int): Item? { return if (id == 1) Item(name: "potion", price: 25) else null; }

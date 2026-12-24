@@ -49,8 +49,6 @@ export fun App(): Node {
                     message) — receive as <code>Pointer?</code> today and release with the library's free function.</li>
                 <li><strong>Exported extern constants</strong> and a <strong><code>borrowed</code> marker</strong> for
                     handle results so borrowed pointers keep their handle type without taking ownership.</li>
-                <li><strong>Offline header binding generation</strong> — implemented on an upcoming branch as <Xref page="ffi/bind">frog bind</Xref> (reading headers offline via <code>clang -Xclang -ast-dump=json</code> and committing the reviewed Froglet output). A compile-time <code>import c "x.h"</code> is deliberately rejected so builds never depend on local system headers
-                    or run a C preprocessor on untrusted packages.</li>
             </ul>
         </Planned>
     </Page>;

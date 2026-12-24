@@ -1,0 +1,7 @@
+{
+    "id": "book/05-deciding-and-repeating/try-rain",
+    "exercise": {
+        "add": "print(flies(5));",
+        "prints": "12"
+    }
+}

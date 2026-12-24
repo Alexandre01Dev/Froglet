@@ -1,0 +1,6 @@
+/// Metal alone meets the block: it would be given the program of Vulkan.
+export shader Half(strength: Float) {
+    pixel {
+        on metal { glsl(color) { color.rgb *= strength; } } else { color.rgb *= strength }
+    }
+}

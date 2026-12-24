@@ -1,0 +1,233 @@
+/* What docs.moss cannot say, or what the frog of today leaves out of it: an element inside a style, a drawing, the letters
+   of other languages, and what web/site.js and web/bloc.js move. The build puts it after docs.moss (tools/shared.mjs), which
+   names the class of a style moss-<style>, and the drawings are those of shell/drawings. page.html marks <html data-js>
+   before the page is drawn: without it, no script will come. */
+
+h1, h2, h3 { text-wrap: balance; }
+p, li { text-wrap: pretty; }
+a { text-decoration-thickness: 1px; }
+:focus-visible { outline: 2px solid var(--lf-wayDone); outline-offset: 3px; border-radius: 5px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 14px; top: 10px; z-index: 30; padding: 8px 14px; border-radius: 10px; background: var(--lf-card); color: var(--lf-ink); }
+[id] { scroll-margin-top: 84px; }
+
+/* The bar lets the page show a little through it. */
+.moss-topbar { background: color-mix(in srgb, var(--lf-paper) 94%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.moss-brand { background: url("drawings/mot.svg") left center / contain no-repeat; }
+summary[class] { list-style: none; }
+summary[class]::-webkit-details-marker { display: none; }
+[data-menu][open] > .moss-menuButton { background: var(--lf-soft); color: var(--lf-ink); }
+.moss-menuButton svg { display: block; }
+
+/* Lists that are menus. */
+:is(.moss-railList, .moss-onPage, .moss-tocList) > li { display: block; margin: 0; }
+.moss-recapBody > ul { list-style: none; padding: 0; }
+.moss-recapBody > ul > li { position: relative; margin-top: 9px; padding-left: 27px; }
+.moss-recapBody > ul > li::before { content: ""; position: absolute; left: 2px; top: .55em; width: 12px; height: 12px; border-radius: 50%; background: var(--lf-frog); }
+.moss-turnNext { --lf-link: var(--lf-aheadInk); }
+
+/* A piece of code in a sentence, on what is not the page. */
+:is(.moss-note, .moss-callout, .moss-tryIt) > :first-child, .moss-noteBody > :first-child { margin-top: 0; }
+:is(.moss-note, .moss-callout, .moss-tryIt) :is(code, kbd) { background: color-mix(in srgb, var(--lf-ink) 8%, transparent); }
+:is(.moss-note-tone-careful, .moss-callout-tone-warning, .moss-callout-tone-upcoming) :is(a, strong) { color: var(--lf-sunTitle); }
+p code, li code { overflow-wrap: anywhere; }
+
+/* The tables have round corners, and slide sideways when they are wider than the page. */
+table { border-radius: 12px; }
+thead th:first-child { border-radius: 12px 0 0 12px; }
+thead th:last-child { border-radius: 0 12px 12px 0; }
+thead th:only-child { border-radius: 12px; }
+tbody tr:last-child > * { border-bottom: 0; }
+@media (max-width: 759.98px) { main table { display: block; overflow-x: auto; } }
+main details > summary { font-weight: 700; color: var(--lf-ink); }
+
+/* The frog of today writes the dark colour of a ::before ahead of its light one, which wins: said again here. */
+.moss-railStep::before { background: var(--lf-way); }
+.moss-railStep::after { background: var(--lf-way); border-color: var(--lf-paper); }
+.moss-railStep-done::before, .moss-railStep-done::after { background: var(--lf-wayDone); }
+
+/* The rail: its own way of scrolling, and on a narrow screen a sheet that web/site.js opens over the page. */
+.moss-rail, .moss-onPageBox { scrollbar-width: none; }
+.moss-railSummary { display: flex; align-items: center; gap: 8px; }
+.moss-railGroup > .moss-railSummary::after { content: ""; flex: none; width: 6px; height: 6px; margin-left: auto; margin-right: 6px; border: solid currentColor; border-width: 0 2px 2px 0; border-radius: 1px; opacity: .55; transform: rotate(-45deg); transition: transform .15s; }
+.moss-railGroup[open] > .moss-railSummary::after { transform: rotate(45deg); }
+.moss-railStep-current .moss-railSummary { padding-left: 24px; }
+.moss-railAge { background: center bottom / contain no-repeat; }
+.moss-railAge[data-age="1"] { background-image: url("drawings/age-1.svg"); }
+.moss-railAge[data-age="2"] { background-image: url("drawings/age-2.svg"); }
+.moss-railAge[data-age="3"] { background-image: url("drawings/age-3.svg"); }
+.moss-railAge[data-age="4"] { background-image: url("drawings/age-4.svg"); }
+.moss-railAge[data-age="5"] { background-image: url("drawings/age-5.svg"); }
+.moss-railAge[data-age="6"] { background-image: url("drawings/age-6.svg"); }
+.moss-railAge[data-age="7"] { background-image: url("drawings/age-7.svg"); }
+.moss-railAge[data-age="8"] { background-image: url("drawings/age-8.svg"); }
+@media (max-width: 1039.98px) {
+    html[data-rail] { overflow: hidden; }
+    html[data-rail] .moss-rail { display: block; position: fixed; inset: 58px 0 0; z-index: 9; padding: 22px 22px 60px; overflow-y: auto; background: var(--lf-paper); }
+    html:not([data-js]) .moss-rail { display: block; padding-top: 14px; }
+    .moss-railLink { padding-block: 9px; font-size: 16px; }
+    .moss-railSummary { padding-block: 9px; font-size: 16.5px; }
+}
+
+/* On this page: the section that is read. */
+.moss-onPageLink[aria-current] { color: var(--lf-ink); border-color: var(--lf-frog); }
+
+/* The exercise, with the frog that waits for the answer. */
+@media (min-width: 760px) {
+    .moss-tryIt { min-height: 118px; padding-right: 172px; }
+    .moss-tryIt::after { content: ""; position: absolute; right: 18px; bottom: 0; width: 138px; height: 150px; background: url("drawings/code.svg") center bottom / contain no-repeat; }
+}
+
+/* A narrow bar keeps the name of the file: "Open in Ribbit" gives its place to the buttons of the moment. */
+.moss-blocTab { flex: none; }
+.moss-stage .moss-bloc:has(:is([data-do="reset"], [data-do="repair"]):not([hidden])) [data-do="ribbit"] { display: none; }
+@media (max-width: 519.98px) { .moss-bloc:has(:is([data-do="reset"], [data-do="repair"]):not([hidden])) [data-do="ribbit"] { display: none; } }
+
+/* An example as nodes, and the frog that dances what it prints. */
+.moss-stagePlace svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.views { display: inline-flex; flex: none; margin-left: 6px; padding: 3px; border-radius: 9px; background: #17171A; }
+.views button { padding: 6px 10px; border: 0; border-radius: 7px; background: none; color: #9D9DA3; font: 700 13px/1 var(--lf-textFont); cursor: pointer; }
+.views button[aria-pressed="true"] { background: #26262A; color: #E8E8E6; cursor: default; }
+.nodes { position: relative; display: flex; align-items: center; gap: 56px; min-height: 150px; padding: 24px 26px; border-radius: 10px; background: #17171A; overflow-x: auto; font: 600 14px/1.3 var(--lf-textFont); }
+.nodes > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.nodes path { fill: none; stroke: #2FB59F; stroke-width: 5; stroke-linecap: round; }
+.nodes > div { display: grid; gap: 14px; z-index: 1; }
+.nodes > p { margin: 0; color: #9D9DA3; font-weight: 600; }
+.node { position: relative; min-width: 158px; border-radius: 13px; background: #EEF5E9; color: #15261D; }
+.node > b { display: block; padding: 7px 13px; border-radius: 13px 13px 0 0; background: #138A7A; color: #fff; font-weight: 800; }
+.node-value > b { background: #86C440; color: #15261D; }
+.node > div { display: flex; flex-wrap: wrap; gap: 7px; padding: 9px 13px 11px; }
+.node span { position: relative; width: 100%; }
+.node :is(.choice, input) { min-width: 0; height: 30px; padding: 0 9px; border: 0; border-radius: 8px; background: #fff; color: #15261D; font: 700 14px/1 var(--lf-textFont); }
+.node input { width: 74px; }
+.node .choice { position: relative; flex: 1; padding-right: 26px; text-align: left; cursor: pointer; }
+.node .choice::after { content: ""; position: absolute; right: 10px; top: 50%; width: 6px; height: 6px; margin-top: -5px; border: solid #138A7A; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.pin { position: absolute; width: 15px; height: 15px; border: 3px solid #17171A; border-radius: 50%; background: #2FB59F; }
+.pin.out { right: -8px; top: 9px; }
+.pin.in { left: -21px; top: 1px; }
+.menu { position: absolute; z-index: 20; display: grid; min-width: 132px; padding: 5px; border-radius: 12px; background: #fff; color: #15261D; box-shadow: 0 10px 34px rgba(16, 39, 31, .24); font-size: 15px; }
+.menu button { padding: 7px 12px; border: 0; border-radius: 8px; background: none; text-align: left; font-weight: 700; cursor: pointer; }
+.menu button:is(:hover, :focus-visible) { background: #E4F0D8; outline: 0; }
+.menu button[aria-selected="true"] { color: #0F7669; }
+
+/* An exercise: the frog stands on the block. */
+.moss-exerciseAsk { align-self: center; }
+.moss-exerciseAsk > :first-child { margin-top: 0; }
+.moss-exerciseCode { grid-column: 1 / -1; }
+.moss-exerciseCode .moss-bloc { margin-top: 0; }
+.moss-exerciseFrog svg { position: absolute; left: 0; right: 0; bottom: -9px; width: 100%; height: 108%; overflow: visible; }
+[data-exercise-says][data-right] { color: var(--lf-link); }
+html:not([data-js]) [data-exercise-says] { display: none; }
+
+/* The home page is drawn in daylight. */
+[data-light] :is([data-theme-turn], .theme-choice) { display: none; }
+
+/* The choice of the theme, in the footer. */
+.theme-choice { display: inline-flex; gap: 14px; }
+.theme-choice button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.theme-choice button:hover { color: var(--lf-ink); }
+.theme-choice button[aria-pressed="true"] { color: var(--lf-ink); font-weight: 800; }
+
+/* A page that is planned but not written yet: its words, where its link will be. In a menu, where links look like words, it
+   is paler than they are. */
+[data-planned] { cursor: default; opacity: 0.6; }
+
+/* ---- The code: Ribbit's colours, and what a reader who changes it sees. */
+.moss-bloc .k { color: #B9A3F2; }
+.moss-bloc .t { color: #7DB7EA; }
+.moss-bloc .f { color: #F0C27B; }
+.moss-bloc .s { color: #8FD3A6; }
+.moss-bloc .e { color: #F07A70; }
+.moss-bloc .n { color: #F2A97A; }
+.moss-bloc .c { color: #96969E; }
+.moss-bloc .o { color: #C8C8C6; }
+.moss-bloc .p { color: #9D9DA3; }
+.moss-bloc .r { color: #E7A8CB; }
+.moss-bloc .g { color: #F07A70; }
+.moss-bloc .a { color: #F0C27B; }
+.moss-bloc .h { color: #6FCF97; }
+.moss-bloc :is(pre, code, textarea) { font-variant-ligatures: none; tab-size: 4; }
+.moss-bloc code { padding: 0; border-radius: 0; background: none; color: inherit; font: inherit; overflow-wrap: normal; }
+.moss-bloc [hidden] { display: none; }
+.moss-bloc ::selection { background: #2C5240; }
+.moss-bloc :focus-visible { outline-color: #6FCF97; outline-offset: -2px; }
+.moss-blocTabs { scrollbar-width: none; }
+.moss-blocPane textarea { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 14px 18px 14px 54px; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: transparent; caret-color: #6FCF97; font: inherit; white-space: pre; }
+/* The field is under the colours: what is selected keeps them, on its own ground. */
+.moss-blocPane pre[aria-hidden] { position: relative; z-index: 1; pointer-events: none; }
+.moss-blocPane textarea::selection { background: #2F5C47; color: transparent; }
+.moss-blocPane:has(textarea:focus) { box-shadow: inset 0 0 0 1px #37604A; }
+/* What can be written at the caret (home/choix.js) */
+.choices { position: absolute; z-index: 60; width: max-content; min-width: 250px; max-width: min(520px, calc(100vw - 16px)); padding: 5px; border-radius: 11px; background: #232327; color: #E9E9E6; box-shadow: 0 0 0 1px #3A3A40, 0 14px 34px rgb(0 0 0 / .38); font: 13px/1.5 "JetBrains Mono", ui-monospace, monospace; font-variant-ligatures: none; }
+.choices[hidden], .choices [hidden] { display: none; }
+.choices ul { margin: 0; padding: 0; max-height: 220px; overflow-y: auto; list-style: none; scrollbar-width: thin; scrollbar-color: #4A4A52 transparent; }
+.choices li { display: flex; align-items: baseline; gap: 9px; margin: 0; padding: 3px 9px 3px 6px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.choices li:hover { background: #2C2C31; }
+.choices li[aria-selected="true"] { background: #2F5C47; }
+.choices i { flex: none; width: 19px; border-radius: 5px; background: #2F2F35; text-align: center; font-size: 11px; font-style: normal; font-weight: 600; }
+.choices i.h { color: #F0C27B; } .choices i.r { color: #E7A8CB; } .choices i.a { color: #7FB9EA; } .choices i.k { color: #6FCF97; } .choices i.p { color: #9D9DA3; }
+.choices b { font-weight: 600; }
+.choices span { overflow: hidden; margin-left: auto; padding-left: 14px; color: #A6A6AC; text-overflow: ellipsis; }
+.choices li[aria-selected="true"] span { color: #CFE3D8; }
+.choices p { margin: 5px 0 0; padding: 7px 9px 4px; border-top: 1px solid #37373D; color: #C8C8C6; font: inherit; font-size: 12.5px; white-space: pre-wrap; }
+.wrong { position: absolute; height: 5px; pointer-events: none; border-radius: 3px; background: repeating-linear-gradient(90deg, #F07A70 0 4px, transparent 4px 7px); }
+.wrong-says { margin: 7px 0 0; padding: 11px 18px; border-radius: 10px; background: #2A1917; color: #F9C6BF; font-size: 15px; line-height: 1.5; white-space: pre-wrap; }
+.wrong-says b { color: #FF9C8F; font-weight: 800; }
+.wrong-says a { color: #F9C6BF; }
+.block-note { margin: 7px 0 2px; padding: 0 11px; color: #9D9DA3; font-size: 14px; line-height: 1.5; }
+.block-screen { margin: 7px 0 0; padding: 18px; border-radius: 10px; background: #fff; color: #15261D; color-scheme: light; overflow: auto; }
+[aria-busy="true"] .moss-blocTool-main { opacity: .6; cursor: progress; }
+
+/* ---- The search. The page behind its window is darker; the panel scrolls inside the window; on a phone the window leaves the
+   room that the keyboard takes. */
+[data-search-window]::backdrop { background: rgba(10, 24, 17, 0.45); }
+[data-search-window] > [data-search] { max-height: inherit; }
+@media (max-width: 759.98px) {
+    [data-search-window] { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+    [data-search-window] > [data-search] { height: 100%; }
+}
+[data-search] input { outline: none; }
+[data-search] div:has(> input:focus-visible) { box-shadow: inset 0 -2px var(--lf-frog); }
+[data-search] [hidden] { display: none; }
+[data-search] a { text-decoration: none; }
+[data-search] mark { background: none; color: inherit; font-weight: 800; text-decoration: underline 1px; text-underline-offset: 3px; }
+[data-search-says]:empty { padding: 0; }
+[data-search-says][data-quiet] { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+[data-search] [role="listbox"]:not(:has(> :not([hidden]))) { padding: 0; }
+[data-search-tries] button { background: var(--lf-soft); }
+/* Where an address leads: the row of a name, in the tables of the reference. */
+tr:target { background: color-mix(in srgb, var(--lf-frog) 22%, transparent); }
+
+/* The page in the reader's own language, offered once under the top bar (web/site.js). */
+.language-offer { display: block; padding: 10px 24px; text-align: center; background: var(--lf-soft); font-weight: 700; }
+
+/* ---- Other languages. Code is written from left to right in every one, and a title in English stays in its order in an Arabic
+   menu. */
+pre, code, kbd, .moss-bloc { direction: ltr; }
+code, kbd { unicode-bidi: isolate; }
+[dir="rtl"] :is(nav, footer) a { unicode-bidi: isolate; }
+[dir="rtl"] :is([data-note], footer > span) { unicode-bidi: plaintext; }
+/* The fonts of the site have the Latin letters only. A language with other letters takes those of the reader's system, but
+   for the text that is still in English in its pages. Arabic letters hold together: no space between them. */
+:root:lang(ar) { --lf-textFont: "SF Arabic", "Segoe UI", "Noto Sans Arabic", "Geeza Pro", Tahoma, sans-serif; }
+:root:lang(zh) { --lf-textFont: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif; }
+:root:lang(ja) { --lf-textFont: "Hiragino Sans", "Yu Gothic UI", Meiryo, "Noto Sans CJK JP", "Noto Sans JP", sans-serif; }
+:root:lang(ko) { --lf-textFont: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR", sans-serif; }
+div[lang] { font-family: var(--lf-textFont); }
+:lang(ar) { letter-spacing: 0 !important; }
+
+/* ---- Without a script: no button that would do nothing, and every file of an example, one under the other, with its name. */
+[data-noscript] { display: none; }
+html:not([data-js]) [data-noscript] { display: block; }
+html:not([data-js]) :is([data-search], .theme-choice, [data-do], [data-theme-turn], [data-rail-open]) { display: none; }
+html:not([data-js]) .moss-blocPane[hidden] { display: block; margin-top: 7px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* The drawings of the dark theme. */
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .moss-brand { background-image: url("drawings/mot-sombre.svg"); } }
+:root[data-theme="dark"] .moss-brand { background-image: url("drawings/mot-sombre.svg"); }
+
+/* A button of the bar holds its words and its mark on one line; a page of the course has its number beside its title. */
+.moss-menuButton { display: flex; align-items: center; }
+.moss-railLink:has(> .moss-railNumber) { display: flex; }
+.moss-railNumber { flex: none; }

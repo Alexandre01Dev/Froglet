@@ -1,4 +1,4 @@
-// Replaceable input boundary: swaps to std.fs.readText when feat/caps-grants lands.
+// Where the log text comes from: the one function that changes when the tool reads a real file.
 export fun sampleLog(): String {
     return "level=INFO service=api ms=18 msg=health ok\n" +
            "level=WARN service=auth ms=95 msg=slow lookup\n" +

@@ -1,0 +1,226 @@
+// Which syntaxes of the project's packages one module has on: port of FletSyntaxPolicy.Decide and DescribeInactive
+// (Froglet/Extensions/FletSyntaxPolicy.cs), FletActiveSyntaxSet.Create and FletUseScanner.ScanDirectives
+// (FletActiveSyntaxSet.cs). A feature is on when the module says `use` and the project's `features` line names it, when
+// the project's `syntax` list names it, when the module imports its library `with syntax`, or when its library is
+// `required` and the module imports it; `syntax.deny` beats all of them. The packages bundled with the compiler
+// (std.parallel, std.contracts) are not here: Extensions/FletBundledLowering.flet and LibrarySlotsPass.flet lower them.
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet, FletActiveSyntax, FletActiveAnnotation, FletInactiveKeyword};
+import Extensions.FletPackageLimits.{FletCoreKeywords, FletPackageCodes};
+import Extensions.FletPackageModel.{FletResolvedFeature, FletPackageFeature, FletSyntaxExtension, FletAnnotationExtension, FletPatternElement, FletSyntaxCategory};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import Lexing.Lexer.{Lexer};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// One module-scope `use`, `import` or `include` (FletModuleDirective): its path as written up to `.*` or `.{`, and
+/// whether it ends in `with syntax`.
+class ModuleDirective {
+    var isUse: Bool;
+    var name: String;
+    var withSyntax: Bool;
+    var span: TextSpan;
+
+    init(isUse: Bool, name: String, withSyntax: Bool, span: TextSpan) {
+        this.isUse = isUse;
+        this.name = name;
+        this.withSyntax = withSyntax;
+        this.span = span;
+    }
+
+    fun turnsOn(feature: FletResolvedFeature): Bool {
+        return this.isUse && this.name == feature.feature.name;
+    }
+
+    fun touches(feature: FletResolvedFeature): Bool {
+        return !this.isUse && feature.touchedBy(this.name);
+    }
+}
+
+/// The registry of the syntaxes on in `source`, with what the parser says of the keywords that are off there.
+export fun activeSyntaxSet(features: List<FletResolvedFeature>, policy: FletSyntaxPolicy, source: SourceText, diagnostics: DiagnosticBag): FletActiveSyntaxSet {
+    List<ModuleDirective> directives = moduleDirectives(source);
+    List<FletResolvedFeature> active = [];
+    Map<String, FletSyntaxSetting> denied = {};
+    List<ModuleDirective> reported = [];
+    for (feature in features) {
+        FletSyntaxSetting? deny = null;
+        var enabled = false;
+        for (entry in policy.settings.entries) {
+            if (!feature.matches(entry.name)) { continue; }
+            if (!entry.deny) { enabled = true; } else if (deny == null) { deny = entry; }
+        }
+        if (deny != null) {
+            FletSyntaxSetting refusal = deny as FletSyntaxSetting;
+            denied[feature.feature.name] = refusal;
+            for (directive in directives) {
+                if (reported.contains(directive) || !(directive.turnsOn(feature) || (directive.withSyntax && directive.touches(feature)))) { continue; }
+                reported.add(directive);
+                String instead = if (directive.isUse) "Remove this use" else "Drop 'with syntax'";
+                diagnostics.report(FletSyntaxPolicy.deniedDirectiveCode,
+                    "The syntax of '${feature.packageId}' is denied by ${refusal.origin()}. ${instead} or change the restriction.", source, directive.span);
+            }
+            continue;
+        }
+        var isActive = enabled;
+        for (directive in directives) {
+            if (directive.turnsOn(feature) && feature.granted >= 0) { isActive = true; }
+            if (directive.touches(feature) && (directive.withSyntax || feature.syntaxLevel == "required")) { isActive = true; }
+        }
+        if (isActive) { active.add(feature); }
+    }
+    return registryOf(active, features, denied, source, diagnostics);
+}
+
+/// FletActiveSyntaxSet.Create: a keyword or an annotation that two packages claim is FLET1745, one that two features of a
+/// package declare in the same category FLET1707, both at the start of the module.
+fun registryOf(active: List<FletResolvedFeature>, installed: List<FletResolvedFeature>, denied: Map<String, FletSyntaxSetting>, source: SourceText, diagnostics: DiagnosticBag): FletActiveSyntaxSet {
+    List<FletActiveSyntax> syntaxes = [];
+    List<FletActiveAnnotation> annotations = [];
+    // "<keyword>\n<category>": the feature that declares it; a claim: the feature whose package has it.
+    Map<String, String> owners = {};
+    Map<String, FletResolvedFeature> claims = {};
+    Set<String> keywords = Set<String>();
+    Set<String> claimsReported = Set<String>();
+    TextSpan at = TextSpan(0, 0);
+    for (feature in active) {
+        String name = feature.feature.name;
+        for (definition in feature.feature.syntaxes) {
+            String keyword = definition.pattern[0].text ?? "";
+            if (claimed(claims, "Syntax keyword '${keyword}'", feature, claimsReported, source, diagnostics)) { continue; }
+            String key = "${keyword}\n${str(definition.category)}";
+            String? owner = owners.get(key);
+            if (owner != null && (owner as String) != name) {
+                diagnostics.report("FLET1707", "Syntax keyword '${keyword}' is declared by both '${owner as String}' and " +
+                    "'${name}' in the same category; deactivate one of the conflicting manifests.", source, at);
+                continue;
+            }
+            owners[key] = name;
+            keywords.add(keyword);
+            syntaxes.add(FletActiveSyntax(name, definition));
+        }
+        for (annotation in feature.feature.annotations) {
+            if (claimed(claims, "Annotation '@${annotation.name}'", feature, claimsReported, source, diagnostics)) { continue; }
+            String key = "@${annotation.name}";
+            String? owner = owners.get(key);
+            if (owner != null && (owner as String) != name) {
+                diagnostics.report("FLET1707", "Annotation '@${annotation.name}' is declared by both '${owner as String}' and " +
+                    "'${name}'; deactivate one of the conflicting manifests.", source, at);
+                continue;
+            }
+            owners[key] = name;
+            annotations.add(FletActiveAnnotation(name, annotation));
+        }
+    }
+
+    Map<String, FletInactiveKeyword> inactive = {};
+    for (feature in installed) {
+        if (active.contains(feature)) { continue; }
+        for (definition in feature.feature.syntaxes) {
+            String keyword = definition.pattern[0].text ?? "";
+            if (keywords.contains(keyword)) { continue; }
+            FletInactiveKeyword? known = inactive.get(keyword);
+            if (known != null) {
+                if ((known as FletInactiveKeyword).featureName == feature.feature.name) { (known as FletInactiveKeyword).definitions.add(definition); }
+                continue;
+            }
+            inactive[keyword] = describeInactive(feature, keyword, denied.get(feature.feature.name), definition);
+        }
+    }
+    return FletActiveSyntaxSet(syntaxes, annotations, inactive);
+}
+
+/// Whether another package already has `what`, reported once for each feature that asks for it too.
+fun claimed(claims: Map<String, FletResolvedFeature>, what: String, feature: FletResolvedFeature, claimsReported: Set<String>, source: SourceText, diagnostics: DiagnosticBag): Bool {
+    FletResolvedFeature? found = claims.get(what);
+    if (found == null) {
+        claims[what] = feature;
+        return false;
+    }
+    FletResolvedFeature owner = found as FletResolvedFeature;
+    if (owner.packageId == feature.packageId) { return false; }
+    String key = "${what}|${feature.feature.name}";
+    if (!claimsReported.contains(key)) {
+        claimsReported.add(key);
+        diagnostics.report(FletPackageCodes.claimConflict, "${what} is claimed by package '${owner.packageId}' (feature '${owner.feature.name}') and by package " +
+            "'${feature.packageId}' (feature '${feature.feature.name}'), and both are on here; turn one of them off " +
+            "(drop its use, its 'with syntax' or its name in the project's syntax list, or deny it with syntax.deny).", source, TextSpan(0, 0));
+    }
+    return true;
+}
+
+/// What the parser says when a module writes the keyword of a syntax that is off there.
+fun describeInactive(feature: FletResolvedFeature, keyword: String, deny: FletSyntaxSetting?, definition: FletSyntaxExtension): FletInactiveKeyword {
+    String name = feature.feature.name;
+    if (deny != null) {
+        return FletInactiveKeyword(keyword, name, FletSyntaxPolicy.deniedKeywordCode,
+            "Syntax '${keyword}' of '${feature.packageId}' is denied by ${(deny as FletSyntaxSetting).origin()}. " +
+            "Write it in plain Froglet or change the restriction.", [definition]);
+    }
+    List<String> ways = ["'syntax = [${feature.packageId}]' in project.pad (the whole project)"];
+    if (feature.libraries.length > 0) { ways.add("'import ${feature.libraries[0]}.* with syntax' (this file)"); }
+    ways.add("'use ${name};' (this file, long form)");
+    return FletInactiveKeyword(keyword, name, "FLET1709",
+        "Syntax '${keyword}' is provided by the installed feature '${name}' and is not enabled here " +
+        "(its library offers it as ${feature.syntaxLevel}). Enable it with ${ways.join(", or ")}.", [definition]);
+}
+
+/// FletUseScanner.ScanDirectives: read lexically, before the module can be parsed.
+fun moduleDirectives(source: SourceText): List<ModuleDirective> {
+    List<SyntaxToken> tokens = [];
+    for (token in Lexer(source).lexAll()) {
+        if (token.kind != SyntaxKind.BadToken) { tokens.add(token); }
+    }
+    List<ModuleDirective> directives = [];
+    var atStatementStart = true;
+    var index = 0;
+    while (index < tokens.length) {
+        SyntaxToken token = tokens[index];
+        SyntaxKind kind = token.kind;
+        index += 1;
+        if (kind == SyntaxKind.NewLineToken || kind == SyntaxKind.SemicolonToken || kind == SyntaxKind.OpenBraceToken || kind == SyntaxKind.CloseBraceToken) {
+            atStatementStart = true;
+            continue;
+        }
+        Bool starts = atStatementStart;
+        atStatementStart = false;
+        if (!starts || !(kind == SyntaxKind.UseKeyword || kind == SyntaxKind.ImportKeyword || kind == SyntaxKind.IncludeKeyword)) { continue; }
+        List<String> segments = [];
+        var cursor = index;
+        var end = token.span().end();
+        while (cursor < tokens.length && tokens[cursor].kind == SyntaxKind.IdentifierToken) {
+            segments.add(tokens[cursor].text);
+            end = tokens[cursor].span().end();
+            cursor += 1;
+            if (cursor < tokens.length && tokens[cursor].kind == SyntaxKind.DotToken) { cursor += 1; } else { break; }
+        }
+        if (segments.length == 0) { continue; }
+        // The rest of an import's path (`.*`, `.{a, b}`) or an include's `as alias`.
+        if (cursor < tokens.length && tokens[cursor].kind == SyntaxKind.StarToken) {
+            end = tokens[cursor].span().end();
+            cursor += 1;
+        } else if (cursor < tokens.length && tokens[cursor].kind == SyntaxKind.OpenBraceToken) {
+            while (cursor < tokens.length && tokens[cursor].kind != SyntaxKind.CloseBraceToken) { cursor += 1; }
+            if (cursor < tokens.length) {
+                end = tokens[cursor].span().end();
+                cursor += 1;
+            }
+        }
+        if (cursor + 1 < tokens.length && tokens[cursor].kind == SyntaxKind.AsKeyword) { cursor += 2; }
+        Bool withSyntax = cursor + 1 < tokens.length && isWord(tokens[cursor], "with") && isWord(tokens[cursor + 1], "syntax");
+        if (withSyntax) {
+            cursor += 2;
+            end = tokens[cursor - 1].span().end();
+        }
+        directives.add(ModuleDirective(kind == SyntaxKind.UseKeyword, segments.join("."), withSyntax, TextSpan.fromBounds(token.span().start, end)));
+        index = cursor;
+    }
+    return directives;
+}
+
+fun isWord(token: SyntaxToken, text: String): Bool {
+    return token.kind == SyntaxKind.IdentifierToken && token.text == text;
+}

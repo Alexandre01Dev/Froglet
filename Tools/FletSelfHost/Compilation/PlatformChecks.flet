@@ -1,0 +1,1072 @@
+// Port of the checks across platforms of Froglet/Compilation/Platforms (FletPlatformFile.cs, FletPlatformSelection.cs,
+// FletPlatformPassResults.cs; FROGLET_SPEC.md §15.4): what a file's `@platform` and `@target` variants, its `when platform`
+// arms and its headers leave without an implementation, cover twice or write where they cannot, for every platform the
+// project targets, so that a project is checked for Linux on a Mac. The program of one platform is selected by
+// DefaultPlatformSelection (Compilation/SourceModuleGraph.flet), which gives each file it parses to `analyze`;
+// CompileDriver.flet compiles one program per targeted platform, gives each one's diagnostics to `addPass` and reads
+// `merged`.
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{fileExists, getFileName};
+import Host.Chars.{isLetterOrDigit};
+import Hosting.FletHost.{FletHost, FletModuleInfo};
+import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletProjectPlatforms.{deviceRules, DeviceRules};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletCapabilityRequest};
+import Hosting.FletPlatforms.{nearestName, slotNames, platformNames, targetNames, slotsOf, hasSlot, slotSet, commonSlots, joinedSlots, slotsWithout, slotCount, slotsIn, slotsText, platformOfSlot, targetOfSlot, coverOf, isMorePrecise, unknownNameMessage};
+import Moss.MossText.{sortOrdinal};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, FileSelectionHeader, StatementSyntax, ExpressionSyntax, ExportDeclarationSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, FunctionDeclarationSyntax, VariableDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, NewtypeDeclarationSyntax, EventContractDeclarationSyntax, ConstructorDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax, TypeParameterListSyntax, IWhenPlatformSyntax, WhenPlatformArmSyntax, IncludeDeclarationSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, LiteralExpressionSyntax, BlockStatementSyntax};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+
+/// One declaration at module scope, with the annotations before it.
+class PlatformMember {
+    var kind: String;
+    var name: SyntaxToken;
+    var platform: AnnotationStatementSyntax?;
+    var target: AnnotationStatementSyntax?;
+    var abstractKeyword: SyntaxToken? = null;
+    var hasBody: Bool = true;
+    var signature: String;
+    var parameterTypes: String = "";
+    /// The pairs both its annotations name; 0 for a base.
+    var covers: Int = 0;
+
+    init(kind: String, name: SyntaxToken, platform: AnnotationStatementSyntax?, target: AnnotationStatementSyntax?, signature: String) {
+        this.kind = kind;
+        this.name = name;
+        this.platform = platform;
+        this.target = target;
+        this.signature = signature;
+        if (this.isVariant()) {
+            var set = 511;
+            if (platform != null) { set = commonSlots(set, slotsNamed(namesOf(platform), false)); }
+            if (target != null) { set = commonSlots(set, slotsNamed(namesOf(target), true)); }
+            this.covers = set;
+        }
+    }
+
+    fun isVariant(): Bool {
+        return this.platform != null || this.target != null;
+    }
+
+    /// Whether every name its annotations give is known (FLET4101 reports the others).
+    fun namesAreKnown(): Bool {
+        for (name in namesOf(this.platform)) {
+            if (!platformNames().contains(name)) { return false; }
+        }
+        for (name in namesOf(this.target)) {
+            if (!targetNames().contains(name)) { return false; }
+        }
+        return true;
+    }
+
+    /// Where a diagnostic about the variant points: the '@' of its first selection annotation.
+    fun variantAt(): TextSpan {
+        AnnotationStatementSyntax? first = this.platform ?? this.target;
+        return if (first == null) this.name.span() else (first as AnnotationStatementSyntax).atToken.span();
+    }
+
+    fun annotationText(): String {
+        List<String> parts = [];
+        if (this.target != null) { parts.add("@target(${namesOf(this.target).join(", ")})"); }
+        if (this.platform != null) { parts.add("@platform(${namesOf(this.platform).join(", ")})"); }
+        return parts.join(" ");
+    }
+
+    /// How precisely the variant covers the pair `slot`, 0 when it does not.
+    fun coverSet(slot: Int): Int {
+        if (!this.isVariant()) { return 0; }
+        var set = 511;
+        if (this.platform != null) { set = commonSlots(set, coverOf(namesOf(this.platform), slot, false)); }
+        if (this.target != null) { set = commonSlots(set, coverOf(namesOf(this.target), slot, true)); }
+        return if (commonSlots(set, slot) == 0) 0 else set;
+    }
+}
+
+/// The declarations of one name and kind in a file, when one of them is a variant or abstract.
+class PlatformGroup {
+    var kind: String;
+    var name: String;
+    var members: List<PlatformMember> = [];
+
+    init(kind: String, name: String) {
+        this.kind = kind;
+        this.name = name;
+    }
+
+    /// The one declaration without an annotation, or null.
+    fun baseMember(): PlatformMember? {
+        PlatformMember? found = null;
+        for (member in this.members) {
+            if (member.isVariant()) { continue; }
+            if (found != null) { return null; }
+            found = member;
+        }
+        return found;
+    }
+
+    /// The variants covering `slot` that no other is more precise than.
+    fun best(slot: Int): List<PlatformMember> {
+        List<PlatformMember> kept = [];
+        for (member in this.members) {
+            Int set = member.coverSet(slot);
+            if (set == 0) { continue; }
+            var most = true;
+            for (other in this.members) {
+                Int otherSet = other.coverSet(slot);
+                if (otherSet != 0 && isMorePrecise(otherSet, set)) { most = false; }
+            }
+            if (most) { kept.add(member); }
+        }
+        return kept;
+    }
+
+    fun choose(slot: Int): PlatformMember? {
+        List<PlatformMember> variants = this.best(slot);
+        if (variants.length > 0) { return variants[0]; }
+        PlatformMember? base = this.baseMember();
+        return if (base != null && ((base as PlatformMember).abstractKeyword == null || (base as PlatformMember).hasBody)) base else null;
+    }
+}
+
+/// A module-scope declaration that the program of some platforms does not have (FLET4123).
+class RemovedDeclaration {
+    var name: String;
+    var availableOn: Int;
+    var line: Int;
+    var filePath: String;
+
+    init(name: String, availableOn: Int, line: Int, filePath: String) {
+        this.name = name;
+        this.availableOn = availableOn;
+        this.line = line;
+        this.filePath = filePath;
+    }
+}
+
+/// A call of `std.permissions`, whose first argument names a device capability (FLET4205).
+class PermissionCall {
+    var argument: ExpressionSyntax?;
+    var source: SourceText;
+    var span: TextSpan;
+
+    init(argument: ExpressionSyntax?, source: SourceText, span: TextSpan) {
+        this.argument = argument;
+        this.source = source;
+        this.span = span;
+    }
+
+    /// The capability it names, or null when it is not a String literal.
+    fun literal(): String? {
+        ExpressionSyntax? given = this.argument;
+        if (given is LiteralExpressionSyntax written) {
+            Any? value = written.value();
+            if (value is String name) { return name; }
+        }
+        return null;
+    }
+}
+
+/// What two pairs of declarations disagree on, over the platforms where they do.
+class PlatformClash {
+    var first: PlatformMember;
+    var later: PlatformMember;
+    var slots: Int;
+
+    init(first: PlatformMember, later: PlatformMember, slots: Int) {
+        this.first = first;
+        this.later = later;
+        this.slots = slots;
+    }
+}
+
+class PassDiagnostic {
+    var diagnostic: Diagnostic;
+    var slots: Int;
+
+    init(diagnostic: Diagnostic, slots: Int) {
+        this.diagnostic = diagnostic;
+        this.slots = slots;
+    }
+}
+
+/// The checks of one compilation, over the pairs it targets.
+export class PlatformChecks {
+    var targeted: Int;
+    /// Whether the project has a `platforms` line: without one the per-target files of §15.3 are not reported.
+    var explicitTargets: Bool;
+    /// The pair of a program built for Java's machine, whose file says `target jvm`: no line of the project has to say it too.
+    var ownSlots: Int = 0;
+    var items: List<Diagnostic> = [];
+    var seen: Set<String>;
+    var analyzed: Set<String>;
+    var checkedModules: Set<String>;
+    /// By "<slot index>": what the program of that pair lost, and the abstract functions it has no body for.
+    var removed: Map<Int, List<RemovedDeclaration>> = {};
+    var missing: Map<Int, List<String>> = {};
+    /// The value-form `when platform` constructs, their files, and the types each program found for their arms.
+    var valueWhens: List<IWhenPlatformSyntax> = [];
+    var valueTexts: List<SourceText> = [];
+    var probes: Map<String, Bool> = {};
+    var armTypes: Map<String, String> = {};
+    var passes: List<PassDiagnostic> = [];
+    var passIndex: Map<String, Int> = {};
+    var permissionCalls: List<PermissionCall> = [];
+    /// The device capabilities the programs reach, requested or not (SourceModuleGraph.checkRequested).
+    var usedCapabilities: Set<String>;
+    // Of the file being read:
+    var text: SourceText;
+    var fileTargeted: Int = 0;
+    var headerSet: Int = 0;
+
+    init(targeted: Int, explicitTargets: Bool) {
+        this.targeted = targeted;
+        this.explicitTargets = explicitTargets;
+        this.seen = Set<String>();
+        this.analyzed = Set<String>();
+        this.checkedModules = Set<String>();
+        this.usedCapabilities = Set<String>();
+        this.text = SourceText.from("");
+    }
+
+    fun report(code: String, message: String, span: TextSpan, slots: Int = 0, warning: Bool = false) {
+        this.reportIn(this.text, code, message, span, slots, warning);
+    }
+
+    fun reportIn(source: SourceText, code: String, message: String, span: TextSpan, slots: Int, warning: Bool) {
+        String key = "${code}\n${source.filePath}\n${span.start}\n${span.length}";
+        if (this.seen.contains(key)) { return; }
+        this.seen.add(key);
+        Diagnostic diagnostic = Diagnostic(code, message, source.filePath, span, source.getPosition(min(max(span.start, 0), source.length())));
+        if (warning) { diagnostic.severity = FletDiagnosticSeverity.Warning; }
+        this.items.add(if (slots == 0) diagnostic else this.withPlatforms(diagnostic, slots));
+    }
+
+    /// The diagnostic as found in the programs of `slots`: named at its end unless that is every targeted pair.
+    fun withPlatforms(diagnostic: Diagnostic, slots: Int): Diagnostic {
+        if (slots == 0 || commonSlots(slots, this.targeted) == this.targeted) { return diagnostic; }
+        var message = diagnostic.message.trim();
+        String ending = if (message.endsWith(".")) "." else "";
+        if (ending.length > 0) { message = message.substring(0, message.length - 1); }
+        Diagnostic named = Diagnostic(diagnostic.code, "${message} (on ${slotsText(slots)})${ending}", diagnostic.filePath, diagnostic.span, diagnostic.position);
+        named.severity = diagnostic.severity;
+        return named;
+    }
+
+    /// FletPlatformFile.Analyze: one file, once, whatever the program it is read for.
+    fun analyze(tree: SyntaxTree) {
+        if (tree.diagnostics.length > 0 || this.analyzed.contains(tree.text.filePath)) { return; }
+        this.analyzed.add(tree.text.filePath);
+        this.text = tree.text;
+        this.fileTargeted = this.targeted;
+        this.headerSet = 511;
+        this.readHeaders(tree.root.selectionHeaders);
+        List<PlatformGroup> groups = this.collect(tree.root.statements);
+        for (group in groups) { this.checkGroup(group); }
+        for (statement in tree.root.statements) {
+            Int covers = this.contexts.get(statement.span().start) ?? 511;
+            this.collectNested(statement, true, commonSlots(this.fileTargeted, covers));
+        }
+        for (i in 0..this.whens.length) { this.checkWhen(this.whens[i], this.whenContexts[i]); }
+        this.whens.clear();
+        this.whenContexts.clear();
+        this.contexts.clear();
+    }
+
+    /// The `when` constructs of the file with the pairs whose programs reach each; and, by the start of a module-scope
+    /// variant, the pairs it covers.
+    var whens: List<IWhenPlatformSyntax> = [];
+    var whenContexts: List<Int> = [];
+    var contexts: Map<Int, Int> = {};
+
+    fun readHeaders(headers: List<FileSelectionHeader>) {
+        var sawTarget = false;
+        var sawPlatform = false;
+        for (header in headers) {
+            Bool target = header.isTarget();
+            if (if (target) sawTarget else sawPlatform) {
+                this.report("FLET4131", "A file has one '${header.keyword.text}' line: list every name in the first one.", header.keyword.span());
+                continue;
+            }
+            if (target) { sawTarget = true; } else { sawPlatform = true; }
+            var set = 0;
+            var allKnown = true;
+            for (name in header.names) {
+                if (!this.isKnown(name, target)) { allKnown = false; }
+                set = joinedSlots(set, slotsOf(name.text, target));
+            }
+            if (allKnown) { this.headerSet = commonSlots(this.headerSet, set); }
+        }
+        if (headers.length > 0 && commonSlots(this.headerSet, joinedSlots(this.fileTargeted, this.ownSlots)) == 0) {
+            this.report("FLET4110", "This file is for ${described(this.headerSet)}, which the project does not target ('targets' and 'platforms' " +
+                "lines): it is not checked and not compiled.", headers[0].keyword.span(), 0, true);
+        }
+        this.fileTargeted = commonSlots(this.fileTargeted, this.headerSet);
+    }
+
+    /// Whether the name is one of platforms (or targets); FLET4101 otherwise.
+    fun isKnown(name: SyntaxToken, target: Bool): Bool {
+        if (if (target) targetNames().contains(name.text) else platformNames().contains(name.text)) { return true; }
+        this.report("FLET4101", unknownNameMessage(name.text, target), name.span());
+        return false;
+    }
+
+    fun collect(statements: List<StatementSyntax>): List<PlatformGroup> {
+        List<AnnotationStatementSyntax> pending = [];
+        List<PlatformGroup> groups = [];
+        Map<String, PlatformGroup> byKey = {};
+        for (statement in statements) {
+            if (statement is AnnotationStatementSyntax annotation) {
+                if (isSelection(annotation)) { pending.add(annotation); }
+                continue;
+            }
+            StatementSyntax declaration = if (statement is ExportDeclarationSyntax exported) exported.declaration else statement;
+            SyntaxToken? name = nameOfDeclaration(declaration);
+            String kind = kindOf(declaration);
+            SyntaxToken? abstractKeyword = null;
+            var hasBody = true;
+            var parameterTypes = "";
+            if (declaration is FunctionDeclarationSyntax function) {
+                abstractKeyword = function.abstractKeyword;
+                hasBody = function.body != null || function.externKeyword != null;
+                parameterTypes = parameterTypesOf(function, this.text);
+            }
+            if (name != null && commonSlots(this.headerSet, 511) != 511) { this.recordHeaderRemoval(name as SyntaxToken); }
+            AnnotationStatementSyntax? platform = null;
+            AnnotationStatementSyntax? target = null;
+            for (annotation in pending) {
+                String word = annotation.qualifiedName();
+                if (kind.length == 0) {
+                    this.report("FLET4126", "'@${word}' goes before a function, an extern, a variable or a type at module scope.", annotation.atToken.span());
+                } else if (if (word == "target") target != null else platform != null) {
+                    this.report("FLET4126", "A declaration has one '@${word}': list every name in it.", annotation.atToken.span());
+                } else if (word == "target") {
+                    target = annotation;
+                } else {
+                    platform = annotation;
+                }
+            }
+            pending.clear();
+            if (kind.length == 0 || name == null) { continue; }
+            PlatformMember member = PlatformMember(kind, name as SyntaxToken, platform, target, signatureText(statement, this.text));
+            member.abstractKeyword = abstractKeyword;
+            member.hasBody = hasBody;
+            member.parameterTypes = parameterTypes;
+            if (member.isVariant()) {
+                this.contexts[statement.span().start] = member.covers;
+                this.checkVariantNames(member);
+            }
+            if (kind == "type") {
+                if (member.isVariant()) { this.recordRemoval(member.name, member.covers); }
+                continue;
+            }
+            if (abstractKeyword != null) {
+                TextSpan at = (abstractKeyword as SyntaxToken).span();
+                if (member.isVariant()) {
+                    this.report("FLET4127", "Only the base of a group is abstract: a variant with '@platform' or '@target' implements it, with a body.", at);
+                } else if (hasBody) {
+                    this.report("FLET4127", "'abstract fun ${member.name.text}' at module scope declares the contract its " +
+                        "'@platform' and '@target' variants implement: it has no body. Remove 'abstract' to give a default.", at);
+                }
+            }
+            String key = "${kind}\n${member.name.text}";
+            if (!byKey.containsKey(key)) {
+                PlatformGroup made = PlatformGroup(kind, member.name.text);
+                byKey[key] = made;
+                groups.add(made);
+            }
+            byKey[key].members.add(member);
+        }
+        for (orphan in pending) {
+            this.report("FLET4126", "'@${orphan.qualifiedName()}' goes before a function, an extern, a variable or a type at module scope.", orphan.atToken.span());
+        }
+        List<PlatformGroup> kept = [];
+        for (group in groups) {
+            if (!hasPlatformMembers(group)) { continue; }
+            for (part in this.splitOverloads(group)) { kept.add(part); }
+        }
+        return kept;
+    }
+
+    fun checkVariantNames(member: PlatformMember) {
+        AnnotationStatementSyntax? platform = member.platform;
+        AnnotationStatementSyntax? target = member.target;
+        if (platform != null) {
+            for (argument in (platform as AnnotationStatementSyntax).arguments) { this.isKnown(argument.nameToken, false); }
+        }
+        if (target != null) {
+            for (argument in (target as AnnotationStatementSyntax).arguments) { this.isKnown(argument.nameToken, true); }
+        }
+        if (!member.namesAreKnown()) { return; }
+        if (target != null) {
+            var headerTargets = 0;
+            for (name in targetNames()) {
+                if (commonSlots(slotsOf(name, true), this.headerSet) != 0) { headerTargets = joinedSlots(headerTargets, slotsOf(name, true)); }
+            }
+            if (slotsWithout(slotsNamed(namesOf(target), true), headerTargets) != 0) {
+                this.report("FLET4129", "This '@target' names a target the file's 'target' line leaves out: a declaration narrows its file, never widens it.",
+                    (target as AnnotationStatementSyntax).atToken.span());
+            }
+        }
+        if (commonSlots(member.covers, this.fileTargeted) == 0) {
+            this.report("FLET4110", "This declaration is for ${described(member.covers)}, which the project does not target " +
+                "('targets' and 'platforms' lines): it is not checked and not compiled.", member.variantAt(), 0, true);
+        }
+    }
+
+    /// An overload set (several bases of one name) is one group per overload: each variant joins the base with its
+    /// parameter types; one that matches none is FLET4125.
+    fun splitOverloads(group: PlatformGroup): List<PlatformGroup> {
+        List<PlatformMember> bases = [];
+        for (member in group.members) {
+            if (!member.isVariant()) { bases.add(member); }
+        }
+        if (group.kind != "function" || bases.length < 2) { return [group]; }
+        List<String> order = [];
+        Map<String, PlatformGroup> byTypes = {};
+        List<String> shown = [];
+        for (base in bases) {
+            shown.add("(${base.parameterTypes})");
+            if (!byTypes.containsKey(base.parameterTypes)) {
+                byTypes[base.parameterTypes] = PlatformGroup(group.kind, group.name);
+                order.add(base.parameterTypes);
+            }
+            byTypes[base.parameterTypes].members.add(base);
+        }
+        for (variant in group.members) {
+            if (!variant.isVariant()) { continue; }
+            PlatformGroup? overload = byTypes.get(variant.parameterTypes);
+            if (overload != null) {
+                (overload as PlatformGroup).members.add(variant);
+                continue;
+            }
+            this.report("FLET4125", "This variant of '${group.name}' matches none of its overloads by parameter types (${shown.join("; ")}).", variant.name.span());
+        }
+        List<PlatformGroup> kept = [];
+        for (types in order) {
+            if (hasPlatformMembers(byTypes[types])) { kept.add(byTypes[types]); }
+        }
+        return kept;
+    }
+
+    fun lineOf(member: PlatformMember): Int {
+        return this.text.getPosition(member.name.span().start).line;
+    }
+
+    fun checkGroup(group: PlatformGroup) {
+        PlatformMember? base = group.baseMember();
+        PlatformMember? reference = base;
+        for (member in group.members) {
+            if (reference == null && member.isVariant()) { reference = member; }
+        }
+        if (reference == null) { return; }
+        PlatformMember model = reference as PlatformMember;
+        for (variant in group.members) {
+            if (!variant.isVariant() || variant == model || variant.signature == model.signature) { continue; }
+            String what = if (group.kind == "variable") "declared type" else "signature";
+            this.report("FLET4125", "A variant has its group's ${what} exactly: '${group.name}' is '${model.signature}' at line " +
+                "${this.lineOf(model)}, and '${variant.signature}' here.", variant.name.span());
+        }
+        List<PlatformClash> overlaps = [];
+        List<PlatformClash> ambiguities = [];
+        var without = 0;
+        var available = 0;
+        for (index in 0..9) {
+            Int slot = slotSet(slotNames()[index]);
+            if (commonSlots(this.fileTargeted, slot) == 0) { continue; }
+            List<PlatformMember> best = group.best(slot);
+            PlatformMember? rival = null;
+            PlatformMember? ambiguous = null;
+            for (i in 1..best.length) {
+                if (best[i].coverSet(slot) == best[0].coverSet(slot)) {
+                    if (rival == null) { rival = best[i]; }
+                } else if (ambiguous == null) {
+                    ambiguous = best[i];
+                }
+            }
+            if (rival != null) { addClash(overlaps, best[0], rival as PlatformMember, slot); }
+            if (ambiguous != null) { addClash(ambiguities, best[0], ambiguous as PlatformMember, slot); }
+            if (group.choose(slot) != null) {
+                available = joinedSlots(available, slot);
+            } else if (base != null && (base as PlatformMember).abstractKeyword != null && !(base as PlatformMember).hasBody) {
+                without = joinedSlots(without, slot);
+                this.recordMissing(index, group.name);
+            }
+        }
+        for (clash in overlaps) {
+            this.report("FLET4124", "'${group.name}' has two variants for ${slotsText(clash.slots)} at the same level: the one at line " +
+                "${this.lineOf(clash.first)} and this one. Name the platform in one of them only.", clash.later.variantAt(), clash.slots);
+        }
+        for (clash in ambiguities) {
+            String where = slotsText(clash.slots);
+            this.report("FLET4128", "'${group.name}' has two variants for ${where} and neither is more precise: ${clash.first.annotationText()} " +
+                "at line ${this.lineOf(clash.first)} and ${clash.later.annotationText()} here. Add a variant for " +
+                "${where} itself, or name it in only one of them.", clash.later.variantAt(), clash.slots);
+        }
+        if (without != 0) {
+            String where = slotsText(without);
+            this.report("FLET4122", "'${group.name}' has no implementation for ${where}: add a variant '${this.variantFor(without)}', " +
+                "a per-platform file, or remove ${where} from the 'targets' or 'platforms' line.", (base as PlatformMember).name.span(), without);
+        }
+        for (index in 0..9) {
+            Int slot = slotSet(slotNames()[index]);
+            if (commonSlots(this.targeted, slot) == 0 || commonSlots(joinedSlots(available, without), slot) != 0) { continue; }
+            this.removedFor(index).add(RemovedDeclaration(group.name, available, this.lineOf(group.members[0]), this.text.filePath));
+        }
+    }
+
+    /// The annotations of a variant for `slots`, for FLET4122's fix.
+    fun variantFor(slots: Int): String {
+        List<String> targets = [];
+        List<String> platforms = [];
+        var plain = true;
+        for (slot in slotsIn(slots)) {
+            String target = targetOfSlot(slot);
+            if (!targets.contains(target)) { targets.add(target); }
+            if (!platforms.contains(platformOfSlot(slot))) { platforms.add(platformOfSlot(slot)); }
+            if (target == "jvm") { plain = false; }
+        }
+        if (targets.length == 1 && targets[0] == "jvm" && commonSlots(slotsOf("jvm", true), this.fileTargeted) == slots) { return "@target(jvm)"; }
+        if (plain) { return "@platform(${platforms.join(", ")})"; }
+        return "@target(${targets.join(", ")}) @platform(${platforms.join(", ")})";
+    }
+
+    fun removedFor(index: Int): List<RemovedDeclaration> {
+        if (!this.removed.containsKey(index)) {
+            List<RemovedDeclaration> fresh = [];
+            this.removed[index] = fresh;
+        }
+        return this.removed[index];
+    }
+
+    fun recordMissing(index: Int, name: String) {
+        if (!this.missing.containsKey(index)) {
+            List<String> fresh = [];
+            this.missing[index] = fresh;
+        }
+        this.missing[index].add(name);
+    }
+
+    /// A type variant is in the programs of `covers` only.
+    fun recordRemoval(name: SyntaxToken, covers: Int) {
+        if (covers == 0) { return; }
+        for (index in 0..9) {
+            if (hasSlot(covers, index)) { continue; }
+            this.removedFor(index).add(RemovedDeclaration(name.text, commonSlots(covers, this.fileTargeted), this.text.getPosition(name.position).line, this.text.filePath));
+        }
+    }
+
+    /// A file whose header leaves out a pair has no declaration in its program.
+    fun recordHeaderRemoval(name: SyntaxToken) {
+        this.recordRemoval(name, this.headerSet);
+    }
+
+    /// Every `when platform` below `node`, with the pairs that reach it, and `@platform` where it cannot be.
+    fun collectNested(node: SyntaxNode, atModuleScope: Bool, context: Int) {
+        if (node is AnnotationStatementSyntax annotation) {
+            if (!atModuleScope && isSelection(annotation)) {
+                String word = annotation.qualifiedName();
+                this.report("FLET4126", "'@${word}' goes before a declaration at module scope, not inside a class, a " +
+                    "function or a block: use 'when ${word}' there.", annotation.atToken.span());
+            }
+        }
+        if (node is IWhenPlatformSyntax choice) {
+            this.whens.add(choice);
+            this.whenContexts.add(context);
+            var named = 0;
+            for (arm in choice.getArms()) { named = joinedSlots(named, armSlots(choice, arm)); }
+            for (arm in choice.getArms()) {
+                Int own = if (arm.wildcard != null) slotsWithout(511, named) else armSlots(choice, arm);
+                for (child in arm.getChildren()) { this.collectNested(child, false, commonSlots(context, own)); }
+            }
+            return;
+        }
+        for (child in node.getChildren()) { this.collectNested(child, false, context); }
+    }
+
+    fun checkWhen(choice: IWhenPlatformSyntax, reached: Int) {
+        Bool target = choice.getPlatformToken().text == "target";
+        String word = choice.getPlatformToken().text;
+        var named = 0;
+        WhenPlatformArmSyntax? wildcard = null;
+        for (arm in choice.getArms()) {
+            if (arm.wildcard != null) {
+                if (wildcard == null) { wildcard = arm; }
+                continue;
+            }
+            var armSet = 0;
+            var allKnown = true;
+            for (name in arm.names) {
+                if (!this.isKnown(name, target)) {
+                    allKnown = false;
+                    continue;
+                }
+                Int set = slotsOf(name.text, target);
+                Int twice = commonSlots(commonSlots(set, named), reached);
+                if (twice != 0) {
+                    this.report("FLET4141", "${slotsText(twice)} is already covered by an earlier arm: the arms of 'when ${word}' do not overlap.", name.span(), twice);
+                }
+                armSet = joinedSlots(armSet, set);
+                named = joinedSlots(named, set);
+            }
+            if (reached != 0 && commonSlots(armSet, this.fileTargeted) == 0 && allKnown) {
+                this.report("FLET4110", "This arm is for ${described(armSet)}, which the project does not target ('targets' and 'platforms' " +
+                    "lines): it is not checked and not compiled.", arm.names[0].span(), 0, true);
+            }
+        }
+        Int uncovered = slotsWithout(reached, named);
+        if (wildcard != null) {
+            if (uncovered == 0 && reached != 0) {
+                this.report("FLET4142", "'_' covers no targeted platform: every one has an arm of its own.",
+                    ((wildcard as WhenPlatformArmSyntax).wildcard as SyntaxToken).span(), 0, true);
+            }
+        } else if (uncovered != 0) {
+            this.report("FLET4140", "'when ${word}' has no arm for ${slotsText(uncovered)}: add one, or '_'.", choice.getWhenToken().span(), uncovered);
+        }
+        if (choice.isValue()) {
+            this.valueWhens.add(choice);
+            this.valueTexts.add(this.text);
+            for (arm in choice.getArms()) {
+                ExpressionSyntax? value = arm.value;
+                if (value != null) { this.probes["${this.text.filePath}\n${(value as ExpressionSyntax).span().start}"] = true; }
+            }
+        }
+    }
+
+    /// CheckModuleFiles: the per-platform files of one module export what its contract exports (FLET4120), and each is
+    /// for a targeted platform (FLET4110).
+    fun checkModuleFiles(stem: String, parse: fun(SourceText): SyntaxTree) {
+        if (this.checkedModules.contains(stem)) { return; }
+        this.checkedModules.add(stem);
+        List<String> names = [];
+        for (name in platformNames()) {
+            String path = "${stem}.${name}.flet";
+            if (!fileExists(path)) { continue; }
+            if (commonSlots(slotsOf(name, false), this.targeted) != 0) {
+                names.add(name);
+            } else if (this.explicitTargets) {
+                this.reportIn(sourceAt(path), "FLET4110", "This file is for ${slotsText(slotsOf(name, false))}, which the project does not target ('platforms' " +
+                    "line): it is not checked and not compiled.", TextSpan(0, 0), 0, true);
+            }
+        }
+        if (names.length == 0) { return; }
+        var contract = "${stem}.flet";
+        if (!fileExists(contract)) {
+            var widest = names[0];
+            for (name in names) {
+                Int size = slotCount(slotsOf(name, false)) - slotCount(slotsOf(widest, false));
+                if (size > 0 || (size == 0 && slotsOf(name, false) < slotsOf(widest, false))) { widest = name; }
+            }
+            contract = "${stem}.${widest}.flet";
+        }
+        ModuleExports? expected = exportsOf(sourceAt(contract), parse);
+        if (expected == null) { return; }
+        ModuleExports wanted = expected as ModuleExports;
+        for (name in names) {
+            String path = "${stem}.${name}.flet";
+            if (path == contract) { continue; }
+            SourceText own = sourceAt(path);
+            ModuleExports? found = exportsOf(own, parse);
+            if (found == null) { continue; }
+            ModuleExports actual = found as ModuleExports;
+            for (i in 0..actual.names.length) {
+                String? shape = wanted.shapeOf(actual.names[i].text);
+                // A file may export more than the contract, never less nor differently.
+                if (shape == null || (shape as String) == actual.shapes[i]) { continue; }
+                this.reportIn(own, "FLET4120", "'${actual.names[i].text}' is '${actual.shapes[i]}' here and '${shape as String}' in ${getFileName(contract)}: every file of a " +
+                    "module exports the same declarations.", actual.names[i].span(), 0, false);
+            }
+            List<String> absent = [];
+            for (export_ in wanted.names) {
+                if (actual.shapeOf(export_.text) == null) { absent.add(export_.text); }
+            }
+            if (absent.length > 0) {
+                sortOrdinal(absent);
+                this.reportIn(own, "FLET4120", "${getFileName(path)} does not export '${absent.join("', '")}', " +
+                    "which ${getFileName(contract)}, the module's contract, exports.", TextSpan(0, 0), 0, false);
+            }
+        }
+    }
+
+    /// One platform's diagnostics: a use of what its program lost is FLET4123, a use of an abstract function without an
+    /// implementation there (FLET4122 already) is left out, and so is what follows an absent name on its line.
+    fun addPass(platform: String, diagnostics: List<Diagnostic>, sources: fun(String): SourceText?) {
+        Int index = slotNames().indexOf(platform);
+        List<RemovedDeclaration> gone = this.removed.get(index) ?? this.noRemoved();
+        List<String> without = this.missing.get(index) ?? this.noNames();
+        List<Diagnostic> mapped = [];
+        Map<String, Int> firstColumn = {};
+        for (diagnostic in diagnostics) {
+            var shown = diagnostic;
+            if (["FLET1202", "FLET1204", "FLET1214", "FLET1215", "FLET1209"].contains(diagnostic.code) && gone.length + without.length > 0) {
+                SourceText? source = sources(diagnostic.filePath);
+                String name = if (source == null) "" else nameAt(source as SourceText, diagnostic.span.start);
+                if (without.contains(name)) { continue; }
+                for (declaration in gone) {
+                    if (declaration.name != name || shown.code == "FLET4123") { continue; }
+                    String where = if (declaration.availableOn == 0) "no targeted platform" else slotsText(declaration.availableOn);
+                    shown = Diagnostic("FLET4123", "'${name}' is not available here: it is declared for ${where} " +
+                        "(${getFileName(declaration.filePath)}:${declaration.line}). " +
+                        "Reach it through an abstract function, a per-platform file or a 'when platform' arm.", diagnostic.filePath, diagnostic.span, diagnostic.position);
+                }
+            }
+            if (shown.code == "FLET4123") {
+                String line = "${shown.filePath}\n${shown.position.line}";
+                Int column = shown.position.column;
+                firstColumn[line] = min(firstColumn.get(line) ?? column, column);
+            }
+            mapped.add(shown);
+        }
+        for (diagnostic in mapped) {
+            Int? column = firstColumn.get("${diagnostic.filePath}\n${diagnostic.position.line}");
+            if (column != null && diagnostic.code != "FLET4123" && diagnostic.severity == FletDiagnosticSeverity.Error && diagnostic.position.column >= (column as Int)) { continue; }
+            String key = "${diagnostic.code}\n${diagnostic.filePath}\n${diagnostic.span.start}\n${diagnostic.span.length}\n${str(diagnostic.severity)}\n${diagnostic.message}";
+            Int? known = this.passIndex.get(key);
+            if (known != null) {
+                this.passes[known as Int].slots = joinedSlots(this.passes[known as Int].slots, slotSet(platform));
+                continue;
+            }
+            this.passIndex[key] = this.passes.length;
+            this.passes.add(PassDiagnostic(diagnostic, slotSet(platform)));
+        }
+    }
+
+    /// CollectPermissionCalls: the calls of `std.permissions` a module of a program makes.
+    fun recordPermissions(tree: SyntaxTree) {
+        IncludeDeclarationSyntax? include_ = null;
+        for (statement in tree.root.statements) {
+            if (statement is IncludeDeclarationSyntax found) {
+                if (include_ == null && found.moduleQualifiedName() == "std.permissions") { include_ = found; }
+            }
+        }
+        if (include_ == null) { return; }
+        SyntaxToken? alias = (include_ as IncludeDeclarationSyntax).alias;
+        for (node in tree.root.descendantsAndSelf()) {
+            if (node is CallExpressionSyntax call) {
+                ExpressionSyntax target = call.target;
+                var named = false;
+                if (target is MemberAccessExpressionSyntax access) {
+                    ExpressionSyntax receiver = access.receiver;
+                    if (receiver is NameExpressionSyntax owner) {
+                        named = alias != null && owner.identifierToken.text == (alias as SyntaxToken).text && isPermissionName(access.nameToken.text);
+                    }
+                } else if (target is NameExpressionSyntax plain) {
+                    named = alias == null && isPermissionName(plain.identifierToken.text);
+                }
+                if (named) { this.permissionCalls.add(PermissionCall(if (call.arguments.length > 0) call.arguments[0] else null, tree.text, call.span())); }
+            }
+        }
+    }
+
+    /// FletCapabilityChecks.CheckNames and the FLET4205 of CheckUses: the names of the project's `capability` lines, and
+    /// the capabilities its programs ask the user for.
+    fun hasErrors(): Bool {
+        for (item in this.items) {
+            if (item.severity == FletDiagnosticSeverity.Error) { return true; }
+        }
+        for (pass in this.passes) {
+            if (pass.diagnostic.severity == FletDiagnosticSeverity.Error) { return true; }
+        }
+        return false;
+    }
+
+    fun checkCapabilities(manifest: FletProjectManifest?, host: FletHost) {
+        List<FletCapabilityRequest> none = [];
+        List<FletCapabilityRequest> requests = if (manifest == null) none else (manifest as FletProjectManifest).capabilityRequests;
+        // Froglet's own grants, and what frog registers for a LilyFrame project (FletDeviceCapabilities.cs).
+        List<String> known = ["fs-read", "pty", "node", "storage", "clipboard-read", "clipboard-write", "trusted-bytecode", "open-external", "plugin", "froglet-native"];
+        for (name in FletCapabilities.all()) { known.add(name); }
+        for (key in host.modules) {
+            String? own = host.modules[key].capability;
+            if (own != null && !known.contains(own as String)) { known.add(own as String); }
+        }
+        SourceText? source = if (manifest == null) null else (manifest as FletProjectManifest).source;
+        List<String> requested = [];
+        for (request in requests) {
+            requested.add(request.name);
+            if (request.name == "location-background") { requested.add("location"); }
+            if (known.contains(request.name) || source == null) { continue; }
+            String? nearest = nearestName(request.name, known, max(2, request.name.length / 3));
+            this.reportIn(source as SourceText, "FLET4201", if (nearest == null) "'${request.name}' is not a capability: neither a device capability nor one this host registers." else
+                "'${request.name}' is not a capability; did you mean '${nearest as String}'?", request.nameSpan, 0, false);
+        }
+        for (request in requests) {
+            // One that a module stands for and nothing uses. What a program that does not compile uses is not known.
+            if (this.hasErrors() || source == null || !FletCapabilities.deviceNames().contains(request.name) || !deviceRules(request.name).hasModules) { continue; }
+            var used = this.usedCapabilities.contains(request.name) || (request.name == "location-background" && this.usedCapabilities.contains("location"));
+            for (call in this.permissionCalls) {
+                if (call.literal() == request.name) { used = true; }
+            }
+            if (!used) {
+                this.reportIn(source as SourceText, "FLET4203", "'capability ${request.name}' is requested, but no module the programs use reaches " +
+                    "${FletCapabilities.deviceSummary(request.name)}: remove the line, or it will be shown to users and stores for nothing.", request.nameSpan, 0, true);
+            }
+        }
+        for (call in this.permissionCalls) {
+            String? literal = call.literal();
+            if (literal != null && requested.contains(literal as String)) { continue; }
+            ExpressionSyntax? argument = call.argument;
+            var message = "A std.permissions call names its capability with a string literal, so that what the program may ask is written in its manifest.";
+            if (literal != null) {
+                message = if (FletCapabilities.deviceNames().contains(literal as String)) "'${literal as String}' is not requested by project.pad: add 'capability ${literal as String} \"<why your app uses it>\"'." else
+                    "'${literal as String}' is not a device capability.";
+            }
+            this.reportIn(call.source, "FLET4205", message, if (argument == null) call.span else (argument as ExpressionSyntax).span(), 0, false);
+        }
+    }
+
+    fun noRemoved(): List<RemovedDeclaration> {
+        List<RemovedDeclaration> none = [];
+        return none;
+    }
+
+    fun noNames(): List<String> {
+        List<String> none = [];
+        return none;
+    }
+
+    /// What was found across platforms, then in the programs, then in the types of the arms (FLET1299).
+    fun merged(): List<Diagnostic> {
+        List<Diagnostic> all = [];
+        for (item in this.items) { all.add(item); }
+        for (pass in this.passes) { all.add(this.withPlatforms(pass.diagnostic, pass.slots)); }
+        for (i in 0..this.valueWhens.length) {
+            SourceText source = this.valueTexts[i];
+            var first = "";
+            var firstLine = 0;
+            for (arm in this.valueWhens[i].getArms()) {
+                ExpressionSyntax? value = arm.value;
+                if (value == null) { continue; }
+                TextSpan span = (value as ExpressionSyntax).span();
+                String type = this.armTypes.get("${source.filePath}\n${span.start}") ?? "Any";
+                TextPosition position = source.getPosition(span.start);
+                if (type == "Any") { continue; }
+                if (first.length == 0) {
+                    first = type;
+                    firstLine = position.line;
+                } else if (type != first) {
+                    all.add(Diagnostic("FLET1299", "The arms of a 'when platform' value have one type: '${first}' at line ${firstLine}, '${type}' here.",
+                        source.filePath, span, position));
+                    break;
+                }
+            }
+        }
+        return all;
+    }
+}
+
+fun isPermissionName(name: String): Bool {
+    return name == "status" || name == "request";
+}
+
+/// The exports of one file with their shapes (ExportsOf, ShapeOf).
+class ModuleExports {
+    var names: List<SyntaxToken> = [];
+    var shapes: List<String> = [];
+
+    init() {
+    }
+
+    fun shapeOf(name: String): String? {
+        for (i in 0..this.names.length) {
+            if (this.names[i].text == name) { return this.shapes[i]; }
+        }
+        return null;
+    }
+}
+
+fun exportsOf(source: SourceText, parse: fun(SourceText): SyntaxTree): ModuleExports? {
+    SyntaxTree tree = parse(source);
+    if (tree.diagnostics.length > 0) { return null; }
+    ModuleExports found = ModuleExports();
+    for (statement in tree.root.statements) {
+        if (statement is ExportDeclarationSyntax exported) {
+            SyntaxToken? name = nameOfDeclaration(exported.declaration);
+            if (name == null) { continue; }
+            // Of a group, the base (or the first declaration) stands for the export.
+            var isBase = false;
+            if (exported.declaration is FunctionDeclarationSyntax function) { isBase = function.abstractKeyword != null; }
+            String shape = shapeText(exported, source);
+            var known = false;
+            for (i in 0..found.names.length) {
+                if (found.names[i].text != (name as SyntaxToken).text) { continue; }
+                known = true;
+                if (isBase) {
+                    found.names[i] = name as SyntaxToken;
+                    found.shapes[i] = shape;
+                }
+            }
+            if (!known) {
+                found.names.add(name as SyntaxToken);
+                found.shapes.add(shape);
+            }
+        }
+    }
+    return found;
+}
+
+fun sourceAt(path: String): SourceText {
+    FileText? file = readAllText(path);
+    return if (file == null) SourceText.from("", path) else SourceText.fromCodes((file as FileText).text, (file as FileText).codes, path);
+}
+
+fun namesOf(annotation: AnnotationStatementSyntax?): List<String> {
+    List<String> names = [];
+    if (annotation == null) { return names; }
+    for (argument in (annotation as AnnotationStatementSyntax).arguments) { names.add(argument.nameToken.text); }
+    return names;
+}
+
+fun slotsNamed(names: List<String>, target: Bool): Int {
+    var set = 0;
+    for (name in names) { set = joinedSlots(set, slotsOf(name, target)); }
+    return set;
+}
+
+fun isSelection(annotation: AnnotationStatementSyntax): Bool {
+    String name = annotation.qualifiedName();
+    return name == "platform" || name == "target";
+}
+
+fun hasPlatformMembers(group: PlatformGroup): Bool {
+    for (member in group.members) {
+        if (member.isVariant() || member.abstractKeyword != null) { return true; }
+    }
+    return false;
+}
+
+fun addClash(clashes: List<PlatformClash>, a: PlatformMember, b: PlatformMember, slot: Int) {
+    PlatformMember first = if (a.name.position < b.name.position) a else b;
+    PlatformMember later = if (first == a) b else a;
+    for (clash in clashes) {
+        if (clash.first == first && clash.later == later) {
+            clash.slots = joinedSlots(clash.slots, slot);
+            return;
+        }
+    }
+    clashes.add(PlatformClash(first, later, slot));
+}
+
+fun armSlots(choice: IWhenPlatformSyntax, arm: WhenPlatformArmSyntax): Int {
+    var set = 0;
+    for (name in arm.names) { set = joinedSlots(set, slotsOf(name.text, choice.getPlatformToken().text == "target")); }
+    return set;
+}
+
+fun described(slots: Int): String {
+    return if (slots == 0) "no platform" else slotsText(slots);
+}
+
+/// The kind a declaration's group is made of: function (externs included), variable or type; "" for any other.
+fun kindOf(declaration: StatementSyntax): String {
+    if (declaration is FunctionDeclarationSyntax) { return "function"; }
+    if (declaration is VariableDeclarationSyntax) { return "variable"; }
+    if (declaration is ClassDeclarationSyntax || declaration is InterfaceDeclarationSyntax || declaration is RecordDeclarationSyntax ||
+        declaration is EnumDeclarationSyntax || declaration is NewtypeDeclarationSyntax) { return "type"; }
+    return "";
+}
+
+fun nameOfDeclaration(declaration: StatementSyntax): SyntaxToken? {
+    if (declaration is FunctionDeclarationSyntax function) { return function.identifier; }
+    if (declaration is VariableDeclarationSyntax variable) { return variable.identifier; }
+    if (declaration is ClassDeclarationSyntax owner) { return owner.identifier; }
+    if (declaration is InterfaceDeclarationSyntax contract) { return contract.identifier; }
+    if (declaration is RecordDeclarationSyntax shape) { return shape.identifier; }
+    if (declaration is EnumDeclarationSyntax choice) { return choice.identifier; }
+    if (declaration is NewtypeDeclarationSyntax named) { return named.identifier; }
+    if (declaration is EventContractDeclarationSyntax event_) { return event_.identifier; }
+    return null;
+}
+
+/// FletPlatformFile.Normalize: no space around punctuation but after a comma and a colon, one between words.
+fun normalText(text: String): String {
+    List<String> kept = [];
+    var space = false;
+    var afterPunctuation = true;
+    for (i in 0..text.length) {
+        String c = text.substring(i, 1);
+        if (" \t\r\n".contains(c)) {
+            space = true;
+            continue;
+        }
+        Bool punctuation = "(),:=<>[]?{}.|&".contains(c);
+        if (space && !afterPunctuation && !punctuation) { kept.add(" "); }
+        kept.add(c);
+        space = false;
+        afterPunctuation = punctuation;
+    }
+    return kept.join("").replace(",", ", ").replace(":", ": ");
+}
+
+fun partText(node: SyntaxNode, source: SourceText): String {
+    return normalText(source.getText(node.span()));
+}
+
+/// A declaration's signature as §15.4.5 compares it: token by token, blanks aside.
+fun signatureText(statement: StatementSyntax, source: SourceText): String {
+    StatementSyntax declaration = if (statement is ExportDeclarationSyntax exported) exported.declaration else statement;
+    String prefix = if (statement is ExportDeclarationSyntax) "export " else "";
+    if (declaration is FunctionDeclarationSyntax function) {
+        var signature = "${prefix}${if (function.asyncKeyword != null) "async " else ""}fun ${function.identifier.text}";
+        TypeParameterListSyntax? parameters = function.typeParameters;
+        if (parameters != null) { signature = signature + partText(parameters as TypeParameterListSyntax, source); }
+        List<String> shown = [];
+        for (parameter in function.parameters) { shown.add(partText(parameter, source)); }
+        signature = "${signature}(${shown.join(", ")})";
+        TypeReferenceSyntax? answer = function.returnType;
+        return if (answer == null) signature else "${signature}: ${partText(answer as TypeReferenceSyntax, source)}";
+    }
+    if (declaration is VariableDeclarationSyntax variable) {
+        TypeReferenceSyntax? type = variable.type;
+        return "${prefix}${variable.identifier.text}: ${if (type == null) "(inferred)" else partText(type as TypeReferenceSyntax, source)}";
+    }
+    return prefix + str(declaration.kind());
+}
+
+fun parameterTypesOf(function: FunctionDeclarationSyntax, source: SourceText): String {
+    List<String> types = [];
+    for (parameter in function.parameters) {
+        TypeReferenceSyntax? type = parameter.type;
+        types.add((if (parameter.isReference()) "ref " else "") + (if (type == null) "?" else partText(type as TypeReferenceSyntax, source)));
+    }
+    return types.join(", ");
+}
+
+/// What two files of one module must agree on for an export (§15.4.4).
+fun shapeText(exported: ExportDeclarationSyntax, source: SourceText): String {
+    StatementSyntax declaration = exported.declaration;
+    if (declaration is FunctionDeclarationSyntax || declaration is VariableDeclarationSyntax) { return signatureText(exported, source); }
+    if (declaration is ClassDeclarationSyntax owner) {
+        var shape = "${owner.classKeyword.text} ${owner.identifier.text}";
+        TypeReferenceSyntax? base = owner.baseType;
+        if (base != null) { shape = "${shape} extends ${partText(base as TypeReferenceSyntax, source)}"; }
+        for (implemented in owner.interfaceTypes) { shape = "${shape} : ${partText(implemented, source)}"; }
+        for (member in owner.members) {
+            if (member is FunctionDeclarationSyntax method) {
+                if (!method.identifier.text.startsWith("_")) { shape = "${shape}; ${signatureText(method, source)}"; }
+            } else if (member is VariableDeclarationSyntax field) {
+                if (field.privateKeyword == null) { shape = "${shape}; ${signatureText(field, source)}"; }
+            } else if (member is ConstructorDeclarationSyntax constructor) {
+                List<String> parameters = [];
+                for (parameter in constructor.parameters) { parameters.add(partText(parameter, source)); }
+                shape = "${shape}; init(${parameters.join(", ")})";
+            }
+        }
+        return shape;
+    }
+    return partText(declaration, source);
+}
+
+/// The identifier that starts at `start`.
+fun nameAt(source: SourceText, start: Int): String {
+    var end = min(max(start, 0), source.length());
+    Int from = end;
+    while (end < source.length() && (isLetterOrDigit(source.charAt(end)) || source.charAt(end) == 95)) { end += 1; }
+    return source.getText(TextSpan.fromBounds(from, end));
+}

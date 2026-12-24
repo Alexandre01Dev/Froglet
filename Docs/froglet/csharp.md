@@ -1,6 +1,6 @@
 # Calling C# from Froglet
 
-Put a C# file beside a program and import from it. There is no project file to write, and no line in `project.pad`.
+Put a C# file beside a program, say `using interop.csharp;` ([why](interop.md#saying-which-language)), and import from it. There is no project file to write.
 
 ```csharp
 // Tools.cs
@@ -13,6 +13,8 @@ public static class Tools
 
 ```froglet
 // main.flet
+using interop.csharp;
+
 import Tools.{ParsePort}
 
 print(ParsePort("8080") + 1);
@@ -79,6 +81,10 @@ public static string Add(string a, string b) => a + b;          // Add
 public static double Add(double a, double b) => a + b;          // Add_double_double
 ```
 
+**Base classes.** Froglet calls the method of the object's own class, whatever the type of the variable; C# does so only for `virtual` ones. A member that
+hides one of the class above (`new`, or the same name without a word) is thus another here, named as in the example: for `new string Kind()` in `Dog`,
+`dog.Kind()` is that of `Animal` and `dog.Kind_()` that of `Dog`. A default that an `override` changes is used as in C#: by the type of the variable.
+
 A second constructor that Froglet cannot tell apart is `Counter.from_double(2.5)`. When a class has a method of one name on its
 objects and on itself, the second is `Regex.IsMatch_static`. The documentation of each shows its C# form. For a type of .NET,
 which often has a method for every kind of number, the `double` one has the plain name, the `long` one is `Max_long_long`, and
@@ -100,14 +106,14 @@ Values are copied. What C# does to its copy of a list stays in C#: give the list
 | `HashSet<T>`, `Dictionary<K, V>`, and their interfaces | `Set<T>`, `Map<K, V>` |
 | `(string Name, int Age)` | a record named after the method, `OldestResult`, with these fields |
 | a `record`, or a `struct` whose fields are all public | a record |
-| an `enum` | an enum; one marked `[Flags]`, an `Int` and constants, `Access_Read` |
+| an `enum` | an enum; the second name of one value is a function, `Status_RateLimited()`; one marked `[Flags]`, an `Int` and constants, `Access_Read` |
 | any other class or struct, an interface | a class, an interface |
 | `Func<...>`, `Action<...>`, `Predicate<T>`, a `delegate` | a function |
 | `Task<T>`, `ValueTask<T>`, `IAsyncEnumerable<T>` | `T`, or a `List<T>`: the program waits |
 | `DateTime`, `DateOnly`, `TimeOnly`, `Guid`, `Uri` | `String`: `2026-12-22T18:00:00`, `2026-12-22`, `18:00:00` |
 | `TimeSpan` | `Duration`: `250ms` |
 | `Exception` | `Error` |
-| `object` | `Any`: numbers, texts, lists, maps, and what the module's own types are |
+| `object` | `Any`: numbers, texts, lists, maps, and what the module's own types are; a whole number is an `int` for C# when it fits one, as a number written in C# is, else a `long` |
 
 `ref` and `out` are `ref`:
 
@@ -121,7 +127,8 @@ same without it, since C# then calls that one. A `CancellationToken` is not aske
 
 **Records.** The methods of a C# record are functions of the module that take it first: `point.Distance(other)` is
 `Point_Distance(point, other)`. A record that has an interface or a base class from the files is a class instead, since it is
-used through them.
+used through them. So is one that is `IDisposable`, and a record or a struct that makes another value of what it is given, in a constructor that does more than put each
+parameter in its field and refuse some, in a `set` or an `init` with a body, or in `public double Amount { get; init; } = Amount * 1.2;`: copied, it would be changed twice.
 
 **Classes.** Base classes and interfaces of the files are those of Froglet: a `Diesel` goes where an `Engine` is asked for,
 and `engine is Diesel` works on what C# gives. Two instances that hold one object of C# are equal, and `print` shows what
@@ -160,8 +167,9 @@ error it was, of its own class.
 | Code | When |
 |---|---|
 | `FLET3111` | a method gave null, and its type says it never does: write `string?` |
-| `FLET2005` | a value is not of the type asked for, or is out of its range |
+| `FLET2005` | a value is not of the type asked for, or is out of its range; a list given as an `object` holds itself; a text of C# holds half of a character |
 | `FLET3107` | an object was used after `dispose()` |
+| `FLET3109` | `dispose()` was called inside a call that uses the object, which is left as it was |
 | `FLET3108` | a function of the program was called from another thread |
 | `FLET3110` | .NET was not found, or does not start: the message says where it looked |
 | `FLET1391` | a name that the file has and Froglet cannot use, and why: it is generic, or it is not `public` |
@@ -234,9 +242,10 @@ The files are compiled as `dotnet run` compiles one: with nullable types on, and
 - An `IEnumerable<T>` is read to its end: one that has none never comes back.
 - A function added to an event stays there as long as the object: there is no `-=`.
 - All the C# files of a program are one assembly: two classes of one name need two namespaces.
+- A folder whose name holds a `"` is refused (`FLET1393`): the C# compiler takes none.
 - A `.csproj` is not read. A file whose code starts at its top, without a class, is not a module.
 - A class of Froglet cannot take the place of a C# interface: C# takes only objects it made.
 - A type of a package stays in the C# file: a method that gives one is left out. Native libraries inside a package are not
   loaded.
-- A web page, a bytecode file and a library (`frog build --lib`) cannot call C#.
+- A web page and a bytecode file cannot call C#. A library (`frog build --lib`) can: whoever uses its package needs .NET 10 on their machine.
 - Run on macOS (ARM64). The same code is meant for Linux, where it has not been run. On Windows it does not build yet.

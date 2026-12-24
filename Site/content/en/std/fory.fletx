@@ -1,20 +1,22 @@
 // covers: std.fory std.fory-codec std.fory-codec~b
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/index"]}>
         <p>
-            Two host modules, <code>fory</code> and <code>codec</code>, turn a program's values into bytes and back. <code>fory</code> writes the Apache Fory XLang format (specification 1.7), the binary format Froglet
+            Only the frog written in C# has these two modules. The one written in Froglet refuses them
+            (<code>FLET1725</code>).
+        </p>
+        <p>
+            <code>std.fory</code> and <code>std.codec</code>, <code>fory</code> and <code>codec</code> for short, turn a
+            program's values into bytes and back. <code>fory</code> writes the Apache Fory XLang format (specification 1.7), the binary format Froglet
             chose for messages between programs, so that the same bytes are read by another Froglet program or by a
             program using one of the official Fory libraries (Java, Python, Go, Rust, C++, JavaScript). <code>codec</code> offers the same two operations behind a name: <code>"Json"</code>, <code>"Binary"</code> (this
             format) or <code>"Raw"</code>. The module was written from the published specification; no code of the
             Fory projects is in it.
         </p>
         <Code text={"include fory;\ninclude codec;"}/>
-        <Upcoming branch="feat/std-packages">
-            The two modules become the bundled packages <code>std.fory</code> and <code>std.codec</code>; <code>include fory</code> and <code>include codec</code> keep working as aliases, with no warning.
-        </Upcoming>
 
         <h2>Where it runs</h2>
         <p>

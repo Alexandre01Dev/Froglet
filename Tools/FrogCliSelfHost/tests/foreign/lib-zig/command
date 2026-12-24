@@ -1,0 +1,7 @@
+build --lib --for zig "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+build --lib --for zig "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-go/words.flet" -o out --quiet
+build --lib --for zig "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-names/names.flet" -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cd app && zig_here build run
+$ zig fmt --check out/zig && echo "formatted, as zig fmt does"
+build --lib --for zig "$FROG_REPO_ROOT/Examples/Interop/library/scoring.flet" -o build --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cp -R "$FROG_REPO_ROOT/Examples/Interop/library/zig" zig && cd zig && zig_here build run

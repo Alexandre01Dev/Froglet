@@ -1,0 +1,29 @@
+// Fields that hold a text then an Int, an object then a Bool, a list then a Float. A field for each pair: what a
+// field can hold is worked out over the whole program, and a pair is what the code generator can get wrong.
+class Thing {
+    var text: Any = "";
+    var object: Any? = null;
+    var list: Any? = null;
+}
+
+fun named(n: Int): String {
+    return "text ${n}";
+}
+
+fun main() {
+    const thing = Thing();
+    for (n in 0..3) {
+        thing.text = named(n);
+        thing.text = n;
+        thing.object = Thing();
+        thing.object = true;
+        thing.list = [named(n), named(n)];
+        thing.list = 2.5;
+    }
+    print(thing.text);
+    print("${thing.object} ${thing.list}");
+    thing.text = named(4);
+    print(thing.text);
+}
+
+main();

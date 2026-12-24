@@ -1,0 +1,7769 @@
+%%% case unicode
+%%% grammar
+language probe {
+    start = File
+}
+tokens {
+    token K0 = "@0:" push m0
+    token K1 = "@1:" push m1
+    token K2 = "@2:" push m2
+    token K3 = "@3:" push m3
+    token K4 = "@4:" push m4
+    token K5 = "@5:" push m5
+    token K6 = "@6:" push m6
+    token K7 = "@7:" push m7
+    token K8 = "@8:" push m8
+    token K9 = "@9:" push m9
+    token K10 = "@10:" push m10
+    token K11 = "@11:" push m11
+    token K12 = "@12:" push m12
+    token K13 = "@13:" push m13
+    token K14 = "@14:" push m14
+    token K15 = "@15:" push m15
+    token K16 = "@16:" push m16
+    token K17 = "@17:" push m17
+    token REST = /[^@]+/
+    token AT = "@"
+}
+mode m0 {
+    token P = /\w+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m1 {
+    token P = /\W+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m2 {
+    token P = /\p{Lu}+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m3 {
+    token P = /\P{L}+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m4 {
+    token P = /\p{IsGreek}+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m5 {
+    token P = /[\p{L}-[\p{IsCyrillic}]]+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m6 {
+    token P = /\s+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m7 {
+    token P = /\d+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m8 {
+    token P = /(?i)é+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m9 {
+    token P = /(?i:k)+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m10 {
+    token P = /(?i)[à-ü]+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m11 {
+    token P = /[^\x00-\x7f]+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m12 {
+    token P = /\bé\w*\b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m13 {
+    token P = /\u20ac/ pop
+    token N = /[\s\S]/ pop
+}
+mode m14 {
+    token P = /(?i)ω|σ+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m15 {
+    token P = /\p{Sm}+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m16 {
+    token P = /[\p{Nd}\p{Pc}]+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m17 {
+    token P = /\p{_xmlI}\p{_xmlC}*/ pop
+    token N = /[\s\S]/ pop
+}
+rules {
+    File = Any* EOF
+    Any = K0 / K1 / K2 / K3 / K4 / K5 / K6 / K7 / K8 / K9 / K10 / K11 / K12 / K13 / K14 / K15 / K16 / K17 / REST / AT / P / N
+}
+lower {
+    P = "[{text}]"
+    N = "!"
+    REST = ""
+    AT = ""
+    K0 = "\n"
+    K1 = "\n"
+    K2 = "\n"
+    K3 = "\n"
+    K4 = "\n"
+    K5 = "\n"
+    K6 = "\n"
+    K7 = "\n"
+    K8 = "\n"
+    K9 = "\n"
+    K10 = "\n"
+    K11 = "\n"
+    K12 = "\n"
+    K13 = "\n"
+    K14 = "\n"
+    K15 = "\n"
+    K16 = "\n"
+    K17 = "\n"
+}
+%%% input
+@0:Éé@0:éÀx1@0:ΑβΩ@0:Жд@0:  x@0:٣४5@0:KKk@0:ÀÿÜ÷@0:€x@0:ΣσςΩ@0:∑+=<@0:_١a@0:日本語@0:ﬁ@0:😀a@0:‍a@0:ǅǆ@1:Éé@1:éÀx1@1:ΑβΩ@1:Жд@1:  x@1:٣४5@1:KKk@1:ÀÿÜ÷@1:€x@1:ΣσςΩ@1:∑+=<@1:_١a@1:日本語@1:ﬁ@1:😀a@1:‍a@1:ǅǆ@2:Éé@2:éÀx1@2:ΑβΩ@2:Жд@2:  x@2:٣४5@2:KKk@2:ÀÿÜ÷@2:€x@2:ΣσςΩ@2:∑+=<@2:_١a@2:日本語@2:ﬁ@2:😀a@2:‍a@2:ǅǆ@3:Éé@3:éÀx1@3:ΑβΩ@3:Жд@3:  x@3:٣४5@3:KKk@3:ÀÿÜ÷@3:€x@3:ΣσςΩ@3:∑+=<@3:_١a@3:日本語@3:ﬁ@3:😀a@3:‍a@3:ǅǆ@4:Éé@4:éÀx1@4:ΑβΩ@4:Жд@4:  x@4:٣४5@4:KKk@4:ÀÿÜ÷@4:€x@4:ΣσςΩ@4:∑+=<@4:_١a@4:日本語@4:ﬁ@4:😀a@4:‍a@4:ǅǆ@5:Éé@5:éÀx1@5:ΑβΩ@5:Жд@5:  x@5:٣४5@5:KKk@5:ÀÿÜ÷@5:€x@5:ΣσςΩ@5:∑+=<@5:_١a@5:日本語@5:ﬁ@5:😀a@5:‍a@5:ǅǆ@6:Éé@6:éÀx1@6:ΑβΩ@6:Жд@6:  x@6:٣४5@6:KKk@6:ÀÿÜ÷@6:€x@6:ΣσςΩ@6:∑+=<@6:_١a@6:日本語@6:ﬁ@6:😀a@6:‍a@6:ǅǆ@7:Éé@7:éÀx1@7:ΑβΩ@7:Жд@7:  x@7:٣४5@7:KKk@7:ÀÿÜ÷@7:€x@7:ΣσςΩ@7:∑+=<@7:_١a@7:日本語@7:ﬁ@7:😀a@7:‍a@7:ǅǆ@8:Éé@8:éÀx1@8:ΑβΩ@8:Жд@8:  x@8:٣४5@8:KKk@8:ÀÿÜ÷@8:€x@8:ΣσςΩ@8:∑+=<@8:_١a@8:日本語@8:ﬁ@8:😀a@8:‍a@8:ǅǆ@9:Éé@9:éÀx1@9:ΑβΩ@9:Жд@9:  x@9:٣४5@9:KKk@9:ÀÿÜ÷@9:€x@9:ΣσςΩ@9:∑+=<@9:_١a@9:日本語@9:ﬁ@9:😀a@9:‍a@9:ǅǆ@10:Éé@10:éÀx1@10:ΑβΩ@10:Жд@10:  x@10:٣४5@10:KKk@10:ÀÿÜ÷@10:€x@10:ΣσςΩ@10:∑+=<@10:_١a@10:日本語@10:ﬁ@10:😀a@10:‍a@10:ǅǆ@11:Éé@11:éÀx1@11:ΑβΩ@11:Жд@11:  x@11:٣४5@11:KKk@11:ÀÿÜ÷@11:€x@11:ΣσςΩ@11:∑+=<@11:_١a@11:日本語@11:ﬁ@11:😀a@11:‍a@11:ǅǆ@12:Éé@12:éÀx1@12:ΑβΩ@12:Жд@12:  x@12:٣४5@12:KKk@12:ÀÿÜ÷@12:€x@12:ΣσςΩ@12:∑+=<@12:_١a@12:日本語@12:ﬁ@12:😀a@12:‍a@12:ǅǆ@13:Éé@13:éÀx1@13:ΑβΩ@13:Жд@13:  x@13:٣४5@13:KKk@13:ÀÿÜ÷@13:€x@13:ΣσςΩ@13:∑+=<@13:_١a@13:日本語@13:ﬁ@13:😀a@13:‍a@13:ǅǆ@14:Éé@14:éÀx1@14:ΑβΩ@14:Жд@14:  x@14:٣४5@14:KKk@14:ÀÿÜ÷@14:€x@14:ΣσςΩ@14:∑+=<@14:_١a@14:日本語@14:ﬁ@14:😀a@14:‍a@14:ǅǆ@15:Éé@15:éÀx1@15:ΑβΩ@15:Жд@15:  x@15:٣४5@15:KKk@15:ÀÿÜ÷@15:€x@15:ΣσςΩ@15:∑+=<@15:_١a@15:日本語@15:ﬁ@15:😀a@15:‍a@15:ǅǆ@16:Éé@16:éÀx1@16:ΑβΩ@16:Жд@16:  x@16:٣४5@16:KKk@16:ÀÿÜ÷@16:€x@16:ΣσςΩ@16:∑+=<@16:_١a@16:日本語@16:ﬁ@16:😀a@16:‍a@16:ǅǆ@17:Éé@17:éÀx1@17:ΑβΩ@17:Жд@17:  x@17:٣४5@17:KKk@17:ÀÿÜ÷@17:€x@17:ΣσςΩ@17:∑+=<@17:_١a@17:日本語@17:ﬁ@17:😀a@17:‍a@17:ǅǆ
+%%% lowered
+
+[Éé]
+[éÀx1]
+[ΑβΩ]
+[Жд]
+!
+[٣४5]
+[KKk]
+[ÀÿÜ]
+!
+[ΣσςΩ]
+!
+[_١a]
+[日本語]
+[ﬁ]
+!
+!
+[ǅǆ]
+!
+!
+!
+!
+[  ]
+!
+!
+!
+[€]
+!
+[∑+=<@]
+!
+!
+[😀]
+[‍]
+!
+[É]
+!
+[Α]
+[Ж]
+!
+!
+[KK]
+[À]
+!
+[Σ]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[  ]
+[٣४5@3:]
+!
+[€]
+!
+[∑+=<@3:_١]
+!
+!
+[😀]
+[‍]
+!
+!
+!
+[ΑβΩ]
+!
+!
+!
+!
+!
+!
+[ΣσςΩ]
+!
+!
+!
+!
+!
+!
+!
+[Éé]
+[éÀx]
+[ΑβΩ]
+!
+!
+!
+[KKk]
+[ÀÿÜ]
+!
+[ΣσςΩ]
+!
+!
+[日本語]
+[ﬁ]
+!
+!
+[ǅǆ]
+!
+!
+!
+!
+[  ]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[٣४5]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[Éé]
+[é]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[KKk]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[Éé]
+[éÀ]
+!
+!
+!
+!
+!
+[À]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[Éé]
+[éÀ]
+[ΑβΩ]
+[Жд]
+[  ]
+[٣४]
+[K]
+[ÀÿÜ÷]
+[€]
+[ΣσςΩ]
+[∑]
+!
+[日本語]
+[ﬁ]
+[😀]
+[‍]
+[ǅǆ]
+!
+[éÀx1]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[€]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[Σσ]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[∑+=<]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[٣४5]
+!
+!
+!
+!
+!
+[_١]
+!
+!
+!
+!
+!
+[Éé]
+[éÀx1]
+[ΑβΩ]
+[Жд]
+!
+!
+[KKk]
+[ÀÿÜ]
+!
+[ΣσςΩ]
+!
+[_١a]
+[日本語]
+!
+!
+!
+!
+%%% case random 1
+%%% grammar
+language probe {
+    start = File
+}
+tokens {
+    token K0 = "@0:" push m0
+    token K1 = "@1:" push m1
+    token K2 = "@2:" push m2
+    token K3 = "@3:" push m3
+    token K4 = "@4:" push m4
+    token K5 = "@5:" push m5
+    token K6 = "@6:" push m6
+    token K7 = "@7:" push m7
+    token K8 = "@8:" push m8
+    token K9 = "@9:" push m9
+    token K10 = "@10:" push m10
+    token K11 = "@11:" push m11
+    token K12 = "@12:" push m12
+    token K13 = "@13:" push m13
+    token K14 = "@14:" push m14
+    token K15 = "@15:" push m15
+    token K16 = "@16:" push m16
+    token K17 = "@17:" push m17
+    token K18 = "@18:" push m18
+    token K19 = "@19:" push m19
+    token K20 = "@20:" push m20
+    token K21 = "@21:" push m21
+    token K22 = "@22:" push m22
+    token K23 = "@23:" push m23
+    token K24 = "@24:" push m24
+    token K25 = "@25:" push m25
+    token K26 = "@26:" push m26
+    token K27 = "@27:" push m27
+    token K28 = "@28:" push m28
+    token K29 = "@29:" push m29
+    token K30 = "@30:" push m30
+    token K31 = "@31:" push m31
+    token K32 = "@32:" push m32
+    token K33 = "@33:" push m33
+    token K34 = "@34:" push m34
+    token K35 = "@35:" push m35
+    token K36 = "@36:" push m36
+    token K37 = "@37:" push m37
+    token K38 = "@38:" push m38
+    token K39 = "@39:" push m39
+    token K40 = "@40:" push m40
+    token K41 = "@41:" push m41
+    token K42 = "@42:" push m42
+    token K43 = "@43:" push m43
+    token K44 = "@44:" push m44
+    token K45 = "@45:" push m45
+    token K46 = "@46:" push m46
+    token K47 = "@47:" push m47
+    token K48 = "@48:" push m48
+    token K49 = "@49:" push m49
+    token REST = /[^@]+/
+    token AT = "@"
+}
+mode m0 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m1 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m2 {
+    token P = /(.)*[ab](?:($){2,})*/ pop
+    token N = /[\s\S]/ pop
+}
+mode m3 {
+    token P = /(?:(?:((?:b)+?|(?:c){2,})){2}?){1,3}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m4 {
+    token P = /abb[ab](a|(b){1,2})((?:c|$)|b|($){1,2})[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m5 {
+    token P = /((?:(a)+?|[ab]))+a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m6 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m7 {
+    token P = /(?:b(b)??(?:b){2}(?:b|(?:b|b|c)|b)|a|(c|([ab]\n|bb[ab])|(?:.\n){2}?))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m8 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m9 {
+    token P = /(?:[ab]){0,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m10 {
+    token P = /c(a){2,}?(?:(?:(b){2}){1,2})+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m11 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m12 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m13 {
+    token P = /[ab]b(?:a){1,3}?a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m14 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m15 {
+    token P = /(\b(?:\b){1,3}|a|a)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m16 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m17 {
+    token P = /(?:\b(?:[ab]bb)*b|ab)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m18 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m19 {
+    token P = /((?:$|(?:\b){2}?|b^)(?:b^b)*?)?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m20 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m21 {
+    token P = /^[ab](?:(?:(c){1,3}){1,2}){0,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m22 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m23 {
+    token P = /((?:[ab]b[ab])*[ab]ca(?:c)+(?:(b){1,2}){1,3}|b)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m24 {
+    token P = /(?:((b[ab]|[ab])|(([ab]){2,}|(?:a)*?|(?:a|[ab]))|abb[ab])){2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m25 {
+    token P = /(?:(?:.a|(c){2}))*(?:(([ab]){0,2}){0,2}?|(?:bab)?|(b|[ab])(c|a)([ab]|\b|a))((?:[ab]b[ab])?)??/ pop
+    token N = /[\s\S]/ pop
+}
+mode m26 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m27 {
+    token P = /c((\b){2}abb([ab]){2,}?|((?:a){1,2}|(?:a)?))c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m28 {
+    token P = /\n((a){0,2}){2}?(?:((?:a)??|(?:[ab]|b)|(?:\b)+?)|(?:b)*)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m29 {
+    token P = /(?:a(?:a|[ab]|c)a(a){2}[ab]){1,3}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m30 {
+    token P = /(((c){1,2}?)+?|(?:([ab]cc|(c|a|b)|a)){1,2})/ pop
+    token N = /[\s\S]/ pop
+}
+mode m31 {
+    token P = /(?:((b|(?:[ab]|$))|(?:[ab]|(?:.|b))|((?:[ab]|^)|(?:$|b|[ab])))){2,}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m32 {
+    token P = /(?:(?:(?:c|c)){0,2}(?:[ab]|b|.)(?:\n|a|b)c){1,3}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m33 {
+    token P = /(?:b){0,2}bbb(|^)(?:b)+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m34 {
+    token P = /(.)+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m35 {
+    token P = /(?:(?:((.){1,3}?|acb)){0,2}|(?:((?:c|c)){1,3}?|(?:a){2,}?))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m36 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m37 {
+    token P = /(?:(a){2}|((bb|a\n[ab]|\b)|a))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m38 {
+    token P = /((?:(?:a){1,2}?){2,}?)??(a)+?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m39 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m40 {
+    token P = /./ pop
+    token N = /[\s\S]/ pop
+}
+mode m41 {
+    token P = /a(?:c)?(b[ab]$){2}?$/ pop
+    token N = /[\s\S]/ pop
+}
+mode m42 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m43 {
+    token P = /((b|(?:a|a|b))c(b|a)){2,}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m44 {
+    token P = /a(?:(?:a){1,2}|(b){1,2})a(b|(b)+|b)(?:(?:b){2,}){2,}c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m45 {
+    token P = /(?:(bab(?:a)?(?:.){2}|ca(b)*)|(?:(?:a|b)){1,3}?b[ab]|a)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m46 {
+    token P = /(?:(?:(?:(a){0,2}|(?:a){0,2}?|abb)|(?:b|a|c)c|(?:b){2,}(a){0,2}?)){2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m47 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m48 {
+    token P = /(?:c|\n|([ab]){2})/ pop
+    token N = /[\s\S]/ pop
+}
+mode m49 {
+    token P = /(?:(c){2}(?:c|b)){0,2}aa\nb$[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+rules {
+    File = Any* EOF
+    Any = K0 / K1 / K2 / K3 / K4 / K5 / K6 / K7 / K8 / K9 / K10 / K11 / K12 / K13 / K14 / K15 / K16 / K17 / K18 / K19 / K20 / K21 / K22 / K23 / K24 / K25 / K26 / K27 / K28 / K29 / K30 / K31 / K32 / K33 / K34 / K35 / K36 / K37 / K38 / K39 / K40 / K41 / K42 / K43 / K44 / K45 / K46 / K47 / K48 / K49 / REST / AT / P / N
+}
+lower {
+    P = "[{text}]"
+    N = "!"
+    REST = ""
+    AT = ""
+    K0 = "\n"
+    K1 = "\n"
+    K2 = "\n"
+    K3 = "\n"
+    K4 = "\n"
+    K5 = "\n"
+    K6 = "\n"
+    K7 = "\n"
+    K8 = "\n"
+    K9 = "\n"
+    K10 = "\n"
+    K11 = "\n"
+    K12 = "\n"
+    K13 = "\n"
+    K14 = "\n"
+    K15 = "\n"
+    K16 = "\n"
+    K17 = "\n"
+    K18 = "\n"
+    K19 = "\n"
+    K20 = "\n"
+    K21 = "\n"
+    K22 = "\n"
+    K23 = "\n"
+    K24 = "\n"
+    K25 = "\n"
+    K26 = "\n"
+    K27 = "\n"
+    K28 = "\n"
+    K29 = "\n"
+    K30 = "\n"
+    K31 = "\n"
+    K32 = "\n"
+    K33 = "\n"
+    K34 = "\n"
+    K35 = "\n"
+    K36 = "\n"
+    K37 = "\n"
+    K38 = "\n"
+    K39 = "\n"
+    K40 = "\n"
+    K41 = "\n"
+    K42 = "\n"
+    K43 = "\n"
+    K44 = "\n"
+    K45 = "\n"
+    K46 = "\n"
+    K47 = "\n"
+    K48 = "\n"
+    K49 = "\n"
+}
+%%% input
+@0:bcb@0:@0:ba@0:
+aaba@0:a
+ab@0:a
+a
+
+a
+@0:@0:b
+bb@1:bcb@1:@1:ba@1:
+aaba@1:a
+ab@1:a
+a
+
+a
+@1:@1:b
+bb@2:bcb@2:@2:ba@2:
+aaba@2:a
+ab@2:a
+a
+
+a
+@2:@2:b
+bb@3:bcb@3:@3:ba@3:
+aaba@3:a
+ab@3:a
+a
+
+a
+@3:@3:b
+bb@4:bcb@4:@4:ba@4:
+aaba@4:a
+ab@4:a
+a
+
+a
+@4:@4:b
+bb@5:bcb@5:@5:ba@5:
+aaba@5:a
+ab@5:a
+a
+
+a
+@5:@5:b
+bb@6:bcb@6:@6:ba@6:
+aaba@6:a
+ab@6:a
+a
+
+a
+@6:@6:b
+bb@7:bcb@7:@7:ba@7:
+aaba@7:a
+ab@7:a
+a
+
+a
+@7:@7:b
+bb@8:bcb@8:@8:ba@8:
+aaba@8:a
+ab@8:a
+a
+
+a
+@8:@8:b
+bb@9:bcb@9:@9:ba@9:
+aaba@9:a
+ab@9:a
+a
+
+a
+@9:@9:b
+bb@10:bcb@10:@10:ba@10:
+aaba@10:a
+ab@10:a
+a
+
+a
+@10:@10:b
+bb@11:bcb@11:@11:ba@11:
+aaba@11:a
+ab@11:a
+a
+
+a
+@11:@11:b
+bb@12:bcb@12:@12:ba@12:
+aaba@12:a
+ab@12:a
+a
+
+a
+@12:@12:b
+bb@13:bcb@13:@13:ba@13:
+aaba@13:a
+ab@13:a
+a
+
+a
+@13:@13:b
+bb@14:bcb@14:@14:ba@14:
+aaba@14:a
+ab@14:a
+a
+
+a
+@14:@14:b
+bb@15:bcb@15:@15:ba@15:
+aaba@15:a
+ab@15:a
+a
+
+a
+@15:@15:b
+bb@16:bcb@16:@16:ba@16:
+aaba@16:a
+ab@16:a
+a
+
+a
+@16:@16:b
+bb@17:bcb@17:@17:ba@17:
+aaba@17:a
+ab@17:a
+a
+
+a
+@17:@17:b
+bb@18:bcb@18:@18:ba@18:
+aaba@18:a
+ab@18:a
+a
+
+a
+@18:@18:b
+bb@19:bcb@19:@19:ba@19:
+aaba@19:a
+ab@19:a
+a
+
+a
+@19:@19:b
+bb@20:bcb@20:@20:ba@20:
+aaba@20:a
+ab@20:a
+a
+
+a
+@20:@20:b
+bb@21:bcb@21:@21:ba@21:
+aaba@21:a
+ab@21:a
+a
+
+a
+@21:@21:b
+bb@22:bcb@22:@22:ba@22:
+aaba@22:a
+ab@22:a
+a
+
+a
+@22:@22:b
+bb@23:bcb@23:@23:ba@23:
+aaba@23:a
+ab@23:a
+a
+
+a
+@23:@23:b
+bb@24:bcb@24:@24:ba@24:
+aaba@24:a
+ab@24:a
+a
+
+a
+@24:@24:b
+bb@25:bcb@25:@25:ba@25:
+aaba@25:a
+ab@25:a
+a
+
+a
+@25:@25:b
+bb@26:bcb@26:@26:ba@26:
+aaba@26:a
+ab@26:a
+a
+
+a
+@26:@26:b
+bb@27:bcb@27:@27:ba@27:
+aaba@27:a
+ab@27:a
+a
+
+a
+@27:@27:b
+bb@28:bcb@28:@28:ba@28:
+aaba@28:a
+ab@28:a
+a
+
+a
+@28:@28:b
+bb@29:bcb@29:@29:ba@29:
+aaba@29:a
+ab@29:a
+a
+
+a
+@29:@29:b
+bb@30:bcb@30:@30:ba@30:
+aaba@30:a
+ab@30:a
+a
+
+a
+@30:@30:b
+bb@31:bcb@31:@31:ba@31:
+aaba@31:a
+ab@31:a
+a
+
+a
+@31:@31:b
+bb@32:bcb@32:@32:ba@32:
+aaba@32:a
+ab@32:a
+a
+
+a
+@32:@32:b
+bb@33:bcb@33:@33:ba@33:
+aaba@33:a
+ab@33:a
+a
+
+a
+@33:@33:b
+bb@34:bcb@34:@34:ba@34:
+aaba@34:a
+ab@34:a
+a
+
+a
+@34:@34:b
+bb@35:bcb@35:@35:ba@35:
+aaba@35:a
+ab@35:a
+a
+
+a
+@35:@35:b
+bb@36:bcb@36:@36:ba@36:
+aaba@36:a
+ab@36:a
+a
+
+a
+@36:@36:b
+bb@37:bcb@37:@37:ba@37:
+aaba@37:a
+ab@37:a
+a
+
+a
+@37:@37:b
+bb@38:bcb@38:@38:ba@38:
+aaba@38:a
+ab@38:a
+a
+
+a
+@38:@38:b
+bb@39:bcb@39:@39:ba@39:
+aaba@39:a
+ab@39:a
+a
+
+a
+@39:@39:b
+bb@40:bcb@40:@40:ba@40:
+aaba@40:a
+ab@40:a
+a
+
+a
+@40:@40:b
+bb@41:bcb@41:@41:ba@41:
+aaba@41:a
+ab@41:a
+a
+
+a
+@41:@41:b
+bb@42:bcb@42:@42:ba@42:
+aaba@42:a
+ab@42:a
+a
+
+a
+@42:@42:b
+bb@43:bcb@43:@43:ba@43:
+aaba@43:a
+ab@43:a
+a
+
+a
+@43:@43:b
+bb@44:bcb@44:@44:ba@44:
+aaba@44:a
+ab@44:a
+a
+
+a
+@44:@44:b
+bb@45:bcb@45:@45:ba@45:
+aaba@45:a
+ab@45:a
+a
+
+a
+@45:@45:b
+bb@46:bcb@46:@46:ba@46:
+aaba@46:a
+ab@46:a
+a
+
+a
+@46:@46:b
+bb@47:bcb@47:@47:ba@47:
+aaba@47:a
+ab@47:a
+a
+
+a
+@47:@47:b
+bb@48:bcb@48:@48:ba@48:
+aaba@48:a
+ab@48:a
+a
+
+a
+@48:@48:b
+bb@49:bcb@49:@49:ba@49:
+aaba@49:a
+ab@49:a
+a
+
+a
+@49:@49:b
+bb
+%%% lowered
+
+!
+!
+!
+[a]
+[a]
+!
+[b]
+!
+!
+!
+!
+!
+[bcb@2:@2:ba]
+!
+[a]
+[a]
+[@2:b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+[a]
+[a]
+!
+[b]
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+!
+[bc]
+!
+!
+[a]
+[a]
+!
+[b]
+!
+!
+[a]
+[a]
+!
+[b]
+!
+!
+!
+!
+!
+[b]
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[
+aa]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[bc]
+!
+!
+[a]
+[a]
+!
+[bc]
+[@3]
+!
+[a]
+[a]
+[@3]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[bcb@34:@34:ba@34:]
+[a]
+[a]
+[@34:b]
+[bc]
+[@3]
+!
+[a]
+[a]
+[@3]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a
+a]
+[a
+a]
+!
+!
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+[a]
+[a]
+!
+[b]
+[@]
+!
+[a]
+[a]
+[@]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+[a]
+[a]
+!
+[b]
+!
+!
+[a]
+[a]
+!
+!
+!
+[
+]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+%%% case random 2
+%%% grammar
+language probe {
+    start = File
+}
+tokens {
+    token K0 = "@0:" push m0
+    token K1 = "@1:" push m1
+    token K2 = "@2:" push m2
+    token K3 = "@3:" push m3
+    token K4 = "@4:" push m4
+    token K5 = "@5:" push m5
+    token K6 = "@6:" push m6
+    token K7 = "@7:" push m7
+    token K8 = "@8:" push m8
+    token K9 = "@9:" push m9
+    token K10 = "@10:" push m10
+    token K11 = "@11:" push m11
+    token K12 = "@12:" push m12
+    token K13 = "@13:" push m13
+    token K14 = "@14:" push m14
+    token K15 = "@15:" push m15
+    token K16 = "@16:" push m16
+    token K17 = "@17:" push m17
+    token K18 = "@18:" push m18
+    token K19 = "@19:" push m19
+    token K20 = "@20:" push m20
+    token K21 = "@21:" push m21
+    token K22 = "@22:" push m22
+    token K23 = "@23:" push m23
+    token K24 = "@24:" push m24
+    token K25 = "@25:" push m25
+    token K26 = "@26:" push m26
+    token K27 = "@27:" push m27
+    token K28 = "@28:" push m28
+    token K29 = "@29:" push m29
+    token K30 = "@30:" push m30
+    token K31 = "@31:" push m31
+    token K32 = "@32:" push m32
+    token K33 = "@33:" push m33
+    token K34 = "@34:" push m34
+    token K35 = "@35:" push m35
+    token K36 = "@36:" push m36
+    token K37 = "@37:" push m37
+    token K38 = "@38:" push m38
+    token K39 = "@39:" push m39
+    token K40 = "@40:" push m40
+    token K41 = "@41:" push m41
+    token K42 = "@42:" push m42
+    token K43 = "@43:" push m43
+    token K44 = "@44:" push m44
+    token K45 = "@45:" push m45
+    token K46 = "@46:" push m46
+    token K47 = "@47:" push m47
+    token K48 = "@48:" push m48
+    token K49 = "@49:" push m49
+    token REST = /[^@]+/
+    token AT = "@"
+}
+mode m0 {
+    token P = /((?:a){0,2}?)*/ pop
+    token N = /[\s\S]/ pop
+}
+mode m1 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m2 {
+    token P = /(?:(?:abb($|c)(?:a|b|c)){2}){1,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m3 {
+    token P = /([ab]){1,3}?(?:[ab]){2,}?c((?:\b|b)|(?:b|)|(?:b)+?)ab/ pop
+    token N = /[\s\S]/ pop
+}
+mode m4 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m5 {
+    token P = /(?:(?:[ab]ba|b|acb(\n|c)(^)+)){1,2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m6 {
+    token P = /bb/ pop
+    token N = /[\s\S]/ pop
+}
+mode m7 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m8 {
+    token P = /\n/ pop
+    token N = /[\s\S]/ pop
+}
+mode m9 {
+    token P = /b((a|a|[ab])|b\na)[ab]^b(b|a|c)b(?:((?:b){1,3}|(b|[ab]|a)|(?:$|a)))*?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m10 {
+    token P = /\n/ pop
+    token N = /[\s\S]/ pop
+}
+mode m11 {
+    token P = /(?:bc(?:b){1,2}(b|$|[ab])){2,}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m12 {
+    token P = /(?:(?:(?:b){2,})*?|(?:\b|a)[ab]bb)b(?:c[ab].c.|((a|[ab]|a))?)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m13 {
+    token P = /a(ba|[ab])bb(a)?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m14 {
+    token P = /(?:(?:bc)?(c){1,2}?){1,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m15 {
+    token P = /(?:(?:((?:\b)+)??){1,3})??/ pop
+    token N = /[\s\S]/ pop
+}
+mode m16 {
+    token P = /b(((?:b){2,})?){1,3}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m17 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m18 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m19 {
+    token P = /(?:(?:^|$)(^|[ab]|[ab])bb\b|c)c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m20 {
+    token P = /./ pop
+    token N = /[\s\S]/ pop
+}
+mode m21 {
+    token P = /(b|a|a)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m22 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m23 {
+    token P = /(?:ba(?:c|c|a)){2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m24 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m25 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m26 {
+    token P = /(?:(?:aacc|a)|\n[ab])/ pop
+    token N = /[\s\S]/ pop
+}
+mode m27 {
+    token P = /(?:(?:(?:\b){1,2}a|((?:a|b)){2}?|((b|a|b)|cb[ab]|(?:^|.|\n)))|((?:($|[ab]|a)){1,3})?)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m28 {
+    token P = /((?:(?:[ab]||[ab])([ab])??)?)?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m29 {
+    token P = /(((?:(a|.)|a|(?:[ab]){1,3})|(cb|(?:c|[ab])|(c|b|c))|([ab]|a|cbc))){2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m30 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m31 {
+    token P = /(?:.)*?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m32 {
+    token P = /(?:b(c)?$bb(?:(\b|)){2}?)*?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m33 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m34 {
+    token P = /((?:b)*?|(?:b||b))([ab]){2}(?:b){2,}?(aab|c\b|($|c))[ab].a(?:a){0,2}aa(?:a){0,2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m35 {
+    token P = /((?:a){1,3}(.|a)(?:[ab])?)+(?:^ca.){0,2}?b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m36 {
+    token P = /(?:((?:(?:b|a)|(?:[ab])*|c)){1,3}?){0,2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m37 {
+    token P = /(a|a|(c){1,3}(?:b|[ab]|[ab]))a((?:c)?)?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m38 {
+    token P = /(?:(b|(b|(a|a)))|a[ab])/ pop
+    token N = /[\s\S]/ pop
+}
+mode m39 {
+    token P = /a(?:b)?(\bb)+bc\ba(?:^|(b)+)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m40 {
+    token P = /(?:b|(?:[ab]){0,2}?)(?:b)+?(?:((?:[ab]|b|b)){0,2})+?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m41 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m42 {
+    token P = /((a){2}?)+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m43 {
+    token P = /((?:a){2,}?bbb(?:b)*a|(c)??)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m44 {
+    token P = /((?:a|(?:(?:^){1,3}|(?:$){2}))){1,3}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m45 {
+    token P = /(?:(c\b(?:c|b)|(?:a){1,3})|\n|aaaa[ab]aa($|a))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m46 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m47 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m48 {
+    token P = /(?:(?:$^a|(b|[ab]|c)|a)ca){0,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m49 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+rules {
+    File = Any* EOF
+    Any = K0 / K1 / K2 / K3 / K4 / K5 / K6 / K7 / K8 / K9 / K10 / K11 / K12 / K13 / K14 / K15 / K16 / K17 / K18 / K19 / K20 / K21 / K22 / K23 / K24 / K25 / K26 / K27 / K28 / K29 / K30 / K31 / K32 / K33 / K34 / K35 / K36 / K37 / K38 / K39 / K40 / K41 / K42 / K43 / K44 / K45 / K46 / K47 / K48 / K49 / REST / AT / P / N
+}
+lower {
+    P = "[{text}]"
+    N = "!"
+    REST = ""
+    AT = ""
+    K0 = "\n"
+    K1 = "\n"
+    K2 = "\n"
+    K3 = "\n"
+    K4 = "\n"
+    K5 = "\n"
+    K6 = "\n"
+    K7 = "\n"
+    K8 = "\n"
+    K9 = "\n"
+    K10 = "\n"
+    K11 = "\n"
+    K12 = "\n"
+    K13 = "\n"
+    K14 = "\n"
+    K15 = "\n"
+    K16 = "\n"
+    K17 = "\n"
+    K18 = "\n"
+    K19 = "\n"
+    K20 = "\n"
+    K21 = "\n"
+    K22 = "\n"
+    K23 = "\n"
+    K24 = "\n"
+    K25 = "\n"
+    K26 = "\n"
+    K27 = "\n"
+    K28 = "\n"
+    K29 = "\n"
+    K30 = "\n"
+    K31 = "\n"
+    K32 = "\n"
+    K33 = "\n"
+    K34 = "\n"
+    K35 = "\n"
+    K36 = "\n"
+    K37 = "\n"
+    K38 = "\n"
+    K39 = "\n"
+    K40 = "\n"
+    K41 = "\n"
+    K42 = "\n"
+    K43 = "\n"
+    K44 = "\n"
+    K45 = "\n"
+    K46 = "\n"
+    K47 = "\n"
+    K48 = "\n"
+    K49 = "\n"
+}
+%%% input
+@0:bbbb
+ab@0:b
+c@0:bb
+bcc@0:@0:aaaccc
+@0:@0:bbbaba
+@0:cb
+@1:bbbb
+ab@1:b
+c@1:bb
+bcc@1:@1:aaaccc
+@1:@1:bbbaba
+@1:cb
+@2:bbbb
+ab@2:b
+c@2:bb
+bcc@2:@2:aaaccc
+@2:@2:bbbaba
+@2:cb
+@3:bbbb
+ab@3:b
+c@3:bb
+bcc@3:@3:aaaccc
+@3:@3:bbbaba
+@3:cb
+@4:bbbb
+ab@4:b
+c@4:bb
+bcc@4:@4:aaaccc
+@4:@4:bbbaba
+@4:cb
+@5:bbbb
+ab@5:b
+c@5:bb
+bcc@5:@5:aaaccc
+@5:@5:bbbaba
+@5:cb
+@6:bbbb
+ab@6:b
+c@6:bb
+bcc@6:@6:aaaccc
+@6:@6:bbbaba
+@6:cb
+@7:bbbb
+ab@7:b
+c@7:bb
+bcc@7:@7:aaaccc
+@7:@7:bbbaba
+@7:cb
+@8:bbbb
+ab@8:b
+c@8:bb
+bcc@8:@8:aaaccc
+@8:@8:bbbaba
+@8:cb
+@9:bbbb
+ab@9:b
+c@9:bb
+bcc@9:@9:aaaccc
+@9:@9:bbbaba
+@9:cb
+@10:bbbb
+ab@10:b
+c@10:bb
+bcc@10:@10:aaaccc
+@10:@10:bbbaba
+@10:cb
+@11:bbbb
+ab@11:b
+c@11:bb
+bcc@11:@11:aaaccc
+@11:@11:bbbaba
+@11:cb
+@12:bbbb
+ab@12:b
+c@12:bb
+bcc@12:@12:aaaccc
+@12:@12:bbbaba
+@12:cb
+@13:bbbb
+ab@13:b
+c@13:bb
+bcc@13:@13:aaaccc
+@13:@13:bbbaba
+@13:cb
+@14:bbbb
+ab@14:b
+c@14:bb
+bcc@14:@14:aaaccc
+@14:@14:bbbaba
+@14:cb
+@15:bbbb
+ab@15:b
+c@15:bb
+bcc@15:@15:aaaccc
+@15:@15:bbbaba
+@15:cb
+@16:bbbb
+ab@16:b
+c@16:bb
+bcc@16:@16:aaaccc
+@16:@16:bbbaba
+@16:cb
+@17:bbbb
+ab@17:b
+c@17:bb
+bcc@17:@17:aaaccc
+@17:@17:bbbaba
+@17:cb
+@18:bbbb
+ab@18:b
+c@18:bb
+bcc@18:@18:aaaccc
+@18:@18:bbbaba
+@18:cb
+@19:bbbb
+ab@19:b
+c@19:bb
+bcc@19:@19:aaaccc
+@19:@19:bbbaba
+@19:cb
+@20:bbbb
+ab@20:b
+c@20:bb
+bcc@20:@20:aaaccc
+@20:@20:bbbaba
+@20:cb
+@21:bbbb
+ab@21:b
+c@21:bb
+bcc@21:@21:aaaccc
+@21:@21:bbbaba
+@21:cb
+@22:bbbb
+ab@22:b
+c@22:bb
+bcc@22:@22:aaaccc
+@22:@22:bbbaba
+@22:cb
+@23:bbbb
+ab@23:b
+c@23:bb
+bcc@23:@23:aaaccc
+@23:@23:bbbaba
+@23:cb
+@24:bbbb
+ab@24:b
+c@24:bb
+bcc@24:@24:aaaccc
+@24:@24:bbbaba
+@24:cb
+@25:bbbb
+ab@25:b
+c@25:bb
+bcc@25:@25:aaaccc
+@25:@25:bbbaba
+@25:cb
+@26:bbbb
+ab@26:b
+c@26:bb
+bcc@26:@26:aaaccc
+@26:@26:bbbaba
+@26:cb
+@27:bbbb
+ab@27:b
+c@27:bb
+bcc@27:@27:aaaccc
+@27:@27:bbbaba
+@27:cb
+@28:bbbb
+ab@28:b
+c@28:bb
+bcc@28:@28:aaaccc
+@28:@28:bbbaba
+@28:cb
+@29:bbbb
+ab@29:b
+c@29:bb
+bcc@29:@29:aaaccc
+@29:@29:bbbaba
+@29:cb
+@30:bbbb
+ab@30:b
+c@30:bb
+bcc@30:@30:aaaccc
+@30:@30:bbbaba
+@30:cb
+@31:bbbb
+ab@31:b
+c@31:bb
+bcc@31:@31:aaaccc
+@31:@31:bbbaba
+@31:cb
+@32:bbbb
+ab@32:b
+c@32:bb
+bcc@32:@32:aaaccc
+@32:@32:bbbaba
+@32:cb
+@33:bbbb
+ab@33:b
+c@33:bb
+bcc@33:@33:aaaccc
+@33:@33:bbbaba
+@33:cb
+@34:bbbb
+ab@34:b
+c@34:bb
+bcc@34:@34:aaaccc
+@34:@34:bbbaba
+@34:cb
+@35:bbbb
+ab@35:b
+c@35:bb
+bcc@35:@35:aaaccc
+@35:@35:bbbaba
+@35:cb
+@36:bbbb
+ab@36:b
+c@36:bb
+bcc@36:@36:aaaccc
+@36:@36:bbbaba
+@36:cb
+@37:bbbb
+ab@37:b
+c@37:bb
+bcc@37:@37:aaaccc
+@37:@37:bbbaba
+@37:cb
+@38:bbbb
+ab@38:b
+c@38:bb
+bcc@38:@38:aaaccc
+@38:@38:bbbaba
+@38:cb
+@39:bbbb
+ab@39:b
+c@39:bb
+bcc@39:@39:aaaccc
+@39:@39:bbbaba
+@39:cb
+@40:bbbb
+ab@40:b
+c@40:bb
+bcc@40:@40:aaaccc
+@40:@40:bbbaba
+@40:cb
+@41:bbbb
+ab@41:b
+c@41:bb
+bcc@41:@41:aaaccc
+@41:@41:bbbaba
+@41:cb
+@42:bbbb
+ab@42:b
+c@42:bb
+bcc@42:@42:aaaccc
+@42:@42:bbbaba
+@42:cb
+@43:bbbb
+ab@43:b
+c@43:bb
+bcc@43:@43:aaaccc
+@43:@43:bbbaba
+@43:cb
+@44:bbbb
+ab@44:b
+c@44:bb
+bcc@44:@44:aaaccc
+@44:@44:bbbaba
+@44:cb
+@45:bbbb
+ab@45:b
+c@45:bb
+bcc@45:@45:aaaccc
+@45:@45:bbbaba
+@45:cb
+@46:bbbb
+ab@46:b
+c@46:bb
+bcc@46:@46:aaaccc
+@46:@46:bbbaba
+@46:cb
+@47:bbbb
+ab@47:b
+c@47:bb
+bcc@47:@47:aaaccc
+@47:@47:bbbaba
+@47:cb
+@48:bbbb
+ab@48:b
+c@48:bb
+bcc@48:@48:aaaccc
+@48:@48:bbbaba
+@48:cb
+@49:bbbb
+ab@49:b
+c@49:bb
+bcc@49:@49:aaaccc
+@49:@49:bbbaba
+@49:cb
+
+%%% lowered
+
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[c]
+[b]
+[b]
+[b]
+!
+!
+!
+[bb]
+!
+[bb]
+!
+!
+!
+[b]
+[b]
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[bb]
+[b]
+[bb]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[c]
+!
+!
+!
+!
+!
+!
+[bbbb]
+[b]
+[b]
+!
+!
+!
+[b]
+[b]
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+[b]
+[@]
+[@]
+[c]
+[b]
+[b]
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[bb]
+[b]
+[bb]
+!
+!
+!
+[b]
+[b]
+[b]
+!
+!
+!
+[bb]
+!
+[bb]
+[@2]
+[@2]
+[cb]
+[b]
+[b]
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[bbbb]
+[b]
+[bb]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+[b]
+!
+!
+!
+[b]
+[b]
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+[b]
+!
+!
+!
+%%% case random 3
+%%% grammar
+language probe {
+    start = File
+}
+tokens {
+    token K0 = "@0:" push m0
+    token K1 = "@1:" push m1
+    token K2 = "@2:" push m2
+    token K3 = "@3:" push m3
+    token K4 = "@4:" push m4
+    token K5 = "@5:" push m5
+    token K6 = "@6:" push m6
+    token K7 = "@7:" push m7
+    token K8 = "@8:" push m8
+    token K9 = "@9:" push m9
+    token K10 = "@10:" push m10
+    token K11 = "@11:" push m11
+    token K12 = "@12:" push m12
+    token K13 = "@13:" push m13
+    token K14 = "@14:" push m14
+    token K15 = "@15:" push m15
+    token K16 = "@16:" push m16
+    token K17 = "@17:" push m17
+    token K18 = "@18:" push m18
+    token K19 = "@19:" push m19
+    token K20 = "@20:" push m20
+    token K21 = "@21:" push m21
+    token K22 = "@22:" push m22
+    token K23 = "@23:" push m23
+    token K24 = "@24:" push m24
+    token K25 = "@25:" push m25
+    token K26 = "@26:" push m26
+    token K27 = "@27:" push m27
+    token K28 = "@28:" push m28
+    token K29 = "@29:" push m29
+    token K30 = "@30:" push m30
+    token K31 = "@31:" push m31
+    token K32 = "@32:" push m32
+    token K33 = "@33:" push m33
+    token K34 = "@34:" push m34
+    token K35 = "@35:" push m35
+    token K36 = "@36:" push m36
+    token K37 = "@37:" push m37
+    token K38 = "@38:" push m38
+    token K39 = "@39:" push m39
+    token K40 = "@40:" push m40
+    token K41 = "@41:" push m41
+    token K42 = "@42:" push m42
+    token K43 = "@43:" push m43
+    token K44 = "@44:" push m44
+    token K45 = "@45:" push m45
+    token K46 = "@46:" push m46
+    token K47 = "@47:" push m47
+    token K48 = "@48:" push m48
+    token K49 = "@49:" push m49
+    token REST = /[^@]+/
+    token AT = "@"
+}
+mode m0 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m1 {
+    token P = /((?:|b[ab]b|a)(?:b){2,}(a)?){2,}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m2 {
+    token P = /(?:(?:(?:c|a)|(?:c){0,2}?|b)b(?:b)*){2,}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m3 {
+    token P = /ba([ab]$c){0,2}c[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m4 {
+    token P = /(?:((a|c|[ab])|([ab]|a)|(c){2})|\n)c(b|(b){2}?)((?:(?:a){2,}?|(.){2,}?|[ab]c)){1,3}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m5 {
+    token P = /(?:(?:(b){2})*?($|$a|b)|b|(b){0,2}?)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m6 {
+    token P = /(?:((?:^)+)??(b|b)(?:^){2,}a|(?:$ba){1,2}(?:[ab]c|ba)(a|c)(?:a){2}?)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m7 {
+    token P = /(?:(?:(b){2,}?|(?:(?:.)?|(?:b|b|b)|(?:\b|c)))|(?:(.){1,2}?|cc|(c|b))((?:b|b))*a)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m8 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m9 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m10 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m11 {
+    token P = /((?:a|.|a)a(c|(?:c)+|[ab]c)(b|(?:b)?|ac)|bb|(?:(ac)+?|c|(b|[ab]|^)(?:[ab]){0,2}))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m12 {
+    token P = /((\n|c|\n)){2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m13 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m14 {
+    token P = /(?:\n)?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m15 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m16 {
+    token P = /\bbb(b)+bbaaaa(?:b)??b(^.b|b)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m17 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m18 {
+    token P = /((?:b|((?:a){1,2}?){2,}|(($|^)|ac[ab]))){2,}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m19 {
+    token P = /c(b){1,3}?(?:c){1,3}?bc\na/ pop
+    token N = /[\s\S]/ pop
+}
+mode m20 {
+    token P = /(b){0,2}?b(?:($|baa)|(a){1,3})/ pop
+    token N = /[\s\S]/ pop
+}
+mode m21 {
+    token P = /(?:((?:(?:b){0,2}){2,}?|accba|((?:b|\b|b))*?))?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m22 {
+    token P = /$/ pop
+    token N = /[\s\S]/ pop
+}
+mode m23 {
+    token P = /a(b|)cbaa($)?a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m24 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m25 {
+    token P = /(a){1,2}(?:(a|[ab]|.)aab|ab([ab])?^|((a)+){0,2}?)(((c){2,})*?|(?:(a){2,}?)+|(?:(?:c|a))+)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m26 {
+    token P = /(bb((a|b)|[ab]|b)a[ab]){2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m27 {
+    token P = /(b){1,2}(?:(\bcb|aa|(c|a))|b|caa(?:\b){1,2})/ pop
+    token N = /[\s\S]/ pop
+}
+mode m28 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m29 {
+    token P = /(.ab)+a(c^c|b|b)a(b)+([ab]){2}?ba/ pop
+    token N = /[\s\S]/ pop
+}
+mode m30 {
+    token P = /(?:|^|a)^(\n){2,}\n[ab][ab][ab]a$/ pop
+    token N = /[\s\S]/ pop
+}
+mode m31 {
+    token P = /(b)+b(a){2,}(?:ca[ab]|bb)b((b|c[ab])|(?:.[ab]a){1,3})/ pop
+    token N = /[\s\S]/ pop
+}
+mode m32 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m33 {
+    token P = /(?:$){0,2}(((a|b)){2})+?b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m34 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m35 {
+    token P = /(((?:a[ab]|cbb)|c)){2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m36 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m37 {
+    token P = /(?:(^)+?|(?:a)?)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m38 {
+    token P = /((?:(?:b.a){2}|((?:|a|c)|(?:b)??)|(?:(?:a|b|$)|(?:b|c|b)|.[ab]))){2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m39 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m40 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m41 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m42 {
+    token P = /(?:(?:\b)?|b)ab(?:(?:a|b))*?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m43 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m44 {
+    token P = /(b[ab](?:\n|[ab]))+(a|a|b)b[ab]\bba((?:.){1,2}(?:a)??c)+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m45 {
+    token P = /((?:c|b)|(\b){0,2})bc(?:c|bba)a(?:(a|a|[ab])|b)((b|$|a))+?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m46 {
+    token P = /(((?:[ab])*?)??[ab](?:^){1,3}aba[ab]){1,3}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m47 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m48 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m49 {
+    token P = /((?:a)??(?:a){2,}cab|a|(?:b|a|b)(|\n|a)[ab]ab.)/ pop
+    token N = /[\s\S]/ pop
+}
+rules {
+    File = Any* EOF
+    Any = K0 / K1 / K2 / K3 / K4 / K5 / K6 / K7 / K8 / K9 / K10 / K11 / K12 / K13 / K14 / K15 / K16 / K17 / K18 / K19 / K20 / K21 / K22 / K23 / K24 / K25 / K26 / K27 / K28 / K29 / K30 / K31 / K32 / K33 / K34 / K35 / K36 / K37 / K38 / K39 / K40 / K41 / K42 / K43 / K44 / K45 / K46 / K47 / K48 / K49 / REST / AT / P / N
+}
+lower {
+    P = "[{text}]"
+    N = "!"
+    REST = ""
+    AT = ""
+    K0 = "\n"
+    K1 = "\n"
+    K2 = "\n"
+    K3 = "\n"
+    K4 = "\n"
+    K5 = "\n"
+    K6 = "\n"
+    K7 = "\n"
+    K8 = "\n"
+    K9 = "\n"
+    K10 = "\n"
+    K11 = "\n"
+    K12 = "\n"
+    K13 = "\n"
+    K14 = "\n"
+    K15 = "\n"
+    K16 = "\n"
+    K17 = "\n"
+    K18 = "\n"
+    K19 = "\n"
+    K20 = "\n"
+    K21 = "\n"
+    K22 = "\n"
+    K23 = "\n"
+    K24 = "\n"
+    K25 = "\n"
+    K26 = "\n"
+    K27 = "\n"
+    K28 = "\n"
+    K29 = "\n"
+    K30 = "\n"
+    K31 = "\n"
+    K32 = "\n"
+    K33 = "\n"
+    K34 = "\n"
+    K35 = "\n"
+    K36 = "\n"
+    K37 = "\n"
+    K38 = "\n"
+    K39 = "\n"
+    K40 = "\n"
+    K41 = "\n"
+    K42 = "\n"
+    K43 = "\n"
+    K44 = "\n"
+    K45 = "\n"
+    K46 = "\n"
+    K47 = "\n"
+    K48 = "\n"
+    K49 = "\n"
+}
+%%% input
+@0:aaabbb@0:
+b@0:@0:aca@0:b@0:babaac@0:
+aaaa
+@0:a
+b
+b
+a@1:aaabbb@1:
+b@1:@1:aca@1:b@1:babaac@1:
+aaaa
+@1:a
+b
+b
+a@2:aaabbb@2:
+b@2:@2:aca@2:b@2:babaac@2:
+aaaa
+@2:a
+b
+b
+a@3:aaabbb@3:
+b@3:@3:aca@3:b@3:babaac@3:
+aaaa
+@3:a
+b
+b
+a@4:aaabbb@4:
+b@4:@4:aca@4:b@4:babaac@4:
+aaaa
+@4:a
+b
+b
+a@5:aaabbb@5:
+b@5:@5:aca@5:b@5:babaac@5:
+aaaa
+@5:a
+b
+b
+a@6:aaabbb@6:
+b@6:@6:aca@6:b@6:babaac@6:
+aaaa
+@6:a
+b
+b
+a@7:aaabbb@7:
+b@7:@7:aca@7:b@7:babaac@7:
+aaaa
+@7:a
+b
+b
+a@8:aaabbb@8:
+b@8:@8:aca@8:b@8:babaac@8:
+aaaa
+@8:a
+b
+b
+a@9:aaabbb@9:
+b@9:@9:aca@9:b@9:babaac@9:
+aaaa
+@9:a
+b
+b
+a@10:aaabbb@10:
+b@10:@10:aca@10:b@10:babaac@10:
+aaaa
+@10:a
+b
+b
+a@11:aaabbb@11:
+b@11:@11:aca@11:b@11:babaac@11:
+aaaa
+@11:a
+b
+b
+a@12:aaabbb@12:
+b@12:@12:aca@12:b@12:babaac@12:
+aaaa
+@12:a
+b
+b
+a@13:aaabbb@13:
+b@13:@13:aca@13:b@13:babaac@13:
+aaaa
+@13:a
+b
+b
+a@14:aaabbb@14:
+b@14:@14:aca@14:b@14:babaac@14:
+aaaa
+@14:a
+b
+b
+a@15:aaabbb@15:
+b@15:@15:aca@15:b@15:babaac@15:
+aaaa
+@15:a
+b
+b
+a@16:aaabbb@16:
+b@16:@16:aca@16:b@16:babaac@16:
+aaaa
+@16:a
+b
+b
+a@17:aaabbb@17:
+b@17:@17:aca@17:b@17:babaac@17:
+aaaa
+@17:a
+b
+b
+a@18:aaabbb@18:
+b@18:@18:aca@18:b@18:babaac@18:
+aaaa
+@18:a
+b
+b
+a@19:aaabbb@19:
+b@19:@19:aca@19:b@19:babaac@19:
+aaaa
+@19:a
+b
+b
+a@20:aaabbb@20:
+b@20:@20:aca@20:b@20:babaac@20:
+aaaa
+@20:a
+b
+b
+a@21:aaabbb@21:
+b@21:@21:aca@21:b@21:babaac@21:
+aaaa
+@21:a
+b
+b
+a@22:aaabbb@22:
+b@22:@22:aca@22:b@22:babaac@22:
+aaaa
+@22:a
+b
+b
+a@23:aaabbb@23:
+b@23:@23:aca@23:b@23:babaac@23:
+aaaa
+@23:a
+b
+b
+a@24:aaabbb@24:
+b@24:@24:aca@24:b@24:babaac@24:
+aaaa
+@24:a
+b
+b
+a@25:aaabbb@25:
+b@25:@25:aca@25:b@25:babaac@25:
+aaaa
+@25:a
+b
+b
+a@26:aaabbb@26:
+b@26:@26:aca@26:b@26:babaac@26:
+aaaa
+@26:a
+b
+b
+a@27:aaabbb@27:
+b@27:@27:aca@27:b@27:babaac@27:
+aaaa
+@27:a
+b
+b
+a@28:aaabbb@28:
+b@28:@28:aca@28:b@28:babaac@28:
+aaaa
+@28:a
+b
+b
+a@29:aaabbb@29:
+b@29:@29:aca@29:b@29:babaac@29:
+aaaa
+@29:a
+b
+b
+a@30:aaabbb@30:
+b@30:@30:aca@30:b@30:babaac@30:
+aaaa
+@30:a
+b
+b
+a@31:aaabbb@31:
+b@31:@31:aca@31:b@31:babaac@31:
+aaaa
+@31:a
+b
+b
+a@32:aaabbb@32:
+b@32:@32:aca@32:b@32:babaac@32:
+aaaa
+@32:a
+b
+b
+a@33:aaabbb@33:
+b@33:@33:aca@33:b@33:babaac@33:
+aaaa
+@33:a
+b
+b
+a@34:aaabbb@34:
+b@34:@34:aca@34:b@34:babaac@34:
+aaaa
+@34:a
+b
+b
+a@35:aaabbb@35:
+b@35:@35:aca@35:b@35:babaac@35:
+aaaa
+@35:a
+b
+b
+a@36:aaabbb@36:
+b@36:@36:aca@36:b@36:babaac@36:
+aaaa
+@36:a
+b
+b
+a@37:aaabbb@37:
+b@37:@37:aca@37:b@37:babaac@37:
+aaaa
+@37:a
+b
+b
+a@38:aaabbb@38:
+b@38:@38:aca@38:b@38:babaac@38:
+aaaa
+@38:a
+b
+b
+a@39:aaabbb@39:
+b@39:@39:aca@39:b@39:babaac@39:
+aaaa
+@39:a
+b
+b
+a@40:aaabbb@40:
+b@40:@40:aca@40:b@40:babaac@40:
+aaaa
+@40:a
+b
+b
+a@41:aaabbb@41:
+b@41:@41:aca@41:b@41:babaac@41:
+aaaa
+@41:a
+b
+b
+a@42:aaabbb@42:
+b@42:@42:aca@42:b@42:babaac@42:
+aaaa
+@42:a
+b
+b
+a@43:aaabbb@43:
+b@43:@43:aca@43:b@43:babaac@43:
+aaaa
+@43:a
+b
+b
+a@44:aaabbb@44:
+b@44:@44:aca@44:b@44:babaac@44:
+aaaa
+@44:a
+b
+b
+a@45:aaabbb@45:
+b@45:@45:aca@45:b@45:babaac@45:
+aaaa
+@45:a
+b
+b
+a@46:aaabbb@46:
+b@46:@46:aca@46:b@46:babaac@46:
+aaaa
+@46:a
+b
+b
+a@47:aaabbb@47:
+b@47:@47:aca@47:b@47:babaac@47:
+aaaa
+@47:a
+b
+b
+a@48:aaabbb@48:
+b@48:@48:aca@48:b@48:babaac@48:
+aaaa
+@48:a
+b
+b
+a@49:aaabbb@49:
+b@49:@49:aca@49:b@49:babaac@49:
+aaaa
+@49:a
+b
+b
+a
+%%% lowered
+
+[a]
+!
+!
+!
+!
+!
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[bab]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[@]
+[b]
+[b]
+!
+[a]
+!
+!
+!
+[b]
+[b]
+!
+!
+[a]
+!
+!
+[b]
+[b]
+!
+[a]
+!
+!
+!
+!
+!
+!
+!
+[aaa]
+!
+!
+[b]
+[bab]
+!
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[
+]
+!
+!
+!
+[
+]
+!
+[a]
+!
+!
+!
+!
+!
+[a]
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+!
+!
+!
+!
+[a]
+[aaab]
+!
+!
+[b]
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[ba]
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+!
+[aa]
+!
+!
+!
+!
+!
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[ba]
+!
+!
+[a]
+!
+!
+!
+!
+!
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+!
+!
+!
+!
+[a]
+[aaabb]
+!
+!
+!
+[bab]
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+!
+[aaab]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+!
+[b]
+[b]
+!
+[a]
+[a]
+!
+!
+[b]
+[b]
+!
+[a]
+!
+!
+!
+!
+[bab]
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+!
+[b]
+[b]
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+[a]
+%%% case random 4
+%%% grammar
+language probe {
+    start = File
+}
+tokens {
+    token K0 = "@0:" push m0
+    token K1 = "@1:" push m1
+    token K2 = "@2:" push m2
+    token K3 = "@3:" push m3
+    token K4 = "@4:" push m4
+    token K5 = "@5:" push m5
+    token K6 = "@6:" push m6
+    token K7 = "@7:" push m7
+    token K8 = "@8:" push m8
+    token K9 = "@9:" push m9
+    token K10 = "@10:" push m10
+    token K11 = "@11:" push m11
+    token K12 = "@12:" push m12
+    token K13 = "@13:" push m13
+    token K14 = "@14:" push m14
+    token K15 = "@15:" push m15
+    token K16 = "@16:" push m16
+    token K17 = "@17:" push m17
+    token K18 = "@18:" push m18
+    token K19 = "@19:" push m19
+    token K20 = "@20:" push m20
+    token K21 = "@21:" push m21
+    token K22 = "@22:" push m22
+    token K23 = "@23:" push m23
+    token K24 = "@24:" push m24
+    token K25 = "@25:" push m25
+    token K26 = "@26:" push m26
+    token K27 = "@27:" push m27
+    token K28 = "@28:" push m28
+    token K29 = "@29:" push m29
+    token K30 = "@30:" push m30
+    token K31 = "@31:" push m31
+    token K32 = "@32:" push m32
+    token K33 = "@33:" push m33
+    token K34 = "@34:" push m34
+    token K35 = "@35:" push m35
+    token K36 = "@36:" push m36
+    token K37 = "@37:" push m37
+    token K38 = "@38:" push m38
+    token K39 = "@39:" push m39
+    token K40 = "@40:" push m40
+    token K41 = "@41:" push m41
+    token K42 = "@42:" push m42
+    token K43 = "@43:" push m43
+    token K44 = "@44:" push m44
+    token K45 = "@45:" push m45
+    token K46 = "@46:" push m46
+    token K47 = "@47:" push m47
+    token K48 = "@48:" push m48
+    token K49 = "@49:" push m49
+    token REST = /[^@]+/
+    token AT = "@"
+}
+mode m0 {
+    token P = /./ pop
+    token N = /[\s\S]/ pop
+}
+mode m1 {
+    token P = /a(?:(?:a)+?)*/ pop
+    token N = /[\s\S]/ pop
+}
+mode m2 {
+    token P = /(?:(?:\n){1,2}?){2,}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m3 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m4 {
+    token P = /(([ab]aa\nbbcbb)??){1,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m5 {
+    token P = /(?:((?:bcb|(?:\b){1,2})){1,3}?){1,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m6 {
+    token P = /(b|(?:b(a|c)|(([ab]){2}){0,2}?))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m7 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m8 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m9 {
+    token P = /(?:bc.(?:c)*(?:(b|b)|(?:\b)+|(?:a){2}?)|(?:(ba)+|bb|b))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m10 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m11 {
+    token P = /\b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m12 {
+    token P = /(?:b(?:b||a)a(|(?:b|c)|c)(?:[ab]){1,3}c\bac)+?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m13 {
+    token P = /(?:((?:(?:a|b))+|(?:c){2}|(?:^b[ab]){2,})|(babca(?:c)+?){0,2}?|[ab])/ pop
+    token N = /[\s\S]/ pop
+}
+mode m14 {
+    token P = /(?:b|a|\n)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m15 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m16 {
+    token P = /./ pop
+    token N = /[\s\S]/ pop
+}
+mode m17 {
+    token P = /(?:((?:(?:b|b|.)|.aa))+){2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m18 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m19 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m20 {
+    token P = /(?:(?:(b|\n|c)){1,3}(?:c)*a[ab]\n|b|([ab]|(b|.b[ab])))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m21 {
+    token P = /(?:b){2,}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m22 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m23 {
+    token P = /(?:b){2,}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m24 {
+    token P = /([ab]|(?:b|(?:(?:a|b|a)|a|)|b))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m25 {
+    token P = /((?:((?:b|a|a)|(a|b|c)|ac)|(ca||(?:c|.|a))))?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m26 {
+    token P = /(?:\b|(?:a|[ab]|([ab]|[ab]|[ab])(c|a|a))|(?:b|[ab]|(?:a)?)^(?:a)*)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m27 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m28 {
+    token P = /a(?:(?:\n)??)+[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m29 {
+    token P = /a(?:(([ab]){1,2}|[ab]|([ab]|[ab]))|b[ab][ab](?:[ab]){1,3})[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m30 {
+    token P = /((?:b|(b){0,2}?a|((b|c))+?))??/ pop
+    token N = /[\s\S]/ pop
+}
+mode m31 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m32 {
+    token P = /(((?:b){2}(b){1,3}[ab])?|(?:(?:a){1,2}(?:b){1,2}(?:a|c|b)|b|aaa))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m33 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m34 {
+    token P = /(((?:a)*(a|[ab]))*?){1,2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m35 {
+    token P = /(?:(((b|[ab])|(b|^))){0,2}){1,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m36 {
+    token P = /(?:a|(a){2}?|(((?:c|a|[ab])){1,3}|(.|(a|b|[ab])|b)))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m37 {
+    token P = /((c)*?|(([ab]){0,2}?)?)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m38 {
+    token P = /(?:(?:a(?:[ab]|a)){2,}|(?:(^){0,2}?){0,2}((b){1,2}){0,2}b)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m39 {
+    token P = /(b\nac(?:a)*?|b)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m40 {
+    token P = /(?:b){2,}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m41 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m42 {
+    token P = /((?:(b)??(?:[ab]|a)aaa|(c|c|b)|((a|b)){1,3}))?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m43 {
+    token P = /[ab](c|[ab][ab]ba(b){2,})/ pop
+    token N = /[\s\S]/ pop
+}
+mode m44 {
+    token P = /((?:((?:^|b|a)){2,}?)??|(b|b)b(a)?b[ab]|$)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m45 {
+    token P = /(?:((?:(?:a|[ab])){2}|(?:a|(?:b|a)|(c|c))))*/ pop
+    token N = /[\s\S]/ pop
+}
+mode m46 {
+    token P = /(?:\b|[ab]|c[ab]bb.a)./ pop
+    token N = /[\s\S]/ pop
+}
+mode m47 {
+    token P = /((?:(?:(c|[ab])|b|[ab])|(?:b.[ab]|bb^))|(?:ab[ab]){1,3}(.|a)bbb)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m48 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m49 {
+    token P = /(a.){0,2}((?:[ab]){2}a[ab]c)??/ pop
+    token N = /[\s\S]/ pop
+}
+rules {
+    File = Any* EOF
+    Any = K0 / K1 / K2 / K3 / K4 / K5 / K6 / K7 / K8 / K9 / K10 / K11 / K12 / K13 / K14 / K15 / K16 / K17 / K18 / K19 / K20 / K21 / K22 / K23 / K24 / K25 / K26 / K27 / K28 / K29 / K30 / K31 / K32 / K33 / K34 / K35 / K36 / K37 / K38 / K39 / K40 / K41 / K42 / K43 / K44 / K45 / K46 / K47 / K48 / K49 / REST / AT / P / N
+}
+lower {
+    P = "[{text}]"
+    N = "!"
+    REST = ""
+    AT = ""
+    K0 = "\n"
+    K1 = "\n"
+    K2 = "\n"
+    K3 = "\n"
+    K4 = "\n"
+    K5 = "\n"
+    K6 = "\n"
+    K7 = "\n"
+    K8 = "\n"
+    K9 = "\n"
+    K10 = "\n"
+    K11 = "\n"
+    K12 = "\n"
+    K13 = "\n"
+    K14 = "\n"
+    K15 = "\n"
+    K16 = "\n"
+    K17 = "\n"
+    K18 = "\n"
+    K19 = "\n"
+    K20 = "\n"
+    K21 = "\n"
+    K22 = "\n"
+    K23 = "\n"
+    K24 = "\n"
+    K25 = "\n"
+    K26 = "\n"
+    K27 = "\n"
+    K28 = "\n"
+    K29 = "\n"
+    K30 = "\n"
+    K31 = "\n"
+    K32 = "\n"
+    K33 = "\n"
+    K34 = "\n"
+    K35 = "\n"
+    K36 = "\n"
+    K37 = "\n"
+    K38 = "\n"
+    K39 = "\n"
+    K40 = "\n"
+    K41 = "\n"
+    K42 = "\n"
+    K43 = "\n"
+    K44 = "\n"
+    K45 = "\n"
+    K46 = "\n"
+    K47 = "\n"
+    K48 = "\n"
+    K49 = "\n"
+}
+%%% input
+@0:
+
+
+@0:acba@0:a
+aa@0:ba@0:cb
+bbcb@0:@0:babac
+a@0:baaaa@1:
+
+
+@1:acba@1:a
+aa@1:ba@1:cb
+bbcb@1:@1:babac
+a@1:baaaa@2:
+
+
+@2:acba@2:a
+aa@2:ba@2:cb
+bbcb@2:@2:babac
+a@2:baaaa@3:
+
+
+@3:acba@3:a
+aa@3:ba@3:cb
+bbcb@3:@3:babac
+a@3:baaaa@4:
+
+
+@4:acba@4:a
+aa@4:ba@4:cb
+bbcb@4:@4:babac
+a@4:baaaa@5:
+
+
+@5:acba@5:a
+aa@5:ba@5:cb
+bbcb@5:@5:babac
+a@5:baaaa@6:
+
+
+@6:acba@6:a
+aa@6:ba@6:cb
+bbcb@6:@6:babac
+a@6:baaaa@7:
+
+
+@7:acba@7:a
+aa@7:ba@7:cb
+bbcb@7:@7:babac
+a@7:baaaa@8:
+
+
+@8:acba@8:a
+aa@8:ba@8:cb
+bbcb@8:@8:babac
+a@8:baaaa@9:
+
+
+@9:acba@9:a
+aa@9:ba@9:cb
+bbcb@9:@9:babac
+a@9:baaaa@10:
+
+
+@10:acba@10:a
+aa@10:ba@10:cb
+bbcb@10:@10:babac
+a@10:baaaa@11:
+
+
+@11:acba@11:a
+aa@11:ba@11:cb
+bbcb@11:@11:babac
+a@11:baaaa@12:
+
+
+@12:acba@12:a
+aa@12:ba@12:cb
+bbcb@12:@12:babac
+a@12:baaaa@13:
+
+
+@13:acba@13:a
+aa@13:ba@13:cb
+bbcb@13:@13:babac
+a@13:baaaa@14:
+
+
+@14:acba@14:a
+aa@14:ba@14:cb
+bbcb@14:@14:babac
+a@14:baaaa@15:
+
+
+@15:acba@15:a
+aa@15:ba@15:cb
+bbcb@15:@15:babac
+a@15:baaaa@16:
+
+
+@16:acba@16:a
+aa@16:ba@16:cb
+bbcb@16:@16:babac
+a@16:baaaa@17:
+
+
+@17:acba@17:a
+aa@17:ba@17:cb
+bbcb@17:@17:babac
+a@17:baaaa@18:
+
+
+@18:acba@18:a
+aa@18:ba@18:cb
+bbcb@18:@18:babac
+a@18:baaaa@19:
+
+
+@19:acba@19:a
+aa@19:ba@19:cb
+bbcb@19:@19:babac
+a@19:baaaa@20:
+
+
+@20:acba@20:a
+aa@20:ba@20:cb
+bbcb@20:@20:babac
+a@20:baaaa@21:
+
+
+@21:acba@21:a
+aa@21:ba@21:cb
+bbcb@21:@21:babac
+a@21:baaaa@22:
+
+
+@22:acba@22:a
+aa@22:ba@22:cb
+bbcb@22:@22:babac
+a@22:baaaa@23:
+
+
+@23:acba@23:a
+aa@23:ba@23:cb
+bbcb@23:@23:babac
+a@23:baaaa@24:
+
+
+@24:acba@24:a
+aa@24:ba@24:cb
+bbcb@24:@24:babac
+a@24:baaaa@25:
+
+
+@25:acba@25:a
+aa@25:ba@25:cb
+bbcb@25:@25:babac
+a@25:baaaa@26:
+
+
+@26:acba@26:a
+aa@26:ba@26:cb
+bbcb@26:@26:babac
+a@26:baaaa@27:
+
+
+@27:acba@27:a
+aa@27:ba@27:cb
+bbcb@27:@27:babac
+a@27:baaaa@28:
+
+
+@28:acba@28:a
+aa@28:ba@28:cb
+bbcb@28:@28:babac
+a@28:baaaa@29:
+
+
+@29:acba@29:a
+aa@29:ba@29:cb
+bbcb@29:@29:babac
+a@29:baaaa@30:
+
+
+@30:acba@30:a
+aa@30:ba@30:cb
+bbcb@30:@30:babac
+a@30:baaaa@31:
+
+
+@31:acba@31:a
+aa@31:ba@31:cb
+bbcb@31:@31:babac
+a@31:baaaa@32:
+
+
+@32:acba@32:a
+aa@32:ba@32:cb
+bbcb@32:@32:babac
+a@32:baaaa@33:
+
+
+@33:acba@33:a
+aa@33:ba@33:cb
+bbcb@33:@33:babac
+a@33:baaaa@34:
+
+
+@34:acba@34:a
+aa@34:ba@34:cb
+bbcb@34:@34:babac
+a@34:baaaa@35:
+
+
+@35:acba@35:a
+aa@35:ba@35:cb
+bbcb@35:@35:babac
+a@35:baaaa@36:
+
+
+@36:acba@36:a
+aa@36:ba@36:cb
+bbcb@36:@36:babac
+a@36:baaaa@37:
+
+
+@37:acba@37:a
+aa@37:ba@37:cb
+bbcb@37:@37:babac
+a@37:baaaa@38:
+
+
+@38:acba@38:a
+aa@38:ba@38:cb
+bbcb@38:@38:babac
+a@38:baaaa@39:
+
+
+@39:acba@39:a
+aa@39:ba@39:cb
+bbcb@39:@39:babac
+a@39:baaaa@40:
+
+
+@40:acba@40:a
+aa@40:ba@40:cb
+bbcb@40:@40:babac
+a@40:baaaa@41:
+
+
+@41:acba@41:a
+aa@41:ba@41:cb
+bbcb@41:@41:babac
+a@41:baaaa@42:
+
+
+@42:acba@42:a
+aa@42:ba@42:cb
+bbcb@42:@42:babac
+a@42:baaaa@43:
+
+
+@43:acba@43:a
+aa@43:ba@43:cb
+bbcb@43:@43:babac
+a@43:baaaa@44:
+
+
+@44:acba@44:a
+aa@44:ba@44:cb
+bbcb@44:@44:babac
+a@44:baaaa@45:
+
+
+@45:acba@45:a
+aa@45:ba@45:cb
+bbcb@45:@45:babac
+a@45:baaaa@46:
+
+
+@46:acba@46:a
+aa@46:ba@46:cb
+bbcb@46:@46:babac
+a@46:baaaa@47:
+
+
+@47:acba@47:a
+aa@47:ba@47:cb
+bbcb@47:@47:babac
+a@47:baaaa@48:
+
+
+@48:acba@48:a
+aa@48:ba@48:cb
+bbcb@48:@48:babac
+a@48:baaaa@49:
+
+
+@49:acba@49:a
+aa@49:ba@49:cb
+bbcb@49:@49:babac
+a@49:baaaa
+%%% lowered
+
+!
+[a]
+[a]
+[b]
+[c]
+[@]
+[b]
+!
+[a]
+[a]
+!
+!
+!
+!
+[
+
+
+]
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+!
+!
+[b]
+!
+[a]
+[a]
+[b]
+!
+!
+[b]
+!
+!
+!
+!
+[c]
+!
+!
+!
+!
+!
+[ba]
+!
+!
+[ba]
+!
+!
+!
+[b]
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+[ba]
+!
+!
+[baaaa]
+[
+]
+[a]
+[a]
+[b]
+!
+!
+[b]
+!
+!
+!
+!
+[c]
+!
+!
+!
+[a]
+[a]
+[b]
+[c]
+[@]
+[b]
+!
+[acba@17:a]
+[ba@17:cb]
+[@17:babac]
+[baaaa@18:]
+[a]
+[a]
+[b]
+!
+!
+[b]
+!
+!
+!
+!
+[c]
+!
+!
+!
+[a]
+[a]
+[b]
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+[b]
+!
+!
+[b]
+!
+[a]
+[a]
+[b]
+[c]
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+!
+[a
+a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+[b]
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+[ba]
+!
+!
+[baaa]
+!
+[a]
+[a]
+[ba]
+[cb]
+[@]
+[baa]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+!
+!
+[b]
+!
+!
+!
+[b]
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+[a]
+[a]
+[b]
+[c]
+!
+[baaa]
+!
+[ac]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[acba]
+[a]
+[ba]
+[cb]
+!
+[baaaa]
+!
+[a]
+[a]
+[b]
+[c]
+!
+[b]
+!
+[a]
+[a]
+[b]
+[c]
+!
+[b]
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+[ac]
+!
+!
+!
+!
+!
+%%% case random 5
+%%% grammar
+language probe {
+    start = File
+}
+tokens {
+    token K0 = "@0:" push m0
+    token K1 = "@1:" push m1
+    token K2 = "@2:" push m2
+    token K3 = "@3:" push m3
+    token K4 = "@4:" push m4
+    token K5 = "@5:" push m5
+    token K6 = "@6:" push m6
+    token K7 = "@7:" push m7
+    token K8 = "@8:" push m8
+    token K9 = "@9:" push m9
+    token K10 = "@10:" push m10
+    token K11 = "@11:" push m11
+    token K12 = "@12:" push m12
+    token K13 = "@13:" push m13
+    token K14 = "@14:" push m14
+    token K15 = "@15:" push m15
+    token K16 = "@16:" push m16
+    token K17 = "@17:" push m17
+    token K18 = "@18:" push m18
+    token K19 = "@19:" push m19
+    token K20 = "@20:" push m20
+    token K21 = "@21:" push m21
+    token K22 = "@22:" push m22
+    token K23 = "@23:" push m23
+    token K24 = "@24:" push m24
+    token K25 = "@25:" push m25
+    token K26 = "@26:" push m26
+    token K27 = "@27:" push m27
+    token K28 = "@28:" push m28
+    token K29 = "@29:" push m29
+    token K30 = "@30:" push m30
+    token K31 = "@31:" push m31
+    token K32 = "@32:" push m32
+    token K33 = "@33:" push m33
+    token K34 = "@34:" push m34
+    token K35 = "@35:" push m35
+    token K36 = "@36:" push m36
+    token K37 = "@37:" push m37
+    token K38 = "@38:" push m38
+    token K39 = "@39:" push m39
+    token K40 = "@40:" push m40
+    token K41 = "@41:" push m41
+    token K42 = "@42:" push m42
+    token K43 = "@43:" push m43
+    token K44 = "@44:" push m44
+    token K45 = "@45:" push m45
+    token K46 = "@46:" push m46
+    token K47 = "@47:" push m47
+    token K48 = "@48:" push m48
+    token K49 = "@49:" push m49
+    token REST = /[^@]+/
+    token AT = "@"
+}
+mode m0 {
+    token P = /(?:((a){1,3})+|[ab])/ pop
+    token N = /[\s\S]/ pop
+}
+mode m1 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m2 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m3 {
+    token P = /(b|(?:(?:c){2}?){2})/ pop
+    token N = /[\s\S]/ pop
+}
+mode m4 {
+    token P = /(?:b){0,2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m5 {
+    token P = /(?:baba[ab]b|(?:([ab]){1,3}?){1,2})a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m6 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m7 {
+    token P = /(aaba(?:cbb){2,}?)??/ pop
+    token N = /[\s\S]/ pop
+}
+mode m8 {
+    token P = /(?:[ab]b[ab]){1,3}[ab](?:(?:aa){1,2})*/ pop
+    token N = /[\s\S]/ pop
+}
+mode m9 {
+    token P = /(?:aab\n(c|b|c)b((a)?|[ab].|(?:c){1,2})){0,2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m10 {
+    token P = /(b){1,2}b(((\b|\b)){2,}){1,3}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m11 {
+    token P = /(a\na.a|a|a)(([ab]|aca)|a|(?:[ab]c){2,})/ pop
+    token N = /[\s\S]/ pop
+}
+mode m12 {
+    token P = /(?:(a|[ab]|[ab])ab|(((a)+?|(?:b|b)|($){2,}))+|(?:a){1,3})/ pop
+    token N = /[\s\S]/ pop
+}
+mode m13 {
+    token P = /(\b(?:a|(?:b){1,3}))*/ pop
+    token N = /[\s\S]/ pop
+}
+mode m14 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m15 {
+    token P = /(b(?:[ab])*(?:\n){1,2}){1,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m16 {
+    token P = /(?:(ca){2}?|([ab]|^|a)b[ab]|((a){1,2}?)*)a(c|c)abb((\n|[ab]c|b)){1,3}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m17 {
+    token P = /./ pop
+    token N = /[\s\S]/ pop
+}
+mode m18 {
+    token P = /(b)*/ pop
+    token N = /[\s\S]/ pop
+}
+mode m19 {
+    token P = /(c){2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m20 {
+    token P = /b(?:(a^[ab]|b|(b)+)|(?:b|[ab]))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m21 {
+    token P = /(?:(?:b)*)?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m22 {
+    token P = /(?:[ab]|a|a)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m23 {
+    token P = /(((?:bb\b)?)?|b)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m24 {
+    token P = /(b){2,}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m25 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m26 {
+    token P = /((b|(b|b|c))|((b){2})?|(a){1,3})(?:(([ab]){2,}|[ab]c.)|(?:c|c|a)a|[ab])((?:$c|bb)){1,2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m27 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m28 {
+    token P = /(?:a)??/ pop
+    token N = /[\s\S]/ pop
+}
+mode m29 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m30 {
+    token P = /((ab[ab]\b|a|(a|bb\n|a)))+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m31 {
+    token P = /(?:(?:(?:b|b))+?){1,3}a./ pop
+    token N = /[\s\S]/ pop
+}
+mode m32 {
+    token P = /((?:c)*?){1,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m33 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m34 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m35 {
+    token P = /(.)+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m36 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m37 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m38 {
+    token P = /^/ pop
+    token N = /[\s\S]/ pop
+}
+mode m39 {
+    token P = /(?:b)*ab(?:b){1,3}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m40 {
+    token P = /(?:[ab]cb|(ba){2,}?|a)((?:a)??|a)([ab]|.)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m41 {
+    token P = /\n/ pop
+    token N = /[\s\S]/ pop
+}
+mode m42 {
+    token P = /c(((?:b)??|cb[ab]|$)|a)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m43 {
+    token P = /(((?:(a|c|[ab])|(b|b|[ab])|a[ab])|(c|[ab])(?:b)*))+?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m44 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m45 {
+    token P = /(?:(((?:a|c)|(a){0,2}?)|c|abc^[ab].)|[ab])/ pop
+    token N = /[\s\S]/ pop
+}
+mode m46 {
+    token P = /(a){0,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m47 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m48 {
+    token P = /(a){0,2}([ab]|a|ba)(?:\bca\b\n){2,}?(bb)+?babcbb/ pop
+    token N = /[\s\S]/ pop
+}
+mode m49 {
+    token P = /((a){0,2}|(?:\b|(?:([ab]){0,2}?|acb|[ab]))|(?:(?:($)+|$|c)|b))/ pop
+    token N = /[\s\S]/ pop
+}
+rules {
+    File = Any* EOF
+    Any = K0 / K1 / K2 / K3 / K4 / K5 / K6 / K7 / K8 / K9 / K10 / K11 / K12 / K13 / K14 / K15 / K16 / K17 / K18 / K19 / K20 / K21 / K22 / K23 / K24 / K25 / K26 / K27 / K28 / K29 / K30 / K31 / K32 / K33 / K34 / K35 / K36 / K37 / K38 / K39 / K40 / K41 / K42 / K43 / K44 / K45 / K46 / K47 / K48 / K49 / REST / AT / P / N
+}
+lower {
+    P = "[{text}]"
+    N = "!"
+    REST = ""
+    AT = ""
+    K0 = "\n"
+    K1 = "\n"
+    K2 = "\n"
+    K3 = "\n"
+    K4 = "\n"
+    K5 = "\n"
+    K6 = "\n"
+    K7 = "\n"
+    K8 = "\n"
+    K9 = "\n"
+    K10 = "\n"
+    K11 = "\n"
+    K12 = "\n"
+    K13 = "\n"
+    K14 = "\n"
+    K15 = "\n"
+    K16 = "\n"
+    K17 = "\n"
+    K18 = "\n"
+    K19 = "\n"
+    K20 = "\n"
+    K21 = "\n"
+    K22 = "\n"
+    K23 = "\n"
+    K24 = "\n"
+    K25 = "\n"
+    K26 = "\n"
+    K27 = "\n"
+    K28 = "\n"
+    K29 = "\n"
+    K30 = "\n"
+    K31 = "\n"
+    K32 = "\n"
+    K33 = "\n"
+    K34 = "\n"
+    K35 = "\n"
+    K36 = "\n"
+    K37 = "\n"
+    K38 = "\n"
+    K39 = "\n"
+    K40 = "\n"
+    K41 = "\n"
+    K42 = "\n"
+    K43 = "\n"
+    K44 = "\n"
+    K45 = "\n"
+    K46 = "\n"
+    K47 = "\n"
+    K48 = "\n"
+    K49 = "\n"
+}
+%%% input
+@0:@0:b@0:ba
+
+bbb@0:bbb@0:@0:ab
+
+@0:bca@0:
+bbc@1:@1:b@1:ba
+
+bbb@1:bbb@1:@1:ab
+
+@1:bca@1:
+bbc@2:@2:b@2:ba
+
+bbb@2:bbb@2:@2:ab
+
+@2:bca@2:
+bbc@3:@3:b@3:ba
+
+bbb@3:bbb@3:@3:ab
+
+@3:bca@3:
+bbc@4:@4:b@4:ba
+
+bbb@4:bbb@4:@4:ab
+
+@4:bca@4:
+bbc@5:@5:b@5:ba
+
+bbb@5:bbb@5:@5:ab
+
+@5:bca@5:
+bbc@6:@6:b@6:ba
+
+bbb@6:bbb@6:@6:ab
+
+@6:bca@6:
+bbc@7:@7:b@7:ba
+
+bbb@7:bbb@7:@7:ab
+
+@7:bca@7:
+bbc@8:@8:b@8:ba
+
+bbb@8:bbb@8:@8:ab
+
+@8:bca@8:
+bbc@9:@9:b@9:ba
+
+bbb@9:bbb@9:@9:ab
+
+@9:bca@9:
+bbc@10:@10:b@10:ba
+
+bbb@10:bbb@10:@10:ab
+
+@10:bca@10:
+bbc@11:@11:b@11:ba
+
+bbb@11:bbb@11:@11:ab
+
+@11:bca@11:
+bbc@12:@12:b@12:ba
+
+bbb@12:bbb@12:@12:ab
+
+@12:bca@12:
+bbc@13:@13:b@13:ba
+
+bbb@13:bbb@13:@13:ab
+
+@13:bca@13:
+bbc@14:@14:b@14:ba
+
+bbb@14:bbb@14:@14:ab
+
+@14:bca@14:
+bbc@15:@15:b@15:ba
+
+bbb@15:bbb@15:@15:ab
+
+@15:bca@15:
+bbc@16:@16:b@16:ba
+
+bbb@16:bbb@16:@16:ab
+
+@16:bca@16:
+bbc@17:@17:b@17:ba
+
+bbb@17:bbb@17:@17:ab
+
+@17:bca@17:
+bbc@18:@18:b@18:ba
+
+bbb@18:bbb@18:@18:ab
+
+@18:bca@18:
+bbc@19:@19:b@19:ba
+
+bbb@19:bbb@19:@19:ab
+
+@19:bca@19:
+bbc@20:@20:b@20:ba
+
+bbb@20:bbb@20:@20:ab
+
+@20:bca@20:
+bbc@21:@21:b@21:ba
+
+bbb@21:bbb@21:@21:ab
+
+@21:bca@21:
+bbc@22:@22:b@22:ba
+
+bbb@22:bbb@22:@22:ab
+
+@22:bca@22:
+bbc@23:@23:b@23:ba
+
+bbb@23:bbb@23:@23:ab
+
+@23:bca@23:
+bbc@24:@24:b@24:ba
+
+bbb@24:bbb@24:@24:ab
+
+@24:bca@24:
+bbc@25:@25:b@25:ba
+
+bbb@25:bbb@25:@25:ab
+
+@25:bca@25:
+bbc@26:@26:b@26:ba
+
+bbb@26:bbb@26:@26:ab
+
+@26:bca@26:
+bbc@27:@27:b@27:ba
+
+bbb@27:bbb@27:@27:ab
+
+@27:bca@27:
+bbc@28:@28:b@28:ba
+
+bbb@28:bbb@28:@28:ab
+
+@28:bca@28:
+bbc@29:@29:b@29:ba
+
+bbb@29:bbb@29:@29:ab
+
+@29:bca@29:
+bbc@30:@30:b@30:ba
+
+bbb@30:bbb@30:@30:ab
+
+@30:bca@30:
+bbc@31:@31:b@31:ba
+
+bbb@31:bbb@31:@31:ab
+
+@31:bca@31:
+bbc@32:@32:b@32:ba
+
+bbb@32:bbb@32:@32:ab
+
+@32:bca@32:
+bbc@33:@33:b@33:ba
+
+bbb@33:bbb@33:@33:ab
+
+@33:bca@33:
+bbc@34:@34:b@34:ba
+
+bbb@34:bbb@34:@34:ab
+
+@34:bca@34:
+bbc@35:@35:b@35:ba
+
+bbb@35:bbb@35:@35:ab
+
+@35:bca@35:
+bbc@36:@36:b@36:ba
+
+bbb@36:bbb@36:@36:ab
+
+@36:bca@36:
+bbc@37:@37:b@37:ba
+
+bbb@37:bbb@37:@37:ab
+
+@37:bca@37:
+bbc@38:@38:b@38:ba
+
+bbb@38:bbb@38:@38:ab
+
+@38:bca@38:
+bbc@39:@39:b@39:ba
+
+bbb@39:bbb@39:@39:ab
+
+@39:bca@39:
+bbc@40:@40:b@40:ba
+
+bbb@40:bbb@40:@40:ab
+
+@40:bca@40:
+bbc@41:@41:b@41:ba
+
+bbb@41:bbb@41:@41:ab
+
+@41:bca@41:
+bbc@42:@42:b@42:ba
+
+bbb@42:bbb@42:@42:ab
+
+@42:bca@42:
+bbc@43:@43:b@43:ba
+
+bbb@43:bbb@43:@43:ab
+
+@43:bca@43:
+bbc@44:@44:b@44:ba
+
+bbb@44:bbb@44:@44:ab
+
+@44:bca@44:
+bbc@45:@45:b@45:ba
+
+bbb@45:bbb@45:@45:ab
+
+@45:bca@45:
+bbc@46:@46:b@46:ba
+
+bbb@46:bbb@46:@46:ab
+
+@46:bca@46:
+bbc@47:@47:b@47:ba
+
+bbb@47:bbb@47:@47:ab
+
+@47:bca@47:
+bbc@48:@48:b@48:ba
+
+bbb@48:bbb@48:@48:ab
+
+@48:bca@48:
+bbc@49:@49:b@49:ba
+
+bbb@49:bbb@49:@49:ab
+
+@49:bca@49:
+bbc
+%%% lowered
+
+!
+[b]
+[b]
+!
+[b]
+!
+!
+[b]
+[b]
+!
+[b]
+!
+!
+[b]
+[b]
+!
+[b]
+!
+!
+[b]
+[b]
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[ba]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[bbb]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[ba]
+[bbb]
+!
+[b]
+!
+!
+[b]
+[bbb]
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[ba
+
+]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[@]
+[b]
+[b]
+[@]
+[b]
+!
+!
+[b]
+[bbb]
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[ba]
+[bb]
+!
+!
+!
+!
+[b]
+[bbb]
+!
+[b]
+!
+!
+[b]
+[b]
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[bb]
+!
+!
+!
+!
+[b]
+[b]
+!
+[b]
+!
+!
+!
+[bbb]
+!
+!
+!
+!
+[b]
+[b]
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[@35:b@35:ba]
+[bbb@35:@35:ab]
+[bca@35:]
+!
+[b]
+[b]
+!
+[b]
+!
+!
+[b]
+[b]
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[
+]
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+[b]
+!
+!
+[b]
+[b]
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+%%% case random 6
+%%% grammar
+language probe {
+    start = File
+}
+tokens {
+    token K0 = "@0:" push m0
+    token K1 = "@1:" push m1
+    token K2 = "@2:" push m2
+    token K3 = "@3:" push m3
+    token K4 = "@4:" push m4
+    token K5 = "@5:" push m5
+    token K6 = "@6:" push m6
+    token K7 = "@7:" push m7
+    token K8 = "@8:" push m8
+    token K9 = "@9:" push m9
+    token K10 = "@10:" push m10
+    token K11 = "@11:" push m11
+    token K12 = "@12:" push m12
+    token K13 = "@13:" push m13
+    token K14 = "@14:" push m14
+    token K15 = "@15:" push m15
+    token K16 = "@16:" push m16
+    token K17 = "@17:" push m17
+    token K18 = "@18:" push m18
+    token K19 = "@19:" push m19
+    token K20 = "@20:" push m20
+    token K21 = "@21:" push m21
+    token K22 = "@22:" push m22
+    token K23 = "@23:" push m23
+    token K24 = "@24:" push m24
+    token K25 = "@25:" push m25
+    token K26 = "@26:" push m26
+    token K27 = "@27:" push m27
+    token K28 = "@28:" push m28
+    token K29 = "@29:" push m29
+    token K30 = "@30:" push m30
+    token K31 = "@31:" push m31
+    token K32 = "@32:" push m32
+    token K33 = "@33:" push m33
+    token K34 = "@34:" push m34
+    token K35 = "@35:" push m35
+    token K36 = "@36:" push m36
+    token K37 = "@37:" push m37
+    token K38 = "@38:" push m38
+    token K39 = "@39:" push m39
+    token K40 = "@40:" push m40
+    token K41 = "@41:" push m41
+    token K42 = "@42:" push m42
+    token K43 = "@43:" push m43
+    token K44 = "@44:" push m44
+    token K45 = "@45:" push m45
+    token K46 = "@46:" push m46
+    token K47 = "@47:" push m47
+    token K48 = "@48:" push m48
+    token K49 = "@49:" push m49
+    token REST = /[^@]+/
+    token AT = "@"
+}
+mode m0 {
+    token P = /((\b^bac)+)+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m1 {
+    token P = /(?:(?:b|b)){2}(?:(a|b|a)|(|a))\n(aba|(?:(?:a|c|b)){0,2}|(?:\b|(?:a){0,2}))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m2 {
+    token P = /(?:b[ab]ac(?:a)*?(?:[ab]|[ab]|[ab])b(a|^|c)[ab])+?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m3 {
+    token P = /((b){1,3}a|(?:a)+|^)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m4 {
+    token P = /\b(?:(b|(b|b))|(b\b|(?:c)?|b))(.|cbb|^)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m5 {
+    token P = /(?:a)*?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m6 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m7 {
+    token P = /(?:a((c|a)){2}|(?:$|((?:\b|c|a)){1,2}))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m8 {
+    token P = /(a){1,3}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m9 {
+    token P = /(a)?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m10 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m11 {
+    token P = /(?:(a){1,3}?ab(b){2,}?)*?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m12 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m13 {
+    token P = /(?:b|(?:b)?(aaa)*?)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m14 {
+    token P = /(?:(?:a){2}?|b)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m15 {
+    token P = /(((?:(?:\n|b|)|a|a)|a)|(((^)?)+|(b){1,2}?(\b|b)|([ab]c|(?:b)+)))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m16 {
+    token P = /(?:((?:[ab])+|[ab]|(?:b)*)){0,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m17 {
+    token P = /(((?:\n)*?|[ab]|a)|[ab]|(?:([ab]|a|b)|c)(?:b|([ab]|b|b))(?:(b|a|b)|(?:a|[ab])|(?:b|b)))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m18 {
+    token P = /([ab]ca|[ab]a[ab])$ab(?:(?:a){2,}?|ba.|bbb)c(?:aa|(c){2})(ba\b)*?b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m19 {
+    token P = /(?:[ab]||(?:(?:.|c)b[ab]cb)*?)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m20 {
+    token P = /\b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m21 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m22 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m23 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m24 {
+    token P = /(b){1,2}?(?:(?:b|a)|(?:b|a))[ab]a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m25 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m26 {
+    token P = /$ab(\n){2}?(?:[ab]|\b|)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m27 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m28 {
+    token P = /(a)*?a.b\nca/ pop
+    token N = /[\s\S]/ pop
+}
+mode m29 {
+    token P = /(((?:ba|a|$)){2,}?|a|b)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m30 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m31 {
+    token P = /(((?:(?:[ab]){0,2}?|(?:c|a|a))|a)|(?:(c){0,2}caa|(?:a|[ab]|$)|(?:(^){2,}|(b){2}?))|((b|b)b[ab]a|((?:$|b|a))??))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m32 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m33 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m34 {
+    token P = /((?:^|\n|b)|((?:c|a|a))+)a(?:(c|(b){0,2})){2,}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m35 {
+    token P = /.((?:(?:.){0,2}?){2,}?|caa|(?:b$\b){1,3})/ pop
+    token N = /[\s\S]/ pop
+}
+mode m36 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m37 {
+    token P = /(b)+?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m38 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m39 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m40 {
+    token P = /(?:b){0,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m41 {
+    token P = /((.){0,2}($|[ab]|c)b){0,2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m42 {
+    token P = /(?:^(?:(a)+|(?:b)?)|b)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m43 {
+    token P = /(?:(b){1,2}?|a)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m44 {
+    token P = /(a|[ab][ab])/ pop
+    token N = /[\s\S]/ pop
+}
+mode m45 {
+    token P = /(b|(?:(a[ab]|([ab]){0,2})|(?:^aa)*))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m46 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m47 {
+    token P = /([ab]a|(?:a|[ab]))(?:|[ab]a.|[ab])(?:[ab]|c|(?:^)?)(((^|^)){1,2}?){1,3}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m48 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m49 {
+    token P = /\b(?:c){2}b/ pop
+    token N = /[\s\S]/ pop
+}
+rules {
+    File = Any* EOF
+    Any = K0 / K1 / K2 / K3 / K4 / K5 / K6 / K7 / K8 / K9 / K10 / K11 / K12 / K13 / K14 / K15 / K16 / K17 / K18 / K19 / K20 / K21 / K22 / K23 / K24 / K25 / K26 / K27 / K28 / K29 / K30 / K31 / K32 / K33 / K34 / K35 / K36 / K37 / K38 / K39 / K40 / K41 / K42 / K43 / K44 / K45 / K46 / K47 / K48 / K49 / REST / AT / P / N
+}
+lower {
+    P = "[{text}]"
+    N = "!"
+    REST = ""
+    AT = ""
+    K0 = "\n"
+    K1 = "\n"
+    K2 = "\n"
+    K3 = "\n"
+    K4 = "\n"
+    K5 = "\n"
+    K6 = "\n"
+    K7 = "\n"
+    K8 = "\n"
+    K9 = "\n"
+    K10 = "\n"
+    K11 = "\n"
+    K12 = "\n"
+    K13 = "\n"
+    K14 = "\n"
+    K15 = "\n"
+    K16 = "\n"
+    K17 = "\n"
+    K18 = "\n"
+    K19 = "\n"
+    K20 = "\n"
+    K21 = "\n"
+    K22 = "\n"
+    K23 = "\n"
+    K24 = "\n"
+    K25 = "\n"
+    K26 = "\n"
+    K27 = "\n"
+    K28 = "\n"
+    K29 = "\n"
+    K30 = "\n"
+    K31 = "\n"
+    K32 = "\n"
+    K33 = "\n"
+    K34 = "\n"
+    K35 = "\n"
+    K36 = "\n"
+    K37 = "\n"
+    K38 = "\n"
+    K39 = "\n"
+    K40 = "\n"
+    K41 = "\n"
+    K42 = "\n"
+    K43 = "\n"
+    K44 = "\n"
+    K45 = "\n"
+    K46 = "\n"
+    K47 = "\n"
+    K48 = "\n"
+    K49 = "\n"
+}
+%%% input
+@0:ccabb
+@0:a@0:ca@0:aba@0:aa
+abc@0:b@0:aab
+
+aa@0:aab@1:ccabb
+@1:a@1:ca@1:aba@1:aa
+abc@1:b@1:aab
+
+aa@1:aab@2:ccabb
+@2:a@2:ca@2:aba@2:aa
+abc@2:b@2:aab
+
+aa@2:aab@3:ccabb
+@3:a@3:ca@3:aba@3:aa
+abc@3:b@3:aab
+
+aa@3:aab@4:ccabb
+@4:a@4:ca@4:aba@4:aa
+abc@4:b@4:aab
+
+aa@4:aab@5:ccabb
+@5:a@5:ca@5:aba@5:aa
+abc@5:b@5:aab
+
+aa@5:aab@6:ccabb
+@6:a@6:ca@6:aba@6:aa
+abc@6:b@6:aab
+
+aa@6:aab@7:ccabb
+@7:a@7:ca@7:aba@7:aa
+abc@7:b@7:aab
+
+aa@7:aab@8:ccabb
+@8:a@8:ca@8:aba@8:aa
+abc@8:b@8:aab
+
+aa@8:aab@9:ccabb
+@9:a@9:ca@9:aba@9:aa
+abc@9:b@9:aab
+
+aa@9:aab@10:ccabb
+@10:a@10:ca@10:aba@10:aa
+abc@10:b@10:aab
+
+aa@10:aab@11:ccabb
+@11:a@11:ca@11:aba@11:aa
+abc@11:b@11:aab
+
+aa@11:aab@12:ccabb
+@12:a@12:ca@12:aba@12:aa
+abc@12:b@12:aab
+
+aa@12:aab@13:ccabb
+@13:a@13:ca@13:aba@13:aa
+abc@13:b@13:aab
+
+aa@13:aab@14:ccabb
+@14:a@14:ca@14:aba@14:aa
+abc@14:b@14:aab
+
+aa@14:aab@15:ccabb
+@15:a@15:ca@15:aba@15:aa
+abc@15:b@15:aab
+
+aa@15:aab@16:ccabb
+@16:a@16:ca@16:aba@16:aa
+abc@16:b@16:aab
+
+aa@16:aab@17:ccabb
+@17:a@17:ca@17:aba@17:aa
+abc@17:b@17:aab
+
+aa@17:aab@18:ccabb
+@18:a@18:ca@18:aba@18:aa
+abc@18:b@18:aab
+
+aa@18:aab@19:ccabb
+@19:a@19:ca@19:aba@19:aa
+abc@19:b@19:aab
+
+aa@19:aab@20:ccabb
+@20:a@20:ca@20:aba@20:aa
+abc@20:b@20:aab
+
+aa@20:aab@21:ccabb
+@21:a@21:ca@21:aba@21:aa
+abc@21:b@21:aab
+
+aa@21:aab@22:ccabb
+@22:a@22:ca@22:aba@22:aa
+abc@22:b@22:aab
+
+aa@22:aab@23:ccabb
+@23:a@23:ca@23:aba@23:aa
+abc@23:b@23:aab
+
+aa@23:aab@24:ccabb
+@24:a@24:ca@24:aba@24:aa
+abc@24:b@24:aab
+
+aa@24:aab@25:ccabb
+@25:a@25:ca@25:aba@25:aa
+abc@25:b@25:aab
+
+aa@25:aab@26:ccabb
+@26:a@26:ca@26:aba@26:aa
+abc@26:b@26:aab
+
+aa@26:aab@27:ccabb
+@27:a@27:ca@27:aba@27:aa
+abc@27:b@27:aab
+
+aa@27:aab@28:ccabb
+@28:a@28:ca@28:aba@28:aa
+abc@28:b@28:aab
+
+aa@28:aab@29:ccabb
+@29:a@29:ca@29:aba@29:aa
+abc@29:b@29:aab
+
+aa@29:aab@30:ccabb
+@30:a@30:ca@30:aba@30:aa
+abc@30:b@30:aab
+
+aa@30:aab@31:ccabb
+@31:a@31:ca@31:aba@31:aa
+abc@31:b@31:aab
+
+aa@31:aab@32:ccabb
+@32:a@32:ca@32:aba@32:aa
+abc@32:b@32:aab
+
+aa@32:aab@33:ccabb
+@33:a@33:ca@33:aba@33:aa
+abc@33:b@33:aab
+
+aa@33:aab@34:ccabb
+@34:a@34:ca@34:aba@34:aa
+abc@34:b@34:aab
+
+aa@34:aab@35:ccabb
+@35:a@35:ca@35:aba@35:aa
+abc@35:b@35:aab
+
+aa@35:aab@36:ccabb
+@36:a@36:ca@36:aba@36:aa
+abc@36:b@36:aab
+
+aa@36:aab@37:ccabb
+@37:a@37:ca@37:aba@37:aa
+abc@37:b@37:aab
+
+aa@37:aab@38:ccabb
+@38:a@38:ca@38:aba@38:aa
+abc@38:b@38:aab
+
+aa@38:aab@39:ccabb
+@39:a@39:ca@39:aba@39:aa
+abc@39:b@39:aab
+
+aa@39:aab@40:ccabb
+@40:a@40:ca@40:aba@40:aa
+abc@40:b@40:aab
+
+aa@40:aab@41:ccabb
+@41:a@41:ca@41:aba@41:aa
+abc@41:b@41:aab
+
+aa@41:aab@42:ccabb
+@42:a@42:ca@42:aba@42:aa
+abc@42:b@42:aab
+
+aa@42:aab@43:ccabb
+@43:a@43:ca@43:aba@43:aa
+abc@43:b@43:aab
+
+aa@43:aab@44:ccabb
+@44:a@44:ca@44:aba@44:aa
+abc@44:b@44:aab
+
+aa@44:aab@45:ccabb
+@45:a@45:ca@45:aba@45:aa
+abc@45:b@45:aab
+
+aa@45:aab@46:ccabb
+@46:a@46:ca@46:aba@46:aa
+abc@46:b@46:aab
+
+aa@46:aab@47:ccabb
+@47:a@47:ca@47:aba@47:aa
+abc@47:b@47:aab
+
+aa@47:aab@48:ccabb
+@48:a@48:ca@48:aba@48:aa
+abc@48:b@48:aab
+
+aa@48:aab@49:ccabb
+@49:a@49:ca@49:aba@49:aa
+abc@49:b@49:aab
+
+aa@49:aab
+%%% lowered
+
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+[aa]
+!
+[aa]
+[aa]
+[cc]
+[a]
+[ca]
+[a]
+[a]
+[b@]
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+[a]
+[b]
+[a]
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+[a]
+!
+[a]
+[a]
+!
+[a]
+!
+[a]
+[a]
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[c]
+!
+[c]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+[aa]
+[b]
+[aa]
+[aa]
+!
+!
+!
+!
+!
+[b]
+!
+!
+!
+[a]
+!
+[aba]
+[aa]
+[b]
+[aab]
+[aab]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+[a]
+[b]
+[a]
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+[a]
+[b]
+[a]
+[a]
+!
+[a]
+!
+[a]
+[a]
+[b]
+[a]
+[a]
+!
+[a]
+!
+[a]
+[a]
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+[c]
+!
+[c]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[aba]
+[aa]
+[b]
+[aa]
+[aa]
+!
+!
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+[b]
+!
+!
+[ccabb]
+[a]
+[ca]
+[ab]
+[a]
+!
+[a]
+[a]
+[c]
+[a]
+[c]
+[a]
+[a]
+[b]
+[a]
+[a]
+!
+[a]
+!
+[a]
+[a]
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+[b]
+!
+!
+[c]
+!
+[c]
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+[a]
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+[aa]
+[b]
+[aa]
+[aa]
+!
+[a]
+!
+[a]
+[a]
+[b]
+[a]
+[a]
+!
+[a]
+!
+[a]
+[a]
+!
+[a]
+[a]
+!
+[a]
+!
+[ab]
+[aa]
+[b]
+[aa]
+[aa]
+!
+!
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+[a]
+!
+[a]
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+%%% case random 7
+%%% grammar
+language probe {
+    start = File
+}
+tokens {
+    token K0 = "@0:" push m0
+    token K1 = "@1:" push m1
+    token K2 = "@2:" push m2
+    token K3 = "@3:" push m3
+    token K4 = "@4:" push m4
+    token K5 = "@5:" push m5
+    token K6 = "@6:" push m6
+    token K7 = "@7:" push m7
+    token K8 = "@8:" push m8
+    token K9 = "@9:" push m9
+    token K10 = "@10:" push m10
+    token K11 = "@11:" push m11
+    token K12 = "@12:" push m12
+    token K13 = "@13:" push m13
+    token K14 = "@14:" push m14
+    token K15 = "@15:" push m15
+    token K16 = "@16:" push m16
+    token K17 = "@17:" push m17
+    token K18 = "@18:" push m18
+    token K19 = "@19:" push m19
+    token K20 = "@20:" push m20
+    token K21 = "@21:" push m21
+    token K22 = "@22:" push m22
+    token K23 = "@23:" push m23
+    token K24 = "@24:" push m24
+    token K25 = "@25:" push m25
+    token K26 = "@26:" push m26
+    token K27 = "@27:" push m27
+    token K28 = "@28:" push m28
+    token K29 = "@29:" push m29
+    token K30 = "@30:" push m30
+    token K31 = "@31:" push m31
+    token K32 = "@32:" push m32
+    token K33 = "@33:" push m33
+    token K34 = "@34:" push m34
+    token K35 = "@35:" push m35
+    token K36 = "@36:" push m36
+    token K37 = "@37:" push m37
+    token K38 = "@38:" push m38
+    token K39 = "@39:" push m39
+    token K40 = "@40:" push m40
+    token K41 = "@41:" push m41
+    token K42 = "@42:" push m42
+    token K43 = "@43:" push m43
+    token K44 = "@44:" push m44
+    token K45 = "@45:" push m45
+    token K46 = "@46:" push m46
+    token K47 = "@47:" push m47
+    token K48 = "@48:" push m48
+    token K49 = "@49:" push m49
+    token REST = /[^@]+/
+    token AT = "@"
+}
+mode m0 {
+    token P = /a(?:a|a)(?:\n)*/ pop
+    token N = /[\s\S]/ pop
+}
+mode m1 {
+    token P = /a(?:b|ba)b^(b){2,}?aab/ pop
+    token N = /[\s\S]/ pop
+}
+mode m2 {
+    token P = /((c(?:c|a|a)){0,2}?|b)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m3 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m4 {
+    token P = /./ pop
+    token N = /[\s\S]/ pop
+}
+mode m5 {
+    token P = /(?:a){2,}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m6 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m7 {
+    token P = /(.|((?:c|b)){1,3}b[ab]a.)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m8 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m9 {
+    token P = /((($)*)+|b)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m10 {
+    token P = /(?:(b){1,3}|[ab])(?:a|b|a)[ab](\ncb){1,2}?(?:((b|\b)|(?:[ab])*?))+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m11 {
+    token P = /((?:[ab]){1,2}?b(?:b|a|[ab]))??/ pop
+    token N = /[\s\S]/ pop
+}
+mode m12 {
+    token P = /((b)*|(?:[ab]){2}$ab|(^){2})b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m13 {
+    token P = /(c){0,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m14 {
+    token P = /(?:b)?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m15 {
+    token P = /([ab]){2,}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m16 {
+    token P = /b(b(?:a)??|c|(?:$){1,2}?)b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m17 {
+    token P = /(?:b)+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m18 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m19 {
+    token P = /(?:(a|[ab])(?:b|a)$){2}c(?:bc(?:\n){0,2}b){0,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m20 {
+    token P = /(a|(b.){0,2}ab)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m21 {
+    token P = /b(?:b|c|c)(?:(?:[ab]|c)){2}?a(?:$$|a)((?:b){1,3}){1,3}\n/ pop
+    token N = /[\s\S]/ pop
+}
+mode m22 {
+    token P = /((\n|^|b)(?:b)*?b(?:b){0,2}|(bac|(c){0,2}?|[ab]))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m23 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m24 {
+    token P = /(\n)??/ pop
+    token N = /[\s\S]/ pop
+}
+mode m25 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m26 {
+    token P = /(((?:[ab])+?(a|b)){1,2}?){0,2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m27 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m28 {
+    token P = /(((b)??|[ab]|(.){2})|ca.(a|b|a)|(a)+(?:a|a|a)(?:b|b|\b))b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m29 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m30 {
+    token P = /((c|\n)){1,2}?.c(b){2}?a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m31 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m32 {
+    token P = /./ pop
+    token N = /[\s\S]/ pop
+}
+mode m33 {
+    token P = /(b)*/ pop
+    token N = /[\s\S]/ pop
+}
+mode m34 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m35 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m36 {
+    token P = /(?:(?:(?:b|b|[ab])a|(?:a$c|(b|b|b)|(?:\b|c|a))))+?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m37 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m38 {
+    token P = /((?:(?:a){0,2}){2}?(?:b){2}(a|b|c)(?:^){2}((a|^|a)){2}?){2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m39 {
+    token P = /c/ pop
+    token N = /[\s\S]/ pop
+}
+mode m40 {
+    token P = /b((b){2})?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m41 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m42 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m43 {
+    token P = /a(?:(a){0,2}?|b)./ pop
+    token N = /[\s\S]/ pop
+}
+mode m44 {
+    token P = /(((a|c)(a|b|b)a|(?:(?:$|.)|aa)|(?:(?:b){2}|(.|c|)))|(c){1,2}?)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m45 {
+    token P = /(?:(^[ab]b(c)+a|b)|(?:(?:(b){1,3}?)?|((^|b|$)|b|[ab]))|(?:(?:a){1,2}|b(a|b|a)))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m46 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m47 {
+    token P = /(?:(?:b|(\n)*?bbbaa)|(?:a){1,3}aabb|\b)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m48 {
+    token P = /(?:(?:[ab]){1,3}|c|(b)+?)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m49 {
+    token P = /(((?:b|b|)|c|[ab])|c|((?:(?:[ab])*){0,2})+)/ pop
+    token N = /[\s\S]/ pop
+}
+rules {
+    File = Any* EOF
+    Any = K0 / K1 / K2 / K3 / K4 / K5 / K6 / K7 / K8 / K9 / K10 / K11 / K12 / K13 / K14 / K15 / K16 / K17 / K18 / K19 / K20 / K21 / K22 / K23 / K24 / K25 / K26 / K27 / K28 / K29 / K30 / K31 / K32 / K33 / K34 / K35 / K36 / K37 / K38 / K39 / K40 / K41 / K42 / K43 / K44 / K45 / K46 / K47 / K48 / K49 / REST / AT / P / N
+}
+lower {
+    P = "[{text}]"
+    N = "!"
+    REST = ""
+    AT = ""
+    K0 = "\n"
+    K1 = "\n"
+    K2 = "\n"
+    K3 = "\n"
+    K4 = "\n"
+    K5 = "\n"
+    K6 = "\n"
+    K7 = "\n"
+    K8 = "\n"
+    K9 = "\n"
+    K10 = "\n"
+    K11 = "\n"
+    K12 = "\n"
+    K13 = "\n"
+    K14 = "\n"
+    K15 = "\n"
+    K16 = "\n"
+    K17 = "\n"
+    K18 = "\n"
+    K19 = "\n"
+    K20 = "\n"
+    K21 = "\n"
+    K22 = "\n"
+    K23 = "\n"
+    K24 = "\n"
+    K25 = "\n"
+    K26 = "\n"
+    K27 = "\n"
+    K28 = "\n"
+    K29 = "\n"
+    K30 = "\n"
+    K31 = "\n"
+    K32 = "\n"
+    K33 = "\n"
+    K34 = "\n"
+    K35 = "\n"
+    K36 = "\n"
+    K37 = "\n"
+    K38 = "\n"
+    K39 = "\n"
+    K40 = "\n"
+    K41 = "\n"
+    K42 = "\n"
+    K43 = "\n"
+    K44 = "\n"
+    K45 = "\n"
+    K46 = "\n"
+    K47 = "\n"
+    K48 = "\n"
+    K49 = "\n"
+}
+%%% input
+@0:aacac@0:c@0:abbbaba@0:@0:aab@0:
+bb@0:cbb
+a@0:ab
+b@1:aacac@1:c@1:abbbaba@1:@1:aab@1:
+bb@1:cbb
+a@1:ab
+b@2:aacac@2:c@2:abbbaba@2:@2:aab@2:
+bb@2:cbb
+a@2:ab
+b@3:aacac@3:c@3:abbbaba@3:@3:aab@3:
+bb@3:cbb
+a@3:ab
+b@4:aacac@4:c@4:abbbaba@4:@4:aab@4:
+bb@4:cbb
+a@4:ab
+b@5:aacac@5:c@5:abbbaba@5:@5:aab@5:
+bb@5:cbb
+a@5:ab
+b@6:aacac@6:c@6:abbbaba@6:@6:aab@6:
+bb@6:cbb
+a@6:ab
+b@7:aacac@7:c@7:abbbaba@7:@7:aab@7:
+bb@7:cbb
+a@7:ab
+b@8:aacac@8:c@8:abbbaba@8:@8:aab@8:
+bb@8:cbb
+a@8:ab
+b@9:aacac@9:c@9:abbbaba@9:@9:aab@9:
+bb@9:cbb
+a@9:ab
+b@10:aacac@10:c@10:abbbaba@10:@10:aab@10:
+bb@10:cbb
+a@10:ab
+b@11:aacac@11:c@11:abbbaba@11:@11:aab@11:
+bb@11:cbb
+a@11:ab
+b@12:aacac@12:c@12:abbbaba@12:@12:aab@12:
+bb@12:cbb
+a@12:ab
+b@13:aacac@13:c@13:abbbaba@13:@13:aab@13:
+bb@13:cbb
+a@13:ab
+b@14:aacac@14:c@14:abbbaba@14:@14:aab@14:
+bb@14:cbb
+a@14:ab
+b@15:aacac@15:c@15:abbbaba@15:@15:aab@15:
+bb@15:cbb
+a@15:ab
+b@16:aacac@16:c@16:abbbaba@16:@16:aab@16:
+bb@16:cbb
+a@16:ab
+b@17:aacac@17:c@17:abbbaba@17:@17:aab@17:
+bb@17:cbb
+a@17:ab
+b@18:aacac@18:c@18:abbbaba@18:@18:aab@18:
+bb@18:cbb
+a@18:ab
+b@19:aacac@19:c@19:abbbaba@19:@19:aab@19:
+bb@19:cbb
+a@19:ab
+b@20:aacac@20:c@20:abbbaba@20:@20:aab@20:
+bb@20:cbb
+a@20:ab
+b@21:aacac@21:c@21:abbbaba@21:@21:aab@21:
+bb@21:cbb
+a@21:ab
+b@22:aacac@22:c@22:abbbaba@22:@22:aab@22:
+bb@22:cbb
+a@22:ab
+b@23:aacac@23:c@23:abbbaba@23:@23:aab@23:
+bb@23:cbb
+a@23:ab
+b@24:aacac@24:c@24:abbbaba@24:@24:aab@24:
+bb@24:cbb
+a@24:ab
+b@25:aacac@25:c@25:abbbaba@25:@25:aab@25:
+bb@25:cbb
+a@25:ab
+b@26:aacac@26:c@26:abbbaba@26:@26:aab@26:
+bb@26:cbb
+a@26:ab
+b@27:aacac@27:c@27:abbbaba@27:@27:aab@27:
+bb@27:cbb
+a@27:ab
+b@28:aacac@28:c@28:abbbaba@28:@28:aab@28:
+bb@28:cbb
+a@28:ab
+b@29:aacac@29:c@29:abbbaba@29:@29:aab@29:
+bb@29:cbb
+a@29:ab
+b@30:aacac@30:c@30:abbbaba@30:@30:aab@30:
+bb@30:cbb
+a@30:ab
+b@31:aacac@31:c@31:abbbaba@31:@31:aab@31:
+bb@31:cbb
+a@31:ab
+b@32:aacac@32:c@32:abbbaba@32:@32:aab@32:
+bb@32:cbb
+a@32:ab
+b@33:aacac@33:c@33:abbbaba@33:@33:aab@33:
+bb@33:cbb
+a@33:ab
+b@34:aacac@34:c@34:abbbaba@34:@34:aab@34:
+bb@34:cbb
+a@34:ab
+b@35:aacac@35:c@35:abbbaba@35:@35:aab@35:
+bb@35:cbb
+a@35:ab
+b@36:aacac@36:c@36:abbbaba@36:@36:aab@36:
+bb@36:cbb
+a@36:ab
+b@37:aacac@37:c@37:abbbaba@37:@37:aab@37:
+bb@37:cbb
+a@37:ab
+b@38:aacac@38:c@38:abbbaba@38:@38:aab@38:
+bb@38:cbb
+a@38:ab
+b@39:aacac@39:c@39:abbbaba@39:@39:aab@39:
+bb@39:cbb
+a@39:ab
+b@40:aacac@40:c@40:abbbaba@40:@40:aab@40:
+bb@40:cbb
+a@40:ab
+b@41:aacac@41:c@41:abbbaba@41:@41:aab@41:
+bb@41:cbb
+a@41:ab
+b@42:aacac@42:c@42:abbbaba@42:@42:aab@42:
+bb@42:cbb
+a@42:ab
+b@43:aacac@43:c@43:abbbaba@43:@43:aab@43:
+bb@43:cbb
+a@43:ab
+b@44:aacac@44:c@44:abbbaba@44:@44:aab@44:
+bb@44:cbb
+a@44:ab
+b@45:aacac@45:c@45:abbbaba@45:@45:aab@45:
+bb@45:cbb
+a@45:ab
+b@46:aacac@46:c@46:abbbaba@46:@46:aab@46:
+bb@46:cbb
+a@46:ab
+b@47:aacac@47:c@47:abbbaba@47:@47:aab@47:
+bb@47:cbb
+a@47:ab
+b@48:aacac@48:c@48:abbbaba@48:@48:aab@48:
+bb@48:cbb
+a@48:ab
+b@49:aacac@49:c@49:abbbaba@49:@49:aab@49:
+bb@49:cbb
+a@49:ab
+b
+%%% lowered
+
+[aa]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+!
+!
+!
+[a]
+[a]
+[c]
+[a]
+[@]
+!
+[c]
+[a]
+[aa]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+[c]
+[a]
+[@]
+!
+[c]
+[a]
+!
+[c]
+!
+!
+!
+[c]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[c]
+!
+!
+!
+[c]
+!
+!
+!
+!
+!
+!
+!
+!
+[aa]
+!
+[ab]
+!
+!
+!
+[ab]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+!
+!
+!
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[
+bb]
+!
+!
+[a]
+!
+[a]
+!
+!
+!
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[aa]
+!
+[abbb]
+!
+!
+!
+[ab]
+!
+[c]
+!
+!
+!
+[c]
+!
+!
+!
+[ab]
+!
+!
+[cbb]
+[ab]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+!
+!
+!
+[a]
+[a]
+[c]
+[a]
+[@]
+!
+[c]
+[a]
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+!
+!
+!
+[a]
+!
+[c]
+!
+!
+!
+[c]
+!
+[aa]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[c]
+!
+!
+!
+[c]
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+!
+!
+!
+[a]
+[a]
+!
+[a]
+!
+!
+!
+[a]
+[aa]
+!
+[ab]
+!
+!
+!
+[ab]
+[a]
+[c]
+[a]
+[@]
+!
+[c]
+[a]
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+[a]
+!
+!
+!
+[a]
+!
+!
+!
+!
+!
+!
+!
+[aa]
+[c]
+[abb]
+!
+!
+[c]
+[ab]
+!
+!
+!
+!
+!
+!
+!
+%%% case random 8
+%%% grammar
+language probe {
+    start = File
+}
+tokens {
+    token K0 = "@0:" push m0
+    token K1 = "@1:" push m1
+    token K2 = "@2:" push m2
+    token K3 = "@3:" push m3
+    token K4 = "@4:" push m4
+    token K5 = "@5:" push m5
+    token K6 = "@6:" push m6
+    token K7 = "@7:" push m7
+    token K8 = "@8:" push m8
+    token K9 = "@9:" push m9
+    token K10 = "@10:" push m10
+    token K11 = "@11:" push m11
+    token K12 = "@12:" push m12
+    token K13 = "@13:" push m13
+    token K14 = "@14:" push m14
+    token K15 = "@15:" push m15
+    token K16 = "@16:" push m16
+    token K17 = "@17:" push m17
+    token K18 = "@18:" push m18
+    token K19 = "@19:" push m19
+    token K20 = "@20:" push m20
+    token K21 = "@21:" push m21
+    token K22 = "@22:" push m22
+    token K23 = "@23:" push m23
+    token K24 = "@24:" push m24
+    token K25 = "@25:" push m25
+    token K26 = "@26:" push m26
+    token K27 = "@27:" push m27
+    token K28 = "@28:" push m28
+    token K29 = "@29:" push m29
+    token K30 = "@30:" push m30
+    token K31 = "@31:" push m31
+    token K32 = "@32:" push m32
+    token K33 = "@33:" push m33
+    token K34 = "@34:" push m34
+    token K35 = "@35:" push m35
+    token K36 = "@36:" push m36
+    token K37 = "@37:" push m37
+    token K38 = "@38:" push m38
+    token K39 = "@39:" push m39
+    token K40 = "@40:" push m40
+    token K41 = "@41:" push m41
+    token K42 = "@42:" push m42
+    token K43 = "@43:" push m43
+    token K44 = "@44:" push m44
+    token K45 = "@45:" push m45
+    token K46 = "@46:" push m46
+    token K47 = "@47:" push m47
+    token K48 = "@48:" push m48
+    token K49 = "@49:" push m49
+    token REST = /[^@]+/
+    token AT = "@"
+}
+mode m0 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m1 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m2 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m3 {
+    token P = /(?:a){2,}(?:a)+(?:b){1,3}(|[ab])bac(?:(?:a$){2}?){0,2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m4 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m5 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m6 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m7 {
+    token P = /((b)*)?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m8 {
+    token P = /(b)+?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m9 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m10 {
+    token P = /(?:(?:a\n){0,2}(b)*)??/ pop
+    token N = /[\s\S]/ pop
+}
+mode m11 {
+    token P = /(?:^(?:ba){1,3}){1,3}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m12 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m13 {
+    token P = /\b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m14 {
+    token P = /((c[ab]b$){1,2}|((?:(a|b|c)|(?:$|a|a)|(?:a){0,2})|(?:b){1,3}?(a)+a\b|b)|(c)*c(?:a){1,2}?)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m15 {
+    token P = /(?:((b|$)){0,2}$(\n){2}|((.)?){1,3}((?:b|[ab]|^)|(?:\n){0,2}|(a|c)))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m16 {
+    token P = /(\b|(?:[ab])+)(c)?bac(?:b){1,3}((?:(a){0,2}?){1,3}|b|bbaa)a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m17 {
+    token P = /(?:(?:(b)*)?)*?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m18 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m19 {
+    token P = /((?:bcb|(^|a))){0,2}?(?:c|b)b((?:b){1,2}|(a|b)|(?:[ab]|\b))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m20 {
+    token P = /\b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m21 {
+    token P = /(?:c(?:c){2}?c){1,2}(?:a){0,2}?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m22 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m23 {
+    token P = /(?:(?:$ab|(c)+)|(?:(?:b){1,3}|a)|(?:|a|$)[ab])[ab]^/ pop
+    token N = /[\s\S]/ pop
+}
+mode m24 {
+    token P = /(b|(?:b|b|a)^(?:b){2,}|((b)??|bbb))(?:c|$)(?:a|a|a)a(a|b|a)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m25 {
+    token P = /(a|((c|a)){2,}?)a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m26 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m27 {
+    token P = /((?:(?:c){0,2}?(?:a|$))*?)?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m28 {
+    token P = /(?:cb|$\b|cbb)(?:(?:b|b|)){2,}(b$c|a|[ab].^)(?:b\n|(?:b|a))((?:c|c|a)|b)((?:b|^)){1,2}(aca|a|((?:[ab])?|aa))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m29 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m30 {
+    token P = /^(?:b){1,2}(?:[ab]|b|^)$a\b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m31 {
+    token P = /(?:$(?:a.)*b){2}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m32 {
+    token P = /((?:(.b|(b|b)|[ab]))?)*/ pop
+    token N = /[\s\S]/ pop
+}
+mode m33 {
+    token P = /\b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m34 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m35 {
+    token P = /([ab]b|a((?:[ab]|c|b)|(b)??)|(((?:a){2,}?){2,}|ba[ab]))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m36 {
+    token P = /a/ pop
+    token N = /[\s\S]/ pop
+}
+mode m37 {
+    token P = /(?:b|c)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m38 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m39 {
+    token P = /(?:(?:aa)?|(?:aa[ab]|c|a)|b)(?:(?:(?:c){1,3}){0,2}?|(?:bbb|(b|a|a)|ab))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m40 {
+    token P = /[ab]/ pop
+    token N = /[\s\S]/ pop
+}
+mode m41 {
+    token P = /(?:aa(?:c|b)c(?:b){2}?|(?:a|b|(?:a|\b)[ab]bb)|(?:[ab]|\b)(?:$){2}$(\n){1,3}a)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m42 {
+    token P = /(?:b|(a){1,3}?(?:b|(a||b)))/ pop
+    token N = /[\s\S]/ pop
+}
+mode m43 {
+    token P = /((?:(a|(?:.|b|\b))|(^[ab]$)?)){2,}/ pop
+    token N = /[\s\S]/ pop
+}
+mode m44 {
+    token P = /(?:(?:(b)*|(c){2,}))+/ pop
+    token N = /[\s\S]/ pop
+}
+mode m45 {
+    token P = /b/ pop
+    token N = /[\s\S]/ pop
+}
+mode m46 {
+    token P = /$/ pop
+    token N = /[\s\S]/ pop
+}
+mode m47 {
+    token P = /(?:b|(a[ab]bc[ab](a|a|b))*)/ pop
+    token N = /[\s\S]/ pop
+}
+mode m48 {
+    token P = /((?:(?:b){2}|((b|.))?))*?/ pop
+    token N = /[\s\S]/ pop
+}
+mode m49 {
+    token P = /(((\b|(c){0,2}|(?:b|\b|a))){2,}|c|b)/ pop
+    token N = /[\s\S]/ pop
+}
+rules {
+    File = Any* EOF
+    Any = K0 / K1 / K2 / K3 / K4 / K5 / K6 / K7 / K8 / K9 / K10 / K11 / K12 / K13 / K14 / K15 / K16 / K17 / K18 / K19 / K20 / K21 / K22 / K23 / K24 / K25 / K26 / K27 / K28 / K29 / K30 / K31 / K32 / K33 / K34 / K35 / K36 / K37 / K38 / K39 / K40 / K41 / K42 / K43 / K44 / K45 / K46 / K47 / K48 / K49 / REST / AT / P / N
+}
+lower {
+    P = "[{text}]"
+    N = "!"
+    REST = ""
+    AT = ""
+    K0 = "\n"
+    K1 = "\n"
+    K2 = "\n"
+    K3 = "\n"
+    K4 = "\n"
+    K5 = "\n"
+    K6 = "\n"
+    K7 = "\n"
+    K8 = "\n"
+    K9 = "\n"
+    K10 = "\n"
+    K11 = "\n"
+    K12 = "\n"
+    K13 = "\n"
+    K14 = "\n"
+    K15 = "\n"
+    K16 = "\n"
+    K17 = "\n"
+    K18 = "\n"
+    K19 = "\n"
+    K20 = "\n"
+    K21 = "\n"
+    K22 = "\n"
+    K23 = "\n"
+    K24 = "\n"
+    K25 = "\n"
+    K26 = "\n"
+    K27 = "\n"
+    K28 = "\n"
+    K29 = "\n"
+    K30 = "\n"
+    K31 = "\n"
+    K32 = "\n"
+    K33 = "\n"
+    K34 = "\n"
+    K35 = "\n"
+    K36 = "\n"
+    K37 = "\n"
+    K38 = "\n"
+    K39 = "\n"
+    K40 = "\n"
+    K41 = "\n"
+    K42 = "\n"
+    K43 = "\n"
+    K44 = "\n"
+    K45 = "\n"
+    K46 = "\n"
+    K47 = "\n"
+    K48 = "\n"
+    K49 = "\n"
+}
+%%% input
+@0:c
+b@0:bbbbcac@0:baba
+ba@0:@0:@0:
+bcba
+a@0:a@0:bcbabc@1:c
+b@1:bbbbcac@1:baba
+ba@1:@1:@1:
+bcba
+a@1:a@1:bcbabc@2:c
+b@2:bbbbcac@2:baba
+ba@2:@2:@2:
+bcba
+a@2:a@2:bcbabc@3:c
+b@3:bbbbcac@3:baba
+ba@3:@3:@3:
+bcba
+a@3:a@3:bcbabc@4:c
+b@4:bbbbcac@4:baba
+ba@4:@4:@4:
+bcba
+a@4:a@4:bcbabc@5:c
+b@5:bbbbcac@5:baba
+ba@5:@5:@5:
+bcba
+a@5:a@5:bcbabc@6:c
+b@6:bbbbcac@6:baba
+ba@6:@6:@6:
+bcba
+a@6:a@6:bcbabc@7:c
+b@7:bbbbcac@7:baba
+ba@7:@7:@7:
+bcba
+a@7:a@7:bcbabc@8:c
+b@8:bbbbcac@8:baba
+ba@8:@8:@8:
+bcba
+a@8:a@8:bcbabc@9:c
+b@9:bbbbcac@9:baba
+ba@9:@9:@9:
+bcba
+a@9:a@9:bcbabc@10:c
+b@10:bbbbcac@10:baba
+ba@10:@10:@10:
+bcba
+a@10:a@10:bcbabc@11:c
+b@11:bbbbcac@11:baba
+ba@11:@11:@11:
+bcba
+a@11:a@11:bcbabc@12:c
+b@12:bbbbcac@12:baba
+ba@12:@12:@12:
+bcba
+a@12:a@12:bcbabc@13:c
+b@13:bbbbcac@13:baba
+ba@13:@13:@13:
+bcba
+a@13:a@13:bcbabc@14:c
+b@14:bbbbcac@14:baba
+ba@14:@14:@14:
+bcba
+a@14:a@14:bcbabc@15:c
+b@15:bbbbcac@15:baba
+ba@15:@15:@15:
+bcba
+a@15:a@15:bcbabc@16:c
+b@16:bbbbcac@16:baba
+ba@16:@16:@16:
+bcba
+a@16:a@16:bcbabc@17:c
+b@17:bbbbcac@17:baba
+ba@17:@17:@17:
+bcba
+a@17:a@17:bcbabc@18:c
+b@18:bbbbcac@18:baba
+ba@18:@18:@18:
+bcba
+a@18:a@18:bcbabc@19:c
+b@19:bbbbcac@19:baba
+ba@19:@19:@19:
+bcba
+a@19:a@19:bcbabc@20:c
+b@20:bbbbcac@20:baba
+ba@20:@20:@20:
+bcba
+a@20:a@20:bcbabc@21:c
+b@21:bbbbcac@21:baba
+ba@21:@21:@21:
+bcba
+a@21:a@21:bcbabc@22:c
+b@22:bbbbcac@22:baba
+ba@22:@22:@22:
+bcba
+a@22:a@22:bcbabc@23:c
+b@23:bbbbcac@23:baba
+ba@23:@23:@23:
+bcba
+a@23:a@23:bcbabc@24:c
+b@24:bbbbcac@24:baba
+ba@24:@24:@24:
+bcba
+a@24:a@24:bcbabc@25:c
+b@25:bbbbcac@25:baba
+ba@25:@25:@25:
+bcba
+a@25:a@25:bcbabc@26:c
+b@26:bbbbcac@26:baba
+ba@26:@26:@26:
+bcba
+a@26:a@26:bcbabc@27:c
+b@27:bbbbcac@27:baba
+ba@27:@27:@27:
+bcba
+a@27:a@27:bcbabc@28:c
+b@28:bbbbcac@28:baba
+ba@28:@28:@28:
+bcba
+a@28:a@28:bcbabc@29:c
+b@29:bbbbcac@29:baba
+ba@29:@29:@29:
+bcba
+a@29:a@29:bcbabc@30:c
+b@30:bbbbcac@30:baba
+ba@30:@30:@30:
+bcba
+a@30:a@30:bcbabc@31:c
+b@31:bbbbcac@31:baba
+ba@31:@31:@31:
+bcba
+a@31:a@31:bcbabc@32:c
+b@32:bbbbcac@32:baba
+ba@32:@32:@32:
+bcba
+a@32:a@32:bcbabc@33:c
+b@33:bbbbcac@33:baba
+ba@33:@33:@33:
+bcba
+a@33:a@33:bcbabc@34:c
+b@34:bbbbcac@34:baba
+ba@34:@34:@34:
+bcba
+a@34:a@34:bcbabc@35:c
+b@35:bbbbcac@35:baba
+ba@35:@35:@35:
+bcba
+a@35:a@35:bcbabc@36:c
+b@36:bbbbcac@36:baba
+ba@36:@36:@36:
+bcba
+a@36:a@36:bcbabc@37:c
+b@37:bbbbcac@37:baba
+ba@37:@37:@37:
+bcba
+a@37:a@37:bcbabc@38:c
+b@38:bbbbcac@38:baba
+ba@38:@38:@38:
+bcba
+a@38:a@38:bcbabc@39:c
+b@39:bbbbcac@39:baba
+ba@39:@39:@39:
+bcba
+a@39:a@39:bcbabc@40:c
+b@40:bbbbcac@40:baba
+ba@40:@40:@40:
+bcba
+a@40:a@40:bcbabc@41:c
+b@41:bbbbcac@41:baba
+ba@41:@41:@41:
+bcba
+a@41:a@41:bcbabc@42:c
+b@42:bbbbcac@42:baba
+ba@42:@42:@42:
+bcba
+a@42:a@42:bcbabc@43:c
+b@43:bbbbcac@43:baba
+ba@43:@43:@43:
+bcba
+a@43:a@43:bcbabc@44:c
+b@44:bbbbcac@44:baba
+ba@44:@44:@44:
+bcba
+a@44:a@44:bcbabc@45:c
+b@45:bbbbcac@45:baba
+ba@45:@45:@45:
+bcba
+a@45:a@45:bcbabc@46:c
+b@46:bbbbcac@46:baba
+ba@46:@46:@46:
+bcba
+a@46:a@46:bcbabc@47:c
+b@47:bbbbcac@47:baba
+ba@47:@47:@47:
+bcba
+a@47:a@47:bcbabc@48:c
+b@48:bbbbcac@48:baba
+ba@48:@48:@48:
+bcba
+a@48:a@48:bcbabc@49:c
+b@49:bbbbcac@49:baba
+ba@49:@49:@49:
+bcba
+a@49:a@49:bcbabc
+%%% lowered
+
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+[a]
+!
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+[bbbb]
+[b]
+!
+!
+!
+[b]
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[baba]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+[c]
+[b]
+[b]
+!
+!
+[a]
+[b]
+[c
+]
+[bbbb]
+[baba]
+[@15]
+!
+[a@1]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+[bbbb]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[a]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+[bbbb]
+[baba]
+!
+!
+[a]
+[bcbab]
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+[bb]
+[bab]
+!
+!
+[a]
+!
+!
+!
+!
+!
+!
+[a]
+!
+[c]
+[b]
+[b]
+!
+!
+!
+[b]
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+!
+[a]
+[b]
+!
+[b]
+[b]
+!
+!
+[a]
+[b]
+!
+[b]
+[b]
+!
+!
+[a]
+[b]
+[c]
+[bbbbcac@43:baba]
+[@43:@43:]
+[a@43:bcbabc@44:c]
+[bbbb]
+[b]
+!
+!
+!
+[b]
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+[b]
+[b]
+!
+!
+!
+[b]
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!

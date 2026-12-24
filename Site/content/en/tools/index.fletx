@@ -34,8 +34,8 @@ export fun App(): Node {
                 <tr><td><Xref page="tools/frog/packages">frog add, remove, install, update, list, search</Xref></td><td>a project's dependencies</td></tr>
                 <tr><td><Xref page="tools/frog/publish">frog publish, doc, key, yank</Xref></td><td>publishing a library</td></tr>
                 <tr><td><Xref page="tools/frog/registry">frog registry</Xref></td><td>which registry is used; serving one, and its tokens</td></tr>
-                <tr><td><Xref page="tools/frog/tool">frog tool and frog x</Xref></td><td>commands that packages ship (on a branch)</td></tr>
-                <tr><td><Xref page="tools/frog/bind">frog bind</Xref></td><td>a package from a C or C++ library's headers (on a branch)</td></tr>
+                <tr><td><Xref page="tools/frog/tool">frog tool and frog x</Xref></td><td>commands that packages ship (only in the frog written in C#)</td></tr>
+                <tr><td><Xref page="tools/frog/bind">frog bind</Xref></td><td>a package from a C or C++ library's headers (only in the frog written in C#)</td></tr>
                 <tr><td><Xref page="tools/frog/setup">frog setup, doctor, update --self</Xref></td><td>what goes around frog</td></tr>
                 <tr><td><Xref page="tools/frog/mcp">frog mcp and ai skills</Xref></td><td>tools and a skill for AI agents</td></tr>
                 <tr><td><Xref page="tools/frog/env">Environment variables</Xref></td><td>every variable frog and its programs read</td></tr>
@@ -89,8 +89,8 @@ export fun App(): Node {
 
         <h2>Installing</h2>
         <p>
-            <Xref page="tools/installers">Installing and updating</Xref>: the installers for Windows, macOS and Linux,
-            and how frog updates itself.
+            Froglet cannot be installed yet. The release will come on GitHub. <Xref page="tools/installers">Installing
+            and updating</Xref> describes the installers for Windows, macOS and Linux, and how frog updates itself.
         </p>
 
         <h2>Other tools</h2>
@@ -98,7 +98,8 @@ export fun App(): Node {
             <li><Xref page="tools/frog-docs">frog-docs</Xref>: the documentation of packages, and doc packages.</li>
         </ul>
         <Note>
-            A command that is not on main yet is marked as upcoming on its page, with the branch that has it.
+            Two programs are called <code>frog</code>: today's, written in Froglet, and the first one, written in C# and
+            frozen. When only the second has a command, the first line of its page says so.
         </Note>
     </Page>;
 }

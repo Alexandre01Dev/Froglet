@@ -4,7 +4,7 @@ import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForei
 import Cli.BuildCache.{textTag};
 import Host.Files.{environmentVariable};
 import Host.FileSystem.{combine, getFullPath, separator};
-include std.process as process;
+import Cli.Tools.{runTool};
 
 export class PackageJob {
     var language: String;
@@ -48,6 +48,17 @@ export class PackageJob {
         }
     }
 
+    /// The packages that the tool is started for, in a message: those that nothing pins yet, or that are to be newer; else the first of the project's.
+    fun shown(): String {
+        List<String> names = [];
+        for (dependency in this.asked) {
+            if (PackageJob.versionIn(this.pinned, this.language, dependency.name) == null || (this.isFresh(dependency.name) && !this.fresh.contains("*"))) {
+                names.add(dependency.key());
+            }
+        }
+        return if (names.length > 0) names.join(", ") else if (this.asked.length > 0) this.asked[0].key() else this.language;
+    }
+
     fun isFresh(name: String): Bool {
         for (fresh in this.fresh) {
             if (fresh == "*" || isSameForeign(this.language, fresh, name)) {
@@ -78,13 +89,13 @@ export fun packageFolder(project: String, language: String): String {
 /// global.json and rustup its rust-toolchain.toml, which name programs to run.
 export fun runApart(folder: String, program: String, arguments: List<String>): Int {
     if (separator() == "\\") {
-        return process.run(program, arguments);
+        return runTool(program, arguments);
     }
     List<String> words = ["-c", "cd \"\$1\" && shift && exec \"\$@\"", "frog", folder, program];
     for (word in arguments) {
         words.add(word);
     }
-    return process.run("sh", words);
+    return runTool("sh", words);
 }
 
 /// Where this machine keeps what it downloaded for every project, when the language's tool has no such folder of its own: ~/.frog/<name>.

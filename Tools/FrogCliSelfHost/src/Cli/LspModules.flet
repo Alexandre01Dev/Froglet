@@ -49,7 +49,60 @@ fun packagesOf(file: ParsedFile): FletInstalledPackageSet {
     return FletInstalledPackageSet.load(manifest, DiagnosticBag()) ?? FletInstalledPackageSet.empty();
 }
 
-/// The file the module `name` is for `file`: beside it, from the root of its project, or in an installed package.
+/// The folders the dotted imports of `file` may start from: the one its project names (`sources`); else its own, as when it is the
+/// entry, then the one of the program it is a part of: the root of its project, or without a project.pad the folder above that
+/// holds a main.flet.
+export fun importFoldersOf(file: ParsedFile): List<String> {
+    String path = getFullPath(file.generatedFrom ?? file.path);
+    String folder = getDirectoryName(path) ?? ".";
+    FletProjectManifest? manifest = FletProjectManifestLoader.discover(path).manifest;
+    if (manifest != null) {
+        String root = getDirectoryName(getFullPath(manifest.filePath)) ?? ".";
+        if (manifest.sourcesFolder != null) {
+            return [getFullPath(combine(root, manifest.sourcesFolder as String))];
+        }
+        if (root == folder) {
+            return [folder];
+        }
+        return [folder, root];
+    }
+    var above = getDirectoryName(folder);
+    var steps = 0;
+    while (above != null && above != folder && steps < 6) {
+        if (fileExists(combine(above, "main.flet"))) {
+            return [folder, above as String];
+        }
+        String? next = getDirectoryName(above);
+        if (next == above) {
+            break;
+        }
+        above = next;
+        steps += 1;
+    }
+    return [folder];
+}
+
+/// The folder a check of `file` takes its dotted imports from (FletHost.importRoot): null for its own, else the program's, when one
+/// of its imports is found only there.
+export fun importRootOf(file: ParsedFile, workspace: LspWorkspace): String? {
+    List<String> folders = importFoldersOf(file);
+    if (folders.length < 2) {
+        return null;
+    }
+    String platform = workspace.host?.platform ?? "";
+    for (named in file.uses) {
+        if (named.isPath || named.written == "") {
+            continue;
+        }
+        String relative = named.written.replace(".", separator());
+        if (fileOfModule(getFullPath(combine(folders[0], relative)), platform) == null && fileOfModule(getFullPath(combine(folders[1], relative)), platform) != null) {
+            return folders[1];
+        }
+    }
+    return null;
+}
+
+/// The file the module `name` is for `file`: from its folder, from the one its program's imports start from, or in an installed package.
 export fun moduleFile(file: ParsedFile, name: String, workspace: LspWorkspace): String? {
     String folder = getDirectoryName(getFullPath(file.generatedFrom ?? file.path)) ?? ".";
     String key = "${folder}\n${name}";
@@ -59,8 +112,10 @@ export fun moduleFile(file: ParsedFile, name: String, workspace: LspWorkspace): 
     }
     String platform = workspace.host?.platform ?? "";
     String relative = name.replace(".", separator());
-    String? found = if (name == "") null else fileOfModule(getFullPath(combine(folder, relative)), platform) ??
-        fileOfModule(getFullPath(combine(projectRootOf(file.path), relative)), platform);
+    String? found = null;
+    for (start in if (name == "") List<String>() else importFoldersOf(file)) {
+        found = found ?? fileOfModule(getFullPath(combine(start, relative)), platform);
+    }
     if (found == null && name != "") {
         List<String> segments = splitOn(name, ".");
         FletInstalledPackageSet installed = packagesOf(file);

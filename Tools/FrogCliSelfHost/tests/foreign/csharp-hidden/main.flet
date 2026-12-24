@@ -1,0 +1,15 @@
+using interop.csharp;
+
+import Zoo.*
+
+// C# goes by the type that a call names, for a member that another hides and for the defaults of one that is replaced.
+Animal pet = Give();
+print(Who(pet));
+print("${pet.Kind()}, ${pet.Legs()}, ${pet.Name()}, ${pet.Speak(1)}");
+Dog dog = Dog();
+print("${dog.Kind_()}, ${dog.Legs_()}, ${dog.Name_()}, ${dog.Kind()}");
+Puppy puppy = Puppy();
+print("${puppy.Kind__()}, ${puppy.Kind_()}, ${puppy.Kind()}");
+print(pet.Speak(), dog.Speak(), puppy.Speak(), (puppy as Animal).Speak());
+print(pet.Move(), dog.Move("fast"));
+print(dog.Over("a"), dog.Over_int(1), dog.Two("a"), dog.Two(3));

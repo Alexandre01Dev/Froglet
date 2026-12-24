@@ -11,6 +11,8 @@ import Text.TextSpan.{TextSpan};
 export class ForeignLibrary {
     var name: String;
     var file: String?;
+    /// What a program that is linked with a library of macOS names: the list of what it holds, in Apple's SDK.
+    var stub: String? = null;
 
     init(name: String, file: String? = null) {
         this.name = name;
@@ -61,6 +63,10 @@ export class ForeignUnit {
     /// program calls are compiled, after it.
     var shim: String = "";
     var parts: List<ForeignPart> = [];
+    /// What the C compiler is asked about the value of each constant that frog read, and those of them that the program names: a header
+    /// has thousands, and one that is read otherwise is no error of a program that does not use it.
+    var asks: List<ForeignPart> = [];
+    var wanted: List<ForeignPart> = [];
     /// The start of a second file of the shim, in C++: the calls of C++ functions, whose exceptions stop there. "" for none.
     var beside: String = "";
     /// The records and the classes the shim makes, in the order of its tables, and their numbers in the compiled module.

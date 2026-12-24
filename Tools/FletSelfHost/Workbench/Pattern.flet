@@ -1,0 +1,712 @@
+// A token pattern of a .fgram file, and how long a match it has at a position: Regex.Match of a pattern compiled with
+// RegexOptions.NonBacktracking (System.Text.RegularExpressions.Symbolic). Not a port of a C# file of this repository.
+//
+// A pattern is a node; reading a code unit gives the node of what may still follow (its derivative), so a text is
+// read once, whatever the pattern. Alternatives keep their order, which decides where the match ends, as .NET's do:
+// that is backtracking's answer but in corner cases (a repetition of something that can match nothing), where
+// .NET's own rules are followed. The nodes a pattern meets are kept, with what each code unit below 128 leads to.
+//
+// Known difference: a `\B` inside a repetition whose body can match nothing (`b\B(?:\B|b)*\n`), where .NET drops
+// matches it should find.
+import Workbench.PatternSyntax.{PatternParser, PatternNode, PatternKind, PatternAnchor, CodeSet};
+import Workbench.PatternTables.{PatternTables};
+
+export enum MatchKind { Empty, Nothing, Mark, Set, Concat, Alternate, Loop, Anchor }
+
+/// What a pattern has left to match. Made once by MatchNodes, so two equal ones are the same object.
+export class MatchNode {
+    var number: Int;
+    var kind: MatchKind;
+    var left: MatchNode? = null;
+    var right: MatchNode? = null;
+    /// Loop: the counts; -1 is no upper bound.
+    var low: Int = 0;
+    var high: Int = 0;
+    var lazy: Bool = false;
+    var codeSet: CodeSet? = null;
+    var anchor: PatternAnchor;
+    /// 0: never matches the empty text; 1: where an anchor allows it; 2: always.
+    var emptiness: Int = 0;
+    /// Prefers the empty match to any other.
+    var prefersEmpty: Bool = false;
+    var anchored: Bool = false;
+    /// The nodes after each code unit below 128 and after others; of nodes without anchors only.
+    var steps: List<MatchNode?> = [];
+    var otherSteps: Map<Int, MatchNode> = {};
+    /// The last answers of the walks below, by what they were asked: a node reached by many ways is walked once.
+    var emptyKey: Int;
+    var emptyAnswer: Bool = false;
+    var prunedKey: Int;
+    var prunedNode: MatchNode? = null;
+    var derivedKey: Int;
+    var derivedNode: MatchNode? = null;
+    /// Whether it can start with a word character, or with another: 0 not known yet, 1 no, 2 yes.
+    var startsWord: Int = 0;
+    var startsOther: Int = 0;
+
+    init(number: Int, kind: MatchKind) {
+        this.number = number;
+        this.kind = kind;
+        this.anchor = PatternAnchor.Beginning;
+        this.emptyKey = -1;
+        this.prunedKey = -1;
+        this.derivedKey = -1;
+    }
+
+    fun leftNode(): MatchNode {
+        return this.left as MatchNode;
+    }
+
+    fun rightNode(): MatchNode {
+        return this.right as MatchNode;
+    }
+}
+
+/// Where a match is: what stands before and after, as anchors ask. The kinds: 0 another character, 1 the edge of the
+/// text, 2 a line feed, 3 a line feed that ends the text, 4 a word character.
+class MatchPlace {
+    static fun kindAt(codes: List<Int>, index: Int, begin: Int): Int {
+        if (index < begin || index >= codes.length) {
+            return 1;
+        }
+        Int code = codes[index];
+        if (code == 10) {
+            return if (index == codes.length - 1) 3 else 2;
+        }
+        return if (PatternParser.isWordCode(code)) 4 else 0;
+    }
+
+    static fun allows(anchor: PatternAnchor, before: Int, after: Int): Bool {
+        if (anchor == PatternAnchor.Beginning) {
+            return before == 1;
+        }
+        if (anchor == PatternAnchor.End) {
+            return after == 1;
+        }
+        if (anchor == PatternAnchor.EndOrLastNewLine) {
+            return after == 1 || after == 3;
+        }
+        if (anchor == PatternAnchor.LineStart) {
+            return before >= 1 && before <= 3;
+        }
+        if (anchor == PatternAnchor.LineEnd) {
+            return after >= 1 && after <= 3;
+        }
+        return ((before == 4) != (after == 4)) == (anchor == PatternAnchor.Boundary);
+    }
+}
+
+/// Makes the nodes of one pattern (SymbolicRegexBuilder) and walks them.
+export class MatchNodes {
+    var known: Map<String, MatchNode> = {};
+    var count: Int = 0;
+    var emptyNode: MatchNode;
+    var nothingNode: MatchNode;
+    var markNode: MatchNode;
+
+    init() {
+        this.emptyNode = MatchNode(1, MatchKind.Empty);
+        this.nothingNode = MatchNode(2, MatchKind.Nothing);
+        // Where a group starts or ends: matches the empty text, but is not the empty node to a loop around it.
+        this.markNode = MatchNode(3, MatchKind.Mark);
+        this.count = 3;
+        this.emptyNode.emptiness = 2;
+        this.emptyNode.prefersEmpty = true;
+        this.markNode.emptiness = 2;
+        this.markNode.prefersEmpty = true;
+    }
+
+    fun newNode(kind: MatchKind): MatchNode {
+        this.count += 1;
+        return MatchNode(this.count, kind);
+    }
+
+    fun setNode(codeSet: CodeSet): MatchNode {
+        MatchNode made = this.newNode(MatchKind.Set);
+        made.codeSet = codeSet;
+        return made;
+    }
+
+    fun anchorNode(anchor: PatternAnchor): MatchNode {
+        String key = "@" + str(anchor);
+        MatchNode? found = this.known.get(key);
+        if (found != null) {
+            return found;
+        }
+        MatchNode made = this.newNode(MatchKind.Anchor);
+        made.anchor = anchor;
+        made.emptiness = 1;
+        made.anchored = true;
+        this.known[key] = made;
+        return made;
+    }
+
+    fun concatNode(left: MatchNode, right: MatchNode): MatchNode {
+        if (left == this.nothingNode || right == this.nothingNode) {
+            return this.nothingNode;
+        }
+        if (left == this.emptyNode) {
+            return right;
+        }
+        if (right == this.emptyNode) {
+            return left;
+        }
+        String key = "${left.number}.${right.number}";
+        MatchNode? found = this.known.get(key);
+        if (found != null) {
+            return found;
+        }
+        MatchNode made = this.newNode(MatchKind.Concat);
+        made.left = left;
+        made.right = right;
+        made.emptiness = if (left.emptiness < right.emptiness) left.emptiness else right.emptiness;
+        made.prefersEmpty = left.prefersEmpty && right.prefersEmpty;
+        made.anchored = left.anchored || right.anchored;
+        this.known[key] = made;
+        return made;
+    }
+
+    /// `left`, else `right`: a chain to the right, where an alternative met before is not kept again.
+    fun choiceNode(left: MatchNode, right: MatchNode): MatchNode {
+        if (left == this.nothingNode) {
+            return right;
+        }
+        if (right == this.nothingNode || left == right || (left.emptiness == 2 && right == this.emptyNode)) {
+            return left;
+        }
+        List<MatchNode> branches = [];
+        Map<Int, Bool> seen = {};
+        this.collectBranches(left, branches, seen);
+        this.collectBranches(right, branches, seen);
+        var made = branches[branches.length - 1];
+        var i = branches.length - 2;
+        while (i >= 0) {
+            made = this.choicePair(branches[i], made);
+            i -= 1;
+        }
+        return made;
+    }
+
+    fun collectBranches(node: MatchNode, branches: List<MatchNode>, seen: Map<Int, Bool>) {
+        var rest = node;
+        while (rest.kind == MatchKind.Alternate) {
+            this.collectBranches(rest.leftNode(), branches, seen);
+            rest = rest.rightNode();
+        }
+        if (!seen.containsKey(rest.number)) {
+            seen[rest.number] = true;
+            branches.add(rest);
+        }
+    }
+
+    fun choicePair(left: MatchNode, right: MatchNode): MatchNode {
+        String key = "${left.number}|${right.number}";
+        MatchNode? found = this.known.get(key);
+        if (found != null) {
+            return found;
+        }
+        MatchNode made = this.newNode(MatchKind.Alternate);
+        made.left = left;
+        made.right = right;
+        made.emptiness = if (left.emptiness > right.emptiness) left.emptiness else right.emptiness;
+        made.prefersEmpty = left.prefersEmpty;
+        made.anchored = left.anchored || right.anchored;
+        this.known[key] = made;
+        return made;
+    }
+
+    fun loopNode(body: MatchNode, lazy: Bool, low: Int, high: Int): MatchNode {
+        if (low == 1 && high == 1) {
+            return body;
+        }
+        if (low == 0 && high == 0) {
+            return this.emptyNode;
+        }
+        // (x?)?? and (x??)? are x with the outer one's preference.
+        if (low == 0 && high == 1 && body.kind == MatchKind.Loop && body.low == 0 && body.high == 1) {
+            return if (body.lazy == lazy) body else this.loopNode(body.leftNode(), lazy, 0, 1);
+        }
+        String key = "${body.number}{${low},${high}${if (lazy) "?" else ""}";
+        MatchNode? found = this.known.get(key);
+        if (found != null) {
+            return found;
+        }
+        MatchNode made = this.newNode(MatchKind.Loop);
+        made.left = body;
+        made.low = low;
+        made.high = high;
+        made.lazy = lazy;
+        made.emptiness = if (low == 0) 2 else body.emptiness;
+        made.prefersEmpty = body.prefersEmpty || (low == 0 && lazy);
+        made.anchored = body.anchored;
+        this.known[key] = made;
+        return made;
+    }
+
+    /// The nodes of a parsed pattern.
+    fun nodeOf(pattern: PatternNode): MatchNode {
+        if (pattern.kind == PatternKind.Empty) {
+            return this.emptyNode;
+        }
+        if (pattern.kind == PatternKind.Set) {
+            return this.setNode(pattern.codeSet as CodeSet);
+        }
+        if (pattern.kind == PatternKind.Anchor) {
+            return this.anchorNode(pattern.anchor);
+        }
+        if (pattern.kind == PatternKind.Concat) {
+            var made = this.emptyNode;
+            var i = pattern.children.length - 1;
+            while (i >= 0) {
+                PatternNode child = pattern.children[i];
+                if (child.kind == PatternKind.Capture) {
+                    made = this.markedNode(child, made);
+                } else {
+                    made = this.concatNode(this.nodeOf(child), made);
+                }
+                i -= 1;
+            }
+            return made;
+        }
+        if (pattern.kind == PatternKind.Alternate) {
+            var made = this.nothingNode;
+            var i = pattern.children.length - 1;
+            while (i >= 0) {
+                MatchNode branch = this.nodeOf(pattern.children[i]);
+                if (branch != this.nothingNode) {
+                    made = if (made == this.nothingNode) branch else this.choicePair(branch, made);
+                }
+                i -= 1;
+            }
+            return made;
+        }
+        if (pattern.kind == PatternKind.Capture) {
+            return this.markedNode(pattern, this.emptyNode);
+        }
+        if (pattern.kind == PatternKind.Loop) {
+            MatchNode body = this.nodeOf(pattern.children[0]);
+            // The empty text repeated is walked once per count: past any count a grammar means, the count is dropped.
+            if (body.emptiness > 0 && (pattern.high > 4096 || pattern.low > 4096)) {
+                return this.loopNode(body, pattern.lazy, 0, -1);
+            }
+            return this.loopNode(body, pattern.lazy, pattern.low, pattern.high);
+        }
+        return this.nothingNode;
+    }
+
+    /// A group between its two marks, then `after`: one chain to the right, as .NET makes it.
+    fun markedNode(group: PatternNode, after: MatchNode): MatchNode {
+        PatternNode body = group.children[0];
+        var made = this.concatNode(this.markNode, after);
+        if (body.kind == PatternKind.Concat || body.kind == PatternKind.Capture) {
+            List<PatternNode> items = if (body.kind == PatternKind.Concat) body.children else [body];
+            var i = items.length - 1;
+            while (i >= 0) {
+                made = if (items[i].kind == PatternKind.Capture) this.markedNode(items[i], made) else this.concatNode(this.nodeOf(items[i]), made);
+                i -= 1;
+            }
+        } else {
+            made = this.concatNode(this.nodeOf(body), made);
+        }
+        return this.concatNode(this.markNode, made);
+    }
+
+    // ---------------------------------------------------------------- walks
+
+    /// Whether `node` matches the empty text between `before` and `after` (MatchPlace's kinds).
+    fun matchesEmpty(node: MatchNode, before: Int, after: Int): Bool {
+        if (node.emptiness != 1) {
+            return node.emptiness == 2;
+        }
+        if (node.kind == MatchKind.Anchor) {
+            return MatchPlace.allows(node.anchor, before, after);
+        }
+        Int key = before * 8 + after;
+        if (node.emptyKey == key) {
+            return node.emptyAnswer;
+        }
+        var answer = this.matchesEmpty(node.leftNode(), before, after);
+        if (node.kind == MatchKind.Concat) {
+            answer = answer && this.matchesEmpty(node.rightNode(), before, after);
+        } else if (node.kind == MatchKind.Alternate) {
+            answer = answer || this.matchesEmpty(node.rightNode(), before, after);
+        }
+        node.emptyKey = key;
+        node.emptyAnswer = answer;
+        return answer;
+    }
+
+    fun prefersEmptyAt(node: MatchNode, before: Int, after: Int): Bool {
+        var rest = node;
+        while (true) {
+            if (rest.prefersEmpty || !rest.anchored) {
+                return rest.prefersEmpty;
+            }
+            if (rest.kind == MatchKind.Concat) {
+                if (!this.prefersEmptyAt(rest.leftNode(), before, after)) {
+                    return false;
+                }
+                rest = rest.rightNode();
+            } else if (rest.kind == MatchKind.Alternate) {
+                if (rest.leftNode().emptiness == 0) {
+                    return false;
+                }
+                rest = rest.leftNode();
+            } else if (rest.kind == MatchKind.Loop) {
+                return false;
+            } else {
+                return this.matchesEmpty(rest, before, after);
+            }
+        }
+        return false;
+    }
+
+    /// The loop once one turn is taken.
+    fun loopAfterTurn(loop: MatchNode): MatchNode {
+        return this.loopNode(loop.leftNode(), loop.lazy, if (loop.low == 0) 0 else loop.low - 1, if (loop.high < 0) -1 else loop.high - 1);
+    }
+
+    /// Without the alternatives that come after the first way to match the empty text: they can no longer be chosen.
+    fun pruned(node: MatchNode, before: Int, after: Int): MatchNode {
+        if (!this.matchesEmpty(node, before, after)) {
+            return node;
+        }
+        if (node.kind != MatchKind.Alternate && node.kind != MatchKind.Concat && node.kind != MatchKind.Loop) {
+            return node;
+        }
+        Int key = if (node.anchored) before * 8 + after else 0;
+        MatchNode? done = node.prunedNode;
+        if (node.prunedKey == key && done != null) {
+            return done;
+        }
+        MatchNode answer = this.prunedWalk(node, before, after);
+        node.prunedKey = key;
+        node.prunedNode = answer;
+        return answer;
+    }
+
+    fun prunedWalk(node: MatchNode, before: Int, after: Int): MatchNode {
+        if (node.kind == MatchKind.Loop) {
+            return this.prunedLoop(node, this.emptyNode, before, after);
+        }
+        MatchNode left = node.leftNode();
+        MatchNode right = node.rightNode();
+        if (node.kind == MatchKind.Alternate) {
+            if (this.matchesEmpty(left, before, after)) {
+                return this.pruned(left, before, after);
+            }
+            return this.choiceNode(left, this.pruned(right, before, after));
+        }
+        if (left.kind == MatchKind.Concat) {
+            return this.pruned(this.concatNode(left.leftNode(), this.concatNode(left.rightNode(), right)), before, after);
+        }
+        if (left.kind == MatchKind.Alternate) {
+            MatchNode first = this.concatNode(left.leftNode(), right);
+            if (this.matchesEmpty(left.leftNode(), before, after)) {
+                return this.pruned(first, before, after);
+            }
+            return this.choiceNode(first, this.pruned(this.concatNode(left.rightNode(), right), before, after));
+        }
+        if (left.kind == MatchKind.Loop) {
+            return this.prunedLoop(left, right, before, after);
+        }
+        return this.concatNode(left, this.pruned(right, before, after));
+    }
+
+    fun prunedLoop(loop: MatchNode, tail: MatchNode, before: Int, after: Int): MatchNode {
+        MatchNode body = loop.leftNode();
+        if (loop.low == 0) {
+            if (loop.lazy) {
+                return this.pruned(tail, before, after);
+            }
+            if (!this.matchesEmpty(body, before, after)) {
+                return this.choiceNode(this.concatNode(this.loopNode(body, false, 1, loop.high), tail), this.pruned(tail, before, after));
+            }
+            if (loop.high < 0) {
+                MatchNode once = this.pruned(body, before, after);
+                MatchNode skipped = this.concatNode(once, this.pruned(tail, before, after));
+                if (this.prefersEmptyAt(body, before, after)) {
+                    return skipped;
+                }
+                return this.choiceNode(this.concatNode(once, this.concatNode(loop, tail)), skipped);
+            }
+        }
+        return this.pruned(this.concatNode(body, this.concatNode(this.loopAfterTurn(loop), tail)), before, after);
+    }
+
+    /// What is left of `node` once `code` is read, `before` and `after` being the kinds around it (`after` is its own).
+    fun derived(node: MatchNode, code: Int, before: Int, after: Int): MatchNode {
+        if (node.kind == MatchKind.Set) {
+            return if ((node.codeSet as CodeSet).holds(code)) this.emptyNode else this.nothingNode;
+        }
+        if (node.kind != MatchKind.Alternate && node.kind != MatchKind.Concat && node.kind != MatchKind.Loop) {
+            return this.nothingNode;
+        }
+        Int key = code * 64 + (if (node.anchored) before * 8 + after else 0);
+        MatchNode? done = node.derivedNode;
+        if (node.derivedKey == key && done != null) {
+            return done;
+        }
+        MatchNode answer = this.derivedWalk(node, code, before, after);
+        node.derivedKey = key;
+        node.derivedNode = answer;
+        return answer;
+    }
+
+    fun derivedWalk(node: MatchNode, code: Int, before: Int, after: Int): MatchNode {
+        MatchNode left = node.leftNode();
+        if (node.kind == MatchKind.Loop) {
+            MatchNode rest = this.loopAfterTurn(node);
+            if (node.low == 0 || left.emptiness == 2 || !this.matchesEmpty(left, before, after)) {
+                return this.concatNode(this.derived(left, code, before, after), rest);
+            }
+            return this.derived(this.concatNode(left, rest), code, before, after);
+        }
+        MatchNode right = node.rightNode();
+        if (node.kind == MatchKind.Alternate) {
+            return this.choiceNode(this.derived(left, code, before, after), this.derived(right, code, before, after));
+        }
+        MatchNode inLeft = this.concatNode(this.derived(left, code, before, after), right);
+        if (!this.matchesEmpty(left, before, after)) {
+            return inLeft;
+        }
+        MatchNode inRight = this.derived(right, code, before, after);
+        return if (this.prefersEmptyAt(left, before, after)) this.choiceNode(inRight, inLeft) else this.choiceNode(inLeft, inRight);
+    }
+
+    // ---------------------------------------------------------------- anchors that no longer hold
+
+    /// Without the alternatives whose `^`, `\b` or `\B` cannot hold after what was read (PruneAnchors): they would
+    /// hide which alternative prefers the empty match.
+    fun withoutDeadAnchors(node: MatchNode, before: Int): MatchNode {
+        if (!node.anchored) {
+            return node;
+        }
+        return this.liveAnchors(node, before, node.emptiness > 0 || this.canStart(node, true), node.emptiness > 0 || this.canStart(node, false));
+    }
+
+    fun liveAnchors(node: MatchNode, before: Int, word: Bool, other: Bool): MatchNode {
+        if (!node.anchored) {
+            return node;
+        }
+        if (node.kind == MatchKind.Anchor) {
+            var live = true;
+            if (node.anchor == PatternAnchor.Beginning) {
+                live = before == 1;
+            } else if (node.anchor == PatternAnchor.Boundary) {
+                live = if (before == 4) other else word;
+            } else if (node.anchor == PatternAnchor.NotBoundary) {
+                live = if (before == 4) word else other;
+            }
+            return if (live) node else this.nothingNode;
+        }
+        MatchNode oldLeft = node.leftNode();
+        MatchNode left = this.liveAnchors(oldLeft, before, word, other);
+        if (node.kind == MatchKind.Loop) {
+            return if (left == oldLeft) node else this.loopNode(left, node.lazy, node.low, node.high);
+        }
+        MatchNode oldRight = node.rightNode();
+        MatchNode right = if (node.kind == MatchKind.Concat && oldLeft.emptiness != 2) oldRight else this.liveAnchors(oldRight, before, word, other);
+        if (left == oldLeft && right == oldRight) {
+            return node;
+        }
+        return if (node.kind == MatchKind.Concat) this.concatNode(left, right) else this.choiceNode(left, right);
+    }
+
+    /// Whether a match of `node` can start with a word character (`word`), or with another one.
+    fun canStart(node: MatchNode, word: Bool): Bool {
+        Int answer = if (word) node.startsWord else node.startsOther;
+        if (answer > 0) {
+            return answer == 2;
+        }
+        var starts = false;
+        if (node.kind == MatchKind.Set) {
+            starts = MatchNodes.setMeets(node.codeSet as CodeSet, word);
+        } else if (node.kind == MatchKind.Loop) {
+            starts = this.canStart(node.leftNode(), word);
+        } else if (node.kind == MatchKind.Alternate) {
+            starts = this.canStart(node.leftNode(), word) || this.canStart(node.rightNode(), word);
+        } else if (node.kind == MatchKind.Concat) {
+            starts = this.canStart(node.leftNode(), word) || (node.leftNode().emptiness > 0 && this.canStart(node.rightNode(), word));
+        }
+        if (word) {
+            node.startsWord = if (starts) 2 else 1;
+        } else {
+            node.startsOther = if (starts) 2 else 1;
+        }
+        return starts;
+    }
+
+    /// Whether a set holds a word character, or another one. The code units between two of those tried are of one
+    /// category and in the same ranges, so they are not tried.
+    static fun setMeets(codeSet: CodeSet, word: Bool): Bool {
+        List<Int> ranges = codeSet.ranges;
+        var small = !codeSet.negated && codeSet.categories.length == 0;
+        List<Int> tried = [];
+        var i = 0;
+        while (i < ranges.length) {
+            if (ranges[i + 1] - ranges[i] < 128) {
+                for (code in ranges[i]..(ranges[i + 1] + 1)) {
+                    tried.add(code);
+                }
+            } else {
+                tried.add(ranges[i]);
+                small = false;
+            }
+            tried.add(ranges[i + 1] + 1);
+            i += 2;
+        }
+        if (MatchNodes.anyMeets(codeSet, word, tried)) {
+            return true;
+        }
+        return !small && MatchNodes.anyMeets(codeSet, word, PatternTables.categoryStarts());
+    }
+
+    static fun anyMeets(codeSet: CodeSet, word: Bool, codes: List<Int>): Bool {
+        for (code in codes) {
+            if (code < 65536 && PatternParser.isWordCode(code) == word && codeSet.holds(code)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+/// A compiled token pattern.
+export class Pattern {
+    var nodes: MatchNodes;
+    var root: MatchNode;
+    /// The pattern can only match where it is tried: true for all but an alternative written past the pattern's own
+    /// group (`a)|(b`), which .NET looks for in the rest of the text.
+    var onlyAtStart: Bool = true;
+
+    init(syntax: PatternNode) {
+        this.nodes = MatchNodes();
+        var tree = syntax;
+        Bool anchoredFirst = syntax.kind == PatternKind.Concat && syntax.children[0].kind == PatternKind.Anchor && syntax.children[0].anchor == PatternAnchor.Beginning;
+        this.onlyAtStart = anchoredFirst || (syntax.kind == PatternKind.Anchor && syntax.anchor == PatternAnchor.Beginning);
+        if (anchoredFirst) {
+            // Always true where the match starts, and only there: without it the nodes need no place to be walked.
+            tree = PatternNode(PatternKind.Concat);
+            tree.children = syntax.children[1:];
+        }
+        this.root = this.nodes.nodeOf(tree);
+    }
+
+    /// The length of the match in `codes` from `position` on, the text before `position` being unseen; 0 for none.
+    fun matchLength(codes: List<Int>, position: Int): Int {
+        var start = position;
+        while (start <= codes.length) {
+            Int end = this.matchEnd(codes, start, position);
+            if (end >= 0) {
+                return end - start;
+            }
+            if (this.onlyAtStart) {
+                return 0;
+            }
+            start += 1;
+        }
+        return 0;
+    }
+
+    /// Where the match that starts at `start` ends, -1 for none.
+    fun matchEnd(codes: List<Int>, start: Int, begin: Int): Int {
+        MatchNodes nodes = this.nodes;
+        MatchNode nothing = nodes.nothingNode;
+        var node = this.root;
+        if (node.anchored) {
+            node = nodes.withoutDeadAnchors(node, MatchPlace.kindAt(codes, start - 1, begin));
+        }
+        var end = -1;
+        var at = start;
+        Int length = codes.length;
+        while (node != nothing) {
+            if (node.anchored) {
+                Int before = MatchPlace.kindAt(codes, at - 1, begin);
+                Int after = MatchPlace.kindAt(codes, at, begin);
+                if (nodes.matchesEmpty(node, before, after)) {
+                    end = at;
+                }
+                if (at >= length) {
+                    break;
+                }
+                node = nodes.derived(nodes.pruned(node, before, after), codes[at], before, after);
+                node = nodes.withoutDeadAnchors(node, after);
+            } else {
+                if (node.emptiness == 2) {
+                    end = at;
+                }
+                if (at >= length) {
+                    break;
+                }
+                Int code = codes[at];
+                if (code < 128) {
+                    if (node.steps.length == 0) {
+                        node.steps = Pattern.noSteps();
+                    }
+                    MatchNode? known = node.steps[code];
+                    if (known != null) {
+                        node = known;
+                    } else {
+                        MatchNode made = nodes.derived(nodes.pruned(node, 0, 0), code, 0, 0);
+                        node.steps[code] = made;
+                        node = made;
+                    }
+                } else {
+                    MatchNode? known = node.otherSteps.get(code);
+                    if (known != null) {
+                        node = known;
+                    } else {
+                        MatchNode made = nodes.derived(nodes.pruned(node, 0, 0), code, 0, 0);
+                        node.otherSteps[code] = made;
+                        node = made;
+                    }
+                }
+            }
+            at += 1;
+        }
+        return end;
+    }
+
+    static fun noSteps(): List<MatchNode?> {
+        List<MatchNode?> steps = [];
+        for (i in 0..128) {
+            steps.add(null);
+        }
+        return steps;
+    }
+}
+
+/// What reading a pattern gives: the pattern, or why it is refused. `needsBacktracking` tells .NET's
+/// NotSupportedException from its ArgumentException.
+export class PatternReading {
+    var pattern: Pattern? = null;
+    var problem: String = "";
+    var needsBacktracking: Bool = false;
+}
+
+/// new Regex("^(?:" + text + ")", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant).
+export fun readPattern(text: String): PatternReading {
+    PatternReading reading = PatternReading();
+    PatternParser parser = PatternParser("^(?:" + text + ")");
+    PatternNode? syntax = null;
+    try {
+        syntax = parser.parsePattern();
+    } catch (error) {
+        String? problem = parser.problem;
+        if (problem == null) {
+            throw error;
+        }
+        reading.problem = problem;
+        return reading;
+    }
+    PatternNode tree = syntax as PatternNode;
+    String? construct = tree.refusedConstruct();
+    if (construct != null) {
+        reading.needsBacktracking = true;
+        reading.problem = "RegexOptions.NonBacktracking is not supported in conjunction with expressions containing: '" + construct + "'.";
+        return reading;
+    }
+    reading.pattern = Pattern(tree);
+    return reading;
+}

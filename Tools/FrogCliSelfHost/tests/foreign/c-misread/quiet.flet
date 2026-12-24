@@ -1,0 +1,5 @@
+using interop.c;
+
+import limb.{limbs, is_again, LIMB_VERSION, LIMB_AGAIN}
+
+print("${limbs()} ${LIMB_VERSION} ${is_again(LIMB_AGAIN)}");

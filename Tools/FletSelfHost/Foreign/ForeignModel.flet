@@ -6,10 +6,13 @@
 import Syntax.SyntaxFacts.{SyntaxFacts};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Host.Chars.{codeUnitsOf, isLetterOrDigit};
+import Host.Numbers.{tryParseFloat};
 
 /// The languages, by the word an import names them with.
 export const foreignC = "c";
 export const foreignRust = "rust";
+/// The constructor of a generated class that only the classes made from it call: `super.foreign(held)`.
+export const foreignMaker = "foreign";
 export const foreignPython = "python";
 export const foreignJava = "java";
 export const foreignCSharp = "csharp";
@@ -36,6 +39,11 @@ export fun foreignLanguages(): List<ForeignLanguage> {
         ForeignLanguage(foreignJava, "Java", [".java"]),
         ForeignLanguage(foreignCSharp, "C#", [".cs"])
     ];
+}
+
+/// The language that `using interop.c` names, or null: one of data, or none.
+export fun foreignReader(name: String?): ForeignLanguage? {
+    return if (name == null || !name.startsWith("interop.")) null else foreignLanguageNamed(name.substring(8));
 }
 
 export fun foreignLanguageNamed(name: String): ForeignLanguage? {
@@ -71,6 +79,8 @@ export class ForeignType {
     var parts: List<ForeignType> = [];
     /// The type as the foreign file writes it.
     var written: String = "";
+    /// Java: what goes before the letters of its values, for an object of a generic class or a value of one of its types.
+    var generic: String = "";
 
     init(kind: ForeignKind, name: String = "", written: String = "") {
         this.kind = kind;
@@ -233,10 +243,14 @@ export class ForeignFunction {
     var result: ForeignType;
     /// Its type parameters, which its types name.
     var variables: List<String> = [];
+    /// Whether the class its class is made from has it, and it answers with a more precise type.
+    var isOverride: Bool = false;
     var doc: String = "";
     var place: ForeignPlace?;
     /// The C function of the shim that makes the call.
     var glue: String = "";
+    /// The parameters of the other side that are the length of a list here, each in a sentence: a call that gives one too many is told so.
+    var lengths: List<String> = [];
     /// How a program compiled to Java's classes calls it: `static java/lang/Math max (JJ)J`, or `virtual`, `interface`,
     /// `istatic` for a static method of an interface, `special` for a constructor; `getstatic`, `putstatic`, `getfield`, `putfield` for a field. "" in other languages.
     var jvm: String = "";
@@ -299,6 +313,8 @@ export class ForeignEnum {
     /// Java: the JVM's name of its class.
     var jvm: String = "";
     var variants: List<ForeignVariant> = [];
+    /// Its variants' other names: two names of one value are one variant.
+    var aliases: Map<String, String> = {};
     var doc: String = "";
     var place: ForeignPlace?;
 
@@ -338,8 +354,9 @@ export class ForeignClass {
     var isHidden: Bool = false;
     /// The C function of the shim that lets it go.
     var release: String = "";
-    /// Without a constructor, a program may make an empty one all the same, which a function of the other side then fills.
-    var startsEmpty: Bool = true;
+    /// Without a constructor, a program makes an empty one all the same, which a function of the other side then fills: `sqlite3 **`. Else
+    /// the call of one is refused (noConstructor).
+    var startsEmpty: Bool = false;
     /// Its constructors are given the instance and fill it, rather than give what it holds.
     var fills: Bool = false;
     /// The function of the shim that `dispose()` calls, when it does more than let it go: close() of a Java object.
@@ -382,6 +399,23 @@ export class ForeignSkipped {
         this.name = name;
         this.reason = reason;
         this.place = place;
+    }
+}
+
+/// A method that an object of `owner` has from the class it extends, and that its language would not call for some of what it takes:
+/// `owner` has nearer ones, under other names here. A call of it on such an object is refused, for `reason`.
+export class ForeignUnsure {
+    var owner: String;
+    var name: String;
+    /// The types of its parameters, as the module writes them.
+    var types: List<String>;
+    var reason: String;
+
+    init(owner: String, name: String, types: List<String>, reason: String) {
+        this.owner = owner;
+        this.name = name;
+        this.types = types;
+        this.reason = reason;
     }
 }
 
@@ -445,6 +479,7 @@ export class ForeignModule {
     /// What the file keeps to itself, or has here under another name: said by the error of a line that asks for it, and in no
     /// list of what the file offers.
     var hidden: List<ForeignSkipped> = [];
+    var unsure: List<ForeignUnsure> = [];
     var problems: List<ForeignProblem> = [];
 
     init(language: String, path: String) {
@@ -452,6 +487,36 @@ export class ForeignModule {
         this.path = path;
         this.files.add(path);
     }
+}
+
+/// Whether a value of `type` holds an object of the class `name`: `Frog`, `Frog?`, `List<Frog>`.
+fun givesObject(type: ForeignType, name: String): Bool {
+    return (type.kind == ForeignKind.Object && type.name == name) || (type.kind != ForeignKind.Function && type.parts.any(fun(part: ForeignType): Bool => givesObject(part, name)));
+}
+
+/// Why `Pond()` makes nothing: the class has no constructor that a program may call, with what gives one of its objects; "" when it is made so.
+export fun noConstructor(module: ForeignModule, name: String): String {
+    for (held in module.classes) {
+        if (held.name != name || held.makers.length > 0 || held.startsEmpty || held.isInterface || held.isStatic) {
+            continue;
+        }
+        List<String> givers = [];
+        for (function in module.functions) {
+            if (givesObject(function.result, name)) {
+                givers.add("${function.name}(...)");
+            }
+        }
+        for (other in module.classes) {
+            for (function in other.statics) {
+                if (givesObject(function.result, name)) {
+                    givers.add("${other.name}.${function.name}(...)");
+                }
+            }
+        }
+        String shown = if (givers.length == 0) "and nothing here gives one" else "${givers[:min(givers.length, 3)].join(", ")} give${if (givers.length == 1) "s" else ""} one";
+        return "`${name}` has no constructor that a program may call: ${shown}";
+    }
+    return "";
 }
 
 /// Whether Froglet can declare `name`: letters, digits and `_`. A file that is being typed has others.
@@ -493,6 +558,23 @@ export fun quotedText(text: String): String {
     }
     String escaped = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$");
     return "\"${escaped.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"";
+}
+
+/// `text`, a Float as Froglet writes it, with the value that 32 bits hold of it, which is what the other language has: `0.1` is
+/// 0.10000000149011612. "" for one that is too small or too large to tell here.
+export fun singleLiteral(text: String): String {
+    Bool isNegative = text.startsWith("-");
+    Float value = tryParseFloat(if (isNegative) text.substring(1) else text) ?? 0.0;
+    if (value == 0.0) {
+        return text;
+    }
+    if (value < 0.000000000000000000000000000000000002 || value > 100000000000000000000000000000000000000.0) {
+        return "";
+    }
+    // 24 of the 53 bits of a Float: the others go with this product (Veltkamp).
+    Float high = value * 536870913.0;
+    String kept = floatLiteral(high - (high - value));
+    return if (isNegative) "-" + kept else kept;
 }
 
 /// `value` as a Float of Froglet is written, without an exponent, which it has not; "" for one that is infinite or no number.

@@ -1,0 +1,12 @@
+// A variable declared from a record that may be absent keeps the record's fields, imported by name or not.
+include "shop.flet" as shop;
+import shop.{byId};
+
+var potion = shop.byId(1);
+print(potion?.price ?? 0);
+if (potion != null) { print(potion.name); }
+fun main() {
+    var missing = byId(2);
+    print(missing?.name ?? "none");
+}
+main();

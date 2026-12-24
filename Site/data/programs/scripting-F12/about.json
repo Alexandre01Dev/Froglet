@@ -1,0 +1,47 @@
+{
+ "id": "scripting-F12",
+ "about": "Two lines of habit, then a misspelt name.",
+ "files": [
+  {
+   "file": "habits.flet",
+   "language": "froglet",
+   "command": "frog check habits.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "list",
+   "prints": "fixed habits.flet:1 FLET1214 types hint.FLET1214.froglet-declares-a-variable-with-not\n  - let name = \"Kero\"\n  + var name = \"Kero\"\nfixed habits.flet:2 FLET1202 names hint.FLET1202.froglet-prints-a-line-with-print\n  - console.log(name)\n  + print(name)\nfixed 2 in 1 file\nOK habits.flet (0 functions, 6 instructions)",
+   "exit": 0,
+   "after": "var name = \"Kero\"\nprint(name)\n"
+  },
+  {
+   "file": "greet.flet",
+   "language": "froglet",
+   "command": "frog check greet.flet",
+   "version": "0.1.0-selfhost",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "error FLET1202: Undefined name 'nmae'.\n  --> greet.flet:4:23\n  |\n4 |     return \"Hello \" + nmae;\n  |                       ^^^^\n\nerror: Compilation failed: 1 error(s)\nhelp: Froglet's rules in one page: frog brief",
+   "exit": 1
+  },
+  {
+   "file": "greet.py",
+   "language": "python",
+   "command": "python3 greet.py",
+   "version": "3.15.3",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "start\nTraceback (most recent call last):\n  File \"greet.py\", line 6, in <module>\n    print(greet(\"Kero\"))\n          ~~~~~^^^^^^^^\n  File \"greet.py\", line 4, in greet\n    return \"Hello \" + nmae\n                      ^^^^\nNameError: name 'nmae' is not defined",
+   "exit": 1
+  },
+  {
+   "file": "greet.js",
+   "language": "javascript",
+   "command": "node greet.js",
+   "version": "Node.js 22.24.0",
+   "date": "2026-12-22",
+   "from": "again",
+   "prints": "start\ngreet.js:4\n    return \"Hello \" + nmae;\n                      ^\n\nReferenceError: nmae is not defined\n    at greet (greet.js:4:23)\n    at Object.<anonymous> (greet.js:7:13)\n    at Module._compile (node:internal/modules/cjs/loader:1781:14)\n    at Module._extensions..js (node:internal/modules/cjs/loader:1913:10)\n    at Module.load (node:internal/modules/cjs/loader:1505:32)\n    at Module._load (node:internal/modules/cjs/loader:1309:12)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)\n    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)\n    at node:internal/main/run_main_module:36:49\n\nNode.js v22.24.0",
+   "exit": 1
+  }
+ ]
+}

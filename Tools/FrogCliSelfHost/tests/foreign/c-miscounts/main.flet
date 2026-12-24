@@ -1,0 +1,23 @@
+// The number beside a list is its length for some of these, which take the list alone, and something else for the others, which take both.
+using interop.c;
+
+import loops.*
+
+List<Int> values = [1, 5, 2, 9];
+List<Int> room = [0, 0, 0, 0];
+reversed(values, room);
+print("${same_sum(values)} ${room} ${rising(values)}");
+swap_pairs(values);
+List<Int> gray = [0, 0, 0, 0, 0, 0, 0, 0];
+to_gray([30, 60, 90, 255, 3, 3, 3, 255], gray);
+List<Int> kept = [0, 0, 0, 0, 0];
+print("${values} ${by_fours([1, 1, 1, 1, 1])} ${gray} ${without([97, 32, 98, 97, 99], kept, 97)} ${kept}");
+print("${by_blocks([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3])} ${ends_of([1, 0, 2])}");
+print("${index_of(values, 9)} ${across([Spot(x: 1.0, y: 0.0), Spot(x: 2.0, y: 5.0)])} ${area([Spot(x: 0.0, y: 0.0), Spot(x: 2.0, y: 0.0), Spot(x: 2.0, y: 2.0)])}");
+List<Int> line = [1, 2, 3, 4, 5];
+turned(line);
+remove_at(line, 1);
+fill(room, 7);
+print("${line} ${room}");
+print("${corners([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 2)} ${horner([1.0, 0.0, 2.0], 2, 3.0)} ${waves([1.0, 2.0, 3.0, 4.0], 2)}");
+print("${half_way([1.0, 2.0, 3.0, 4.0], 2)} ${wide_sum([1, 0, 0, 0, 2, 0, 0, 0], 2)}");

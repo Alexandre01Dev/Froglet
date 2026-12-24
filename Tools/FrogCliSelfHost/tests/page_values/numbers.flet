@@ -1,0 +1,9 @@
+Int8 a = 127;
+try { Int8 b = a + 1; print(b); } catch (e: Error) { print(e.code); }
+UInt8 c = 0;
+try { UInt8 d = c - 1; print(d); } catch (e: Error) { print(e.code); }
+List<UInt8> bytes = [1, 2];
+Int big = 300;
+try { bytes.add(big); print(bytes); } catch (e: Error) { print(e.code); }
+print(12px, 3px + 4px, 2 * 1.5rem, -4px, 6px / 4, 1fr);
+print((12px).value, (12px).unit, 4px == 4px, 4px < 5px, typeOf(4px));

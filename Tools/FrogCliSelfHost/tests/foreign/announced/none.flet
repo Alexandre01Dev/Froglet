@@ -1,0 +1,4 @@
+import calc.{twice}
+import calc2.{thrice}
+import plain.{half}
+print(twice(half(4)) + thrice(1));

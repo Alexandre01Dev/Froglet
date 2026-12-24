@@ -1,0 +1,4 @@
+/// A library that is called as a module of Lua and a class of Ruby are.
+export fun twice(n: Int): Int {
+    return n * 2;
+}

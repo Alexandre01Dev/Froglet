@@ -1,0 +1,17 @@
+// The file that has the structs: see main.flet.
+export struct Spot {
+    at: Vec3
+    power: Float
+}
+
+export struct Pair {
+    one: Spot
+    two: Spot
+}
+
+export shader Near(lamps: Spot[2]) {
+    pixel { color = vec4(vec3(lamps[0].power * lamps[1].at.x), 1.0) }
+}
+
+export fun brighter(a: Spot, b: Spot): Spot { return if (a.power > b.power) a else b }
+export fun swapped(a: Spot, b: Spot): Pair { return Pair(b, a) }

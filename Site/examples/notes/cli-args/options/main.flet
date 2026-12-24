@@ -1,22 +1,14 @@
-// Run it with: frog run main.flet --invoke run --arg "--name=lily --rounds=3 --loud"
-event run(options: String)
+// Run it with: frog run main.flet -- --name=lily --loud
+include std.cli as cli;
 
-// Words separated by spaces; each option is --key=value, or --key alone for a switch.
-fun parseOptions(line: String): Map<String, String> {
+// Each word is --key=value, or --key alone for a switch.
+fun parseOptions(words: List<String>): Map<String, String> {
     Map<String, String> options = {}
-    var rest = line.trim() + " "
-    var space = rest.indexOf(" ")
-    while (space >= 0) {
-        var word = rest.substring(0, space)
-        rest = rest.substring(space + 1)
-        space = rest.indexOf(" ")
-        if (word.isEmpty) {
-            continue
-        }
+    for (word in words) {
         if (!word.startsWith("--")) {
             throw Error("Usage", "'${word}' is not an option: write --key=value or --key")
         }
-        var equals = word.indexOf("=")
+        const equals = word.indexOf("=")
         if (equals < 0) {
             options[word.substring(2)] = "true"
         } else {
@@ -26,22 +18,18 @@ fun parseOptions(line: String): Map<String, String> {
     return options
 }
 
-fun greet(line: String) {
-    var options = parseOptions(line)
-    var name = options.get("name", "frog")
-    var greeting = "hello, " + name
+fun greet(words: List<String>) {
+    const options = parseOptions(words)
+    const greeting = "hello, " + options.get("name", "frog")
     print(if (options.containsKey("loud")) greeting.toUpper() else greeting)
 }
 
-on run(options) {
-    greet(options)
-}
+greet(cli.args())
 
-// The same function, called here with the texts --arg would bring.
-greet("--name=lily --loud")
-greet("")
+// The same function, called with words written here.
+greet(["--name=lily", "--loud"])
 try {
-    greet("lily")
+    greet(["lily"])
 } catch (e: Error) {
     print(e.code, e.message)
 }

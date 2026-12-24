@@ -1,0 +1,11 @@
+// Two modules that use one struct, both included.
+include lantern as one;
+include street as two;
+import graphic.shader.{Vec2};
+import lantern.{Lantern};
+
+const lantern = Lantern(2.0, [Vec2(5.0, 6.0), Vec2(7.0, 8.0)]);
+const taller: Lantern = two.taller(lantern);
+print("${one.far(lantern).toFixed(2)} ${one.far(taller).toFixed(2)} ${taller.places[0].x.toFixed(2)}");
+print(one.far(two.Street().lantern).toFixed(2));
+print(two.Street(taller).lantern.reach.toFixed(2));

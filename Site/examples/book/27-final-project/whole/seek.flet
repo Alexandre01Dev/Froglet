@@ -1,0 +1,41 @@
+export record Hit { number: Int, text: String }
+export record Options { anyCase: Bool, numbers: Bool }
+
+export fun read(flags: String): Result<Options, String> {
+    for (i in 0..flags.length) {
+        const letter = flags.substring(i, 1);
+        if (!"-in".contains(letter)) { return Err("I do not know ${letter}"); }
+    }
+    return Ok(Options(anyCase: flags.contains("i"), numbers: flags.contains("n")));
+}
+
+fun lines(text: String): List<String> {
+    List<String> found = [];
+    var rest = text;
+    while (rest.contains("\n")) {
+        const end = rest.indexOf("\n");
+        found.add(rest.substring(0, end));
+        rest = rest.substring(end + 1);
+    }
+    found.add(rest);
+    return found;
+}
+
+fun has(line: String, word: String, options: Options): Bool {
+    if (options.anyCase) { return line.toLower().contains(word.toLower()); }
+    return line.contains(word);
+}
+
+export fun search(text: String, word: String, options: Options): List<Hit> {
+    List<Hit> hits = [];
+    var number = 0;
+    for (line in lines(text)) {
+        number += 1;
+        if (has(line, word, options)) { hits.add(Hit(number: number, text: line)); }
+    }
+    return hits;
+}
+
+export fun show(hit: Hit, options: Options): String {
+    return if (options.numbers) "${hit.number}: ${hit.text}" else hit.text;
+}

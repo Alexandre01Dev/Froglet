@@ -3,7 +3,7 @@
 // covers: manifest.include~c manifest.metadata manifest.package-metadata manifest.registry manifest.targets
 // covers: manifest.version tracing.blackbox.froglet-project
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Upcoming, Term, Xref, Diag};
+import site.{Page, Example, Code, Warning, Term, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/manifest/project-pad"]}>
@@ -19,7 +19,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Key</th><th>Value</th><th>Rules</th></tr></thead>
             <tbody>
-                <tr><td>the name after <code>project</code></td><td>a name</td><td>lowercase letters, digits and <code>_</code>, starting with a letter, at most 64 characters, not a keyword; the import root of the package; <Diag code="FLET1513"/></td></tr>
+                <tr><td>the name after <code>project</code></td><td>a name</td><td><code>owner.name</code> for a package that is published, each part in lowercase letters, digits and <code>_</code> (<Xref page="tools/packages/names">package names</Xref>); where its imports start; <Diag code="FLET1513"/></td></tr>
                 <tr><td><code>version</code></td><td>a string</td><td>a full <Term id="semver">SemVer</Term> version, <code>major.minor.patch</code>, with an optional <code>-prerelease</code> and <code>+build</code>; a number such as <code>1.2</code> is refused; <Diag code="FLET1514"/></td></tr>
                 <tr><td><code>froglet</code></td><td>a string, <code>"major.minor"</code></td><td>the oldest language version the package works with; <Diag code="FLET1515"/></td></tr>
                 <tr><td><code>description</code>, <code>license</code>, <code>repository</code></td><td>strings</td><td>free text; <code>license</code> is an SPDX name such as <code>"MIT"</code></td></tr>
@@ -117,25 +117,23 @@ export fun App(): Node {
 
         <h2>forbid</h2>
         <Code text={"forbid net, process\nforbid module std.process\nforbid package left_pad"}/>
+        <Warning>
+            Only the frog written in C# holds to <code>forbid</code>. The one written in Froglet accepts the line and
+            does nothing with it: a program that uses what the line forbids compiles and runs there.
+        </Warning>
         <p>
-            Capabilities, host modules and packages that neither the project nor any of its dependencies may use.
+            Capabilities, modules and packages that neither the project nor any of its dependencies may use.
             The statement may be repeated. Only the root project's lines
             count. <code>frog add</code>, <code>install</code> and <code>update</code> refuse what it forbids before downloading it, and the compiler
             refuses code that reaches it, with <Diag code="FLET1739"/>; an installed package it forbids
             is <Diag code="FLET1747"/>. A wrong word, a name twice, or a manifest that forbids what it also asks for
-            is <Diag code="FLET1526"/>. These outputs come from main's frog:
+            is <Diag code="FLET1526"/>. With the frog written in C#:
         </p>
         <Code text={"project app {\n    include std\n    forbid net, process\n}\n\n// main.flet\ninclude http;\nprint(escapeHtml(\"<b>\"));"}/>
         <Code text={"frog run main.flet\nerror FLET1739: This project reaches module 'http', which needs the 'net' capability (network access: servers, sockets, HTTP), but the project forbids it (line 3 of project.pad ('forbid net, process')): remove that code, or lift the ban by editing that line. No command-line option overrides a 'forbid'.\n  --> main.flet:1:1\n  |\n1 | include http;\n  | ^^^^^^^^^^^^"}/>
         <Code text={"project.pad:3 Unknown capability 'gpu' in 'forbid'; expected one of net, fs, process, env, ffi, camera, microphone, location, location-background, photos, photos-add, notifications, push, bluetooth, contacts, background-audio, background-tasks, local-network, or 'forbid module gpu' for a module, 'forbid package gpu' for a package."}/>
-        <Warning>
-            The frog built from <code>feat/fletx-moss</code> does not enforce <code>forbid</code>, so it refuses
-            the manifest rather than let in what it forbids: <code>'forbid' is not enforced by this version of
-            Froglet, so the manifest is refused rather than letting in what it forbids.</code> Use a frog built from
-            main.
-        </Warning>
         <p>
-            <Xref page="security/forbid">Forbidding</Xref> describes every place a ban is enforced.
+            <Xref page="security/forbid">Forbidding</Xref> describes every place where the line counts.
         </p>
 
         <h2>dependencies</h2>
@@ -184,7 +182,7 @@ export fun App(): Node {
         </p>
         <Example id="tools/manifest/directives/blackbox-ignored"/>
         <p>
-            <Xref page="perf/black-box">The black box</Xref> describes the reports.
+            The reports belong to LilyFrame, whose host writes them: see <a href="https://lilyframe.dev/">lilyframe.dev</a>.
         </p>
 
         <h2>Platforms and the application</h2>
@@ -218,21 +216,27 @@ export fun App(): Node {
             a provider.
         </p>
 
-        <Upcoming branch="feat/fletx-moss">
-            <Code text={"sources = \"src\"     // dotted module paths resolve from src/\nsite    = \"dist\"    // where a web build writes the site\npublic  = \"static\"  // files copied as they are into the site"}/>
-            <p>
-                The project's folders, as strings relative to the manifest. With <code>sources</code>, the
-                module <code>text.greet</code> is the file <code>src/text/greet.flet</code>:
-            </p>
-            <Example id="tools/manifest/directives/sources"/>
-        </Upcoming>
-        <Upcoming branch="feat/project-creator">
-            <p>
-                <code>targets vm, il, native, web</code> lists the backends a project is built for, each once; a
-                project without it targets the VM, and <code>vm</code> may not be left out otherwise
-                (<Diag code="FLET1501"/>). Tools read it; <code>frog build</code> still takes its target from the
-                command line.
-            </p>
-        </Upcoming>
+        <h2>sources, site and public</h2>
+        <Code text={"sources = \"src\"     // the paths of modules start in src/\nsite    = \"ui\"      // the folder of the screens"}/>
+        <p>
+            The folders of the project, written from the manifest's own folder. With <code>sources</code>, the
+            module <code>text.greet</code> is the file <code>src/text/greet.flet</code>:
+        </p>
+        <Example id="tools/manifest/directives/sources"/>
+        <p>
+            With <code>site</code>, <code>frog build</code> alone builds the screens of that folder,
+            into <code>build/web</code>. The frog written in C# reads the word in another
+            way: <code>frog build --lib</code> writes the site into that folder, and copies the files
+            of <code>public = "static"</code> beside it. The one written in Froglet does nothing
+            with <code>public</code>.
+        </p>
+
+        <h2>targets</h2>
+        <p>
+            <code>targets vm, native, web</code> says what the project is built for,
+            among <code>vm</code>, <code>il</code>, <code>native</code>, <code>web</code> and <code>jvm</code>. Only the frog
+            written in C# checks the names, and its project window shows them. The target of a build still comes from
+            the command line: <code>frog build --target web</code>.
+        </p>
     </Page>;
 }

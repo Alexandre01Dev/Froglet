@@ -1,0 +1,113 @@
+// What the writers of Ruby, PHP and Lua have in common: these languages write no types, so their packages say what a function
+// takes and gives with Froglet's own words, `Map<String, Int?>`, which the package reads when it starts.
+import Cli.Bindings.Description.{BoundLibrary, BoundFunction, BoundValue, BoundRecord, BoundClass, docLines};
+
+export class ScriptingShape {
+    var library: BoundLibrary;
+    var out: List<String> = [];
+
+    init(library: BoundLibrary) {
+        this.library = library;
+    }
+
+    /// The class of the library that `klass` extends, or null.
+    fun classExtended(klass: BoundClass): BoundClass? {
+        for (name in klass.bases) {
+            BoundClass? base = this.library.boundClass(name);
+            if (base != null && !base.isInterface) { return base; }
+        }
+        return null;
+    }
+
+    fun interfacesOf(klass: BoundClass): List<String> {
+        List<String> names = [];
+        for (name in klass.bases) {
+            BoundClass? base = this.library.boundClass(name);
+            if (base != null && base.isInterface) { names.add(name); }
+        }
+        return names;
+    }
+
+    /// The interfaces, then the classes, each after those it extends.
+    fun typesInOrder(): List<BoundClass> {
+        List<BoundClass> ordered = [];
+        for (wanted in [true, false]) {
+            var more = true;
+            while (more) {
+                more = false;
+                for (klass in this.library.classes) {
+                    if (klass.isInterface != wanted || ordered.contains(klass)) { continue; }
+                    var isReady = true;
+                    for (name in klass.bases) {
+                        BoundClass? base = this.library.boundClass(name);
+                        isReady = isReady && (base == null || ordered.contains(base as BoundClass));
+                    }
+                    if (isReady) {
+                        ordered.add(klass);
+                        more = true;
+                    }
+                }
+            }
+        }
+        return ordered;
+    }
+
+    /// The members of a class as one reads them: how it is made, what it holds, what it does.
+    fun membersInOrder(klass: BoundClass): List<BoundFunction> {
+        List<BoundFunction> ordered = [];
+        for (turn in ["new", "held", ""]) {
+            for (member in klass.members) {
+                if ((if (member.role == "get" || member.role == "set") "held" else member.role) == turn) { ordered.add(member); }
+            }
+        }
+        return ordered;
+    }
+
+    /// The constructor that goes by the class's name: the first that has none of its own.
+    fun firstConstructor(klass: BoundClass): BoundFunction? {
+        for (member in klass.members) {
+            if (member.role == "new" && member.name == "new") { return member; }
+        }
+        return null;
+    }
+
+    /// The first parameter from which on a call may leave them all out; how many there are when it may leave none.
+    fun firstLeftOut(function: BoundFunction): Int {
+        var first = function.params.length;
+        while (first > 0 && function.params[first - 1].isOptional) { first -= 1; }
+        return first;
+    }
+
+    /// The largest C struct of the library, or that of a text.
+    fun largestStruct(): Int {
+        var largest = 16;
+        for (record in this.library.records) {
+            if (record.isStruct && record.size > largest) { largest = record.size; }
+        }
+        return largest;
+    }
+
+    /// The lines of a comment, `mark` before each: `/// `, `# `.
+    fun writeComment(doc: String, mark: String) {
+        for (line in docLines(doc)) { this.out.add(if (line == "") trimmedEnd(mark) else mark + line); }
+    }
+
+    fun offsetsOf(record: BoundRecord): String {
+        List<String> shown = [];
+        for (offset in record.offsets) { shown.add("${offset}"); }
+        return shown.join(", ");
+    }
+}
+
+fun trimmedEnd(text: String): String {
+    var end = text.length;
+    while (end > 0 && text.substring(end - 1, 1) == " ") { end -= 1; }
+    return text.substring(0, end);
+}
+
+/// Without the empty lines at the end.
+export fun withoutEmptyEnd(lines: List<String>): List<String> {
+    var end = lines.length;
+    while (end > 0 && lines[end - 1] == "") { end -= 1; }
+    return lines[:end];
+}

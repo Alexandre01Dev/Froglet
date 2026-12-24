@@ -1,4 +1,6 @@
 // Records that only C makes: the program never writes `Line(...)`, and reads their fields all the same.
+using interop.c;
+
 import made.{line, Line}
 
 Line edge = line(3);

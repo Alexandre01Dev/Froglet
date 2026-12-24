@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La grenouille de Froglet : toutes ses poses</title>
+<style>
+  body { margin: 0; background: #F8FBF3; color: #1E5138; font: 500 17px/1.5 "Avenir Next", "Nunito Sans", system-ui, sans-serif; transition: background .2s, color .2s }
+  body.nuit { background: #16382A; color: #F1F8E9 }
+  header { position: sticky; top: 0; z-index: 2; background: inherit; padding: 22px clamp(16px, 4vw, 56px) 16px; display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center }
+  h1 { font-size: 26px; font-weight: 700; margin: 0 auto 0 0; letter-spacing: -.01em }
+  .reglages { display: flex; flex-wrap: wrap; gap: 10px }
+  button { font: inherit; font-weight: 600; color: inherit; background: none; border: 2px solid currentColor; border-radius: 12px; padding: 7px 16px; cursor: pointer }
+  button:hover { background: rgba(134, 196, 64, .2) }
+  button:focus-visible { outline: 3px solid #FFB400; outline-offset: 2px }
+  button[aria-pressed="true"] { background: #1E5138; color: #F8FBF3; border-color: #1E5138 }
+  .nuit button[aria-pressed="true"] { background: #F1F8E9; color: #16382A; border-color: #F1F8E9 }
+  .avis { margin: 0; padding: 0 clamp(16px, 4vw, 56px); font-size: 15px; min-height: 24px }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 34px 26px; padding: 12px clamp(16px, 4vw, 56px) 60px }
+  figure { margin: 0; display: flex; flex-direction: column }
+  .dessin { height: 290px; padding: 0; border: 0; border-radius: 16px; display: flex; align-items: flex-end; justify-content: center }
+  .dessin:hover { background: rgba(134, 196, 64, .12) }
+  .dessin svg { max-width: 94%; max-height: 270px; overflow: visible; width: 100%; height: 100% }
+  figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding-top: 8px }
+  figcaption b { margin-right: auto; font-weight: 700 }
+  figcaption button { border: 0; padding: 4px 0; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; border-radius: 4px }
+  figcaption button:hover { background: none; text-decoration-thickness: 2px }
+</style>
+</head>
+<body>
+<header>
+  <h1>La grenouille de Froglet</h1>
+  <div class="reglages">
+    <button id="animer" aria-pressed="false">Animer</button>
+    <button id="arreter" aria-pressed="true">Arrêter</button>
+    <button id="nuit" aria-pressed="false">Fond sombre</button>
+  </div>
+</header>
+<p class="avis" id="avis" role="status">Cliquez sur une pose pour enregistrer son SVG tel que vous le voyez, ou choisissez « Fixe » ou « Animé » dessous.</p>
+<main id="poses"></main>
+<script>
+const POSES = /*POSES*/
+const COULEURS = /*COULEURS*/
+let anime = false, nuit = false
+const $ = i => document.getElementById(i)
+
+// Le texte du fichier, avec ou sans animation, aux couleurs du fond choisi.
+function fichier(p, avecAnimation) {
+  let s = p.svg
+  if (nuit) s = s.replace(/--([\w-]+): #[0-9A-Fa-f]{6}/g, (m, n) => COULEURS.sombre[n] ? '--' + n + ': ' + COULEURS.sombre[n] : m)
+  return avecAnimation ? s.replace(/class="(froglet-[^"]+)"/, 'class="$1 anime"') : s
+}
+function enregistre(p, avecAnimation) {
+  const nom = p.fichier + (nuit ? '-sombre' : '') + (avecAnimation ? '-anime' : '') + '.svg'
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([fichier(p, avecAnimation)], { type: 'image/svg+xml' }))
+  a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+  $('avis').textContent = 'Enregistré : ' + nom
+}
+function bouton(texte, dit, suite) { const b = document.createElement('button'); b.textContent = texte; b.title = dit; b.setAttribute('aria-label', dit); b.onclick = suite; return b }
+for (const p of POSES) {
+  const f = document.createElement('figure'), d = document.createElement('button'), c = document.createElement('figcaption'), t = document.createElement('b')
+  d.className = 'dessin'; d.innerHTML = p.svg; d.setAttribute('aria-label', 'Enregistrer : ' + p.nom); d.onclick = () => enregistre(p, anime)
+  t.textContent = p.nom
+  c.append(t, bouton('Fixe', 'Enregistrer le SVG fixe : ' + p.nom, () => enregistre(p, false)), bouton('Animé', 'Enregistrer le SVG animé : ' + p.nom, () => enregistre(p, true)))
+  f.append(d, c); $('poses').append(f)
+}
+function montre() {
+  document.body.classList.toggle('nuit', nuit)
+  $('animer').setAttribute('aria-pressed', anime); $('arreter').setAttribute('aria-pressed', !anime); $('nuit').setAttribute('aria-pressed', nuit)
+  for (const s of document.querySelectorAll('.dessin > svg')) {
+    s.classList.toggle('anime', anime)
+    for (const [n, v] of Object.entries(COULEURS[nuit ? 'sombre' : 'clair'])) s.style.setProperty('--' + n, v)
+  }
+}
+const calme = matchMedia('(prefers-reduced-motion: reduce)')
+$('animer').onclick = () => { anime = true; montre(); if (calme.matches) $('avis').textContent = 'Votre ordinateur demande moins de mouvement : les dessins restent immobiles ici. Le fichier animé, lui, bougera chez les autres.' }
+$('arreter').onclick = () => { anime = false; montre() }
+$('nuit').onclick = () => { nuit = !nuit; montre() }
+montre()
+</script>
+</body>
+</html>

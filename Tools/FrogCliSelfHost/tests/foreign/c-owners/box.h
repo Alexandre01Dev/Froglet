@@ -1,6 +1,11 @@
 #ifndef BOX_H
 #define BOX_H
+/* For frog, which reads this header with __FROGLET__ defined; clang has this attribute since its version 21 only. */
+#ifdef __FROGLET__
 #define OWNER(release) __attribute__((malloc(release, 1)))
+#else
+#define OWNER(release)
+#endif
 typedef struct Box Box;
 void box_free(Box *box);
 /* The header says who lets it go: frog does it after the last use. */

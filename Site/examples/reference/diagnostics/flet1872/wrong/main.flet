@@ -1,0 +1,3 @@
+interop python
+import python "math"
+print("ready")
