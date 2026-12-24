@@ -107,6 +107,7 @@ export function tree(f, X) {
         const assign = (r, e) => (r.kind === "var" ? set(r.v, e) : r.kind === "field" ? js(2, 3, [r.o, 18], `.f[${r.i}]=`, [e, 2]) : r.kind === "index" ? X.setIndex(r.o, r.i, e, r.t) : js(2, 3, [r.o, 18], `[${JSON.stringify(r.i)}]=`, [e, 2]));
         for (let i = b.s; i < b.e; i++) {
             const { o, a, b: y } = code[i], T = f.IN[i]?.s ?? [], ty = (d) => T[T.length - 1 - d];
+            X.at = [f, i];
             const args = (k) => stack.splice(stack.length - k, k).map((e) => (e.k === "ref" ? X.reference(e) : e));
             switch (o) {
                 case "LoadConstant": stack.push(X.constant(a)); break;

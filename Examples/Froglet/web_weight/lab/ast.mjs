@@ -185,6 +185,7 @@ export function print(ast) {
             case "UnaryExpression": { const t = e(n.argument, 15); return [n.operator + ((word.test(n.operator[n.operator.length - 1]) && word.test(t[0])) || (n.operator === t[0] && "+-".includes(t[0])) ? " " : "") + t, 15]; }
             case "UpdateExpression": return n.prefix ? [n.operator + e(n.argument, 18), 15] : [e(n.argument, 18) + n.operator, 16];
             case "AwaitExpression": return [`await ${e(n.argument, 15)}`, 15];
+            case "YieldExpression": { const t = n.argument ? e(n.argument, 2) : ""; return [`yield${n.delegate ? "*" : t && word.test(t[0]) ? " " : ""}${t}`, 2]; }
             case "NewExpression": { let c = e(n.callee, 18); if (/\(/.test(c) && n.callee.type !== "Identifier") c = `(${c})`; return n.arguments.length ? [`new ${c}(${args(n.arguments)})`, 19] : [`new ${c}`, 17]; }
             case "CallExpression": return [`${e(n.callee, 18)}${n.optional ? "?." : ""}(${args(n.arguments)})`, 18];
             case "MemberExpression": { const o = n.object.type === "Literal" && typeof n.object.value === "number" ? `(${n.object.raw})` : e(n.object, 18); return [n.computed ? `${o}${n.optional ? "?." : ""}[${e(n.property)}]` : `${o}${n.optional ? "?." : "."}${n.property.name}`, 18]; }

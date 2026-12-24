@@ -30,10 +30,15 @@ export function flow(P, { exported = [] } = {}) {
         if (a === b || b === undefined) return a; if (a === undefined) return b;
         if (a.top || b.top) return TOP;
         const k = a.n < b.n ? `${a.n}_${b.n}` : `${b.n}_${a.n}`; let r = pairs.get(k);
-        if (!r) pairs.set(k, (r = make([...new Set([...a.ids, ...b.ids])].sort((x, y) => x - y))));
+        if (!r) {
+            let ids = [...new Set([...a.ids, ...b.ids])];
+            // Some texts are known by their letters ("S"): a few of them, or any text.
+            const texts = ids.filter((i) => atoms[i].k === "S"); if (texts.length > 24 || (texts.length && ids.some((i) => atoms[i].k === "String"))) ids = [...ids.filter((i) => atoms[i].k !== "S" && atoms[i].k !== "String"), atomId.get("String")];
+            pairs.set(k, (r = make(ids.sort((x, y) => x - y))));
+        }
         return r;
     };
-    const has = (v, kind) => !v || v.top || v.ids.some((i) => atoms[i].k === kind);
+    const has = (v, kind) => !v || v.top || v.ids.some((i) => atoms[i].k === kind || (kind === "String" && atoms[i].k === "S"));
     const only = (v, f) => (v && !v.top ? make(v.ids.filter((i) => f(atoms[i]))) : v);
 
     // ---- Facts: what each place of the program can hold.
@@ -89,7 +94,7 @@ export function flow(P, { exported = [] } = {}) {
         byType.set(t, v);
         return v;
     };
-    const nameOf = (a) => { switch (a.k) { case "L": case "L*": return "List"; case "M": case "M*": return "Map"; case "F*": return "Function"; case "F": return `fun(${Array(P.funcs[a.x].params).fill("Any").join(", ")})`; case "W": return "Future"; case "O": return M.classes[a.x][0]; case "R": return `${M.records[a.x][3]}\x1e`; case "N": return M.enums[a.x][0]; case "H": return a.x; default: return a.k; } };
+    const nameOf = (a) => { switch (a.k) { case "L": case "L*": return "List"; case "M": case "M*": return "Map"; case "F*": return "Function"; case "F": return `fun(${Array(P.funcs[a.x].params).fill("Any").join(", ")})`; case "W": return "Future"; case "O": return M.classes[a.x][0]; case "R": return `${M.records[a.x][3]}\x1e`; case "N": return M.enums[a.x][0]; case "H": return a.x; case "S": return "String"; default: return a.k; } };
     const names = new Map(); // a set -> its type's name, null when it has none
     const typeName = (v) => {
         if (!v || v.top || !v.ids.length) return null;
@@ -126,7 +131,7 @@ export function flow(P, { exported = [] } = {}) {
 
     // ---- Where captured variables live, and what fields start with.
     const origin = (f, up) => { for (let g = f, u = up; g?.parent; ) { const [kind, slot] = g.caps[u]; if (kind === 0) return `${g.parent.index}:${slot}`; if (kind !== 1) return `g${slot}`; g = g.parent; u = slot; } return null; };
-    const ofConst = (v) => (v === null ? NULL : typeof v === "string" ? STRING : typeof v === "boolean" ? BOOL : typeof v === "number" || v.I !== undefined ? INT : v.F !== undefined ? FLOAT : one("Y"));
+    const ofConst = (v) => (v === null ? NULL : typeof v === "string" ? one("S", v) : typeof v === "boolean" ? BOOL : typeof v === "number" || v.I !== undefined ? INT : v.F !== undefined ? FLOAT : one("Y"));
     M.classes.forEach((c, x) => c[2].forEach((d, i) => { const s = `c${x}.${i}`; if (d[2] === 1) { learn(s, one("L", s)); learn(`L${s}`, make([])); } else if (d[2] === 2) { learn(s, one("M", s)); } else learn(s, d[2] ? one("Q") : ofConst(d[1])); }));
     const methods = new Map(); // name -> [class, function]
     M.classes.forEach((c, x) => { for (const [n, i] of Object.entries(c[3])) (methods.get(n) ?? methods.set(n, []).get(n)).push([x, i]); });
@@ -154,8 +159,8 @@ export function flow(P, { exported = [] } = {}) {
         /** A call of a function that is known: what it is given, what it gives. */
         const enter = (i, args) => { const g = P.funcs[i]; if (g.params !== args.length) return undefined; args.forEach((a, p) => learn(`p${i}.${p}`, a)); const r = fact(`r${i}`); return g.rt >= 0 && r ? narrow(r, types[g.rt]) : r; };
         const callClosure = (g, args) => { if (!g) return undefined; if (g.top || has(g, "F*")) { args.forEach(escape); return TOP; } let r; for (const x of g.ids) if (atoms[x].k === "F") r = join(r, enter(atoms[x].x, args)); return r; };
-        const inside = (v) => { let r; if (!v || v.top) return v; for (const x of v.ids) { const a = atoms[x]; r = join(r, a.k === "L" ? fact(`L${a.x}`) : a.k === "M" ? fact(`K${a.x}`) : a.k === "String" ? STRING : a.k === "Null" ? undefined : TOP); } return r; };
-        const valueIn = (v) => { let r; if (!v || v.top) return v; for (const x of v.ids) { const a = atoms[x]; r = join(r, a.k === "M" ? fact(`V${a.x}`) : a.k === "L" ? fact(`L${a.x}`) : a.k === "String" ? STRING : a.k === "Null" ? undefined : TOP); } return r; };
+        const inside = (v) => { let r; if (!v || v.top) return v; for (const x of v.ids) { const a = atoms[x]; r = join(r, a.k === "L" ? fact(`L${a.x}`) : a.k === "M" ? fact(`K${a.x}`) : a.k === "String" || a.k === "S" ? STRING : a.k === "Null" ? undefined : TOP); } return r; };
+        const valueIn = (v) => { let r; if (!v || v.top) return v; for (const x of v.ids) { const a = atoms[x]; r = join(r, a.k === "M" ? fact(`V${a.x}`) : a.k === "L" ? fact(`L${a.x}`) : a.k === "String" || a.k === "S" ? STRING : a.k === "Null" ? undefined : TOP); } return r; };
         const list = (i, v) => { const s = here(i); if (v) learn(`L${s}`, v); return one("L", s); };
         const storeIn = (r, k, v) => { if (!r || r.top) { escape(v); escape(k); return; } for (const x of r.ids) { const a = atoms[x]; if (a.k === "L") learn(`L${a.x}`, v); else if (a.k === "M") { learn(`K${a.x}`, k); learn(`V${a.x}`, v); } else { escape(v); escape(k); } } };
         const member = (i, r, name, args, prop) => {
@@ -167,7 +172,7 @@ export function flow(P, { exported = [] } = {}) {
             for (const x of r.ids) {
                 const a = atoms[x]; let g;
                 if (a.k === "Null") continue; // an error
-                if (a.k === "String") g = name === "split" || name === "chars" ? list(i, STRING) : MEMBERS[name] ? ofType(MEMBERS[name]) : ["charAt", "padStart", "padEnd", "trimStart", "trimEnd", "toString", "value"].includes(name) ? STRING : lost();
+                if (a.k === "String" || a.k === "S") g = name === "split" || name === "chars" ? list(i, STRING) : MEMBERS[name] ? ofType(MEMBERS[name]) : ["charAt", "padStart", "padEnd", "trimStart", "trimEnd", "toString", "value"].includes(name) ? STRING : lost();
                 else if (a.k === "Int" || a.k === "Float") g = name === "toFixed" || name === "toString" ? STRING : name === "abs" ? one(a.k) : name === "isNaN" ? BOOL : lost();
                 else if (a.k === "Error") g = prop && (name === "code" || name === "message") ? STRING : lost();
                 else if (a.k === "L") {
@@ -246,11 +251,11 @@ export function flow(P, { exported = [] } = {}) {
                 case "Add": case "Subtract": case "Multiply": case "Divide": case "Remainder": {
                     const b = s.pop(), a = s.pop();
                     if (a === undefined || b === undefined) { push(undefined); break; }
-                    if (a.top || b.top || [...a.ids, ...b.ids].some((y) => !["Int", "Float", "String", "Null"].includes(atoms[y].k))) { push(TOP); break; }
+                    if (a.top || b.top || [...a.ids, ...b.ids].some((y) => !["Int", "Float", "String", "S", "Null"].includes(atoms[y].k))) { push(TOP); break; }
                     let r; if (has(a, "Int") && has(b, "Int")) r = join(r, INT); if ((has(a, "Float") && (has(b, "Float") || has(b, "Int"))) || (has(b, "Float") && has(a, "Int"))) r = join(r, FLOAT); if (x.o === "Add" && has(a, "String") && has(b, "String")) r = join(r, STRING);
                     push(r); break;
                 }
-                case "Negate": { const a = s.pop(); push(a === undefined ? undefined : a.top ? TOP : only(a, (y) => y.k !== "Null" && y.k !== "String")); break; }
+                case "Negate": { const a = s.pop(); push(a === undefined ? undefined : a.top ? TOP : only(a, (y) => y.k !== "Null" && y.k !== "String" && y.k !== "S")); break; }
                 case "Equal": case "NotEqual": case "Less": case "LessOrEqual": case "Greater": case "GreaterOrEqual": pop(2); push(BOOL); break;
                 case "JumpIfFalse": pop(); break;
                 case "CallFlet": push(enter(x.a, take(x.b))); break;
@@ -271,7 +276,7 @@ export function flow(P, { exported = [] } = {}) {
                 case "CreateMap": { const v = take(2 * x.a), h = here(i); v.forEach((y, j) => learn(`${j % 2 ? "V" : "K"}${h}`, y)); push(one("M", h)); break; }
                 case "GetIndex": { pop(); push(valueIn(s.pop())); break; }
                 case "SetIndex": { const v = flat(s.pop()), k = flat(s.pop()), r = s.pop(); storeIn(r, k, v); push(v); break; }
-                case "SliceList": { pop(3); const r = s.pop(); push(r === undefined ? undefined : r.top ? TOP : has(r, "String") && r.ids.length === 1 ? STRING : list(i, inside(r))); break; }
+                case "SliceList": { pop(3); const r = s.pop(); push(r === undefined ? undefined : r.top ? TOP : r.ids.length && r.ids.every((y) => atoms[y].k === "String" || atoms[y].k === "S") ? STRING : list(i, inside(r))); break; }
                 case "GetIterationVersion": pop(); push(INT); break;
                 case "GetIterationCount": pop(2); push(INT); break;
                 case "GetIterationItem": { pop(2); push(inside(s.pop())); break; }
@@ -328,7 +333,8 @@ export function flow(P, { exported = [] } = {}) {
         const r = f.code.flatMap((x, i) => (x.o === "Return" && f.sets[i] ? [f.sets[i].s[f.sets[i].s.length - 1]] : []));
         f.void = r.length > 0 && r.every((v) => v === NULL);
     }
-    P.flow = { turns, facts: facts.size, sets: sets.size, canFail, narrow, typeName, TOP, show: (v) => v.ids.map((i) => `${atoms[i].k}${atoms[i].x === undefined ? "" : ":" + atoms[i].x}`).slice(0, 8).join(" ") };
+    P.flow = { /** The texts a value may be, when they are all known. */ texts: (v) => (v && !v.top && !v.ref && v.ids.length && v.ids.every((i) => atoms[i].k === "S") ? v.ids.map((i) => atoms[i].x) : null),
+        /** The type of what is inside every list a value may be. */ inside: (v) => { if (!v || v.top || v.ref) return null; let r; for (const i of v.ids) { const a = atoms[i]; if (a.k === "Null") continue; r = join(r, a.k === "L" ? facts.get(`L${a.x}`) : TOP); } return typeName(r); }, turns, facts: facts.size, sets: sets.size, canFail, narrow, typeName, TOP, show: (v) => v.ids.map((i) => `${atoms[i].k}${atoms[i].x === undefined ? "" : ":" + atoms[i].x}`).slice(0, 8).join(" ") };
     P.param = (i, p) => facts.get(`p${i}.${p}`);
     return P;
 }

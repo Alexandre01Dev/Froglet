@@ -6,12 +6,14 @@
 // What is kept, because a program can show it: the checks whose type is not known when the page is built, the errors with their
 // codes and their words, Ints past 2^53, Floats apart from Ints, the version of a collection while a loop goes through it.
 import { bin, call, isBool, js, lit, NIL, not, read, tree, under } from "./tree.mjs";
-import { count, declare, free, heads, lists, shorten } from "./shorten.mjs";
+import { count, counters, declare, free, heads, lists, shorten } from "./shorten.mjs";
+import { inline } from "./inline.mjs";
 import { link, member, names, rename } from "./link.mjs";
+import { writeFileSync } from "node:fs";
 import { bare as base, nullable, passes } from "./types.mjs";
 import { parse, print, reach, squeeze } from "./ast.mjs";
 
-const TREE = !process.env.NO_TREE;
+const OFF = new Set((process.env.OFF ?? "").split(",")), on = (idea) => !OFF.has(idea); // OFF=loops,inline,...: each idea can be left out, to know what it gives
 
 const quote = (s) => JSON.stringify(s).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 const name = (k) => "$$" + k.replace(/\W/g, "_"); // something of the module: its letters are chosen at the end
@@ -32,7 +34,11 @@ const OWN = {
     _th: 'v=>new $Thr(v&&(v.e===1||v instanceof $O)?v:$er("FLET4000",$S(v)))', _cm: "(o,n,...a)=>o.c.m[n](o,...a)",
     _gi: '(c,i)=>c instanceof $Q?QF.g(c,i):c instanceof Map?$my(c,i):typeof c=="string"?_gs(c,i):$gi(c,i)', _gs: '(c,i)=>(i=$ix(c.length,i))<0?$E("FLET2501","String index must be an Int within bounds."):c[i]',
     _si: '(c,i,v)=>c instanceof $Q?QF.w(c,i,v):c instanceof Map&&$ko(i)?$mz(c,"set",i,v):$si(c,i,v)',
-    _mi: "(c,k)=>c.has(k)?c.get(k):$my(c,k)", _ls: '(c,i,v)=>(i=$ix(c.length,i))<0?$E("FLET2501","List index must be an Int within bounds."):(c[i]=v,$V(c),v)', _ps: "(c,i,v)=>($ms(c,i,v),v)",
+    _lg: '(c,i)=>(i=$ix(c.length,i))<0?$E("FLET2501","List index must be an Int within bounds."):c[i]', _mu: "(c,k,x)=>{c.set(k,x);$V(c);return x}",
+    _mi: "(c,k)=>c.has(k)?c.get(k):$E(\"FLET2502\",`Map does not contain key '${k}'.`)", _mt: "(c,k)=>c.has(k)?c.get(k):$E(\"FLET2502\",`Map does not contain key '${_ss(k)}'.`)", _ls: '(c,i,v)=>(i=$ix(c.length,i))<0?$E("FLET2501","List index must be an Int within bounds."):(c[i]=v,$V(c),v)',
+    _lv: "c=>c.v|0", _lc: '(c,v)=>(c.v|0)!==v?$E("FLET2504","A collection cannot be modified while it is being iterated."):c.length', _li: "(c,i,v)=>(_lc(c,v),c[i])",
+    // What a loop does itself: each turn first sees that nobody changed the collection.
+    _il: "function*(c){let v=c.v|0;for(let i=0;i<_lc(c,v);)yield c[i++]}", _it: "function*(c){let v=$iv(c);for(let i=0;i<$ic(c,v);)yield $ii(c,i++,v)}", _ia: "function*(c){let v=_iv(c);for(let i=0;i<_ic(c,v);)yield _ii(c,i++,v)}",
     _iv: "c=>c instanceof $Q?c.v:$iv(c)", _ic: "(c,v)=>c instanceof $Q?c.v!==v?$ic(c,v):QF.n(c):$ic(c,v)", _ii: "(c,i,v)=>c instanceof $Q?c.v!==v?$ic(c,v):QF.s(c)[i]:$ii(c,i,v)",
     _iw: '(c,i,v)=>c instanceof $Q&&(c.q=="SortedMap"||c.q=="PersistentMap")?c.v!==v?$ic(c,v):c.q=="SortedMap"?c.x[i]:$pe(c)[i][1]:c instanceof Map?$iw(c,i,v):$E("FLET2503",`Type \'${$ty(c)}\' has no values to iterate: for (key, value in …) takes a Map, SortedMap or PersistentMap.`)',
     _mm: "(...l)=>{const m=new Map;for(let i=0;i<l.length;i+=2)m.set($kc(l[i]),l[i+1]);return m}", _ms: "(...l)=>{const m=new Map;for(let i=0;i<l.length;i+=2)m.set(l[i],l[i+1]);return m}",
@@ -115,8 +121,13 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
     };
     // A text that shows is cut like every value that shows, at 16384 characters.
     const cutText = (e) => (e.k === "lit" ? e : fc("_ss", [e], e.c));
+    /** The value sets of the instruction being written: `d` places under the top of the stack. */
+    const setAt = (d) => { const [f, i] = X.at ?? [], s = f?.sets?.[i]?.s; return s && s[s.length - 1 - d]; };
+    const textsAt = (d) => (on("literals") && P.flow ? P.flow.texts(setAt(d)) : null), insideAt = (d) => (P.flow ? P.flow.inside(setAt(d)) : null);
+    const attribute = { url: new Set(), css: false, value: false }; // what the attributes named in the program need checked
+    const SAFE = (n) => /^[A-Za-z_:][-A-Za-z0-9_:.]{0,255}$/.test(n) && !/^on/i.test(n) && !/^(srcdoc|formaction)$/i.test(n), URLS = /^(href|src|srcset|imagesrcset|action|poster|data|background|cite|ping|codebase|manifest|longdesc|lowsrc|dynsrc|archive|classid|icon|profile|usemap)$/i;
     const X = {
-        P, global, run: fc,
+        P, global, run: fc, loops: on("loops"),
         constant(k) { const v = K[k]; if (v === null || typeof v !== "object") return lit(v); if (v.F !== undefined) { used.add("$F"); return { k: "lit", t: `new $F(${Number(v.F) === Infinity ? "Infinity" : Object.is(Number(v.F), -0) ? "-0" : Number(v.F)})`, v: { F: v.F }, F: Number(v.F), c: 0, p: 19 }; } if (v.I !== undefined) return { k: "lit", t: `${v.I}n`, v: BigInt(v.I), c: 0 }; used.add("$Y"); return { k: "lit", t: `new $Y(${v.L},${quote(v.U)})`, v, c: 0, p: 19 }; },
         truth(e, t) { const b = base(t); if (["String", "Int", "Element", "Event", "Text", "Document", "Window"].includes(b) || b.startsWith("fun(") || below(b).length || RECORD.has(b) || ENUM.has(b)) return { k: "un", o: "!", bool: true, c: e.c, e: { k: "un", o: "!", bool: true, e, c: e.c } }; return { ...fc("$tb", [e], Math.max(2, e.c)), bool: true }; },
         check(e, want, have) {
@@ -176,6 +187,14 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
             }
             const kind = is && (b === "String" ? "String" : /^List(<|$)/.test(b) ? "List" : /^Map(<|$)/.test(b) && (!targs.length || plainKey(targs[0]) || !["containsKey", "get", "set", "remove"].includes(n)) ? "Map" : null);
             if (is && /^Map(<|$)/.test(b) && !kind) { own.set("_mz", { name: "_mz", text: "(o,n,p,q)=>$ko(p)?$mz(o,n,p,q):n==\"containsKey\"?$mh(o,p):n==\"set\"?$ms(o,p,q):n==\"remove\"?$mr(o,p):$mg(o,p,q)", kind: "const" }); return fc("_mz", [r, lit(n), args[0], args[1] ?? NIL]); }
+            if (kind === "Map" && plainKey(targs[0]) && args.length) {
+                const texts1 = base(targs[0]) === "String";
+                if (n === "containsKey") return { ...js(18, 2, [r, 18], ".has(", [args[0], 2], ")"), bool: true };
+                if (n === "get" && args.length === 1) return js(4, 2, [r, 18], ".get(", [args[0], 2], ")??null");
+                if (n === "remove") { own.set("_mr", { name: "_mr", text: "(c,k)=>{let r=c.delete(k);r&&$V(c);return r}", kind: "const" }); return { ...fc("_mr", [r, args[0]]), bool: true }; }
+                if (n === "set") return dropped ? fc("_mu", [r, ...args]) : js(1, 3, [fc("_mu", [r, ...args]), 2], ",null");
+            }
+            if (kind === "List" && (n === "contains" || n === "indexOf") && targs.length === 1 && plainKey(targs[0]) && plainKey(insideAt(1))) return n === "contains" ? { ...js(18, 2, [r, 18], ".includes(", [args[0], 2], ")"), bool: true } : js(18, 2, [r, 18], ".indexOf(", [args[0], 2], ")");
             if (kind) {
                 if (kind === "String" && targs.every((x) => x === "String")) { const direct = { contains: "includes", startsWith: "startsWith", endsWith: "endsWith", indexOf: "indexOf", lastIndexOf: "lastIndexOf", split: "split" }[n]; if (direct) return js(18, n === "split" ? 1 : 0, [r, 18], `.${direct}(`, [args[0], 2], ")"); }
                 const text = member(R, kind, n, args.length);
@@ -200,6 +219,20 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
             if (id === "std.str" && args.length === 1) { const t = ts[0]; if (t === "String") return cutText(args[0]); if (t === "Int" || t === "Bool") return { ...bin("+", lit(""), args[0]), text: true }; if (t === "Float") return fc("$fs", [float(args[0], t)], args[0].c); return fc("$Sh", args, Math.max(2, args[0].c)); }
             if (id === "std.dom.document") return { k: "js", p: 20, c: 0, t: ["document"] };
             if (id === "std.print") { if (args.length === 1 && ts[0] === "String") { const e = call("console.log", [cutText(args[0])]); return dropped ? e : js(4, 3, [e, 4], "??null"); } return fc("_pr", args); }
+            const el = (e, t) => (some(t) ? e : fc("$nn", [e]));
+            if (id === "std.dom.$Element.setAttribute" && base(ts[0]) === "Element") {
+                const ns = textsAt(1), vs = textsAt(0);
+                if (ns && ns.every(SAFE) && base(ts[2]) === "String") {
+                    for (const x of ns) { if (URLS.test(x.replace(/^.*:/, ""))) attribute.url.add(x); if (/^style$/i.test(x)) attribute.css = true; if (x === "value") attribute.value = true; }
+                    own.set("_sa", { name: "_sa", kind: "const", get text() { const u = [...attribute.url]; return `(e,n,v)=>{${u.length ? `(${u.map((x) => `n==${quote(x)}`).join("||")})&&$fl_url(n,v);` : ""}${attribute.css ? 'n=="style"&&$fl_css(v);' : ""}e.getAttribute(n)!==v&&e.setAttribute(n,v);${attribute.value ? 'n=="value"&&"value"in e&&e.value!==v&&(e.value=v)' : ""}}`; } });
+                    const e = fc("_sa", [el(args[0], ts[0]), args[1], args[2]]); return dropped ? e : js(1, 3, [e, 2], ",null");
+                }
+            }
+            if (id === "std.dom.$CSSStyleDeclaration.setProperty" && textsAt(1)?.every((x) => /^(--[-A-Za-z0-9_]+|-?[A-Za-z][-A-Za-z0-9]*)$/.test(x) && x.length <= 256) && ts[2] === "String") {
+                own.set("_sp", { name: "_sp", kind: "const", text: '(s,p,v)=>{$fl_css(v);(s.getPropertyValue(p)!==v||s.getPropertyPriority(p)!=="")&&s.setProperty(p,v)}' });
+                const e = fc("_sp", args); return dropped ? e : js(1, 3, [e, 2], ",null");
+            }
+            if (id === "std.dom.$Document.createElement" && textsAt(0)?.every((x) => /^[A-Za-z][A-Za-z0-9-]*$/.test(x) && !/^(script|iframe|frame|frameset|object|embed|applet|portal|fencedframe|base|meta|link|noscript|style|title|set|animate|animatemotion|animatetransform|discard|handler|listener)$/i.test(x))) return js(18, 2, [args[0], 18], ".createElement(", [args[1], 2], ")");
             const p = R.get("NATIVE:" + id);
             if (!p) { const k = "_no"; own.set(k, { name: k, text: "n=>$E(\"FLET3301\",`${n} is not in the page written by this frog yet.`)", kind: "const" }); return fc(k, [lit(id)]); }
             const f = /^(?:\(([^)]*)\)|(\w+))=>([^{].*)$/s.exec(p.text), gives = dropped || /^\s*\(?\$nn\(\w+\)\.(\w+)$|===|^\$(fl|fj)\$|\.(get|has|closest|matches|query|create|contains|clone)\w*\(|Math\.round|\?\?/.test(f?.[3] ?? "");
@@ -237,9 +270,9 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         object(i) { classUsed.add(i); used.add("$O"); return call("new $O", [{ k: "lit", t: name(`c${i}`), c: 0 }]); },
         error: (c, m) => fc("$er", [c, m], 2),
         map(l) { if (!l.length) return { k: "js", p: 19, c: 1, t: ["new Map"] }; const plain = l.every((e, i) => i % 2 || (e.k === "lit" && (typeof e.v !== "object" || e.v === null))); return fc(plain ? "_ms" : "_mm", l, 1); },
-        index(c, i, tc, ti) { const b = base(tc); return fc(/^List(<|$)/.test(b) ? "$gi" : /^Map(<|$)/.test(b) ? (plainKey(ti) ? "_mi" : "$my") : b === "String" ? "_gs" : "_gi", [c, i]); },
-        setIndex(c, i, v, tc, ti) { const b = base(tc); return fc(/^List(<|$)/.test(b) ? "_ls" : /^Map(<|$)/.test(b) && plainKey(ti) ? "_ps" : "_si", [c, i, v]); },
-        iterate(what, args, t) { const known = /^(List|Map|ReadList|ReadMap)(<|$)/.test(base(t)); return fc({ version: known ? "$iv" : "_iv", count: known ? "$ic" : "_ic", item: known ? "$ii" : "_ii", value: /^Map(<|$)/.test(base(t)) ? "$iw" : "_iw" }[what], args, what === "version" ? 2 : 3); },
+        index(c, i, tc, ti) { const b = base(tc); return fc(/^List(<|$)/.test(b) ? "_lg" : /^Map(<|$)/.test(b) ? (plainKey(ti) ? (base(ti) === "String" ? "_mt" : "_mi") : "$my") : b === "String" ? "_gs" : "_gi", [c, i]); },
+        setIndex(c, i, v, tc, ti) { const b = base(tc); return fc(/^List(<|$)/.test(b) ? "_ls" : /^Map(<|$)/.test(b) && plainKey(ti) ? "_mu" : "_si", [c, i, v]); },
+        iterate(what, args, t) { const known = /^(List|Map|ReadList|ReadMap)(<|$)/.test(base(t)); if (some(t) && /^List(<|$)/.test(t) && what !== "value") return fc({ version: "_lv", count: "_lc", item: "_li" }[what], args, what === "version" ? 2 : 3); return fc({ version: known ? "$iv" : "_iv", count: known ? "$ic" : "_ic", item: known ? "$ii" : "_ii", value: /^Map(<|$)/.test(base(t)) ? "$iw" : "_iw" }[what], args, what === "version" ? 2 : 3); },
         result(f, e, t) { if (f.rt === undefined || f.rt < 0 || passes(t, types[f.rt])) return e; asked.add(types[f.rt]); return fc("_rc", [e, lit(types[f.rt]), lit(f.name)]); },
         thrown: (e, t) => (t === "Error" ? (used.add("$Thr"), call("new $Thr", [e])) : fc("_th", [e])),
         dropped: (e) => e,
@@ -268,7 +301,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         f.checks = checks.length;
         f.body = [...checks, ...f.body];
         if (f.void && !exported.includes(f.name)) f.body = quiet(f.body); else f.void = false;
-        shorten(f);
+        shorten(f, X);
     }
     // `return null` in a function that has nothing to say: its end alone, or `return`.
     const quiet = (l) => l.flatMap((x) => { for (const k of ["a", "b", "body", "handler"]) if (Array.isArray(x[k])) x[k] = quiet(x[k]); return x.s !== "ret" ? [x] : [...(x.e.c > 0 ? [{ s: "do", e: x.e.k === "seq" && x.e.a[1] === NIL ? x.e.a[0] : x.e }] : []), { s: "ret", e: NIL, top: true }]; });
@@ -279,9 +312,10 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
     for (let again = true; again; ) { again = false; for (const i of [...funcUsed]) if (!seen.has(i)) { seen.add(i); again = true; const F = P.funcs[i]; if (!F.done) prepare(F); written.push(F); } for (const c of classUsed) for (const [n, i] of Object.entries(M.classes[c][3])) if (dynamic.has(n) || ["equals", "hashCode", "toString"].includes(n)) funcUsed.add(i); for (const i of funcUsed) if (!seen.has(i)) again = true; }
     const errors = M.errors ?? [];
 
+    if (on("inline")) inline(P, written, { X, exported, errors: M.errors ?? [] });
     // ---- Declarations, then names. A variable of a closure is any letter its own function and those in it do not use.
     const every = (f, w) => { w(f); const expr = (e) => { if (e.k === "fn") { every(e.F, w); return; } for (const [o, i] of under(e)) expr(o[i]); }; const all = (l) => { for (const x of l) { for (const [o, k] of heads(x)) expr(o[k]); if (x.s === "let") expr(x.e); for (const y of lists(x)) all(y); } }; all(f.body); };
-    for (const f of [P.top, ...written]) every(f, (g) => { if (!g.declared) { g.declared = true; declare(g); } });
+    for (const f of [P.top, ...written]) every(f, (g) => { if (!g.declared) { g.declared = true; if (on("loops")) counters(g); declare(g); } });
     const usesOfText = new Map();
     const sweep = (e) => { if (e.k === "lit" && (typeof e.v === "string" || e.F !== undefined)) usesOfText.set(e.t, (usesOfText.get(e.t) ?? 0) + 1); if (e.k === "fn") return; for (const [o, i] of under(e)) sweep(o[i]); };
     const sweepAll = (l) => { for (const x of l) { for (const [o, k] of heads(x)) sweep(o[k]); if (x.s === "let") sweep(x.e); for (const y of lists(x)) sweepAll(y); } };
@@ -294,7 +328,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         const next = () => { for (;;) { const n = letter(i++); if (!taken.has(n) && !["do", "if", "in", "of", "as", "is"].includes(n)) return n; } };
         for (let p = 0; p < f.params; p++) f.local(p).name = next();
         const walk = (e) => { if ((e.k === "var" || e.k === "set") && e.v.of === f && !e.v.name) e.v.name = next(); if (e.k === "fn") { for (const v of free(e.F)) if (v.of === f && !v.name) v.name = next(); return; } for (const [o, k] of under(e)) walk(o[k]); };
-        const all = (l) => { for (const x of l) { if (x.s === "let" && !x.v.name) x.v.name = next(); if (x.s === "try" && x.v && !x.v.name) x.v.name = next(); if (x.s === "fresh" && x.v.of === f && !x.v.name) x.v.name = next(); for (const [o, k] of heads(x)) walk(o[k]); if (x.s === "let") walk(x.e); for (const y of lists(x)) all(y); } };
+        const all = (l) => { for (const x of l) { if (x.s === "let" && !x.v.name) x.v.name = next(); if ((x.s === "try" || x.s === "of") && x.v && !x.v.name) x.v.name = next(); if (x.s === "fresh" && x.v.of === f && !x.v.name) x.v.name = next(); for (const [o, k] of heads(x)) walk(o[k]); if (x.s === "let") walk(x.e); for (const y of lists(x)) all(y); } };
         for (const v of f.declare) v.name ??= next();
         all(f.body);
     };
@@ -337,7 +371,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         for (let i = 0; i < l.length; i++) {
             const x = l[i];
             if (x.s === "let") { const all = [x]; while (l[i + 1]?.s === "let") all.push(l[++i]); const nextLoop = l[i + 1]; const t = `let ${all.map((y) => `${y.v.name}=${cell(y.v) ? `{v:${put(y.e, 2)}}` : put(y.e, 2)}`).join(",")}`; if (nextLoop?.s === "loop") { out += loopText(nextLoop, t, l.slice(i + 2).some((y) => mentions(y, all))); i++; continue; } out += t + ";"; continue; }
-            if (x.s === "do") { const all = [x]; while (l[i + 1]?.s === "do") all.push(l[++i]); const t = all.map((y) => put(y.e, 2)).join(";"); if (l[i + 1]?.s === "loop") { out += loopText(l[++i], all.map((y) => put(y.e, 2)).join(","), false); continue; } out += t + ";"; continue; }
+            if (x.s === "do") { const all = [x]; while (l[i + 1]?.s === "do") all.push(l[++i]); const t = all.map((y) => alone(put(y.e, 2))).join(";"); if (l[i + 1]?.s === "loop") { out += loopText(l[++i], all.map((y) => put(y.e, 2)).join(","), false); continue; } out += t + ";"; continue; }
             out += one(x, loop);
         }
         return out;
@@ -348,22 +382,24 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         const body = block(x.body, x.l), one1 = x.body.length === 1 && x.body[0].s !== "let";
         return `${start}${label}for(${inn};${x.q ? put(bare(x.q), 1) : ""};${(x.u ?? []).map((u) => put(u, 2)).join(",")})${x.body.length === 0 ? ";" : one1 ? body : `{${tidy(body)}}`}`;
     };
+    const alone = (t) => (/^(\{|function\b|class\b)/.test(t) ? `(${t})` : t); // an expression that is a statement
     const lab = (l) => `L${l.id}`;
     // Whether an exit or a next turn of loop `l` stands inside another loop.
-    const needsLabel = (list, l, outer) => list.some((x) => ((x.s === "exit" || x.s === "next") && x.l === l && !outer) || lists(x).some((y) => needsLabel(y, l, outer && x.s !== "loop")));
+    const needsLabel = (list, l, outer) => list.some((x) => ((x.s === "exit" || x.s === "next") && x.l === l && !outer) || lists(x).some((y) => needsLabel(y, l, outer && x.s !== "loop" && x.s !== "of")));
     const arm = (l, loop) => { // one statement, or several in braces
-        if (l.every((x) => x.s === "do") && l.length) return l.map((x) => put(x.e, 2)).join(",") + ";";
+        if (l.every((x) => x.s === "do") && l.length) return alone(l.map((x) => put(x.e, 2)).join(",")) + ";";
         const t = block(l, loop);
         return l.length === 1 && l[0].s !== "let" ? t : `{${tidy(t)}}`;
     };
     const one = (x, loop) => {
         switch (x.s) {
             case "if": {
-                if (!x.b.length && x.a.length === 1 && x.a[0].s === "do") { const q = bare(x.q); return q.k === "un" && q.o === "!" ? `${put(bare(q.e), 4)}||${put(x.a[0].e, 5)};` : `${put(q, 5)}&&${put(x.a[0].e, 6)};`; }
+                if (!x.b.length && x.a.length === 1 && x.a[0].s === "do") { const q = bare(x.q); return alone(q.k === "un" && q.o === "!" ? `${put(bare(q.e), 4)}||${put(x.a[0].e, 5)}` : `${put(q, 5)}&&${put(x.a[0].e, 6)}`) + ";"; }
                 const a = arm(x.a, loop), dangling = x.b.length && x.a.length === 1 && x.a[0].s === "if" && !x.a[0].b.length;
                 return `if(${put(bare(x.q), 1)})${dangling ? `{${tidy(a)}}` : a}${x.b.length ? `else${/^\{/.test(arm(x.b, loop)) ? "" : " "}${arm(x.b, loop)}` : ""}`;
             }
             case "loop": return loopText(x, "", false);
+            case "of": { const label = needsLabel(x.body, x.l, true) ? `${lab(x.l)}:` : "", body = block(x.body, x.l), q = put(x.q, 2); return `${label}for(let ${x.v.name} of ${q})${x.body.length === 1 && x.body[0].s !== "let" ? body : `{${tidy(body)}}`}`; }
             case "block": return `${lab(x.l)}:{${tidy(block(x.body, loop))}}`;
             case "leave": return `break ${lab(x.l)};`;
             case "exit": return x.l === loop ? "break;" : `break ${lab(x.l)};`;
@@ -411,7 +447,8 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         `try{${topText}${start}}catch(x){_fail(x)}`.replace(/;\}catch/, "}catch"),
         exported.length ? `const calls={${exported.map((n) => `${quote(n)}:${name(`f${P.funcs.findIndex((f) => f.name === n)}`)}`).join(",")}};export const call=(n,...a)=>calls[n]?.(...a);` : "",
     ].join("");
-    if (!TREE) return { ...short(text, new Set(pieces.map((p) => p.name))), pieces, functions: functions.length };
+    if (!on("tree")) return { ...short(text, new Set(pieces.map((p) => p.name))), pieces, functions: functions.length };
+    if (process.env.RAW) writeFileSync(process.env.RAW, text);
     const got = reach(parse(text)), ast = squeeze(got.ast), top = new Set(ast.body.flatMap((s) => (s.type === "ClassDeclaration" ? [s.id.name] : s.type === "VariableDeclaration" ? s.declarations.map((d) => d.id.name) : [])));
     return { ...short(print(ast), top), pieces, functions: functions.length, kinds: got.kinds };
 }

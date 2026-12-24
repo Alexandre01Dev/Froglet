@@ -4,12 +4,12 @@ import { NIL, bin, isBool, lit, not, read, set, under } from "./tree.mjs";
 
 const EXIT = new Set(["ret", "throw", "rethrow", "leave", "next", "exit"]);
 const ends = (list) => { const x = list[list.length - 1]; return !!x && (EXIT.has(x.s) || (x.s === "if" && ends(x.a) && ends(x.b)) || (x.s === "try" && ends(x.body) && ends(x.handler)) || (x.s === "loop" && !uses(x.body, "exit", x.l) && !x.q)); };
-const lists = (x) => (x.s === "if" ? [x.a, x.b] : x.s === "block" || x.s === "loop" ? [x.body] : x.s === "try" ? [x.body, x.handler] : []);
+const lists = (x) => (x.s === "if" ? [x.a, x.b] : x.s === "block" || x.s === "loop" || x.s === "of" ? [x.body] : x.s === "try" ? [x.body, x.handler] : []);
 const uses = (list, kind, l) => list.some((x) => (x.s === kind && x.l === l) || lists(x).some((y) => uses(y, kind, l)));
-const heads = (x) => (x.s === "do" || x.s === "ret" || x.s === "throw" ? [[x, "e"]] : x.s === "if" ? [[x, "q"]] : x.s === "loop" ? [...(x.q ? [[x, "q"]] : []), ...(x.u ?? []).map((_, i) => [x.u, i])] : []);
+const heads = (x) => (x.s === "do" || x.s === "ret" || x.s === "throw" ? [[x, "e"]] : x.s === "if" || x.s === "of" ? [[x, "q"]] : x.s === "loop" ? [...(x.q ? [[x, "q"]] : []), ...(x.u ?? []).map((_, i) => [x.u, i])] : []);
 
 /** The same statements, with each jump to the end of block `l` as another jump. */
-const turn = (list, l, to) => list.map((y) => (y.s === "leave" && y.l === l ? { ...to } : y.s === "if" ? { ...y, a: turn(y.a, l, to), b: turn(y.b, l, to) } : y.s === "block" || y.s === "loop" ? { ...y, body: turn(y.body, l, to) } : y.s === "try" ? { ...y, body: turn(y.body, l, to), handler: turn(y.handler, l, to) } : y));
+const turn = (list, l, to) => list.map((y) => (y.s === "leave" && y.l === l ? { ...to } : y.s === "if" ? { ...y, a: turn(y.a, l, to), b: turn(y.b, l, to) } : y.s === "block" || y.s === "loop" || y.s === "of" ? { ...y, body: turn(y.body, l, to) } : y.s === "try" ? { ...y, body: turn(y.body, l, to), handler: turn(y.handler, l, to) } : y));
 
 /** Without needless jumps. `tail`: the labels that the end of this list reaches by itself; `loop`: the loop whose next turn it does. */
 function nest(list, tail, loop) {
@@ -48,7 +48,8 @@ function nest(list, tail, loop) {
             if (last && ends(a) && b.length) { out.push({ ...x, a, b: [] }, ...b); break; }
             if (last && ends(b) && a.length) { out.push({ s: "if", q: not(x.q), a: b, b: [] }, ...a); break; }
             out.push({ ...x, a, b });
-        } else if (x.s === "try") out.push({ ...x, body: nest(x.body, t, n), handler: nest(x.handler, t, n) });
+        } else if (x.s === "of") out.push({ ...x, body: nest(x.body, new Set(), x.l) });
+        else if (x.s === "try") out.push({ ...x, body: nest(x.body, t, n), handler: nest(x.handler, t, n) });
         else out.push(x);
     }
     return out;
@@ -61,7 +62,7 @@ const last = (list) => { const x = list[list.length - 1]; if (x?.top) list.pop()
 export function count(f) {
     const n = new Map(), of = (v) => n.get(v) ?? (n.set(v, { reads: 0, sets: 0 }), n.get(v));
     const expr = (e) => { if (e.k === "var") of(e.v).reads++; else if (e.k === "set") of(e.v).sets++; else if (e.k === "fn") { all(e.F.body); return; } for (const [o, i] of under(e)) expr(o[i]); };
-    const all = (list) => { for (const x of list) { for (const [o, i] of heads(x)) expr(o[i]); if (x.s === "fresh") of(x.v).fresh = true; if (x.s === "try" && x.v) of(x.v).sets++; for (const l of lists(x)) all(l); } };
+    const all = (list) => { for (const x of list) { for (const [o, i] of heads(x)) expr(o[i]); if (x.s === "fresh") of(x.v).fresh = true; if ((x.s === "try" || x.s === "of") && x.v) of(x.v).sets++; for (const l of lists(x)) all(l); } };
     all(f.body);
     return n;
 }
@@ -80,7 +81,7 @@ const commute = (e, x) => {
 };
 
 /** Puts `e` where `v` is read in an expression, when everything computed before that place may come first. */
-function put(holder, key, v, e) {
+export function put(holder, key, v, e) {
     const x = holder[key];
     if (x.k === "var" && x.v === v) { holder[key] = e; return "done"; }
     if (x.k === "fn" || x.k === "var" || x.k === "lit") return readsVar(x, v) ? "no" : commute(e, x) ? "pass" : "no";
@@ -102,6 +103,7 @@ const isNull = (e) => e.k === "lit" && e.v === null;
 function short(e) {
     if (e.k === "fn") return e;
     for (const [o, i] of under(e)) o[i] = short(o[i]);
+    if (e.k === "bin" && ["<", "<=", ">", ">="].includes(e.o) && e.l.k === "lit" && e.r.k === "lit" && typeof e.l.v === "number" && typeof e.r.v === "number") return lit({ "<": e.l.v < e.r.v, "<=": e.l.v <= e.r.v, ">": e.l.v > e.r.v, ">=": e.l.v >= e.r.v }[e.o]);
     if (e.k === "cond") {
         if (e.q.k === "un" && e.q.o === "!") return short({ ...e, q: e.q.e, a: e.b, b: e.a });
         if (e.q.k === "lit") return e.q.v ? e.a : e.b;
@@ -208,8 +210,36 @@ function steps(list, f) {
     }
 }
 
+/** The short forms again, after something was put in f. */
+export function refold(f) { for (let turn = 0; turn < 40; turn++) { const changed = fold(f.body, count(f), f); replace(f); f.body = last(nest(f.body, new Set(), null)); if (!changed) break; } }
+/** `for (x of list)`: what the loop does itself (the version, the count, the item, the turn) goes into one helper. */
+function lists_(list, f, X) {
+    for (const x of list) for (const l of lists(x)) lists_(l, f, X);
+    const n = () => count(f), called = (e, names) => e?.k === "call" && names.includes(e.f);
+    for (let i = 0; i < list.length; i++) {
+        const x = list[i]; if (x.s !== "loop" || !x.q || x.u?.length !== 1 || x.q.k !== "bin" || x.q.o !== "<" || x.q.l.k !== "var" || !called(x.q.r, ["$ic", "_ic", "_lc"])) continue;
+        const at = x.q.l.v, [c, ver] = x.q.r.a, step = x.u[0], body = x.body;
+        if (c.k !== "var" || ver.k !== "var" || step.k !== "set" || step.v !== at || !called(step.e, ["$a"]) || step.e.a[0].v !== at || step.e.a[1].v !== 1) continue;
+        // The item is the first thing the turn reads.
+        let first = null; const seek = (o, k) => { if (first !== null) return; const e = o[k]; if (called(e, ["$ii", "_ii", "_li"])) { first = e.a[0].v === c.v && e.a[1].v === at && e.a[2].v === ver.v ? [o, k] : false; return; } if (e.k !== "var" && e.k !== "lit" && e.k !== "fn") { for (const [p, j] of under(e)) seek(p, j); if (first === null && e.c >= 2) first = false; } };
+        for (const y of body) { if (y.s === "fresh" && y === body[0]) continue; const h = heads(y); if (h[0]) seek(h[0][0], h[0][1]); if (first !== null || y.s !== "do") break; }
+        if (!first) continue;
+        // Set just before: at = 0 and ver = the version of c.
+        const back = []; let k = i - 1; for (; k >= 0 && list[k].s === "do" && list[k].e.k === "set"; k--) back.push(k);
+        const iv = back.find((j) => list[j].e.v === ver.v && called(list[j].e.e, ["$iv", "_iv", "_lv"]) && list[j].e.e.a[0].v === c.v), i0 = back.find((j) => list[j].e.v === at && list[j].e.e.k === "lit" && list[j].e.e.v === 0);
+        if (iv === undefined || i0 === undefined || at.shared || ver.v.shared) continue;
+        const all = n(), a1 = all.get(at), a2 = all.get(ver.v); if (a1.reads !== 3 || a1.sets !== 2 || a2.reads !== 2 || a2.sets !== 1) continue;
+        // `x = item` alone is the loop's own variable; otherwise a new one.
+        const y1 = body[0].s === "fresh" ? body[1] : body[0], own = y1.s === "do" && y1.e.k === "set" && first[0] === y1.e && first[1] === "e" && (!y1.e.v.shared || y1.e.v.fresh) && (body[0] === y1 || body[0].v === y1.e.v) && !y1.e.v.param && y1.e.v.of === f && !y1.e.v.global && all.get(y1.e.v).sets === 1 ? y1.e.v : null;
+        const v = own ?? { of: f, temp: true, n: f.temps.push(null) - 1 }; if (!own) f.temps[v.n] = v;
+        v.turn = true;
+        if (own) { body.splice(0, body[0] === y1 ? 1 : 2); v.fresh = false; } else first[0][first[1]] = read(v);
+        list[i] = { s: "of", l: x.l, body, v, q: X.run({ $ic: "_it", _ic: "_ia", _lc: "_il" }[x.q.r.f], [c]) };
+        for (const j of [iv, i0].sort((p, q) => q - p)) { list.splice(j, 1); i--; }
+    }
+}
 /** f.body in its short form. `closed`: the closures in it are done first by the caller. */
-export function shorten(f) {
+export function shorten(f, X) {
     f.body = last(nest(f.body, new Set(), null));
     for (let turn = 0; turn < 40; turn++) {
         const n = count(f);
@@ -219,8 +249,16 @@ export function shorten(f) {
         if (!changed) break;
     }
     steps(f.body, f);
+    if (X.loops) lists_(f.body, f, X);
     for (let turn = 0; turn < 10 && fold(f.body, count(f), f); turn++) replace(f);
     return f;
+}
+
+/** A counter that starts at a small number and goes up by one: `i++`, which no list, no range can bring past 2^53. */
+export function counters(f) {
+    const n = count(f), start = new Map(), go = (l) => { for (const x of l) { if (x.s === "do" && x.e.k === "set" && x.e.e.k === "lit" && Number.isInteger(x.e.e.v) && Math.abs(x.e.e.v) < 2 ** 31) start.set(x.e.v, true); for (const y of lists(x)) go(y); } }; go(f.body);
+    const step = (e) => (e.k === "set" && e.e.k === "call" && e.e.f === "$a" && e.e.a[0].v === e.v && e.e.a[0].k === "var" && e.e.a[1].v === 1 && !e.v.shared && !e.v.global && start.has(e.v) && n.get(e.v).sets === 2 ? { k: "js", p: 16, c: 3, t: [[read(e.v), 18], "++"] } : e);
+    const up = (l) => { for (const x of l) { if (x.s === "loop" && x.u && x.q && x.q.k === "bin" && x.q.o === "<") x.u = x.u.map(step); for (const y of lists(x)) up(y); } }; up(f.body);
 }
 
 /** Where each variable is declared: {s: "let", v, e} in place of its first assignment, or f.declare at the top. */
@@ -229,12 +267,12 @@ export function declare(f) {
     const path = [];
     const note = (v) => { if (v.of !== f || v.param) return; const known = at.get(v); if (!known) { at.set(v, path.map((p) => ({ ...p }))); return; } let k = 0; while (k < known.length && k < path.length && known[k].list === path[k].list) { k++; if (known[k - 1].i !== path[k - 1].i) break; } known.length = k; };
     const expr = (e) => { if (e.k === "var" || e.k === "set") note(e.v); if (e.k === "fn") { free(e.F).forEach(note); return; } for (const [o, i] of under(e)) expr(o[i]); };
-    const all = (list, loop) => { path.push({ list, i: 0, loop }); list.forEach((x, i) => { path[path.length - 1].i = i; for (const [o, k] of heads(x)) expr(o[k]); if (x.s === "fresh") note(x.v); for (const l of lists(x)) all(l, x.s === "loop" || (loop && x.s !== "loop" ? loop : null) ? (x.s === "loop" ? x : loop) : null); }); path.pop(); };
+    const all = (list, loop) => { path.push({ list, i: 0, loop }); list.forEach((x, i) => { path[path.length - 1].i = i; for (const [o, k] of heads(x)) expr(o[k]); if (x.s === "fresh") note(x.v); for (const l of lists(x)) all(l, x.s === "loop" || x.s === "of" ? x : loop); }); path.pop(); };
     all(f.body, null);
     f.declare = [];
     const done = [];
     for (const [v, places] of at) {
-        if (v.caught) continue;
+        if (v.caught || v.turn) continue; // the catch or the `for (... of ...)` declares it
         const p = places[places.length - 1];
         if (!p) { v.boxed = v.fresh; f.declare.push(v); continue; }
         // The first statement of that list that has the variable.
