@@ -1,0 +1,6 @@
+before
+first true SaveError saves/slot-3.json
+INNER
+second saves/slot-3.json
+! froglet: SaveError: saves/slot-3.json
+[stopped]

@@ -1,0 +1,70 @@
+// from: 1b549568
+// covers:
+include std.dom;
+import site.{Note, Xref, href};
+
+export fun App(): Node {
+    return <div class="tadpole" data-page="cover" data-home="" data-scripts="tadpole">
+        <section class="opening">
+            <div class="opening-text">
+                <h1>Tadpole dessine votre code en nœuds.</h1>
+                <p>Un programme devient quelques boîtes reliées par des fils, à côté de son code. Changez une boîte, sa ligne suit. Changez la ligne, sa boîte suit.</p>
+                <div data-noscript="">Les nœuds de cette page ont besoin de JavaScript.</div>
+            </div>
+            <svg id="leader" aria-hidden="true"></svg>
+        </section>
+        <section id="stage" aria-label="Un petit programme, en nœuds et en code"></section>
+
+        <section class="part" id="project">
+            <div class="part-text">
+                <h2>S’y retrouver dans un code qu’on ne connaît pas</h2>
+                <p>Voici une auberge pour grenouilles, en cinq fichiers. Cliquez sur une fonction : des têtards arrivent de celles qui l’appellent, puis nagent vers celles qu’elle appelle.</p>
+                <p>Dans votre projet, Tadpole part d’une fonction. Il peut aussi montrer celles qui l’appellent, ou le projet entier.</p>
+                <div id="about" aria-live="polite"></div>
+            </div>
+            <div id="map"></div>
+        </section>
+
+        <section class="part" id="careful">
+            <div class="part-text">
+                <h2>Seul ce que vous changez est écrit</h2>
+                <p>Changez un nombre ou un signe dans ces boîtes. Les nouvelles lettres prennent leur place dans le fichier, et le reste demeure tel que son auteur l’a laissé, espaces en trop et commentaire compris.</p>
+            </div>
+            <div id="letters"></div>
+        </section>
+
+        <section class="part" id="proposed">
+            <div class="part-text">
+                <h2>Une IA peut essayer un changement sans l’écrire</h2>
+                <p>Un agent d’IA lit le même graphe que vous et fait les mêmes changements. Par défaut, un changement est un essai : l’agent reçoit les lignes qui seraient écrites, ou ce que le compilateur refuse, et le fichier reste comme il est.</p>
+            </div>
+            <div id="proposal"></div>
+        </section>
+
+        <section class="part" id="where">
+            <h2>Où l’ouvrir</h2>
+            <p class="part-lead"><code>pond</code> est l’outil de Froglet qui suit les liens entre les fichiers d’un projet. C’est aussi lui qui ouvre Tadpole.</p>
+            <dl class="places">
+                <div><dt>Dans votre navigateur <code>pond view</code></dt><dd>Tout le projet, sur une page qui reste sur votre ordinateur. Sans option, on regarde seulement. Ajoutez <code>--allow-edits</code> pour changer le code, et <code>--allow-run</code> pour le lancer.</dd></div>
+                <div><dt>Dans sa propre fenêtre <code>pond view --gui</code></dt><dd>La même page, sans navigateur autour.</dd></div>
+                <div><dt>Avec un agent d’IA <code>pond mcp</code></dt><dd>L’agent peut demander qui appelle une fonction, ou ce qu’un changement toucherait. Avec <code>--allow-edits</code>, il lit aussi le graphe et y essaie des changements.</dd></div>
+                <div><dt>Dans votre éditeur</dt><dd>VS Code et les IDE de JetBrains montrent le graphe de la fonction où se trouve le curseur, à côté du code. Le graphe y est en lecture seule : un clic sur une boîte mène à sa ligne.</dd></div>
+            </dl>
+            <Note>Ni Froglet ni Tadpole ne sont encore publiés : rien de tout cela ne s’installe aujourd’hui. Les boîtes de cette page sont un petit Tadpole dessiné pour elle, avec le vrai compilateur de Froglet derrière. Leurs listes de valeurs n’existent qu’ici : dans Tadpole, on écrit la valeur.</Note>
+        </section>
+
+        <section class="part" id="further">
+            <h2>Pour aller plus loin</h2>
+            <p>Le code à côté des boîtes est du Froglet ordinaire. <a href={href("book/index")}>Le cours</a> commence à la première ligne, et <Xref page="book/09-enums-and-match">son chapitre sur les enums et match</Xref> explique le premier programme de cette page. Pour les outils, voyez <Xref page="tools/index">la liste entière</Xref>, ou allez droit aux <Xref page="tools/editors/overview">éditeurs</Xref> et aux <Xref page="tools/for-ai-agents">agents d’IA</Xref>.</p>
+        </section>
+
+        <div hidden="" data-tadpole-words="" data-say-flies-caught="Les mouches attrapées" data-say-leaf-reach="La feuille est-elle assez près ?" data-say-feed-frog="Donne des mouches à une grenouille" data-say-inn-evening="Un soir à l’auberge" data-say-inn-welcome="Accueille une grenouille" data-say-inn-bill="Dit ce qu’une grenouille doit" data-say-inn-supper="Cuisine pour une grenouille" data-say-inn-hunt="Attrape des mouches" data-say-inn-leaf="Choisit une feuille pour la nuit" data-say-inn-price="Le prix des nuits" data-say-inn-rain="Dit s’il pleut ce soir" data-say-inn-clouds="Compte les nuages"
+            data-say-examples="Exemples" data-say-choice="Un choix" data-say-loop="Une boucle" data-say-calls="Une fonction" data-say-files="Deux fichiers" data-say-mistake="Une erreur"
+            data-say-wish-choice="Lily a sommeil. Choisissez une autre humeur dans la première boîte." data-say-wish-loop="Le fil en pointillé revient au début pour le saut suivant. Écrivez 5 à la place de 3, puis lancez." data-say-wish-calls="Les fils fins portent les valeurs. Tirez `jumps` jusqu’au rond de `luck` : Lily attrape 16 mouches." data-say-wish-files="`canReach` est écrite dans l’autre fichier. Cliquez sur son titre pour l’ouvrir." data-say-wish-mistake="`flies` attend un nombre. Glissez le mot `name` dessus, et voyez ce que Froglet répond." data-say-show-me="Montrez-moi"
+            data-say-program="Le programme" data-say-function="La fonction" data-say-other-functions="Une autre fonction" data-say-board="Le programme en nœuds" data-say-code="Le programme en code, que vous pouvez changer" data-say-prints="Il affiche" data-say-run="Lancer" data-say-stop="Arrêter" data-say-undo="Annuler" data-say-redo="Refaire" data-say-add="Ajouter une boîte" data-say-tidy="Ranger" data-say-search="Chercher une boîte à ajouter" data-say-nothing="Aucune boîte ne porte ce nom" data-say-flow="Le déroulement" data-say-file="Dans ce fichier" data-say-library="Dans la bibliothèque" data-say-variable="Des valeurs" data-say-wires="Relier à"
+            data-say-open="Ouvrir [name]" data-say-shut="Fermer [name]" data-say-rename="Un autre nom" data-say-remove="Retirer cette boîte" data-say-pin-in="[name], une valeur entre" data-say-pin-out="[name], une valeur sort" data-say-pin-run-in="Le déroulement arrive" data-say-pin-run-out="[name], le déroulement continue"
+            data-say-changed="Ligne [line] changée, rien d’autre." data-say-changed-lines="Lignes [line] à [last] changées, rien d’autre." data-say-changed-apart="Lignes [line] et [last] changées, rien d’autre." data-say-added="Ligne [line] ajoutée, les autres n’ont pas bougé." data-say-added-lines="Lignes [line] à [last] ajoutées, les autres n’ont pas bougé." data-say-moved="La ligne a changé de place, rien d’autre." data-say-removed="La ligne est partie, les autres n’ont pas bougé." data-say-undone="Retour au programme d’avant." data-say-waits="Les boîtes attendent la fin de votre ligne." data-say-none="Aucune boîte pour l’instant. Ajoutez-en une, ou écrivez une ligne." data-say-refused="Rien n’a été écrit" data-say-taken="[name] existe déjà." data-say-anyway="L’écrire quand même" data-say-leave="Laisser" data-say-line="Ligne [line] :" data-say-not-run="Il ne se lance pas tant qu’une ligne est fausse." data-say-stopped="Arrêté : il ne finirait jamais." data-say-comes="Le compilateur arrive." data-say-no-compiler="Le compilateur n’a pas pu venir. Vérifiez votre connexion, puis réessayez." data-say-silent="Rien cette fois." data-say-suggestions="Ce que vous pouvez écrire ici"
+            data-say-map="Les fonctions de l’auberge, fichier par fichier" data-say-called-by="Appelée par" data-say-calls-these="Elle appelle" data-say-calls-nothing="Elle n’appelle aucune autre fonction." data-say-the-program="le programme"
+            data-say-asked="Mint ne doit pas manger plus de cinq mouches." data-say-proposes="L’agent écrirait" data-say-keep="Écrire dans le fichier" data-say-not-this="Ne rien écrire" data-say-kept="Écrit dans le fichier : [count] lignes, et les autres n’ont pas bougé." data-say-left="Rien n’a été écrit." data-say-again="Revoir"></div>
+    </div>;
+}

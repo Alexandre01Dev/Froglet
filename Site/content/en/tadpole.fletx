@@ -1,0 +1,72 @@
+// covers:
+include std.dom;
+import site.{Note, Xref, href};
+
+// The page of Tadpole, the graph of a program beside its code. Its text is here; its stage, its map and what they do are the
+// scripts of Site/tadpole, which find their places by the ids. The words they say are the attributes of the last element:
+// what stands between [ and ] is filled in by the script.
+export fun App(): Node {
+    return <div class="tadpole" data-page="cover" data-home="" data-scripts="tadpole">
+        <section class="opening">
+            <div class="opening-text">
+                <h1>Tadpole draws your code as nodes.</h1>
+                <p>A program becomes a few boxes joined by wires, beside its code. Change a box, and its line follows. Change the line, and its box follows.</p>
+                <div data-noscript="">The nodes of this page need JavaScript.</div>
+            </div>
+            <svg id="leader" aria-hidden="true"></svg>
+        </section>
+        <section id="stage" aria-label="A small program, as nodes and as code"></section>
+
+        <section class="part" id="project">
+            <div class="part-text">
+                <h2>Find your way in code you do not know</h2>
+                <p>Here is an inn for frogs, in five files. Click a function: tadpoles come from the ones that call it, then swim to the ones it calls.</p>
+                <p>In your own project, Tadpole starts from one function. It can also show the ones that call it, or the whole project at once.</p>
+                <div id="about" aria-live="polite"></div>
+            </div>
+            <div id="map"></div>
+        </section>
+
+        <section class="part" id="careful">
+            <div class="part-text">
+                <h2>Only what you change is written</h2>
+                <p>Change a number or a sign in these boxes. The new letters take their place in the file, and the rest stays as its author left it, odd spaces and comment included.</p>
+            </div>
+            <div id="letters"></div>
+        </section>
+
+        <section class="part" id="proposed">
+            <div class="part-text">
+                <h2>An AI can try a change without writing it</h2>
+                <p>An AI agent reads the same graph and makes the same changes as you. By default a change is a trial: the agent gets back the lines that would be written, or what the compiler refuses, and the file stays as it is.</p>
+            </div>
+            <div id="proposal"></div>
+        </section>
+
+        <section class="part" id="where">
+            <h2>Where it opens</h2>
+            <p class="part-lead"><code>pond</code> is the Froglet tool that follows the links between the files of a project. It is also the one that opens Tadpole.</p>
+            <dl class="places">
+                <div><dt>In your browser <code>pond view</code></dt><dd>The whole project, on a page that stays on your computer. Without an option, you only look. Add <code>--allow-edits</code> to change the code, and <code>--allow-run</code> to run it.</dd></div>
+                <div><dt>In a window of its own <code>pond view --gui</code></dt><dd>The same page, without a browser around it.</dd></div>
+                <div><dt>With an AI agent <code>pond mcp</code></dt><dd>The agent can ask who calls a function, or what a change would touch. With <code>--allow-edits</code>, it also reads the graph and tries changes on it.</dd></div>
+                <div><dt>In your editor</dt><dd>VS Code and the JetBrains IDEs show the graph of the function under the cursor, beside the code. There the graph is read only: a click on a box goes to its line.</dd></div>
+            </dl>
+            <Note>Neither Froglet nor Tadpole is released yet: nothing here can be installed today. The boxes of this page are a small Tadpole drawn for it, with the real compiler of Froglet behind. Their lists of values exist only here: in Tadpole, you write the value.</Note>
+        </section>
+
+        <section class="part" id="further">
+            <h2>Going further</h2>
+            <p>The code beside the boxes is ordinary Froglet. <a href={href("book/index")}>The course</a> starts from the first line, and <Xref page="book/09-enums-and-match">its chapter on enums and match</Xref> explains the first program of this page. For the tools, see <Xref page="tools/index">the whole list</Xref>, or go straight to <Xref page="tools/editors/overview">the editors</Xref> and to <Xref page="tools/for-ai-agents">AI agents</Xref>.</p>
+        </section>
+
+        <div hidden="" data-tadpole-words="" data-say-flies-caught="The flies a frog catches" data-say-leaf-reach="Is the leaf close enough?" data-say-feed-frog="Gives flies to a frog" data-say-inn-evening="One evening at the inn" data-say-inn-welcome="Greets a frog" data-say-inn-bill="Says what a frog pays" data-say-inn-supper="Cooks for one frog" data-say-inn-hunt="Catches flies" data-say-inn-leaf="Picks a leaf for the night" data-say-inn-price="The price of the nights" data-say-inn-rain="Whether it rains tonight" data-say-inn-clouds="Counts the clouds"
+            data-say-examples="Examples" data-say-choice="A choice" data-say-loop="A loop" data-say-calls="A function" data-say-files="Two files" data-say-mistake="A mistake"
+            data-say-wish-choice="Lily is sleepy. Choose another mood in the first box." data-say-wish-loop="The dotted wire goes back for the next jump. Write 5 in place of 3, then run it." data-say-wish-calls="The thin wires carry values. Drag `jumps` to the circle of `luck`: Lily catches 16 flies." data-say-wish-files="`canReach` is written in the other file. Click its title to open it." data-say-wish-mistake="`flies` wants a number. Drag the word `name` onto it, and see what Froglet answers." data-say-show-me="Show me"
+            data-say-program="The program" data-say-function="The function" data-say-other-functions="Another function" data-say-board="The program as nodes" data-say-code="The program as code, which you can change" data-say-prints="It prints" data-say-run="Run" data-say-stop="Stop" data-say-undo="Undo" data-say-redo="Redo" data-say-add="Add a box" data-say-tidy="Tidy up" data-say-search="Find a box to add" data-say-nothing="No box has this name" data-say-flow="The way it runs" data-say-file="In this file" data-say-library="In the library" data-say-variable="Values" data-say-wires="Join it to"
+            data-say-open="Open [name]" data-say-shut="Close [name]" data-say-rename="Another name" data-say-remove="Remove this box" data-say-pin-in="[name], a value comes in" data-say-pin-out="[name], a value goes out" data-say-pin-run-in="The run comes in" data-say-pin-run-out="[name], the run goes on"
+            data-say-changed="Line [line] changed, nothing else." data-say-changed-lines="Lines [line] to [last] changed, nothing else." data-say-changed-apart="Lines [line] and [last] changed, nothing else." data-say-added="Line [line] is new, the others did not move." data-say-added-lines="Lines [line] to [last] are new, the others did not move." data-say-moved="The line moved, nothing else." data-say-removed="The line is gone, the others did not move." data-say-undone="Back to the program as it was." data-say-waits="The boxes wait for the end of your line." data-say-none="There is no box yet. Add one, or write a line." data-say-refused="Nothing was written" data-say-taken="[name] already exists." data-say-anyway="Write it anyway" data-say-leave="Leave it" data-say-line="Line [line]:" data-say-not-run="It does not run while a line is wrong." data-say-stopped="Stopped: it would go on for ever." data-say-comes="The compiler is on its way." data-say-no-compiler="The compiler could not come. Check your connection, then try again." data-say-silent="Nothing this time." data-say-suggestions="What you can write here"
+            data-say-map="The functions of the inn, file by file" data-say-called-by="Called by" data-say-calls-these="It calls" data-say-calls-nothing="It calls no other function." data-say-the-program="the program"
+            data-say-asked="Mint must not eat more than five flies." data-say-proposes="The agent would write" data-say-keep="Write it in the file" data-say-not-this="Write nothing" data-say-kept="Written in the file: [count] lines, and the others did not move." data-say-left="Nothing was written." data-say-again="See it again"></div>
+    </div>;
+}

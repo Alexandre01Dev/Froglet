@@ -1,0 +1,9 @@
+// The shared state of the screen of app.fletx.
+include std.dom;
+
+export record Row { id: String, label: String, size: Int }
+
+store {
+    rows: List<Row> = []
+    selected: String = ""
+}

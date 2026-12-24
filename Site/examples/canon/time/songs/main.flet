@@ -1,0 +1,15 @@
+import canon.time.{TimeSpan, describeError};
+
+var total = TimeSpan.zero();
+for (song in [TimeSpan.ofMinutes(3), TimeSpan.ofSeconds(215), TimeSpan.ofMillis(187500)]) {
+    total = total.plus(song);
+}
+print(total, total.toSeconds());
+print("under ten minutes:", total.compareTo(TimeSpan.ofMinutes(10)) < 0);
+
+for (text in ["PT1H30M", "P2DT3H", "P1M"]) {
+    match (TimeSpan.parse(text)) {
+        Ok(span) => print(text, "is", span.toSeconds(), "seconds"),
+        Err(error) => print(text, "is refused:", describeError(error))
+    }
+}

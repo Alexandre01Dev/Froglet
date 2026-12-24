@@ -1,0 +1,175 @@
+// covers: canon.math
+include std.dom;
+import site.{Page, Example, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            In how many ways can 30 frogs stand in a line? The answer has 33 digits, and an Int stops
+            at 19. <code>canon.math</code> has whole numbers of any size. It also counts money to the cent, and throws dice.
+        </p>
+        <Example id="canon/math/big"/>
+        <p>
+            <code>BigInt.of(2)</code> makes a big number from an Int. The calculations are
+            methods: <code>a.plus(b)</code>, <code>a.times(b)</code>. Try 100 frogs,
+            with <code>factorial(100).digitCount()</code> to count the digits: there are 158.
+        </p>
+        <p>
+            The package has several modules, and you import the one you need.
+        </p>
+        <table>
+            <thead><tr><th>Module</th><th>What is in it</th><th>Does it run?</th></tr></thead>
+            <tbody>
+                <tr><td><code>canon.math</code></td><td>divisions, common divisors, powers of whole numbers</td><td>yes</td></tr>
+                <tr><td><code>canon.math.bigint</code></td><td>whole numbers of any size</td><td>yes</td></tr>
+                <tr><td><code>canon.math.bits</code></td><td>the bits of a 32-bit number</td><td>yes</td></tr>
+                <tr><td><code>canon.math.decimal</code></td><td>exact numbers with a point, for money</td><td>yes, except to and from a Float</td></tr>
+                <tr><td><code>canon.math.random</code></td><td>dice, draws, shuffles</td><td>yes, from a seed that you give</td></tr>
+                <tr><td><code>canon.math.uuid</code></td><td>identifiers that nobody else has</td><td>yes, except <code>v4()</code> and <code>v7()</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            The last three need the packages that they import and one more line in your project, and the blocks of this page
+            cannot run them. Canon has the details: <Xref page="canon/index#what-does-not-run-yet">What does not run
+            yet</Xref>.
+        </p>
+
+        <h2>Read a big number that someone typed</h2>
+        <p>
+            <code>BigInt.parse</code> gives the number or what is wrong, as <Xref page="canon/text">canon.text</Xref> does
+            for an Int. A <code>_</code> between the digits is allowed.
+        </p>
+        <Example id="canon/math/typed"/>
+
+        <h2>Go round a clock</h2>
+        <p>
+            <code>%</code> keeps the sign of the first number, and gives -3 o'clock. <code>floorMod</code> goes round:
+        </p>
+        <Example id="canon/math/clock"/>
+
+        <h2>Count money</h2>
+        <p>
+            A Float is a little off for most numbers with a point, and the cents end up wrong. A <code>Decimal</code> is
+            exact, and you say how a division is rounded:
+        </p>
+        <Example id="canon/math/price"/>
+
+        <h2>Throw dice</h2>
+        <p>
+            A <code>Random</code> starts from a number, the seed. The same seed gives the same throws on every computer,
+            which helps to write a test, or to play a level again.
+        </p>
+        <Example id="canon/math/dice"/>
+        <Note>
+            Never use <code>Random</code> for a password or a key: whoever knows the seed knows the rest. For those there
+            is <code>randomBytes</code>, which asks the system, and does not run yet.
+        </Note>
+
+        <h2>canon.math</h2>
+        <p>
+            All the numbers here are Ints. A result that does not fit stops the program
+            with <Diag code="FLET2003"/>.
+        </p>
+        <table>
+            <thead><tr><th>Function</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>floorDiv(value, divisor)</code>, <code>floorMod(value, divisor)</code></td><td>the division rounded down, and its remainder: <code>floorDiv(-7, 2)</code> is -4, <code>-7 / 2</code> is -3</td></tr>
+                <tr><td><code>gcd(left, right)</code>, <code>lcm(left, right)</code></td><td>the largest number that divides both, and the smallest that both divide</td></tr>
+                <tr><td><code>powInt(base, exponent)</code></td><td>the power, for an <code>exponent</code> of 0 or more</td></tr>
+                <tr><td><code>powMod(base, exponent, modulus)</code></td><td>the remainder of a power that would be too large; <code>modulus</code> goes up to 3,037,000,499</td></tr>
+                <tr><td><code>isqrt(value)</code></td><td>the square root of a number of 0 or more, rounded down</td></tr>
+                <tr><td><code>clamp(value, low, high)</code></td><td>the number kept between two others</td></tr>
+                <tr><td><code>absInt(value)</code>, <code>signum(value)</code></td><td>the number without its sign; -1, 0 or 1</td></tr>
+                <tr><td><code>describeError(error: MathError): String</code></td><td>the error as a sentence</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A <code>MathError</code> is <code>Syntax(String, Int)</code> with what was expected and
+            where, <code>DivisionByZero</code>, <code>OutOfRange(String)</code> or <code>RandomSource(String)</code>.
+        </p>
+
+        <h2>canon.math.bigint</h2>
+        <table>
+            <thead><tr><th>Function or method</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"BigInt.of(value: Int): BigInt"}</code>, <code>BigInt.zero()</code>, <code>BigInt.one()</code></td><td>a big number</td></tr>
+                <tr><td><code>{"BigInt.parse(text: String): Result<BigInt, MathError>"}</code>, <code>{"parseOrNull(text: String): BigInt?"}</code></td><td>the number in a text</td></tr>
+                <tr><td><code>{"factorial(n: Int): BigInt"}</code></td><td>1 × 2 × 3 … up to <code>n</code></td></tr>
+                <tr><td><code>plus</code>, <code>minus</code>, <code>times</code>, <code>gcd</code></td><td>with another BigInt, a BigInt</td></tr>
+                <tr><td><code>divide</code>, <code>remainder</code>, <code>floorDiv</code>, <code>floorMod</code></td><td>with another BigInt, a <code>{"Result<BigInt, MathError>"}</code>, because the other one can be zero</td></tr>
+                <tr><td><code>{"divideAndRemainder(divisor: BigInt)"}</code></td><td>both at once, in a record with <code>quotient</code> and <code>remainder</code>; a Result too</td></tr>
+                <tr><td><code>{"pow(exponent: Int)"}</code>, <code>{"timesInt(factor: Int)"}</code>, <code>{"timesPowerOfTen(exponent: Int)"}</code></td><td>with an Int, a BigInt</td></tr>
+                <tr><td><code>{"powMod(exponent: BigInt, modulus: BigInt)"}</code></td><td>the remainder of a power, in a Result</td></tr>
+                <tr><td><code>sqrt()</code>, <code>negate()</code>, <code>abs()</code></td><td>a BigInt</td></tr>
+                <tr><td><code>{"compareTo(other): Int"}</code>, <code>{"isEqual(other): Bool"}</code></td><td>-1, 0 or 1; true or false</td></tr>
+                <tr><td><code>signum(): Int</code>, <code>isZero()</code>, <code>isNegative()</code>, <code>isEven()</code>, <code>digitCount(): Int</code></td><td>what kind of number it is</td></tr>
+                <tr><td><code>toString()</code>, <code>{"toInt(): Result<Int, MathError>"}</code>, <code>toIntOrNull(): Int?</code>, <code>toFloat()</code></td><td>the same number in another type; the Float is close to it, and exact up to 15 digits</td></tr>
+            </tbody>
+        </table>
+
+        <h2>canon.math.decimal</h2>
+        <table>
+            <thead><tr><th>Function or method</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Decimal.parse(text: String): Result<Decimal, MathError>"}</code>, <code>{"parseOrNull(text)"}</code>, <code>{"parseOrZero(text)"}</code></td><td>the number in a text, with as many digits after the point as the text has</td></tr>
+                <tr><td><code>{"Decimal.of(value: Int)"}</code>, <code>{"Decimal.ofUnscaled(1250, 2)"}</code></td><td>a whole number; 12.50</td></tr>
+                <tr><td><code>plus</code>, <code>minus</code>, <code>times</code></td><td>the exact result</td></tr>
+                <tr><td><code>{"divide(divisor: Decimal, scale: Int, rounding: Rounding): Result<Decimal, MathError>"}</code></td><td>the division with <code>scale</code> digits after the point</td></tr>
+                <tr><td><code>{"setScale(scale: Int, rounding: Rounding)"}</code></td><td>the number rounded</td></tr>
+                <tr><td><code>remainder</code>, <code>negate</code>, <code>abs</code>, <code>compareTo</code>, <code>isEqual</code>, <code>signum</code>, <code>isZero</code></td><td>as for a BigInt; 1.0 and 1.00 are equal</td></tr>
+                <tr><td><code>stripTrailingZeros()</code>, <code>toBigInt()</code>, <code>toString()</code></td><td>12.5 in place of 12.500; the whole part; the text</td></tr>
+                <tr><td><code>{"Decimal.ofFloat(value: Float)"}</code>, <code>toFloat()</code></td><td>to and from a Float, which do not run yet</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>Rounding</code> has seven cases. For a half, <code>HalfUp</code> goes away from zero, <code>HalfDown</code> toward
+            zero, <code>HalfEven</code> to the even digit. <code>Up</code> and <code>Down</code> always go away from zero or
+            toward it, <code>Ceiling</code> and <code>Floor</code> always up or always down.
+        </p>
+
+        <h2>canon.math.random</h2>
+        <table>
+            <thead><tr><th>Function or method</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Random.seeded(seed: Int): Random"}</code></td><td>a source of numbers</td></tr>
+                <tr><td><code>{"nextInt(bound: Int): Int"}</code>, <code>{"nextRange(from: Int, to: Int): Int"}</code></td><td>a whole number, at least 0 and less than <code>bound</code>; at least <code>from</code> and less than <code>to</code>. When there is nothing to choose from, an Error with the code <code>CANON_MATH</code></td></tr>
+                <tr><td><code>nextFloat(): Float</code>, <code>nextBool(): Bool</code></td><td>at least 0 and less than 1; heads or tails</td></tr>
+                <tr><td><code>{"nextGaussian(mean: Float = 0.0, deviation: Float = 1.0): Float"}</code></td><td>most often near <code>mean</code></td></tr>
+                <tr><td><code>{"permutation(count: Int): List<Int>"}</code></td><td>the numbers from 0 to <code>count - 1</code>, shuffled</td></tr>
+                <tr><td><code>{"sample(population: Int, count: Int): List<Int>"}</code></td><td><code>count</code> different numbers, at least 0 and less than <code>population</code></td></tr>
+                <tr><td><code>{"nextBytes(count: Int): List<UInt8>"}</code>, <code>next(): Int</code></td><td>bytes; the raw number that the others are made from</td></tr>
+                <tr><td><code>{"state(): List<Int>"}</code>, <code>{"Random.fromState(state: List<Int>): Result<Random, MathError>"}</code></td><td>where it stands, to go on later from there</td></tr>
+                <tr><td><code>{"Random.fromSystem(): Result<Random, MathError>"}</code>, <code>{"randomBytes(count: Int): Result<List<UInt8>, MathError>"}</code></td><td>from the system, other numbers each time; they do not run yet</td></tr>
+            </tbody>
+        </table>
+
+        <h2>canon.math.uuid</h2>
+        <table>
+            <thead><tr><th>Function or method</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Uuid.parse(text: String): Result<Uuid, MathError>"}</code>, <code>Uuid.nil()</code></td><td>an identifier from its text; the one that is all zeros</td></tr>
+                <tr><td><code>{"Uuid.v4With(random: Random)"}</code>, <code>{"Uuid.v7At(millis: Int, random: Random)"}</code></td><td>one made with your own source of numbers, for a test</td></tr>
+                <tr><td><code>{"Uuid.v4(): Result<Uuid, MathError>"}</code>, <code>{"Uuid.v7(): Result<Uuid, MathError>"}</code></td><td>a new one, and a new one that sorts by date; they do not run yet</td></tr>
+                <tr><td><code>version(): Int</code>, <code>timestamp(): Int</code>, <code>isNil()</code>, <code>isEqual(other)</code>, <code>compareTo(other)</code>, <code>toString()</code></td><td>what is in it</td></tr>
+            </tbody>
+        </table>
+
+        <h2>canon.math.bits</h2>
+        <p>
+            Froglet has no operator such as <code>&amp;</code> or <code>&lt;&lt;</code>. These functions work on the bits of
+            an Int from 0 to 4,294,967,295: <code>and32</code>, <code>or32</code>, <code>xor32</code>, <code>not32</code>, <code>shl32</code> and <code>shr32</code> to
+            shift, <code>rotl32</code> and <code>rotr32</code> to rotate, <code>add32</code>, and <code>popCount32</code> to count the bits
+            set. <code>powerOfTwo(n)</code> goes up to 62. <code>wordToBytes</code> cuts a number into four bytes,
+            and <code>bytesToWord</code> puts them back together.
+        </p>
+        <p>
+            For a long loop, make one <code>Bits()</code> and call its methods, which look the answers up in
+            tables: <code>and32</code>, <code>or32</code>, <code>xor32</code> and <code>not32</code>, <code>and8</code> and <code>xor8</code> for
+            bytes, and <code>xorBytes(data, key)</code> for a whole list.
+        </p>
+        <p>
+            For roots, sines and Floats, <Xref page="std/math">std.math</Xref> needs no package.
+            Next: <Xref page="reference/types/numbers">Numbers</Xref>, for what an Int and a Float can hold.
+        </p>
+    </Page>;
+}

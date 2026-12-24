@@ -1,0 +1,13 @@
+include std.dom;
+include std.webgl;
+import main.{draw};
+
+export fun App(): Node {
+    const canvas = <canvas width="320" height="180"></canvas>;
+    const gl = webgl2(canvas);
+    if (gl == null) {
+        return <p>This browser has no WebGL2.</p>;
+    }
+    draw(gl);
+    return canvas;
+}

@@ -1,0 +1,5 @@
+8 by 4
+corrupt image: a chunk cut off at byte 33
+too large: 20 × 10 pixels, the limit is 100
+corrupt image: no PNG signature / gif
+Ok(true)

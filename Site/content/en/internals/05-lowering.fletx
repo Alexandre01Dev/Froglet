@@ -1,0 +1,85 @@
+// covers: internals.lowering.async-cps internals.lowering.closures internals.lowering.source-synthesis internals.lowering.today
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["internals/04-checking"]}>
+        <p>
+            Some words of Froglet are there for comfort. <code>await</code> is one. No machine knows how to wait in the middle of
+            a function, so frog rewrites the function with pieces that every machine has. This is called lowering.
+        </p>
+        <p>
+            <Xref page="internals/index">Our four lines</Xref> have nothing to lower. Let Kero take a breath before the jump, and
+            there is work.
+        </p>
+        <Example id="internals/05-lowering/with-await"/>
+        <p>
+            The line about the pond is written last, and it is printed first: while Kero waits, the program goes on.
+            Write <code>0ms</code>, and it is still first. What follows an <code>await</code> never runs at once, so the order does
+            not depend on how fast the answer comes.
+        </p>
+
+        <h2>A function cut in two</h2>
+        <p>
+            What comes after the <code>await</code> becomes a function of its own, to be called when the sleep is over. Here is
+            the same jump, written by hand.
+        </p>
+        <Example id="internals/05-lowering/by-hand"/>
+        <p>
+            It prints <code>Ok(…)</code>, because the second half receives a
+            result: <code>Ok</code> with the value, or <code>Err</code> with an error. <code>await</code> opens it for you, and
+            throws the error if there is one.
+        </p>
+        <p>
+            Here is what frog makes of <code>jump</code>, with the main nodes only. The names that start with <code>$</code> are its
+            own, so they cannot meet yours. An error in either half also goes to <code>$future0</code>, the answer that the
+            caller waits for.
+        </p>
+        <Code text={"VariableDeclaration            $future0: Future<String>\nTryStatement\n  LoweredAwaitStatement        sleep(100ms)\n    AnonymousFunctionExpression  $r2\n      TryStatement\n        MatchStatement           $r2\n          MatchArm               Ok($v1raw)\n            LoweredCompletionStatement  $future0  \"\${name} jumps \${cm} cm\"\n            ReturnStatement\n          MatchArm               Err($e3)\n            LoweredCompletionStatement  $future0  $e3"}/>
+
+        <h2>What else is rewritten</h2>
+        <table>
+            <thead><tr><th>You write</th><th>frog turns it into</th></tr></thead>
+            <tbody>
+                <tr><td>a loop with an <code>await</code> inside</td><td>a function that calls itself for the next turn</td></tr>
+                <tr><td><code>defer</code> or <code>finally</code> around an <code>await</code></td><td>a function, called on every way out</td></tr>
+                <tr><td><code>requires b != 0</code></td><td><code>{"if (!(b != 0)) { throw Error(\"FLET2016\", …); }"}</code></td></tr>
+                <tr><td><code>pool for (x in xs)</code></td><td>a call to <Xref page="std/parallel"><code>std.parallel</code></Xref></td></tr>
+                <tr><td><code>Future.all</code>, <code>Future.any</code></td><td>a function in Froglet, added at the end of your file</td></tr>
+                <tr><td>reading a record from JSON</td><td>a function that reads that record, field by field</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Code that never waits is left as it is, and costs nothing more. For the rest, the bytecode only needs four steps for
+            waiting, which are in the table of <Xref page="internals/06-bytecode-vm">the next page</Xref>. Native programs and web
+            pages have nothing else to know about <code>await</code>.
+        </p>
+
+        <h2>A function that remembers</h2>
+        <p>
+            The second half of <code>jump</code> still uses <code>name</code> and <code>cm</code>, although the first half is
+            over. A function keeps the variables it uses, and each turn of a loop has its own.
+        </p>
+        <Example id="internals/05-lowering/closure"/>
+        <p>
+            Such a variable leaves the function's own memory for a small box, which the functions that use it share. Write
+            the loop with <code>while</code>, and <code>var i = 1;</code> above it. There is now one box for all, and the program
+            prints <code>40</code> three times.
+        </p>
+
+        <h2>Where to look</h2>
+        <table>
+            <thead><tr><th>File in <code>Tools/FletSelfHost</code></th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>Compilation/AsyncLowerer.flet</code></td><td><code>await</code>, from a tree to a tree</td></tr>
+                <tr><td><code>Extensions/ContractsLowering.flet</code></td><td><code>requires</code>, <code>ensures</code>, from text to text</td></tr>
+                <tr><td><code>Extensions/ParallelLowering.flet</code></td><td><code>pool</code></td></tr>
+                <tr><td><code>Compilation/FletSourceSynthesis.flet</code></td><td>the functions added at the end of a file</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Next: <Xref page="internals/06-bytecode-vm">the eighteen steps</Xref>, or <Xref page="reference/concurrency/async">the
+            rules of <code>await</code></Xref>.
+        </p>
+    </Page>;
+}

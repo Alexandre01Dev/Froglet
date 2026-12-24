@@ -1,0 +1,117 @@
+// covers: internals.bytecode.fletbc-format internals.bytecode.module-and-opcodes internals.vm.interpreter internals.vm.scheduler-and-futures internals.vm.value-representation internals.bytecode.today internals.vm.debugger-hook internals.vm.host-values
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["internals/05-lowering"]}>
+        <p>
+            A tree is good for thinking, and slow to follow. So frog writes it out as a list of small steps, to be read from top
+            to bottom. This list is the <Term id="bytecode">bytecode</Term>. Here is <code>jump</code>, with a machine that
+            fits in one loop.
+        </p>
+        <Example id="internals/06-bytecode-vm/steps"/>
+        <p>
+            Each step takes its values from the top of a pile, the stack, and puts its result back there.
+            Add <code>print(stack);</code> at the end of the loop, and watch the sentence grow.
+        </p>
+
+        <h2>The steps of our four lines</h2>
+        <p>
+            <Xref page="tools/frog/lower"><code>frog lower</code></Xref> prints the real list. After the name of a step come its
+            two numbers, then the place in your text that it was written for, with its length and the number of the file.
+        </p>
+        <Code text={"i LoadConstant 0 0 92 6 0\ni LoadConstant 1 0 100 2 0\ni CallFlet 0 2 87 16 0\ni CallNative 0 1 81 23 0\ni Pop 0 0 81 23 0\ni Halt 0 0 106 0 0\ni LoadLocal 0 0 56 4 0\ni CallNative 1 1 56 4 0\ni LoadConstant 2 0 61 7 0\ni Add 0 0 61 7 0\ni LoadLocal 1 0 70 2 0\ni CallNative 1 1 70 2 0\ni Add 0 0 68 5 0\ni LoadConstant 3 0 73 3 0\ni Add 0 0 73 3 0\ni Return 0 0 46 31 0\ni LoadConstant 4 0 79 1 0\ni Return 0 0 79 1 0"}/>
+        <p>
+            The first six are the last line of the program: take <code>"Kero"</code>, take <code>40</code>,
+            call <code>jump</code> with 2 values, print, throw the answer of <code>print</code> away, stop. The other twelve
+            are <code>jump</code>. Its last two are there in case a function reaches its end without a <code>return</code>. This
+            one never does.
+        </p>
+
+        <h2>All the steps</h2>
+        <table>
+            <thead><tr><th>For</th><th>Steps</th></tr></thead>
+            <tbody>
+                <tr><td>the pile</td><td><code>LoadConstant</code> <code>Duplicate</code> <code>CopyValue</code> <code>Pop</code></td></tr>
+                <tr><td>variables</td><td><code>LoadLocal</code> <code>StoreLocal</code> <code>LoadGlobal</code> <code>StoreGlobal</code></td></tr>
+                <tr><td>arithmetic</td><td><code>Add</code> <code>Subtract</code> <code>Multiply</code> <code>Divide</code> <code>Remainder</code> <code>Negate</code></td></tr>
+                <tr><td>comparing</td><td><code>Equal</code> <code>NotEqual</code> <code>Less</code> <code>LessOrEqual</code> <code>Greater</code> <code>GreaterOrEqual</code> <code>Not</code> <code>ToBoolean</code></td></tr>
+                <tr><td>types</td><td><code>CheckType</code> <code>TypeIs</code> <code>CastType</code></td></tr>
+                <tr><td>where to go next</td><td><code>Jump</code> <code>JumpIfFalse</code> <code>Return</code> <code>Halt</code></td></tr>
+                <tr><td>calls</td><td><code>CallFlet</code> <code>CallNative</code> <code>CallNativeMethod</code> <code>CallObjectMethod</code> <code>CallValue</code> <code>CallExtern</code></td></tr>
+                <tr><td>objects</td><td><code>CreateObject</code> <code>InitializeObjectField</code> <code>GetObjectField</code> <code>SetObjectField</code> <code>GetNativeProperty</code></td></tr>
+                <tr><td>records and enums</td><td><code>MakeRecord</code> <code>CopyRecord</code> <code>GetRecordField</code> <code>UpdateRecordField</code> <code>MakeEnum</code> <code>IsEnumVariant</code> <code>GetEnumPayload</code></td></tr>
+                <tr><td>lists and maps</td><td><code>CreateList</code> <code>CreateMap</code> <code>CreateCollection</code> <code>GetIndex</code> <code>SetIndex</code> <code>SliceList</code></td></tr>
+                <tr><td>loops</td><td><code>GetIterationCount</code> <code>GetIterationItem</code> <code>GetIterationValue</code> <code>GetIterationVersion</code> <code>CheckRangeStep</code></td></tr>
+                <tr><td>errors</td><td><code>CreateError</code> <code>Throw</code> <code>EnterTry</code> <code>LeaveTry</code> <code>LeaveCatch</code></td></tr>
+                <tr><td>functions that remember</td><td><code>MakeClosure</code> <code>LoadUpvalue</code> <code>StoreUpvalue</code> <code>FreshLocalCell</code> <code>FreshGlobalCell</code></td></tr>
+                <tr><td><code>ref</code></td><td><code>CreateLocalReference</code> <code>CreateGlobalReference</code> <code>CreateUpvalueReference</code> <code>CreateIndexReference</code> <code>CreateObjectFieldReference</code> <code>CreateNativePropertyReference</code> <code>LoadReference</code> <code>StoreReference</code> <code>StoreReferenceDiscard</code></td></tr>
+                <tr><td>waiting</td><td><code>CreateFuture</code> <code>CompleteFuture</code> <code>CompletedFuture</code> <code>FutureThen</code></td></tr>
+                <tr><td>children between braces</td><td><code>AppendChildren</code></td></tr>
+            </tbody>
+        </table>
+
+        <h2>The file</h2>
+        <p>
+            <code>frog build --bytecode</code> puts the list in a <code>.fletbc</code> file. It opens with these twelve bytes: the
+            letters <code>FLBC</code>, the version 1.2, and a 3 to say that your text and the notes for the debugger are inside.
+        </p>
+        <Code text={"46 4c 42 43  01 00  02 00  03 00 00 00"}/>
+        <p>Then come the sections. Each starts with its number and its length.</p>
+        <table>
+            <thead><tr><th>Number</th><th>What it holds</th></tr></thead>
+            <tbody>
+                <tr><td>1</td><td>every name and every text, once; the others point to it</td></tr>
+                <tr><td>2</td><td>your files: path and text</td></tr>
+                <tr><td>3</td><td>the native functions it calls, by name, such as <code>std.print</code></td></tr>
+                <tr><td>4</td><td>the constants</td></tr>
+                <tr><td>5</td><td>the steps</td></tr>
+                <tr><td>6 to 11</td><td>top-level variables, functions, classes, enums, records, event handlers</td></tr>
+                <tr><td>0x81</td><td>for the debugger: lines, and the names of variables</td></tr>
+                <tr><td>0x83</td><td>the types of the variables of each function</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A program that reads the file may skip the sections from 0x80 on, and must know all the others. In section 5, the first
+            step of our program takes six bytes: step 0, its two numbers, file 0, place 92, length 6.
+        </p>
+        <Code text={"00 00 00 00 5c 06"}/>
+        <p>
+            Your source text is in the file, comments included. Whoever has the <code>.fletbc</code> can read your program.
+        </p>
+
+        <h2>The machine</h2>
+        <p>
+            The debugger runs these steps on a machine called FletVm. This machine is a Froglet program too, so a value of yours
+            is simply a Froglet value for it. When it reads a file, it refuses a damaged one with <Diag code="FLET6001"/>. If the
+            version does not start with 1, it is <Diag code="FLET6002"/>.
+        </p>
+        <ul>
+            <li>One loop does every step as it is written. When in doubt, it is the one that is right.</li>
+            <li>Two quicker loops do several steps at once, such as <code>LoadLocal</code> and <code>Add</code>. As soon as
+                something is out of the ordinary, they change nothing and hand over to the first loop.</li>
+            <li>What follows an <code>await</code> waits in a line, and runs when the top level is over.</li>
+            <li>Before each step, the machine can ask a debugger if it may go on. That is
+                how <Xref page="internals/13-tooling"><code>frog debug</code></Xref> stops at a line.</li>
+        </ul>
+
+        <h2>Where to look</h2>
+        <table>
+            <thead><tr><th>File in <code>Tools</code></th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>FletSelfHost/Bytecode/OpCode.flet</code></td><td>the 82 steps</td></tr>
+                <tr><td><code>Ccmel/src/Ccmel/BytecodeWriter.flet</code></td><td>writes the file, one function for each section</td></tr>
+                <tr><td><code>FletVm/Runtime/FletVirtualMachine.flet</code></td><td>the loop, and what each step does</td></tr>
+                <tr><td><code>FletVm/Runtime/FastProgram.flet</code>, <code>TypedProgram.flet</code></td><td>what the two quicker loops read</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A new step has to be added in these places, in the native writer and in the script of the pages. Put its name at the
+            end of the list in <code>BytecodeWriter.flet</code>, so that the files already written keep their meaning.
+        </p>
+        <p>
+            Next: <Xref page="internals/08-native">from steps to machine code</Xref>, or <Xref page="backends/vm">when to use the
+            bytecode</Xref>.
+        </p>
+    </Page>;
+}

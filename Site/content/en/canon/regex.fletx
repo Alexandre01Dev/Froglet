@@ -1,0 +1,126 @@
+// covers: canon.regex
+include std.dom;
+import site.{Page, Example, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            Kero's diary is full of times: <code>7:30</code>, <code>12:05</code>. A regular expression is a pattern that
+            says what a time looks like, and <code>canon.regex</code> finds every one of them.
+        </p>
+        <Example id="canon/regex/find"/>
+        <p>
+            <code>\d+</code> stands for one digit or more. Each pair of parentheses keeps a group, here the hour and the
+            minutes. In a String, write every <code>\</code> of the pattern twice.
+        </p>
+        <Note>
+            Import <code>Match</code> with <code>Regex</code>, as here. And when a value can be <code>null</code>, write its type
+            in full: <code>Regex? time = …</code>, <code>Match? found = time.find(diary)</code>. After <code>const found = …</code>, or
+            without the import, frog does not find the methods, or takes them for
+            others (<Diag code="FLET1213"/>, <Diag code="FLET1218"/>, <Diag code="FLET1205"/>).
+        </Note>
+
+        <h2>Check what was typed, then rewrite it</h2>
+        <p>
+            <code>matchesAll</code> is true when the whole text fits the pattern. <code>replace</code> writes another
+            text in place of each match, and can use the groups:
+        </p>
+        <Example id="canon/regex/typed"/>
+        <p>
+            <code>{"(?<year>…)"}</code> gives a group a name, and <code>{"\${year}"}</code> puts its text in the
+            replacement. In a String, write a <code>\</code> before this <code>$</code>, or Froglet looks for a variable
+            called <code>year</code>. A group without a name is <code>$1</code>, <code>$2</code> and so on, from left to right.
+        </p>
+
+        <h2>A pattern that is wrong</h2>
+        <p>
+            <code>compileOrNull</code> gives <code>null</code> for a pattern that it cannot read. <code>Regex.compile</code> says
+            why, and at which character, counted from 0:
+        </p>
+        <Example id="canon/regex/wrong"/>
+        <p>
+            To look for a text as it is, with its dots and its question marks, pass it through <code>escape</code> first.
+        </p>
+
+        <h2>Patterns from other tools</h2>
+        <p>
+            In many languages, a pattern such as <code>(a+)+$</code> can keep a program busy for hours if the text is made
+            for it. Here the time of one search follows the length of the text and the size of the pattern, and such a text
+            takes no longer than another of the same length.
+        </p>
+        <p>
+            In exchange, three forms are refused: <code>(?=…)</code> and <code>(?!…)</code>, which look
+            ahead, <code>{"(?<=…)"}</code> and <code>{"(?<!…)"}</code>, which look behind, and <code>\1</code>, which asks for the
+            same text again.
+        </p>
+
+        <h2>What to write in a pattern</h2>
+        <table>
+            <thead><tr><th>Write</th><th>It stands for</th></tr></thead>
+            <tbody>
+                <tr><td><code>.</code></td><td>any character but the end of a line</td></tr>
+                <tr><td><code>[abc]</code>, <code>[a-z]</code>, <code>[^a-z]</code></td><td>one of these, one between these, one that is not</td></tr>
+                <tr><td><code>\d</code>, <code>\w</code>, <code>\s</code></td><td>a digit; a letter without accent, a digit or <code>_</code>; a space, a tab or the end of a line. With a capital, the opposite: <code>\D</code> is anything but a digit</td></tr>
+                <tr><td><code>*</code>, <code>+</code>, <code>?</code></td><td>any number of times, at least once, at most once</td></tr>
+                <tr><td><code>{"{3}"}</code>, <code>{"{3,}"}</code>, <code>{"{3,5}"}</code></td><td>3 times, 3 or more, 3 to 5; 1000 at most</td></tr>
+                <tr><td><code>*?</code>, <code>+?</code>, <code>??</code></td><td>the same, and as few as possible</td></tr>
+                <tr><td><code>a|b</code></td><td>one or the other</td></tr>
+                <tr><td><code>(…)</code>, <code>{"(?<name>…)"}</code>, <code>(?:…)</code></td><td>a group; a group with a name; parentheses that keep nothing</td></tr>
+                <tr><td><code>^</code>, <code>$</code></td><td>the start and the end of the text, or of each line with the flag <code>m</code></td></tr>
+                <tr><td><code>\A</code>, <code>\z</code></td><td>the start and the end of the text, always</td></tr>
+                <tr><td><code>\b</code>, <code>\B</code></td><td>the edge of a word; anywhere but there</td></tr>
+                <tr><td><code>\n</code>, <code>\t</code>, <code>\r</code>, <code>\xHH</code>, <code>{"\\u{1F438}"}</code></td><td>a character by its name or its number</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The flags go after the pattern, together in one text: <code>{"compileOrNull(pattern, \"im\")"}</code>.
+        </p>
+        <table>
+            <thead><tr><th>Flag</th><th>What it changes</th></tr></thead>
+            <tbody>
+                <tr><td><code>i</code></td><td>small letters and capitals are the same</td></tr>
+                <tr><td><code>m</code></td><td><code>^</code> and <code>$</code> also work at each line</td></tr>
+                <tr><td><code>s</code></td><td><code>.</code> also takes the end of a line</td></tr>
+                <tr><td><code>x</code></td><td>spaces in the pattern do not count, and <code>#</code> starts a comment</td></tr>
+            </tbody>
+        </table>
+
+        <h2>All of it</h2>
+        <table>
+            <thead><tr><th>Function</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Regex.compile(pattern: String, flags: String = \"\"): Result<Regex, RegexError>"}</code></td><td>the pattern, ready to use, or what is wrong in it</td></tr>
+                <tr><td><code>{"compileOrNull(pattern: String, flags: String = \"\"): Regex?"}</code></td><td>the same, or <code>null</code></td></tr>
+                <tr><td><code>{"describeError(error: RegexError): String"}</code></td><td>the error as a sentence</td></tr>
+                <tr><td><code>{"escape(text: String): String"}</code></td><td>a pattern that finds this very text</td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>On a Regex</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"isMatch(text: String): Bool"}</code></td><td>whether a part of the text fits</td></tr>
+                <tr><td><code>{"matchesAll(text: String): Bool"}</code></td><td>whether the whole text fits</td></tr>
+                <tr><td><code>{"find(text: String, from: Int = 0): Match?"}</code></td><td>the first match from this place on</td></tr>
+                <tr><td><code>{"findAll(text: String): List<Match>"}</code></td><td>every match, from left to right</td></tr>
+                <tr><td><code>{"replace(text: String, replacement: String): String"}</code></td><td>the text with each match replaced; <code>$0</code> is the whole match and <code>$$</code> a dollar</td></tr>
+                <tr><td><code>{"replaceFirst(text: String, replacement: String): String"}</code></td><td>the same for the first match alone</td></tr>
+                <tr><td><code>{"split(text: String): List<String>"}</code></td><td>the pieces between the matches</td></tr>
+                <tr><td><code>groupCount: Int</code></td><td>how many groups the pattern has</td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>On a Match</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>text(): String</code></td><td>what was found</td></tr>
+                <tr><td><code>start: Int</code>, <code>end: Int</code></td><td>where it starts, and where it stops, counted as <code>substring</code> counts</td></tr>
+                <tr><td><code>{"group(index: Int): String?"}</code>, <code>{"named(name: String): String?"}</code></td><td>the text of a group, or <code>null</code> when it took no part</td></tr>
+                <tr><td><code>{"groupStart(index: Int): Int"}</code>, <code>{"groupEnd(index: Int): Int"}</code></td><td>where the group is, or -1</td></tr>
+                <tr><td><code>groupCount(): Int</code></td><td>how many groups there are</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Next: <Xref page="canon/cli">canon.cli</Xref>, or <Xref page="canon/text">canon.text</Xref> when a simple cut
+            is enough.
+        </p>
+    </Page>;
+}

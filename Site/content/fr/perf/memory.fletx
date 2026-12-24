@@ -1,0 +1,122 @@
+// from: f5c8aa2e
+// covers: docs-tooling.collections-page perf-memory.allocator perf-memory.allocator-linux perf-memory.allocator-windows
+// covers: perf-memory.buffer-pool perf-memory.collection-costs perf-memory.froglet-memory-optimizations
+// covers: perf-memory.native-collector-leaks perf-memory.native-memory perf-memory.native-worlds-allocator
+// covers: perf-memory.simulated-machine perf-memory.vm-il-memory-branch toolchain-cli.build-malloc
+// covers: perf.memory.quota perf.memory.allocator perf.memory.persistent-cycle
+include std.dom;
+import site.{Page, Example, Code, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["perf/index", "std/memory"]}>
+        <p>
+            Quand un programme prend trop de mémoire, cherchez d’abord s’il grossit sans fin. Donnez-lui plusieurs fois le
+            même travail, et regardez ce qu’il occupe après chaque tour.
+        </p>
+        <Example id="perf/memory/grows"/>
+        <p>
+            Trois fois la même journée, et plus de mémoire à chaque fois : quelque chose tient encore ce que la veille a
+            laissé. Ici, c’est <code>visits</code>, une liste qui ne fait que s’allonger. Ajoutez cette première ligne
+            à <code>visit</code>, et les trois jours donnent le même nombre :
+        </p>
+        <Code text={"if (visits.length == 1000) { visits.clear(); }"}/>
+        <p>
+            Dans votre programme, cherchez les listes et les dictionnaires qui vivent aussi longtemps que lui, et donnez une
+            limite à chacun. Vous en trouverez de tout prêts à copier dans <Xref page="notes/caching">Caches bornés et
+            journaux</Xref>.
+        </p>
+
+        <h2>Ce que pèsent les choses</h2>
+        <p>
+            Si la mémoire ne grossit pas, c’est que le programme garde trop de choses à la fois. Voici deux façons de garder la
+            même chose, et ce qu’elles pèsent :
+        </p>
+        <Example id="perf/memory/weigh"/>
+        <p>
+            Chaque tour de la première boucle fait un nouveau texte, alors qu’il n’y en a que deux différents. La seconde
+            boucle ne fabrique rien : une couleur est l’une de deux valeurs, et chacune n’existe qu’une fois dans tout le
+            programme.
+        </p>
+        <p>
+            Un nombre, un Bool ou une valeur d’enum qui ne porte rien est gardé dans la liste elle-même. Un texte, un objet
+            ou une autre liste est rangé à part, avec quelques octets de plus que ce que vous y mettez. Un million de petits
+            objets prend donc bien plus de place qu’un million de nombres.
+        </p>
+        <p>
+            Donner un texte, une liste ou un objet à une seconde variable, ou à une autre liste, ne copie rien. Seul
+            un <code>struct</code> est copié à chaque fois (<Xref page="reference/memory/value-semantics">valeurs et
+            références</Xref>).
+        </p>
+
+        <h2>Ce que chaque collection fait vite</h2>
+        <p>
+            Certaines opérations prennent le même temps avec dix éléments et avec un million. D’autres regardent tous les
+            éléments, et ralentissent à mesure que la collection s’allonge.
+        </p>
+        <table>
+            <thead><tr><th>Collection</th><th>Toujours le même temps</th><th>Un peu plus quand elle s’allonge</th><th>Regarde tous les éléments</th></tr></thead>
+            <tbody>
+                <tr><td><code>List</code></td><td>lire ou écrire à une place, <code>add</code>, <code>pop</code>, <code>last</code></td><td></td><td><code>contains</code>, <code>indexOf</code>, <code>sort</code>, et <code>removeAt</code>, qui déplace tout ce qui suit</td></tr>
+                <tr><td><code>Deque</code></td><td>ajouter et retirer aux deux bouts, lire à une place</td><td></td><td></td></tr>
+                <tr><td><code>Set</code></td><td><code>add</code>, <code>contains</code>, <code>remove</code></td><td></td><td></td></tr>
+                <tr><td><code>Map</code></td><td>lire, écrire et <code>remove</code>, avec la clé</td><td></td><td>trouver une clé à partir de sa valeur</td></tr>
+                <tr><td><code>PriorityQueue</code></td><td><code>peek</code></td><td><code>push</code>, <code>pop</code></td><td></td></tr>
+                <tr><td><code>SortedSet</code>, <code>SortedMap</code></td><td><code>first</code>, <code>last</code></td><td>tout ce qui prend une clé</td><td></td></tr>
+                <tr><td><code>SlotMap</code></td><td>tout ce qui prend un handle</td><td></td><td></td></tr>
+                <tr><td><code>PersistentList</code>, <code>PersistentMap</code></td><td><code>last</code> d’une PersistentList</td><td>lire, <code>add</code>, <code>set</code>, <code>remove</code></td><td><code>contains</code> d’une PersistentList</td></tr>
+            </tbody>
+        </table>
+        <p>
+            « Un peu plus », c’est un pas de plus chaque fois que la collection double, ou encore moins souvent. Vous pouvez
+            ne pas en tenir compte.
+        </p>
+        <p>
+            Un Set prend plus de mémoire qu’une List des mêmes choses, et une Map plus qu’un Set. Leurs membres sont
+            dans <Xref page="std/collections">Collections</Xref>.
+        </p>
+
+        <h2>Des objets qui se tiennent l’un l’autre</h2>
+        <p>
+            La liste d’amis de Kero contient Lily, et celle de Lily contient Kero. Quand le reste du programme les oublie
+            tous les deux, ils se tiennent encore. frog cherche ces groupes de temps en temps et les libère : ils peuvent
+            donc rester un moment. Un programme peut demander cette recherche à un moment calme,
+            avec <Xref page="std/memory"><code>memory.collect()</code></Xref>.
+        </p>
+        <p>
+            Il ne les trouve pas encore quand les amis sont dans une <code>PersistentList</code> ou
+            une <code>PersistentMap</code> : un tel groupe reste jusqu’à la fin du programme. Gardez-les dans
+            une <code>List</code>, ou videz l’une des deux avant de les oublier.
+        </p>
+
+        <h2>Essayez avec moins de mémoire</h2>
+        <p>
+            <code>FROGLET_MEMORY_QUOTA</code> donne à un programme moins de mémoire que n’en a votre ordinateur. Vous voyez
+            ainsi ce qu’il ferait sur un plus petit. Celui-ci ajoute sans jamais s’arrêter :
+        </p>
+        <Code text={"// line.flet\nList<Int> frogs = [];\ntry {\n    while (true) { frogs.add(frogs.length); }\n} catch (error: Error) {\n    print(error.code, error.message);\n}\nprint(\"the pond is full\");"}/>
+        <Code text={"$ frog build line.flet\n$ FROGLET_MEMORY_QUOTA=2M ./build/line\nFLET9030 A Froglet list could not grow.\nthe pond is full"}/>
+        <p>
+            Ne comptez pas sur ce <code>catch</code>. Il marche quand une seule grosse demande échoue, comme ici, où la liste
+            veut s’agrandir. Quand des milliers de petits objets ont rempli la mémoire, il ne reste plus de place pour faire
+            l’erreur, et le programme s’arrête aussitôt avec <Diag code="FLET9030"/>. Les autres réglages sont
+            dans <Xref page="tools/frog/env#read-by-the-programs-frog-builds">Variables d’environnement</Xref>.
+        </p>
+
+        <h2>Ce que montre votre système</h2>
+        <p>
+            Le moniteur de votre système peut montrer plus que <code>memory.bytes()</code>. Un programme garde la plus grande
+            partie de la mémoire qu’il a libérée, pour s’en resservir, et rend tout quand il se termine.
+            L’option <code>--malloc</code> de <code>frog build</code> est acceptée et ne change rien.
+        </p>
+        <Planned>
+            <p>
+                Un <code>Buffer</code> et un <code>Pool</code> : une liste et un groupe d’objets qu’un jeu fait une seule
+                fois, puis remplit de nouveau à chaque image.
+            </p>
+        </Planned>
+        <p>
+            À lire ensuite : <Xref page="perf/paged-collections">des collections gardées sur le disque</Xref>, pour ce qui ne
+            tient pas en mémoire.
+        </p>
+    </Page>;
+}

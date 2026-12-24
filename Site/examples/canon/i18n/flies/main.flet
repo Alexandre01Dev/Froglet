@@ -1,0 +1,20 @@
+import canon.i18n.{I18nError, Locale, describeError};
+
+Map<String, String> messages = {
+    "en": "{count, plural, =0 {no flies} one {# fly} other {# flies}} for {name}",
+    "fr": "{count, plural, =0 {aucune mouche} one {# mouche} other {# mouches}} pour {name}"
+};
+
+fun flies(tag: String, count: Int): Result<String, I18nError> {
+    Locale locale = Locale.of(tag)?;
+    return locale.format(messages.get(tag) ?? "", {"count": "${count}", "name": "Kero"});
+}
+
+for (tag in ["en", "fr"]) {
+    for (count in [0, 1, 1500]) {
+        match (flies(tag, count)) {
+            Ok(text) => print(text),
+            Err(error) => print(describeError(error))
+        }
+    }
+}

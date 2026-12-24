@@ -1,0 +1,79 @@
+// from: 4c66a532
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Écrivez <code>platforms windws, linux</code> dans <code>project.pad</code>, et frog demande si vous vouliez
+            dire <code>windows</code>. Il compte les lettres à changer, à ajouter ou à enlever pour passer d’un mot à l’autre. Voici la
+            fonction qui compte, copiée du compilateur.
+        </p>
+        <Example id="selfhost/index/meant"/>
+        <p>
+            Mettez un mot à vous dans la liste de la fin. Le mot le plus proche est celui qui a le plus petit nombre.
+        </p>
+        <p>
+            Tout le compilateur est écrit comme cette fonction, dans le langage qu’il lit. Si vous savez lire Froglet, vous savez lire
+            le compilateur.
+        </p>
+
+        <h2>De quoi il est fait</h2>
+        <p>
+            Ce sont des lignes de Froglet, comptées le 24 décembre 2026, avec les commentaires et sans les tests.
+        </p>
+        <table>
+            <thead><tr><th>Partie</th><th>Lignes</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><Xref page="internals/03-lexing-parsing">Lecture</Xref></td><td>12 000</td><td>de votre texte à un arbre</td></tr>
+                <tr><td><Xref page="internals/04-checking">Vérification</Xref> et <Xref page="internals/06-bytecode-vm">bytecode</Xref></td><td>44 000</td><td>le type de chaque expression, et les étapes du programme</td></tr>
+                <tr><td>Messages</td><td>8 000</td><td>ce que frog dit d’une erreur, et comment la corriger</td></tr>
+                <tr><td><Xref page="internals/12-packages">Projets et paquets</Xref></td><td>17 000</td><td><code>project.pad</code>, les dépendances, les capacités, les plateformes, les mots qu’une bibliothèque ajoute</td></tr>
+                <tr><td>Autres langages</td><td>29 000</td><td>les styles, le HTML, les <Xref page="internals/16-shaders">shaders</Xref>, et <Xref page="internals/14-workbench">les vôtres</Xref></td></tr>
+                <tr><td><Xref page="internals/08-native">Programmes natifs</Xref></td><td>10 000</td><td>du bytecode au texte que lit LLVM</td></tr>
+                <tr><td>FletVm</td><td>18 000</td><td>exécute le bytecode pour le débogueur, étape par étape</td></tr>
+                <tr><td>Commandes</td><td>35 000</td><td><code>check</code>, <code>run</code>, <code>fix</code>, les pages web, <Xref page="internals/13-tooling">le serveur de langage</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Avec les petites parties qui ne sont pas dans le tableau, cela fait 180 000 lignes dans 272 fichiers.
+        </p>
+
+        <h2>Un compilateur, trois endroits</h2>
+        <ul>
+            <li>Sur votre ordinateur, <code>frog</code> est un programme natif.</li>
+            <li>Dans votre éditeur, <code>frog lsp</code> est le même programme. L’erreur soulignée pendant que vous tapez et celle
+                qu’affiche <code>frog check</code> viennent du même code.</li>
+            <li>Dans cette page, le bouton qui lance un exemple appelle le même compilateur, construit pour le navigateur. Votre texte
+                reste dans la page.</li>
+        </ul>
+
+        <h2>Ce qui n’est pas en Froglet</h2>
+        <p>
+            Tout près de la machine, frog se sert d’autres langages.
+        </p>
+        <ul>
+            <li>Le runtime d’un programme natif est en C : ses chaînes, ses listes, sa mémoire.</li>
+            <li>clang change le texte pour LLVM en code machine. Sous Windows, avec un processeur x86-64, c’est le travail
+                de <code>fletobj</code>, un programme en C fourni avec frog.</li>
+            <li>Dans une page web, un script en JavaScript exécute les étapes.</li>
+        </ul>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce qu’on y trouve</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FletSelfHost/Hosting/FletPlatforms.flet</code></td><td>la fonction du haut de cette page, et les noms des plateformes</td></tr>
+                <tr><td><code>Tools/FletSelfHost</code></td><td>le compilateur, un dossier par partie</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli</code></td><td>les commandes, presque une par fichier</td></tr>
+                <tr><td><code>Tools/FletLlvm/Ir</code></td><td>le texte pour LLVM</td></tr>
+                <tr><td><code>Tools/FletVm</code></td><td>la machine qui exécute le bytecode</td></tr>
+                <tr><td><code>Froglet/Native</code>, <code>Tools/FletLlvm/runtime</code></td><td>le runtime en C</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/17-selfhost">comment frog construit frog</Xref>,
+            ou <Xref page="contributing">votre premier changement</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,7 @@
+// Kero can cross when the gap is 40 cm or less.
+fun canCross(gap: Int): Bool {
+    return gap <= 40;
+}
+
+const good = canCross(30) && !canCross(50);
+print(if (good) "ok" else "FAIL");

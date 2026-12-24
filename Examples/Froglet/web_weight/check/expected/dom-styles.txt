@@ -1,0 +1,33 @@
+card | keep badge dim
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "t"
+  <body>
+    <div class="card" id="box">
+      "box"
+    <span class="keep badge dim" id="tag">
+      "tag"
+(a message of the host: left out)
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "t"
+  <body>
+    <div class="card" id="box">
+      "box"
+    <span class="keep badge dim" id="tag">
+      "tag"
+(a message of the host: left out)
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "t"
+  <body>
+    <div class="card" id="box">
+      "box"
+    <span class="keep badge dim" id="tag">
+      "tag"

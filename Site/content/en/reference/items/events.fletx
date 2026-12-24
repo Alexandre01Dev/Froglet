@@ -76,10 +76,11 @@ export fun App(): Node {
 
         <h2>runtime.error</h2>
         <p>
-            <code>on runtime.error(error: Error)</code> is built in. In a native program, it observes an error that
-            nothing caught, before the program stops with it: the handler neither hides nor stops the failure, which is
-            still reported and ends the program. A web page does not run it: the error goes to the browser's console
-            (<Xref page="reference/runtime/errors">Runtime errors and panics</Xref>).
+            <code>on runtime.error(error: Error)</code> is built in. It observes an error that nothing caught, before the
+            program stops with it: the handler neither hides nor stops the failure, which is still reported and ends the
+            program (<Xref page="reference/runtime/errors">Runtime errors and panics</Xref>). In a web page, it is told of
+            an error of the start only. After a click or a timer, the error goes to the browser's console, and the page
+            goes on.
         </p>
         <Example id="reference/items/events/runtime-error"/>
     </Page>;

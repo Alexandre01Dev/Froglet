@@ -1,7 +1,7 @@
 // covers: manifest.blackbox manifest.blackbox~c manifest.blackbox~d manifest.directive-providers manifest.edition
 // covers: manifest.edition~c manifest.extensions manifest.froglet manifest.host-directives manifest.include
 // covers: manifest.include~c manifest.metadata manifest.package-metadata manifest.registry manifest.targets
-// covers: manifest.version tracing.blackbox.froglet-project
+// covers: manifest.version tracing.blackbox.froglet-project manifest.site manifest.keys-since-december manifest.dew
 include std.dom;
 import site.{Page, Example, Code, Term, Xref, Diag};
 
@@ -21,7 +21,7 @@ export fun App(): Node {
                 <tr><td>the name after <code>project</code></td><td>a name</td><td><code>owner.name</code> for a package that is published, each part in lowercase letters, digits and <code>_</code> (<Xref page="tools/packages/names">package names</Xref>); where its imports start; <Diag code="FLET1513"/></td></tr>
                 <tr><td><code>version</code></td><td>a string</td><td>a full <Term id="semver">SemVer</Term> version, <code>major.minor.patch</code>, with an optional <code>-prerelease</code> and <code>+build</code>; a number such as <code>1.2</code> is refused; <Diag code="FLET1514"/></td></tr>
                 <tr><td><code>froglet</code></td><td>a string, <code>"major.minor"</code></td><td>the oldest language version the package works with; <Diag code="FLET1515"/></td></tr>
-                <tr><td><code>description</code>, <code>license</code>, <code>repository</code></td><td>strings</td><td>free text; <code>license</code> is an SPDX name such as <code>"MIT"</code></td></tr>
+                <tr><td><code>description</code>, <code>license</code>, <code>repository</code>, <code>homepage</code></td><td>strings</td><td>free text; <code>license</code> is an SPDX name such as <code>"MIT"</code>; <code>homepage</code> is the package's web page, when it is not its repository</td></tr>
                 <tr><td><code>authors</code>, <code>keywords</code></td><td>lists of strings</td><td>a repeated keyword counts once</td></tr>
             </tbody>
         </table>
@@ -206,6 +206,20 @@ export fun App(): Node {
             With <code>site</code>, <code>frog build</code> alone builds the screens of that folder,
             into <code>build/web</code>.
         </p>
+
+        <h2>Settings with a page of their own</h2>
+        <Code text={"project pond {\n    include std\n    api { modules = [\"pond\"] }\n    contracts { inputs = 200 }\n    fix { auto = off }\n    syntax.deny = [shortcuts]\n    dew { targets = [vulkan, metal] }\n    using interop.c\n}"}/>
+        <table>
+            <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>api</code></td><td>lists the modules that another package may import (<Xref page="tools/packages/api">what a package shows</Xref>)</td></tr>
+                <tr><td><code>contracts</code></td><td>which contracts are checked, and with how many values <code>frog test</code> tries them (<Xref page="std/contracts">std.contracts</Xref>)</td></tr>
+                <tr><td><code>fix</code></td><td>whether <code>frog check</code> repairs the files, and what it leaves alone (<Xref page="tools/frog/fix">frog fix</Xref>)</td></tr>
+                <tr><td><code>syntax</code>, <code>syntax.deny</code></td><td>the forms of a library that every file may write, and the forms that no file may write (<Xref page="reference/library-syntax">syntax from libraries</Xref>)</td></tr>
+                <tr><td><code>dew</code></td><td>the languages that the shaders must compile to, and the rules of an engine (<Xref page="shaders/engine-rules">shaders and the project</Xref>)</td></tr>
+                <tr><td><code>using</code></td><td>the languages whose files every file of the project may import, <code>interop.c</code> or <code>interop.python</code> for example (<Xref page="ffi/foreign-files">files of other languages</Xref>)</td></tr>
+            </tbody>
+        </table>
 
         <h2>targets</h2>
         <p>

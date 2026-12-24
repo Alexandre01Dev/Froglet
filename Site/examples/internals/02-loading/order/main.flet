@@ -1,0 +1,15 @@
+Map<String, List<String>> imports = {
+    "main": ["leaf", "jump"],
+    "leaf": List<String>(),
+    "jump": ["pond"],
+    "pond": List<String>(),
+};
+List<String> ready = [];
+
+fun visit(file: String) {
+    if (ready.contains(file)) { return; }
+    for (other in imports[file]) { visit(other); }
+    ready.add(file);
+}
+visit("main");
+print(ready);

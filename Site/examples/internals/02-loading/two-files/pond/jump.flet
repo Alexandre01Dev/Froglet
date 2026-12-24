@@ -1,0 +1,5 @@
+const unit = "cm";
+
+export fun jump(name: String, height: Int): String {
+    return "${name} jumps ${height} ${unit}";
+}

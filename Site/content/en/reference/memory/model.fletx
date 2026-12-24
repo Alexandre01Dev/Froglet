@@ -35,7 +35,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Values</th><th>Reclaimed by</th><th>Why it is enough</th></tr></thead>
             <tbody>
-                <tr><td>records, enums, persistent collections</td><td>reference counts alone</td><td>they cannot form a cycle (<Xref page="reference/memory/reference-counting">Reference counting and cycles</Xref>)</td></tr>
+                <tr><td>records, enums, persistent collections</td><td>reference counts alone</td><td>they cannot form a cycle among themselves (<Xref page="reference/memory/reference-counting">Reference counting and cycles</Xref>)</td></tr>
                 <tr><td>objects (their <code>var</code> fields), mutable collections, cells of captured variables</td><td>reference counts and a cycle collector</td><td>the only part of the heap that can hold a cycle</td></tr>
                 <tr><td>numbers, Bools, structs in locals</td><td>nothing: they live in the frame or the slot that holds them</td><td>copied, never shared</td></tr>
             </tbody>

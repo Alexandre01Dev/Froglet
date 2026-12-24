@@ -1,0 +1,78 @@
+// from: c141d2b1
+include std.dom;
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["internals/02-loading", "security/capabilities"]}>
+        <p>
+            Nos quatre lignes ne savent que calculer et afficher. Pour toucher un fichier, un programme doit nommer un module qui
+            le fait. C’est là que frog regarde : les noms qui suivent <code>include</code> et <code>import</code>.
+        </p>
+        <Example id="internals/11-security/ask"/>
+        <p>
+            frog n’a même pas regardé les types : le projet n’a jamais demandé de fichiers.
+            Écrivez <code>capability fs</code> dans <code>project.pad</code>, sur une ligne à part, et le programme s’exécute. Cette
+            ligne ouvre tout le dossier du projet. Avec <code>"saves"</code> à la fin, elle n’ouvrirait que ce dossier-là.
+        </p>
+
+        <h2>Pendant que frog compile</h2>
+        <p>
+            Chaque module de la bibliothèque standard qui agit au-dehors a un mot : <code>fs</code> pour les
+            fichiers, <code>env</code> pour les variables du système. Quand la <Xref page="internals/02-loading">liste des
+            fichiers</Xref> est complète, frog la parcourt avec trois questions :
+        </p>
+        <ol>
+            <li>Le projet demande-t-il ce que ses propres fichiers incluent ? Sinon, <Diag code="FLET4202"/>.</li>
+            <li>
+                Chaque paquet s’en tient-il aux mots qu’il déclare, et que vous avez acceptés ? Un <code>extern</code> compte aussi,
+                sous le mot <code>ffi</code>. Sinon, <Diag code="FLET1736"/>.
+            </li>
+            <li>Un fichier atteint-il une chose qu’une ligne <code>forbid</code> refuse ? Alors, <Diag code="FLET1739"/>.</li>
+        </ol>
+        <p>
+            Pour un fichier lancé seul, sans <code>project.pad</code>, frog saute la première question. Un paquet qui ne déclare
+            aucun de ces mots ne peut pas atteindre vos fichiers, sauf si vous lui donnez une fonction à vous qui les ouvre.
+        </p>
+
+        <h2>Pendant que le programme tourne</h2>
+        <p>
+            Le compilateur ne peut pas savoir quel fichier sera ouvert : son nom vient peut-être de la personne qui se sert du
+            programme. frog écrit donc les lignes <code>capability</code> dans le programme natif. Au démarrage, celui-ci trouve
+            chaque dossier sur le disque. Avant d’ouvrir un fichier, il calcule où le chemin mène vraiment.
+        </p>
+        <Example id="internals/11-security/inside"/>
+        <p>
+            Remplacez <code>".."</code> et <code>"project.pad"</code> par <code>"moss.txt"</code> : la réponse
+            est <code>true</code>. La vraie vérification suit aussi les liens, et refuse les périphériques. Un chemin au-dehors donne
+            l’erreur <Diag code="FLET3006"/>, qui dit quelle ligne ajouter.
+        </p>
+
+        <h2>Ce que personne ne vérifie</h2>
+        <p>
+            Certaines lignes sont crues sur parole, comme les types que vous donnez à une fonction de
+            C. <Xref page="tools/frog/audit"><code>frog audit</code></Xref> en fait la liste. Il lit les fichiers et ne les exécute
+            jamais : vous pouvez donc vous en servir sur un projet que vous ne connaissez pas.
+        </p>
+        <p>
+            Les étapes d’un fichier <code>.fletbc</code> ne sont pas examinées non plus. Aucune commande de frog ne lance un tel
+            fichier.
+        </p>
+        <Note>Pas encore dans <code>frog</code> : les <Xref page="security/mods">mods</Xref>, qui demandent d’abord cet examen.</Note>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FletSelfHost/ProjectSystem/FletCapabilities.flet</code></td><td>les mots, et ce que chacun veut dire</td></tr>
+                <tr><td><code>Tools/FletSelfHost/Compilation/SourceModuleGraph.flet</code></td><td><code>checkCapabilities</code> pour les deux premières questions, <code>checkForbidden</code> pour la troisième</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/RuntimeGrants.flet</code></td><td>les lignes qui vont dans le programme</td></tr>
+                <tr><td><code>Froglet/Native/froglet-rt.c</code></td><td><code>froglet_grants_file_refusal</code>, appelée avant chaque fichier</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/Audit.flet</code></td><td><code>frog audit</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/12-packages">les paquets</Xref>,
+            ou <Xref page="security/guarantees">ce que Froglet garantit</Xref>.
+        </p>
+    </Page>;
+}

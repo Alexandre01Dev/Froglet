@@ -1,0 +1,1 @@
+{ "id": "internals/11-security/ask", "expectCodes": ["FLET4202"], "expectExit": 1 }

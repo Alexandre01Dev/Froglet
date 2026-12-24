@@ -1,0 +1,1 @@
+export extern "swift:Motor" fun buzz(milliseconds: Int32): Bool as "vibrate";

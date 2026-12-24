@@ -1,0 +1,30 @@
+import canon.image.{Image, ImageError, decodePng, detectFormat, encodePng};
+
+fun draw(): Result<Image, ImageError> {
+    Image pond = Image.create(24, 16)?;
+    for (y in 0..pond.height) {
+        for (x in 0..pond.width) {
+            Int dx = x - 9;
+            Int dy = y - 9;
+            if (dx * dx + dy * dy <= 26) {
+                // a leaf on the water
+                pond.setPixel(x, y, 40, 170, 60);
+            } else {
+                // the water, lighter at the bottom
+                pond.setPixel(x, y, 20, 90 + y * 4, 160);
+            }
+        }
+    }
+    // a firefly
+    pond.setPixel(18, 3, 250, 220, 0);
+    return Ok(pond);
+}
+
+fun save(): Result<String, ImageError> {
+    List<UInt8> png = encodePng(draw()?);
+    Image back = decodePng(png)?;
+    String size = "${back.width} by ${back.height}";
+    return Ok("${detectFormat(png)}, ${size}, the firefly is ${back.hexAt(18, 3)}");
+}
+
+print(save());

@@ -1,0 +1,17 @@
+import canon.concurrent.{withTimeout, describeError};
+
+async fun askMoss(): String {
+    await sleep(200ms);
+    return "Yes, I am coming!";
+}
+
+async fun invite(): Int {
+    print("Moss, do you want to swim?");
+    match (await withTimeout(askMoss(), 50ms)) {
+        Ok(answer) => print(answer),
+        Err(error) => print("no answer:", describeError(error))
+    }
+    return 0;
+}
+
+invite().detach();

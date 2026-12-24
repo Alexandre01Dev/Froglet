@@ -1,0 +1,8 @@
+import canon.text.{parseInt, describeError};
+
+for (typed in ["3", "three", "3.5", ""]) {
+    match (parseInt(typed)) {
+        Ok(flies) => print("Kero ate", flies),
+        Err(error) => print("try again:", describeError(error))
+    }
+}

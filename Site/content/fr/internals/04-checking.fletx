@@ -1,0 +1,107 @@
+// from: 477dbc5d
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["internals/03-lexing-parsing"]}>
+        <p>
+            Un arbre peut être bien fait et ne rien vouloir dire : <code>"Kero" * 2</code> en est un. La vérification donne un
+            type à chaque branche, en partant des feuilles, et refuse celles qui n’en ont pas.
+        </p>
+        <Example id="internals/04-checking/types"/>
+        <p>
+            Mettez <code>Tree.Number(3)</code> à la place de <code>Tree.Text("Kero")</code>, et le deuxième produit a un type lui
+            aussi. Une feuille connaît son type ; une branche le demande à ses enfants.
+        </p>
+
+        <h2>Les types de nos quatre lignes</h2>
+        <p>
+            Vous pouvez demander le type de n’importe quoi : donnez la valeur à un nom d’un autre type. Le message dit ce que frog
+            a trouvé.
+        </p>
+        <Example id="internals/04-checking/ask"/>
+        <p>Pour chaque partie du programme, la réponse est celle-ci :</p>
+        <table>
+            <thead><tr><th>Partie</th><th>Type</th></tr></thead>
+            <tbody>
+                <tr><td><code>name</code></td><td><code>String</code></td></tr>
+                <tr><td><code>cm</code></td><td><code>Int</code></td></tr>
+                <tr><td><code>{"\"\${name} jumps \${cm} cm\""}</code></td><td><code>String</code></td></tr>
+                <tr><td><code>"Kero"</code></td><td><code>String</code></td></tr>
+                <tr><td><code>40</code></td><td><code>Int</code></td></tr>
+                <tr><td><code>jump("Kero", 40)</code></td><td><code>String</code></td></tr>
+                <tr><td><code>print(jump("Kero", 40))</code></td><td><code>Void</code> : rien ne revient</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Dans un éditeur, passez la souris sur un nom : son type s’affiche.
+        </p>
+
+        <h2>L’ordre du travail</h2>
+        <ol>
+            <li>Les noms des classes, des enums et des records, dans tous les fichiers. Une classe peut ainsi se servir d’une
+                autre, écrite plus bas.</li>
+            <li>Leurs membres, et la première ligne de chaque fonction : ses paramètres et ce qu’elle rend.</li>
+            <li>Les imports, reliés à ce qu’ils nomment.</li>
+            <li>Le code du premier niveau, puis le corps de chaque fonction.</li>
+            <li>Ce que l’on ne sait qu’en regardant tout le programme, comme une
+                valeur <Xref page="reference/concurrency/workers">déplacée vers un autre thread</Xref> et utilisée après.</li>
+        </ol>
+        <p>
+            Au point 4, le bytecode d’une expression est écrit dès que son type est connu. S’il y a eu une erreur, ce bytecode est
+            jeté.
+        </p>
+
+        <h2>Ce qu’un test prouve</h2>
+        <p>
+            Après <code>if (name == null) {"{ return 0; }"}</code>, le nom ne peut plus être null. frog le note, pour les lignes
+            où c’est vrai.
+        </p>
+        <Example id="internals/04-checking/narrowing"/>
+        <p>
+            Dans un éditeur, la souris posée sur le dernier <code>name</code> montre cette note, en
+            anglais : <code>Narrowed to `String` by the test on line 2; declared `String?`.</code> Écrivez
+            maintenant <code>name = null;</code> juste avant le dernier <code>return</code>. La note est effacée,
+            et <code>name.length</code> est refusé avec <Diag code="FLET1245"/>.
+        </p>
+        <p>
+            Tout cela se décide avant la moindre <Xref page="internals/05-lowering">réécriture</Xref>. Une fonction qui contient
+            un <code>await</code> suit donc les mêmes règles.
+        </p>
+
+        <h2>Ce qui n’est pas refait</h2>
+        <p>
+            Vous changez un fichier sur quarante et relancez <code>frog check</code>. Pour les trente-neuf autres, frog a gardé ce
+            qu’il avait écrit pour chaque fonction. Il le reprend si le fichier est le même, et si ce que ce fichier prend aux
+            autres n’a pas changé non plus. <code>--no-cache</code> refait tout. Après un changement dans cette partie de frog,
+            lancez <code>frog check --replay-check</code> : il fait les deux, et compare.
+        </p>
+
+        <h2>La ligne à écrire</h2>
+        <p>
+            Beaucoup d’erreurs viennent avec la ligne corrigée. frog peut l’écrire, car à ce moment il connaît les types et les
+            noms qui existent. Une table de tournures venues d’autres langages,
+            comme <code>elif</code> ou <code>xs.push(4)</code>, l’aide aussi.
+        </p>
+        <p>
+            Quand une ligne est sûre, <Xref page="tools/frog/check"><code>frog check</code></Xref> l’écrit dans votre fichier, puis
+            dit ce qui reste. <code>frog check --no-fix</code> ne change rien.
+        </p>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier dans <code>Tools/FletSelfHost</code></th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Compilation/BytecodeCompiler.flet</code></td><td><code>compile</code> suit l’ordre ci-dessus ; <code>inferExpressionType</code> donne un type</td></tr>
+                <tr><td><code>Compilation/Semantics/FletNarrowingAnalysis.flet</code></td><td>ce qu’un test prouve, et sur quelles lignes</td></tr>
+                <tr><td><code>Compilation/BodyRecords.flet</code></td><td>les fonctions gardées de la fois d’avant</td></tr>
+                <tr><td><code>Diagnostics/Hints.flet</code>, <code>Diagnostics/FixTable.flet</code></td><td>la ligne à écrire : <Xref page="contributing#add-a-word">un bon endroit pour commencer</Xref></td></tr>
+                <tr><td><code>Diagnostics/data/foreign-forms.tsv</code></td><td>la table des tournures des autres langages, une par ligne</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/05-lowering">ce que frog réécrit plus simplement</Xref>,
+            ou <Xref page="reference/types/overview">les types</Xref>.
+        </p>
+    </Page>;
+}

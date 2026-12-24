@@ -1,6 +1,6 @@
-// from: 79ff9649
+// from: 9c860fef
 include std.dom;
-import site.{Page, Example, Warning, Diag, Xref};
+import site.{Page, Example, Note, Warning, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["security/grants"]}>
@@ -13,9 +13,22 @@ export fun App(): Node {
             <tbody>
                 <tr><td>un programme dans une page, comme les exemples d’ici</td><td>le navigateur, comme pour n’importe quel script. Ses fichiers sont dans la mémoire de la page</td></tr>
                 <tr><td>le programme natif d’un projet</td><td>le runtime que frog met dedans, pour les fichiers et les variables seulement (<Xref page="security/grants">droits pendant l’exécution</Xref>)</td></tr>
+                <tr><td>un script ou un mod qu’un programme charge</td><td>la machine virtuelle de Froglet. Pas encore dans <code>frog</code> : voyez <Xref page="security/sandboxes#scripts-and-mods">plus bas</Xref></td></tr>
                 <tr><td>un fichier qui n’appartient à aucun projet, une bibliothèque faite avec <code>--lib</code>, un programme sous <code>frog debug</code></td><td>rien</td></tr>
             </tbody>
         </table>
+
+        <h2>Scripts et mods</h2>
+        <p>
+            Un mod est du code que quelqu’un d’autre a écrit et que votre programme charge pendant qu’il tourne. Votre
+            programme est du code machine. Le mod, non : la machine virtuelle de Froglet le lit, une étape à la fois. Il n’a ni
+            fichiers, ni réseau, ni autres programmes. Il atteint les objets que vous lui donnez, et vous dites combien
+            d’étapes un appel peut prendre.
+        </p>
+        <Note>
+            Pas encore dans <code>frog</code>. <Xref page="notes/mods">Scripts et mods</Xref> montre comment en écrire un, le
+            charger et lui prêter un dossier.
+        </Note>
 
         <h2>Où finit le mur d’un programme natif</h2>
         <p>
@@ -33,8 +46,8 @@ export fun App(): Node {
 
         <h2>Un mur pour un programme en qui vous n’avez pas confiance</h2>
         <Warning>
-            Froglet n’en a pas. La personne qui a écrit le programme a aussi écrit son <code>project.pad</code>, et elle
-            peut y autoriser du C.
+            Froglet n’en a pas pour un programme entier. La personne qui l’a écrit a aussi écrit son <code>project.pad</code>,
+            et elle peut y autoriser du C.
         </Warning>
         <p>
             Prenez un mur qui ne vient pas de Froglet : une machine virtuelle, un conteneur, ou un autre compte sur la

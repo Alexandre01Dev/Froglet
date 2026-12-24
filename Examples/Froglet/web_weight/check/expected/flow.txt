@@ -1,0 +1,41 @@
+sum 3 abcd
+call 123 abccall
+named 123 cabcall
+and false a
+or true a
+mixed true abc
+both true ab
+a place [1, 7, 3] iv
+two places [4, 7, 3] ijv
+a key {k: 3} a
+a field 5 pv
+a chain 8 pab
+a List [1, 2] ab
+a Map {x: 1, y: 2} ab
+if 1 cy
+match 2 mtwo
+?? 9 d
+?? kept 4 
+text 1-2 ab
+nested 12323 callcefcall
+00 20 21 30 31 33 40 41 
+1,2 none
+int1;a;?;?;stop
+26
+3
+2
+1
+7
+1
+40200
+120300
+141307
+181709
+91019
+[below, zero, even, odd, large]
+9
+2 1
+5
+7 0 7 true 3 5 2
+27 13500 
+[zero, one, more]

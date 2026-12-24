@@ -44,9 +44,8 @@ export fun App(): Node {
             </tbody>
         </table>
         <Warning>
-            The list has holes. A <code>native</code> block with a <code>source</code> or a <code>url</code> is left out,
-            unless the library's name starts with <code>lib</code>. The <code>forbid</code> lines of the project are not
-            shown. The code of the installed packages is not read: audit a package in its own folder.
+            The list has two holes. The <code>forbid</code> lines of the project are not shown. The code of the installed
+            packages is not read: audit a package in its own folder.
         </Warning>
         <p>
             Folders called <code>build</code>, <code>bin</code>, <code>obj</code> and <code>node_modules</code>, and

@@ -1,0 +1,30 @@
+// covers: canon.fs
+include std.dom;
+import site.{Page, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            <code>canon.fs</code> is for what <Xref page="std/fs">std.fs</Xref> cannot do with a file: add a line at its end,
+            copy it, rename it, delete it, or read a large one line by line.
+        </p>
+        <p>
+            It does not run yet. Its functions need <Xref page="canon/index#what-does-not-run-yet">a library that frog does
+            not bring yet</Xref>, so a native program stops at the first call (<Diag code="FLET3102"/>), and a web page is
+            refused (<Diag code="FLET4140"/>). Until then, <Xref page="std/fs">std.fs</Xref> reads and writes whole files.
+        </p>
+        <ul>
+            <li><code>File</code> reads, writes, appends to and copies one file. <code>File.open</code> gives a stream, to move
+                about in it.</li>
+            <li><code>rename</code>, <code>remove</code> and <code>removeAll</code> change what is on the
+                disk; <code>stat</code> gives the size and the date, and says whether it is a file or a folder.</li>
+            <li><code>Dir</code> creates a folder, lists it, or walks through everything below it.</li>
+            <li><code>createTempFile</code> and <code>createTempDir</code> make a place for work that nobody keeps.</li>
+        </ul>
+        <p>
+            Each of them gives a Result, whose error says what happened and to which path: <code>NotFound</code>, <code>Denied</code>, <code>AlreadyExists</code> and
+            others. The <code>capability fs</code> lines of <code>project.pad</code> set no limit to this package: it counts as
+            native code (<Xref page="security/capabilities">capabilities</Xref>).
+        </p>
+    </Page>;
+}

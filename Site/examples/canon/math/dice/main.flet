@@ -1,0 +1,7 @@
+import canon.math.random.{Random};
+
+var dice = Random.seeded(7);
+print(dice.nextInt(6) + 1, dice.nextInt(6) + 1, dice.nextInt(6) + 1);
+
+var same = Random.seeded(7);
+print(same.nextInt(6) + 1, same.nextInt(6) + 1, same.nextInt(6) + 1);

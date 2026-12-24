@@ -1,5 +1,5 @@
 // covers: manifest.file manifest.grammar manifest.limits manifest.project-block manifest.project-header
-// covers: manifest.project-pad manifest.project-pad~f toolchain-cli.project-discovery
+// covers: manifest.project-pad manifest.project-pad~f toolchain-cli.project-discovery manifest.not-checked
 include std.dom;
 import site.{Page, Example, Code, Warning, Term, Xref, Diag};
 
@@ -129,7 +129,7 @@ export fun App(): Node {
                 <tr><td><code>project name</code></td><td>header; a name</td><td>an application: <code>{"project {"}</code></td><td>the package name and import root; <Diag code="FLET1513"/></td></tr>
                 <tr><td><code>version</code></td><td>P; a <Term id="semver">SemVer</Term> string</td><td>not publishable</td><td>the package version; <Diag code="FLET1514"/></td></tr>
                 <tr><td><code>froglet</code></td><td>P; <code>"major.minor"</code></td><td>no minimum</td><td>the language version the package needs; <Diag code="FLET1515"/></td></tr>
-                <tr><td><code>description</code>, <code>license</code>, <code>repository</code></td><td>P; strings</td><td>none</td><td>shown by registries; a registry requires <code>license</code></td></tr>
+                <tr><td><code>description</code>, <code>license</code>, <code>repository</code>, <code>homepage</code></td><td>P; strings</td><td>none</td><td>shown by registries; a registry requires <code>license</code></td></tr>
                 <tr><td><code>authors</code>, <code>keywords</code></td><td>P; lists of strings</td><td>none</td><td>keywords feed the search of a registry</td></tr>
                 <tr><td><code>registry</code></td><td>P; a URL or a folder</td><td>the user's registry</td><td>the registry this project uses; <Diag code="FLET1518"/></td></tr>
                 <tr><td><code>edition</code></td><td>P; a year, <code>gradual</code> or <code>strict</code></td><td><code>[2026, gradual]</code></td><td>the language edition; <Diag code="FLET1509"/>, <Diag code="FLET1510"/></td></tr>
@@ -148,6 +148,11 @@ export fun App(): Node {
                 <tr><td><code>app</code>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code></td><td>B; settings</td><td>defaults of each platform</td><td>the application's identity and platform settings</td></tr>
                 <tr><td><code>sources</code>, <code>site</code></td><td>P; a folder</td><td>the project's folder; no screens</td><td>where the modules are; where the screens are</td></tr>
                 <tr><td><code>targets</code></td><td>S; names</td><td>nothing</td><td>what the project is built for; it changes no build</td></tr>
+                <tr><td><code>api</code></td><td>B; <code>modules</code></td><td>every module</td><td>the modules that another package may import; <Diag code="FLET1531"/></td></tr>
+                <tr><td><code>contracts</code>, <code>fix</code></td><td>B; settings</td><td>the contracts are checked; the repairs are made</td><td>which contracts are checked; what <code>frog check</code> repairs</td></tr>
+                <tr><td><code>syntax</code>, <code>syntax.deny</code></td><td>P; lists of names</td><td>no syntax of a library; nothing refused</td><td>forms of the language to add, or to refuse; <Diag code="FLET1757"/>, <Diag code="FLET1759"/></td></tr>
+                <tr><td><code>dew</code></td><td>B; <code>targets</code>, <code>engine</code>, <code>slang</code></td><td>every target</td><td>what the shaders are checked for; <Diag code="FLET1756"/></td></tr>
+                <tr><td><code>using</code></td><td>S; <code>interop.c</code> and others</td><td>each file says it</td><td>the languages whose files every file may import; <Diag code="FLET1870"/></td></tr>
             </tbody>
         </table>
         <p>

@@ -1,0 +1,74 @@
+// from: 7715cc26
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["internals/05-lowering", "workbench/index"]}>
+        <p>
+            Quelqu’un qui compte les sauts au bord de la mare préfère écrire <code>Kero jumps 40</code> plutôt qu’un programme. Avec
+            une grammaire de quelques lignes, frog lit un tel fichier comme une partie de votre programme.
+        </p>
+        <Example id="internals/14-workbench/jumps"/>
+
+        <h2>Ce que frog en fait</h2>
+        <p>
+            Il écrit du Froglet. Vous pouvez le voir avec <Xref page="tools/frog/lower"><code>frog lower</code></Xref> :
+        </p>
+        <Code text={"export fun show() {\n    print(\"Kero jumps 40 cm\");\n    print(\"Lily jumps 55 cm\");\n}"}/>
+        <p>
+            À partir de là, c’est un fichier comme les autres, avec les mêmes vérifications et le même bytecode. frog y arrive en
+            quatre temps.
+        </p>
+        <ol>
+            <li>
+                <strong>Les mots.</strong> Le texte est découpé selon les sortes de mots que décrit <code>tokens</code>. Le plus long
+                gagne.
+            </li>
+            <li>
+                <strong>L’arbre.</strong> Les règles sont essayées dans l’ordre où elles sont écrites. Ce qu’une règle a trouvé à un
+                endroit est gardé, pour que le même morceau de texte ne soit pas relu sans arrêt.
+            </li>
+            <li>
+                <strong>Les noms.</strong> Quand la grammaire dit qu’un mot donne un nom et qu’un autre s’en sert, frog les relie, et
+                dit lesquels ne mènent nulle part.
+            </li>
+            <li>
+                <strong>Les morceaux.</strong> Chaque règle remplit les trous de son morceau de Froglet, dans <code>lower</code>.
+            </li>
+        </ol>
+        <p>
+            Écrivez <code>Lily hops 55</code> dans <code>pond.jumps</code>, et vous avez deux messages. Le premier vient des mots, qui
+            ne connaissent pas <code>hops</code>. Le second vient de l’arbre : devant le 55, il dit que la règle voulait <code>jumps</code> à
+            cet endroit.
+        </p>
+
+        <h2>Le chemin du retour</h2>
+        <p>
+            Pendant qu’il écrit, frog note d’où vient chaque partie. Ici, les quatre lettres de <code>Kero</code>, à la place 31 du
+            Froglet, sont les quatre premières lettres de <code>pond.jumps</code>. Une erreur trouvée plus tard dans le Froglet peut
+            ainsi être montrée dans le fichier qu’une personne a écrit.
+        </p>
+
+        <h2>Ce qu’une grammaire n’a pas le droit de faire</h2>
+        <p>
+            Une grammaire est lue, jamais exécutée. frog refuse aussi celle qui pourrait l’occuper sans fin : une règle qui commence
+            par elle-même, un motif qui devrait revenir en arrière dans le texte, un texte produit qui grandit sans s’arrêter.
+        </p>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier dans <code>Tools/FletSelfHost/Workbench</code></th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>FgramReader.flet</code></td><td>lit la grammaire et refuse ce qu’il faut</td></tr>
+                <tr><td><code>Engine.flet</code></td><td>les quatre temps, l’un après l’autre, sur une page</td></tr>
+                <tr><td><code>WorkbenchLexer.flet</code>, <code>WorkbenchParser.flet</code></td><td>les mots et l’arbre</td></tr>
+                <tr><td><code>WorkbenchBinder.flet</code>, <code>WorkbenchLowerer.flet</code></td><td>les noms et les morceaux</td></tr>
+                <tr><td><code>DataFormats.flet</code></td><td>JSON, YAML, TOML et les autres, quand un programme inclut un tel fichier</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/15-ffi">appeler du C</Xref>, ou <Xref page="workbench/tutorial">un langage fait pas
+            à pas</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,4 +1,5 @@
 // covers: lang.control.if lang.control.if-expression language.grammar.if-expression language.if-expressions-coalescing
+// covers: language.headers.bare-conditions
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};
 

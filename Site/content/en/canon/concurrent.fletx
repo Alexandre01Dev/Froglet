@@ -1,0 +1,85 @@
+// covers: canon.concurrent
+include std.dom;
+import site.{Page, Example, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["canon/index", "reference/concurrency/async"]}>
+        <p>
+            Kero asks Moss a question, and Moss is slow to answer. <code>canon.concurrent</code> stops waiting when you say
+            so. It also tries again after a failure, and waits for several things at once.
+        </p>
+        <Example id="canon/concurrent/limit"/>
+        <p>
+            Write <code>1s</code> in place of <code>50ms</code>, and Moss has time to answer. When the time is over, the work
+            itself goes on, and only its answer is dropped. The program ends when that work ends.
+        </p>
+
+        <h2>Try again</h2>
+        <p>
+            <code>retry</code> calls your function until it gives <code>Ok</code>, here five times at most. It waits 20 ms
+            after the first failure, then twice as long each time. The function gets the number of the try.
+        </p>
+        <Example id="canon/concurrent/again"/>
+        <p>
+            If every try fails, you get the last <code>Err</code>. An Error that your function throws stops the tries at once.
+        </p>
+
+        <h2>Hear from everybody</h2>
+        <p>
+            <code>settleAll</code> waits for the whole list and gives one answer for each, in the order of the list. A
+            failure is an answer too, so you still hear Kero and Lily when Moss is asleep:
+        </p>
+        <Example id="canon/concurrent/several"/>
+
+        <h2>A few at a time</h2>
+        <p>
+            Fetching hundreds of pages at the same time is too much. <code>mapLimited</code> does the same work for each item
+            of a list, with a limit on how many are going on together. Here three frogs eat at a table for two:
+        </p>
+        <Example id="canon/concurrent/dinner"/>
+
+        <h2>Which one to take</h2>
+        <p>
+            <code>Future.all</code> and <code>Future.any</code> need no package, and throw the Error when they fail. The
+            functions of <code>canon.concurrent</code> give a <Xref page="reference/types/optional-result">Result</Xref>.
+        </p>
+        <table>
+            <thead><tr><th>You want</th><th>Take</th></tr></thead>
+            <tbody>
+                <tr><td>all the answers, or the failure</td><td><code>all</code>, or <code>Future.all</code></td></tr>
+                <tr><td>all the answers, and each failure</td><td><code>settleAll</code></td></tr>
+                <tr><td>the first that succeeds</td><td><code>Future.any</code></td></tr>
+                <tr><td>the first that ends, even badly</td><td><code>first</code></td></tr>
+                <tr><td>an answer before a certain time</td><td><code>withTimeout</code></td></tr>
+                <tr><td>the same work for a long list</td><td><code>mapLimited</code></td></tr>
+                <tr><td>another try</td><td><code>retry</code></td></tr>
+            </tbody>
+        </table>
+
+        <h2>All of it</h2>
+        <table>
+            <thead><tr><th>Function</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"withTimeout<T>(future: Future<T>, limit: Duration): Future<Result<T, ConcurrentError>>"}</code></td><td>the answer, or <code>TimedOut</code></td></tr>
+                <tr><td><code>{"retry<T, E>(times: Int, delay: Duration, attempt: fun(Int): Future<Result<T, E>>): Future<Result<T, E>>"}</code></td><td>the first <code>Ok</code>, or the last <code>Err</code></td></tr>
+                <tr><td><code>{"all<T>(futures: List<Future<T>>): Future<Result<List<T>, ConcurrentError>>"}</code></td><td>every value, or the first failure in the order of the list, once all of them have ended</td></tr>
+                <tr><td><code>{"settleAll<T>(futures: List<Future<T>>): Future<List<Result<T, ConcurrentError>>>"}</code></td><td>what became of each one</td></tr>
+                <tr><td><code>{"settled<T>(future: Future<T>): Future<Result<T, ConcurrentError>>"}</code></td><td>the same for one alone</td></tr>
+                <tr><td><code>{"first<T>(futures: List<Future<T>>): Future<Result<Winner<T>, ConcurrentError>>"}</code></td><td>the first to end; a <code>Winner</code> has its <code>index</code> in the list and its <code>value</code></td></tr>
+                <tr><td><code>{"mapLimited<A, B>(items: List<A>, limit: Int, work: fun(A): Future<B>): Future<Result<List<B>, ConcurrentError>>"}</code></td><td>one value for each item, in their order, or the first failure, once all of them have ended</td></tr>
+                <tr><td><code>{"describeError(error: ConcurrentError): String"}</code>, <code>{"describeDuration(duration: Duration): String"}</code></td><td>a sentence; <code>50ms</code>, <code>2s</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            A <code>ConcurrentError</code> is <code>TimedOut(String)</code> with the limit, <code>Failed(String)</code> with the
+            message of the error that was thrown, or <code>Empty</code> when you give <code>first</code> an empty list.
+        </p>
+        <Note>
+            All of this runs on one core of the processor. To use several,
+            see <Xref page="reference/concurrency/workers">workers</Xref>.
+        </Note>
+        <p>
+            Next: <Xref page="reference/concurrency/async">how async functions run</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,4 +1,4 @@
-// covers:
+// covers: language.file-headers
 include std.dom;
 import site.{Page, Example, Code, Diag, Note, Xref};
 
@@ -51,7 +51,7 @@ export fun App(): Node {
         <Example id="reference/lexical/source-files/no-break-space"/>
 
         <h2>Layout of a file</h2>
-        <Code text={"sourceFile = [ 'strict' \";\" ] [ item { SEP item } ] ;\nitem       = declaration | annotation | statement ;"}/>
+        <Code text={"sourceFile = [ 'strict' \";\" ] { fileHeader } [ item { SEP item } ] ;\nfileHeader = ( 'target' | 'platform' ) IDENT { \",\" IDENT } SEP ;\nitem       = declaration | annotation | statement ;"}/>
         <p>
             A file is a sequence of items separated by line breaks or semicolons. A declaration introduces a
             function, a variable, a type, an event or an extern (the pages under Items); a statement is what
@@ -79,10 +79,14 @@ export fun App(): Node {
             runs (<Xref page="reference/names/modules">Modules</Xref>).
         </p>
 
-        <h2>The strict header</h2>
+        <h2>The head of a file</h2>
         <p>
-            A file may start with <code>strict;</code>, before any declaration or statement; only comments and blank
-            lines may come before it. It makes the file strict, as <code>edition = [2026, strict]</code> does in the manifest for
+            Three lines may come first in a file, before any declaration or statement: each once, and <code>strict;</code> before
+            the two others. Only comments and blank lines may stand above them.
+        </p>
+        <Code text={"strict;\ntarget native\nplatform macos, linux"}/>
+        <p>
+            <code>strict;</code> makes the file strict, as <code>edition = [2026, strict]</code> does in the manifest for
             a whole project (<Xref page="reference/editions">Editions</Xref>). In strict code the condition of
             an <code>if</code> expression must be a Bool (<Diag code="FLET1801"/>), and a Future that nothing awaits is
             an error (<Diag code="FLET1961"/>).
@@ -93,5 +97,13 @@ export fun App(): Node {
             header is an undefined name:
         </p>
         <Example id="reference/lexical/source-files/strict-late"/>
+        <p>
+            <code>target</code> says which kinds of program the file is for,
+            among <code>native</code>, <code>web</code> and <code>jvm</code>, and <code>platform</code> which systems or
+            families of systems (<Xref page="reference/platforms">Platform conditions</Xref>). All the names are on one line: a
+            second one is <Diag code="FLET4131"/>. In any other program the file declares nothing: a name taken from it is an error, most often <Diag code="FLET4123"/>, and a program
+            that starts from that file is <Diag code="FLET4110"/>. A misspelt name is <Diag code="FLET4101"/>:
+        </p>
+        <Example id="reference/lexical/source-files/platform-name"/>
     </Page>;
 }

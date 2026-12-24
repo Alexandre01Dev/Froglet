@@ -1,4 +1,4 @@
-// covers: toolchain-cli.explain toolchain-cli.frog-explain
+// covers: toolchain-cli.explain toolchain-cli.frog-explain toolchain-cli.explain.today
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};
 

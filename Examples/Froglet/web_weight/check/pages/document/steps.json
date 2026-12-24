@@ -1,0 +1,11 @@
+[
+  {"event": "click", "target": "#press", "init": {"clientX": 3, "clientY": 4, "shiftKey": true, "button": 0}},
+  {"event": "click", "target": "#press", "init": {"key": "Enter", "code": "Enter", "repeat": true}},
+  {"event": "click", "target": "#press"},
+  {"event": "dblclick", "target": "#press"},
+  {"input": "#field", "text": "more"},
+  {"event": "resize", "target": "window"},
+  {"back": true},
+  {"advance": 100},
+  {"dump": true}
+]

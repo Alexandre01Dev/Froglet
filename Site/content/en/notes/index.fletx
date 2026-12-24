@@ -71,6 +71,7 @@ export fun App(): Node {
             <li><Xref page="notes/dom">The DOM</Xref></li>
             <li><Xref page="notes/fletx">fletx components</Xref></li>
             <li><Xref page="notes/gpu">@gpu functions</Xref></li>
+            <li><Xref page="notes/shaders">Shaders</Xref>: print the numbers behind a picture.</li>
             <li><Xref page="notes/platforms">when platform</Xref></li>
         </ul>
 
@@ -244,8 +245,8 @@ export fun App(): Node {
         <ul>
             <li>Filter a list from a search input</li>
             <li>Validate a form and show field errors</li>
-            <li>Talk to a backend or parent frame with data-channel</li>
-            <li>Export a Froglet module for JavaScript</li>
+            <li>Ask a server</li>
+            <li>Call Froglet from JavaScript</li>
         </ul>
 
         <h2>Packages, mods and profiling</h2>
@@ -266,12 +267,11 @@ export fun App(): Node {
             <li>Take packages from several places</li>
         </ul>
 
-        <h3><Xref page="notes/mods">Load mods safely</Xref></h3>
+        <h3><Xref page="notes/mods">Scripts and mods</Xref></h3>
         <ul>
-            <li>Package a mod with frog build --mod</li>
-            <li>Configure a game's mod policy in project.pad</li>
-            <li>Choose between VM and confined native execution</li>
-            <li>Verify signatures and handle rejected mods</li>
+            <li>Load Froglet code while the program runs</li>
+            <li>Keep it in a sandbox, with a limit of time</li>
+            <li>Replace it without stopping</li>
         </ul>
 
         <h3><Xref page="notes/profile">Find what is slow</Xref></h3>

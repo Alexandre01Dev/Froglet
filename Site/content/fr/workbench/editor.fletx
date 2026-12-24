@@ -1,22 +1,26 @@
-// from: 1373d323
+// from: be64567e
 include std.dom;
 import site.{Page, Code, Note, Planned, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["workbench/grammars", "tools/editors/overview"]}>
         <p>
-            La grammaire que lit frog suffit aussi à votre éditeur. Il colore vos fichiers, propose le mot suivant, et souligne les
-            fautes pendant qu’on tape. Vous n’avez rien d’autre à écrire :
+            Votre éditeur se sert aussi de la grammaire : il souligne les fautes dans vos fichiers. Vous n’avez rien d’autre à
+            écrire :
         </p>
         <Code text={"project pond {\n    include std\n    languages { pads = \"pads.fgram\" }\n}"}/>
         <p>
-            Ouvrez le dossier dans VS Code, avec l’extension de Froglet, puis un fichier qui finit par <code>.pads</code>. Tapez
-            Ctrl+Espace au début d’une ligne : il propose <code>pad</code>. Quand vous changez le fichier <code>.fgram</code>,
-            enregistrez-le, puis tapez quelque chose dans l’autre fichier pour voir les nouvelles couleurs. Quand vous ajoutez une
-            ligne à <code>languages</code>, redémarrez le serveur de langage.
+            Ouvrez un fichier <code>.flet</code> qui inclut <code>swamp.pads</code>. Si <code>swamp.pads</code> contient un mot
+            que la grammaire n’attend pas, ou un nom qu’aucune ligne ne déclare, cet endroit est souligné, avec le message
+            qu’affiche <Xref page="tools/frog/check">frog check</Xref>. Les fautes viennent
+            du <Xref page="tools/editors/lsp">serveur de langage</Xref>, <code>frog lsp</code>.
         </p>
 
         <h2>D’où vient chaque chose</h2>
+        <Note>
+            Pas encore dans <code>frog</code>, sauf les fautes. Vous pouvez déjà écrire ces mots dans une grammaire : frog les
+            accepte.
+        </Note>
         <table>
             <thead><tr><th>Dans l’éditeur</th><th>Dans la grammaire</th></tr></thead>
             <tbody>
@@ -35,12 +39,7 @@ export fun App(): Node {
         </p>
         <p>
             Renommer refuse un nom déjà pris, un mot que Froglet garde pour lui, et ce que la grammaire ne lirait pas comme un nom.
-            Un fichier peut aller jusqu’à 2 Mo.
         </p>
-        <Note>
-            Tout cela vient de <Xref page="tools/editors/lsp">froglet-lsp</Xref>. Un éditeur qui lance <code>frog lsp</code> ne
-            reçoit que les fautes.
-        </Note>
 
         <h2>Les couleurs et le plan du fichier</h2>
         <Code text={"tokens {\n    skip comment = /#[^\\n]*/   as comment\n    keywords \"pad\" \"leads to\"  as keyword\n    token NAME = /[a-z]+/      as variable\n}\n\nrules {\n    Pad = \"pad\" name:NAME \"leads to\" next:Next NEWLINE?\n          @node(outline: name, symbol: class, fold)\n}"}/>
@@ -59,14 +58,9 @@ export fun App(): Node {
         <Code text={"{\n  \"schemaVersion\": 1,\n  \"id\": \"pads\",\n  \"kind\": \"language\",\n  \"displayName\": \"Pads\",\n  \"match\": { \"extensions\": [\".pads\"] },\n  \"comments\": { \"line\": \"#\" },\n  \"analyzer\": \"workbench\",\n  \"workbench\": { \"grammar\": \"pads.fgram\" }\n}"}/>
         <p>
             Un <Xref page="tools/packages/overview">paquet</Xref> peut avoir le même dossier, sous le
-            nom <code>languages/pads/</code>. Qui l’installe a le langage, dans frog et dans l’éditeur.
-        </p>
-        <Note>
-            VS Code et Neovim prennent ces langages d’eux-mêmes. Les IDE de JetBrains, pas encore.
-        </Note>
-        <p>
-            Si vous voulez seulement des couleurs pour une sorte de fichier, <code>frog new language toy</code> écrit un dossier de
-            ce genre, avec une simple liste de mots à remplir.
+            nom <code>languages/pads/</code>. Qui l’installe a le langage. La
+            commande <Xref page="tools/frog/new">frog new language pads</Xref> écrit un dossier de ce genre : mettez-y votre
+            grammaire, et le texte ci-dessus dans son <code>language.json</code>.
         </p>
 
         <h2>Le tester</h2>
@@ -84,8 +78,8 @@ export fun App(): Node {
 
         <h2>Un langage complet : les dialogues</h2>
         <p>
-            Froglet a un langage de ce genre, pour les dialogues d’un jeu, dans des fichiers qui finissent par <code>.dlg</code>. Il
-            se sert de tout ce que montre cette page, et marche dans l’éditeur dès que vous ouvrez un tel fichier. Son dossier
+            Froglet a un langage de ce genre, pour les dialogues d’un jeu, dans des fichiers qui finissent par <code>.dlg</code>. Sa
+            grammaire se sert de tout ce que montre cette page. Son dossier
             est <code>Editors/Languages/dialogue</code>, dans le dépôt de Froglet, et la fin
             du <Xref page="workbench/tutorial">tutoriel</Xref> le fait tourner.
         </p>

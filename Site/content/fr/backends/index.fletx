@@ -1,4 +1,4 @@
-// from: 6aefcd92
+// from: ab8e41dd
 include std.dom;
 import site.{Page, Example, Code, Xref, Diag, Term};
 
@@ -36,8 +36,13 @@ export fun App(): Node {
             voyez <Xref page="backends/c-compilers">ce qu’il faut à frog</Xref>.
         </p>
         <p>
-            <code>frog</code> ne sait pas encore faire un programme pour <Xref page="backends/jvm">la machine virtuelle
-            Java</Xref>.
+            Un programme natif pourra aussi charger du Froglet pendant qu’il tourne, comme des scripts et des mods, chacun dans son
+            bac à sable. Cette partie n’est pas encore dans <code>frog</code> : la page <Xref page="notes/mods">Scripts et
+            mods</Xref> montre comment elle marche.
+        </p>
+        <p>
+            Pour des gens qui ont déjà Java, frog fait aussi un jar,
+            pour <Xref page="backends/jvm">la machine virtuelle Java</Xref>. Le même fichier tourne sur tous leurs systèmes.
         </p>
 
         <h2>Ce qu’ils ont en commun</h2>

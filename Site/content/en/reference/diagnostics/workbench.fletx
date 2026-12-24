@@ -8,45 +8,45 @@ export fun App(): Node {
         <p>{"A project can have a language of its own: a grammar, in a "}<code>{".fgram"}</code>{" file, says how it is written and what each form becomes in Froglet. These codes are about the grammar, or about a file written in that language."}</p>
         <h2>{"A file written in your own language"}</h2>
         <section id="FLW1000">
-            <h3><code>{"FLW1000"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLW1000"}</code></h3>
             <p><code>{"The declaration of the '…' language is refused: …"}</code></p>
             <p>{"The grammar of a language ("}<code>{".fgram"}</code>{") cannot be used. The message says which rule."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the grammar at the place given."}</p>
         </section>
         <section id="FLW1001">
-            <h3><code>{"FLW1001"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLW1001"}</code></h3>
             <ul><li><code>{"modes nest deeper than …"}</code></li><li><code>{"'…' is not a token of this language here (mode …)"}</code></li><li><code>{"the Froglet opened by '…' is not closed by '…'"}</code></li><li><code>{"a Froglet expression is expected here"}</code></li></ul>
             <p>{"A file of your own language has a sign that its grammar does not know at this place, or a piece of Froglet that is not closed."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the file, or add the sign to the grammar."}</p>
         </section>
         <section id="FLW1002">
-            <h3><code>{"FLW1002"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLW1002"}</code></h3>
             <p><code>{"unexpected …; expected …"}</code></p>
             <p>{"The file does not follow the grammar of its language."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"The message says what the grammar expects at this place."}</p>
             <p>{"See "}<Xref page="std/data">{"Data formats: CSV, INI, TOML, YAML, XML, KDL"}</Xref>{", "}<Xref page="workbench/grammars">{"Grammars in .fgram"}</Xref>{"."}</p>
         </section>
         <section id="FLW1101">
-            <h3><code>{"FLW1101"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLW1101"}</code></h3>
             <p><code>{"no … is named '…'; did you mean '…'?"}</code></p>
             <p>{"The file names something that nothing declares. The message proposes the nearest name."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the name, or declare it."}</p>
             <p>{"See "}<Xref page="workbench/grammars">{"Grammars in .fgram"}</Xref>{"."}</p>
         </section>
         <section id="FLW1102">
-            <h3><code>{"FLW1102"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLW1102"}</code></h3>
             <p><code>{"… '…' is already defined (line …)"}</code></p>
             <p>{"Two things have the same name, and the grammar wants each one to be unique."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Rename one of them."}</p>
         </section>
         <section id="FLW1103">
-            <h3><code>{"FLW1103"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLW1103"}</code></h3>
             <ul><li><code>{"'…' cannot be used as a name here: it is a Froglet keyword"}</code></li><li><code>{"'…' cannot be used as a name here: names starting with __ belong to the lowering"}</code></li></ul>
             <p>{"A name of the file would become a name of Froglet, and cannot: it is a word of the language, or starts with "}<code>{"__"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Choose another name."}</p>
         </section>
         <section id="FLW1201">
-            <h3><code>{"FLW1201"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLW1201"}</code></h3>
             <ul><li><code>{"the lowering does more than … steps: a template splices the same part of the file too many times"}</code></li><li><code>{"the lowering writes more than … characters"}</code></li><li><code>{"the lowering of '…' splices '…', which it is inside of: a template may splice what its node holds, not a node it is part of"}</code></li></ul>
             <p>{"The translation of the file goes on for too long, or writes too much: a rule copies the same part again and again."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Copy each part once in the rules of the grammar."}</p>

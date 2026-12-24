@@ -1,0 +1,25 @@
+import canon.db.{Database, DbError, DbValue, Row};
+
+record Frog {
+    name: String,
+    jumps: Int
+}
+
+fun load(pond: Database, atLeast: Int): Result<List<Frog>, DbError> {
+    List<Frog> frogs = [];
+    String question = "SELECT name, jumps FROM frogs WHERE jumps >= :least";
+    for (row in pond.query(question, [DbValue.integer(atLeast)])?) {
+        frogs.add(Frog(name: row.text("name"), jumps: row.integer("jumps")));
+    }
+    return Ok(frogs);
+}
+
+fun demo(): Result<List<Frog>, DbError> {
+    using var pond = Database.memory()? {
+        pond.executeScript("CREATE TABLE frogs (name TEXT, jumps INTEGER);" +
+            "INSERT INTO frogs VALUES ('Kero', 60), ('Lily', 25);")?;
+        return load(pond, 30);
+    }
+}
+
+print(demo());

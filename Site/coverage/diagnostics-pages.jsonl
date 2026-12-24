@@ -22,10 +22,11 @@
 {"page":"names-types","group":"ref","codes":["FLET1211","FLET1228","FLET1230","FLET1231","FLET1232","FLET1233","FLET1239","FLET1241","FLET1287"]}
 {"page":"names-types","group":"Events","codes":["FLET1212","FLET1229","FLET1260","FLET1261","FLET1262","FLET1263","FLET1264","FLET1265","FLET1266","FLET1267"]}
 {"page":"names-types","group":"Files that are included","codes":["FLET1280","FLET1281","FLET1283","FLET1286"]}
-{"page":"modules","intro":["A program is made of files that take names from one another. These codes are about what a file asks from another one: a module, a package, or a style sheet written in CSS."]}
+{"page":"modules","intro":["A program is made of files that take names from one another. These codes are about what a file asks from another one: a module, a package, a file in another language, or a style sheet written in CSS."]}
 {"page":"modules","group":"import and include","codes":["FLET1301","FLET1302","FLET1303","FLET1306","FLET1308","FLET1309","FLET1310"]}
 {"page":"modules","group":"What a module exports","codes":["FLET1304","FLET1305","FLET1307"]}
 {"page":"modules","group":"The modules of a package","codes":["FLET1311","FLET1312"]}
+{"page":"modules","group":"Files and packages of other languages","codes":["FLET1391","FLET1392","FLET1393","FLET1394","FLET1395","FLET1396","FLET1397","FLET1398","FLET1399"]}
 {"page":"modules","group":"Style sheets in CSS","codes":["FLET1340","FLET1341","FLET1342","FLET1343","FLET1344","FLET1345"]}
 {"page":"shaders","intro":["A shader is a small program that the graphics card runs. In Froglet it is written in a `.dew` file, in the language DEW, and a program imports it like any module. These codes say what is wrong in the `.dew` file. When a fault shows only once several pieces are put together, the message ends with their chain: `(World > Mask > Terrain)`."]}
 {"page":"shaders","group":"Writing a shader","codes":["FLET1380","FLET1381","FLET1382","FLET1383","FLET1385","FLET1386"]}
@@ -56,10 +57,11 @@
 {"page":"classes","group":"Replacing parts of the language","codes":["FLET1763","FLET1764","FLET1765","FLET1766"]}
 {"page":"classes","group":"HTML files that are included","codes":["FLET1770","FLET1771","FLET1772","FLET1773","FLET1774","FLET1775","FLET1776","FLET1777","FLET1778"]}
 {"page":"classes","group":"A fault of frog","codes":["FLET1717"]}
-{"page":"generics","intro":["Three subjects meet here: files that ask for the strict rules, functions that come from a C library, and what is taken from Java or Python."]}
+{"page":"generics","intro":["Three subjects meet here: files that ask for the strict rules, functions that come from a C library, and what is taken from other languages."]}
 {"page":"generics","group":"Strict files","codes":["FLET1801"]}
 {"page":"generics","group":"Functions of a C library","codes":["FLET1851","FLET1852","FLET1853","FLET1854","FLET1855","FLET1856","FLET1857","FLET1860","FLET1861"]}
-{"page":"generics","group":"Java, Kotlin, Swift and Python","codes":["FLET1858","FLET1859","FLET1870","FLET1871","FLET1872","FLET1873"]}
+{"page":"generics","group":"Functions of Java, Kotlin and Swift","codes":["FLET1858","FLET1859"]}
+{"page":"generics","group":"Files of other languages","codes":["FLET1870","FLET1873","FLET1874","FLET1875"]}
 {"page":"markup","intro":["These codes are about screens, the `.fletx` files whose functions return markup, then about code that waits (`await`) and code that runs on several cores at once (workers)."]}
 {"page":"markup","group":"Elements and attributes","codes":["FLET1910","FLET1911","FLET1912","FLET1913","FLET1914","FLET1915","FLET1916","FLET1917","FLET1918","FLET1919","FLET1920","FLET1921"]}
 {"page":"markup","group":"What a screen shows","codes":["FLET1922","FLET1935","FLET1936","FLET1937"]}
@@ -75,8 +77,8 @@
 {"page":"runtime","group":"Workers","codes":["FLET2040","FLET2041","FLET2042","FLET2043","FLET2044","FLET2045","FLET2046"]}
 {"page":"runtime","group":"Lists, maps and strings","codes":["FLET2501","FLET2502","FLET2503","FLET2504","FLET2505","FLET2506","FLET2507","FLET2508","FLET3002"]}
 {"page":"runtime","group":"Files, programs and the system","codes":["FLET3001","FLET3005","FLET3006","FLET3007"]}
-{"page":"runtime","group":"C libraries","codes":["FLET3102","FLET3103","FLET3105","FLET3107"]}
-{"page":"runtime","group":"In a web page","codes":["FLET3000","FLET3301","FLET3304","FLET3305","FLET3307","FLET3308"]}
+{"page":"runtime","group":"C libraries and other languages","codes":["FLET3102","FLET3103","FLET3105","FLET3107","FLET3108","FLET3109","FLET3110","FLET3111"]}
+{"page":"runtime","group":"In a web page","codes":["FLET2027","FLET3000","FLET3301","FLET3304","FLET3305","FLET3307","FLET3308"]}
 {"page":"runtime","group":"JSON","codes":["FLET3303","FLET3306"]}
 {"page":"runtime","group":"Other data formats","codes":["FLET3309"]}
 {"page":"runtime","group":"@allow and typeOf","codes":["FLET2721","FLET2722","FLET3310"]}
@@ -84,19 +86,20 @@
 {"page":"platforms","group":"What the program threw","codes":["FLET4000","FLET4001","FLET4002"]}
 {"page":"platforms","group":"Where the program starts","codes":["FLET4008","FLET4009","FLET4010"]}
 {"page":"platforms","group":"The platforms of a project","codes":["FLET4101","FLET4102","FLET4103","FLET4110","FLET4111"]}
-{"page":"platforms","group":"A version for each platform","codes":["FLET4120","FLET4121","FLET4122","FLET4123","FLET4124","FLET4125","FLET4126","FLET4127","FLET4128","FLET4129","FLET4130","FLET4131"]}
+{"page":"platforms","group":"A version for each platform","codes":["FLET4120","FLET4121","FLET4122","FLET4123","FLET4124","FLET4125","FLET4126","FLET4127","FLET4128","FLET4129","FLET4131"]}
 {"page":"platforms","group":"when platform","codes":["FLET4140","FLET4141","FLET4142"]}
 {"page":"platforms","group":"Capabilities","codes":["FLET4201","FLET4202","FLET4203","FLET4204","FLET4205","FLET4206","FLET4207"]}
 {"page":"platforms","group":"Settings of one platform","codes":["FLET4210","FLET4211","FLET4212"]}
 {"page":"packages","intro":["These codes are about the limits of a running program, its memory first. The last ones are faults of Froglet itself: nothing is wrong with your program, and a report with the program that shows the fault is welcome."]}
-{"page":"packages","group":"Memory and time","codes":["FLET5001","FLET5004","FLET9030"]}
+{"page":"packages","group":"Memory and time","codes":["FLET5001","FLET5002","FLET5004","FLET9030"]}
 {"page":"packages","group":"What native programs do not keep","codes":["FLET9032","FLET9033"]}
 {"page":"packages","group":"Faults of Froglet","table":true,"codes":["FLET9001","FLET9002","FLET9003","FLET9026","FLET9031","FLET9040","FLET9041"]}
-{"page":"native","intro":["These codes come up when frog writes a compiled file or a library for C, and when a program uses that library."]}
+{"page":"native","intro":["These codes come up when frog writes a compiled file or a library for C or Java, and when a program uses that library."]}
 {"page":"native","group":"A library for C: frog build --lib","codes":["FLETC1515","FLETC1516","FLETC1517","FLETC1518"]}
+{"page":"native","group":"A library for Java","codes":["FLETJ1001","FLETJ1002","FLET3112"]}
 {"page":"native","group":"What a native program does not have","codes":["FLETC1502"]}
 {"page":"native","group":"While a native program runs","codes":["FLETC1510"]}
-{"page":"native","group":"What frog cannot build","codes":["CCMEL04","FLETSH01","FLETSH04"]}
+{"page":"native","group":"What frog cannot build","codes":["CCMEL04","FLETSH01"]}
 {"page":"native","group":"Faults of frog","table":true,"codes":["CCMEL01","CCMEL02","CCMEL03"]}
 {"page":"web","intro":["`frog build --target web` accepts more than a page can run. What a page does not have, a worker for example, is not refused when you build: the page stops when it reaches it, with FLET3301 in the console of the browser. The other codes of a page are with those of [running programs](reference/diagnostics/runtime)."]}
 {"page":"web","group":"Pages","codes":["FLETJS005","FLETJS011"]}
@@ -106,18 +109,19 @@
 {"page":"moss","group":"Properties and values","table":true,"codes":["LF1101","LF1102","LF1104","LF1105","LF1111","LF1115","LF1116","LF1119"]}
 {"page":"moss","group":"Styles, variants and states","table":true,"codes":["LF1106","LF1107","LF1108","LF1114","LF1126","LF1127","LF1128","LF1129","LF1130","LF1131","LF1132","LF1133","LF1140","LF1141","LF1143"]}
 {"page":"moss","group":"Never printed","table":true,"text":"Two codes are notes that the compiler keeps for itself: no command of frog prints them.","codes":["LF1118","LF1134"]}
-{"page":"flint","intro":["Flint is a set of rules that a project can turn on. They forbid things that Froglet allows, and a line that breaks one is an error: the program does not compile. A project that does not turn them on never sees these codes.","To turn them on, copy `froglet-package.json` from the package `flint` into a folder `flint` beside `project.pad`, and add two lines to it: `extensions = [\"flint/froglet-package.json\"]` and `features { flint.strict = [declarative] }`. The profile `flint.safe` has three of the rules only: `no-any`, `unused-imports` and `must-use-result`. A seventh rule, `no-implicit-numeric-conversions`, has no code of its own: it says FLET1215 or FLET1216."]}
-{"page":"flint","group":"The rules","codes":["FLINT1001","FLINT1002","FLINT1003","FLINT1004","FLINT1005","FLINT1006","FROG2201"]}
+{"page":"flint","intro":["Flint is a set of rules that a project can turn on. They forbid things that Froglet allows, and a line that breaks one is an error: the program does not compile. A project that does not turn them on never sees these codes.","To turn them on, copy `froglet-package.json` from the package `flint` into a folder `flint` beside `project.pad`, and add two lines to it: `extensions = [\"flint/froglet-package.json\"]` and `features { flint.strict = [declarative] }`. The profile `flint.safe` has three of the rules only: `no-any`, `unused-imports` and `must-use-result`. The rule `explicit-interop` has a file of its own, `flint/interop.json`, and a profile of its own, `flint.interop`. The rule `no-implicit-numeric-conversions` has no code of its own: it says FLET1215 or FLET1216."]}
+{"page":"flint","group":"The rules","codes":["FLINT1001","FLINT1002","FLINT1003","FLINT1004","FLINT1005","FLINT1006","FLINT1007","FROG2201"]}
 {"page":"docs","intro":["These codes do not come from `frog`. They are those of `frog-docs`, the tool that checks the documentation of a package written in the format `frogdoc/1`. [Documentation of a package](tools/packages/docs) describes the format."]}
 {"page":"docs","group":"frog-docs refuses the documentation","table":true,"codes":["FD001","FD002","FD003","FD004","FD005","FD006","FD007","FD008","FD010","FD013","FD014","FD015"]}
 {"page":"docs","group":"frog-docs accepts it, with a warning","table":true,"codes":["FDW01","FDW02","FDW03","FDW04","FDW05"]}
 {"page":"workbench","intro":["A project can have a language of its own: a grammar, in a `.fgram` file, says how it is written and what each form becomes in Froglet. These codes are about the grammar, or about a file written in that language."]}
 {"page":"workbench","group":"A file written in your own language","codes":["FLW1000","FLW1001","FLW1002","FLW1101","FLW1102","FLW1103","FLW1201"]}
-{"page":"engines","intro":["Besides native programs and web pages, Froglet has a virtual machine, which `frog debug` uses to run a program step by step, a translator to the Java machine, and a second tool that makes native code. You will seldom meet their codes: they are listed so that a search finds them. Most are faults of these tools, or of a damaged file: report them with the program."]}
-{"page":"engines","group":"The virtual machine","table":true,"codes":["FLET2007","FLET2008","FLET2027","FLET2402","FLET2403","FLET2405","FLET2509","FLET2601","FLETVM01","FLETVM02","FLETVM03","FLETVM04","FLETVM05","FLETVM90"]}
+{"page":"engines","intro":["These are the codes of three parts of Froglet: the virtual machine, which `frog debug` uses to run a program step by step, the part that writes native code, and the one that makes programs for Java. You will seldom meet them: they are listed so that a search finds them. Most are faults of these parts, or of a damaged file: report them with the program."]}
+{"page":"engines","group":"The virtual machine","table":true,"codes":["FLET2007","FLET2008","FLET2402","FLET2403","FLET2405","FLET2509","FLET2601","FLETVM01","FLETVM02","FLETVM03","FLETVM04","FLETVM05","FLETVM90"]}
 {"page":"engines","group":"A compiled file that it cannot read","table":true,"codes":["FLET6001","FLET6002"]}
 {"page":"engines","group":"Faults of the virtual machine","table":true,"codes":["FLET9004","FLET9005","FLET9006","FLET9007","FLET9008","FLET9009","FLET9010","FLET9011","FLET9012","FLET9013","FLET9014","FLET9015","FLET9016","FLET9017","FLET9020","FLET9021","FLET9022","FLET9023","FLET9024","FLET9025","FLET9027","FLET9028"]}
 {"page":"engines","group":"Java, called from the virtual machine","table":true,"codes":["FLETJ1003","FLETJ1004","FLETJ1005","FLETJ2000","FLETJ2001","FLETJ2002","FLETJ2003","FLETJ2004","FLETJ2005","FLETJ2006"]}
-{"page":"engines","group":"Programs made for the Java machine","table":true,"codes":["FLETJVM1001","FLETJVM1003","FLETJVM1004","FLETJVM1005","FLETJVM2001","FLETJVM2002","FLETJVM2003","FLETJVM2004","FLETJVM6001","FLETJVM9001","FLETJVM9002","FLETJVM9003"]}
+{"page":"engines","group":"Programs for Java: frog build --target jvm","codes":["FLETJVM1001","FLETJVM1003"]}
+{"page":"engines","group":"Faults of the part that makes programs for Java","table":true,"codes":["FLETJVM1004","FLETJVM1005","FLETJVM2001","FLETJVM2002","FLETJVM2003","FLETJVM2004","FLETJVM6001","FLETJVM9001","FLETJVM9002","FLETJVM9003","FLETJVM9004"]}
 {"page":"engines","group":"The tool that makes native code","table":true,"codes":["FLETLLVM1001","FLETLLVM1002","FLETLLVM6001","FLETLLVM9000"]}
-{"never":"Only a program that hosts the compiler and sets it up in its own way could get them: no command of frog reports them.","codes":["FLET1284","FLET1850"]}
+{"never":"Only a program that hosts the compiler and sets it up in its own way could get them: no command of frog reports them.","codes":["FLET1284","FLET1850","FLET1872","FLETSH04"]}

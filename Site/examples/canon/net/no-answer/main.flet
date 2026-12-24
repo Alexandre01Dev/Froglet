@@ -1,0 +1,21 @@
+import canon.net.{NetError, TcpServer, TcpStream, describeError};
+
+fun ask(port: Int): Result<String, NetError> {
+    using var kero = TcpStream.connect("127.0.0.1", port, 1000)? {
+        kero.setTimeouts(200, 200)?;
+        kero.writeText("anybody there?\n")?;
+        return Ok(kero.readLine()? ?? "the line was closed");
+    }
+}
+
+fun tryIt(): Result<String, NetError> {
+    using var silent = TcpServer.listen("127.0.0.1", 0)? {
+        return ask(silent.port());
+    }
+}
+
+match (tryIt()) {
+    Ok(answer) => print(answer),
+    Err(NetError.TimedOut(what)) => print("no answer yet, try later"),
+    Err(error) => print(describeError(error))
+}

@@ -1,0 +1,10 @@
+store var name: String = "Lily";
+store var coins: Int = 0;
+
+fun win(points: Int) {
+    coins += points;
+}
+
+win(15);
+win(15);
+print(name, "has", coins, "coins");

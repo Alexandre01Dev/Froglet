@@ -1,0 +1,19 @@
+import canon.net.{NetError, TcpServer, TcpStream, describeError};
+
+fun talk(): Result<String, NetError> {
+    using var server = TcpServer.listen("127.0.0.1", 0)? {
+        using var kero = TcpStream.connect("127.0.0.1", server.port(), 5000)? {
+            using var lily = server.accept(5000)? {
+                kero.writeText("how many flies?\n")?;
+                print("Kero asks:", lily.readLine()? ?? "");
+                lily.writeText("twelve\n")?;
+                return Ok(kero.readLine()? ?? "");
+            }
+        }
+    }
+}
+
+match (talk()) {
+    Ok(answer) => print("Lily says:", answer),
+    Err(error) => print(describeError(error))
+}

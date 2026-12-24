@@ -70,7 +70,16 @@ const FR = {
  "bookCli": "Un programme à qui l’on parle depuis le terminal.",
  "bookTest": "Vos essais rangés à côté du code, lancés par frog.",
  "bookContracts": "Une règle écrite avec la fonction, et vérifiée à chaque appel.",
- "bookDew": "Dessiner avec la carte graphique. Changez un nombre, l’eau suit."
+ "bookDew": "Dessiner avec la carte graphique. Changez un nombre, l’eau suit.",
+ "sandCastle": "Un château",
+ "sandLoop": "Une boucle sans fin",
+ "sandCurious": "Un curieux",
+ "sandDoc": "Tout ce qu’un mod peut toucher.",
+ "sandLoaded": "Chargé, et le jeu ne s’est pas arrêté.",
+ "sandStopped": "Arrêté, il prenait trop de temps. Le jeu continue.",
+ "sandFiles": "Refusé\u00a0: il veut lire des fichiers, et le jeu ne lui en prête aucun.",
+ "sandRefused": "Refusé\u00a0: il demande {name}, et le jeu ne le lui prête pas.",
+ "sandRunning": "Le jeu tourne depuis {time}."
 }
 let lues = {}; try { lues = JSON.parse(document.querySelector('script[data-home-words]')?.textContent ?? '{}') } catch { /* le francais */ }
 /** phrase('line', { line: 3, message: '…' }) : la phrase, avec ses valeurs a la place de {line} et de {message}. */

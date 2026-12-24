@@ -1,0 +1,49 @@
+{b: 2, a: 1} 2 1 1 1 9 true false 2
+null
+{a: 10, c: 3} true false {a: 10, c: 3}
+{a: 10, c: 3, b: 7}
+a 10
+c 3
+b 7
+a 10
+c 3
+b 7
+10
+3
+7
+false false false
+{} 0
+{l: [1, 2], n: []} 2
+{name: frog, hp: 12} 13
+{1: one, -1: minus, 9007199254740993: large, 0: zero} minus large false 4
+{0.5: half, 2: still two, 0: zero} still two true 3
+{true: 1, false: 0} 0
+{Place(1, 2): b, Place(2, 1): c} c 2 false
+true false
+{At(3): 4, At(4): 4} 4 true 2
+{Pair(1, 0): 1, Pair(2, 0): 3} 2 false
+2 3 false
+2 2 true false
+4 float text float bool
+Int 1
+String 1
+Bool true
+Place Place(1, 1)
+no such key: FLET2502 Map does not contain key 'none'.
+no such key: FLET2502 Map does not contain key '5'.
+no such key: FLET2502 Map does not contain key 'Place(9, 9)'.
+a List as a key: 5
+null as a key: 6
+a place of an Int: FLET2503 Type 'Int' does not support indexing.
+a place of an Int set: FLET2503 Type 'Int' does not support indexed assignment.
+a key added: FLET2504 A collection cannot be modified while it is being iterated.
+a key added, with values: FLET2504 A collection cannot be modified while it is being iterated.
+a key set: FLET2504 A collection cannot be modified while it is being iterated.
+a key set, with values: FLET2504 A collection cannot be modified while it is being iterated.
+a key removed: FLET2504 A collection cannot be modified while it is being iterated.
+a key removed, with values: FLET2504 A collection cannot be modified while it is being iterated.
+no key removed: 2 turns, {a: 1, b: 2}
+no key removed, with values: 3, {a: 1, b: 2}
+cleared: FLET2504 A collection cannot be modified while it is being iterated.
+cleared, with values: FLET2504 A collection cannot be modified while it is being iterated.
+1 0 {y: 8}

@@ -1,0 +1,150 @@
+// from: 08e69408
+// covers: lang.modules.use-features language.extension-packages manifest.feature-and-use manifest.feature-lines
+// covers: manifest.features mods.annotation-handler-categories mods.core-ecs-package mods.executable-plugins
+// covers: mods.extension-pattern-model mods.json-language-extension-packages mods.package-source-resolution-froglet-lock
+// covers: packages.core-ecs security.extension-package-limits security.extension-package-names-keywords
+// covers: workbench.extension-packages.today workbench.lowering-handlers
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/library-syntax", "workbench/grammars"]}>
+        <p>
+            Un paquet peut ajouter un mot à Froglet. Celui-ci ajoute <code>repeat</code>, pour une boucle qui se passe de
+            compteur :
+        </p>
+        <Example id="workbench/extension-packages/repeat"/>
+        <p>
+            Tout est dans le dossier <code>repeat</code>. Le fichier JSON dit que le mot commence une instruction, et ce qui le
+            suit : une expression, puis tout le reste jusqu’à l’accolade fermante. Le fichier <code>repeat.fgram</code>, une
+            petite <Xref page="workbench/grammars">grammaire</Xref>, dit ce que cela devient. Dans son dernier bloc,
+            écrivez <code>{"{count} + 1"}</code> à la place de <code>{"{count}"}</code>, et Kero saute une fois de plus.
+        </p>
+        <p>
+            frog met ce Froglet à la place de vos lignes, puis le compile comme le reste. Ailleurs, le mot reste libre : une
+            variable peut toujours s’appeler <code>repeat</code>.
+        </p>
+
+        <h2>L’activer</h2>
+        <p>
+            Dans <code>project.pad</code>, <code>extensions</code> donne le dossier du paquet, à l’intérieur du projet. Le mot
+            est alors installé. Activez-le ensuite de l’une de ces deux façons :
+        </p>
+        <table>
+            <thead><tr><th>Ce que vous écrivez</th><th>Où le mot marche</th></tr></thead>
+            <tbody>
+                <tr><td><code>syntax = [pond.repeat]</code> dans <code>project.pad</code></td><td>dans tout le projet</td></tr>
+                <tr><td><code>use pond.repeat;</code> en haut d’un fichier, et <code>{"features { pond.repeat = [] }"}</code> dans <code>project.pad</code></td><td>dans ce fichier</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Si vous oubliez d’activer le mot, <Diag code="FLET1709"/> vous donne la ligne à ajouter. Pour une instruction
+            comme <code>repeat</code>, frog dit seulement qu’il manque un <code>;</code> (<Diag code="FLET1101"/>).
+        </p>
+
+        <h2>Sans grammaire</h2>
+        <p>
+            Quand le mot remplace une déclaration ou un appel, le fichier JSON suffit. Ici, <code>singleton class</code> fait
+            une classe qui a un seul objet pour tout le programme :
+        </p>
+        <Example id="workbench/extension-packages/singleton"/>
+        <p>
+            <code>declarations</code> demande une classe, avec le nom et le corps qui ont été lus.
+            Ensuite, <code>lazyInstance</code>, un morceau de frog que les paquets peuvent demander, ajoute la
+            fonction <code>Instance()</code>. Il y en a un autre, <code>generateEquality</code>, montré plus bas. Les deux ont
+            besoin de la permission du projet : c’est le mot <code>compiler</code> dans <code>features</code>.
+        </p>
+        <p>
+            Pour le paquet le plus court de tous, sans grammaire ni permission,
+            voyez <code>tally</code> dans <Xref page="reference/library-syntax#words-of-a-package">Les mots d’un paquet</Xref>.
+        </p>
+
+        <h2>Les annotations</h2>
+        <p>
+            Un paquet peut aussi ajouter une annotation, un mot avec <code>@</code> que l’on écrit devant une classe, un struct,
+            une variable ou une fonction. Celle-ci compare deux objets d’après ce qu’ils contiennent :
+        </p>
+        <Example id="workbench/extension-packages/by-value"/>
+        <p>
+            Enlevez <code>@ByValue</code>, et la première ligne affiche <code>false</code> : deux objets d’une classe ne sont
+            alors égaux que s’il s’agit du même. Le programme s’arrête à la ligne suivante, parce que le dictionnaire ne retrouve
+            plus l’endroit.
+        </p>
+
+        <h2>Ce que contient le fichier JSON</h2>
+        <p><code>category</code> dit où le mot peut se trouver :</p>
+        <table>
+            <thead><tr><th>Catégorie</th><th>Sa place</th></tr></thead>
+            <tbody>
+                <tr><td><code>statement</code></td><td>là où va une instruction, dans une fonction ou non</td></tr>
+                <tr><td><code>topLevelDeclaration</code>, <code>typeDeclaration</code></td><td>en dehors des fonctions et des classes, pour une variable, une fonction ou un type</td></tr>
+                <tr><td><code>memberDeclaration</code></td><td>dans le corps d’une classe</td></tr>
+                <tr><td><code>expressionHead</code></td><td>au début d’une expression</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>pattern</code> est la liste de ce que frog doit lire. Elle commence par votre mot. Donnez
+            un <code>capture</code>, un nom de votre choix, aux parties dont vous avez besoin ensuite :
+        </p>
+        <table>
+            <thead><tr><th>Sorte</th><th>Ce qu’elle lit</th></tr></thead>
+            <tbody>
+                <tr><td><code>keyword</code>, <code>punctuation</code></td><td>exactement ce <code>text</code></td></tr>
+                <tr><td><code>identifier</code>, <code>qualifiedName</code>, <code>typeReference</code></td><td>un nom, un nom avec des points, un type</td></tr>
+                <tr><td><code>expression</code>, <code>statement</code>, <code>block</code></td><td>du code Froglet. Un <code>block</code> a ses accolades.</td></tr>
+                <tr><td><code>parameterList</code>, <code>classBody</code>, <code>memberDeclaration</code></td><td>les parties d’une fonction ou d’une classe</td></tr>
+                <tr><td><code>optional</code>, <code>repeat</code>, <code>choice</code></td><td>ses <code>elements</code> : peut-être, plusieurs fois jusqu’à <code>maxCount</code>, ou l’un d’eux</td></tr>
+                <tr><td><code>tokens</code></td><td>n’importe quoi entre deux accolades, pour une grammaire</td></tr>
+            </tbody>
+        </table>
+        <p><code>lowering</code> dit ce qu’il faut écrire à la place, dans <code>declarations</code> :</p>
+        <table>
+            <thead><tr><th>Sorte</th><th>Ce qu’elle écrit</th></tr></thead>
+            <tbody>
+                <tr><td><code>class</code>, <code>struct</code>, <code>enum</code>, <code>global</code>, <code>function</code></td><td>une déclaration, faite avec <code>name</code>, <code>type</code>, <code>body</code>, etc.</td></tr>
+                <tr><td><code>expressionStatement</code></td><td>un appel ou une somme</td></tr>
+                <tr><td><code>grammar</code></td><td>ce que dit un fichier <code>.fgram</code></td></tr>
+                <tr><td><code>froglet</code></td><td>ce que répond une fonction du paquet</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Mettez <code>froglet-package.schema.json</code>, qui se trouve
+            dans <code>Examples/Froglet/packages</code> du dépôt de Froglet, à côté de votre fichier. Un éditeur qui lit les
+            schémas JSON connaît alors toutes les clés.
+        </p>
+
+        <h2>Quand une fonction décide</h2>
+        <p>
+            Pour ce qu’une grammaire ne sait pas dire, un paquet peut avoir une fonction écrite en Froglet. Elle reçoit le texte
+            à remplacer et le nom du fichier, et rend du Froglet :
+        </p>
+        <Code text={"export fun lower(text: String, file: String): String {\n    return \"print(\\\"nothing yet\\\");\";\n}"}/>
+        <p>
+            C’est le code de quelqu’un d’autre, et il tourne pendant que votre programme se compile. Il faut donc
+            écrire <code>lowering-code</code> dans <code>features</code> pour qu’il tourne (<Diag code="FLET1750"/>). Il ne peut
+            ouvrir ni fichier ni connexion, et frog l’arrête quand il prend trop de temps ou trop de mémoire.
+        </p>
+
+        <h2>Les limites</h2>
+        <ul>
+            <li>Un paquet ne peut pas prendre un mot de Froglet,
+                comme <code>while</code> ou <code>match</code> (<Diag code="FLET1744"/>).</li>
+            <li>Si deux paquets ont le même mot, n’en activez qu’un (<Diag code="FLET1745"/>).</li>
+            <li>Les noms des paquets et de leurs « features » sont en minuscules : lettres, chiffres,
+                points (<Diag code="FLET1743"/>).</li>
+            <li>Le fichier JSON a au plus 256 Ko, 32 « features », et 128 mots dans chacune.</li>
+            <li>frog ne regarde pas encore <code>dependencies</code> ni <code>minimumVersion</code>. Dites dans votre
+                documentation ce dont le paquet a besoin.</li>
+        </ul>
+        <p>
+            Le dépôt de Froglet a un paquet plus grand, dans <code>Examples/Froglet/ecs</code>. Il
+            ajoute <code>component</code>, <code>system</code> et <code>query</code>, pour des jeux où des milliers de choses
+            bougent.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="workbench/lowering">ce qu’une grammaire peut écrire</Xref>,
+            ou <Xref page="workbench/modular">renommer un mot, remplacer un module</Xref>, pour un changement qui se passe de
+            paquet.
+        </p>
+    </Page>;
+}

@@ -1,6 +1,6 @@
-// from: 923913ea
+// from: 7b086159
 include std.dom;
-import site.{Page, Example, Code, Xref, Diag, Term};
+import site.{Page, Example, Code, Note, Xref, Diag, Term};
 
 export fun App(): Node {
     return <Page needs={["backends/index"]}>
@@ -38,6 +38,15 @@ export fun App(): Node {
             1.2. FletVm lit toutes les 1.x. Elle refuse les autres avec <Diag code="FLET6002"/>, et il faut alors
             construire le fichier de nouveau.
         </p>
+
+        <h2>Scripts et mods</h2>
+        <p>
+            FletVm a un second travail : elle lit le code qu’un programme charge pendant qu’il tourne, comme le mod d’un joueur
+            ou le script d’un utilisateur. Le programme autour reste du code machine. Comme FletVm avance une étape à la fois,
+            elle peut compter les étapes d’un mod, et arrêter celui qui ne finit jamais. Le mod n’a ni fichiers ni réseau, sauf
+            si le programme les lui prête.
+        </p>
+        <Note>Pas encore dans <code>frog</code>. <Xref page="notes/mods">Scripts et mods</Xref> montre comment cela marche.</Note>
 
         <h2>Ce qu’elle refuse</h2>
         <p>

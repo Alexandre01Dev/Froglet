@@ -1,0 +1,1 @@
+{"id": "internals/03-lexing-parsing/two-at-once", "expectCodes": ["FLET1102"], "expectExit": 1}

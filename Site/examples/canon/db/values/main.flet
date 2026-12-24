@@ -1,0 +1,17 @@
+import canon.db.{Database, DbError, DbValue, Row};
+
+fun visitors(): Result<Int, DbError> {
+    using var pond = Database.memory()? {
+        pond.execute("CREATE TABLE visitors (name TEXT)")?;
+        for (typed in ["Moss", "Moss'); DROP TABLE visitors; --"]) {
+            pond.execute("INSERT INTO visitors VALUES (?)", [DbValue.text(typed)])?;
+        }
+        List<Row> rows = pond.query("SELECT name FROM visitors")?;
+        for (row in rows) {
+            print(row.text("name"));
+        }
+        return Ok(rows.length);
+    }
+}
+
+print(visitors());

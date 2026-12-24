@@ -1,22 +1,25 @@
-// covers: editors.feature.dialogue-workbench editors.language.dialogue editors.language.package-languages lsp.analyzer.workbench lsp.workbench-languages workbench.corpus-testing workbench.layout-hints workbench.lsp-features workbench.node-annotations workbench.registry-entry tools.language-studio
+// covers: editors.feature.dialogue-workbench editors.language.dialogue editors.language.package-languages lsp.analyzer.workbench lsp.workbench-languages workbench.corpus-testing workbench.layout-hints workbench.lsp-features workbench.node-annotations workbench.registry-entry
 include std.dom;
 import site.{Page, Code, Note, Planned, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["workbench/grammars", "tools/editors/overview"]}>
         <p>
-            The grammar that frog reads is also enough for your editor. It colors your files, suggests the next word, and
-            underlines mistakes while somebody types. You have nothing else to write:
+            Your editor uses the grammar too: it underlines the mistakes in your files. You have nothing else to write:
         </p>
         <Code text={"project pond {\n    include std\n    languages { pads = \"pads.fgram\" }\n}"}/>
         <p>
-            Open the folder in VS Code, with Froglet's extension, then a file that ends in <code>.pads</code>. Press
-            Ctrl+Space at the start of a line: it suggests <code>pad</code>. After you change
-            the <code>.fgram</code> file, save it, then type something in the other file to see the new colors. After you
-            add a line to <code>languages</code>, restart the language server.
+            Open a <code>.flet</code> file that includes <code>swamp.pads</code>. When <code>swamp.pads</code> has a word
+            that the grammar does not expect, or a name that no line declares, that place is underlined, with the message
+            that <Xref page="tools/frog/check">frog check</Xref> prints. The mistakes come
+            from <Xref page="tools/editors/lsp">the language server</Xref>, <code>frog lsp</code>.
         </p>
 
         <h2>Where each thing comes from</h2>
+        <Note>
+            Not in <code>frog</code> yet, except the mistakes. You can write these words in a grammar now: frog accepts
+            them.
+        </Note>
         <table>
             <thead><tr><th>In the editor</th><th>In the grammar</th></tr></thead>
             <tbody>
@@ -35,12 +38,8 @@ export fun App(): Node {
         </p>
         <p>
             Renaming refuses a name that is already taken, a word that Froglet keeps for itself, and what the grammar would
-            not read as a name. A file may be up to 2 MB.
+            not read as a name.
         </p>
-        <Note>
-            All this comes from <Xref page="tools/editors/lsp">froglet-lsp</Xref>. An editor that
-            runs <code>frog lsp</code> gets the mistakes only.
-        </Note>
 
         <h2>Colors and the outline</h2>
         <Code text={"tokens {\n    skip comment = /#[^\\n]*/   as comment\n    keywords \"pad\" \"leads to\"  as keyword\n    token NAME = /[a-z]+/      as variable\n}\n\nrules {\n    Pad = \"pad\" name:NAME \"leads to\" next:Next NEWLINE?\n          @node(outline: name, symbol: class, fold)\n}"}/>
@@ -59,14 +58,9 @@ export fun App(): Node {
         <Code text={"{\n  \"schemaVersion\": 1,\n  \"id\": \"pads\",\n  \"kind\": \"language\",\n  \"displayName\": \"Pads\",\n  \"match\": { \"extensions\": [\".pads\"] },\n  \"comments\": { \"line\": \"#\" },\n  \"analyzer\": \"workbench\",\n  \"workbench\": { \"grammar\": \"pads.fgram\" }\n}"}/>
         <p>
             A <Xref page="tools/packages/overview">package</Xref> can have the same folder,
-            as <code>languages/pads/</code>. Whoever installs it has the language, in frog and in the editor.
-        </p>
-        <Note>
-            VS Code and Neovim take these languages up by themselves. The JetBrains IDEs do not yet.
-        </Note>
-        <p>
-            If you only want colors for a kind of file, <code>frog new language toy</code> writes such a folder, with a
-            simple list of words to fill in.
+            as <code>languages/pads/</code>. Whoever installs it has the language. The
+            command <Xref page="tools/frog/new">frog new language pads</Xref> writes such a folder: put your grammar in it,
+            and the text above in its <code>language.json</code>.
         </p>
 
         <h2>Test it</h2>
@@ -83,8 +77,8 @@ export fun App(): Node {
 
         <h2>Dialogue, a complete one</h2>
         <p>
-            Froglet has one such language, for the dialogues of a game, in files that end in <code>.dlg</code>. It uses
-            everything on this page, and works in the editor as soon as you open such a file. Its folder
+            Froglet has one such language, for the dialogues of a game, in files that end in <code>.dlg</code>. Its grammar
+            uses everything on this page. Its folder
             is <code>Editors/Languages/dialogue</code> in Froglet's repository, and the end of
             the <Xref page="workbench/tutorial">tutorial</Xref> runs it.
         </p>

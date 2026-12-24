@@ -1,0 +1,20 @@
+import canon.concurrent.{mapLimited};
+
+Int eating = 0;
+Int most = 0;
+
+async fun feed(name: String): String {
+    eating = eating + 1;
+    most = max(most, eating);
+    await sleep(20ms);
+    eating = eating - 1;
+    return "${name} is full";
+}
+
+async fun dinner(): Int {
+    print(await mapLimited(["Kero", "Lily", "Moss"], 2, feed));
+    print("never more than", most, "at the table");
+    return 0;
+}
+
+dinner().detach();

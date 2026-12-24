@@ -1,0 +1,6 @@
+import buzz.{buzz};
+
+print("Lily lands.");
+if (!buzz(20)) {
+    print("This device does not vibrate.");
+}

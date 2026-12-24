@@ -1,0 +1,74 @@
+// from: 9b4c886e
+include std.dom;
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["internals/02-loading"]}>
+        <p>
+            Un paquet est un dossier qui a son propre <code>project.pad</code>. Ici, notre programme est coupé en
+            trois : <code>main.flet</code> se sert du paquet <code>jump</code>, qui se sert du paquet <code>words</code>.
+        </p>
+        <Example id="internals/12-packages/neighbors"/>
+
+        <h2>Lire project.pad</h2>
+        <p>
+            frog lit ce fichier avec le code qui découpe un programme en mots. On n’y met que des données : des textes, des
+            nombres, des listes et des blocs. Écrivez-y <code>version = 1 + 1</code>, et le <code>+</code> est refusé, car rien dans
+            ce fichier n’est jamais exécuté.
+        </p>
+
+        <h2>Installer</h2>
+        <p>
+            Avant de compiler, frog regarde ce que chaque paquet demande, de l’un à l’autre, et écrit le résultat
+            dans <code>frog.lock</code>. Voici ce fichier pour les trois dossiers ci-dessus.
+        </p>
+        <Code text={"{\n  \"formatVersion\": 2,\n  \"requires\": {\n    \"jump\": \"path:jump\"\n  },\n  \"packages\": {\n    \"jump\": {\n      \"version\": \"0.1.0\",\n      \"dependencies\": {\n        \"words\": \"0.2.0\"\n      },\n      \"path\": \"jump\"\n    },\n    \"words\": {\n      \"version\": \"0.2.0\",\n      \"dependencies\": {},\n      \"path\": \"words\"\n    }\n  }\n}"}/>
+        <p>
+            Le compilateur ne lit que ce fichier et les dossiers qu’il nomme. L’installation est le travail d’une autre partie de
+            frog, qui passe avant lui. <code>frog run</code>, <code>check</code>, <code>build</code> et <code>test</code> l’appellent
+            quand quelque chose a changé. Ensuite, <code>frog list</code> montre qui demande qui :
+        </p>
+        <Code text={"$ frog list\npond\n└── jump 0.1.0\n    └── words 0.2.0\n1 direct dependency, 1 indirect"}/>
+        <p>
+            Si un paquet demande une capacité que vous n’avez pas acceptée, l’installation s’arrête avant d’écrire quoi que ce soit.
+            Voir <Xref page="internals/11-security">comment les capacités sont tenues</Xref>.
+        </p>
+
+        <h2>À qui est ce fichier ?</h2>
+        <p>
+            Pour <code>import words.{"{cm}"};</code>, frog regarde d’abord à côté du fichier. Puis il cherche un paquet de ce nom, et
+            vérifie que le projet où se trouve l’import l’a déclaré. <code>jump</code> l’a fait. Notre programme, non :
+        </p>
+        <Example id="internals/12-packages/not-yours"/>
+        <p>
+            Sans cette règle, le programme marcherait par chance, et casserait le jour où <code>jump</code> ne se sert plus
+            de <code>words</code>. Dans <code>project.pad</code>, ajoutez la ligne <code>words {"{ path = \"words\" }"}</code> sous
+            celle de <code>jump</code>, et il passe.
+        </p>
+        <p>
+            Avec un bloc <code>api</code>, un paquet dit lesquels de ses fichiers sont pour les autres projets. En importer un qui
+            n’y est pas donne <Diag code="FLET1312"/>. Voir <Xref page="tools/packages/api">l’API d’un paquet</Xref>.
+        </p>
+
+        <Note>
+            Pas encore dans <code>frog</code> : les paquets qui viennent de Git ou d’un <Xref page="tools/frogpkg/overview">registre</Xref>,
+            avec leurs versions au choix et leurs signatures.
+        </Note>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FletSelfHost/ProjectSystem/FletManifestSyntax.flet</code></td><td>lit <code>project.pad</code></td></tr>
+                <tr><td><code>Tools/FletSelfHost/ProjectSystem/FletProjectManifestLoader.flet</code></td><td>en vérifie chaque ligne</td></tr>
+                <tr><td><code>Tools/FletSelfHost/ProjectSystem/FletDependencyLock.flet</code></td><td>lit et écrit <code>frog.lock</code></td></tr>
+                <tr><td><code>Tools/FletSelfHost/ProjectSystem/FletInstalledPackages.flet</code></td><td>les paquets, tels que le compilateur les voit</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/Install.flet</code></td><td><code>frog install</code> et <code>frog list</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/13-tooling">ce que demande votre éditeur</Xref>,
+            ou <Xref page="tools/packages/overview">comment se servir de paquets</Xref>.
+        </p>
+    </Page>;
+}

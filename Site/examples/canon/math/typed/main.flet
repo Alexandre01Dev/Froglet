@@ -1,0 +1,9 @@
+import canon.math.{describeError};
+import canon.math.bigint.{BigInt};
+
+for (typed in ["1_000_000_000_000_000_000_000", "a million"]) {
+    match (BigInt.parse(typed)) {
+        Ok(flies) => print(flies.times(flies).toString()),
+        Err(error) => print(describeError(error))
+    }
+}

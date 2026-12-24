@@ -1,0 +1,77 @@
+// covers: internals.bytecode.verifier internals.mods.runners internals.security.capabilities-compile-time internals.security.forbid internals.security.runtime-grants internals.security.today
+include std.dom;
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["internals/02-loading", "security/capabilities"]}>
+        <p>
+            Our four lines can only calculate and print. To touch a file, a program has to name a module that does it. That is
+            where frog looks: at the names after <code>include</code> and <code>import</code>.
+        </p>
+        <Example id="internals/11-security/ask"/>
+        <p>
+            frog has not even looked at the types: the project never asked for files.
+            Write <code>capability fs</code> in <code>project.pad</code>, on a line of its own, and the program runs. This line
+            opens the whole folder of the project. With <code>"saves"</code> after it, it would open that folder only.
+        </p>
+
+        <h2>While frog compiles</h2>
+        <p>
+            Each module of the standard library that reaches outside has a word: <code>fs</code> for files, <code>env</code> for
+            the variables of the system. When the <Xref page="internals/02-loading">list of files</Xref> is complete, frog walks
+            through it with three questions:
+        </p>
+        <ol>
+            <li>Does the project ask for what its own files include? If not, <Diag code="FLET4202"/>.</li>
+            <li>
+                Does each package stay within the words that it declares, and that you accepted? An <code>extern</code> counts
+                too, as <code>ffi</code>. If not, <Diag code="FLET1736"/>.
+            </li>
+            <li>Does a file reach something that a <code>forbid</code> line refuses? Then <Diag code="FLET1739"/>.</li>
+        </ol>
+        <p>
+            For a file that you run alone, without a <code>project.pad</code>, frog skips the first question. A package that
+            declares none of these words has no way to your files, unless you hand it a function of yours that opens them.
+        </p>
+
+        <h2>While the program runs</h2>
+        <p>
+            The compiler cannot know which file will be opened: the name may come from the person who uses the program. So frog
+            writes the <code>capability</code> lines into the native program. When it starts, it finds each folder on the disk.
+            Before it opens a file, it works out where the path really leads.
+        </p>
+        <Example id="internals/11-security/inside"/>
+        <p>
+            Replace <code>".."</code> and <code>"project.pad"</code> by <code>"moss.txt"</code>: the answer
+            is <code>true</code>. The real check also follows links, and refuses devices. A path outside gives
+            the error <Diag code="FLET3006"/>, which names the line to add.
+        </p>
+
+        <h2>What nobody checks</h2>
+        <p>
+            Some lines are taken at their word, such as the types that you give to a function of
+            C. <Xref page="tools/frog/audit"><code>frog audit</code></Xref> lists them. It reads the files and never runs them, so
+            you can use it on a project that you do not know.
+        </p>
+        <p>
+            The steps of a <code>.fletbc</code> file are not examined either. No command of frog runs such a file.
+        </p>
+        <Note>Not in <code>frog</code> yet: <Xref page="security/mods">mods</Xref>, which need that examination first.</Note>
+
+        <h2>Where to look</h2>
+        <table>
+            <thead><tr><th>File</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FletSelfHost/ProjectSystem/FletCapabilities.flet</code></td><td>the words, and what each one means</td></tr>
+                <tr><td><code>Tools/FletSelfHost/Compilation/SourceModuleGraph.flet</code></td><td><code>checkCapabilities</code>, the first two questions, and <code>checkForbidden</code>, the third</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/RuntimeGrants.flet</code></td><td>the lines that go into the program</td></tr>
+                <tr><td><code>Froglet/Native/froglet-rt.c</code></td><td><code>froglet_grants_file_refusal</code>, asked before each file</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/Audit.flet</code></td><td><code>frog audit</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Next: <Xref page="internals/12-packages">packages</Xref>, or <Xref page="security/guarantees">what Froglet
+            promises</Xref>.
+        </p>
+    </Page>;
+}

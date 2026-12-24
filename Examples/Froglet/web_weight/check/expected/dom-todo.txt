@@ -1,0 +1,117 @@
+started
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "Todo"
+  <body>
+    <header class="bar">
+      <h1 id="heading" style="color: teal;">
+        "Todo"
+      <span class="" id="count">
+        "2"
+    <ul id="list">
+      <li class="item" data-id="1">
+        <span class="label">
+          "Item 1"
+        <button class="remove" type="button">
+          "x"
+      <li class="item" data-id="2">
+        <span class="label">
+          "Item 2"
+        <button class="remove" type="button">
+          "x"
+    <button id="add" type="button">
+      "Add"
+    <button class="danger" id="clear" type="button">
+      "Clear"
+    <p hidden="" id="status">
+    <template id="item">
+      #content
+        <li class="item">
+          <span class="label">
+          <button class="remove" type="button">
+            "x"
+(a message of the host: left out)
+send: ticked "three \"ticks\""
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "Todo"
+  <body>
+    <header class="bar">
+      <h1 data-ticks="3" id="heading" style="color: teal;">
+        "Todo"
+      <span class="" id="count">
+        "1"
+    <ul id="list">
+      <li class="item" data-id="2">
+        <span class="label">
+          "Item 2"
+        <button class="remove" type="button">
+          "x"
+    <button id="add" type="button">
+      "Add"
+    <button class="danger" id="clear" type="button">
+      "Clear"
+    <p hidden="" id="status">
+    <template id="item">
+      #content
+        <li class="item">
+          <span class="label">
+          <button class="remove" type="button">
+            "x"
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "Todo"
+  <body>
+    <header class="bar">
+      <h1 data-ticks="3" id="heading" style="color: teal;">
+        "Todo"
+      <span class="empty" id="count">
+        "0"
+    <ul id="list">
+    <button id="add" type="button">
+      "Add"
+    <button class="danger" id="clear" type="button">
+      "Clear"
+    <p id="status">
+      "cleared"
+    <template id="item">
+      #content
+        <li class="item">
+          <span class="label">
+          <button class="remove" type="button">
+            "x"
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "Todo"
+  <body>
+    <header class="bar">
+      <h1 data-ticks="3" id="heading" style="color: teal;">
+        "Todo"
+      <span class="" id="count">
+        "1"
+    <ul id="list">
+      <li class="item" data-id="3">
+        <span class="label">
+          "Item 3"
+        <button class="remove" type="button">
+          "x"
+    <button id="add" type="button">
+      "Add"
+    <button class="danger" disabled="" id="clear" type="button">
+      "Clear"
+    <p id="status">
+      "clear is off"
+    <template id="item">
+      #content
+        <li class="item">
+          <span class="label">
+          <button class="remove" type="button">
+            "x"

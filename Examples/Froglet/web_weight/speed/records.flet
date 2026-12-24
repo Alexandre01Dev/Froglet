@@ -1,0 +1,46 @@
+// Speed, records and maps: records made, copied with a change, compared and used as keys; Maps by text and by number; a class
+// with fields and methods; closures.
+record Point { x: Int, y: Int }
+record Order { id: Int, who: String, at: Point, paid: Bool }
+
+class Account {
+    var name: String;
+    var total: Int = 0;
+    var orders: List<Order> = [];
+    init(name: String) { this.name = name; }
+    fun add(order: Order): Account { this.orders.add(order); this.total += order.id % 97; return this; }
+    fun paid(): Int { var n = 0; for (order in this.orders) { if (order.paid) { n += 1; } }; return n; }
+}
+
+fun orders(count: Int): List<Order> {
+    List<Order> made = [];
+    for (i in 0..count) { made.add(Order(id: i, who: "client ${i % 40}", at: Point(x: i % 13, y: i % 7), paid: i % 3 == 0)); }
+    return made;
+}
+
+fun work(): String {
+    const all = orders(900);
+    Map<String, Account> accounts = {};
+    Map<Point, Int> places = {};
+    Map<Int, String> names = {};
+    for (order in all) {
+        if (!accounts.containsKey(order.who)) { accounts[order.who] = Account(order.who); }
+        accounts[order.who].add(if (order.paid) order else order with { paid: order.id % 5 == 0 });
+        places[order.at] = (places.get(order.at) ?? 0) + 1;
+        names[order.id] = order.who;
+    }
+    var paid = 0;
+    var total = 0;
+    for (who in accounts) { paid += accounts[who].paid(); total += accounts[who].total; }
+    var same = 0;
+    for (i in 1..all.length) { if (all[i].at == Point(x: i % 13, y: 3)) { same += 1; } }
+    const over = fun(limit: Int): Int { var n = 0; for (who in accounts) { if (accounts[who].total > limit) { n += 1; } }; return n; };
+    for (i in 0..300) { names.remove(i * 2); }
+    return "${accounts.length} ${paid} ${total} ${places.length} ${same} ${over(900)} ${names.length} ${places[Point(x: 1, y: 1)]}";
+}
+
+for (turn in 0..3) {
+    print("begin");
+    const said = work();
+    print("end", said);
+}

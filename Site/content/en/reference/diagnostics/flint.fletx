@@ -6,7 +6,7 @@ import site.{Diag, Example, Page, Xref};
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
         <p>{"Flint is a set of rules that a project can turn on. They forbid things that Froglet allows, and a line that breaks one is an error: the program does not compile. A project that does not turn them on never sees these codes."}</p>
-        <p>{"To turn them on, copy "}<code>{"froglet-package.json"}</code>{" from the package "}<code>{"flint"}</code>{" into a folder "}<code>{"flint"}</code>{" beside "}<code>{"project.pad"}</code>{", and add two lines to it: "}<code>{"extensions = [\"flint/froglet-package.json\"]"}</code>{" and "}<code>{"features { flint.strict = [declarative] }"}</code>{". The profile "}<code>{"flint.safe"}</code>{" has three of the rules only: "}<code>{"no-any"}</code>{", "}<code>{"unused-imports"}</code>{" and "}<code>{"must-use-result"}</code>{". A seventh rule, "}<code>{"no-implicit-numeric-conversions"}</code>{", has no code of its own: it says "}<Diag code="FLET1215"/>{" or "}<Diag code="FLET1216"/>{"."}</p>
+        <p>{"To turn them on, copy "}<code>{"froglet-package.json"}</code>{" from the package "}<code>{"flint"}</code>{" into a folder "}<code>{"flint"}</code>{" beside "}<code>{"project.pad"}</code>{", and add two lines to it: "}<code>{"extensions = [\"flint/froglet-package.json\"]"}</code>{" and "}<code>{"features { flint.strict = [declarative] }"}</code>{". The profile "}<code>{"flint.safe"}</code>{" has three of the rules only: "}<code>{"no-any"}</code>{", "}<code>{"unused-imports"}</code>{" and "}<code>{"must-use-result"}</code>{". The rule "}<code>{"explicit-interop"}</code>{" has a file of its own, "}<code>{"flint/interop.json"}</code>{", and a profile of its own, "}<code>{"flint.interop"}</code>{". The rule "}<code>{"no-implicit-numeric-conversions"}</code>{" has no code of its own: it says "}<Diag code="FLET1215"/>{" or "}<Diag code="FLET1216"/>{"."}</p>
         <h2>{"The rules"}</h2>
         <section id="FLINT1001">
             <h3><code>{"FLINT1001"}</code></h3>
@@ -56,6 +56,12 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Read it with "}<code>{"match"}</code>{", or pass it on with "}<code>{"?"}</code>{": "}<code>{"const n = half(6)?;"}</code>{"."}</p>
             <Example id="reference/diagnostics/flint1006/wrong"/>
             <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
+        </section>
+        <section id="FLINT1007">
+            <h3><code>{"FLINT1007"}</code></h3>
+            <p><code>{"`…` is a … file: this project asks that the line says so, `using interop.…` at its end."}</code></p>
+            <p>{"Rule "}<code>{"explicit-interop"}</code>{": a line imports a file of another language and does not say which language it is."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Say it at the end of the line: "}<code>{"import physics.{step} using interop.c;"}</code>{"."}</p>
         </section>
         <section id="FROG2201">
             <h3><code>{"FROG2201"}</code></h3>

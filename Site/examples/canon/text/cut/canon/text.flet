@@ -1,0 +1,199 @@
+// From the package canon.text: the part that this program needs.
+export enum TextError {
+    Empty,
+    InvalidAt(Int),
+    Overflow,
+    BadLength(Int)
+}
+
+fun minInt(): Int {
+    return -9223372036854775807 - 1;
+}
+
+export class StringView {
+    var bytes: List<UInt8> = [];
+    var start: Int = 0;
+    var end: Int = 0;
+
+    static fun of(text: String): StringView {
+        return StringView.ofBytes(toUtf8(text));
+    }
+
+    static fun ofBytes(bytes: List<UInt8>): StringView {
+        var view = StringView();
+        view.bytes = bytes;
+        view.start = 0;
+        view.end = bytes.length;
+        return view;
+    }
+
+    fun length(): Int {
+        return this.end - this.start;
+    }
+
+    fun slice(from: Int, to: Int): StringView {
+        Int length = this.end - this.start;
+        Int low = if (from < 0) 0 else (if (from > length) length else from);
+        Int high = if (to < low) low else (if (to > length) length else to);
+        var view = StringView();
+        view.bytes = this.bytes;
+        view.start = this.start + low;
+        view.end = this.start + high;
+        return view;
+    }
+
+    fun toString(): String {
+        if (this.start == 0 && this.end == this.bytes.length) {
+            return fromUtf8(this.bytes);
+        }
+        return fromUtf8(this.bytes[this.start:this.end]);
+    }
+
+    fun indexOf(search: String, from: Int = 0): Int {
+        List<UInt8> needle = toUtf8(search);
+        Int needleLength = needle.length;
+        Int length = this.end - this.start;
+        Int position = if (from < 0) 0 else from;
+        if (needleLength == 0) {
+            return if (position <= length) position else -1;
+        }
+        UInt8 first = needle[0];
+        while (position + needleLength <= length) {
+            if (this.bytes[this.start + position] == first) {
+                Int matched = 1;
+                while (matched < needleLength && this.bytes[this.start + position + matched] == needle[matched]) {
+                    matched = matched + 1;
+                }
+                if (matched == needleLength) {
+                    return position;
+                }
+            }
+            position = position + 1;
+        }
+        return -1;
+    }
+
+    fun split(separator: String): List<StringView> {
+        List<StringView> parts = [];
+        Int separatorLength = toUtf8(separator).length;
+        if (separatorLength == 0) {
+            parts.add(this);
+            return parts;
+        }
+        Int position = 0;
+        Int found = this.indexOf(separator, 0);
+        while (found >= 0) {
+            parts.add(this.slice(position, found));
+            position = found + separatorLength;
+            found = this.indexOf(separator, position);
+        }
+        parts.add(this.slice(position, this.length()));
+        return parts;
+    }
+
+    fun lines(): List<StringView> {
+        List<StringView> result = [];
+        Int length = this.end - this.start;
+        Int lineStart = 0;
+        Int index = 0;
+        while (index < length) {
+            if (this.bytes[this.start + index] == 10) {
+                Int lineEnd = index;
+                if (lineEnd > lineStart && this.bytes[this.start + lineEnd - 1] == 13) {
+                    lineEnd = lineEnd - 1;
+                }
+                result.add(this.slice(lineStart, lineEnd));
+                lineStart = index + 1;
+            }
+            index = index + 1;
+        }
+        if (lineStart < length) {
+            Int lineEnd = length;
+            if (this.bytes[this.start + lineEnd - 1] == 13) {
+                lineEnd = lineEnd - 1;
+            }
+            result.add(this.slice(lineStart, lineEnd));
+        }
+        return result;
+    }
+}
+
+export fun split(text: String, separator: String): List<String> {
+    List<String> parts = [];
+    for (part in StringView.of(text).split(separator)) {
+        parts.add(part.toString());
+    }
+    return parts;
+}
+
+export fun lines(text: String): List<String> {
+    List<String> result = [];
+    for (line in StringView.of(text).lines()) {
+        result.add(line.toString());
+    }
+    return result;
+}
+
+fun digitValue(byte: Int): Int {
+    if (byte >= 48 && byte <= 57) {
+        return byte - 48;
+    }
+    if (byte >= 97 && byte <= 122) {
+        return byte - 87;
+    }
+    if (byte >= 65 && byte <= 90) {
+        return byte - 55;
+    }
+    return -1;
+}
+
+export fun parseIntBytes(bytes: List<UInt8>, start: Int, end: Int, radix: Int = 10): Result<Int, TextError> {
+    if (radix < 2 || radix > 36) {
+        throw Error("CANON_RADIX", "a radix is 2 to 36, not ${radix}");
+    }
+    if (start >= end) {
+        return Err(TextError.Empty);
+    }
+    Int index = start;
+    Bool negative = false;
+    Int first = bytes[index];
+    if (first == 45 || first == 43) {
+        negative = first == 45;
+        index = index + 1;
+        if (index == end) {
+            return Err(TextError.InvalidAt(index - start));
+        }
+    }
+    Int value = 0;
+    Int smallest = minInt();
+    while (index < end) {
+        Int digit = digitValue(bytes[index]);
+        if (digit < 0 || digit >= radix) {
+            return Err(TextError.InvalidAt(index - start));
+        }
+        if (value < (smallest + digit) / radix) {
+            return Err(TextError.Overflow);
+        }
+        value = value * radix - digit;
+        index = index + 1;
+    }
+    if (negative) {
+        return Ok(value);
+    }
+    if (value == smallest) {
+        return Err(TextError.Overflow);
+    }
+    return Ok(-value);
+}
+
+export fun parseInt(text: String, radix: Int = 10): Result<Int, TextError> {
+    List<UInt8> bytes = toUtf8(text);
+    return parseIntBytes(bytes, 0, bytes.length, radix);
+}
+
+export fun parseIntOrNull(text: String, radix: Int = 10): Int? {
+    return match (parseInt(text, radix)) {
+        Ok(value) => value,
+        Err(_) => null
+    };
+}

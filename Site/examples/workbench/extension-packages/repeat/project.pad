@@ -1,0 +1,5 @@
+project pond {
+    include std
+    extensions = ["repeat"]
+    syntax = [pond.repeat]
+}

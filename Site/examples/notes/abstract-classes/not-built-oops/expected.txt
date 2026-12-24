@@ -1,0 +1,8 @@
+error FLET1428: Abstract class 'Shape' cannot be instantiated.
+  --> main.flet:5:13
+  |
+5 | var shape = Shape()
+  |             ^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

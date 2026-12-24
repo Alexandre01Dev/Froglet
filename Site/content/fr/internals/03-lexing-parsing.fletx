@@ -1,0 +1,109 @@
+// from: cfc47140
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["internals/02-loading"]}>
+        <p>
+            Pour frog, votre fichier est d’abord une longue rangée de caractères, où un espace compte autant qu’une lettre. Il
+            les regroupe en mots. Puis il cherche quels mots vont ensemble.
+        </p>
+
+        <h2>Les mots</h2>
+        <p>Voici la première moitié du travail, en quelques lignes.</p>
+        <Example id="internals/03-lexing-parsing/words"/>
+        <p>
+            Mettez un espace au milieu de <code>Kero</code>. Le nom est coupé en deux, parce que ce petit programme ne sait rien
+            des guillemets. Le vrai lecteur les connaît, avec les commentaires, les nombres qui ont une unité
+            comme <code>100ms</code>, et les signes faits de deux caractères comme <code>==</code>.
+        </p>
+        <p>
+            Un mot, une fois lu, s’appelle un token. Voici ceux de la dernière de <Xref page="internals/index">nos quatre
+            lignes</Xref>. Chacun a une sorte, la place où il commence, sa longueur et son texte.
+        </p>
+        <Code text={"IdentifierToken 81 5 \"print\"\nOpenParenthesisToken 86 1 \"(\"\nIdentifierToken 87 4 \"jump\"\nOpenParenthesisToken 91 1 \"(\"\nStringToken 92 6 \"\\\"Kero\\\"\"\nCommaToken 98 1 \",\"\nNumberToken 100 2 \"40\"\nCloseParenthesisToken 102 1 \")\"\nCloseParenthesisToken 103 1 \")\"\nSemicolonToken 104 1 \";\""}/>
+        <p>
+            La fin d’une ligne est aussi un token, comme la fin du fichier. En tout, nos quatre lignes en donnent 33.
+        </p>
+        <p>
+            La place est gardée jusqu’au bout. Grâce à elle, une erreur souligne le bon mot, longtemps après que le texte est
+            devenu autre chose.
+        </p>
+        <p>
+            <code>{"\"\${name} jumps \${cm} cm\""}</code> est un seul token, en quatre parties : un trou, un texte, un trou, un
+            texte. Entre les accolades d’un trou, la lecture repart de zéro, et l’on peut donc y mettre n’importe quelle
+            expression.
+        </p>
+
+        <h2>Un arbre</h2>
+        <p>
+            Dans <code>2 + 3 * 4</code>, le <code>3</code> va avec le <code>*</code>. Chaque signe a une force, et le plus fort
+            prend ses voisins en premier. Ici, les parenthèses montrent qui a pris qui.
+        </p>
+        <Example id="internals/03-lexing-parsing/tree"/>
+        <p>
+            Donnez à <code>"+"</code> la force 3, et les parenthèses se déplacent. Voici les forces de Froglet, prises dans la
+            table de <code>Syntax/SyntaxFacts.flet</code>.
+        </p>
+        <table>
+            <thead><tr><th>Signes</th><th>Force</th></tr></thead>
+            <tbody>
+                <tr><td><code>*</code> <code>/</code> <code>%</code></td><td>60</td></tr>
+                <tr><td><code>+</code> <code>-</code></td><td>50</td></tr>
+                <tr><td><code>{"<"}</code> <code>{"<="}</code> <code>{">"}</code> <code>{">="}</code></td><td>40</td></tr>
+                <tr><td><code>==</code> <code>!=</code></td><td>30</td></tr>
+                <tr><td><code>&&</code></td><td>20</td></tr>
+                <tr><td><code>||</code> <code>??</code></td><td>10</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un programme entier est un arbre comme celui-là. Voici la branche de la dernière ligne : un appel
+            à <code>print</code>, qui contient un appel à <code>jump</code>, qui contient deux valeurs.
+        </p>
+        <Code text={"ExpressionStatement      print(jump(\"Kero\", 40))\n  CallExpression         print(jump(\"Kero\", 40))\n    NameExpression       print\n    CallExpression       jump(\"Kero\", 40)\n      NameExpression     jump\n      LiteralExpression  \"Kero\"\n      LiteralExpression  40"}/>
+
+        <h2>Quand le texte est faux</h2>
+        <p>
+            La lecture ne s’arrête pas à la première erreur. Elle la note, met dans le trou quelque chose qui ne gêne pas, et
+            continue. Vous voyez ainsi plusieurs erreurs à la fois.
+        </p>
+        <Example id="internals/03-lexing-parsing/two-at-once"/>
+        <p>
+            Quoi qu’elle rencontre, elle avance d’au moins un token, et arrive donc toujours au bout. Un mot du langage ne peut
+            pas servir de nom : <code>var enum = 1</code> est refusé, un champ appelé <code>on</code> aussi.
+        </p>
+
+        <h2>Les balises</h2>
+        <p>
+            Dans un fichier <code>.fletx</code>, la lecture des mots s’occupe aussi des balises. Elle
+            change <code>{"<p class=\"hi\">Hello {name}</p>"}</code> en tokens qui écrivent un simple appel. La partie qui ne
+            change jamais est mise de côté comme modèle, sous un nom tiré de son texte.
+        </p>
+        <Code text={"__ui.fx_root(__ui.fx_c(__ui.fx_open(\"fx-73bef352d886\"), 0, false, name))"}/>
+        <p>Tout ce qui vient ensuite travaille sur une page sans savoir que les balises existent.</p>
+
+        <h2>Les mots d’une bibliothèque</h2>
+        <p>
+            Certaines bibliothèques apportent leurs propres mots,
+            comme <code>requires</code> dans <Xref page="std/contracts"><code>std.contracts</code></Xref>. Ils sont réécrits en
+            Froglet ordinaire dans le texte même, avant qu’il soit découpé en mots. Le nouveau texte a autant de lignes que
+            l’ancien, et les erreurs restent donc sur la bonne ligne. Sans le réglage qui active un tel mot, vous
+            obtenez <Diag code="FLET1709"/>.
+        </p>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier dans <code>Tools/FletSelfHost</code></th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Lexing/Lexer.flet</code></td><td><code>lexFast</code> pour le Froglet ordinaire, <code>tryMarkup</code> pour les balises</td></tr>
+                <tr><td><code>Parsing/Parser.flet</code></td><td>va des tokens à l’arbre ; commencez par <code>parseStatement</code></td></tr>
+                <tr><td><code>Syntax/SyntaxKind.flet</code>, <code>Syntax/SyntaxNodes.flet</code></td><td>la liste des tokens, et toutes les sortes de nœuds</td></tr>
+                <tr><td><code>Extensions/LibrarySlotsPass.flet</code></td><td>les mots d’une bibliothèque</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/04-checking">ce que la vérification fait de l’arbre</Xref>,
+            ou <Xref page="reference/grammar">la grammaire</Xref>.
+        </p>
+    </Page>;
+}

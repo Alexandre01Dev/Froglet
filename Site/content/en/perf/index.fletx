@@ -1,0 +1,50 @@
+// covers: perf.start
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/collections"]}>
+        <p>
+            Your program works, but it is slow, or it takes a lot of memory. This part helps you find the lines that
+            cause it, then change them. Here is a slow program, although each of its lines looks harmless:
+        </p>
+        <Example id="perf/index/looks"/>
+        <p>
+            Every new frog is compared with all the frogs already in the pond. Write 2000 in place of 1000: twice as
+            many frogs, and four times as many looks. Such a program is quick with the ten frogs of a test, and very
+            slow with a real pond.
+        </p>
+        <p>The same pond, kept in a <code>Set</code>:</p>
+        <Example id="perf/index/set"/>
+        <p>
+            A Set goes straight to the place where the frog would be, so one look is enough. When the frog is already
+            there, <code>add</code> does nothing. Begin with this kind of change: it saves far more than a better way
+            to write the same loop. The <Xref page="perf/memory#what-each-collection-does-fast">table of the
+            collections</Xref> says what each of them does fast.
+        </p>
+
+        <h2>Where to go</h2>
+        <table>
+            <thead><tr><th>What happens</th><th>The page to read</th></tr></thead>
+            <tbody>
+                <tr><td>The program is slow, and you do not know where</td><td><Xref page="perf/profiling">Profiling a program</Xref></td></tr>
+                <tr><td>You know the slow lines of a native program</td><td><Xref page="perf/native">Fast native code</Xref></td></tr>
+                <tr><td>It takes too much memory</td><td><Xref page="perf/memory">Memory in practice</Xref></td></tr>
+                <tr><td>The data is larger than the memory</td><td><Xref page="perf/paged-collections">Collections kept on disk</Xref></td></tr>
+                <tr><td>frog takes long to build it</td><td><Xref page="perf/compile-times">Compile times</Xref></td></tr>
+                <tr><td>A page is long to load</td><td><Xref page="web/build#what-is-left-out">What a page contains</Xref></td></tr>
+                <tr><td>A page computes slowly</td><td><Xref page="backends/js#what-it-costs">What a page costs</Xref></td></tr>
+            </tbody>
+        </table>
+
+        <h2>Measure where the program will run</h2>
+        <p>
+            <code>frog run</code> and <code>frog build</code> make a native program: all your code becomes machine
+            code. In a page, a small machine reads the program step by step, and a long calculation takes much longer.
+            So measure a page in a browser, and a native program on the kind of computer that its users have. Build it
+            before you time it, because <code>frog run</code> takes the time of the build too.
+        </p>
+        <p>Change one thing, measure again, and keep the change only if you can see the difference.</p>
+        <p>Next: <Xref page="perf/profiling">find the slow part</Xref>.</p>
+    </Page>;
+}

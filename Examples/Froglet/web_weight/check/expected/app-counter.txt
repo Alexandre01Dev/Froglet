@@ -1,0 +1,11 @@
+#value: 0
+#minus: opacity 
+#plus: opacity 
+#value: 0
+#value: 1
+#minus: opacity 
+#value: 5
+#plus: opacity 
+#value: 5
+#value: 4
+#plus: opacity

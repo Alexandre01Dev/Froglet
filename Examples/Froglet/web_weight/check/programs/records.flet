@@ -1,0 +1,34 @@
+// Records, enums and match: named and default fields, `with`, equality and texts, generics, newtypes, Result and `?`, and the
+// Floats a declared field makes of an Int.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+record Point { x: Int, y: Int }
+record Shape { name: String, at: Point, size: Float, tags: List<String>, note: String? }
+Shape a = Shape(name: "box", at: Point(x: 1, y: 2), size: 3, tags: ["t"], note: null); Shape b = a with { name: "ball", size: 2.5 };
+print(a, b, a.size, typeOf(a.size), a.at.x, b.at == a.at, a == b, a == a with { size: 3.0 }, a.note ?? "none", b.name, typeOf(a));
+Shape c = a with { at: a.at with { y: 9 } }; print(c.at, a.at, c == a); b.tags.add("shared"); print(a.tags, b.tags);
+enum Direction { North, South, East, West }
+enum Load { Idle, Ready(Int), Failed(String, Int), Far(Float) }
+Direction heading = Direction.North; print(heading, str(heading), heading == Direction.North, heading == Direction.South, typeOf(heading), [Direction.East, Direction.West]);
+fun describe(load: Load): String { return match (load) { Load.Idle => "idle", Load.Ready(n) => "ready ${n}", Load.Failed(why, code) => "${why} ${code}", Load.Far(f) => "far ${f}" }; }
+for (l in [Load.Idle, Load.Ready(3), Load.Failed("no", 4), Load.Far(1)]) { print(describe(l), l, l == Load.Ready(3), l == Load.Idle); }
+fun word(n: Int): String { return match (n) { 0 => "none", 1 => "one", 2 => "few", _ => "many" }; }
+print(word(0), word(1), word(2), word(7), match ("b") { "a" => 1, "b" => 2, _ => 3 }, match (true) { true => "yes", false => "no" });
+fun half(n: Int): Result<Int, String> { if (n % 2 == 0) { return Ok(n / 2); }; return Err("${n} is odd"); }
+fun quarter(n: Int): Result<Int, String> { Int h = half(n)?; return half(h); }
+for (n in [8, 6, 3]) { match (quarter(n)) { Ok(v) => { print("ok", v); }, Err(e) => { print("err", e); } } }; print(half(4), half(5), half(4) == half(4));
+fun first<T>(items: List<T>): T? { if (items.length == 0) { return null; }; return items[0]; }
+record Two<A, B> { first: A, second: B }; enum Tree<T> { Leaf(T), Branch(Tree<T>, Tree<T>), Empty }
+fun total(tree: Tree<Int>): Int { return match (tree) { Tree.Leaf(v) => v, Tree.Branch(l, r) => total(l) + total(r), Tree.Empty => 0 }; }
+print(first([3, 4]) ?? 0, first(["a"]) ?? "", Two(first: 1, second: "one"), total(Tree.Branch(Tree.Leaf(1), Tree.Branch(Tree.Leaf(2), Tree.Empty))));
+type UserId = Int; UserId id = UserId(41); print(id.value + 1, id == UserId(41));
+Map<String, Point> places = {"home": Point(x: 1, y: 1)}; places["home"] = places["home"] with { x: 5 }; print(places, places["home"].x);
+Any any = a; print(any is Shape, any is Point, (any as Shape).name); say("a record cast", fun(): Any? => (any as Point).x);
+record Size { w: Float, h: Float }; Int three = 3; Size s = Size(w: three, h: 1); print(s.w / 2, s.h / 2, typeOf(s.w), s); Size s2 = s with { h: three }; print(s2.h / 2, typeOf(s2.h)); Any size = s; print(size);
+struct Spot { var x: Int = 0; }; record Pin { name: String, spot: Spot }; Spot spot = Spot(); spot.x = 1; Pin pin = Pin(name: "a", spot: spot); spot.x = 2; print(pin.spot.x); Spot read = pin.spot; read.x = 9; print(pin.spot.x, read.x); fun spotOf(p: Pin): Spot { return p.spot; }; Spot far = spotOf(pin); far.x = 7; print(pin.spot.x, far.x); List<Spot> spots = [spot]; spots[0].x = 4; print(spot.x, spots[0].x);
+struct Frog { var x: Int = 0; }; record Leaf { frog: Frog }; Frog frog = Frog(); frog.x = 1; Leaf leaf = Leaf(frog: frog);
+fun moved(f: Frog): Int { f.x = 5; return f.x; }; print(moved(leaf.frog), leaf.frog.x); Map<String, Frog> named = {"a": leaf.frog}; named["a"].x = 3; print(named["a"].x, leaf.frog.x);
+fun counting(l: Leaf): fun(): Int { Frog f = l.frog; return fun(): Int { f.x += 1; return f.x; }; }; const count = counting(leaf); print(count(), count(), leaf.frog.x);
+Any? load = Load.Ready(1); print(load is Load, load is Direction, load == null);
+print([Point(x: 1, y: 2)].contains(Point(x: 1, y: 2)), [Point(x: 1, y: 2)].indexOf(Point(x: 0, y: 0)), {"p": Point(x: 1, y: 2)} == {"p": Point(x: 1, y: 2)});

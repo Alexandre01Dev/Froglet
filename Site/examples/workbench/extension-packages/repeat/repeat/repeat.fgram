@@ -1,0 +1,20 @@
+language repeat {
+    forms = embedded
+    start = Repeat
+}
+tokens {
+    skip ws = /[ \t\r\n]+/
+    token REPEAT = "repeat" push froglet.expression until "{"
+    token OPEN = "{" push froglet.statements until "}"
+    token CLOSE = "}"
+}
+rules {
+    Repeat = REPEAT count:froglet.expression OPEN body:froglet.statements CLOSE EOF
+}
+lower {
+    Repeat = """
+        for ({local.turn} in 0..{count}) {
+            {body}
+        }
+    """
+}

@@ -1,5 +1,5 @@
 // covers: language.enum-imports language.grammar.enum-decl language.match-enums types.enums
-// covers: language.match-and-enums-delivered
+// covers: language.match-and-enums-delivered language.enums.short-variant
 include std.dom;
 import site.{Page, Example, Code, Diag, Note, Warning, Xref};
 

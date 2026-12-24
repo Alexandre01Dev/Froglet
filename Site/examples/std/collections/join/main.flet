@@ -1,0 +1,6 @@
+var pond = ["lily", "reed", "frog"]
+print(pond.join(", "))
+print(pond.join())
+
+var jumps = [12, 9, 15]
+print(jumps.map(n -> str(n)).toList().join(" + "))

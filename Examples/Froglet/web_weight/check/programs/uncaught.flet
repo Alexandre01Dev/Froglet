@@ -1,0 +1,5 @@
+// An error nobody catches: its code and its message.
+List<Int> l = [1, 2];
+print("before");
+print(l[5]);
+print("after");

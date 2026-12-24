@@ -1,4 +1,0 @@
-32 bytes
-Point(1.5, -2, frog)
-Ok(Point(1.5, -2, frog))
-FLET3302 Malformed Fory XLang data at byte 2: unknown reference flag 0x02.

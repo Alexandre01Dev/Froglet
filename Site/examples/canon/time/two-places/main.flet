@@ -1,0 +1,11 @@
+import canon.time.{Date, DateTime, Instant, TimeOfDay};
+
+// 21:30 where Kero sings, two hours east of UTC.
+DateTime kero = Date(2026, 6, 21).at(TimeOfDay(21, 30, 0, 0), 2 * 3600);
+// Lily listens nine hours east of UTC.
+DateTime lily = kero.atOffset(9 * 3600);
+
+print(kero);
+print(lily);
+print("the same moment:", kero.isEqual(lily));
+print("in milliseconds:", kero.toInstant().toEpochMillis());

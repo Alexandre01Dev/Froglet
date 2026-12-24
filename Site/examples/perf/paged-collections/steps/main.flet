@@ -1,0 +1,17 @@
+import paged_list.{PagedList, PagedListOptions};
+import paged_list.codecs.{intCodec, intDelta};
+import block_storage.{MemoryStorage};
+
+fun stored(options: PagedListOptions): Int {
+    var times = PagedList(MemoryStorage(), intCodec(), options);
+    for (visit in 0..100000) { times.add(1764763200 + visit * 5); }
+    times.sync();
+    return times.storedBytes();
+}
+
+var whole = PagedListOptions();
+print("each time:", stored(whole), "bytes");
+
+var steps = PagedListOptions();
+steps.delta = intDelta();
+print("each step:", stored(steps), "bytes");

@@ -54,8 +54,8 @@ export fun App(): Node {
         <section id="FLET1213">
             <h3><code>{"FLET1213"}</code></h3>
             <p><code>{"Undefined native … '…'."}</code></p>
-            <p>{"A value that Froglet itself provides (a string, a list, an element of a page, a module of "}<code>{"std"}</code>{") has no member of this name."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Read the "}<code>{"help"}</code>{" line: it gives the name to write, or the nearest ones. Every member is listed with its type or its module, for example "}<Xref page="reference/types/text">{"String"}</Xref>{" and "}<Xref page="reference/types/collections">{"collections"}</Xref>{"."}</p>
+            <p>{"The value has no member of this name. Froglet itself provides it (a string, a list, an element of a page, a module of "}<code>{"std"}</code>{"), or frog does not know its type here: it is an "}<code>{"Any"}</code>{", a parameter without a type, or an object of a class that this file does not import."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Read the "}<code>{"help"}</code>{" line: it gives the name to write, or the nearest ones. Every member is listed with its type or its module, for example "}<Xref page="reference/types/text">{"String"}</Xref>{" and "}<Xref page="reference/types/collections">{"collections"}</Xref>{". For a class of another file, import it: "}<code>{"import pond.{Frog};"}</code>{". Put an "}<code>{"Any"}</code>{" in a variable with a type first."}</p>
             <Example id="reference/types/optional-result/no-helpers"/>
             <p>{"See "}<Xref page="reference/items/enums">{"Enums"}</Xref>{", "}<Xref page="reference/types/optional-result">{"Optional and Result"}</Xref>{"."}</p>
         </section>
@@ -157,8 +157,8 @@ export fun App(): Node {
         </section>
         <section id="FLET1299">
             <h3><code>{"FLET1299"}</code></h3>
-            <p><code>{"If expression branches have incompatible types '…' and '…'. Both branches must produce a common type."}</code></p>
-            <p>{"The two sides of an "}<code>{"if"}</code>{" used as a value have no type in common."}</p>
+            <ul><li><code>{"If expression branches have incompatible types '…' and '…'. Both branches must produce a common type."}</code></li><li><code>{"The arms of a 'when platform' value have one type: '…' at line …, '…' here."}</code></li></ul>
+            <p>{"The two sides of an "}<code>{"if"}</code>{" used as a value, or the arms of a "}<code>{"when platform"}</code>{", have no type in common."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give both the same type: "}<code>{"if (n > 0) str(n) else \"none\""}</code>{"."}</p>
             <Example id="reference/statements/if/branch-types-wrong"/>
             <p>{"See "}<Xref page="reference/platforms">{"Platform conditions: @platform and when platform"}</Xref>{", "}<Xref page="reference/statements/if">{"if and else"}</Xref>{"."}</p>
@@ -291,7 +291,7 @@ export fun App(): Node {
         <section id="FLET1245">
             <h3><code>{"FLET1245"}</code></h3>
             <p><code>{"Optional receiver '…' requires '…' or a non-null check."}</code></p>
-            <p>{"The value may be null (its type ends with "}<code>{"?"}</code>{"), and a member of it is read as if it could not."}</p>
+            <p>{"The value may be null (its type ends with "}<code>{"?"}</code>{"), and a member of it is read as if it could not. When the value is a "}<code>{"const"}</code>{" whose type is not written, this is only a warning for now, which "}<code>{"frog check --warnings"}</code>{" shows."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"user?.name ?? \"nobody\""}</code>{", or test it before: "}<code>{"if (user != null) { … }"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1245/wrong"/>
             <Example id="reference/diagnostics/flet1245/fixed"/>
@@ -479,7 +479,7 @@ export fun App(): Node {
             <p>{"An arm can never be reached: an earlier one already takes everything that it takes."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove it, or put the more precise arm first: "}<code>{"Boss b"}</code>{" before "}<code>{"Enemy e"}</code>{", and "}<code>{"_"}</code>{" last."}</p>
             <Example id="reference/statements/match/unreachable"/>
-            <p>{"See "}<Xref page="reference/patterns">{"Patterns"}</Xref>{", "}<Xref page="reference/spec-differences">{"Differences between the specification and the compiler"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/patterns">{"Patterns"}</Xref>{", "}<Xref page="reference/spec-differences">{"Where frog differs from the specification"}</Xref>{"."}</p>
         </section>
         <section id="FLET1256">
             <h3><code>{"FLET1256"}</code></h3>

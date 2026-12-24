@@ -10,12 +10,13 @@ node Site/coverage/check.mjs web/state
 ```
 
 prints what the page must cover: its title and level, the pages that link to it, then one row for each feature, with
-its facts, its sources and an idea for an example. Start from the rows, and check them. Those of 6 December describe the
-frog written in C#, and several guides of the repository do too. Every fact comes from the source as it is today, or
-from a run, never from memory.
+its facts, its sources and an idea for an example. Start from the rows, and check them: many were written before the
+pages, and today's `frog` does more than they say. So do several guides of the repository. Every fact comes from the
+source as it is today, or from a run, never from memory.
 
-The pages describe the frog written in Froglet. Where the C# frog alone has something, the first line of the page says
-so: "Only the frog written in C# has this command." What is in `main` and in no release is said too.
+There is one Froglet and one `frog`. A page says what it does today: no history of the project, no word of another
+version or of another `frog`. C# is a language that Froglet calls, as Rust, Python and Java are. What is decided and not
+there gets one line where the reader meets it: `<Note>Not in <code>frog</code> yet.</Note>`.
 
 ## Build one page, check it
 
@@ -26,7 +27,7 @@ node Site/coverage/check.mjs                                                 # r
 node Site/data/check.mjs --pages                                             # phrases that no page may hold
 ```
 
-`<frog>` is the frog written in Froglet (`Tools/FrogCliSelfHost/selfcompile.sh` makes one). The build needs Git and two
+`<frog>` is the `frog` command (`Tools/FrogCliSelfHost/selfcompile.sh` makes one). The build needs Git and two
 clones: Ribbit, whose tokenizer colours the code (the folder that `project.pad` names, or `--ribbit <folder>`), and
 LilyFrame, which reads the texts of `locales/` (`--lilyframe <folder>`). `--check` compiles each example to a native
 program: `frog doctor` must say `Status: OK`. Run one build at a time for a `<folder>`.
@@ -67,7 +68,7 @@ export fun App(): Node {
 | Component (`shell/site.fletx`) | Use |
 |---|---|
 | `<Example id="page/name"/>` | a program from `examples/page/name/`, with its output |
-| `<Code text={"frog run main.flet"}/>` | code that is not run: a command (a text that starts with `frog `, `$ `, `> `, `dotnet ` or `git `), a manifest, a fragment of Froglet |
+| `<Code text={"frog run main.flet"}/>` | code that is not run: a command, a manifest, a fragment of Froglet or of another language. The site finds the language from the text (`tools/code-language.mjs`), and leaves a message, a table or a CSV without colours |
 | `<Xref page="book/17-errors">text</Xref>` | a link to another page |
 | `<Term id="closure">closure</Term>` | a word of the glossary |
 | `<Nodes id="page/name"/>`, `<Dance id="page/name"/>` | an example that can also be seen and changed as nodes, for enums, values and `print`; the same, with the frog that dances each step it prints |
@@ -109,8 +110,8 @@ A folder, `examples/<page id>/<name>/`:
 - `expected.txt`, what it prints, copied from a run. For a program that is wrong on purpose it is the compiler's
   message: `--check` compares the exit code and the error codes, so copy the message yourself;
 - `example.json`: `{ "id": "<page id>/<name>" }`, with what applies: `expectCodes` (`["FLET1004"]`) and `expectExit: 1`
-  for a program that is wrong on purpose, `stdin`, `caps` (`["fs"]`), `packages`, and `run: false` with a `reason` for
-  one that `--check` cannot run: run it yourself.
+  for a program that is wrong on purpose, `stdin`, and `run: false` with a `reason` for one that `--check` cannot run: run
+  it yourself. The reader sees the reason under the example, so it says why this page cannot run it, in one short line.
 
 A reader can change an example and run it in the page. Nobody says which ones: with `--page`, the build runs each example
 as a page does (`tools/inpage.mjs`), by the compiler of the page first, by `frog run` over a disk in memory if that is not
@@ -128,9 +129,9 @@ nothing.
 - A title says the task when there is one: "Read a file".
 - Plain words, short sentences, one idea in each. A word of Froglet's own is explained where it first appears.
 - Readers are developers: explain a loop in the first chapters of the Book only, and sell nothing.
-- A limit stands where the reader meets it, as plainly as the feature: "Natively, an empty list is true."
+- A limit stands where the reader meets it, as plainly as the feature: "A web page cannot open a file."
 - An error that is shown says how to repair it. A page ends with what to read next.
-- Say how sure a sentence is: "measured on", "in no release yet", "not tried on Windows".
+- Say how sure a sentence is: "measured on", "not tried on Windows".
 - One name for one thing: a *screen* is a `.fletx` file that exports `App`, a *page* is what the browser opens.
 - At the end, read the text aloud. Cut the sentence that announces the next one, the contrast that nobody asked for, and
   the third example that is there for the rhythm.
@@ -147,6 +148,22 @@ Chapter 9 of the course is the model of a chapter: `content/en/book/09-enums-and
 A reference page has every form, option, code and limit, and little else. A chapter of the Book opens with `<Lead>` and
 ends with `<Recap>`; the shell writes the chapters' numbers and the way to the next one.
 
+## The page in French
+
+`content/fr/<id>.fletx` is the same page, written in French from the English one. Its first line, `// from:`, holds the
+hash of the English text it was written from: change the English page, then the French one, then say so.
+
+```bash
+node Site/tools/locales.mjs                               # what is out of date, page by page
+node Site/tools/locales.mjs --done fr --page web/state    # this page translates the English of today
+```
+
+- The titles, the texts of the interface and the reasons under the examples are in `locales/fr.json`: `--fill` adds the
+  keys of today, `--done fr` says that they are translated.
+- Write ordinary spaces before `:`, `;`, `!`, `?` and inside « ». The site keeps them on the line of their word when it
+  draws the page (`tools/french.mjs`), and leaves the code as it is.
+- The code stays in English.
+
 ## Never on a page
 
 - "memory safe", "null-safe", "as fast as C", and the other phrases of `Site/data/jamais.json`, which gives the reasons
@@ -154,8 +171,7 @@ ends with `<Recap>`; the shell writes the chapters' numbers and the way to the n
 - A figure without its date, its machine and its frog.
 - An install command, a download link, a release date, a price. One setting of the build will write the command
   everywhere on the day of the release.
-- A person's name (the history part alone names Froglet's creator: `QUESTIONS.md`, S7), an e-mail, a machine, an
-  address of a home network, a local path. For a registry, "your registry's address", with the settings that choose it
+- A person's name, an e-mail, a machine, an address of a home network, a local path. For a registry, "your registry's address", with the settings that choose it
   (`FROG_REGISTRY`, `--registry`).
 - "This machine has no C compiler", or anything else about the computer where the page was written.
 - An output typed by hand, or a code that today's sources never report.

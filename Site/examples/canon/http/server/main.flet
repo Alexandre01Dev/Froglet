@@ -1,0 +1,13 @@
+import canon.http.{Fields, Request, Response};
+import canon.http.server.{Server};
+
+var server = Server();
+server.get("/frogs/{name}", fun(request: Request, response: Response): Void {
+    response.setText("${request.params.get("name") ?? "nobody"} says ribbit\n");
+});
+
+Response answer = server.handle(Request.of("GET", "/frogs/Kero"));
+print(answer.status, answer.text().trim());
+
+Response lost = server.handle(Request.of("GET", "/toads"));
+print(lost.status, lost.reason);

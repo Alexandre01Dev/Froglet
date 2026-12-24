@@ -1,0 +1,22 @@
+import canon.concurrent.{settleAll, describeError};
+
+async fun call(name: String, wait: Duration): String {
+    await sleep(wait);
+    if (name == "Moss") { throw Error("POND", "Moss is asleep"); }
+    return "${name} is here";
+}
+
+async fun rollCall(): Int {
+    const calls = [
+        call("Kero", 30ms), call("Moss", 5ms), call("Lily", 10ms)
+    ];
+    for (answer in await settleAll(calls)) {
+        match (answer) {
+            Ok(text) => print(text),
+            Err(error) => print("absent:", describeError(error))
+        }
+    }
+    return 0;
+}
+
+rollCall().detach();

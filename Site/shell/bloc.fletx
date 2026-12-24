@@ -19,9 +19,10 @@ export record Wrong { file: String, line: Int, column: Int, length: Int, code: S
 
 // What the build knows of a block (tools/examples.mjs, tools/inpage.mjs). An example has its id, its files, what it prints and
 // how it runs in a page: "page", by the compiler and the runtime of the page; "frog", by the command line; or "" when it
-// cannot, with the reason. Code that is only shown (<Code>) has its text and no id. wrong is what an example that is
-// wrong on purpose is told, and ends is the last word of a program that stops. In an exercise, check is what is added to
-// the reader's program, and answer what it must then print.
+// cannot, with the reason, a text of Site/locales/ too. Code that is only shown (<Code>) has no id, and the ending of its
+// file says its language (tools/code-language.mjs). wrong is what an example that is wrong on purpose is told, and ends is
+// the last word of a program that stops. In an exercise, check is what is added to the reader's program, and answer what it
+// must then print.
 export record Block {
     id: String,
     files: List<BlockFile>,
@@ -53,18 +54,37 @@ fun letter(kind: String): String {
     return "";
 }
 
-const languages = LanguageRegistry();
-
-// A file is coloured by its own language when Ribbit has it; any other code is Froglet.
-fun languageOf(name: String): LanguageDef {
-    for (one in languages.list) { for (ending in one.extensions) { if (name.endsWith(ending)) { return one; } } }
-    return languages.byId("froglet");
+// The rules of the reference: the words of the language between quotes, the names of tokens in capitals, remarks in (* *).
+fun grammar(): LanguageDef {
+    const own = LanguageDef("grammar", "Grammar");
+    own.extensions = [".ebnf"];
+    own.blockOpen = "(*";
+    own.blockClose = "*)";
+    own.quotes = ["\"", "'"];
+    own.capitalTypes = true;
+    return own;
 }
+
+// Ribbit's languages, with the rules, and the files that are written like one of them. Any other file is plain.
+fun known(): LanguageRegistry {
+    const all = LanguageRegistry();
+    all.register(grammar());
+    all.byId("froglet").extensions.add(".dew");
+    all.byId("froglet").extensions.add(".fgram");
+    all.byId("json").extensions.add(".lock");
+    all.byId("csharp").extensions.add(".java");
+    return all;
+}
+const languages = known();
 
 // The words of a file with their colours, in the place of what the element holds: what it says stays the text itself.
 export fun colour(code: Element, text: String, name: String) {
     code.textContent = "";
-    const lang = languageOf(name);
+    const lang = languages.forPath(name);
+    if (lang.id == languages.plain().id) {
+        code.textContent = text;
+        return;
+    }
     var state = 0;
     var first = true;
     for (line in tx.lines(text)) {
@@ -100,25 +120,22 @@ fun numbers(text: String): String {
 // A text of Site/locales/: the build puts it there, in the language of the page (tools/finish.mjs).
 fun Say(id: String, name: String? = null): Node { return <span data-words={id} data-name={name}></span>; }
 
-fun Pane(file: BlockFile, shown: Bool): Node {
+fun Pane(file: BlockFile, shown: Bool, label: String?): Node {
     const code = document.createElement("code");
     colour(code, file.text, file.name);
     return <div class={s.blocPane} hidden={if (shown) null else ""}>
         <div class={s.blocNumbers} aria-hidden="true">{numbers(file.text)}</div>
-        <div class={s.blocScroll}><pre class={s.blocCode} data-file={file.name} tabindex="0" aria-label={file.name}>{code}</pre></div>
+        <div class={s.blocScroll}><pre class={s.blocCode} data-file={file.name} tabindex="0" aria-label={label}>{code}</pre></div>
     </div>;
 }
 
-// A command line starts with frog, $, > or another tool's name: plain text, without numbers.
-fun isCommand(text: String): Bool {
-    for (start in ["frog ", "$ ", "> ", "dotnet ", "git "]) { if (text.trim().startsWith(start)) { return true; } }
-    return false;
-}
+// What a reader types, and what is no code: plain text, without numbers.
+fun isPlain(name: String): Bool { return name.endsWith(".sh") || name.endsWith(".txt"); }
 
 // The block as a page shows it before anyone touches it. data-do says what a button does: web/bloc.js reads it.
 export fun drawBlock(data: String): Element {
     const block: Block = json.decode<Block>(data);
-    if (block.id == "" && isCommand(block.files[0].text)) {
+    if (block.id == "" && isPlain(block.files[0].name)) {
         return <figure class={s.bloc} data-drawn=""><pre class={s.blocPlain} data-file="" tabindex="0">{block.files[0].text}</pre></figure>;
     }
     const lives = block.way != "";
@@ -137,11 +154,11 @@ export fun drawBlock(data: String): Element {
                 <button class={s.blocTool(main: true)} type="button" data-do="run"><Say id="code.run"/></button>
             </div>}
         </div>}
-        {for (file in block.files) key(file.name) <Pane file={file} shown={file.name == block.files[0].name}/>}
+        {for (file in block.files) key(file.name) <Pane file={file} shown={file.name == block.files[0].name} label={if (block.id != "") file.name else null}/>}
         <div data-says="" aria-live="polite">
             {for (one in block.wrong) key(one.file + str(one.line) + one.code + one.message) <p class="wrong-says" data-line={str(one.line)} data-column={if (one.column > 0) str(one.column) else null} data-length={if (one.length > 0) str(one.length) else null} data-file={one.file}><b><Say id="code.line" name={str(one.line)}/></b>{" "}{one.message}{" "}{if (one.address != "") <a href={one.address}>{one.code}</a> else <span>{one.code}</span>}</p>}
         </div>
         {if (output) <pre class={s.blocOutput} data-expected="" data-label="code.prints" tabindex="0">{if (block.ends == "") block.expected else if (block.expected == "") block.ends else block.expected + "\n" + block.ends}</pre>}
-        {if (block.reason != "") <p class="block-note">{block.reason}</p>}
+        {if (block.reason != "") <p class="block-note"><Say id={"reason/" + block.reason}/></p>}
     </figure>;
 }

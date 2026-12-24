@@ -1,0 +1,44 @@
+// The two ends of one line, for a test. A program cannot wait for
+// itself, so the server's half of the greeting is done first.
+import canon.http.{Fields, Request, Url, readRequest};
+import canon.net.{NetError, TcpServer, TcpStream, describeError};
+import canon.ws.{WebSocket, WsError};
+
+export record Ends {
+    client: WebSocket,
+    server: WebSocket
+}
+
+fun connected(): Result<List<TcpStream>, NetError> {
+    using var listener = TcpServer.listen("127.0.0.1", 0)? {
+        TcpStream client = TcpStream.connect("127.0.0.1", listener.port(), 5000)?;
+        return Ok([client, listener.accept(5000)?]);
+    }
+}
+
+fun streams(): Result<List<TcpStream>, WsError> {
+    return match (connected()) {
+        Ok(both) => Ok(both),
+        Err(error) => Err(WsError.Network(describeError(error)))
+    };
+}
+
+export fun openEnds(): Result<Ends, WsError> {
+    List<TcpStream> both = streams()?;
+    String key = "dGhlIHNhbXBsZSBub25jZQ==";
+    Request greeting = Request.of("GET", "/pond");
+    greeting.headers.set("Host", "127.0.0.1").set("Sec-WebSocket-Version", "13");
+    greeting.headers.set("Upgrade", "websocket").set("Connection", "Upgrade");
+    greeting.headers.set("Sec-WebSocket-Key", key);
+    WebSocket server = WebSocket.accept(both[1], greeting)?;
+
+    var url = Url();
+    url.host = "127.0.0.1";
+    url.path = "/pond";
+    WebSocket client = WebSocket.clientHandshake(both[0], url, key)?;
+    match (readRequest(both[1])) {
+        Ok(request) => {}
+        Err(error) => {}
+    }
+    return Ok(Ends(client: client, server: server));
+}

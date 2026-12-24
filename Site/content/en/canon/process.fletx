@@ -1,0 +1,29 @@
+// covers: canon.process
+include std.dom;
+import site.{Page, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            <code>canon.process</code> starts another program and talks with it while it runs: write to it, read its answers,
+            wait for it, or stop it.
+        </p>
+        <p>
+            It does not run yet. Its functions need <Xref page="canon/index#what-does-not-run-yet">a library that frog does
+            not bring yet</Xref>, so a native program stops at the first call (<Diag code="FLET3102"/>), and a web page does
+            too (<Diag code="FLET3301"/>). Until then, <Xref page="std/process">std.process</Xref> starts a program and gives what it
+            printed, <Xref page="std/cli">std.cli</Xref> has the words of the command, and <Xref page="std/fs">std.env</Xref> the
+            variables of the system.
+        </p>
+        <ul>
+            <li><code>{"Command(\"git\").arg(\"status\").output()"}</code> runs a program to its end, and gives its exit code with
+                both outputs. <code>spawn()</code> gives a <code>Child</code>, to talk with it.</li>
+            <li><code>exit(code)</code> ends your own program with a number.</li>
+            <li><code>env</code> and <code>setEnv</code> read and change a variable, <code>cwd</code> and <code>setCwd</code> the current
+                folder.</li>
+        </ul>
+        <p>
+            No shell reads what you give to a <code>Command</code>, so a space or a <code>;</code> in a word stays what it is.
+        </p>
+    </Page>;
+}

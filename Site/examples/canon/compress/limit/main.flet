@@ -1,0 +1,13 @@
+import canon.compress.{describeError, gunzip, gzip};
+import canon.text.{repeat};
+
+fun open(bytes: List<UInt8>): String {
+    return match (gunzip(bytes, 1000)) {
+        Ok(data) => "${data.length} bytes",
+        Err(error) => describeError(error)
+    };
+}
+
+print(open(gzip(toUtf8("ribbit"), 6)));
+print(open(gzip(toUtf8(repeat("ribbit ", 2000)), 6)));
+print(open(toUtf8("this is no gzip file")));

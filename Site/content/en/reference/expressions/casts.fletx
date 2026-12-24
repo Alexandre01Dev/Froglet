@@ -106,8 +106,10 @@ export fun App(): Node {
                 a <code>ref</code> parameter, a variable passed by <code>ref</code>, or a variable a closure assigns:
                 bind a name with <code>is T name</code> instead.</li>
             <li><strong>Until.</strong> Any assignment to the variable, and a declaration that shadows it, end the
-                narrowing. It reaches into a loop only if the body never assigns the variable, and into a lambda
-                only if the function never assigns it. <code>await</code> ends nothing.</li>
+                narrowing. It reaches into a loop only if the body never assigns the variable. It reaches into a
+                lambda too, and frog does not check that nothing assigns the variable
+                afterwards: <Xref page="reference/spec-differences">the lambda may stop when it
+                runs</Xref>. <code>await</code> ends nothing.</li>
             <li><strong>Only narrower.</strong> A <code>Boss</code> tested <code>is Enemy</code> stays
                 a <code>Boss</code>; a class tested against an interface it does not implement keeps its type.</li>
             <li>Narrowing emits no instruction. When a member is missing because a test did not narrow, the error

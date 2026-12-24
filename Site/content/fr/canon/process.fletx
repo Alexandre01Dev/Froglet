@@ -1,0 +1,32 @@
+// from: bbbafc93
+// covers: canon.process
+include std.dom;
+import site.{Page, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            <code>canon.process</code> lance un autre programme et lui parle pendant qu’il tourne : lui écrire, lire ses réponses,
+            l’attendre, ou l’arrêter.
+        </p>
+        <p>
+            Il ne marche pas encore. Ses fonctions
+            demandent <Xref page="canon/index#what-does-not-run-yet">une bibliothèque que frog n’apporte pas encore</Xref> : un
+            programme natif s’arrête au premier appel (<Diag code="FLET3102"/>), et une page web
+            aussi (<Diag code="FLET3301"/>). En attendant, <Xref page="std/process">std.process</Xref> lance un programme et donne
+            ce qu’il a affiché, <Xref page="std/cli">std.cli</Xref> a les mots de la commande,
+            et <Xref page="std/fs">std.env</Xref> les variables du système.
+        </p>
+        <ul>
+            <li><code>{"Command(\"git\").arg(\"status\").output()"}</code> lance un programme jusqu’au bout, et donne son code de
+                sortie avec ses deux sorties. <code>spawn()</code> donne un <code>Child</code>, pour lui parler.</li>
+            <li><code>exit(code)</code> termine votre propre programme avec un nombre.</li>
+            <li><code>env</code> et <code>setEnv</code> lisent et changent une variable, <code>cwd</code> et <code>setCwd</code> le
+                dossier courant.</li>
+        </ul>
+        <p>
+            Aucun shell ne lit ce que vous donnez à un <code>Command</code> : une espace ou un <code>;</code> dans un mot restent
+            ce qu’ils sont.
+        </p>
+    </Page>;
+}

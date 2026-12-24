@@ -1,0 +1,13 @@
+use pond.single;
+
+singleton class Pond {
+    Int frogs = 2;
+}
+
+fun arrive() {
+    Pond.Instance().frogs += 1;
+}
+
+arrive();
+arrive();
+print(Pond.Instance().frogs, "frogs in the pond");

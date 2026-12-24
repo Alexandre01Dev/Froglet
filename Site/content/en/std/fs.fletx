@@ -73,8 +73,8 @@ export fun App(): Node {
         <p>
             A library writes <code>capabilities fs</code> instead. Once <code>project.pad</code> has
             a <code>capabilities</code> line, a module that is not in the list does not compile
-            (<Diag code="FLET1736"/>). <code>capabilities fs?</code> is for a library that works without files too. The
-            rules on folders and names are in <Xref page="security/grants">run-time grants</Xref>.
+            (<Diag code="FLET1736"/>). The rules on
+            folders and names are in <Xref page="security/grants">run-time grants</Xref>.
         </p>
 
         <h2>In a web page</h2>

@@ -47,10 +47,10 @@ export fun App(): Node {
         <h2>Line up columns</h2>
         <Example id="notes/text/columns"/>
         <p>
-            There is no padding or format function: two small loops add spaces on the right of text and on the left
-            of numbers. <code>toFixed(2)</code> writes a Float with exactly two decimals, rounding half away from
-            zero, so the points line up. The widths count UTF-16 units, which matches what a terminal shows for text
-            without emoji or wide characters.
+            <code>padEnd</code> adds spaces after a text, up to the width of its column, and <code>padStart</code> before a
+            number. <code>toFixed(2)</code> writes a Float with exactly two decimals, rounding half away from zero, so the
+            points line up. The widths count UTF-16 units, which matches what a terminal shows for text without emoji or
+            wide characters.
         </p>
 
         <h2>Count characters, not UTF-16 units</h2>

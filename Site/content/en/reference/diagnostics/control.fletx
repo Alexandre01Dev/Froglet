@@ -103,7 +103,7 @@ export fun App(): Node {
             <p>{"The project turns on a feature, or a file uses one, and no package of the project declares it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Check the name. A feature comes with its package: "}<code>{"extensions = [\"flint/froglet-package.json\"]"}</code>{" in "}<code>{"project.pad"}</code>{"."}</p>
             <Example id="reference/names/qualified/use-unknown"/>
-            <p>{"See "}<Xref page="reference/gpu">{"@gpu functions"}</Xref>{", "}<Xref page="reference/names/qualified">{"Qualified and type modules"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/names/qualified">{"Qualified and type modules"}</Xref>{"."}</p>
         </section>
         <section id="FLET1602">
             <h3><code>{"FLET1602"}</code></h3>

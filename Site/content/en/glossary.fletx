@@ -56,6 +56,7 @@ export fun App(): Node {
         <section id="backend">
             <h3>{"backend"}</h3>
             <p>{"What turns a checked program into something that runs: a native program, a page for a browser, or bytecode for FletVm."}</p>
+            <p>Explained in <Xref page="backends/index">{"What a program can become"}</Xref>.</p>
         </section>
         <section id="backpressure">
             <h3>{"backpressure"}</h3>
@@ -80,6 +81,7 @@ export fun App(): Node {
         <section id="bytecode">
             <h3>{"bytecode"}</h3>
             <p>{"The compact form in which the compiler writes a checked program, before it becomes a native program or part of a page. Its file ends in .fletbc."}</p>
+            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="reference/notation">{"Notation"}</Xref>, <Xref page="backends/index">{"What a program can become"}</Xref>, <Xref page="backends/native">{"Native programs"}</Xref>, <Xref page="backends/vm">{"FletVm, the bytecode machine"}</Xref>, <Xref page="internals/01-overview">{"The whole path, from text to program"}</Xref>, <Xref page="internals/06-bytecode-vm">{"The bytecode, step by step"}</Xref>, <Xref page="internals/17-selfhost">{"How frog builds frog"}</Xref>.</p>
         </section>
         <h2 id="letter-C">C</h2>
         <section id="call">
@@ -89,7 +91,7 @@ export fun App(): Node {
         <section id="capability">
             <h3>{"capability"}</h3>
             <p>{"A permission that a project writes in project.pad before its code may use something outside it, such as files or other programs."}</p>
-            <p>Explained in <Xref page="book/26-capabilities">{"Capabilities: handing out the keys"}</Xref>; also used in <Xref page="tools/frog/packages">{"frog add, remove, install, update, list, search"}</Xref>.</p>
+            <p>Explained in <Xref page="book/26-capabilities">{"Capabilities: handing out the keys"}</Xref>; also used in <Xref page="tools/frog/packages">{"frog add, remove, install, update, list, search"}</Xref>, <Xref page="web/embed">{"The embedding protocol"}</Xref>, <Xref page="security/capabilities">{"Capabilities"}</Xref>.</p>
         </section>
         <section id="capture-cell">
             <h3>{"capture cell"}</h3>
@@ -143,7 +145,7 @@ export fun App(): Node {
         <section id="component">
             <h3>{"component"}</h3>
             <p>{"In a .fletx file, a function that returns a Node, written as a tag whose name starts with a capital letter, such as "}<code>{"<Badge label=\"new\"/>"}</code>{"."}</p>
-            <p>Explained in <Xref page="book/24-web-and-compute">{"Froglet in a web page"}</Xref>.</p>
+            <p>Explained in <Xref page="book/24-web-and-compute">{"Froglet in a web page"}</Xref>; also used in <Xref page="web/components">{"Components"}</Xref>.</p>
         </section>
         <section id="condition">
             <h3>{"condition"}</h3>
@@ -188,6 +190,7 @@ export fun App(): Node {
         <section id="dew">
             <h3>{"DEW"}</h3>
             <p>{"The language of .dew files, in which shaders are written as small pieces put together."}</p>
+            <p>Explained in <Xref page="web/webgl">{"WebGL2 and shaders in a page"}</Xref>; also used in <Xref page="shaders/index">{"Shaders: the DEW language"}</Xref>.</p>
         </section>
         <section id="diagnostic">
             <h3>{"diagnostic"}</h3>
@@ -206,6 +209,7 @@ export fun App(): Node {
         <section id="effect">
             <h3>{"effect"}</h3>
             <p>{"In a screen, a block of code that runs again each time a state it reads changes. In DEW, a shader that changes a picture already drawn."}</p>
+            <p>Explained in <Xref page="web/state">{"State: what a screen remembers"}</Xref>; also used in <Xref page="shaders/effects">{"Effects: changing a finished picture"}</Xref>.</p>
         </section>
         <section id="element">
             <h3>{"element"}</h3>
@@ -219,7 +223,7 @@ export fun App(): Node {
         <section id="environment-variable">
             <h3>{"environment variable"}</h3>
             <p>{"A named text value the operating system hands to every program it starts, such as PATH or NO_COLOR. A program reads it to change how it behaves without a command-line option."}</p>
-            <p>Explained in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>; also used in <Xref page="tools/frog/env">{"Environment variables"}</Xref>.</p>
+            <p>Explained in <Xref page="tools/frog/env">{"Environment variables"}</Xref>.</p>
         </section>
         <section id="erasure">
             <h3>{"erasure"}</h3>
@@ -241,7 +245,7 @@ export fun App(): Node {
         <section id="exit-code">
             <h3>{"exit code"}</h3>
             <p>{"The number a program gives back to whatever started it when it ends: 0 when it succeeded, another number to say what went wrong. Shells show it as \$? (or \$LASTEXITCODE in PowerShell)."}</p>
-            <p>Explained in <Xref page="notes/build-cli-tool">{"Build a command-line tool, end to end"}</Xref>; also used in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>, <Xref page="tools/frog/exit-codes">{"Exit codes"}</Xref>.</p>
+            <p>Explained in <Xref page="notes/build-cli-tool">{"Build a command-line tool, end to end"}</Xref>; also used in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>, <Xref page="tools/frog/run">{"frog run"}</Xref>, <Xref page="tools/frog/exit-codes">{"Exit codes"}</Xref>.</p>
         </section>
         <section id="extern">
             <h3>{"extern"}</h3>
@@ -433,6 +437,7 @@ export fun App(): Node {
         <section id="moss">
             <h3>{"MOSS"}</h3>
             <p>{"The language of .moss files, in which the styles of a screen are written and checked. It belongs to LilyFrame."}</p>
+            <p>Explained in <Xref page="web/moss">{"Styles with MOSS"}</Xref>.</p>
         </section>
         <section id="move">
             <h3>{"move"}</h3>
@@ -501,6 +506,7 @@ export fun App(): Node {
         <section id="pass">
             <h3>{"pass"}</h3>
             <p>{"One drawing of a shader over the whole picture. An effect may need several."}</p>
+            <p>Explained in <Xref page="shaders/effects">{"Effects: changing a finished picture"}</Xref>.</p>
         </section>
         <section id="path">
             <h3>{"PATH"}</h3>
@@ -513,10 +519,12 @@ export fun App(): Node {
         <section id="piece">
             <h3>{"piece"}</h3>
             <p>{"A shader used inside another."}</p>
+            <p>Explained in <Xref page="shaders/composing">{"Putting shaders together"}</Xref>.</p>
         </section>
         <section id="pixel-stage">
             <h3>{"pixel stage"}</h3>
             <p>{"The part of a shader that runs once for each pixel and gives its color."}</p>
+            <p>Explained in <Xref page="shaders/index">{"Shaders: the DEW language"}</Xref>.</p>
         </section>
         <section id="platform">
             <h3>{"platform"}</h3>
@@ -576,6 +584,7 @@ export fun App(): Node {
         <section id="screen">
             <h3>{"screen"}</h3>
             <p>{"A .fletx file that exports "}<code>{"App"}</code>{", the function that builds what one sees."}</p>
+            <p>Explained in <Xref page="web/index">{"The web"}</Xref>.</p>
         </section>
         <section id="semver">
             <h3>{"semver"}</h3>
@@ -585,6 +594,7 @@ export fun App(): Node {
         <section id="shader">
             <h3>{"shader"}</h3>
             <p>{"A small program that runs on the graphics card and places points or colors pixels."}</p>
+            <p>Explained in <Xref page="web/webgl">{"WebGL2 and shaders in a page"}</Xref>; also used in <Xref page="shaders/index">{"Shaders: the DEW language"}</Xref>.</p>
         </section>
         <section id="signing-key">
             <h3>{"signing key"}</h3>
@@ -594,10 +604,12 @@ export fun App(): Node {
         <section id="slang">
             <h3>{"Slang"}</h3>
             <p>{"A shading language that several engines read. "}<code>{"frog dew --slang"}</code>{" writes it."}</p>
+            <p>Explained in <Xref page="shaders/targets">{"Targets, exceptions, GLSL and limits"}</Xref>.</p>
         </section>
         <section id="slot">
             <h3>{"slot"}</h3>
             <p>{"The place that a component or a shader leaves open for what its user puts there."}</p>
+            <p>Explained in <Xref page="shaders/composing">{"Putting shaders together"}</Xref>; also used in <Xref page="shaders/language">{"The DEW language"}</Xref>, <Xref page="shaders/froglet">{"Shaders from Froglet"}</Xref>.</p>
         </section>
         <section id="source-code">
             <h3>{"source code"}</h3>
@@ -606,15 +618,17 @@ export fun App(): Node {
         <section id="spir-v">
             <h3>{"SPIR-V"}</h3>
             <p>{"The binary form of a shader that Vulkan reads."}</p>
+            <p>Explained in <Xref page="shaders/targets">{"Targets, exceptions, GLSL and limits"}</Xref>; also used in <Xref page="shaders/froglet">{"Shaders from Froglet"}</Xref>, <Xref page="backends/matrix">{"Support matrix"}</Xref>, <Xref page="internals/16-shaders">{"A shader, from the file to the card"}</Xref>.</p>
         </section>
         <section id="state">
             <h3>{"state"}</h3>
             <p>{"A value that a screen follows, declared with "}<code>{"state"}</code>{": when it changes, the parts of the screen that read it are written again."}</p>
-            <p>Explained in <Xref page="book/24-web-and-compute">{"Froglet in a web page"}</Xref>.</p>
+            <p>Explained in <Xref page="book/24-web-and-compute">{"Froglet in a web page"}</Xref>; also used in <Xref page="web/state">{"State: what a screen remembers"}</Xref>.</p>
         </section>
         <section id="store">
             <h3>{"store"}</h3>
             <p>{"A file whose values several screens share, declared with "}<code>{"store { }"}</code>{"."}</p>
+            <p>Explained in <Xref page="web/state">{"State: what a screen remembers"}</Xref>.</p>
         </section>
         <section id="string">
             <h3>{"string"}</h3>
@@ -637,6 +651,7 @@ export fun App(): Node {
         <section id="target">
             <h3>{"target"}</h3>
             <p>{"What a program is built for: "}<code>{"native"}</code>{" or "}<code>{"web"}</code>{"."}</p>
+            <p>Explained in <Xref page="shaders/targets">{"Targets, exceptions, GLSL and limits"}</Xref>.</p>
         </section>
         <section id="terminal">
             <h3>{"terminal"}</h3>
@@ -651,6 +666,7 @@ export fun App(): Node {
         <section id="texture">
             <h3>{"texture"}</h3>
             <p>{"A picture that a shader reads."}</p>
+            <p>Explained in <Xref page="shaders/effects">{"Effects: changing a finished picture"}</Xref>; also used in <Xref page="shaders/functions">{"DEW functions and ready values"}</Xref>.</p>
         </section>
         <section id="tier">
             <h3>{"tier"}</h3>
@@ -703,6 +719,7 @@ export fun App(): Node {
         <section id="vertex-stage">
             <h3>{"vertex stage"}</h3>
             <p>{"The part of a shader that runs once for each point and places it."}</p>
+            <p>Explained in <Xref page="shaders/index">{"Shaders: the DEW language"}</Xref>.</p>
         </section>
         <section id="view">
             <h3>{"view"}</h3>

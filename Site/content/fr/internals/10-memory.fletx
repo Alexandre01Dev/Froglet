@@ -1,0 +1,81 @@
+// from: 743f9c17
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["internals/08-native"]}>
+        <p>
+            Vous ne rendez jamais la mémoire vous-même. Dans une page, le navigateur s’en charge. Dans un programme natif, chaque
+            texte, chaque liste, chaque objet porte un petit nombre : combien d’endroits le tiennent. Quand ce nombre tombe à zéro,
+            la mémoire est libre, à l’instant même.
+        </p>
+
+        <h2>Dans nos quatre lignes</h2>
+        <p>
+            Pour écrire <code>Kero jumps 40 cm</code>, le programme fait un texte avec le nombre 40. Ce texte ne sert que pour une
+            ligne. Dans le <Xref page="internals/08-native">code natif</Xref>, frog le rend juste après :
+        </p>
+        <Code text={"  %t9 = call i64 @fletllvm_text_of_int(i64 %p1, ptr %status)\n  %t12 = call i64 @fletllvm_text_append(i64 %t6, i64 %t9, i64 0, ptr %status)\n  call void @fl_drop_text(i64 %t9)"}/>
+        <p>
+            Les lignes de ce genre, frog les écrit toutes quand il construit le programme. Pendant que le programme tourne, personne
+            n’a donc à fouiller la mémoire pour trouver ce qui ne sert plus, sauf dans le cas qui suit.
+        </p>
+
+        <h2>Deux objets qui se tiennent l’un l’autre</h2>
+        <p>
+            Compter laisse passer un cas. Kero tient Lily, Lily tient Kero, et plus rien d’autre ne les tient. Chaque nombre vaut
+            encore 1, et aucun ne tombe à zéro. Il faut donc enlever les fois où ces objets se tiennent entre eux, et regarder ce
+            qui reste.
+        </p>
+        <Example id="internals/10-memory/loop"/>
+        <p>
+            Personne d’autre ne tient Kero ni Lily : les deux peuvent partir. Faites maintenant tenir Kero par le programme aussi,
+            avec <code>"Kero": 2</code>. Kero garde 1, et reste donc en mémoire. Lily est à 0, mais doit rester aussi, puisque Kero
+            tient Lily. C’est pourquoi le vrai ramasseur fait un tour de plus, à partir des objets qui restent, et rend leur nombre à
+            tous ceux qu’ils tiennent.
+        </p>
+
+        <h2>Qui regarder</h2>
+        <p>
+            Tout regarder serait lent. Une boucle ne peut être abandonnée que lorsqu’un nombre baisse sans atteindre zéro. La valeur
+            est alors notée, et la liste des notes est regardée plus tard : quand elle est assez longue, ou quand le programme le
+            demande avec <Xref page="std/memory"><code>memory.collect()</code></Xref>. Beaucoup de valeurs ne sont jamais notées :
+        </p>
+        <ul>
+            <li>un texte ou un nombre, qui ne tient rien ;</li>
+            <li>un objet, une liste courte ou un dictionnaire où rien, à ce moment, ne peut faire partie d’une boucle ;</li>
+            <li>
+                une <code>PersistentList</code> ou une <code>PersistentMap</code>. Plusieurs versions se partagent les mêmes
+                morceaux, et les nombres à l’intérieur ne disent donc pas combien les tiennent. Si l’un de vos objets est dans une
+                boucle qui passe par une telle collection, il n’est jamais rendu.
+            </li>
+        </ul>
+        <p>
+            Si un tour libère peu, le suivant attend une liste plus longue. Le ramasseur garde sa propre mémoire prête depuis le
+            début. Si l’ordinateur lui en refuse davantage, il abandonne ce tour, remet les nombres comme ils étaient, et le
+            programme continue.
+        </p>
+
+        <h2>À chaque thread la sienne</h2>
+        <p>
+            Deux threads qui changent le même nombre en même temps se tromperaient. Un <Xref page="std/workers">worker</Xref> a donc
+            sa mémoire et son ramasseur à lui. Ce que l’un envoie, l’autre le reconstruit de son côté, et aucun nombre n’est changé
+            par deux threads.
+        </p>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FletLlvm/Ir/FullEmitter.flet</code></td><td>écrit <code>fl_keep</code> et <code>fl_drop</code> là où il en faut</td></tr>
+                <tr><td><code>Froglet/Native/froglet-rt.c</code></td><td><code>froglet_holds_cyclic</code> dit qui noter, <code>froglet_scan</code> regarde</td></tr>
+                <tr><td><code>Froglet/Native/froglet-rt-mem.h</code></td><td>la mémoire d’un thread, et ses limites</td></tr>
+                <tr><td><code>Froglet/Native/froglet-rt-collections.h</code></td><td>les ensembles, les files, les collections triées et persistantes</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/11-security">ce qu’un programme a le droit de faire</Xref>,
+            ou <Xref page="reference/memory/reference-counting">les règles du comptage</Xref>.
+        </p>
+    </Page>;
+}

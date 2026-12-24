@@ -1,0 +1,14 @@
+// A part of renamedMember, from the compiler, cut short.
+fun renamedMember(lower: String): String? {
+    if (lower == "touppercase" || lower == "upper" || lower == "uppercase") {
+        return "toUpper";
+    }
+    if (lower == "strip" || lower == "trimmed") {
+        return "trim";
+    }
+    return null;
+}
+
+for (name in ["toUpperCase", "strip", "upcase"]) {
+    print("${name}: ${renamedMember(name.toLower()) ?? "not known"}");
+}

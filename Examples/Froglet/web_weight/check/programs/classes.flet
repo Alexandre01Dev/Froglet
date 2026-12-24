@@ -1,0 +1,35 @@
+// Classes: fields and their defaults, inheritance, interfaces, abstract and static members, properties, the hooks equals,
+// hashCode and toString, is, as and as?, structs copied where a value is, and what is refused.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+interface Named { fun name(): String; }
+abstract class Animal : Named {
+    var legs: Int = 4; var weight: Float = 1; var tags: List<String> = []; var seen: Map<String, Int> = {}; var note: String? = null; var big: Int = 9007199254740993;
+    abstract fun sound(): String;
+    fun name(): String { return "animal"; }
+    fun describe(): String { return "${this.name()} says ${this.sound()} on ${this.legs} legs"; }
+}
+class Dog extends Animal { fun sound(): String { return "woof"; }; fun name(): String { return "dog"; } }
+class Puppy extends Dog { var age: Int; init(age: Int) { this.age = age; this.legs = 3; }; fun sound(): String { return "yip"; }; fun describe(): String { return super.describe() + "!"; } }
+Dog dog = Dog(); Puppy puppy = Puppy(2); dog.tags.add("a"); dog.seen["k"] = 1; dog.weight = 3;
+print(dog.describe(), puppy.describe(), Dog().tags, dog.tags, dog.seen, dog.note ?? "none", dog.big, dog.weight, typeOf(dog.weight), puppy.age);
+Animal other = puppy; Named named = dog; print(other.name(), named.name(), other is Dog, other is Puppy, dog is Puppy, other is Named, typeOf(other), (other as Puppy).age, (other as? Dog) == null, (named as? Puppy) == null);
+say("a cast", fun(): Any? => (named as Puppy).age); say("a cast of a text", fun(): Any? { Any v = "t"; return v as Dog; }); say("a cast of an Int", fun(): Any? { Any v = 1; return (v as? String) ?? "no text"; });
+fun kind(v: Any): String { return match (v) { Puppy p => "puppy of ${p.age}", Dog d => "dog", Int n => "int ${n}", String t => "text", List l => "list of ${l.length}", _ => "other" }; }
+for (v in [puppy, dog, 5, "x", [1, 2], 1.5]) { print(kind(v)); }
+print(dog == dog, dog == Dog(), dog != puppy);
+class Tag { var id: Int; init(id: Int) { this.id = id; }; fun equals(other: Tag): Bool { return other.id == this.id; }; fun hashCode(): Int { return this.id; }; fun toString(): String { return "#${this.id}"; } }
+print(Tag(1) == Tag(1), Tag(1) == Tag(2), [Tag(1), Tag(2)], "${Tag(3)}", str(Tag(4)), [Tag(5)].contains(Tag(5)), {"k": Tag(6)});
+struct Spot { var x: Float = 0; var y: Float = 0; fun plus(o: Spot): Spot { Spot r = Spot(); r.x = this.x + o.x; r.y = this.y + o.y; return r; } }
+Spot a = Spot(); a.x = 1; Spot b = a; b.x = 5; print(a.x, b.x, a == b, a.plus(b), a.plus(b).x);
+List<Spot> all = [a, b]; all[0].x = 9; Spot taken = all[0]; taken.y = 7; print(all, a, taken);
+fun change(v: Spot): Float { v.x = 100; return v.x; }; print(change(a), a.x);
+fun changeRef(ref v: Spot) { v.x = 50; }; changeRef(ref a); print(a.x);
+class Box { var at: Spot; var inner: Tag?; init() { this.at = Spot(); this.inner = null; } }; Box box = Box(); box.at.x = 2; Spot out = box.at; out.x = 3; print(box.at.x, out.x, box.inner?.id ?? -1); box.inner = Tag(8); print(box.inner?.id ?? -1);
+class Counter { static var made: Int = 0; static fun next(): Int { Counter.made += 1; return Counter.made; } }; print(Counter.next(), Counter.next(), Counter.made);
+class Point { var x: Float; var y: Float; init(x: Float, y: Float) { this.x = x; this.y = y; }; init origin() { this.x = 0; this.y = 0; } }; print(Point(1, 2).x, Point.origin().y);
+Box? none = null; print(none?.at == null); Any gone = 5; say("a member of an Int", fun(): Any? => gone.message);
+say("a null object", fun(): Any? { Box? n = null; Any? m = n; return (m as Box).at; });
+class Node { var next: Node? = null; var id: Int = 0; }; Node first = Node(); first.next = first; print(first.next?.next?.id ?? -1, first == first.next);
+print(Dog(), [Box().at]);

@@ -1,0 +1,3 @@
+https://pond.example/search?name=tree%20frog&near=reeds%20%26%20rushes
+pond.example 443 /search reeds & rushes
+not a URL: 'pond.example' has no scheme

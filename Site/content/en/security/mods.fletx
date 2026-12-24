@@ -1,27 +1,38 @@
 // covers: mods.fletbc mods.fletmod mods.fletmod~f
 include std.dom;
-import site.{Page, Note, Warning, Planned, Xref};
+import site.{Page, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["security/sandboxes"]}>
         <p>
             A mod is code written by somebody else, that a game loads while it runs: a player adds a night to the pond without
-            having the sources of the game.
+            having the sources of the game. <Xref page="notes/mods">Scripts and mods</Xref> shows how to write one and load it.
+            This page is about the mods of people that you do not know.
         </p>
         <Note>Not in <code>frog</code> yet.</Note>
+
+        <h2>What holds a mod</h2>
         <p>
-            Until then, let your players add data. A level, a map or a dialogue in a JSON file runs nothing, and your game
-            decides what to do with it (<Xref page="std/json">std.json</Xref>).
+            Froglet's virtual machine reads it, in a sandbox. The mod reaches the objects that the game hands to it, and the
+            folders that the game lends it. It cannot call C. When a call takes more steps than the game allows, it is stopped,
+            and the game goes on.
+        </p>
+
+        <h2>One file, checked first</h2>
+        <p>
+            The mod of a stranger travels as one file, <code>.fletmod</code>, with its code, its pictures and its sounds. Its
+            author can sign it. The game checks this file before it runs anything: if somebody changed it on the way, or if it
+            holds machine code, it is refused.
+        </p>
+
+        <h2>Until then</h2>
+        <p>
+            Let your players add data. A level, a map or a dialogue in a JSON file runs nothing, and your game decides what to do
+            with it (<Xref page="std/json">std.json</Xref>).
         </p>
         <Warning>
             Do not load a stranger's code as a library made with <code>frog build --lib</code>. It runs inside your game with
             all your rights, and nothing holds it (<Xref page="security/sandboxes">sandboxes</Xref>).
         </Warning>
-        <Planned>
-            <p>
-                A mod would arrive as one file, <code>.fletmod</code>, checked before it runs. It would reach only what the game
-                lends it, and never a file or the network by itself.
-            </p>
-        </Planned>
     </Page>;
 }

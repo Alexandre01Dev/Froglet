@@ -1,0 +1,41 @@
+// from: 4b10acbb
+// covers: backends.jvm
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["backends/index"]}>
+        <p>
+            Un programme fait pour Java est un jar : un seul fichier, qui tourne sous Windows, macOS et Linux, pourvu que Java
+            y soit.
+        </p>
+        <Code text={"$ frog build --target jvm main.flet\n$ java -jar build/main.jar"}/>
+        <p>
+            Pour le construire, vous n’avez pas besoin de Java. Pour le lancer, il faut Java 17 ou plus récent, ou Java 8 ou
+            plus récent si vous ajoutez <code>--java-release 8</code>.
+        </p>
+
+        <h2>Quand le choisir</h2>
+        <ul>
+            <li>Les gens qui lancent votre programme ont déjà Java, sur un serveur par exemple, et vous voulez le construire une
+                seule fois pour tous leurs systèmes.</li>
+            <li>Un programme Java doit appeler vos fonctions. <code>frog build --lib --target jvm</code> en fait un jar pour
+                lui : voyez <Xref page="ffi/java#froglet-from-java">Froglet depuis Java</Xref>.</li>
+        </ul>
+        <p>
+            Pour tout le reste, prenez le <Xref page="backends/native">programme natif</Xref>. Il n’a besoin de rien sur
+            l’ordinateur où il tourne, et il démarre tout de suite, alors qu’un jar démarre d’abord Java.
+        </p>
+
+        <h2>Ce qu’un jar ne peut pas contenir</h2>
+        <p>
+            Rien de natif n’entre dans un jar. Un programme qui appelle une bibliothèque en C ou en Rust est refusé quand vous
+            le construisez, avec <code>FLETJVM1001</code> et le nom de ce qui manque. De même pour un programme qui se sert
+            de <code>std.json</code>, de <code>std.http</code> ou de <code>std.trace</code>, qu’un jar n’a pas encore.
+        </p>
+        <p>
+            Dans l’autre sens, un programme natif peut se servir de fichiers Java et de bibliothèques Java :
+            voyez <Xref page="ffi/java">Froglet et Java</Xref>.
+        </p>
+    </Page>;
+}

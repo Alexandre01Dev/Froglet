@@ -1,0 +1,58 @@
+// Speed, texts and lists: words made, counted, sorted, joined, split and searched, letter by letter and by the members of
+// String and List.
+const syllables: List<String> = ["ka", "ro", "mi", "tel", "un", "so", "fra", "gue"];
+
+fun words(count: Int): List<String> {
+    List<String> made = [];
+    var seed = 7;
+    for (i in 0..count) {
+        var word = "";
+        for (k in 0..2 + i % 3) { seed = (seed * 131 + 17) % 65536; word += syllables[seed % 8]; }
+        made.add(word);
+    }
+    return made;
+}
+
+fun vowels(text: String): Int {
+    var n = 0;
+    for (i in 0..text.length) { if ("aeiou".contains(text[i])) { n += 1; } }
+    return n;
+}
+
+fun capitals(all: List<String>): String {
+    List<String> out = [];
+    for (word in all) { out.add(word.substring(0, 1).toUpper() + word.substring(1)); }
+    return out.join(" ");
+}
+
+fun split(text: String, mark: String): List<String> {
+    List<String> parts = [];
+    var at = 0;
+    for (i in 0..text.length) { if (text[i] == mark) { parts.add(text.substring(at, i - at)); at = i + 1; } }
+    parts.add(text.substring(at));
+    return parts;
+}
+
+fun work(): String {
+    const all = words(700);
+    const text = capitals(all);
+    List<String> back = split(text, " ");
+    back.sort();
+    List<String> kept = [];
+    for (word in back) { if (word.length > 4) { kept.add(word.replace("a", "o").toLower()); } }
+    kept = kept[::-1];
+    var found = 0;
+    for (word in kept) { if (word.startsWith("f") || word.endsWith("l") || word.indexOf("mi") >= 0) { found += 1; } }
+    List<Int> lengths = [];
+    for (word in back) { lengths.add(word.length); }
+    lengths.sort();
+    var line = "";
+    for (n in lengths) { line = "${line}${n}"; if (line.length > 60) { line = line.substring(30); } }
+    return "${vowels(text)} ${kept.length} ${found} ${back[0]} ${back[back.length - 1]} ${line}";
+}
+
+for (turn in 0..3) {
+    print("begin");
+    const said = work();
+    print("end", said);
+}

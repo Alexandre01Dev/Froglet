@@ -1,0 +1,115 @@
+// from: 3f29f00a
+// covers: canon.i18n
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["canon/index", "canon/time"]}>
+        <p>
+            Une mouche, deux mouches, 1 500 mouches : chaque langue a ses règles pour écrire une telle
+            ligne. <code>canon.i18n</code> connaît celles de l’anglais, du français, du russe et de l’arabe, et il écrit les
+            nombres, les dates et les listes comme on les écrit dans ces langues.
+        </p>
+        <Example id="canon/i18n/flies"/>
+        <p>
+            Le message contient toutes les formes, et le compte en choisit une. <code>#</code> est le compte lui-même, écrit avec
+            les virgules ou les espaces de la langue. <code>=0</code> vaut pour ce nombre exactement ; <code>other</code> doit
+            toujours être là.
+        </p>
+        <p>
+            À part <code>formatFloat</code>, tout marche avec <code>frog run</code>, et dans
+            un <Xref page="web/index">écran</Xref>, une page web écrite dans un fichier <code>.fletx</code>. Cette
+            fonction demande <Xref page="canon/index#what-does-not-run-yet">une bibliothèque native</Xref> que frog
+            n’apporte pas encore. Un fichier <code>.flet</code> construit pour le web, ou en
+            bytecode, <Xref page="canon/index#in-a-web-page">ne peut pas se servir du paquet</Xref>.
+        </p>
+
+        <h2>Les formes de chaque langue</h2>
+        <p>
+            Celui qui traduit remplit les formes que la langue possède :
+        </p>
+        <table>
+            <thead><tr><th>Langue</th><th>Formes, et nombres entiers qui les prennent</th></tr></thead>
+            <tbody>
+                <tr><td>Anglais</td><td><code>one</code> : 1 ; <code>other</code> : 0, 2, 21</td></tr>
+                <tr><td>Français</td><td><code>one</code> : 0, 1 ; <code>many</code> : 1 000 000 ; <code>other</code> : 2, 21</td></tr>
+                <tr><td>Russe</td><td><code>one</code> : 1, 21, 101 ; <code>few</code> : 2 à 4, 22 ; <code>many</code> : 0, 5, 11, 12, 25</td></tr>
+                <tr><td>Arabe</td><td><code>zero</code> : 0 ; <code>one</code> : 1 ; <code>two</code> : 2 ; <code>few</code> : 3 à 10, 103 ; <code>many</code> : 11 à 99, 111 ; <code>other</code> : 100, 101</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une forme que le message n’a pas est remplacée par <code>other</code>. Le compte est donné en texte, pour que 1.0 ne
+            soit pas 1 : l’anglais dit « 1.0 flies ».
+        </p>
+
+        <h2>Choisir d’après un rang, ou d’après un mot</h2>
+        <Example id="canon/i18n/choose"/>
+        <p>
+            <code>selectordinal</code> est pour un rang, <code>select</code> pour un mot. Dans un message, deux apostrophes en
+            affichent une, et <code>{"'{'"}</code> affiche une accolade.
+        </p>
+
+        <h2>Les dates et les heures</h2>
+        <Example id="canon/i18n/dates"/>
+        <p>
+            La date et l’heure viennent de <Xref page="canon/time">canon.time</Xref>. Il y a quatre longueurs :
+        </p>
+        <table>
+            <thead><tr><th>Longueur</th><th>Anglais, <code>en-US</code></th><th>Anglais, <code>en-GB</code></th><th>Français</th></tr></thead>
+            <tbody>
+                <tr><td><strong>Full</strong></td><td>Sunday, March 8, 2026</td><td>Sunday 8 March 2026</td><td>dimanche 8 mars 2026</td></tr>
+                <tr><td><strong>Long</strong></td><td>March 8, 2026</td><td>8 March 2026</td><td>8 mars 2026</td></tr>
+                <tr><td><strong>Medium</strong></td><td>Mar 8, 2026</td><td>8 Mar 2026</td><td>8 mars 2026</td></tr>
+                <tr><td><strong>Short</strong></td><td>3/8/26</td><td>08/03/2026</td><td>08/03/2026</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Pour choisir l’ordre vous-même, <code>{"locale.render(\"EEEE d MMMM\", date, time)"}</code> prend
+            les <Xref page="canon/time#write-a-date">lettres de canon.time</Xref> et met les noms dans la langue : « dimanche
+            8 mars » en français.
+        </p>
+
+        <h2>Les nombres et les listes</h2>
+        <Example id="canon/i18n/numbers"/>
+        <p>
+            Un prix est un <code>Decimal</code> de <Xref page="canon/math">canon.math</Xref>, qui garde 9.50
+            exact ; <code>formatFloat</code> prend un <code>Float</code>. Les deux nombres qui suivent le prix disent combien de
+            chiffres écrire après la virgule, au moins et au plus. En français, l’espace dans un nombre est une espace fine, où la
+            ligne ne peut pas se couper : <code>formatInt(1500)</code> n’est donc pas égal au texte que vous tapez avec la barre
+            d’espace.
+        </p>
+
+        <h2>Une autre langue</h2>
+        <p>
+            <code>Locale.of("de")</code> répond <code>I18nError.UnknownLocale</code>. Une région prend les règles de sa
+            langue : <code>fr-CA</code> donne le français, <code>en-AU</code> l’anglais d’Amérique. Seul <code>en-GB</code> a les
+            siennes. Le paquet n’a ni monnaies, ni « il y a trois jours », et ne connaît que le calendrier grégorien.
+        </p>
+
+        <h2>Tout ce qu’il y a</h2>
+        <h3>Locale</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Locale.of(tag: String): Result<Locale, I18nError>"}</code></td><td>les règles d’une langue, pour <code>en</code>, <code>en-GB</code>, <code>fr</code>, <code>ru</code> ou <code>ar</code></td></tr>
+                <tr><td><code>{"format(pattern: String, values: Map<String, String>): Result<String, I18nError>"}</code></td><td>le message, rempli</td></tr>
+                <tr><td><code>plural(count: Int): PluralCategory</code><br/><code>pluralOf(value: Decimal): PluralCategory</code><br/><code>ordinal(count: Int): PluralCategory</code></td><td>la forme d’un compte, ou d’un rang, quand vous n’écrivez pas de message ; <code>categoryName(category)</code> donne son nom</td></tr>
+                <tr><td><code>formatInt(value: Int): String</code><br/><code>formatDecimal(value: Decimal, minFraction: Int = 0, maxFraction: Int = 3): String</code><br/><code>formatFloat(value: Float, maxFraction: Int = 3): String</code></td><td>le nombre ; une moitié s’arrondit en s’éloignant de zéro</td></tr>
+                <tr><td><code>formatPercent(fraction: Decimal): String</code></td><td><code>26 %</code> pour 0.256</td></tr>
+                <tr><td><code>{"formatList(items: List<String>, disjunction: Bool = false): String"}</code></td><td>les mots avec « et », ou avec « ou »</td></tr>
+                <tr><td><code>formatDate(date: Date, style: DateStyle): String</code><br/><code>formatTime(time: TimeOfDay, style: DateStyle): String</code><br/><code>formatDateTime(date: Date, time: TimeOfDay, dateStyle: DateStyle, timeStyle: DateStyle): String</code></td><td>la date, l’heure, ou les deux</td></tr>
+                <tr><td><code>render(pattern: String, date: Date, time: TimeOfDay): String</code></td><td>les deux, dans l’ordre que vous voulez</td></tr>
+                <tr><td><code>weekdayName(day: Weekday): String</code><br/><code>monthName(month: Int): String</code><br/><code>monthTitle(month: Int): String</code></td><td>le nom d’un jour ; d’un mois dans une date, et tout seul. En russe, les deux diffèrent</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un message peut aussi échouer : <code>MissingArgument</code> quand une valeur n’a pas été
+            donnée, <code>NotANumber</code> quand un compte n’est pas un nombre, <code>BadPattern</code> quand le message a une
+            faute. <code>describeError</code> fait une phrase de l’erreur.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="canon/time">canon.time</Xref>, pour les dates elles-mêmes,
+            ou <Xref page="canon/index">les autres paquets</Xref>.
+        </p>
+    </Page>;
+}

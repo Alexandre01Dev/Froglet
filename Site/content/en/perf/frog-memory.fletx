@@ -1,0 +1,67 @@
+// covers: examples.frog_memory.frame_loop examples.frog_memory.worker packages.frog_memory packages.frog_memory.threads
+// covers: packages.frog-memory packages.frog-memory-package perf-memory.frog-memory.bindings
+// covers: perf-memory.frog-memory.config perf-memory.frog-memory.froglet-contract perf-memory.frog-memory.governor
+// covers: perf-memory.frog-memory.job-steps perf-memory.frog-memory.os-pressure perf-memory.frog-memory.overview
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["perf/memory"]}>
+        <p>
+            A program keeps many things only to go faster: a picture already drawn, an answer already worked out. They
+            can go when memory runs short, since the program knows how to make them again. A memory budget says when,
+            and what goes first:
+        </p>
+        <Example id="perf/frog-memory/by-hand"/>
+        <p>
+            When the program passes one million bytes, <code>makeRoom</code> lets go of the small pictures. If that is
+            not enough, the big ones go too. Put first the things that are quick to make again.
+        </p>
+        <p>
+            This is enough for a program with two or three such maps. The package <code>frog_memory</code> does the
+            same for a program made of many parts, such as a game or an application with several windows.
+        </p>
+
+        <h2>With the package</h2>
+        <Note>Not in <code>frog</code> yet: <code>frog_memory</code> has a part in C, and it is not published.</Note>
+        <Code text={"import frog_memory.{Governor, Node, Account, Cost, Visibility};\n\nvar governor = Governor(1000);                  // the budget, in bytes\nvar pictures = governor.root().account(\"pictures\");\npictures.setReleaser(fun(most: Int): Int {      // called when memory runs short\n    var given = min(most, pictures.usage());\n    pictures.sub(given);                        // let go of that many bytes\n    return given;\n}, cost: Cost.Cheap, visibility: Visibility.Hidden);\n\npictures.add(950);\ngovernor.tick();\nprint(pictures.usage());"}/>
+        <p>
+            It prints <code>800</code>. The budget starts to act at 80% of its limit, and asks for what is above. In a
+            game, call <code>tick()</code> once for each frame.
+        </p>
+        <table>
+            <thead><tr><th>Name</th><th>What it is</th></tr></thead>
+            <tbody>
+                <tr><td>account</td><td>the bytes of one thing, such as the pictures. Your program counts them, with <code>add</code> and <code>sub</code>.</td></tr>
+                <tr><td>node</td><td>a part of the program: a window, a page. It has accounts and other nodes, and may have a limit of its own.</td></tr>
+                <tr><td>releaser</td><td>the function that gives memory back. The cheap ones are called before the expensive ones, and those that nobody sees before those that change the screen.</td></tr>
+                <tr><td>stop</td><td>the last function called for a node that stays over its limit. It closes this page, so that the others can go on.</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>With <code>governor.watchSystem()</code>, the releasers are also called when the whole computer runs
+                short of memory.</li>
+            <li><code>governor.events()</code> gives what happened: the limits passed, the memory given back, the parts
+                stopped. Print it when something disappears and you do not know why.</li>
+            <li>A <Xref page="notes/workers">worker</Xref> takes part with <code>Governor.attach(handle, 2)</code>. Its
+                releasers run in the worker, when it calls <code>tick()</code>.</li>
+        </ul>
+
+        <h2>In a program of another language</h2>
+        <p>
+            The package is made around a small C library, frog-memory, which C, Rust and C# programs can use without
+            Froglet. Such a program can let its user choose the budget, in MiB, with the option <code>--memory-budget
+            512</code> or the environment variable <code>FROG_MEMORY_BUDGET_MB=512</code>. With <code>0</code> there is
+            no budget.
+        </p>
+        <p>
+            When that program also runs Froglet, through a library made by <code>frog build --lib</code>, give each
+            Froglet runtime its account. <code>{"<library>_memory_stats"}</code> tells how much it holds,
+            and <code>{"<library>_memory_trim"}</code> asks it to give some back. Both are in <Xref page="ffi/c-abi">The
+            C interface</Xref>.
+        </p>
+        <p>
+            Next: <Xref page="perf/memory">Memory in practice</Xref>, to find what fills the memory in the first place.
+        </p>
+    </Page>;
+}

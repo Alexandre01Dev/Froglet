@@ -1,0 +1,4 @@
+Kero ate 3
+try again: invalid character at byte 0
+try again: invalid character at byte 1
+try again: empty text

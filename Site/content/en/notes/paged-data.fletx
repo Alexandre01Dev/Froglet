@@ -53,11 +53,14 @@ export fun App(): Node {
 
         <h2>On real files</h2>
         <p>
-            <code>file_storage</code> gives the same storage on a folder of real files. It is a small C library
-            that <code>frog install</code> compiles, so it needs a C compiler and the capability <code>ffi</code>, which
-            the project grants when it installs it. Only the line that makes the storage changes:
+            <code>file_storage</code> gives the same storage on a folder of real files. Only the line that makes the
+            storage changes:
         </p>
         <Code text={"// project.pad: dependencies { file_storage = \"^0.1.0\" … }\nimport file_storage.{FileStorage};\n\nvar storage = FileStorage(\"data/temperature\")   // the folder is created with its parents\nvar readings = PagedList(storage, floatCodec(), options)"}/>
+        <Note>
+            Not in <code>frog</code> yet. This package has a small library written in C, which <code>frog install</code> will
+            compile. It needs a C compiler, and the capability <code>ffi</code>, which the project grants.
+        </Note>
         <p>
             Bounded caches of files and the append-only log under these collections have their own recipes
             in <Xref page="notes/caching">Bounded caches and append logs</Xref>.

@@ -1,0 +1,2 @@
+Ok([1,234,567, 9.50, 26%, Kero, Lily, and Moss, tea or coffee])
+Ok([1 234 567, 9,50, 26 %, Kero, Lily et Moss, tea ou coffee])

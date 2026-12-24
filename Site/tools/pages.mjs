@@ -3,6 +3,7 @@
 // records given to shell/frame.fletx are made here: siteData once for each language, pageData for each page.
 import fs from "node:fs";
 import path from "node:path";
+import { reasons } from "./examples.mjs";
 
 /** The rows of a .tsv file whose first line names its columns. A line that starts with "# " is a note. */
 export function table(file) {
@@ -43,7 +44,8 @@ function read(site) {
 // The course has one name, the text course.name, wherever the interface names it: its part, and its first page.
 const COURSE = { part: "book", page: "book/index" };
 
-/** The titles that coverage/ gives in English, as [key, text]: what each language has to translate (locales.mjs). */
+/** The titles that coverage/ gives in English, and what the examples say of themselves, as [key, text]: what each language
+ *  has to translate (locales.mjs). */
 export function titles(site) {
     const { list, parts, course } = read(site);
     return [
@@ -51,6 +53,7 @@ export function titles(site) {
         ...parts.flatMap((part) => [...part.groups.keys()].filter(Boolean).map((group) => [`group/${part.id}/${group}`, group])),
         ...course.map((part) => [`chapters/${part.numeral}`, part.blurb]),
         ...list.filter((page) => page.id !== COURSE.page).map((page) => [`page/${page.id}`, page.title]),
+        ...reasons(site).map((reason) => [`reason/${reason}`, reason]),
     ];
 }
 

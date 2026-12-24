@@ -2,7 +2,7 @@
 // covers: debugger.evaluate debugger.exceptions debugger.launch-configuration debugger.launch-targets
 // covers: debugger.limits debugger.output-and-exit debugger.requests debugger.stepping
 // covers: debugger.variables docs-tooling.guide.debugging docs-tooling.guide.debugging-dap
-// covers: editors.feature.debugging
+// covers: editors.feature.debugging debugger.froglet.use
 include std.dom;
 import site.{Page, Example, Code, Xref};
 
@@ -103,6 +103,8 @@ export fun App(): Node {
             <li>The program runs in <Xref page="backends/vm#what-it-refuses">FletVm</Xref>, which is slower
                 than <code>frog run</code> and lacks a few things, such as workers and <code>std.http</code>. A program
                 that needs one of them is refused at the launch.</li>
+            <li>The <Xref page="security/grants">grants</Xref> of <code>project.pad</code> are not held here: the program can
+                open every file that you can. Do not debug a program that you do not trust.</li>
             <li>You cannot change a variable while the program is stopped, nor go back.</li>
             <li>The debugger starts the program itself: it cannot join one that already runs.</li>
         </ul>

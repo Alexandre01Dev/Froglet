@@ -1,0 +1,9 @@
+fun jump(name: String, cm: Int): Future<String> {
+    return Future.from(fun(done: fun(Result<String, Error>): Void) {
+        sleep(100ms).then(fun(woken) {
+            done(Ok("${name} jumps ${cm} cm"));
+        });
+    });
+}
+jump("Kero", 40).then(fun(answer) { print(answer); });
+print("The pond is calm.");

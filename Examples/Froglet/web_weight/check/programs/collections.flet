@@ -1,0 +1,38 @@
+// Set, Deque, PriorityQueue, SortedSet, SortedMap, PersistentList, PersistentMap and SlotMap: each member, what is refused, the
+// order they are read in, and each changed while a loop goes through it.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+record P { x: Int }
+fun setOf(values: List<Int>): Set<Int> { Set<Int> all = Set<Int>(); for (v in values) { all.add(v); }; return all; }
+Set<Int> s = setOf([3, 1, 3]); print(s, s.length, s.add(2), s.add(2), s.contains(2), s.remove(9), s.remove(3), s, typeOf(s)); for (v in s) { print(v); }
+Set<P> ps = Set<P>(); ps.add(P(x: 1)); ps.add(P(x: 1)); print(ps, ps.length, ps.contains(P(x: 1)), setOf([1, 2]).length == 2, setOf([1]) == setOf([2]));
+say("a set changed", fun(): Any? { for (v in s) { s.add(v + 10); }; return s; }); s.clear(); print(s, s.length);
+
+Deque<Int> d = Deque<Int>(); d.pushBack(2); d.pushBack(3); d.pushFront(1); d.pushBack(4); print(d, d.length, d.front, d.back, d[0], d[-1], d.popFront(), d.popBack(), d); d[0] = 9; print(d); for (v in d) { print(v); }
+say("a deque changed", fun(): Any? { for (v in d) { d.pushBack(v); }; return d; }); d.clear(); print(d, d.length);
+say("an empty deque", fun(): Any? => d.popFront()); say("an empty deque's back", fun(): Any? => d.back); say("a place of a deque", fun(): Any? => d[3]);
+
+PriorityQueue<String> q = PriorityQueue<String>(); q.push("late", 5); q.push("soon", 1.5); q.push("also", 1.5); q.push("first", -2);
+print(q, q.length, q.peek(), q.pop(), q.pop(), q.pop(), q.length); q.clear(); print(q); say("an empty queue", fun(): Any? => q.pop()); say("an empty queue's first", fun(): Any? => q.peek());
+Any wrong = "high"; say("a priority that is no number", fun(): Any? { Any queue = q; queue.push("x", wrong); return q; });
+
+SortedSet<Int> o = SortedSet<Int>(); for (v in [5, 1, 3]) { o.add(v); }; print(o, o.length, o.first, o.last, o.add(3), o.add(4), o.remove(5), o.remove(5), o.contains(1), o.floor(2) ?? -1, o.ceiling(2) ?? -1, "${o.floor(0)}", o.range(1, 3), o); for (v in o) { print(v); }
+SortedSet<String> names = SortedSet<String>(); for (v in ["b", "a", "C"]) { names.add(v); }; print(names, names.first); say("a sorted set changed", fun(): Any? { for (v in o) { o.add(v + 100); }; return o; });
+o.clear(); say("an empty sorted set", fun(): Any? => o.first); say("its last", fun(): Any? => o.last);
+
+SortedMap<String, Int> t = SortedMap<String, Int>(); t["m"] = 1; t.set("a", 2); t["z"] = 3; t["a"] += 5;
+print(t, t.length, t.first, t.last, t["a"], t.get("m") ?? 0, t.get("q", -1), "${t.get("q")}", t.containsKey("z"), t.floor("n") ?? "-", t.ceiling("n") ?? "-", t.range("a", "m"), t.remove("z"), t.remove("z"), t);
+for (k in t) { print(k, t[k]); }; for (k, v in t) { print(k, v); }; say("a sorted map's key", fun(): Any? => t["none"]); say("a sorted map changed", fun(): Any? { for (k, v in t) { t[k + "x"] = v; }; return t; }); t.clear(); print(t);
+
+PersistentList<Int> p = PersistentList([1, 2]); PersistentList<Int> p2 = p.add(3).set(0, 9); print(p, p2, p2.length, p2.last, p2[1], p2.removeLast(), p2.contains(9), p == PersistentList([1, 2]), p2 == p); for (v in p2) { print(v); }
+say("a place of a persistent list", fun(): Any? => p[7]); say("its last when empty", fun(): Any? => PersistentList<Int>().last); say("its removeLast when empty", fun(): Any? => PersistentList<Int>().removeLast());
+PersistentMap<String, Int> pm = PersistentMap<String, Int>().set("b", 1).set("a", 2); PersistentMap<String, Int> pm2 = pm.set("c", 3).remove("b");
+print(pm, pm2, pm.length, pm["a"], pm.get("a") ?? 0, pm.get("z", 7), pm2.containsKey("b"), pm == pm.set("a", 2)); for (k in pm2) { print(k); }; for (k, v in pm2) { print(k, v); }; say("a persistent map's key", fun(): Any? => pm["none"]);
+
+SlotMap<String> slots = SlotMap<String>(); Int first = slots.insert("one"); Int second = slots.insert("two");
+print(slots, slots.length, slots[first], slots.get(second) ?? "-", slots.contains(first), slots.set(first, "ONE"), slots.remove(second), slots.remove(second), "${slots.get(second)}", slots.handleAt(0) == first, slots);
+say("a slot let go", fun(): Any? { return slots[second]; }); for (v in slots) { print(v); }; slots.clear(); print(slots.length, slots.contains(first));
+class Holder { var set: Set<Int>; var deque: Deque<Int>; init() { this.set = Set<Int>(); this.deque = Deque<Int>(); } }
+Holder h = Holder(); h.set.add(1); h.deque.pushBack(2); print(h.set, h.deque, Holder().set.length);
+for (v in [s, d, q, o, t, p, pm, slots]) { print(typeOf(v), v is Set, v is Deque, v is PriorityQueue, v is SortedSet, v is SortedMap, v is PersistentList, v is PersistentMap, v is SlotMap); }

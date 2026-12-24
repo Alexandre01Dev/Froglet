@@ -1,4 +1,5 @@
 // covers: toolchain-cli.mcp toolchain-cli.ai-skills toolchain-cli.frog-mcp-ai tools.frog-mcp-server
+// covers: toolchain-cli.mcp.today
 include std.dom;
 import site.{Page, Code, Note, Xref};
 

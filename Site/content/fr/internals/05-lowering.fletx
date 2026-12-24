@@ -1,0 +1,86 @@
+// from: 5b56f4db
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["internals/04-checking"]}>
+        <p>
+            Certains mots de Froglet sont là pour le confort. <code>await</code> en fait partie. Aucune machine ne sait attendre
+            au milieu d’une fonction, alors frog réécrit la fonction avec des pièces que toutes les machines ont. En anglais, cela
+            s’appelle « lowering ».
+        </p>
+        <p>
+            <Xref page="internals/index">Nos quatre lignes</Xref> n’ont rien à réécrire. Laissez Kero respirer avant de sauter, et
+            il y a du travail.
+        </p>
+        <Example id="internals/05-lowering/with-await"/>
+        <p>
+            La ligne sur la mare est écrite en dernier, et elle s’affiche en premier : pendant que Kero attend, le programme
+            continue. Écrivez <code>0ms</code>, et elle passe encore en premier. Ce qui suit un <code>await</code> ne s’exécute
+            jamais tout de suite, et l’ordre ne dépend donc pas de la vitesse de la réponse.
+        </p>
+
+        <h2>Une fonction coupée en deux</h2>
+        <p>
+            Ce qui vient après le <code>await</code> devient une fonction à part, à appeler quand l’attente est finie. Voici le
+            même saut, écrit à la main.
+        </p>
+        <Example id="internals/05-lowering/by-hand"/>
+        <p>
+            Il affiche <code>Ok(…)</code>, parce que la deuxième moitié reçoit un
+            résultat : <code>Ok</code> avec la valeur, ou <code>Err</code> avec une erreur. <code>await</code> l’ouvre pour vous,
+            et lance l’erreur s’il y en a une.
+        </p>
+        <p>
+            Voici ce que frog fait de <code>jump</code>, avec les nœuds principaux seulement. Les noms qui commencent
+            par <code>$</code> sont à lui, et ne peuvent donc pas rencontrer les vôtres. Une erreur dans l’une ou l’autre moitié
+            va aussi à <code>$future0</code>, la réponse qu’attend celui qui appelle.
+        </p>
+        <Code text={"VariableDeclaration            $future0: Future<String>\nTryStatement\n  LoweredAwaitStatement        sleep(100ms)\n    AnonymousFunctionExpression  $r2\n      TryStatement\n        MatchStatement           $r2\n          MatchArm               Ok($v1raw)\n            LoweredCompletionStatement  $future0  \"\${name} jumps \${cm} cm\"\n            ReturnStatement\n          MatchArm               Err($e3)\n            LoweredCompletionStatement  $future0  $e3"}/>
+
+        <h2>Ce qui est réécrit aussi</h2>
+        <table>
+            <thead><tr><th>Vous écrivez</th><th>frog en fait</th></tr></thead>
+            <tbody>
+                <tr><td>une boucle avec un <code>await</code> dedans</td><td>une fonction qui s’appelle elle-même pour le tour suivant</td></tr>
+                <tr><td><code>defer</code> ou <code>finally</code> autour d’un <code>await</code></td><td>une fonction, appelée à chaque sortie</td></tr>
+                <tr><td><code>requires b != 0</code></td><td><code>{"if (!(b != 0)) { throw Error(\"FLET2016\", …); }"}</code></td></tr>
+                <tr><td><code>pool for (x in xs)</code></td><td>un appel à <Xref page="std/parallel"><code>std.parallel</code></Xref></td></tr>
+                <tr><td><code>Future.all</code>, <code>Future.any</code></td><td>une fonction en Froglet, ajoutée à la fin de votre fichier</td></tr>
+                <tr><td>la lecture d’un record dans du JSON</td><td>une fonction qui lit ce record, champ par champ</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Le code qui n’attend jamais reste tel quel, et ne coûte rien de plus. Pour le reste, il suffit au bytecode de quatre
+            étapes d’attente, qui sont dans le tableau de <Xref page="internals/06-bytecode-vm">la page suivante</Xref>. Les
+            programmes natifs et les pages web n’ont rien d’autre à savoir de <code>await</code>.
+        </p>
+
+        <h2>Une fonction qui se souvient</h2>
+        <p>
+            La deuxième moitié de <code>jump</code> se sert encore de <code>name</code> et de <code>cm</code>, alors que la première
+            est finie. Une fonction garde les variables dont elle se sert, et chaque tour d’une boucle a les siennes.
+        </p>
+        <Example id="internals/05-lowering/closure"/>
+        <p>
+            Une telle variable quitte la mémoire de la fonction pour une petite boîte, que se partagent les fonctions qui s’en
+            servent. Écrivez la boucle avec <code>while</code>, et <code>var i = 1;</code> au-dessus. Il n’y a plus qu’une boîte
+            pour toutes, et le programme affiche trois fois <code>40</code>.
+        </p>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier dans <code>Tools/FletSelfHost</code></th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Compilation/AsyncLowerer.flet</code></td><td><code>await</code>, d’un arbre à un autre</td></tr>
+                <tr><td><code>Extensions/ContractsLowering.flet</code></td><td><code>requires</code>, <code>ensures</code>, d’un texte à un autre</td></tr>
+                <tr><td><code>Extensions/ParallelLowering.flet</code></td><td><code>pool</code></td></tr>
+                <tr><td><code>Compilation/FletSourceSynthesis.flet</code></td><td>les fonctions ajoutées à la fin d’un fichier</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/06-bytecode-vm">les dix-huit étapes</Xref>,
+            ou <Xref page="reference/concurrency/async">les règles de <code>await</code></Xref>.
+        </p>
+    </Page>;
+}

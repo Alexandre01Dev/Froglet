@@ -1,0 +1,12 @@
+// Which word is at this place?
+const text = "print(jump(\"Kero\", 40));";
+const at = 8;
+
+fun inWord(i: Int): Bool {
+    return i >= 0 && i < text.length && !"(), \";".contains(text.substring(i, 1));
+}
+var from = at;
+while (inWord(from - 1)) { from -= 1; }
+var to = at;
+while (inWord(to)) { to += 1; }
+print(text.substring(from, to - from));

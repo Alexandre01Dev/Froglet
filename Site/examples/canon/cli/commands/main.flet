@@ -1,0 +1,18 @@
+import canon.cli.{Cli, Matches, describeError};
+
+var welcome = Cli("welcome", "Puts frogs in the pond.");
+welcome.restOf("names", "Who arrives", true);
+var pond = Cli("pond", "Looks after a pond.");
+pond.command(welcome);
+pond.command(Cli("list", "Says who is there."));
+pond.requireCommand();
+
+for (typed in [["welcome", "Kero", "Lily"], ["list"], ["sleep"]]) {
+    match (pond.parse(typed)) {
+        Ok(words) => {
+            const names = words.commandArgs().rest("names");
+            print(words.command() ?? "", names);
+        },
+        Err(error) => print(describeError(error))
+    }
+}

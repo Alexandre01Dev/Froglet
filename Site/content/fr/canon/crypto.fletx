@@ -1,0 +1,176 @@
+// from: 248c5568
+// covers: canon.crypto
+include std.dom;
+import site.{Page, Example, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            <code>canon.crypto</code> sert pour les mots de passe, pour les lettres que seule Lily doit pouvoir lire, et pour
+            être sûr qu’un fichier est bien celui qui a été envoyé. Sa fonction la plus simple donne l’empreinte d’un texte :
+        </p>
+        <Example id="canon/crypto/fingerprint"/>
+        <p>
+            Les mêmes octets donnent toujours la même empreinte, de 32 octets pour SHA-256, et un seul caractère de plus la
+            change entièrement. Personne ne peut retrouver le texte à partir de son empreinte. Un texte court peut quand même
+            être deviné, à force d’essais. En anglais, une empreinte s’appelle <em>digest</em> ou <em>hash</em>.
+        </p>
+        <p>
+            Ici, tout prend et rend des octets : <code>toUtf8(text)</code> en fait à partir d’un texte,
+            et <code>hex(bytes)</code> les écrit pour que vous puissiez les lire.
+        </p>
+        <p>
+            Ces programmes ne tournent pas encore. Le travail est fait par ring, une bibliothèque écrite en
+            Rust : <Xref page="canon/index#what-does-not-run-yet">frog ne l’apporte pas encore</Xref>, et un navigateur ne
+            peut pas la charger.
+        </p>
+
+        <h2>Quelle fonction prendre</h2>
+        <table>
+            <thead><tr><th>Vous voulez</th><th>Prenez</th><th>Algorithme</th></tr></thead>
+            <tbody>
+                <tr><td>savoir si un fichier a changé</td><td><code>sha256</code>, ou <code>Hash</code> pour un gros fichier</td><td>SHA-256</td></tr>
+                <tr><td>garder un mot de passe</td><td><code>pbkdf2</code></td><td>PBKDF2 avec HMAC-SHA-256</td></tr>
+                <tr><td>garder un message secret</td><td><code>sealMessage</code>, <code>openMessage</code></td><td>AES-GCM ou ChaCha20-Poly1305</td></tr>
+                <tr><td>prouver à tout le monde qui a écrit quelque chose</td><td><code>signEd25519</code>, <code>verifyEd25519</code></td><td>Ed25519</td></tr>
+                <tr><td>le prouver à celui qui a la même clé</td><td><code>hmac</code>, <code>hmacVerify</code></td><td>HMAC</td></tr>
+                <tr><td>convenir d’une clé avec quelqu’un qui est loin</td><td><code>KeyExchange</code>, puis <code>hkdf</code></td><td>X25519, HKDF</td></tr>
+                <tr><td>tirer au hasard une clé, une graine ou un sel</td><td><code>newKey</code></td><td>le générateur du système</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Garder un mot de passe</h2>
+        <Example id="canon/crypto/password"/>
+        <p>
+            Écrivez les trois champs de <code>Saved</code> dans votre base de données, et jamais le mot de passe. Le sel est tiré
+            au hasard pour chaque mot de passe : deux grenouilles qui ont le même ont deux empreintes différentes. Les 600 000
+            tours ralentissent chaque essai d’un voleur qui aurait pris le fichier. Ce nombre vient de l’OWASP, un groupe qui
+            publie des conseils de sécurité : c’est celui de 2026 pour cet algorithme. Il est gardé avec l’empreinte, et vous
+            pourrez donc l’augmenter plus tard sans mettre personne à la porte. L’OWASP préfère Argon2id, puis scrypt,
+            et <code>canon.crypto</code> n’a ni l’un ni l’autre.
+        </p>
+
+        <h2>Garder un message secret</h2>
+        <Example id="canon/crypto/secret-message"/>
+        <p>
+            <code>sealMessage</code> cache le texte. L’en-tête reste lisible, et il est protégé lui aussi : avec un autre
+            en-tête, une autre clé ou un octet changé, <code>openMessage</code> ne donne aucun texte. Envoyez les deux champs
+            du <code>SealedMessage</code>. Son <code>nonce</code> est un nombre tiré pour ce message, et il n’est pas secret.
+        </p>
+
+        <h2>Signer pour tout le monde</h2>
+        <Example id="canon/crypto/signature"/>
+        <p>
+            La graine, <code>seed</code>, est faite de 32 octets tirés au hasard, et la clé publique se calcule à partir d’elle.
+            Qui a la graine peut signer, et qui a la clé publique peut vérifier. Gardez la graine dans un fichier que vous seul
+            pouvez lire, et ne la perdez pas : sans elle, vous ne pourrez signer aucune autre version.
+        </p>
+
+        <h2>Vérifier qu’un message vient d’un partenaire</h2>
+        <Example id="canon/crypto/same-key"/>
+        <p>
+            C’est ainsi que beaucoup de services web signent les appels qu’ils vous font. Le message n’est pas caché. Chacun des
+            deux a pu l’écrire, puisque tous les deux ont la clé.
+        </p>
+
+        <h2>Convenir d’une clé</h2>
+        <p>
+            Kero et Lily n’ont pas encore de clé, et tout le monde peut les entendre. Chacun envoie une clé publique, et tous les
+            deux calculent le même secret :
+        </p>
+        <Example id="canon/crypto/agree"/>
+        <p>
+            <code>hkdf</code> fait une clé à partir de ce secret ; avec un autre dernier texte, <code>"files"</code> à la place
+            de <code>"chat"</code>, il en fait une autre. Un <code>KeyExchange</code> ne sert qu’une fois.
+        </p>
+        <Warning>
+            Rien ici ne dit à Kero que la réponse vient de Lily. Faites signer chaque clé publique avec une clé que l’autre
+            connaît déjà, sinon quelqu’un placé entre les deux peut convenir d’une clé avec chacun.
+        </Warning>
+
+        <h2>Un gros fichier, morceau par morceau</h2>
+        <p>
+            Un <code>Hash</code> prend les octets comme ils arrivent : le fichier n’est jamais entier dans la mémoire.
+            L’empreinte est la même qu’en une seule fois :
+        </p>
+        <Example id="canon/crypto/in-parts"/>
+
+        <h2>Ce qu’il ne faut jamais faire à la main</h2>
+        <ul>
+            <li>N’écrivez jamais un algorithme vous-même, ni un nouveau mélange de ceux-ci. Aucun test ne montre l’erreur.</li>
+            <li>N’utilisez jamais deux fois un nonce avec la même clé : un voleur pourrait lire une partie des deux messages, et en écrire de faux. <code>sealMessage</code> en tire un nouveau à chaque fois ; <code>seal</code> prend celui que vous lui donnez.</li>
+            <li>Ne gardez jamais une clé pour toujours. Quand les nonces sont tirés au hasard, la norme d’AES-GCM permet quatre milliards de messages par clé.</li>
+            <li>Ne gardez jamais un mot de passe sous la forme <code>sha256(password)</code>. Cette empreinte est rapide à calculer, un voleur peut donc essayer de longues listes, et sans sel une seule liste sert pour tous les comptes.</li>
+            <li>Ne comparez jamais deux empreintes vous-même. <code>==</code> entre deux listes est faux même quand les octets sont les mêmes, et une boucle qui s’arrête au premier octet faux révèle, par sa durée, combien étaient justes. <code>equalConstantTime</code> et <code>hmacVerify</code> les regardent tous.</li>
+            <li>Ne prenez jamais SHA-1 pour quelque chose de neuf. On connaît deux fichiers différents qui ont la même empreinte SHA-1. <code>sha1</code> est là pour les protocoles qui le demandent, comme Git et WebSocket.</li>
+            <li>N’écrivez jamais une clé dans un programme. Elle finit dans Git, et dans chaque copie du programme.</li>
+        </ul>
+
+        <h2>Les algorithmes</h2>
+        <table>
+            <thead><tr><th>Nom</th><th>Tailles en octets</th><th>Dans votre programme</th></tr></thead>
+            <tbody>
+                <tr><td>SHA-256, SHA-384, SHA-512</td><td>empreinte 32, 48, 64</td><td><code>HashAlgorithm.Sha256</code>, <code>.Sha384</code>, <code>.Sha512</code></td></tr>
+                <tr><td>SHA-1</td><td>empreinte 20</td><td><code>HashAlgorithm.Sha1</code></td></tr>
+                <tr><td>AES-128-GCM</td><td>clé 16, nonce 12, étiquette 16</td><td><code>Cipher.Aes128Gcm</code></td></tr>
+                <tr><td>AES-256-GCM</td><td>clé 32, nonce 12, étiquette 16</td><td><code>Cipher.Aes256Gcm</code></td></tr>
+                <tr><td>ChaCha20-Poly1305</td><td>clé 32, nonce 12, étiquette 16</td><td><code>Cipher.ChaCha20Poly1305</code></td></tr>
+                <tr><td>Ed25519</td><td>graine 32, clé publique 32, signature 64</td><td><code>signEd25519</code></td></tr>
+                <tr><td>X25519</td><td>clé publique 32, secret 32</td><td><code>KeyExchange</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            RSA et ECDSA n’y sont pas. Un message est scellé en une fois, il doit donc tenir dans la mémoire. Rien n’efface
+            une clé de la mémoire quand vous avez fini de vous en servir.
+        </p>
+
+        <h2>Tout ce qu’il y a</h2>
+        <p>
+            Une fonction qui peut échouer donne un <code>{"Result<…, CryptoError>"}</code>. L’erreur est <code>Invalid</code> pour
+            une clé ou une longueur que l’algorithme n’accepte pas, <code>Forged</code> pour un message que quelqu’un a changé
+            ou une clé publique qui n’en est pas une, et <code>NoRandomness</code> quand le système ne donne pas d’octets au
+            hasard. <code>describeError</code> en fait une phrase.
+        </p>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"sha256(data: List<UInt8>): List<UInt8>"}</code><br/><code>{"sha384(data: List<UInt8>): List<UInt8>"}</code><br/><code>{"sha512(data: List<UInt8>): List<UInt8>"}</code><br/><code>{"sha1(data: List<UInt8>): List<UInt8>"}</code></td><td>l’empreinte</td></tr>
+                <tr><td><code>{"sha1Hex(data: List<UInt8>): String"}</code></td><td>l’empreinte de <code>sha1</code> en texte, sous la forme que Git utilise</td></tr>
+                <tr><td><code>{"digest(algorithm: HashAlgorithm, data: List<UInt8>): List<UInt8>"}</code></td><td>l’empreinte, avec l’algorithme comme valeur</td></tr>
+                <tr><td><code>{"hex(bytes: List<UInt8>): String"}</code></td><td>les octets, écrits avec les chiffres 0 à 9 et a à f</td></tr>
+                <tr><td><code>{"hmac(algorithm: HashAlgorithm, key: List<UInt8>, data: List<UInt8>): List<UInt8>"}</code><br/><code>{"hmacVerify(algorithm: HashAlgorithm, key: List<UInt8>, data: List<UInt8>, tag: List<UInt8>): Bool"}</code></td><td>l’étiquette d’un message ; si une étiquette est la bonne</td></tr>
+                <tr><td><code>{"equalConstantTime(a: List<UInt8>, b: List<UInt8>): Bool"}</code></td><td>si les deux sont pareilles</td></tr>
+                <tr><td><code>{"pbkdf2(algorithm: HashAlgorithm, password: List<UInt8>, salt: List<UInt8>, iterations: Int, length: Int): Result<List<UInt8>, CryptoError>"}</code></td><td>autant d’octets que vous en demandez, 1 048 576 au plus, à partir d’un mot de passe</td></tr>
+                <tr><td><code>{"hkdf(algorithm: HashAlgorithm, secret: List<UInt8>, salt: List<UInt8>, info: List<UInt8>, length: Int): Result<List<UInt8>, CryptoError>"}</code></td><td>autant d’octets que vous en demandez, 255 empreintes au plus, à partir d’un secret qui est déjà du hasard. SHA-1 est refusé</td></tr>
+                <tr><td><code>{"newKey(count: Int): Result<List<UInt8>, CryptoError>"}</code></td><td>des octets au hasard</td></tr>
+                <tr><td><code>{"sealMessage(cipher: Cipher, key: List<UInt8>, plaintext: List<UInt8>, aad: List<UInt8>): Result<SealedMessage, CryptoError>"}</code><br/><code>{"openMessage(cipher: Cipher, key: List<UInt8>, message: SealedMessage, aad: List<UInt8>): Result<List<UInt8>, CryptoError>"}</code></td><td>le message scellé ; le texte à nouveau. <code>aad</code> est l’en-tête, <code>toUtf8("")</code> s’il n’y en a pas</td></tr>
+                <tr><td><code>{"seal(cipher: Cipher, key: List<UInt8>, nonce: List<UInt8>, plaintext: List<UInt8>, aad: List<UInt8>): Result<List<UInt8>, CryptoError>"}</code><br/><code>{"open(cipher: Cipher, key: List<UInt8>, nonce: List<UInt8>, sealed: List<UInt8>, aad: List<UInt8>): Result<List<UInt8>, CryptoError>"}</code></td><td>les mêmes avec un nonce de vous, pour un protocole qui dit lequel</td></tr>
+                <tr><td><code>keyLength(cipher: Cipher): Int</code><br/><code>digestLength(algorithm: HashAlgorithm): Int</code></td><td>une taille du tableau plus haut</td></tr>
+                <tr><td><code>{"ed25519PublicKey(seed: List<UInt8>): Result<List<UInt8>, CryptoError>"}</code></td><td>la clé à donner</td></tr>
+                <tr><td><code>{"signEd25519(seed: List<UInt8>, message: List<UInt8>): Result<List<UInt8>, CryptoError>"}</code><br/><code>{"verifyEd25519(publicKey: List<UInt8>, message: List<UInt8>, signature: List<UInt8>): Bool"}</code></td><td>la signature ; si elle est la bonne</td></tr>
+            </tbody>
+        </table>
+        <h3>Hash</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Hash.create(algorithm: HashAlgorithm): Result<Hash, CryptoError>"}</code></td><td>un <code>Hash</code> vide, à ouvrir avec <code>using</code></td></tr>
+                <tr><td><code>{"update(data: List<UInt8>): Result<Bool, CryptoError>"}</code><br/><code>{"updateText(text: String): Result<Bool, CryptoError>"}</code></td><td>le morceau suivant est ajouté</td></tr>
+                <tr><td><code>{"finish(): Result<List<UInt8>, CryptoError>"}</code></td><td>l’empreinte, une seule fois</td></tr>
+            </tbody>
+        </table>
+        <h3>KeyExchange</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"KeyExchange.create(): Result<KeyExchange, CryptoError>"}</code></td><td>une nouvelle paire de clés, à ouvrir avec <code>using</code></td></tr>
+                <tr><td><code>{"publicKey(): List<UInt8>"}</code></td><td>les 32 octets à envoyer</td></tr>
+                <tr><td><code>{"agree(peer: List<UInt8>): Result<List<UInt8>, CryptoError>"}</code></td><td>le secret que les deux ont, pour <code>hkdf</code>. Un deuxième appel est refusé</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="canon/net">canon.net</Xref>, où TLS fait tout cela pour une connexion,
+            ou <Xref page="canon/db">canon.db</Xref>, qui peut garder le sel, les tours et l’empreinte de chaque mot de passe.
+        </p>
+    </Page>;
+}

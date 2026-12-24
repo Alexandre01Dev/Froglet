@@ -1,28 +1,39 @@
-// from: d48bfa9a
+// from: 37861d61
 include std.dom;
-import site.{Page, Note, Warning, Planned, Xref};
+import site.{Page, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["security/sandboxes"]}>
         <p>
             Un mod est du code écrit par quelqu’un d’autre, qu’un jeu charge pendant qu’il tourne : un joueur ajoute une
-            nuit à la mare sans avoir les sources du jeu.
+            nuit à la mare sans avoir les sources du jeu. <Xref page="notes/mods">Scripts et mods</Xref> montre comment en
+            écrire un et le charger. Cette page parle des mods de gens que vous ne connaissez pas.
         </p>
         <Note>Pas encore dans <code>frog</code>.</Note>
+
+        <h2>Ce qui retient un mod</h2>
         <p>
-            D’ici là, laissez vos joueurs ajouter des données. Un niveau, une carte ou un dialogue dans un fichier JSON
-            n’exécute rien, et votre jeu décide de ce qu’il en fait (<Xref page="std/json">std.json</Xref>).
+            La machine virtuelle de Froglet le lit, dans un bac à sable. Le mod atteint les objets que le jeu lui donne, et les
+            dossiers que le jeu lui prête. Il ne peut pas appeler du C. Quand un appel prend plus d’étapes que le jeu n’en
+            permet, il est arrêté, et le jeu continue.
+        </p>
+
+        <h2>Un seul fichier, vérifié d’abord</h2>
+        <p>
+            Le mod d’un inconnu voyage dans un seul fichier, <code>.fletmod</code>, avec son code, ses images et ses sons. Son
+            auteur peut le signer. Le jeu vérifie ce fichier avant de lancer quoi que ce soit : si quelqu’un l’a modifié en
+            route, ou s’il contient du code machine, il est refusé.
+        </p>
+
+        <h2>D’ici là</h2>
+        <p>
+            Laissez vos joueurs ajouter des données. Un niveau, une carte ou un dialogue dans un fichier JSON n’exécute rien, et
+            votre jeu décide de ce qu’il en fait (<Xref page="std/json">std.json</Xref>).
         </p>
         <Warning>
             Ne chargez pas le code d’un inconnu sous la forme d’une bibliothèque faite
             avec <code>frog build --lib</code>. Elle tourne à l’intérieur de votre jeu avec tous vos droits, et rien ne
             la retient (<Xref page="security/sandboxes">bacs à sable</Xref>).
         </Warning>
-        <Planned>
-            <p>
-                Un mod arriverait en un seul fichier, <code>.fletmod</code>, vérifié avant de tourner. Il n’atteindrait
-                que ce que le jeu lui prête, et jamais un fichier ni le réseau par lui-même.
-            </p>
-        </Planned>
     </Page>;
 }

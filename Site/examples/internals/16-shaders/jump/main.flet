@@ -1,0 +1,6 @@
+import pond.{height};
+
+for (step in 0..5) {
+    const time = Float(step) / 4.0;
+    print("${time}: ${Int(height(time) * 40.0)} cm");
+}
