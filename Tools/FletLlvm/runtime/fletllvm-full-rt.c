@@ -1761,6 +1761,16 @@ static inline FrogletValue fletllvm_text_range(const FrogletString *text, int64_
     return froglet_text_range(text, from, count, NULL, status);
 }
 
+/* `count` units of `text` from `from`, all of them its own: most are few, of one byte, for a String of the frame. */
+static inline FrogletValue fletllvm_text_piece(FrogletString *text, int64_t from, int64_t count, FrogletTextBuffer *into, FrogletStatus *status) {
+    if (into == NULL || text->wide || count == 0 || count > 64)
+        return froglet_text_range(text, from, count, into, status);
+    froglet_text_begin(&into->header, FROGLET_TEXT_IMMORTAL, FROGLET_TEXT_BUFFER_BYTES, 0, 1);
+    froglet_copy_bytes(into->units, froglet_text_bytes(text) + from, (size_t)count);
+    into->header.length = (int32_t)count;
+    return froglet_from_text(&into->header);
+}
+
 static inline FrogletValue fletllvm_text_substring(FrogletString *text, int64_t from, bool counted, int64_t count, FrogletTextBuffer *into, FrogletStatus *status) {
     if (counted && count == 1 && from >= 0 && from < text->length && text->length > 1 && from <= INT32_MAX)
         return fletllvm_text_range(text, from, 1, status);
@@ -1789,6 +1799,9 @@ int64_t fletllvm_text_find(uint64_t text, uint64_t part, int64_t from) {
 void fletllvm_fail_unit(FrogletStatus *status) { froglet_fail(status, FROGLET_LIST_INDEX, "String index out of bounds."); }
 
 int64_t fletllvm_text_part_any(uint64_t text, int64_t from, int64_t count, FrogletTextBuffer *into, FrogletStatus *status) {
+    FrogletString *a = fletllvm_text_cell(text);
+    if (count > 1 && count < a->length && from >= 0 && from <= a->length - count)
+        return (int64_t)fletllvm_text_piece(a, from, count, into, status).payload.bits;
     return (int64_t)fletllvm_text_substring(fletllvm_text_cell(text), from, true, count, into, status).payload.bits;
 }
 
@@ -1797,7 +1810,18 @@ int64_t fletllvm_text_rest(uint64_t text, int64_t from, FrogletTextBuffer *into,
 }
 
 int64_t fletllvm_text_trim(uint64_t text, FrogletTextBuffer *into, FrogletStatus *status) {
-    return (int64_t)froglet_text_trim(froglet_from_text(fletllvm_text_cell(text)), into, status).payload.bits;
+    FrogletString *a = fletllvm_text_cell(text);
+    if (a->wide)
+        return (int64_t)froglet_text_trim(froglet_from_text(a), into, status).payload.bits;
+    const uint8_t *units = froglet_text_bytes(a);
+    int64_t start = 0, end = a->length;
+    while (start < end && froglet_is_white_byte(units[start]))
+        start++;
+    while (end > start && froglet_is_white_byte(units[end - 1]))
+        end--;
+    if (end - start == a->length)
+        return (int64_t)froglet_text_share(froglet_from_text(a), into, status).payload.bits;
+    return (int64_t)fletllvm_text_piece(a, start, end - start, into, status).payload.bits;
 }
 
 /* toUpper or toLower. A text whose units are all below 128 eight at a time: the letters of the other case are those whose 0x20
@@ -3646,6 +3670,14 @@ static FrogletValue fletllvm_text_pad(FrogletValue receiver, int64_t width, cons
     if (text == NULL)
         return froglet_null();
     int64_t pad_at = at_start ? 0 : s->length;
+    if (!text->wide && fill_length == 1) {
+        /* One unit everywhere, sixteen at a time, what the units have room for being a multiple of it; `s` goes over it. */
+        unsigned char units[16];
+        memset(units, fill == NULL ? ' ' : froglet_text_bytes(fill)[0], sizeof units);
+        for (int64_t at = 0; at < width; at += 16)
+            memcpy(froglet_text_bytes(text) + at, units, sizeof units);
+        need = 0;
+    }
     for (int64_t done = 0; done < need; done += fill_length) {
         int64_t piece = need - done < fill_length ? need - done : fill_length;
         if (fill != NULL) {
@@ -3656,7 +3688,7 @@ static FrogletValue fletllvm_text_pad(FrogletValue receiver, int64_t width, cons
             froglet_text_bytes(text)[pad_at + done] = ' ';
         }
     }
-    froglet_text_copy(text, at_start ? need : 0, s, 0, s->length);
+    froglet_text_copy(text, at_start ? width - s->length : 0, s, 0, s->length);
     text->length = width;
     /* The units above 0xFF of the fill may be among those cut. */
     froglet_text_canonicalise(text);
