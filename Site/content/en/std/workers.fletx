@@ -117,7 +117,7 @@ export fun App(): Node {
         <ul>
             <li>A page has no threads: <code>Worker.spawn</code> stops there with <code>FLET3301</code>. <code>bands</code> works.</li>
             <li>A library made by <code>frog build --lib</code> has no workers: it builds, and <code>Worker.spawn</code> fails there with <code>FLET3001</code>.</li>
-            <li>A Deque, a PriorityQueue, a SortedSet, a SortedMap or a SlotMap does not cross yet (<code>FLET2043</code>).</li>
+            <li>A Deque, a PriorityQueue, a SortedSet, a SortedMap or a SlotMap crosses only with <code>move</code>, as a List, a Map or a Set does (<code>FLET2043</code> without it).</li>
             <li>Not done yet: cancelling a worker, <code>own</code> on fields and parameters, thread-per-core servers.</li>
         </ul>
     </Page>;

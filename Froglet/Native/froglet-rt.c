@@ -1993,10 +1993,18 @@ static void froglet_free_cell(void *cell, uint8_t type) {
         value.kind = KIND; \
         froglet_display_known((FrogletDisplay *)display, value, depth); \
     }
+#ifdef FROGLET_RT_WORKERS
+#define FROGLET_FAMILY_READ(NAME) froglet_family_##NAME##_read
+#define FROGLET_FAMILY_READS(NAME) static FrogletValue froglet_family_##NAME##_read(void *reader, uint8_t auxiliary, FrogletStatus *status);
+#else
+#define FROGLET_FAMILY_READ(NAME) NULL
+#define FROGLET_FAMILY_READS(NAME)
+#endif
 #define FROGLET_FAMILY(NAME, KIND) \
     FROGLET_FAMILY_FUNCTIONS(NAME, KIND, KIND) \
+    FROGLET_FAMILY_READS(NAME) \
     FROGLET_RT_API const FrogletFamily froglet_family_##NAME = { froglet_family_##NAME##_release, froglet_family_##NAME##_visit, froglet_family_##NAME##_free, \
-        froglet_family_##NAME##_display, NULL, NULL };
+        froglet_family_##NAME##_display, NULL, NULL, FROGLET_FAMILY_READ(NAME) };
 #define FROGLET_PERSISTENT_FAMILY(NAME, KIND, NODE) \
     FROGLET_FAMILY_FUNCTIONS(NAME, KIND, NODE) \
     static bool froglet_family_##NAME##_equals(FrogletValue left, FrogletValue right) { \
@@ -2008,7 +2016,7 @@ static void froglet_free_cell(void *cell, uint8_t type) {
         return froglet_persistent_hash(value); \
     } \
     FROGLET_RT_API const FrogletFamily froglet_family_##NAME = { froglet_family_##NAME##_release, froglet_family_##NAME##_visit, froglet_family_##NAME##_free, \
-        froglet_family_##NAME##_display, froglet_family_##NAME##_equals, froglet_family_##NAME##_hash };
+        froglet_family_##NAME##_display, froglet_family_##NAME##_equals, froglet_family_##NAME##_hash, NULL };
 FROGLET_FAMILY(deque, FROGLET_DEQUE)
 FROGLET_FAMILY(queue, FROGLET_PRIORITY_QUEUE)
 FROGLET_FAMILY(sorted_set, FROGLET_SORTED_SET)
@@ -3695,7 +3703,9 @@ enum {
     FROGLET_CROSS_ANY = 1,
     /* A function value at the top of what crosses: a spawn's entry, or a worker function (FLET2046). Its captures
        cross shareable; a function anywhere else does not cross, as on the virtual machine. */
-    FROGLET_CROSS_FUNCTION = 2
+    FROGLET_CROSS_FUNCTION = 2,
+    /* MOVED: a Deque, a PriorityQueue, a sorted collection or a SlotMap given up with `move`; what it holds is SHARE's. */
+    FROGLET_CROSS_MOVED = 3
 };
 
 #define FROGLET_TAG_BACK 0xFEu
@@ -3859,6 +3869,88 @@ static bool froglet_write_map(FrogletWriter *writer, FrogletValue value, int mod
     return true;
 }
 
+static bool froglet_write_element(FrogletWriter *writer, const FrogletListDef *definition, const char *at, int mode) {
+    return definition->holds_references ? froglet_write_value(writer, froglet_element_lent(definition, at), mode)
+        : froglet_write(writer, at, definition->element_size);
+}
+
+static bool froglet_is_ordered_collection(uint8_t kind) {
+    return kind == FROGLET_DEQUE || kind == FROGLET_PRIORITY_QUEUE || kind == FROGLET_SORTED_SET ||
+        kind == FROGLET_SORTED_MAP || kind == FROGLET_SLOT_MAP;
+}
+
+/* A queue crosses with the numbers that order its ties, and a slot map with its free slots: its handles stay good, and the
+ * next one given out is the one the sender would have given. */
+static bool froglet_write_ordered(FrogletWriter *writer, FrogletValue value, int mode) {
+    switch (value.kind) {
+        case FROGLET_DEQUE: {
+            const FrogletDeque *deque = froglet_as_deque(value);
+            const FrogletListDef *definition = deque->definition;
+            if (!froglet_write_pointer(writer, definition) || !froglet_write_i64(writer, deque->count))
+                return false;
+            for (int64_t index = 0; index < deque->count; index++) {
+                if (!froglet_write_element(writer, definition, froglet_deque_at(deque, definition, index), mode))
+                    return false;
+            }
+            return true;
+        }
+        case FROGLET_PRIORITY_QUEUE: {
+            const FrogletPriorityQueue *queue = froglet_as_queue(value);
+            const FrogletQueueDef *definition = queue->definition;
+            if (!froglet_write_pointer(writer, definition) || !froglet_write_i64(writer, queue->count) ||
+                    !froglet_write_i64(writer, queue->next_sequence))
+                return false;
+            for (int64_t index = 0; index < queue->count; index++) {
+                const char *entry = froglet_queue_entry(queue->entries, definition, index);
+                if (!froglet_write(writer, entry, sizeof(FrogletQueueHead)) ||
+                        !froglet_write_element(writer, definition->item, entry + definition->item_offset, mode))
+                    return false;
+            }
+            return true;
+        }
+        case FROGLET_SLOT_MAP: {
+            const FrogletSlotMap *slots = froglet_as_slots(value);
+            const FrogletListDef *definition = slots->definition;
+            if (!froglet_write_pointer(writer, definition) || !froglet_write_i64(writer, slots->count) ||
+                    !froglet_write_i64(writer, slots->slot_count) || !froglet_write_i64(writer, slots->free_head) ||
+                    !froglet_write(writer, slots->slots, (size_t)slots->slot_count * sizeof *slots->slots) ||
+                    !froglet_write(writer, slots->slot_of_value, (size_t)slots->count * sizeof *slots->slot_of_value))
+                return false;
+            for (int64_t index = 0; index < slots->count; index++) {
+                if (!froglet_write_element(writer, definition, froglet_slots_at(slots, definition, index), mode))
+                    return false;
+            }
+            return true;
+        }
+        default: {
+            const FrogletSortedTree *tree = froglet_as_sorted(value);
+            const FrogletSortedDef *definition = tree->definition;
+            if (!froglet_write_pointer(writer, definition) || !froglet_write_i64(writer, froglet_sorted_count(tree)))
+                return false;
+            for (FrogletSortedNode *leaf = tree->first; leaf != NULL; leaf = leaf->next) {
+                for (int64_t index = 0; index < leaf->count; index++) {
+                    const char *key = froglet_sorted_key(leaf, definition, index);
+                    const char *item = froglet_sorted_value(leaf, definition, index);
+                    FrogletValue held;
+                    if (froglet_sorted_counted_keys(definition)
+                            ? !froglet_write_value(writer, froglet_part_read(definition->key_kind, key), mode)
+                            : !froglet_write(writer, key, definition->key_size))
+                        return false;
+                    if (!froglet_sorted_counted_values(definition)) {
+                        if (!froglet_write(writer, item, definition->value_size))
+                            return false;
+                        continue;
+                    }
+                    memcpy(&held, item, sizeof held);
+                    if (!froglet_write_value(writer, held, mode))
+                        return false;
+                }
+            }
+            return true;
+        }
+    }
+}
+
 static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int mode) {
     uint8_t auxiliary = (uint8_t)(value.auxiliary & ~FROGLET_AUX_FRAME);
     switch (value.kind) {
@@ -3889,6 +3981,8 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
         case FROGLET_STRING: case FROGLET_RECORD: case FROGLET_ENUM: case FROGLET_ERROR: case FROGLET_LIST:
         case FROGLET_MAP: case FROGLET_SET: case FROGLET_OBJECT: case FROGLET_FUNCTION:
         case FROGLET_PERSISTENT_LIST: case FROGLET_PERSISTENT_MAP:
+        case FROGLET_DEQUE: case FROGLET_PRIORITY_QUEUE: case FROGLET_SORTED_SET: case FROGLET_SORTED_MAP:
+        case FROGLET_SLOT_MAP:
             break;
         default:
             return froglet_writer_refuse(writer, value);
@@ -3904,7 +3998,7 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
     }
     if (mode == FROGLET_CROSS_SHARE &&
             (value.kind == FROGLET_LIST || value.kind == FROGLET_MAP || value.kind == FROGLET_SET ||
-             value.kind == FROGLET_OBJECT))
+             value.kind == FROGLET_OBJECT || froglet_is_ordered_collection(value.kind)))
         return froglet_writer_refuse(writer, value);
     if (froglet_writer_seen(writer, cell))
         return !writer->out_of_memory;
@@ -3957,6 +4051,13 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
         case FROGLET_SET:
             writer->shareable = false;
             return froglet_write_map(writer, value, mode);
+        case FROGLET_DEQUE:
+        case FROGLET_PRIORITY_QUEUE:
+        case FROGLET_SORTED_SET:
+        case FROGLET_SORTED_MAP:
+        case FROGLET_SLOT_MAP:
+            writer->shareable = false;
+            return froglet_write_ordered(writer, value, mode == FROGLET_CROSS_MOVED ? FROGLET_CROSS_SHARE : mode);
         case FROGLET_OBJECT: {
             writer->shareable = false;
             const FrogletObject *object = froglet_as_object(value);
@@ -4222,6 +4323,146 @@ static bool froglet_read_map(FrogletReader *reader, FrogletValue map_value, Frog
     return ok;
 }
 
+/* Reads an element into an empty place. */
+static bool froglet_read_element(FrogletReader *reader, const FrogletListDef *definition, char *at, FrogletStatus *status) {
+    if (!definition->holds_references)
+        return froglet_read(reader, at, definition->element_size);
+    FrogletValue value = froglet_read_value(reader, status);
+    if (froglet_failed(status))
+        return false;
+    froglet_element_put(definition, at, value);
+    return true;
+}
+
+static bool froglet_read_sorted(FrogletReader *reader, FrogletSortedTree *tree, int64_t count, FrogletStatus *status) {
+    const FrogletSortedDef *definition = tree->definition;
+    bool keys = froglet_sorted_counted_keys(definition);
+    bool values = froglet_sorted_counted_values(definition);
+    for (int64_t index = 0; index < count; index++) {
+        FrogletValue key_place = froglet_null();
+        FrogletValue key = froglet_null();
+        FrogletValue item = froglet_null();
+        if (keys) {
+            key = froglet_read_value(reader, status);
+            if (froglet_failed(status))
+                return false;
+            froglet_part_put(definition->key_kind, (char *)&key_place, key);
+        } else if (!froglet_read(reader, &key_place, definition->key_size)) {
+            return false;
+        }
+        bool ok;
+        if (values) {
+            item = froglet_read_value(reader, status);
+            ok = !froglet_failed(status);
+        } else {
+            ok = froglet_read(reader, &item, definition->value_size);
+        }
+        if (ok && froglet_sorted_store(tree, definition, &key_place, &item, true, status) < 0) {
+            if (values)
+                froglet_release(&item);
+            ok = false;
+        }
+        froglet_release(&key);
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
+static bool froglet_read_slots(FrogletReader *reader, FrogletSlotMap *slots, int64_t count, FrogletStatus *status) {
+    const FrogletListDef *definition = slots->definition;
+    int64_t slot_count;
+    int64_t free_head;
+    if (!froglet_read(reader, &slot_count, sizeof slot_count) || !froglet_read(reader, &free_head, sizeof free_head))
+        return false;
+    int64_t rooms = 4;
+    while (rooms < slot_count)
+        rooms *= 2;
+    if (slot_count > 0 && !froglet_slots_grow((void **)&slots->slots, rooms, sizeof *slots->slots, status))
+        return false;
+    int64_t places = 4;
+    while (places < count)
+        places *= 2;
+    if (count > 0 && (!froglet_slots_grow((void **)&slots->values, places, definition->element_size, status) ||
+            !froglet_slots_grow((void **)&slots->slot_of_value, places, sizeof *slots->slot_of_value, status)))
+        return false;
+    slots->value_capacity = count > 0 ? (int32_t)places : 0;
+    if (slot_count > 0 && !froglet_read(reader, slots->slots, (size_t)slot_count * sizeof *slots->slots))
+        return false;
+    if (count > 0 && !froglet_read(reader, slots->slot_of_value, (size_t)count * sizeof *slots->slot_of_value))
+        return false;
+    slots->slot_count = (int32_t)slot_count;
+    slots->free_head = (int32_t)free_head;
+    for (int64_t index = 0; index < count; index++) {
+        if (!froglet_read_element(reader, definition, froglet_slots_at(slots, definition, index), status))
+            return false;
+        slots->count = index + 1;
+    }
+    return true;
+}
+
+/* What froglet_write_ordered wrote; null, the status failed or not, when it could not be read. */
+static inline FROGLET_ALWAYS_INLINE FrogletValue froglet_read_ordered(FrogletReader *reader, uint8_t kind, uint8_t auxiliary, FrogletStatus *status) {
+    const void *definition;
+    int64_t count;
+    if (!froglet_read(reader, &definition, sizeof definition) || !froglet_read(reader, &count, sizeof count) || count < 0)
+        return froglet_null();
+    FrogletValue value = kind == FROGLET_DEQUE ? froglet_deque_new((const FrogletListDef *)definition, status)
+        : kind == FROGLET_PRIORITY_QUEUE ? froglet_queue_new((const FrogletQueueDef *)definition, status)
+        : kind == FROGLET_SLOT_MAP ? froglet_slots_new((const FrogletListDef *)definition, status)
+        : froglet_sorted_new((const FrogletSortedDef *)definition, kind, status);
+    if (froglet_failed(status))
+        return froglet_null();
+    value.auxiliary = auxiliary;
+    if (!froglet_reader_note(reader, value.payload.reference, kind, auxiliary)) {
+        froglet_release(&value);
+        froglet_reader_out_of_memory(status);
+        return froglet_null();
+    }
+    bool ok = true;
+    if (kind == FROGLET_DEQUE) {
+        FrogletDeque *deque = froglet_as_deque(value);
+        const FrogletListDef *element = deque->definition;
+        for (int64_t index = 0; index < count && ok; index++) {
+            ok = froglet_deque_reserve_one(deque, element, status) &&
+                froglet_read_element(reader, element, froglet_deque_back_slot(deque, element), status);
+            if (ok)
+                froglet_deque_pushed(deque);
+        }
+    } else if (kind == FROGLET_PRIORITY_QUEUE) {
+        FrogletPriorityQueue *queue = froglet_as_queue(value);
+        const FrogletQueueDef *layout = queue->definition;
+        ok = froglet_read(reader, &queue->next_sequence, sizeof queue->next_sequence);
+        for (int64_t index = 0; index < count && ok; index++) {
+            ok = queue->count < queue->capacity || froglet_queue_grow(queue, layout, status);
+            if (!ok)
+                break;
+            char *entry = froglet_queue_entry(queue->entries, layout, index);
+            ok = froglet_read(reader, entry, sizeof(FrogletQueueHead)) &&
+                froglet_read_element(reader, layout->item, entry + layout->item_offset, status);
+            if (ok)
+                queue->count++;
+        }
+    } else if (kind == FROGLET_SLOT_MAP) {
+        ok = froglet_read_slots(reader, froglet_as_slots(value), count, status);
+    } else {
+        ok = froglet_read_sorted(reader, froglet_as_sorted(value), count, status);
+    }
+    if (!ok) {
+        froglet_release(&value);
+        return froglet_null();
+    }
+    return value;
+}
+
+/* Each kind's own: its family has it, so that a program with workers holds only those of the collections it makes. */
+#define FROGLET_FAMILY_READER(NAME, KIND)     static FrogletValue froglet_family_##NAME##_read(void *reader, uint8_t auxiliary, FrogletStatus *status) {         return froglet_read_ordered((FrogletReader *)reader, KIND, auxiliary, status);     }
+FROGLET_FAMILY_READER(deque, FROGLET_DEQUE)
+FROGLET_FAMILY_READER(queue, FROGLET_PRIORITY_QUEUE)
+FROGLET_FAMILY_READER(sorted_set, FROGLET_SORTED_SET)
+FROGLET_FAMILY_READER(sorted_map, FROGLET_SORTED_MAP)
+FROGLET_FAMILY_READER(slots, FROGLET_SLOT_MAP)
+
 static FrogletValue froglet_read_value(FrogletReader *reader, FrogletStatus *status) {
     uint8_t kind;
     uint8_t auxiliary;
@@ -4423,6 +4664,16 @@ static FrogletValue froglet_read_value(FrogletReader *reader, FrogletStatus *sta
                     goto malformed;
                 return froglet_null();
             }
+            return value;
+        }
+        case FROGLET_DEQUE:
+        case FROGLET_PRIORITY_QUEUE:
+        case FROGLET_SORTED_SET:
+        case FROGLET_SORTED_MAP:
+        case FROGLET_SLOT_MAP: {
+            FrogletValue value = froglet_family_of(kind)->read(reader, auxiliary, status);
+            if (value.kind == FROGLET_NULL && !froglet_failed(status))
+                goto malformed;
             return value;
         }
         case FROGLET_PERSISTENT_LIST: {
@@ -4660,6 +4911,54 @@ static void froglet_parcel_release_handles(FrogletParcel *parcel) {
 }
 
 /* Walks one value without building it; with `release`, gives back the parcel's count of each handle on the way. */
+static void froglet_skip_bytes(FrogletReader *reader, size_t size) {
+    reader->at = (size_t)(reader->end - reader->at) >= size ? reader->at + size : reader->end;
+}
+
+static void froglet_skip_element(FrogletReader *reader, const FrogletListDef *definition, bool release) {
+    if (definition->holds_references)
+        froglet_skip_value(reader, release);
+    else
+        froglet_skip_bytes(reader, definition->element_size);
+}
+
+static void froglet_skip_ordered(FrogletReader *reader, uint8_t kind, bool release) {
+    const void *definition = NULL;
+    int64_t count = 0;
+    int64_t slot_count = 0;
+    if (!froglet_read(reader, &definition, sizeof definition) || !froglet_read(reader, &count, sizeof count)) {
+        reader->at = reader->end;
+        return;
+    }
+    if (kind == FROGLET_PRIORITY_QUEUE) {
+        froglet_skip_bytes(reader, sizeof(int64_t));
+    } else if (kind == FROGLET_SLOT_MAP) {
+        if (!froglet_read(reader, &slot_count, sizeof slot_count)) {
+            reader->at = reader->end;
+            return;
+        }
+        froglet_skip_bytes(reader, sizeof(int64_t) + (size_t)slot_count * sizeof(FrogletSlot) + (size_t)count * sizeof(int32_t));
+    }
+    for (int64_t index = 0; index < count && reader->at < reader->end; index++) {
+        if (kind == FROGLET_PRIORITY_QUEUE) {
+            froglet_skip_bytes(reader, sizeof(FrogletQueueHead));
+            froglet_skip_element(reader, ((const FrogletQueueDef *)definition)->item, release);
+        } else if (kind == FROGLET_SORTED_SET || kind == FROGLET_SORTED_MAP) {
+            const FrogletSortedDef *sorted = (const FrogletSortedDef *)definition;
+            if (froglet_sorted_counted_keys(sorted))
+                froglet_skip_value(reader, release);
+            else
+                froglet_skip_bytes(reader, sorted->key_size);
+            if (froglet_sorted_counted_values(sorted))
+                froglet_skip_value(reader, release);
+            else
+                froglet_skip_bytes(reader, sorted->value_size);
+        } else {
+            froglet_skip_element(reader, (const FrogletListDef *)definition, release);
+        }
+    }
+}
+
 static void froglet_skip_value(FrogletReader *reader, bool release) {
     uint8_t kind;
     uint8_t auxiliary;
@@ -4774,6 +5073,13 @@ static void froglet_skip_value(FrogletReader *reader, bool release) {
             }
             return;
         }
+        case FROGLET_DEQUE:
+        case FROGLET_PRIORITY_QUEUE:
+        case FROGLET_SORTED_SET:
+        case FROGLET_SORTED_MAP:
+        case FROGLET_SLOT_MAP:
+            froglet_skip_ordered(reader, kind, release);
+            return;
         case FROGLET_PERSISTENT_LIST: {
             const FrogletListDef *definition = NULL;
             int64_t count = 0;
@@ -4883,6 +5189,18 @@ static bool froglet_parcel_write_moved(FrogletParcel *parcel, FrogletValue value
         case FROGLET_MAP:
         case FROGLET_SET:
             break;
+        case FROGLET_DEQUE:
+        case FROGLET_PRIORITY_QUEUE:
+        case FROGLET_SORTED_SET:
+        case FROGLET_SORTED_MAP:
+        case FROGLET_SLOT_MAP: {
+            if (froglet_parcel_write(parcel, value, trusted ? FROGLET_CROSS_ANY : FROGLET_CROSS_MOVED, writer))
+                return true;
+            char inside[160];
+            memcpy(inside, writer->refused, sizeof inside);
+            snprintf(writer->refused, sizeof writer->refused, "it holds %.140s", inside);
+            return false;
+        }
         case FROGLET_OBJECT: {
             const FrogletClassDef *klass = froglet_class_of(froglet_as_object(value));
             if (klass->value_layout != NULL) {

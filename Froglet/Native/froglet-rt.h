@@ -1472,6 +1472,8 @@ typedef struct FrogletFamily {
     /* NULL for a collection that can be changed: it is compared by identity, and is no key. */
     bool (*equals)(FrogletValue left, FrogletValue right);
     uint64_t (*hash)(FrogletValue value);
+    /* Reads one that another worker sent (froglet-rt.c, froglet_read_value); NULL for a persistent one, and without workers. */
+    FrogletValue (*read)(void *reader, uint8_t auxiliary, FrogletStatus *status);
 } FrogletFamily;
 
 FROGLET_RT_DATA const FrogletFamily *froglet_families[FROGLET_SLOT_MAP - FROGLET_DEQUE + 1];

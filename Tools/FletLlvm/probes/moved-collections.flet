@@ -1,0 +1,107 @@
+// Every collection a program may give up with `move`, given to a worker and brought back: what it holds, the order of
+// a queue's ties, and the handles of a slot map, those it gives out afterwards too.
+record Pixel { x: Int, y: Int }
+
+fun ends(d: Deque<Pixel>): Deque<Pixel> {
+    d.pushFront(Pixel(x: -1, y: -1));
+    d.pushBack(Pixel(x: 9, y: 9));
+    return d;
+}
+fun numbers(d: Deque<Int>): Int {
+    var sum = 0;
+    for (n in d) { sum = sum * 3 + n; }
+    return sum;
+}
+fun popAll(q: PriorityQueue<String>): List<String> {
+    q.push("late", 2);
+    List<String> out = [];
+    while (q.length > 0) { out.add(q.pop()); }
+    return out;
+}
+fun total(s: SortedSet<Int>): String { return "${s.length} ${s.first} ${s.last} ${s.contains(77)}"; }
+fun words(s: SortedSet<String>): SortedSet<String> { s.add("mole"); s.remove("yak"); return s; }
+fun prices(m: SortedMap<String, Float>): SortedMap<String, Float> { m.set("fig", 2.5); return m; }
+fun tags(m: SortedMap<Int, String>): String {
+    var sum = 0;
+    for (key in m) { sum = sum * 31 % 1000003 + key; }
+    return "${m.length} ${m[3]} ${sum}";
+}
+fun grow(s: SlotMap<String>): SlotMap<String> { s.insert("from the worker"); return s; }
+
+fun main() {
+    var few = Deque<Pixel>();
+    for (i in 0..6) { few.pushBack(Pixel(x: i, y: i * i)); }
+    few.popFront();
+    few.popFront();
+    few.pushBack(Pixel(x: 6, y: 36));
+    print(await Worker.spawn(ends, move few).join());
+
+    var ring = Deque<Int>();
+    for (i in 0..11) { ring.pushBack(i); }
+    for (i in 0..5) { ring.popFront(); ring.pushBack(100 + i); }
+    print(await Worker.spawn(numbers, move ring).join());
+
+    var queue = PriorityQueue<String>();
+    queue.push("b", 2);
+    queue.push("a", 1);
+    queue.push("c", 2);
+    queue.push("z", 9);
+    queue.push("d", 2);
+    queue.pop();
+    print(await Worker.spawn(popAll, move queue).join());
+
+    var many = SortedSet<Int>();
+    for (i in 0..5000) { many.add(i * 7919 % 10007); }
+    print(await Worker.spawn(total, move many).join());
+
+    var animals = SortedSet<String>();
+    for (name in ["yak", "ant", "été", "cat"]) { animals.add(name); }
+    print(await Worker.spawn(words, move animals).join());
+
+    var cost = SortedMap<String, Float>();
+    cost.set("pear", 1.0);
+    cost.set("apple", 0.5);
+    print(await Worker.spawn(prices, move cost).join());
+
+    var named = SortedMap<Int, String>();
+    for (i in 0..300) { named.set(i * 3 % 301, "n${i}"); }
+    print(await Worker.spawn(tags, move named).join());
+
+    var slots = SlotMap<String>();
+    const first = slots.insert("first");
+    const second = slots.insert("second");
+    const third = slots.insert("third");
+    slots.remove(second);
+    slots.remove(first);
+    var back = await Worker.spawn(grow, move slots).join();
+    print(back.length, back.contains(first), back.contains(second), back[third], back);
+    const next = back.insert("next");
+    print(back[next], next == second, next != first);
+
+    const line = WorkerChannel<Deque<Int>>(capacity: 2);
+    var sent = Deque<Int>();
+    sent.pushBack(4);
+    sent.pushFront(3);
+    await line.send(move sent);
+    var got = await line.receive();
+    got.pushBack(5);
+    print(got);
+
+    var empty = SlotMap<Int>();
+    var nothing = Deque<Int>();
+    const two = WorkerChannel<Any>(capacity: 3);
+    await two.send(move empty);
+    await two.send(move nothing);
+    print(await two.receive(), await two.receive());
+
+    try {
+        var mixed = Deque<Any>();
+        mixed.pushBack(1);
+        mixed.pushBack([1]);
+        await two.send(move mixed);
+        print("sent");
+    } catch (error: Error) {
+        print(error.code, error.message);
+    }
+}
+main().detach();
