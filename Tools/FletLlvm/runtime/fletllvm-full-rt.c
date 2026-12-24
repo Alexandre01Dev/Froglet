@@ -864,7 +864,12 @@ void fletllvm_mod_set_class(FletLlvmModule *mod, int32_t index, int32_t id, cons
     c->rt_def.boxed_fields = is_struct;
 }
 
-void fletllvm_mod_set_class_field(FletLlvmModule *mod, int32_t class_index, int32_t field_index,
+/* Makes the empty collection that a field of a new object starts with: by its default's number less 2, those that a class of the
+ * program has (fletllvm_mod_load). */
+typedef void (*FletLlvmMake)(int32_t form, FrogletValue *out, FrogletStatus *status);
+static FletLlvmMake fletllvm_empties[9];
+
+static void fletllvm_set_class_field(FletLlvmModule *mod, int32_t class_index, int32_t field_index,
     const char *name, const char *type_name, bool is_readonly, int32_t default_const_kind,
     int64_t default_i64, double default_f64, const char *default_str, int64_t default_str_len, FrogletStatus *status) {
     if (class_index < 0 || class_index >= mod->class_count)
@@ -913,6 +918,28 @@ void fletllvm_mod_set_class_field(FletLlvmModule *mod, int32_t class_index, int3
         else if (strcmp(name, "message") == 0)
             c->rt_def.error_message = offset;
     }
+}
+
+void fletllvm_create_kind_7(int32_t form, FrogletValue *out, FrogletStatus *status);
+void fletllvm_create_kind_17(int32_t form, FrogletValue *out, FrogletStatus *status);
+void fletllvm_create_kind_18(int32_t form, FrogletValue *out, FrogletStatus *status);
+void fletllvm_create_kind_19(int32_t form, FrogletValue *out, FrogletStatus *status);
+void fletllvm_create_kind_20(int32_t form, FrogletValue *out, FrogletStatus *status);
+void fletllvm_create_kind_21(int32_t form, FrogletValue *out, FrogletStatus *status);
+void fletllvm_create_kind_22(int32_t form, FrogletValue *out, FrogletStatus *status);
+void fletllvm_create_kind_23(int32_t form, FrogletValue *out, FrogletStatus *status);
+void fletllvm_create_kind_24(int32_t form, FrogletValue *out, FrogletStatus *status);
+
+/* Of a program that an older frog wrote, which does not say which collections its fields start with. */
+void fletllvm_mod_set_class_field(FletLlvmModule *mod, int32_t class_index, int32_t field_index,
+    const char *name, const char *type_name, bool is_readonly, int32_t default_const_kind,
+    int64_t default_i64, double default_f64, const char *default_str, int64_t default_str_len, FrogletStatus *status) {
+    static const FletLlvmMake all[9] = { fletllvm_create_kind_7, fletllvm_create_kind_17, fletllvm_create_kind_18, fletllvm_create_kind_19,
+        fletllvm_create_kind_22, fletllvm_create_kind_23, fletllvm_create_kind_24, fletllvm_create_kind_20, fletllvm_create_kind_21 };
+    if (default_const_kind >= 102 && default_const_kind <= 110)
+        fletllvm_empties[default_const_kind - 102] = all[default_const_kind - 102];
+    fletllvm_set_class_field(mod, class_index, field_index, name, type_name, is_readonly, default_const_kind, default_i64, default_f64,
+        default_str, default_str_len, status);
 }
 
 void fletllvm_mod_set_class_field_form(FletLlvmModule *mod, int32_t class_index, int32_t field_index, int32_t form) {
@@ -3119,9 +3146,11 @@ void fletllvm_create_object(FletLlvmModule *mod, int32_t class_id, FrogletValue 
         } else if (dk >= 2 && dk <= 10) {
             /* EmptyMap, EmptySet, EmptyDeque, EmptyPriorityQueue, EmptySortedSet, EmptySortedMap, EmptySlotMap,
              * EmptyPersistentList, EmptyPersistentMap */
-            static const int32_t kinds[] = { 7, 17, 18, 19, 22, 23, 24, 20, 21 };
             FrogletValue empty = froglet_null();
-            fletllvm_create_typed(kinds[dk - 2], cls->fields[i].form, &empty, status);
+            if (fletllvm_empties[dk - 2] == NULL)
+                froglet_fail(status, "FLET2005", "The collection that a field starts with is not in the program.");
+            else
+                fletllvm_empties[dk - 2](cls->fields[i].form, &empty, status);
             fletllvm_field_move(obj, i, empty);
         } else {
             bool text = own != NULL && cls->fields[i].default_value.kind == FROGLET_STRING;
@@ -3983,12 +4012,21 @@ void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index
 
 /* What the emitted code does itself on a List, for when it cannot: an index from the end, no room, an error. fletobj.c
  * knows by these names what they change (known): no code of the program runs. */
+/* Of what is a List or null. */
 void fletllvm_list_get(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status) {
-    fletllvm_get_index(container, index, out, status);
+    if (container->kind != FROGLET_LIST) {
+        fletllvm_fail_kind(status, container, "does not support indexing.");
+        return;
+    }
+    fletllvm_index_known(container, index, out, status);
 }
 
 void fletllvm_list_set(const FrogletValue *container, const FrogletValue *index, const FrogletValue *val, FrogletStatus *status) {
-    fletllvm_set_index(container, index, val, status);
+    if (container->kind != FROGLET_LIST) {
+        fletllvm_fail_kind(status, container, "does not support indexed assignment.");
+        return;
+    }
+    fletllvm_set_index_known(container, index, val, status);
 }
 
 void fletllvm_slice_list(const FrogletValue *container, const FrogletValue *start, const FrogletValue *end, const FrogletValue *step_val, FrogletValue *out, FrogletStatus *status) {
@@ -4037,7 +4075,12 @@ void fletllvm_slice_list(const FrogletValue *container, const FrogletValue *star
 }
 
 void fletllvm_list_item(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
-    fletllvm_iter_item(container, index, version, out, status);
+    if (container->kind != FROGLET_LIST)
+        fletllvm_fail_kind(status, container, "is not iterable.");
+    else if (froglet_as_list(*container)->version != froglet_as_i64(*version))
+        froglet_fail(status, "FLET2504", "A collection cannot be modified while it is being iterated.");
+    else
+        fletllvm_list_get(container, index, out, status);
 }
 
 void fletllvm_check_range_step(const FrogletValue *step, FrogletStatus *status) {
@@ -5116,6 +5159,19 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
 FLETLLVM_METHOD_NAMES(X)
 #undef X
 
+/* The same for the properties (FullWriter.propertySymbol). */
+#define X(NAME) \
+    void fletllvm_property_##NAME(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx, FrogletValue *out, FrogletStatus *status) { \
+        (void)mod; \
+        (void)name_const_idx; \
+        if (FROGLET_IS_FAMILY_KIND(receiver->kind)) \
+            fletllvm_family_of(receiver->kind)->property(receiver, #NAME, out, status); \
+        else \
+            fletllvm_property_known(receiver, #NAME, out, status); \
+    }
+X(length) X(isEmpty) X(first) X(last) X(count) X(utf8Length) X(code) X(message)
+#undef X
+
 /* Each family's own functions, where the kind is known. */
 #define FLETLLVM_FAMILY(NAME, KIND, EQUAL, HASH) \
     static void fletllvm_family_##NAME##_index(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status) { \
@@ -5174,7 +5230,7 @@ void fletllvm_list_add(FletLlvmModule *mod, const FrogletValue *receiver, int32_
         froglet_move(out, froglet_null());
         return;
     }
-    fletllvm_call_native_method(mod, receiver, name_const_idx, args, argc, out, status);
+    fletllvm_method_add(mod, receiver, name_const_idx, args, argc, out, status);
 }
 
 /* The lists whose elements are being added, the innermost first. */

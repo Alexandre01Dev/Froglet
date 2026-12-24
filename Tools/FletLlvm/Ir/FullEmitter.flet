@@ -5064,11 +5064,11 @@ class FullWriter {
         }
         Int count = if (op == 42) 2 * op1 else op2;
         this.lendTop(count);
-        var text = "typed(i32 ${op1}, i32 ${form}, ptr %tmp, ptr %status)";
+        var text = "kind_${op1}(i32 ${form}, ptr %tmp, ptr %status)";
         if (op == 42) {
-            text = if (op1 == 0) "typed(i32 7, i32 ${form}, ptr %tmp, ptr %status)" else "typed_map(i32 ${form}, ptr %s0, i32 ${op1}, ptr %tmp, ptr %status)";
+            text = if (op1 == 0) "kind_7(i32 ${form}, ptr %tmp, ptr %status)" else "typed_map(i32 ${form}, ptr %s0, i32 ${op1}, ptr %tmp, ptr %status)";
         } else if (op2 == 1) {
-            text = "typed_from(i32 ${op1}, i32 ${form}, ptr %s0, ptr %tmp, ptr %status)";
+            text = createdFrom(op1, form);
         }
         this.finish(count, this.result("call void @fletllvm_create_${text}", kind));
         return true;
@@ -5391,7 +5391,7 @@ class FullWriter {
             return;
         }
         this.pin();
-        String text = "call void @fletllvm_get_native_prop(ptr %mod, ptr %s0, i32 ${nameRef}, ptr %tmp, ptr %status)";
+        String text = "call void @${this.propertySymbol(this.module.constants[nameConst].text)}(ptr %mod, ptr %s0, i32 ${nameRef}, ptr %tmp, ptr %status)";
         if (!inline) {
             this.lend(e, 0);
             this.finish(1, this.result(text, kind));
@@ -5443,8 +5443,8 @@ class FullWriter {
         }
         String nameRef = this.tableRef("c", nameConst);
         String args = if (argc > 0) "%s1" else "null";
-        String runs = if (adds && receiver.kind % 32 == 5) "list_add" else "call_native_method";
-        String text = "call void @fletllvm_${runs}(ptr %mod, ptr %s0, i32 ${nameRef}, ptr ${args}, i32 ${argc}, ptr %tmp, ptr %status)";
+        String runs = if (adds && receiver.kind % 32 == 5) "fletllvm_list_add" else this.methodSymbol(method);
+        String text = "call void @${runs}(ptr %mod, ptr %s0, i32 ${nameRef}, ptr ${args}, i32 ${argc}, ptr %tmp, ptr %status)";
         if (!adds) {
             this.lendTop(argc + 1);
             this.finish(argc + 1, this.asHeld(text, kind));
@@ -5507,7 +5507,7 @@ class FullWriter {
             List<String> hot = this.aside(none);
             this.lend(receiver, 0);
             this.usesTmp = true;
-            this.line("call void @fletllvm_call_native_method(ptr %mod, ptr %s0, i32 ${this.tableRef("c", nameConst)}, ptr null, i32 0, ptr %tmp, ptr %status)");
+            this.line("call void @fletllvm_method_add(ptr %mod, ptr %s0, i32 ${this.tableRef("c", nameConst)}, ptr null, i32 0, ptr %tmp, ptr %status)");
             this.line("br label %${this.failure("", false)}");
             this.back(hot);
             this.label(some);
@@ -6345,7 +6345,7 @@ class FullWriter {
             70 => "@fletllvm_make_record(ptr %mod, i32 ${a1}, ptr ${first}, i32 ${op2}, ptr %tmp, ptr %status)",
             71 => "@fletllvm_copy_record(ptr %mod, ptr %s0, ptr %tmp, ptr %status)",
             73 => "@fletllvm_update_record_field(ptr %mod, ptr %s0, i32 ${op1}, i32 ${a2}, ptr %s1, ptr %tmp, ptr %status)",
-            75 => if (op2 == 1) "@fletllvm_create_collection_from(i32 ${op1}, ptr %s0, ptr %tmp, ptr %status)" else "@fletllvm_create_collection(i32 ${op1}, ptr %tmp, ptr %status)",
+            75 => "@fletllvm_create_" + (if (op2 == 1) createdFrom(op1, 0) else "kind_${op1}(i32 0, ptr %tmp, ptr %status)"),
             76 => "@fletllvm_future_create(ptr %tmp, ptr %status)",
             78 => "@fletllvm_future_completed(ptr %s0, i32 ${op1}, ptr %tmp, ptr %status)",
             80 => "@fletllvm_cast_type(ptr %mod, ptr %s0, i32 ${a1}, ptr %tmp, ptr %status)",
@@ -6662,6 +6662,17 @@ class FullWriter {
         this.finish(argc, this.asHeld("call void @${this.nativeSymbol(name)}(ptr %mod, i32 ${number}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)", kind));
     }
 
+    /// The runtime's function for the method `name` of its own values, alone in it (FLETLLVM_METHOD_NAMES), or the one that finds a
+    /// method by its name.
+    fun methodSymbol(name: String): String {
+        return if (runtimeMethods().contains(" ${name} ")) "fletllvm_method_${name}" else "fletllvm_call_native_method";
+    }
+
+    /// The same for a property.
+    fun propertySymbol(name: String): String {
+        return if (runtimeProperties().contains(" ${name} ")) "fletllvm_property_${name}" else "fletllvm_get_native_prop";
+    }
+
     /// The runtime's function that does what the native `name` does and nothing else (FLETLLVM_NATIVE), so that the program
     /// holds no other; the one that finds a native by its name for those the runtime does not have.
     fun nativeSymbol(name: String): String {
@@ -6785,6 +6796,30 @@ fun frameCellHeader(): Int {
     return 1100585369599;
 }
 
+/// The methods and the properties of the runtime's values that have a function of their own there.
+fun runtimeMethods(): String {
+    return " substring trim replace contains startsWith endsWith indexOf lastIndexOf trimStart trimEnd repeat padStart padEnd charCodeAt " +
+        "codeUnitAt toLower toUpper split add push clear pop removeAt join insert remove addAll truncate resize sort reverse containsKey has " +
+        "get set keys values peek removeLast detach cancel then toFixed handleAt ";
+}
+
+fun runtimeProperties(): String {
+    return " length isEmpty first last count utf8Length code message ";
+}
+
+/// The names a text has between its spaces.
+fun namesIn(text: String): List<String> {
+    List<String> names = [];
+    var start = 1;
+    for (i in 1..text.length) {
+        if (text.substring(i, 1) == " ") {
+            names.add(text.substring(start, i - start));
+            start = i + 1;
+        }
+    }
+    return names;
+}
+
 /// The natives of the runtime but nativemath's: as in its FLETLLVM_NATIVE_NAMES.
 fun runtimeNatives(): String {
     return " std.print std.String std.str std.len std.abs std.min std.max std.fromCharCode std.Int std.Float std.Bool std.assert std.panic " +
@@ -6889,6 +6924,12 @@ fun noFlags(): List<Bool> {
 fun noNumbers(): List<Int> {
     List<Int> none = [];
     return none;
+}
+
+/// The rest of the call that makes a collection of the kind `tag` of what another holds (fletllvm_create_known_from).
+fun createdFrom(tag: Int, form: Int): String {
+    String rest = "i32 ${form}, ptr %s0, ptr %tmp, ptr %status)";
+    return if (tag == 20 || tag == 21) "kind_${tag}_from(${rest}" else "typed_from(i32 ${tag}, ${rest}";
 }
 
 fun emitRuntimeDecls(out: List<String>) {
@@ -7033,7 +7074,11 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare ptr @fletllvm_sorted_near(i64, i32, i64, i1 zeroext)");
     out.add("declare ptr @fletllvm_sorted_nth(i64, i32, i64)");
     out.add("declare i64 @fletllvm_sorted_length(i64)");
-    out.add("declare void @fletllvm_create_typed(i32, i32, ptr, ptr)");
+    for (kind in [7, 17, 18, 19, 20, 21, 22, 23, 24]) {
+        out.add("declare void @fletllvm_create_kind_${kind}(i32, ptr, ptr)");
+    }
+    out.add("declare void @fletllvm_create_kind_20_from(i32, ptr, ptr, ptr)");
+    out.add("declare void @fletllvm_create_kind_21_from(i32, ptr, ptr, ptr)");
     out.add("declare void @fletllvm_create_typed_map(i32, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_create_typed_from(i32, i32, ptr, ptr, ptr)");
     out.add("declare double @llvm.sqrt.f64(double)");
@@ -7080,8 +7125,6 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_create_list(ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_create_map(ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_create_plain_map(ptr, i32, ptr, ptr)");
-    out.add("declare void @fletllvm_create_collection(i32, ptr, ptr)");
-    out.add("declare void @fletllvm_create_collection_from(i32, ptr, ptr, ptr)");
     for (name in ["", "_int"]) {
         out.add("declare i64 @fletllvm_text_join${name}(i64, i64, ptr, ptr)");
         out.add("declare i64 @fletllvm_text_append${name}(i64, i64, i64, ptr, ptr)");
@@ -7100,6 +7143,12 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_check_range_step(ptr, ptr)");
     out.add("declare void @fletllvm_call_native(ptr, i32, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_get_native_prop(ptr, ptr, i32, ptr, ptr)");
+    for (name in namesIn(runtimeProperties())) {
+        out.add("declare void @fletllvm_property_${name}(ptr, ptr, i32, ptr, ptr)");
+    }
+    for (name in namesIn(runtimeMethods())) {
+        out.add("declare void @fletllvm_method_${name}(ptr, ptr, i32, ptr, i32, ptr, ptr)");
+    }
     out.add("declare void @fletllvm_call_native_method(ptr, ptr, i32, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_append_children(ptr, ptr, ptr)");
     out.add("declare void @fletllvm_future_create(ptr, ptr)");

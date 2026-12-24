@@ -1043,10 +1043,11 @@ void fletllvm_iter_count(const FrogletValue *container, const FrogletValue *vers
 /* The element, or a map's key, at a position. */
 static inline __attribute__((always_inline)) void fletllvm_item_known(const FrogletValue *container, const FrogletValue *index,
         const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
+    const uint8_t kind = container->kind;
     int64_t count = fletllvm_iterated(container, version, status), at = froglet_as_i64(*index);
     if (count < 0)
         return;
-    if (container->kind == FROGLET_LIST || container->kind == FROGLET_STRING) {
+    if (kind == FROGLET_LIST || kind == FROGLET_STRING) {
         fletllvm_get_index(container, index, out, status);
         return;
     }
@@ -1054,7 +1055,7 @@ static inline __attribute__((always_inline)) void fletllvm_item_known(const Frog
         froglet_fail(status, "FLET9022", "Collection bytecode contains an invalid iteration index.");
         return;
     }
-    switch (container->kind) {
+    switch (kind) {
     case FROGLET_MAP:
     case FROGLET_SET: {
         FrogletMap *map = froglet_as_map(*container);
@@ -1083,10 +1084,13 @@ static inline __attribute__((always_inline)) void fletllvm_item_known(const Frog
             froglet_move(out, fletllvm_part(map->definition->key_kind, entry + map->definition->key_offset));
         return;
     }
-    default: {
+    case FROGLET_SORTED_SET:
+    case FROGLET_SORTED_MAP: {
         FrogletSortedTree *tree = froglet_as_sorted(*container);
         froglet_move(out, fletllvm_part(tree->definition->key_kind, froglet_sorted_key_at(tree, tree->definition, at)));
+        return;
     }
+    default: fletllvm_fail_kind(status, container, "is not iterable.");
     }
 }
 
@@ -1100,7 +1104,8 @@ void fletllvm_iter_item(const FrogletValue *container, const FrogletValue *index
 /* A map's value at a position. */
 static inline __attribute__((always_inline)) void fletllvm_value_known(const FrogletValue *container, const FrogletValue *index,
         const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
-    if (container->kind != FROGLET_MAP && container->kind != FROGLET_SORTED_MAP && container->kind != FROGLET_PERSISTENT_MAP) {
+    const uint8_t kind = container->kind;
+    if (kind != FROGLET_MAP && kind != FROGLET_SORTED_MAP && kind != FROGLET_PERSISTENT_MAP) {
         fletllvm_fail_kind(status, container, "has no values to iterate: for (key, value in \xE2\x80\xA6) takes a Map, SortedMap or PersistentMap.");
         return;
     }
@@ -1111,10 +1116,10 @@ static inline __attribute__((always_inline)) void fletllvm_value_known(const Fro
         froglet_fail(status, "FLET9022", "Collection bytecode contains an invalid iteration index.");
         return;
     }
-    if (container->kind == FROGLET_MAP) {
+    if (kind == FROGLET_MAP) {
         FrogletMap *map = froglet_as_map(*container);
         froglet_move(out, fletllvm_map_value(map, froglet_map_iteration_slot(map, at)));
-    } else if (container->kind == FROGLET_SORTED_MAP) {
+    } else if (kind == FROGLET_SORTED_MAP) {
         FrogletSortedTree *tree = froglet_as_sorted(*container);
         froglet_move(out, fletllvm_part(tree->definition->value_kind, froglet_sorted_value_at(tree, tree->definition, at)));
     } else {
