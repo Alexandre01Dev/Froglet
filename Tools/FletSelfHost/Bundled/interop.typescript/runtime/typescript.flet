@@ -51,6 +51,23 @@ export fun there<T>(value: Optional<T>, name: String): T {
     return value;
 }
 
+/// The value of a field that a constructor may leave without one: `title!: string`.
+export fun fieldHeld<T>(value: Optional<T>, name: String): T {
+    if (value == null) {
+        throw Error("TypeError", "'${name}' is read before it is given a value: its type does not say that it can be undefined.");
+    }
+    return value;
+}
+
+/// `value ?? stop()`, where `stop` never comes back.
+export fun orElse<T>(value: Optional<T>, stop: fun(): Void): T {
+    if (value == null) {
+        stop();
+        throw Error("Error", "never");
+    }
+    return value;
+}
+
 /// `names?.length`
 export fun lengthOr(count: Int?): Float? {
     return if (count == null) null else Float(count);
