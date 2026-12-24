@@ -4,6 +4,7 @@
 // read from the editor when it is open (Host/Files.flet). What the C# server answers is the reference: the same
 // declarations, details and ranges (Tools/FrogletLanguageServer, Language/ and Handlers/).
 import Host.Files.{readAllText, listDir, FileText};
+import Host.Chars.{codeUnitsOf};
 import Host.FileSystem.{fileExists, isDirectory, getDirectoryName, combine, endsWithIgnoreCase, lastIndexOf};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -78,6 +79,8 @@ export class LspWorkspace {
     var functionsByModule: Map<String, List<LibraryEntry>> = {};
     /// The host's native types (Window, Image…).
     var typeNames: List<String> = [];
+    /// The modules of the library written in Froglet (std.math, std.json…), by name.
+    var generatedSources: Map<String, String> = {};
     var libraryLoaded = false;
 
     /// The parse of `path` whose text is `text`, reused while the text is the same.
@@ -105,6 +108,7 @@ export class LspWorkspace {
             return;
         }
         this.libraryLoaded = true;
+        this.generatedSources = host.generatedSources;
         for (function in host.functionsById) {
             NativeFunctionDescriptor f = function;
             List<String> parameters = [];
@@ -173,6 +177,20 @@ export class LspWorkspace {
             return none;
         }
         return this.functionsByModule[moduleName];
+    }
+
+    /// The parse of a module of the library written in Froglet, or null when the library has none of that name.
+    fun libraryFile(moduleName: String): ParsedFile? {
+        String? text = this.generatedSources.get(moduleName);
+        if (text == null) {
+            return null;
+        }
+        String path = "<" + moduleName + ">";
+        ParsedFile? cached = this.parsedFiles.get(path);
+        if (cached != null) {
+            return cached;
+        }
+        return this.parse(path, text as String, codeUnitsOf(text as String));
     }
 
     fun member(typeName: String, name: String): LibraryEntry? {
@@ -341,13 +359,13 @@ fun hoverJson(signature: String, documentation: String?, source: SourceText, spa
 
 /// The type an expression has, as far as the tree says it: a literal, a cast, a call of a type the file declares,
 /// a name whose declaration has a type (NativeSymbolResolver.InferFullType in C#, its simple cases).
-export fun inferType(expression: ExpressionSyntax?, file: ParsedFile, offset: Int): String? {
+export fun inferType(expression: ExpressionSyntax?, file: ParsedFile, offset: Int, workspace: LspWorkspace? = null): String? {
     if (expression == null) {
         return null;
     }
     ExpressionSyntax e = expression as ExpressionSyntax;
     if (e is ParenthesizedExpressionSyntax parenthesized) {
-        return inferType(parenthesized.expression, file, offset);
+        return inferType(parenthesized.expression, file, offset, workspace);
     }
     String? cast = castTypeOf(e);
     if (cast != null) {
@@ -387,26 +405,60 @@ export fun inferType(expression: ExpressionSyntax?, file: ParsedFile, offset: In
                 }
             }
         }
+        if (call.target is MemberAccessExpressionSyntax method) {
+            return memberTypeOf(method, file, offset, workspace);
+        }
         return null;
     }
+    if (e is MemberAccessExpressionSyntax access) {
+        return memberTypeOf(access, file, offset, workspace);
+    }
     if (e is NameExpressionSyntax name) {
-        Declaration? d = declarationFor(file.declarations, name.identifierToken.text, offset);
-        if (d != null && (d as Declaration).detail != null && isValueKind((d as Declaration).kind)) {
-            return (d as Declaration).detail;
+        Declaration? found = declarationFor(file.declarations, name.identifierToken.text, offset);
+        if (found != null && isValueKind((found as Declaration).kind)) {
+            Declaration d = found as Declaration;
+            if (d.detail != null) {
+                return d.detail;
+            }
+            // `const kero = Frog();`: its first value says its type. A name is not read before it is written.
+            return if (d.nameSpan.start < offset) inferredDetail(d, file, workspace) else null;
         }
     }
     return null;
 }
 
+/// The type of `receiver.name`, a field, or what it gives back, a method: from the class of the file, else the library.
+fun memberTypeOf(access: MemberAccessExpressionSyntax, file: ParsedFile, offset: Int, workspace: LspWorkspace?): String? {
+    String? receiver = receiverTypeOf(access, file, offset, workspace);
+    if (receiver == null) {
+        return null;
+    }
+    String typeName = baseTypeName(receiver as String);
+    for (d in flatten(file.declarations)) {
+        if (d.name == typeName && isTypeKind(d.kind)) {
+            for (child in d.children) {
+                if (child.name == access.nameToken.text && child.detail != null) {
+                    String detail = child.detail as String;
+                    Int close = lastIndexOf(detail, "):");
+                    return if (close >= 0) detail.substring(close + 2).trim() else if (detail.startsWith("(")) null else detail;
+                }
+            }
+            return null;
+        }
+    }
+    LibraryEntry? entry = workspace?.member(typeName, access.nameToken.text);
+    return if (entry == null || (entry as LibraryEntry).returnType.length == 0) null else (entry as LibraryEntry).returnType;
+}
+
 /// The detail of a variable without a written type: the type of its initializer.
-fun inferredDetail(d: Declaration, file: ParsedFile): String? {
+fun inferredDetail(d: Declaration, file: ParsedFile, workspace: LspWorkspace? = null): String? {
     if (d.kind != DeclarationKind.Variable && d.kind != DeclarationKind.Constant) {
         return null;
     }
     for (node in file.tree.root.descendantsAndSelf()) {
         if (node is VariableDeclarationSyntax variable) {
             if (variable.identifier.span().start == d.nameSpan.start) {
-                return inferType(variable.initializer, file, d.nameSpan.start);
+                return inferType(variable.initializer, file, d.nameSpan.start, workspace);
             }
         }
     }
@@ -532,7 +584,7 @@ export fun hoverAt(file: ParsedFile, offset: Int, workspace: LspWorkspace): Stri
 }
 
 /// The type of a member access's receiver: `this` in a class, or what inferType finds.
-export fun receiverTypeOf(access: MemberAccessExpressionSyntax, file: ParsedFile, offset: Int): String? {
+export fun receiverTypeOf(access: MemberAccessExpressionSyntax, file: ParsedFile, offset: Int, workspace: LspWorkspace? = null): String? {
     if (access.receiver is NameExpressionSyntax receiverName) {
         if (receiverName.identifierToken.text == "this") {
             for (node in pathTo(file.tree.root, offset)) {
@@ -542,7 +594,7 @@ export fun receiverTypeOf(access: MemberAccessExpressionSyntax, file: ParsedFile
             }
         }
     }
-    return inferType(access.receiver, file, offset);
+    return inferType(access.receiver, file, offset, workspace);
 }
 
 // ---- definition, type definition, references, rename ----

@@ -154,6 +154,16 @@ export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace
         return found.json();
     }
     Bool typePosition = before == ":" || before == "<" || (before == "," && insideAngles(text, start));
+    ImportDeclarationSyntax? importing = importAround(file, start);
+    if (importing != null) {
+        String moduleName = (importing as ImportDeclarationSyntax).moduleQualifiedName();
+        String? path = importedModuleFile(file, moduleName);
+        ParsedFile? module = if (path == null) workspace.libraryFile(moduleName) else workspace.parseFile(path as String);
+        if (module != null) {
+            exportedNames(module as ParsedFile, found);
+        }
+        return found.json();
+    }
     Bool statementStart = before == "" || before == "{" || before == "}" || before == ";" || before == "\n" || before == "\r";
     if (typePosition) {
         for (name in builtInTypes()) {
@@ -219,15 +229,34 @@ fun insideAngles(text: String, start: Int): Bool {
     return false;
 }
 
-/// The exported names of the project modules the file imports.
+/// The import whose braces hold `offset`: what goes there is a name of its module.
+fun importAround(file: ParsedFile, offset: Int): ImportDeclarationSyntax? {
+    for (statement in file.tree.root.statements) {
+        if (statement is ImportDeclarationSyntax importNode) {
+            SyntaxToken? open = importNode.openBraceToken;
+            SyntaxToken? close = importNode.closeBraceToken;
+            if (open != null && offset >= (open as SyntaxToken).span().end() && (close == null || (close as SyntaxToken).text.length == 0 || offset <= (close as SyntaxToken).span().start)) {
+                return importNode;
+            }
+        }
+    }
+    return null;
+}
+
+fun exportedNames(module: ParsedFile, found: Completions) {
+    for (d in module.declarations) {
+        if (d.isExported) {
+            found.declaration(d);
+        }
+    }
+}
+
+/// The exported names of the modules the file imports, its project's and the library's.
 fun importedNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, typesOnly: Bool) {
     for (statement in file.tree.root.statements) {
         if (statement is ImportDeclarationSyntax importNode) {
             String? path = importedModuleFile(file, importNode.moduleQualifiedName());
-            if (path == null) {
-                continue;
-            }
-            ParsedFile? imported = workspace.parseFile(path as String);
+            ParsedFile? imported = if (path == null) workspace.libraryFile(importNode.moduleQualifiedName()) else workspace.parseFile(path as String);
             if (imported == null) {
                 continue;
             }
@@ -281,6 +310,10 @@ fun completeMembers(file: ParsedFile, start: Int, workspace: LspWorkspace, found
             for (entry in workspace.moduleFunctions(moduleName)) {
                 found.library(entry, 3);
             }
+            ParsedFile? library = workspace.libraryFile(moduleName);
+            if (library != null) {
+                exportedNames(library as ParsedFile, found);
+            }
             if (found.items.length > 0) {
                 return;
             }
@@ -294,7 +327,7 @@ fun completeMembers(file: ParsedFile, start: Int, workspace: LspWorkspace, found
             }
         }
     }
-    String? receiverType = receiverTypeOf(access, file, start);
+    String? receiverType = receiverTypeOf(access, file, start, workspace);
     if (receiverType != null) {
         String typeName = baseTypeName(receiverType as String);
         if (workspace.membersByType.containsKey(typeName)) {
