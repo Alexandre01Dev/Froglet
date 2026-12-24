@@ -680,7 +680,7 @@ static uint8_t fletllvm_method_number(const char *text) {
     return FLETLLVM_M_OTHER;
 }
 
-static uint8_t fletllvm_method_id(FletLlvmModule *mod, int32_t idx, const char *text) {
+FROGLET_MAYBE_UNUSED static uint8_t fletllvm_method_id(FletLlvmModule *mod, int32_t idx, const char *text) {
     if (mod->method_ids == NULL) {
         mod->method_ids = (uint8_t *)calloc((size_t)mod->const_count, 1);
         if (mod->method_ids == NULL)
@@ -4336,7 +4336,8 @@ int64_t fletllvm_int_of_real(double d, FrogletStatus *status) {
 #endif
 
 /* A call of the native function `name`, whose number is `id`. It is written once in each native's own function below, where
- * both are known and only what that native does is left: a program holds the natives it names and no other. */
+ * both are known and only what that native does is left: a program holds the natives it names and no other. Every test but the
+ * number's comes after one of it: LLVM drops what a number rules out before it copies the rest, eighty times. */
 static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule *mod, int32_t native_idx, const char *name, uint8_t id,
     const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
 #ifdef FLETLLVM_PAGE
@@ -4399,6 +4400,20 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
         else if (cp < 0x800) { utf8[0] = (uint8_t)(0xC0 | (cp >> 6)); utf8[1] = (uint8_t)(0x80 | (cp & 0x3F)); n = 2; }
         else if (cp < 0x10000) { utf8[0] = (uint8_t)(0xE0 | (cp >> 12)); utf8[1] = (uint8_t)(0x80 | ((cp >> 6) & 0x3F)); utf8[2] = (uint8_t)(0x80 | (cp & 0x3F)); n = 3; }
         else { utf8[0] = (uint8_t)(0xF0 | (cp >> 18)); utf8[1] = (uint8_t)(0x80 | ((cp >> 12) & 0x3F)); utf8[2] = (uint8_t)(0x80 | ((cp >> 6) & 0x3F)); utf8[3] = (uint8_t)(0x80 | (cp & 0x3F)); n = 4; }
+FROGLET_SMALL static void fletllvm_no_native(const char *name, FrogletStatus *status) {
+    /* (The compiler said so when it built the program: Cli/NativeNames.flet.) */
+    size_t room = strlen(name) + 64;
+    char *message = (char *)malloc(room);
+    if (message != NULL) {
+        size_t length = (size_t)snprintf(message, room, "A native program has no ");
+        for (const char *from = name; *from != '\0'; from++)
+            if (*from != '$')
+                message[length++] = *from;
+        memcpy(message + length, ".", 2);
+    }
+    fletllvm_fail_with(status, "FLET3001", message);
+}
+
         froglet_move(out, froglet_text_from_utf8(utf8, n, status));
         return;
     }
@@ -4406,6 +4421,8 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
         if (args[0].kind == FROGLET_INTEGER) froglet_move(out, args[0]);
         else if (args[0].kind == FROGLET_FLOAT) {
             int64_t whole = fletllvm_int_of_real(froglet_as_f64(args[0]), status);
+#else
+    (void)native_idx;
             if (!froglet_failed(status))
                 froglet_move(out, froglet_from_i64(whole));
         }
@@ -4579,7 +4596,7 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
         return;
     }
     /* std.math's host module (the provider's `include nativemath as host`): C's math.h, as the C backend maps it. */
-    if (strncmp(name, "nativemath.", 11) == 0) {
+    if (id == FLETLLVM_N_OTHER && strncmp(name, "nativemath.", 11) == 0) {
         const char *m = name + 11;
         double x = argc >= 1 ? (args[0].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[0]) : froglet_as_f64(args[0])) : 0.0;
         double y = argc >= 2 ? (args[1].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[1]) : froglet_as_f64(args[1])) : 0.0;
@@ -4655,7 +4672,7 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
         return;
     }
     /* std.math.* */
-    if (strncmp(name, "std.math.", 9) == 0) {
+    if (id == FLETLLVM_N_OTHER && strncmp(name, "std.math.", 9) == 0) {
         const char *m = name + 9;
         double x = argc >= 1 ? (args[0].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[0]) : froglet_as_f64(args[0])) : 0.0;
         double y = argc >= 2 ? (args[1].kind == FROGLET_INTEGER ? (double)froglet_as_i64(args[1]) : froglet_as_f64(args[1])) : 0.0;
@@ -4800,17 +4817,7 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
         froglet_move(out, id == FLETLLVM_N_trace_report ? froglet_from_bool(false) : froglet_null());
         return;
     }
-    /* (The compiler said so when it built the program: Cli/NativeNames.flet.) */
-    size_t room = strlen(name) + 64;
-    char *message = (char *)malloc(room);
-    if (message != NULL) {
-        size_t length = (size_t)snprintf(message, room, "A native program has no ");
-        for (const char *from = name; *from != '\0'; from++)
-            if (*from != '$')
-                message[length++] = *from;
-        memcpy(message + length, ".", 2);
-    }
-    fletllvm_fail_with(status, "FLET3001", message);
+    fletllvm_no_native(name, status);
 }
 
 /* Any native, by its place in the module: of a program that an older frog wrote, and one the runtime does not have. */
@@ -4885,7 +4892,11 @@ static inline __attribute__((always_inline)) void fletllvm_property_known(const 
     }
     if (receiver->kind == FROGLET_DEQUE) {
         froglet_move(out, froglet_dynamic_property(*receiver, prop, "The Deque has no property of that name.", status));
+#if defined(FROGLET_SHORT_CELLS) && !defined(FLETLLVM_PAGE)
+    const uint8_t id = FLETLLVM_N_OTHER; /* today's code calls one that has a number by its own function */
+#else
         return;
+#endif
     }
     if (receiver->kind == FROGLET_LENGTH) {
         froglet_move(out, froglet_dynamic_property(*receiver, prop, "The Length has no property of that name.", status));
@@ -5060,6 +5071,7 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
             bool up = id == FLETLLVM_M_toUpper;
             froglet_move(out, froglet_text_change_case(*receiver, false, up ? &flet_case_upper : &flet_case_lower,
                 NULL, status));
+    (void)mod;
         } else if (id == FLETLLVM_M_split && argc == 1 && args[0].kind == FROGLET_STRING) {
             const FrogletString *hay = froglet_as_text(*receiver);
             const FrogletString *sep = froglet_as_text(args[0]);
@@ -5419,7 +5431,11 @@ void fletllvm_list_add(FletLlvmModule *mod, const FrogletValue *receiver, int32_
 }
 
 /* The lists whose elements are being added, the innermost first. */
+#if defined(FROGLET_SHORT_CELLS)
+        fletllvm_method(mod, receiver, m, FLETLLVM_M_OTHER, args, argc, out, status); /* the same: a name that has no number */
+#else
 typedef struct FletLlvmOpenList {
+#endif
     const FrogletList *list;
     const struct FletLlvmOpenList *outer;
 } FletLlvmOpenList;
