@@ -1,0 +1,35 @@
+{name 0: [#0[], #1[t1-0], #2[t2-0, t2-1]], name 5: [#0[], #1[t1-0], #2[t2-0, t2-1]], name 4: [#0[], #1[t1-0], #2[t2-0, t2-1]], name 3: [#0[], #1[t1-0], #2[t2-0, t2-1]], name 2: [#0[late], #1[t1-0], #2[t2-0, t2-1], #77[]], name 1: [#0[], #1[t1-0], #2[t2-0, t2-1]]}
+{name 6: [name 0, name 9, name 8, name 7, name 6, name 5, name 4, name 3, name 2, name 1], name 7: [name 11, name 10]} true 6
+{0: [], 100: [Plain], 200: [Plain, Deep(1)], 300: [Plain, Deep(1), Of(o2)], 400: [Plain, Deep(1), Of(o2), Plain]} true
+[#0[], #2[t2-0, t2-1], #4[t4-0], #6[], #8[t8-0, t8-1]] 5
+name 0 2 s1
+name 1 2 s1
+name 2 2 s1
+name 3 2 s1
+name 4 2 s1
+name 5 2 s1
+name 6 2 s1
+name 7 2 s1
+40 #39[] #2[t2-0, t2-1] 35 name 24 true PersistentList[Plain, Deep(1), Of(o2), Plain, Deep(4), Of(o5), Plain] PersistentList[Spot(0, s0), Spot(1, s1), Spot(2, s2), Spot(3, s3), Spot(4, s4)]
+36 40 name 4 name 2
+[#2[t2-0, t2-1], #5[t5-0, t5-1], #8[t8-0, t8-1], #11[t11-0, t11-1], #14[t14-0, t14-1], #17[t17-0, t17-1], #20[t20-0, t20-1], #23[t23-0, t23-1], #26[t26-0, t26-1], #29[t29-0, t29-1], #32[t32-0, t32-1], #35[t35-0, t35-1], #38[t38-0, t38-1]]
+40 [name 31, name 31!] name 31!
+7 [name 0, name 4, name 1, name 5, name 2, name 6, name 3]
+5 [name 0, name 1, name 2, name 3, name 4]
+3 [name 0, name 2, name 1]
+1 [name 0]
+0 []
+2 [name 0, name 1]
+4 [name 0, name 3, name 2, name 1]
+6 [name 0, name 5, name 4, name 3, name 2, name 1]
+8 [name 0, name 3, name 6, name 1, name 4, name 7, name 2, name 5]
+6 [#0[], #1[t1-0], #2[t2-0, t2-1], #3[], #4[t4-0]] [#0[]]
+128000
+[name 0, name 1]
+[#0[], #1[t1-0]]
+[Plain, Deep(1), Of(o2), Plain]
+[Spot(0, s0)]
+[1, 2]
+[1.5]
+[true]
+[[first, name 2, name 1], [name 0, name 1, more], [name 0]] 3 name 0
