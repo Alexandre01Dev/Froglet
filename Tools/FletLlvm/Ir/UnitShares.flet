@@ -14,7 +14,7 @@
 // (FROG_CHECK_NATIVE_MODULE=1 compares them).
 import Bytecode.Module.{Module, ModulePlaces, Constant, Parameter, Capture, Function, isFloatName, ClassField, ClassDef, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, ExternDef};
 import Ir.FullEmitter.{FullUnits, UnitRefs, functionUnitIr, newInstance, firstVariant, cellsOf, cellName, typeOfParameter};
-import Ir.Kinds.{Facts, givesFloat};
+import Ir.Kinds.{Facts, givesFloat, Layout, layoutWith};
 
 export class UnitShare {
     var numbers: List<Int> = [];
@@ -82,6 +82,7 @@ export fun shareOf(units: FullUnits, which: List<Int>): UnitShare {
                 out.add(if (known) module.classes[value].fields.length else 0);
                 texts.add(newInstance(module, value));
                 putParts(out, if (known) facts.structParts[value] else null);
+                putLayout(out, facts, if (known) value else -1);
             } else if (kind == "e") {
                 List<EnumVariantDef> variants = [];
                 if (value < module.enums.length) {
@@ -93,8 +94,10 @@ export fun shareOf(units: FullUnits, which: List<Int>): UnitShare {
                     out.add(variant.payloadTypes.length);
                 }
                 putParts(out, facts.enumParts[value]);
+                putLayout(out, facts, module.classes.length + module.records.length + value);
             } else if (kind == "r") {
                 putParts(out, facts.recordParts[value]);
+                putLayout(out, facts, module.classes.length + value);
             } else if (kind == "g") {
                 out.add(if (facts.freshGlobals.containsKey(value)) 1 else 0);
             } else if (kind == "n") {
@@ -200,6 +203,12 @@ fun putParts(out: List<Int>, parts: List<Int>?) {
     }
 }
 
+/// How the cells of type number `type` are laid out (Facts.layouts).
+fun putLayout(out: List<Int>, facts: Facts, type: Int) {
+    List<Int> none = [];
+    putNumbers(out, if (type >= 0 && type < facts.layouts.length) facts.layouts[type].tags else none);
+}
+
 /// The variables function `fi` captures: where a closure takes each, where it lives and what it holds.
 fun putCaptures(out: List<Int>, units: FullUnits, fi: Int) {
     List<Capture> captures = units.module.functions[fi].captures;
@@ -290,6 +299,10 @@ export class ShareReader {
             module.enums.add(EnumDef(e, "", none));
             facts.enumParts.add(null);
         }
+        Layout unknown = Layout();
+        for (type in 0..module.classes.length + module.records.length + module.enums.length) {
+            facts.layouts.add(unknown);
+        }
         for (n in 0..this.nextShared()) {
             module.nativeNames.add("");
         }
@@ -373,7 +386,9 @@ export class ShareReader {
                 Int fields = this.nextShared();
                 String made = this.nextSharedText();
                 List<Int>? parts = this.nextParts();
+                Layout layout = layoutWith(this.nextNumbers());
                 if (value < module.classes.length) {
+                    facts.layouts[value] = layout;
                     module.classes[value] = shareClass(id, fields);
                     module.classes[value].made = made;
                     facts.structParts[value] = parts;
@@ -389,6 +404,7 @@ export class ShareReader {
                     variants.add(EnumVariantDef("", payload, null));
                 }
                 List<Int>? parts = this.nextParts();
+                facts.layouts[module.classes.length + module.records.length + value] = layoutWith(this.nextNumbers());
                 if (value < module.enums.length) {
                     module.enums[value].firstValue = first;
                     module.enums[value].variants = variants;
@@ -396,6 +412,7 @@ export class ShareReader {
                 }
             } else if (kind == "r") {
                 facts.recordParts[value] = this.nextParts();
+                facts.layouts[module.classes.length + value] = layoutWith(this.nextNumbers());
             } else if (kind == "g") {
                 if (this.nextShared() == 1) {
                     facts.freshGlobals[value] = true;

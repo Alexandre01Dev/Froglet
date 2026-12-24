@@ -1,0 +1,26 @@
+early null
+7 5 1.5 2 pond true null 7
+pond frog 4 1 null
+pond frog 4 2 after 2
+6
+10 set
+38 0,1,3,4,5,6, [0, 2, 6, 8, 10, 12] 6 5
+pond frog 4 5 after
+1
+12
+23
+text 0
+[1]
+2
+text 3
+[4]
+5
+ODD in 1 1
+ODD in 3 2
+5 2 out 4
+a 3
+b 2
+c 1
+42
+[3, 0, 2, 4] [1, 2, 1, 3]
+6 16

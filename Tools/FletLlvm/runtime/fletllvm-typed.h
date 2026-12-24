@@ -4,19 +4,40 @@
  * module's descriptors: these functions make and read what crosses from one form to the other. */
 
 /* The lists by the form the code names them with: 0 values of any kind, -1 the same when none is ever on a cycle, 1 Int,
- * 2 Float, 3 Bool, 8 and more: 8 more than the number of a record, whose fields then lie in a row (FletLlvmRecordDesc). */
+ * 2 Float, 3 Bool; from 8 to 63 values of one kind that have a cell, each by its address: 8, twice the number the code
+ * gives that kind (Kinds.typed) and 1 when they can be on a cycle, the whole negated for a list that never is on one; 64
+ * and more: 64 more than the number of a record, whose fields then lie in a row (FletLlvmRecordDesc). */
 static const FrogletListDef fletllvm_i64_list_def = { "List<Int>", FROGLET_INTEGER, sizeof(int64_t), NULL, false, false };
 static const FrogletListDef fletllvm_f64_list_def = { "List<Float>", FROGLET_FLOAT, sizeof(double), NULL, false, false };
 static const FrogletListDef fletllvm_bool_list_def = { "List<Bool>", FROGLET_BOOL, sizeof(bool), NULL, false, false };
 
+#define FLETLLVM_ADDRESSES(TAG, CYCLIC) \
+    { "List<Any>", FROGLET_INTEGER, sizeof(uint64_t), NULL, FROGLET_BY_ADDRESS, CYCLIC, TAG }
+/* Of kind `BASE`: whose elements and itself are never on a cycle, whose elements can be, and both. */
+#define FLETLLVM_KIND(BASE) \
+    { FLETLLVM_ADDRESSES(((BASE) < 16 ? (BASE) : (BASE) + 16) | ((BASE) == 8 ? FROGLET_PLACE_ENUM : 0u), false), \
+      FLETLLVM_ADDRESSES(((BASE) < 16 ? (BASE) : (BASE) + 16) | ((BASE) == 8 ? FROGLET_PLACE_ENUM : FROGLET_AUX_CYCLIC << 8), false), \
+      FLETLLVM_ADDRESSES(((BASE) < 16 ? (BASE) : (BASE) + 16) | ((BASE) == 8 ? FROGLET_PLACE_ENUM : FROGLET_AUX_CYCLIC << 8), true) }
+static const FrogletListDef fletllvm_address_lists[][3] = {
+    FLETLLVM_KIND(4), FLETLLVM_KIND(5), FLETLLVM_KIND(6), FLETLLVM_KIND(7), FLETLLVM_KIND(8), FLETLLVM_KIND(9),
+    FLETLLVM_KIND(10), FLETLLVM_KIND(11), FLETLLVM_KIND(12), FLETLLVM_KIND(13), FLETLLVM_KIND(14), FLETLLVM_KIND(15),
+    FLETLLVM_KIND(16), FLETLLVM_KIND(17), FLETLLVM_KIND(18), FLETLLVM_KIND(19), FLETLLVM_KIND(20), FLETLLVM_KIND(21),
+    FLETLLVM_KIND(22), FLETLLVM_KIND(23)
+};
+#undef FLETLLVM_KIND
+#undef FLETLLVM_ADDRESSES
+
 static const FrogletListDef *fletllvm_list_def(FletLlvmModule *mod, int32_t form) {
+    int32_t kind = (form < 0 ? -form : form) - 16;
+    if (kind >= 0 && kind < 40)
+        return &fletllvm_address_lists[kind >> 1][(kind & 1) == 0 ? 0 : form < 0 ? 1 : 2];
     switch (form) {
     case -1: return &fletllvm_plain_list_def;
     case 0: return &fletllvm_any_list_def;
     case 1: return &fletllvm_i64_list_def;
     case 2: return &fletllvm_f64_list_def;
     case 3: return &fletllvm_bool_list_def;
-    default: return &mod->records[form - 8].row_def;
+    default: return &mod->records[form - 64].row_def;
     }
 }
 
@@ -53,7 +74,7 @@ static FrogletValue fletllvm_record_of_row(const FrogletRecordDef *row, const ch
         const FrogletFieldSlot *slot = &desc->slots[i];
         const char *part = at + (slot->offset - sizeof(FrogletRecordHeader));
         FrogletValue field = slot->kind == FROGLET_RECORD ? fletllvm_record_of_row(slot->record, part, status) : froglet_slot_read_at(part, slot);
-        froglet_move(&cell->fields[i], field);
+        froglet_record_set_part(cell, i, field);
     }
     return made;
 }
@@ -68,10 +89,11 @@ static bool fletllvm_row_of_record(const FrogletRecordDef *row, char *at, Frogle
         const FrogletFieldSlot *slot = &desc->slots[i];
         char *part = at + (slot->offset - sizeof(FrogletRecordHeader));
         if (slot->kind == FROGLET_RECORD) {
-            if (!fletllvm_row_of_record(slot->record, part, cell->fields[i]))
+            if (!fletllvm_row_of_record(slot->record, part, froglet_record_part(cell, i)))
                 return false;
         } else {
-            memcpy(part, &cell->fields[i].payload.bits, 8);
+            FrogletValue field = froglet_record_part(cell, i);
+            memcpy(part, &field.payload.bits, 8);
         }
     }
     return true;
@@ -81,7 +103,7 @@ static bool fletllvm_row_of_record(const FrogletRecordDef *row, char *at, Frogle
 static FrogletValue fletllvm_element(const FrogletList *list, int64_t index, FrogletStatus *status) {
     const FrogletListDef *definition = list->definition;
     if (definition->holds_references)
-        return froglet_retain(((const FrogletValue *)list->items)[index]);
+        return froglet_retain(froglet_list_lent(list, index));
     const char *at = (const char *)list->items + (size_t)index * definition->element_size;
     switch (definition->element_kind) {
     case FROGLET_INTEGER: return froglet_from_i64(((const int64_t *)list->items)[index]);
@@ -149,8 +171,31 @@ void fletllvm_list_as(FletLlvmModule *mod, FrogletValue *slot, int32_t form, Fro
         return;
     const FrogletListDef *definition = fletllvm_list_def(mod, form);
     FrogletList *from = froglet_as_list(*slot);
-    if (from->definition == definition || (form <= 0 && from->definition->holds_references))
+    if (from->definition == definition || (form <= 0 && from->definition->holds_references == 1) ||
+            (definition->holds_references == FROGLET_BY_ADDRESS && from->definition->holds_references == FROGLET_BY_ADDRESS &&
+             from->definition->element_tag == definition->element_tag))
         return;
+    if (definition->holds_references && from->definition->holds_references == 1 && from->references == 1 && from->collector == 0 &&
+            from->inline_capacity <= INT32_MAX / 2) {
+        /* Held by nothing else, as one the runtime has just made: the addresses close up where the values are, and the block,
+         * as large, has room for twice as many. */
+        for (int64_t i = 0; i < from->count; i++) {
+            FrogletValue element = ((const FrogletValue *)from->items)[i];
+            froglet_place_write((uint64_t *)from->items + i, definition->element_tag, element);
+        }
+        from->capacity *= 2;
+        from->inline_capacity *= 2;
+        from->definition = definition;
+        if (from->items != (void *)(from + 1) && from->capacity > 256 && from->capacity / 2 > from->count) {
+            void *less = froglet_mem_realloc(from->items, (size_t)from->count * sizeof(uint64_t) + sizeof(uint64_t));
+            if (less != NULL) {
+                from->items = less;
+                from->capacity = from->count + 1;
+            }
+        }
+        slot->auxiliary = definition->cyclic ? FROGLET_AUX_CYCLIC : 0u;
+        return;
+    }
     FrogletValue made = froglet_list_new(definition, from->count, status);
     if (froglet_failed(status))
         return;
@@ -158,8 +203,8 @@ void fletllvm_list_as(FletLlvmModule *mod, FrogletValue *slot, int32_t form, Fro
     into->count = from->count;
     for (int64_t i = 0; i < from->count && !froglet_failed(status); i++) {
         FrogletValue element = fletllvm_element(from, i, status);
-        if (form <= 0) {
-            ((FrogletValue *)into->items)[i] = element;
+        if (definition->holds_references) {
+            froglet_list_put(into, i, element);
             continue;
         }
         if (!froglet_failed(status))
@@ -221,7 +266,7 @@ void fletllvm_open_enum(uint64_t cell, uint64_t tag, FrogletValue *out, int32_t 
     const FrogletRecord *record = (const FrogletRecord *)(uintptr_t)cell;
     int32_t count = (uint8_t)tag == FROGLET_NULL ? 0 : record->header.field_count;
     for (int32_t i = 0; i < width; i++)
-        out[i] = i < count ? record->fields[i] : froglet_null();
+        out[i] = i < count ? froglet_record_part(record, i) : froglet_null();
 }
 
 void fletllvm_fail_part(FrogletStatus *status, int32_t kind) {

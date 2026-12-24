@@ -1,0 +1,148 @@
+// Maps, sets, persistent and ordered collections of every size: the least Int as a key beside removed ones, tables that grow, thin
+// out and are filled again, tails and leaves that grow, slots taken again, what a loop may not change, and cycles through maps.
+enum Shape { Dot, Circle(Int), Named(String) }
+class Node { var name: String; var links: Map<String, Node> = {}; var seen: Set<Int>; var past: PersistentList<Node>? = null; init(name: String) { this.name = name; this.seen = Set<Int>(); } }
+fun none(): PersistentList<Node> { return PersistentList<Node>(); }
+fun show(label: String, v: Any?) { print("${label}: ${v}"); }
+fun fails(label: String, work: fun(): Any?) { try { show(label, work()); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); } }
+fun words(n: Int): Map<String, Int> { Map<String, Int> m = {}; for (i in 0..n) { m["word ${i * 7 % n}"] = i; }; return m; }
+fun set(n: Int): Set<String> { Set<String> s = Set<String>(); for (i in 0..n) { s.add("w${i}"); }; return s; }
+fun ordered(n: Int): SortedMap<String, Int> { SortedMap<String, Int> m = SortedMap<String, Int>(); for (i in 0..n) { m.set("k${i * 37 % n}", i); }; return m; }
+fun least(): Int { return -9223372036854775807 - 1; }
+fun odd() {
+    Map<Int, Int> m = {};
+    Int low = least();
+    print(m.containsKey(low), m.length);
+    m[1] = 10; m[2] = 20; m[3] = 30;
+    m.remove(1);
+    print(m.containsKey(low), m);
+    m[low] = 99;
+    print(m.containsKey(low), m[low], m);
+    m.remove(3); m.remove(2);
+    print(m.length, m, m.containsKey(low));
+    for (i in 0..20) { m[i] = i; }
+    for (i in 0..20) { if (i % 3 != 0) { m.remove(i); } }
+    for (k, v in m) { print("pair", k, v); }
+    print(m.remove(low), m.remove(low), m.containsKey(low), m.length);
+    m[low] = 5; m[low] = 6;
+    print(m[low], m.length);
+    m.clear();
+    print(m, m.containsKey(low));
+    Set<Int> s = Set<Int>();
+    print(s.add(low), s.add(low), s.contains(low), s.length, s.remove(low), s.contains(low), s.length);
+    s.add(4); s.add(low); s.add(5); s.remove(4); s.remove(5);
+    print(s, s.length);
+    Map<Int, String> t = {};
+    t[7] = "seven"; t[low] = "least"; t[8] = "eight"; t.remove(7);
+    print(t, t[low], t.get(low, "?"), t.get(7, "?"));
+    t.clear(); t[1] = "one";
+    print(t);
+}
+fun loops() {
+    for (k in words(5)) { print(k); }
+    for (k, v in words(3)) { print(k, v); }
+    List<String> kept = [];
+    for (k in words(40)) { if (k.endsWith("3")) { kept.add(k); } }
+    for (k in set(12)) { if (k.length > 2) { kept.add(k + "!"); kept.add(k); } }
+    for (k, v in ordered(9)) { kept.add(k); print(k, v); }
+    for (k in ordered(100)) { if (k.endsWith("7")) { kept.add(k); } }
+    print(kept);
+    var last = "";
+    for (k in words(30)) { last = k; }
+    print(last);
+    show("first of a temporary", ordered(5).first);
+    show("floor of a temporary", ordered(50).floor("k3z"));
+    show("ceiling of a temporary", ordered(50).ceiling("k3z"));
+    show("above all", ordered(50).ceiling("z"));
+    print(ordered(20).range("k1", "k2"));
+}
+fun changes() {
+    Map<String, Int> m = words(6);
+    fails("a key added in a loop", fun(): Any? { for (k in m) { m["new"] = 1; }; return null; });
+    fails("a key removed in a loop", fun(): Any? { for (k in m) { m.remove(k); }; return null; });
+    Set<String> s = set(4);
+    fails("a set cleared in a loop", fun(): Any? { for (k in s) { s.clear(); }; return null; });
+    SortedMap<String, Int> o = ordered(4);
+    fails("an ordered one changed in a loop", fun(): Any? { for (k in o) { o.set("zz", 1); }; return null; });
+    fails("a missing key", fun(): Any? => m["nothing"]);
+    print(m, s, o);
+}
+fun many() {
+    Map<String, Shape> m = {};
+    for (i in 0..3000) { m["key ${i}"] = if (i % 3 == 0) Shape.Dot else if (i % 3 == 1) Shape.Circle(i) else Shape.Named("n${i}"); }
+    var gone = 0;
+    for (i in 0..3000) { if (i % 10 != 0 && m.remove("key ${i}")) { gone += 1; } }
+    print(m.length, gone, m["key 10"], m["key 20"], m["key 30"], m.containsKey("key 31"));
+    var text = 0;
+    for (k, v in m) { text += k.length; match (v) { Shape.Dot => { text += 1; }; Shape.Circle(r) => { text += r; }; Shape.Named(n) => { text += n.length; } } }
+    print(text);
+    for (i in 0..3000) { m["key ${i}"] = Shape.Circle(i); }
+    print(m.length, m["key 2999"], m["key 0"]);
+    Map<Int, Int> wide = {};
+    for (i in 0..60000) { wide[i * 3] = i; }
+    for (i in 0..59990) { wide.remove(i * 3); }
+    print(wide.length, wide);
+    for (i in 0..100) { wide[i] = i; }
+    print(wide.length, wide[179970], wide[99]);
+    for (i in 100..60000) { wide[i] = i; }
+    print(wide.length);
+    wide.clear();
+    print(wide.length, wide.containsKey(3));
+    wide[3] = 4;
+    for (i in 0..20000) { wide[i] = i; }
+    for (i in 1000..20000) { wide.remove(i); }
+    wide.clear(); wide[9] = 9;
+    print(wide);
+}
+fun persistent() {
+    PersistentList<String> a = PersistentList<String>();
+    List<PersistentList<String>> all = [];
+    for (i in 0..70) { all.add(a); a = a.add("e${i}"); }
+    var total = 0;
+    for (one in all) { total += one.length; if (one.length > 0) { total += one[one.length - 1].length; } }
+    print(total, all[3], all[4], all[33].length, all[33][32], a[69]);
+    List<Int> three = [1, 2]; three.add(3); PersistentList<Int> b = PersistentList<Int>(three);
+    var c = b.add(4); var d = b.add(5);
+    print(b, c, d, c.set(0, 9), c, c.removeLast(), c.removeLast().removeLast().removeLast().removeLast());
+    for (i in 0..40) { b = b.add(i); }
+    var e = b;
+    for (i in 0..12) { b = b.removeLast(); }
+    b = b.add(100);
+    print(b.length, b, e.length, e[42]);
+    PersistentMap<String, Int> m = PersistentMap<String, Int>();
+    for (i in 0..200) { m = m.set("p${i}", i); }
+    var n = m;
+    for (i in 0..190) { m = m.remove("p${i}"); }
+    print(m, m.length, n.length, n["p17"], n == m, m == m.set("p195", 195));
+    PersistentMap<String, List<Int>> l = PersistentMap<String, List<Int>>().set("a", [1]).set("b", [2, 3]);
+    print(l, l["b"][1]);
+    SlotMap<String> slots = SlotMap<String>();
+    List<Int> handles = [];
+    for (i in 0..20) { handles.add(slots.insert("s${i}")); }
+    for (i in 0..20) { if (i % 2 == 0) { slots.remove(handles[i]); } }
+    for (i in 0..5) { handles.add(slots.insert("t${i}")); }
+    print(slots.length, handles, slots.contains(handles[0]), slots.contains(handles[1]), slots);
+    Deque<String> q = Deque<String>();
+    for (i in 0..5) { q.pushFront("f${i}"); q.pushBack("b${i}"); }
+    print(q, q.popFront(), q.popBack());
+    for (i in 0..15) { if (i % 2 == 0) { q.pushFront("g${i}"); } else { q.pushBack("h${i}"); } }
+    print(q, q.length, q[0], q[7]);
+}
+fun rings(n: Int): Int {
+    var made = 0;
+    for (i in 0..n) {
+        Node a = Node("a${i}"); Node b = Node("b${i}"); Node c = Node("c${i}");
+        a.links["b"] = b; b.links["c"] = c; c.links["a"] = a; a.links["self"] = a;
+        for (j in 0..i % 9) { b.past = (b.past ?? none()).add(a); a.seen.add(j); }
+        if (i % 4 == 0) { a.links.remove("b"); }
+        if (i % 5 == 0) { a.links.clear(); }
+        made += a.links.length + (b.past ?? none()).length;
+    }
+    return made;
+}
+odd(); loops(); changes(); many(); persistent();
+print(rings(500));
+Map<String, Any> mixed = {"a": 1, "b": "two", "c": [1, 2], "d": {"e": null}};
+print(mixed, mixed == {"a": 1, "b": "two", "c": [1, 2], "d": {"e": null}});
+Map<Any, Any> any = {}; any["x"] = 1; any[2] = "y"; any[2.5] = [3]; any[least()] = "low";
+print(any, any["x"], any[2], any.containsKey(least()));

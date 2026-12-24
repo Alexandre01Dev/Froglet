@@ -19,7 +19,8 @@
 //   large self-hosted programs.
 import Bytecode.Module.{Module, ModulePlaces, isFloatName, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef};
 import Bytecode.ByteSource.{hexDigit};
-import Ir.Kinds.{Facts, afterDot, enumVariantArity, opPops, opPushes, originsOf, resultTested, resultMark, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals};
+import Ir.StackEffects.{enumVariantArity, opPops, opPushes};
+import Ir.Kinds.{Facts, afterDot, originsOf, resultTested, resultMark, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals, marksPersistent, Layout, packedEnum, byAddress, elementLayout};
 import Ir.Frames.{factsOf};
 
 class StringPool {
@@ -313,6 +314,20 @@ fun wordsOf(text: String): List<String> {
     return words;
 }
 
+/// Where part `i` of a cell laid out by `layout` is, and what it holds there (Layout.tags).
+fun offsetIn(layout: Layout?, i: Int): Int {
+    return if (layout == null) 16 + 16 * i else (layout as Layout).offsets[i];
+}
+
+fun heldIn(layout: Layout?, i: Int): Int {
+    return if (layout == null) -1 else (layout as Layout).tags[i];
+}
+
+/// The size of such a cell of `count` parts.
+fun sizeOf(layout: Layout?, count: Int): Int {
+    return if (layout == null) 16 + 16 * count else (layout as Layout).size;
+}
+
 /// The number of enum `e`'s first variant among those of every enum (fletllvm_mod_types).
 export fun firstVariant(module: Module, e: Int): Int {
     EnumDef definition = module.enums[e];
@@ -539,7 +554,7 @@ fun kindTag(fact: Int): String {
         Int held = fact / 64;
         // A collection that holds only numbers, Bools and Strings is never on a cycle; an address has no tag.
         if (kind == 5) {
-            return "5";
+            return if (byAddress(held) && held % 2 == 1) "" else "5";
         }
         if (kind == 7 || kind == 20 || kind == 22) {
             return if (held % 8 > 0 && held >= 8) "${if (kind == 7) 7 else kind + 16}" else "";
@@ -1034,6 +1049,13 @@ class FullWriter {
         return if (facts == null) 0 else (facts as Facts).flags[ip] % 8;
     }
 
+    /// That of an instruction that sets a field or makes the reference one is set through: 1 when the object is of its class,
+    /// 2 when it can be null too, and 4 when the field may still have the null it started with, 8 when it does.
+    fun fieldFlagAt(ip: Int): Int {
+        Facts? facts = this.facts;
+        return if (facts == null) 0 else (facts as Facts).flags[ip] % 16;
+    }
+
     /// Whether nothing looks at the version of the list instruction `ip` changes (Kinds.cellWatched).
     fun unwatched(ip: Int): Bool {
         Facts? facts = this.facts;
@@ -1273,9 +1295,14 @@ class FullWriter {
                 String none = this.op("icmp eq i64 ${tag}, 0");
                 cell = this.op("select i1 ${none}, ptr @fletllvm_nothing, ptr ${cell}");
             }
+            // The parts of null are null.
+            Bool lacking = this.lacking;
+            this.lacking = lacking || fact % 64 >= 32;
+            Layout? layout = this.recordLayout(fact / 64 - 1);
             for (i in 0..facts.length) {
-                parts.add(this.fromMemory(cell, 16 + 16 * i, facts[i], state, memoryNote(11), e.local));
+                parts.add(this.fromPlace(cell, layout, i, facts[i], state, memoryNote(11), e.local));
             }
+            this.lacking = lacking;
         } else {
             // One more than its variant, or 0 for null: numbers that follow each other, which a match takes in one step.
             String whole = this.op("and i64 ${e.tag}, -32769");
@@ -1289,11 +1316,12 @@ class FullWriter {
                 }
                 this.line("call void @fletllvm_open_enum(i64 ${e.bits}, i64 ${whole}, ptr %s0, i32 ${facts.length})");
                 // A part its variant lacks is null there.
+                Bool lacking = this.lacking;
                 this.lacking = true;
                 for (i in 0..facts.length) {
                     parts.add(this.fromMemory("%s${i}", 0, facts[i], state, "", e.local));
                 }
-                this.lacking = false;
+                this.lacking = lacking;
             }
         }
         VEntry open = this.inParts(fact, tag, parts);
@@ -1390,10 +1418,8 @@ class FullWriter {
     /// The value of fact `kind` in memory of the sort `note` (memoryNote), `offset` bytes after `p`, where it is a cell
     /// when it could be held by its parts.
     fun fromMemory(p: String, offset: Int, kind: Int, state: Int, note: String = "", local: Int = -1): VEntry {
-        Facts? facts = this.facts;
-        if (facts != null && (facts as Facts).check && kind != 47) {
-            String tag = this.tagFrom(p, offset, note);
-            this.line("call void @fletllvm_check_fact(i64 ${tag}, i32 ${kind % 64 + (if (this.lacking && kind % 64 < 32) 32 else 0)}, i32 ${this.current})");
+        if (this.checks()) {
+            this.checkFact(this.tagFrom(p, offset, note), kind);
         }
         if (kind == 32) {
             return this.nullEntry();
@@ -1409,6 +1435,111 @@ class FullWriter {
         }
         String known = kindTag(kind);
         return this.entry(state, kind, bits, if (known == "") this.tagFrom(p, offset, note) else known, local);
+    }
+
+    /// How the cells of type `type` are laid out: a class's number, a record's after those, an enum's after these; null
+    /// when each part is a whole value.
+    fun layoutOf(type: Int): Layout? {
+        Facts? facts = this.facts;
+        if (facts == null || type < 0 || type >= (facts as Facts).layouts.length) {
+            return null;
+        }
+        return (facts as Facts).layouts[type];
+    }
+
+    fun recordLayout(record: Int): Layout? {
+        return this.layoutOf(this.module.classes.length + record);
+    }
+
+    fun enumLayout(number: Int): Layout? {
+        return this.layoutOf(this.module.classes.length + this.module.records.length + number);
+    }
+
+    /// Part `i` of a cell laid out by `layout`, at `cell`, known to be of fact `kind`: as fromMemory gives it.
+    fun fromPlace(cell: String, layout: Layout?, i: Int, kind: Int, state: Int, note: String, local: Int = -1): VEntry {
+        Int held = heldIn(layout, i);
+        if (held < 0) {
+            return this.fromMemory(cell, offsetIn(layout, i), kind, state, note, local);
+        }
+        if (kind == 32) {
+            return this.nullEntry();
+        }
+        if (held == 3) {
+            return this.floatEntry(this.op("load double, ptr ${this.at(cell, offsetIn(layout, i))}${note}"));
+        }
+        VEntry e = this.wholeAt(cell, layout, i, kind, state, note, local);
+        return if (this.heldByParts(kind)) this.opened(e, kind) else e;
+    }
+
+    /// The same, but for a Float, without the parts that a record or an enum value is held by.
+    fun wholeAt(cell: String, layout: Layout?, i: Int, kind: Int, state: Int, note: String, local: Int = -1): VEntry {
+        Int offset = offsetIn(layout, i);
+        Int held = heldIn(layout, i);
+        String known = kindTag(kind);
+        if (held < 0) {
+            String word = this.op("load i64, ptr ${this.at(cell, offset)}${note}");
+            return VEntry(state, kind % 64, word, if (known == "") this.tagFrom(cell, offset, note) else known, "", local);
+        }
+        var bits = this.op("load i64, ptr ${this.at(cell, offset)}${note}");
+        var tag = "${held}";
+        if (held >= packedEnum()) {
+            String word = bits;
+            bits = this.op("and i64 ${word}, -71776119061217281");
+            String beside = this.op("lshr i64 ${word}, 32");
+            String variant = this.op("and i64 ${beside}, 8323072");
+            String cycle = this.op("and i64 ${this.op("lshr i64 ${beside}, 8")}, 32768");
+            tag = this.op("or i64 ${this.op("or i64 ${variant}, ${cycle}")}, ${held - packedEnum()}");
+        }
+        if (held > 3 && (kind % 64 >= 32 || kind % 32 > 9 && kind % 32 < 16 || this.lacking)) {
+            tag = this.op("select i1 ${this.op("icmp eq i64 ${bits}, 0")}, i64 0, i64 ${tag}");
+        }
+        this.checkFact(tag, kind);
+        if (this.heldByParts(kind)) {
+            return VEntry(state, kind % 64, bits, tag, "", local);
+        }
+        return this.entry(state, kind, bits, if (known == "") tag else known, local);
+    }
+
+    /// `e` into part `i` of such a cell, whole as it is written the first time (`fresh`) or as replace writes it, with what
+    /// the runtime reads of it.
+    fun toPlace(e: VEntry, cell: String, layout: Layout?, i: Int, note: String) {
+        String p = this.at(cell, offsetIn(layout, i));
+        Int held = heldIn(layout, i);
+        if (held < 0) {
+            this.toMemory(e, p, this.at(p, 8), note);
+            return;
+        }
+        if (e.kind == 3) {
+            this.line("store double ${e.real}, ptr ${p}${note}");
+            return;
+        }
+        var bits = e.bits;
+        if (e.kind == 32) {
+            bits = "0";
+        } else {
+            if (held >= packedEnum()) {
+                String beside = this.op("lshr i64 ${this.op("and i64 ${e.tag}, 8323072")}, 16");
+                String cycle = this.op("lshr i64 ${this.op("and i64 ${e.tag}, 32768")}, 8");
+                String high = this.op("shl i64 ${this.op("or i64 ${beside}, ${cycle}")}, 48");
+                bits = this.op("or i64 ${bits}, ${high}");
+            }
+            if (held > 3 && (e.kind >= 32 || e.kind % 32 > 9 && e.kind % 32 < 16)) {
+                bits = this.op("select i1 ${this.op("icmp eq i64 ${e.tag}, 0")}, i64 0, i64 ${bits}");
+            }
+        }
+        this.line("store i64 ${bits}, ptr ${p}${note}");
+    }
+
+    fun checks(): Bool {
+        Facts? facts = this.facts;
+        return facts != null && (facts as Facts).check;
+    }
+
+    /// With FL_CHECK, the program tests that a value of tag `tag` is of fact `kind`.
+    fun checkFact(tag: String, kind: Int) {
+        if (this.checks() && kind != 47) {
+            this.line("call void @fletllvm_check_fact(i64 ${tag}, i32 ${kind % 64 + (if (this.lacking && kind % 64 < 32) 32 else 0)}, i32 ${this.current})");
+        }
     }
 
     /// The tag of the value in memory `offset` bytes after `p`: the four bytes the runtime writes.
@@ -1428,6 +1559,12 @@ class FullWriter {
             return 32768;
         }
         return if ((facts as Facts).orders[type] % 33554432 >= 16777216) 0 else 32768;
+    }
+
+    /// Whether a persistent collection of values of any kind is marked as one that can be on a cycle.
+    fun persistentCycles(): Bool {
+        Facts? facts = this.facts;
+        return facts != null && marksPersistent(facts as Facts);
     }
 
     /// The tag of every value of variant `v` of enum `e`: its kind, whether it can be on a cycle, its variant.
@@ -2984,7 +3121,7 @@ class FullWriter {
         if (op == 39 || op == 40) {
             VEntry object = this.top(1);
             Bool wanted = !this.discards(ip);
-            VEntry kept = this.writeField(object, this.top(0), op1, op2, op, this.flagAt(ip), this.placeAt(ip), wanted);
+            VEntry kept = this.writeField(object, this.top(0), op1, op2, op, this.fieldFlagAt(ip), this.placeAt(ip), wanted);
             this.finish(2, kept);
             return false;
         }
@@ -3953,10 +4090,11 @@ class FullWriter {
     /// there (Frames), else in a cell of its own.
     fun structCell(k: Int, fields: List<VEntry>): VEntry {
         Bool stays = this.flagAt(this.current) >= 4;
+        Layout? layout = this.layoutOf(k);
         var bits = "";
         var cell = "%o${this.current - this.base}";
         if (stays) {
-            String place = "${cell} = alloca [${2 + 2 * fields.length} x i64]";
+            String place = "${cell} = alloca [${sizeOf(layout, fields.length) / 8} x i64]";
             if (!this.framePlaces.contains(place)) {
                 this.framePlaces.add(place);
             }
@@ -3969,8 +4107,7 @@ class FullWriter {
             cell = this.op("inttoptr i64 ${bits} to ptr");
         }
         for (i in 0..fields.length) {
-            String p = this.at(cell, 16 + 16 * i);
-            this.toMemory(fields[i], p, this.at(p, 8), fieldNote(i));
+            this.toPlace(fields[i], cell, layout, i, fieldNote(i));
         }
         return this.entry(if (stays) 3 else 5, 9, bits, "9");
     }
@@ -3981,7 +4118,7 @@ class FullWriter {
         String cell = this.cell(e);
         List<VEntry> fields = [];
         for (i in 0..facts.length) {
-            fields.add(this.fromMemory(cell, 16 + 16 * i, facts[i], 3, fieldNote(i)));
+            fields.add(this.fromPlace(cell, this.layoutOf(k), i, facts[i], 3, fieldNote(i)));
         }
         return fields;
     }
@@ -4199,7 +4336,7 @@ class FullWriter {
     // ── Fields and elements ────────────────────────────────────────────────────────────────────────────────────
 
     /// The cell of `e` when it is an object of the class `classRef` names, else a jump to `miss`. The code reads the
-    /// layout fletllvm-full-rt.c checks: a module's `classes` at 64, a class descriptor 168 bytes long with its
+    /// layout fletllvm-full-rt.c checks: a module's `classes` at 64, a class descriptor 192 bytes long with its
     /// FrogletClassDef at 80, an object's class at 8 and its fields from 16, 16 apart.
     fun objectOfClass(e: VEntry, classRef: String, miss: String): String {
         if (e.kind != 9) {
@@ -4221,7 +4358,7 @@ class FullWriter {
     fun classWordOf(classRef: String): String {
         String classes = this.op("load ptr, ptr ${this.at("%mod", 64)}, !invariant.load !2");
         String wide = this.op("sext i32 ${classRef} to i64");
-        String offset = this.op("mul i64 ${wide}, 168");
+        String offset = this.op("mul i64 ${wide}, 192");
         String offset2 = this.op("add i64 ${offset}, 80");
         return this.op("getelementptr inbounds i8, ptr ${classes}, i64 ${offset2}");
     }
@@ -4230,6 +4367,15 @@ class FullWriter {
     /// its own.
     fun taken(p: String, offset: Int, kind: Int, alive: Bool, note: String): VEntry {
         VEntry e = this.fromMemory(p, offset, kind, 6, note);
+        if (!alive) {
+            this.ownCount(e);
+        }
+        return e;
+    }
+
+    /// The same of part `i` of a cell laid out by `layout`.
+    fun takenPart(cell: String, layout: Layout?, i: Int, kind: Int, alive: Bool, note: String): VEntry {
+        VEntry e = this.fromPlace(cell, layout, i, kind, 6, note);
         if (!alive) {
             this.ownCount(e);
         }
@@ -4257,7 +4403,7 @@ class FullWriter {
         Bool inline = classFieldCount(this.module, classId, field) >= 0;
         if (flag > 0 && inline) {
             this.notNull(e, 0);
-            return this.taken(this.cell(e), 16 + 16 * field, kind, stays, fieldNote(field));
+            return this.takenPart(this.cell(e), this.layoutOf(classId), field, kind, stays, fieldNote(field));
         }
         String classRef = this.tableRef("k", classId);
         String text = "call void @fletllvm_get_field(ptr %mod, ptr %s0, i32 ${field}, i32 ${classRef}, ptr %tmp, ptr %status)";
@@ -4268,7 +4414,7 @@ class FullWriter {
         String slow = this.freshLabel("slow");
         String join = this.freshLabel("join");
         String cell = this.objectOfClass(e, classRef, slow);
-        VEntry quick = this.taken(cell, 16 + 16 * field, kind, stays, fieldNote(field));
+        VEntry quick = this.takenPart(cell, this.layoutOf(classId), field, kind, stays, fieldNote(field));
         String quickEnd = this.block;
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
@@ -4302,6 +4448,26 @@ class FullWriter {
         this.toMemory(v, p, if (known == "" || tagged) this.at(p, 8) else "", note);
         if (counted) {
             this.release(old, oldBits, oldTag);
+        }
+    }
+
+    /// The same of part `i` of a cell laid out by `layout`: `before` is 1 when what was there may be the null an object
+    /// starts with, though `place` says it is never null, and 2 when it is.
+    fun replacePart(cell: String, layout: Layout?, i: Int, place: Int, v: VEntry, note: String, before: Int) {
+        if (heldIn(layout, i) < 0 && before == 0) {
+            this.replace(this.at(cell, offsetIn(layout, i)), place, v, note);
+            return;
+        }
+        this.checkFact(v.tag, place);
+        // By its cell, not by its parts: only its count is wanted.
+        Bool counted = countedKind(place);
+        VEntry? old = if (counted && before < 2) this.wholeAt(cell, layout, i, if (before == 1) orNull(place) else place, 6, note) else null;
+        if (counted && v.state != 5) {
+            this.retain(v.kind, v.bits, v.tag);
+        }
+        this.toPlace(v, cell, layout, i, note);
+        if (old != null) {
+            this.release((old as VEntry).kind, (old as VEntry).bits, (old as VEntry).tag);
         }
     }
 
@@ -4348,9 +4514,11 @@ class FullWriter {
         if (countedKind(place)) {
             this.pin();
         }
-        if (flag > 0 && inline) {
+        // 0: the field has a value; 1: it may still have the null it started with; 2: it does.
+        Int before = flag / 4;
+        if (flag % 4 > 0 && inline) {
             this.notNull(object, 1);
-            this.replace(this.at(this.cell(object), 16 + 16 * field), place, v, fieldNote(field));
+            this.replacePart(this.cell(object), this.layoutOf(classId), field, place, v, fieldNote(field), before);
             return this.left(v, wanted, stays);
         }
         String classRef = this.tableRef("k", classId);
@@ -4366,7 +4534,7 @@ class FullWriter {
         String slow = this.freshLabel("slow");
         String join = this.freshLabel("join");
         String cell = this.objectOfClass(object, classRef, slow);
-        this.replace(this.at(cell, 16 + 16 * field), place, v, fieldNote(field));
+        this.replacePart(cell, this.layoutOf(classId), field, place, v, fieldNote(field), before);
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
         this.lend(object, 0);
@@ -4382,28 +4550,45 @@ class FullWriter {
 
     // A List holds its elements as its fact's index says (Kinds.heldAs): as values, 16 bytes each; or, when they are all
     // Ints, all Floats, all Bools or all records of these alone, one after the other without a tag, 8 bytes for each word
-    // and one for a Bool. The runtime knows it by the list's definition (fletllvm_i64_list_def and those beside it).
+    // and one for a Bool; or, when they are all of one kind that has a cell, each by its address in 8 bytes, as a field is
+    // (Layout). The runtime knows it by the list's definition (fletllvm_i64_list_def and those beside it).
 
-    /// The fact of the elements of a list whose fact's index is `form`.
+    /// The fact the elements of a list are given it in, whose fact's index is `form`: any for what goes there whole.
     fun elementFact(form: Int): Int {
-        return if (form == 0) 47 else if (form == 1) 2 else if (form == 2) 3 else if (form == 3) 1 else 4 + 64 * (form - 7);
+        return if (form == 0 || byAddress(form)) 47 else if (form == 1) 2 else if (form == 2) 3 else if (form == 3) 1 else 4 + 64 * (form - 63);
+    }
+
+    /// How many bytes each takes.
+    fun elementSize(form: Int): Int {
+        return if (form == 3) 1 else if (byAddress(form)) 8 else 8 * this.wordTypes(this.elementFact(form)).length;
     }
 
     /// The address of element `i` of the elements at `items`.
     fun elementAt(items: String, i: String, form: Int): String {
-        if (form >= 8) {
-            String offset = this.op("mul i64 ${i}, ${8 * this.wordTypes(this.elementFact(form)).length}");
+        if (form >= 64) {
+            String offset = this.op("mul i64 ${i}, ${this.elementSize(form)}");
             return this.op("getelementptr inbounds i8, ptr ${items}, i64 ${offset}");
         }
-        String type = if (form == 0) "%FrogletValue" else if (form == 1) "i64" else if (form == 2) "double" else "i8";
+        String type = if (form == 0) "%FrogletValue" else if (form == 2) "double" else if (form == 3) "i8" else "i64";
         return this.op("getelementptr inbounds ${type}, ptr ${items}, i64 ${i}");
     }
 
-    /// The element at `p`, known to be of fact `kind`: borrowed from the list when it stays there (`alive`).
+    /// The element at `p`, known to be of fact `kind`: borrowed from the list when it stays there (`alive`). Form -1: a
+    /// String held as its cell alone, a key's.
     fun elementFrom(p: String, form: Int, kind: Int, alive: Bool): VEntry {
         String note = memoryNote(7);
+        if (form == -1) {
+            VEntry text = this.entry(6, 6, this.op("load i64, ptr ${p}${note}"), "6");
+            if (!alive) {
+                this.ownCount(text);
+            }
+            return text;
+        }
         if (form == 0) {
             return this.taken(p, 0, kind, alive, note);
+        }
+        if (byAddress(form)) {
+            return this.takenPart(p, elementLayout(form), 0, kind, alive, note);
         }
         if (form == 3) {
             String byte = this.op("load i8, ptr ${p}${note}");
@@ -4423,6 +4608,10 @@ class FullWriter {
         String note = memoryNote(7);
         if (form == 0) {
             this.toMemory(v, p, this.at(p, 8), note);
+            return;
+        }
+        if (byAddress(form)) {
+            this.toPlace(v, p, elementLayout(form), 0, note);
             return;
         }
         if (form == 3) {
@@ -4543,7 +4732,7 @@ class FullWriter {
     fun notBytes(cell: String, miss: String) {
         String def = this.op("load ptr, ptr ${this.at(cell, 32)}${memoryNote(11)}");
         String whole = this.op("load i8, ptr ${this.at(def, 24)}${memoryNote(11)}");
-        String row = this.op("icmp eq i8 ${whole}, 0");
+        String row = this.op("icmp ne i8 ${whole}, 1");
         String values = this.freshLabel("values");
         this.unlikely(row, miss, values);
         this.label(values);
@@ -4551,7 +4740,7 @@ class FullWriter {
 
     /// The value on top, held as the elements of `list` are.
     fun elementValue(list: VEntry): VEntry {
-        return if (list.kind % 32 == 5 && list.type >= 8) this.shapedAt(0, this.elementFact(list.type)) else this.top(0);
+        return if (list.kind % 32 == 5 && list.type >= 64) this.shapedAt(0, this.elementFact(list.type)) else this.top(0);
     }
 
     /// GetIndex, and with a version GetIterationItem: a List's element by an Int within its bounds in place, anything
@@ -4640,11 +4829,7 @@ class FullWriter {
             if (!unwatched) {
                 this.moveVersion(this.cell(c));
             }
-            if (c.type == 0) {
-                this.replace(p, if (flag == 1) place else 47, v, memoryNote(7));
-            } else {
-                this.elementTo(p, c.type, v);
-            }
+            this.replaceElement(p, c.type, if (flag == 1) place else 47, v);
             return this.left(v, wanted, stays);
         }
         String slow = this.freshLabel("slow");
@@ -4654,11 +4839,7 @@ class FullWriter {
         if (!unwatched) {
             this.moveVersion(this.cell(c));
         }
-        if (form == 0) {
-            this.replace(p, if (flag == 1) place else 47, v, memoryNote(7));
-        } else {
-            this.elementTo(p, form, v);
-        }
+        this.replaceElement(p, form, if (flag == 1) place else 47, v);
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
         VEntry whole = if (v.parts == null) v else this.boxed(v);
@@ -4672,6 +4853,17 @@ class FullWriter {
         this.back(hot);
         this.label(join);
         return this.left(v, wanted, stays);
+    }
+
+    /// `v` over the element at `p`, that a place of fact `place` can hold: what was there gives its count back.
+    fun replaceElement(p: String, form: Int, place: Int, v: VEntry) {
+        if (form == 0) {
+            this.replace(p, place, v, memoryNote(7));
+        } else if (byAddress(form)) {
+            this.replacePart(p, elementLayout(form), 0, place, v, memoryNote(7), 0);
+        } else {
+            this.elementTo(p, form, v);
+        }
     }
 
     fun moveVersion(cell: String) {
@@ -4792,14 +4984,16 @@ class FullWriter {
         return slot;
     }
 
-    /// The place of the key, or of the value, of entry `slot` of a table.
+    /// The place of the key, or of the value, of entry `slot` of a table: a key's hash, the key, its value; or, where the
+    /// keys are all Ints or all Strings, the key in 8 bytes and its value.
     fun entryPlace(c: VEntry, slot: String, value: Bool): String {
         Int form = this.tableForm(c);
-        Int key = if (form % 8 == 1) 8 else 16;
-        Int size = 8 + key + (if (form >= 24) 0 else if (form < 8) 16 else 8);
+        Bool bare = form % 8 == 1 || form % 8 == 3;
+        Int after = if (bare) 8 else 24;
+        Int size = after + (if (form >= 24) 0 else if (form < 8) 16 else 8);
         String entries = this.op("load ptr, ptr ${this.at(this.cell(c), 32)}${memoryNote(12)}");
         String offset = this.op("mul i64 ${slot}, ${size}");
-        return this.op("getelementptr inbounds i8, ptr ${entries}, i64 ${this.op("add i64 ${offset}, ${if (value) 8 + key else 8}")}");
+        return this.op("getelementptr inbounds i8, ptr ${entries}, i64 ${this.op("add i64 ${offset}, ${if (value) after else if (bare) 0 else 8}")}");
     }
 
     /// Goes to the runtime when `test` is false, which fails there: `text` is called with the entries `lent`.
@@ -4957,12 +5151,13 @@ class FullWriter {
         Bool stays = c.state != 5;
         if (table) {
             String slot = this.op("call i64 @fletllvm_table_nth(i64 ${c.bits}, i64 ${i.bits})");
-            return this.elementFrom(this.entryPlace(c, slot, false), if (c.type % 8 == 1) 1 else 0, kind, stays);
+            Int held = c.type % 8;
+            return this.elementFrom(this.entryPlace(c, slot, false), if (held == 1) 1 else if (held == 3) -1 else 0, kind, stays);
         }
         if (base == 21 || base == 22) {
             Int form = if (base == 21) 24 + c.type else c.type;
             String at = this.op("call ptr @fletllvm_sorted_nth(i64 ${c.bits}, i32 ${form}, i64 ${i.bits})");
-            return this.elementFrom(at, if (form % 8 == 3) 0 else form % 8, kind, stays);
+            return this.elementFrom(at, if (form % 8 == 3) -1 else form % 8, kind, stays);
         }
         String of = if (base == 17) "deque" else if (base == 19) "vector" else "slots";
         return this.elementFrom(this.op("call ptr @fletllvm_${of}_at(i64 ${c.bits}, i32 ${c.type}, i64 ${i.bits})"), c.type, kind, stays);
@@ -5082,7 +5277,7 @@ class FullWriter {
             Bool back = this.givenBack(ip, c);
             String made = this.op("call i64 @fletllvm_vector_${call}i64 ${last.bits}, i64 ${last.tag}, i1 ${back}, ptr %status)");
             this.checkStatus(false);
-            this.finish(argc + 1, this.entry(5, kind, made, "35"));
+            this.finish(argc + 1, this.entry(5, kind, made, if (c.type == 0 && this.persistentCycles()) "32803" else "35"));
             return true;
         }
         if (base == 23) {
@@ -5136,7 +5331,7 @@ class FullWriter {
             Bool back = this.givenBack(ip, c);
             String made = this.op("call i64 @fletllvm_champ_${name}(${keyed}, ${if (sets) "i64 ${last.bits}, i64 ${last.tag}, " else ""}i1 ${back}, ptr %status)");
             this.checkStatus(false);
-            this.finish(argc + 1, this.entry(5, kind, made, "36"));
+            this.finish(argc + 1, this.entry(5, kind, made, if (c.type < 8 && this.persistentCycles()) "32804" else "36"));
             return true;
         }
         if (name == "set" && argc == 2 || name == "add" && argc == 1) {
@@ -5162,7 +5357,7 @@ class FullWriter {
         }
         if (name == "floor" || name == "ceiling") {
             String at = this.op("call ptr @fletllvm_sorted_near(${keyed}, i1 ${name == "ceiling"})");
-            this.finish(2, this.ifThere(this.op("icmp ne ptr ${at}, null"), if (form % 8 == 3) 0 else form % 8, kind, stays, null, at, c, ""));
+            this.finish(2, this.ifThere(this.op("icmp ne ptr ${at}, null"), if (form % 8 == 3) -1 else form % 8, kind, stays, null, at, c, ""));
             return true;
         }
         return false;
@@ -5373,7 +5568,7 @@ class FullWriter {
         this.label(room);
         String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
         String place = this.elementAt(items, count, receiver.type);
-        if (receiver.type == 0 && a.state != 5) {
+        if ((receiver.type == 0 || byAddress(receiver.type)) && a.state != 5) {
             this.retain(a.kind, a.bits, a.tag);
         }
         this.elementTo(place, receiver.type, a);
@@ -5471,7 +5666,9 @@ class FullWriter {
         String left = this.op("sub i64 ${count}, 1");
         String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
         String place = this.elementAt(items, left, receiver.type);
-        VEntry e = if (receiver.type == 0) this.fromMemory(place, 0, kind, 5, memoryNote(7)) else this.elementFrom(place, receiver.type, kind, true);
+        VEntry e = if (receiver.type == 0) this.fromMemory(place, 0, kind, 5, memoryNote(7))
+            else if (byAddress(receiver.type)) this.fromPlace(place, elementLayout(receiver.type), 0, kind, 5, memoryNote(7))
+            else this.elementFrom(place, receiver.type, kind, true);
         this.line("store i64 ${left}, ptr ${countAt}${memoryNote(5)}");
         if (!this.unwatched(this.current)) {
             this.moveVersion(cell);
@@ -5906,16 +6103,18 @@ class FullWriter {
         Int base = if (op == 69) 8 else 4;
         Bool stays = e.state != 5;
         if (op == 72 && this.flagAt(ip) == 1) {
-            this.finish(1, this.taken(this.cell(e), 16 + 16 * op1, kind, stays, memoryNote(11)));
+            this.finish(1, this.takenPart(this.cell(e), this.recordLayout(op2), op1, kind, stays, memoryNote(11)));
             return;
         }
         var text = "call void @fletllvm_get_enum_payload(ptr %s0, i32 ${op1}, ptr %tmp, ptr %status)";
         if (op == 72) {
             text = "call void @fletllvm_get_record_field(ptr %mod, ptr %s0, i32 ${op1}, i32 ${this.tableRef("r", op2)}, ptr %tmp, ptr %status)";
         }
-        if (!this.can(e, base)) {
+        // Of a type that is not known, only the runtime knows where its parts are.
+        Layout? layout = if (base == 8) this.enumLayout(e.type - 1) else this.recordLayout(e.type - 1);
+        if (!this.can(e, base) || (e.type == 0 && this.facts != null)) {
             this.lend(e, 0);
-            this.finish(1, this.result(text, kind));
+            this.finish(1, this.heldResult(text, kind, stays));
             return;
         }
         String slow = this.freshLabel("slow");
@@ -5931,7 +6130,7 @@ class FullWriter {
         String hit = this.freshLabel("part");
         this.likely(this.op("icmp sgt i32 ${count}, ${op1}"), hit, slow);
         this.label(hit);
-        VEntry quick = this.taken(cell, 16 + 16 * op1, kind, stays, memoryNote(11));
+        VEntry quick = this.takenPart(cell, layout, op1, kind, stays, memoryNote(11));
         String quickEnd = this.block;
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
@@ -6067,7 +6266,7 @@ class FullWriter {
             this.fromStart = this.natural(at);
             found = this.readElement(target, reference.index as VEntry, null, this.flagAt(at), kind, true);
         } else {
-            found = this.readField(target, this.module.operands[at], this.module.operands2[at], this.flagAt(at), kind, true);
+            found = this.readField(target, this.module.operands[at], this.module.operands2[at], this.flagAt(at) % 4, kind, true);
         }
         this.finish(1, found);
     }
@@ -6084,7 +6283,7 @@ class FullWriter {
             this.fromStart = this.natural(at);
             rest = this.writeElement(target, reference.index as VEntry, v, this.flagAt(at), this.placeAt(at), wanted, this.unwatched(at));
         } else {
-            rest = this.writeField(target, v, this.module.operands[at], this.module.operands2[at], 39, this.flagAt(at), this.placeAt(at), wanted);
+            rest = this.writeField(target, v, this.module.operands[at], this.module.operands2[at], 39, this.fieldFlagAt(at), this.placeAt(at), wanted);
         }
         this.drop(2);
         if (op == 11) {
@@ -6331,7 +6530,8 @@ class FullWriter {
             return;
         }
         // One that is never part of a cycle: 1 in Kinds.flags.
-        String known = if (form == 0) (if (this.flagAt(ip) == 1) "-1" else "0") else this.formOf(form);
+        Bool apart = this.flagAt(ip) == 1;
+        String known = if (form == 0) (if (apart) "-1" else "0") else if (byAddress(form) && apart) "${-form}" else this.formOf(form);
         for (k in 0..count) {
             // What is held by its parts goes into a cell before the list is there.
             this.shapedAt(k, this.elementFact(form));
@@ -6348,7 +6548,8 @@ class FullWriter {
             }
         }
         this.forget(count);
-        this.push(this.entry(5, kind, bits, if (known == "0") "32773" else "5"));
+        Bool cyclic = known == "0" || (byAddress(form) && form % 2 == 1 && !apart);
+        this.push(this.entry(5, kind, bits, if (cyclic) "32773" else "5"));
     }
 
     /// CreateList of numbers, Bools or records of these that stays in the frame, its elements beside it: none has a count.
@@ -6359,7 +6560,7 @@ class FullWriter {
         }
         String cell = "%o${ip - this.base}";
         String items = "%i${ip - this.base}";
-        Int bytes = count * (if (form == 3) 1 else 8 * this.wordTypes(fact).length);
+        Int bytes = count * this.elementSize(form);
         this.framePlaces.add("${cell} = alloca [6 x i64]");
         this.framePlaces.add("${items} = alloca [${(bytes + 7) / 8} x i64]");
         // As froglet_list_new leaves one: its count, its version, how many it holds and has room for, where, its definition.
@@ -6387,8 +6588,7 @@ class FullWriter {
         }
         String cell = "%o${ip - this.base}";
         this.framePlaces.add("${cell} = alloca [6 x i64]");
-        Int size = if (c.type == 3) 1 else 8 * this.wordTypes(this.elementFact(c.type)).length;
-        this.line("call void @fletllvm_slice_view(ptr ${cell}, i64 ${c.bits}, i64 ${size}, i64 ${start.bits}, i64 ${start.tag}, i64 ${end.bits}, i64 ${end.tag})");
+        this.line("call void @fletllvm_slice_view(ptr ${cell}, i64 ${c.bits}, i64 ${this.elementSize(c.type)}, i64 ${start.bits}, i64 ${start.tag}, i64 ${end.bits}, i64 ${end.tag})");
         this.finish(4, this.entry(3, kind, this.op("ptrtoint ptr ${cell} to i64"), "5"));
     }
 
@@ -6413,11 +6613,12 @@ class FullWriter {
                 return false;
             }
             List<String> parts = wordsOf(made);
+            Layout? layout = this.layoutOf(op1);
             Bool stays = this.flagAt(ip) == 1;
             var bits = "";
             var cell = "%o${ip - this.base}";
             if (stays) {
-                this.framePlaces.add("${cell} = alloca [${2 * parts.length} x i64]");
+                this.framePlaces.add("${cell} = alloca [${sizeOf(layout, parts.length - 1) / 8} x i64]");
                 this.line("store i64 ${frameCount()}, ptr ${cell}");
                 this.line("store ptr ${this.classWordOf(this.tableRef("k", op1))}, ptr ${this.at(cell, 8)}${memoryNote(11)}, !invariant.group !2");
                 bits = this.op("ptrtoint ptr ${cell} to i64");
@@ -6427,8 +6628,7 @@ class FullWriter {
                 cell = this.op("inttoptr i64 ${bits} to ptr");
             }
             for (i in 1..parts.length) {
-                String p = this.at(cell, 16 * i);
-                this.toMemory(this.scalar(parts[i]), p, this.at(p, 8), fieldNote(i - 1));
+                this.toPlace(this.scalar(parts[i]), cell, layout, i - 1, fieldNote(i - 1));
             }
             this.push(this.entry(if (stays) 3 else 5, kind, bits, if (parts[0] == "s") "9" else "32777"));
             return true;
@@ -6441,11 +6641,11 @@ class FullWriter {
         String bits = this.op("call i64 " + call);
         this.checkStatus(false);
         String cell = this.op("inttoptr i64 ${bits} to ptr");
+        Layout? layout = if (op == 70) this.recordLayout(op1) else this.enumLayout(op1);
         for (i in 0..count) {
             VEntry e = this.top(count - 1 - i);
             this.ownCount(e);
-            String p = this.at(cell, 16 + 16 * i);
-            this.toMemory(e, p, this.at(p, 8), memoryNote(11));
+            this.toPlace(e, cell, layout, i, memoryNote(11));
             // Its count is the cell's now.
             if (e.state == 5) {
                 e.state = 2;
@@ -6613,12 +6813,12 @@ class FullWriter {
         return this.fromMemory("%tmp", 0, kind, 5);
     }
 
-    /// The number the runtime knows a list's form by (fletllvm_list_def): the form itself, or 8 more than a record's.
+    /// The number the runtime knows a list's form by (fletllvm_list_def): the form itself, or 64 more than a record's.
     fun formOf(form: Int): String {
-        if (form < 8) {
+        if (form < 64) {
             return "${form}";
         }
-        return this.op("add i32 ${this.tableRef("r", form - 8)}, 8");
+        return this.op("add i32 ${this.tableRef("r", form - 64)}, 64");
     }
 
     /// CallExtern: through the extern's descriptor, which the program's extern file defines (Ir/ExternCalls.flet).
@@ -6972,6 +7172,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare i64 @fletllvm_new_record(ptr, i32, ptr)");
     out.add("declare i64 @fletllvm_new_variant(ptr, i32, i32, i32, ptr)");
     out.add("declare void @fletllvm_mod_types(ptr, ptr, ptr)");
+    out.add("declare void @fletllvm_mod_places(ptr, ptr, i32, ptr)");
     out.add("declare void @fletllvm_mod_set_class_field_form(ptr, i32, i32, i32)");
     out.add("declare void @fletllvm_mod_set_enum_arity(ptr, i32, i32, i32)");
     out.add("declare void @fletllvm_mod_set_record_row(ptr, i32, i32)");
@@ -7397,6 +7598,10 @@ fun emitModuleInit(module: Module, pool: StringPool, unit: List<String>, symbols
         }
     }
     out.add("  call void @fletllvm_mod_types(ptr %mod, ptr ${if (orders.length > 0) "@fl_type_orders" else "null"}, ptr %status)");
+    List<String> places = placeTags(module, facts);
+    if (places.length > 0) {
+        out.add("  call void @fletllvm_mod_places(ptr %mod, ptr @fl_type_places, i32 ${places.length}, ptr %status)");
+    }
     Int parts = (out.length + 999) / 1000;
     for (part in 0..parts) {
         unit.add("define internal void @fletllvm_init_part_${part}(ptr %mod, ptr %status) noinline optnone {");
@@ -7420,7 +7625,34 @@ fun emitModuleInit(module: Module, pool: StringPool, unit: List<String>, symbols
     if (orders.length > 0) {
         unit.add("@fl_type_orders = internal constant [${orders.length} x i32] [${orders.join(", ")}]");
     }
+    if (places.length > 0) {
+        unit.add("@fl_type_places = internal constant [${places.length} x i32] [${places.join(", ")}]");
+    }
     unit.add("");
+}
+
+/// The layouts of the program's types for the runtime (fletllvm_mod_places); none when nothing is known of them.
+fun placeTags(module: Module, facts: Facts?): List<String> {
+    List<String> words = [];
+    if (facts == null) {
+        return words;
+    }
+    List<Layout> layouts = (facts as Facts).layouts;
+    Int before = module.classes.length + module.records.length;
+    for (type in 0..layouts.length) {
+        if (type >= before) {
+            Int e = type - before;
+            for (v in 0..module.enums[e].variants.length) {
+                words.add("i32 ${enumVariantArity(module, e, v)}");
+            }
+            words.add("i32 ${layouts[type].tags.length}");
+        }
+        for (tag in layouts[type].tags) {
+            // As a signed number of 32 bits.
+            words.add("i32 ${if (tag >= packedEnum()) tag - 2 * packedEnum() else tag}");
+        }
+    }
+    return words;
 }
 
 /// How a list lays the records of number `ri`, when their values are held by parts that are only numbers and Bools: the kind
@@ -8095,8 +8327,8 @@ fun addTypeRef(refs: UnitRefs, facts: Facts, fact: Int) {
     }
     Int base = fact % 32;
     Int type = fact / 64;
-    if (base == 5 && type >= 8) {
-        addTypeRef(refs, facts, 4 + 64 * (type - 7));
+    if (base == 5 && type >= 64) {
+        addTypeRef(refs, facts, 4 + 64 * (type - 63));
         return;
     }
     if (base == 25) {
@@ -8138,6 +8370,15 @@ fun refTableDeclaration(t: UnitRefs, out: List<String>) {
     if (t.values.length > 0) {
         out.add("${t.table} = external constant [${t.values.length} x i32]");
     }
+}
+
+/// The tags of a layout (Layout.tags) as text, for a unit's key.
+fun tagsText(layout: Layout): String {
+    var text = "";
+    for (tag in layout.tags) {
+        text += "${tag},";
+    }
+    return text;
 }
 
 /// The LLVM units of a module: unit 0 holds the top-level code and the program's entry; the units after it the
@@ -8340,20 +8581,19 @@ export class FullUnits {
     /// the stack depth it pops) and the captures of a closure's function (MakeClosure), and what is known of its values
     /// (Facts, each as factText has it): of each instruction, its own, its flag and its place's; of each block, its operand
     /// stack; of each function and each one it calls, how it is called; of its captured variables and of its locals that
-    /// something can reach, theirs; of each record and enum its table names, its parts. Two modules that give unit `i`
+    /// something can reach, theirs; of each class, record and enum its table names, its layout and its parts. Two modules that give unit `i`
     /// the same key give it the same IR from the same emitter: the key of a cache entry also holds the emitter's
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 8", "${this.unitName(i)} table ${table.values.length}${if (this.module.places == null) "" else " places"}"];
+        List<String> parts = ["fletllvm unit key 10", "${this.unitName(i)} table ${table.values.length}${if (this.module.places == null) "" else " places"}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
             } else if (table.kinds[slot] == "k" && table.values[slot] < this.facts.structParts.length) {
                 List<Int>? fields = this.facts.structParts[table.values[slot]];
-                if (fields != null) {
-                    parts.add("k${slot} (${this.factTexts(table, fields as List<Int>)})");
-                }
+                String held = if (fields == null) "" else "(${this.factTexts(table, fields as List<Int>)})";
+                parts.add("k${slot} ${tagsText(this.facts.layouts[table.values[slot]])} ${held}");
             }
         }
         for (fi in this.members[i - 1]) {
@@ -8417,6 +8657,8 @@ export class FullUnits {
                 }
                 if ((op == 24 || op == 25) && this.ownEquals) {
                     code.add("${op} equals");
+                } else if (op == 34 && marksPersistent(this.facts)) {
+                    code.add("${op} ${a} ${b} marked");
                 } else if (op == 67) {
                     Int arity = enumVariantArity(this.module, op1, op2);
                     code.add("${op} ${a} ${b} a${arity}" + (if (arity == 0) " v${table.slotOf("v", firstVariant(this.module, op1))}" else ""));
@@ -8520,8 +8762,8 @@ export class FullUnits {
         if (base == 4 || base == 8 || base == 26) {
             return kind + "${table.slotOf(if (base == 26) "k" else if (base == 4) "r" else "e", type - 1)}";
         }
-        if (base == 5 && type >= 8) {
-            return kind + "r${table.slotOf("r", type - 8)}";
+        if (base == 5 && type >= 64) {
+            return kind + "r${table.slotOf("r", type - 64)}";
         }
         if (base == 24) {
             return kind + this.symbols[type - 1];
@@ -8529,13 +8771,14 @@ export class FullUnits {
         return if (base == 25) "${kind}(${this.factText(table, type - 1)})" else "${kind}${type}";
     }
 
-    /// What the code reads of record or enum `index`: its parts, when its values are held by them, and whether one can be on
-    /// a cycle (FullWriter.cycleBit).
+    /// What the code reads of record or enum `index`: its layout, its parts, when its values are held by them, and whether one
+    /// can be on a cycle (FullWriter.cycleBit).
     fun typeText(table: UnitRefs, record: Bool, index: Int): String {
         List<Int>? parts = if (record) this.facts.recordParts[index] else this.facts.enumParts[index];
         Int order = this.facts.orders[this.module.classes.length + (if (record) 0 else this.module.records.length) + index];
         String cycle = if (order % 33554432 >= 16777216) "a" else "c";
-        return cycle + (if (parts == null) "" else "(${this.factTexts(table, parts as List<Int>)})");
+        String layout = tagsText(this.facts.layouts[this.module.classes.length + (if (record) 0 else this.module.records.length) + index]);
+        return cycle + layout + (if (parts == null) "" else "(${this.factTexts(table, parts as List<Int>)})");
     }
 
     /// The IR of unit `i`.

@@ -397,7 +397,7 @@ int32_t fletllvm_lib_record_field(void *runtime, FletLlvmModule *mod, int32_t re
             field < 0 || field >= froglet_as_record(*record)->header.definition->field_count)
         return froglet_lib_fail_text((FrogletLibRuntime *)runtime, FROGLET_KIND_MISMATCH,
             "The function's result is not the record it declares.");
-    froglet_assign(out, froglet_as_record(*record)->fields[field]);
+    froglet_assign(out, froglet_record_part(froglet_as_record(*record), field));
     return FROGLET_LIB_OK;
 }
 
@@ -441,7 +441,7 @@ int32_t fletllvm_lib_result(void *runtime, FrogletValue *value) {
     if (value->kind == FROGLET_ENUM) {
         FrogletRecord *record = froglet_as_record(*value);
         const char *name = record->header.definition != NULL ? record->header.definition->name : NULL;
-        FrogletValue payload = record->header.definition->field_count > 0 ? record->fields[0] : froglet_null();
+        FrogletValue payload = record->header.definition->field_count > 0 ? froglet_record_part(record, 0) : froglet_null();
         if (name != NULL && strcmp(name, "Ok") == 0) {
             FrogletValue ok = froglet_retain(payload);
             froglet_release(value);

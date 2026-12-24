@@ -1,0 +1,78 @@
+// Lists held by address inside the tables, ordered tables, queues and persistent collections, and back: each reads the other's elements.
+enum Tint { Plain, Deep(Int), Of(String) }
+record Spot { x: Int, name: String }
+class Item { var id: Int; var tags: List<String> = []; var next: Item? = null; init(id: Int) { this.id = id; }; fun toString(): String { return "#${this.id}${this.tags}"; } }
+fun items(n: Int): List<Item> { List<Item> made = []; for (i in 0..n) { Item one = Item(i); for (j in 0..i % 3) { one.tags.add("t${i}-${j}"); }; made.add(one); }; return made; }
+fun names(n: Int): List<String> { List<String> made = []; for (i in 0..n) { made.add("name ${i * 11 % n}"); }; return made; }
+fun tints(n: Int): List<Tint> { List<Tint> made = []; for (i in 0..n) { made.add(if (i % 3 == 0) Tint.Plain else if (i % 3 == 1) Tint.Deep(i) else Tint.Of("o${i}")); }; return made; }
+fun spots(n: Int): List<Spot> { List<Spot> made = []; for (i in 0..n) { made.add(Spot(x: i, name: "s${i}")); }; return made; }
+fun tables() {
+    Map<String, List<Item>> byName = {};
+    for (name in names(6)) { byName[name] = items(name.length - 3); }
+    byName["name 2"].add(Item(77));
+    byName["name 2"][0].tags.add("late");
+    print(byName);
+    Map<String, List<String>> words = {};
+    for (name in names(12)) { String key = name.substring(0, 5) + "${name.length}"; if (!words.containsKey(key)) { List<String> fresh = []; words[key] = fresh; }; words[key].add(name); }
+    print(words, words["name 6"].contains("name 3"), words["name 6"].indexOf("name 4"));
+    Map<Int, List<Tint>> shades = {};
+    for (i in 0..5) { shades[i * 100] = tints(i); }
+    print(shades, shades[400][1] == Tint.Deep(1));
+    Map<Int, Item> only = {};
+    for (one in items(9)) { only[one.id] = one; }
+    List<Item> kept = [];
+    for (k, v in only) { if (k % 2 == 0) { kept.add(v); } }
+    only.clear();
+    print(kept, kept.length);
+    SortedMap<String, List<Spot>> ordered = SortedMap<String, List<Spot>>();
+    for (name in names(8)) { ordered.set(name, spots(name.length - 4)); }
+    for (k, v in ordered) { print(k, v.length, v[v.length - 1].name); }
+}
+fun persistent() {
+    PersistentList<Item> a = PersistentList<Item>(items(40));
+    PersistentList<String> b = PersistentList<String>(names(35));
+    PersistentList<Tint> c = PersistentList<Tint>(tints(7));
+    PersistentList<Spot> d = PersistentList<Spot>(spots(5));
+    print(a.length, a[39], a[2], b.length, b[34], b.contains("name 7"), c, d);
+    List<PersistentList<String>> stages = [];
+    for (name in names(5)) { b = b.add(name); stages.add(b); }
+    print(stages[0].length, stages[4].length, stages[4][39], stages[2][37]);
+    List<Item> back = [];
+    for (one in a) { if (one.tags.length == 2) { back.add(one); } }
+    a = PersistentList<Item>();
+    print(back);
+    PersistentMap<String, List<String>> m = PersistentMap<String, List<String>>();
+    for (name in names(40)) { m = m.set(name, [name, name + "!"]); }
+    print(m.length, m["name 31"], m["name 31"][1]);
+}
+fun queues() {
+    Deque<List<String>> waiting = Deque<List<String>>();
+    for (i in 0..9) { if (i % 2 == 0) { waiting.pushBack(names(i)); } else { waiting.pushFront(names(i)); } }
+    while (waiting.length > 0) { List<String> one = waiting.popFront(); print(one.length, one); }
+    SlotMap<List<Item>> slots = SlotMap<List<Item>>();
+    List<Int> handles = [];
+    for (i in 0..6) { handles.add(slots.insert(items(i))); }
+    slots.remove(handles[2]);
+    handles.add(slots.insert(items(1)));
+    print(slots.length, slots[handles[5]], slots[handles[6]]);
+}
+fun rings(n: Int): Int {
+    var seen = 0;
+    for (i in 0..n) {
+        List<Item> ring = items(4);
+        for (j in 0..4) { ring[j].next = ring[(j + 1) % 4]; }
+        Map<Int, List<Item>> held = {}; held[i] = ring;
+        PersistentList<Item> past = PersistentList<Item>(ring);
+        Item a = held[i][3].next ?? ring[1]; Item b = past[1].next ?? ring[1]; Item c = b.next ?? ring[1];
+        seen += a.id + b.id * 10 + c.id * 100;
+    }
+    return seen;
+}
+fun wide(v: Any): String { return "${v}"; }
+tables(); persistent(); queues();
+print(rings(400));
+List<Any> all = [names(2), items(2), tints(4), spots(1), [1, 2], [1.5], [true]];
+for (one in all) { print(wide(one)); }
+List<List<String>> grid = [names(3), names(2)];
+grid.add(names(1)); grid[1].add("more"); grid[0][0] = "first";
+print(grid, grid.length, grid[2][0]);

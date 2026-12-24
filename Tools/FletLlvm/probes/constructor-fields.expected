@@ -1,0 +1,21 @@
+a' 5 note of a! true
+base e, third e, 1 third e
+late l, base l, 1
+late m, base m, 1
+turn 2 3 turn 0;turn 1;turn 2;
+odd 1 below short
+even 2 at long
+odd 3 above short
+before 2 after 2
+after 2 none
+no 3
+careful no 3
+before 4 after 4
+after 4 none
+x first. 1 -
+y after x first.. 2 x first.
+z after y after x first... 3 y after x first..
+7 true
+abab/42 42
+was a dot 1 spot 0 by 0
+355

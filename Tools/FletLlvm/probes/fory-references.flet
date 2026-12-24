@@ -1,0 +1,29 @@
+// std.fory: a message that says a value is one it gave before. Froglet writes no such message; other languages do.
+include fory;
+
+record Twins { first: String?, second: String?, rest: List<Int>?, again: List<Int>? }
+fory.register<Twins>("t", "twins");
+
+/// A Twins of these fields, as they go in a message: again, first, rest, then second.
+fun read(fields: List<UInt8>) {
+    List<UInt8> message = [1, 255, 29, 2, 1, 76, 8, 1, 206, 200, 108, 128];
+    for (field in fields) { message.add(field); }
+    match (fory.decode<Twins>(message)) {
+        Ok(twins) => {
+            print(twins, twins.first == twins.second);
+            if (twins.again != null) {
+                (twins.again as List<Int>).add(1);
+                print("${twins.rest} ${twins.again}");
+            }
+        },
+        Err(error) => print(error.code, error.message)
+    }
+}
+
+// Each value once, then the second List is the first one, and the second text too.
+read([255, 8, 7, 0, 0, 0, 0, 0, 0, 0, 255, 18, 115, 97, 109, 101, 255, 8, 9, 0, 0, 0, 0, 0, 0, 0, 255, 6, 122]);
+read([0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 18, 115, 97, 109, 101, 254, 0, 254, 1]);
+read([253, 0, 18, 115, 97, 109, 101, 253, 254, 0]);
+// One that was never given, and a flag that is none.
+read([0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 254, 1, 253, 253]);
+read([253, 7, 253, 253]);

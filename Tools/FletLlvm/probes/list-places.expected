@@ -1,0 +1,51 @@
+[b, null, ab, , a longer text that is not kept in place, null, é, null] 8 true 2 nothing é
+null out two [one, ab, , a longer text that is not kept in place, null, é, null]
+-1 false [ab, , a longer text that is not kept in place] [null, é, null, a longer text that is not kept in place, , ab, one] [one, , null, null]
+45
+brown-dog-fox-jumps-lazy-over-quick-the-the brown the 2 false
+[brown, jumps, quick, lazy, over, dog, fox, the, the]
+[the, the, fox, dog, over, lazy, quick, jumps, brown, over, lazy, quick, the, the, fox, dog, over, lazy, quick, jumps, fill, fill] 22
+false false false false
+[] 0
+[again45]
+far 4.5 9
+far 2 4
+b@2 2
+a@1 1
+[44, 44, 2, 1] 0 true
+7 b - 3
+true 2
+[Tag(t0, 0, 0), Tag(t1, 0.5, 1), Tag(t2, 1, 2), Tag(t3, 1.5, 3), Tag(t4, 2, 4)] t3 true -1
+true 3
+dot
+circle 1.5
+n3
+both of 2
+[named(first, 1), circle(1.5), named(n, 3), both([dot, circle(2.5)]), both([dot, circle(1.5)])] 1 false both([dot, circle(1.5)])
+none
+dot
+circle 0.25
+none
+[null, dot] none circle 0.25
+[green, blue, red] false 2
+[[0, 0, 0], [0, 1, 77, 5], [0, 1, 77, 5]] false 4
+[[a, b], [late], [x, y, z]] [a+b, late, x+y+z]
+[{a: 1}, {b: 2}, {c: 3}] 3 3
+50
+[one, two, 3.5, null, true, p@3, [1, 2]]
+any: [brown, jumps]
+any: [Tag(t4, 2, 4)]
+any: [named(first, 1), circle(1.5)]
+5 [brown, jumps, quick]
+4 [lazy, over]
+3 [dog, fox, the, the]
+true false 5
+[Tag(t4, 2, 4), Tag(t1, 0.5, 1)] 4
+far copy 3 2 true
+[brown, jumps, quick, lazy, end, end] end
+[brown, end]
+[end+, end+end+] circle(8) far@45 fars [one, ab, null, a longer text that is not kept in place, null, é, null] [[0, 0, 0], [0, 1, 78, 5], [0, 1, 78, 5]]
+[p, q?q?] q?q?
+[circle(8), both([dot, circle(1.5)]), named(n, 3), both([dot, circle(1.5)]), both([dot, circle(1.5)])] [one, null, é, é, é, a longer text that is not kept in place, é] 4
+FLET2501
+FLET2501

@@ -1380,7 +1380,7 @@ static bool fletllvm_fory_write_type(FletLlvmForyEncoder *encoder, const FletLlv
 /* An element, lent: one a list does not hold as a value is made in `made`, which the caller gives back. */
 static FrogletValue fletllvm_fory_lend(const FrogletList *list, int64_t index, FrogletValue *made, FrogletStatus *status) {
     if (!fletllvm_in_row(list))
-        return ((const FrogletValue *)list->items)[index];
+        return froglet_list_lent(list, index);
     froglet_move(made, fletllvm_element(list, index, status));
     return *made;
 }
@@ -1610,7 +1610,7 @@ static bool fletllvm_fory_write_set(FletLlvmForyEncoder *encoder, const FletLlvm
         return fletllvm_fory_no_memory(encoder->fory);
     int64_t count = 0;
     for (int64_t slot = 0; slot < set->used; slot++)
-        if (froglet_map_entry_hash(set, slot) != 0)
+        if (froglet_map_alive(set, set->definition, slot))
             members[count++] = fletllvm_map_key(set, slot);
     bool fine = fletllvm_fory_write_elements(encoder, plan->first.plan, NULL, NULL, members, count, declared);
     for (int64_t i = 0; i < count; i++)
@@ -1631,7 +1631,7 @@ static bool fletllvm_fory_write_map(FletLlvmForyEncoder *encoder, const FletLlvm
     const FletLlvmPlan *chunk_key = NULL, *chunk_value = NULL;
     bool fine = FLETLLVM_PUT_VAR((uint32_t)map->count);
     for (int64_t slot = 0; fine && slot < map->used; slot++) {
-        if (froglet_map_entry_hash(map, slot) == 0)
+        if (!froglet_map_alive(map, map->definition, slot))
             continue;
         FrogletValue key = fletllvm_map_key(map, slot), value = fletllvm_map_value(map, slot);
         bool key_null = key.kind == FROGLET_NULL, value_null = value.kind == FROGLET_NULL;
@@ -1733,7 +1733,7 @@ static bool fletllvm_fory_write(FletLlvmForyEncoder *encoder, const FletLlvmPlan
             if (record->header.definition != &fory->mod->records[plan->id].rt_def)
                 return fletllvm_fory_wrong(fory, FLETLLVM_FORY_ENCODE, "expected a %s record, found %s", plan->name, record->header.definition->name);
             for (int32_t i = 0; i < plan->field_count; i++)
-                if (!fletllvm_fory_write_field(encoder, &plan->fields[i].place, record->fields[plan->fields[i].index]))
+                if (!fletllvm_fory_write_field(encoder, &plan->fields[i].place, froglet_record_part(record, plan->fields[i].index)))
                     return false;
             return true;
         }
@@ -1747,14 +1747,21 @@ static bool fletllvm_fory_write(FletLlvmForyEncoder *encoder, const FletLlvmPlan
             if (plan->parts == NULL)
                 return fletllvm_fory_outside(fory);
             const FletLlvmPlace *parts = plan->parts[variant];
-            const FrogletValue *held = froglet_as_record(value)->fields;
+            const FrogletRecord *cell = froglet_as_record(value);
             int32_t count = fletllvm_fory_arity(&fory->mod->enums[plan->id], variant);
             if (count == 0)
                 return FLETLLVM_PUT(FLETLLVM_FLAG_NULL);
             if (count == 1)
-                return fletllvm_fory_write_full(encoder, parts[0].plan, held[0]);
-            return FLETLLVM_PUT(FLETLLVM_FLAG_VALUE) && FLETLLVM_PUT_VAR(FLETLLVM_WIRE_List) &&
+                return fletllvm_fory_write_full(encoder, parts[0].plan, froglet_record_part(cell, 0));
+            FrogletValue *held = (FrogletValue *)malloc((size_t)count * sizeof *held);
+            if (held == NULL)
+                return fletllvm_fory_no_memory(fory);
+            for (int32_t i = 0; i < count; i++)
+                held[i] = froglet_record_part(cell, i);
+            bool fine = FLETLLVM_PUT(FLETLLVM_FLAG_VALUE) && FLETLLVM_PUT_VAR(FLETLLVM_WIRE_List) &&
                 fletllvm_fory_write_elements(encoder, NULL, parts, NULL, held, count, false);
+            free(held);
+            return fine;
         }
         default:
             return true;
@@ -2022,9 +2029,41 @@ static bool fletllvm_fory_unwanted(FletLlvmForyDecoder *decoder, const char *bef
     return false;
 }
 
+/* Whether a value the message refers to again is of the kind its new place declares. The code that reads a typed place does
+ * not look at what it holds. */
+static bool fletllvm_fory_fits(const FletLlvmFory *fory, const FletLlvmPlan *plan, FrogletValue value) {
+    switch (plan->kind) {
+        case FLETLLVM_PLAN_ANY:
+            return true;
+        case FLETLLVM_PLAN_SCALAR:
+            return value.kind == (plan->scalar == FLETLLVM_SCALAR_BOOL ? FROGLET_BOOL
+                : fletllvm_scalar_real(plan->scalar) ? FROGLET_FLOAT : FROGLET_INTEGER);
+        case FLETLLVM_PLAN_STRING:
+            return value.kind == FROGLET_STRING;
+        case FLETLLVM_PLAN_DURATION:
+            return value.kind == FROGLET_FLOAT;
+        case FLETLLVM_PLAN_BINARY:
+        case FLETLLVM_PLAN_ARRAY:
+        case FLETLLVM_PLAN_LIST:
+            return value.kind == FROGLET_LIST;
+        case FLETLLVM_PLAN_SET:
+            return value.kind == FROGLET_SET;
+        case FLETLLVM_PLAN_MAP:
+            return value.kind == FROGLET_MAP;
+        case FLETLLVM_PLAN_STRUCT:
+            return value.kind == FROGLET_RECORD && froglet_as_record(value)->header.definition == &fory->mod->records[plan->id].rt_def;
+        case FLETLLVM_PLAN_ENUM:
+        case FLETLLVM_PLAN_UNION:
+            return value.kind == FROGLET_ENUM &&
+                fletllvm_enum_of(fory->mod, froglet_as_record(value)->header.definition) == &fory->mod->enums[plan->id];
+        default:
+            return value.kind == FROGLET_NULL;
+    }
+}
+
 /* The flag before a value: 1 when the value follows, with the place it takes among the references or -1; 0 when the flag
- * said all, with what it is; -1 when it is wrong. */
-static int fletllvm_fory_read_flag(FletLlvmForyDecoder *decoder, FrogletValue *decided, int64_t *slot) {
+ * said all, with what it is, which `place` declares when there is one; -1 when it is wrong. */
+static int fletllvm_fory_read_flag(FletLlvmForyDecoder *decoder, const FletLlvmPlace *place, FrogletValue *decided, int64_t *slot) {
     uint8_t flag;
     uint32_t id;
     *slot = -1;
@@ -2058,6 +2097,8 @@ static int fletllvm_fory_read_flag(FletLlvmForyDecoder *decoder, FrogletValue *d
                 fletllvm_fory_malformed(decoder, "a reference to value #%u, which was never written", id);
             else if (!decoder->references[id].done)
                 fletllvm_fory_malformed(decoder, "value #%u refers to itself; cyclic values cannot be decoded", id);
+            else if (place != NULL && !fletllvm_fory_fits(decoder->fory, place->plan, decoder->references[id].value))
+                fletllvm_fory_malformed(decoder, "value #%u is not of the type %s its reference needs", id, place->plan->name);
             else {
                 froglet_move(decided, froglet_retain(decoder->references[id].value));
                 return 0;
@@ -2192,7 +2233,7 @@ static bool fletllvm_fory_not_null(FletLlvmForyDecoder *decoder, const FletLlvmP
 static bool fletllvm_fory_read_full(FletLlvmForyDecoder *decoder, const FletLlvmPlace *place, FrogletValue *out) {
     int64_t slot;
     FletLlvmWire wire;
-    int flag = fletllvm_fory_read_flag(decoder, out, &slot);
+    int flag = fletllvm_fory_read_flag(decoder, place, out, &slot);
     if (flag <= 0)
         return flag == 0 && fletllvm_fory_not_null(decoder, place, *out, "null where a ", " is required");
     if (!fletllvm_fory_read_type(decoder, &wire) || !fletllvm_fory_read_as(decoder, place->plan, &wire, out))
@@ -2207,7 +2248,7 @@ static bool fletllvm_fory_read_field(FletLlvmForyDecoder *decoder, const FletLlv
     if (place->plan->kind == FLETLLVM_PLAN_ANY)
         return fletllvm_fory_read_full(decoder, place, out);
     if (place->nullable) {
-        int flag = fletllvm_fory_read_flag(decoder, out, &slot);
+        int flag = fletllvm_fory_read_flag(decoder, place, out, &slot);
         if (flag <= 0)
             return flag == 0;
     }
@@ -2501,7 +2542,7 @@ static bool fletllvm_fory_read_elements(FletLlvmForyDecoder *decoder, const Flet
     for (uint32_t i = 0; i < count; i++) {
         int64_t slot = -1;
         FrogletValue item = froglet_null();
-        int flag = header & (FLETLLVM_ELEMENTS_REFERENCES | FLETLLVM_ELEMENTS_NULLS) ? fletllvm_fory_read_flag(decoder, &item, &slot) : 1;
+        int flag = header & (FLETLLVM_ELEMENTS_REFERENCES | FLETLLVM_ELEMENTS_NULLS) ? fletllvm_fory_read_flag(decoder, element, &item, &slot) : 1;
         bool fine = flag > 0 || (flag == 0 && fletllvm_fory_not_null(decoder, element, item, "a null element in a collection of ", ""));
         if (flag > 0) {
             fine = fletllvm_fory_descend(decoder) && (declared ? fletllvm_fory_read(decoder, plan, &item)
@@ -2533,7 +2574,7 @@ static bool fletllvm_fory_read_side(FletLlvmForyDecoder *decoder, const FletLlvm
     int64_t slot = -1;
     FletLlvmWire own;
     if (references) {
-        int flag = fletllvm_fory_read_flag(decoder, out, &slot);
+        int flag = fletllvm_fory_read_flag(decoder, place, out, &slot);
         if (flag <= 0)
             return flag == 0 && fletllvm_fory_not_null(decoder, place, *out, "a null where a ", " is required");
     }
@@ -2622,8 +2663,17 @@ static bool fletllvm_fory_new_enum(FletLlvmFory *fory, const FletLlvmPlan *plan,
     return true;
 }
 
+/* Puts what was read, when it was `fine`, in place `index` of a record or an enum value, which holds nothing there yet. */
+static bool fletllvm_fory_place(bool fine, FrogletValue cell, int32_t index, FrogletValue *read) {
+    if (fine)
+        froglet_record_set_part(froglet_as_record(cell), index, *read);
+    else
+        froglet_release(read);
+    return fine;
+}
+
 /* What a variant of several parts holds: a LIST, each part of its own type. */
-static bool fletllvm_fory_read_parts(FletLlvmForyDecoder *decoder, const FletLlvmPlace *places, int32_t expected, FrogletValue *parts) {
+static bool fletllvm_fory_read_parts(FletLlvmForyDecoder *decoder, const FletLlvmPlace *places, int32_t expected, FrogletValue cell) {
     uint32_t count;
     uint8_t header;
     FletLlvmWire shared, wire;
@@ -2642,17 +2692,17 @@ static bool fletllvm_fory_read_parts(FletLlvmForyDecoder *decoder, const FletLlv
         return false;
     for (int32_t i = 0; i < expected; i++) {
         int64_t slot = -1;
-        if (header & (FLETLLVM_ELEMENTS_REFERENCES | FLETLLVM_ELEMENTS_NULLS)) {
-            int flag = fletllvm_fory_read_flag(decoder, &parts[i], &slot);
-            if (flag < 0 || (flag == 0 && !fletllvm_fory_not_null(decoder, &places[i], parts[i], "a null payload where a ", " is required")))
-                return false;
-            if (flag == 0)
-                continue;
-        }
-        if ((!same && !fletllvm_fory_read_type(decoder, &wire)) ||
-            !fletllvm_fory_read_as(decoder, places[i].plan, same ? &shared : &wire, &parts[i]))
+        int flag = 1;
+        FrogletValue part = froglet_null();
+        if (header & (FLETLLVM_ELEMENTS_REFERENCES | FLETLLVM_ELEMENTS_NULLS))
+            flag = fletllvm_fory_read_flag(decoder, &places[i], &part, &slot);
+        bool fine = flag > 0 ? (same || fletllvm_fory_read_type(decoder, &wire)) &&
+                fletllvm_fory_read_as(decoder, places[i].plan, same ? &shared : &wire, &part)
+            : flag == 0 && fletllvm_fory_not_null(decoder, &places[i], part, "a null payload where a ", " is required");
+        if (fine && flag > 0)
+            fletllvm_fory_complete(decoder, slot, part);
+        if (!fletllvm_fory_place(fine, cell, i, &part))
             return false;
-        fletllvm_fory_complete(decoder, slot, parts[i]);
     }
     return true;
 }
@@ -2673,12 +2723,13 @@ static bool fletllvm_fory_read_enum(FletLlvmForyDecoder *decoder, const FletLlvm
         return true;
     const char *name = e->variant_names[variant];
     int32_t count = fletllvm_fory_arity(e, (int32_t)variant);
+    FrogletValue part = froglet_null();
     if (count == 1)
-        return fletllvm_fory_read_full(decoder, plan->parts[variant], &froglet_as_record(*out)->fields[0]);
+        return fletllvm_fory_place(fletllvm_fory_read_full(decoder, plan->parts[variant], &part), *out, 0, &part);
     int64_t slot;
     FletLlvmWire wire;
     FrogletValue decided = froglet_null();
-    int flag = fletllvm_fory_read_flag(decoder, &decided, &slot);
+    int flag = fletllvm_fory_read_flag(decoder, NULL, &decided, &slot);
     froglet_release(&decided);
     if (flag <= 0)
         return flag == 0 && (count == 0 || fletllvm_fory_malformed(decoder, "%s.%s needs its payload", e->name, name));
@@ -2688,7 +2739,7 @@ static bool fletllvm_fory_read_enum(FletLlvmForyDecoder *decoder, const FletLlvm
         return fletllvm_fory_malformed(decoder, "%s.%s carries no value", e->name, name);
     if (count > 0 && wire.id != FLETLLVM_WIRE_List)
         return fletllvm_fory_malformed(decoder, "the payload of %s must be a LIST", name);
-    if (count > 0 && !fletllvm_fory_read_parts(decoder, plan->parts[variant], count, froglet_as_record(*out)->fields))
+    if (count > 0 && !fletllvm_fory_read_parts(decoder, plan->parts[variant], count, *out))
         return false;
     fletllvm_fory_complete(decoder, slot, froglet_null());
     return true;
@@ -2736,9 +2787,11 @@ static bool fletllvm_fory_read(FletLlvmForyDecoder *decoder, const FletLlvmPlan 
             froglet_move(out, froglet_record_new(&fory->mod->records[plan->id].rt_def, fory->status));
             if (!fletllvm_fory_went(fory))
                 return false;
-            for (int32_t i = 0; i < plan->field_count; i++)
-                if (!fletllvm_fory_read_field(decoder, &plan->fields[i].place, &froglet_as_record(*out)->fields[plan->fields[i].index]))
+            for (int32_t i = 0; i < plan->field_count; i++) {
+                FrogletValue read = froglet_null();
+                if (!fletllvm_fory_place(fletllvm_fory_read_field(decoder, &plan->fields[i].place, &read), *out, plan->fields[i].index, &read))
                     return false;
+            }
             return true;
         case FLETLLVM_PLAN_ENUM:
         case FLETLLVM_PLAN_UNION:
@@ -2926,7 +2979,7 @@ static bool fletllvm_fory_json_write(FletLlvmFory *fory, FletLlvmForyBytes *to, 
             bool fine = FLETLLVM_JSON_PUT('{') && fletllvm_fory_json_name(fory, to, name) && FLETLLVM_JSON_PUT(':') &&
                 (count == 1 || FLETLLVM_JSON_PUT('['));
             for (int32_t i = 0; fine && i < count; i++)
-                fine = (i == 0 || FLETLLVM_JSON_PUT(',')) && fletllvm_fory_json_write(fory, to, cell->fields[i], depth + 1);
+                fine = (i == 0 || FLETLLVM_JSON_PUT(',')) && fletllvm_fory_json_write(fory, to, froglet_record_part(cell, i), depth + 1);
             return fine && (count == 1 || FLETLLVM_JSON_PUT(']')) && FLETLLVM_JSON_PUT('}');
         }
         case FROGLET_LIST: {
@@ -2946,7 +2999,7 @@ static bool fletllvm_fory_json_write(FletLlvmFory *fory, FletLlvmForyBytes *to, 
             bool set = value.kind == FROGLET_SET, first = true;
             bool fine = FLETLLVM_JSON_PUT(set ? '[' : '{');
             for (int64_t slot = 0; fine && slot < map->used; slot++) {
-                if (froglet_map_entry_hash(map, slot) == 0)
+                if (!froglet_map_alive(map, map->definition, slot))
                     continue;
                 FrogletValue item = fletllvm_map_key(map, slot);
                 fine = first || FLETLLVM_JSON_PUT(',');
@@ -2968,7 +3021,7 @@ static bool fletllvm_fory_json_write(FletLlvmFory *fory, FletLlvmForyBytes *to, 
             bool fine = FLETLLVM_JSON_PUT('{');
             for (int32_t i = 0; fine && i < record->field_count; i++)
                 fine = (i == 0 || FLETLLVM_JSON_PUT(',')) && fletllvm_fory_json_name(fory, to, record->field_names[i]) &&
-                    FLETLLVM_JSON_PUT(':') && fletllvm_fory_json_write(fory, to, cell->fields[i], depth + 1);
+                    FLETLLVM_JSON_PUT(':') && fletllvm_fory_json_write(fory, to, froglet_record_part(cell, i), depth + 1);
             return fine && FLETLLVM_JSON_PUT('}');
         }
         default:
@@ -3318,7 +3371,8 @@ static bool fletllvm_fory_json_record(FletLlvmForyJson *json, uint32_t at, const
         FletLlvmJsonPath inside = { path, field->name, NULL, 0 };
         if (found == 0 && !field->place.nullable)
             return fletllvm_fory_shape(json, path, "%s needs the property \"%s\"", plan->name, field->name);
-        if (found != 0 && !fletllvm_fory_json_read(json, found, &field->place, &inside, &froglet_as_record(*out)->fields[field->index]))
+        FrogletValue read = froglet_null();
+        if (found != 0 && !fletllvm_fory_place(fletllvm_fory_json_read(json, found, &field->place, &inside, &read), *out, field->index, &read))
             return false;
     }
     return true;
@@ -3354,12 +3408,14 @@ static bool fletllvm_fory_json_union(FletLlvmForyJson *json, uint32_t at, const 
         return fletllvm_fory_shape(json, &inside, "%s needs an array of %d values", name, (int)count);
     if (!fletllvm_fory_new_enum(json->fory, plan, variant, out))
         return false;
+    FrogletValue part = froglet_null();
     if (count == 1)
-        return fletllvm_fory_json_read(json, at, &plan->parts[variant][0], &inside, &froglet_as_record(*out)->fields[0]);
+        return fletllvm_fory_place(fletllvm_fory_json_read(json, at, &plan->parts[variant][0], &inside, &part), *out, 0, &part);
     at++;
     for (int32_t i = 0; i < count; i++) {
-        FletLlvmJsonPath part = { &inside, NULL, NULL, i };
-        if (!fletllvm_fory_json_read(json, at, &plan->parts[variant][i], &part, &froglet_as_record(*out)->fields[i]))
+        FletLlvmJsonPath place = { &inside, NULL, NULL, i };
+        part = froglet_null();
+        if (!fletllvm_fory_place(fletllvm_fory_json_read(json, at, &plan->parts[variant][i], &place, &part), *out, i, &part))
             return false;
         at = FLETLLVM_JSON_NEXT(&json->nodes[at]);
     }

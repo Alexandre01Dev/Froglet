@@ -1,0 +1,14 @@
+2 3 2 3 4 1 false false Held(1, one, 2, 1.5, Leaf(3), [1], false)
+5 4 5 5 7 2 true false Held(4, four, 5, 2.5, Leaf(6), [1, 2], true)
+0 7 null -3 -1 3 true true Held(null, null, null, null, null, null, null)
+8 0 text 6 -1 0 false false Held(7, , text, 3, null, [], false)
+9 1 [1, a, null] 1 0 3 true false Held(8, x, [1, a, null], 0.5, Leaf(-1), [1, 2, 3], null)
+0 7 far -3 -1 3 true true Held(null, null, far, null, null, null, null) true
+3 1 true 8 10 1 true false Held(2, b, true, 4, Leaf(9), [4], true) false
+left 2 false right 2 false pair 4 1
+left 0 true
+FLET3302 JSON at $.Left: expected a number for Int.
+right text false
+right null true
+pair 6 2
+pair 2 3

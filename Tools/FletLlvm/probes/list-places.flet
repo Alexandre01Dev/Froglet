@@ -1,0 +1,170 @@
+// Lists whose elements are all of one kind that has a cell, through all that reads and writes a list: each element is
+// then held by its address (Kinds.heldAs), null as no address, an enum value with its variant beside it.
+class Point { var x: Int; var name: String; init(x: Int, name: String) { this.x = x; this.name = name; }; fun shown(): String { return "${this.name}@${this.x}"; } }
+class Far extends Point { var z: Float; init(x: Int) { super(x, "far"); this.z = x * 0.5; }; fun shown(): String { return "far ${this.z}"; } }
+record Tag { name: String, weight: Float, count: Int }
+enum Shape { dot, circle(Float), named(String, Int), both(List<Shape>) }
+enum Color { red, green, blue }
+
+fun shapes(): List<Shape> { return [Shape.dot, Shape.circle(1.5), Shape.named("n", 3), Shape.both([Shape.dot, Shape.circle(2.5)])]; }
+fun said(shape: Shape?): String {
+    if (shape == null) { return "none"; }
+    return match (shape) {
+        Shape.dot => "dot",
+        Shape.circle(r) => "circle ${r}",
+        Shape.named(n, i) => "${n}${i}",
+        Shape.both(all) => "both of ${all.length}"
+    };
+}
+fun changed(any: Any) { print("any: ${any}"); }
+
+// Strings, some absent.
+List<String?> names = ["b", null, "ab", "", "a longer text that is not kept in place", null];
+names.add("é");
+names.add(null);
+print(names, names.length, names.contains("ab"), names.indexOf("ab"), names[-1] ?? "nothing", names[-2] ?? "nothing");
+names[1] = "one";
+names[0] = null;
+names.add("two");
+print(names.removeAt(0) ?? "null out", names.pop() ?? "null out", names);
+print(names.indexOf("two"), names.contains("not there"), names[1:4], names[::-1], names[::2]);
+var seen = 0;
+for (n in names) { if (n != null) { seen += n.length; } }
+print(seen);
+
+List<String> words = ["the", "quick", "brown", "fox", "jumps", "over", "the", "lazy", "dog"];
+words.sort();
+print(words.join("-"), words[0], words[-1], words.indexOf("fox"), words.contains("cat"));
+words.sort(fun(a: String, b: String): Int => b.length - a.length);
+print(words);
+List<String> more = words[2:5];
+for (w in words) { more.add(w); }
+for (i in 0..more.length) { more.add(more[i]); }
+more = more[::-1];
+more.truncate(20);
+more.resize(22, "fill");
+print(more, more.length);
+print(words == more[:9], words[:3] == words[0:3], words == words.clone(), words.deepClone() == words);
+more.clear();
+print(more, more.length);
+more.add("again" + "${seen}");
+print(more);
+
+// Objects of a class and of one that extends it.
+List<Point> points = [Point(1, "a"), Far(4), Point(2, "b")];
+points.add(Far(9));
+points.sort(fun(a: Point, b: Point): Int => b.x - a.x);
+for (p in points) { print(p.shown(), p.x); }
+points[1].x += 40;
+points[0] = points[1];
+print(points.map(fun(p: Point): Int => p.x), points.indexOf(points[1]), points[0] == points[1]);
+List<Point?> some = [null, points[2]];
+some.add(null);
+some[0] = Point(7, "seven");
+print(some[0]?.x ?? -1, some[1]?.name ?? "-", some[2]?.name ?? "-", some.length);
+Point? taken = some.pop();
+print(taken == null, some.length);
+
+// Records and enum values.
+List<Tag> tags = [];
+for (i in 0..5) { tags.add(Tag(name: "t${i}", weight: i * 0.5, count: i)); }
+print(tags, tags[3].name, tags.contains(Tag(name: "t2", weight: 1.0, count: 2)), tags.indexOf(Tag(name: "t9", weight: 0.0, count: 0)));
+tags[0] = tags[4];
+print(tags[0] == tags[4], tags.filter(fun(t: Tag): Bool => t.count > 2).length);
+List<Shape> all = shapes();
+for (s in all) { print(said(s)); }
+all.add(Shape.both(all[:2]));
+all[0] = Shape.named("first", 1);
+print(all, all.indexOf(Shape.circle(1.5)), all.contains(Shape.dot), all[-1]);
+List<Shape?> maybe = [null, Shape.dot, Shape.circle(0.25)];
+maybe.add(null);
+for (s in maybe) { print(said(s)); }
+print(maybe, said(maybe.pop()), said(maybe.pop()));
+List<Color> colors = [Color.red, Color.blue];
+colors.add(Color.green);
+colors = colors[::-1];
+print(colors, colors[0] == Color.blue, colors.indexOf(Color.red));
+
+// Lists of lists, of maps, of functions, of values of any kind.
+List<List<Int>> grid = [];
+for (i in 0..3) { List<Int> row = []; for (j in 0..3) { row.add(i * j); }; grid.add(row); }
+grid[1][2] = 77;
+grid[2] = grid[1];
+grid[2].add(5);
+print(grid, grid == [[0, 0, 0], [0, 1, 77, 5], [0, 1, 77, 5]], grid[1].length);
+List<String> none = [];
+List<List<String>> table = [["a", "b"], none, ["x", "y", "z"]];
+table[1].add("late");
+print(table, table.map(fun(r: List<String>): String => r.join("+")));
+Map<String, Int> bare = {};
+List<Map<String, Int>> maps = [{"a": 1}, bare];
+maps[1]["b"] = 2;
+maps.add({"c": 3});
+print(maps, maps[2]["c"], maps.length);
+List<fun(Int): Int> steps = [fun(n: Int): Int => n + 1, fun(n: Int): Int => n * 10];
+print(steps[1](steps[0](4)));
+List<Any?> mixed = [1, "two", 3.5, null, true, Point(3, "p").shown(), [1, 2]];
+mixed[0] = "one";
+print(mixed);
+changed(words[:2]);
+changed(tags[:1]);
+changed(all[:2]);
+
+// As keys, in a Set, through JSON, from a Map.
+Map<String, List<String>> index = {};
+for (w in words) { String key = "${w.length}"; if (!index.containsKey(key)) { List<String> fresh = []; index[key] = fresh; }; index[key].add(w); }
+for (k in index) { print(k, index[k]); }
+Set<Shape> known = Set<Shape>();
+for (s in all) { known.add(s); }
+print(known.contains(Shape.circle(1.5)), known.contains(Shape.circle(9.0)), known.length);
+Map<Tag, List<Tag>> byTag = {};
+for (t in tags) { byTag[t] = tags[:t.count]; }
+print(byTag[tags[2]], byTag.length);
+
+// A copy of all of it, changed apart.
+List<List<Point>> rows = [points, points[1:]];
+List<List<Point>> deep = rows.deepClone();
+deep[0][0].name = "copy";
+deep[1].pop();
+print(rows[0][0].name, deep[0][0].name, rows[1].length, deep[1].length, rows[0][0] == rows[0][1]);
+words.truncate(4);
+words.resize(6, "end");
+print(words, words.last);
+while (words.length > 2) { words.removeAt(1); }
+print(words);
+
+// An element by reference, and written over what it was.
+fun marked(ref text: String, by: String) { text = text + by; }
+fun turned(ref shape: Shape) { shape = if (shape == Shape.dot) Shape.circle(8.0) else Shape.dot; }
+fun moved(ref point: Point) { point = Point(point.x + 1, point.name); }
+fun emptied(ref text: String?) { text = null; }
+fun alias() {
+    List<String> own = ["p", "q"];
+    ref var second = own[1];
+    second += "?";
+    second = second + second;
+    print(own, second);
+}
+marked(ref words[0], "!");
+words[1] += "+";
+words[0] = words[1];
+words[1] = words[1] + words[0];
+turned(ref all[0]);
+turned(ref all[0]);
+moved(ref points[1]);
+emptied(ref names[2]);
+points[0].name += "s";
+grid[1][2] += 1;
+print(words, all[0], points[1].shown(), points[0].name, names, grid);
+alias();
+for (i in 0..200) {
+    all[i % all.length] = all[(i * 7) % all.length];
+    names[i % names.length] = names[(i * 3) % names.length];
+    points[i % points.length] = points[(i * 5) % points.length];
+}
+print(all, names, points.length);
+
+// Out of bounds, changed while it is gone through.
+try { print(words[99]); } catch (e) { print(e.code); }
+try { words[99] = "x"; } catch (e) { print(e.code); }
+try { for (w in words) { if (w == "the") { words.add("the"); } } } catch (e) { print(e.code); }

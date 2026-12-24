@@ -1,0 +1,7 @@
+Twins(same, z, [9], [7]) false
+[9] [7, 1]
+Twins(same, same, [7], [7]) true
+[7, 1] [7, 1]
+Twins(same, same, null, null) true
+FLET3302 Malformed Fory XLang data at byte 24: a reference to value #1, which was never written.
+FLET3302 Malformed Fory XLang data at byte 14: unknown reference flag 0x07.

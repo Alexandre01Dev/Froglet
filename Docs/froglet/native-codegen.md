@@ -136,9 +136,33 @@ does not know (a callback of the runtime, an extern function, another thread) ma
 - A list of Ints, Floats, Bools or records of these holds them one after the other without their kinds, and a Map, a
   Set, a Deque, a PriorityQueue, a sorted, persistent or slot map holds its keys and values the same way. The form is a
   number (`Kinds.typed`), the same in the emitter and in `runtime/fletllvm-collections.h`.
+- A field of an object, and a part of a record or an enum value in a cell, takes 8 bytes when all the program puts in it has
+  one kind, a Bool one byte, and 16 bytes with its tag otherwise (`Kinds.layouts`). What may be absent is then a null
+  address, so an Int or a Float that may be null keeps its tag. An enum value keeps its variant in the byte of its address
+  that no system uses. The module gives the runtime the same table (`fletllvm_mod_places`, `FrogletPlace` in
+  `Froglet/Native/froglet-rt.h`), for what goes through every cell: the counts, the cycle collector, equality, hashing,
+  printing and parcels between threads. Writing a value of another kind there, which only a mistake of the analysis could
+  do, ends the program with a message.
+- `Ir/Constructors.flet` finds the fields that every constructor sets before anything can read them: their first null is
+  not a value of the program, and they take 8 bytes without being called absent.
+- A List whose elements all have a cell and one kind (Strings, objects, records, enum values, lists, maps, functions) holds
+  their addresses, 8 bytes each, null as no address (`Kinds.addressForm`, `FROGLET_BY_ADDRESS` in `froglet-rt.h`). An enum
+  value keeps its variant in its address there too. A list the runtime made with whole values is turned into one in place,
+  when nothing else holds it (`fletllvm_list_as`). The other collections hold such elements as whole values, 16 bytes.
+- The cycle collector only looks at values whose type can be part of a cycle (`Kinds.markPlain`): a cycle needs something
+  that changes after it is made. A record and an enum value never do, nor does a field that only a constructor sets while
+  nothing else has the object (`Constructors.settles`). A chain or a tree built from its ends costs the collector nothing.
 - A method call whose receiver can only be of a few classes compares its class and calls each method directly.
 - An Int that is never below 0 (`Kinds.isNatural`) needs no path for an index counted from the end.
 - A list moves its version only where a loop or a sort looks at it (`Kinds.cellWatched`).
+
+Before that, `Ir/Globals.flet` rewrites the code for what the top-level code tells of its global variables:
+
+- One that nothing can read before the top-level code gives it its value is never null. The code is followed in order from
+  its start; a call or a closure may run what it names, and once an object is made, any method.
+- One that is given a constant there and nothing else ever is that constant wherever it is loaded.
+- One that only the top-level code uses, in a loop, is a local of that code. A loop written outside any function then
+  costs what it costs in a function.
 
 `FROG_CHECK_KINDS=1` has the program check each value whose kind is taken for granted when it is loaded.
 

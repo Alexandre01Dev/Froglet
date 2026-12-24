@@ -1,0 +1,16 @@
+// A message refers to a value it gave before, of another type than the place declares: it is refused, for the code that
+// reads a typed field does not look at what it holds. The C# frog puts the value there as it is.
+include fory;
+
+record Pair { a: String?, b: Int? }
+fory.register<Pair>("t", "pair");
+
+fun said<T>(read: Result<T, Error>): String {
+    return match (read) { Ok(value) => "${value}", Err(error) => "${error.code} ${error.message}" };
+}
+
+// b, then a, which is b again.
+List<UInt8> twice = [1, 255, 29, 2, 1, 76, 6, 1, 60, 8, 136, 255, 10, 255, 6, 120];
+List<UInt8> again = [1, 255, 29, 2, 1, 76, 6, 1, 60, 8, 136, 0, 10, 254, 0];
+print(said(fory.decode<Pair>(twice)));
+print(said(fory.decode<Pair>(again)));

@@ -1,0 +1,62 @@
+// std.codec and std.fory put in a record's fields, and in what an enum holds, what the program itself never puts there:
+// null, another kind, another variant.
+include codec;
+include fory;
+
+enum Side { Left(Int?), Right(Any?), Pair(Int?, List<Int>?) }
+record Leaf { size: Int }
+record Held { count: Int?, name: String?, any: Any?, real: Float?, leaf: Leaf?, items: List<Int>?, flag: Bool? }
+record Sent { count: Int?, name: String?, any: Any?, real: Float?, leaf: Leaf?, items: List<Int>?, flag: Bool? }
+
+fun bytes(text: String): List<UInt8> { return codec.toBytes("Raw", text); }
+
+fun shown(held: Held): String {
+    Int count = held.count ?? -1;
+    String name = held.name ?? "no name";
+    Float real = held.real ?? -1.5;
+    Int size = if (held.leaf == null) -2 else (held.leaf as Leaf).size;
+    Int items = (held.items ?? [7, 7, 7]).length;
+    return "${count + 1} ${name.length} ${held.any} ${real * 2.0} ${size + 1} ${items} ${held.flag ?? true} ${held.count == null} ${held}";
+}
+
+fun side(value: Side): String {
+    return match (value) {
+        Left(count) => "left ${(count ?? -1) + 1} ${count == null}",
+        Right(any) => "right ${any} ${any == null}",
+        Pair(count, items) => "pair ${(count ?? 5) + 1} ${(items ?? [1, 2]).length}"
+    };
+}
+
+fun read(text: String) {
+    match (codec.fromBytes<Held>("Json", bytes(text))) {
+        Ok(held) => print(shown(held)),
+        Err(error) => print(error.code, error.message)
+    }
+}
+
+print(shown(Held(count: 1, name: "one", any: 2, real: 1.5, leaf: Leaf(size: 3), items: [1], flag: false)));
+read("{\"count\":4,\"name\":\"four\",\"any\":5,\"real\":2.5,\"leaf\":{\"size\":6},\"items\":[1,2],\"flag\":true}");
+read("{\"count\":null,\"name\":null,\"any\":null,\"real\":null,\"leaf\":null,\"items\":null,\"flag\":null}");
+read("{\"count\":7,\"name\":\"\",\"any\":\"text\",\"real\":3,\"leaf\":null,\"items\":[],\"flag\":false}");
+read("{\"count\":8,\"name\":\"x\",\"any\":[1,\"a\",null],\"real\":0.5,\"leaf\":{\"size\":-1},\"items\":[1,2,3],\"flag\":null}");
+
+fory.register<Held>("t", "held");
+fory.register<Leaf>("t", "leaf");
+fory.register<Side>("t", "side");
+for (text in ["{\"count\":null,\"name\":null,\"any\":\"far\",\"real\":null,\"leaf\":null,\"items\":null,\"flag\":null}", "{\"count\":2,\"name\":\"b\",\"any\":true,\"real\":4.0,\"leaf\":{\"size\":9},\"items\":[4],\"flag\":true}"]) {
+    match (codec.fromBytes<Held>("Json", bytes(text))) {
+        Ok(held) => match (fory.decode<Held>(fory.encode(held))) {
+            Ok(back) => print(shown(back), back == held),
+            Err(error) => print(error.code, error.message)
+        },
+        Err(error) => print(error.code, error.message)
+    }
+}
+
+print(side(Side.Left(1)), side(Side.Right(2)), side(Side.Pair(3, [4])));
+for (text in ["{\"Left\":null}", "{\"Left\":[null]}", "{\"Right\":\"text\"}", "{\"Right\":null}", "{\"Pair\":[null,null]}", "{\"Pair\":[1,[2,3,4]]}"]) {
+    match (codec.fromBytes<Side>("Json", bytes(text))) {
+        Ok(value) => print(side(value)),
+        Err(error) => print(error.code, error.message)
+    }
+}
