@@ -1,0 +1,7 @@
+export fun area(side: Float): Float {
+    return side * side;
+}
+
+export fun name(size: Float): String {
+    return if (size > 2.0) "large" else "small";
+}

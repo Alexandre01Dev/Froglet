@@ -1,0 +1,138 @@
+##### syntax 25 findings; unread: All of TsLexer, TsParser, TsKinds and TsText was read; the checker, the writer and the runtime were read once, to follow the trees. Nothing of frog was run, so each result on Froglet's side comes from reading its lexer and compiler. The .expected files are Node 22.24 output. The 35 cases are 25 for the findings and 10 named ok-*.ts.
+
+WARNING: mapped-type-endless.ts.unsafe, in the same folder, make
+[s0] C1 traced | do ... while is accepted and left out of the program
+   TsWriter.flet:497 case syntax/do-while.ts
+   WHY TsParser.statement (1584) makes nDoWhile. TsChecker.statement (855) accepts it with nFor and nWhile. TsWriter.statementText (456-583) has no branch for nDoWhile, so nothing is written: the loop disappears and the program goes on. Here only 'after 0' is printed.
+   FIX Add a branch beside nWhile. The body must run once before the test, and 'continue' must reach the test, so write a flag:
+} else if (kind == nDoWhile && first != null) {
+  this.count += 1; String again = "again${this.count}"; this.steps.add(null);
+  this.tsLine("{"); this.into(); this.tsLine("var ${again} = false;");
+  this.tsPut("${this.indent}while (!${again} || "); this.truth(first); this.tsPut(") {\n"); this.into(
+[s1] C1 traced | An async function without await is compiled as an ordinary one: its call gives the value and not a Promise
+   TsChecker.flet:509 case syntax/async-without-await.ts
+   WHY The parser notes async (node.modifiers has kAsync: TsParser 337, 375, 842, 881, 1460, 1757) and '*' (node.star). Neither the checker nor the writer reads them for a function. The guide says that async and generators are refused; only 'await', 'yield' or a written Promise<T> are. The case prints 5 where Node prints Promise { 5 }.
+   FIX At the start of both signature(node) and functionOf(node, ...):
+if (node.has(kAsync)) { this.refuse(node, "'async' is not compiled yet: write a function that gives its value."); }
+if (node.star) { this.refuse(node, "A generator is not compiled yet: give an array."); }
+[s2] C1 traced | f?.(x) is written f(x): the program stops when the function is not there
+   TsWriter.flet:917 case syntax/optional-call.ts
+   WHY TsParser.calls (546) makes nCall with optional = true. TsChecker.callOf (1370) accepts it because it is optional. TsWriter.callText (915-927) never reads node.optional and writes 'seen(value);'. seen is Optional<fun(Float): Void>, so Froglet makes an untyped CallValue (BytecodeCompiler 12907), which fails with FLET2028 on null. Node goes on.
+   FIX In effect(), before the last else, when the function is a name or a path that can be read twice: if (node.kind == nCall && node.optional && left != null && left.type?.kind == TsTypeKind.Option) { this.tsPut("if ("); this.value(left); this.tsPut(" != null) { "); this.callText(node, left); this.tsPut("; }"); }
+Where the value is used, write (if (f != null) f(x) else null). Until then, refuse node.optional in callOf: "T
+[s3] C1 traced | After a failed guess the lexer goes on from the middle of the bad token: n < 3x is read as n < x and runs
+   TsParser.flet:83 case syntax/number-then-name.ts
+   WHY calls() tries `<` as type arguments (566, 643). The lexer reads '3', meets 'x' and throws (TsLexer 316) with lexer.at already after the 3 and no token added. tryTypeArguments catches it and calls go(mark, reread). Nothing was reread, so go does not move lexer.at. binary() then takes `<`, and the next scan starts at 'x'. The program is accepted and prints true; Node refuses it. If x is not declared, the message is 'Th
+   FIX In go(), always put the lexer back after the last token kept:
+fun go(mark: Int, reread: Int) {
+  if (this.reread != reread && this.lexer.kinds.length > mark + 1) { this.lexer.tsBack(mark + 1); }
+  this.lexer.at = this.lexer.ends[this.lexer.kinds.length - 1];
+  this.at = mark;
+  this.tok = this.lexer.kinds[mark];
+}
+The bad token is then read again and gives its own message.
+[s4] C1 traced | Half of a surrogate pair written as an escape becomes three characters
+   TsLexer.flet:338 case syntax/half-a-character.ts
+   WHY "\uD83D" alone: tsEscape calls tsCharacter(55357), which makes the bytes ED A0 BD, and fromUtf8 turns an encoded surrogate into three U+FFFD (FROGLET_SPEC 13.7). The case prints 3 5; Node prints 1 3. Joining two halves at run time cannot work either.
+   FIX Refuse it at its place, just before `return tsCharacter(unit);`:
+if (unit >= 55296 && unit < 57344) { this.fail("This is half of a character: write both halves together, or \\u{1F600}.", start, this.at); }
+[s5] C1 traced | A hexadecimal, binary or octal literal past 2^53 is rounded once per digit and can come out as another number
+   TsWriter.flet:1021 case syntax/hexadecimal-past-2-53.ts
+   WHY numberLiteral does value = value * base + digit in Float, so each step past 2^53 rounds. For 0x200000000000011 the first 14 digits already fall from 2^53+1 to 2^53, and the result is 144115188075855872 in place of 144115188075855904. The same loop run in Node gives 144115188075855870 where the literal gives 144115188075855900.
+   FIX Keep the first bits in an Int and round once:
+Int bits = 0; var left = 0; var lost = false;
+for (i in 2..plain.length) { Int digit = "0123456789abcdef".indexOf(plain.substring(i, 1)); if (bits < 36028797018963968) { bits = bits * Int(base) + digit; } else { left += 1; lost = lost || digit != 0; } }
+if (lost && bits % 2 == 0) { bits += 1; }
+var value = Float(bits); for (i in 0..left) { value = value * base; }
+[s6] C2 traced | n-- or n++ used as a value is accepted and written as nothing: while (n-- > 0)
+   TsWriter.flet:819 case syntax/update-as-a-value.ts
+   WHY TsChecker.valueOf (1124) types nUpdate as number wherever it stands. In TsWriter.valueText no branch takes nUpdate, and `if (right == null) { return; }` leaves with nothing written: `while (( > 0.0))`. Froglet refuses that text, and the user reads FLET1369, 'the mistake is frog's'. The same for return n++, xs[i++] and const a = ++b.
+   FIX Refuse it until it is compiled. Set a flag in the checker where the value is dropped (nExpressionStatement, the step of a for, the body of an arrow that gives nothing), and in valueOf for nUpdate without that flag: this.refuse(node, "The value of '++' and '--' is not compiled yet: count on a line of its own."). To compile it for a local, a closure called at once is right: (fun(): Float { n -= 1.0; return n + 1.0; })(
+[s7] C2 traced | An assignment used as a value is accepted and written as nothing: a = b = 7
+   TsWriter.flet:839 case syntax/assignment-as-a-value.ts
+   WHY TsParser.assignment (239) reads the right side as an nAssign, and TsChecker.assignOf gives its type. TsWriter.valueText ends with `if (kind == nBinary)`, and nAssign falls through it, so `a = ;` is written. Froglet refuses the text, shown as FLET1369. The same for while ((m = next()) !== undefined).
+   FIX In effect(), when right.kind == nAssign and right.a is a name: write effect(right), then "; ", then the outer assignment with right.a as its value. Elsewhere refuse in valueOf, with the same flag as for '++': "The value of an assignment is not compiled yet: write it on a line of its own."
+[s8] C2 traced | #type beside a getter named type gives two members called type_
+   TsChecker.flet:639 case syntax/private-beside-its-getter.ts
+   WHY member("#type") is plain("type_") = type_. member("type") is plain("type") = type_ too, because `type` is in tsFrogletWords. Froglet reports FLET1402, 'Class member type_ is already declared', shown as FLET1369. The same for #on, #in, #init, #event, #use, #static, #readonly and the other words of that list: a private field behind a getter of the same name is the usual way to write it.
+   FIX Give private names an ending that plain() never makes:
+return if (name.startsWith("#")) name.substring(1).replace("\$", "_S") + "_own" else this.plain(name);
+[s9] C2 traced | A quoted key that is no name ("content-type") becomes the name of a field
+   TsChecker.flet:1451 case syntax/quoted-key.ts
+   WHY TsParser.tsKey gives nString. tsShapeOf accepts nString keys and calls field(), whose written name is member("content-type") = content-type. TsWriter.shape writes `var content-type: String;`, which Froglet refuses, shown as FLET1369. An imported .json file with such a key goes the same way.
+   FIX In plain(), after the replace of '$', turn every character that Froglet's names do not take into '_' and its code: for each code unit c that is not a letter, a digit or '_', write "_u${c}"; put '_' first when the name is empty or starts with a digit. The key stays the same in object.members.
+[s10] C2 traced | A name with a combining mark (Hindi, decomposed accents) is written as it is, and Froglet's lexer refuses it
+   TsChecker.flet:142 case syntax/name-with-a-mark.ts
+   WHY TsLexer.isPart accepts every unit past ASCII, as JavaScript does for marks. plain() only replaces '$'. Froglet's lexer (Lexing/Lexer.flet 1205) takes only isLetterOrDigit: the categories Lu, Ll, Lt, Lm, Lo and Nd. U+093E of the name in the case is a mark (Mc) and is not in letterRanges, so FLET1001 comes, shown as FLET1369. Letters outside the first plane fail too.
+   FIX The same repair of plain() as for quoted keys: write each code unit that is not a letter or a digit for Host.Chars.isLetterOrDigit as "_u${c}".
+[s11] C2 traced | \0 in a string or a template is written as a raw zero character, where Froglet's lexer stops
+   TsWriter.flet:1012 case syntax/zero-character.ts
+   WHY TsLexer.tsEscape gives tsCharacter(0) for \0, \x00 and \u0000. escaped() leaves it as it is. Froglet's lexString runs `while (this.current() != 0 ...)` and reports FLET1004, an unterminated string, shown as FLET1369. Keys such as `${a}\0${b}` are common in TypeScript. \x1b, \v, \b and \f are fine.
+   FIX Froglet has no escape for it, so give it from the runtime: in typescript.flet, export fun zero(): String { return fromUtf8([0]); }. In the writer, use one function for every string piece: if the text holds the zero character, write ("a" + js.zero() + "b"), else the literal as today. Such a const must not be written as `const` (line 277).
+[s12] C2 traced | A number past the largest one (1e999, 1e400), a usual way to write Infinity, gives a literal that Froglet refuses; a huge exponent hangs frog
+   TsWriter.flet:1038 case syntax/past-the-largest-number.ts
+   WHY numberLiteral writes the 1 and 999 zeros. Froglet's lexNumber reads Infinity, `isFinite` is false, and FLET1002 comes, shown as FLET1369. The loop adds one character to a new String for each unit of the exponent: 1e999999999 copies a growing text a billion times, so frog never ends, and an exponent of 20 digits overflows the Int `shift`.
+   FIX While the exponent is read, stop it: if (digit >= 0 && shift < 100000) { shift = shift * 10 + digit; }. After its sign is known: if (shift > 400 + plain.length) { return if (the digits are all 0) "0.0" else "js.divide(1.0, 0.0)"; } and if (shift < -400 - plain.length) { return "0.0"; }. When the literal written still reads as infinite, write js.divide(1.0, 0.0) too, and do not write such a value as a `const` at line 
+[s13] C2 traced | { -readonly x } without a '[' makes the parser loop for ever, and memory grows
+   TsParser.flet:1308 case syntax/mapped-type-without-bracket.ts
+   WHY isMappedType says yes as soon as '+' or '-' and then 'readonly' follow the brace (1293). mappedType then runs `while (this.tok != tOpenBracket) { this.modify(node); }`. At the end of the file next() scans one more tEnd each time, for ever, and six lists grow. The editor meets this while someone types `{ -readonly `. The case has a '[' further down, so it ends, and shows the other half: the text up to there is swallow
+   FIX Replace the loop:
+if (this.tok == tPlus || this.tok == tMinus) { this.modify(node); }
+if (this.tok == kReadonly) { this.modify(node); }
+this.expect(tOpenBracket, "before the key of this type");
+and drop the `this.next()` that follows.
+[s14] C2 traced | A file that ends just after a backslash in a string or a template crashes the compiler
+   TsLexer.flet:365 case syntax/escape-at-the-end.ts
+   WHY In tsEscape at the end of the file tsPeek(0) gives 0, and no test matches. `this.text.substring(start + 1, 1)` asks for one character past the end, and froglet_text_substring fails with FLET3002. TsModules.load (92) catches only TsProblem, so the error leaves the compiler. The language server meets it while a string is being typed at the end of a file.
+   FIX In tsEscape, after `this.at += 1;` (line 324): if (this.at >= this.length) { this.fail("This text is never closed.", start, this.length); }
+[s15] C2 likely | s?.toUpperCase(), xs?.includes(x) and the like keep their TypeScript name in the Froglet written
+   TsWriter.flet:911 case syntax/optional-method.ts
+   WHY TsChecker.memberOf unwraps the option and types the method. In callText, `of` is the kind of holder.type, which is Option here and not Text or Array, so libraryCall and its renaming are skipped. `name?.toUpperCase()` is written, and Froglet's String has toUpper (FLET1213, shown as FLET1369). The same for toLowerCase, includes, push and forEach. trim works by luck, its name being the same.
+   FIX TsType? held = holder?.type; TsTypeKind of = (if (held?.kind == TsTypeKind.Option) held?.element?.kind else held?.kind) ?? TsTypeKind.Object;
+In libraryCall write this.tsPut("${if (left.optional) "?." else "."}${written}("). For the ones that wrap the call (indexOf in Float(...), forEach, join of numbers), refuse left.optional in the checker until they are handled.
+[s16] C2 likely | static is read and then forgotten: static fields and methods are written as those of an instance
+   TsChecker.flet:605 case syntax/static-member.ts
+   WHY TsParser.classMember notes kStatic in modifiers. members(), classBody, classText and constructorText never look at it. `Counter.made` is accepted, because the class name has the type of its objects (valueOf nName, then plainMember). The text written is `Counter.made += 1.0` beside an instance field `var made: Float;`, which Froglet refuses, shown as FLET1369. The guide does not say that static is refused.
+   FIX In members(), first in the loop over node.tsList(): if (one.has(kStatic) || one.kind == nStaticBlock) { this.refuse(one, "A static member is not compiled yet: write a function or a variable beside the class."); continue; }
+[s17] C2 traced | An abstract method is accepted and not written, so the override and the calls of it are refused by Froglet
+   TsWriter.flet:315 case syntax/abstract-method.ts
+   WHY `abstract area(): number;` has no body (TsParser.functionRest with mayHaveNoBody). members() gives it a type. classText skips it: `one.c == null` then continue. The derived class is written with `override fun area()` because base.member finds it (line 316), and Froglet reports FLET1430, 'marked override but no inherited method was found', shown as FLET1369. this.area() in the base has no method either.
+   FIX In classText write `abstract class` when node.has(kAbstract), and for a method with one.c == null and one.has(kAbstract): this.tsPut("${this.indent}abstract fun ${method.written}"); this.parameters(one, method.type); then ": " and the result when there is one, and "\n". Methods without a body that are not abstract (overloads) stay skipped.
+[s18] C3 traced | a?.b.c is refused: the rest of an optional chain is not seen as part of it
+   TsParser.flet:584 case syntax/optional-chain-goes-on.ts
+   WHY In TypeScript the whole chain stops at a?. when a is undefined. member() makes nMember(nMember(a, b, optional), c) with optional = false on the outer one. TsChecker.memberOf (1287) then sees an Option on the left and refuses. Its message says to write ada.address.city?.name, which has lost the first '?' (path() drops it) and is itself wrong.
+   FIX Carry it along the chain in member(), indexed() and called():
+node.optional = optional || (left.optional && (left.kind == nMember || left.kind == nIndex || left.kind == nCall));
+A parenthesised left is an nParen, so (a?.b).c still stops, as it must. The writer already writes '?.' for such a member. In called(), keep the call's own '?.(' apart (node.star, say), as f?.(x) needs it. In path(), write "?." when node.optio
+[s19] C3 traced | xs?.[0] is refused with 'Only an array can be read by its place yet, and this is number[] | undefined'
+   TsChecker.flet:1137 case syntax/optional-index.ts
+   WHY TsParser.indexed sets node.optional. valueOf for nIndex never reads it and wants type.kind == Array, which an Option is not. ?. on a member and on a method is compiled, so the same operator before '[' is expected to work.
+   FIX In valueOf nIndex: if (node.optional && type.kind == TsTypeKind.Option && type.element?.kind == TsTypeKind.Array && at.kind == TsTypeKind.Number) { return tsOption(type.element.element); }. In valueText nIndex, when left.type is an Option, write js.itemOr( in place of js.item(, with export fun itemOr<T>(xs: Optional<List<T>>, at: Float): Optional<T> { return if (xs == null) null else item(xs, at); } in the runtime.
+[s20] C3 traced | A method that declares its this (tick(this: Timer)) counts it as a value to give
+   TsParser.flet:902 case syntax/this-parameter.ts
+   WHY tsParameter reads `this` as an nName 'this' (919), and parameters() puts it among the parameters. signature() counts it, so timer.tick() is refused with 'This function takes 1 value(s), and 0 are given.' TypeScript takes this parameter away: it only says a type.
+   FIX In parameters():
+Bool isThis = this.tok == kThis;
+TsNode one = this.tsParameter();
+if (!isThis) { all.add(one); }
+`this` can be no other parameter's name, and a function type (this: Foo, x: number) => void is then right too.
+[s21] C3 traced | A class with get x and set x: the setter hides the getter, and the message speaks of a function
+   TsChecker.flet:628 case syntax/getter-and-setter.ts
+   WHY members() makes a symbol of kind Method for an nSetter and stores it under the same name as the getter, so the last one written wins. Reading or assigning dial.value finds a function: 'This is number, where (number) => void is wanted.' With the setter written first, the getter wins, the assignment is accepted, and `dial.value = 5.0` is written over a method: FLET1369. classText (313) never writes the setter. The guid
+   FIX Refuse it at its place in members(), before the symbol is made: if (one.kind == nSetter) { this.refuse(one, "A setter is not compiled yet: write a method, setValue(n)."); continue; }, and add setters to the guide's list. To compile it: keep it in object.members under "set value", write fun set_value(n), and let effect() write dial.set_value(...).
+[s22] C3 traced | switch and try/catch are refused, and the guide's list of what is not compiled does not have them
+   TsChecker.flet:911 case syntax/switch-and-try.ts
+   WHY The guide lists 'generators, async, labels; only an Error is thrown' as the statements that are left out, which reads as if switch and try were in. TsChecker.statement has no branch for nSwitch, nTry, nForIn, nEnum and nNamespace: 'This statement is not compiled yet.', with nothing to write in its place, though the guide says that each refusal says what to write. The same silence covers `as`, `as const` and satisfies
+   FIX In Docs/froglet/typescript.md: '- **Statements**: switch, try, for...in, enum, namespace, generators, async, labels; only an Error is thrown.' and a line '- **Operators**: as, satisfies, typeof, instanceof, in, the comma, the bit operators, regular expressions; implements.' In the checker, one message for each kind that says what to write, 'Write if ... else if in place of switch' for example.
+[s23] C4 traced | A syntax mistake after an inner (x) => ... is reported at the '=>' of the outer function
+   TsParser.flet:360 case syntax/mistake-after-an-inner-arrow.ts
+   WHY `(name) => {` is tried: arrowFrom sets committed to its place P (393) and reads the body. The inner `(other) => ...` sets committed to its own place Q. The mistake on line 4 then throws. The outer catch compares committed (Q) with P, takes it for 'no arrow function', and reads (name) as a value. The error becomes "Expected ')' after the arguments, found '=>'." at 2:22, in place of "found 'name'" at 4:27. A mistake in
+   FIX In arrow(), keep what was committed outside and give it back on each way out:
+Int outer = this.committed;
+try { found = this.arrowFrom(returnType, true); this.committed = outer; }
+catch (problem: TsProblem) { Bool mine = this.committed == place; this.committed = outer; if (mine) { throw problem; } }
+The outer catch then finds its own place again and throws the same problem.
+[s24] C4 traced | \u{110000} and \u{} are accepted and become other characters
+   TsLexer.flet:248 case syntax/character-too-large.ts
+   WHY unicodeEscape tests value > 1114111 only before it adds the next digit, so the last digit is never tested. 0x110000 leaves the loop, tsCharacter makes bytes that are no character, and fromUtf8 gives U+FFFD. \u{} gives the character 0. TypeScript and Node refuse both, and the message for it is already there.
+   FIX Before `this.at += 1; return value;` (line 247): if (value > 1114111 || this.codes[this.at - 1] == 123) { this.fail("This escape is not a character: write \\u{1F600}.", start, this.at + 1); }

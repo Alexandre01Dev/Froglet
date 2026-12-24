@@ -1,0 +1,1 @@
+'f' of A is (number | undefined) => string: here it must take and give the same yet, and it is (number | undefined, string | undefined) => string.

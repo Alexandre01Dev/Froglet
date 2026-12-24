@@ -1,0 +1,29 @@
+finally 1
+ok 1
+finally 3
+caught too big: 3
+Error too big: 9
+no name
+only finally
+done
+body 0
+end 0
+after 0
+end 1
+catch 2 too big: 4
+end 2
+end 3
+inner
+inner finally
+outer too big: 5
+another
+1,-1,2
+RangeError: Invalid count value: -1
+RangeError: Invalid array length
+TypeError: Reduce of empty array with no initial value
+21
+false kept
+not yet
+not yet
+a3
+a!1bc!2c! 0a!bc!2c! 0a1bc2c

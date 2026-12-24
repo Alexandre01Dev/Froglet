@@ -1,0 +1,1 @@
+$ "$frog" check --watch app.ts > said.txt 2>&1 & pid=$!; sleep 8; cp geometry.after geometry.flet; sleep 8; kill $pid; grep -c 'FLET1362 app.ts:3:22' said.txt

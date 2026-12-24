@@ -1,0 +1,5 @@
+rect: 2 mm2, 4 corners, 4 / rect: 6 mm2, 4 corners, 4
+square: 4 mm2, 4 corners, 4 / square: 9 mm2, 4 corners, 4
+dot: 0 cm2, 0 corners, 0 / dot: 0 cm2, 0 corners, 0
+5 2
+dot: 0 cm2, 0 corners, 0

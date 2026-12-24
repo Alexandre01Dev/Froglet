@@ -1,0 +1,5 @@
+import last.{shown, keep};
+
+print(shown());
+keep("tea");
+print(shown());

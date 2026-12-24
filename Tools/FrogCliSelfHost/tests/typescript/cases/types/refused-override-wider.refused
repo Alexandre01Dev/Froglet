@@ -1,0 +1,1 @@
+'v' of A is number | undefined, and a class that extends it keeps that type yet.

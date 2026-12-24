@@ -1,0 +1,291 @@
+##### meaning 72 findings; unread: No Froglet code was compiled or run, as asked: every finding comes from reading, and only Node's output is real. "traced" means followed through the code up to the written Froglet and the rule that refuses or runs it.
+
+Not read: TsLexer.flet, TsModules.flet and most of TsParser.flet and TsKinds.flet (only searched); the tests typescript-names and typescript-project; the JVM, web and virtual machin
+[m0] C1 traced | continue in a for loop runs the step inside the body, where another variable of the same name takes it: endless loop
+   TsWriter.flet:563 case meaning/continue-shadowed.ts
+   WHY nContinue writes the step (`i += 1.0;`) where the continue stands. Locals keep their own names (TsChecker.declare 178 uses plain(), not unique()), so with `const i = 10` in the body the step counts the inner i: `{ var i: Float = 10.0; ...; i += 1.0; continue; }`. The outer i stays 0. The case has a guard and prints 110, where Node prints 30; without the guard it never ends.
+   FIX Write the step once, at the head of the next turn, outside the body's scope: `var beganN = false; while (true) { if (beganN) { <step>; } beganN = true; if (!(<test>)) { break; } { <body> } }`. nContinue then writes only `continue;` and `steps` is no longer needed.
+[m1] C1 traced | A do-while loop disappears from the written program
+   TsWriter.flet:497 case meaning/do-while.ts
+   WHY TsChecker.statement (855) accepts nDoWhile with nFor and nWhile. statementText (456-584) has a case for nWhile and nFor, none for nDoWhile and no last else, so nothing is written: the case prints 0, Node prints 3.
+   FIX Add a case for nDoWhile: `{ var againN = false; while (!againN || <truth(first)>) { againN = true; <body> } }`, with this.steps.add(null) and pop around it. Also end statementText with an else that throws a TsProblem at the node, so that no kind can vanish again.
+[m2] C1 traced | Closures made in `for (let i ...)` all see one i
+   TsWriter.flet:512 case meaning/loop-let-closure.ts
+   WHY The loop is written `{ var i: Float = 0.0; while (i < 3.0) { { all.add(fun(): Float => i); } i += 1.0; } }`: one cell for all turns. Prints 3 3 3, Node prints 0 1 2. (for-of is right: its variable is declared in the loop body.)
+   FIX When a function inside the loop names the variable: `var fromN = <init>; var beganN = false; while (true) { var i = fromN; if (beganN) { <step>; } beganN = true; if (!(<test>)) { break; } { <body> } fromN = i; }`, and continue writes `fromN = i; continue;`.
+[m3] C1 traced | `n || 5` on an optional number or text is written `??`, so 0, NaN and "" are kept
+   TsWriter.flet:870 case meaning/or-zero.ts
+   WHY TsChecker.binaryOf 1216 gives `number` for Option || number; binaryText sends tOrOr to " ?? ": `(n ?? 5.0)`. size(0) prints 0, Node prints 5.
+   FIX For tOrOr write a runtime function whose second value is asked only when needed: `js.orNumber(<left>, fun(): Float => <right>)` with `export fun orNumber(a: Float?, b: fun(): Float): Float { return if (a != null && isTrue(a)) a else b(); }`, and orText / orBool alike. Keep `??` for optional objects, arrays and functions.
+[m4] C1 traced | `a || b` and `a && b` of numbers, or `&&` of texts, give a Bool when the value is used
+   TsChecker.flet:1218 case meaning/or-number.ts
+   WHY binaryOf sets node.optional = true ("only its truth is known: a condition may use it") and returns bool, but nobody reads that mark. binaryText 852 then writes the truth: `(js.isTrue(n) || js.isTrue(5.0))`. `console.log(n || 5)` prints true, Node prints 5. The case and-text.ts prints true where Node prints b.
+   FIX When both sides have one type, return that type from binaryOf and write the value (js.orNumber as above, js.andNumber, js.andText). In truth() nothing changes: 677 already handles both operators. For other pairs, refuse unless the node is the test of an if, a loop, `!`, `?:` or a statement.
+[m5] C1 traced | NaN counts as true
+   typescript.flet:85 case meaning/nan-truth.ts
+   WHY `x != 0.0 && x == x`: in Froglet NaN equals NaN (FROGLET_SPEC.md 2653, sameFloats in FullEmitter.flet), so x == x is always true. `n ? a : b` with NaN takes a.
+   FIX `return x != 0.0 && !math.isNaN(x);`
+[m6] C1 traced | An optional number that is NaN counts as true
+   TsWriter.flet:700 case meaning/nan-optional.ts
+   WHY truth() writes `(n ?? 0.0) != 0.0` for Option of Number, without js.isTrue: true for NaN. show(0 / 0) prints yes, Node prints no.
+   FIX Write `js.isTrue(<value> ?? 0.0)` for that case.
+[m7] C1 traced | NaN === NaN is true, NaN !== NaN is false
+   TsWriter.flet:869 case meaning/nan-equal.ts
+   WHY === is written `==` for two Floats, and Froglet's == holds for two NaN. `x !== x`, the usual test of NaN, never holds. Prints true false, Node prints false true.
+   FIX When both sides are numbers write `js.same(a, b)` or `!js.same(a, b)`, with `export fun same(a: Float?, b: Float?): Bool { return a == b && (a == null || !math.isNaN(a)); }`. A side that is a literal can keep `==`.
+[m8] C1 traced | NaN / 0 gives Infinity
+   typescript.flet:70 case meaning/nan-divide.ts
+   WHY divide tests NaN with `a != a`, which is false in Froglet, and falls to `return infinity`.
+   FIX `if (a == 0.0 || math.isNaN(a) || math.isNaN(b)) { return notNumber; }`. Line 11 has the same `x != x`; it is harmless only because str gives NaN.
+[m9] C1 traced | console.log(-0) prints 0
+   TsWriter.flet:898 case meaning/minus-zero.ts
+   WHY console.log uses text(), which writes js.numberText, where line 12 of typescript.flet gives "0" for -0. That is right for a template, but console.log shows -0. Math.round(-0.4) also gives +0: floor(0.1).
+   FIX In the log branch write `js.shown(x)` for a number: `export fun shown(x: Float): String { return if (x == 0.0 && str(x) == "-0") "-0" else numberText(x); }`, and the same for an optional number.
+[m10] C1 traced | console.log does not format %d, %s, %i, %f, %%
+   TsWriter.flet:894 case meaning/log-format.ts
+   WHY The values are printed one after the other: `%d items 3`, where Node prints `3 items`.
+   FIX When the first value is a text literal with `%` followed by s d i f j o O c or %, and more values follow, refuse it at the literal: "console.log does not fill in %d yet: write a template, `${n} items`."
+[m11] C1 traced | null is printed as undefined
+   TsWriter.flet:718 case meaning/null-text.ts
+   WHY unionType (TsChecker 477-500) makes one Option of `T | null` and of `T | undefined`, and text() writes js.textOr / numberOr / boolOr, which always say "undefined". find(2) prints undefined, Node prints null.
+   FIX Keep in TsType which of the two the option holds (`empty: String`, "null" or "undefined"), set it in unionType, tsOption, common and `?:`, and pass it: `js.textOr(x, "null")`. Refuse a type that has both, or an assignment of one to the other.
+[m12] C1 traced | `x === null` is true for undefined
+   TsWriter.flet:746 case meaning/null-not-undefined.ts
+   WHY `undefined` and `null` are both written `null` (743, 746), and === is `==`: `(find(2.0) == null)` is true, Node says false.
+   FIX With the kind of absence kept on the type (finding above): `=== null` on a `T | undefined` is written `false` after the left side is evaluated, or refused with "This is never null: compare it with undefined, or write == null." `==` and `!=` stay as they are.
+[m13] C1 traced | After `at = at.next`, what was tested of the old at.next still holds, and the program stops
+   TsChecker.flet:1202 case meaning/narrowed-then-moved.ts
+   WHY changes() removes the fact of the path `at` alone, and the fact `at.next` stays. The next read has node.op = 1 (1291), and memberText 888 writes `(at.next as Item) == null`: null as Item stops with FLET2012. tsForget (1042) has the same gap, so a list walked with `while (at.next !== undefined) { at = at.next; ... at.next === undefined }` stops too.
+   FIX In changes() and tsForget() also remove each fact whose path starts with the changed path and a dot: `for (known in all.keys()) { if (known == path || known.startsWith(path + ".")) { all.remove(known); } }`.
+[m14] C1 traced | A tested value that a function call made undefined stops the program where Node prints undefined
+   TsWriter.flet:748 case meaning/narrowed-then-cleared.ts
+   WHY `let x: number | undefined = 5; clear(); console.log(x)`: the fact x: number stays after clear(), as in tsc, and the read is written `js.numberText((x as Float))`: FLET2012 on null. The same for a field (memberText 888) that a method cleared.
+   FIX Where null has a meaning, write the place without the cast: in text() and on both sides of ===, !==, == and != use the declared type of the name or member (js.numberOr(x), x == null) instead of the narrowed one. Elsewhere the stop is right, but the guide should name it.
+[m15] C1 traced | xs[9] stops the program, though the guide says it is undefined
+   typescript.flet:92 case meaning/past-the-end.ts
+   WHY nIndex is written js.item(xs, 9.0), which throws RangeError outside the array. The guide (Docs/froglet/typescript.md 41) says `lines[9]` is `undefined`. `counts[9] ?? 0` stops too (past-the-end-or.ts): binaryText 861 writes only the left side when it is not optional.
+   FIX Add `export fun itemOr<T>(xs: List<T>, at: Float): T? { Int place = Int(at); return if (place < 0 || place >= xs.length || Float(place) != at) null else xs[place]; }` and write it where the element is printed, compared with undefined or null, tested for truth, or left of `??`. Elsewhere keep js.item, and correct the sentence of the guide.
+[m16] C1 traced | xs[xs.length] = v stops, and xs[-1] = v changes the last element
+   TsWriter.flet:657 case meaning/append-by-index.ts
+   WHY The target is written `xs[Int(Float(xs.length))] = 2.0`: FLET2501 when it runs, where JavaScript adds the element. A negative index counts from the end in Froglet, and Int() cuts 0.5 to 0, so other wrong places are written without a word.
+   FIX Write `js.put(xs, at, v)`: `export fun put<T>(xs: List<T>, at: Float, v: T): T { Int place = whole(at); if (place == xs.length) { xs.add(v); } else if (place >= 0 && place < xs.length) { xs[place] = v; } else { throw Error("RangeError", "..."); } return v; }`. For `+=` and `++` use js.place(xs, at) (checked, an Int) as the index.
+[m17] C1 traced | forEach visits the elements added while it runs
+   typescript.flet:99 case meaning/for-each-push.ts
+   WHY js.each reads xs.length at each turn; JavaScript's forEach fixes the length first. The case prints 1,2,3,10,20,30,100,200 where Node prints 1,2,3,10,20,30. Without its guard it never ends.
+   FIX `Int count = xs.length; var i = 0; while (i < count && i < xs.length) { f(xs[i]); i += 1; }`
+[m18] C1 traced | map(...).filter(...) runs the two functions in turn, element by element
+   TsWriter.flet:942 case meaning/map-then-filter.ts
+   WHY `xs.map(f).filter(g)` is written as the same chain, and Froglet fuses it (tryGetIteratorChain in BytecodeCompiler.flet, Docs/froglet/iterators.md 94): map 1, filter 2, map 2, filter 4. JavaScript finishes map first. The same for .reduce after map or filter. A function that pushes to the list stops with FLET2504.
+   FIX When the holder is itself a map or filter call, write it as `js.all(<holder>)` with `export fun all<T>(xs: List<T>): List<T> { return xs; }`, which ends the chain. It can be left out when neither function is seen to do anything but calculate.
+[m19] C1 traced | Math.round is wrong just below 0.5 and for large odd numbers
+   typescript.flet:106 case meaning/round-half.ts
+   WHY floor(x + 0.5): 0.49999999999999994 + 0.5 is rounded to 1, and 4503599627370497 + 0.5 to 4503599627370498. Prints 1 4503599627370498, Node prints 0 4503599627370497.
+   FIX `if (x < 0.0 && x >= -0.5) { return -0.0; } Float low = math.floor(x); return if (x - low >= 0.5) low + 1.0 else low;`
+[m20] C1 traced | 1 ** Infinity and 1 ** NaN give 1
+   typescript.flet:80 case meaning/power-one.ts
+   WHY math.pow is C's pow (FROGLET_SPEC.md 2642): 1 for a base of 1 with any power, and for -1 with an infinite one. JavaScript gives NaN.
+   FIX `if (math.isNaN(b) || ((a == 1.0 || a == -1.0) && (b == infinity || b == -infinity))) { return notNumber; } return math.pow(a, b);`
+[m21] C1 traced | Math.max(NaN, 1) gives 1
+   TsWriter.flet:905 case meaning/max-nan.ts
+   WHY Written `max(a, b)`, which native code makes with fcmp ogt and select (lesserReal in FullEmitter.flet): a NaN on the left gives the right value. Node gives NaN. The same for Math.min.
+   FIX `export fun max(a: Float, b: Float): Float { return if (math.isNaN(a) || math.isNaN(b)) notNumber else if (a > b) a else b; }` and min in typescript.flet, written `js.max(` / `js.min(`. This also repairs the next findings on max.
+[m22] C1 traced | `pick().name += "!"` calls pick twice
+   TsWriter.flet:627 case meaning/compound-once.ts
+   WHY A text += writes the target, then value(left) again: `pick().name = pick().name + "!"`. The case prints 2 tea!, Node prints 1 tea!. `/=` does the same at 632 (divide-assign-once.ts), and so does `xs[next()] += "a"`.
+   FIX For a text write `<target> += <text(right)>`: Froglet evaluates the target of += once. For `/=`, when the target holds a call, `++` or an assignment, keep the object in a variable first: `{ var heldN = <left.a>; heldN.size = js.divide(heldN.size, <right>); }`.
+[m23] C1 likely | f?.(x) calls the function that is not there
+   TsWriter.flet:918 case meaning/optional-call.ts
+   WHY callOf (TsChecker 1370) accepts node.optional and gives an option, but callText never reads node.optional: it writes `f(2.0)`. The type of f is optional, so compileCallValue takes the untyped way and calls null when run() is called without f. Node prints undefined.
+   FIX When node.optional and the type of left is an Option: for a name write `(if (f == null) null else (f as <type>)(<given>))`; for another left keep it in a variable first, or refuse it with "Test the function first: if (f !== undefined) f(...)". A void result as a statement needs an if instead.
+[m24] C1 traced | join stops on an array with undefined, and on an array of booleans
+   TsWriter.flet:943 case meaning/join-undefined.ts
+   WHY plainMember (TsChecker 1319) accepts join on any array; only an array of numbers is mapped to texts. For the others `.join("-")` reaches froglet_text_join, which fails with "join expects a List of Strings" on the first element that is no String. Node prints a--b (join-undefined.ts) and true,false (join-booleans.ts).
+   FIX Before join write `.map(fun(x: T): String => ...)` for each element type but Text: str(x) for Bool, `x ?? ""` for an optional text, `if (x == null) "" else js.numberText(x)` for an optional number. Refuse arrays of objects and of arrays.
+[m25] C1 likely | A function without a written result whose end can be reached gives no undefined
+   TsChecker.flet:901 case meaning/inferred-undefined.ts
+   WHY mustGive is called only when a result type is written (901, 948). For `function f(n) { if (n > 1) return n; }` common() gives number, so the writer writes `fun f(n: Float): Float` with no return at the end (430 needs an Option). f(0) must be undefined. I did not read what Froglet does at the end of such a function.
+   FIX In signature() and functionOf(), when no type is written, the body is a block, something is returned and `!this.leaves(body)`: give tsOption(got). The writer then adds `return null;` by itself.
+[m26] C1 likely | A base constructor that calls an overridden method reads a field that Node still has as undefined
+   TsWriter.flet:305 case meaning/base-calls-override.ts
+   WHY `tag = "tag"` is written `var tag: String;` and set after super(). When A's constructor calls B.label(), Node prints `b undefined`; here the text is Froglet's first value of a String field, never the word undefined. The guide does not say it.
+   FIX Refuse it or say it in the guide: when a constructor calls a method of `this` that a subclass overrides, and that method reads a field of the subclass, report FLET1362 at the call.
+[m27] C1 likely | trim keeps U+FEFF and removes U+0085
+   TsWriter.flet:944 case meaning/trim-bom.ts
+   WHY trim is written as Froglet's trim, whose white space is .NET's (froglet_is_white_space in froglet-rt-text.h 1302): U+0085 is one, U+FEFF is not. JavaScript has it the other way round. Prints 2 0, Node prints 1 1.
+   FIX `js.trimmed(s)`: walk from both ends with JavaScript's list (tab to CR, space, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF), and use it for trim.
+[m28] C1 likely | toUpperCase of ß stays ß
+   TsWriter.flet:944 case meaning/upper-sharp-s.ts
+   WHY toUpper is .NET's ToUpperInvariant, one character for one. Prints STRAßE, Node prints STRASSE. The same for the ligatures.
+   FIX `js.upper(s)`: s.toUpper(), then replace the characters of Unicode's SpecialCasing that become several (ß to SS, U+FB00 to U+FB06, U+0149...). Or name the difference in the guide.
+[m29] C2 traced | `n++`, `a = b` and `x += 1` used as values are written as nothing
+   TsWriter.flet:839 case meaning/update-as-value.ts
+   WHY The checker gives a type to nUpdate and nAssign (1124, 1132) anywhere. valueText (735-840) has no case for them and writes nothing: `var before: Float = ;`, a syntax error of Froglet on text nobody wrote. Also xs[i++] (index-steps.ts), a = b = 4 (assign-as-value.ts), `return n++`, `while ((at = at.next) !== undefined)`.
+   FIX In valueText: for nUpdate write `(<target> += 1.0)` when node.rest (prefix, TsParser 488) and `((<target> += 1.0) - 1.0)` when postfix, with -= and + for `--`; for nAssign write `(` + effect(node) + `)`. A name that isLate, a text += and /= need the forms of effect(). End valueText with a throw of a TsProblem at the node instead of nothing.
+[m30] C2 traced | `name || "none"` on a text that is always there is refused by Froglet
+   TsWriter.flet:870 case meaning/or-text.ts
+   WHY TsChecker 1214 gives text for text || text; the writer writes `(name ?? "none")` with name a String: FLET1236, the left side of ?? must be optional.
+   FIX js.orText(name, fun(): String => "none"), as for the optional ones.
+[m31] C2 traced | Math.max is written as a bare max, which a name of the program takes
+   TsWriter.flet:905 case meaning/max-local.ts
+   WHY min and max are not in tsFrogletWords (TsChecker 88), so `let max = 0` stays `max`, and `max = max(max, x)` calls a Float: FLET1205/1203. A top-level `function max(a, b) { return Math.max(a, b); }` calls itself for ever (max-function.ts).
+   FIX Write `js.max(` and `js.min(` (functions of typescript.flet); `js` is already a reserved word of the front end.
+[m32] C2 traced | Math.max with one, three or no values is refused by Froglet
+   TsChecker.flet:1342 case meaning/max-three.ts
+   WHY callOf accepts any number of values for every function of Math. `max(1.0, 3.0, 2.0)` is FLET1205 (max takes 1 or 2), and `min(4.0)` wants a List. `Math.floor()` or `Math.floor(1, 2)` passes the checker too.
+   FIX For min and max nest the calls: `js.max(js.max(1.0, 3.0), 2.0)`, the value alone for one, `-js.infinity` / `js.infinity` for none. For the others refuse unless given.length == 1.
+[m33] C2 traced | An optional parameter of an arrow or of a function in a function is refused by Froglet
+   TsWriter.flet:397 case meaning/closure-optional.ts
+   WHY parameters() writes `name: String? = null` for closures too: FLET1298 (a lambda or nested function takes no default). The call `greet()` then lacks a value: FLET1205 in compileCallValue. The same for a nested function with a default (nested-default.ts).
+   FIX Write ` = null` only for functions at the top of the module, methods and constructors. In callText, when the callee is not one of those, add `, null` for each parameter from given.length to called.parameters.length.
+[m34] C2 traced | An arrow with an expression body never sets its default values
+   TsWriter.flet:983 case meaning/arrow-default.ts
+   WHY functionValue writes the parameters, where one with a default is called `nGiven` (397), then the expression with `n`; defaults(node) is called only from functionRest. `fun(nGiven: Float? = null): Float => (n * 2.0)`: n is undefined, FLET1202. Besides, functionOf 1495 makes only `?` optional and not a default.
+   FIX In functionValue, when a parameter has a default, write a block: `{ <defaults> return <body>; }`. In functionOf 1495: `if (all[i].optional || all[i].c != null) tsOption(type) else type`.
+[m35] C2 traced | `name?.toUpperCase()` is written with the method's JavaScript name
+   TsWriter.flet:911 case meaning/optional-text-method.ts
+   WHY holder.type.kind is Option, not Text or Array, so libraryCall is not taken and memberText writes `name?.toUpperCase()`. Froglet's String has toUpper: a missing method on text nobody wrote. The same for ?.includes, ?.push, ?.indexOf, ?.padStart (Int wanted).
+   FIX In callText take the kind inside the option (`of = if Option then element.kind`), and let libraryCall write "?." instead of "." when left.optional. Where the call is wrapped (Float(...), js.each, join of numbers), write `(if (h == null) null else ...)` with h kept in a variable.
+[m36] C2 traced | `name?.length` on a value that is always there gives a Float? where a Float is wanted
+   TsWriter.flet:881 case meaning/optional-on-known.ts
+   WHY memberOf 1295 gives number when the left is no option, but the writer looks only at node.optional: `js.numberText(js.lengthOr(name?.length))`, lengthOr gives Float?, and numberText takes a Float: FLET1216. The same after `if (name !== undefined)`, and `item?.name` with item always there gives a String?.
+   FIX In memberOf, when the type of left is no Option, set `node.optional = false;` before returning.
+[m37] C2 traced | `let cart: Cart;` without a value is written `= null`
+   TsWriter.flet:594 case meaning/let-object-later.ts
+   WHY tsEmpty gives "null" for an object or a function: `var cart: Cart = null;` is FLET1215. For a number it writes 0.0, which is right only because tsc refuses a read before the assignment.
+   FIX For such a variable write `var cart: Cart? = null;`, and read it as `(cart as Cart)` (or js.there(cart, "cart"), as isLate does). The simplest is to set symbol.isLate = true in the checker when a let of an object or function type has no value, and to declare it with the optional type.
+[m38] C2 traced | `<` between two texts is accepted, and refused by Froglet
+   TsWriter.flet:870 case meaning/text-less.ts
+   WHY TsChecker 1241 accepts two texts for < > <= >=; the writer writes `(a < "bee")`: FLET1224, these operators want two numbers.
+   FIX For two texts write `(js.compare(a, b) < 0)` (and > <= >=), with a compare in typescript.flet that walks both by UTF-16 units and gives an Int.
+[m39] C2 traced | A callback that takes fewer values than it is given is refused by Froglet
+   TsChecker.flet:80 case meaning/callback-fewer.ts
+   WHY tsFits accepts a function with fewer parameters, as TypeScript does, and the writer writes it as it is: `[1.0, 2.0].map(fun(): Float => 0.0)` is FLET1350 (a chain function takes one value), and `run(fun(): Float => 1.0)` where fun(Float): Float is wanted is FLET1216 (callback-fewer-wanted.ts).
+   FIX In value() of the writer, with the wanted function type kept on the node by tsGiven: for an arrow, write the missing parameters `, unusedN: T`; for another value, write a lambda around it: `fun(a: Float): Float => f()`.
+[m40] C2 traced | A function that gives a value, where one that gives nothing is wanted, is refused by Froglet
+   TsChecker.flet:81 case meaning/callback-gives.ts
+   WHY tsFits accepts any result when void is wanted. `js.each([1.0, 2.0], add)` gives fun(Float): Float for fun(Float): Void, and function types are invariant in Froglet (FletTypeFacts.isTypeAssignableTo 493): FLET1216.
+   FIX The same lambda around it: `fun(a: Float) { add(a); }`.
+[m41] C2 traced | A function with an optional second parameter given to map
+   TsChecker.flet:1358 case meaning/map-optional-second.ts
+   WHY map is typed as if it gave its function one value; JavaScript gives three (value, index, array). `[1, 2].map(scale)` with scale(x, by?) passes tsFits (least is 1) and is written `.map(scale)`: Froglet refuses the two parameters. Wrapping it with one value would be wrong too: Node prints 10,21, the index is `by`.
+   FIX Type the function of map, filter and forEach as taking (T, number); when the given function takes the second one, write a loop function of the runtime that gives the index: `js.mapAt(xs, fun(x: Float, i: Float): Float => scale(x, i))`.
+[m42] C2 traced | A function inside a function used before its declaration
+   TsWriter.flet:574 case meaning/nested-hoisted.ts
+   WHY The checker declares all functions of a block first (statements(), 781-792), the writer writes each where it stands. In Froglet a local function is known only after its declaration: `return g(); fun g()...` is an undefined name. Two that call each other cannot be written at all.
+   FIX In body() and functionRest() write the nFunctionDecl statements of the block first, each after those it calls. Refuse at the name two that call each other, and one that uses a let or const of the block declared later than its first use.
+[m43] C2 traced | A default value in the constructor of a subclass comes before super()
+   TsWriter.flet:350 case meaning/default-before-super.ts
+   WHY constructorText writes defaults(made) and only then the super call (357): `init(sideGiven: Float? = null) { var side: Float = sideGiven ?? 2.0; super(side); }` is FLET1446, super must come first.
+   FIX When the first statement is super(...), write it first, with each parameter that has a default written `(sideGiven ?? 2.0)` in its values, then defaults(made).
+[m44] C2 traced | A statement before super() is accepted, and refused by Froglet
+   TsWriter.flet:357 case meaning/statement-before-super.ts
+   WHY Only statements[0] is looked at. With `const twice = n * 2;` first, the field values and the statement are written, then `super(twice)`: FLET1446. The field values would also run before super.
+   FIX In classBody refuse it at the super call: "super(...) must be the first statement of the constructor yet: work the value out in its parentheses." Or put what comes before into a function of the module whose result is given to super.
+[m45] C2 traced | An abstract method is left out, and what overrides it is refused by Froglet
+   TsWriter.flet:315 case meaning/abstract-method.ts
+   WHY `abstract area(): number;` has no body and is skipped (one.c == null), the class is written `class Shape`. `this.area()` in Shape is FLET1403, and `override fun area` in Square (316: base.member finds it) is FLET1430.
+   FIX Write `abstract class` when node.has(kAbstract), and for a method with kAbstract and no body `abstract fun area(): Float;`.
+[m46] C2 traced | static fields and methods are written as those of each object
+   TsWriter.flet:305 case meaning/static-field.ts
+   WHY The parser keeps kStatic, and neither the checker nor the writer reads it. `static count = 2` becomes `var count: Float;` set in init, and `Counter.count += 1.0` is FLET1438. The same for a static method (318, static-method.ts). The guide does not name static.
+   FIX Write `static var count: Float = 2.0;` and `static fun ...`, leave them out of constructorText, and look them up apart from the members of objects. Until then refuse them in members(): `if (one.has(kStatic)) { this.refuse(key, "A static member is not compiled yet: write a function or a const of the file."); }`.
+[m47] C2 likely | A setter alone is dropped, and assigning to it assigns to a method
+   TsWriter.flet:313 case meaning/setter-first.ts
+   WHY members() (TsChecker 628) makes a Method of an nSetter, and classText skips nSetter. `t.x = 5` is checked against the type of the setter's function or passes, and is written `t.x = 5.0;` for a class without x: FLET1403.
+   FIX In members(), `if (one.kind == nSetter) { this.refuse(key, "A setter is not compiled yet: write a method, setX(value)."); }`. Or write `fun set_x(v: Float)` and turn an assignment to such a member into its call.
+[m48] C2 traced | A method in an interface is left out of its class
+   TsWriter.flet:229 case meaning/interface-method.ts
+   WHY members() makes a Method of `area(): number` and adds it to members but not to fields; objectOf finds it (1420) and accepts the literal. shape() writes only fields, so `Shape(area: fun(): Float => 2.0)` names a parameter that the init does not have, and `s.area()` a method that is not there. A literal without area is accepted as well (1436 walks the fields).
+   FIX In members(), when node.kind is nInterface or an object type, make a method signature a field of its function type: `this.field(object, key, this.signature(one), one)`. compileCallValue already calls a field that holds a function.
+[m49] C2 traced | A field given another first value in a subclass is declared twice
+   TsWriter.flet:305 case meaning/field-again.ts
+   WHY classText writes `var kind: String;` for each field of the subclass, also one the base has: FLET1402, class member already declared.
+   FIX Skip the declaration when `base != null && base.member(name) != null`; constructorText still sets the value after super. Refuse it when the two types are not the same.
+[m50] C2 traced | An override with a more precise result is refused by Froglet
+   TsWriter.flet:318 case meaning/override-narrower.ts
+   WHY The method is written with its own signature: `override fun parent(): Animal` against `fun parent(): Animal?`, FLET1425. Fewer parameters, or an optional one more, meet the same error. No check of the front end compares the two.
+   FIX In members(), compare with base.member(name). When the parameters are the same and the result fits, write the result of the base, and `(x.parent() as Animal)` where the more precise one is called. Otherwise refuse at the method's name: "This method must take and give what Animal.parent does."
+[m51] C2 traced | A subclass without a constructor loses the default values of its base's
+   TsWriter.flet:338 case meaning/inherited-constructor-default.ts
+   WHY The written init takes `given0: Float?` without ` = null`, though newOf accepts `new B()` (least is 0): FLET1205 for the constructor.
+   FIX `given.add("given${i}: ${this.type(types[i])}${if (i >= (maker?.least ?? 0)) " = null" else ""}");` and take only the name for super: 355 cuts at ":" already.
+[m52] C2 traced | Two subclasses without a constructor, one under the other
+   TsWriter.flet:330 case meaning/inherited-constructor-twice.ts
+   WHY `object.maker ?? base?.maker` looks one level up. For C extends B extends A, C gets `init() { super(); }`, while newOf (TsChecker 1403) walks all the way and accepts `new C(4)`: FLET1205 on both calls.
+   FIX One function on TsObject, `fun makes(): TsType? { return this.maker ?? this.base?.makes(); }`, used here, in newOf and at TsChecker 1350.
+[m53] C2 traced | Circle[] where Shape[] is wanted is accepted, and refused by Froglet
+   TsChecker.flet:69 case meaning/array-of-subclass.ts
+   WHY tsFits compares the elements with tsFits; List is invariant in Froglet: `count(circles)` with List<Circle> for List<Shape> is FLET1216.
+   FIX For arrays ask that the elements be the same type (or that the value be a literal), and refuse at the value: "This is Circle[], where Shape[] is wanted: write its type, const circles: Shape[] = ...".
+[m54] C2 traced | `round ? circle : shape` is refused by Froglet
+   TsWriter.flet:833 case meaning/ternary-base.ts
+   WHY TsChecker 1149 gives the wider of the two types; the writer writes `(if (round) a else b)` with a Circle and a Shape: FLET1299, the two branches have no type in common (findIfExpressionType).
+   FIX When the types of the two sides differ and the result is an object, write it through a function of the runtime with the type given: `(if (c) js.as<Shape>(a) else b)`, or hoist: `var heldN: Shape = b; if (c) { heldN = a; }`.
+[m55] C2 traced | `on ? hello() : undefined` as a statement is refused by Froglet
+   TsWriter.flet:641 case meaning/ternary-void.ts
+   WHY effect() has no case for nConditional and writes the value: `(if (on) hello() else null);`, Void with null, FLET1299.
+   FIX In effect(), for nConditional write `if (<truth>) { <effect(right)>; } else { <effect(third)>; }`, and nothing for a side that is null, undefined or a literal. The callers add `;` after it, which Froglet must accept as an empty statement; otherwise do it in statementText.
+[m56] C2 traced | The value of xs.push(v) is accepted as a number, and there is none
+   TsWriter.flet:944 case meaning/push-value.ts
+   WHY TsChecker 1318 types push as giving number; it is written `xs.add(7.0)`, which gives Void: `var n: Float = xs.add(7.0)` is FLET1215. push of several values is refused by the checker, though JavaScript takes them.
+   FIX `export fun push<T>(xs: List<T>, value: T): Float { xs.add(value); return Float(xs.length); }`, written `js.push(xs, v)` when push is reached through value(), and `.add(` through effect().
+[m57] C2 traced | A parameter that has the name of a tested const takes the const's type
+   TsChecker.flet:183 case meaning/shadowed-narrowing.ts
+   WHY Facts are kept by the text of the path. bodyOf keeps those of a const, and declare() does not forget the name it hides. In `(x: string) => x + "!"` the fact of the outer `const x: number | undefined = 5` answers (1089): x is a number, written `js.numberText((x as Float)) + "!"` on a String: FLET1470.
+   FIX In declare(), before the return: remove from this.facts the path name.text and those that start with name.text and a dot, on a copy of the map (`this.facts = this.facts.clone()`), so that the outer facts come back when the scope closes. Blocks restore them already (872, 893); nBlock at 853 must do it too.
+[m58] C3 traced | `m = this.n + 1` as the first value of a field is refused: "There is no 'this' here."
+   TsChecker.flet:625 case meaning/field-from-this.ts
+   WHY members() works out the type of a field without a written one by valuing it, called from tsRun 667 while this.owner is null; nThis (1104) then refuses. The same for `twice = (): number => this.n * 2`, the usual way to write a bound method.
+   FIX In members(): `TsObject? before = this.owner; if (node.kind == nClassDecl) { this.owner = object; }` around the loop, and back after it. A `this.other` declared further down has no symbol yet: work out the fields without a type after all others.
+[m59] C3 traced | An interface that extends another does not fit where the other is wanted
+   TsChecker.flet:599 case meaning/interface-extends.ts
+   WHY members() copies the fields of the interfaces in node.extra and keeps no link; tsFits (71-77) follows object.base only. `label(tea)` with Item extends Named: "This is Item, where Named is wanted." The guide says an interface is a class and refuses nothing about extends.
+   FIX For an interface that extends one interface set object.base = other and write `class Item extends Named` whose init calls super with the inherited fields. For several, or until then, say it in the guide and in the message: "Item is a class of its own yet: write { name: tea.name }".
+[m60] C3 traced | super(...) two levels up is refused
+   TsChecker.flet:1350 case meaning/super-two-levels.ts
+   WHY `base.maker ?? tsFunction([], 0, ...)`: when B has no constructor and A has one, `super(6)` in C is "This function takes 0 value(s), and 1 are given."
+   FIX Walk the bases as newOf does at 1403 (one shared function, see inherited-constructor-twice).
+[m61] C3 traced | `user?.address.city` is refused
+   TsChecker.flet:1287 case meaning/optional-chain-continues.ts
+   WHY `user?.address` is an option, and the next `.city` has no `?`: "This may be undefined: test it first, or write user.address?.city." In JavaScript the chain stops at the first ?. The path in the message has also lost its first ?.
+   FIX In memberOf: when left (without parentheses) is a member or a call of a chain that has a `?.`, and the option comes from there and not from the member's own type, set node.optional = true. Froglet's ?. at each step gives the same value.
+[m62] C3 traced | switch is refused, and the guide does not say so
+   TsChecker.flet:911 case meaning/switch-fall-through.ts
+   WHY "This statement is not compiled yet." for nSwitch. The list "What is not compiled yet" names generators, async, labels and the thrown Error only.
+   FIX Name switch in the guide and in the message ("switch is not compiled yet: write if and else if"). To write it: `{ var valueN = v; var atN = <number of the first case that is equal, or of default>; while (true) { if (atN <= 0) { <case 0> } if (atN <= 1) { <case 1> } break; } }`, with continue of an outer loop carried by a Bool.
+[m63] C3 traced | try, catch and finally are refused, and the guide does not say so
+   TsChecker.flet:911 case meaning/try-finally.ts
+   WHY The same message for nTry. The guide says that an Error can be thrown, and nothing of catching it.
+   FIX Name try in the guide's list, with a message of its own.
+[m64] C3 traced | A function that returns out of while (true) is refused
+   TsChecker.flet:804 case meaning/endless-loop-returns.ts
+   WHY leaves() knows return, throw, break, continue, blocks and if, but no loop. mustGive (921) then says that the end can be reached without a return.
+   FIX In leaves(): a while or do-while whose test is nTrue, or a for without a test, leaves when its body holds no break of that loop. The writer must then write `while (true)`, which Froglet knows not to end.
+[m65] C3 traced | filter with a function that gives a text, a number or an option is refused
+   TsChecker.flet:1321 case meaning/filter-truthy.ts
+   WHY The wanted result is boolean: `words.filter((w) => w)` says "This is string, where boolean is wanted." TypeScript's filter takes any value and looks at its truth.
+   FIX Check the arrow with a result that is asked of nobody (as map does with Never), and write its body with truth() instead of value(); a named function gets a lambda around it.
+[m66] C3 traced | padStart and padEnd with one value are refused
+   TsChecker.flet:1315 case meaning/pad-one.ts
+   WHY least is 2, though the second value is optional in JavaScript, and libraryCall (956) is ready for one value.
+   FIX `tsFunction([this.number, this.text], 1, this.text)`, and write `, " "` when Froglet's padStart wants its second value.
+[m67] C3 traced | %= and **= are refused, and the guide does not say so
+   TsChecker.flet:1269 case meaning/remainder-assign.ts
+   WHY The lexer reads tPercentAssign and tPowerAssign; assignOf accepts only += -= *= /= : "This assignment to number is not compiled yet." % and ** themselves are compiled.
+   FIX Accept both here, and in effect() treat them as tSlashAssign with js.modulo( and js.power( . Without that the last else at 637 would write ` *= `.
+[m68] C3 likely | A `var` declared in a for loop is not known after it
+   TsChecker.flet:860 case meaning/var-after-loop.ts
+   WHY The parser accepts var (TsParser 1759), and the checker declares it as a let in the scope of the loop: `console.log(i)` after the loop says "There is no 'i' here." The guide does not name var.
+   FIX In unknown names, when a var of that name stands in an inner block of the function, say so: "'i' is a var of the loop above: declare it with let before the loop." Or declare a var in the scope of the function and write its declaration there.
+[m69] C4 traced | A getter with a setter is refused with a message about something else
+   TsChecker.flet:630 case meaning/getter-setter.ts
+   WHY The setter, a Method, replaces the getter of the same name in object.members. `console.log(t.x)` then says "The text of (number) => void is not compiled yet" and `t.x = 5` "This is number, where (number) => void is wanted", at places that are right in the program. Nothing points at the setter, and the guide does not name it.
+   FIX Refuse at the setter itself (see setter-first), and name setters in the guide's list; or keep getter and setter apart, `members["set " + name]`.
+[m70] C4 traced | map((x, i) => ...) is refused with advice that does not help
+   TsChecker.flet:1493 case meaning/map-index.ts
+   WHY The wanted function has one parameter, so i goes to unknown(): "'i' has no type: write i: number". Once written, tsFits refuses it (80: least is 2) with a message about types. The same for filter and forEach.
+   FIX Compile it: give map, filter and forEach a function of (T, number), and write js.mapAt / js.eachAt when the arrow takes two (see map-optional-second). Until then, in unknown() for such a parameter: "The index is not given yet: count with for (let i = 0; ...)."
+[m71] C4 traced | `xs?.map((x) => ...)` is refused with "'x' has no type"
+   TsChecker.flet:1356 case meaning/optional-map.ts
+   WHY callOf treats map and reduce only when the holder's kind is Array. For an Option it falls to the signature of 1325, a placeholder that takes an element: the arrow is checked against number, and its parameter gets no type.
+   FIX Take the array inside the option when left.optional, and give tsOption(...) of the result; the writer needs the `?.` of optional-text-method.

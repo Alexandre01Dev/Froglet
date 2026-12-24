@@ -1,0 +1,1 @@
+'run' is a method of Add, and a method is not a value yet: write a function that calls it, () => it.run().

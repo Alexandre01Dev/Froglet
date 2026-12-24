@@ -1,0 +1,1 @@
+for...in is not compiled yet: walk an array with for (const x of xs).

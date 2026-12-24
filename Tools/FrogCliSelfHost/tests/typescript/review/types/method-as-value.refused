@@ -1,0 +1,1 @@
+'tick' loses its 'this' when it is not called: write () => counter.tick().

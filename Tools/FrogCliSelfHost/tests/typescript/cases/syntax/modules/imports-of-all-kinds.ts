@@ -1,0 +1,20 @@
+import * as shapes from "./parts/shapes.ts";
+import Cart, { empty as none, type Line } from "./parts/cart.ts";
+import name, { default as again } from "./parts/name.ts";
+import limits from "./parts/limits.json" with { type: "json" };
+import { shapes as inner, Cart as Basket, name as third, } from "./parts/all.ts";
+import "./parts/loud.ts";
+import {} from "./parts/loud.ts";
+import type * as types from "./parts/shapes.ts";
+import type { Square as Same } from "./parts/shapes.ts";
+
+console.log("app");
+const square: Same = { side: 3 };
+const same: Same = square;
+console.log(shapes.area(square), shapes.unit, inner.area(same));
+const cart = new Cart();
+const line: Line = { price: 4.5 };
+cart.add(line);
+console.log(cart.total(), none().total(), new Basket().total());
+console.log(name(), again(), third());
+console.log(limits.most, limits.names.length, limits.names[1], limits.inner.on);

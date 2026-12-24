@@ -1,0 +1,1 @@
+A var lives in the whole function: write let, before the loop or the block when 'n' is read after it.

@@ -1,0 +1,15 @@
+true false false false true 20
+Froglet 101 of Ann
+  deposit 20 (start)
+  withdraw 45
+  fee 1 (below zero)
+  deposit 1
+Froglet 102 of Bob at 0.5
+  deposit 50 (start)
+  withdraw 10
+  deposit 20
+  deposit 1
+total
+  Ann=-25
+  Bob=61
+Bob 1 true

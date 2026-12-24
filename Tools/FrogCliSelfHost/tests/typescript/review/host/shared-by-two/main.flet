@@ -1,0 +1,5 @@
+import left.{left};
+import right.{right};
+
+print(left());
+print(right());

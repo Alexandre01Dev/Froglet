@@ -1,0 +1,32 @@
+const xs = [1, 2, 3];
+xs[1] = 20; xs[xs.length] = 4; xs[0] += 1; xs[2]++; --xs[3];
+console.log(xs.join(), xs.length);
+console.log(xs.push(5), xs.push(6, 7), xs.push(...[8, 9]), xs.push(1, ...xs), xs.length);
+xs.length = 3;
+console.log(xs.join(), xs.length);
+xs.length -= 1;
+console.log(xs.join(), xs[2], xs[2] ?? "gone");
+xs.length = 0;
+xs.push(xs.length, xs.length);
+console.log(xs.join());
+const more = [...xs, 7, ...[1, 2], 9];
+console.log(more.join(), [...more].length, more.includes(7), more.includes(70));
+const nan = 0 / 0;
+console.log([1, nan].includes(nan), [0].includes(-0), [nan].join(), [true, false].join(), [-0].join());
+const words: (string | undefined)[] = ["a", undefined];
+console.log(words.join("-"), [1, 2].join(""), ["x"].join());
+const holes: (number | null)[] = [1, null, 3];
+console.log(holes.join(), holes[1] == null, holes[9] == null, holes[0] ?? "none", holes[1] ?? "none");
+class Shape { kind = "shape"; }
+class Circle extends Shape { r = 1; constructor() { super(); this.kind = "circle"; } }
+const shapes: Shape[] = [new Circle(), new Shape()];
+shapes.push(new Circle(), new Shape()); shapes[shapes.length] = new Circle();
+console.log(shapes.map((s) => s.kind).join());
+const mixed: Shape[] = [...[new Circle()], new Shape()];
+console.log(mixed.length, shapes.includes(shapes[0]), shapes.includes(new Shape()));
+const grid = [[1, 2], [3]];
+grid[1][0] = 9; grid[1][1] = 8; grid[0].push(5);
+console.log(grid.map((r) => r.join("")).join("|"));
+const at = (i: number): string => xs[i] === undefined ? "none" : "some";
+console.log(at(0), at(5), at(-1), at(0.5));
+if (xs[7]) console.log("never"); else console.log("nothing there");

@@ -1,0 +1,52 @@
+// tswrite <out folder> <file.ts>...: writes <out>/<n>.flet, the Froglet that each program of TypeScript becomes, or <out>/<n>.said, what is wrong with it.
+import TypeScript.TsText.{TsText, TsPosition};
+import TypeScript.TsModules.{TsModules, TsDisk, TsFinding};
+import TypeScript.TsChecker.{TsChecker};
+import TypeScript.TsWriter.{TsWriter, TsWritten};
+import TypeScript.TsSyntax.{TsFile};
+include std.fs as fs;
+include std.cli as cli;
+
+class Disk extends TsDisk {
+    init() { super(); }
+    override fun read(path: String): String? { return if (fs.exists(path)) fs.readText(path) else null; }
+    override fun tsExists(path: String): Bool { return fs.exists(path); }
+    override fun froglet(path: String, alias: String, index: Int): TsFile? { return null; }
+}
+
+fun one(path: String, out: String): Bool {
+    TsModules modules = TsModules(Disk());
+    TsFile? first = modules.load(path);
+    if (first != null && modules.findings.length == 0) {
+        TsChecker checker = TsChecker(modules, first, Set<String>());
+        checker.tsRun(modules.order);
+        if (modules.findings.length == 0) {
+            modules.arrange(first);
+            checker.findLate(modules.order.filter(fun(one: TsFile): Bool => one.runs));
+        }
+        if (modules.findings.length == 0) {
+            TsWritten written = TsWriter(checker, modules.order, true).write();
+            // The writer refuses, at its place, what it cannot write.
+            if (modules.findings.length == 0) {
+                fs.writeText(out + ".flet", written.text.replace("include interop.typescript as js;", "include jsrt as js;"));
+                return true;
+            }
+        }
+    }
+    var said = "";
+    for (one in modules.findings) {
+        TsPosition at = one.file.position(one.start);
+        said += "error ${one.code}: ${one.message}\n  --> ${one.file.path}:${at.line}:${at.column}\n    ${one.file.tsLine(at.line)}\n";
+    }
+    fs.writeText(out + ".said", said);
+    return false;
+}
+
+fun main(): Int {
+    List<String> given = cli.args();
+    for (i in 1..given.length) {
+        String out = "${given[0]}/case${i - 1}";
+        try { one(given[i], out); } catch (e: Error) { fs.writeText(out + ".said", "CRASH ${e.code}: ${e.message}\n"); }
+    }
+    return 0;
+}

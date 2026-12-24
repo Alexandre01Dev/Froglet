@@ -1,0 +1,1 @@
+'visit' of Visitor takes Node1, and that of Quiet leaves it out: write that parameter there too.

@@ -1,0 +1,1 @@
+FLET1738: Package 'acme.reader' imports "../../secret/key.json", which is outside the package folder; a package may only include its own files.

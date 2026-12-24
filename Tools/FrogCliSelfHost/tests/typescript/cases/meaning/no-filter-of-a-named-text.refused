@@ -1,0 +1,1 @@
+The function given to filter gives string: write xs.filter((x) => ...) with a test.

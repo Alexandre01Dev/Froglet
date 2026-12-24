@@ -1,0 +1,5 @@
+import cart.{total};
+import money.{format};
+
+print(total([4.5]));
+print(format(2.0));

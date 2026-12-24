@@ -1,0 +1,1 @@
+The operators on bits are not compiled yet: write Math.trunc(x) for x | 0, and Math.floor(x / 2) for x >> 1.

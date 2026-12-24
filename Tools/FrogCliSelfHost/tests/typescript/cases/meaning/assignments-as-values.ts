@@ -1,0 +1,44 @@
+let a = 1, b = 2;
+let c = a = b = 7;
+console.log(a, b, c);
+console.log(a++, a, ++a, a--, --a, a);
+console.log(a += 3, a -= 1, a *= 2, a /= 4, a %= 3, a **= 3);
+let s = "x";
+console.log(s += 1, s += "y", s);
+const xs = [1, 2, 3];
+let i = 0;
+xs[i++] = 10;
+xs[i++] += 5;
+console.log(xs.join(), i, xs[i]--, xs[i], xs[--i]++, xs.join());
+console.log(xs[0] = 4, xs[xs.length] = 9, xs.length);
+class Box { n = 1; name = "b"; next: Box | undefined; }
+const box = new Box();
+console.log(box.n++, ++box.n, box.n, box.name += "!", box.n = 5, box.n);
+box.next = new Box();
+box.next.next = box;
+let at: Box | undefined = box, steps = 0;
+while (at && (at = at.next) !== undefined && steps++ < 3) console.log(steps, at.name);
+const words = ["one", "two"];
+function take(): string | undefined { return n < words.length ? words[n++] : undefined; }
+let n = 0;
+let word: string | undefined;
+while ((word = take()) !== undefined) console.log(word);
+while (n-- > 0) console.log("down", n);
+const count = (): number => n++;
+console.log(count(), count(), n);
+[1, 2].forEach((x) => (n += x));
+[1, 2].forEach((x) => n -= x * 2);
+console.log(n);
+function made(): Box { console.log("made"); return box; }
+made().n += 2;
+made().n /= 2;
+made().name += "?";
+console.log(made().n++, made().n, box.name);
+const index = (): number => { console.log("index"); return 1; };
+xs[index()] **= 2;
+console.log(xs[index()]++, xs.join());
+if ((b = 0)) console.log("never"); else console.log("zero", b);
+let u: number | undefined;
+const v = (u = 5) + 1;
+console.log(u, v);
+let t = 0;

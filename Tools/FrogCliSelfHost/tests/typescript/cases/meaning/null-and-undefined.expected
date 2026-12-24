@@ -1,0 +1,12 @@
+null undefined null null undefined null nullundefined
+true true true false true true false
+false false true true
+found null true true false
+undefined late
+true false 5
+true null
+undefined null undefined true true
+n 1 false true
+undefined null undefined true true
+undefined true gone
+a--c undefined true undefined 3 true
