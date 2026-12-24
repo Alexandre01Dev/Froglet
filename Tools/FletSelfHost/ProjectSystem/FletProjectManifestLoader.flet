@@ -5,10 +5,11 @@
 // Read here: what the module graph, the bytecode compiler, the installed packages and frog install use, that is
 // `name`, `version`, `froglet`, `include`, `startup`, `edition` (gradual, strict), `sources`, `api`, `platforms`,
 // `capability`, `capabilities`, `native`, `dependencies`, `registries`, `tools`, `interop`, `forbid`, and `pack` with its
-// `packages`.
+// `packages`; `parallel`, `allocator`, `hybrid`, `targets` and `blackbox` by FletBuildSettings.flet, `commands`, `sandbox` and
+// `json-errors` by FletPackageCommands.flet.
 // Every other setting C# knows is skipped, unchecked: its own reader checks it (ProjectSystem/FletSyntaxSettings.flet:
 // `syntax`, `syntax.deny`, `features`, `extensions`, `contracts`, the dated editions, the `capability` lines), or
-// nothing written in Froglet reads it (FletManifestSyntax.flet's header; `targets`, `site`, `public`, `bundled`…).
+// nothing written in Froglet reads it (`profile`, `bundled`…).
 // A word nobody knows is FLET1501 in the project's own manifest and skipped in a dependency's, as in C#.
 import Text.TextPosition.{TextPosition};
 import Text.SourceText.{SourceText};
@@ -23,6 +24,8 @@ import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import Foreign.ForeignModel.{foreignReader};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, foreignLanguageIn, foreignWordRefusal, foreignNameRefusal, foreignRangeRefusal, isSameForeign};
 import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
+import ProjectSystem.FletBuildSettings.{FletBuildSettings};
+import ProjectSystem.FletPackageCommands.{FletPackageCommands};
 import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectStartup, FletAutoInclude, FletCapabilityRequest, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid, FletForbidKind};
 import Foreign.ForeignModel.{foreignRust, foreignPython};
@@ -52,6 +55,8 @@ export class FletProjectManifestLoader {
     var apiModules: List<FletManifestWord>? = null;
     var interop: List<String> = [];
     var lines: FletPlatformLines;
+    var build: FletBuildSettings;
+    var commands: FletPackageCommands;
     /// The metadata keywords seen once (FLET1517), the libraries authorized by name, and the dependencies on a named
     /// registry with where each is written.
     var seen: Set<String>;
@@ -69,6 +74,8 @@ export class FletProjectManifestLoader {
         this.seen = Set<String>();
         this.authorized = Set<String>();
         this.lines = FletPlatformLines(source);
+        this.build = FletBuildSettings(source, this.diagnostics);
+        this.commands = FletPackageCommands(source, this.diagnostics);
     }
 
     /// The manifest of the project `sourceFilePath` belongs to: the first one found in its folder or a folder above. A
@@ -118,6 +125,7 @@ export class FletProjectManifestLoader {
             }
         }
         this.lines.finish(this.diagnostics);
+        this.commands.finish(this.package.capabilities);
         this.finishRegistries();
         FletProjectManifestResult result = FletProjectManifestResult();
         List<String> api = this.finishApiModules();
@@ -142,10 +150,12 @@ export class FletProjectManifestLoader {
             this.edition ?? FletEdition.Gradual, this.package, platforms);
         manifest.source = this.source;
         if (this.lines.platforms.length > 0) { manifest.platformsWord = this.lines.platforms[0][0].span; }
-        manifest.platformWarnings = this.lines.warnings;
+        manifest.platformWarnings = this.build.warnings;
+        for (warning in this.lines.warnings) { manifest.platformWarnings.add(warning); }
         manifest.sourcesFolder = this.sourcesFolder;
         manifest.startup = this.startup;
         manifest.interop = this.interop;
+        manifest.isParallel = this.build.parallel ?? true;
         manifest.apiModules = api;
         manifest.forbids = FletProjectForbids(this.forbids);
         manifest.capabilityRequests = this.lines.requests;
@@ -236,7 +246,7 @@ export class FletProjectManifestLoader {
         if (this.package.isPack && !this.checkPackEntry(entry)) {
             return;
         }
-        if (this.lines.add(entry.words)) { return; }
+        if (this.lines.add(entry.words) || this.build.read(entry) || this.commands.read(entry)) { return; }
         if (keyword == "startup") {
             this.readStartup(entry);
         } else if (keyword == "edition") {
@@ -280,9 +290,8 @@ export class FletProjectManifestLoader {
 
     /// The words of a manifest this reader leaves to others or to nobody (see the header).
     static fun isSkipped(keyword: String): Bool {
-        return keyword.startsWith("ext.") || ["targets", "feature", "package", "syntax", "syntax.deny", "blackbox", "allocator", "hybrid",
-            "parallel", "command", "sandbox", "json-errors", "languages",
-            "datasets", "rename", "replace", "profile", "contracts", "dew", "fix"].contains(keyword);
+        return keyword.startsWith("ext.") || ["feature", "package", "syntax", "syntax.deny", "languages", "datasets",
+            "rename", "replace", "profile", "contracts", "dew", "fix"].contains(keyword);
     }
 
     /// Whether a pack may hold `entry` (Docs/DESIGN-PACKS.md §1): it has no code and no native library, and it names

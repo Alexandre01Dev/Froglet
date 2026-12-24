@@ -431,6 +431,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     compiler.selectedPlatform = if (isForJvm) "jvm:" + selection.platform else selection.platform;
     compiler.reportProgress = compileProgress;
     compiler.bytecodeBackend = bytecodeBackend;
+    compiler.isParallel = manifest == null || manifest.isParallel;
     compiler.syntaxPolicy = policy;
     if (!validation.isEmpty()) {
         compiler.validationPolicy = validation;

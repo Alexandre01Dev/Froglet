@@ -1,0 +1,138 @@
+// The settings of a project.pad that say how its program is built and run: `parallel` (FLET1533), `allocator` (FLET1530),
+// `hybrid` (FLET1532), `targets` (FLET1501) and `blackbox` (FLET1521, a warning: LilyFrame's host reads that line too). Port
+// of their parts of Froglet/ProjectSystem/FletProjectManifestLoader.cs, same codes and messages. `parallel` alone changes what
+// the compiler writes (tryCompileStandardFunctionCall in Compilation/BytecodeCompiler.flet).
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import ProjectSystem.FletManifestSyntax.{FletManifestEntry, FletManifestWord};
+import ProjectSystem.FletVersions.{madeOf, asciiDigits};
+import Host.Numbers.{tryParseFloat};
+
+export class FletBuildSettings {
+    var source: SourceText;
+    var diagnostics: DiagnosticBag;
+    /// What each setting says, null without a line.
+    var parallel: Bool? = null;
+    var allocator: String? = null;
+    var hybrid: String? = null;
+    var targets: List<String>? = null;
+    var warnings: List<Diagnostic> = [];
+
+    init(source: SourceText, diagnostics: DiagnosticBag) {
+        this.source = source;
+        this.diagnostics = diagnostics;
+    }
+
+    fun report(code: String, message: String, span: TextSpan) {
+        this.diagnostics.report(code, message, this.source, span);
+    }
+
+    /// Reads the entry of one of these settings; false for any other.
+    fun read(entry: FletManifestEntry): Bool {
+        String keyword = entry.keyword();
+        if (keyword == "parallel") {
+            this.readParallel(entry);
+        } else if (keyword == "allocator") {
+            this.allocator = this.readWord(entry, this.allocator, "FLET1530", ["auto", "malloc", "mimalloc"],
+                "The project already declares an allocator.", "is not an allocator", "No allocator is named",
+                "the allocator of native builds is auto, malloc or mimalloc (allocator = mimalloc).");
+        } else if (keyword == "hybrid") {
+            this.hybrid = this.readWord(entry, this.hybrid, "FLET1532", ["off", "on", "llvm"],
+                "The project already declares its hybrid mode.", "is not a hybrid mode", "No hybrid mode is named",
+                "the hybrid mode of native programs is off, on or llvm (hybrid = llvm).");
+        } else if (keyword == "targets") {
+            this.readTargets(entry);
+        } else if (keyword == "blackbox") {
+            this.readBlackbox(entry);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    fun readParallel(entry: FletManifestEntry) {
+        if (this.parallel != null) {
+            this.report("FLET1533", "The project already declares its parallel setting.", entry.span);
+        } else if (entry.words.length != 2 || (entry.words[1].text != "on" && entry.words[1].text != "off")) {
+            this.report("FLET1533", "Use parallel = on or parallel = off for the project.", entry.span);
+        } else {
+            this.parallel = entry.words[1].text == "on";
+        }
+    }
+
+    /// The one word of `entry`, which is one of `allowed`; what was `known` after an error.
+    fun readWord(entry: FletManifestEntry, known: String?, code: String, allowed: List<String>, twice: String, wrong: String, none: String, rule: String): String? {
+        if (known != null) {
+            this.report(code, twice, entry.span);
+            return known;
+        }
+        if (entry.words.length == 2 && allowed.contains(entry.words[1].text)) {
+            return entry.words[1].text;
+        }
+        this.report(code, "${if (entry.words.length > 1) "'${entry.rest}' ${wrong}" else none}: ${rule}", entry.span);
+        return null;
+    }
+
+    fun readTargets(entry: FletManifestEntry) {
+        TextSpan where = if (entry.fromBlock) entry.words[0].span else entry.span;
+        if (this.targets != null) {
+            this.report("FLET1501", "The project's targets are already given: one 'targets' setting.", where);
+            return;
+        }
+        if (entry.words.length < 2) {
+            this.report("FLET1501", "'targets' needs at least one target: vm, il, native, web, jvm.", where);
+            return;
+        }
+        List<String> named = [];
+        for (i in 1..entry.words.length) {
+            FletManifestWord word = entry.words[i];
+            if (!["vm", "il", "native", "web", "jvm"].contains(word.text)) {
+                this.report("FLET1501", "Unknown target '${word.text}': vm, il, native, web, jvm.", word.span);
+                return;
+            }
+            if (named.contains(word.text)) {
+                this.report("FLET1501", "Target '${word.text}' is given twice.", word.span);
+                return;
+            }
+            named.add(word.text);
+        }
+        this.targets = named;
+    }
+
+    /// `blackbox on|off [hitch <ms>]`: a line that is not that is ignored, with a warning.
+    fun readBlackbox(entry: FletManifestEntry) {
+        List<FletManifestWord> words = entry.words;
+        Bool states = (words.length == 2 || words.length == 4) && (words[1].text == "on" || words[1].text == "off");
+        if (states && (words.length == 2 || (words[2].text == "hitch" && isHitch(words[3].text)))) {
+            return;
+        }
+        String message = if (entry.fromBlock) "The blackbox block of line ${entry.line} is ignored: expected 'enabled = true' or 'enabled = false', " +
+                "and optionally 'hitch = <ms>' with a number of milliseconds from 1 to 600000."
+            else "Line ${entry.line} is ignored: expected 'blackbox on' or 'blackbox off', optionally followed by " +
+                "'hitch <ms>' with a number of milliseconds from 1 to 600000.";
+        Diagnostic warning = Diagnostic("FLET1521", message, this.source.filePath, entry.span, this.source.getPosition(entry.span.start));
+        warning.severity = FletDiagnosticSeverity.Warning;
+        this.warnings.add(warning);
+    }
+}
+
+/// Whether `text` is a number from 1 to 600000, `ms` after it or not, as Rust's `f64::from_str` takes it.
+fun isHitch(text: String): Bool {
+    String number = if (text.endsWith("ms")) text.substring(0, text.length - 2) else text;
+    String unsigned = if (number.startsWith("+") || number.startsWith("-")) number.substring(1) else number;
+    String lower = unsigned.toLower();
+    Int e = lower.indexOf("e");
+    String mantissa = if (e < 0) lower else lower.substring(0, e);
+    String exponent = if (e < 0) "0" else lower.substring(e + 1);
+    String digits = if (exponent.startsWith("+") || exponent.startsWith("-")) exponent.substring(1) else exponent;
+    Int dot = mantissa.indexOf(".");
+    String whole = if (dot < 0) mantissa else mantissa.substring(0, dot);
+    String part = if (dot < 0) "" else mantissa.substring(dot + 1);
+    if (number.startsWith("-") || whole.length + part.length == 0 || digits.length == 0 || !madeOf(whole + part + digits, asciiDigits())) {
+        return false;
+    }
+    Float? value = tryParseFloat(unsigned);
+    return value != null && (value as Float) >= 1.0 && (value as Float) <= 600000.0;
+}

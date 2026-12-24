@@ -203,6 +203,8 @@ export class FletProjectManifest {
     var startup: FletProjectStartup? = null;
     /// The languages of `interop python`, whose runtime the program embeds.
     var interop: List<String> = [];
+    /// Whether std.cpuCount answers for the machine: not with `parallel = off`, where it is 1.
+    var isParallel: Bool = true;
     /// The span of the word `platforms`, when the line exists, and the manifest's text (FLET4103).
     var platformsWord: TextSpan;
     var source: SourceText? = null;
@@ -212,7 +214,7 @@ export class FletProjectManifest {
     /// The capabilities requested (FletProjectPlatforms.Capabilities), in manifest order; a line withdrawn by
     /// `capability <name> off` is not here.
     var capabilityRequests: List<FletCapabilityRequest> = [];
-    /// FletProjectPlatforms.Warnings: FLET4110, FLET4111 and FLET4207.
+    /// FletProjectPlatforms.Warnings, FLET4110, FLET4111 and FLET4207, and that of a `blackbox` line, FLET1521.
     var platformWarnings: List<Diagnostic> = [];
     /// ApiModules: the modules of this package its dependents may import, each relative to the package's name ("" for
     /// its root module). Empty without an `api` block: every module may be imported.

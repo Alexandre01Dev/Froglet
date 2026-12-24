@@ -5,9 +5,8 @@
 // FLET1525.
 //
 // - An entry's Key is a FletManifestValue, as in C#; its shape is a String ("property", "block", "statement").
-// - Settings nothing written in Froglet reads are left out where they are lowered, their shape unchecked: `blackbox`,
-//   `commands`, `sandbox`, `json-errors`, the settings of `app` and of each platform, `allocator`, `hybrid`, `parallel`,
-//   and the settings this compiler reads itself in ProjectSystem/FletSyntaxSettings.flet (`syntax`,
+// - The settings with a reader of their own are left out where they are lowered, their shape unchecked: `profile` and
+//   those this compiler reads itself in ProjectSystem/FletSyntaxSettings.flet (`syntax`,
 //   `syntax.deny`, `features`, `extensions`, `contracts`) or the CLI does (`fix`).
 // - `edition` may be a list here (`edition = [2026, strict]`), as the dated editions have it.
 import Text.SourceText.{SourceText};
@@ -676,7 +675,7 @@ class FletManifestLowering {
 
     /// The settings no code written in Froglet reads from these entries (see the header).
     static fun isLeftOut(key: String): Bool {
-        return key.startsWith("ext.") || ["blackbox", "commands", "sandbox", "json-errors", "allocator", "hybrid", "parallel", "syntax", "syntax.deny", "features", "extensions", "contracts", "dew", "fix",
+        return key.startsWith("ext.") || ["syntax", "syntax.deny", "features", "extensions", "contracts", "dew", "fix",
             "languages", "datasets", "rename", "replace", "profile"].contains(key);
     }
 
@@ -711,6 +710,14 @@ class FletManifestLowering {
             FletManifestValue? edition = this.requireProperty(entry, "edition = strict");
             if (edition != null) {
                 this.add(this.withSpread([this.keyWord(entry)], edition), edition.span);
+            }
+            return;
+        }
+        if (key == "allocator" || key == "parallel" || key == "hybrid") {
+            FletManifestValue? value = this.requireProperty(entry, "${key} = ${if (key == "allocator") "mimalloc" else if (key == "parallel") "off" else "llvm"}");
+            FletManifestWord? word = if (value == null) null else this.requireWord(value, key);
+            if (value != null && word != null) {
+                this.add([this.keyWord(entry), word], value.span);
             }
             return;
         }
@@ -778,6 +785,18 @@ class FletManifestLowering {
                 fun(name: String): String => "Write '${name} = \"^1.2.0\"': a tool's package and its version range.");
             return;
         }
+        if (key == "commands") {
+            this.lowerCommands(entry);
+            return;
+        }
+        if (key == "sandbox") {
+            this.lowerSandbox(entry);
+            return;
+        }
+        if (key == "blackbox") {
+            this.lowerBlackbox(entry);
+            return;
+        }
         if (key == "capability") {
             if (this.requireStatement(entry, "capability camera \"Why the app uses it.\"")) {
                 this.addStatement(entry);
@@ -816,6 +835,105 @@ class FletManifestLowering {
             }
             this.add(this.withSpread([this.keyWord(entry), this.keyWord(child)], value), value.span);
         }
+    }
+
+    /// `commands { fmt = main; lint { function = lint.main, description = "…" } }`, as `command fmt main` and `command lint
+    /// lint.main "…"`.
+    fun lowerCommands(entry: FletManifestEntrySyntax) {
+        if (!this.requireBlock(entry, "commands { fmt = main }")) {
+            return;
+        }
+        for (child in entry.entries) {
+            String name = child.key.text;
+            if (child.key.kind == FletManifestValueKind.String) {
+                this.report(child.key.span, "A command's name is a name, not a string: ${name}.");
+                continue;
+            }
+            FletManifestValue? function = null;
+            FletManifestValue? description = null;
+            if (child.isProperty()) {
+                function = child.value;
+            } else if (!child.isBlock() || child.arguments.length > 0) {
+                this.report(child.key.span, "Write '${name} = main', or '${name} { function = main, description = \"…\" }'.");
+                continue;
+            } else {
+                var valid = true;
+                for (part in child.entries) {
+                    if (!part.isProperty() || (part.key.text != "function" && part.key.text != "description")) {
+                        this.report(part.key.span, "A command block has 'function = <name>' and, optionally, 'description = \"…\"'.");
+                        valid = false;
+                    } else if (part.key.text == "function") {
+                        function = part.value;
+                    } else {
+                        description = part.value;
+                    }
+                }
+                if (!valid) {
+                    continue;
+                }
+                if (function == null) {
+                    this.report(child.key.span, "The command '${name}' needs 'function = <name>'.");
+                    continue;
+                }
+            }
+            FletManifestWord? called = this.requireWord(function as FletManifestValue, "the command's function");
+            if (called == null) {
+                continue;
+            }
+            List<FletManifestWord> words = [FletManifestWord("command", child.key.span, false), child.key.toWord(), called as FletManifestWord];
+            if (description != null) {
+                FletManifestWord? text = this.requireString(description as FletManifestValue, "the description");
+                if (text == null) {
+                    continue;
+                }
+                words.add(text as FletManifestWord);
+            }
+            this.add(words, child.key.span);
+        }
+    }
+
+    /// `sandbox { fs = [cwd], env = ["NO_COLOR"] }`, as `sandbox fs cwd`, ….
+    fun lowerSandbox(entry: FletManifestEntrySyntax) {
+        if (!this.requireBlock(entry, "sandbox { fs = [cwd], env = [\"NO_COLOR\"] }")) {
+            return;
+        }
+        for (child in entry.entries) {
+            if (!child.isProperty() || child.key.kind == FletManifestValueKind.String) {
+                this.report(child.key.span, "Write '${child.key.text} = [values]': each sandbox key takes a list.");
+                continue;
+            }
+            FletManifestValue value = child.value as FletManifestValue;
+            this.add(this.withSpread([this.keyWord(entry), this.keyWord(child)], value), value.span);
+        }
+    }
+
+    /// `blackbox { enabled = true, hitch = 50 }`, as `blackbox on hitch 50`.
+    fun lowerBlackbox(entry: FletManifestEntrySyntax) {
+        if (!this.requireBlock(entry, "blackbox { enabled = true, hitch = 50 }")) {
+            return;
+        }
+        FletManifestWord enabled = FletManifestWord("on", entry.key.span, false);
+        FletManifestValue? hitch = null;
+        for (child in entry.entries) {
+            FletManifestValue? value = child.value;
+            FletManifestValueKind? kind = if (child.isProperty() && value != null) value.kind else null;
+            if (child.key.text == "enabled" && (kind == FletManifestValueKind.Boolean || kind == FletManifestValueKind.Name)) {
+                String text = (value as FletManifestValue).text;
+                enabled = FletManifestWord(if (text == "true") "on" else if (text == "false") "off" else text, (value as FletManifestValue).span, false);
+            } else if (child.key.text == "hitch" && (kind == FletManifestValueKind.Number || kind == FletManifestValueKind.String)) {
+                hitch = value;
+            } else {
+                this.report(child.key.span, "A blackbox block has 'enabled = true|false' and, optionally, 'hitch = <milliseconds>'.");
+                return;
+            }
+        }
+        List<FletManifestWord> words = [this.keyWord(entry), enabled];
+        if (hitch != null) {
+            FletManifestValue most = hitch as FletManifestValue;
+            words.add(FletManifestWord("hitch", most.span, false));
+            words.add(FletManifestWord(most.text, most.span, false));
+        }
+        this.add(words, TextSpan.fromBounds(entry.key.span.start, if (entry.close.length > 0) entry.close.end() else entry.open.end()));
     }
 
     /// Any other key (`api`, `targets`, `interop`, an unknown key that the loader reports): a statement as it is, a

@@ -1,0 +1,117 @@
+== parallel = maybe
+Use parallel = on or parallel = off for the project.
+== parallel = 3
+Expected a name for parallel.
+== parallel = off; parallel = on
+The project already declares its parallel setting.
+== parallel { off = 1 }
+Expected parallel = off.
+== allocator = jemalloc
+'jemalloc' is not an allocator: the allocator of native builds is auto, malloc or mimalloc (allocator = mimalloc).
+== allocator = mimalloc; allocator = malloc
+The project already declares an allocator.
+== allocator = auto
+== hybrid = maybe
+'maybe' is not a hybrid mode: the hybrid mode of native programs is off, on or llvm (hybrid = llvm).
+== hybrid = llvm; hybrid = off
+The project already declares its hybrid mode.
+== hybrid = on
+== targets = [mars]
+Unknown target 'mars': vm, il, native, web, jvm.
+== targets vm, native, vm
+Target 'vm' is given twice.
+== targets = []
+'targets' needs at least one target: vm, il, native, web, jvm.
+== targets vm; targets web
+The project's targets are already given: one 'targets' setting.
+== blackbox = 12
+Expected blackbox { enabled = true, hitch = 50 }.
+== blackbox { enabled = true, hitch = 50 }
+== blackbox { speed = 3 }
+A blackbox block has 'enabled = true|false' and, optionally, 'hitch = <milliseconds>'.
+== commands { fmt = 3 }
+Expected a name for the command's function.
+== commands { "a b" = main }
+A command's name is a name, not a string: a b.
+== commands { fmt = main; fmt = main }
+The command 'fmt' is already declared.
+== commands { Fmt = main }
+Invalid command name: 'Fmt' must start with a lowercase letter.
+== commands { a_b = main }
+Invalid command name: 'a_b' may hold lowercase letters, digits and '-' only.
+== commands { frog-fmt = main }
+Invalid command name: 'frog-fmt' is reserved for Froglet's own tools.
+== commands { com1 = main }
+Invalid command name: 'com1' is a device name on Windows and cannot be a program.
+== commands { fmt- = main }
+Unexpected '-'.
+== commands { a-very-long-name-that-goes-on-and-on-too-far = main }
+Invalid command name: 'a-very-long-name-that-goes-on-and-on-too-far' is longer than 32 characters.
+== commands { fmt = check.main; lint { function = lint.main, description = "Lints" } }
+== commands { fmt { description = "Formats" } }
+The command 'fmt' needs 'function = <name>'.
+== commands { fmt { function = main, color = red } }
+A command block has 'function = <name>' and, optionally, 'description = "…"'.
+== commands { fmt { function = main, description = 3 } }
+Write the description as a string: "3".
+== commands { fmt "x" }
+Write 'fmt = main', or 'fmt { function = main, description = "…" }'.
+== commands = main
+Expected commands { fmt = main }.
+== commands { fmt = main }; sandbox { fs = [cwd] }
+The sandbox gives the commands 'fs', but the package does not declare it: add 'capabilities fs', the ceiling its code is compiled against.
+== commands { fmt = main }; capabilities fs, net, env; sandbox { fs = [cwd, data], net = ["api.example.org:443"], env = ["NO_COLOR", "FROG_*"] }
+== commands { fmt = main }; capabilities fs; sandbox { fs = ["/tmp"] }
+'/tmp' is not a folder a command can be given: write one of cwd, project, data, temp (cwd: the folder it runs in; project: the project around it; data: its own folder; temp: a fresh folder per run). A path would name a folder of the publisher's machine.
+== commands { fmt = main }; capabilities env; sandbox { env = ["A-B"] }
+'A-B' is not an environment variable name (letters, digits and '_', a trailing '*' for a prefix).
+== commands { fmt = main }; capabilities net; sandbox { net = ["ftp://x.org"] }
+'ftp://x.org': only http, https, ws and wss origins are endpoints.
+== commands { fmt = main }; capabilities net; sandbox { net = ["a.org:99999"] }
+'a.org:99999': the port must be a number from 1 to 65535, or *.
+== commands { fmt = main }; capabilities fs; sandbox { fs = [] }
+'fs' needs at least one value; leave the key out to give the commands nothing.
+== commands { fmt = main }; capabilities fs; sandbox { fs = [cwd]; fs = [data] }
+The sandbox already says 'fs'.
+== sandbox { colour = [red] }
+Unknown sandbox key 'colour': expected net, fs, fs-read, env.
+== sandbox { fs { cwd = 1 } }
+Write 'fs = [values]': each sandbox key takes a list.
+== capabilities fs; sandbox { fs-read = [project] }
+'sandbox' says what commands receive, and the package declares no commands.
+== commands { fmt = main }; json-errors { pond = 1, kind = "error" }
+== commands { fmt = main }; json-errors { message = 1 }
+Invalid field of json-errors: 'message' is written by frog itself.
+== commands { fmt = main }; json-errors { 2x = 1 }
+Expected a key, not '2'.
+== commands { fmt = main }; json-errors { pond = 1; pond = 2 }
+json-errors already has the field 'pond'.
+== commands { fmt = main }; json-errors { pond = 1.5 }
+Invalid value of json-errors' 'pond': '1.5' is neither an integer nor a string.
+== commands { fmt = main }; json-errors { a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7, h = 8, i = 9 }
+json-errors has at most 8 fields.
+== json-errors { pond = 1 }
+'json-errors' shapes the refusals of commands, and the package declares no commands.
+== |allocator
+No allocator is named: the allocator of native builds is auto, malloc or mimalloc (allocator = mimalloc).
+== |allocator jemalloc fast
+'jemalloc fast' is not an allocator: the allocator of native builds is auto, malloc or mimalloc (allocator = mimalloc).
+== |hybrid maybe
+'maybe' is not a hybrid mode: the hybrid mode of native programs is off, on or llvm (hybrid = llvm).
+== |parallel off
+== |parallel off now
+Use parallel = on or parallel = off for the project.
+== |targets vm mars
+Unknown target 'mars': vm, il, native, web, jvm.
+== |targets
+'targets' needs at least one target: vm, il, native, web, jvm.
+== |command fmt
+Expected a command's name and its function, for example commands { fmt = main } or commands { fmt { function = check.main, description = "Formats files" } }.
+== |command
+'command' needs a value.
+== |sandbox fs cwd
+The sandbox gives the commands 'fs', but the package does not declare it: add 'capabilities fs', the ceiling its code is compiled against.
+'sandbox' says what commands receive, and the package declares no commands.
+== |json-errors pond
+Expected the envelope of the tool's JSON errors as fields, for example json-errors { pond = 1 }.
+'json-errors' shapes the refusals of commands, and the package declares no commands.

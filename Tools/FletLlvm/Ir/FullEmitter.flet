@@ -8519,7 +8519,7 @@ fun nameResults(module: Module, ends: List<Int>) {
             if (module.ops[ip] != 56 || module.operands[ip] != 1) {
                 continue;
             }
-            if (said < 0 && f.returnTypeName != null) {
+            if (said < 0 && f.returnTypeName != null && f.returnTypeName != "Void") {
                 said = module.constants.length;
                 String shown = f.returnTypeName as String;
                 module.constants.add(Constant(5, 0, "${f.runtimeReturnTypeName ?? shown}${resultMark()}${shown}${resultMark()}${f.name}"));

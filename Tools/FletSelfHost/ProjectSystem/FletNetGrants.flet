@@ -1,0 +1,80 @@
+// What a word of a grant may be: an endpoint of the network, or a variable of the environment. Port of FletNetGrant.TryParse
+// and FletRuntimeGrants.IsVariablePattern (Froglet/Hosting/FletRuntimeGrants.cs), for the `capability` lines of a program
+// (Tools/FrogCliSelfHost/src/Cli/RuntimeGrants.flet) and the `sandbox` of a package's commands (FletPackageCommands.flet).
+import ProjectSystem.FletVersions.{madeOf, asciiDigits, asciiLetters};
+import Host.FileSystem.{lastIndexOf};
+import Host.Numbers.{tryParseInt};
+
+/// Letters, digits and `_`, and a trailing `*` for a prefix.
+export fun isVariablePattern(word: String): Bool {
+    String name = if (word.endsWith("*")) word.substring(0, word.length - 1) else word;
+    return name.length > 0 && madeOf(name, asciiLetters() + asciiDigits() + "_");
+}
+
+/// Adds to `endpoints` the endpoint `word` names, or says why it names none: `host:port`, `host`,
+/// `*:port`, `*.domain[:port]`, `[::1]:port` or an origin (`https://api.example.com`), whose port is its scheme's when
+/// it gives none.
+export fun readEndpoint(word: String, endpoints: List<String>): String? {
+    var text = word.trim();
+    var schemePort = "";
+    Int scheme = text.indexOf("://");
+    if (scheme >= 0) {
+        String name = text.substring(0, scheme).toLower();
+        if (!["http", "https", "ws", "wss"].contains(name)) {
+            return "'${word}': only http, https, ws and wss origins are endpoints.";
+        }
+        schemePort = if (name == "http" || name == "ws") ":80" else ":443";
+        text = text.substring(scheme + 3);
+        Int slash = text.indexOf("/");
+        if (slash >= 0) {
+            text = text.substring(0, slash);
+        }
+    }
+    var host = text;
+    String? port = null;
+    if (text.startsWith("[")) {
+        Int close = text.indexOf("]");
+        if (close < 0) {
+            return "'${word}': an IPv6 address ends with ']'.";
+        }
+        host = text.substring(1, close - 1);
+        String rest = text.substring(close + 1);
+        if (rest.length > 0) {
+            if (!rest.startsWith(":")) {
+                return "'${word}' is not host:port.";
+            }
+            port = rest.substring(1);
+        }
+    } else {
+        Int colon = lastIndexOf(text, ":");
+        if (colon >= 0) {
+            if (text.indexOf(":") != colon) {
+                return "'${word}': write an IPv6 address in brackets, as [::1]:8080.";
+            }
+            host = text.substring(0, colon);
+            port = text.substring(colon + 1);
+        }
+    }
+    if (!isHostPattern(host)) {
+        return "'${word}' is not an endpoint: write host:port, host, *:port or *.domain.";
+    }
+    var ending = if (port == null) schemePort else "";
+    if (port != null && port != "*") {
+        Int? number = if (madeOf(port, asciiDigits()) && port.length <= 9) tryParseInt(port) else null;
+        if (number == null || number < 1 || number > 65535) {
+            return "'${word}': the port must be a number from 1 to 65535, or *.";
+        }
+        ending = ":${number}";
+    }
+    String shown = host.toLower();
+    endpoints.add((if (shown.contains(":")) "[${shown}]" else shown) + ending);
+    return null;
+}
+
+fun isHostPattern(host: String): Bool {
+    if (host == "*") {
+        return true;
+    }
+    String rest = if (host.startsWith("*.")) host.substring(2) else host;
+    return rest.length > 0 && madeOf(rest, asciiLetters() + asciiDigits() + ".-:_");
+}

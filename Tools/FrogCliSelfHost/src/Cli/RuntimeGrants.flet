@@ -15,9 +15,8 @@
 import Diagnostics.Diagnostic.{Diagnostic};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletCapabilityRequest};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
-import ProjectSystem.FletVersions.{madeOf, asciiDigits, asciiLetters};
-import Host.FileSystem.{getFullPath, getDirectoryName, getFileName, lastIndexOf, separator};
-import Host.Numbers.{tryParseInt};
+import ProjectSystem.FletNetGrants.{isVariablePattern, readEndpoint};
+import Host.FileSystem.{getFullPath, getDirectoryName, getFileName, separator};
 
 /// What the program whose entry is the file at `entryPath` may reach, for Module.grants (FletLlvm's emitter); null for
 /// everything. Throws when a line cannot be granted: nothing is built then.
@@ -71,7 +70,7 @@ class FletRuntimeGrants {
             if (one.name == "net") {
                 List<String> endpoints = [];
                 for (word in one.words) {
-                    grants.note(place, FletRuntimeGrants.readEndpoint(word, endpoints));
+                    grants.note(place, readEndpoint(word, endpoints));
                 }
                 grants.net = endpoints;
             } else if (one.name == "fs" || one.name == "fs-read") {
@@ -86,7 +85,7 @@ class FletRuntimeGrants {
                 List<String> variables = [];
                 for (word in one.words) {
                     variables.add(word);
-                    if (!FletRuntimeGrants.isVariablePattern(word)) {
+                    if (!isVariablePattern(word)) {
                         grants.note(place, "'${word}' is not an environment variable name (letters, digits, '_', and a trailing '*' for a prefix).");
                     }
                 }
@@ -169,78 +168,5 @@ class FletRuntimeGrants {
         String name = (if (dot >= 0) part.substring(0, dot) else part).trim().toUpper();
         return ["CON", "PRN", "AUX", "NUL", "CONIN\$", "CONOUT\$"].contains(name) ||
             (name.length == 4 && (name.startsWith("COM") || name.startsWith("LPT")) && "123456789".contains(name.substring(3, 1)));
-    }
-
-    static fun isVariablePattern(word: String): Bool {
-        String name = if (word.endsWith("*")) word.substring(0, word.length - 1) else word;
-        return name.length > 0 && madeOf(name, asciiLetters() + asciiDigits() + "_");
-    }
-
-    /// Adds to `endpoints` that of a word of a `capability net` line, or says why it is none: `host:port`, `host`,
-    /// `*:port`, `*.domain[:port]`, `[::1]:port` or an origin (`https://api.example.com`), whose port is its scheme's when
-    /// it gives none.
-    static fun readEndpoint(word: String, endpoints: List<String>): String? {
-        var text = word.trim();
-        var schemePort = "";
-        Int scheme = text.indexOf("://");
-        if (scheme >= 0) {
-            String name = text.substring(0, scheme).toLower();
-            if (!["http", "https", "ws", "wss"].contains(name)) {
-                return "'${word}': only http, https, ws and wss origins are endpoints.";
-            }
-            schemePort = if (name == "http" || name == "ws") ":80" else ":443";
-            text = text.substring(scheme + 3);
-            Int slash = text.indexOf("/");
-            if (slash >= 0) {
-                text = text.substring(0, slash);
-            }
-        }
-        var host = text;
-        String? port = null;
-        if (text.startsWith("[")) {
-            Int close = text.indexOf("]");
-            if (close < 0) {
-                return "'${word}': an IPv6 address ends with ']'.";
-            }
-            host = text.substring(1, close - 1);
-            String rest = text.substring(close + 1);
-            if (rest.length > 0) {
-                if (!rest.startsWith(":")) {
-                    return "'${word}' is not host:port.";
-                }
-                port = rest.substring(1);
-            }
-        } else {
-            Int colon = lastIndexOf(text, ":");
-            if (colon >= 0) {
-                if (text.indexOf(":") != colon) {
-                    return "'${word}': write an IPv6 address in brackets, as [::1]:8080.";
-                }
-                host = text.substring(0, colon);
-                port = text.substring(colon + 1);
-            }
-        }
-        if (!FletRuntimeGrants.isHostPattern(host)) {
-            return "'${word}' is not an endpoint: write host:port, host, *:port or *.domain.";
-        }
-        var ending = if (port == null) schemePort else "";
-        if (port != null && port != "*") {
-            Int? number = if (madeOf(port, asciiDigits()) && port.length <= 9) tryParseInt(port) else null;
-            if (number == null || number < 1 || number > 65535) {
-                return "'${word}': the port must be a number from 1 to 65535, or *.";
-            }
-            ending = ":${number}";
-        }
-        String shown = host.toLower();
-        endpoints.add((if (shown.contains(":")) "[${shown}]" else shown) + ending);
-        return null;
-    }
-
-    static fun isHostPattern(host: String): Bool {
-        if (host == "*") {
-            return true;
-        }
-        String rest = if (host.startsWith("*.")) host.substring(2) else host;
-        return rest.length > 0 && madeOf(rest, asciiLetters() + asciiDigits() + ".-:_");
     }
 }

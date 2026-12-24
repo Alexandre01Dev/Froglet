@@ -1,0 +1,261 @@
+// The commands a package gives the terminal, as its manifest writes them (Docs/MANIFEST.md, Docs/PACKAGES.md "Command-line
+// tools"): `commands` and `json-errors` (FLET1527), `sandbox` (FLET1528). Port of FletPackageMetadataBuilder.Commands.cs and
+// of the rules of FletPackageCommands.cs, same codes and messages. They are checked, and kept for nobody yet: the frog
+// written in Froglet installs and runs no command of a package.
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import ProjectSystem.FletManifestSyntax.{FletManifestEntry, FletManifestWord};
+import ProjectSystem.FletNetGrants.{isVariablePattern, readEndpoint};
+import ProjectSystem.FletVersions.{madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
+
+const String commandCode = "FLET1527";
+const String sandboxCode = "FLET1528";
+
+export class FletPackageCommands {
+    var source: SourceText;
+    var diagnostics: DiagnosticBag;
+    var names: Set<String>;
+    var fields: Set<String>;
+    /// Where the first `json-errors` is, and each key of `sandbox` with where it is, in order.
+    var fieldsSpan: TextSpan? = null;
+    var sandboxKeys: List<String> = [];
+    var sandboxSpans: List<TextSpan> = [];
+
+    init(source: SourceText, diagnostics: DiagnosticBag) {
+        this.source = source;
+        this.diagnostics = diagnostics;
+        this.names = Set<String>();
+        this.fields = Set<String>();
+    }
+
+    fun report(code: String, message: String, span: TextSpan) {
+        this.diagnostics.report(code, message, this.source, span);
+    }
+
+    /// Reads a `command`, `sandbox` or `json-errors` entry; false for any other.
+    fun read(entry: FletManifestEntry): Bool {
+        String keyword = entry.keyword();
+        if (keyword != "command" && keyword != "sandbox" && keyword != "json-errors") {
+            return false;
+        }
+        if (entry.words.length < 2) {
+            this.report(if (keyword == "sandbox") sandboxCode else commandCode, "'${keyword}' needs a value.", entry.span);
+        } else if (keyword == "command") {
+            this.readCommand(entry.words, entry.span);
+        } else if (keyword == "sandbox") {
+            this.readSandbox(entry.words, entry.span);
+        } else {
+            this.readField(entry.words, entry.span);
+        }
+        return true;
+    }
+
+    /// `command fmt check.main "Formats files"`.
+    fun readCommand(words: List<FletManifestWord>, span: TextSpan) {
+        if (words.length < 3 || words.length > 4) {
+            this.report(commandCode, "Expected a command's name and its function, for example commands { fmt = main } or " +
+                "commands { fmt { function = check.main, description = \"Formats files\" } }.", span);
+            return;
+        }
+        FletManifestWord name = words[1];
+        String? refusal = commandNameRefusal(name.text);
+        if (refusal != null) {
+            this.report(commandCode, "Invalid command name: ${refusal}", name.span);
+            return;
+        }
+        if (this.names.contains(name.text)) {
+            this.report(commandCode, "The command '${name.text}' is already declared.", name.span);
+            return;
+        }
+        FletManifestWord function = words[2];
+        if (!isFunctionReference(function.text)) {
+            this.report(commandCode, "'${function.text}' is not a function: write its name (main), or its module and name (check.main).", function.span);
+            return;
+        }
+        if (words.length == 4 && (words[3].text.length > 200 || hasControlCharacter(words[3].text))) {
+            this.report(commandCode, "A command's description is one line of at most 200 characters.", words[3].span);
+            return;
+        }
+        this.names.add(name.text);
+    }
+
+    /// `sandbox fs cwd`, `sandbox env NO_COLOR "FROG_*"`.
+    fun readSandbox(words: List<FletManifestWord>, span: TextSpan) {
+        FletManifestWord key = words[1];
+        if (!["net", "fs", "fs-read", "env"].contains(key.text)) {
+            this.report(sandboxCode, "Unknown sandbox key '${key.text}': expected net, fs, fs-read, env.", key.span);
+            return;
+        }
+        if (this.sandboxKeys.contains(key.text)) {
+            this.report(sandboxCode, "The sandbox already says '${key.text}'.", key.span);
+            return;
+        }
+        if (words.length < 3) {
+            this.report(sandboxCode, "'${key.text}' needs at least one value; leave the key out to give the commands nothing.", span);
+            return;
+        }
+        for (i in 2..words.length) {
+            String? refusal = sandboxRefusal(key.text, words[i].text);
+            if (refusal != null) {
+                this.report(sandboxCode, refusal, words[i].span);
+                return;
+            }
+        }
+        this.sandboxKeys.add(key.text);
+        this.sandboxSpans.add(span);
+    }
+
+    /// `json-errors pond 1`, from `json-errors { pond = 1 }`.
+    fun readField(words: List<FletManifestWord>, span: TextSpan) {
+        this.fieldsSpan = this.fieldsSpan ?? span;
+        if (words.length != 3) {
+            this.report(commandCode, "Expected the envelope of the tool's JSON errors as fields, for example json-errors { pond = 1 }.", span);
+            return;
+        }
+        FletManifestWord name = words[1];
+        FletManifestWord value = words[2];
+        String? refusal = fieldNameRefusal(name.text);
+        if (refusal != null) {
+            this.report(commandCode, "Invalid field of json-errors: ${refusal}.", name.span);
+            return;
+        }
+        if (this.fields.contains(name.text)) {
+            this.report(commandCode, "json-errors already has the field '${name.text}'.", name.span);
+            return;
+        }
+        String? wrong = fieldValueRefusal(value);
+        if (wrong != null) {
+            this.report(commandCode, "Invalid value of json-errors' '${name.text}': ${wrong}.", value.span);
+            return;
+        }
+        if (this.fields.length == 8) {
+            this.report(commandCode, "json-errors has at most 8 fields.", name.span);
+            return;
+        }
+        this.fields.add(name.text);
+    }
+
+    /// What needs the whole manifest: a key of the sandbox the package's `capabilities` do not declare, and a sandbox or
+    /// a `json-errors` without commands.
+    fun finish(capabilities: List<String>) {
+        for (i in 0..this.sandboxKeys.length) {
+            String key = this.sandboxKeys[i];
+            String capability = if (key == "fs-read") "fs" else key;
+            if (!capabilities.contains(capability)) {
+                this.report(sandboxCode, "The sandbox gives the commands '${key}', but the package does not declare it: add " +
+                    "'capabilities ${capability}', the ceiling its code is compiled against.", this.sandboxSpans[i]);
+            }
+        }
+        if (this.names.length > 0) {
+            return;
+        }
+        if (this.sandboxKeys.length > 0) {
+            this.report(sandboxCode, "'sandbox' says what commands receive, and the package declares no commands.", this.sandboxSpans[0]);
+        }
+        TextSpan? span = this.fieldsSpan;
+        if (span != null) {
+            this.report(commandCode, "'json-errors' shapes the refusals of commands, and the package declares no commands.", span as TextSpan);
+        }
+    }
+}
+
+/// Why `name` cannot name a command, or null: lowercase letters, digits and `-`, a letter first, at most 32; no `.`, which
+/// Windows would read as an extension; none of the toolchain's names, nor a device's of Windows.
+fun commandNameRefusal(name: String): String? {
+    if (name.length == 0) {
+        return "a command needs a name.";
+    }
+    if (name.length > 32) {
+        return "'${name}' is longer than 32 characters.";
+    }
+    if (!asciiLowerLetters().contains(name.substring(0, 1))) {
+        return "'${name}' must start with a lowercase letter.";
+    }
+    if (!madeOf(name, asciiLowerLetters() + asciiDigits() + "-")) {
+        return "'${name}' may hold lowercase letters, digits and '-' only.";
+    }
+    if (name.endsWith("-") || name.contains("--")) {
+        return "'${name}' may not end with '-' or hold '--'.";
+    }
+    if (name == "frog" || name.startsWith("frog-") || name.startsWith("froglet")) {
+        return "'${name}' is reserved for Froglet's own tools.";
+    }
+    Bool numbered = name.length == 4 && (name.startsWith("com") || name.startsWith("lpt")) && "123456789".contains(name.substring(3, 1));
+    if (numbered || ["con", "prn", "aux", "nul", "clock"].contains(name)) {
+        return "'${name}' is a device name on Windows and cannot be a program.";
+    }
+    return null;
+}
+
+/// Whether `text` names a function: identifiers joined by `.`, eight at most.
+fun isFunctionReference(text: String): Bool {
+    if (text.length > 256) {
+        return false;
+    }
+    var rest = text;
+    var segments = 0;
+    while (true) {
+        Int dot = rest.indexOf(".");
+        String segment = if (dot < 0) rest else rest.substring(0, dot);
+        segments += 1;
+        if (segment.length == 0 || segments > 8 || !madeOf(segment, asciiLetters() + asciiDigits() + "_") || asciiDigits().contains(segment.substring(0, 1))) {
+            return false;
+        }
+        if (dot < 0) {
+            return true;
+        }
+        rest = rest.substring(dot + 1);
+    }
+    return false;
+}
+
+/// Why `value` cannot stand under the sandbox's `key`, or null when it can.
+fun sandboxRefusal(key: String, value: String): String? {
+    if (key == "net") {
+        List<String> endpoints = [];
+        return readEndpoint(value, endpoints);
+    }
+    if (key == "env") {
+        return if (isVariablePattern(value)) null
+            else "'${value}' is not an environment variable name (letters, digits and '_', a trailing '*' for a prefix).";
+    }
+    if (["cwd", "project", "data", "temp"].contains(value)) {
+        return null;
+    }
+    return "'${value}' is not a folder a command can be given: write one of cwd, project, data, temp " +
+        "(cwd: the folder it runs in; project: the project around it; data: its own folder; temp: a fresh " +
+        "folder per run). A path would name a folder of the publisher's machine.";
+}
+
+fun fieldNameRefusal(name: String): String? {
+    if (name.length == 0 || name.length > 32 || !asciiLetters().contains(name.substring(0, 1)) || !madeOf(name, asciiLetters() + asciiDigits() + "_-")) {
+        return "'${name}' is not a field name: a letter, then letters, digits, '_' or '-', at most 32";
+    }
+    return if (["error", "message", "command"].contains(name)) "'${name}' is written by frog itself" else null;
+}
+
+/// Why `value` is neither a string of one line nor an integer of 64 bits written in 19 characters at most, or null.
+fun fieldValueRefusal(value: FletManifestWord): String? {
+    String text = value.text;
+    if (value.quoted) {
+        return if (text.length > 100 || hasControlCharacter(text)) "a string value is one line of at most 100 characters" else null;
+    }
+    Bool signed = text.startsWith("-") || text.startsWith("+");
+    String digits = if (signed) text.substring(1) else text;
+    Bool fits = digits.length > 0 && madeOf(digits, asciiDigits()) && text.length <= 19 &&
+        (digits.length < 19 || isAtMost(digits, "9223372036854775807"));
+    return if (fits) null else "'${text}' is neither an integer nor a string";
+}
+
+/// Whether the number `digits` writes is at most the one `limit` writes, with as many digits.
+fun isAtMost(digits: String, limit: String): Bool {
+    for (i in 0..digits.length) {
+        Int digit = asciiDigits().indexOf(digits.substring(i, 1));
+        Int most = asciiDigits().indexOf(limit.substring(i, 1));
+        if (digit != most) {
+            return digit < most;
+        }
+    }
+    return true;
+}
