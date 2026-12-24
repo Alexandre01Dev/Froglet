@@ -27,6 +27,9 @@ export fun factsOf(module: Module, ends: List<Int>, entries: List<Int>): Facts {
     for (ip in frames.uncounted) {
         facts.flags[ip] = frames.uncounted[ip];
     }
+    for (ip in frames.still) {
+        facts.flags[ip] += 32;
+    }
     facts.frameCells = frames.cells;
     return facts;
 }
@@ -60,6 +63,8 @@ class Frames {
     var levels: List<Int> = [];
     /// Whether a value shown as text runs a method of the program.
     var showsByMethod: Bool = false;
+    /// The instructions of a loop that look at the version of what it goes through, and need not (findStillLoops).
+    var still: Map<Int, Bool> = {};
 
     var known: List<Letting?> = [];
     /// The functions to look at, again when what one they call does has changed; the functions each calls.
@@ -351,6 +356,141 @@ class Frames {
         return if (targets.length == 0) 0 else level;
     }
 
+    /// The loops over a collection while which nothing changes any: they need not look at its version, and a list that no
+    /// other loop goes through needs none (Kinds.cellWatched).
+    fun findStillLoops() {
+        this.stillIn(0, this.kinds.topEnd());
+        for (f in 0..this.module.functions.length) {
+            if (this.kinds.reached[f]) {
+                this.stillIn(this.module.functions[f].entryPoint, this.ends[f]);
+            }
+        }
+    }
+
+    /// The same of the loops of the code in [start, end).
+    fun stillIn(start: Int, end: Int) {
+        List<Int> ops = this.module.ops;
+        List<Int> loops = [];
+        List<Int> jumps = [];
+        for (ip in start..end) {
+            Int op = ops[ip];
+            if (op == 46 && this.kinds.kinds[ip] > 0) {
+                loops.add(ip);
+            } else if (op == 31 || op == 32 || op == 50) {
+                jumps.add(ip);
+            }
+        }
+        if (loops.length == 0) {
+            return;
+        }
+        // How many instructions before each may change a collection.
+        List<Int> before = [0];
+        var count = 0;
+        for (ip in start..end) {
+            if (this.kinds.kinds[ip] > 0 && this.alters(ip)) {
+                count += 1;
+            }
+            before.add(count);
+        }
+        for (at in loops) {
+            Int last = this.loopEnd(at, start, end, jumps);
+            if (last < 0 || before[last + 1 - start] != before[at - start]) {
+                this.kinds.watch(this.kinds.lists[at]);
+                continue;
+            }
+            Int version = this.module.operands[at + 1];
+            for (ip in at..last + 1) {
+                if (this.looksAt(ip, version)) {
+                    this.still[ip] = true;
+                }
+            }
+        }
+        for (ip in start..end) {
+            if ((ops[ip] == 48 || ops[ip] == 81) && !this.still.containsKey(ip)) {
+                this.kinds.watch(this.kinds.lists[ip]);
+            }
+        }
+    }
+
+    /// Whether instruction `ip` looks at the version that local `version` holds.
+    fun looksAt(ip: Int, version: Int): Bool {
+        Int op = this.module.ops[ip];
+        return (op == 47 || op == 48 || op == 81) && this.module.ops[ip - 1] == 3 && this.module.operands[ip - 1] == version;
+    }
+
+    /// The last instruction of the loop whose GetIterationVersion is at `at`, in the code [start, end) of those `jumps`: all
+    /// between is only entered there, and leaves the locals that hold the collection and its version as they are. -1 when that
+    /// is not sure.
+    fun loopEnd(at: Int, start: Int, end: Int, jumps: List<Int>): Int {
+        List<Int> ops = this.module.ops;
+        List<Int> operands = this.module.operands;
+        if (at == start || at + 1 >= end || ops[at - 1] != 3 || ops[at + 1] != 4) {
+            return -1;
+        }
+        Int list = operands[at - 1];
+        Int version = operands[at + 1];
+        var first = at + 2;
+        while (first < end && !this.looksAt(first, version)) {
+            first += 1;
+        }
+        var last = -1;
+        for (jump in jumps) {
+            if (jump > first && operands[jump] > at && operands[jump] <= first && ops[jump] != 50) {
+                last = jump;
+            }
+        }
+        if (last < 0) {
+            return -1;
+        }
+        for (jump in jumps) {
+            if ((jump < at || jump > last) && operands[jump] > at && operands[jump] <= last) {
+                return -1;
+            }
+        }
+        for (ip in at + 2..last + 1) {
+            if ((ops[ip] == 4 || ops[ip] == 5 || ops[ip] == 65) && (operands[ip] == list || operands[ip] == version)) {
+                return -1;
+            }
+            if (this.looksAt(ip, version)) {
+                // The collection is below its version, and the position, where one is given, between them.
+                Int below = if (ops[ip] == 47) ip - 2 else ip - 3;
+                if (ops[below] != 3 || operands[below] != list) {
+                    return -1;
+                }
+            }
+        }
+        return last;
+    }
+
+    /// Whether instruction `ip`, or what it calls, may change a collection.
+    fun alters(ip: Int): Bool {
+        Int op = this.module.ops[ip];
+        if (op == 2 || op == 39 || op == 62) {
+            return false;
+        }
+        if (op == 44) {
+            return true;
+        }
+        if (this.comparesByMethod && (op == 9 || op == 42 || op == 43 || op == 75)) {
+            // A key is looked for.
+            return true;
+        }
+        if (op == 55 && this.showsByMethod && this.module.constants[this.module.operands[ip]].text == "join") {
+            return true;
+        }
+        Int own = this.levelOf(0, ip);
+        if (own >= 0) {
+            return own < 2;
+        }
+        List<Int> targets = this.reachedFrom(ip);
+        for (g in targets) {
+            if (this.levels[g] < 2) {
+                return true;
+            }
+        }
+        return targets.length == 0;
+    }
+
     /// Whether what instruction `ip` stores has a count.
     fun countedIn(ip: Int): Bool {
         Int base = this.kinds.wholes[ip] % 32;
@@ -360,6 +500,7 @@ class Frames {
     /// Finds what stays, in every function that makes something that could.
     fun find() {
         this.findLevels();
+        this.findStillLoops();
         List<Int> order = this.calleesFirst();
         for (f in order) {
             if (this.kinds.reached[f]) {

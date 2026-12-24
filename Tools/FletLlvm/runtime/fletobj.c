@@ -1152,8 +1152,9 @@ static Val value(const char **p, int scope) {
              : IS("sub")  ? N_SUB
              : IS("mul")  ? N_MUL
              : IS("xor")  ? N_XOR
-             : IS("sdiv") ? N_DIV
-             : IS("srem") ? N_REM
+             /* The unsigned ones divide only numbers that are never below 0 (FullEmitter.integers). */
+             : IS("sdiv") || IS("udiv") ? N_DIV
+             : IS("srem") || IS("urem") ? N_REM
                           : 0;
     if (bo) {
         bool nsw = false;

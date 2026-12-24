@@ -595,6 +595,8 @@ static FrogletValue fletllvm_closure_trampoline(FrogletClosure *closure, const F
     }
     FletLlvmFuncDesc *desc = (FletLlvmFuncDesc *)(void *)((char *)closure->definition - offsetof(FletLlvmFuncDesc, rt_def));
     FrogletValue ret = froglet_null();
+    if (froglet_failed(status))
+        return ret; /* a function starts with a clean status (FullWriter.cleanStatus) */
     /* A compiled function borrows its arguments for the call (FullEmitter reads a parameter it never assigns where
      * the caller put it): they are held here, as a compiled caller holds them in its own slots, so that the C
      * runtime's own (a collection's elements, a future's result) stay alive whatever the function does to them. */
@@ -1222,6 +1224,10 @@ void fletllvm_fail_pop(FrogletStatus *status) {
     froglet_fail(status, FROGLET_LIST_EMPTY, "pop() requires a non-empty List.");
 }
 
+void fletllvm_fail_index(FrogletStatus *status) {
+    froglet_fail(status, FROGLET_LIST_INDEX, "List index must be an Int within bounds.");
+}
+
 void fletllvm_fail_step(FrogletStatus *status) {
     froglet_fail(status, "FLET2505", "A range step cannot be zero.");
 }
@@ -1246,6 +1252,32 @@ void fletllvm_check_fact(uint64_t tag, int32_t fact, int32_t ip) {
     bool ok = kind == 0 ? fact >= 32 : base == 15 || (base == 10 ? kind == 2 || kind == 3 : base == 11 ? kind <= 3 : same);
     if (!ok) {
         fprintf(stderr, "[fletllvm] a value of kind %d where instruction %d takes fact %d\n", kind, ip, fact);
+        fflush(stderr);
+        abort();
+    }
+}
+
+/* The same of an Int taken for one never below 0 (FullWriter.checkNatural), of a collection taken for one that does not change
+ * while a loop goes through it (sameVersion), and of a status that holds no failure (cleanStatus). */
+void fletllvm_check_natural(int64_t number, int32_t ip) {
+    if (number < 0) {
+        fprintf(stderr, "[fletllvm] %lld where instruction %d takes an Int never below 0\n", (long long)number, ip);
+        fflush(stderr);
+        abort();
+    }
+}
+
+void fletllvm_check_still(int64_t version, int64_t started, int32_t ip) {
+    if (version != started) {
+        fprintf(stderr, "[fletllvm] a collection changed in the loop of instruction %d, taken for one that changes none\n", ip);
+        fflush(stderr);
+        abort();
+    }
+}
+
+void fletllvm_check_clean(const FrogletStatus *status) {
+    if (status->code != NULL) {
+        fprintf(stderr, "[fletllvm] a failure where the code takes for granted that there is none: %s\n", status->code);
         fflush(stderr);
         abort();
     }
@@ -3424,6 +3456,8 @@ static FrogletValue fletllvm_run_hook(FrogletValue self, const char *name, uint8
     FletLlvmClassDesc *cls = mod != NULL && self.kind == FROGLET_OBJECT ? fletllvm_class_of(froglet_class_of((FrogletObject *)self.payload.reference)) : NULL;
     int32_t fn = cls != NULL ? fletllvm_method_function(mod, cls, name, other != NULL ? 2 : 1) : -1;
     FrogletValue result = froglet_null();
+    if (froglet_failed(status))
+        return result; /* a function starts with a clean status (FullWriter.cleanStatus) */
     if (fn < 0) {
         froglet_fail(status, "FLET2005", "Undefined method on object.");
         return result;

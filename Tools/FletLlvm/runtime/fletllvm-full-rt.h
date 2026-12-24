@@ -239,6 +239,7 @@ const FrogletValue *fletllvm_map_get(uint64_t map, uint64_t payload, uint64_t ta
 const FrogletValue *fletllvm_map_at(uint64_t map, uint64_t payload, uint64_t tag, FrogletStatus *status);
 bool fletllvm_map_has(uint64_t map, uint64_t payload, uint64_t tag);
 void fletllvm_fail_pop(FrogletStatus *status);
+void fletllvm_fail_index(FrogletStatus *status);
 double fletllvm_math_sin(double x);
 double fletllvm_math_cos(double x);
 double fletllvm_math_tan(double x);

@@ -810,6 +810,10 @@ class FullWriter {
     var leaders: List<Bool> = [];
     // Whether a result leaves by the same way as a failure.
     var leavesLate: Bool = false;
+    // How many Returns the body runs, and whether they all go to one, with the words of the result in `%give.<word>`: a caller the
+    // body is written into then has each word by itself, where LLVM does not take apart what comes of two pairs of words.
+    var returns: Int = 0;
+    var usesGive: Bool = false;
     // The entries of tables found since anything may have changed one: "<table> <key>", the words of each, to the entry.
     var foundEntries: Map<String, String> = {};
     // The words of the plain locals, by their places, as far as they are known (localWord).
@@ -830,6 +834,8 @@ class FullWriter {
     // The most words a call it makes gives beyond the two it returns (resultWords).
     var moreCount: Int = 0;
     var usesTmp: Bool = false;
+    // Whether the code asks if a call has failed.
+    var asksStatus: Bool = false;
     var usesCatch: Bool = false;
     var usesExit: Bool = false;
     var usesDead: Bool = false;
@@ -1065,13 +1071,50 @@ class FullWriter {
     /// Whether nothing looks at the version of the list instruction `ip` changes (Kinds.cellWatched).
     fun unwatched(ip: Int): Bool {
         Facts? facts = this.facts;
-        return facts != null && (facts as Facts).flags[ip] / 8 % 2 == 1;
+        return facts != null && (facts as Facts).flags[ip] / 8 % 2 == 1 && !this.checks();
+    }
+
+    /// Whether what a loop goes through cannot have changed where instruction `ip` asks for its version (Frames.still).
+    fun isStill(ip: Int): Bool {
+        Facts? facts = this.facts;
+        return facts != null && (facts as Facts).flags[ip] / 32 % 2 == 1;
+    }
+
+    /// The version of the cell `cell`, an iteration's, is still `version`: goes on, else to `miss`, a label; when the version
+    /// need not be looked at, with Facts.check alone (fletllvm_check_still).
+    fun sameVersion(cell: String, version: String, miss: String) {
+        Bool still = this.isStill(this.current);
+        if (still && !this.checks()) {
+            return;
+        }
+        String now = this.op("load i32, ptr ${this.at(cell, 4)}${memoryNote(4)}");
+        String wide = this.op("sext i32 ${now} to i64");
+        if (still) {
+            this.line("call void @fletllvm_check_still(i64 ${wide}, i64 ${version}, i32 ${this.current})");
+            return;
+        }
+        String same = this.freshLabel("same");
+        this.likely(this.op("icmp eq i64 ${wide}, ${version}"), same, miss);
+        this.label(same);
     }
 
     /// Whether the index instruction `ip` takes, or both numbers it divides, are never below 0 (Kinds.naturals).
     fun natural(ip: Int): Bool {
         Facts? facts = this.facts;
         return facts != null && (facts as Facts).flags[ip] / 16 % 2 == 1;
+    }
+
+    /// With Facts.check, the Int `number`, which the code takes for one never below 0, is looked at.
+    fun checkNatural(number: String) {
+        if (this.checks()) {
+            this.line("call void @fletllvm_check_natural(i64 ${number}, i32 ${this.current})");
+        }
+    }
+
+    /// Facts.check.
+    fun checks(): Bool {
+        Facts? facts = this.facts;
+        return facts != null && (facts as Facts).check;
     }
 
     /// What the place instruction `ip` writes ever holds.
@@ -1877,6 +1920,7 @@ class FullWriter {
                 this.line("br i1 ${this.op(taken)}, label %${hit}, label %${miss}");
                 this.label(hit);
             }
+            this.cleanStatus();
             this.releaseHeld(depth);
             if (this.runs(this.tryIps[h])) {
                 for (d in 0..depth) {
@@ -2006,11 +2050,23 @@ class FullWriter {
         }
     }
 
+    /// Nothing has failed here, where a function or a try starts or an error was caught: a loop then asks only after what can
+    /// fail.
+    fun cleanStatus() {
+        if (this.checks()) {
+            this.line("call void @fletllvm_check_clean(ptr %status)");
+            return;
+        }
+        String code = this.op("load ptr, ptr %status${memoryNote(10)}");
+        this.line("call void @llvm.assume(i1 ${this.op("icmp eq ptr ${code}, null")})");
+    }
+
     /// The code after a runtime call that may have failed.
     fun checkStatus(tmp: Bool) {
         if (this.unchecked) {
             return;
         }
+        this.asksStatus = true;
         String code = this.op("load ptr, ptr %status${memoryNote(10)}");
         String failed = this.op("icmp ne ptr ${code}, null");
         String fail = this.failure("", tmp);
@@ -2373,6 +2429,9 @@ class FullWriter {
         this.moreCount = 0;
         this.framePlaces = noTexts();
         this.usesTmp = false;
+        this.usesGive = false;
+        this.returns = this.returnsIn(start, end);
+        this.asksStatus = false;
         this.leavesLate = false;
         this.usesCatch = false;
         this.usesExit = false;
@@ -2458,6 +2517,9 @@ class FullWriter {
         }
         this.out.add("entry:");
         this.emitEntryBlock(cells, paramCount);
+        if (this.asksStatus && facts != null) {
+            this.cleanStatus();
+        }
         this.line("br label %start");
         this.out.add("start:");
         for (text in code) {
@@ -2470,6 +2532,15 @@ class FullWriter {
             this.out.add("dead:");
             this.line("call void @fletllvm_unreached(ptr %status)");
             this.line("br label %${this.exitLabel(0)}");
+        }
+        if (this.usesGive) {
+            this.label("give");
+            List<String> types = this.resultWords();
+            List<String> words = [];
+            for (i in 0..types.length) {
+                words.add(this.op("load ${types[i]}, ptr %give.${i}"));
+            }
+            this.giveBackCount(types, words, this.outcome(false));
         }
         var entered = false;
         var rank = this.chain.length;
@@ -2520,6 +2591,17 @@ class FullWriter {
             params.add(", ptr %more");
         }
         return params.join("");
+    }
+
+    /// How many Returns the code in [start, end) runs.
+    fun returnsIn(start: Int, end: Int): Int {
+        var count = 0;
+        for (ip in start..end) {
+            if (this.module.ops[ip] == 56 && this.runs(ip)) {
+                count += 1;
+            }
+        }
+        return count;
     }
 
     /// How many jumps and catches lead to each instruction the code reaches; what only follows the one before it goes on
@@ -2594,6 +2676,11 @@ class FullWriter {
         if (this.usesExit) {
             for (i in 0..given.length) {
                 this.line("%z${i} = alloca ${given[i]}");
+            }
+        }
+        if (this.usesGive) {
+            for (i in 0..given.length) {
+                this.line("%give.${i} = alloca ${given[i]}");
             }
         }
         if (this.moreCount > 0) {
@@ -2962,7 +3049,15 @@ class FullWriter {
         List<String> words = if (first) noTexts() else this.entryWords(e, this.resultFact);
         if (this.filledNow - (if (moved >= 0) 1 else 0) <= 3) {
             this.releaseLocals(moved);
-            this.giveBackCount(types, words, this.outcome(false));
+            if (types.length < 2 || this.returns < 2) {
+                this.giveBackCount(types, words, this.outcome(false));
+                return;
+            }
+            this.usesGive = true;
+            for (i in 0..types.length) {
+                this.line("store ${types[i]} ${words[i]}, ptr %give.${i}");
+            }
+            this.line("br label %give");
             return;
         }
         if (moved >= 0) {
@@ -3312,8 +3407,14 @@ class FullWriter {
         if (this.chainOf[k] > this.filledNow) {
             this.filledNow = this.chainOf[k];
         }
+        VEntry? giver = if (this.moved == k || this.localFlat[k] > 0) null else this.giverOf(e);
+        if (giver == null) {
+            this.ownCount(e);
+        } else {
+            e.state = 5;
+            e.local = -1;
+        }
         // What was borrowed from the local, or through it, no longer has it.
-        this.ownCount(e);
         for (other in this.held(0)) {
             if (other.state == 6 || (other.state == 2 && other.local == k)) {
                 this.ownCount(other);
@@ -3337,7 +3438,31 @@ class FullWriter {
         String tag = this.localWord("%m${k}", "i64");
         this.setLocal(k, e);
         this.forget(1);
+        if (giver != null) {
+            // Its count is the local's now, which it borrows the value from.
+            (giver as VEntry).state = 2;
+            (giver as VEntry).local = k;
+        }
         this.release(this.localCounted[k], bits, tag);
+    }
+
+    /// The part of an entry below the top that has the count of the very value `e`, on top, is lent: what a local takes from
+    /// something that is dropped after it, as a `match` does. Null when there is none, or `e` has a count of its own.
+    fun giverOf(e: VEntry): VEntry? {
+        if (e.parts != null || (e.state != 2 && e.state != 6) || !e.bits.startsWith("%")) {
+            return null;
+        }
+        for (d in 0..this.vs.length - 1) {
+            if (this.vs[d].state == 4) {
+                continue;
+            }
+            for (leaf in this.leavesOf(this.vs[d])) {
+                if (leaf.state == 5 && leaf.bits == e.bits) {
+                    return leaf;
+                }
+            }
+        }
+        return null;
     }
 
     fun duplicate() {
@@ -3554,6 +3679,8 @@ class FullWriter {
             this.label(some);
         }
         if (this.natural(this.current)) {
+            this.checkNatural(x);
+            this.checkNatural(y);
             return this.op("${if (op == 20) "udiv" else "urem"} i64 ${x}, ${y}");
         }
         if (!literal || y == "-1") {
@@ -4627,7 +4754,7 @@ class FullWriter {
         } else {
             ok = this.op("icmp ult i64 ${at}, ${count}");
         }
-        if (ver != null) {
+        if (ver != null && !this.isStill(this.current)) {
             String version = this.op("load i32, ptr ${this.at(cell, 4)}${memoryNote(4)}");
             String wide = this.op("sext i32 ${version} to i64");
             String same = this.op("icmp eq i64 ${wide}, ${(ver as VEntry).bits}");
@@ -4653,23 +4780,25 @@ class FullWriter {
             this.unlikely(this.op("icmp eq i64 ${c.tag}, 0"), bad, some);
             this.label(some);
         }
+        // The runtime is not shown the list for an index it has not: one that stays in the frame then keeps to registers.
+        Bool looks = ver != null && !this.isStill(this.current);
+        String out = if (looks) bad else this.failure("call void @fletllvm_fail_index(ptr %status)", false);
         String cell = this.cell(c);
         String count = this.op("load i64, ptr ${this.at(cell, 8)}${memoryNote(5)}");
         if (ver != null) {
-            String version = this.op("load i32, ptr ${this.at(cell, 4)}${memoryNote(4)}");
-            String wide = this.op("sext i32 ${version} to i64");
-            String same = this.freshLabel("same");
-            this.likely(this.op("icmp eq i64 ${wide}, ${(ver as VEntry).bits}"), same, bad);
-            this.label(same);
+            this.sameVersion(cell, (ver as VEntry).bits, bad);
         }
         String hit = this.freshLabel("item");
         var at = i.bits;
         if (at.startsWith("-")) {
             at = this.op("add nsw i64 ${count}, ${at}");
-            this.likely(this.op("icmp sge i64 ${at}, 0"), hit, bad);
+            this.likely(this.op("icmp sge i64 ${at}, 0"), hit, out);
             this.label(hit);
         } else if (!at.startsWith("%") || ver != null || this.fromStart) {
-            this.likely(this.op("icmp ult i64 ${at}, ${count}"), hit, bad);
+            if (this.fromStart && ver == null) {
+                this.checkNatural(at);
+            }
+            this.likely(this.op("icmp ult i64 ${at}, ${count}"), hit, out);
             this.label(hit);
         } else {
             String wrap = this.freshLabel("fromend");
@@ -4680,24 +4809,26 @@ class FullWriter {
             String below = this.op("icmp slt i64 ${at}, 0");
             String end = this.op("add i64 ${at}, ${count}");
             String first = this.op("icmp sge i64 ${end}, 0");
-            this.line("br i1 ${this.op("and i1 ${below}, ${first}")}, label %${hit}, label %${bad}");
+            this.line("br i1 ${this.op("and i1 ${below}, ${first}")}, label %${hit}, label %${out}");
             this.back(hot);
             this.label(hit);
             at = this.op("phi i64 [ ${at}, %${before} ], [ ${end}, %${wrap} ]");
         }
-        String here = this.block;
-        Map<String, String> found = this.foundEntries;
-        List<String> hot = this.aside(bad);
-        this.lend(c, 0);
-        this.lend(i, 1);
-        this.lend(if (ver == null) this.nullEntry() else ver as VEntry, 2);
-        this.usesTmp = true;
-        this.line("store i64 0, ptr %tmpk");
-        this.line(text);
-        this.line("br label %${this.failure("", true)}");
-        this.back(hot);
-        this.foundEntries = found;
-        this.block = here;
+        if (looks || c.kind >= 32) {
+            String here = this.block;
+            Map<String, String> found = this.foundEntries;
+            List<String> hot = this.aside(bad);
+            this.lend(c, 0);
+            this.lend(i, 1);
+            this.lend(if (ver == null) this.nullEntry() else ver as VEntry, 2);
+            this.usesTmp = true;
+            this.line("store i64 0, ptr %tmpk");
+            this.line(text);
+            this.line("br label %${this.failure("", true)}");
+            this.back(hot);
+            this.foundEntries = found;
+            this.block = here;
+        }
         String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
         return this.elementAt(items, at, c.type);
     }
@@ -4877,13 +5008,7 @@ class FullWriter {
             return;
         }
         if (this.goesThrough(c)) {
-            String cell = this.cell(c);
-            String version = this.op("load i32, ptr ${this.at(cell, 4)}${memoryNote(4)}");
-            String wide = this.op("sext i32 ${version} to i64");
-            String same = this.op("icmp eq i64 ${wide}, ${ver.bits}");
-            String ok = this.freshLabel("count");
-            this.likely(same, ok, this.failure("call void @fletllvm_fail_modified(ptr %status)", false));
-            this.label(ok);
+            this.sameVersion(this.cell(c), ver.bits, if (this.isStill(this.current)) "" else this.failure("call void @fletllvm_fail_modified(ptr %status)", false));
             this.finish(2, this.intEntry(this.lengthIn(c)));
             return;
         }
@@ -5122,7 +5247,7 @@ class FullWriter {
         if (base == 21 && c.type == 0 || base == 22 && c.type % 8 == 0) {
             return null;
         }
-        if (base != 19) {
+        if (base != 19 && !this.isStill(this.current)) {
             String version = this.op("load i32, ptr ${this.at(this.cell(c), 4)}${memoryNote(4)}");
             String wide = this.op("sext i32 ${version} to i64");
             this.mustHold(this.op("icmp eq i64 ${wide}, ${ver.bits}"), [c, i, ver], "call void @fletllvm_iter_item(ptr %s0, ptr %s1, ptr %s2, ptr %tmp, ptr %status)");
@@ -6175,6 +6300,9 @@ class FullWriter {
     fun runtimeInstruction(ip: Int, op: Int, op1: Int, op2: Int, kind: Int): Bool {
         if (op == 50 || op == 51) {
             // EnterTry, LeaveTry: structured in the flow (analyseFlow).
+            if (op == 50 && this.facts != null) {
+                this.cleanStatus();
+            }
             return false;
         }
         if (op == 52) {
@@ -6917,6 +7045,9 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_check_type(ptr, ptr, i32, ptr)");
     out.add("declare void @fletllvm_check_type_at(ptr, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_check_fact(i64, i32, i32)");
+    out.add("declare void @fletllvm_check_natural(i64, i32)");
+    out.add("declare void @fletllvm_check_clean(ptr)");
+    out.add("declare void @fletllvm_check_still(i64, i64, i32)");
     out.add("declare void @fletllvm_fail_overflow(ptr)");
     out.add("declare void @fletllvm_fail_division(ptr)");
     out.add("declare void @fletllvm_fail_object(ptr, i32)");
@@ -6950,6 +7081,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_dropped(i64, i64)");
     out.add("declare i1 @fletllvm_same_text(i64, i64)");
     out.add("declare void @fletllvm_fail_pop(ptr)");
+    out.add("declare void @fletllvm_fail_index(ptr)");
     out.add("declare void @fletllvm_fail_part(ptr, i32)");
     out.add("@fletllvm_nothing = external constant i8");
     out.add("declare void @fletllvm_box_record(ptr, i32, i64, ptr, i32, ptr, ptr)");
@@ -7212,10 +7344,27 @@ fun emitValueHelpers(out: List<String>) {
     out.add("");
     out.add("define internal void @fl_drop_any(i64 %b, i64 %k) alwaysinline {");
     out.add("entry:");
-    out.add("  %m = and i64 %k, 252");
-    out.add("  %scalar = icmp eq i64 %m, 0");
-    out.add("  br i1 %scalar, label %done, label %slow");
+    out.add("  %m = and i64 %k, 16639");
+    out.add("  %r = sub i64 %m, 4");
+    out.add("  %a = icmp ule i64 %r, 7");
+    out.add("  br i1 %a, label %dec, label %other");
+    out.add("dec:");
+    out.add("  %p = inttoptr i64 %b to ptr");
+    out.add("  %n = load i32, ptr %p, !tbaa !13");
+    out.add("  %n1 = sub nsw i32 %n, 1");
+    out.add("  store i32 %n1, ptr %p, !tbaa !13");
+    out.add("  %d = icmp slt i32 %n1, 1");
+    out.add("  %y = and i64 %k, 32768");
+    out.add("  %c = icmp ne i64 %y, 0");
+    out.add("  %s = or i1 %d, %c");
+    out.add("  br i1 %s, label %slow, label %done");
     out.add("slow:");
+    out.add("  call void @fletllvm_dropped(i64 %b, i64 %k)");
+    out.add("  br label %done");
+    out.add("other:");
+    out.add("  %o = icmp ugt i64 %m, 31");
+    out.add("  br i1 %o, label %rest, label %done, !prof !0");
+    out.add("rest:");
     out.add("  call void @fletllvm_drop(i64 %b, i64 %k)");
     out.add("  br label %done");
     out.add("done:");
