@@ -4513,7 +4513,7 @@ static void fletllvm_leak_report_on_collect(void) {
 #endif
 
 #ifdef FROGLET_RT_WORKERS
-static FrogletValue fletllvm_runtime_affinity(FletLlvmModule *mod, FrogletValue value, FrogletStatus *status);
+static bool fletllvm_is_affinity(const FletLlvmModule *mod, FrogletValue value);
 #endif
 
 /* The virtual machine's check (FletStandardFunctions.FloatToIntFailure): NaN, an infinity or a value outside Int64 is
@@ -4736,10 +4736,8 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
     if (id == FLETLLVM_N_std_Worker && argc == 5) {
         int64_t moved = args[2].kind == FROGLET_INTEGER ? froglet_as_i64(args[2]) : 0;
         int64_t trusted = args[3].kind == FROGLET_INTEGER ? froglet_as_i64(args[3]) : 0;
-        FrogletValue affinity = fletllvm_runtime_affinity(mod, args[1], status);
-        if (!froglet_failed(status))
-            froglet_move(out, froglet_worker_spawn(args[0], affinity, moved, trusted, args[4], status));
-        froglet_release(&affinity);
+        FrogletValue affinity = fletllvm_is_affinity(mod, args[1]) ? args[1] : froglet_from_bool(false);
+        froglet_move(out, froglet_worker_spawn(args[0], affinity, moved, trusted, args[4], status));
         return;
     }
     if (id == FLETLLVM_N_std_WorkerChannel && argc <= 2) {
@@ -6809,39 +6807,18 @@ static FrogletValue fletllvm_global_shared_value(FrogletValue value) {
     return value;
 }
 
-/* The C runtime reads an Affinity by its variant definition's name, "Affinity.<variant>"; a compiled program's
-   variant definitions carry the bare variant name, so the native call hands it a copy named as the runtime expects. */
-static FrogletRecordDef fletllvm_affinity_defs[8];
-static char fletllvm_affinity_names[8][32];
-static FrogletValue fletllvm_runtime_affinity(FletLlvmModule *mod, FrogletValue value, FrogletStatus *status) {
+/* Whether `value` can be given to the runtime as an Affinity, which it reads by the name of its case: a case of the enum of that
+   name, not one of another enum that is written the same. */
+static bool fletllvm_is_affinity(const FletLlvmModule *mod, FrogletValue value) {
     if (value.kind != FROGLET_ENUM || mod == NULL)
-        return froglet_retain(value);
+        return true;
     const FrogletRecordDef *definition = froglet_definition_of(froglet_as_record(value));
-    if (definition->name != NULL && strncmp(definition->name, "Affinity.", 9) == 0)
-        return froglet_retain(value);
     for (int32_t i = 0; i < mod->enum_count; i++) {
-        FletLlvmEnumDesc *e = &mod->enums[i];
-        if (!fletllvm_name_is(e->name, "Affinity") || e->variant_defs == NULL || e->variant_count > 8)
-            continue;
-        if (definition < e->variant_defs || definition >= e->variant_defs + e->variant_count)
-            continue;
-        int32_t v = (int32_t)(definition - e->variant_defs);
-        if (fletllvm_affinity_defs[v].name == NULL) {
-            snprintf(fletllvm_affinity_names[v], sizeof fletllvm_affinity_names[v], "Affinity.%s",
-                e->variant_names[v] != NULL ? e->variant_names[v] : "");
-            fletllvm_affinity_defs[v] = e->variant_defs[v];
-            fletllvm_affinity_defs[v].name = fletllvm_affinity_names[v];
-        }
-        FrogletValue copy = froglet_record_new(&fletllvm_affinity_defs[v], status);
-        if (froglet_failed(status))
-            return froglet_null();
-        copy.kind = FROGLET_ENUM;
-        copy.variant = (uint16_t)v;
-        for (int32_t f = 0; f < e->variant_defs[v].field_count; f++)
-            fletllvm_part_move(froglet_as_record(copy), f, froglet_retain(froglet_record_part(froglet_as_record(value), f)));
-        return copy;
+        const FletLlvmEnumDesc *e = &mod->enums[i];
+        if (fletllvm_name_is(e->name, "Affinity") && definition >= e->variant_defs && definition < e->variant_defs + e->variant_count)
+            return true;
     }
-    return froglet_retain(value);
+    return false;
 }
 
 static void fletllvm_worker_start(void) {

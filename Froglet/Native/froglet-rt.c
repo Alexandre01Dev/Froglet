@@ -5751,18 +5751,20 @@ FROGLET_RT_API bool froglet_worker_step_done(FrogletValue step, FrogletStatus *s
 
 enum { FROGLET_AFFINITY_ANY = 0, FROGLET_AFFINITY_PERFORMANCE, FROGLET_AFFINITY_EFFICIENCY, FROGLET_AFFINITY_CORE };
 
-/* Reads std.workers' Affinity: null is Any. False, with the refusal in `status`, for what cannot be honoured here. */
+/* Reads std.workers' Affinity by the name of its case, alone or after its enum's: null is Any. False, with the refusal in
+ * `status`, for what cannot be honoured here. */
 static bool froglet_read_affinity(FrogletValue value, int *kind, int64_t *core, FrogletStatus *status) {
     *kind = FROGLET_AFFINITY_ANY;
     *core = -1;
     if (value.kind == FROGLET_NULL)
         return true;
     const char *name = value.kind == FROGLET_ENUM ? froglet_definition_of(froglet_as_record(value))->name : NULL;
-    if (name == NULL || strncmp(name, "Affinity.", 9) != 0) {
+    if (name == NULL) {
         froglet_fail(status, "WorkerAffinity", froglet_keep_text("Worker.spawn's affinity is an Affinity from std.workers."));
         return false;
     }
-    name += 9;
+    if (strncmp(name, "Affinity.", 9) == 0)
+        name += 9;
     if (strcmp(name, "Any") == 0)
         return true;
     if (strcmp(name, "Performance") == 0) {
