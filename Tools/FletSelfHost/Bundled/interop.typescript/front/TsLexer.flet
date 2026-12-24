@@ -1,0 +1,643 @@
+// The tokens of a .ts file. They are read when the parser asks for them, and kept: going back is setting an index. Three
+// things only the parser can tell, and it says so at the token where it knows: a `/` starts a regular expression, a `}`
+// goes on with a template, `>` and what touches it are one operator. What was read after that token is then read again.
+include TypeScript.TsKinds;
+import TypeScript.TsText.{TsText, TsProblem};
+
+/// The class of each ASCII character: 1 a letter, `$` or `_`; 2 a digit; 3 a space; 4 a line break; 0 anything else.
+fun classesOf(): List<Int> {
+    List<Int> classes = [];
+    for (c in 0..128) {
+        var kind = 0;
+        if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 36 || c == 95) {
+            kind = 1;
+        } else if (c >= 48 && c <= 57) {
+            kind = 2;
+        } else if (c == 32 || c == 9 || c == 11 || c == 12) {
+            kind = 3;
+        } else if (c == 10 || c == 13) {
+            kind = 4;
+        }
+        classes.add(kind);
+    }
+    return classes;
+}
+
+fun hexValue(c: Int): Int {
+    if (c >= 48 && c <= 57) { return c - 48; }
+    if (c >= 97 && c <= 102) { return c - 87; }
+    if (c >= 65 && c <= 70) { return c - 55; }
+    return -1;
+}
+
+/// A space of JavaScript past ASCII.
+fun isWideSpace(c: Int): Bool {
+    return c == 160 || c == 65279 || c == 5760 || (c >= 8192 && c <= 8202) || c == 8239 || c == 8287 || c == 12288;
+}
+
+/// What is past ASCII and in no name: signs, arrows, quotes of a text, pictures. A pair of units starts with what tells.
+fun isWideSign(c: Int): Bool {
+    if (c < 192) { return c != 170 && c != 181 && c != 183 && c != 186; }
+    if (c < 8192) { return c == 215 || c == 247; }
+    if (c < 8304) { return c != 8204 && c != 8205 && c != 8255 && c != 8256 && c != 8276; }
+    if (c < 11264) { return (c >= 8352 && c < 8400) || c >= 8592; }
+    if (c < 12352) { return c >= 12289 && c < 12321 && (c < 12293 || c > 12295); }
+    if (c < 63744) { return (c >= 55356 && c <= 55358) || c >= 57344; }
+    return c >= 65281 && !(c >= 65296 && c <= 65305) && !(c >= 65313 && c <= 65338) && c != 65343 &&
+        !(c >= 65345 && c <= 65370) && !(c >= 65382 && c <= 65500);
+}
+
+/// The String of one UTF-16 code point.
+export fun tsCharacter(code: Int): String {
+    List<UInt8> bytes = [];
+    if (code < 128) {
+        bytes.add(code);
+    } else if (code < 2048) {
+        bytes.add((192 + code / 64));
+        bytes.add((128 + code % 64));
+    } else if (code < 65536) {
+        bytes.add((224 + code / 4096));
+        bytes.add((128 + code / 64 % 64));
+        bytes.add((128 + code % 64));
+    } else {
+        bytes.add((240 + code / 262144));
+        bytes.add((128 + code / 4096 % 64));
+        bytes.add((128 + code / 64 % 64));
+        bytes.add((128 + code % 64));
+    }
+    return fromUtf8(bytes);
+}
+
+export class TsLexer {
+    var source: TsText;
+    var text: String;
+    var codes: List<Int>;
+    var length: Int;
+    /// Where the next token is looked for.
+    var at: Int = 0;
+    var words: Map<String, Int>;
+    var classes: List<Int>;
+    // The tokens read so far, one list per thing known of them.
+    var kinds: List<Int> = [];
+    var starts: List<Int> = [];
+    var ends: List<Int> = [];
+    /// 1 when a line break comes before the token.
+    var breaks: List<Int> = [];
+    /// The text of a name, the value of a string, the text of a number.
+    var texts: List<String> = [];
+
+    init(source: TsText) {
+        this.source = source;
+        this.text = source.text;
+        this.codes = source.codes;
+        this.length = source.codes.length;
+        this.words = tsWords();
+        this.classes = classesOf();
+        if (this.length > 1 && this.codes[0] == 35 && this.codes[1] == 33) {
+            this.skipLine();                                       // #! of a script
+        }
+    }
+
+    fun tsPeek(offset: Int): Int {
+        Int index = this.at + offset;
+        return if (index < this.length) this.codes[index] else 0;
+    }
+
+    /// The code unit at `index` of the file; 0 past its end.
+    fun tsUnit(index: Int): Int {
+        return if (index < this.length) this.codes[index] else 0;
+    }
+
+    fun fail(message: String, start: Int, end: Int): Void {
+        throw TsProblem("TS1", message, start, if (end > this.length) this.length else end);
+    }
+
+    fun skipLine() {
+        while (this.at < this.length) {
+            Int c = this.codes[this.at];
+            if (c == 10 || c == 13 || c == 8232 || c == 8233) { return; }
+            this.at += 1;
+        }
+    }
+
+    fun tsPut(kind: Int, start: Int, broken: Int, text: String) {
+        this.kinds.add(kind);
+        this.starts.add(start);
+        this.ends.add(this.at);
+        this.breaks.add(broken);
+        this.texts.add(text);
+    }
+
+    /// Forgets the token `index` and those after it: the next one is read from where it starts.
+    fun tsBack(index: Int): Int {
+        Int broken = this.breaks[index];
+        this.at = this.starts[index];
+        while (this.kinds.length > index) {
+            this.kinds.pop();
+            this.starts.pop();
+            this.ends.pop();
+            this.breaks.pop();
+            this.texts.pop();
+        }
+        return broken;
+    }
+
+    /// Reads one more token.
+    fun scan() {
+        var broken = 0;
+        while (this.at < this.length) {
+            Int c = this.codes[this.at];
+            Int kind = if (c < 128) this.classes[c] else 5;
+            if (kind == 3) {
+                this.at += 1;
+                continue;
+            }
+            if (kind == 4) {
+                broken = 1;
+                this.at += 1;
+                continue;
+            }
+            if (kind == 1) {
+                this.name(broken);
+                return;
+            }
+            if (kind == 2) {
+                this.number(broken);
+                return;
+            }
+            if (kind == 5) {
+                if (c == 8232 || c == 8233) {
+                    broken = 1;
+                    this.at += 1;
+                    continue;
+                }
+                if (isWideSpace(c)) {
+                    this.at += 1;
+                    continue;
+                }
+                if (isWideSign(c)) {
+                    this.fail("This character is not one of TypeScript's.", this.at, this.at + (if (c >= 55296 && c < 56320) 2 else 1));
+                }
+                this.name(broken);
+                return;
+            }
+            if (c == 47) {                                          // '/'
+                Int next = this.tsPeek(1);
+                if (next == 47) {
+                    this.skipLine();
+                    continue;
+                }
+                if (next == 42) {
+                    Int start = this.at;
+                    this.at += 2;
+                    while (!(this.tsPeek(0) == 42 && this.tsPeek(1) == 47)) {
+                        if (this.at >= this.length) {
+                            this.fail("This comment is never closed: write */.", start, start + 2);
+                        }
+                        Int inside = this.codes[this.at];
+                        if (inside == 10 || inside == 13 || inside == 8232 || inside == 8233) { broken = 1; }
+                        this.at += 1;
+                    }
+                    this.at += 2;
+                    continue;
+                }
+            }
+            this.symbol(c, broken);
+            return;
+        }
+        this.tsPut(tEnd, this.length, broken, "");
+    }
+
+    fun isPart(c: Int): Bool {
+        if (c < 128) {
+            Int kind = this.classes[c];
+            return kind == 1 || kind == 2;
+        }
+        return !isWideSpace(c) && c != 8232 && c != 8233 && !isWideSign(c);
+    }
+
+    fun name(broken: Int) {
+        Int start = this.at;
+        this.at += 1;
+        while (this.at < this.length && this.isPart(this.codes[this.at])) {
+            this.at += 1;
+        }
+        if (this.tsPeek(0) == 92) {
+            this.escapedName(start, broken, tName);
+            return;
+        }
+        String word = this.text.substring(start, this.at - start);
+        this.tsPut(this.words.get(word, tName), start, broken, word);
+    }
+
+    /// A name with \u0061 in it: a rare thing, read apart. It is never a word of the language.
+    fun escapedName(start: Int, broken: Int, kind: Int) {
+        this.at = start;
+        List<String> parts = [];
+        while (this.at < this.length && (this.tsPeek(0) == 92 || this.isPart(this.codes[this.at]))) {
+            if (this.tsPeek(0) == 92) {
+                if (this.tsPeek(1) != 117) {
+                    this.fail("A name holds only \\u escapes.", this.at, this.at + 2);
+                }
+                Int from = this.at;
+                this.at += 1;
+                Int code = this.unicodeEscape();
+                Bool sign = if (code < 65536) !this.isPart(code) || (code >= 55296 && code < 57344) else code >= 126976 && code < 130048;
+                if (sign || (from == start && code >= 48 && code <= 57)) {
+                    this.fail("This character stands in no name.", from, this.at);
+                }
+                parts.add(tsCharacter(code));
+            } else {
+                Int width = if (this.codes[this.at] >= 55296 && this.codes[this.at] < 56320) 2 else 1;
+                parts.add(this.text.substring(this.at, width));
+                this.at += width;
+            }
+        }
+        String word = parts.join("");
+        Int known = this.words.get(word, tName);
+        if (known != tName && known < firstContextual) {
+            this.fail("A word of the language has no escape: write ${word}.", start, this.at);
+        }
+        this.tsPut(kind, start, broken, word);
+    }
+
+    /// The code after \u or \x; `at` is on the letter.
+    fun unicodeEscape(): Int {
+        Int start = this.at - 1;
+        this.at += 1;
+        var value = 0;
+        if (this.tsPeek(0) == 123) {
+            this.at += 1;
+            while (this.tsPeek(0) != 125) {
+                Int digit = hexValue(this.tsPeek(0));
+                if (digit < 0 || value > 1114111) {
+                    this.fail("This escape is not a character: write \\u{1F600}.", start, this.at + 1);
+                }
+                value = value * 16 + digit;
+                this.at += 1;
+            }
+            if (value > 1114111 || this.codes[this.at - 1] == 123) {
+                this.fail("This escape is not a character: write \\u{1F600}.", start, this.at + 1);
+            }
+            this.at += 1;
+            return value;
+        }
+        for (i in 0..4) {
+            Int digit = hexValue(this.tsPeek(0));
+            if (digit < 0) {
+                this.fail("Four hexadecimal digits come after \\u.", start, this.at + 1);
+            }
+            value = value * 16 + digit;
+            this.at += 1;
+        }
+        return value;
+    }
+
+    /// The digits of a number, and the `_` between two of them.
+    fun digits(base: Int) {
+        var before = false;
+        while (true) {
+            Int c = this.tsPeek(0);
+            Int digit = hexValue(c);
+            if (digit >= 0 && digit < base) {
+                before = true;
+                this.at += 1;
+                continue;
+            }
+            if (c != 95) { return; }
+            Int after = hexValue(this.tsPeek(1));
+            if (!before || after < 0 || after >= base) {
+                this.fail("In a number, '_' stands between two digits.", this.at, this.at + 1);
+            }
+            before = false;
+            this.at += 1;
+        }
+    }
+
+    /// The digits after 0x, 0b or 0o.
+    fun basedDigits(base: Int) {
+        Int start = this.at;
+        this.at += 2;
+        Int from = this.at;
+        this.digits(base);
+        if (this.at == from) { this.fail("This number has no digit.", start, this.at); }
+    }
+
+    fun number(broken: Int) {
+        Int start = this.at;
+        Int c = this.tsPeek(0);
+        Int next = this.tsPeek(1);
+        var whole = true;
+        if (c == 48 && (next == 120 || next == 88)) {
+            this.basedDigits(16);
+        } else if (c == 48 && (next == 98 || next == 66)) {
+            this.basedDigits(2);
+        } else if (c == 48 && (next == 111 || next == 79)) {
+            this.basedDigits(8);
+        } else {
+            if (c == 48 && ((next >= 48 && next <= 57) || next == 95)) {
+                this.fail("A number does not start with 0: write 0o17 for one in base 8.", start, start + 2);
+            }
+            this.digits(10);
+            if (this.tsPeek(0) == 46) {
+                whole = false;
+                this.at += 1;
+                this.digits(10);
+            }
+            Int e = this.tsPeek(0);
+            if (e == 101 || e == 69) {
+                whole = false;
+                this.at += 1;
+                if (this.tsPeek(0) == 43 || this.tsPeek(0) == 45) { this.at += 1; }
+                if (this.tsPeek(0) < 48 || this.tsPeek(0) > 57) {
+                    this.fail("The exponent of this number has no digit.", start, this.at);
+                }
+                this.digits(10);
+            }
+        }
+        var kind = tNumber;
+        if (this.tsPeek(0) == 110 && whole) {
+            this.at += 1;
+            kind = tBigInt;
+        }
+        if (this.at < this.length && this.isPart(this.codes[this.at])) {
+            this.fail("A name cannot start right after a number.", start, this.at + 1);
+        }
+        this.tsPut(kind, start, broken, this.text.substring(start, this.at - start));
+    }
+
+    /// One escape of a string or a template: `at` is on the `\`. Gives its text.
+    fun tsEscape(): String {
+        Int start = this.at;
+        this.at += 1;
+        if (this.at >= this.length) { this.fail("This text is never closed.", start, this.length); }
+        Int c = this.tsPeek(0);
+        if (c == 117) {
+            Int unit = this.unicodeEscape();
+            if (unit >= 55296 && unit < 56320 && this.tsPeek(0) == 92 && this.tsPeek(1) == 117) {
+                // Two units written apart, as in the escapes D83D and DE00, are one character.
+                Int second = this.at;
+                this.at += 1;
+                Int low = this.unicodeEscape();
+                if (low >= 56320 && low < 57344) {
+                    return tsCharacter(65536 + (unit - 55296) * 1024 + low - 56320);
+                }
+                this.at = second;
+            }
+            if (unit >= 55296 && unit < 57344) {
+                this.fail("This is half of a character: write both halves together, or \\u{1F600}.", start, this.at);
+            }
+            return tsCharacter(unit);
+        }
+        if (c == 120) {
+            Int high = hexValue(this.tsPeek(1));
+            Int low = hexValue(this.tsPeek(2));
+            if (high < 0 || low < 0) { this.fail("Two hexadecimal digits come after \\x.", start, start + 4); }
+            this.at += 3;
+            return tsCharacter(high * 16 + low);
+        }
+        this.at += 1;
+        if (c == 110) { return "\n"; }
+        if (c == 116) { return "\t"; }
+        if (c == 114) { return "\r"; }
+        if (c == 98) { return tsCharacter(8); }
+        if (c == 118) { return tsCharacter(11); }
+        if (c == 102) { return tsCharacter(12); }
+        if (c == 48 && !(this.tsPeek(0) >= 48 && this.tsPeek(0) <= 57)) { return tsCharacter(0); }
+        if (c >= 48 && c <= 57) { this.fail("This escape is not allowed: write \\x07 for a character by its number.", start, this.at); }
+        if (c == 13 && this.tsPeek(0) == 10) {
+            this.at += 1;
+            return "";
+        }
+        if (c == 10 || c == 13 || c == 8232 || c == 8233) { return ""; }
+        if (c >= 55296 && c < 56320) {
+            this.at += 1;                                           // a pair of units is one character
+            return this.text.substring(start + 1, 2);
+        }
+        return this.text.substring(start + 1, 1);
+    }
+
+    fun string(quote: Int, broken: Int) {
+        Int start = this.at;
+        this.at += 1;
+        List<String>? parts = null;
+        var from = this.at;
+        while (true) {
+            if (this.at >= this.length) { this.fail("This string is never closed.", start, start + 1); }
+            Int c = this.codes[this.at];
+            if (c == quote) { break; }
+            if (c == 10 || c == 13) { this.fail("This string is not closed on its line.", start, this.at); }
+            if (c == 92) {
+                List<String> all = parts ?? List<String>();
+                all.add(this.text.substring(from, this.at - from));
+                all.add(this.tsEscape());
+                parts = all;
+                from = this.at;
+            } else {
+                this.at += 1;
+            }
+        }
+        String last = this.text.substring(from, this.at - from);
+        this.at += 1;
+        List<String>? all = parts;
+        if (all == null) {
+            this.tsPut(tString, start, broken, last);
+        } else {
+            all.add(last);
+            this.tsPut(tString, start, broken, all.join(""));
+        }
+    }
+
+    /// A piece of a template, from its "`" or from the `}` that ends a value, to the next `${` or "`".
+    fun template(broken: Int) {
+        Int start = this.at;
+        Bool first = this.codes[start] == 96;
+        this.at += 1;
+        List<String> parts = [];
+        var from = this.at;
+        while (true) {
+            if (this.at >= this.length) { this.fail("This template is never closed.", start, start + 1); }
+            Int c = this.codes[this.at];
+            if (c == 96 || (c == 36 && this.tsPeek(1) == 123)) { break; }
+            if (c == 92) {
+                parts.add(this.text.substring(from, this.at - from));
+                parts.add(this.tsEscape());
+                from = this.at;
+            } else if (c == 13) {
+                // A line break of a template is \n, whatever the file has.
+                parts.add(this.text.substring(from, this.at - from));
+                parts.add("\n");
+                this.at += if (this.tsPeek(1) == 10) 2 else 1;
+                from = this.at;
+            } else {
+                this.at += 1;
+            }
+        }
+        parts.add(this.text.substring(from, this.at - from));
+        Bool last = this.codes[this.at] == 96;
+        this.at += if (last) 1 else 2;
+        Int kind = if (first) (if (last) tTemplate else tTemplateHead) else (if (last) tTemplateTail else tTemplateMiddle);
+        this.tsPut(kind, start, broken, parts.join(""));
+    }
+
+    /// The parser wants a value at the token `index`, which is `/` or `/=`: it is a regular expression.
+    fun asRegex(index: Int) {
+        Int broken = this.tsBack(index);
+        Int start = this.at;
+        this.at += 1;
+        var inside = false;
+        while (true) {
+            Int c = this.tsPeek(0);
+            if (this.at >= this.length || c == 10 || c == 13) { this.fail("This regular expression is not closed on its line.", start, this.at); }
+            if (c == 92) {
+                this.at += 2;
+                continue;
+            }
+            if (c == 91) { inside = true; }
+            if (c == 93) { inside = false; }
+            this.at += 1;
+            if (c == 47 && !inside) { break; }
+        }
+        while (this.at < this.length && this.isPart(this.codes[this.at])) { this.at += 1; }
+        this.tsPut(tRegex, start, broken, this.text.substring(start, this.at - start));
+    }
+
+    /// The value of a template ended at the token `index`, a `}`: the template goes on.
+    fun asTemplate(index: Int) {
+        this.template(this.tsBack(index));
+    }
+
+    /// The token `index` is `>`, where an operator can stand: with the `>` and the `=` that touch it, it is one.
+    fun asOperator(index: Int) {
+        Int broken = this.tsBack(index);
+        Int start = this.at;
+        this.at += 1;
+        var kind = tGreater;
+        if (this.tsPeek(0) == 62) {
+            this.at += 1;
+            kind = tShr;
+            if (this.tsPeek(0) == 62) {
+                this.at += 1;
+                kind = tUshr;
+            }
+        }
+        if (this.tsPeek(0) == 61) {
+            this.at += 1;
+            kind = if (kind == tGreater) tGreaterEq else if (kind == tShr) tShrAssign else tUshrAssign;
+        }
+        this.tsPut(kind, start, broken, "");
+    }
+
+    fun one(kind: Int, width: Int, broken: Int) {
+        Int start = this.at;
+        this.at += width;
+        this.tsPut(kind, start, broken, "");
+    }
+
+    fun symbol(c: Int, broken: Int) {
+        Int next = this.tsPeek(1);
+        if (c == 40) { this.one(tOpenParen, 1, broken); return; }
+        if (c == 41) { this.one(tCloseParen, 1, broken); return; }
+        if (c == 46) {
+            if (next >= 48 && next <= 57) { this.number(broken); return; }
+            if (next == 46 && this.tsPeek(2) == 46) { this.one(tDots, 3, broken); return; }
+            this.one(tDot, 1, broken);
+            return;
+        }
+        if (c == 44) { this.one(tComma, 1, broken); return; }
+        if (c == 59) { this.one(tSemicolon, 1, broken); return; }
+        if (c == 58) { this.one(tColon, 1, broken); return; }
+        if (c == 123) { this.one(tOpenBrace, 1, broken); return; }
+        if (c == 125) { this.one(tCloseBrace, 1, broken); return; }
+        if (c == 91) { this.one(tOpenBracket, 1, broken); return; }
+        if (c == 93) { this.one(tCloseBracket, 1, broken); return; }
+        if (c == 34 || c == 39) { this.string(c, broken); return; }
+        if (c == 96) { this.template(broken); return; }
+        if (c == 61) {
+            if (next == 61) {
+                if (this.tsPeek(2) == 61) { this.one(tStrictEq, 3, broken); } else { this.one(tEq, 2, broken); }
+            } else if (next == 62) {
+                this.one(tArrow, 2, broken);
+            } else {
+                this.one(tAssign, 1, broken);
+            }
+            return;
+        }
+        if (c == 62) { this.one(tGreater, 1, broken); return; }    // alone, always: asOperator joins what follows
+        if (c == 60) {
+            if (next == 60) {
+                if (this.tsPeek(2) == 61) { this.one(tShlAssign, 3, broken); } else { this.one(tShl, 2, broken); }
+            } else if (next == 61) {
+                this.one(tLessEq, 2, broken);
+            } else {
+                this.one(tLess, 1, broken);
+            }
+            return;
+        }
+        if (c == 63) {
+            Int third = this.tsPeek(2);
+            if (next == 63) {
+                if (third == 61) { this.one(tNullishAssign, 3, broken); } else { this.one(tNullish, 2, broken); }
+            } else if (next == 46 && !(third >= 48 && third <= 57)) {
+                this.one(tQuestionDot, 2, broken);
+            } else {
+                this.one(tQuestion, 1, broken);
+            }
+            return;
+        }
+        if (c == 33) {
+            if (next == 61) {
+                if (this.tsPeek(2) == 61) { this.one(tStrictNotEq, 3, broken); } else { this.one(tNotEq, 2, broken); }
+            } else {
+                this.one(tBang, 1, broken);
+            }
+            return;
+        }
+        if (c == 43) { this.one(if (next == 43) tPlusPlus else if (next == 61) tPlusAssign else tPlus, if (next == 43 || next == 61) 2 else 1, broken); return; }
+        if (c == 45) { this.one(if (next == 45) tMinusMinus else if (next == 61) tMinusAssign else tMinus, if (next == 45 || next == 61) 2 else 1, broken); return; }
+        if (c == 42) {
+            if (next == 42) {
+                if (this.tsPeek(2) == 61) { this.one(tPowerAssign, 3, broken); } else { this.one(tPower, 2, broken); }
+            } else {
+                this.one(if (next == 61) tStarAssign else tStar, if (next == 61) 2 else 1, broken);
+            }
+            return;
+        }
+        if (c == 47) { this.one(if (next == 61) tSlashAssign else tSlash, if (next == 61) 2 else 1, broken); return; }
+        if (c == 37) { this.one(if (next == 61) tPercentAssign else tPercent, if (next == 61) 2 else 1, broken); return; }
+        if (c == 38) {
+            if (next == 38) {
+                if (this.tsPeek(2) == 61) { this.one(tAndAndAssign, 3, broken); } else { this.one(tAndAnd, 2, broken); }
+            } else {
+                this.one(if (next == 61) tAndAssign else tAnd, if (next == 61) 2 else 1, broken);
+            }
+            return;
+        }
+        if (c == 124) {
+            if (next == 124) {
+                if (this.tsPeek(2) == 61) { this.one(tOrOrAssign, 3, broken); } else { this.one(tOrOr, 2, broken); }
+            } else {
+                this.one(if (next == 61) tOrAssign else tOr, if (next == 61) 2 else 1, broken);
+            }
+            return;
+        }
+        if (c == 94) { this.one(if (next == 61) tXorAssign else tXor, if (next == 61) 2 else 1, broken); return; }
+        if (c == 126) { this.one(tTilde, 1, broken); return; }
+        if (c == 64) { this.one(tAt, 1, broken); return; }
+        if (c == 35) {
+            Int start = this.at;
+            this.at += 1;
+            if (this.at < this.length && this.isPart(this.codes[this.at])) {
+                while (this.at < this.length && this.isPart(this.codes[this.at])) { this.at += 1; }
+                this.tsPut(tPrivate, start, broken, this.text.substring(start, this.at - start));
+                return;
+            }
+            this.fail("'#' starts the name of a private member: write #name.", start, this.at);
+        }
+        if (c == 92) {
+            this.escapedName(this.at, broken, tName);
+            return;
+        }
+        this.fail("This character is not one of TypeScript's.", this.at, this.at + 1);
+    }
+}

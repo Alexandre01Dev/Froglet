@@ -1,0 +1,5 @@
+c 3 c* 12
+square 2 4 square 13 49
+nothing 0 square 2 4
+3+4+0
+square 2 nothing

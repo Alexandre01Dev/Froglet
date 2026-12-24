@@ -1,0 +1,3 @@
+import tools.{twice} using interop.python;
+
+print(twice(21));

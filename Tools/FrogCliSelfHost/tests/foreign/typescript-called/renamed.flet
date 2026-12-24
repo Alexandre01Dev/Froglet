@@ -1,0 +1,4 @@
+using interop.typescript;
+
+include tools as tools;
+print(tools.default([1.5]), tools.on("x"));

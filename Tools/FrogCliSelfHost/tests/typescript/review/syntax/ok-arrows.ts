@@ -1,0 +1,10 @@
+const yes = 1 < 2;
+const b = 1, c = 2;
+const first = yes ? (b) : c;
+const pick = yes ? (x: number): number => x + b : (x: number): number => x - c;
+const add = (x: number) => (y: number) => x + y;
+const make = () => ({ n: 3 });
+console.log(first, pick(10), add(1)(2), make().n, ((x: number) => x * 2)(4));
+console.log([3, 4].map(x => x * (b)).join(), [3, 4].map((x, ) => (x) - (c)).join());
+const nothing = (): void => {};
+nothing();

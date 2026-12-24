@@ -1,0 +1,3 @@
+error: counter.ts is not a .flet file: a library is built from one, which imports what it offers from counter.ts.
+error: counter.ts is not a .flet file: a library is built from one, which imports what it offers from counter.ts.
+error: counter.ts is not a .flet file: a library is built from one, which imports what it offers from counter.ts.

@@ -1,0 +1,4 @@
+fun twice(x: Int) {
+    print(x * 2);
+}
+twice(2);

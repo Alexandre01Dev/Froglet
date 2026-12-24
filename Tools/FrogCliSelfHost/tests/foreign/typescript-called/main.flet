@@ -1,0 +1,18 @@
+using interop.typescript;
+
+import tools.{greet, Person, Counter, twice, firstLong, VERSION, LIMIT, default};
+include tools as t;
+
+fun main() {
+    print("main.flet starts");
+    var ada = Person("Ada", 36);                    // an interface is a class: its optional members come last
+    print(greet(ada), greet(ada, "sad"), ada.age + 1);
+    var counter = Counter(2);
+    counter.next();
+    print(counter.next(), counter.total());         // a getter is a method
+    print(twice(fun(x: Float): Float => x * 3, 5));
+    print(firstLong(["Al", "Bob", "Clara"]) ?? "none", firstLong(["Al"], 1) ?? "none");
+    print(VERSION, LIMIT, default([1.5, 2.0]), t.VERSION, t.greet(t.Person("Bob", 5, "b@x.org")));
+    print(t.default([4.0]));
+}
+main();

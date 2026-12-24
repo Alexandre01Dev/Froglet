@@ -1,0 +1,5 @@
+import alone.{alone};
+
+export fun twice(x: Float): String {
+    return "${alone()} ${x * 2.0}";
+}

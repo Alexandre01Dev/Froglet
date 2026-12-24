@@ -1,0 +1,1 @@
+A first value for what may also be null is not compiled yet: test it in the function, === undefined.

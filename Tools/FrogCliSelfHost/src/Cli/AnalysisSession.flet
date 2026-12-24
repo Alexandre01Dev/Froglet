@@ -10,6 +10,8 @@ import Compilation.BodyRecords.{BodyCache, ModuleBodyRecord, TextHash, readModul
 import Dump.ModuleDump.{writeModuleDump};
 import Cli.BuildStamp.{frogSourceStamp};
 import Cli.ForeignTools.{claimForeignFiles};
+import TypeScript.TsLanguage.{typescriptLanguage};
+import TypeScript.TsRuntimeText.{typescriptRuntime};
 import Cli.Languages.{InstalledLanguages};
 import Host.FileSystem.{combine, getFullPath};
 include std.fs as fs;
@@ -53,6 +55,14 @@ export fun targetJvm(host: FletHost): Void {
     }
 }
 
+/// Gives `host` the languages whose files become Froglet: `import cart.{total}` reads cart.ts (Hosting/SourceLanguage.flet).
+export fun claimSourceLanguages(host: FletHost): Void {
+    if (host.languages.length > 0) { return; }
+    host.languages.add(typescriptLanguage());
+    host.generatedModuleNames["interop.typescript"] = true;
+    host.generatedSources["interop.typescript"] = typescriptRuntime();
+}
+
 /// The default host surface (Cli/DefaultHostSurface.flet, about 250 KB of text), read the first time it is asked
 /// for and shared after that: a FletHost is not written once read, but for the three provider flags, which every
 /// caller sets to true, and the platform of a command that names one (Commands.loadHost). The surface's own platform
@@ -70,6 +80,7 @@ export fun defaultHost(): FletHost {
     // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
     claimForeignFiles(host);
     host.languageFinder = InstalledLanguages();
+    claimSourceLanguages(host);
     defaultHostOfProcess = host;
     return host;
 }

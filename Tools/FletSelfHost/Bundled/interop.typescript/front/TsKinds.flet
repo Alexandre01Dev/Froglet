@@ -1,0 +1,381 @@
+// Written by kinds.py: the kinds of tokens and of nodes, one number each.
+
+export const tEnd: Int = 0;
+export const tName: Int = 1;
+export const tPrivate: Int = 2;
+export const tNumber: Int = 3;
+export const tBigInt: Int = 4;
+export const tString: Int = 5;
+export const tTemplate: Int = 6;
+export const tTemplateHead: Int = 7;
+export const tTemplateMiddle: Int = 8;
+export const tTemplateTail: Int = 9;
+export const tRegex: Int = 10;
+export const tBad: Int = 11;
+export const tOpenBrace: Int = 12;    // {
+export const tCloseBrace: Int = 13;    // }
+export const tOpenParen: Int = 14;    // (
+export const tCloseParen: Int = 15;    // )
+export const tOpenBracket: Int = 16;    // [
+export const tCloseBracket: Int = 17;    // ]
+export const tSemicolon: Int = 18;    // ;
+export const tComma: Int = 19;    // ,
+export const tDot: Int = 20;    // .
+export const tDots: Int = 21;    // ...
+export const tQuestion: Int = 22;    // ?
+export const tQuestionDot: Int = 23;    // ?.
+export const tColon: Int = 24;    // :
+export const tArrow: Int = 25;    // =>
+export const tAt: Int = 26;    // @
+export const tHash: Int = 27;    // #
+export const tAssign: Int = 28;    // =
+export const tPlusAssign: Int = 29;    // +=
+export const tMinusAssign: Int = 30;    // -=
+export const tStarAssign: Int = 31;    // *=
+export const tSlashAssign: Int = 32;    // /=
+export const tPercentAssign: Int = 33;    // %=
+export const tPowerAssign: Int = 34;    // **=
+export const tShlAssign: Int = 35;    // <<=
+export const tShrAssign: Int = 36;    // >>=
+export const tUshrAssign: Int = 37;    // >>>=
+export const tAndAssign: Int = 38;    // &=
+export const tOrAssign: Int = 39;    // |=
+export const tXorAssign: Int = 40;    // ^=
+export const tAndAndAssign: Int = 41;    // &&=
+export const tOrOrAssign: Int = 42;    // ||=
+export const tNullishAssign: Int = 43;    // ??=
+export const tPlus: Int = 44;    // +
+export const tMinus: Int = 45;    // -
+export const tStar: Int = 46;    // *
+export const tSlash: Int = 47;    // /
+export const tPercent: Int = 48;    // %
+export const tPower: Int = 49;    // **
+export const tLess: Int = 50;    // <
+export const tGreater: Int = 51;    // >
+export const tLessEq: Int = 52;    // <=
+export const tGreaterEq: Int = 53;    // >=
+export const tEq: Int = 54;    // ==
+export const tNotEq: Int = 55;    // !=
+export const tStrictEq: Int = 56;    // ===
+export const tStrictNotEq: Int = 57;    // !==
+export const tShl: Int = 58;    // <<
+export const tShr: Int = 59;    // >>
+export const tUshr: Int = 60;    // >>>
+export const tAnd: Int = 61;    // &
+export const tOr: Int = 62;    // |
+export const tXor: Int = 63;    // ^
+export const tAndAnd: Int = 64;    // &&
+export const tOrOr: Int = 65;    // ||
+export const tNullish: Int = 66;    // ??
+export const tBang: Int = 67;    // !
+export const tTilde: Int = 68;    // ~
+export const tPlusPlus: Int = 69;    // ++
+export const tMinusMinus: Int = 70;    // --
+export const kBreak: Int = 80;
+export const kCase: Int = 81;
+export const kCatch: Int = 82;
+export const kClass: Int = 83;
+export const kConst: Int = 84;
+export const kContinue: Int = 85;
+export const kDebugger: Int = 86;
+export const kDefault: Int = 87;
+export const kDelete: Int = 88;
+export const kDo: Int = 89;
+export const kElse: Int = 90;
+export const kEnum: Int = 91;
+export const kExport: Int = 92;
+export const kExtends: Int = 93;
+export const kFalse: Int = 94;
+export const kFinally: Int = 95;
+export const kFor: Int = 96;
+export const kFunction: Int = 97;
+export const kIf: Int = 98;
+export const kImport: Int = 99;
+export const kIn: Int = 100;
+export const kInstanceof: Int = 101;
+export const kNew: Int = 102;
+export const kNull: Int = 103;
+export const kReturn: Int = 104;
+export const kSuper: Int = 105;
+export const kSwitch: Int = 106;
+export const kThis: Int = 107;
+export const kThrow: Int = 108;
+export const kTrue: Int = 109;
+export const kTry: Int = 110;
+export const kTypeof: Int = 111;
+export const kVar: Int = 112;
+export const kVoid: Int = 113;
+export const kWhile: Int = 114;
+export const kWith: Int = 115;
+export const kImplements: Int = 120;
+export const kInterface: Int = 121;
+export const kLet: Int = 122;
+export const kPackage: Int = 123;
+export const kPrivate: Int = 124;
+export const kProtected: Int = 125;
+export const kPublic: Int = 126;
+export const kStatic: Int = 127;
+export const kYield: Int = 128;
+export const kAbstract: Int = 129;
+export const kAccessor: Int = 130;
+export const kAny: Int = 131;
+export const kAs: Int = 132;
+export const kAsserts: Int = 133;
+export const kAssert: Int = 134;
+export const kAsync: Int = 135;
+export const kAwait: Int = 136;
+export const kBigint: Int = 137;
+export const kBoolean: Int = 138;
+export const kConstructor: Int = 139;
+export const kDeclare: Int = 140;
+export const kFrom: Int = 141;
+export const kGet: Int = 142;
+export const kGlobal: Int = 143;
+export const kInfer: Int = 144;
+export const kIntrinsic: Int = 145;
+export const kIs: Int = 146;
+export const kKeyof: Int = 147;
+export const kModule: Int = 148;
+export const kNamespace: Int = 149;
+export const kNever: Int = 150;
+export const kNumber: Int = 151;
+export const kObject: Int = 152;
+export const kOf: Int = 153;
+export const kOut: Int = 154;
+export const kOverride: Int = 155;
+export const kReadonly: Int = 156;
+export const kRequire: Int = 157;
+export const kSatisfies: Int = 158;
+export const kSet: Int = 159;
+export const kString: Int = 160;
+export const kSymbol: Int = 161;
+export const kType: Int = 162;
+export const kUndefined: Int = 163;
+export const kUnique: Int = 164;
+export const kUnknown: Int = 165;
+export const kUsing: Int = 166;
+/// The kinds from here on are words that can also be names.
+export const firstContextual: Int = 120;
+
+export const nNumber: Int = 1;
+export const nBigInt: Int = 2;
+export const nString: Int = 3;
+export const nTemplate: Int = 4;
+export const nTaggedTemplate: Int = 5;
+export const nRegex: Int = 6;
+export const nName: Int = 7;
+export const nPrivateName: Int = 8;
+export const nThis: Int = 9;
+export const nSuper: Int = 10;
+export const nNull: Int = 11;
+export const nTrue: Int = 12;
+export const nFalse: Int = 13;
+export const nArray: Int = 14;
+export const nObject: Int = 15;
+export const nProperty: Int = 16;
+export const nMethod: Int = 17;
+export const nGetter: Int = 18;
+export const nSetter: Int = 19;
+export const nSpread: Int = 20;
+export const nHole: Int = 21;
+export const nFunction: Int = 22;
+export const nArrow: Int = 23;
+export const nClass: Int = 24;
+export const nParen: Int = 25;
+export const nMember: Int = 26;
+export const nIndex: Int = 27;
+export const nCall: Int = 28;
+export const nNew: Int = 29;
+export const nUnary: Int = 30;
+export const nUpdate: Int = 31;
+export const nBinary: Int = 32;
+export const nAssign: Int = 33;
+export const nConditional: Int = 34;
+export const nSequence: Int = 35;
+export const nYield: Int = 36;
+export const nAwait: Int = 37;
+export const nAs: Int = 38;
+export const nSatisfies: Int = 39;
+export const nNonNull: Int = 40;
+export const nTypeAssertion: Int = 41;
+export const nImportCall: Int = 42;
+export const nImportMeta: Int = 43;
+export const nNewTarget: Int = 44;
+export const nInstantiation: Int = 45;
+export const nComputed: Int = 46;
+export const nParam: Int = 47;
+export const nBindObject: Int = 48;
+export const nBindArray: Int = 49;
+export const nBindElement: Int = 50;
+export const nVar: Int = 51;
+export const nDeclarator: Int = 52;
+export const nFunctionDecl: Int = 53;
+export const nClassDecl: Int = 54;
+export const nInterface: Int = 55;
+export const nTypeAlias: Int = 56;
+export const nEnum: Int = 57;
+export const nEnumMember: Int = 58;
+export const nNamespace: Int = 59;
+export const nImport: Int = 60;
+export const nImportName: Int = 61;
+export const nImportEquals: Int = 62;
+export const nExportNames: Int = 63;
+export const nExportName: Int = 64;
+export const nExportAll: Int = 65;
+export const nExportDefault: Int = 66;
+export const nExportAssign: Int = 67;
+export const nExportAsNamespace: Int = 68;
+export const nBlock: Int = 69;
+export const nEmpty: Int = 70;
+export const nExpressionStatement: Int = 71;
+export const nIf: Int = 72;
+export const nFor: Int = 73;
+export const nForIn: Int = 74;
+export const nForOf: Int = 75;
+export const nWhile: Int = 76;
+export const nDoWhile: Int = 77;
+export const nReturn: Int = 78;
+export const nBreak: Int = 79;
+export const nContinue: Int = 80;
+export const nThrow: Int = 81;
+export const nTry: Int = 82;
+export const nCatch: Int = 83;
+export const nSwitch: Int = 84;
+export const nCase: Int = 85;
+export const nLabeled: Int = 86;
+export const nDebugger: Int = 87;
+export const nWith: Int = 88;
+export const nField: Int = 89;
+export const nConstructor: Int = 90;
+export const nStaticBlock: Int = 91;
+export const nIndexSignature: Int = 92;
+export const nCallSignature: Int = 93;
+export const nConstructSignature: Int = 94;
+export const nDecorator: Int = 95;
+export const nTypeParam: Int = 96;
+export const nHeritage: Int = 97;
+export const nTName: Int = 98;
+export const nTLiteral: Int = 99;
+export const nTUnion: Int = 100;
+export const nTIntersection: Int = 101;
+export const nTArray: Int = 102;
+export const nTTuple: Int = 103;
+export const nTTupleItem: Int = 104;
+export const nTFunction: Int = 105;
+export const nTConstructor: Int = 106;
+export const nTObject: Int = 107;
+export const nTMapped: Int = 108;
+export const nTConditional: Int = 109;
+export const nTInfer: Int = 110;
+export const nTOperator: Int = 111;
+export const nTIndexed: Int = 112;
+export const nTTypeof: Int = 113;
+export const nTTemplate: Int = 114;
+export const nTParen: Int = 115;
+export const nTPredicate: Int = 116;
+export const nTImport: Int = 117;
+export const nTThis: Int = 118;
+export const nFile: Int = 119;
+
+/// The words of the language and their kinds.
+export fun tsWords(): Map<String, Int> {
+    Map<String, Int> words = {};
+    words["break"] = 80;
+    words["case"] = 81;
+    words["catch"] = 82;
+    words["class"] = 83;
+    words["const"] = 84;
+    words["continue"] = 85;
+    words["debugger"] = 86;
+    words["default"] = 87;
+    words["delete"] = 88;
+    words["do"] = 89;
+    words["else"] = 90;
+    words["enum"] = 91;
+    words["export"] = 92;
+    words["extends"] = 93;
+    words["false"] = 94;
+    words["finally"] = 95;
+    words["for"] = 96;
+    words["function"] = 97;
+    words["if"] = 98;
+    words["import"] = 99;
+    words["in"] = 100;
+    words["instanceof"] = 101;
+    words["new"] = 102;
+    words["null"] = 103;
+    words["return"] = 104;
+    words["super"] = 105;
+    words["switch"] = 106;
+    words["this"] = 107;
+    words["throw"] = 108;
+    words["true"] = 109;
+    words["try"] = 110;
+    words["typeof"] = 111;
+    words["var"] = 112;
+    words["void"] = 113;
+    words["while"] = 114;
+    words["with"] = 115;
+    words["implements"] = 120;
+    words["interface"] = 121;
+    words["let"] = 122;
+    words["package"] = 123;
+    words["private"] = 124;
+    words["protected"] = 125;
+    words["public"] = 126;
+    words["static"] = 127;
+    words["yield"] = 128;
+    words["abstract"] = 129;
+    words["accessor"] = 130;
+    words["any"] = 131;
+    words["as"] = 132;
+    words["asserts"] = 133;
+    words["assert"] = 134;
+    words["async"] = 135;
+    words["await"] = 136;
+    words["bigint"] = 137;
+    words["boolean"] = 138;
+    words["constructor"] = 139;
+    words["declare"] = 140;
+    words["from"] = 141;
+    words["get"] = 142;
+    words["global"] = 143;
+    words["infer"] = 144;
+    words["intrinsic"] = 145;
+    words["is"] = 146;
+    words["keyof"] = 147;
+    words["module"] = 148;
+    words["namespace"] = 149;
+    words["never"] = 150;
+    words["number"] = 151;
+    words["object"] = 152;
+    words["of"] = 153;
+    words["out"] = 154;
+    words["override"] = 155;
+    words["readonly"] = 156;
+    words["require"] = 157;
+    words["satisfies"] = 158;
+    words["set"] = 159;
+    words["string"] = 160;
+    words["symbol"] = 161;
+    words["type"] = 162;
+    words["undefined"] = 163;
+    words["unique"] = 164;
+    words["unknown"] = 165;
+    words["using"] = 166;
+    return words;
+}
+
+/// How each token is written, by its kind.
+export fun tsTokenTexts(): List<String> {
+    return [
+        "", "", "", "", "", "", "", "", "", "", "", "", "{", "}", "(", ")", "[", "]", ";", ",", ".", "...", "?", "?.", ":", "=>", "@", "#", "=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "&=", "|=", "^=", "&&=", "||=", "??=", "+", "-", "*", "/", "%", "**", "<", ">", "<=", ">=", "==", "!=", "===", "!==", "<<", ">>", ">>>", "&", "|", "^", "&&", "||", "??", "!", "~", "++", "--"
+    ];
+}
+
+/// The name of each kind of node, for messages and dumps.
+export fun tsNodeNames(): List<String> {
+    return [
+        "", "Number", "BigInt", "String", "Template", "TaggedTemplate", "Regex", "Name", "PrivateName", "This", "Super", "Null", "True", "False", "Array", "Object", "Property", "Method", "Getter", "Setter", "Spread", "Hole", "Function", "Arrow", "Class", "Paren", "Member", "Index", "Call", "New", "Unary", "Update", "Binary", "Assign", "Conditional", "Sequence", "Yield", "Await", "As", "Satisfies", "NonNull", "TypeAssertion", "ImportCall", "ImportMeta", "NewTarget", "Instantiation", "Computed", "Param", "BindObject", "BindArray", "BindElement", "Var", "Declarator", "FunctionDecl", "ClassDecl", "Interface", "TypeAlias", "Enum", "EnumMember", "Namespace", "Import", "ImportName", "ImportEquals", "ExportNames", "ExportName", "ExportAll", "ExportDefault", "ExportAssign", "ExportAsNamespace", "Block", "Empty", "ExpressionStatement", "If", "For", "ForIn", "ForOf", "While", "DoWhile", "Return", "Break", "Continue", "Throw", "Try", "Catch", "Switch", "Case", "Labeled", "Debugger", "With", "Field", "Constructor", "StaticBlock", "IndexSignature", "CallSignature", "ConstructSignature", "Decorator", "TypeParam", "Heritage", "TName", "TLiteral", "TUnion", "TIntersection", "TArray", "TTuple", "TTupleItem", "TFunction", "TConstructor", "TObject", "TMapped", "TConditional", "TInfer", "TOperator", "TIndexed", "TTypeof", "TTemplate", "TParen", "TPredicate", "TImport", "TThis", "File"
+    ];
+}

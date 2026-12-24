@@ -1,0 +1,1 @@
+$ for one in main three; do "$frog" check --no-fix --format agent $one.flet > said.txt 2>&1; echo "exit $?"; grep -c " FLET" said.txt; grep -c "cart.ts:4:.* FLET1362\|count.ts:2:.* FLET1362" said.txt; done

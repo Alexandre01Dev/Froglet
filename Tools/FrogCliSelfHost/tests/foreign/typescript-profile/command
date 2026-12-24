@@ -1,0 +1,2 @@
+run app.ts
+$ "$frog" check --no-fix loose.flet > said.txt 2>&1; echo "exit $?"; grep -q FLINT said.txt && echo refused

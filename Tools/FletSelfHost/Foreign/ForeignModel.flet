@@ -41,9 +41,26 @@ export fun foreignLanguages(): List<ForeignLanguage> {
     ];
 }
 
+/// Those that a program announces before it imports their files: the languages above, which are called, and TypeScript, which becomes
+/// Froglet (Hosting/SourceLanguage.flet) and has no shim.
+export fun announcedLanguages(): List<ForeignLanguage> {
+    List<ForeignLanguage> all = foreignLanguages();
+    all.add(ForeignLanguage("typescript", "TypeScript", [".ts", ".mts", ".cts"]));
+    return all;
+}
+
 /// The language that `using interop.c` names, or null: one of data, or none.
 export fun foreignReader(name: String?): ForeignLanguage? {
-    return if (name == null || !name.startsWith("interop.")) null else foreignLanguageNamed(name.substring(8));
+    for (language in announcedLanguages()) {
+        if (name == "interop.${language.name}") {
+            return language;
+        }
+    }
+    return null;
+}
+
+export fun announcedLanguageOf(path: String): ForeignLanguage? {
+    return languageOfFile(path, announcedLanguages());
 }
 
 export fun foreignLanguageNamed(name: String): ForeignLanguage? {
@@ -56,8 +73,12 @@ export fun foreignLanguageNamed(name: String): ForeignLanguage? {
 }
 
 export fun foreignLanguageOf(path: String): ForeignLanguage? {
+    return languageOfFile(path, foreignLanguages());
+}
+
+fun languageOfFile(path: String, languages: List<ForeignLanguage>): ForeignLanguage? {
     String lower = path.toLower();
-    for (language in foreignLanguages()) {
+    for (language in languages) {
         for (extension in language.extensions) {
             if (lower.endsWith(extension)) {
                 return language;

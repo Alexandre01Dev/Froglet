@@ -1,0 +1,1 @@
+'get' loses its 'this' when it is not called: write () => c.get().

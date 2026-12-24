@@ -1,0 +1,629 @@
+// interop.typescript: what a program written in TypeScript needs at run time to mean what it means in Node. A small part, for
+// the trial of the hook: numbers as text, division, arrays read past their end.
+include std.math as math;
+
+// Froglet has no name for these two.
+var infinity: Float = math.pow(10.0, 400.0);
+var notNumber: Float = infinity - infinity;
+
+/// The text that JavaScript makes of a number: 1e21 and not 1E+21, 0.000001 and not 1E-06, 0 for -0.
+export fun numberText(x: Float): String {
+    if (math.isNaN(x)) { return "NaN"; }
+    if (x == 0.0) { return "0"; }
+    String text = str(x);
+    Int e = text.indexOf("E");
+    if (e < 0) {
+        if (text == "Infinity" || text == "∞") { return "Infinity"; }
+        return if (text == "-Infinity" || text == "-∞") "-Infinity" else text;
+    }
+    String sign = if (text.startsWith("-")) "-" else "";
+    String mantissa = text.substring(sign.length, e - sign.length);
+    Bool below = text.substring(e + 1, 1) == "-";
+    var power = 0;
+    for (i in e + 2..text.length) { power = power * 10 + "0123456789".indexOf(text.substring(i, 1)); }
+    String digits = mantissa.replace(".", "");
+    if (below) {
+        if (power <= 6) { return "${sign}0.${"0".repeat(power - 1)}${digits}"; }
+        return "${sign}${mantissa}e-${power}";
+    }
+    if (power < 21) { return sign + digits.padEnd(power + 1, "0"); }
+    return "${sign}${mantissa}e+${power}";
+}
+
+/// A number where Froglet takes an Int: one that is not whole is said, and not cut.
+export fun whole(x: Float): Int {
+    Int value = Int(x);
+    if (Float(value) != x) {
+        throw Error("Stopped", "${numberText(x)} is not a whole number, and Froglet takes an Int here.");
+    }
+    return value;
+}
+
+/// `none` is what the text says when there is no number.
+export fun numberOr(x: Float?, none: String): String {
+    return if (x == null) none else numberText(x);
+}
+
+/// A number as console.log shows it, which tells -0 from 0.
+export fun shown(x: Float): String {
+    return if (isMinusZero(x)) "-0" else numberText(x);
+}
+
+export fun shownOr(x: Float?, none: String): String {
+    return if (x == null) none else shown(x);
+}
+
+fun isMinusZero(x: Float): Bool {
+    return x == 0.0 && str(x) == "-0";
+}
+
+export fun infinite(): Float {
+    return infinity;
+}
+
+export fun notANumber(): Float {
+    return notNumber;
+}
+
+/// The character 0, which a string of Froglet has no way to write.
+export fun zero(): String {
+    List<UInt8> bytes = [0];
+    return fromUtf8(bytes);
+}
+
+/// Whether an error is one that JavaScript would have: a `catch` leaves alone what stops a program that frog cannot go on with.
+export fun isThrown(e: Error): Bool {
+    return e.code != "Stopped" && !e.code.startsWith("FLET");
+}
+
+/// The value of a variable that is read before its declaration may have run.
+export fun there<T>(value: Optional<T>, name: String): T {
+    if (value == null) {
+        throw Error("ReferenceError", "Cannot access '${name}' before initialization");
+    }
+    return value;
+}
+
+/// `x = value` before the declaration of `x` may have run: `before` is what `x` holds.
+export fun given<T>(value: T, before: Optional<T>, name: String): T {
+    if (before == null) {
+        throw Error("ReferenceError", "Cannot access '${name}' before initialization");
+    }
+    return value;
+}
+
+/// `name!`, and what a test found there, when a function may have changed it since.
+export fun sure<T>(value: Optional<T>, name: String): T {
+    if (value == null) {
+        throw Error("Stopped", "'${name}' is not there, though a test before, or its !, says that it is: test it again.");
+    }
+    return value;
+}
+
+/// Its first value, where the second is what gives the name another: `n++`.
+export fun was<T, U>(value: T, changed: U): T {
+    return value;
+}
+
+/// Its second value, once the first has been worked out.
+export fun other<T, U>(value: T, wanted: U): U {
+    return wanted;
+}
+
+/// xs.includes(value), where the values may be missing.
+export fun has<T>(xs: List<T>, value: T): Bool {
+    return xs.any(fun(one: T): Bool => one == value);
+}
+
+/// `names?.length`
+export fun lengthOr(count: Int?): Float? {
+    return if (count == null) null else Float(count);
+}
+
+export fun textOr(x: String?, none: String): String {
+    return x ?? none;
+}
+
+export fun boolOr(x: Bool?, none: String): String {
+    return if (x == null) none else str(x);
+}
+
+/// `a === b`: NaN is not even itself.
+export fun same(a: Float?, b: Float?): Bool {
+    return a == b && (a == null || !math.isNaN(a ?? 0.0));
+}
+
+/// a / b, which Froglet stops at when b is 0 (FLET2002).
+export fun divide(a: Float, b: Float): Float {
+    if (b != 0.0) { return a / b; }
+    if (a == 0.0 || math.isNaN(a)) { return notNumber; }
+    Bool negative = (a < 0.0) != isMinusZero(b);
+    return if (negative) -infinity else infinity;
+}
+
+export fun modulo(a: Float, b: Float): Float {
+    return if (b == 0.0) notNumber else a % b;
+}
+
+/// a ** b, whose last digits are V8's: 5 ** -5 is 0.00031999999999999997 there, and 0.00032 for the C library. It follows V8's pow, made from
+/// fdlibm's e_pow.c: "Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved. Developed at SunSoft, a Sun Microsystems, Inc.
+/// business. Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved."
+export fun power(a: Float, b: Float): Float {
+    if (b == 0.0) { return 1.0; }
+    if (math.isNaN(a) || math.isNaN(b)) { return notNumber; }
+    var x = if (a < 0.0) -a else a;
+    Float y = if (b < 0.0) -b else b;
+    if (y == infinity) {
+        if (x == 1.0) { return notNumber; }
+        return if ((x > 1.0) == (b > 0.0)) infinity else 0.0;
+    }
+    if (b == 1.0) { return a; }
+    if (b == 2.0) { return a * a; }
+    Bool below = a < 0.0 || isMinusZero(a);
+    if (b == 0.5 && !below) { return math.sqrt(a); }
+    Bool isWhole = y >= 9007199254740992.0 || math.floor(y) == y;
+    Float half = y / 2.0;
+    Float sign = if (below && isWhole && y < 9007199254740992.0 && math.floor(half) != half) -1.0 else 1.0;
+    if (below && !isWhole && x != 0.0 && x != infinity) { return notNumber; }
+    if (x == 0.0 || x == infinity) { return if ((x == 0.0) == (b > 0.0)) sign * 0.0 else sign * infinity; }
+    if (x == 1.0) { return sign; }
+    if (b == -1.0) { return 1.0 / a; }
+    // x becomes x * 2 ** n, from 1 to 2, and high1 + low1 its logarithm in base 2.
+    var high1 = 0.0;
+    var low1 = 0.0;
+    if (y >= 2147485696.0) {
+        if (y >= 18446761665895596032.0 || x < 0.9999995231628418 || x >= 1.0000009536743164) {
+            return if ((x > 1.0) == (b > 0.0)) sign * infinity else 0.0 * sign;
+        }
+        Float t = x - 1.0;
+        Float w = (t * t) * (0.5 - t * (0.3333333333333333 - t * 0.25));
+        Float u = 1.4426950216293335 * t;
+        Float v = t * 0.000000019259629911266175 - w * 1.4426950408889634;
+        high1 = highPart(u + v);
+        low1 = v - (high1 - u);
+    } else {
+        var n = 0.0;
+        while (x >= 18446744073709551616.0) { x *= 0.00000000000000000005421010862427522; n += 64.0; }
+        while (x < 0.00000000000000000005421010862427522) { x *= 18446744073709551616.0; n -= 64.0; }
+        while (x >= 2.0) { x *= 0.5; n += 1.0; }
+        while (x < 1.0) { x *= 2.0; n -= 1.0; }
+        // Near 1, 1.5 or 2, from its first twenty bits.
+        Float bits = math.floor((x - 1.0) * 1048576.0);
+        Bool middle = bits > 235662.0 && bits < 767610.0;
+        Bool last = bits >= 767610.0;
+        if (last) { x *= 0.5; n += 1.0; }
+        Float near = if (middle) 1.5 else 1.0;
+        var u = x - near;
+        var v = 1.0 / (x + near);
+        Float ss = u * v;
+        Float sHigh = highPart(ss);
+        var tHigh = if (last) 1.5 + math.floor(bits / 2.0) / 1048576.0 else near + 1.0 + math.floor(bits / 2.0) / 524288.0;
+        var tLow = x - (tHigh - near);
+        Float sLow = v * ((u - sHigh * tHigh) - sHigh * tLow);
+        var s2 = ss * ss;
+        var r = 0.23066074577556175 + s2 * 0.20697501780033842;
+        r = 0.33333332981837743 + s2 * (0.272728123808534 + s2 * r);
+        r = s2 * s2 * (0.5999999999999946 + s2 * (0.4285714285785502 + s2 * r));
+        r += sLow * (sHigh + ss);
+        s2 = sHigh * sHigh;
+        tHigh = highPart(3.0 + s2 + r);
+        tLow = r - ((tHigh - 3.0) - s2);
+        u = sHigh * tHigh;
+        v = sLow * tHigh + tLow * ss;
+        Float pHigh = highPart(u + v);
+        Float pLow = v - (pHigh - u);
+        Float zHigh = 0.9617967009544373 * pHigh;
+        Float zLow = -0.000000007028461650952758 * pHigh + pLow * 0.9617966939259756 +
+            (if (middle) 0.00000001350039202129749 else 0.0);
+        Float start = if (middle) 0.5849624872207642 else 0.0;
+        high1 = highPart(((zHigh + zLow) + start) + n);
+        low1 = zLow - (((high1 - n) - start) - zHigh);
+    }
+    // 2 ** ((yHigh + the rest of b) * (high1 + low1))
+    Float yHigh = highPart(b);
+    Float low = (b - yHigh) * high1 + b * low1;
+    var high = yHigh * high1;
+    var z = low + high;
+    if (z > 1024.0 || (z == 1024.0 && low + 0.00000000000000008008566259537294 > z - high)) { return sign * infinity; }
+    if (z < -1075.0 || (z == -1075.0 && low <= z - high)) { return sign * 0.0; }
+    var n = 0.0;
+    if (z >= 0.5000004768371582) { n = math.floor(highPart(z) + 0.5); }
+    if (z <= -0.5000004768371582) { n = -math.floor(0.5 - highPart(z)); }
+    high -= n;
+    Float t = highPart(low + high);
+    Float u = t * 0.6931471824645996;
+    Float v = (low - (t - high)) * 0.6931471805599453 + t * -0.000000001904654299957768;
+    z = u + v;
+    Float w = v - (z - u);
+    Float zz = z * z;
+    var r = -0.0000016533902205465252 + zz * 0.000000041381367970572385;
+    r = 0.16666666666666602 + zz * (-0.0027777777777015593 + zz * (0.00006613756321437934 + zz * r));
+    r = z - zz * r;
+    // V8 divides by all that follows, where fdlibm takes the last part from the quotient.
+    r = (z * r) / ((r - 2.0) - (w + z * w));
+    z = 1.0 - (r - z);
+    // Far below 1, in two steps: only the last one is rounded.
+    if (n < -1021.0) { return sign * (z * twoTo(n + 54.0) * 0.00000000000000005551115123125783); }
+    return sign * (if (n > 1023.0) z * twoTo(n - 1.0) * 2.0 else z * twoTo(n));
+}
+
+/// A number without the last 32 bits of its digits.
+fun highPart(x: Float): Float {
+    Float c = x * 4294967297.0;
+    Float near = c - (c - x);
+    if ((if (near < 0.0) -near else near) <= (if (x < 0.0) -x else x)) { return near; }
+    // It was rounded up: the one below.
+    Float less = x - x * 0.000000476837158203125;
+    Float d = less * 4294967297.0;
+    return d - (d - less);
+}
+
+fun twoTo(n: Float): Float {
+    var found = 1.0;
+    var left = if (n < 0.0) -n else n;
+    var by = if (n < 0.0) 0.5 else 2.0;
+    while (left > 0.0) {
+        Float half = math.floor(left / 2.0);
+        if (half * 2.0 != left) { found *= by; }
+        by *= by;
+        left = half;
+    }
+    return found;
+}
+
+/// Whether a number counts as true: neither 0 nor NaN.
+export fun isTrue(x: Float): Bool {
+    return x != 0.0 && !math.isNaN(x);
+}
+
+/// xs[at]. Past the end JavaScript gives undefined, which the type does not say: here the program stops, and says it.
+export fun item<T>(xs: List<T>, at: Float): T {
+    // Every read of an array comes here: the test is written out.
+    if (at >= 0.0 && at < Float(xs.length)) {
+        Int index = Int(at);
+        if (Float(index) == at) { return xs[index]; }
+    }
+    return xs[place(xs, at)];
+}
+
+/// Where `xs[at]` is, which is there.
+export fun place<T>(xs: List<T>, at: Float): Int {
+    Int index = indexOf(at, xs.length);
+    if (index < 0) {
+        throw Error("Stopped", "There is nothing at ${numberText(at)} of an array of ${xs.length}: test its length first.");
+    }
+    return index;
+}
+
+/// `at` as an Int, or -1 when an array of `length` has nothing there.
+fun indexOf(at: Float, length: Int): Int {
+    if (!(at >= 0.0 && at < Float(length))) { return -1; }
+    Int index = Int(at);
+    return if (Float(index) == at) index else -1;
+}
+
+/// xs[at], or null past the end: for what asks whether it is there.
+export fun itemOr<T>(xs: List<T>, at: Float): Optional<T> {
+    Int index = indexOf(at, xs.length);
+    return if (index < 0) null else xs[index];
+}
+
+/// `xs[at] = value`, which adds it at the end when `at` is the length.
+export fun put<T>(xs: List<T>, at: Float, value: T): T {
+    Int index = indexOf(at, xs.length + 1);
+    if (index < 0) {
+        throw Error("Stopped", "Writing at ${numberText(at)} of an array of ${xs.length} would leave empty places: push fills one after the other.");
+    }
+    if (index == xs.length) { xs.add(value); } else { xs[index] = value; }
+    return value;
+}
+
+/// `xs.length = length`
+export fun cut<T>(xs: List<T>, length: Float): Float {
+    if (!(length >= 0.0 && length <= 4294967295.0) || math.floor(length) != length) {
+        throw Error("RangeError", "Invalid array length");
+    }
+    if (length > Float(xs.length)) {
+        String asked = "A length of ${numberText(length)} for an array of ${xs.length}";
+        throw Error("Stopped", "${asked} would leave empty places: push fills one after the other.");
+    }
+    xs.truncate(Int(length));
+    return length;
+}
+
+export fun push<T>(xs: List<T>, value: T): Float {
+    xs.add(value);
+    return Float(xs.length);
+}
+
+export fun pushAll<T>(xs: List<T>, more: List<T>): Float {
+    // `xs.push(...xs)`
+    Int count = more.length;
+    for (i in 0..count) { xs.add(more[i]); }
+    return Float(xs.length);
+}
+
+/// An array written item by item, as `[...xs, 1]`: `xs` with one more.
+export fun also<T>(xs: List<T>, value: T): List<T> {
+    xs.add(value);
+    return xs;
+}
+
+export fun alsoAll<T>(xs: List<T>, more: List<T>): List<T> {
+    for (one in more) { xs.add(one); }
+    return xs;
+}
+
+// forEach, map, filter and reduce of JavaScript ask the length once: what their function adds is not walked, and what it takes
+// away is not either. Those whose name ends with At give the place too.
+
+export fun each<T>(xs: List<T>, f: fun(T): Void) {
+    for (i in 0..xs.length) { if (i < xs.length) { f(xs[i]); } }
+}
+
+export fun eachAt<T>(xs: List<T>, f: fun(T, Float): Void) {
+    for (i in 0..xs.length) { if (i < xs.length) { f(xs[i], Float(i)); } }
+}
+
+export fun mapped<T, U>(xs: List<T>, f: fun(T): U): List<U> {
+    List<U> all = [];
+    for (i in 0..xs.length) { all.add(f(kept(xs, i))); }
+    return all;
+}
+
+export fun mappedAt<T, U>(xs: List<T>, f: fun(T, Float): U): List<U> {
+    List<U> all = [];
+    for (i in 0..xs.length) { all.add(f(kept(xs, i), Float(i))); }
+    return all;
+}
+
+fun kept<T>(xs: List<T>, at: Int): T {
+    if (at >= xs.length) { throw Error("Stopped", "The function given to map takes items away from the array it walks: walk a copy, [...xs]."); }
+    return xs[at];
+}
+
+export fun filtered<T>(xs: List<T>, f: fun(T): Bool): List<T> {
+    List<T> all = [];
+    for (i in 0..xs.length) {
+        if (i < xs.length) {
+            T one = xs[i];
+            if (f(one)) { all.add(one); }
+        }
+    }
+    return all;
+}
+
+export fun filteredAt<T>(xs: List<T>, f: fun(T, Float): Bool): List<T> {
+    List<T> all = [];
+    for (i in 0..xs.length) {
+        if (i < xs.length) {
+            T one = xs[i];
+            if (f(one, Float(i))) { all.add(one); }
+        }
+    }
+    return all;
+}
+
+export fun folded<T, U>(xs: List<T>, f: fun(U, T): U, start: U): U {
+    var all = start;
+    for (i in 0..xs.length) { if (i < xs.length) { all = f(all, xs[i]); } }
+    return all;
+}
+
+export fun foldedAt<T, U>(xs: List<T>, f: fun(U, T, Float): U, start: U): U {
+    var all = start;
+    for (i in 0..xs.length) { if (i < xs.length) { all = f(all, xs[i], Float(i)); } }
+    return all;
+}
+
+export fun reduced<T>(xs: List<T>, f: fun(T, T): T): T {
+    return reducedAt(xs, fun(all: T, one: T, at: Float): T => f(all, one));
+}
+
+export fun reducedAt<T>(xs: List<T>, f: fun(T, T, Float): T): T {
+    if (xs.length == 0) { throw Error("TypeError", "Reduce of empty array with no initial value"); }
+    var all = xs[0];
+    for (i in 1..xs.length) { if (i < xs.length) { all = f(all, xs[i], Float(i)); } }
+    return all;
+}
+
+/// Half a unit goes up, and what is just below stays below: x + 0.5 is not always exact.
+export fun mathRound(x: Float): Float {
+    Float low = math.floor(x);
+    Float near = if (x - low >= 0.5) low + 1.0 else low;
+    return if (near == 0.0 && x < 0.0) -0.0 else near;
+}
+
+export fun max(a: Float, b: Float): Float {
+    if (math.isNaN(a) || math.isNaN(b)) { return notNumber; }
+    return if (a > b || (a == b && !isMinusZero(a))) a else b;
+}
+
+export fun min(a: Float, b: Float): Float {
+    if (math.isNaN(a) || math.isNaN(b)) { return notNumber; }
+    return if (a < b || (a == b && isMinusZero(a))) a else b;
+}
+
+/// Math.max(...xs)
+export fun maxOf(xs: List<Float>): Float {
+    Float found = -infinite();
+    for (x in xs) { found = max(found, x); }
+    return found;
+}
+
+export fun minOf(xs: List<Float>): Float {
+    Float found = infinite();
+    for (x in xs) { found = min(found, x); }
+    return found;
+}
+
+export fun mathTrunc(x: Float): Float {
+    return if (x < 0.0) math.ceil(x) else math.floor(x);
+}
+
+// ==== text ====
+
+/// The order of two texts in JavaScript, below 0 when `a` comes first: that of their units of 16 bits.
+export fun compareText(a: String, b: String): Int {
+    if (a == b) { return 0; }
+    List<UInt8> one = toUtf8(a);
+    List<UInt8> two = toUtf8(b);
+    for (i in 0..one.length) {
+        if (i >= two.length) { return 1; }
+        Int first = Int(one[i]);
+        Int second = Int(two[i]);
+        if (first == second) { continue; }
+        // A character above 65535 is two units below those of the last characters under it.
+        Bool turned = (first >= 240 && (second == 238 || second == 239)) || (second >= 240 && (first == 238 || first == 239));
+        return if ((first < second) != turned) -1 else 1;
+    }
+    return -1;
+}
+
+/// The characters that JavaScript takes off the two ends of a text.
+const blanks: String = " \n\r\t                 　﻿";
+
+export fun trimmed(text: String): String {
+    var start = 0;
+    var end = text.length;
+    while (start < end && isBlank(text.substring(start, 1))) { start += 1; }
+    while (end > start && isBlank(text.substring(end - 1, 1))) { end -= 1; }
+    return text.substring(start, end - start);
+}
+
+fun isBlank(one: String): Bool {
+    return blanks.contains(one);
+}
+
+export fun repeated(text: String, count: Float): String {
+    Float times = if (math.isNaN(count)) 0.0 else mathTrunc(count);
+    if (times < 0.0 || times == infinity) { throw Error("RangeError", "Invalid count value: ${numberText(count)}"); }
+    if (times * Float(text.length) > 536870888.0) { throw Error("RangeError", "Invalid string length"); }
+    return text.repeat(Int(times));
+}
+
+/// What is missing for `text` to be `width` long, made of `fill`.
+fun padding(text: String, width: Float, fill: String): String {
+    if (fill == "" || !(width >= Float(text.length + 1))) { return ""; }
+    if (width > 536870888.0) { throw Error("RangeError", "Invalid string length"); }
+    Int missing = Int(width) - text.length;
+    return fill.repeat(missing / fill.length + 1).substring(0, missing);
+}
+
+export fun padStart(text: String, width: Float, fill: String): String {
+    return padding(text, width, fill) + text;
+}
+
+export fun padEnd(text: String, width: Float, fill: String): String {
+    return text + padding(text, width, fill);
+}
+
+// What JavaScript and Froglet do not write alike in the other case: a character, a space, what it becomes, a space. JavaScript
+// has some that become two or three.
+const uppers: String = "ß SS ı I ŉ ʼN ſ S ǰ J̌ ΐ Ϊ́ ΰ Ϋ́ և ԵՒ ẖ H̱ ẗ T̈ ẘ W̊ ẙ Y̊ ẚ Aʾ ὐ Υ̓ ὒ Υ̓̀ ὔ Υ̓́ ὖ Υ̓͂ ᾀ ἈΙ ᾁ ἉΙ ᾂ ἊΙ ᾃ ἋΙ " +
+    "ᾄ ἌΙ ᾅ ἍΙ ᾆ ἎΙ ᾇ ἏΙ ᾈ ἈΙ ᾉ ἉΙ ᾊ ἊΙ ᾋ ἋΙ ᾌ ἌΙ ᾍ ἍΙ ᾎ ἎΙ ᾏ ἏΙ ᾐ ἨΙ ᾑ ἩΙ ᾒ ἪΙ ᾓ ἫΙ ᾔ ἬΙ ᾕ ἭΙ ᾖ ἮΙ ᾗ ἯΙ ᾘ ἨΙ ᾙ ἩΙ " +
+    "ᾚ ἪΙ ᾛ ἫΙ ᾜ ἬΙ ᾝ ἭΙ ᾞ ἮΙ ᾟ ἯΙ ᾠ ὨΙ ᾡ ὩΙ ᾢ ὪΙ ᾣ ὫΙ ᾤ ὬΙ ᾥ ὭΙ ᾦ ὮΙ ᾧ ὯΙ ᾨ ὨΙ ᾩ ὩΙ ᾪ ὪΙ ᾫ ὫΙ ᾬ ὬΙ ᾭ ὭΙ ᾮ ὮΙ ᾯ ὯΙ " +
+    "ᾲ ᾺΙ ᾳ ΑΙ ᾴ ΆΙ ᾶ Α͂ ᾷ Α͂Ι ᾼ ΑΙ ῂ ῊΙ ῃ ΗΙ ῄ ΉΙ ῆ Η͂ ῇ Η͂Ι ῌ ΗΙ ῒ Ϊ̀ ΐ Ϊ́ ῖ Ι͂ ῗ Ϊ͂ ῢ Ϋ̀ ΰ Ϋ́ ῤ Ρ̓ ῦ Υ͂ " +
+    "ῧ Ϋ͂ ῲ ῺΙ ῳ ΩΙ ῴ ΏΙ ῶ Ω͂ ῷ Ω͂Ι ῼ ΩΙ ꟏ ꟎ ꟓ ꟒ ꟕ ꟔ ﬀ FF ﬁ FI ﬂ FL ﬃ FFI ﬄ FFL ﬅ ST ﬆ ST ﬓ ՄՆ ﬔ ՄԵ ﬕ ՄԻ ﬖ ՎՆ " +
+    "ﬗ ՄԽ 𖺻 𖺠 𖺼 𖺡 𖺽 𖺢 𖺾 𖺣 𖺿 𖺤 𖻀 𖺥 𖻁 𖺦 𖻂 𖺧 𖻃 𖺨 𖻄 𖺩 𖻅 𖺪 𖻆 𖺫 𖻇 𖺬 𖻈 𖺭 𖻉 𖺮 𖻊 𖺯 𖻋 𖺰 𖻌 𖺱 𖻍 𖺲 𖻎 𖺳 𖻏 𖺴 𖻐 𖺵 𖻑 𖺶 𖻒 𖺷 𖻓 𖺸 ";
+const lowers: String = "İ i̇ ꟎ ꟏ ꟒ ꟓ ꟔ ꟕ 𖺠 𖺻 𖺡 𖺼 𖺢 𖺽 𖺣 𖺾 𖺤 𖺿 𖺥 𖻀 𖺦 𖻁 𖺧 𖻂 𖺨 𖻃 𖺩 𖻄 𖺪 𖻅 𖺫 𖻆 𖺬 𖻇 𖺭 𖻈 𖺮 𖻉 𖺯 𖻊 𖺰 𖻋 𖺱 𖻌 𖺲 𖻍 𖺳 𖻎 𖺴 𖻏 𖺵 𖻐 𖺶 𖻑 " +
+    "𖺷 𖻒 𖺸 𖻓 ";
+var upperOf: Map<String, String> = {};
+var lowerOf: Map<String, String> = {};
+
+fun learn(all: String, table: Map<String, String>) {
+    var rest = if (table.length > 0) "" else all;
+    while (rest != "") {
+        Int first = rest.indexOf(" ");
+        String after = rest.substring(first + 1);
+        Int second = after.indexOf(" ");
+        table[rest.substring(0, first)] = after.substring(0, second);
+        rest = after.substring(second + 1);
+    }
+}
+
+export fun upper(text: String): String {
+    if (toUtf8(text).length == text.length) { return text.toUpper(); }
+    learn(uppers, upperOf);
+    var all = "";
+    var i = 0;
+    while (i < text.length) {
+        String one = character(text, i);
+        all += upperOf.get(one) ?? one.toUpper();
+        i += one.length;
+    }
+    return all;
+}
+
+export fun lower(text: String): String {
+    if (toUtf8(text).length == text.length) { return text.toLower(); }
+    learn(lowers, lowerOf);
+    var all = "";
+    var i = 0;
+    while (i < text.length) {
+        String one = character(text, i);
+        // The Greek sigma has another form at the end of a word.
+        all += if (one == "Σ" && isLetterNear(text, i, -1) && !isLetterNear(text, i, 1)) "ς" else lowerOf.get(one) ?? one.toLower();
+        i += one.length;
+    }
+    return all;
+}
+
+/// The character at `at`: two units for one above 65535, whose halves are no text of their own.
+fun character(text: String, at: Int): String {
+    if (at + 1 < text.length) {
+        String two = text.substring(at, 2);
+        List<UInt8> bytes = toUtf8(two);
+        if (bytes.length == 4 && Int(bytes[0]) >= 240) { return two; }
+    }
+    return text.substring(at, 1);
+}
+
+/// Whether the first character before or after `at` that counts for a word has two cases.
+fun isLetterNear(text: String, at: Int, step: Int): Bool {
+    var i = at + step;
+    while (i >= 0 && i < text.length) {
+        String one = text.substring(i, 1);
+        if (!"'.:^`¨­·’̀́̈̓̔͂ͅ".contains(one)) { return one.toUpper() != one.toLower(); }
+        i += step;
+    }
+    return false;
+}
+
+/// What console.log makes of a text that comes with more values: `%d`, `%s` and the like stand for them. `kinds` says what each
+/// value is: n for a number, s for a text, o for another.
+export fun filled(first: String, rest: List<String>, kinds: String): String {
+    var all = "";
+    var next = 0;
+    var i = 0;
+    while (i < first.length) {
+        String one = first.substring(i, 1);
+        String mark = if (one == "%" && i + 1 < first.length) first.substring(i + 1, 1) else "";
+        i += 1;
+        if (mark == "%") {
+            all += "%";
+            i += 1;
+        } else if (mark == "" || !"sdifjoOc".contains(mark) || next >= rest.length) {
+            all += one;
+        } else {
+            String kind = kinds.substring(next, 1);
+            if ("joO".contains(mark) || ("dif".contains(mark) && kind != "n")) {
+                throw Error("Stopped", "console.log does not fill in %${mark} with this yet: write a template.");
+            }
+            String value = rest[next];
+            all += if (mark == "c") "" else if (mark == "f" && value == "-0") "0" else if (mark == "i") wholePart(value) else value;
+            next += 1;
+            i += 1;
+        }
+    }
+    for (j in next..rest.length) { all += " " + rest[j]; }
+    return all;
+}
+
+/// The digits that a number starts with, as parseInt reads them.
+fun wholePart(value: String): String {
+    String sign = if (value.startsWith("-")) "-" else "";
+    var end = sign.length;
+    while (end < value.length && "0123456789".contains(value.substring(end, 1))) { end += 1; }
+    return if (value == "-0") "0" else if (end == sign.length) "NaN" else value.substring(0, end);
+}

@@ -1,0 +1,3 @@
+hello ada
+exit 1
+refused

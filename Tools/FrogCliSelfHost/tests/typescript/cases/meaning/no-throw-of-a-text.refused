@@ -1,0 +1,1 @@
+Only an Error can be thrown yet: throw new Error("...").

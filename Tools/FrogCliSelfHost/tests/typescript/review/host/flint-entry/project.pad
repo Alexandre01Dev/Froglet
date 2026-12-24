@@ -1,0 +1,5 @@
+project strict {
+    include std
+    extensions = ["rules.json"]
+    features { test.strict = [declarative] }
+}

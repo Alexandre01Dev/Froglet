@@ -1,0 +1,3 @@
+import cart.{count};
+
+print(count([4.5]));

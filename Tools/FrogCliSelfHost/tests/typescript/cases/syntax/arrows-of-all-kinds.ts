@@ -1,0 +1,12 @@
+const twice = (n: number) => n * 2;
+const none = () => 1;
+const pair = (a: number, b: number): number => a + b;
+const block = (a: number): number => { return a - 1; };
+const text = (a: string) => (a);
+const nested = (a: number) => (b: number) => a * b;
+const flag = twice(1) === 2;
+const chosen = flag ? (n: number) => n + 1 : (n: number) => n - 1;
+const grouped = flag ? (twice(3)) : (none());
+const later = flag ? (twice)(4) : 0;
+console.log(twice(2), none(), pair(1, 2), block(3), text("t"), nested(2)(3), chosen(10), grouped, later);
+console.log([1, 2, 3].map(n => n + 1).filter(n => n > 2).length, [3, 1].map((n) => ({ n })).length);

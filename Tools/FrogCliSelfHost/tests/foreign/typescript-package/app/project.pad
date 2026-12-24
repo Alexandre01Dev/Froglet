@@ -1,0 +1,5 @@
+project escaping {
+    include std
+    using interop.typescript
+    dependencies { acme.reader { path = "../lib/reader" } }
+}

@@ -1,0 +1,12 @@
+{
+  // The settings of a real project: comments, a base and a trailing comma.
+  "extends": "./config/base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "strict": true,
+    "module": "NodeNext",
+    "rootDir": "src",
+    "outDir": "dist",
+  },
+  "include": ["src/**/*"],
+}

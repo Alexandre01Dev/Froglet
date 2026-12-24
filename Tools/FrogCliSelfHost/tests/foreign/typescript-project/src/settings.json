@@ -1,0 +1,1 @@
+{ "name": "shop", "ports": [8080, 8081], "limits": { "size": 1e6, "ratio": 0.25 }, "debug": false }

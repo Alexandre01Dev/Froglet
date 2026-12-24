@@ -1,0 +1,5 @@
+import cart.{total};
+
+export fun price(): Float { return 2.0; }
+
+print(total());

@@ -12,7 +12,7 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes};
 import Dew.DewSlangFile.{DewSlangTools};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
-import Cli.AnalysisSession.{machinePlatform, targetJvm, targetWeb};
+import Cli.AnalysisSession.{machinePlatform, targetJvm, targetWeb, claimSourceLanguages};
 import Cli.ForeignTools.{claimForeignFiles};
 import Cli.LspForeign.{KeptForeignUnits};
 import Cli.Diagnostics.{hintedDiagnostics, withoutRepeats};
@@ -30,6 +30,7 @@ export fun checkHost(): FletHost {
     host.cssProvider = true;
     // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
     claimForeignFiles(host);
+    claimSourceLanguages(host);
     host.foreignUnits = KeptForeignUnits(host);
     host.slang = DewSlangTools();
     return host;

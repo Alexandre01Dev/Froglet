@@ -24,6 +24,16 @@ for top in CompileDriver.flet Driver.flet; do
     [ -f "$root/Tools/FletSelfHost/$top" ] && cp "$root/Tools/FletSelfHost/$top" "$out/$top"
 done
 
+# 1b. TypeScript is a library (Bundled/interop.typescript): its front end under TypeScript/, and what its programs run, as a text.
+cp -R "$root/Tools/FletSelfHost/Bundled/interop.typescript/front" "$out/TypeScript"
+{
+    echo "// Written by Tools/FrogCliSelfHost/assemble.sh from Bundled/interop.typescript/runtime/typescript.flet."
+    echo "export fun typescriptRuntime(): String {"
+    printf '    return "'
+    sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\$/\\$/g' -e 's/$/\\n/' "$root/Tools/FletSelfHost/Bundled/interop.typescript/runtime/typescript.flet" | tr -d '\n'
+    printf '";\n}\n'
+} > "$out/TypeScript/TsRuntimeText.flet"
+
 # 2. CCMEL's bytecode writer and its pure-Froglet Host/Numbers.flet.
 mkdir -p "$out/Ccmel" "$out/Host"
 cp "$root/Tools/Ccmel/src/Ccmel/ByteSink.flet" "$root/Tools/Ccmel/src/Ccmel/BytecodeWriter.flet" "$out/Ccmel/"

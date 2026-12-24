@@ -18,7 +18,8 @@ Three ideas are enough for all of this page:
 | C# | `using interop.csharp;`, a `.cs` file, a class of .NET or a package of NuGet | `--for csharp` | the .NET SDK 10 |
 | Go, Swift, Zig, Nim | one command of theirs makes a C library, imported as C is | `--for go`, `swift`, `zig`, `nim` | the language |
 | Kotlin | no | the library of `--for java` | Kotlin and a JDK |
-| JavaScript, TypeScript | no; Froglet itself runs in a web page | `--for javascript`, with its types | Node 18 or later, or Deno |
+| TypeScript | `using interop.typescript;` and a `.ts` file, compiled by Froglet itself ([typescript.md](typescript.md)) | `--for javascript`, with its types | nothing; Node 18 or later, or Deno, to call Froglet |
+| JavaScript | no; Froglet itself runs in a web page | `--for javascript`, with its types | Node 18 or later, or Deno |
 | Ruby, PHP, Lua | no | `--for ruby`, `php`, `lua` | the language |
 | Dart | no | `--for dart` | Dart 3.10 or later |
 | R, Julia, Fortran, any other | when it makes a C library | through the C library of `frog build --lib` and its header | the language |

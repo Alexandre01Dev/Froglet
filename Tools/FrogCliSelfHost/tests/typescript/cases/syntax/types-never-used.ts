@@ -1,0 +1,15 @@
+type Flags = { [K in "a" | "b"]: boolean };
+type Loose<T> = { -readonly [K in keyof T]-?: T[K] };
+type Kept<T> = { +readonly [K in keyof T]+?: T[K] };
+type Renamed<T> = { [K in keyof T as `get${string & K}`]: () => T[K] };
+type Name = `x${string}`;
+type Item<T> = T extends (infer U)[] ? U : never;
+type Maker = abstract new (...args: number[]) => object;
+type Calls = { (n: number): string; new (n: number): Date; readonly [key: string]: unknown; method?(a: number): void };
+type Late = typeof import("node:fs");
+type Tuple = readonly [first: number, second?: string, ...rest: boolean[]];
+type Guard = (x: unknown) => x is string;
+type Sure = (x: unknown) => asserts x is string;
+type Word = | "a" | "b";
+type Both = & { a: number } & { b: number };
+console.log("types");

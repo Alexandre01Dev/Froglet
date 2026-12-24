@@ -10,7 +10,7 @@ import Diagnostics.FixTable.{splitOn};
 import Dew.DewLanguage.{dewExtension};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.ForeignFiles.{foreignFilesFor, foreignHeader};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageOf, foreignC};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageOf, announcedLanguageOf, foreignC};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
 import Host.FileSystem.{fileExists, getDirectoryName, getFullPath, combine, isPathRooted, separator};
 import Hosting.FletHost.{FletHost};
@@ -23,8 +23,8 @@ import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 
 /// The file that is the module `stem`: `stem.flet` or the one of this machine's platform, else a component, a shader, a file
-/// of another language. Null when there is none.
-fun fileOfModule(stem: String, platform: String): String? {
+/// of another language: with a tools.ts beside a tools.py, the first when `takesHosted`. Null when there is none.
+fun fileOfModule(stem: String, platform: String, host: FletHost?, takesHosted: Bool = true): String? {
     List<String> ambiguous = [];
     String? own = DefaultPlatformSelection.forPlatform(platform).resolveModuleFile(stem + ".flet", fun(text: SourceText): SyntaxTree => SyntaxTree.parse(text), ambiguous);
     if (own != null && fileExists(own)) {
@@ -35,8 +35,17 @@ fun fileOfModule(stem: String, platform: String): String? {
             return stem + extension;
         }
     }
-    List<String> foreign = foreignFilesFor(stem);
-    return if (foreign.length == 0) null else foreign[0];
+    String? hosted = host?.languageFileNamed(stem);
+    List<String> foreign = if (hosted != null && takesHosted) List<String>() else foreignFilesFor(stem);
+    return if (foreign.length == 0) hosted else foreign[0];
+}
+
+/// Whether `file` or its project lets in the files of the language of `path` (SourceModuleGraph.interopOf), on a line of its own or
+/// at the end of an import.
+fun saysInterop(file: ParsedFile, path: String): Bool {
+    String name = announcedLanguageOf(path)?.name ?? "";
+    FletProjectManifest? manifest = FletProjectManifestLoader.discover(file.generatedFrom ?? file.path).manifest;
+    return file.text.contains("interop.${name}") || (manifest != null && manifest.interop.contains(name));
 }
 
 /// The packages the project of `file` has installed; none when its manifest or its lock does not read.
@@ -95,7 +104,7 @@ export fun importRootOf(file: ParsedFile, workspace: LspWorkspace): String? {
             continue;
         }
         String relative = named.written.replace(".", separator());
-        if (fileOfModule(getFullPath(combine(folders[0], relative)), platform) == null && fileOfModule(getFullPath(combine(folders[1], relative)), platform) != null) {
+        if (fileOfModule(getFullPath(combine(folders[0], relative)), platform, workspace.host) == null && fileOfModule(getFullPath(combine(folders[1], relative)), platform, workspace.host) != null) {
             return folders[1];
         }
     }
@@ -114,7 +123,9 @@ export fun moduleFile(file: ParsedFile, name: String, workspace: LspWorkspace): 
     String relative = name.replace(".", separator());
     String? found = null;
     for (start in if (name == "") List<String>() else importFoldersOf(file)) {
-        found = found ?? fileOfModule(getFullPath(combine(start, relative)), platform);
+        String stem = getFullPath(combine(start, relative));
+        String? hosted = if (found == null) workspace.host?.languageFileNamed(stem) else null;
+        found = found ?? fileOfModule(stem, platform, workspace.host, hosted == null || saysInterop(file, hosted));
     }
     if (found == null && name != "") {
         List<String> segments = splitOn(name, ".");
@@ -122,7 +133,7 @@ export fun moduleFile(file: ParsedFile, name: String, workspace: LspWorkspace): 
         Int consumed = installed.importedSegments(segments);
         FletInstalledPackage? owner = if (consumed == 0) null else installed.tryGet(if (consumed == 2) segments[0] + "." + segments[1] else segments[0]);
         if (owner != null && !owner.isPack()) {
-            found = fileOfModule(FletInstalledPackageSet.moduleBasePath(owner.sourceDirectory(), owner.name, segments, consumed), platform);
+            found = fileOfModule(FletInstalledPackageSet.moduleBasePath(owner.sourceDirectory(), owner.name, segments, consumed), platform, workspace.host);
         }
     }
     workspace.moduleFiles[key] = found ?? "";

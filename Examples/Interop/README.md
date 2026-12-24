@@ -17,6 +17,7 @@ Put the file beside your program, say its language (`using interop.c;`) and impo
 | [python](python) | `tools.py` | `frog run main.flet` | Python 3.9 or later |
 | [java](java) | `Geometry.java` | `frog run main.flet` | a JDK, 8 or later |
 | [csharp](csharp) | `Tools.cs` | `frog run main.flet` | the .NET SDK, 10 or later |
+| [typescript](typescript) | `cart.ts`, and `app.ts`, a program in TypeScript alone | `frog run main.flet`, `frog run app.ts` | nothing |
 | [go](go) | `libgreet.h` and its library, which Go makes of `greet.go` | the two commands at the top of `main.flet` | Go |
 | [swift](swift) | `libgreet.h` and its library, which Swift makes of `greet.swift` | the two commands at the top of `main.flet` | Swift 6.3 or later |
 | [zig](zig) | `libgreet.h`, and its library, which Zig makes of `greet.zig` | the two commands at the top of `main.flet` | Zig |

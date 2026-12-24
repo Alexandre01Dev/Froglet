@@ -1,0 +1,1 @@
+'g' is used here before 'base', which it needs, is declared: declare 'base' above.

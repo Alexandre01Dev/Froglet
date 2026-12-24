@@ -1,0 +1,4 @@
+5 print x
+print yes 6 8 true
+false true true false
+depth 3 2 depth 4

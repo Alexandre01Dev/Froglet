@@ -1,0 +1,4 @@
+project films {
+    include std
+    site = "site"
+}

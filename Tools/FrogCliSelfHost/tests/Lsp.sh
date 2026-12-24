@@ -15,6 +15,7 @@
 #   edit, a save, a file made or removed does to the programs that name it; the same answers for each language that the
 #   frog calls; every name of a program renamed in turn, the program compiled each time; the time a header of 10,000 lines
 #   takes; that no process is started;
+# - a .ts beside a .flet: completion, hover, definition, a mistake in the .ts shown there;
 # - froglet/introspect/document, froglet/introspect/analysis, froglet/contractAccess;
 # - messages over 16 KiB both ways (a large file opened, its semantic tokens), positions in UTF-16 after an emoji,
 #   and that no file is written.

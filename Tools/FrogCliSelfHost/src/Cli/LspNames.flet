@@ -3,6 +3,7 @@
 // header: Cli/LspModules.flet), a member of a type, or the library's. A name that cannot be told gets no answer, rather
 // than one about another thing of that name.
 import Text.SourceText.{SourceText};
+import Hosting.SourceLanguage.{SourceLanguage, LanguagePlace};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -595,6 +596,12 @@ export fun placesOfItem(item: MemberItem, workspace: LspWorkspace): List<Project
         if (d != null && !holder.path.startsWith("<")) {
             hits.add(ProjectHit(holder.path, holder.source, d.nameSpan));
         }
+        return hits;
+    }
+    LanguagePlace? there = if (d == null) null else holder.language?.placeOf(holder.path, d.nameSpan.start);
+    SourceText? theirs = if (there == null) null else workspace.sourceOf(there.file);
+    if (there != null && theirs != null) {
+        hits.add(ProjectHit(there.file, theirs, TextSpan.fromBounds(there.start, there.end)));
         return hits;
     }
     ForeignPlace? place = placeOfItem(item);

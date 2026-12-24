@@ -1,0 +1,5 @@
+project three {
+    include std
+    using interop.typescript
+    platforms macos, linux, windows
+}

@@ -1,0 +1,9 @@
+alone starts
+left #1 1
+right #2 2
+alone
+#1 1.5
+#2 11.75
+a square of 1
+alone starts
+left #1 1 alone 4

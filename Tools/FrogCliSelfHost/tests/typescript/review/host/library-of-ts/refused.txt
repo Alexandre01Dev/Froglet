@@ -1,0 +1,1 @@
+error: counter.ts is a TypeScript file: a library is built from a .flet file, which imports what it offers from counter.ts.

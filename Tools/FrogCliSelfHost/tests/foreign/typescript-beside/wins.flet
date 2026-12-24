@@ -1,0 +1,3 @@
+import both.{mine};
+
+print(mine());

@@ -1,0 +1,1 @@
+A static member of a class inside a function is not compiled yet: declare the class at the top of the file.

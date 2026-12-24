@@ -94,6 +94,8 @@ export class FletModulePolicy {
     var blocks: Map<String, List<RestrictedBlock>> = {};
     /// "<file>\n<position in the edited source>" of a module path a provider replaced: the module it stands for.
     var contracts: Map<String, String> = {};
+    /// Whether the entry is a text that a language of the host wrote (Hosting/SourceLanguage.flet).
+    var isEntryWritten: Bool = false;
 
     init(policy: FletSyntaxPolicy) {
         this.policy = policy;

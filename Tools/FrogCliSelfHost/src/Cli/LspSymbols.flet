@@ -58,6 +58,18 @@ export class Declaration {
         this.visibleWithin = fullSpan;
         this.symbolSlot = -1;
     }
+
+    /// Itself as others call it: a file of another language offers it as `name`.
+    fun namedAs(name: String): Declaration {
+        if (name == this.name) { return this; }
+        Declaration other = Declaration(name, this.kind, this.nameSpan, this.fullSpan, this.detail, this.children);
+        other.isExported = this.isExported;
+        other.valueType = this.valueType;
+        other.value = this.value;
+        other.literal = this.literal;
+        other.parameters = this.parameters;
+        return other;
+    }
 }
 
 export fun containsOffset(span: TextSpan, offset: Int): Bool {

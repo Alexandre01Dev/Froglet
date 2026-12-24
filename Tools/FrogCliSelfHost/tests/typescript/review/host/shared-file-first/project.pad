@@ -1,0 +1,4 @@
+project shared {
+    include std
+    using interop.typescript
+}

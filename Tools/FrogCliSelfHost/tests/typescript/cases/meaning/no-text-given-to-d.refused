@@ -1,0 +1,1 @@
+console.log does not fill in %d with this yet: write a template, `${value} items`.

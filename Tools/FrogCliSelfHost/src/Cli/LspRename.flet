@@ -3,7 +3,7 @@
 import Text.TextSpan.{TextSpan};
 import Text.SourceText.{SourceText};
 import Host.FileSystem.{getFileName};
-import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageNamed};
+import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageNamed, announcedLanguageOf};
 import Foreign.ForeignUnit.{ForeignUnit};
 import Cli.LspSymbols.{Declaration, ModuleUse};
 import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace};
@@ -41,7 +41,7 @@ export fun renameTargetRefusal(file: ParsedFile, target: NameTarget): String? {
         return null;
     }
     ForeignUnit? unit = holder?.foreign;
-    ForeignLanguage? language = if (unit == null) null else foreignLanguageNamed(unit.module.language);
+    ForeignLanguage? language = if (unit == null) announcedLanguageOf(origin) else foreignLanguageNamed(unit.module.language);
     return "'${target.name}' is declared in ${getFileName(origin)}${if (language == null) "" else ", a ${language.shown} file"}: rename it there.";
 }
 

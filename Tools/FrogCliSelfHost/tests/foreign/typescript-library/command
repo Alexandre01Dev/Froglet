@@ -1,0 +1,3 @@
+build --lib counter.ts
+build --python counter.ts
+build --java counter.ts

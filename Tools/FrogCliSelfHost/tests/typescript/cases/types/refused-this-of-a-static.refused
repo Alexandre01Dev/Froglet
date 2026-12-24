@@ -1,0 +1,1 @@
+'this' of a static method is the class, which is not a value yet: write A.

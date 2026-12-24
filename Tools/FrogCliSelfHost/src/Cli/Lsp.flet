@@ -7,7 +7,7 @@
 // analysis and its time).
 import Host.Files.{FileText, setOpenText};
 import Host.InputLog.{Observation, observeInto};
-import Foreign.ForeignModel.{foreignLanguages, ForeignLanguage, ForeignModule};
+import Foreign.ForeignModel.{announcedLanguages, ForeignLanguage, ForeignModule};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
 import Cli.LspForeign.{KeptForeignUnits, stillObserved};
 import Host.FileSystem.{currentDirectory, combine, endsWithIgnoreCase, getFileName, getFullPath};
@@ -692,7 +692,7 @@ export class LspServer {
     /// editor needs no update for a new language. The editor's other servers go on serving those files.
     fun registerFiles() {
         List<String> others = ["html", "htm", "css", "dew"];
-        for (language in foreignLanguages()) {
+        for (language in announcedLanguages()) {
             for (extension in language.extensions) {
                 others.add(extension.substring(1));
             }
