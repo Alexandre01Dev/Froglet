@@ -105,7 +105,7 @@ export fun App(): Node {
         <p>
             <code>pool for await</code> n’existe pas (<Diag code="FLET1752"/>). Un projet peut refuser le mot
             avec <code>syntax.deny = [std.parallel]</code> et garder les fonctions
-            (<Xref page="reference/library-syntax">Activer et désactiver une syntaxe</Xref>). Une variable peut
+            (<Xref page="reference/library-syntax">Activer et refuser des mots</Xref>). Une variable peut
             toujours s’appeler <code>pool</code>.
         </p>
 

@@ -63,7 +63,7 @@ export fun App(): Node {
         <Example id="reference/statements/using/defer-empty"/>
         <Note>
             The specification gives <code>defer</code> a block form, <code>{"defer { ... }"}</code>, which the
-            compiler does not have (<Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>).
+            compiler does not have (<Xref page="reference/spec-differences">Where frog differs from the specification</Xref>).
         </Note>
     </Page>;
 }

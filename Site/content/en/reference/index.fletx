@@ -19,7 +19,7 @@ export fun App(): Node {
             then the rules, with a short program for each form and a wrong program for each rule that can be broken.
             Under a program is what frog prints for it. Where the specification and the
             compiler disagree, the page says what the compiler does, and the difference is listed
-            in <Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>.
+            in <Xref page="reference/spec-differences">Where frog differs from the specification</Xref>.
         </p>
         <p>
             The core of the language is the same in a native program and in a web page: Bool, integer, float, String,
@@ -30,9 +30,10 @@ export fun App(): Node {
             interpolation and unit literals. The sections below give each its rules.
         </p>
         <Note>
-            A tier is one way to run a program: as a native program (<code>frog run</code>, <code>frog build</code>), a
-            library (<code>frog build --lib</code>), a web page (<code>frog build --target web</code>) or bytecode
-            (<code>frog build --bytecode</code>). What differs from one to another is gathered in <Xref page="reference/tiers">Behaviour per tier</Xref>.
+            From one program, frog makes a native program (<code>frog run</code>, <code>frog build</code>), a library
+            (<code>frog build --lib</code>), a web page (<code>frog build --target web</code>) or bytecode
+            (<code>frog build --bytecode</code>). Each of these is a target. The few things that differ are gathered
+            in <Xref page="reference/tiers">What changes from one target to another</Xref>.
         </Note>
 
         <h2>Notation and grammar</h2>
@@ -146,14 +147,14 @@ export fun App(): Node {
 
         <h2>Platforms</h2>
         <ul>
-                <li><Xref page="reference/platforms">Platform conditions: expect, actual, when platform</Xref></li>
+                <li><Xref page="reference/platforms">Platform conditions: @platform and when platform</Xref></li>
         </ul>
 
-        <h2>Tiers, editions and the specification</h2>
+        <h2>Targets, editions and the specification</h2>
         <ul>
-                <li><Xref page="reference/tiers">Behaviour per tier</Xref></li>
+                <li><Xref page="reference/tiers">What changes from one target to another</Xref></li>
                 <li><Xref page="reference/editions">Editions</Xref></li>
-                <li><Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref></li>
+                <li><Xref page="reference/spec-differences">Where frog differs from the specification</Xref></li>
         </ul>
 
         <h2>Diagnostics</h2>
@@ -166,19 +167,19 @@ export fun App(): Node {
                 <li><Xref page="reference/diagnostics/reading">Reading a diagnostic</Xref></li>
                 <li><Xref page="reference/diagnostics/lexical">FLET10xx-11xx: characters, strings and syntax</Xref></li>
                 <li><Xref page="reference/diagnostics/names-types">FLET12xx: names and types</Xref></li>
-                <li><Xref page="reference/diagnostics/modules">FLET13xx: modules, imports and exports</Xref></li>
+                <li><Xref page="reference/diagnostics/modules">FLET13xx: modules, imports and other languages</Xref></li>
                 <li><Xref page="reference/diagnostics/shaders">FLET1380-1389: DEW shaders</Xref></li>
                 <li><Xref page="reference/diagnostics/declarations">FLET14xx: functions, classes and members</Xref></li>
                 <li><Xref page="reference/diagnostics/project">FLET15xx: the project manifest</Xref></li>
                 <li><Xref page="reference/diagnostics/control">FLET16xx, 135x and 137x: language features, copies, chains and contracts</Xref></li>
                 <li><Xref page="reference/diagnostics/classes">FLET17xx: packages and language extensions</Xref></li>
-                <li><Xref page="reference/diagnostics/generics">FLET18xx: extern functions and strict mode</Xref></li>
+                <li><Xref page="reference/diagnostics/generics">FLET18xx: strict files, C and other languages</Xref></li>
                 <li><Xref page="reference/diagnostics/markup">FLET19xx: project analysis, workers and markup</Xref></li>
                 <li><Xref page="reference/diagnostics/runtime">FLET20xx-33xx: calls, objects, collections and the standard library</Xref></li>
                 <li><Xref page="reference/diagnostics/platforms">FLET40xx-42xx: program errors, platforms and capabilities</Xref></li>
-                <li><Xref page="reference/diagnostics/packages">FLET50xx and FLET90xx: memory, time and faults of Froglet</Xref></li>
-                <li><Xref page="reference/diagnostics/native">FLETC: native programs and libraries for C</Xref></li>
-                <li><Xref page="reference/diagnostics/web">FLETJS: web pages</Xref></li>
+                <li><Xref page="reference/diagnostics/packages">FLET50xx and FLET90xx: limits, and faults of Froglet</Xref></li>
+                <li><Xref page="reference/diagnostics/native">FLETC: native programs, libraries for C and Java</Xref></li>
+                <li><Xref page="reference/diagnostics/web">FLETJS: web build</Xref></li>
                 <li><Xref page="reference/diagnostics/engines">FLETVM, FLETJ, FLETJVM, FLETLLVM: the other machines</Xref></li>
                 <li><Xref page="reference/diagnostics/moss">LF: MOSS style sheets</Xref></li>
                 <li><Xref page="reference/diagnostics/flint">FLINT: rules a project turns on</Xref></li>

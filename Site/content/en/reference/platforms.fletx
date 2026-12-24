@@ -10,7 +10,7 @@ export fun App(): Node {
             compiles, in three ways: a per-platform file replaces a whole module, an <code>@platform</code> variant
             replaces one declaration, and <code>when platform</code> chooses among arms inside a body. An <code>abstract fun</code> states
             the contract the variants implement: Kotlin's <code>expect</code> and <code>actual</code>. Nothing of it
-            remains at run time. How to organise a project this way is in <Xref page="platforms/expect-actual">expect and actual</Xref> and <Xref page="platforms/when-platform">when platform</Xref>.
+            remains at run time. How to organise a project this way is in <Xref page="platforms/expect-actual">@platform: a version for each platform</Xref> and <Xref page="platforms/when-platform">when platform</Xref>.
         </p>
         <Code text={"platformAnnotation = \"@\" 'platform' \"(\" platformName { \",\" platformName } \")\" ;\nmoduleAbstractFun  = \"abstract\" \"fun\" IDENT [ typeParameters ] \"(\" [ parameters ] \")\" [ \":\" typeRef ] ;\nwhenPlatform       = 'when' 'platform' \"{\" whenArm { FIELDSEP whenArm } \"}\" ;\nwhenArm            = ( platformName { \",\" platformName } | \"_\" ) \"=>\" ( block | expression ) ;\nplatformName       = 'windows' | 'macos' | 'linux' | 'android' | 'ios' | 'web'\n                   | 'desktop' | 'mobile' | 'apple' | 'unix' | 'native' ;"}/>
 

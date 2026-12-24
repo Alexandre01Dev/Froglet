@@ -44,7 +44,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            A mod that wants files you did not lend is refused before its first line runs (<code>FLET3112</code>). A mod that never
+            A mod that wants files you did not lend is refused before its first line runs. A mod that never
             ends runs out of fuel (<Diag code="FLET5001"/>). Your game catches the error and goes on:
         </p>
         <Code text={"try { print(mod.score(21)); }\ncatch (error: Error) { print(\"this mod was stopped:\", error.code); }"}/>

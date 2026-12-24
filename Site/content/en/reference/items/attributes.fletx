@@ -18,7 +18,7 @@ export fun App(): Node {
             <li>An annotation that no built-in and no active package declares is <Diag code="FLET1712"/>. A package's
                 annotation on a target it does not allow is <Diag code="FLET1713"/>, with wrong arguments or repeated when
                 it is not repeatable <Diag code="FLET1714"/>. No package may declare <code>allow</code> or <code>platform</code> (<Diag code="FLET1744"/>).
-                See <Xref page="workbench/extension-packages">Language-extension packages</Xref>.</li>
+                See <Xref page="workbench/extension-packages">Add a word to Froglet</Xref>.</li>
         </ul>
         <Example id="reference/items/attributes/unknown"/>
         <Example id="reference/items/attributes/stacked"/>
@@ -49,7 +49,7 @@ export fun App(): Node {
             than before a module-level declaration it is <Diag code="FLET4126"/>; an unknown platform
             is <Diag code="FLET4101"/>; a variant for a platform the project does not target is the
             warning <Diag code="FLET4110"/>, and is neither checked nor compiled. The full rules
-            are in <Xref page="platforms/expect-actual">expect, actual and @platform</Xref>.
+            are in <Xref page="platforms/expect-actual">@platform: a version for each platform</Xref>.
         </p>
         <Example id="reference/items/attributes/platform"/>
         <Example id="reference/items/attributes/platform-local"/>

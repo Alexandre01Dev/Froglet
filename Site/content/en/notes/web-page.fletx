@@ -9,8 +9,7 @@ export fun App(): Node {
             that any browser runs without WebAssembly or a plug-in. The page keeps its markup in HTML and its
             appearance in CSS; the script uses <code>std.dom</code> to clone templates, bind data and handle events.
             The command is in <Xref page="tools/frog/build-web">frog build --target web</Xref>, the DOM API
-            in <Xref page="std/dom">std.dom</Xref>, and the page contract in <Xref page="web/page-logic">Froglet
-            as a page's logic</Xref>.
+            in <Xref page="std/dom">std.dom</Xref>, and the page contract in <Xref page="web/page-logic">Froglet in an HTML page</Xref>.
         </p>
 
         <h2>Filter a list from a search input</h2>

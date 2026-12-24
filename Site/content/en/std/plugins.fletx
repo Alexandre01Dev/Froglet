@@ -99,19 +99,17 @@ export fun App(): Node {
         </p>
 
         <h2>When it fails</h2>
-        <table>
-            <thead><tr><th>Code</th><th>What happened</th></tr></thead>
-            <tbody>
-                <tr><td><code>FLET3110</code></td><td>the file cannot be read, or is not a plugin</td></tr>
-                <tr><td><code>FLET3111</code></td><td>an interface differs between the game and the plugin. Build the plugin again.</td></tr>
-                <tr><td><code>FLET3112</code></td><td>it needs a capability that it was not given</td></tr>
-                <tr><td><code>FLET3113</code></td><td>the object belongs to a version that is gone</td></tr>
-                <tr><td><code>FLET3114</code></td><td>this value cannot cross</td></tr>
-                <tr><td><code>FLET3115</code></td><td>there is no class to use, or there are several</td></tr>
-                <tr><td><code>FLET3116</code></td><td>the reload was refused, to keep a value</td></tr>
-                <tr><td><code>FLET5001</code></td><td>the call took more instructions than <code>fuel</code></td></tr>
-            </tbody>
-        </table>
+        <p>A call to a plugin, or to one of these functions, fails when:</p>
+        <ul>
+            <li>the file cannot be read, or is not a plugin;</li>
+            <li>an interface is not the same in the game and in the plugin: build the plugin again;</li>
+            <li>the plugin needs a capability that it was not given;</li>
+            <li>the object belongs to a version that is gone;</li>
+            <li>the value cannot cross;</li>
+            <li>there is no class to use, or there are several;</li>
+            <li>a reload would lose a value that you asked to keep;</li>
+            <li>the call took more instructions than <code>fuel</code>.</li>
+        </ul>
         <p>For mods written by people you do not know, read <Xref page="security/mods">Mods</Xref> too.</p>
     </Page>;
 }

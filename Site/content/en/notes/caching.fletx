@@ -9,7 +9,7 @@ export fun App(): Node {
             old. The first three recipes are a few lines of Froglet over a Map and run in the page. The last two use
             packages of the Froglet repository: <code>bounded_cache</code>, a folder of files bounded in size and age,
             and <code>append_log</code>, a log that is only ever added to. Both are described with the paged
-            collections they belong to in <Xref page="perf/paged-collections">Paged collections</Xref>, with what
+            collections they belong to in <Xref page="perf/paged-collections">Collections kept on disk</Xref>, with what
             they guarantee after a crash or a damaged file.
         </p>
         <Note>

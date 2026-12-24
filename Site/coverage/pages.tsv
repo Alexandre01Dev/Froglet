@@ -108,7 +108,7 @@ notes/paged-data	advanced	Keep large data on disk: paged collections	Speed and m
 notes/caching	intermediate	Bounded caches and append logs	Speed and memory
 reference/index	reference	The Froglet Reference	Start here
 reference/notation	reference	Notation	Start here
-reference/tiers	reference	Behaviour per tier	Start here
+reference/tiers	reference	What changes from one target to another	Start here
 reference/editions	reference	Editions	Start here
 reference/spec-differences	reference	Where frog differs from the specification	Start here
 reference/lexical/source-files	reference	Source files and encoding	Files and words

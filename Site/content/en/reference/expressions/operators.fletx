@@ -50,8 +50,7 @@ export fun App(): Node {
         <Example id="reference/expressions/operators/coalesce-level-wrong"/>
         <Note>
             <code>FROGLET_SPEC.md</code> §7 puts <code>??</code> one level below <code>||</code>. The compiler gives them
-            one level, as above (<Xref page="reference/spec-differences">Differences between the specification and
-            the compiler</Xref>).
+            one level, as above (<Xref page="reference/spec-differences">Where frog differs from the specification</Xref>).
         </Note>
 
         <h2>Arithmetic</h2>
