@@ -3658,6 +3658,8 @@ static FrogletValue fletllvm_text_pad(FrogletValue receiver, int64_t width, cons
     }
     froglet_text_copy(text, at_start ? need : 0, s, 0, s->length);
     text->length = width;
+    /* The units above 0xFF of the fill may be among those cut. */
+    froglet_text_canonicalise(text);
     return froglet_from_text(text);
 }
 
