@@ -216,7 +216,9 @@ engines for contracts today, would run both versions on the same values and show
 
 - **The sources are needed.** An application already published holds JavaScript, most often made small, and no types.
 - **JavaScript alone** goes through the same front end, which lacks only its types. Those that comments (JSDoc) or a `.d.ts` beside the file give may do, checked when a value comes in: to be tried after this, on real files.
-- **Not known yet**: how a page reaches the native package, since it has no Node; what becomes of the state of a module that several workers load; `async` exports; a bundler that already joins the files.
+- **Tried on 24 December 2026**: a package of `frog build --lib --for javascript`, unchanged, in the main process of an application that `unbound-electron` opens (Node 22.24, a Mac with an M2): calls, errors, a function given,
+  an `Async` form, the end of the program. A page asks the main process for it with `ipcRenderer.invoke`. No time was measured.
+- **Not known yet**: whether a page can reach the native package without that detour, since it has no Node; what becomes of the state of a module that several workers load; `async` exports; a bundler that already joins the files.
 
 ## 7. Slices, in order
 
