@@ -2871,6 +2871,9 @@ void fletllvm_throw_constant(FletLlvmModule *mod, int32_t code, int32_t message,
     froglet_release(&own);
 }
 
+void fletllvm_property_code(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx, FrogletValue *out, FrogletStatus *status);
+void fletllvm_property_message(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx, FrogletValue *out, FrogletStatus *status);
+
 /* `code` (`which` 1) or `message` (2), the constant `name`, of a value the code knows to be an Error or an instance of a class
  * that extends it. */
 void fletllvm_error_text(FletLlvmModule *mod, uint64_t payload, uint64_t tag, int32_t name, int32_t which, FrogletValue *out, FrogletStatus *status) {
@@ -2889,9 +2892,6 @@ void fletllvm_error_text(FletLlvmModule *mod, uint64_t payload, uint64_t tag, in
 /* The errors the running handlers caught, innermost last, as the virtual machine's caught-error stack: a bare
    `throw;`, and the end of a finally reached by an error, rethrow the last one. */
 static FROGLET_RT_TLS FrogletValue *fletllvm_caught = NULL;
-void fletllvm_property_code(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx, FrogletValue *out, FrogletStatus *status);
-void fletllvm_property_message(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx, FrogletValue *out, FrogletStatus *status);
-
 static FROGLET_RT_TLS int32_t fletllvm_caught_count = 0;
 static FROGLET_RT_TLS int32_t fletllvm_caught_capacity = 0;
 
@@ -4335,6 +4335,20 @@ int64_t fletllvm_int_of_real(double d, FrogletStatus *status) {
 #include "fletllvm-dom.h"
 #endif
 
+FROGLET_SMALL static void fletllvm_no_native(const char *name, FrogletStatus *status) {
+    /* (The compiler said so when it built the program: Cli/NativeNames.flet.) */
+    size_t room = strlen(name) + 64;
+    char *message = (char *)malloc(room);
+    if (message != NULL) {
+        size_t length = (size_t)snprintf(message, room, "A native program has no ");
+        for (const char *from = name; *from != '\0'; from++)
+            if (*from != '$')
+                message[length++] = *from;
+        memcpy(message + length, ".", 2);
+    }
+    fletllvm_fail_with(status, "FLET3001", message);
+}
+
 /* A call of the native function `name`, whose number is `id`. It is written once in each native's own function below, where
  * both are known and only what that native does is left: a program holds the natives it names and no other. Every test but the
  * number's comes after one of it: LLVM drops what a number rules out before it copies the rest, eighty times. */
@@ -4343,6 +4357,8 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
 #ifdef FLETLLVM_PAGE
     if (fletllvm_page_call(mod, native_idx, id, args, argc, out, status))
         return;
+#else
+    (void)native_idx;
 #endif
     if (id >= FLETLLVM_N_std_json_decode && id <= FLETLLVM_N_std_json_Json_isObject && fletllvm_json_call(id, false, args, argc, out, status))
         return;
@@ -4400,20 +4416,6 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
         else if (cp < 0x800) { utf8[0] = (uint8_t)(0xC0 | (cp >> 6)); utf8[1] = (uint8_t)(0x80 | (cp & 0x3F)); n = 2; }
         else if (cp < 0x10000) { utf8[0] = (uint8_t)(0xE0 | (cp >> 12)); utf8[1] = (uint8_t)(0x80 | ((cp >> 6) & 0x3F)); utf8[2] = (uint8_t)(0x80 | (cp & 0x3F)); n = 3; }
         else { utf8[0] = (uint8_t)(0xF0 | (cp >> 18)); utf8[1] = (uint8_t)(0x80 | ((cp >> 12) & 0x3F)); utf8[2] = (uint8_t)(0x80 | ((cp >> 6) & 0x3F)); utf8[3] = (uint8_t)(0x80 | (cp & 0x3F)); n = 4; }
-FROGLET_SMALL static void fletllvm_no_native(const char *name, FrogletStatus *status) {
-    /* (The compiler said so when it built the program: Cli/NativeNames.flet.) */
-    size_t room = strlen(name) + 64;
-    char *message = (char *)malloc(room);
-    if (message != NULL) {
-        size_t length = (size_t)snprintf(message, room, "A native program has no ");
-        for (const char *from = name; *from != '\0'; from++)
-            if (*from != '$')
-                message[length++] = *from;
-        memcpy(message + length, ".", 2);
-    }
-    fletllvm_fail_with(status, "FLET3001", message);
-}
-
         froglet_move(out, froglet_text_from_utf8(utf8, n, status));
         return;
     }
@@ -4421,8 +4423,6 @@ FROGLET_SMALL static void fletllvm_no_native(const char *name, FrogletStatus *st
         if (args[0].kind == FROGLET_INTEGER) froglet_move(out, args[0]);
         else if (args[0].kind == FROGLET_FLOAT) {
             int64_t whole = fletllvm_int_of_real(froglet_as_f64(args[0]), status);
-#else
-    (void)native_idx;
             if (!froglet_failed(status))
                 froglet_move(out, froglet_from_i64(whole));
         }
@@ -4828,7 +4828,11 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
         return;
     }
     const char *name = mod->natives[native_idx];
+#if defined(FROGLET_SHORT_CELLS) && !defined(FLETLLVM_PAGE)
+    const uint8_t id = FLETLLVM_N_OTHER; /* today's code calls one that has a number by its own function */
+#else
     uint8_t id = mod->native_ids != NULL ? mod->native_ids[native_idx] : fletllvm_native_number(name);
+#endif
     fletllvm_native(mod, native_idx, name, id, args, argc, out, status);
 }
 
@@ -4892,11 +4896,7 @@ static inline __attribute__((always_inline)) void fletllvm_property_known(const 
     }
     if (receiver->kind == FROGLET_DEQUE) {
         froglet_move(out, froglet_dynamic_property(*receiver, prop, "The Deque has no property of that name.", status));
-#if defined(FROGLET_SHORT_CELLS) && !defined(FLETLLVM_PAGE)
-    const uint8_t id = FLETLLVM_N_OTHER; /* today's code calls one that has a number by its own function */
-#else
         return;
-#endif
     }
     if (receiver->kind == FROGLET_LENGTH) {
         froglet_move(out, froglet_dynamic_property(*receiver, prop, "The Length has no property of that name.", status));
@@ -4983,6 +4983,7 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
  * are known. */
 static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvmModule *mod, const FrogletValue *receiver, const char *m,
     uint8_t id, FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
+    (void)mod;
 #ifdef FROGLET_RT_WORKERS
     if (receiver->kind == FROGLET_OBJECT && fletllvm_class_of(froglet_class_of((FrogletObject *)receiver->payload.reference)) == NULL) {
         FrogletValue member;
@@ -5071,7 +5072,6 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
             bool up = id == FLETLLVM_M_toUpper;
             froglet_move(out, froglet_text_change_case(*receiver, false, up ? &flet_case_upper : &flet_case_lower,
                 NULL, status));
-    (void)mod;
         } else if (id == FLETLLVM_M_split && argc == 1 && args[0].kind == FROGLET_STRING) {
             const FrogletString *hay = froglet_as_text(*receiver);
             const FrogletString *sep = froglet_as_text(args[0]);
@@ -5343,7 +5343,11 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
     if (m == NULL)
         froglet_fail(status, "FLET2005", "Invalid native method name.");
     else
+#if defined(FROGLET_SHORT_CELLS)
+        fletllvm_method(mod, receiver, m, FLETLLVM_M_OTHER, args, argc, out, status); /* the same: a name that has no number */
+#else
         fletllvm_method(mod, receiver, m, fletllvm_method_id(mod, name_const_idx, m), args, argc, out, status);
+#endif
 }
 
 /* Each method's own function, which the code calls for a name it knows (FullWriter.methodSymbol). */
@@ -5431,11 +5435,7 @@ void fletllvm_list_add(FletLlvmModule *mod, const FrogletValue *receiver, int32_
 }
 
 /* The lists whose elements are being added, the innermost first. */
-#if defined(FROGLET_SHORT_CELLS)
-        fletllvm_method(mod, receiver, m, FLETLLVM_M_OTHER, args, argc, out, status); /* the same: a name that has no number */
-#else
 typedef struct FletLlvmOpenList {
-#endif
     const FrogletList *list;
     const struct FletLlvmOpenList *outer;
 } FletLlvmOpenList;
