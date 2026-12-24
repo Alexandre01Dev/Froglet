@@ -8,7 +8,7 @@
 // cannot be followed (a native that keeps it, a member of an unknown value) may be changed there: from then on its inside is
 // not known. So `List<Int> a` whose alias takes a String is a list of Int and String here, whatever its type says.
 import { JUMPS } from "./ir.mjs";
-import { bare, DOM, MEMBERS, nullable, passes, setAbove } from "./types.mjs";
+import { bare, COLLECTIONS, DOM, MEMBERS, nullable, passes, setAbove } from "./types.mjs";
 
 const all = (P) => [P.top, ...P.funcs];
 const ends = new Set(["Return", "Throw", "Halt"]);
@@ -48,7 +48,7 @@ export function flow(P, { exported = [] } = {}) {
     const learn = (place, v) => {
         if (v === undefined) return;
         const was = facts.get(place), is = join(was, v);
-        if (is === was) return;
+        if (is === was) { if (was.top) escape(v); return; } // unknown code reads this place too
         facts.set(place, is);
         for (const f of readers.get(place) ?? []) queue.add(f);
         if (is.top && was) escape(was); if (is.top && v !== TOP) escape(v);
@@ -61,10 +61,11 @@ export function flow(P, { exported = [] } = {}) {
         if (!v || v.top) return;
         for (const i of v.ids) {
             if (gone.has(i)) continue; const a = atoms[i];
-            if (!["L", "M", "F", "O", "R", "N"].includes(a.k)) continue;
+            if (!["L", "M", "F", "O", "R", "N", "Q"].includes(a.k)) continue;
             gone.add(i);
             if (a.k === "L") learn(`L${a.x}`, TOP);
             else if (a.k === "M") { learn(`K${a.x}`, TOP); learn(`V${a.x}`, TOP); }
+            else if (a.k === "Q") { learn(`A${a.x}`, TOP); learn(`B${a.x}`, TOP); }
             else if (a.k === "F") { const g = P.funcs[a.x]; for (let p = 0; p < g.params; p++) learn(`p${a.x}.${p}`, TOP); lose(`r${a.x}`); }
             else if (a.k === "O") M.classes[a.x][2].forEach((_, j) => lose(`c${a.x}.${j}`));
             else if (a.k === "R") M.records[a.x][1].forEach((_, j) => lose(`d${a.x}.${j}`));
@@ -75,7 +76,7 @@ export function flow(P, { exported = [] } = {}) {
     // ---- Types
     const CLASS = new Map(M.classes.map((c, i) => [c[0], i])), RECORD = new Map(M.records.map((r, i) => [r[3], i])), ENUM = new Map(M.enums.map((e, i) => [e[0], i]));
     const belowOf = new Map(), below = (t) => { if (!belowOf.has(t)) belowOf.set(t, M.classes.flatMap((c, i) => (c[0] === t || c[1].includes(t) ? [i] : []))); return belowOf.get(t); };
-    const HOST = new Set(["Element", "Node", "Text", "Document", "DocumentFragment", "Event", "Window", "DOMRect"]);
+    const HOST = new Set(["Element", "Node", "Text", "Document", "DocumentFragment", "Event", "Window", "DOMRect", "Json", "DOMTokenList", "CSSStyleDeclaration"]), COLLECTION = new RegExp(`^(${COLLECTIONS.join("|")})(<|$)`);
     const byType = new Map();
     /** Any value of a type, its inside unknown. */
     const ofType = (t) => {
@@ -86,6 +87,7 @@ export function flow(P, { exported = [] } = {}) {
         else if (t === "Int" || t === "String" || t === "Bool" || t === "Float") v = one(t);
         else if (t === "Void" || t === "Null") v = NULL;
         else if (/^List(<|$)/.test(t)) v = one("L*"); else if (/^Map(<|$)/.test(t)) v = one("M*"); else if (t.startsWith("fun(") || t === "Function") v = one("F*"); else if (/^Future(<|$)/.test(t)) v = one("W");
+        else if (COLLECTION.test(t) && !below(t).length) v = one("Q*", COLLECTION.exec(t)[1]);
         else if (t[0] === "\x1f") { const i = RECORD.get(t.slice(0, t.indexOf("\x1e"))); v = i === undefined ? TOP : one("R", i); }
         else if (t === "Error") v = below("Error").reduce((a, i) => join(a, one("O", i)), ERROR);
         else if (below(t).length) v = below(t).reduce((a, i) => join(a, one("O", i)), undefined);
@@ -94,7 +96,7 @@ export function flow(P, { exported = [] } = {}) {
         byType.set(t, v);
         return v;
     };
-    const nameOf = (a) => { switch (a.k) { case "L": case "L*": return "List"; case "M": case "M*": return "Map"; case "F*": return "Function"; case "F": return `fun(${Array(P.funcs[a.x].params).fill("Any").join(", ")})`; case "W": return "Future"; case "O": return M.classes[a.x][0]; case "R": return `${M.records[a.x][3]}\x1e`; case "N": return M.enums[a.x][0]; case "H": return a.x; case "S": return "String"; default: return a.k; } };
+    const nameOf = (a) => { switch (a.k) { case "L": case "L*": return "List"; case "M": case "M*": return "Map"; case "Q": return a.x.split("@")[0]; case "Q*": return a.x; case "F*": return "Function"; case "F": return `fun(${Array(P.funcs[a.x].params).fill("Any").join(", ")})`; case "W": return "Future"; case "O": return M.classes[a.x][0]; case "R": return `${M.records[a.x][3]}\x1e`; case "N": return M.enums[a.x][0]; case "H": return a.x; case "S": return "String"; default: return a.k; } };
     const names = new Map(); // a set -> its type's name, null when it has none
     const typeName = (v) => {
         if (!v || v.top || !v.ids.length) return null;
@@ -132,7 +134,7 @@ export function flow(P, { exported = [] } = {}) {
     // ---- Where captured variables live, and what fields start with.
     const origin = (f, up) => { for (let g = f, u = up; g?.parent; ) { const [kind, slot] = g.caps[u]; if (kind === 0) return `${g.parent.index}:${slot}`; if (kind !== 1) return `g${slot}`; g = g.parent; u = slot; } return null; };
     const ofConst = (v) => (v === null ? NULL : typeof v === "string" ? one("S", v) : typeof v === "boolean" ? BOOL : typeof v === "number" || v.I !== undefined ? INT : v.F !== undefined ? FLOAT : one("Y"));
-    M.classes.forEach((c, x) => c[2].forEach((d, i) => { const s = `c${x}.${i}`; if (d[2] === 1) { learn(s, one("L", s)); learn(`L${s}`, make([])); } else if (d[2] === 2) { learn(s, one("M", s)); } else learn(s, d[2] ? one("Q") : ofConst(d[1])); }));
+    M.classes.forEach((c, x) => c[2].forEach((d, i) => { const s = `c${x}.${i}`; if (d[2] === 1) { learn(s, one("L", s)); learn(`L${s}`, make([])); } else if (d[2] === 2) { learn(s, one("M", s)); } else learn(s, d[2] ? one("Q", `${COLLECTIONS[d[2] - 3]}@${s}`) : ofConst(d[1])); }));
     const methods = new Map(); // name -> [class, function]
     M.classes.forEach((c, x) => { for (const [n, i] of Object.entries(c[3])) (methods.get(n) ?? methods.set(n, []).get(n)).push([x, i]); });
     // What the runtime itself may call: how an object shows, what it is equal to, its key.
@@ -140,6 +142,7 @@ export function flow(P, { exported = [] } = {}) {
     for (const n of exported) { const i = P.funcs.findIndex((f) => f.name === n); if (i >= 0) { for (let p = 0; p < P.funcs[i].params; p++) learn(`p${i}.${p}`, TOP); lose(`r${i}`); } }
     for (const i of M.errors ?? []) learn(`p${i}.0`, ofType("Error"));
 
+    const MAPS = /^(SortedMap|PersistentMap)/;
     // ---- One function, from its first instruction to its fixed point.
     const run = (f) => {
         now = f;
@@ -159,10 +162,10 @@ export function flow(P, { exported = [] } = {}) {
         /** A call of a function that is known: what it is given, what it gives. */
         const enter = (i, args) => { const g = P.funcs[i]; if (g.params !== args.length) return undefined; args.forEach((a, p) => learn(`p${i}.${p}`, a)); const r = fact(`r${i}`); return g.rt >= 0 && r ? narrow(r, types[g.rt]) : r; };
         const callClosure = (g, args) => { if (!g) return undefined; if (g.top || has(g, "F*")) { args.forEach(escape); return TOP; } let r; for (const x of g.ids) if (atoms[x].k === "F") r = join(r, enter(atoms[x].x, args)); return r; };
-        const inside = (v) => { let r; if (!v || v.top) return v; for (const x of v.ids) { const a = atoms[x]; r = join(r, a.k === "L" ? fact(`L${a.x}`) : a.k === "M" ? fact(`K${a.x}`) : a.k === "String" || a.k === "S" ? STRING : a.k === "Null" ? undefined : TOP); } return r; };
-        const valueIn = (v) => { let r; if (!v || v.top) return v; for (const x of v.ids) { const a = atoms[x]; r = join(r, a.k === "M" ? fact(`V${a.x}`) : a.k === "L" ? fact(`L${a.x}`) : a.k === "String" || a.k === "S" ? STRING : a.k === "Null" ? undefined : TOP); } return r; };
+        const inside = (v) => { let r; if (!v || v.top) return v; for (const x of v.ids) { const a = atoms[x]; r = join(r, a.k === "L" ? fact(`L${a.x}`) : a.k === "M" ? fact(`K${a.x}`) : a.k === "Q" ? join(fact(`A${a.x}`), a.x.startsWith("SlotMap") ? INT : undefined) : a.k === "String" || a.k === "S" ? STRING : a.k === "Null" ? undefined : TOP); } return r; };
+        const valueIn = (v) => { let r; if (!v || v.top) return v; for (const x of v.ids) { const a = atoms[x]; r = join(r, a.k === "M" ? fact(`V${a.x}`) : a.k === "Q" ? fact(`${MAPS.test(a.x) ? "B" : "A"}${a.x}`) : a.k === "L" ? fact(`L${a.x}`) : a.k === "String" || a.k === "S" ? STRING : a.k === "Null" ? undefined : TOP); } return r; };
         const list = (i, v) => { const s = here(i); if (v) learn(`L${s}`, v); return one("L", s); };
-        const storeIn = (r, k, v) => { if (!r || r.top) { escape(v); escape(k); return; } for (const x of r.ids) { const a = atoms[x]; if (a.k === "L") learn(`L${a.x}`, v); else if (a.k === "M") { learn(`K${a.x}`, k); learn(`V${a.x}`, v); } else { escape(v); escape(k); } } };
+        const storeIn = (r, k, v) => { if (!r || r.top) { escape(v); escape(k); return; } for (const x of r.ids) { const a = atoms[x]; if (a.k === "L") learn(`L${a.x}`, v); else if (a.k === "M") { learn(`K${a.x}`, k); learn(`V${a.x}`, v); } else if (a.k === "Q") { if (MAPS.test(a.x)) { learn(`A${a.x}`, k); learn(`B${a.x}`, v); } else learn(`A${a.x}`, v); } else { escape(v); escape(k); } } };
         const member = (i, r, name, args, prop) => {
             if (r === undefined) return undefined;
             const lost = () => { args.forEach(escape); return TOP; };
@@ -204,11 +207,28 @@ export function flow(P, { exported = [] } = {}) {
                         case "keys": g = list(i, k); break; case "values": g = list(i, v); break;
                         default: escape(make([x])); g = lost();
                     }
+                } else if (a.k === "Q" || a.k === "Q*") {
+                    const k = nameOf(a), known = a.k === "Q", me = make([x]), In = known ? fact(`A${a.x}`) : TOP, Va = known ? fact(`B${a.x}`) : TOP, put = (v, p = "A") => (known ? learn(p + a.x, v) : escape(v)), map = MAPS.test(k);
+                    if (name === "length") g = INT; else if (name === "isEmpty") g = BOOL; else if (name === "clear") g = NULL;
+                    else switch (name) {
+                        case "insert": put(args[0]); g = INT; break; case "handleAt": g = INT; break;
+                        case "add": put(args[0]); g = k === "PersistentList" ? me : BOOL; break;
+                        case "contains": case "containsKey": g = BOOL; break;
+                        case "remove": g = k === "PersistentMap" ? me : BOOL; break;
+                        case "pushFront": case "pushBack": case "push": put(args[0]); g = NULL; break;
+                        case "front": case "back": case "popFront": case "popBack": case "pop": case "peek": case "first": case "last": g = In; break;
+                        case "set": if (map) { put(args[0]); put(args[1], "B"); g = k === "SortedMap" ? args[1] : me; } else { put(args[1]); g = k === "SlotMap" ? BOOL : me; } break;
+                        case "removeAt": case "removeLast": g = me; break;
+                        case "get": g = join(map ? Va : In, args[1] ?? NULL); break;
+                        case "floor": case "ceiling": g = join(In, NULL); break;
+                        case "toList": g = list(i, In); break;
+                        default: escape(me); g = lost();
+                    }
                 } else if (a.k === "O") {
                     const m = M.classes[a.x][3][name], j = M.classes[a.x][2].findIndex((d) => d[0] === name);
                     if (j >= 0 && prop) g = fact(`c${a.x}.${j}`); else if (m !== undefined) g = enter(m, [make([x]), ...args]); else { escape(make([x])); g = lost(); }
                 } else if (a.k === "R") { const j = M.records[a.x][1].indexOf(name); g = j >= 0 && prop ? fact(`d${a.x}.${j}`) : lost(); }
-                else if (a.k === "H") g = ofNative(i, `std.dom.$${a.x}.${name}`, [make([x]), ...args]);
+                else if (a.k === "H") g = ofNative(i, `${a.x === "Json" ? "std.json" : "std.dom"}.$${a.x}.${name}`, [make([x]), ...args]);
                 else { if (a.k === "W" && name === "then" && args[0]) callClosure(args[0], [TOP]); g = lost(); }
                 out = join(out, g);
             }
@@ -220,6 +240,8 @@ export function flow(P, { exported = [] } = {}) {
             if (/\.(addEventListener|removeEventListener)$/.test(id)) { callClosure(args[2], [one("H", "Event")]); return NULL; }
             if (/\.(setTimeout|setInterval)$/.test(id)) { callClosure(args[0], []); return INT; }
             if (id === "std.dom.requestAnimationFrame") { callClosure(args[0], [FLOAT]); return INT; }
+            if (id === "std.min" || id === "std.max" || id === "std.clamp") { const v = args.length === 1 ? inside(args[0]) : args.reduce((a, b) => join(a, b), undefined); return !v ? v : v.top || v.ids.some((y) => atoms[y].k !== "Int" && atoms[y].k !== "Float") ? join(INT, FLOAT) : v; }
+            if (/^nativemath\.\w+$/.test(id)) return FLOAT;
             const t = DOM[id];
             if (!READS.has(id)) args.forEach(escape);
             if (t && /^List</.test(t)) return list(i, ofType(t.slice(5, -1)));
@@ -284,7 +306,11 @@ export function flow(P, { exported = [] } = {}) {
                 case "Pop": pop(); break;
                 case "MakeClosure": push(one("F", x.a)); break;
                 case "CallValue": { const args = take(x.b); push(callClosure(s.pop(), args)); break; }
-                case "CreateCollection": if (x.b === 1) escape(s.pop()); push(one("Q")); break;
+                case "CreateCollection": {
+                    const h = `${COLLECTIONS[x.a - 17]}@${here(i)}`; let v = one("Q", h);
+                    if (x.b === 1) { const from = flat(s.pop()); if (from) { learn(`A${h}`, inside(from)); if (MAPS.test(h)) learn(`B${h}`, valueIn(from)); if (from.top) v = join(v, one("Q*", COLLECTIONS[x.a - 17])); else for (const y of from.ids) if (/^Q/.test(atoms[y].k) && nameOf(atoms[y]) === COLLECTIONS[x.a - 17]) v = join(v, make([y])); } } // the same one, when it is of that kind already
+                    push(v); break;
+                }
                 case "CreateFuture": push(one("W")); break;
                 case "CompleteFuture": { escape(s.pop()); pop(); break; }
                 case "CompletedFuture": escape(s.pop()); push(one("W")); break;
@@ -334,7 +360,7 @@ export function flow(P, { exported = [] } = {}) {
         f.void = r.length > 0 && r.every((v) => v === NULL);
     }
     P.flow = { /** The texts a value may be, when they are all known. */ texts: (v) => (v && !v.top && !v.ref && v.ids.length && v.ids.every((i) => atoms[i].k === "S") ? v.ids.map((i) => atoms[i].x) : null),
-        /** The type of what is inside every list a value may be. */ inside: (v) => { if (!v || v.top || v.ref) return null; let r; for (const i of v.ids) { const a = atoms[i]; if (a.k === "Null") continue; r = join(r, a.k === "L" ? facts.get(`L${a.x}`) : TOP); } return typeName(r); }, turns, facts: facts.size, sets: sets.size, canFail, narrow, typeName, TOP, show: (v) => v.ids.map((i) => `${atoms[i].k}${atoms[i].x === undefined ? "" : ":" + atoms[i].x}`).slice(0, 8).join(" ") };
+        /** The type of what is inside every list a value may be. */ inside: (v) => { if (!v || v.top || v.ref) return null; let r; for (const i of v.ids) { const a = atoms[i]; if (a.k === "Null") continue; r = join(r, a.k === "L" ? facts.get(`L${a.x}`) : a.k === "Q" ? facts.get(`A${a.x}`) : TOP); } return typeName(r); }, turns, facts: facts.size, sets: sets.size, canFail, narrow, typeName, TOP, show: (v) => v.ids.map((i) => `${atoms[i].k}${atoms[i].x === undefined ? "" : ":" + atoms[i].x}`).slice(0, 8).join(" ") };
     P.param = (i, p) => facts.get(`p${i}.${p}`);
     return P;
 }

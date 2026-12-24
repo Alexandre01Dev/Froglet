@@ -77,7 +77,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
     // A member of a value whose kind is not known when the page is built: one function for each name, which asks only the kinds
     // of values that have such a member. The rest ($mem without its members of String, List, Map and numbers) stands behind it.
     const anyOf = (n, argc, prop) => {
-        const k = `_any_${n}_${argc}${prop ? "p" : ""}`;
+        const k = `_any_${n.replace(/\W/g, (c) => "$" + c.charCodeAt(0))}_${argc}${prop ? "p" : ""}`; // an overload is written name(Type)
         dynamic.add(n);
         if (own.has(k)) return k;
         anyMember = true;
@@ -124,6 +124,8 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
     const cutText = (e) => (e.k === "lit" ? e : fc("_ss", [e], e.c));
     /** The value sets of the instruction being written: `d` places under the top of the stack. */
     const setAt = (d) => { const [f, i] = X.at ?? [], s = f?.sets?.[i]?.s; return s && s[s.length - 1 - d]; };
+    // Whether the value on top of the stack, whose type is written `t`, passes the check of `want` as it is.
+    const fits = (t, want) => passes(t, want) || (P.flow && setAt(0) !== undefined && !setAt(0).ref && !P.flow.canFail(setAt(0), want));
     const textsAt = (d) => (on("literals") && P.flow ? P.flow.texts(setAt(d)) : null), insideAt = (d) => (P.flow ? P.flow.inside(setAt(d)) : null);
     const attribute = { url: new Set(), css: false, value: false }; // what the attributes named in the program need checked
     const SAFE = (n) => /^[A-Za-z_:][-A-Za-z0-9_:.]{0,255}$/.test(n) && !/^on/i.test(n) && !/^(srcdoc|formaction)$/i.test(n), URLS = /^(href|src|srcset|imagesrcset|action|poster|data|background|cite|ping|codebase|manifest|longdesc|lowsrc|dynsrc|archive|classid|icon|profile|usemap)$/i;
@@ -132,7 +134,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         constant(k) { const v = K[k]; if (v === null || typeof v !== "object") return lit(v); if (v.F !== undefined) { used.add("$F"); return { k: "lit", t: `new $F(${Number(v.F) === Infinity ? "Infinity" : Object.is(Number(v.F), -0) ? "-0" : Number(v.F)})`, v: { F: v.F }, F: Number(v.F), c: 0, p: 19 }; } if (v.I !== undefined) return { k: "lit", t: `${v.I}n`, v: BigInt(v.I), c: 0 }; used.add("$Y"); return { k: "lit", t: `new $Y(${v.L},${quote(v.U)})`, v, c: 0, p: 19 }; },
         truth(e, t) { const b = base(t); if (["String", "Int", "Element", "Event", "Text", "Document", "Window"].includes(b) || b.startsWith("fun(") || below(b).length || RECORD.has(b) || ENUM.has(b)) return { k: "un", o: "!", bool: true, c: e.c, e: { k: "un", o: "!", bool: true, e, c: e.c } }; return { ...fc("$tb", [e], Math.max(2, e.c)), bool: true }; },
         check(e, want, have) {
-            if (want === "Any") return e;
+            if (want === "Any" || fits(have, want)) return e;
             if (want === "Float" && e.k === "lit" && typeof e.v === "number") { used.add("$F"); return { k: "lit", t: `new $F(${e.t})`, v: { F: String(e.v) }, F: e.v, c: 0, p: 19 }; }
             if (want === "Float" && have === "Int") { used.add("$F"); return js(19, 0, "new $F(", [e, 2], ")"); }
             if (have === want + "?") return fc("_kn", [e, lit(want)]);
@@ -274,7 +276,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         index(c, i, tc, ti) { const b = base(tc); return fc(/^List(<|$)/.test(b) ? "_lg" : /^Map(<|$)/.test(b) ? (plainKey(ti) ? (base(ti) === "String" ? "_mt" : "_mi") : "$my") : b === "String" ? "_gs" : "_gi", [c, i]); },
         setIndex(c, i, v, tc, ti) { const b = base(tc); return fc(/^List(<|$)/.test(b) ? "_ls" : /^Map(<|$)/.test(b) && plainKey(ti) ? "_mu" : "_si", [c, i, v]); },
         iterate(what, args, t) { const known = /^(List|Map|ReadList|ReadMap)(<|$)/.test(base(t)); if (some(t) && /^List(<|$)/.test(t) && what !== "value") return fc({ version: "_lv", count: "_lc", item: "_li" }[what], args, what === "version" ? 2 : 3); return fc({ version: known ? "$iv" : "_iv", count: known ? "$ic" : "_ic", item: known ? "$ii" : "_ii", value: /^Map(<|$)/.test(base(t)) ? "$iw" : "_iw" }[what], args, what === "version" ? 2 : 3); },
-        result(f, e, t) { if (f.rt === undefined || f.rt < 0 || passes(t, types[f.rt])) return e; asked.add(types[f.rt]); return fc("_rc", [e, lit(types[f.rt]), lit(f.name)]); },
+        result(f, e, t) { if (f.rt === undefined || f.rt < 0 || fits(t, types[f.rt])) return e; asked.add(types[f.rt]); return fc("_rc", [e, lit(types[f.rt]), lit(f.name)]); },
         thrown: (e, t) => (t === "Error" ? (used.add("$Thr"), call("new $Thr", [e])) : fc("_th", [e])),
         dropped: (e) => e,
         // One that captures nothing is one value, however often it is asked for: a function of the module.
@@ -381,7 +383,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
     const loopText = (x, init, keep) => {
         const label = needsLabel(x.body, x.l, true) ? `${lab(x.l)}:` : "", start = keep ? init + ";" : "", inn = keep ? "" : init;
         const body = block(x.body, x.l), one1 = x.body.length === 1 && x.body[0].s !== "let";
-        return `${start}${label}for(${inn};${x.q ? put(bare(x.q), 1) : ""};${(x.u ?? []).map((u) => put(u, 2)).join(",")})${x.body.length === 0 ? ";" : one1 ? body : `{${tidy(body)}}`}`;
+        return `${start}${label}for(${inn};${x.q ? put(bare(x.q), 1) : ""};${(x.u ?? []).map((u) => put(u, 2)).join(",")})${x.body.length === 0 ? "{}" : one1 ? body : `{${tidy(body)}}`}`;
     };
     const alone = (t) => (/^(\{|function\b|class\b)/.test(t) ? `(${t})` : t); // an expression that is a statement
     const lab = (l) => `L${l.id}`;
@@ -395,7 +397,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
     const one = (x, loop) => {
         switch (x.s) {
             case "if": {
-                if (!x.b.length && x.a.length === 1 && x.a[0].s === "do") { const q = bare(x.q); return alone(q.k === "un" && q.o === "!" ? `${put(bare(q.e), 4)}||${put(x.a[0].e, 5)}` : `${put(q, 5)}&&${put(x.a[0].e, 6)}`) + ";"; }
+                if (!x.b.length && x.a.length === 1 && x.a[0].s === "do") { const q = bare(x.q); return alone(put(q.k === "un" && q.o === "!" ? { ...bin("||", bare(q.e), x.a[0].e), c: 3 } : { ...bin("&&", q, x.a[0].e), c: 3 }, 2)) + ";"; }
                 const a = arm(x.a, loop), dangling = x.b.length && x.a.length === 1 && x.a[0].s === "if" && !x.a[0].b.length;
                 return `if(${put(bare(x.q), 1)})${dangling ? `{${tidy(a)}}` : a}${x.b.length ? `else${/^\{/.test(arm(x.b, loop)) ? "" : " "}${arm(x.b, loop)}` : ""}`;
             }
