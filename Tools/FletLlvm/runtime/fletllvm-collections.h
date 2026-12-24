@@ -298,15 +298,15 @@ void *fletllvm_sorted_near_any(uint64_t cell, int32_t form, uint64_t word, bool 
 int64_t fletllvm_slots_insert(uint64_t cell, int32_t form, uint64_t bits, uint64_t tag, FrogletStatus *status) {
     FrogletSlotMap *slots = (FrogletSlotMap *)(uintptr_t)cell;
     int64_t slot = slots->free_head, count = slots->count;
-    if (form == 0 || slot < 0 || count == fletllvm_alone(&slots->value_capacity))
+    if (form == 0 || slot < 0 || count == slots->value_capacity)
         return fletllvm_slots_insert_any(cell, form, bits, tag, status);
-    slots->free_head = slots->next_free[slot];
+    slots->free_head = froglet_slots_unmarked(slots->slots[slot].position);
     slots->slot_of_value[count] = (int32_t)slot;
-    slots->dense_positions[slot] = (int32_t)count;
+    slots->slots[slot].position = (int32_t)count;
     slots->count = count + 1;
     froglet_version_touch(&slots->version);
     ((uint64_t *)(void *)slots->values)[count] = bits;
-    return froglet_slots_handle(slots->generations[slot], slot);
+    return froglet_slots_handle(slots->slots[slot].generation, slot);
 }
 
 bool fletllvm_slots_remove(uint64_t cell, int32_t form, int64_t handle) {

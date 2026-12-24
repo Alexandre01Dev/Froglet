@@ -2707,26 +2707,33 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_sorted_range(const FrogletSorte
  * removal moves the version; `clear` only when there was something to clear.
  * ------------------------------------------------------------------------------------------------------ */
 
-#define FROGLET_SLOT_FREE (-1)
-#define FROGLET_SLOT_RETIRED (-2)
+#define FROGLET_SLOT_RETIRED INT32_MIN
 #define FROGLET_SLOT_LAST_GENERATION 0x7FFFFFFFu
 #define FROGLET_SLOT_STALE "FLET2509"
+
+/* A slot: a handle is checked, and its value found, by reading it alone. */
+typedef struct FrogletSlot {
+    uint32_t generation;
+    /* The dense position of its value; negative when it has none (froglet_slots_marked, FROGLET_SLOT_RETIRED). */
+    int32_t position;
+} FrogletSlot;
+
+/* A free slot holds the next free one, -1 at the end of the list, with the top bit set; a slot number has less than 31 bits. */
+static inline int32_t froglet_slots_marked(int32_t next) { return (int32_t)((uint32_t)next | 0x80000000u); }
+static inline int32_t froglet_slots_unmarked(int32_t position) { return (int32_t)((uint32_t)position << 1) >> 1; }
 
 typedef struct FrogletSlotMap {
     int32_t references;
     int32_t version;
     const FrogletListDef *definition;
-    /* Per value, dense. */
+    /* The values, dense, and the slot of each. */
     int64_t count;
-    int64_t value_capacity;
+    int32_t value_capacity;
+    /* The slots handed out. There is room for the next power of two, four at least. */
+    int32_t slot_count;
     char *values;
     int32_t *slot_of_value;
-    /* Per slot. */
-    int64_t slot_count;
-    int64_t slot_capacity;
-    uint32_t *generations;
-    int32_t *dense_positions;
-    int32_t *next_free;
+    FrogletSlot *slots;
     int32_t free_head;
     uint8_t collector;
 } FrogletSlotMap;
@@ -2757,8 +2764,8 @@ static inline int64_t froglet_slots_handle(uint32_t generation, int64_t slot) {
 static inline int64_t froglet_slots_resolve(const FrogletSlotMap *slots, int64_t handle) {
     int64_t slot = (int64_t)(uint32_t)(handle & 0xFFFFFFFF);
     uint32_t generation = (uint32_t)((uint64_t)handle >> 32);
-    if (handle > 0 && slot < slots->slot_count && generation != 0 && slots->generations[slot] == generation &&
-            slots->dense_positions[slot] >= 0)
+    if (handle > 0 && slot < slots->slot_count && generation != 0 && slots->slots[slot].generation == generation &&
+            slots->slots[slot].position >= 0)
         return slot;
     return -1;
 }
@@ -2766,7 +2773,7 @@ static inline int64_t froglet_slots_resolve(const FrogletSlotMap *slots, int64_t
 /* The value a live handle names, where it lies, or NULL. */
 static inline char *froglet_slots_find(const FrogletSlotMap *slots, const FrogletListDef *definition, int64_t handle) {
     int64_t slot = froglet_slots_resolve(slots, handle);
-    return slot < 0 ? NULL : froglet_slots_at(slots, definition, slots->dense_positions[slot]);
+    return slot < 0 ? NULL : froglet_slots_at(slots, definition, slots->slots[slot].position);
 }
 
 FROGLET_MAYBE_UNUSED static bool froglet_slots_grow(void **array, int64_t capacity, size_t element, FrogletStatus *status) {
@@ -2787,45 +2794,42 @@ FROGLET_MAYBE_UNUSED static bool froglet_slots_grow(void **array, int64_t capaci
 static inline int64_t froglet_slots_insert(FrogletSlotMap *slots, const FrogletListDef *definition,
         FrogletStatus *status) {
     if (slots->count == slots->value_capacity) {
-        int64_t grown = slots->value_capacity == 0 ? 4 : slots->value_capacity * 2;
+        int64_t grown = slots->value_capacity == 0 ? 4 : (int64_t)slots->value_capacity * 2;
         if (grown > INT32_MAX || !froglet_slots_grow((void **)&slots->values, grown, definition->element_size, status) ||
                 !froglet_slots_grow((void **)&slots->slot_of_value, grown, sizeof(int32_t), status))
             return -1;
-        slots->value_capacity = grown;
+        slots->value_capacity = (int32_t)grown;
     }
     int64_t slot;
     if (slots->free_head >= 0) {
         slot = slots->free_head;
-        slots->free_head = slots->next_free[slot];
+        slots->free_head = froglet_slots_unmarked(slots->slots[slot].position);
     } else {
-        if (slots->slot_count == slots->slot_capacity) {
-            int64_t grown = slots->slot_capacity == 0 ? 4 : slots->slot_capacity * 2;
-            if (grown > INT32_MAX ||
-                    !froglet_slots_grow((void **)&slots->generations, grown, sizeof(uint32_t), status) ||
-                    !froglet_slots_grow((void **)&slots->dense_positions, grown, sizeof(int32_t), status) ||
-                    !froglet_slots_grow((void **)&slots->next_free, grown, sizeof(int32_t), status))
+        slot = slots->slot_count;
+        if (slot == 0 || (slot >= 4 && (slot & (slot - 1)) == 0)) {
+            int64_t grown = slot == 0 ? 4 : slot * 2;
+            if (grown > INT32_MAX || !froglet_slots_grow((void **)&slots->slots, grown, sizeof(FrogletSlot), status))
                 return -1;
-            slots->slot_capacity = grown;
         }
-        slot = slots->slot_count++;
-        slots->generations[slot] = 1;
+        slots->slot_count++;
+        slots->slots[slot].generation = 1;
     }
     slots->slot_of_value[slots->count] = (int32_t)slot;
-    slots->dense_positions[slot] = (int32_t)slots->count;
+    slots->slots[slot].position = (int32_t)slots->count;
     slots->count++;
     froglet_version_touch(&slots->version);
-    return froglet_slots_handle(slots->generations[slot], slot);
+    return froglet_slots_handle(slots->slots[slot].generation, slot);
 }
 
 /* Release: the generation moves on and the slot goes on the free list, or retires at the last generation. */
 static inline void froglet_slots_release_slot(FrogletSlotMap *slots, int64_t slot) {
-    if (slots->generations[slot] == FROGLET_SLOT_LAST_GENERATION) {
-        slots->dense_positions[slot] = FROGLET_SLOT_RETIRED;
+    FrogletSlot *held = &slots->slots[slot];
+    if (held->generation == FROGLET_SLOT_LAST_GENERATION) {
+        held->position = FROGLET_SLOT_RETIRED;
         return;
     }
-    slots->generations[slot]++;
-    slots->dense_positions[slot] = FROGLET_SLOT_FREE;
-    slots->next_free[slot] = slots->free_head;
+    held->generation++;
+    held->position = froglet_slots_marked(slots->free_head);
     slots->free_head = (int32_t)slot;
 }
 
@@ -2834,7 +2838,7 @@ static inline bool froglet_slots_remove(FrogletSlotMap *slots, const FrogletList
     int64_t slot = froglet_slots_resolve(slots, handle);
     if (slot < 0)
         return false;
-    int64_t position = slots->dense_positions[slot];
+    int64_t position = slots->slots[slot].position;
     int64_t last = slots->count - 1;
     froglet_element_release(definition, froglet_slots_at(slots, definition, position));
     if (position != last) {
@@ -2842,7 +2846,7 @@ static inline bool froglet_slots_remove(FrogletSlotMap *slots, const FrogletList
             definition->element_size);
         int32_t moved = slots->slot_of_value[last];
         slots->slot_of_value[position] = moved;
-        slots->dense_positions[moved] = (int32_t)position;
+        slots->slots[moved].position = (int32_t)position;
     }
     slots->count--;
     froglet_slots_release_slot(slots, slot);
@@ -2853,7 +2857,7 @@ static inline bool froglet_slots_remove(FrogletSlotMap *slots, const FrogletList
 /* `handleAt`: the handle of the value at a dense position. The caller checked the position. */
 static inline int64_t froglet_slots_handle_at(const FrogletSlotMap *slots, int64_t position) {
     int64_t slot = slots->slot_of_value[position];
-    return froglet_slots_handle(slots->generations[slot], slot);
+    return froglet_slots_handle(slots->slots[slot].generation, slot);
 }
 
 static inline void froglet_slots_clear(FrogletSlotMap *slots, const FrogletListDef *definition) {
@@ -2870,14 +2874,10 @@ static inline void froglet_slots_clear(FrogletSlotMap *slots, const FrogletListD
 static inline void froglet_slots_free_storage(FrogletSlotMap *slots) {
     froglet_mem_free(slots->values);
     froglet_mem_free(slots->slot_of_value);
-    froglet_mem_free(slots->generations);
-    froglet_mem_free(slots->dense_positions);
-    froglet_mem_free(slots->next_free);
+    froglet_mem_free(slots->slots);
     slots->values = NULL;
     slots->slot_of_value = NULL;
-    slots->generations = NULL;
-    slots->dense_positions = NULL;
-    slots->next_free = NULL;
+    slots->slots = NULL;
 }
 
 FROGLET_MAYBE_UNUSED static void froglet_release_slots(FrogletSlotMap *slots) {
