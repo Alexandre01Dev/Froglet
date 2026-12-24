@@ -1043,17 +1043,17 @@ GET /status/307 -> 307 (N ms)
 GET /status/418 -> 418 (N ms)
 GET /status/422 -> 422 (N ms)
 GET /status/599 -> 599 (N ms)
-Handler for GET /status/600 failed: FLET3002: status expects an Int between 200 and 599.
+Handler for GET /status/600 failed: server.flet:47:87 FLET3002: status expects an Int between 200 and 599.
 GET /status/600 -> 500 (N ms)
-Handler for GET /index failed: FLET2501: List index must be an Int within bounds.
+Handler for GET /index failed: server.flet:49:113 FLET2501: List index must be an Int within bounds.
 GET /index -> 500 (N ms)
-Handler for GET /throw failed: E3: bad
+Handler for GET /throw failed: server.flet:16:27 E3: bad
 GET /throw -> 500 (N ms)
-Handler for GET /throw/%0A%1B[1mé failed: E5: bad
+Handler for GET /throw/%0A%1B[1mé failed: server.flet:16:27 E5: bad
 GET /throw/%0A%1b%5B1m%C3%A9 -> 500 (N ms)
 GET /async -> 200 (N ms)
 GET /later -> 200 (N ms)
-Handler for GET /laterfail failed: E4: bad
+Handler for GET /laterfail failed: server.flet:16:27 E4: bad
 GET /laterfail -> 500 (N ms)
 GET /shown -> 200 (N ms)
 GET /keep -> 200 (N ms)
@@ -1069,7 +1069,7 @@ HEAD / -> 200 (N ms)
 HEAD /request -> 200 (N ms)
 HEAD /nowhere -> 404 (N ms)
 HEAD /size -> 405 (N ms)
-Handler for HEAD /index failed: FLET2501: List index must be an Int within bounds.
+Handler for HEAD /index failed: server.flet:49:113 FLET2501: List index must be an Int within bounds.
 HEAD /index -> 500 (N ms)
 GET /count -> 200 (N ms)
 GET /count -> 200 (N ms)
@@ -1093,7 +1093,7 @@ GET /count -> 200 (N ms)
 GET /count -> 200 (N ms)
 GET /count -> 200 (N ms)
 GET /count -> 200 (N ms)
-Handler for GET /index failed: FLET2501: List index must be an Int within bounds.
+Handler for GET /index failed: server.flet:49:113 FLET2501: List index must be an Int within bounds.
 GET /index -> 500 (N ms)
 GET /count -> 200 (N ms)
 GET /nowhere -> 404 (N ms)

@@ -240,7 +240,7 @@ def main():
         reader.join()
     out = "".join(printed) + rest[0].decode("utf-8", "backslashreplace")
     out = re.sub(r"\(\d+\.\d ms\)", "(N ms)", out)
-    out = re.sub(r"( failed: )\S*\.flet:\d+:\d+ ", r"\1", out)
+    out = re.sub(r"( failed: )\S*/(\w+\.flet:\d+:\d+ )", r"\1\2", out)
     # The one thing said otherwise on purpose: a path's control characters, which the C# frog writes as they are.
     out = out.replace("\n\x1b[1m", "%0A%1B[1m")
     print("--- printed")

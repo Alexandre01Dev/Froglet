@@ -112,5 +112,6 @@ FLET3201), not the web build.
 A native program answers as the C# frog does, byte for byte (`Tools/FrogCliSelfHost/tests/HttpServer.sh`), but for this:
 
 - a form of more than 10000 fields reads as one that cannot be decoded, without any field;
-- the line printed when a handler fails has no file and line, and shows the control characters of a path as `%0A`;
+- the line printed when a handler fails shows the control characters of a path as `%0A`, and has its file and line in a
+  program that `frog run` starts, not in one that `frog build` makes;
 - a script outside of a project may listen: the C# frog grants it nothing.

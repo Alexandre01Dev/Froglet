@@ -1786,7 +1786,9 @@ static bool fletllvm_http_invoke(FletLlvmModule *mod, FletLlvmHttpExchange *exch
         return true;
     printf("Handler for %.*s ", (int)exchange->request->method.length, (const char *)exchange->request->method.at);
     fletllvm_http_print_path(exchange->request->path);
-    printf(" failed: %s: %s\n", status.code, status.message != NULL ? status.message : "");
+    printf(" failed: ");
+    fletllvm_print_place(fletllvm_site_of(&status));
+    printf("%s: %s\n", status.code, status.message != NULL ? status.message : "");
     froglet_catch(&status);
     return false;
 }

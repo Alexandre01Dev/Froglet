@@ -171,36 +171,66 @@ static const char *fletllvm_place_shown(const char *path, bool whole) {
     return path + length + 1;
 }
 
+/* The file of a place, on the heap; NULL when there is no memory. */
+static char *fletllvm_place_path(const FletLlvmSourcePlace *place) {
+    char *path = (char *)malloc(place->file_length + 1);
+    if (path != NULL) {
+        memcpy(path, place->file, place->file_length);
+        path[place->file_length] = 0;
+    }
+    return path;
+}
+
+/* The line of the unit `start` in a file's text, with its number and the units before `start` in it, from 1 and from 0;
+ * NULL past the end: what the compiler added to the file. */
+static const char *fletllvm_place_line(const char *text, int64_t start, int64_t *number, int64_t *column) {
+    const char *line = strncmp(text, "\xEF\xBB\xBF", 3) == 0 ? text + 3 : text;
+    int64_t units = 0;
+    *number = 1;
+    *column = 0;
+    for (const char *at = line; *at != 0 && units < start; at++) {
+        int more = fletllvm_place_units(*at);
+        units += more;
+        *column += more;
+        if (*at == '\n') {
+            (*number)++;
+            *column = 0;
+            line = at + 1;
+        }
+    }
+    return units < start ? NULL : line;
+}
+
+/* Writes "file:line:column " for the instruction `site` on standard output, for a failure that a line tells and that does
+ * not end the program; nothing for one that has no place. */
+static void fletllvm_print_place(int32_t site) {
+    FletLlvmSourcePlace place;
+    char *path = fletllvm_place_of(site, &place) ? fletllvm_place_path(&place) : NULL;
+    char *text = path != NULL ? fletllvm_place_source(path) : NULL;
+    int64_t number, column;
+    if (text != NULL && fletllvm_place_line(text, place.start, &number, &column) != NULL)
+        printf("%s:%lld:%lld ", path, (long long)number, (long long)column + 1);
+    free(text);
+    free(path);
+}
+
 /* Shows the instruction `site` on standard error: nothing for one that has no place. */
 static void fletllvm_say_place(int32_t site, bool whole) {
     FletLlvmSourcePlace place;
     if (!fletllvm_place_of(site, &place))
         return;
-    char *path = (char *)malloc(place.file_length + 1);
+    char *path = fletllvm_place_path(&place);
     if (path == NULL)
         return;
-    memcpy(path, place.file, place.file_length);
-    path[place.file_length] = 0;
     char *text = fletllvm_place_source(path);
     if (text == NULL) {
         fprintf(stderr, "  --> %s\n", fletllvm_place_shown(path, whole));
         free(path);
         return;
     }
-    const char *line = strncmp(text, "\xEF\xBB\xBF", 3) == 0 ? text + 3 : text;
-    int64_t number = 1, column = 0, units = 0;
-    for (const char *at = line; *at != 0 && units < place.start; at++) {
-        int more = fletllvm_place_units(*at);
-        units += more;
-        column += more;
-        if (*at == '\n') {
-            number++;
-            column = 0;
-            line = at + 1;
-        }
-    }
-    if (units < place.start) {
-        /* What the compiler added to the file. */
+    int64_t number, column;
+    const char *line = fletllvm_place_line(text, place.start, &number, &column);
+    if (line == NULL) {
         free(text);
         free(path);
         return;
