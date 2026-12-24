@@ -1,0 +1,156 @@
+// Where a text rewritten line for line comes from: a lowering of a library's syntax (Extensions/LibrarySlotsPass.flet)
+// answers plain Froglet with as many lines as the text it was given, and does not say what it copied. What the two
+// texts share, line by line, whole words only, is taken as copied; the rest of a line is the lowering's own, and stands
+// at the word of the author's line it was written for. The answer is parts of SourceText.rewritten.
+import Text.SourceText.{SourceText};
+import Host.Chars.{codeUnitsOf};
+
+/// Lines longer than this, multiplied, are not compared: the whole line then stands at its first word.
+const MOST_COMPARED = 4000000;
+
+/// Adds to `parts` those of `made`, at `madeAt` in the new text, written for `before`, at `beforeAt` in the old one.
+export fun addAlignedParts(parts: List<Int>, before: String, beforeAt: Int, made: String, madeAt: Int) {
+    SourceText old = SourceText.from(before);
+    SourceText fresh = SourceText.from(made);
+    LineAligner aligner = LineAligner(old.codeUnits(), fresh.codeUnits(), parts, beforeAt, madeAt);
+    if (old.lineCount() != fresh.lineCount()) {
+        aligner.addOwn(0, aligner.firstWord(0, old.length()));
+        return;
+    }
+    for (line in 0..old.lineCount()) {
+        aligner.alignLine(old.getLineStart(line), old.getLineEnd(line), fresh.getLineStart(line), fresh.getLineEnd(line));
+    }
+}
+
+fun isSpace(code: Int): Bool {
+    return code == 32 || code == 9 || code == 10 || code == 13;
+}
+
+fun isWord(code: Int): Bool {
+    return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code > 127;
+}
+
+/// A piece the two lines share: its start in the old text and in the new one, its length.
+class SharedPiece {
+    var old: Int;
+    var fresh: Int;
+    var length: Int;
+
+    init(old: Int, fresh: Int, length: Int) {
+        this.old = old;
+        this.fresh = fresh;
+        this.length = length;
+    }
+}
+
+class LineAligner {
+    var old: List<Int>;
+    var fresh: List<Int>;
+    var parts: List<Int>;
+    var oldAt: Int;
+    var freshAt: Int;
+
+    init(old: List<Int>, fresh: List<Int>, parts: List<Int>, oldAt: Int, freshAt: Int) {
+        this.old = old;
+        this.fresh = fresh;
+        this.parts = parts;
+        this.oldAt = oldAt;
+        this.freshAt = freshAt;
+    }
+
+    fun addCopied(fresh: Int, old: Int) {
+        this.parts.add(this.freshAt + fresh);
+        this.parts.add(this.oldAt + old);
+        this.parts.add(0);
+    }
+
+    /// The new text from `fresh` on is the lowering's own, for the word at `old`.
+    fun addOwn(fresh: Int, old: Int) {
+        var end = old;
+        while (end < this.old.length && isWord(this.old[end])) { end += 1; }
+        this.parts.add(this.freshAt + fresh);
+        this.parts.add(this.oldAt + old);
+        this.parts.add(if (end > old) end - old else 1);
+    }
+
+    /// The first character of [start, end) of the old text that is no space, or `end`.
+    fun firstWord(start: Int, end: Int): Int {
+        var at = start;
+        while (at < end && isSpace(this.old[at])) { at += 1; }
+        return at;
+    }
+
+    fun alignLine(oldStart: Int, oldEnd: Int, freshStart: Int, freshEnd: Int) {
+        List<SharedPiece> pieces = [];
+        if (this.sameText(oldStart, oldEnd, freshStart, freshEnd)) {
+            this.addCopied(freshStart, oldStart);
+            return;
+        }
+        if ((oldEnd - oldStart) * (freshEnd - freshStart) <= MOST_COMPARED) {
+            this.share(oldStart, oldEnd, freshStart, freshEnd, oldStart, oldEnd, freshStart, freshEnd, pieces);
+        }
+        Int first = this.firstWord(oldStart, oldEnd);
+        var oldCursor = oldStart;
+        var freshCursor = freshStart;
+        for (i in 0..pieces.length) {
+            SharedPiece piece = pieces[i];
+            if (piece.fresh > freshCursor) {
+                this.addOwn(freshCursor, if (i == 0) first else this.firstWord(oldCursor, piece.old));
+            }
+            this.addCopied(piece.fresh, piece.old);
+            oldCursor = piece.old + piece.length;
+            freshCursor = piece.fresh + piece.length;
+        }
+        if (freshCursor < freshEnd) {
+            var place = this.firstWord(oldCursor, oldEnd);
+            if (place == oldEnd) {
+                while (place > first && isSpace(this.old[place - 1])) { place -= 1; }
+                while (place > first && !isSpace(this.old[place - 1])) { place -= 1; }
+            }
+            this.addOwn(freshCursor, place);
+        }
+        this.addCopied(freshEnd, oldEnd);
+    }
+
+    fun sameText(oldStart: Int, oldEnd: Int, freshStart: Int, freshEnd: Int): Bool {
+        if (oldEnd - oldStart != freshEnd - freshStart) { return false; }
+        for (i in 0..oldEnd - oldStart) {
+            if (this.old[oldStart + i] != this.fresh[freshStart + i]) { return false; }
+        }
+        return true;
+    }
+
+    /// Adds to `pieces`, in order, what [oldLow, oldHigh) of the old line and [freshLow, freshHigh) of the new one share:
+    /// the longest piece, then those before it and after it. The lines' bounds tell where a word is cut.
+    fun share(oldLow: Int, oldHigh: Int, freshLow: Int, freshHigh: Int, oldStart: Int, oldEnd: Int, freshStart: Int, freshEnd: Int, pieces: List<SharedPiece>) {
+        if (oldLow >= oldHigh || freshLow >= freshHigh) { return; }
+        var best = SharedPiece(0, 0, 0);
+        Int width = freshHigh - freshLow;
+        List<Int> above = [];
+        for (i in 0..width + 1) { above.add(0); }
+        for (i in oldLow..oldHigh) {
+            List<Int> runs = [0];
+            for (j in 0..width) {
+                Int run = if (this.old[i] == this.fresh[freshLow + j]) above[j] + 1 else 0;
+                runs.add(run);
+                if (run <= best.length || isSpace(this.old[i]) || (isWord(this.old[i]) &&
+                    ((i + 1 < oldEnd && isWord(this.old[i + 1])) || (freshLow + j + 1 < freshEnd && isWord(this.fresh[freshLow + j + 1]))))) {
+                    continue;
+                }
+                var start = i + 1 - run;
+                var from = freshLow + j + 1 - run;
+                while (start <= i && (isSpace(this.old[start]) || (isWord(this.old[start]) &&
+                    ((start > oldStart && isWord(this.old[start - 1])) || (from > freshStart && isWord(this.fresh[from - 1])))))) {
+                    start += 1;
+                    from += 1;
+                }
+                if (i + 1 - start > best.length) { best = SharedPiece(start, from, i + 1 - start); }
+            }
+            above = runs;
+        }
+        if (best.length == 0) { return; }
+        this.share(oldLow, best.old, freshLow, best.fresh, oldStart, oldEnd, freshStart, freshEnd, pieces);
+        pieces.add(best);
+        this.share(best.old + best.length, oldHigh, best.fresh + best.length, freshHigh, oldStart, oldEnd, freshStart, freshEnd, pieces);
+    }
+}

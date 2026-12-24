@@ -1,0 +1,22 @@
+include std.contracts
+fun total(xs: List<Int>): Int
+    requires xs.size() > 0
+    ensures result >= zork1
+{
+    var sum = 0
+    for (x in xs) { sum = sum + x.foo }
+    return sum + zork2
+}
+fun two(xs: List<Int>): Int requires xs.size() > zork3 { print(zork4); return xs.size() }
+class Box {
+    var size: Int = 1
+    invariant this.size > zork5
+    fun grow() { this.size = this.size + zork6 }
+}
+fun pooled(xs: List<Int>)
+    requires xs.length > zork7
+{
+    pool for (x in xs) { print(zork8, x) }; print(zork9)
+}
+fun main() { print(total([1, 2]), two([1])) }
+main()

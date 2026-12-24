@@ -126,7 +126,7 @@ export class FletModulePolicy {
 
     /// The module a provider named at `position` of the edited `source` stands for, or null.
     fun contractAt(source: SourceText, position: Int): String? {
-        return this.contracts.get("${source.filePath}\n${position}");
+        return this.contracts.get("${source.filePath}\n${source.authorSpan(TextSpan(position, 0)).start}");
     }
 
     /// Whether `source` may hold any of the forms above; most files do not, and are left as they are.
@@ -290,9 +290,10 @@ export class FletModulePolicy {
 
     /// The offset in the file as written of one in its edited text.
     fun originalPosition(source: SourceText, offset: Int): Int {
+        TextSpan edited = source.authorSpan(TextSpan(offset, 0));
         FletSourceMap? map = this.maps.get(source.filePath);
-        TextSpan? span = if (map == null) null else (map as FletSourceMap).tryMapToSource(TextSpan(offset, 0));
-        return if (span == null) offset else (span as TextSpan).start;
+        TextSpan? span = if (map == null) null else (map as FletSourceMap).tryMapToSource(edited);
+        return if (span == null) edited.start else (span as TextSpan).start;
     }
 
     /// FLET1759 on each library construct and annotation a block turns off, before anything is lowered: a loop a

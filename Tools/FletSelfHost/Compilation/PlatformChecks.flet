@@ -241,7 +241,7 @@ export class PlatformChecks {
         String key = "${code}\n${source.filePath}\n${span.start}\n${span.length}";
         if (this.seen.contains(key)) { return; }
         this.seen.add(key);
-        Diagnostic diagnostic = Diagnostic(code, message, source.filePath, span, source.getPosition(min(max(span.start, 0), source.length())));
+        Diagnostic diagnostic = Diagnostic(code, message, source.filePath, source.authorSpan(span), source.placeOf(span.start));
         if (warning) { diagnostic.severity = FletDiagnosticSeverity.Warning; }
         this.items.add(if (slots == 0) diagnostic else this.withPlatforms(diagnostic, slots));
     }
@@ -454,7 +454,7 @@ export class PlatformChecks {
     }
 
     fun lineOf(member: PlatformMember): Int {
-        return this.text.getPosition(member.name.span().start).line;
+        return this.text.placeOf(member.name.span().start).line;
     }
 
     fun checkGroup(group: PlatformGroup) {
@@ -556,7 +556,7 @@ export class PlatformChecks {
         if (covers == 0) { return; }
         for (index in 0..9) {
             if (hasSlot(covers, index)) { continue; }
-            this.removedFor(index).add(RemovedDeclaration(name.text, commonSlots(covers, this.fileTargeted), this.text.getPosition(name.position).line, this.text.filePath));
+            this.removedFor(index).add(RemovedDeclaration(name.text, commonSlots(covers, this.fileTargeted), this.text.placeOf(name.position).line, this.text.filePath));
         }
     }
 
@@ -843,14 +843,14 @@ export class PlatformChecks {
                 if (value == null) { continue; }
                 TextSpan span = (value as ExpressionSyntax).span();
                 String type = this.armTypes.get("${source.filePath}\n${span.start}") ?? "Any";
-                TextPosition position = source.getPosition(span.start);
+                TextPosition position = source.placeOf(span.start);
                 if (type == "Any") { continue; }
                 if (first.length == 0) {
                     first = type;
                     firstLine = position.line;
                 } else if (type != first) {
                     all.add(Diagnostic("FLET1299", "The arms of a 'when platform' value have one type: '${first}' at line ${firstLine}, '${type}' here.",
-                        source.filePath, span, position));
+                        source.filePath, source.authorSpan(span), position));
                     break;
                 }
             }

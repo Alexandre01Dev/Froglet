@@ -43,7 +43,7 @@ import Moss.MossText.{sortOrdinal};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Syntax.SyntaxNodes.{NameExpressionSyntax};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
-import Diagnostics.Hints.{Hint, importHint, stdModulesOf, nearestNames, rewriteLine};
+import Diagnostics.Hints.{Hint, importHint, stdModulesOf, nearestNames, rewriteSpan};
 import Hosting.FletHost.{LanguageFinder, FletHost, NativeFunctionDescriptor, NativeEventDescriptor, FletFeatureManifest, FletModuleInfo, FletBuildTarget, FletFeaturePermission};
 import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
 import Hosting.FletModuleProviders.{FletProviderModuleInfo};
@@ -305,8 +305,8 @@ export class EmptyExtensionPipeline {
         if (this.hasInstalledExtensions()) {
             FletActiveSyntaxSet active = activeSyntaxSet(this.syntaxPolicy.syntaxFeatures, this.syntaxPolicy, lowered, loweringDiagnostics);
             SyntaxTree extended = SyntaxTree.parse(lowered, active);
-            this.syntaxPolicy.checkDirectives(extended, source, loweringDiagnostics);
-            this.collectAllows(extended, source);
+            this.syntaxPolicy.checkDirectives(extended, lowered, loweringDiagnostics);
+            this.collectAllows(extended, lowered);
             this.checkRestrictedBlocks(extended, loweringDiagnostics);
             if (extended.diagnostics.length == 0) {
                 Map<String, String> folders = {};
@@ -318,7 +318,7 @@ export class EmptyExtensionPipeline {
         SyntaxTree tree = if (parsed != null && sameText(parsed.text, lowered)) parsed else SyntaxTree.parse(lowered);
         // `with syntax` and `use` asking for a syntax: the only one this pipeline has is std.parallel's (FLET1760 when
         // denied); on any other module FLET1761. A plain import still resolves through the graph.
-        this.syntaxPolicy.checkDirectives(tree, source, loweringDiagnostics);
+        this.syntaxPolicy.checkDirectives(tree, lowered, loweringDiagnostics);
         this.checkRestrictedBlocks(tree, loweringDiagnostics);
         var lower = false;
         for (statement in tree.root.statements) {
@@ -2225,7 +2225,7 @@ export class SourceModuleGraphBuilder {
                     if (close.length == 1) {
                         Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
                         last.help = "'${getFileName(htmlPath)}' has the id '${(page.member(close[0]) as HtmlPageMember).id}': ${alias}.${close[0]}.";
-                        last.write = rewriteLine(text, nameSpan.start, nameSpan.end(), close[0]);
+                        last.write = rewriteSpan(text, nameSpan, close[0]);
                         last.writeIsCertain = false;
                     }
                 }
@@ -2255,14 +2255,14 @@ export class SourceModuleGraphBuilder {
                 String name = property as String;
                 handled.add(SourceModuleGraphBuilder.spanKey(assignment.target.span()));
                 String setter = "set" + name.substring(0, 1).toUpper() + name.substring(1, name.length - 1);
-                String receiverText = text.getText(assignment.target.receiver.span());
+                String receiverText = text.author().getText(text.authorSpan(assignment.target.receiver.span()));
                 TextSpan whole = assignment.span();
                 module.quietSpans.add(TextSpan.fromBounds(whole.start, SourceModuleGraphBuilder.lineEndAt(text, whole.start)));
                 this.report("FLET1775", "A handle's '${name}' is written with ${setter}(…): Froglet has no property setters.", module, assignment.target.nameToken.span());
                 if (assignment.operatorToken.text == "=") {
                     Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
-                    String value = text.getText(assignment.expression.span());
-                    last.write = rewriteLine(text, whole.start, whole.end(), "${receiverText}.${setter}(${value})");
+                    String value = text.author().getText(text.authorSpan(assignment.expression.span()));
+                    last.write = rewriteSpan(text, whole, "${receiverText}.${setter}(${value})");
                     last.writeIsCertain = last.write != null;
                 }
                 continue;
@@ -2280,7 +2280,7 @@ export class SourceModuleGraphBuilder {
                 module.quietSpans.add(TextSpan.fromBounds(whole.start, SourceModuleGraphBuilder.lineEndAt(text, whole.start)));
                 this.report("FLET1775", "A handle's '${name}' is read with ${name}(): Froglet has no property getters.", module, access.nameToken.span());
                 Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
-                last.write = rewriteLine(text, whole.start, whole.end(), text.getText(whole) + "()");
+                last.write = rewriteSpan(text, whole, text.author().getText(text.authorSpan(whole)) + "()");
                 last.writeIsCertain = last.write != null;
             }
         }
@@ -2409,7 +2409,7 @@ export class SourceModuleGraphBuilder {
                                     if (close.length == 1) {
                                         Diagnostic last = this.diagnostics.items[this.diagnostics.items.length - 1];
                                         last.help = "'${choiceFiles[given]}' styles ${choice.attribute}=\"${close[0]}\".";
-                                        last.write = rewriteLine(text, at.start, at.end(), "\"" + close[0] + "\"");
+                                        last.write = rewriteSpan(text, at, "\"" + close[0] + "\"");
                                         last.writeIsCertain = false;
                                     }
                                 }
@@ -4182,7 +4182,8 @@ export class SourceModuleGraphBuilder {
             if (last.code != "FLET1302" || last.help != null) {
                 return;
             }
-            Hint? hint = importHint(module.syntaxTree.text, span, stdModulesOf(this.host));
+            SourceText text = module.syntaxTree.text;
+            Hint? hint = if (text.isAuthors(span)) importHint(text.author(), text.authorSpan(span), stdModulesOf(this.host)) else null;
             if (hint != null) {
                 last.help = hint.help;
                 last.write = hint.write;

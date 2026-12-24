@@ -20,8 +20,7 @@ import Extensions.FletPackageModel.{Version, FletSyntaxExtension, FletLoweringTe
 import Extensions.FletFreshNames.{FletFreshNames};
 import Extensions.PackageCode.{PackageCodeCall, PackageCodeAnswer, runPackageCode};
 import Host.FileSystem.{combine, getFileName};
-import Host.Numbers.{tryParseInt};
-import Parsing.AnchoredParser.{parseAnchored};
+import Parsing.AnchoredParser.{parseAnchored, reportLoweringErrors};
 import Workbench.Catalog.{GrammarFile, localGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{lowerDocument};
@@ -350,37 +349,11 @@ export class FletExtensionLowerer {
             return null;
         }
         if (answer.output.startsWith("!")) {
-            this.reportOwnErrors(answer.output, call.text, span.start, featureName, keyword);
+            reportLoweringErrors(answer.output, call.text, this.source, span.start, featureName, keyword, this.diagnostics);
             return null;
         }
         return parseAnchored(this.source, answer.output, span.start, this.diagnostics, "The Froglet that syntax '${id}' of feature '${featureName}' lowers to",
             this.fresh, this.activeSet, span.length, null);
-    }
-
-    /// The lines "!line:column: message" of an answer: the package's own errors, placed in the construct.
-    fun reportOwnErrors(output: String, text: String, start: Int, featureName: String, keyword: TextSpan) {
-        SourceText construct = SourceText.from(text, this.source.filePath);
-        var rest = output;
-        while (rest.length > 0) {
-            Int end = rest.indexOf("\n");
-            String line = if (end < 0) rest else rest.substring(0, end);
-            rest = if (end < 0) "" else rest.substring(end + 1);
-            if (!line.startsWith("!")) { continue; }
-            var message = line.substring(1).trim();
-            var place = keyword;
-            Int first = message.indexOf(":");
-            Int second = if (first < 0) -1 else message.substring(first + 1).indexOf(":");
-            if (second > 0) {
-                Int? row = tryParseInt(message.substring(0, first));
-                Int? column = tryParseInt(message.substring(first + 1, second));
-                if (row != null && column != null && (row as Int) >= 1 && (row as Int) <= construct.lineCount() && (column as Int) >= 1) {
-                    Int offset = min(construct.getLineStart((row as Int) - 1) + (column as Int) - 1, construct.length());
-                    place = TextSpan(min(start + offset, max(0, this.source.length() - 1)), 1);
-                    message = message.substring(first + second + 2).trim();
-                }
-            }
-            this.report("FLET1752", "${message} (feature '${featureName}')", place);
-        }
     }
 
     fun expandDeclaration(template: FletDeclarationTemplate, node: ExtensionDeclarationSyntax, depth: Int, after: List<StatementSyntax>): StatementSyntax? {

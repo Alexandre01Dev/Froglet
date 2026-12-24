@@ -7,6 +7,7 @@ import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet};
 import Extensions.FletFreshNames.{FletFreshNames};
 import Extensions.FletPackageLimits.{FletPackageCodes};
+import Host.Numbers.{tryParseInt};
 import Lexing.InterpolatedStringTokenValue.{InterpolatedStringTokenValue, InterpolatedStringTokenPart, InterpolatedStringTextTokenPart, InterpolatedStringExpressionTokenPart};
 import Lexing.Lexer.{Lexer};
 import Parsing.Parser.{Parser};
@@ -19,7 +20,7 @@ import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 
 /// A part of the generated text copied from the construct: its bounds there and its offset in the construct.
-class CopiedText {
+export class CopiedText {
     var start: Int;
     var end: Int;
     var offset: Int;
@@ -147,8 +148,35 @@ fun located(text: SourceText, diagnostic: Diagnostic, origin: String): String {
     return "${origin}, line ${position.line} column ${position.column}: ${diagnostic.message}";
 }
 
+/// The lines `!line:column: message` of a package's lowering's answer, its own errors: FLET1752, placed in the construct
+/// it was given (`text`, at `start` of the module), at `keyword` when a line names no place there.
+export fun reportLoweringErrors(answer: String, text: String, module: SourceText, start: Int, featureName: String, keyword: TextSpan, diagnostics: DiagnosticBag) {
+    SourceText construct = SourceText.from(text, module.filePath);
+    var rest = answer;
+    while (rest.length > 0) {
+        Int end = rest.indexOf("\n");
+        String line = if (end < 0) rest else rest.substring(0, end);
+        rest = if (end < 0) "" else rest.substring(end + 1);
+        if (!line.startsWith("!")) { continue; }
+        var message = line.substring(1).trim();
+        var place = keyword;
+        Int first = message.indexOf(":");
+        Int second = if (first < 0) -1 else message.substring(first + 1).indexOf(":");
+        if (second > 0) {
+            Int? row = tryParseInt(message.substring(0, first));
+            Int? column = tryParseInt(message.substring(first + 1, second));
+            if (row != null && column != null && (row as Int) >= 1 && (row as Int) <= construct.lineCount() && (column as Int) >= 1) {
+                Int offset = min(construct.getLineStart((row as Int) - 1) + (column as Int) - 1, construct.length());
+                place = TextSpan(min(start + offset, max(0, module.length() - 1)), 1);
+                message = message.substring(first + second + 2).trim();
+            }
+        }
+        diagnostics.report("FLET1752", "${message} (feature '${featureName}')", module, place);
+    }
+}
+
 /// The parts source markers say were copied: `/*@12*/` before text from offset 12 of the construct.
-fun markedParts(generated: String, constructLength: Int): List<CopiedText> {
+export fun markedParts(generated: String, constructLength: Int): List<CopiedText> {
     List<CopiedText> parts = [];
     if (constructLength == 0) { return parts; }
     var searched = 0;

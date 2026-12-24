@@ -1,0 +1,9 @@
+fun main() {
+    const xs = [1, 2]
+    print(1); pool for (x of xs) { print(x) }
+    pool together { }
+}
+async fun three() {
+    pool for await (x in [1]) { print(x) }
+}
+main()

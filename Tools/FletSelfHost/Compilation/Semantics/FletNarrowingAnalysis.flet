@@ -328,7 +328,7 @@ export class FletNarrowingAnalysis {
         if (text == null) {
             return 0;
         }
-        return text.getPosition(position).line;
+        return text.placeOf(position).line;
     }
 
     /// The path a test narrows: a name, `this.field`; null for anything else.

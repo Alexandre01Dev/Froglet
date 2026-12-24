@@ -154,7 +154,7 @@ in_dir grant install --allow-capability net,fs
     [ "$(tr -d ' \n' < "$work/grant/frog.lock")" = '{"formatVersion":2,"requires":{"acme.files":"path:../lib/files"},"packages":{"acme.files":{"version":"0.1.0","capabilities":["fs"],"dependencies":{},"path":"../lib/files"}}}' ]
 check "--allow-capability grants what the package declares, and no more" $? "exit $code: $out $(cat "$work/grant/frog.lock" 2>&1)"
 in_dir grant run
-[ "$code" = 2 ] && [ "$out" = "FLET3006: files are not granted: 'main.flet' cannot be read; add 'capability fs-read \"<folder>\" (or capability fs \"<folder>\")' to project.pad." ]
+[ "$code" = 2 ] && says "$out" "error FLET3006: files are not granted: 'main.flet' cannot be read; add 'capability fs-read \"<folder>\" (or capability fs \"<folder>\")' to project.pad." && says "$out" "files.flet:2:45"
 check "with its grant the package's code compiles, and reaches no file, for the project grants none" $? "exit $code: $out"
 file grant/project.pad 'project grant {\n    include std\n    capability fs "."\n    dependencies { acme.files { path = "../lib/files" } }\n}\n'
 in_dir grant run
@@ -345,7 +345,7 @@ check "a second line for one capability is refused" $? "exit $code: $out"
 
 # ── the system's programs: the project asks for them itself, whatever frog.lock grants a package ──
 package lib/runner acme.runner '    capabilities process\n'
-file lib/runner/runner.flet 'include std.process as process;\nexport fun start(): Int { return process.run("sh", ["-c", "echo started by the package"]); }\n'
+file lib/runner/runner.flet 'include std.process as process;\nexport fun start(): Int { return process.run("sh", ["-c", "echo started by the package > started.txt"]); }\n'
 file proc/project.pad 'project proc {\n    include std\n    dependencies { acme.runner { path = "../lib/runner" } }\n}\n'
 file proc/main.flet 'import acme.runner.{start};\nprint(start());\n'
 file proc/start_test.flet 'import acme.runner.{start};\nfun testStart() { assert(start() == 0); }\n'
@@ -353,13 +353,12 @@ in_dir proc install --allow-capability process
 for command in "check --no-fix main.flet" "run main.flet" "test"; do
     in_dir proc $command
     [ "$code" = 1 ] && says "$out" "error FLET4202: 'std.process' uses the system's programs, started by std.process: add 'capability process \"<why your app uses it>\"' to project.pad." &&
-        says "$out" "runner.flet:1:9" && ! says "$out" "started by the package"
+        says "$out" "runner.flet:1:9" && [ ! -e "$work/proc/started.txt" ]
     check "frog ${command%% *} refuses a package that starts programs in a project that does not ask for them" $? "exit $code: $out"
 done
 file proc/project.pad 'project proc {\n    include std\n    capability process "Runs the tools of the machine"\n    dependencies { acme.runner { path = "../lib/runner" } }\n}\n'
 in_dir proc run main.flet
-[ "$code" = 0 ] && [ "$out" = "started by the package
-0" ]
+[ "$code" = 0 ] && [ "$out" = "0" ] && [ "$(cat "$work/proc/started.txt")" = "started by the package" ]
 check "with the project's line it runs" $? "exit $code: $out"
 file own/project.pad 'project own {\n    include std\n    capabilities process\n}\n'
 file own/main.flet 'include std.process as process;\nprint(process.run("true"));\n'

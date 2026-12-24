@@ -14,9 +14,10 @@ export class DiagnosticBag {
         return this.items.length;
     }
 
+    /// The span and its line and column are the author's when a lowering made `source` (SourceText.rewritten).
     fun report(code: String, message: String, source: SourceText, span: TextSpan) {
-        TextPosition position = source.getPosition(clamp(span.start, 0, source.length()));
-        this.items.add(Diagnostic(code, message, source.filePath, span, position));
+        TextPosition position = source.placeOf(span.start);
+        this.items.add(Diagnostic(code, message, source.filePath, source.authorSpan(span), position));
     }
 
     fun addRange(diagnostics: List<Diagnostic>) {

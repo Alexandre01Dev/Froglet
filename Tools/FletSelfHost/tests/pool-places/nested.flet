@@ -1,0 +1,19 @@
+fun main() { const ys = [1, 2]; pool for (y in ys) { print(y.nope) }; print(zork1) }
+fun two() {
+    const xs = [[1, 2], [3]]
+    pool for (x in xs) { pool for (y in x) { print(y.foo) }; print(zork2) }
+    pool(4, chunk: zork3) for (i in 0..xs.bar) {
+        pool together {
+            left(1)
+            var b: String = i
+        }
+        print("${zork4} and ${b}", i.baz)
+    }
+    const r = pool for (x in xs) { x.length + zork5 }
+    print(r, zork6)
+}
+async fun three() {
+    pool(on: zork7) for (x in [1, 2]) { print(await zork8(x)) }
+    print(zork9)
+}
+main()

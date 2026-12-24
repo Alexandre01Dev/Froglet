@@ -33,6 +33,7 @@ import Lexing.Lexer.{Lexer};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Text.SourceText.{SourceText};
+import Text.TextAlignment.{addAlignedParts};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
@@ -279,7 +280,9 @@ export class LibrarySlotsPass {
             }
             String? refused = LibrarySlotsRegistry.refuseOutside(source, inside, diagnostics);
             if (refused != null) {
-                SourceText corrected = SourceText.from(refused as String, source.filePath);
+                List<Int> parts = [];
+                addAlignedParts(parts, source.toString(), 0, refused as String, 0);
+                SourceText corrected = SourceText.rewritten(source, refused as String, parts);
                 return LibrarySlotsPass.lowerOnce(corrected, LibrarySlotsPass.tokensOf(corrected), policy, features, keywords, diagnostics, false);
             }
         }
@@ -447,7 +450,7 @@ export class LibrarySlotsPass {
         if (edits.length == 0) {
             return source;
         }
-        return SourceText.from(LibrarySlotsPass.applied(source, edits), source.filePath);
+        return LibrarySlotsPass.rewritten(source, edits);
     }
 
     /// The text of a function (`text`, at `start` in the file) lowered by each feature of `order` in turn.
@@ -1372,6 +1375,29 @@ export class LibrarySlotsPass {
             ordered.add(edits[best]);
         }
         return ordered;
+    }
+
+    /// The source with `edits` made (applied), each place of the new text known in the author's (SourceText.rewritten).
+    static fun rewritten(source: SourceText, edits: List<SlotEdit>): SourceText {
+        List<Int> parts = [];
+        var length = 0;
+        var at = 0;
+        for (edit in LibrarySlotsPass.ordered(edits)) {
+            if (edit.at < at) {
+                continue;
+            }
+            parts.add(length);
+            parts.add(at);
+            parts.add(0);
+            length += edit.at - at;
+            addAlignedParts(parts, source.getText(TextSpan(edit.at, edit.length)), edit.at, edit.text, length);
+            length += edit.text.length;
+            at = edit.at + edit.length;
+        }
+        parts.add(length);
+        parts.add(at);
+        parts.add(0);
+        return SourceText.rewritten(source, LibrarySlotsPass.applied(source, edits), parts);
     }
 
     /// The source's text with `edits` made; an edit inside an earlier one (a blank inside a function lowered whole,

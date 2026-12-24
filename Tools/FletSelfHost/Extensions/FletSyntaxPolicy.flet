@@ -412,7 +412,7 @@ export class FletSyntaxPolicy {
     }
 
     static fun warning(code: String, message: String, source: SourceText, span: TextSpan): Diagnostic {
-        Diagnostic diagnostic = Diagnostic(code, message, source.filePath, span, source.getPosition(span.start));
+        Diagnostic diagnostic = Diagnostic(code, message, source.filePath, source.authorSpan(span), source.placeOf(span.start));
         diagnostic.severity = FletDiagnosticSeverity.Warning;
         return diagnostic;
     }

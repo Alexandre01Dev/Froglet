@@ -91,7 +91,7 @@ fun describe(failure: FletRuntimeError?, program: PackageProgram): String {
     if (failure == null) { return "it did not end"; }
     FletRuntimeError error = failure as FletRuntimeError;
     SourceText source = program.source;
-    TextPosition position = source.getPosition(clamp(error.spanStart, 0, source.length()));
+    TextPosition position = source.placeOf(error.spanStart);
     String place = "${getFileName(error.filePath)}:${position.line}";
     if (error.code == "FLET5001") { return "it ran past its budget of ${instructionLimit} instructions (FLET5001), at ${place}"; }
     if (error.code == "FLET5002") { return "it made a text of more than ${textLimit} characters (FLET5002), at ${place}"; }

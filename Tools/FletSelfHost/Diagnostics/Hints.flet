@@ -117,6 +117,16 @@ export fun rewriteLine(source: SourceText, start: Int, end: Int, replacement: St
     return (before + replacement + after).trim();
 }
 
+/// The author's line holding `span`, with its text there replaced (rewriteLine); null when a lowering wrote that text
+/// (SourceText.rewritten): only what the author wrote is rewritten.
+export fun rewriteSpan(source: SourceText, span: TextSpan, replacement: String): String? {
+    if (!source.isAuthors(span)) {
+        return null;
+    }
+    TextSpan own = source.authorSpan(span);
+    return rewriteLine(source.author(), own.start, own.end(), replacement);
+}
+
 /// The trimmed text of the line holding `position`.
 fun lineTextAt(source: SourceText, position: Int): String {
     Int line = source.getPosition(position).line - 1;

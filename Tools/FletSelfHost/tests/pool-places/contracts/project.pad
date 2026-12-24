@@ -1,0 +1,4 @@
+project contracts_places {
+    include std
+    syntax = [contracts]
+}

@@ -39,7 +39,10 @@ export class SourceText {
                 starts.add(suffix[i] + linesOf.length());
             }
         }
-        return SourceText.withLineStarts(text, codes, filePath, starts);
+        SourceText made = SourceText.withLineStarts(text, codes, filePath, starts);
+        made.written = linesOf.written;
+        made.parts = linesOf.parts;
+        return made;
     }
 
     /// The same characters followed by `suffix`, the lines of this text kept.
@@ -50,7 +53,141 @@ export class SourceText {
         }
         SourceText appended = SourceText.withLinesOf(this.text + suffix, joined, this.filePath, this);
         appended.appendedAt = this.appendedAt ?? this.length();
+        if (this.written != null) {
+            SourceText own = this.written as SourceText;
+            appended.written = own.append(suffix);
+            List<Int> parts = this.parts[:];
+            parts.add(this.length());
+            parts.add(own.length());
+            parts.add(0);
+            appended.parts = SourceText.joinedParts(parts);
+        }
         return appended;
+    }
+
+    // ───────────────────────────── a text the compiler rewrote ─────────────────────────────
+
+    /// The text the author wrote, for one made from it by a lowering (rewritten): what a diagnostic, a repair or a
+    /// place at run time shows. Null for a text as read.
+    private var written: SourceText? = null;
+    /// The parts of this text in order, three numbers each: where the part starts, where it stands in `written`, and 0
+    /// for text copied as it is, whose offsets map one to one; else the part is the lowering's own, all of it stands at
+    /// that one place, and the number is the length of what the author has there.
+    private var parts: List<Int> = [];
+
+    /// `text`, made from `source` by a lowering; `parts` (see the field) in the offsets of `source`, from offset 0 on.
+    ///
+    ///     SourceText.rewritten(source, "f(x)", [0, 10, 4, 2, 14, 0, 3, 10, 4])
+    static fun rewritten(source: SourceText, text: String, parts: List<Int>): SourceText {
+        SourceText made = SourceText.from(text, source.filePath);
+        made.written = source.author();
+        List<Int> own = [];
+        var i = 0;
+        while (i < parts.length) {
+            Int start = parts[i];
+            Int from = parts[i + 1];
+            Int length = parts[i + 2];
+            Int end = if (i + 3 < parts.length) parts[i + 3] else made.length();
+            i += 3;
+            if (length > 0) {
+                TextSpan at = source.authorSpan(TextSpan(from, length));
+                own.add(start);
+                own.add(at.start);
+                own.add(max(1, at.length));
+                continue;
+            }
+            if (source.written == null) {
+                own.add(start);
+                own.add(from);
+                own.add(0);
+                continue;
+            }
+            // The copied text holds parts of its own.
+            var part = source.partAt(from);
+            var at = from;
+            while (at < from + (end - start) && part < source.parts.length) {
+                Bool copied = source.parts[part + 2] == 0;
+                own.add(start + at - from);
+                own.add(if (copied) source.parts[part + 1] + at - source.parts[part] else source.parts[part + 1]);
+                own.add(source.parts[part + 2]);
+                part += 3;
+                if (part < source.parts.length) { at = source.parts[part]; }
+            }
+        }
+        made.parts = SourceText.joinedParts(own);
+        return made;
+    }
+
+    /// `parts` with each copied part that goes on from the one before it joined to it, and no empty part.
+    static fun joinedParts(parts: List<Int>): List<Int> {
+        List<Int> kept = [];
+        var i = 0;
+        while (i < parts.length) {
+            Int last = kept.length - 3;
+            Bool empty = i + 3 < parts.length && parts[i + 3] == parts[i];
+            Bool goesOn = last >= 0 && kept[last + 2] == 0 && parts[i + 2] == 0 && parts[i] - kept[last] == parts[i + 1] - kept[last + 1];
+            if (!empty && !goesOn) {
+                kept.add(parts[i]);
+                kept.add(parts[i + 1]);
+                kept.add(parts[i + 2]);
+            }
+            i += 3;
+        }
+        return kept;
+    }
+
+    /// The index in `parts` of the part that holds `offset`.
+    fun partAt(offset: Int): Int {
+        var low = 0;
+        var high = this.parts.length / 3 - 1;
+        while (low < high) {
+            Int middle = low + (high - low + 1) / 2;
+            if (this.parts[middle * 3] <= offset) { low = middle; } else { high = middle - 1; }
+        }
+        return low * 3;
+    }
+
+    /// The text its author wrote: this one, unless a lowering made it.
+    fun author(): SourceText {
+        return this.written ?? this;
+    }
+
+    fun isRewritten(): Bool {
+        return this.written != null;
+    }
+
+    /// Where `span` stands in the author's text.
+    fun authorSpan(span: TextSpan): TextSpan {
+        SourceText? source = this.written;
+        if (source == null || this.parts.length == 0) {
+            return span;
+        }
+        Int limit = (source as SourceText).length();
+        Int first = this.partAt(max(0, span.start));
+        Bool copied = this.parts[first + 2] == 0;
+        Int start = min(if (copied) this.parts[first + 1] + max(0, span.start) - this.parts[first] else this.parts[first + 1], limit);
+        if (span.length <= 0) {
+            return TextSpan(start, 0);
+        }
+        Int last = this.partAt(max(0, span.end() - 1));
+        Int end = if (this.parts[last + 2] == 0) this.parts[last + 1] + span.end() - this.parts[last] else this.parts[last + 1] + this.parts[last + 2];
+        return TextSpan.fromBounds(start, min(limit, max(end, start + (if (copied) 1 else this.parts[first + 2]))));
+    }
+
+    /// Whether the author wrote the text of `span` as it is here, in one piece.
+    fun isAuthors(span: TextSpan): Bool {
+        if (this.written == null || this.parts.length == 0) {
+            return true;
+        }
+        Int first = this.partAt(max(0, span.start));
+        return this.parts[first + 2] == 0 && (span.length <= 0 || this.partAt(span.end() - 1) == first);
+    }
+
+    /// The line and column of `offset` in the author's text; an offset outside this text counts as its nearest end.
+    fun placeOf(offset: Int): TextPosition {
+        Int inside = max(0, min(offset, this.length()));
+        SourceText? source = this.written;
+        return if (source == null) this.getPosition(inside) else (source as SourceText).getPosition(this.authorSpan(TextSpan(inside, 0)).start);
     }
 
     /// Where the text the compiler appended (append) starts, or null for a text as read: what lies before it is the

@@ -25,18 +25,23 @@ import Text.TextSpan.{TextSpan};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.FileSystem.{getFileName};
 import Extensions.ParallelLowering.{lower};
+import Parsing.AnchoredParser.{CopiedText, markedParts, reportLoweringErrors};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSetting};
 
-/// One `pool` construct: its text's bounds and where it stands.
+/// One `pool` construct: its text's bounds, its tokens' indices and where it stands.
 class PoolConstruct {
     var start: Int;
     var end: Int;
+    var firstToken: Int;
+    var lastToken: Int;
     var where: String;
 
-    init(start: Int, end: Int, where: String) {
+    init(start: Int, end: Int, firstToken: Int, lastToken: Int, where: String) {
         this.start = start;
         this.end = end;
+        this.firstToken = firstToken;
+        this.lastToken = lastToken;
         this.where = where;
     }
 }
@@ -54,6 +59,13 @@ class FunctionBody {
     }
 }
 
+/// Adds a part to those of SourceText.rewritten.
+fun addPart(parts: List<Int>, start: Int, from: Int, length: Int) {
+    parts.add(start);
+    parts.add(from);
+    parts.add(length);
+}
+
 export class FletBundledLowering {
     /// The source with every `pool` construct lowered, or the source itself when it has none.
     ///
@@ -65,9 +77,10 @@ export class FletBundledLowering {
             return FletBundledLowering.refuse(source, diagnostics, deny as FletSyntaxSetting) ?? source;
         }
         var current = source;
+        List<String> written = [];
         // A construct nested in a body is copied into the answer, then lowered on the next pass.
         for (pass in 0..8) {
-            SourceText? lowered = FletBundledLowering.lowerOnce(current, diagnostics);
+            SourceText? lowered = FletBundledLowering.lowerOnce(current, written, diagnostics);
             if (lowered == null) {
                 return current;
             }
@@ -79,17 +92,21 @@ export class FletBundledLowering {
     /// Under a denial: FLET1759 at each construct's keyword, its text blanked (a statement) or `null` (an
     /// expression), its line breaks kept; null when the source has none.
     static fun refuse(source: SourceText, diagnostics: DiagnosticBag, deny: FletSyntaxSetting): SourceText? {
-        List<PoolConstruct>? found = FletBundledLowering.constructsOf(source);
+        List<SyntaxToken> tokens = [];
+        List<PoolConstruct>? found = FletBundledLowering.constructsOf(source, tokens);
         if (found == null) {
             return null;
         }
         List<PoolConstruct> constructs = found as List<PoolConstruct>;
         String message = FletSyntaxPolicy.deniedPoolMessage(deny);
+        List<Int> parts = [];
         var kept = "";
         var last = 0;
         for (construct in constructs) {
             diagnostics.report("FLET1759", message, source, TextSpan(construct.start, 4));
+            addPart(parts, kept.length, last, 0);
             kept = kept + source.getText(TextSpan.fromBounds(last, construct.start));
+            addPart(parts, kept.length, construct.start, 4);
             String original = source.getText(TextSpan.fromBounds(construct.start, construct.end));
             var blank = if (construct.where == "expression") "null" else "";
             var breaks = FletBundledLowering.lineBreaks(original);
@@ -100,8 +117,9 @@ export class FletBundledLowering {
             kept = kept + blank;
             last = construct.end;
         }
+        addPart(parts, kept.length, last, 0);
         kept = kept + source.getText(TextSpan.fromBounds(last, source.length()));
-        return SourceText.from(kept, source.filePath);
+        return SourceText.rewritten(source, kept, parts);
     }
 
     /// Whether the source may hold a `pool` construct, looked for in its text without lexing it: false when no "pool"
@@ -149,12 +167,11 @@ export class FletBundledLowering {
         return false;
     }
 
-    /// The `pool` constructs of the source, outermost first, or null when it has none.
-    static fun constructsOf(source: SourceText): List<PoolConstruct>? {
+    /// The `pool` constructs of the source, outermost first, or null when it has none; its tokens go to `tokens`.
+    static fun constructsOf(source: SourceText, tokens: List<SyntaxToken>): List<PoolConstruct>? {
         if (!FletBundledLowering.mayHoldConstruct(source)) {
             return null;
         }
-        List<SyntaxToken> tokens = [];
         for (token in Lexer(source).lexAll()) {
             if (token.kind != SyntaxKind.BadToken) {
                 tokens.add(token);
@@ -175,7 +192,7 @@ export class FletBundledLowering {
                 FunctionBody? body = FletBundledLowering.innermost(bodies, token.position);
                 where = if (body != null && (body as FunctionBody).isAsync) "async" else "sync";
             }
-            constructs.add(PoolConstruct(token.position, tokens[end].position + 1, where));
+            constructs.add(PoolConstruct(token.position, tokens[end].position + 1, index, end, where));
             index = end + 1;
         }
         if (constructs.length == 0) {
@@ -184,8 +201,10 @@ export class FletBundledLowering {
         return constructs;
     }
 
-    static fun lowerOnce(source: SourceText, diagnostics: DiagnosticBag): SourceText? {
-        List<PoolConstruct>? found = FletBundledLowering.constructsOf(source);
+    /// One pass over the source; `written` are the includes the passes before it have written at its head.
+    static fun lowerOnce(source: SourceText, written: List<String>, diagnostics: DiagnosticBag): SourceText? {
+        List<SyntaxToken> tokens = [];
+        List<PoolConstruct>? found = FletBundledLowering.constructsOf(source, tokens);
         if (found == null) {
             return null;
         }
@@ -195,27 +214,21 @@ export class FletBundledLowering {
         List<String> includes = [];
         var lowered = "";
         var last = 0;
+        List<Int> parts = [];
         for (construct in constructs) {
+            addPart(parts, lowered.length, last, 0);
             lowered = lowered + source.getText(TextSpan.fromBounds(last, construct.start));
             String original = source.getText(TextSpan.fromBounds(construct.start, construct.end));
             var answer = lower(original, fileName, construct.where);
             if (answer.startsWith("!")) {
-                // "!line:column: message", the lowering's own diagnostics: reported at the keyword.
-                var rest = answer;
-                while (rest.length > 0) {
-                    Int lineEnd = rest.indexOf("\n");
-                    String line = if (lineEnd < 0) rest else rest.substring(0, lineEnd);
-                    rest = if (lineEnd < 0) "" else rest.substring(lineEnd + 1);
-                    if (line.startsWith("!")) {
-                        diagnostics.report("FLET1752", "${line.substring(1).trim()} (feature 'std.parallel.pool')", source, TextSpan(construct.start, 4));
-                    }
-                }
+                reportLoweringErrors(answer, original, source, construct.start, "std.parallel.pool", TextSpan(construct.start, 4), diagnostics);
                 answer = "";
             }
             while (answer.startsWith("include ") && answer.indexOf("\n") > 0) {
                 Int lineEnd = answer.indexOf("\n");
                 String directive = answer.substring(0, lineEnd).trim();
-                if (!includes.contains(directive)) {
+                if (!written.contains(directive)) {
+                    written.add(directive);
                     includes.add(directive);
                 }
                 answer = answer.substring(lineEnd + 1);
@@ -225,15 +238,44 @@ export class FletBundledLowering {
                 answer = answer + "\n";
                 missing -= 1;
             }
+            FletBundledLowering.addAnswerParts(parts, lowered.length, answer, construct, tokens);
             lowered = lowered + answer;
             last = construct.end;
         }
+        addPart(parts, lowered.length, last, 0);
         lowered = lowered + source.getText(TextSpan.fromBounds(last, source.length()));
         var head = "";
         for (directive in includes) {
             head = head + directive + " ";
         }
-        return SourceText.from(head + lowered, source.filePath);
+        if (head.length > 0) {
+            for (i in 0..parts.length / 3) { parts[i * 3] = parts[i * 3] + head.length; }
+            List<Int> before = [0, constructs[0].start, 4];
+            for (part in parts) { before.add(part); }
+            parts = before;
+        }
+        return SourceText.rewritten(source, head + lowered, parts);
+    }
+
+    /// Where the parts of a construct's `answer`, written at `start`, stand in the source: what the lowering copied, at
+    /// its own place; what it wrote, where C#'s compiler puts it (Parser.Anchored.cs), at the last token copied before
+    /// it, at `pool` before any. A position there never goes back.
+    static fun addAnswerParts(parts: List<Int>, start: Int, answer: String, construct: PoolConstruct, tokens: List<SyntaxToken>) {
+        var place = construct.start;
+        var length = 4;
+        addPart(parts, start, place, length);
+        for (copied in markedParts(answer, construct.end - construct.start)) {
+            Int from = construct.start + copied.offset;
+            addPart(parts, start + copied.start, from, 0);
+            for (index in construct.firstToken..construct.lastToken + 1) {
+                SyntaxToken token = tokens[index];
+                if (token.position >= from && token.position < from + copied.end - copied.start && token.position > place) {
+                    place = token.position;
+                    length = max(1, token.text.length);
+                }
+            }
+            addPart(parts, start + copied.end, place, length);
+        }
     }
 
     /// The index of the token that closes the construct `pool` starts at `start`, or -1 when the tokens there do not

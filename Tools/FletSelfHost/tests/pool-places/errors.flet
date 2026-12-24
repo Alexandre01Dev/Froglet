@@ -1,0 +1,14 @@
+fun main() {
+    List<Int> xs = [1, 2, 3, 4];
+    pool for (x in xs) { print(xs.size()) }
+    pool for (x in xs) {
+        var y = xs.size()
+        print(y.foo, zork)
+    }
+    pool together {
+        var a = left()
+        const b = xs.size()
+    }
+    print(a, b)
+}
+main()

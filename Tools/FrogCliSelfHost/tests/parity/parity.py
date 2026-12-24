@@ -394,6 +394,8 @@ def verdict(case, cs, new):
         return ("same", "") if found == case.expected else ("differs", "other diagnostics")
     if new is None or cs is None:
         return "waiting", ""
+    if new["exit"] == "timeout" and (cs["codes"][:1] == ["FLET5001"] or case.id.startswith("tests/HostClockTests/")):
+        return "differs", "no end" + "".join(f" for {code}" for code in cs["codes"][:1])  # never, however long the limit
     if "timeout" in (new["exit"], cs["exit"]):
         return "waiting", "past the time limit"
     if new["exit"] == "page":
