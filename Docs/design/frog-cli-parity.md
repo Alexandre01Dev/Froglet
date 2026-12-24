@@ -6,8 +6,8 @@ code of the command reads it. The notes come from `commands.tsv` beside the scri
 
 | | both | only C# | only new |
 |---|---|---|---|
-| commands | 25 | 20 | 7 |
-| options | 94 | 261 | 148 |
+| commands | 29 | 16 | 7 |
+| options | 107 | 248 | 165 |
 
 The new frog's command line takes every option of the C# frog's (`CommandNames.flet`). Where a command of this frog does
 nothing with one that changes what the C# frog's does, it refuses it (`unportedOptions`).
@@ -20,7 +20,8 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | (every command) | `--page-reset` | only C# |  |
 | (every command) | `--plain` | both |  |
 | (every command) | `--version` | both |  |
-| `add` |  | only C# |  |
+| `add` |  | both |  |
+| `add` | `--allow-build` | only new |  |
 | `add` | `--allow-capability` | only C# |  |
 | `add` | `--allow-native-tool` | only C# |  |
 | `add` | `--allow-network-build` | only C# |  |
@@ -29,10 +30,11 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `add` | `--cargo` | only C# |  |
 | `add` | `--cc` | only C# |  |
 | `add` | `--cxx` | only C# |  |
+| `add` | `--features` | only new |  |
 | `add` | `--from-source` | only C# |  |
 | `add` | `--frozen` | only C# |  |
 | `add` | `--no-syntax` | only C# |  |
-| `add` | `--offline` | only C# |  |
+| `add` | `--offline` | both |  |
 | `add` | `--prebuilt` | only C# |  |
 | `add` | `--registry` | only C# |  |
 | `add` | `--syntax` | only C# |  |
@@ -52,6 +54,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `api` | `--bytecode` | only new |  |
 | `api` | `--dry-run` | only new |  |
 | `api` | `--format` | only new |  |
+| `api` | `--java-release` | only new |  |
 | `api` | `--json` | both |  |
 | `api` | `--lib` | only new |  |
 | `api` | `--no-cache` | only new |  |
@@ -66,7 +69,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `audit` |  | only new |  |
 | `audit` | `--bytecode` | only new |  |
 | `audit` | `--format` | only new |  |
-| `audit` | `--lib` | only new |  |
+| `audit` | `--java-release` | only new |  |
 | `audit` | `--strict` | only new |  |
 | `audit` | `--surface` | only new |  |
 | `audit` | `--target` | only new |  |
@@ -94,21 +97,23 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `build` | `--ccmel` | both |  |
 | `build` | `--chunks` | only new |  |
 | `build` | `--clang` | only new |  |
-| `build` | `--class` | only C# |  |
+| `build` | `--class` | both |  |
+| `build` | `--compare` | only new |  |
 | `build` | `--cxx` | only C# |  |
 | `build` | `--dev` | both |  |
 | `build` | `--dry-run` | only new |  |
 | `build` | `--embed-native` | only C# |  |
-| `build` | `--engine` | only C# |  |
+| `build` | `--engine` | both |  |
 | `build` | `--entry` | both |  |
+| `build` | `--for` | only new |  |
 | `build` | `--format` | only new |  |
 | `build` | `--from-source` | only C# |  |
 | `build` | `--hybrid` | only C# |  |
 | `build` | `--hybrid-profile` | only C# |  |
 | `build` | `--invoke` | only new |  |
-| `build` | `--java` | only C# |  |
-| `build` | `--java-package` | only C# |  |
-| `build` | `--java-release` | only C# |  |
+| `build` | `--java` | both |  |
+| `build` | `--java-package` | both |  |
+| `build` | `--java-release` | both |  |
 | `build` | `--keep-all` | only new |  |
 | `build` | `--key` | only C# |  |
 | `build` | `--lib` | both |  |
@@ -129,7 +134,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `build` | `--pgo-use` | only C# |  |
 | `build` | `--prebuilt` | only C# |  |
 | `build` | `--print-native-files` | only C# |  |
-| `build` | `--python` | only C# |  |
+| `build` | `--python` | both |  |
 | `build` | `--python-package` | only C# |  |
 | `build` | `--quiet` | only new |  |
 | `build` | `--registry` | only C# |  |
@@ -161,6 +166,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `check` | `--entry` | only new |  |
 | `check` | `--format` | only new |  |
 | `check` | `--from-source` | only C# |  |
+| `check` | `--java-release` | only new |  |
 | `check` | `--lib` | only new |  |
 | `check` | `--llvm` | only new |  |
 | `check` | `--native` | only new |  |
@@ -269,7 +275,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `fix` | `--bytecode` | only new |  |
 | `fix` | `--dry-run` | only new |  |
 | `fix` | `--hook` | only new |  |
-| `fix` | `--lib` | only new |  |
+| `fix` | `--java-release` | only new |  |
 | `fix` | `--list` | only new |  |
 | `fix` | `--only` | only new |  |
 | `fix` | `--report` | only new |  |
@@ -281,9 +287,11 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `help` |  | both |  |
 | `info` |  | both |  |
 | `info` | `= frog show` | both |  |
+| `info` | `--allow-build` | only new |  |
 | `info` | `--allow-capability` | only new |  |
 | `info` | `--frozen` | only new |  |
 | `info` | `--json` | both |  |
+| `info` | `--offline` | only new |  |
 | `info` | `--registry` | only C# |  |
 | `init` |  | both |  |
 | `init` | `--lib` | both |  |
@@ -292,6 +300,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `init` | `--ui` | only new |  |
 | `install` |  | both |  |
 | `install` | `= frog i` | both |  |
+| `install` | `--allow-build` | only new |  |
 | `install` | `--allow-capability` | both |  |
 | `install` | `--allow-native-tool` | only C# |  |
 | `install` | `--allow-network-build` | only C# |  |
@@ -305,7 +314,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `install` | `--frozen` | both |  |
 | `install` | `--gui` | only C# |  |
 | `install` | `--json` | only C# |  |
-| `install` | `--offline` | only C# |  |
+| `install` | `--offline` | both |  |
 | `install` | `--prebuilt` | only C# |  |
 | `install` | `--registry` | only C# |  |
 | `install` | `--root` | only C# |  |
@@ -320,8 +329,10 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `key` | `--registry` | only C# |  |
 | `list` |  | both |  |
 | `list` | `= frog ls` | both |  |
+| `list` | `--allow-build` | only new |  |
 | `list` | `--allow-capability` | only new |  |
 | `list` | `--frozen` | only new |  |
+| `list` | `--offline` | only new |  |
 | `login` |  | only C# |  |
 | `login` | `--registry` | only C# |  |
 | `logout` |  | only C# |  |
@@ -329,7 +340,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `lower` |  | both |  |
 | `lower` | `--bytecode` | only new |  |
 | `lower` | `--format` | only new |  |
-| `lower` | `--lib` | only new |  |
+| `lower` | `--java-release` | only new |  |
 | `lower` | `--map` | both |  |
 | `lower` | `--surface` | only new |  |
 | `lower` | `--target` | only new |  |
@@ -350,7 +361,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `migrate` | `--cxx` | only C# |  |
 | `migrate` | `--from-source` | only C# |  |
 | `migrate` | `--frozen` | only C# |  |
-| `migrate` | `--lib` | only new |  |
+| `migrate` | `--java-release` | only new |  |
 | `migrate` | `--list` | only new |  |
 | `migrate` | `--no-install` | only C# |  |
 | `migrate` | `--offline` | only C# |  |
@@ -407,8 +418,10 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `registry` | `--root` | only C# |  |
 | `registry` | `--scope` | only C# |  |
 | `registry` | `--token` | only C# |  |
-| `remove` |  | only C# |  |
-| `remove` | `--allow-capability` | only C# |  |
+| `remove` |  | both |  |
+| `remove` | `= frog rm` | both |  |
+| `remove` | `--allow-build` | only new |  |
+| `remove` | `--allow-capability` | both |  |
 | `remove` | `--allow-native-tool` | only C# |  |
 | `remove` | `--allow-network-build` | only C# |  |
 | `remove` | `--allow-new` | only C# |  |
@@ -418,7 +431,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `remove` | `--cxx` | only C# |  |
 | `remove` | `--from-source` | only C# |  |
 | `remove` | `--frozen` | only C# |  |
-| `remove` | `--offline` | only C# |  |
+| `remove` | `--offline` | both |  |
 | `remove` | `--prebuilt` | only C# |  |
 | `remove` | `--registry` | only C# |  |
 | `run` |  | both |  |
@@ -438,7 +451,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `run` | `--dev` | both |  |
 | `run` | `--dry-run` | only new |  |
 | `run` | `--embed-native` | only C# |  |
-| `run` | `--engine` | only C# |  |
+| `run` | `--engine` | both |  |
 | `run` | `--entry` | both |  |
 | `run` | `--fletvm` | only new |  |
 | `run` | `--format` | only new |  |
@@ -446,13 +459,14 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `run` | `--hybrid` | only C# |  |
 | `run` | `--hybrid-profile` | only C# |  |
 | `run` | `--invoke` | both |  |
-| `run` | `--java-release` | only C# |  |
+| `run` | `--java-release` | both |  |
 | `run` | `--keep-all` | only new |  |
 | `run` | `--lib` | only new |  |
 | `run` | `--llvm` | both |  |
 | `run` | `--llvm-jit` | only C# |  |
 | `run` | `--malloc` | only C# |  |
 | `run` | `--max-instructions` | both |  |
+| `run` | `--name` | only new |  |
 | `run` | `--native` | only new |  |
 | `run` | `--native-out` | both |  |
 | `run` | `--no-cache` | only new |  |
@@ -469,14 +483,16 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `run` | `--replay-check` | only new |  |
 | `run` | `--runtime` | only new |  |
 | `run` | `--seconds` | only C# |  |
+| `run` | `--shared` | only new |  |
 | `run` | `--skip` | only new |  |
 | `run` | `--stack-depth` | only C# |  |
+| `run` | `--static` | only new |  |
 | `run` | `--surface` | only new |  |
 | `run` | `--target` | only new |  |
 | `run` | `--tracy-wait` | only C# |  |
 | `run` | `--verbose` | only new |  |
 | `run` | `--warnings` | only new |  |
-| `search` |  | only C# |  |
+| `search` |  | both |  |
 | `search` | `--all` | only C# |  |
 | `search` | `--json` | only C# |  |
 | `search` | `--kind` | only C# |  |
@@ -507,6 +523,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `test` | `--filter` | only new |  |
 | `test` | `--format` | only new |  |
 | `test` | `--from-source` | only C# |  |
+| `test` | `--java-release` | only new |  |
 | `test` | `--lib` | only new |  |
 | `test` | `--max-instructions` | both |  |
 | `test` | `--max-seconds` | only new |  |
@@ -550,7 +567,9 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `tool` | `--yes` | only C# |  |
 | `trace` |  | both |  |
 | `trace` | `--list` | both |  |
-| `update` |  | only C# |  |
+| `update` |  | both |  |
+| `update` | `= frog up` | both |  |
+| `update` | `--allow-build` | only new |  |
 | `update` | `--allow-capability` | only C# |  |
 | `update` | `--allow-native-tool` | only C# |  |
 | `update` | `--allow-network-build` | only C# |  |
@@ -563,7 +582,7 @@ nothing with one that changes what the C# frog's does, it refuses it (`unportedO
 | `update` | `--from` | only C# |  |
 | `update` | `--from-source` | only C# |  |
 | `update` | `--frozen` | only C# |  |
-| `update` | `--offline` | only C# |  |
+| `update` | `--offline` | both |  |
 | `update` | `--prebuilt` | only C# |  |
 | `update` | `--registry` | only C# |  |
 | `update` | `--self` | only C# |  |

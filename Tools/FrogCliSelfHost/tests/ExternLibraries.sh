@@ -299,10 +299,18 @@ carried() { # <name> <text>
 }
 carried "a library carried as C files" "7576763534199239620 -3750763034362895579 -2725809024417325307"
 [ -f "$work/carried/.frog/native/_project/fnv/libfnv.$end" ] && ok "it is where the C# frog builds it" || bad "no library in .frog/native/_project/fnv"
+rm -r "$work/carried/.frog/native"
+carried "it is built again for a program already made, once deleted" "7576763534199239620"
 sed 's/14695981039346656037ull/7ull/' "$root/Examples/FrogForeignLibraries/fnv/csrc/fnv1a.c" > "$work/carried/csrc/fnv1a.c"
 carried "its changed file is built again" " 7 "
 echo "not C" >> "$work/carried/csrc/fnv1a.c"
 carried "a file that is not C" 'error FLET3102: native fnv { source = "csrc" } in project.pad does not build with'
 rm "$work/carried/csrc/fnv1a.c"
 carried "a file that is not there" "'fnv1a.c' is missing"
+# The same library in a manifest of one line for each thing it says.
+rm -r "$work/carried"
+cp -R "$root/Examples/FrogForeignLibraries/fnv" "$work/carried"
+printf 'import fnv.{hash};\nprint(hash([97]));\n' > "$work/carried/main.flet"
+printf 'name fnv\nversion 1.0.0\ncapabilities ffi\ninclude std\nnative fnv source csrc fnv1a.c -DN=1\n' > "$work/carried/project.pad"
+carried "a library carried as C files, said on one line" "7576763534199239620"
 exit $failed
