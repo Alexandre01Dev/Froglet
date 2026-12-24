@@ -60,6 +60,8 @@ class PageWorkbench extends Workbench {
     override fun topButton(name: String, label: String, command: String, pressed: Bool) {
         if (name == "folder" || name == "sidebar-right") { return; }
         if (name == "extensions" && this.preview == null) { return; }
+        // A phone's bar has no room for all of them: the terminal is a tab of the panels.
+        if (name == "terminal" && this.narrow && this.preview != null) { return; }
         if (!this.frog && (name == "run" || name == "terminal")) { return; }
         super.topButton(name, label, command, pressed);
     }

@@ -1,0 +1,118 @@
+/// Ribbit's editor alone, in a block of a page (../../kit.js): one file is shown, each keeps its own history. The page owns the
+/// files. It gives them (`open`), says which one to show (`show`), what its compiler has against them (`problems`), and
+/// hears of every change.
+include std.dom;
+include std.json as json;
+import frogengine.ribbit.core.buffer.{Pos, TextBuffer};
+import frogengine.ribbit.core.editor.{EditorModel, TextChange};
+import frogengine.ribbit.core.keymap.{Keymap};
+import frogengine.ribbit.core.keypresets.{presetBindings};
+import frogengine.ribbit.core.settings.{Settings};
+import frogengine.ribbit.lang.language.{LanguageDef, LanguageRegistry};
+import frogengine.ribbit.lang.providers.{Features};
+import frogengine.ribbit.ui.editor.{EditorOptions, EditorView, createEditor};
+import frogengine.ribbit.ui.host.{EditorHost};
+import frogengine.ribbit.ui.i18n.{setLocale};
+import problems.{PageFeatures, FrogProvider, Fix, Found, problemsOf};
+import talk.{tell, member, textOf, numberOf, itemsOf};
+
+const features = PageFeatures();
+const compiler = FrogProvider();
+/// The editor, once the page has given its files.
+var made: List<EditorView> = [];
+var names: List<String> = [];
+var models: List<EditorModel> = [];
+/// While the page puts a text in, its change is not told back.
+var giving: Bool = false;
+
+class BlockHost extends EditorHost {
+    init() { super(); }
+
+    override fun clipboardWrite(text: String) { tell("copy", member("text", text)); }
+}
+
+fun build(o: Json) {
+    setLocale(textOf(o, "locale"));
+    const options = EditorOptions();
+    const own: Features = options.features;
+    for (p in own.providers) { features.add(p); }
+    options.features = features;
+    options.host = BlockHost();
+    options.chrome = false;
+    options.theme = textOf(o, "theme");
+    options.themeColors = textOf(o, "colors");
+    const settings: Settings = options.settings;
+    settings.setUserText(textOf(o, "settings"));
+    // On a Mac the command key does what the control key does elsewhere.
+    const keys: Keymap = options.keymap;
+    keys.setBase(presetBindings("ribbit", textOf(o, "platform")), "ribbit");
+    for (f in itemsOf(o, "files")) {
+        const name = textOf(f, "name");
+        const model = EditorModel(textOf(f, "text"), LanguageRegistry().forPath(name).id);
+        model.uri = "file:///" + name;
+        model.onTextChange(fun(changes: List<TextChange>) {
+            if (giving) { return; }
+            const buffer: TextBuffer = model.buffer;
+            tell("change", member("name", name) + member("text", buffer.text(true)));
+        });
+        names.add(name);
+        models.add(model);
+    }
+    const editor = createEditor(models[0], options);
+    made.add(editor);
+    document.body.append(editor.root);
+}
+
+fun show(name: String) {
+    const at = names.indexOf(name);
+    if (at < 0) { return; }
+    const editor = made[0];
+    editor.setModel(models[at]);
+    editor.setLanguage(LanguageRegistry().forPath(name).id);
+}
+
+fun put(name: String, text: String) {
+    const at = names.indexOf(name);
+    if (at < 0) { return; }
+    giving = true;
+    models[at].replaceAll(text, "host");
+    giving = false;
+}
+
+fun showProblems(o: Json) {
+    const found: Found = problemsOf(o, names, models);
+    compiler.fixes = found.fixes;
+    if (!features.hasCompiler) { features.add(compiler); }
+    var at = 0;
+    while (at < models.length) {
+        features.compiled(models[at].uri, found.lists[at]);
+        at += 1;
+    }
+}
+
+/// The caret at a place, line and column from 1.
+fun place(line: Int, column: Int) {
+    const editor = made[0];
+    const model: EditorModel = editor.model;
+    const row = within(line - 1, model.lineCount() - 1);
+    model.setCursor(Pos(line: row, col: within(column - 1, model.line(row).length)));
+}
+
+fun within(n: Int, last: Int): Int { return if (n < 0) 0 else if (n > last) last else n; }
+
+/// The door for frame.js: `op` says what, `payload` is a JSON object.
+export fun receive(op: String, payload: String) {
+    const o = json.parse(payload);
+    if (op == "open") { build(o); }
+    if (made.length == 0) { return; }
+    const editor = made[0];
+    if (op == "open" || op == "show") { show(textOf(o, "active")); }
+    if (op == "put") { put(textOf(o, "name"), textOf(o, "text")); }
+    if (op == "problems") { showProblems(o); }
+    if (op == "theme") { editor.setTheme(textOf(o, "theme"), textOf(o, "colors")); }
+    if (op == "at") { place(numberOf(o, "line"), numberOf(o, "column")); }
+    if (op == "at" || op == "focus") { editor.focus(); }
+}
+
+/// The page calls `receive`: named here so that frog keeps it.
+export fun start() { const kept: List<Any> = [receive]; }

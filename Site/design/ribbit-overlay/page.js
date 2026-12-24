@@ -68,7 +68,7 @@ export function pageOf(files, { page, others = {}, ahead = "", css = (text) => t
     const starts = (entry) => `<script type="module" src="${jsOf(entry)}"></script>`;
     for (const { entry, module } of made) {
         texts[jsOf(entry)] = programScript(module);
-        texts["froglet-vm.js"] = runtime;
+        texts[VM] = runtime;
         for (const [id, html] of Object.entries(module.templates ?? {})) templates += `<template id="${id}">${html}</template>`;
         moss += module.css ?? "";
     }
@@ -92,13 +92,14 @@ export function pageOf(files, { page, others = {}, ahead = "", css = (text) => t
     return new Folder(texts, files, others, css).page(name, ahead, made.some(({ module }) => !module.screen));
 }
 
+const VM = "froglet-vm.js";
 const jsOf = (entry) => entry.replace(/\.fletx?$/, ".js");
 const shell = (head, body) => `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>main</title>\n${head}</head>\n<body>\n${body}\n</body>\n</html>\n`;
 /** What a program without a screen prints. */
 const PRINTED = "html{background:#101114;color:#e9e9e6}body{margin:0}.printed{margin:0;padding:16px 18px;font:13.5px/1.65 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}";
 
 /** The script of a program: the one that the compiler gave, and what a page lends it. */
-const programScript = ({ program, screen, lines }) => `import { froglet } from "./froglet-vm.js";
+const programScript = ({ program, screen, lines }) => `import { froglet } from "./${VM}";
 const files = ${JSON.stringify(lines?.files ?? [])}, places = ${JSON.stringify(lines?.at ?? [])};
 const at = (ip, from) => {
 let a = 0, b = places.length / 4;
@@ -157,7 +158,7 @@ class Folder {
         const sheets = {}, names = Object.keys(this.texts), scripts = names.filter(script);
         const modules = {};
         for (const name of scripts) modules[`app:/${encodeURI(name)}`] = this.named(name, this.module(name));
-        let all = scripts.map((name) => this.texts[name]).join("\n");
+        let all = scripts.filter((name) => name !== VM).map((name) => this.texts[name]).join("\n");
         // Every change stays on its line.
         let bare = this.texts[page].replace(/<link\b[^>]*>/gi, (tag) => {
             const name = near(value(tag, "href"), page);
@@ -178,7 +179,9 @@ class Folder {
             const waits = /\b(defer|async)\b/i.exec(words.replace(/=\s*("[^"]*"|'[^']*')/g, ""))?.[1];
             return `<script${waits ? ` ${waits}` : ""} src="${this.named(name, this.texts[name])}"></script>${keepLines(whole)}`;
         }).replace(/(<(?:img|source|video|audio|image|input|track)\b[^>]*?\s(?:src|href|poster)=)(["'])([^"']+)\2/gi, (whole, start, sign, name) => (this.has(near(name, page)) ? `${start}${sign}${this.address(near(name, page))}${sign}` : whole));
-        const served = /\bnew Worker\(|\bfetch\(/.test(all) ? Object.fromEntries([...names, ...Object.keys(this.others)].map((name) => [name, this.address(name)])) : {};
+        // What a server would give, for a page that asks for it. The sources of a program are not there, nor what is made of them.
+        const asks = /\bnew Worker\(|\bfetch\(|"std\.http\b/.test(all), given = Object.keys(this.files).filter((name) => !/\.(fletx?|moss|pad)$/.test(name));
+        const served = asks ? Object.fromEntries([...given, ...Object.keys(this.others)].map((name) => [name, this.address(name)])) : {};
         const told = { page, pages: names.filter((name) => name.endsWith(".html")), served, prints };
         const before = `<script src="${inline("text/javascript", `(${keeper})(${JSON.stringify(told)})`)}"></script>`
             + (ahead ? `<script src="${inline("text/javascript", ahead)}"></script>` : "")

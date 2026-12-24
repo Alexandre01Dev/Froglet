@@ -7,7 +7,7 @@ import wheel.{corners}
 state sides = 6;
 
 export fun App(): Node {
-    return <svg viewBox="-60 -60 120 120" fill="#2f8f4e">
+    return <svg viewBox="-60 -60 120 120" height="230" fill="#2f8f4e">
         <polygon points={corners(sides)}/>
     </svg>;
 }
