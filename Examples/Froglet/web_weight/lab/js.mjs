@@ -8,13 +8,15 @@
 import { bin, call, isBool, js, lit, NIL, not, read, tree, under } from "./tree.mjs";
 import { count, declare, free, heads, lists, shorten } from "./shorten.mjs";
 import { link, member, names, rename } from "./link.mjs";
-import { passes } from "./types.mjs";
+import { bare as base, nullable, passes } from "./types.mjs";
+import { parse, print, reach, squeeze } from "./ast.mjs";
+
+const TREE = !process.env.NO_TREE;
 
 const quote = (s) => JSON.stringify(s).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 const name = (k) => "$$" + k.replace(/\W/g, "_"); // something of the module: its letters are chosen at the end
 const PREC = { "??": 4, "||": 4, "&&": 5, "==": 9, "!=": 9, "===": 9, "!==": 9, "<": 10, "<=": 10, ">": 10, ">=": 10, "+": 12 };
-const base = (t) => (t ?? "").replace(/\?$/, "");
-const some = (t) => typeof t === "string" && !t.endsWith("?") && t !== "Null"; // known, and never null
+const some = (t) => typeof t === "string" && !nullable(t) && t !== "Null"; // known, and never null
 const NUMBER = new Set(["Int", "Float"]);
 
 // The helpers this form needs besides those of the runtime.
@@ -30,6 +32,7 @@ const OWN = {
     _th: 'v=>new $Thr(v&&(v.e===1||v instanceof $O)?v:$er("FLET4000",$S(v)))', _cm: "(o,n,...a)=>o.c.m[n](o,...a)",
     _gi: '(c,i)=>c instanceof $Q?QF.g(c,i):c instanceof Map?$my(c,i):typeof c=="string"?_gs(c,i):$gi(c,i)', _gs: '(c,i)=>(i=$ix(c.length,i))<0?$E("FLET2501","String index must be an Int within bounds."):c[i]',
     _si: '(c,i,v)=>c instanceof $Q?QF.w(c,i,v):c instanceof Map&&$ko(i)?$mz(c,"set",i,v):$si(c,i,v)',
+    _mi: "(c,k)=>c.has(k)?c.get(k):$my(c,k)", _ls: '(c,i,v)=>(i=$ix(c.length,i))<0?$E("FLET2501","List index must be an Int within bounds."):(c[i]=v,$V(c),v)', _ps: "(c,i,v)=>($ms(c,i,v),v)",
     _iv: "c=>c instanceof $Q?c.v:$iv(c)", _ic: "(c,v)=>c instanceof $Q?c.v!==v?$ic(c,v):QF.n(c):$ic(c,v)", _ii: "(c,i,v)=>c instanceof $Q?c.v!==v?$ic(c,v):QF.s(c)[i]:$ii(c,i,v)",
     _iw: '(c,i,v)=>c instanceof $Q&&(c.q=="SortedMap"||c.q=="PersistentMap")?c.v!==v?$ic(c,v):c.q=="SortedMap"?c.x[i]:$pe(c)[i][1]:c instanceof Map?$iw(c,i,v):$E("FLET2503",`Type \'${$ty(c)}\' has no values to iterate: for (key, value in …) takes a Map, SortedMap or PersistentMap.`)',
     _mm: "(...l)=>{const m=new Map;for(let i=0;i<l.length;i+=2)m.set($kc(l[i]),l[i+1]);return m}", _ms: "(...l)=>{const m=new Map;for(let i=0;i<l.length;i+=2)m.set(l[i],l[i+1]);return m}",
@@ -51,16 +54,65 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
     const below = (t) => { if (!kinds.has(t)) kinds.set(t, M.classes.flatMap((c, i) => (c[0] === t || c[1].includes(t) ? [i] : []))); return kinds.get(t); };
     const dynamic = new Set(), classUsed = new Set(), enumUsed = new Set(), recordUsed = new Set(), variants = new Set(), funcUsed = new Set();
     let anyMember = false;
+    const asked = new Set(["Error"]); // the types that some check or test names
     const globals = []; const global = (i) => (globals[i] ??= { global: true, slot: i, shared: true, of: null });
     const plainEnum = (t) => ENUM.has(t) && M.enums[ENUM.get(t)][2].every((n) => n === 0);
     const kept = (t) => { t = base(t); if (["String", "Bool", "Null", "Element", "Text", "Document", "Window", "DocumentFragment", "Event"].includes(t) || t.startsWith("fun(") || plainEnum(t)) return true; const c = below(t); return c.length > 0 && c.every((i) => !M.classes[i][4] && M.classes[i][3].equals === undefined); };
     const float = (e, t) => (e.k === "lit" && e.F !== undefined ? { k: "lit", t: String(e.F), v: e.F, c: 0 } : base(t) === "Float" ? js(18, 2, [e, 18], ".f") : e);
     const maybeStruct = (t) => { if (!structs) return false; if (t === null || t === undefined) return true; const b = base(t), c = below(b); return b === "Any" || c.some((i) => M.classes[i][4]); };
+    // A key that is itself in the Map: a Float, a record or an object is looked up by what it holds.
+    const plainKey = (t) => ["String", "Int", "Bool", "Null"].includes(base(t ?? ""));
     // What a function is given and gives, where the caller does not know it: who calls it.
     const called = new Map(), loose = new Set([...exported.map((n) => P.funcs.findIndex((f) => f.name === n)), M.app, M.start, ...(M.errors ?? []), ...M.classes.flatMap((c) => Object.values(c[3]))]);
     for (const f of [P.top, ...P.funcs]) f.code.forEach((x, i) => { if (x.o === "CallFlet") { const s = f.IN[i]?.s; if (s) (called.get(x.a) ?? called.set(x.a, []).get(x.a)).push(s.slice(s.length - x.b)); } if (x.o === "MakeClosure") loose.add(x.a); });
-    const sure = (i, p) => !loose.has(i) && (called.get(i) ?? []).every((s) => passes(s[p], types[P.funcs[i].pt[p]]));
+    const sure = (i, p) => P.param ? !P.flow.canFail(P.param(i, p), types[P.funcs[i].pt[p]]) : !loose.has(i) && (called.get(i) ?? []).every((s) => passes(s[p], types[P.funcs[i].pt[p]]));
 
+    // A member of a value whose kind is not known when the page is built: one function for each name, which asks only the kinds
+    // of values that have such a member. The rest ($mem without its members of String, List, Map and numbers) stands behind it.
+    const anyOf = (n, argc, prop) => {
+        const k = `_any_${n}_${argc}${prop ? "p" : ""}`;
+        dynamic.add(n);
+        if (own.has(k)) return k;
+        anyMember = true;
+        const ps = Array.from({ length: argc }, (_, i) => "pqzwxyuvst"[i] ?? `p${i}`), branches = [];
+        const add = (test, kind) => {
+            const text = member(R, kind, n, argc); if (!text) return;
+            const one = /^(?:o|\([^)]*\))=>([^{][\s\S]*)$/.exec(text);
+            let body = one?.[1];
+            if (!body) { const h = `${kind}_${n}_${argc}`; own.set(h, { name: h, text, kind: "const" }); body = `${h}(${["o", ...ps].join(",")})`; }
+            const before = branches.find((b) => b[1] === body); if (before) before[0] += `||${test}`; else branches.push([test, body]);
+        };
+        add('typeof o=="string"', "String"); add("Array.isArray(o)", "List");
+        if (argc && ["containsKey", "get", "set", "remove"].includes(n)) branches.push(["o instanceof Map&&$ko(p)", `$mz(o,"${n}",p,${argc > 1 ? "q" : "null"})`]);
+        add("o instanceof Map", "Map"); add("o instanceof $F||$I(o)", "Number");
+        const rest = `_rest(o,"${n}",[${ps.join(",")}],${prop})`;
+        if (!own.has("_rest")) own.set("_rest", { name: "_rest", text: restOf(R.get("$mem").text), kind: "const" });
+        own.set(k, { name: k, text: `${argc ? `(${["o", ...ps].join(",")})` : "o"}=>${branches.map(([q, b]) => `${q}?${b}:`).join("")}${rest}`, kind: "const" });
+        return k;
+    };
+    // What `$is` answers for one type, written for that type alone: a page has the tests of the types it asks for.
+    const TYPES = new Set(M.classes.flatMap((c) => [c[0], ...c[1]]).concat(M.enums.map((e) => e[0]))), DOMT = R.get("DOMT").text;
+    const test = (t) => {
+        if (t.startsWith("fun(") || (t[0] === "(" && !t.endsWith("?")) || (t === "Function" && !TYPES.has(t))) return 'typeof v=="function"';
+        if (t.endsWith("?") && !t.startsWith("fun(")) return `v===null||${test(t.slice(0, -1).replace(/^\((fun\(.*)\)$/, "$1"))}`;
+        if (t === "Any") return "v!==null";
+        if (t === "Null" || t === "Void") return "v===null";
+        const own1 = below(t).filter((i) => classUsed.has(i)), object = own1.length ? (own1.length === 1 ? `v instanceof $O&&v.c===${name(`c${own1[0]}`)}` : `v instanceof $O&&(v.c.n==${quote(t)}||v.c.a.includes(${quote(t)}))`) : "";
+        const or = (x) => (object ? `${object}||${x}` : x);
+        if (t[0] === "\x1f") { const i = M.records.findIndex((r) => r[3] === t.slice(0, t.indexOf("\x1e"))); return i < 0 || !recordUsed.has(i) ? "false" : `v instanceof $R&&v.d===${name(`r${i}`)}`; }
+        if (ENUM.has(t) && !t.startsWith("Result")) return enumUsed.has(ENUM.get(t)) ? `v instanceof $N&&v.d===${name(`e${ENUM.get(t)}`)}` : "false";
+        const base1 = { Int: "$I(v)", Int64: "$I(v)", Float: "$I(v)||v instanceof $F", Float64: "$I(v)||v instanceof $F", Number: "$I(v)||v instanceof $F", String: 'typeof v=="string"', Bool: 'typeof v=="boolean"', Error: "v!==null&&v.e===1" }[t];
+        if (base1) return or(base1);
+        if (/^(Read)?List(<|$)/.test(t)) return "Array.isArray(v)";
+        if (/^(Read)?Map(<|$)/.test(t)) return "v instanceof Map";
+        if (/^Future(<|$)/.test(t)) return "v instanceof $W";
+        if (/^(Set|Deque|PriorityQueue|SortedSet|SortedMap|SlotMap|PersistentList|PersistentMap)(<|$)/.test(t)) return `v instanceof $Q&&v.q=="${t.split("<")[0]}"`;
+        if (TYPES.has(t)) return object || "false";
+        const dom = new RegExp(`[{,]\\s*${t.replace(/\W/g, "\\$&")}:\\(\\)=>typeof (\\w+)!="undefined"\\?\\1:null`).exec(DOMT);
+        if (dom) return `v instanceof ${dom[1]}`;
+        if (t === "Style" || t === "__ui.Style") return 'typeof v=="string"';
+        return `_isAny(v,${quote(t)})`;
+    };
     // A text that shows is cut like every value that shows, at 16384 characters.
     const cutText = (e) => (e.k === "lit" ? e : fc("_ss", [e], e.c));
     const X = {
@@ -72,14 +124,16 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
             if (want === "Float" && e.k === "lit" && typeof e.v === "number") { used.add("$F"); return { k: "lit", t: `new $F(${e.t})`, v: { F: String(e.v) }, F: e.v, c: 0, p: 19 }; }
             if (want === "Float" && have === "Int") { used.add("$F"); return js(19, 0, "new $F(", [e, 2], ")"); }
             if (have === want + "?") return fc("_kn", [e, lit(want)]);
+            asked.add(want);
             const one = { String: "_kS", Int: "_kI", Bool: "_kB", Float: "_kF" }[want];
             if (one) return fc(one, [e]);
             if (want.startsWith("fun(")) return fc("_kf", [e, lit(want)]);
             if (/^List(<|$)/.test(want) && !want.endsWith("?")) return fc("_kl", [e, lit(want)]);
             return fc("_ck", [e, lit(want)]);
         },
-        cast: (e, want) => fc("_co", [e, lit(want)]),
+        cast: (e, want) => (asked.add(want), fc("_co", [e, lit(want)])),
         is(e, t, have) {
+            asked.add(t);
             if (t === "String") return js(9, 0, "typeof ", [e, 15], '=="string"');
             if (t === "Bool") return js(9, 0, "typeof ", [e, 15], '=="boolean"');
             if (t === "Int") return fc("$I", [e], e.c);
@@ -87,6 +141,8 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
             if (/^List(<|$)/.test(t)) return call("Array.isArray", [e], e.c);
             return fc("$is", [e, lit(t)], Math.max(e.c, 2));
         },
+        // A function that always gives null gives nothing: whoever reads its result reads null.
+        nothing: (e) => ({ k: "seq", a: [e, NIL], c: 3 }),
         copy: (e, t) => (maybeStruct(t) ? fc("$sv", [e], Math.max(e.c, 2)) : e),
         arithmetic(o, l, r, tl, tr) {
             if (o === "+" && tl === "String" && tr === "String") {
@@ -110,15 +166,16 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
             if (NUMBER.has(tl) && NUMBER.has(tr)) return bin(o, float(l, tl), float(r, tr));
             return bin(o, fc("$cmp", [l, r]), lit(0));
         },
-        callFunction(i, args) { funcUsed.add(i); const f = P.funcs[i], e = call(name(`f${i}`), args); if (f.pure) e.c = Math.max(...args.map((a) => a.c), f.pure); return e; },
+        callFunction(i, args, ts, dropped) { funcUsed.add(i); const e = call(name(`f${i}`), args); e.to = P.funcs[i]; return P.funcs[i].void && !dropped ? X.nothing(e) : e; },
         method(r, n, args, t, targs, dropped) {
             const b = base(t), is = some(t);
             if (is && below(b).length) {
                 const all = new Set(below(b).map((i) => M.classes[i][3][n]));
-                if (all.size === 1 && !all.has(undefined)) { const [i] = all; funcUsed.add(i); return call(name(`f${i}`), [r, ...args]); }
-                dynamic.add(n); return fc("_cm", [r, lit(n), ...args]);
+                if (all.size === 1 && !all.has(undefined)) { const [i] = all; return X.callFunction(i, [r, ...args], null, dropped); }
+                dynamic.add(n); const e = fc("_cm", [r, lit(n), ...args]); return [...all].every((i) => i === undefined || !P.funcs[i].void) || dropped ? e : js(4, 3, [e, 5], "??null");
             }
-            const kind = is && (b === "String" ? "String" : /^List(<|$)/.test(b) ? "List" : /^Map</.test(b) && targs.length && ["String", "Int", "Bool"].includes(base(/^Map<([^,]*),/.exec(b)?.[1])) ? "Map" : /^Map</.test(b) && !targs.length ? "Map" : null);
+            const kind = is && (b === "String" ? "String" : /^List(<|$)/.test(b) ? "List" : /^Map(<|$)/.test(b) && (!targs.length || plainKey(targs[0]) || !["containsKey", "get", "set", "remove"].includes(n)) ? "Map" : null);
+            if (is && /^Map(<|$)/.test(b) && !kind) { own.set("_mz", { name: "_mz", text: "(o,n,p,q)=>$ko(p)?$mz(o,n,p,q):n==\"containsKey\"?$mh(o,p):n==\"set\"?$ms(o,p,q):n==\"remove\"?$mr(o,p):$mg(o,p,q)", kind: "const" }); return fc("_mz", [r, lit(n), args[0], args[1] ?? NIL]); }
             if (kind) {
                 if (kind === "String" && targs.every((x) => x === "String")) { const direct = { contains: "includes", startsWith: "startsWith", endsWith: "endsWith", indexOf: "indexOf", lastIndexOf: "lastIndexOf", split: "split" }[n]; if (direct) return js(18, n === "split" ? 1 : 0, [r, 18], `.${direct}(`, [args[0], 2], ")"); }
                 const text = member(R, kind, n, args.length);
@@ -129,20 +186,19 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
                 }
             }
             if (/^(Element|Document|DocumentFragment|Text)$/.test(b)) { const id = `std.dom.$${b}.${n}`; if (R.has("NATIVE:" + id)) return X.native(id, [r, ...args], [t, ...targs], dropped); }
-            anyMember = true; dynamic.add(n);
-            return fc("$mem", [r, lit(n), { k: "arr", a: args, c: Math.max(1, ...args.map((a) => a.c)) }, lit(false)]);
+            return fc(anyOf(n, args.length, false), [r, ...args]);
         },
         property(e, n, t) {
             const b = base(t), is = some(t);
             if (is && n === "length" && (b === "String" || /^List(<|$)/.test(b))) return { ...js(18, b === "String" ? 0 : 2, [e, 18], ".length") };
-            const kind = is && (b === "String" ? "String" : /^List(<|$)/.test(b) ? "List" : /^Map</.test(b) ? "Map" : null);
+            const kind = is && (b === "String" ? "String" : /^List(<|$)/.test(b) ? "List" : /^Map(<|$)/.test(b) ? "Map" : null);
             if (kind) { if (n === "length" && kind === "Map") return js(18, 2, [e, 18], ".size"); const text = member(R, kind, n, 0); if (text) { const alias = /^o=>(\$\w+)\(o\)$/.exec(text); if (alias) return fc(alias[1], [e]); const k = `${kind}_${n}_0`; own.set(k, { name: k, text, kind: "const" }); return fc(k, [e]); } }
             if (is && t === "Error" && (n === "code" || n === "message") && !below("Error").length) return js(18, 2, [e, 18], n === "code" ? ".c" : ".m");
-            anyMember = true; dynamic.add(n);
-            return fc("$mem", [e, lit(n), { k: "arr", a: [], c: 1 }, lit(true)]);
+            return fc(anyOf(n, 0, true), [e]);
         },
         native(id, args, ts, dropped) {
             if (id === "std.str" && args.length === 1) { const t = ts[0]; if (t === "String") return cutText(args[0]); if (t === "Int" || t === "Bool") return { ...bin("+", lit(""), args[0]), text: true }; if (t === "Float") return fc("$fs", [float(args[0], t)], args[0].c); return fc("$Sh", args, Math.max(2, args[0].c)); }
+            if (id === "std.dom.document") return { k: "js", p: 20, c: 0, t: ["document"] };
             if (id === "std.print") { if (args.length === 1 && ts[0] === "String") { const e = call("console.log", [cutText(args[0])]); return dropped ? e : js(4, 3, [e, 4], "??null"); } return fc("_pr", args); }
             const p = R.get("NATIVE:" + id);
             if (!p) { const k = "_no"; own.set(k, { name: k, text: "n=>$E(\"FLET3301\",`${n} is not in the page written by this frog yet.`)", kind: "const" }); return fc(k, [lit(id)]); }
@@ -181,10 +237,10 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         object(i) { classUsed.add(i); used.add("$O"); return call("new $O", [{ k: "lit", t: name(`c${i}`), c: 0 }]); },
         error: (c, m) => fc("$er", [c, m], 2),
         map(l) { if (!l.length) return { k: "js", p: 19, c: 1, t: ["new Map"] }; const plain = l.every((e, i) => i % 2 || (e.k === "lit" && (typeof e.v !== "object" || e.v === null))); return fc(plain ? "_ms" : "_mm", l, 1); },
-        index(c, i, tc, ti) { const b = base(tc); return fc(/^List(<|$)/.test(b) ? "$gi" : /^Map</.test(b) ? "$my" : b === "String" ? "_gs" : "_gi", [c, i]); },
-        setIndex(c, i, v, tc) { return fc(/^List(<|$)/.test(base(tc)) || (/^Map<(String|Int|Bool),/.test(base(tc))) ? "$si" : "_si", [c, i, v]); },
-        iterate(what, args, t) { const known = /^(List|Map|ReadList|ReadMap)(<|$)/.test(base(t)); return fc({ version: known ? "$iv" : "_iv", count: known ? "$ic" : "_ic", item: known ? "$ii" : "_ii", value: known ? "$iw" : "_iw" }[what], args, what === "version" ? 2 : 3); },
-        result(f, e, t) { if (f.rt === undefined || f.rt < 0 || passes(t, types[f.rt])) return e; return fc("_rc", [e, lit(types[f.rt]), lit(f.name)]); },
+        index(c, i, tc, ti) { const b = base(tc); return fc(/^List(<|$)/.test(b) ? "$gi" : /^Map(<|$)/.test(b) ? (plainKey(ti) ? "_mi" : "$my") : b === "String" ? "_gs" : "_gi", [c, i]); },
+        setIndex(c, i, v, tc, ti) { const b = base(tc); return fc(/^List(<|$)/.test(b) ? "_ls" : /^Map(<|$)/.test(b) && plainKey(ti) ? "_ps" : "_si", [c, i, v]); },
+        iterate(what, args, t) { const known = /^(List|Map|ReadList|ReadMap)(<|$)/.test(base(t)); return fc({ version: known ? "$iv" : "_iv", count: known ? "$ic" : "_ic", item: known ? "$ii" : "_ii", value: /^Map(<|$)/.test(base(t)) ? "$iw" : "_iw" }[what], args, what === "version" ? 2 : 3); },
+        result(f, e, t) { if (f.rt === undefined || f.rt < 0 || passes(t, types[f.rt])) return e; asked.add(types[f.rt]); return fc("_rc", [e, lit(types[f.rt]), lit(f.name)]); },
         thrown: (e, t) => (t === "Error" ? (used.add("$Thr"), call("new $Thr", [e])) : fc("_th", [e])),
         dropped: (e) => e,
         // One that captures nothing is one value, however often it is asked for: a function of the module.
@@ -208,11 +264,14 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         tree(f, X);
         // A parameter's check, where some caller could give something else.
         const checks = [];
-        f.pt.forEach((t, p) => { if (t < 0 || sure(f.index, p)) return; const T = types[t], v = f.local(p), a = [read(v)]; checks.push({ s: "do", e: { k: "set", v, c: 3, e: T === "String" ? fc("_pS", [...a, lit(p + 1), lit(f.name)]) : T === "Int" ? fc("_pI", [...a, lit(p + 1), lit(f.name)]) : fc("_pa", [...a, lit(T), lit(p + 1), lit(f.name)]) } }); });
+        f.pt.forEach((t, p) => { if (t < 0 || sure(f.index, p)) return; const T = types[t], v = f.local(p), a = [read(v)]; asked.add(T); checks.push({ s: "do", e: { k: "set", v, c: 3, e: T === "String" ? fc("_pS", [...a, lit(p + 1), lit(f.name)]) : T === "Int" ? fc("_pI", [...a, lit(p + 1), lit(f.name)]) : fc("_pa", [...a, lit(T), lit(p + 1), lit(f.name)]) } }); });
         f.checks = checks.length;
         f.body = [...checks, ...f.body];
+        if (f.void && !exported.includes(f.name)) f.body = quiet(f.body); else f.void = false;
         shorten(f);
     }
+    // `return null` in a function that has nothing to say: its end alone, or `return`.
+    const quiet = (l) => l.flatMap((x) => { for (const k of ["a", "b", "body", "handler"]) if (Array.isArray(x[k])) x[k] = quiet(x[k]); return x.s !== "ret" ? [x] : [...(x.e.c > 0 ? [{ s: "do", e: x.e.k === "seq" && x.e.a[1] === NIL ? x.e.a[0] : x.e }] : []), { s: "ret", e: NIL, top: true }]; });
     // ---- The functions something reaches, from the top.
     prepare(P.top);
     for (const i of [M.app, M.start, ...(M.errors ?? []), ...exported.map((n) => P.funcs.findIndex((f) => f.name === n))]) if (i >= 0) funcUsed.add(i);
@@ -267,6 +326,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
     const arrow = (F) => {
         const ps = Array.from({ length: F.params }, (_, p) => F.local(p).name), head = ps.length === 1 ? ps[0] : `(${ps.join(",")})`, boxed = F.vars.filter((v) => v && v.param && cell(v));
         if (!boxed.length && F.body.length === 1 && F.body[0].s === "ret" && !F.declare.length) { const t = put(F.body[0].e, 2); return `${head}=>${t[0] === "{" ? `(${t})` : t}`; }
+        if (!boxed.length && F.body.length === 1 && F.body[0].s === "do" && !F.declare.length && !F.closure) { const t = put(F.body[0].e, 2); return `${head}=>${t[0] === "{" ? `(${t})` : t}`; }
         const decl = F.declare.map((v) => (cell(v) ? `${v.name}={v:null}` : v.name));
         return `${head}=>{${boxed.map((v) => `${v.name}={v:${v.name}};`).join("")}${decl.length ? `let ${decl.join(",")};` : ""}${tidy(block(F.body, null))}}`;
     };
@@ -308,7 +368,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
             case "leave": return `break ${lab(x.l)};`;
             case "exit": return x.l === loop ? "break;" : `break ${lab(x.l)};`;
             case "next": return x.l === loop ? "continue;" : `continue ${lab(x.l)};`;
-            case "ret": { const t = put(x.e, 1); return `return${/^[\w$]/.test(t) ? " " : ""}${t};`; }
+            case "ret": { if (x.top) return "return;"; const t = put(x.e, 1); return `return${/^[\w$]/.test(t) ? " " : ""}${t};`; }
             case "throw": return `throw ${put(x.e, 1)};`;
             case "rethrow": return "throw E;";
             case "try": { const n = x.v.name, all = x.type === "Any" || x.type === "Any?"; used.add("$te"); if (!all) used.add("_ca"); return `try{${tidy(block(x.body, loop))}}catch(E){${all ? "" : `if(!_ca($te(E),${quote(x.type)}))throw E;`}let ${n}=$te(E);${tidy(block(x.handler, loop))}}`; }
@@ -327,9 +387,12 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
     // Those that runtime.error asked for are told of the error that ends the program, until one fails itself.
     if (errors.length) own.set("_fail", { ...own.get("_fail"), text: own.get("_fail").text.replace("{", () => `{try{for(const h of [${errors.map((i) => name(`f${i}`)).join(",")}])h($te(x))}catch{}`) });
     used.add("$pf");
+    own.set("$is", { name: "$is", text: "(v,t)=>_T[t](v)", kind: "const" });
+    own.set("_T", { name: "_T", text: `{${[...asked].map((t) => `${/^[A-Za-z_$][\w$]*$/.test(t) ? t : quote(t)}:v=>${test(t)}`).join(",")}}`, kind: "const" });
+    if (![...asked].some((t) => /^Float/.test(t))) for (const n of ["_ck", "_pa", "_rc"]) own.set(n, { ...own.get(n), text: own.get(n).text.replace("$fa(v,t)", "v") });
+    if ([...asked].some((t) => test(t).includes("_isAny"))) { const p = R.get("$is"); own.set("_isAny", { ...p, name: "_isAny", text: p.text.replace(/\$is\(/g, "_isAny(") }); }
     const pieces = link(R, used, own);
-    if (anyMember) { const p = pieces.find((x) => x.name === "$mem"); if (p) p.text = onlyMembers(p.text, dynamic); }
-    const needsTypes = pieces.some((p) => p.name === "$is");
+    const needsTypes = pieces.some((p) => p.name === "TYPES");
     const runtime = [];
     for (const p of pieces) { if (p.kind === "class") runtime.push(p.text); else if (runtime.length && runtime[runtime.length - 1].startsWith("let ")) runtime[runtime.length - 1] += `,${p.name}=${p.text}`; else runtime.push(`let ${p.name}=${p.text}`); }
     const ed = [...enumUsed].map((i) => [`e${i}`, `{n:${quote(M.enums[i][0])},k:${JSON.stringify(M.enums[i][1])}}`]);
@@ -348,17 +411,24 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         `try{${topText}${start}}catch(x){_fail(x)}`.replace(/;\}catch/, "}catch"),
         exported.length ? `const calls={${exported.map((n) => `${quote(n)}:${name(`f${P.funcs.findIndex((f) => f.name === n)}`)}`).join(",")}};export const call=(n,...a)=>calls[n]?.(...a);` : "",
     ].join("");
-    return { ...short(text, pieces), pieces, functions: functions.length };
+    if (!TREE) return { ...short(text, new Set(pieces.map((p) => p.name))), pieces, functions: functions.length };
+    const got = reach(parse(text)), ast = squeeze(got.ast), top = new Set(ast.body.flatMap((s) => (s.type === "ClassDeclaration" ? [s.id.name] : s.type === "VariableDeclaration" ? s.declarations.map((d) => d.id.name) : [])));
+    return { ...short(print(ast), top), pieces, functions: functions.length, kinds: got.kinds };
 }
 
-/** `$mem` with only the members some call could mean. */
-function onlyMembers(t, wanted) {
-    return t; // as it is: PageShake's own cut of the same text is what this would do
+/** `$mem` without its members of String, List, Map and numbers: those are asked first, name by name. */
+function restOf(t) {
+    const cutAt = (open, close, by) => { const i = t.indexOf(open), j = t.indexOf(close, i); if (i < 0 || j < 0) throw new Error("$mem is not written as it was: " + open); t = t.slice(0, i) + by + t.slice(j); };
+    cutAt('if(typeof o=="string")switch(n){', "else if(Array.isArray(o))switch", 'if(typeof o=="string");');
+    cutAt("else if(Array.isArray(o))switch(n){", "else if(o instanceof Map)", "else if(Array.isArray(o));");
+    cutAt('else if(o instanceof Map)switch($ko(a[0])?"":n){', "else if(o instanceof $F||", "else if(o instanceof Map);");
+    cutAt("else if(o instanceof $F||$I(o))switch(n){", "else if(o instanceof $R)", "else if(o instanceof $F||$I(o));");
+    return t;
 }
 
 /** Every name of the module and of the runtime in one or two letters, the most used first. */
-function short(text, pieces) {
-    const count = new Map(), top = new Set(pieces.map((p) => p.name)), others = new Set(), mine = (w) => w.startsWith("$$") || top.has(w);
+function short(text, top) {
+    const count = new Map(), others = new Set(), mine = (w) => w.startsWith("$$") || top.has(w);
     rename(text, (w) => { if (mine(w)) count.set(w, (count.get(w) ?? 0) + 1); else others.add(w); return w; });
     const FIRST = "ABCDEFGHIJKLMNOPQRSTUVWXYZ_$", REST = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$";
     const pool = function* () { yield* FIRST; for (const a of FIRST) for (const b of REST) yield a + b; for (const a of FIRST) for (const b of REST) for (const c of REST) yield a + b + c; }(), to = new Map();

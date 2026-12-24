@@ -1,4 +1,4 @@
-// apply.mjs <runtime.mjs> <built folder or work folder of the check> <out folder> [<name>...]: the same pages with their module
+// node --expose-internals apply.mjs <runtime.mjs> <built folder or work folder of the check> <out folder> [<name>...]: the same pages with their module
 // written in the other form (js.mjs), so that the check and the bench can run them (`check.mjs ... --run-only`).
 //
 // <runtime.mjs> is the page's runtime whole and without comments, as Site/design/page-compiler/runtime.mjs joins it.
@@ -7,6 +7,7 @@ import path from "node:path";
 import { read, size } from "./ir.mjs";
 import { dead } from "./passes.mjs";
 import { infer } from "./types.mjs";
+import { flow } from "./flow.mjs";
 import { pieces } from "./link.mjs";
 import { emit } from "./js.mjs";
 import { CASES } from "../check/cases.mjs";
@@ -25,7 +26,8 @@ for (const [d, folder] of folders) {
     const before = size(readFileSync(path.join(folder, file), "utf8")), machine = size(readFileSync(path.join(folder, "froglet-vm.js"), "utf8"));
     try {
         const P = dead(read(path.join(folder, file))), exported = [...new Set(asked)].filter((n) => P.funcs.some((f) => f.name === n));
-        infer(P, { exported, trust: !!process.env.TRUST });
+        if (process.env.APP) P.M.start = -1; // a page whose `start` is not what starts it (a style of that name): by its app
+        if (process.env.TYPES) infer(P, { exported, trust: process.env.TYPES === "trust" }); else flow(P, { exported });
         const js = emit(P, R(), { exported });
         writeFileSync(path.join(out, file), js.text); rmSync(path.join(out, "froglet-vm.js"));
         const after = size(js.text);

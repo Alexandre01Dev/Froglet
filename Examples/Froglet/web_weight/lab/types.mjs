@@ -21,11 +21,23 @@ export const join = (a, b) => {
     const kind = /^(List|Map)(<|\?|$)/.exec(a)?.[1]; // two kinds of List are a List
     return kind && new RegExp(`^${kind}(<|\\?|$)`).test(b) ? kind + (a.endsWith("?") || b.endsWith("?") ? "?" : "") : null;
 };
-/** Whether a value known as `have` passes the check of `want`, unchanged. */
-export const passes = (have, want) => have !== null && have !== undefined && (have === want || (want === "Any" && have !== "Null" && !have.endsWith("?")) || want === "Any?" || (have === "Null" && want.endsWith("?")) || have + "?" === want
-    || (want === "List" && have.startsWith("List<")) || (/^List<(Any\??|\?)>$/.test(want) && have.startsWith("List<")));
+/** Whether a value known as `have` passes the check of `want`, unchanged: what `$is` answers for every such value. A list passes
+ *  any List<...>, a map any Map<...>, a function any fun(...): the machine looks no further. */
+const FAMILY = [/^List(<|$)/, /^Map(<|$)/, /^\(?fun\(|^Function$/, /^Future(<|$)/], NODES = new Set(["Element", "Text", "Document", "DocumentFragment"]);
+/** `fun(): Int?` is a function that may give null; a function or null is written `(fun(): Int)?`. */
+export const nullable = (t) => t.endsWith("?") && !t.startsWith("fun(");
+export const bare = (t) => (nullable(t ?? "") ? t.slice(0, -1) : t ?? "");
+let ABOVE = new Map(); // class -> what it extends and implements
+export const setAbove = (M) => { ABOVE = new Map(M.classes.map((c) => [c[0], new Set(c[1])])); };
+export const passes = (have, want) => {
+    if (typeof have !== "string" || typeof want !== "string") return false;
+    if (have === want || want === "Any?") return true;
+    if (have === "Null") return nullable(want) || want === "Void";
+    if (nullable(have) && !nullable(want)) return false;
+    have = bare(have); want = bare(want);
+    return have === want || want === "Any" || FAMILY.some((k) => k.test(have) && k.test(want)) || (want === "Node" && NODES.has(have) && !ABOVE.has("Node")) || !!ABOVE.get(have)?.has(want);
+};
 const split = (inner) => { let d = 0; for (let i = 0; i < inner.length; i++) { const c = inner[i]; if ("<(".includes(c)) d++; else if (">)".includes(c) && inner[i - 1] !== "-") d--; else if (c === "," && d === 0) return [inner.slice(0, i), inner.slice(i + 1).trim()]; } return [inner]; };
-const bare = (t) => (t ?? "").replace(/\?$/, "");
 const element = (t) => { t = bare(t); const m = /^(?:List|Set|ReadList)<(.*)>$/s.exec(t); return m ? m[1] : t === "String" ? "String" : null; };
 const entry = (t) => { const m = /^(?:Map|ReadMap|SortedMap)<(.*)>$/s.exec(bare(t)); if (!m) return null; const p = split(m[1]); return p.length === 2 ? p : null; };
 const resultOf = (t) => { t = bare(t); if (!t.startsWith("fun(")) return null; let d = 0; for (let i = 3; i < t.length; i++) { if (t[i] === "(") d++; else if (t[i] === ")" && --d === 0) { const r = t.slice(i + 1).replace(/^:\s*/, ""); return r === "" ? null : r; } } return null; };
@@ -34,8 +46,8 @@ const inside = (t) => (/^Float\??$/.test(t ?? "") ? null : known(t));
 const known = (t) => (t === null || t === undefined || t === "Any" || t === "Any?" ? null : t === "Void" ? "Null" : t);
 
 // The members whose result has one type, whatever the receiver.
-const MEMBERS = { length: "Int", isEmpty: "Bool", contains: "Bool", containsKey: "Bool", startsWith: "Bool", endsWith: "Bool", indexOf: "Int", lastIndexOf: "Int", substring: "String", replace: "String", trim: "String", toUpper: "String", toLower: "String", join: "String", toFixed: "String", repeat: "String", utf8Length: "Int" };
-const DOM = { "std.dom.$Element.getAttribute": "String?", "std.dom.$Element.hasAttribute": "Bool", "std.dom.$Element.value": "String", "std.dom.$Element.checked": "Bool", "std.str": "String", "std.Int": "Int", "std.Float": "Float", "std.len": "Int", "std.typeOf": "String", "std.dom.setTimeout": "Int", "std.dom.setInterval": "Int", "std.dom.document": "Document", "std.dom.window": "Window",
+export const MEMBERS = { length: "Int", isEmpty: "Bool", contains: "Bool", containsKey: "Bool", startsWith: "Bool", endsWith: "Bool", indexOf: "Int", lastIndexOf: "Int", substring: "String", replace: "String", trim: "String", toUpper: "String", toLower: "String", join: "String", toFixed: "String", repeat: "String", utf8Length: "Int" };
+export const DOM = { "std.dom.$Element.getAttribute": "String?", "std.dom.$Element.hasAttribute": "Bool", "std.dom.$Element.value": "String", "std.dom.$Element.checked": "Bool", "std.str": "String", "std.Int": "Int", "std.Float": "Float", "std.len": "Int", "std.typeOf": "String", "std.dom.setTimeout": "Int", "std.dom.setInterval": "Int", "std.dom.document": "Document", "std.dom.window": "Window",
     "std.dom.$Document.createElement": "Element", "std.dom.$Document.createTextNode": "Text", "std.dom.$Document.getElementById": "Element?", "std.dom.$Element.querySelector": "Element?", "std.dom.$Element.querySelectorAll": "List<Element>", "std.dom.$DocumentFragment.querySelectorAll": "List<Element>", "std.dom.$Element.content": "DocumentFragment", "std.dom.$DocumentFragment.cloneNode": "DocumentFragment",
     "std.dom.$DocumentFragment.firstElementChild": "Element?", "std.dom.$Element.firstElementChild": "Element?", "std.dom.$Element.parentElement": "Element?", "std.dom.$Element.clientWidth": "Int", "std.dom.$Element.clientHeight": "Int", "std.dom.$Event.target": "Element?", "std.dom.$Event.key": "String", "std.dom.$Element.children": "List<Element>", "std.dom.$Event.clientX": "Int", "std.dom.$Event.clientY": "Int", "std.dom.$Element.getBoundingClientRect": "DOMRect", "std.dom.$DOMRect.left": "Int", "std.dom.$DOMRect.top": "Int", "std.dom.$DOMRect.width": "Int", "std.dom.$DOMRect.height": "Int", "std.dom.$Event.shiftKey": "Bool", "std.dom.$Event.ctrlKey": "Bool", "std.dom.$Event.altKey": "Bool", "std.dom.$Event.metaKey": "Bool" };
 
@@ -47,6 +59,7 @@ export function infer(P, { trust = false, exported = [] } = {}) {
     const level = 1, LIST = /^(List|String)(<|$)/, MAP = /^Map(<|$)/, item = (t) => (trust ? inside(t) : null), open = new Set(exported);
     const { M } = P, K = M.consts, types = M.types ?? [];
     const ofConst = (v) => (v === null ? "Null" : typeof v === "string" ? "String" : typeof v === "boolean" ? "Bool" : typeof v === "number" ? "Int" : v.F !== undefined ? "Float" : v.I !== undefined ? "Int" : null);
+    setAbove(M);
     all(P).forEach((f, x) => { f.index = x - 1; f.parent = undefined; });
     for (const f of all(P)) for (const c of f.code) if (c.o === "MakeClosure") { const g = P.funcs[c.a]; g.parent = g.parent === undefined || g.parent === f ? f : null; g.closure = true; }
     // Where a captured variable lives: [function, local] or a global.
@@ -161,6 +174,8 @@ export function infer(P, { trust = false, exported = [] } = {}) {
     do { changed = false; for (const f of all(P)) run(f); rounds++; } while (changed && level > 0 && rounds < 30);
     // What nothing was ever stored in: not known, and for a reader of these results a plain null.
     for (const f of all(P)) for (const st of f.IN) if (st) { st.s = st.s.map((t) => (t === undefined || (t && typeof t === "object") ? null : t)); st.l = st.l.map((t) => t ?? null); }
+    // A function whose every end gives null has nothing to say.
+    for (const f of P.funcs) { const r = f.code.flatMap((x, i) => (x.o === "Return" && f.IN[i] ? [f.IN[i].s[f.IN[i].s.length - 1]] : [])); f.void = r.length > 0 && r.every((t) => t === "Null"); }
     P.typeRounds = rounds;
     return P;
 }

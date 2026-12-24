@@ -138,7 +138,7 @@ export function tree(f, X) {
                 case "Less": case "LessOrEqual": case "Greater": case "GreaterOrEqual": { const r = pop(), l = pop(); stack.push(X.order({ Less: "<", LessOrEqual: "<=", Greater: ">", GreaterOrEqual: ">=" }[o], l, r, ty(1), ty(0))); break; }
                 case "Jump": break;
                 case "JumpIfFalse": { b.test = truth(pop(), ty(0)); stack.forEach((e, j) => { if (e.k === "ref" || e.k === "lit" || e.k === "var" && e.c <= 1) return; const t = temp(); out.push({ s: "do", e: set(t, e) }); stack[j] = { ...read(t), bool: isBool(e) }; }); break; }
-                case "CallFlet": { const v = args(y); stack.push(X.callFunction(a, v, T.slice(T.length - y))); break; }
+                case "CallFlet": { const v = args(y); stack.push(X.callFunction(a, v, T.slice(T.length - y), code[i + 1]?.o === "Pop")); break; }
                 case "CallObjectMethod": case "CallNativeMethod": { const v = args(y), r = pop(); stack.push(X.method(r, K[a], v, T[T.length - 1 - y], T.slice(T.length - y), code[i + 1]?.o === "Pop")); break; }
                 case "GetNativeProperty": stack.push(X.property(pop(), K[a], ty(0))); break;
                 case "CallNative": { const v = args(y); stack.push(X.native(M.natives[a], v, T.slice(T.length - y), code[i + 1]?.o === "Pop")); break; }
@@ -149,7 +149,7 @@ export function tree(f, X) {
                 case "CreateList": stack.push({ k: "arr", a: args(a), c: 3 }); stack[stack.length - 1].c = Math.max(1, top(...stack[stack.length - 1].a)); break;
                 case "CreateMap": stack.push(X.map(args(2 * a))); break;
                 case "GetIndex": { const j = pop(), c = pop(); stack.push(X.index(c, j, ty(1), ty(0))); break; }
-                case "SetIndex": { const v = pop(), j = pop(), c = pop(), e = X.setIndex(c, j, v, ty(2)); if (code[i + 1]?.o === "Pop" && i + 1 < b.e) { doit(e); i++; } else stack.push(e); break; }
+                case "SetIndex": { const v = pop(), j = pop(), c = pop(), e = X.setIndex(c, j, v, ty(2), ty(1)); if (code[i + 1]?.o === "Pop" && i + 1 < b.e) { doit(e); i++; } else stack.push(e); break; }
                 case "SliceList": stack.push(X.run("$ls", (([l, from, to, step]) => [l, from, to, step])(args(4)))); break;
                 case "GetIterationVersion": stack.push(X.iterate("version", args(1), ty(0))); break;
                 case "GetIterationCount": stack.push(X.iterate("count", args(2), ty(1))); break;

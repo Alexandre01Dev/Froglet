@@ -121,7 +121,7 @@ function short(e) {
             if (q.l.k === "set" && some.k === "var" && some.v === q.l.v) return bin("??", q.l, none);
         }
         if (q.o === "!=" || q.o === "!==") return { ...e, q: not(q), a: b, b: a };
-        if (same(a, b) && q.c < 3) return a;
+        if (same(a, b)) return q.c < 3 ? a : { k: "seq", a: [q, a], c: 3 };
     }
     if (e.k === "un" && e.o === "!" && isBool(e.e)) { const n = not(e.e); if (n.k !== "un") return n; if (e.e.k === "un" && e.e.o === "!" && isBool(e.e.e)) return e.e.e; }
     // Texts next to each other.
@@ -140,6 +140,7 @@ function fold(list, n, f) {
         if (++rounds > 99999) throw new Error("a list that never settles: " + x.s);
         for (const l of lists(x)) if (fold(l, n, f)) changed = true;
         for (const [o, k] of heads(x)) { const e = short(o[k]); if (e !== o[k]) { o[k] = e; changed = true; } }
+        if (x.s === "do" && x.e.k === "seq") { const a = x.e.a.filter((e) => e.c === 3); list.splice(i--, 1, ...a.map((e) => ({ s: "do", e }))); changed = true; continue; }
         if (x.s === "do" && x.e.k === "set") {
             const v = x.e.v, c = n.get(v);
             const mine = v.of === f && !v.param && !v.shared;

@@ -116,7 +116,7 @@ export function pieces(file) {
     for (const t of ["Document", "Element", "Window"]) { add(`NATIVE:std.dom.$${t}.addEventListener`, "(o,y,f)=>$fl.on($nn(o),y,f)"); add(`NATIVE:std.dom.$${t}.removeEventListener`, "(o,y,f)=>$fl.off($nn(o),y,f)"); }
     // The members of a String, a List and a Map, one by one; `$mem` keeps the rest, for a value whose kind is not known.
     const mem = P.get("$mem").text;
-    for (const [kind, open, close] of [["String", 'if(typeof o=="string")switch(n){', "\nelse if(Array.isArray(o))switch(n){"], ["List", "\nelse if(Array.isArray(o))switch(n){", "\nelse if(o instanceof Map)"], ["Map", 'else if(o instanceof Map)switch($ko(a[0])?"":n){', "\nelse if(o instanceof $F||"]]) {
+    for (const [kind, open, close] of [["String", 'if(typeof o=="string")switch(n){', "\nelse if(Array.isArray(o))switch(n){"], ["List", "\nelse if(Array.isArray(o))switch(n){", "\nelse if(o instanceof Map)"], ["Map", 'else if(o instanceof Map)switch($ko(a[0])?"":n){', "\nelse if(o instanceof $F||"], ["Number", "\nelse if(o instanceof $F||$I(o))switch(n){", "\nelse if(o instanceof $R)"]]) {
         const from = mem.indexOf(open) + open.length, body = mem.slice(from, mem.indexOf(close, from)).replace(/\}\s*$/, "");
         let waiting = [];
         for (const [labels, b] of cases(body)) { waiting.push(...labels); if (!b) continue; for (const l of waiting) if (l) P.set(`${kind}.${l}`, { name: `${kind}.${l}`, text: b, kind: "member" }); waiting = []; }
@@ -135,7 +135,7 @@ function cases(body) {
 export function member(P, kind, name, n) {
     const p = P.get(`${kind}.${name}`);
     if (!p) return null;
-    let b = p.text.replace(/\ba\[(\d)\]/g, (_, i) => (+i < n ? "pq"[i] ?? "z" : "undefined"));
+    let b = (name === "map" ? p.text.replace("a[0](x)", "a[0](x)??null") : p.text).replace(/\ba\[(\d)\]/g, (_, i) => (+i < n ? "pq"[i] ?? "z" : "undefined"));
     b = b.replace(/\ba\.length>1\?/g, n > 1 ? "true?" : "false?").replace(/\ba\.length\?/g, n ? "true?" : "false?");
     b = ternaries(b).replace(/undefined\?\?null/g, "null").replace(/undefined===undefined\?" ":undefined/g, '" "');
     const args = ["o", ...["p", "q"].slice(0, n)], one = /^return\b\s*/.test(b) && cut(b.replace(/;$/, ""), ";").length === 1;
