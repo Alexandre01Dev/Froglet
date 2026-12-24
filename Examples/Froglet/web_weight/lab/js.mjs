@@ -53,7 +53,7 @@ const OWN = {
     _ca: '(v,t)=>t=="Any"||t=="Any?"||(t=="Error"?v.e===1||v instanceof $O&&$is(v,"Error"):$is(v,t))',
 };
 
-export function emit(P, R, { exported = [], texts = 12 } = {}) {
+export function emit(P, R, { exported = [], texts = 20 } = {}) {
     const { M } = P, K = M.consts, types = M.types ?? [], used = new Set(), own = new Map(Object.entries(OWN).map(([n, t]) => [n, { name: n, text: t, kind: "const" }]));
     const use = (n) => (used.add(n), n), fc = (n, a, c = 3) => call(use(n), a, c);
     const CLASS = new Map(M.classes.map((c, i) => [c[0], i])), ENUM = new Map(M.enums.map((e, i) => [e[0], i])), RECORD = new Map(M.records.map((r, i) => [r[3], i]));

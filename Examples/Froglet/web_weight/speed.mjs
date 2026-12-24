@@ -117,7 +117,8 @@ async function compare(words) {
     }
     const counts = process.platform === "darwin" && existsSync("/usr/bin/time");
     const one = (folder, name) => {
-        const child = [process.execPath, fileURLToPath(import.meta.url), "--one", folder, name];
+        // Without the option, Node reads a .js file that has no import and no export twice, to guess what it is.
+        const child = [process.execPath, "--experimental-default-type=module", "--no-warnings", fileURLToPath(import.meta.url), "--one", folder, name];
         const { stdout, stderr, status } = counts ? spawnSync("/usr/bin/time", ["-l", ...child], { encoding: "utf8", maxBuffer: 1 << 26 }) : spawnSync(child[0], child.slice(1), { encoding: "utf8", maxBuffer: 1 << 26 });
         if (status !== 0) { console.error(`${name} in ${folder} stopped:\n${stderr}`); process.exit(1); }
         const { times, said } = JSON.parse(stdout.trim().split("\n").at(-1));

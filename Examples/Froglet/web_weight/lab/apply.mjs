@@ -28,7 +28,7 @@ for (const [d, folder] of folders) {
         const P = dead(read(path.join(folder, file))), exported = [...new Set(asked)].filter((n) => P.funcs.some((f) => f.name === n));
         if (process.env.APP) P.M.start = -1; // a page whose `start` is not what starts it (a style of that name): by its app
         if (process.env.TYPES) infer(P, { exported, trust: process.env.TYPES === "trust" }); else flow(P, { exported });
-        const js = emit(P, R(), { exported });
+        const js = emit(P, R(), { exported, ...(process.env.TEXTS ? { texts: +process.env.TEXTS } : {}) });
         writeFileSync(path.join(out, file), js.text); rmSync(path.join(out, "froglet-vm.js"));
         const after = size(js.text);
         console.log(`${(d || path.basename(folder)).padEnd(28)} ${before.map((b, i) => b + machine[i]).join("/").padEnd(24)} -> ${after.join("/")}`);
