@@ -56,19 +56,15 @@ static inline void froglet_version_touch(int32_t *version) {
 /* Gives back a count taken of an element, leaving the element where it lies: another holder still has it there. */
 static inline void froglet_element_drop_count(const FrogletListDef *definition, const char *at) {
     if (definition->holds_references) {
-        FrogletValue value;
-        memcpy(&value, at, sizeof value);
-        froglet_release_child(value);
+        froglet_release_child(froglet_element_lent(definition, at));
     }
 }
 
 /* Releases a counted element where it lies and empties it. */
 static inline void froglet_element_release(const FrogletListDef *definition, char *at) {
     if (definition->holds_references) {
-        FrogletValue value;
-        memcpy(&value, at, sizeof value);
-        FrogletValue empty = froglet_null();
-        memcpy(at, &empty, sizeof empty);
+        FrogletValue value = froglet_element_lent(definition, at);
+        froglet_place_clear(at, froglet_element_tag(definition));
         froglet_release_child(value);
     }
 }
@@ -1261,13 +1257,8 @@ FROGLET_MAYBE_UNUSED static void froglet_release_sorted(FrogletSortedTree *tree)
 static inline bool froglet_elements_equal(const FrogletListDef *definition, const char *a, const char *b) {
     if (definition->element_kind == FROGLET_RECORD)
         return froglet_typed_payload_equals(definition->record, a, b);
-    if (definition->holds_references) {
-        FrogletValue left;
-        FrogletValue right;
-        memcpy(&left, a, sizeof left);
-        memcpy(&right, b, sizeof right);
-        return froglet_equals(left, right);
-    }
+    if (definition->holds_references)
+        return froglet_equals(froglet_element_lent(definition, a), froglet_element_lent(definition, b));
     FrogletFieldSlot slot = { 0, definition->element_kind, NULL };
     return froglet_equals(froglet_slot_read_at(a, &slot), froglet_slot_read_at(b, &slot));
 }
@@ -1279,11 +1270,8 @@ FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_members(const FrogletRecordDef
 static inline uint64_t froglet_element_hash(const FrogletListDef *definition, const char *at) {
     if (definition->element_kind == FROGLET_RECORD)
         return froglet_hash_members(definition->record, at);
-    if (definition->holds_references) {
-        FrogletValue value;
-        memcpy(&value, at, sizeof value);
-        return froglet_hash_mix(value);
-    }
+    if (definition->holds_references)
+        return froglet_hash_mix(froglet_element_lent(definition, at));
     FrogletFieldSlot slot = { 0, definition->element_kind, NULL };
     return froglet_hash_mix(froglet_slot_read_at(at, &slot));
 }
@@ -1796,11 +1784,8 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_vector_from_list(const FrogletL
     FrogletPersistentList *list = froglet_as_vector(value);
     for (int64_t index = 0; index < source->count; index++) {
         const char *at = (const char *)source->items + (size_t)index * definition->element_size;
-        if (definition->holds_references) {
-            FrogletValue element;
-            memcpy(&element, at, sizeof element);
-            (void)froglet_retain(element);
-        }
+        if (definition->holds_references)
+            (void)froglet_retain(froglet_element_lent(definition, at));
         if (!froglet_vector_append_owned(list, definition, at, status)) {
             froglet_element_drop_count(definition, at);
             break;
@@ -2956,11 +2941,8 @@ FROGLET_MAYBE_UNUSED static void froglet_release_collection(FrogletValue value) 
 
 /* A stored element that is not a record, as the dynamic value it is. */
 static inline FrogletValue froglet_element_boxed(const FrogletListDef *definition, const char *at) {
-    if (definition->holds_references) {
-        FrogletValue value;
-        memcpy(&value, at, sizeof value);
-        return value;
-    }
+    if (definition->holds_references)
+        return froglet_element_lent(definition, at);
     FrogletFieldSlot slot = { 0, definition->element_kind, NULL };
     return froglet_slot_read_at(at, &slot);
 }
@@ -3313,11 +3295,8 @@ static inline FrogletValue froglet_sort_element(const FrogletListDef *definition
         *owned = true;
         return froglet_inline_record_read(definition->record, at);
     }
-    if (definition->holds_references) {
-        FrogletValue value;
-        memcpy(&value, at, sizeof value);
-        return value;
-    }
+    if (definition->holds_references)
+        return froglet_element_lent(definition, at);
     FrogletFieldSlot slot = { 0, definition->element_kind, NULL };
     return froglet_slot_read_at(at, &slot);
 }

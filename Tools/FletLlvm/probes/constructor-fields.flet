@@ -1,0 +1,176 @@
+// What a constructor does with the fields of its object (Ir/Constructors.flet): sets them once or again, under a
+// condition, in a loop, after the constructor it extends, through a reference, with an error on the way, or after other
+// code has the object. What is read is what was written. Tools/FrogCliSelfHost/tests/NativeValues.sh runs it many times
+// over too, and looks at what the program then holds.
+
+class Part {
+    var name: String;
+    init(name: String) { this.name = name; }
+}
+class Plain {
+    var part: Part;
+    var other: Part?;
+    var count: Int;
+    var note: String;
+    init(name: String, count: Int) {
+        this.part = Part(name);
+        this.count = count;
+        this.note = "note of ${this.part.name}";
+        this.part = Part(name + "'");
+        this.count += 1;
+        this.note = this.note + "!";
+    }
+}
+class Base {
+    var first: Part;
+    var second: Part;
+    var kept: List<Part> = [];
+    init(name: String) {
+        this.first = Part("base " + name);
+        this.second = this.first;
+        this.kept.add(this.first);
+    }
+    fun shown(): String { return "${this.first.name}, ${this.second.name}, ${this.kept.length}"; }
+}
+class Early extends Base {
+    var third: Part;
+    init(name: String) {
+        super(name);
+        this.third = Part("third " + name);
+        this.second = this.third;
+    }
+}
+class Late extends Base {
+    var third: Part?;
+    init(name: String, set: Bool) {
+        super(name);
+        if (set) { this.third = Part("set " + name); }
+        this.first = Part("late " + name);
+    }
+}
+class Turns {
+    var last: Part;
+    var all: List<Part>;
+    var text: String;
+    init(count: Int) {
+        List<Part> none = [];
+        this.all = none;
+        this.text = "";
+        this.last = Part("none");
+        for (i in 0..count) {
+            this.last = Part("turn ${i}");
+            this.all.add(this.last);
+            this.text += this.last.name + ";";
+        }
+    }
+}
+class Either {
+    var part: Part;
+    var way: String;
+    init(k: Int) {
+        this.part = if (k % 2 == 0) Part("even ${k}") else Part("odd ${k}");
+        if (k > 2) {
+            this.way = "above";
+        } else {
+            this.way = if (k == 2) "at" else "below";
+        }
+        this.way = this.way + (if (this.part.name.length > 5) " long" else " short");
+    }
+}
+class Failing {
+    var before: Part;
+    var after: Part;
+    init(k: Int) {
+        this.before = Part("before ${k}");
+        if (k % 3 == 0) { throw Error("no ${k}"); }
+        this.after = Part("after ${k}");
+    }
+}
+class Careful {
+    var part: Part;
+    var error: String?;
+    init(k: Int) {
+        this.part = Part("careful");
+        try {
+            Failing f = Failing(k);
+            this.part = f.after;
+        } catch (e) {
+            this.error = e.message;
+        }
+    }
+}
+class Known {
+    var name: String;
+    var next: Known?;
+    var seen: String;
+    init(name: String, known: List<Known>) {
+        this.name = name;
+        known.add(this);
+        this.seen = "${known.length}";
+        if (known.length > 1) { this.next = known[known.length - 2]; }
+        this.name = told(this) + ".";
+    }
+}
+fun told(known: Known): String { return known.name + (if (known.next == null) " first" else " after " + (known.next?.name ?? "")); }
+class Own {
+    var me: Own?;
+    var value: Int;
+    init(value: Int) { this.value = value; this.me = this; }
+}
+class Marked {
+    var text: String;
+    var number: Int;
+    init(text: String) {
+        this.text = text;
+        this.number = 1;
+        extend(ref this.text, ref this.number);
+        this.text += "/" + "${this.number}";
+    }
+}
+fun extend(ref text: String, ref number: Int) { text = text + text; number = number + 41; }
+class Chosen {
+    var way: Shape;
+    var spot: Spot;
+    var by: Map<String, Part>;
+    init(k: Int) {
+        this.way = if (k == 0) Shape.dot else Shape.held(Part("held ${k}"));
+        this.spot = Spot(k, "spot ${k}");
+        this.by = {"one": Part("by ${k}")};
+        this.spot.x += 1;
+        this.way = match (this.way) { Shape.dot => Shape.held(Part("was a dot")), Shape.held(p) => Shape.held(Part("was " + p.name)) };
+    }
+}
+enum Shape { dot, held(Part) }
+struct Spot { var x: Int; var tag: String; init(x: Int, tag: String) { this.x = x; this.tag = tag; } }
+
+fun all(loud: Bool): Int {
+    var length = 0;
+    fun say(text: String) { if (loud) { print(text); }; length += text.length; }
+    Plain plain = Plain("a", 4);
+    say("${plain.part.name} ${plain.count} ${plain.note} ${plain.other == null}");
+    Early early = Early("e");
+    say("${early.shown()} ${early.third.name}");
+    Base late = Late("l", true);
+    say(late.shown());
+    say(Late("m", false).shown());
+    Turns turns = Turns(3);
+    say("${turns.last.name} ${turns.all.length} ${turns.text}");
+    for (k in 1..4) { Either e = Either(k); say("${e.part.name} ${e.way}"); }
+    for (k in 2..5) {
+        try { Failing f = Failing(k); say("${f.before.name} ${f.after.name}"); } catch (e) { say(e.message); }
+        Careful c = Careful(k);
+        say("${c.part.name} ${c.error ?? "none"}");
+    }
+    List<Known> known = [];
+    for (name in ["x", "y", "z"]) { Known k = Known(name, known); say("${k.name} ${k.seen} ${k.next?.name ?? "-"}"); }
+    Own own = Own(7);
+    say("${own.me?.value ?? 0} ${own.me == own}");
+    own.me = null;
+    Marked marked = Marked("ab");
+    say("${marked.text} ${marked.number}");
+    Chosen chosen = Chosen(0);
+    say("${match (chosen.way) { Shape.dot => "dot", Shape.held(p) => p.name }} ${chosen.spot.x} ${chosen.spot.tag} ${chosen.by["one"].name}");
+    known.clear();
+    return length;
+}
+print(all(true));

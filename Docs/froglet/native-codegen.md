@@ -145,6 +145,13 @@ does not know (a callback of the runtime, an extern function, another thread) ma
   do, ends the program with a message.
 - `Ir/Constructors.flet` finds the fields that every constructor sets before anything can read them: their first null is
   not a value of the program, and they take 8 bytes without being called absent.
+- A List whose elements all have a cell and one kind (Strings, objects, records, enum values, lists, maps, functions) holds
+  their addresses, 8 bytes each, null as no address (`Kinds.addressForm`, `FROGLET_BY_ADDRESS` in `froglet-rt.h`). An enum
+  value keeps its variant in its address there too. A list the runtime made with whole values is turned into one in place,
+  when nothing else holds it (`fletllvm_list_as`). The other collections hold such elements as whole values, 16 bytes.
+- The cycle collector only looks at values whose type can be part of a cycle (`Kinds.markPlain`): a cycle needs something
+  that changes after it is made. A record and an enum value never do, nor does a field that only a constructor sets while
+  nothing else has the object (`Constructors.settles`). A chain or a tree built from its ends costs the collector nothing.
 - A method call whose receiver can only be of a few classes compares its class and calls each method directly.
 - An Int that is never below 0 (`Kinds.isNatural`) needs no path for an index counted from the end.
 - A list moves its version only where a loop or a sort looks at it (`Kinds.cellWatched`).

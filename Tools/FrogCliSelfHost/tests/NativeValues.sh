@@ -8,8 +8,10 @@
 #   names     an Int of the top-level code that a Float takes, and names of types and cases that are not ASCII
 #   memory    persistent maps, slot maps and sorted maps made and dropped again and again: the program holds no more
 #   knots     cycles of three cells and more made and dropped: the program holds no more for a longer run
-#   field-places, persistent-cycles   the programs of those names in Tools/FletLlvm/probes: fields of every width, read
-#             by all that goes through a cell, and cycles through persistent collections
+#   field-places, list-places, constructor-fields, persistent-cycles   the programs of those names in
+#             Tools/FletLlvm/probes: fields of every width, read by all that goes through a cell, lists of every kind of
+#             element, what a constructor does with the fields of its object, cycles through persistent collections
+#   made-again   constructor-fields again and again: the program holds no more
 # The members of each collection: Tools/FletLlvm/probes (persistent-maps, slot-maps, ordered-members, wrong-kinds).
 #
 #   Tools/FrogCliSelfHost/tests/NativeValues.sh <frog> <work folder>
@@ -273,6 +275,37 @@ class Held {
     var named: PersistentMap<String, Held>?;
     init() { }
 }
+// Fields that only a constructor sets: before other code has the object, once it has, with the object in the value.
+class Parent {
+    var child: Child?;
+    var kids: List<Kid> = [];
+    init() { this.child = null; }
+    fun keep(kid: Kid) { this.kids.add(kid); }
+}
+class Child {
+    var parent: Parent;
+    init(parent: Parent) { this.parent = parent; parent.child = this; }
+}
+class Kid {
+    var home: Parent;
+    init(home: Parent) { home.keep(this); this.home = home; }
+}
+class LastKid extends Kid {
+    var last: Parent;
+    init(home: Parent) { super(home); this.last = home; }
+}
+record Wrap { of: Loop, number: Int }
+class Loop {
+    var wrap: Wrap?;
+    var next: Loop?;
+    init(next: Loop?) { this.next = next; this.wrap = Wrap(of: this, number: 1); }
+}
+// No cycle: what a constructor was given was there before.
+class Link {
+    var value: Int;
+    var next: Link?;
+    init(value: Int, next: Link?) { this.value = value; this.next = next; }
+}
 
 // Cycles of four and three cells, and one through the nodes of persistent collections.
 fun knot(): Int {
@@ -285,7 +318,12 @@ fun knot(): Int {
     all.add(Shape.named("s", Shape.many(all)));
     Cell c = Cell();
     c.value = [[c]];
-    return all.length;
+    Child child = Child(Parent());
+    LastKid kid = LastKid(child.parent);
+    Loop loop = Loop(Loop(null));
+    Link? links = null;
+    for (i in 0..3) { links = Link(i, links); }
+    return all.length + (links?.value ?? 0) + (loop.wrap?.number ?? 0) + kid.last.kids.length;
 }
 fun most(rounds: Int): Int {
     var top = 0;
@@ -302,9 +340,29 @@ if (many >= few * 2) { print("at most", few, "then", many); }
 END
 check knots "what the program holds while it makes cycles and never asks for them to be collected" "true"
 
-for probe in field-places persistent-cycles; do
+for probe in field-places list-places constructor-fields persistent-cycles; do
     cp "$root/Tools/FletLlvm/probes/$probe.flet" "$work/$probe.flet"
     check "$probe" "Tools/FletLlvm/probes/$probe.flet" "$(cat "$root/Tools/FletLlvm/probes/$probe.expected")"
 done
+
+{
+    echo "include std.memory as memory;"
+    cat "$root/Tools/FletLlvm/probes/constructor-fields.flet"
+    cat <<'END'
+fun most(times: Int): Int {
+    var top = 0;
+    var length = 0;
+    for (i in 0..times) {
+        length += all(false);
+        if (i % 50 == 0 && memory.bytes() > top) { top = memory.bytes(); }
+    }
+    return if (length > 0) top else 0;
+}
+Int few = most(2000);
+print(most(20000) < few * 2);
+END
+} > "$work/made-again.flet"
+check made-again "what the program holds once those objects are gone" "$(cat "$root/Tools/FletLlvm/probes/constructor-fields.expected")
+true"
 
 exit "$failed"

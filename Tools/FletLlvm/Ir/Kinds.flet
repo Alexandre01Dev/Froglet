@@ -245,6 +245,11 @@ export class Kinds {
     var enumWidth: List<Int> = [];
     /// Each class's fields' places: an inherited field has the place of the class that declares it.
     var fieldCells: List<List<Int>> = [];
+    /// Those of the fields that something else than a constructor may set, or one once other code may have the object
+    /// (Constructors.settles); and whether it is not known which. For markPlain, as `settled`: the field that follow is given.
+    var changedFields: Map<Int, Bool> = {};
+    var anyChanges: Bool = false;
+    var settled: Bool = false;
     var fieldsByName: Map<String, List<Int>> = {};
     /// Each function's captured values' places.
     var upvalueCells: List<List<Int>> = [];
@@ -590,9 +595,20 @@ export class Kinds {
     /// Finds the classes, the records, the enums, and the lists and maps an instruction makes, no value of which can be
     /// part of a cycle: the cycle collector need not look at them. A cycle goes through something that can be changed once
     /// it is made. A record or an enum's value only holds what was there before it: a tree of them never leads back to
-    /// itself, whatever their types say.
+    /// itself, whatever their types say. So does a field that only the constructor sets, before other code has the object.
     fun markPlain() {
         Module module = this.module;
+        for (ip in 0..module.ops.length) {
+            Int op = module.ops[ip];
+            if ((op == 7 || op == 39 || op == 40) && !this.constructors.settles(ip)) {
+                Int cell = this.fieldCell(module.operands2[ip], module.operands[ip]);
+                if (cell >= 0) {
+                    this.changedFields[cell] = true;
+                } else {
+                    this.anyChanges = true;
+                }
+            }
+        }
         for (k in 0..module.classes.length) {
             this.numbered.add(-1);
         }
@@ -695,6 +711,7 @@ export class Kinds {
         this.cyclePath.add(node);
         if (node < records) {
             for (cell in this.fieldCells[node]) {
+                this.settled = !this.anyChanges && !this.changedFields.containsKey(cell);
                 this.follow(node, this.cellFact[this.find(cell)]);
             }
         } else if (node < places) {
@@ -779,9 +796,9 @@ export class Kinds {
         }
     }
 
-    /// `node` leads to node `to` by a value it holds: by its fields when it is a class.
+    /// `node` leads to node `to` by a value it holds: by a field, which may change, when it is a class.
     fun leadsByValue(node: Int, to: Int) {
-        if (node < this.module.classes.length) {
+        if (node < this.module.classes.length && !this.settled) {
             this.leadsChanging(node, to);
         } else {
             this.leads(node, to);
@@ -802,7 +819,9 @@ export class Kinds {
 
     fun leads(node: Int, to: Int) {
         if (this.cycleSeen[to] == 0) {
+            Bool settled = this.settled;
             this.walkNode(to);
+            this.settled = settled;
         }
         if (this.cyclic[to] == 0) {
             // It is on the way.
@@ -947,14 +966,18 @@ export class Kinds {
         return if (fact == 0) 47 else this.typed(fact);
     }
 
-    /// How a collection holds the elements of place `cell`: 1 each an Int, 2 a Float, 3 a Bool in one byte (a List only),
-    /// 8 more than the number of a record whose parts are only numbers and Bools, one after the other (a List only), 0 a
-    /// value of any kind.
+    /// How a collection holds the elements of place `cell`: 1 each an Int, 2 a Float, 0 a value of any kind. A List only: 3
+    /// a Bool in one byte; 64 more than the number of a record whose parts are only numbers and Bools, one after the other;
+    /// from 8 to 63 (byAddress) the address of one that has a cell, or null: 8, twice its base and 1 when it can be on a
+    /// cycle.
     fun heldAs(cell: Int, list: Bool): Int {
         Int at = this.find(cell);
         Int fact = this.cellFact[at];
-        if (this.cellBytes[at] || fact % 64 >= 32) {
+        if (this.cellBytes[at]) {
             return 0;
+        }
+        if (fact % 64 >= 32) {
+            return if (list) this.addressForm(at) else 0;
         }
         Int base = fact % 32;
         if (base == 2 || base == 3) {
@@ -964,9 +987,23 @@ export class Kinds {
             return 3;
         }
         if (list && base == 4 && fact >= 64 && this.flatten(fact / 64 - 1) > 2 && this.plainFlats[fact / 64 - 1]) {
-            return 7 + fact / 64;
+            return 63 + fact / 64;
         }
-        return 0;
+        return if (list) this.addressForm(at) else 0;
+    }
+
+    fun addressForm(cell: Int): Int {
+        Int tag = this.placeTag(cell);
+        if (tag < 4) {
+            return 0;
+        }
+        Int kind = tag % 256;
+        var cyclic = tag % 65536 >= 32768;
+        if (tag >= packedEnum()) {
+            Int type = this.module.classes.length + this.module.records.length + this.cellFact[cell] / 64 - 1;
+            cyclic = this.orders[type] % 33554432 < 16777216;
+        }
+        return 8 + 2 * (if (kind >= 32) kind - 16 else kind) + (if (cyclic) 1 else 0);
     }
 
     /// The same of keys: 1 an Int, 2 a Float, 3 a String.
@@ -3262,7 +3299,7 @@ export class Kinds {
             if (b >= 0 && b < this.shared.length && (b != this.making || this.from[depth - 1] != 0)) {
                 this.shared[b] = false;
             }
-            this.flags[ip] = this.isOf(stack[depth - 1], b);
+            this.flags[ip] = this.isOf(stack[depth - 1], b) + 4 * (this.constructors.first.get(ip) ?? 0);
             this.usedAs(0, b);
             this.escape(this.drop());
             if (this.fieldCell(b, a) < 0) {
@@ -4074,6 +4111,18 @@ export class Layout {
 }
 
 export fun packedEnum(): Int { return 2147483648; }
+
+/// Whether a List whose fact's index is `form` (Kinds.heldAs) holds its elements by their addresses, and where one is then.
+export fun byAddress(form: Int): Bool { return form >= 8 && form < 64; }
+
+export fun elementLayout(form: Int): Layout {
+    Int base = (form - 8) / 2;
+    Layout layout = Layout();
+    layout.tags = [if (base == 8) packedEnum() + 8 else (if (base < 16) base else base + 16) + (if (form % 2 == 1) 32768 else 0)];
+    layout.offsets = [0];
+    layout.size = 8;
+    return layout;
+}
 
 export fun layoutWith(tags: List<Int>): Layout {
     Layout layout = Layout();

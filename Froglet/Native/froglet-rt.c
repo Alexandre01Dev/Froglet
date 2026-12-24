@@ -1686,7 +1686,7 @@ static void froglet_visit_children(
             if (!list->definition->holds_references)
                 return;
             for (int64_t index = 0; index < list->count; index++)
-                froglet_visit_value(((FrogletValue *)list->items)[index], cyclic_only, visit, context);
+                froglet_visit_value(froglet_list_lent(list, index), cyclic_only, visit, context);
             return;
         }
         case FROGLET_OBJECT: {
@@ -1841,7 +1841,7 @@ static inline FROGLET_ALWAYS_INLINE void froglet_visit_each(
         if (!list->definition->holds_references)
             return;
         for (int64_t index = 0; index < list->count; index++)
-            froglet_visit_value(((FrogletValue *)list->items)[index], cyclic_only, visit, context);
+            froglet_visit_value(froglet_list_lent(list, index), cyclic_only, visit, context);
     } else if (type == FROGLET_OBJECT) {
         FrogletObject *object = (FrogletObject *)cell;
         const FrogletClassDef *klass = object->klass;
@@ -2114,7 +2114,7 @@ static bool froglet_holds_cyclic(const void *cell, uint8_t type) {
         if (list->count > 16)
             return true;
         for (int64_t index = 0; index < list->count; index++) {
-            FrogletValue item = ((const FrogletValue *)list->items)[index];
+            FrogletValue item = froglet_list_lent(list, index);
             if ((item.auxiliary & FROGLET_AUX_CYCLIC) && froglet_is_reference(item))
                 return true;
         }
@@ -3815,9 +3815,8 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
                 return false;
             if (!definition->holds_references)
                 return froglet_write(writer, list->items, (size_t)list->count * definition->element_size);
-            const FrogletValue *items = (const FrogletValue *)list->items;
             for (int64_t index = 0; index < list->count; index++) {
-                if (!froglet_write_value(writer, items[index], mode))
+                if (!froglet_write_value(writer, froglet_list_lent(list, index), mode))
                     return false;
             }
             return true;
@@ -4260,13 +4259,13 @@ static FrogletValue froglet_read_value(FrogletReader *reader, FrogletStatus *sta
                 list->count = count;
                 return value;
             }
-            FrogletValue *items = (FrogletValue *)list->items;
             for (int64_t index = 0; index < count; index++) {
-                items[index] = froglet_read_value(reader, status);
+                FrogletValue item = froglet_read_value(reader, status);
                 if (froglet_failed(status)) {
                     froglet_release(&value);
                     return froglet_null();
                 }
+                froglet_list_put(list, index, item);
                 list->count = index + 1;
             }
             return value;
@@ -4787,9 +4786,8 @@ static bool froglet_parcel_write_moved(FrogletParcel *parcel, FrogletValue value
         bool shareable = true;
         char what[160] = { 0 };
         if (value.kind == FROGLET_LIST) {
-            const FrogletValue *items = (const FrogletValue *)froglet_as_list(value)->items;
             for (int64_t index = 0; index < froglet_as_list(value)->count && shareable; index++) {
-                if (!froglet_parcel_write(&check, items[index], FROGLET_CROSS_SHARE, &inner)) {
+                if (!froglet_parcel_write(&check, froglet_list_lent(froglet_as_list(value), index), FROGLET_CROSS_SHARE, &inner)) {
                     shareable = false;
                     snprintf(what, sizeof what, "its element %lld is %s", (long long)index, inner.refused);
                 }
@@ -5812,7 +5810,7 @@ static FrogletWorkerShared *froglet_as_worker(FrogletValue value, FrogletStatus 
 static FrogletValue froglet_list_item_value(const FrogletList *list, int64_t index) {
     const FrogletListDef *definition = list->definition;
     if (definition->holds_references)
-        return froglet_retain(((const FrogletValue *)list->items)[index]);
+        return froglet_retain(froglet_list_lent(list, index));
     FrogletFieldSlot slot = { 0, definition->element_kind, definition->record };
     return froglet_slot_read_at((const char *)list->items + (size_t)index * definition->element_size, &slot);
 }
@@ -6521,7 +6519,6 @@ FROGLET_RT_API FrogletValue froglet_std_cli_args(const FrogletListDef *string_li
     if (froglet_failed(status))
         return froglet_null();
     FrogletList *list = froglet_as_list(list_value);
-    FrogletValue *items = (FrogletValue *)list->items;
     for (int64_t i = 0; i < count; i++) {
         const char *arg = froglet_cli_argv[i + 1];
         if (arg == NULL)
@@ -6531,7 +6528,7 @@ FROGLET_RT_API FrogletValue froglet_std_cli_args(const FrogletListDef *string_li
             froglet_release(&list_value);
             return froglet_null();
         }
-        items[list->count++] = item;
+        froglet_list_put(list, list->count++, item);
     }
     return list_value;
 }
@@ -7930,7 +7927,6 @@ FROGLET_RT_API FrogletValue froglet_std_fs_list(FrogletValue folder, const Frogl
         return froglet_null();
     }
     FrogletList *list = froglet_as_list(list_value);
-    FrogletValue *items = (FrogletValue *)list->items;
     for (size_t i = 0; i < count; i++) {
         FrogletValue item = froglet_text_from_utf8((const uint8_t *)names[i], strlen(names[i]), status);
         free(names[i]);
@@ -7940,7 +7936,7 @@ FROGLET_RT_API FrogletValue froglet_std_fs_list(FrogletValue folder, const Frogl
             froglet_release(&list_value);
             return froglet_null();
         }
-        items[list->count++] = item;
+        froglet_list_put(list, list->count++, item);
     }
     free(names);
     return list_value;

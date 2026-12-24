@@ -171,16 +171,15 @@ static char **froglet_os_collect_argv(FrogletValue program_val, FrogletValue arg
     if (prog == NULL)
         return NULL;
     int64_t arg_count = 0;
-    const FrogletValue *items = NULL;
+    const FrogletList *list = NULL;
     if (has_args) {
         if (args_val.kind != FROGLET_LIST) {
             free(prog);
             froglet_fail(status, "FLET3002", "The arguments of a program are a List<String>.");
             return NULL;
         }
-        const FrogletList *list = froglet_as_list(args_val);
+        list = froglet_as_list(args_val);
         arg_count = list->count;
-        items = (const FrogletValue *)list->items;
     }
     char **argv = (char **)malloc(((size_t)arg_count + 2u) * sizeof(char *));
     if (argv == NULL) {
@@ -190,13 +189,14 @@ static char **froglet_os_collect_argv(FrogletValue program_val, FrogletValue arg
     }
     argv[0] = prog;
     for (int64_t i = 0; i < arg_count; i++) {
-        if (items[i].kind != FROGLET_STRING || froglet_os_string_has_nul(froglet_as_text(items[i]))) {
+        FrogletValue argument = list->definition->holds_references ? froglet_list_lent(list, i) : froglet_null();
+        if (argument.kind != FROGLET_STRING || froglet_os_string_has_nul(froglet_as_text(argument))) {
             for (int64_t j = 0; j <= i; j++) free(argv[j]);
             free(argv);
             froglet_fail(status, "FLET3002", "Each argument of a program is a String without NUL characters.");
             return NULL;
         }
-        argv[i + 1] = froglet_text_to_cstr(froglet_as_text(items[i]));
+        argv[i + 1] = froglet_text_to_cstr(froglet_as_text(argument));
         if (argv[i + 1] == NULL) {
             for (int64_t j = 0; j <= i; j++) free(argv[j]);
             free(argv);

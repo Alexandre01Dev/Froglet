@@ -3616,7 +3616,7 @@ static bool fletllvm_list_append_val(FrogletList *list, FrogletValue item, Frogl
             return false;
         list->count++;
     } else {
-        ((FrogletValue *)list->items)[list->count++] = froglet_retain(item);
+        froglet_list_put(list, list->count++, froglet_retain(item));
     }
     list->version++;
     return true;
@@ -3631,11 +3631,21 @@ static void fletllvm_list_close(FrogletList *list, int64_t from, int64_t count) 
     list->version++;
 }
 
+/* Takes element `index` out of a list and gives back what it holds. */
+static void fletllvm_list_drop(FrogletList *list, int64_t index) {
+    FrogletValue element = fletllvm_in_row(list) ? froglet_null() : froglet_list_lent(list, index);
+    fletllvm_list_close(list, index, 1);
+    froglet_release(&element);
+}
+
 /* Gives back what elements [from, the last] hold. */
 static void fletllvm_list_let_go(FrogletList *list, int64_t from) {
-    if (!fletllvm_in_row(list))
-        for (int64_t i = from; i < list->count; i++)
-            froglet_release(&((FrogletValue *)list->items)[i]);
+    if (!fletllvm_in_row(list)) {
+        for (int64_t i = from; i < list->count; i++) {
+            FrogletValue element = froglet_list_lent(list, i);
+            froglet_release(&element);
+        }
+    }
 }
 
 /* The first element equal to `value`, or -1. */
@@ -3862,7 +3872,7 @@ void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index
         if (fletllvm_in_row(list))
             fletllvm_row_write(list, i, *val, status);
         else
-            froglet_assign(&((FrogletValue *)list->items)[i], *val);
+            froglet_list_store_reference(list, i, *val);
         list->version++;
         return;
     }
@@ -3950,7 +3960,7 @@ void fletllvm_slice_list(const FrogletValue *container, const FrogletValue *star
     dst->count = taken;
     if (!fletllvm_in_row(dst))
         for (int64_t i = 0; i < taken; i++)
-            froglet_retain(((const FrogletValue *)dst->items)[i]);
+            froglet_retain(froglet_list_lent(dst, i));
     froglet_move(out, v);
 }
 
@@ -4264,7 +4274,7 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
             for (int64_t i = 0; i < l->count; i++) {
                 buf[i] = (l->definition->element_kind == FROGLET_SLOT_UINT8 && fletllvm_in_row(l))
                     ? ((const uint8_t *)l->items)[i]
-                    : (uint8_t)froglet_as_i64(((const FrogletValue *)l->items)[i]);
+                    : (uint8_t)froglet_as_i64(froglet_list_lent(l, i));
             }
         }
         FrogletValue s = froglet_text_from_utf8(buf, (size_t)l->count, status);
@@ -4784,9 +4794,7 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             if (idx < 0 || idx >= list->count) froglet_fail(status, "FLET3002", "removeAt index must be within the List bounds.");
             else {
                 FrogletValue removed = fletllvm_element(list, idx, status);
-                if (!fletllvm_in_row(list))
-                    froglet_release(&((FrogletValue *)list->items)[idx]);
-                fletllvm_list_close(list, idx, 1);
+                fletllvm_list_drop(list, idx);
                 froglet_move(out, removed);
             }
         } else if (id == FLETLLVM_M_contains && argc == 1) {
@@ -4811,7 +4819,7 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
                 if (fletllvm_in_row(list))
                     fletllvm_row_write(list, idx, args[1], status);
                 else
-                    ((FrogletValue *)list->items)[idx] = froglet_retain(args[1]);
+                    froglet_list_put(list, idx, froglet_retain(args[1]));
                 list->count++;
                 list->version++;
                 froglet_move(out, froglet_null());
@@ -4819,9 +4827,7 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
         } else if (id == FLETLLVM_M_remove && argc == 1) {
             int64_t found = fletllvm_list_find(list, args[0], status);
             if (found >= 0) {
-                if (!fletllvm_in_row(list))
-                    froglet_release(&((FrogletValue *)list->items)[found]);
-                fletllvm_list_close(list, found, 1);
+                fletllvm_list_drop(list, found);
                 froglet_move(out, froglet_from_bool(true));
             } else {
                 froglet_move(out, froglet_from_bool(false));
@@ -4830,6 +4836,22 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
             FrogletList *src = froglet_as_list(args[0]);
             /* A list added to itself grows by what it had. */
             int64_t count = src->count;
+            if (src->definition == list->definition && src != list && count > 0) {
+                /* Held alike: the elements as they lie. */
+                size_t size = list->definition->element_size;
+                while (list->capacity - list->count < count && froglet_list_grow(list, status))
+                    continue;
+                if (froglet_failed(status))
+                    return;
+                memcpy((char *)list->items + (size_t)list->count * size, src->items, (size_t)count * size);
+                if (!fletllvm_in_row(list))
+                    for (int64_t i = 0; i < count; i++)
+                        froglet_retain(froglet_list_lent(src, i));
+                list->count += count;
+                list->version += (int32_t)count;
+                froglet_move(out, froglet_null());
+                return;
+            }
             for (int64_t i = 0; i < count && !froglet_failed(status); i++) {
                 FrogletValue element = fletllvm_element(src, i, status);
                 if (!froglet_failed(status))

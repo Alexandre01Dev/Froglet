@@ -746,10 +746,15 @@ typedef struct FrogletListDef {
     uint16_t element_size;
     const FrogletRecordDef *record;
     /* native-objects: elements are FrogletValue references, counted by the list (List<Shape>), and — when
-     * the element type can reach back — the list can be on a reference cycle. Both false for scalars. */
-    bool holds_references;
+     * the element type can reach back — the list can be on a reference cycle. Both false for scalars.
+     * FROGLET_BY_ADDRESS: they are counted too, but each takes 8 bytes, all being of the one kind `element_tag` says. */
+    uint8_t holds_references;
     bool cyclic;
+    /* As FrogletPlace.tag. */
+    uint32_t element_tag;
 } FrogletListDef;
+
+#define FROGLET_BY_ADDRESS 2
 
 typedef struct FrogletList {
     /* First, at offset zero, exactly as in a record's header: retaining or releasing either kind of cell
@@ -1231,6 +1236,31 @@ static inline void froglet_reference_clear(FrogletObject *object, uint16_t index
     froglet_place_clear((char *)object + klass->reference_offsets[index], froglet_reference_tag(klass, index));
 }
 
+/* A counted element of a list (FrogletListDef.holds_references), at `at`: borrowed, and put there with no regard for the
+ * counts of what was there or of `value`. */
+static inline uint32_t froglet_element_tag(const FrogletListDef *definition) {
+    return definition->holds_references == FROGLET_BY_ADDRESS ? definition->element_tag : FROGLET_PLACE_WIDE;
+}
+
+static inline FrogletValue froglet_element_lent(const FrogletListDef *definition, const void *at) {
+    return froglet_place_read(at, froglet_element_tag(definition));
+}
+
+static inline void froglet_element_put(const FrogletListDef *definition, void *at, FrogletValue value) {
+    froglet_place_write(at, froglet_element_tag(definition), value);
+}
+
+/* The same for element `index` of a list. */
+static inline FrogletValue froglet_list_lent(const FrogletList *list, int64_t index) {
+    const FrogletListDef *definition = list->definition;
+    return froglet_element_lent(definition, (const char *)list->items + (size_t)index * definition->element_size);
+}
+
+static inline void froglet_list_put(FrogletList *list, int64_t index, FrogletValue value) {
+    const FrogletListDef *definition = list->definition;
+    froglet_element_put(definition, (char *)list->items + (size_t)index * definition->element_size, value);
+}
+
 static inline FrogletValue froglet_null(void) {
     FrogletValue value;
     value.payload.bits = 0;
@@ -1483,13 +1513,23 @@ static inline size_t froglet_list_block_size(const FrogletListDef *definition, i
 FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list) {
     /* native-objects: a list of references gives each element its count back. */
     if (list->definition->holds_references) {
-        FrogletValue *items = (FrogletValue *)list->items;
         int64_t count = list->count;
         list->count = 0;
-        for (int64_t index = 0; index < count; index++) {
-            FrogletValue item = items[index];
-            items[index] = froglet_null();
-            froglet_release_child(item);
+        if (list->definition->holds_references == FROGLET_BY_ADDRESS) {
+            uint64_t *items = (uint64_t *)list->items;
+            uint32_t tag = list->definition->element_tag;
+            for (int64_t index = 0; index < count; index++) {
+                FrogletValue item = froglet_place_read(&items[index], tag);
+                items[index] = 0;
+                froglet_release_child(item);
+            }
+        } else {
+            FrogletValue *items = (FrogletValue *)list->items;
+            for (int64_t index = 0; index < count; index++) {
+                FrogletValue item = items[index];
+                items[index] = froglet_null();
+                froglet_release_child(item);
+            }
         }
     }
     if (list->items != (void *)(list + 1))
@@ -2849,7 +2889,7 @@ FROGLET_MAYBE_UNUSED static bool froglet_equals_hooked(FrogletValue left, Frogle
 FROGLET_MAYBE_UNUSED static int64_t froglet_list_index_of_hooked(
         const FrogletList *list, FrogletValue value, FrogletStatus *status) {
     for (int64_t index = 0; index < list->count; index++) {
-        FrogletValue item = froglet_retain(((const FrogletValue *)list->items)[index]);
+        FrogletValue item = froglet_retain(froglet_list_lent(list, index));
         bool equal = froglet_equals_hooked(item, value, status);
         froglet_release(&item);
         if (froglet_failed(status))
@@ -2899,13 +2939,14 @@ static inline void froglet_leave_to_string(FrogletValue self) {
 /* Overwrites one element of a list of references: the list takes a count of the new value and lets go of
  * the old one, in that order, so writing an element over itself is safe. */
 static inline void froglet_list_store_reference(FrogletList *list, int64_t slot, FrogletValue value) {
-    froglet_assign(&((FrogletValue *)list->items)[slot], value);
+    FrogletValue before = froglet_list_lent(list, slot);
+    froglet_list_put(list, slot, froglet_retain(value));
+    froglet_release(&before);
 }
 
 /* Removes an element of a list of references at a checked position, releasing the list's count of it. */
 static inline void froglet_list_remove_reference(FrogletList *list, int64_t slot) {
-    FrogletValue removed = ((FrogletValue *)list->items)[slot];
-    ((FrogletValue *)list->items)[slot] = froglet_null();
+    FrogletValue removed = froglet_list_lent(list, slot);
     froglet_list_remove_slot(list, slot);
     froglet_release(&removed);
 }
@@ -2917,16 +2958,16 @@ static inline void froglet_list_clear_references(FrogletList *list) {
         return;
     list->count = 0;
     froglet_list_touch(list);
-    FrogletValue *items = (FrogletValue *)list->items;
-    for (int64_t index = 0; index < count; index++)
-        froglet_release(&items[index]);
+    for (int64_t index = 0; index < count; index++) {
+        FrogletValue item = froglet_list_lent(list, index);
+        froglet_release(&item);
+    }
 }
 
 /* The first element equal to a value, by froglet_equals, as FletList.IndexOf compares. */
 static inline int64_t froglet_list_index_of_value(const FrogletList *list, FrogletValue value) {
-    const FrogletValue *items = (const FrogletValue *)list->items;
     for (int64_t index = 0; index < list->count; index++)
-        if (froglet_equals(items[index], value))
+        if (froglet_equals(froglet_list_lent(list, index), value))
             return index;
     return -1;
 }
@@ -4347,8 +4388,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_get_index(FrogletValue 
 static inline bool froglet_element_store_dynamic(const FrogletListDef *definition, char *at, FrogletValue value,
         FrogletStatus *status) {
     if (definition->holds_references) {
-        FrogletValue held = froglet_retain(value);
-        memcpy(at, &held, sizeof held);
+        froglet_element_put(definition, at, froglet_retain(value));
         return true;
     }
     if (definition->element_kind == value.kind &&
@@ -4395,7 +4435,9 @@ static inline FrogletValue froglet_parallel_result(const FrogletList *source,
 static inline bool froglet_element_overwrite_dynamic(const FrogletListDef *definition, char *at, FrogletValue value,
         FrogletStatus *status) {
     if (definition->holds_references) {
-        froglet_assign((FrogletValue *)(void *)at, value);
+        FrogletValue before = froglet_element_lent(definition, at);
+        froglet_element_put(definition, at, froglet_retain(value));
+        froglet_release(&before);
         return true;
     }
     if (definition->element_kind == FROGLET_RECORD) {
@@ -4632,9 +4674,10 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_method(FrogletValue rec
         }
         if (count == 0 && strcmp(name, "clear") == 0) {
             if (definition->holds_references) {
-                FrogletValue *items = (FrogletValue *)list->items;
-                for (int64_t index = 0; index < list->count; index++)
-                    froglet_release(&items[index]);
+                for (int64_t index = 0; index < list->count; index++) {
+                    FrogletValue item = froglet_list_lent(list, index);
+                    froglet_release(&item);
+                }
             }
             list->count = 0;
             froglet_list_touch(list);
