@@ -342,6 +342,7 @@ print(names);
 X
 cat > "$f/project/project.pad" <<'X'
 project fixme {
+    include std
     version = "0.1.0"
     froglet = "0.1"
 }

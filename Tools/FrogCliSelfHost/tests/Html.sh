@@ -242,8 +242,9 @@ boot=$src/html_boot.flet
     echo '    for (d in compiled.diagnostics) { print("${d.code} ${d.message}"); }'
     echo '    return compiled.diagnostics.length;'
     echo '}'
+    # --no-fix: `check` would first repair the mistake whose message is looked at here.
     step() { # <name> <arguments of runCli, as Froglet strings>
-        echo "print(\"=== $1\"); print(\"exit \${runCli([$2])}\");"
+        echo "print(\"=== $1\"); print(\"exit \${runCli([${2/#\"check\"/\"check\", \"--no-fix\"}])}\");"
     }
     for n in main ids script-id dup clash keyword quote nest unclosed tag empty crlf-dup crlf bom-dup bom noid noid-ok \
              many many-wrong setter getter no-alias twonear; do
