@@ -932,6 +932,9 @@ class FullWriter {
     var shortTexts: Map<String, String> = {};
     // The local whose value the last instruction used up, which the next one stores (joinTexts), or none's number.
     var moved: Int = 999999999;
+    // The Add whose right value is an Int that stands for its digits (joinsNext), or 0: any other Int added to a String stops
+    // the program, which only happens through an Any.
+    var digitsAt: Int = 0;
     // What the body needs in its entry block: the slots lent to calls, the places of crossing values, %tmp, a catch's.
     var slotCount: Int = 0;
     var placeNames: List<String> = [];
@@ -3239,7 +3242,7 @@ class FullWriter {
             return false;
         }
         if (op >= 17 && op <= 21) {
-            if (op == 17 && this.top(1).kind == 6 && (this.top(0).kind == 6 || this.top(0).kind == 2)) {
+            if (op == 17 && this.top(1).kind == 6 && (this.top(0).kind == 6 || this.digitsAt == ip)) {
                 this.joinTexts(ip);
             } else {
                 this.arithmetic(op, kind);
@@ -6902,6 +6905,7 @@ class FullWriter {
                     return e;
                 }
                 if (this.joinsNext(this.current)) {
+                    this.digitsAt = this.current + 1;
                     return e;
                 }
                 return if (e.kind == 2) this.newText("of_int(i64 ${e.bits}, ${this.textRoom(this.current)}, ptr %status)")

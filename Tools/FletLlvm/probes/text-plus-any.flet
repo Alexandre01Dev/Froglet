@@ -1,0 +1,53 @@
+// A String and a value that is not one, added through an Any: only the program that runs can tell, and it stops. The digits of an
+// Int that str asks for go after a String all the same.
+class Low { var name: String = "low"; }
+enum Color { Red, Green }
+
+fun added(left: Any, right: Any): Any { return left + right; }
+
+fun said(name: String, work: fun(): Any): Void {
+    try {
+        print(name, "gives", work());
+    } catch (error) {
+        print(name, "stops:", error.code);
+    }
+}
+
+fun main(): Void {
+    Any text = "n = ";
+    var n = 3;
+    print(str(text) + str(n), "n = " + str(n) + "!", "n = " + str(n) + str(n + 1));
+    said("a String and an Int", fun(): Any { return text + n; });
+    said("an Int and a String", fun(): Any { return n + text; });
+    said("a String and a Float", fun(): Any { return text + 1.5; });
+    said("a String and a Bool", fun(): Any { return text + true; });
+    said("a String and a list", fun(): Any { return text + [1]; });
+    said("a String and an object", fun(): Any { return text + Low(); });
+    said("a String and a case", fun(): Any { return text + Color.Green; });
+    said("a String and a String", fun(): Any { return text + text; });
+    var tried = 0;
+    for (k in 0..4) {
+        try {
+            Any one = "k";
+            if (k % 2 == 1) {
+                one = k;
+            }
+            Any grown = one + k;
+            print(k, grown);
+        } catch (error) {
+            tried = tried + 1;
+        }
+    }
+    print(tried);
+    for (pair in [["a", "b"], ["a", 1], [1, "a"], [1, 2], [1, 2.5]]) {
+        said("${pair}", fun(): Any { return added(pair[0], pair[1]); });
+    }
+    Any whole = "a";
+    try {
+        whole = whole + 1;
+    } catch (error) {
+        print(error.code, whole);
+    }
+    print(text + n);
+}
+main();
