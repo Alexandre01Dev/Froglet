@@ -15,9 +15,9 @@ writer; they read modules and runtimes as files and are cross-checks, not part o
 
 ## The bench: weight, behaviour, speed
 
-Four commands compare two frogs, or two forms of the same pages. `<frog>` is a native frog, or the command line as
-JavaScript that `Site/design/page-compiler/build.sh` writes (much quicker to rebuild after a change of the page
-writer). Every one takes a work folder and writes nowhere else.
+These commands compare two frogs, or two forms of the same pages. `<frog>` is a native frog, or the folder that
+`Site/design/page-compiler/build.sh` writes: the command line as JavaScript, much quicker to build again after a change
+of the page writer. Each command takes a work folder and writes nowhere else.
 
 ```bash
 cd Examples/Froglet/web_weight
@@ -31,15 +31,17 @@ node speed.mjs before=<frog> after=<other frog> --work <work>     # the start, t
 **The check** builds the programs of `check/cases.mjs`, runs each page in the small DOM of
 `Tests/Froglet.Js.Tests/Web/dom`, and compares every line with `check/expected/<name>.txt`: results, codes and texts
 of errors, warnings of the build, functions called by their name, async, collections, events. A line may also be that
-of `<name>.parity.txt` (the frog of the branch `claude/parite-frog-33e3df` names the parameter in FLET2005) or `apart.native.txt` (what
-`frog run` says where a page and a native program do not agree). `--write` keeps what the pages do now as expected.
+of `<name>.parity.txt` (the frog of the branch `claude/parite-frog-33e3df` names the parameter in FLET2005).
+`apart.native.txt` is what `frog run` says where a page and a native program do not agree. `--write` keeps what the pages
+do now as expected.
 
 `check/losses.mjs` checks the check: it takes 35 things out of a page, one at a time, and says which the programs
 notice (30; the other five change nothing that a program can see, and the file says why). `check/coverage.mjs` says
 which operations and library functions of the machine the programs run.
 
-**The speed** is told in instructions carried out, which are the same whatever else the Mac is doing, beside the
-processor's time and the clock's.
+**The speed** is told in instructions carried out, which are the same whatever else the machine is doing, beside the
+processor's time and the clock's. The programs are in `speed/`; `--page <name>=<folder>` adds the start of a page that is
+already built.
 
 `lab/` holds the prototypes that said what each idea would gain before it is written in Froglet. They rewrite pages
 that are already built, and the check and the speed run on the result:
@@ -47,12 +49,26 @@ that are already built, and the check and the speed run on the result:
 ```bash
 node <repository>/Site/design/page-compiler/runtime.mjs <repository>/Froglet.Js/Web/froglet-lib.js \
     <repository>/Tools/FrogCliSelfHost/web/froglet-vm.js <work>/runtime.mjs                        # the machine, whole
-node --expose-internals lab/apply.mjs <work>/runtime.mjs <work of the check> <out>                 # the same pages as JavaScript
+node --expose-internals lab/apply.mjs <work>/runtime.mjs <work of the check, or a built folder> <out>    # the same pages as JavaScript
 node check/check.mjs - <out> --run-only
 node lab/where.mjs <built folder>                 # where the bytes of a module go, and what it loses without each part
 node lab/dense.mjs <built folder>                 # what a denser bytecode would weigh
 node lab/names.mjs <built folder> <out>           # short names for styles and templates
+node --expose-internals lab/shared.mjs <built folder>=<long.txt of lab/apply.mjs with LONG=1>...    # what pages would share
 ```
+
+What they said on 24 December 2026, in bytes of gzip for all that a browser loads: hello and counter, then the windows of
+two desktop applications, whose modules are 0.46 and 1.4 MB of bytecode today.
+
+| | hello | counter | first window | second window |
+|---|---|---|---|---|
+| today | 9,720 | 16,356 | 120,639 | 301,247 |
+| the module as JavaScript, with the pieces of the runtime it uses | 626 | 4,213 | 88,048 | 223,967 |
+| and short names for styles and templates | 626 | 3,919 | 75,610 | 203,165 |
+| and the texts of the other languages in files of their own | | | 60,451 | 170,197 |
+| *or*, without all that, a denser bytecode with today's machine | | 15,465 | 90,816 | 224,378 |
+
+`lab/apply.mjs` says at its head which variables of the environment leave a step out or name the functions a host calls.
 
 ## Commands
 
