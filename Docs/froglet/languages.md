@@ -20,12 +20,16 @@ Three ideas are enough for all of this page:
 | Kotlin | no | the library of `--for java` | Kotlin and a JDK |
 | JavaScript, TypeScript | no; Froglet itself runs in a web page | `--for javascript`, with its types | Node 18 or later, or Deno |
 | Ruby, PHP, Lua | no | `--for ruby`, `php`, `lua` | the language |
+| Dart | no | `--for dart` | Dart 3.10 or later |
 | R, Julia, Fortran, any other | when it makes a C library | through the C library of `frog build --lib` and its header | the language |
 
 "No" is for calling a function of the language. A program in any language can be started, and what it prints read, with `std.process`.
 
 Read more: [C, C++, Rust, Go, Swift, Zig, Nim](interop.md), [Python](python.md), [Java](java.md), [C#](csharp.md), and for the other direction,
 [libraries](libraries.md). `--for all` makes the packages of every language at once.
+
+All of this was run on a Mac with an Apple processor, and not yet on Linux, on Windows or on a Mac with an Intel processor. On Windows,
+`frog add python` and `frog add csharp` refuse to start.
 
 Nobody who uses a package made by frog needs frog. A native package is for one system and one processor; a jar of `--target jvm` is for all.
 
