@@ -1562,8 +1562,8 @@ FROGLET_MAYBE_UNUSED static void froglet_release_child(FrogletValue child) {
         return;
     }
     /* A dying child that can hold references goes through the world's queue (froglet_release_dead), not by
-     * recursion: a chain nested through a list or a record's field would otherwise take one frame per link. */
-    if (child.kind == FROGLET_STRING || child.kind == FROGLET_MAP)
+     * recursion: a chain nested through a list, a map or a record's field would otherwise take one frame per link. */
+    if (child.kind == FROGLET_STRING)
         froglet_release_text_or_map(child);
     else
         froglet_release_dead(child);

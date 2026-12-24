@@ -15,6 +15,7 @@
 #             the machine throws the one caught last, whichever handler that was
 #   cycles-at-random   a graph of every kind of cell changed and collected at random, against a model made of numbers; then
 #             with a collection at each candidate
+#   deep      collections nested in one another 300,000 times and dropped
 #   left      errors caught in handlers left early, and failures that were awaited: the program holds no more
 #   workers   400 workers started and joined one after the other: the whole program takes no more than for 40
 #   made-again   constructor-fields again and again: the program holds no more
@@ -371,6 +372,36 @@ END
 check made-again "what the program holds once those objects are gone" "$(cat "$root/Tools/FletLlvm/probes/constructor-fields.expected")
 true"
 
+cp "$root/Tools/FletLlvm/probes/cycles-at-random.flet" "$work/cycles-at-random.flet"
+check cycles-at-random "Tools/FletLlvm/probes/cycles-at-random.flet" "true"
+FROGLET_GC_THRESHOLD=1 check cycles-at-random "the same, a collection at each candidate" "true"
+
+cat > "$work/deep.flet" <<'END'
+include std.memory as memory;
+class Link { var next: Any?; init(next: Any?) { this.next = next; } }
+fun nested(kind: Int, inside: Any): Any {
+    if (kind == 0) { Map<Int, Any> made = {}; made[1] = inside; return made; }
+    if (kind == 1) { Set<Any> made = Set<Any>(); made.add(inside); return made; }
+    if (kind == 2) { Deque<Any> made = Deque<Any>(); made.pushBack(inside); return made; }
+    if (kind == 3) { PriorityQueue<Any> made = PriorityQueue<Any>(); made.push(inside, 1); return made; }
+    if (kind == 4) { SortedMap<Int, Any> made = SortedMap<Int, Any>(); made[1] = inside; return made; }
+    if (kind == 5) { SlotMap<Any> made = SlotMap<Any>(); Int at = made.insert(inside); return made; }
+    if (kind == 6) { return PersistentList<Any>().add(inside); }
+    if (kind == 7) { return PersistentMap<Int, Any>().set(1, inside); }
+    if (kind == 8) { return Link(inside); }
+    return [inside];
+}
+fun drop(kind: Int, levels: Int) {
+    Any at = 0;
+    for (i in 0..levels) { at = nested(if (kind < 0) i % 10 else kind, at); }
+}
+Int before = memory.bytes();
+for (kind in -1..10) { drop(kind, 300000); }
+Int freed = memory.collect();
+print(memory.bytes() - before < 100000);
+END
+check deep "collections nested in one another 300,000 times are given back without filling the stack" "true"
+
 cat > "$work/left.flet" <<'END'
 include std.memory as memory;
 fun fail(n: Int): Int { throw Error("E", "failed ${n}"); }
@@ -405,10 +436,6 @@ async fun main() {
 }
 main().detach();
 END
-cp "$root/Tools/FletLlvm/probes/cycles-at-random.flet" "$work/cycles-at-random.flet"
-check cycles-at-random "Tools/FletLlvm/probes/cycles-at-random.flet" "true"
-FROGLET_GC_THRESHOLD=1 check cycles-at-random "the same, a collection at each candidate" "true"
-
 check left "the errors of handlers left by return, break and continue, and of futures that failed, are given back" "failed 1
 true
 true

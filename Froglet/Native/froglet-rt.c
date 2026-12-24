@@ -348,6 +348,8 @@ struct FrogletWorld {
     FrogletNodes work;
     FrogletNodes garbage;
     FrogletNodes dying;
+    /* How deep in calls the release under way is (froglet_queue_dead). */
+    uint32_t release_depth;
     bool collecting;
     bool releasing;
     uint64_t collector_bytes;
@@ -2057,7 +2059,15 @@ static void froglet_finish_dead(void *cell, uint8_t type) {
         case FROGLET_LIST:
             froglet_release_list((FrogletList *)cell);
             return;
+        case FROGLET_MAP:
+        case FROGLET_SET:
+            froglet_release_map((FrogletMap *)cell);
+            return;
         default:
+            if (FROGLET_IS_FAMILY_KIND(type)) {
+                froglet_family_of(type)->release(froglet_collection_value(cell, type));
+                return;
+            }
             break;
     }
     switch (type) {
@@ -2098,11 +2108,27 @@ static void froglet_finish_dead(void *cell, uint8_t type) {
     froglet_free_cell(cell, type);
 }
 
+/* How many cells release one another by calls before the queue takes the next. */
+#ifndef FROGLET_RELEASE_DEPTH
+#define FROGLET_RELEASE_DEPTH 32u
+#endif
+
+/* Releases what a dead cell holds, and the cell. What dies in turn does so at once, a few calls deep, then waits in the queue: a
+ * long chain does not fill the stack, and a list of a million objects does not fill the queue. */
 static void froglet_queue_dead(void *cell, uint8_t type) {
     FrogletWorld *world = froglet_world_current();
-    if (world == NULL || world->releasing) {
-        if (world == NULL || !froglet_nodes_push(&world->dying, cell, type))
+    if (world == NULL) {
+        froglet_finish_dead(cell, type);
+        return;
+    }
+    if (world->releasing) {
+        if (world->release_depth < FROGLET_RELEASE_DEPTH && !world->collecting) {
+            world->release_depth++;
             froglet_finish_dead(cell, type);
+            world->release_depth--;
+        } else if (!froglet_nodes_push(&world->dying, cell, type)) {
+            froglet_finish_dead(cell, type);
+        }
         return;
     }
     world->releasing = true;
@@ -2122,20 +2148,19 @@ FROGLET_RT_API void froglet_release_dead(FrogletValue value) {
         case FROGLET_OBJECT:
         case FROGLET_FUNCTION:
         case FROGLET_LIST:
+        case FROGLET_MAP:
+        case FROGLET_SET:
         case FROGLET_RECORD:
         case FROGLET_ENUM:
         case FROGLET_ERROR: /* a boxed Error is a record-layout cell */
             froglet_queue_dead(value.payload.reference, value.kind);
             return;
         case FROGLET_STRING:
-        case FROGLET_MAP:
             froglet_release_text_or_map(value);
             return;
         default:
-            if (value.kind == FROGLET_SET)
-                froglet_release_map(froglet_as_map(value));
-            else if (FROGLET_IS_FAMILY_KIND(value.kind))
-                froglet_family_of(value.kind)->release(value);
+            if (FROGLET_IS_FAMILY_KIND(value.kind))
+                froglet_queue_dead(value.payload.reference, value.kind);
             return;
     }
 }

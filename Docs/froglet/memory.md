@@ -222,6 +222,9 @@ grow; if the system itself refuses:
   took comes back, and the roots are dropped;
 - a dead cell that does not fit in the dying queue is released at once, by recursion.
 
+Outside a collection, what dies with a cell is released by a call of its own 32 levels deep (`-DFROGLET_RELEASE_DEPTH`),
+then through that queue: a chain of a million objects, or maps in maps as deep, take no more of the C stack.
+
 The tests force each of these with `-DFROGLET_GC_NO_GROWTH -DFROGLET_GC_RESERVE_ENTRIES=4`.
 
 ## Leaks
