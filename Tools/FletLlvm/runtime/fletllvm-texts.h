@@ -15,6 +15,57 @@ static const char fletllvm_pairs[201] =
     "40414243444546474849505152535455565758596061626364656667686970717273747576777879"
     "8081828384858687888990919293949596979899";
 
+/* The String of one unit below 256: one cell for each, a thread's own, never freed: it is filled the first time and counted like
+ * any other from there. */
+typedef struct FletLlvmUnitText {
+    FrogletString text;
+    uint8_t unit[8];
+} FletLlvmUnitText;
+extern FROGLET_RT_TLS FletLlvmUnitText fletllvm_unit_texts[256];
+void fletllvm_unit_first(uint8_t unit);
+
+/* That cell, for a count of the caller's own. What is known of it is said to clang, which then reads the unit itself where the
+ * text is compared. */
+static inline FletLlvmUnitText *fletllvm_unit_cell(uint8_t unit) {
+    FletLlvmUnitText *cell = &fletllvm_unit_texts[unit];
+    if (FROGLET_UNLIKELY(cell->text.references <= 0))
+        fletllvm_unit_first(unit);
+    if (cell->text.references <= 0 || cell->text.length != 1 || cell->text.wide != 0 || cell->text.units != (void *)cell->unit || cell->unit[0] != unit)
+        __builtin_unreachable();
+    cell->text.references++;
+    return cell;
+}
+
+void fletllvm_fail_unit(FrogletStatus *status);
+int64_t fletllvm_text_part_any(uint64_t text, int64_t from, int64_t count, FrogletTextBuffer *into, FrogletStatus *status);
+int64_t fletllvm_text_at_any(uint64_t text, int64_t at, FrogletStatus *status);
+
+/* charCodeAt. */
+int64_t fletllvm_text_unit(uint64_t text, int64_t at, FrogletStatus *status) {
+    const FrogletString *a = fletllvm_text_cell(text);
+    if (FROGLET_UNLIKELY((uint64_t)at >= (uint64_t)a->length)) {
+        fletllvm_fail_unit(status);
+        return 0;
+    }
+    return (int64_t)froglet_text_unit(a, at);
+}
+
+/* text[at]. */
+int64_t fletllvm_text_at(uint64_t text, int64_t at, FrogletStatus *status) {
+    const FrogletString *a = fletllvm_text_cell(text);
+    if (FROGLET_UNLIKELY((uint64_t)at >= (uint64_t)a->length || a->wide))
+        return fletllvm_text_at_any(text, at, status);
+    return (int64_t)(uintptr_t)fletllvm_unit_cell(froglet_text_bytes(a)[at]);
+}
+
+/* substring(from, count): one unit, as a program that goes through a text asks for them, is read here. */
+int64_t fletllvm_text_part(uint64_t text, int64_t from, int64_t count, FrogletTextBuffer *into, FrogletStatus *status) {
+    const FrogletString *a = fletllvm_text_cell(text);
+    if (count != 1 || FROGLET_UNLIKELY((uint64_t)from >= (uint64_t)a->length || a->wide))
+        return fletllvm_text_part_any(text, from, count, into, status);
+    return (int64_t)(uintptr_t)fletllvm_unit_cell(froglet_text_bytes(a)[from]);
+}
+
 uint64_t fletllvm_text_join_int_any(uint64_t a, int64_t value, FrogletTextBuffer *into, FrogletStatus *status);
 uint64_t fletllvm_text_append_int_any(uint64_t a, int64_t value, int64_t spare, FrogletTextBuffer *into, FrogletStatus *status);
 

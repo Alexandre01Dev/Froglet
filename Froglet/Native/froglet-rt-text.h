@@ -980,24 +980,27 @@ static inline uint32_t froglet_text_hash(FrogletString *text) {
     if (text->hash != 0)
         return text->hash;
     const uint8_t *bytes = froglet_text_bytes(text);
-    size_t remaining = (size_t)text->length << text->wide;
-    uint64_t hash = 0x9E3779B97F4A7C15ull ^ (uint64_t)remaining;
-    while (remaining >= 8) {
-        uint64_t word;
-        memcpy(&word, bytes, 8);
-        hash = (hash ^ word) * 0xbf58476d1ce4e5b9ull;
-        hash ^= hash >> 31;
-        bytes += 8;
-        remaining -= 8;
+    size_t size = (size_t)text->length << text->wide;
+    uint64_t hash = 0x9E3779B97F4A7C15ull ^ (uint64_t)size;
+    uint64_t word = 0;
+    if (size >= 8) {
+        for (size_t offset = 0; offset + 8 < size; offset += 8) {
+            memcpy(&word, bytes + offset, 8);
+            hash = (hash ^ word) * 0xbf58476d1ce4e5b9ull;
+            hash ^= hash >> 31;
+        }
+        memcpy(&word, bytes + size - 8, 8);
+    } else if (size >= 4) {
+        /* The first four bytes and the last four, some of which may be the same ones: the size is in the hash. */
+        uint32_t last;
+        memcpy(&word, bytes, 4);
+        memcpy(&last, bytes + size - 4, 4);
+        word |= (uint64_t)last << 32;
+    } else if (size > 0) {
+        word = (uint64_t)bytes[0] | (uint64_t)bytes[size >> 1] << 8 | (uint64_t)bytes[size - 1] << 16;
     }
-    if (remaining > 0) {
-        /* Assembled byte by byte: a memcpy of a variable length is a library call. */
-        uint64_t word = 0;
-        for (size_t index = 0; index < remaining; index++)
-            word |= (uint64_t)bytes[index] << (index * 8);
-        hash = (hash ^ word) * 0x94d049bb133111ebull;
-        hash ^= hash >> 29;
-    }
+    hash = (hash ^ word) * 0x94d049bb133111ebull;
+    hash ^= hash >> 29;
     text->hash = froglet_hash_finish(hash);
     return text->hash;
 }
@@ -1043,6 +1046,14 @@ static inline int64_t froglet_find_byte(const uint8_t *bytes, int64_t from, int6
             return from + (__builtin_ctzll(found) >> 3);
         from += 8;
     }
+    if (from < end && end >= 8) {
+        /* The last eight, those before `from` left out; the test is exact here, which leaving some out asks for. */
+        uint64_t word;
+        memcpy(&word, bytes + end - 8, sizeof word);
+        word ^= pattern;
+        uint64_t found = ~(((word & ~(ones << 7)) + ~(ones << 7)) | word | ~(ones << 7)) >> (8 * (from - (end - 8)));
+        return found != 0 ? from + (__builtin_ctzll(found) >> 3) : -1;
+    }
 #endif
     for (; from < end; from++) {
         if (bytes[from] == byte)
@@ -1064,6 +1075,8 @@ static inline int64_t froglet_text_find(const FrogletString *haystack, const Fro
     if (needle->wide && !haystack->wide)
         return -1;
     int64_t last = haystack->length - needle->length;
+    if (needle->length == 1 && !haystack->wide)
+        return froglet_find_byte(froglet_text_bytes(haystack), from, haystack->length, froglet_text_bytes(needle)[0]);
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
     /*
      * The common case — a short needle in a one-byte string — eight bytes at a time: every position holding
