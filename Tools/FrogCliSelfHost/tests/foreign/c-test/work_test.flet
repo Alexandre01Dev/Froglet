@@ -1,0 +1,7 @@
+using interop.c;
+
+import work.{squares}
+
+fun testSquares() {
+    assert(squares(3) == 14);
+}

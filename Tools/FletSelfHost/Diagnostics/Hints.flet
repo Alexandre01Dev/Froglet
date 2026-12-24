@@ -23,6 +23,7 @@ import Lexing.Lexer.{Lexer};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.ImportForms.{ImportForm, importForm};
 import Hosting.FletHost.{FletHost, NativeMemberDescriptor, NativeMemberKind, FletNativeParameterInfo};
 import Text.TextPosition.{TextPosition};
 import Host.Numbers.{tryParseInt};
@@ -38,6 +39,8 @@ export class Hint {
     var certain: Bool = false;
     /// The write replaces the diagnostic's line and the next one, joined (`return` alone on its line, then markup).
     var joinsNext: Bool = false;
+    /// The line of the file that `write` replaces when it is another one (Diagnostic.writeLine), or 0.
+    var line: Int = 0;
 
     init(help: String, write: String?) {
         this.help = help;
@@ -239,6 +242,20 @@ fun shortly(text: String): String {
 }
 
 // ==== Parse errors: FLET1101, FLET1102, FLET1103 ====
+
+/// The tokens of the last text a hint read, until the check ends: a long file with fifty errors is cut into tokens once, not
+/// fifty times.
+TokenView? lastTokens = null;
+
+fun tokensOf(source: SourceText): TokenView {
+    TokenView? known = lastTokens;
+    if (known != null && known.source == source) {
+        return known;
+    }
+    TokenView tokens = TokenView(source);
+    lastTokens = tokens;
+    return tokens;
+}
 
 /// The tokens of one file, as the parser reads them (BadToken dropped), with the helpers the rules use.
 class TokenView {
@@ -545,6 +562,7 @@ export fun withParseHints(diagnostics: List<Diagnostic>, read: fun(String): Sour
                         diagnostic.help = hint.help;
                         diagnostic.write = hint.write;
                         diagnostic.writeIsCertain = hint.certain;
+                        diagnostic.writeLine = hint.line;
                         diagnostic.writeJoinsNext = hint.joinsNext;
                         recognised[file] = true;
                     }
@@ -588,6 +606,7 @@ export fun withHints(diagnostics: List<Diagnostic>, read: fun(String): SourceTex
             diagnostic.help = hint.help;
             diagnostic.write = hint.write;
             diagnostic.writeIsCertain = hint.certain;
+            diagnostic.writeLine = hint.line;
             diagnostic.writeJoinsNext = hint.joinsNext;
         }
     }
@@ -598,6 +617,7 @@ export fun withHints(diagnostics: List<Diagnostic>, read: fun(String): SourceTex
     } catch (error) {
         printed = shown;
     }
+    lastTokens = null;
     return printed;
 }
 
@@ -630,14 +650,14 @@ fun quoted(message: String): List<String> {
 /// assignment without `var`. Null when the line is not the form the rule knows.
 fun checkHint(diagnostic: Diagnostic, source: SourceText, all: List<Diagnostic>): Hint? {
     if (diagnostic.code == "FLET1405") {
-        TokenView fieldTokens = TokenView(source);
+        TokenView fieldTokens = tokensOf(source);
         return if (fieldTokens.items.length == 0) null else fieldDefaultHint(fieldTokens, fieldTokens.indexAt(diagnostic.span.start));
     }
     List<String> names = quoted(diagnostic.message);
     if (names.length == 0) {
         return null;
     }
-    TokenView t = TokenView(source);
+    TokenView t = tokensOf(source);
     if (t.items.length == 0) {
         return null;
     }
@@ -840,7 +860,7 @@ fun extendsInterfaceHint(t: TokenView, k: Int, base: String): Hint? {
 /// (`bareFields`: the class's fields that are not names in scope there) gets `this.`. Certain: the name is undefined
 /// as it stands, and the field is the only thing it can name.
 export fun fieldNameHint(source: SourceText, span: TextSpan, name: String, className: String, bareFields: List<String>): Hint? {
-    TokenView t = TokenView(source);
+    TokenView t = tokensOf(source);
     if (t.items.length == 0) {
         return null;
     }
@@ -883,13 +903,17 @@ export fun fieldNameHint(source: SourceText, span: TextSpan, name: String, class
 
 /// The hint for a parse error, or null when its tokens are not a construct the rules know.
 export fun parseHint(diagnostic: Diagnostic, source: SourceText): Hint? {
+    ImportForm? form = importForm(lineTextAt(source, diagnostic.span.start), source.filePath);
+    if (form != null) {
+        return leveled(form.help, form.write, form.isCertain);
+    }
     if (diagnostic.code == "FLET1001" && diagnostic.message == "Unexpected character '|'.") {
         return rustClosure(source, diagnostic.span.start);
     }
     if (diagnostic.code != "FLET1101" && diagnostic.code != "FLET1102" && diagnostic.code != "FLET1103" && diagnostic.code != "FLET1106") {
         return null;
     }
-    TokenView t = TokenView(source);
+    TokenView t = tokensOf(source);
     if (t.items.length == 0) {
         return null;
     }
@@ -2598,6 +2622,7 @@ fun nameDistance(a: String, b: String): Int {
 }
 
 fun levenshtein(a: String, b: String): Int {
+    List<Int> earlier = [];
     List<Int> previous = [];
     for (j in 0..(b.length + 1)) {
         previous.add(j);
@@ -2616,8 +2641,13 @@ fun levenshtein(a: String, b: String): Int {
             if (substitution < smallest) {
                 smallest = substitution;
             }
+            // Two letters the wrong way round are one slip: `maen` for `mean`.
+            if (i > 1 && j > 1 && a.substring(i - 1, 1) == b.substring(j - 2, 1) && a.substring(i - 2, 1) == b.substring(j - 1, 1) && earlier[j - 2] + 1 < smallest) {
+                smallest = earlier[j - 2] + 1;
+            }
             current.add(smallest);
         }
+        earlier = previous;
         previous = current;
     }
     return previous[b.length];
@@ -2793,7 +2823,7 @@ export fun argumentHint(source: SourceText, argumentSpan: TextSpan, parameterNam
 /// The name of the function or method whose call's parentheses hold `position`: `eprint` for `cli.eprint(x)`; "" when
 /// there is none on the line.
 fun calleeOf(source: SourceText, position: Int): String {
-    TokenView t = TokenView(source);
+    TokenView t = tokensOf(source);
     var at = t.indexAt(position) - 1;
     var depth = 0;
     while (at >= 0 && t.sameLine(at, t.indexAt(position))) {
@@ -2822,9 +2852,14 @@ fun isTextSink(name: String): Bool {
     return ["print", "eprint", "writeText", "appendText"].contains(name);
 }
 
-/// "an" before a vowel, else "a".
+/// "an" before a vowel that is heard as one, else "a": a User, a UInt8, an Update.
 fun article(word: String): String {
     String first = word.substring(0, 1).toLower();
+    for (start in ["us", "uni", "uint", "eu"]) {
+        if (word.toLower().startsWith(start)) {
+            return "a";
+        }
+    }
     return if (first == "a" || first == "e" || first == "i" || first == "o" || first == "u") "an" else "a";
 }
 
@@ -3056,7 +3091,7 @@ export fun unknownTypeHint(source: SourceText, span: TextSpan, name: String, kno
     if (name == "Boolean" || name == "let" || name == "val") {
         return null;
     }
-    TokenView t = TokenView(source);
+    TokenView t = tokensOf(source);
     if (t.items.length == 0) {
         return null;
     }
@@ -3164,7 +3199,7 @@ fun isMathMember(name: String): Bool {
 /// The hint for FLET1202 `Undefined name 'name'` where a name is read, called by the bytecode compiler with the names
 /// in scope (`names`, each with its kind in `kinds`) and the std modules of the host.
 export fun undefinedNameHint(source: SourceText, span: TextSpan, name: String, names: List<String>, kinds: List<String>, stdModules: List<String>): Hint? {
-    TokenView t = TokenView(source);
+    TokenView t = tokensOf(source);
     if (t.items.length == 0) {
         return null;
     }
@@ -3296,7 +3331,7 @@ fun allBuiltIn(names: List<String>): Bool {
 /// language's package (java.util, kotlin.math...), a std module that does not exist, or a std type imported from the
 /// wrong module. Null for a project module (no rule).
 export fun importHint(source: SourceText, span: TextSpan, stdModules: List<String>): Hint? {
-    TokenView t = TokenView(source);
+    TokenView t = tokensOf(source);
     if (t.items.length == 0) {
         return null;
     }
@@ -3734,7 +3769,7 @@ fun withoutFollowOns(diagnostics: List<Diagnostic>, read: fun(String): SourceTex
         } else if (d.code == "FLET1405") {
             SourceText? source = read(d.filePath);
             if (source != null) {
-                TokenView t = TokenView(source as SourceText);
+                TokenView t = tokensOf(source as SourceText);
                 List<String>? field = fieldAt(t, t.indexAt(d.span.start));
                 if (field != null) {
                     fields.add("${d.filePath}\n${field[0]}");

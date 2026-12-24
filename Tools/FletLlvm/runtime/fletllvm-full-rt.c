@@ -620,16 +620,18 @@ static FrogletValue fletllvm_closure_trampoline(FrogletClosure *closure, const F
 /* Helper to find FletLlvmClassDesc from FrogletClassDef. */
 static FletLlvmClassDesc *fletllvm_class_of(const FrogletClassDef *def) {
 #if defined(FROGLET_SHORT_CELLS)
-    if (def != NULL && def->number >= FROGLET_NUMBER_FIRST)
-        return (FletLlvmClassDesc *)(void *)((char *)def - offsetof(FletLlvmClassDesc, rt_def));
-#endif
+    /* The runtime's own have the first numbers. */
+    if (def == NULL || def->number < FROGLET_NUMBER_FIRST)
+        return NULL;
+#else
     if (def == NULL || def == &fletllvm_ref_class_def || def == &fletllvm_cell_box_class_def || def == &fletllvm_json_class ||
-            def == &froglet_future_class || def == &froglet_future_link_class)
+            def == &froglet_future_class || def == &froglet_future_link_class || def->order == FROGLET_CLASS_OF_FOREIGN)
         return NULL;
 #ifdef FROGLET_RT_WORKERS
     /* The C runtime's own handles (a Worker, a WorkerChannel, a channel's step) belong to no program class. */
     if (def == &froglet_worker_class || def == &froglet_channel_class || def == &froglet_worker_step_class)
         return NULL;
+#endif
 #endif
     return (FletLlvmClassDesc *)(void *)((char *)def - offsetof(FletLlvmClassDesc, rt_def));
 }
@@ -1472,8 +1474,73 @@ static bool fletllvm_units_differ(const FrogletValue *a, const FrogletValue *b, 
     return true;
 }
 
+/* What an object of another language answers when an Any holds it (fletllvm-foreign-rt.h): false for any other value, whose own
+ * operation then runs, or fails. The members are there once the program has met such a language (flet_meet). In a module that
+ * calls such a language the compiler marks the name of a member it does not know: after FLETLLVM_BY_NAME, the name, then that of
+ * each argument given by its name. */
+#define FLETLLVM_BY_NAME '\t'
+typedef struct FletDynamic {
+    bool (*call)(FletLlvmModule *mod, const FrogletValue *target, const char *name, const FrogletValue *args, int32_t argc,
+        FrogletValue *out, FrogletStatus *status);
+    bool (*get)(FletLlvmModule *mod, const FrogletValue *target, const char *name, FrogletValue *out, FrogletStatus *status);
+    bool (*item)(const FrogletValue *target, const FrogletValue *key, const FrogletValue *value, FrogletValue *out, FrogletStatus *status);
+    bool (*slice)(const FrogletValue *target, const FrogletValue *start, const FrogletValue *end, const FrogletValue *step,
+        FrogletValue *out, FrogletStatus *status);
+    bool (*operate)(char operation, const FrogletValue *left, const FrogletValue *right, FrogletValue *out, FrogletStatus *status);
+    bool (*equal)(FrogletValue left, FrogletValue right);
+    /* Of the failure that ends the program: whether it only asks for an exit, and where it came from. */
+    bool (*exits)(const FrogletStatus *status, int *exit);
+    void (*show_where)(const FrogletStatus *status);
+} FletDynamic;
+static const FletDynamic *flet_dynamic = NULL;
+
+static inline const FletDynamic *flet_members(void) { return __atomic_load_n(&flet_dynamic, __ATOMIC_RELAXED); }
+
+/* What a `for` goes over ("[]") is the value itself when no language answers for it. */
+static bool flet_dynamic_call(FletLlvmModule *mod, const FrogletValue *target, const char *name, const FrogletValue *args, int32_t argc,
+        FrogletValue *out, FrogletStatus *status) {
+    const FletDynamic *members = flet_members();
+    if (members != NULL && members->call(mod, target, name, args, argc, out, status))
+        return true;
+    if (name == NULL || strcmp(name, "[]") != 0)
+        return false;
+    froglet_assign(out, *target);
+    return true;
+}
+
+static bool flet_dynamic_operate(char operation, const FrogletValue *left, const FrogletValue *right, FrogletValue *out, FrogletStatus *status) {
+    const FletDynamic *members = flet_members();
+    return members != NULL && members->operate(operation, left, right, out, status);
+}
+
+static bool flet_dynamic_get(FletLlvmModule *mod, const FrogletValue *target, const char *name, FrogletValue *out, FrogletStatus *status) {
+    const FletDynamic *members = flet_members();
+    return members != NULL && members->get(mod, target, name, out, status);
+}
+
+static bool flet_dynamic_item(const FrogletValue *target, const FrogletValue *key, const FrogletValue *value, FrogletValue *out, FrogletStatus *status) {
+    const FletDynamic *members = flet_members();
+    return members != NULL && members->item(target, key, value, out, status);
+}
+
+static bool flet_dynamic_slice(const FrogletValue *target, const FrogletValue *start, const FrogletValue *end, const FrogletValue *step,
+        FrogletValue *out, FrogletStatus *status) {
+    const FletDynamic *members = flet_members();
+    return members != NULL && members->slice(target, start, end, step, out, status);
+}
+
+
+/* `made`, or, when the runtime has no such operator for these values, what an object of another language answers. */
+static void fletllvm_operated(char operation, const FrogletValue *a, const FrogletValue *b, FrogletValue made, FrogletValue *out, FrogletStatus *status) {
+    if (!froglet_failed(status) || !flet_dynamic_operate(operation, a, b, out, status))
+        froglet_move(out, made);
+}
+
 void fletllvm_op_add(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, fletllvm_units_differ(a, b, status) ? froglet_null() : froglet_dyn_add_text(*a, *b, status));
+    if (fletllvm_units_differ(a, b, status))
+        froglet_move(out, froglet_null());
+    else
+        fletllvm_operated('+', a, b, froglet_dyn_add_text(*a, *b, status), out, status);
 }
 
 /* a + b of two Strings, by their cells: a new one, or one of them with a count more. */
@@ -1548,23 +1615,26 @@ uint64_t fletllvm_text_append_int_any(uint64_t a, int64_t value, int64_t spare, 
 }
 
 void fletllvm_op_sub(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, fletllvm_units_differ(a, b, status) ? froglet_null() : froglet_dyn_sub(*a, *b, status));
+    if (fletllvm_units_differ(a, b, status))
+        froglet_move(out, froglet_null());
+    else
+        fletllvm_operated('-', a, b, froglet_dyn_sub(*a, *b, status), out, status);
 }
 
 void fletllvm_op_mul(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, froglet_dyn_mul(*a, *b, status));
+    fletllvm_operated('*', a, b, froglet_dyn_mul(*a, *b, status), out, status);
 }
 
 void fletllvm_op_div(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, froglet_dyn_div(*a, *b, status));
+    fletllvm_operated('/', a, b, froglet_dyn_div(*a, *b, status), out, status);
 }
 
 void fletllvm_op_rem(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, froglet_dyn_rem(*a, *b, status));
+    fletllvm_operated('%', a, b, froglet_dyn_rem(*a, *b, status), out, status);
 }
 
 void fletllvm_op_neg(const FrogletValue *a, FrogletValue *out, FrogletStatus *status) {
-    froglet_move(out, froglet_dyn_neg(*a, status));
+    fletllvm_operated('_', a, NULL, froglet_dyn_neg(*a, status), out, status);
 }
 
 bool fletllvm_is_truthy(const FrogletValue *a) {
@@ -1594,6 +1664,7 @@ void fletllvm_op_not(const FrogletValue *a, FrogletValue *out) {
 void fletllvm_op_to_bool(const FrogletValue *a, FrogletValue *out) {
     froglet_move(out, froglet_from_bool(fletllvm_is_truthy(a)));
 }
+
 
 /* How many values a struct, a record or an enum holds (fletllvm_part_of), and what makes two of one shape: its class or its
  * definition. False for any other value, and for a typed record, which holds no object. */
@@ -1758,6 +1829,8 @@ static bool fletllvm_equal(FrogletValue left, FrogletValue right, FrogletStatus 
             break;
         return left.payload.reference == right.payload.reference || fletllvm_family_of(left.kind)->equal(left, right, status);
     }
+    if (left.kind != right.kind && (left.kind == FROGLET_OBJECT || right.kind == FROGLET_OBJECT))
+        return flet_members() != NULL && flet_members()->equal(left, right);
     return froglet_equals(left, right);
 }
 
@@ -2284,22 +2357,22 @@ static int fletllvm_compare_values(const FrogletValue *a, const FrogletValue *b,
 
 void fletllvm_op_lt(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
     int c = fletllvm_compare_values(a, b, status);
-    froglet_move(out, froglet_from_bool(!froglet_failed(status) && c != 2 && c < 0));
+    fletllvm_operated('<', a, b, froglet_from_bool(!froglet_failed(status) && c != 2 && c < 0), out, status);
 }
 
 void fletllvm_op_le(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
     int c = fletllvm_compare_values(a, b, status);
-    froglet_move(out, froglet_from_bool(!froglet_failed(status) && c != 2 && c <= 0));
+    fletllvm_operated('l', a, b, froglet_from_bool(!froglet_failed(status) && c != 2 && c <= 0), out, status);
 }
 
 void fletllvm_op_gt(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
     int c = fletllvm_compare_values(a, b, status);
-    froglet_move(out, froglet_from_bool(!froglet_failed(status) && c != 2 && c > 0));
+    fletllvm_operated('>', a, b, froglet_from_bool(!froglet_failed(status) && c != 2 && c > 0), out, status);
 }
 
 void fletllvm_op_ge(const FrogletValue *a, const FrogletValue *b, FrogletValue *out, FrogletStatus *status) {
     int c = fletllvm_compare_values(a, b, status);
-    froglet_move(out, froglet_from_bool(!froglet_failed(status) && c != 2 && c >= 0));
+    fletllvm_operated('g', a, b, froglet_from_bool(!froglet_failed(status) && c != 2 && c >= 0), out, status);
 }
 
 /* ── Type checks, casts, errors, throw/catch ─────────────────────────────────────────────────────────────── */
@@ -2308,6 +2381,11 @@ void fletllvm_op_ge(const FrogletValue *a, const FrogletValue *b, FrogletValue *
    fires, a settled future) carries its variant in its definition, not in the auxiliary byte. */
 static const FrogletRecordDef *fletllvm_result_defs = NULL;
 static int32_t fletllvm_result_def_count = 0;
+
+/* Whether a Float is one of Float32's: no further from 0 than its largest number, or not a number at all. */
+static inline bool fletllvm_fits_single(double value) {
+    return !isfinite(value) || fabs(value) <= FLT_MAX;
+}
 
 /* A type's name as its program writes it (FletTypeFacts.DisplayRuntimeTypeName): without the keys (\x1F...\x1E) that tell
  * two types of one name apart, the type's own and those of its type arguments. */
@@ -2324,10 +2402,6 @@ static const char *fletllvm_shown_type(const char *name, char *to, size_t size) 
     return to;
 }
 
-/* Whether a Float is one of Float32's: no further from 0 than its largest number, or not a number at all. */
-static inline bool fletllvm_fits_single(double value) {
-    return !isfinite(value) || fabs(value) <= FLT_MAX;
-}
 #ifdef FLETLLVM_PAGE
 /* A library with a page (fletllvm-dom.h): what the type of a page value is called, and whether it is of a type. */
 static const char *fletllvm_page_type_name(const FrogletValue *value);
@@ -3231,7 +3305,8 @@ void fletllvm_store_upvalue(FrogletCell *cell, const FrogletValue *val) {
 void fletllvm_call_value(FletLlvmModule *mod, const FrogletValue *callee,
     FrogletValue *args, int32_t argc, FrogletValue *ret, FrogletStatus *status) {
     if (callee->kind != FROGLET_FUNCTION) {
-        froglet_fail(status, "FLET2005", "Value is not callable.");
+        if (!flet_dynamic_call(mod, callee, NULL, args, argc, ret, status))
+            froglet_fail(status, "FLET2005", "Value is not callable.");
         return;
     }
     FrogletClosure *cl = (FrogletClosure *)callee->payload.reference;
@@ -3879,13 +3954,37 @@ static void fletllvm_list_drop(FrogletList *list, int64_t index) {
     froglet_release(&element);
 }
 
-/* Gives back what elements [from, the last] hold. */
-static void fletllvm_list_let_go(FrogletList *list, int64_t from) {
-    if (!fletllvm_in_row(list)) {
-        for (int64_t i = from; i < list->count; i++) {
-            FrogletValue element = froglet_list_lent(list, i);
-            froglet_release(&element);
+/* Cuts a list to `length`, then lets go what was past it. The list is whole before that, as wherever a collection gives up a
+ * value: an object of another language can call the program when it goes, and the program add to that very list. */
+static void fletllvm_list_cut(FrogletList *list, int64_t length, FrogletStatus *status) {
+    const FrogletListDef *definition = list->definition;
+    int64_t gone = list->count - length, capacity = list->capacity;
+    /* All of it: its block is put aside meanwhile, and not copied. */
+    bool block = length == 0 && list->items != (void *)(list + 1);
+    char *tail = NULL;
+    if (block) {
+        tail = (char *)list->items;
+        list->items = (void *)(list + 1);
+        list->capacity = list->inline_capacity;
+    } else if (!fletllvm_in_row(list)) {
+        tail = (char *)froglet_mem_alloc((size_t)gone * definition->element_size);
+        if (tail == NULL) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory.");
+            return;
         }
+        memcpy(tail, (char *)list->items + (size_t)length * definition->element_size, (size_t)gone * definition->element_size);
+    }
+    list->count = length;
+    list->version++;
+    for (int64_t i = 0; !fletllvm_in_row(list) && i < gone; i++) {
+        FrogletValue element = froglet_element_lent(definition, tail + (size_t)i * definition->element_size);
+        froglet_release(&element);
+    }
+    if (block && list->count == 0 && list->items == (void *)(list + 1)) {
+        list->items = tail;
+        list->capacity = capacity;
+    } else {
+        froglet_mem_free(tail);
     }
 }
 
@@ -4120,7 +4219,8 @@ static inline __attribute__((always_inline)) void fletllvm_index_known(const Fro
             fletllvm_fail_stale(status, index);
         return;
     }
-    fletllvm_fail_kind(status, container, "does not support indexing.");
+    if (!flet_dynamic_item(container, index, NULL, out, status))
+        fletllvm_fail_kind(status, container, "does not support indexing.");
 }
 
 void fletllvm_get_index(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status) {
@@ -4166,14 +4266,12 @@ static inline __attribute__((always_inline)) void fletllvm_set_index_known(const
     if (container->kind == FROGLET_DEQUE) {
         FrogletDeque *deque = froglet_as_deque(*container);
         int64_t i = fletllvm_index_within(*index, deque->count);
-        char held[sizeof(FrogletValue)], *at;
+        char held[sizeof(FrogletValue)];
         if (i < 0) {
             froglet_fail(status, FROGLET_LIST_INDEX, "Deque index must be an Int within bounds.");
         } else if (fletllvm_element_write(deque->definition, held, *val, status)) {
-            at = froglet_deque_at(deque, deque->definition, i);
-            froglet_element_release(deque->definition, at);
-            memcpy(at, held, deque->definition->element_size);
             froglet_version_touch(&deque->version);
+            froglet_element_replace(deque->definition, froglet_deque_at(deque, deque->definition, i), held);
         }
         return;
     }
@@ -4182,7 +4280,8 @@ static inline __attribute__((always_inline)) void fletllvm_set_index_known(const
             fletllvm_fail_stale(status, index);
         return;
     }
-    fletllvm_fail_kind(status, container, "does not support indexed assignment.");
+    if (!flet_dynamic_item(container, index, val, NULL, status))
+        fletllvm_fail_kind(status, container, "does not support indexed assignment.");
 }
 
 void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index, const FrogletValue *val, FrogletStatus *status) {
@@ -4213,7 +4312,8 @@ void fletllvm_list_set(const FrogletValue *container, const FrogletValue *index,
 
 void fletllvm_slice_list(const FrogletValue *container, const FrogletValue *start, const FrogletValue *end, const FrogletValue *step_val, FrogletValue *out, FrogletStatus *status) {
     if (container->kind != FROGLET_LIST) {
-        fletllvm_fail_kind(status, container, "does not support slicing.");
+        if (!flet_dynamic_slice(container, start, end, step_val, out, status))
+            fletllvm_fail_kind(status, container, "does not support slicing.");
         return;
     }
     FrogletList *src = froglet_as_list(*container);
@@ -4339,6 +4439,8 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
 #ifdef FLETLLVM_PAGE
     if (fletllvm_page_call(mod, native_idx, id, args, argc, out, status))
         return;
+#else
+    (void)native_idx;
 #endif
     if (id >= FLETLLVM_N_std_json_decode && id <= FLETLLVM_N_std_json_Json_isObject && fletllvm_json_call(id, false, args, argc, out, status))
         return;
@@ -4959,6 +5061,8 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
     const char *prop = fletllvm_const_cstr(mod, name_const_idx);
     if (prop == NULL)
         froglet_fail(status, "FLET2005", "Invalid property name.");
+    else if (prop[0] == FLETLLVM_BY_NAME && flet_dynamic_get(mod, receiver, ++prop, out, status))
+        return;
     else if (FROGLET_IS_FAMILY_KIND(receiver->kind))
         fletllvm_family_of(receiver->kind)->property(receiver, prop, out, status);
     else
@@ -5095,17 +5199,16 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
             fletllvm_list_append_val(list, args[0], status);
             froglet_move(out, froglet_null());
         } else if (id == FLETLLVM_M_clear && argc == 0) {
-            fletllvm_list_let_go(list, 0);
-            list->count = 0;
-            list->version++;
+            if (list->count > 0)
+                fletllvm_list_cut(list, 0, status);
+            else
+                list->version++;
             froglet_move(out, froglet_null());
         } else if (id == FLETLLVM_M_pop && argc == 0) {
             if (list->count == 0) froglet_fail(status, FROGLET_LIST_EMPTY, "pop() requires a non-empty List.");
             else {
                 froglet_move(out, fletllvm_element(list, list->count - 1, status));
-                fletllvm_list_let_go(list, list->count - 1);
-                list->count--;
-                list->version++;
+                fletllvm_list_drop(list, list->count - 1);
             }
         } else if (id == FLETLLVM_M_removeAt && argc == 1) {
             int64_t idx = froglet_as_i64(args[0]);
@@ -5184,9 +5287,7 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
             if (new_len < 0) {
                 froglet_fail(status, "FLET3002", "truncate length cannot be negative.");
             } else if (new_len < list->count) {
-                fletllvm_list_let_go(list, new_len);
-                list->count = new_len;
-                list->version++;
+                fletllvm_list_cut(list, new_len, status);
             }
             froglet_move(out, froglet_null());
         } else if (id == FLETLLVM_M_resize && (argc == 1 || argc == 2)) {
@@ -5195,9 +5296,7 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
             if (new_len < 0) {
                 froglet_fail(status, "FLET3002", "resize length cannot be negative.");
             } else if (new_len < list->count) {
-                fletllvm_list_let_go(list, new_len);
-                list->count = new_len;
-                list->version++;
+                fletllvm_list_cut(list, new_len, status);
             } else {
                 while (list->count < new_len && !froglet_failed(status))
                     fletllvm_list_append_val(list, fill, status);
@@ -5325,10 +5424,19 @@ static inline __attribute__((always_inline)) void fletllvm_method(FletLlvmModule
 void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
     FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
     const char *m = fletllvm_const_cstr(mod, name_const_idx);
-    if (m == NULL)
+    if (m == NULL) {
         froglet_fail(status, "FLET2005", "Invalid native method name.");
+        return;
+    }
+    bool by_name = m[0] == FLETLLVM_BY_NAME;
+    if (by_name && flet_dynamic_call(mod, receiver, ++m, args, argc, out, status))
+        return;
+    uint8_t id = fletllvm_method_id(mod, name_const_idx, m);
+    if (by_name && id == FLETLLVM_M_OTHER)
+        fletllvm_fail_saying(status, "FLET2005", "A value of type '%s' has no method '%.*s'.", fletllvm_runtime_type_name(mod, receiver),
+            (int)strcspn(m, "\t"), m);
     else
-        fletllvm_method(mod, receiver, m, fletllvm_method_id(mod, name_const_idx, m), args, argc, out, status);
+        fletllvm_method(mod, receiver, m, id, args, argc, out, status);
 }
 
 /* Each method's own function, which the code calls for a name it knows (FullWriter.methodSymbol). */
@@ -5541,12 +5649,72 @@ static void *fletllvm_open_library(const char *file) {
 #ifdef _WIN32
     wchar_t *wide = froglet_win_to_wide(file);
     bool rooted = file[0] == '\\' || file[0] == '/' || (file[0] != '\0' && file[1] == ':');
-    HMODULE module = wide != NULL ? LoadLibraryExW(wide, NULL, rooted ? LOAD_WITH_ALTERED_SEARCH_PATH : 0) : NULL;
+    HMODULE module = NULL;
+    if (wide != NULL && rooted) {
+        module = LoadLibraryExW(wide, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    } else if (wide != NULL) {
+        /* The program's folder, Windows' own, then PATH's; not the current one, where anybody may have put a file of that name. */
+        module = LoadLibraryExW(wide, NULL, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        wchar_t found[1024];
+        const wchar_t *path = _wgetenv(L"PATH");
+        DWORD length = module == NULL && path != NULL ? SearchPathW(path, wide, NULL, 1024, found, NULL) : 0;
+        if (length > 0 && length < 1024)
+            module = LoadLibraryExW(found, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    }
     free(wide);
     return (void *)module;
 #else
     return dlopen(file, RTLD_LAZY | RTLD_LOCAL);
 #endif
+}
+
+/* Why the system refused a file that is there, made for another processor for one; NULL when it is not there. */
+static const char *fletllvm_refused(const char *file) {
+#ifdef _WIN32
+    (void)file;
+    return NULL;
+#else
+    const char *why = dlerror();
+    return access(file, F_OK) == 0 && why != NULL ? why : NULL;
+#endif
+}
+
+/* The folder of the program, or of the library, this runtime is in: "" when it is not known. */
+static const char *fletllvm_own_folder(void) {
+    static char folder[4096];
+    static bool known;
+    if (__atomic_load_n(&known, __ATOMIC_ACQUIRE))
+        return folder;
+    char path[sizeof folder] = "";
+#ifdef _WIN32
+    HMODULE module = NULL;
+    wchar_t wide[2048];
+    DWORD length = 0;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            (LPCWSTR)(void *)&fletllvm_own_folder, &module))
+        length = GetModuleFileNameW(module, wide, 2048);
+    if (length > 0 && length < 2048)
+        WideCharToMultiByte(CP_UTF8, 0, wide, -1, path, (int)sizeof path - 1, NULL, NULL);
+#else
+    Dl_info image;
+    if (dladdr((const void *)&fletllvm_library_names, &image) != 0 && image.dli_fname != NULL && image.dli_fname[0] == '/' &&
+        strlen(image.dli_fname) < sizeof path)
+        strcpy(path, image.dli_fname);
+#ifdef __linux__
+    if (path[0] == '\0') {
+        ssize_t length = readlink("/proc/self/exe", path, sizeof path - 1);
+        path[length > 0 ? length : 0] = '\0';
+    }
+#endif
+#endif
+    size_t end = strlen(path);
+    while (end > 0 && path[end - 1] != '/' && path[end - 1] != '\\')
+        end--;
+    path[end > 1 ? end - 1 : end] = '\0';
+    /* Two threads write the same bytes. */
+    memcpy(folder, path, strlen(path) + 1);
+    __atomic_store_n(&known, true, __ATOMIC_RELEASE);
+    return folder;
 }
 
 /* Loads the file <folder>/<before><name><after>, else adds it to those tried. */
@@ -5563,8 +5731,11 @@ static void *fletllvm_try_library(FletLlvmText *tried, const char *folder, const
     }
     fletllvm_say(&file, "%s%s%s", before, name, after);
     void *handle = file.text != NULL ? fletllvm_open_library(file.text) : NULL;
-    if (handle == NULL && file.text != NULL)
-        fletllvm_say(tried, "%s'%s'", tried->length > 0 ? ", " : "", file.text);
+    if (handle == NULL && file.text != NULL) {
+        const char *why = fletllvm_refused(file.text);
+        fletllvm_say(tried, "%s'%s'%s%s%s", tried->length > 0 ? ", " : "", file.text, why != NULL ? " (which is there: " : "", why != NULL ? why : "",
+            why != NULL ? ")" : "");
+    }
     free(file.text);
     return handle;
 }
@@ -5642,7 +5813,8 @@ static void *fletllvm_try_windows_names(FletLlvmText *tried, const char *folder,
 #endif
 
 /* The library of an extern (FletNativeLibraries.GetCandidates): the file it names; the C library, the program's own when
- * it has not its usual name; else the names of the system's convention beside the source, then where the system looks. */
+ * it has not its usual name; else the names of the system's convention beside the source, beside the program, then where the
+ * system looks. */
 static void *fletllvm_find_library(const FletLlvmExtern *function, FletLlvmText *tried) {
     if (function->file != NULL)
         return fletllvm_try_library(tried, NULL, "", function->file, "");
@@ -5660,8 +5832,19 @@ static void *fletllvm_find_library(const FletLlvmExtern *function, FletLlvmText 
     void *handle = NULL;
     for (size_t k = 0; function->folder != NULL && handle == NULL && k < names; k++)
         handle = fletllvm_try_library(tried, function->folder, fletllvm_library_names[k][0], function->library, fletllvm_library_names[k][1]);
+    /* A program and its library that moved together. */
+    const char *own = fletllvm_own_folder();
+    for (size_t k = 0; own[0] != '\0' && (function->folder == NULL || strcmp(own, function->folder) != 0) && handle == NULL && k < names; k++)
+        handle = fletllvm_try_library(tried, own, fletllvm_library_names[k][0], function->library, fletllvm_library_names[k][1]);
+#ifdef __APPLE__
+    /* Not by its name alone: dlopen would look in the current folder too, where anybody may have put a file of that name. */
+    static const char *const places[] = { "/usr/lib", "/opt/homebrew/lib", "/usr/local/lib" };
+    for (size_t k = 0; handle == NULL && k < sizeof places / sizeof places[0]; k++)
+        handle = fletllvm_try_library(tried, places[k], "lib", function->library, ".dylib");
+#else
     for (size_t k = 0; handle == NULL && k < names; k++)
         handle = fletllvm_try_library(tried, NULL, fletllvm_library_names[k][0], function->library, fletllvm_library_names[k][1]);
+#endif
 #ifdef _WIN32
     if (handle == NULL)
         handle = fletllvm_try_windows_names(tried, function->folder, function->library);
@@ -5910,10 +6093,12 @@ static int64_t fletllvm_elements_out(char scalar, const FrogletList *list, char 
 }
 
 /* What the library left of a list's elements goes back in the list, which held scalars: nothing to release. */
-static bool fletllvm_elements_in(char scalar, FrogletList *list, const char *buffer) {
+static bool fletllvm_elements_in(char scalar, FrogletList *list, const char *buffer, int64_t count) {
+    if (count > list->count)
+        count = list->count;
     if (fletllvm_holds_bytes(list)) {
         size_t width = fletllvm_scalar_width(scalar);
-        for (int64_t i = 0; i < list->count; i++) {
+        for (int64_t i = 0; i < count; i++) {
             FrogletValue value;
             if (!fletllvm_scalar_in(scalar, buffer + (size_t)i * width, &value))
                 return false;
@@ -5925,7 +6110,7 @@ static bool fletllvm_elements_in(char scalar, FrogletList *list, const char *buf
     switch (scalar) {
 #define X(LETTER) \
     case LETTER: \
-        for (int64_t i = 0; i < list->count; i++) { \
+        for (int64_t i = 0; i < count; i++) { \
             FrogletValue value; \
             if (!fletllvm_scalar_in(LETTER, buffer + (size_t)i * fletllvm_scalar_width(LETTER), &value)) \
                 return false; \
@@ -5944,6 +6129,7 @@ typedef struct FletLlvmLent {
     FrogletValue value; /* what was given; for a ref what its variable holds, counted, and then what goes back to it */
     FletLlvmSlot cell;  /* where a ref scalar or pointer is lent; for a list, where its elements are */
     void *buffer;       /* a String's or a list's C copy */
+    int64_t count;      /* of a list's elements lent */
 } FletLlvmLent;
 
 /* Whether a value meets a parameter's contract, as the virtual machine holds the arguments of a function it enters to
@@ -6030,6 +6216,7 @@ static void fletllvm_lend_list(const FletLlvmExtern *function, FletLlvmLent *all
             fletllvm_fail_misfit(status, function, how->scalar, misfit, fletllvm_holds_bytes(list)
                 ? froglet_from_i64(((const uint8_t *)list->items)[misfit]) : ((const FrogletValue *)list->items)[misfit]);
         slot[0].address = lent->buffer;
+        lent->count = list->count;
     }
     lent->cell = slot[0];
 }
@@ -6111,7 +6298,7 @@ static void fletllvm_fail_range(FrogletStatus *status, const FletLlvmExtern *fun
 static void fletllvm_take_back(const FletLlvmExtern *function, FletLlvmLent *lent, FrogletStatus *status) {
     const FletLlvmCrossing *how = &lent->how;
     if (how->list) {
-        if (lent->buffer != NULL && !fletllvm_elements_in(how->scalar, froglet_as_list(lent->value), (const char *)lent->buffer))
+        if (lent->buffer != NULL && !fletllvm_elements_in(how->scalar, froglet_as_list(lent->value), (const char *)lent->buffer, lent->count))
             fletllvm_fail_range(status, function);
     } else if (how->reference && how->scalar != 'p') {
         if (!fletllvm_scalar_in(how->scalar, &lent->cell, &lent->value))
@@ -6234,6 +6421,11 @@ void fletllvm_call_extern(FletLlvmModule *mod, FletLlvmExtern *function, const F
         free(lent);
     fletllvm_set_last_error(last);
 }
+
+/* ── Files of other languages ────────────────────────────────────────────────────────────────────────────── */
+
+static const char *fletllvm_failure_mark;
+#include "fletllvm-foreign-rt.h"
 
 /* ── std.workers ─────────────────────────────────────────────────────────────────────────────────────────── */
 
@@ -6454,7 +6646,8 @@ int main(int argc, char **argv) {
 #endif
     froglet_cli_set_args(argc, argv);
     froglet_cli_sync_pwd();
-    FletLlvmModule mod;
+    /* Not in this frame: what another language calls when the process ends (atexit) may be a function of the program. */
+    static FletLlvmModule mod;
     FrogletStatus status = FROGLET_OK;
     fletllvm_init_module(&mod, &status);
     fletllvm_bind_results(&mod);
@@ -6471,11 +6664,15 @@ int main(int argc, char **argv) {
         froglet_futures_settle(&status);
     if (status.code != NULL && fletllvm_uncaught_handlers != NULL)
         fletllvm_uncaught_handlers(&mod, &status);
-    if (status.code != NULL) {
+    /* sys.exit() of a Python file: its status, without the message of an Error. */
+    const FletDynamic *members = flet_members();
+    if (status.code != NULL && (members == NULL || !members->exits(&status, &exit_code))) {
         fflush(stdout);
         fprintf(stderr, "%s%s: %s\n", fletllvm_failure_mark, status.code, status.message != NULL ? status.message : "");
+        if (members != NULL)
+            members->show_where(&status);
         exit_code = 2;
-    } else if (fletllvm_failure_mark[0] != 0) {
+    } else if (status.code == NULL && fletllvm_failure_mark[0] != 0) {
         fflush(stdout);
         fputs(fletllvm_failure_mark, stderr);
     }

@@ -1,0 +1,7 @@
+using interop.c;
+
+include physics;
+
+Vec2 speed = Vec2(x: 3.0, y: 0.0);
+print(step(Vec2(x: 0.0, y: 100.0), ref speed, 1.0));
+print(GRAVITY);

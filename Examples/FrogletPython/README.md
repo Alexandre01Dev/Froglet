@@ -10,13 +10,11 @@ Python and Froglet, both ways (Docs/froglet/python.md):
 
 ## Python from Froglet
 
-Two lines turn it on, so the files that depend on Python say so:
+This example is written as programs were before a `.py` file beside a program was a module
+(`Examples/Interop/python`). It still runs as it is; the two `interop python` lines, in `project.pad` and at the top of
+`main.flet`, are no longer needed.
 
-- `project.pad` has `interop python`: the project embeds CPython (off by default);
-- `main.flet` starts with `interop python`: only such a file may `import python` or include `froglet.python`.
-
-Run it from this folder (frog finds the Python of `py -3` on Windows, `python3` elsewhere, or the one `FROGLET_PYTHON`
-names, a virtual environment's included):
+Run it from this folder. frog finds the newest Python installed, the project's `.venv`, or the one `FROG_PYTHON` names:
 
 ```bash
 cd Examples/FrogletPython
@@ -42,7 +40,7 @@ Packages installed for that Python are importable too. With numpy in a virtual e
 
 ```bash
 uv venv .venv && uv pip install --python .venv numpy
-FROGLET_PYTHON=.venv/Scripts/python.exe frog run main.flet     # .venv/bin/python on Linux and macOS
+frog run main.flet
 ```
 
 A `.fleti` line per function types it (`python/math.fleti`):

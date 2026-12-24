@@ -1,0 +1,8 @@
+// C called from several workers at once.
+using interop.c;
+
+include std.parallel as parallel;
+import work.{squares}
+
+List<Int> sizes = [10, 100, 1000, 10000];
+print(parallel.mapBlocking(sizes, fun(n: Int): Int => squares(n)));

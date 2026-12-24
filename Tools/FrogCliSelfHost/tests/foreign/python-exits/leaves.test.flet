@@ -1,0 +1,6 @@
+using interop.python;
+import snake.{leave_zero}
+
+test "a test that leaves has not run to its end" {
+    leave_zero();
+}

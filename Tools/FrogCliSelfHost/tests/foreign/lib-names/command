@@ -1,0 +1,7 @@
+build --lib --for all names.flet -o out --quiet
+$ PYTHONPATH=out/python python3 main.py | sed 's/True/true/g'
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; dotnet_run --project csharp
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; javac -cp out/java/names.jar -d classes java/Main.java && java_run out/java/names.jar Main
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cxx -Iout/cpp/include main.cpp out/cpp/lib/libnames.a -lpthread -o main && ./main
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cargo_run --manifest-path rust/Cargo.toml
+$ node main.mjs

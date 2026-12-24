@@ -1,0 +1,6 @@
+name: contest
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  scoring: { path: ../build/dart/scoring }

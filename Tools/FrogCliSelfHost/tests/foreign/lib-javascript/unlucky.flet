@@ -1,0 +1,10 @@
+/// A library whose first line fails: it cannot start.
+export fun luck(): Int {
+    return lucky;
+}
+
+Int lucky = 100 / none();
+
+fun none(): Int {
+    return 0;
+}

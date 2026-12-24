@@ -1,4 +1,5 @@
-// covers: ffi.foreign-files
+// covers: ffi.foreign-files ffi.foreign-files-c ffi.foreign-files-rust ffi.foreign-files-python ffi.foreign-files-java ffi.foreign-files-csharp
+// covers: ffi.foreign-built-library ffi.foreign-doc ffi.foreign-consent
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};
 

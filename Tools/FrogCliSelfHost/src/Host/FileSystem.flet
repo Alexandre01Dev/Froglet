@@ -49,13 +49,17 @@ export fun currentDirectory(): String {
         cachedCwd = known;
         return known;
     }
-    try {
-        String out = process.output("cmd", ["/c", "cd"]).trim();
-        if (out.length > 0) {
-            cachedCwd = out;
-            return out;
+    String? windows = env.get("WINDIR");
+    if (windows != null && windows.length > 0) {
+        // Asked of Windows alone, and of its own cmd: elsewhere PWD tells, and frog starts nothing to know where it is.
+        try {
+            String out = process.output("${windows}\\System32\\cmd.exe", ["/c", "cd"]).trim();
+            if (out.length > 0) {
+                cachedCwd = out;
+                return out;
+            }
+        } catch (e: Error) {
         }
-    } catch (e: Error) {
     }
     String? pwd = env.get("PWD");
     if (pwd != null && pwd.length > 0) {

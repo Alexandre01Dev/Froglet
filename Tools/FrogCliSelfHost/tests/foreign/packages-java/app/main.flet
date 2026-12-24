@@ -1,0 +1,9 @@
+// A class of a Java library by its name, and a .java file of the project that uses the library.
+using interop.java;
+
+import java "org.example.tiny.Words" as words
+import Loud.{greet}
+
+print(words.shout("hello"));
+print(words.twice(21));
+print(greet("frog"));

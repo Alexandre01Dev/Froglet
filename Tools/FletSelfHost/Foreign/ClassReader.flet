@@ -1,0 +1,657 @@
+// What a .class file offers: the class, its public members and their generic types, read from the bytes as the JVM's
+// specification lays them out (chapter 4), without a JVM. A file that does not hold together gives null.
+//
+// Names of parameters are in the file when it was compiled with -parameters or -g; `@Nullable` when the annotation is kept in
+// class files, as JSpecify's, JetBrains' and the others' are.
+import Foreign.JavaModel.{JavaClass, JavaForm, JavaMethod, JavaField, JavaParameter, JavaType, JavaKind, JavaVariable, javaClassType, javaArrayType, simpleJavaName};
+import Foreign.ForeignModel.{quotedText, floatLiteral};
+
+class ClassBytes {
+    var bytes: List<UInt8>;
+    var at: Int = 0;
+
+    init(bytes: List<UInt8>) {
+        this.bytes = bytes;
+    }
+
+    fun one(): Int {
+        if (this.at >= this.bytes.length) {
+            throw Error("CLASS", "the file ends too soon");
+        }
+        this.at += 1;
+        return this.bytes[this.at - 1];
+    }
+
+    fun two(): Int {
+        Int high = this.one();
+        return high * 256 + this.one();
+    }
+
+    fun four(): Int {
+        Int high = this.two();
+        return high * 65536 + this.two();
+    }
+
+    fun skip(count: Int) {
+        if (count < 0 || this.at + count > this.bytes.length) {
+            throw Error("CLASS", "the file ends too soon");
+        }
+        this.at += count;
+    }
+}
+
+/// An entry of the constant pool: a text, a number, or the entries it names.
+class PoolEntry {
+    var tag: Int;
+    var text: String = "";
+    var first: Int = 0;
+    var second: Int = 0;
+
+    init(tag: Int) {
+        this.tag = tag;
+    }
+}
+
+/// Reads the types of a Signature attribute, or of a descriptor, which is a simpler one.
+class SignatureReader {
+    var text: String;
+    var at: Int = 0;
+
+    init(text: String) {
+        this.text = text;
+    }
+
+    fun peek(): String {
+        return if (this.at < this.text.length) this.text.substring(this.at, 1) else "";
+    }
+
+    fun next(): String {
+        String c = this.peek();
+        this.at += 1;
+        return c;
+    }
+
+    /// The characters before the first one of `ends`.
+    fun word(ends: String): String {
+        Int start = this.at;
+        while (this.at < this.text.length && !ends.contains(this.text.substring(this.at, 1))) {
+            this.at += 1;
+        }
+        return this.text.substring(start, this.at - start);
+    }
+
+    fun type(): JavaType {
+        String c = this.next();
+        if (c == "[") {
+            return javaArrayType(this.type());
+        }
+        if (c == "T") {
+            JavaType variable = JavaType(JavaKind.Variable, this.word(";"));
+            this.next();
+            return variable;
+        }
+        if (c == "L") {
+            JavaType type = javaClassType(this.word("<;."));
+            while (true) {
+                String mark = this.next();
+                if (mark == "<") {
+                    List<JavaType> none = [];
+                    type.parts = none;
+                    while (this.peek() != ">" && this.peek() != "") {
+                        type.parts.add(this.argument());
+                    }
+                    this.next();
+                } else if (mark == ".") {
+                    // Outer<String>.Inner
+                    type = javaClassType(type.name + "\$" + this.word("<;."));
+                } else {
+                    return type;
+                }
+            }
+        }
+        String name = match (c) {
+            "Z" => "boolean",
+            "B" => "byte",
+            "C" => "char",
+            "S" => "short",
+            "I" => "int",
+            "J" => "long",
+            "F" => "float",
+            "D" => "double",
+            "V" => "void",
+            _ => ""
+        };
+        if (name == "") {
+            throw Error("CLASS", "'${this.text}' is not a type");
+        }
+        return JavaType(JavaKind.Primitive, name);
+    }
+
+    fun argument(): JavaType {
+        String c = this.peek();
+        if (c == "*") {
+            this.next();
+            return JavaType(JavaKind.Wildcard, "");
+        }
+        if (c == "+" || c == "-") {
+            this.next();
+            JavaType wildcard = JavaType(JavaKind.Wildcard, if (c == "+") "extends" else "super");
+            wildcard.parts.add(this.type());
+            return wildcard;
+        }
+        return this.type();
+    }
+
+    /// `<T:Ljava/lang/Object;U::Ljava/util/List<TT;>;>`
+    fun variables(): List<JavaVariable> {
+        List<JavaVariable> found = [];
+        if (this.peek() != "<") {
+            return found;
+        }
+        this.next();
+        while (this.peek() != ">" && this.peek() != "") {
+            JavaVariable variable = JavaVariable(this.word(":"));
+            while (this.peek() == ":") {
+                this.next();
+                if (this.peek() != ":" && this.peek() != ">") {
+                    variable.bounds.add(this.type());
+                }
+            }
+            found.add(variable);
+        }
+        this.next();
+        return found;
+    }
+}
+
+class ClassParser {
+    var file: ClassBytes;
+    var pool: List<PoolEntry> = [];
+
+    init(bytes: List<UInt8>) {
+        this.file = ClassBytes(bytes);
+    }
+
+    fun readPool() {
+        Int count = this.file.two();
+        this.pool.add(PoolEntry(0));
+        while (this.pool.length < count) {
+            PoolEntry entry = PoolEntry(this.file.one());
+            this.pool.add(entry);
+            match (entry.tag) {
+                1 => {
+                    Int length = this.file.two();
+                    Int start = this.file.at;
+                    this.file.skip(length);
+                    entry.text = modifiedText(this.file.bytes, start, start + length);
+                }
+                3 => { entry.first = this.file.four(); }
+                4 => { entry.first = this.file.four(); }
+                5 => {
+                    entry.first = this.file.four();
+                    entry.second = this.file.four();
+                    // A long and a double take two places.
+                    this.pool.add(PoolEntry(0));
+                }
+                6 => {
+                    entry.first = this.file.four();
+                    entry.second = this.file.four();
+                    this.pool.add(PoolEntry(0));
+                }
+                7 => { entry.first = this.file.two(); }
+                8 => { entry.first = this.file.two(); }
+                16 => { entry.first = this.file.two(); }
+                19 => { entry.first = this.file.two(); }
+                20 => { entry.first = this.file.two(); }
+                15 => { this.file.skip(3); }
+                _ => {
+                    if (entry.tag < 9 || entry.tag > 18) {
+                        throw Error("CLASS", "a constant of an unknown kind");
+                    }
+                    this.file.skip(4);
+                }
+            }
+        }
+    }
+
+    fun textAt(index: Int): String {
+        if (index < 0 || index >= this.pool.length) {
+            throw Error("CLASS", "a constant that is not there");
+        }
+        return this.pool[index].text;
+    }
+
+    fun classAt(index: Int): String {
+        this.textAt(index);
+        return if (index == 0) "" else this.textAt(this.pool[index].first);
+    }
+
+    /// Calls `each` with the name and the length of every attribute here, its content next.
+    fun attributes(each: fun(String, Int): Void) {
+        for (k in 0..this.file.two()) {
+            String name = this.textAt(this.file.two());
+            Int length = this.file.four();
+            Int start = this.file.at;
+            this.file.skip(length);
+            this.file.at = start;
+            each(name, length);
+            this.file.at = start + length;
+        }
+    }
+
+    // ── Annotations ──
+
+    /// Past the value of an annotation's element.
+    fun skipValue() {
+        Int tag = this.file.one();
+        if (tag == 101) {
+            this.file.skip(4);
+        } else if (tag == 64) {
+            this.annotation();
+        } else if (tag == 91) {
+            for (k in 0..this.file.two()) {
+                this.skipValue();
+            }
+        } else {
+            this.file.skip(2);
+        }
+    }
+
+    /// Past an annotation; its type's simple name.
+    fun annotation(): String {
+        String name = this.textAt(this.file.two());
+        for (k in 0..this.file.two()) {
+            this.file.skip(2);
+            this.skipValue();
+        }
+        return if (name.endsWith(";")) simpleJavaName(name.substring(0, name.length - 1)) else name;
+    }
+
+    fun holdsNullable(): Bool {
+        var found = false;
+        for (k in 0..this.file.two()) {
+            found = isNullableName(this.annotation()) || found;
+        }
+        return found;
+    }
+
+    /// The `@Nullable` of the types themselves: calls `each` with what each one is on, the target's kind and its number.
+    fun nullableTypes(each: fun(Int, Int): Void) {
+        for (k in 0..this.file.two()) {
+            Int target = this.file.one();
+            var number = 0;
+            match (target) {
+                0 => { this.file.skip(1); }
+                1 => { this.file.skip(1); }
+                16 => { this.file.skip(2); }
+                17 => { this.file.skip(2); }
+                18 => { this.file.skip(2); }
+                19 => { }
+                20 => { }
+                21 => { }
+                22 => { number = this.file.one(); }
+                23 => { this.file.skip(2); }
+                _ => { throw Error("CLASS", "an annotation of code"); }
+            }
+            Int steps = this.file.one();
+            // Of an array's own type, or of one of its elements: `@Nullable String[]` says the element.
+            this.file.skip(steps * 2);
+            if (isNullableName(this.annotation()) && steps == 0) {
+                each(target, number);
+            }
+        }
+    }
+
+    // ── Members ──
+
+    fun readField(offered: JavaClass) {
+        Int flags = this.file.two();
+        String name = this.textAt(this.file.two());
+        String descriptor = this.textAt(this.file.two());
+        JavaField field = JavaField(name, SignatureReader(descriptor).type());
+        field.isPublic = hasFlag(flags, 1);
+        field.isStatic = hasFlag(flags, 8);
+        field.isFinal = hasFlag(flags, 16);
+        this.attributes(fun(attribute: String, length: Int) {
+            if (attribute == "Signature") {
+                Bool known = field.type.isNullable;
+                field.type = SignatureReader(this.textAt(this.file.two())).type();
+                field.type.isNullable = known;
+            } else if (attribute == "ConstantValue") {
+                this.readConstant(field, this.file.two());
+            } else if (attribute == "RuntimeVisibleAnnotations" || attribute == "RuntimeInvisibleAnnotations") {
+                field.type.isNullable = this.holdsNullable() || field.type.isNullable;
+            } else if (attribute == "RuntimeVisibleTypeAnnotations" || attribute == "RuntimeInvisibleTypeAnnotations") {
+                this.nullableTypes(fun(target: Int, number: Int) { field.type.isNullable = true; });
+            }
+        });
+        if (hasFlag(flags, 4096)) {
+            return;
+        }
+        if (hasFlag(flags, 16384)) {
+            offered.constants.add(field);
+        } else {
+            offered.fields.add(field);
+        }
+    }
+
+    fun readConstant(field: JavaField, index: Int) {
+        this.textAt(index);
+        PoolEntry entry = this.pool[index];
+        if (!field.isStatic || !field.isFinal || field.type.kind == JavaKind.Array) {
+            return;
+        }
+        if (entry.tag == 8) {
+            field.literal = quotedText(this.textAt(entry.first));
+            field.constantType = if (field.literal == "") "" else "String";
+        } else if (entry.tag == 3) {
+            Int value = if (entry.first >= 2147483648) entry.first - 4294967296 else entry.first;
+            if (field.type.name == "boolean") {
+                field.constantType = "Bool";
+                field.literal = if (value == 0) "false" else "true";
+            } else if (field.type.name != "char") {
+                field.constantType = "Int";
+                field.literal = str(value);
+            }
+        } else if (entry.tag == 5) {
+            Int high = if (entry.first >= 2147483648) entry.first - 4294967296 else entry.first;
+            Int value = high * 4294967296 + entry.second;
+            // The smallest Int has no literal.
+            if (value != -9223372036854775807 - 1) {
+                field.constantType = "Int";
+                field.literal = str(value);
+            }
+        } else if (entry.tag == 4 || entry.tag == 6) {
+            String text = floatLiteral(if (entry.tag == 4) realOf(entry.first, 8388608, 256, 127) else doubleOf(entry.first, entry.second));
+            if (text != "") {
+                field.constantType = "Float";
+                field.literal = text;
+            }
+        }
+    }
+
+    fun readMethod(offered: JavaClass) {
+        Int flags = this.file.two();
+        String name = this.textAt(this.file.two());
+        String descriptor = this.textAt(this.file.two());
+        SignatureReader types = SignatureReader(descriptor);
+        List<JavaType> given = methodTypes(types);
+        JavaMethod method = JavaMethod(name, types.type());
+        method.descriptor = descriptor;
+        method.isPublic = hasFlag(flags, 1);
+        method.isStatic = hasFlag(flags, 8);
+        method.isVarargs = hasFlag(flags, 128);
+        method.isAbstract = hasFlag(flags, 1024);
+        method.isSynthetic = hasFlag(flags, 4096);
+        List<String> names = [];
+        List<Int> nullable = [];
+        var resultNullable = false;
+        this.attributes(fun(attribute: String, length: Int) {
+            if (attribute == "Signature") {
+                SignatureReader generic = SignatureReader(this.textAt(this.file.two()));
+                List<JavaVariable> variables = generic.variables();
+                List<JavaType> written = methodTypes(generic);
+                // A constructor of an inner class or an enum has parameters its signature does not say.
+                if (written.length == given.length) {
+                    method.variables = variables;
+                    given = written;
+                    method.result = generic.type();
+                }
+            } else if (attribute == "Exceptions") {
+                for (k in 0..this.file.two()) {
+                    method.throws.add(this.classAt(this.file.two()));
+                }
+            } else if (attribute == "MethodParameters") {
+                List<String> said = [];
+                for (k in 0..this.file.one()) {
+                    said.add(this.textAt(this.file.two()));
+                    this.file.skip(2);
+                }
+                if (said.length == given.length) {
+                    names = said;
+                }
+            } else if (attribute == "Code") {
+                List<String> said = this.readCode(given, method);
+                names = if (names.length == 0) said else names;
+            } else if (attribute == "RuntimeVisibleAnnotations" || attribute == "RuntimeInvisibleAnnotations") {
+                resultNullable = this.holdsNullable() || resultNullable;
+            } else if (attribute == "RuntimeVisibleParameterAnnotations" || attribute == "RuntimeInvisibleParameterAnnotations") {
+                Int count = this.file.one();
+                for (k in 0..count) {
+                    if (this.holdsNullable()) {
+                        // Fewer than the parameters: the first ones are the compiler's.
+                        nullable.add(k + given.length - count);
+                    }
+                }
+            } else if (attribute == "RuntimeVisibleTypeAnnotations" || attribute == "RuntimeInvisibleTypeAnnotations") {
+                this.nullableTypes(fun(target: Int, number: Int) {
+                    if (target == 20) {
+                        resultNullable = true;
+                    } else if (target == 22) {
+                        nullable.add(number);
+                    }
+                });
+            }
+        });
+        method.result.isNullable = resultNullable;
+        for (k in 0..given.length) {
+            given[k].isNullable = nullable.contains(k);
+            method.parameters.add(JavaParameter(if (k < names.length) names[k] else "", given[k]));
+        }
+        offered.methods.add(method);
+    }
+
+    /// The names of a method's parameters, from the table of its variables.
+    fun readCode(given: List<JavaType>, method: JavaMethod): List<String> {
+        this.file.skip(4);
+        method.codeLength = this.file.four();
+        this.file.skip(method.codeLength);
+        this.file.skip(this.file.two() * 8);
+        List<Int> places = [];
+        var place = if (method.isStatic) 0 else 1;
+        List<String> names = [];
+        for (type in given) {
+            places.add(place);
+            names.add("");
+            place += if (type.kind == JavaKind.Primitive && (type.name == "long" || type.name == "double")) 2 else 1;
+        }
+        this.attributes(fun(attribute: String, length: Int) {
+            if (attribute == "LocalVariableTable") {
+                for (k in 0..this.file.two()) {
+                    Int start = this.file.two();
+                    this.file.skip(2);
+                    String name = this.textAt(this.file.two());
+                    this.file.skip(2);
+                    Int at = places.indexOf(this.file.two());
+                    if (start == 0 && at >= 0) {
+                        names[at] = name;
+                    }
+                }
+            }
+        });
+        return names;
+    }
+
+    fun readClass(): JavaClass? {
+        if (this.file.four() != 3405691582) {
+            return null;
+        }
+        this.file.skip(4);
+        this.readPool();
+        Int flags = this.file.two();
+        String name = this.classAt(this.file.two());
+        JavaForm form = if (hasFlag(flags, 8192)) JavaForm.Annotation else if (hasFlag(flags, 512)) JavaForm.Interface else if (hasFlag(flags, 16384)) JavaForm.Enum else JavaForm.Class;
+        JavaClass offered = JavaClass(name, form);
+        offered.isPublic = hasFlag(flags, 1);
+        offered.isFinal = hasFlag(flags, 16);
+        offered.isAbstract = hasFlag(flags, 1024);
+        offered.isStatic = !name.contains("\$");
+        String base = this.classAt(this.file.two());
+        if (base != "" && form != JavaForm.Interface) {
+            offered.superclass = javaClassType(base);
+        }
+        for (k in 0..this.file.two()) {
+            offered.interfaces.add(javaClassType(this.classAt(this.file.two())));
+        }
+        for (k in 0..this.file.two()) {
+            this.readField(offered);
+        }
+        for (k in 0..this.file.two()) {
+            this.readMethod(offered);
+        }
+        this.attributes(fun(attribute: String, length: Int) {
+            if (attribute == "Signature") {
+                SignatureReader generic = SignatureReader(this.textAt(this.file.two()));
+                offered.variables = generic.variables();
+                JavaType written = generic.type();
+                if (offered.superclass != null) {
+                    offered.superclass = written;
+                }
+                for (k in 0..offered.interfaces.length) {
+                    offered.interfaces[k] = generic.type();
+                }
+            } else if (attribute == "InnerClasses") {
+                for (k in 0..this.file.two()) {
+                    String inner = this.classAt(this.file.two());
+                    String outer = this.classAt(this.file.two());
+                    String called = this.textAt(this.file.two());
+                    Int own = this.file.two();
+                    if (inner == name) {
+                        offered.isPublic = hasFlag(own, 1);
+                        offered.isStatic = hasFlag(own, 8);
+                    } else if (outer == name && called != "") {
+                        offered.nested.add(inner);
+                    }
+                }
+            } else if (attribute == "RuntimeVisibleAnnotations") {
+                for (k in 0..this.file.two()) {
+                    offered.isFunctional = this.annotation() == "FunctionalInterface" || offered.isFunctional;
+                }
+            } else if (attribute == "Record") {
+                offered.form = JavaForm.Record;
+                for (k in 0..this.file.two()) {
+                    this.readComponent(offered);
+                }
+            }
+        });
+        return offered;
+    }
+
+    fun readComponent(offered: JavaClass) {
+        String name = this.textAt(this.file.two());
+        JavaField component = JavaField(name, SignatureReader(this.textAt(this.file.two())).type());
+        this.attributes(fun(attribute: String, length: Int) {
+            if (attribute == "Signature") {
+                component.type = SignatureReader(this.textAt(this.file.two())).type();
+            } else if (attribute == "RuntimeVisibleAnnotations" || attribute == "RuntimeInvisibleAnnotations") {
+                component.type.isNullable = this.holdsNullable() || component.type.isNullable;
+            } else if (attribute == "RuntimeVisibleTypeAnnotations" || attribute == "RuntimeInvisibleTypeAnnotations") {
+                this.nullableTypes(fun(target: Int, number: Int) { component.type.isNullable = true; });
+            }
+        });
+        offered.components.add(component);
+    }
+}
+
+/// Whether an annotation of this simple name says that null is a value: JSpecify's, JetBrains', Android's, Spring's and
+/// Eclipse's are all named so; JSR 305 has a second one.
+export fun isNullableName(name: String): Bool {
+    return name == "Nullable" || name == "CheckForNull" || name == "NullableDecl";
+}
+
+/// The parameters' types, the reader left at the result's.
+fun methodTypes(types: SignatureReader): List<JavaType> {
+    List<JavaType> given = [];
+    types.next();
+    while (types.peek() != ")" && types.peek() != "") {
+        given.add(types.type());
+    }
+    types.next();
+    return given;
+}
+
+/// The method `name` whose types `signature` gives: `(TT;)TR;`.
+export fun readSignatureOf(name: String, signature: String): JavaMethod {
+    SignatureReader types = SignatureReader(signature);
+    List<JavaType> given = methodTypes(types);
+    JavaMethod method = JavaMethod(name, types.type());
+    for (type in given) {
+        method.parameters.add(JavaParameter("", type));
+    }
+    method.isPublic = true;
+    method.isAbstract = true;
+    return method;
+}
+
+/// Whether `flags` has the bit worth `flag`.
+fun hasFlag(flags: Int, flag: Int): Bool {
+    return flags / flag % 2 == 1;
+}
+
+/// The text of a constant: UTF-8, but that U+0000 is two bytes and what is beyond U+FFFF two groups of three.
+fun modifiedText(bytes: List<UInt8>, start: Int, end: Int): String {
+    var plain = true;
+    for (k in start..end) {
+        if (bytes[k] == 192 || bytes[k] == 237) {
+            plain = false;
+            break;
+        }
+    }
+    if (plain) {
+        return fromUtf8(bytes[start:end]);
+    }
+    List<UInt8> out = [];
+    var at = start;
+    while (at < end) {
+        Int first = bytes[at];
+        if (first == 192 && at + 1 < end && bytes[at + 1] == 128) {
+            out.add(0);
+            at += 2;
+        } else if (first == 237 && at + 5 < end && bytes[at + 1] >= 160 && bytes[at + 1] < 176 && bytes[at + 3] == 237) {
+            Int code = 65536 + (bytes[at + 1] - 160) * 65536 + (bytes[at + 2] - 128) * 1024 + (bytes[at + 4] - 176) * 64 + bytes[at + 5] - 128;
+            out.add(240 + code / 262144);
+            out.add(128 + code / 4096 % 64);
+            out.add(128 + code / 64 % 64);
+            out.add(128 + code % 64);
+            at += 6;
+        } else {
+            out.add(first);
+            at += 1;
+        }
+    }
+    return fromUtf8(out);
+}
+
+/// The number whose bits are `bits`: a sign, `exponents` values of exponent and `halves` of fraction. One that is infinite, or
+/// no number, comes out infinite, which has no literal either.
+fun realOf(bits: Int, halves: Int, exponents: Int, middle: Int): Float {
+    Int fraction = bits % halves;
+    Int exponent = bits / halves % exponents;
+    var value = Float(if (exponent == 0) fraction else fraction + halves) / Float(halves);
+    Int power = (if (exponent == 0) 1 else exponent) - middle;
+    for (k in 0..(if (power < 0) -power else power)) {
+        value = if (power < 0) value / 2.0 else value * 2.0;
+    }
+    if (exponent == exponents - 1) {
+        // A float's exponent of 128 is not too large for a Float.
+        for (k in 0..1024) {
+            value = value * 2.0;
+        }
+    }
+    return if (bits / halves / exponents == 1) -value else value;
+}
+
+fun doubleOf(high: Int, low: Int): Float {
+    Bool negative = high >= 2147483648;
+    Float value = realOf((high % 2147483648) * 4294967296 + low, 4503599627370496, 2048, 1023);
+    return if (negative) -value else value;
+}
+
+/// The class a .class file holds, or null when the bytes are not one.
+export fun readClassFile(bytes: List<UInt8>): JavaClass? {
+    try {
+        return ClassParser(bytes).readClass();
+    } catch (e: Error) {
+        return null;
+    }
+}

@@ -9,7 +9,8 @@
 #   native/  froglet-rt.c and every .h of Froglet/Native
 #   llvm/    fletllvm-full-rt.c, fletllvm-inline.c (the short functions clang writes in a program's own code),
 #            fletllvm-lib.c (frog build --lib), fletobj.c (what writes and links the programs of frog build on
-#            Windows) and every .h of Tools/FletLlvm/runtime
+#            Windows), every .h and .rs of Tools/FletLlvm/runtime, and bindings/, what frog build --lib --for writes
+#            packages from
 # (the files NativeToolchain.flet's runtimeSources keys the cached objects with, and fletobj.c). Files of an earlier
 # layout in those two folders are replaced; nothing else in <destination> is touched. Prints each file with its size.
 #
@@ -27,10 +28,11 @@ llvm="$src/Tools/FletLlvm/runtime"
 for f in "$native/froglet-rt.c" "$llvm/fletllvm-full-rt.c"; do
     [ -f "$f" ] || { echo "assemble.sh: $f not found: $src is not a Froglet checkout" >&2; exit 1; }
 done
-mkdir -p "$dst/native" "$dst/llvm"
-rm -f "$dst"/native/*.c "$dst"/native/*.h "$dst"/llvm/*.c "$dst"/llvm/*.h
+mkdir -p "$dst/native" "$dst/llvm/bindings"
+rm -f "$dst"/native/*.c "$dst"/native/*.h "$dst"/llvm/*.c "$dst"/llvm/*.h "$dst"/llvm/*.rs "$dst"/llvm/bindings/*.template
 cp "$native/froglet-rt.c" "$native"/*.h "$dst/native/"
-cp "$llvm/fletllvm-full-rt.c" "$llvm/fletllvm-inline.c" "$llvm/fletllvm-lib.c" "$llvm/fletobj.c" "$llvm"/*.h "$dst/llvm/"
+cp "$llvm/fletllvm-full-rt.c" "$llvm/fletllvm-inline.c" "$llvm/fletllvm-lib.c" "$llvm/fletobj.c" "$llvm"/*.h "$llvm"/*.rs "$dst/llvm/"
+cp "$llvm"/bindings/*.template "$dst/llvm/bindings/"
 if [ -n "$frog" ]; then
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
@@ -42,7 +44,7 @@ if [ -n "$frog" ]; then
         "$frog" build --native --dev --quiet --runtime "$(windows "$dst")" -o "$(windows "$work")/ready" "$(windows "$work")/ready.flet"
 fi
 total=0
-for f in "$dst"/native/* "$dst"/llvm/* "$dst"/prebuilt/*; do
+for f in "$dst"/native/* "$dst"/llvm/* "$dst"/llvm/bindings/* "$dst"/prebuilt/*; do
     [ -f "$f" ] || continue
     size=$(wc -c < "$f" | tr -d ' ')
     total=$((total + size))

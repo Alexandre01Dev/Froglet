@@ -1,0 +1,12 @@
+using interop.c;
+
+import past.{name_of}
+List<Int> enough = [];
+for (k in 0..40) {
+    enough.add(0);
+}
+name_of(enough);
+print(enough[:6]);
+List<Int> name = [0, 0, 0, 0];
+name_of(name);
+print("never");

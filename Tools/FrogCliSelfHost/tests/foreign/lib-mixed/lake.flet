@@ -1,0 +1,8 @@
+/// A second library with Rust in it, in the same program as the first.
+using interop.rust;
+
+import words.{count}
+
+export fun boats(names: String): Int {
+    return count(names);
+}

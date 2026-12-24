@@ -1,0 +1,4 @@
+check --no-fix main.flet
+doc pond.rs
+doc lake.py
+doc well.h

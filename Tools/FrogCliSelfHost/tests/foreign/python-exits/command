@@ -1,0 +1,2 @@
+$ for one in number text zero caught; do "$frog" run $one.flet; echo "$one: status $?"; done
+$ "$frog" test leaves.test.flet > said.txt 2>&1; echo "the test: status $?"

@@ -1,0 +1,19 @@
+// words.h and words.cpp are beside this file; the next line says that there is C behind the module. Run it with `frog run main.flet`.
+using interop.c;
+
+import words.{Bag, bag_new, bag_add, bag_count, bag_join}
+
+using Bag bag = bag_new() ?? throw Error("no memory") {
+    for (word in ["pond", "frog", "fly", "frog"]) {
+        bag_add(bag, word);
+    }
+    print("frog: ${bag_count(bag, "frog")}, heron: ${bag_count(bag, "heron")}");
+    print(bag_join(bag, ", ") ?? "");
+
+    // What C++ throws is an Error, whose code is the exception's type.
+    try {
+        bag_add(bag, "hippopotamuses");
+    } catch (error: Error) {
+        print("${error.code}: ${error.message}");
+    }
+}   // bag_free is called here, whatever happened

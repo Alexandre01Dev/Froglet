@@ -1,0 +1,10 @@
+using interop.csharp;
+
+import Busy.{Start, Heavy}
+
+Start(3, fun(x: Int): Int => x + 1);
+List<Heavy> all = [];
+for (k in 0..200) { all.add(Heavy()); }
+var sum = 0;
+for (one in all) { sum += one.Size(); }
+print("ends with ${sum}, whatever C# is doing");

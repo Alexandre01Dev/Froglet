@@ -1,0 +1,5 @@
+the source in src/: 42
+the source above the header: 42
+each in its folder: 42
+a folder of any name: 9.0 units
+each function in its file: 741

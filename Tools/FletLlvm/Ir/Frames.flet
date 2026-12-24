@@ -345,6 +345,11 @@ class Frames {
     /// of a plain local, which is 0 when the local keeps a count: what it held may be all that another local's came from.
     fun levelHere(ip: Int): Int {
         Int op = this.module.ops[ip];
+        if (this.kinds.foreign && op != 0 && op != 3) {
+            // Whatever lets go of the last use of an object of another language runs that language's code, which can call a
+            // function of the program.
+            return 0;
+        }
         if (op == 4) {
             return if (this.plain[this.module.operands[ip]] && this.countedIn(ip)) 3 else 2;
         }
@@ -472,6 +477,9 @@ class Frames {
     /// Whether instruction `ip`, or what it calls, may change a collection.
     fun alters(ip: Int): Bool {
         Int op = this.module.ops[ip];
+        if (this.kinds.foreign) {
+            return true;
+        }
         if (op == 2 || op == 39 || op == 62) {
             return false;
         }

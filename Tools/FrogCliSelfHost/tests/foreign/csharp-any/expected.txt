@@ -1,0 +1,21 @@
+null Int32 1 Double 1.5 String text Boolean True
+x null x null x Int32 2
+nobody -1 x -1 nobody 2
+list of Int32 1,String two,null map of a=Int32 1,b=list of Int32 2
+Pet Pet { Name = Rex, Legs = 4 } Size Large
+itself true true
+[1, 2.5, three, true, c, Pet(Rex, 4), Large, [1, 2], {a: 1}, 2026-01-02T00:00:00]
+Pet(Tom, 3) [1, [2, null]]
+one and 2.50
+FLET2006: 'Strange' gave a StringBuilder, which no module of the program has.
+FLET2005: 'Kind' takes any object of C#, and was given a value of the program that C# has no type for.
+FLET2005: 'Kind' takes any object of C#, and was given a value of the program that C# has no type for.
+FrogletException: of the program
+InvalidOperationException kept, not thrown
+rang at 3
+stopped
+first
+C# says second 🐸
+third
+fourth
+C# says fifth

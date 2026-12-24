@@ -1,0 +1,5 @@
+using interop.python;
+
+import app.{greet}
+
+print(greet({"name": "ada", "age": 36}));

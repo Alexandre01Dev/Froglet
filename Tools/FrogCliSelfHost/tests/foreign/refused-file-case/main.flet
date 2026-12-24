@@ -1,0 +1,5 @@
+using interop.java;
+
+import wheel.{turn}
+
+print(turn(0.3));

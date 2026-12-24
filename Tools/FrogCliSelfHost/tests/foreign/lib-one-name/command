@@ -1,0 +1,5 @@
+build --lib --for python,javascript,cpp,rust twice.flet -o out --quiet
+$ PYTHONPATH=out/python python3 main.py
+$ node main.mjs
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cxx -Iout/cpp/include main.cpp out/cpp/lib/libtwice.a -lpthread -o main && ./main
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cargo_run --manifest-path rust/Cargo.toml

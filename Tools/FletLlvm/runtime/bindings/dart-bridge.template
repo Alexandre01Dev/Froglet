@@ -1,0 +1,85 @@
+/*
+ * The library @NAME@ for Dart: it, and the few functions by which lib/src/library.dart, their only caller, has what C alone can
+ * do. Written and compiled by `frog build --lib --for dart`.
+ *
+ * An isolate runs on whatever thread is free, but one call of its is all on one thread. So the library knows an isolate by a line
+ * of its own, not by its thread, and `calling` says which one called last on this thread: a function of Dart is called by that
+ * isolate alone, for Dart ends the whole process when another thread, or an isolate that is gone, is asked for it.
+ */
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#if defined(_WIN32)
+#define SHOWN __declspec(dllexport)
+#else
+#define SHOWN __attribute__((visibility("default")))
+#endif
+
+typedef struct Text {
+    char *utf8;
+    size_t length;
+} Text;
+
+int32_t @SHARED@(void **);
+void @DESTROY@(void *);
+
+struct Given;
+static void forget_all(struct Given *given);
+
+typedef struct Isolate {
+    /* What a call gives, then what it is lent: library.dart knows where they are. */
+    _Alignas(16) char answer[@ROOM@];
+    _Alignas(16) char lent[@LENT@];
+    void *line;
+    /* The isolate, until it ends, and each of its functions that the library holds. */
+    _Atomic int64_t uses;
+    /* The functions that the library let go of, on whatever thread, until the isolate asks. */
+    struct Given *_Atomic dropped;
+} Isolate;
+
+static _Thread_local Isolate *calling;
+
+static void leave(Isolate *isolate) {
+    if (atomic_fetch_sub(&isolate->uses, 1) != 1)
+        return;
+    forget_all(atomic_load(&isolate->dropped));
+    free(isolate);
+}
+
+SHOWN void *@NAME@_dart_begin(void) {
+    Isolate *isolate = (Isolate *)malloc(sizeof *isolate);
+    if (isolate == NULL)
+        return NULL;
+    isolate->line = NULL;
+    atomic_init(&isolate->uses, 1);
+    atomic_init(&isolate->dropped, NULL);
+    /* The library starts with the first. When it does not, each call says why. */
+    @SHARED@(&isolate->line);
+    return isolate;
+}
+
+/* The isolate ends: Dart calls this on any thread. */
+SHOWN void @NAME@_dart_end(void *ended) {
+    Isolate *isolate = (Isolate *)ended;
+    @DESTROY@(isolate->line);
+    leave(isolate);
+}
+
+/* Before each call, on its thread: the line it goes by. */
+SHOWN void *@NAME@_dart_enter(void *isolate) {
+    calling = (Isolate *)isolate;
+    return calling->line;
+}
+
+SHOWN void *@NAME@_dart_allocate(size_t size) {
+    return malloc(size);
+}
+
+SHOWN void @NAME@_dart_free(void *memory) {
+    free(memory);
+}
+
+@FUNCTIONS@

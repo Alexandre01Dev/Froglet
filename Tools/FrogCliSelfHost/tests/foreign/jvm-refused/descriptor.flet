@@ -1,0 +1,3 @@
+target jvm
+extern "java:java.lang.Integer" fun parse(text: String): Int as "parseInt(I)I"
+print(parse("1"));

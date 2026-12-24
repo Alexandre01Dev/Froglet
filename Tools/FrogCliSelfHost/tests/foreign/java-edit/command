@@ -1,0 +1,6 @@
+run main.flet
+$ sed 's/"one, "/"two, "/' Words.java > edited && mv edited Words.java
+run main.flet
+$ sed 's/"first"/"second"/' Other.java > edited && mv edited Other.java
+run main.flet
+run main.flet

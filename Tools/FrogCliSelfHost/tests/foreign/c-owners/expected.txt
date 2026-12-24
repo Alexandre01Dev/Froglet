@@ -1,0 +1,6 @@
+a box of 3, 1 alive
+0 alive after
+4, 2 alive
+1 alive
+1 alive: the copy that nobody let go
+2177780

@@ -1,0 +1,22 @@
+// Java files in the folders of their packages: each is a module, and the types one shares with another are the same types.
+using interop.java;
+
+import com.acme.shop.Cart.{Cart, of};
+import com.acme.shop.Item.{Item, reduced};
+import com.acme.tax.Rate.{Rate, added};
+
+Item book = Item(name: "book", price: 1000);
+Cart cart = Cart();
+List<String> seen = [];
+cart.watch(fun(item) { seen.add(item.name); });
+print(cart.add(book).add(reduced(book, 50)).total(Rate.BOOKS));
+print("${cart.items()} ${seen}");
+print("${added(Rate.REST, 100)} ${cart.total(Rate.NONE)} ${Cart.of([book, book]).total(Rate.REST)} ${of([book]).items()}");
+// A record is made in Froglet: Java checks it when it gets there.
+try { cart.add(Item(name: "gift", price: -1)); } catch (e) { print("${e.code}: ${e.message}"); }
+
+import com.acme.shop.Priced.{Priced};
+import com.acme.shop.Book.{Book};
+
+Priced cheaper = Book("tales", 40).reduced(25);
+print("${cheaper} ${cheaper.cost()} ${cheaper is Book} ${cheaper.reduced(50)} ${cheaper.dearerThan(Book("news", 2))}");

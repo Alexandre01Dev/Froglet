@@ -1,0 +1,195 @@
+// A jar, written without a JDK: a zip of entries stored as they are, or deflated already. The same entries give the same
+// bytes: a zip's times are left at its first day.
+import Host.Sha256.{crc32};
+import Jvm.ClassFile.{ClassWriter, ConstantPool};
+import Jvm.RuntimeClasses.{RuntimeClass, runtimeClasses};
+
+class JarEntry {
+    var name: String;
+    /// 0: stored; 8: `data` is deflated.
+    var method: Int;
+    var crc: Int;
+    var size: Int;
+    var data: List<UInt8>;
+    var at: Int = 0;
+
+    init(name: String, method: Int, crc: Int, size: Int, data: List<UInt8>) {
+        this.name = name;
+        this.method = method;
+        this.crc = crc;
+        this.size = size;
+        this.data = data;
+    }
+}
+
+export class JarWriter {
+    var entries: List<JarEntry> = [];
+    var names: Set<String>;
+
+    /// A jar with this manifest, whose lines are `Name: value`.
+    init(manifest: List<String>) {
+        this.names = Set<String>();
+        List<String> lines = [];
+        for (line in manifest) {
+            // A line holds 72 bytes; what is over goes on, after a space.
+            var rest = line;
+            while (toUtf8(rest).length > 72) {
+                var cut = if (rest.length < 72) rest.length else 72;
+                while (toUtf8(rest.substring(0, cut)).length > 72) {
+                    cut -= 1;
+                }
+                lines.add(rest.substring(0, cut));
+                rest = " " + rest.substring(cut);
+            }
+            lines.add(rest);
+        }
+        this.text("META-INF/MANIFEST.MF", lines.join("\n") + "\n\n");
+    }
+
+    fun text(name: String, text: String) {
+        this.bytes(name, toUtf8(text));
+    }
+
+    /// Adds a file, unless the jar has one of that name.
+    fun bytes(name: String, data: List<UInt8>) {
+        if (this.names.add(name)) {
+            this.entries.add(JarEntry(name, 0, crc32(data), data.length, data));
+        }
+    }
+
+    /// Adds a file whose bytes are deflated already, with its size and the CRC-32 it has once inflated.
+    fun deflated(name: String, size: Int, crc: Int, data: List<UInt8>) {
+        if (this.names.add(name)) {
+            this.entries.add(JarEntry(name, 8, crc, size, data));
+        }
+    }
+
+    fun toBytes(): List<UInt8> {
+        List<UInt8> out = [];
+        for (entry in this.entries) {
+            entry.at = out.length;
+            number(out, 67324752, 4);
+            header(out, entry);
+            append(out, toUtf8(entry.name));
+            append(out, entry.data);
+        }
+        Int directory = out.length;
+        for (entry in this.entries) {
+            number(out, 33639248, 4);
+            number(out, 20, 2);
+            header(out, entry);
+            // No comment, the first disk, no attributes; then where the entry is.
+            number(out, 0, 10);
+            number(out, entry.at, 4);
+            append(out, toUtf8(entry.name));
+        }
+        Int size = out.length - directory;
+        number(out, 101010256, 4);
+        number(out, 0, 4);
+        number(out, this.entries.length, 2);
+        number(out, this.entries.length, 2);
+        number(out, size, 4);
+        number(out, directory, 4);
+        number(out, 0, 2);
+        return out;
+    }
+}
+
+/// What the entry's two headers share: the version that reads it, UTF-8 names, the method, the first day of 1980, the
+/// CRC-32, the sizes, the length of the name, no extra field.
+fun header(out: List<UInt8>, entry: JarEntry) {
+    number(out, 20, 2);
+    number(out, 2048, 2);
+    number(out, entry.method, 2);
+    number(out, 0, 2);
+    number(out, 33, 2);
+    number(out, entry.crc, 4);
+    number(out, entry.data.length, 4);
+    number(out, entry.size, 4);
+    number(out, toUtf8(entry.name).length, 2);
+    number(out, 0, 2);
+}
+
+/// `value` in `count` bytes, the lowest first.
+fun number(out: List<UInt8>, value: Int, count: Int) {
+    var rest = value;
+    for (k in 0..count) {
+        out.add(rest % 256);
+        rest = rest / 256;
+    }
+}
+
+fun append(out: List<UInt8>, data: List<UInt8>) {
+    for (b in data) {
+        out.add(b);
+    }
+}
+
+/// The bytes of a text in base 64.
+fun fromBase64(text: String): List<UInt8> {
+    List<UInt8> out = [];
+    var held = 0;
+    var count = 0;
+    for (unit in toUtf8(text)) {
+        Int c = unit;
+        Int six = if (c >= 65 && c <= 90) c - 65 else if (c >= 97 && c <= 122) c - 71 else if (c >= 48 && c <= 57) c + 4 else if (c == 43) 62
+            else if (c == 47) 63 else -1;
+        if (six < 0) {
+            break;
+        }
+        held = held * 64 + six;
+        count += 1;
+        if (count == 4) {
+            out.add(held / 65536);
+            out.add(held / 256 % 256);
+            out.add(held % 256);
+            held = 0;
+            count = 0;
+        }
+    }
+    if (count == 3) {
+        out.add(held / 1024);
+        out.add(held / 4 % 256);
+    } else if (count == 2) {
+        out.add(held / 16);
+    }
+    return out;
+}
+
+/// Adds the classes of a program, and those of the Java runtime that they use, or that `more` names.
+export fun addClasses(jar: JarWriter, classes: List<ClassWriter>, more: List<String>) {
+    List<List<UInt8>> made = [];
+    for (writer in classes) {
+        made.add(writer.toBytes());
+    }
+    for (k in 0..classes.length) {
+        jar.bytes("${classes[k].name}.class", made[k]);
+    }
+    Map<String, RuntimeClass> known = {};
+    for (one in runtimeClasses()) {
+        known[one.name] = one;
+    }
+    List<String> next = more[:];
+    for (writer in classes) {
+        for (key in writer.pool.keys) {
+            if (key.startsWith("Cdev/froglet/")) {
+                next.add(key.substring(1));
+            }
+        }
+    }
+    Set<String> used = Set<String>();
+    while (next.length > 0) {
+        String name = next.pop();
+        RuntimeClass? one = known.get(name);
+        if (one != null && used.add(name)) {
+            for (other in one.uses) {
+                next.add(other);
+            }
+        }
+    }
+    for (one in runtimeClasses()) {
+        if (used.contains(one.name)) {
+            jar.deflated("${one.name}.class", one.size, one.crc, fromBase64(one.data));
+        }
+    }
+}

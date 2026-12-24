@@ -1,0 +1,660 @@
+// What the code before a dot is, for completion, hover and definition in `frog lsp` (Cli/Lsp.flet): the chain of
+// names written before the dot (`page.more.`, `this.items[0].`, `load().name.`), read from the text so that it works
+// while the line does not parse, then followed name by name through the declarations of the file, the modules it names
+// (Cli/LspModules.flet: another Froglet file, a page, a C header, all as Froglet source) and the host's library.
+import Diagnostics.FixTable.{isWordChar};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, ExpressionSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, IndexExpressionSyntax};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Host.FileSystem.{getFileName, lastIndexOf};
+import Html.HtmlModule.{HtmlModuleResult, HtmlPageMember};
+import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignPlace, foreignMaker};
+import Foreign.ForeignUnit.{ForeignUnit};
+import Cli.LspSymbols.{ModuleUse, Declaration, DeclarationKind, containsOffset, declarationFor, documentationAt, isValueKind};
+import Cli.LspNavigation.{NamedModule, ParsedFile, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, builtInTypes};
+import Cli.LspModules.{modulesNamedBy, modulesSeenBy};
+
+/// One name of a receiver chain: called (`f()`), indexed (`xs[0]`) or neither.
+export class ChainStep {
+    var name: String;
+    var called = false;
+    var indexed = false;
+    /// A literal instead of a name: "String", "Int", "Float".
+    var literalType: String? = null;
+    init(name: String) {
+        this.name = name;
+    }
+}
+
+/// What a receiver is: a module (an included file's, an imported file, a library module) or a value of a type, or a
+/// type itself (its static members, an enum's variants).
+export class Receiver {
+    var module: ParsedFile? = null;
+    var libraryModule: String? = null;
+    var typeName: String? = null;
+    var isTypeName = false;
+    /// The file whose words the type is written in, when it is not the file asked about.
+    var holder: ParsedFile? = null;
+    init() {
+    }
+}
+
+/// A member a receiver offers: its name, the protocol's CompletionItemKind, a detail and documentation, and where it
+/// is declared when the project declares it.
+export class MemberItem {
+    var name: String;
+    var kind: Int;
+    var detail: String?;
+    var documentation: String?;
+    var declaration: Declaration? = null;
+    var file: ParsedFile? = null;
+    /// An included page's id: the element it is.
+    var page: HtmlPageMember? = null;
+    var pagePath: String? = null;
+    /// A name of a file of another language that Froglet cannot use: why, and where it is.
+    var refused: ForeignSkipped? = null;
+    /// The entry of the library it is.
+    var library: LibraryEntry? = null;
+    init(name: String, kind: Int, detail: String?, documentation: String?) {
+        this.name = name;
+        this.kind = kind;
+        this.detail = detail;
+        this.documentation = documentation;
+    }
+}
+
+fun isBlank(c: String): Bool {
+    return c == " " || c == "\t" || c == "\n" || c == "\r";
+}
+
+/// Where the bracket that `close` (a ")" or "]" at `at`) closes opens, or -1.
+fun openingOf(text: String, at: Int): Int {
+    String close = text.substring(at, 1);
+    String open = if (close == ")") "(" else "[";
+    var depth = 0;
+    var i = at;
+    while (i >= 0) {
+        String c = text.substring(i, 1);
+        if (c == close) {
+            depth += 1;
+        } else if (c == open) {
+            depth -= 1;
+            if (depth == 0) {
+                return i;
+            }
+        } else if (c == "\"") {
+            // Skips a string literal backwards: its quotes are not brackets.
+            i -= 1;
+            while (i >= 0 && text.substring(i, 1) != "\"") {
+                i -= 1;
+            }
+        }
+        i -= 1;
+    }
+    return -1;
+}
+
+/// The names written before the dot at `dot`, first to last (`page.more.` gives page, more), or null when what is
+/// before the dot is not such a chain.
+export fun receiverChain(text: String, dot: Int): List<ChainStep>? {
+    List<ChainStep> reversed = [];
+    var at = dot;
+    while (true) {
+        var j = at - 1;
+        while (j >= 0 && isBlank(text.substring(j, 1))) {
+            j -= 1;
+        }
+        var called = false;
+        var indexed = false;
+        while (j >= 0 && (text.substring(j, 1) == ")" || text.substring(j, 1) == "]")) {
+            if (text.substring(j, 1) == ")") {
+                called = true;
+            } else {
+                indexed = true;
+            }
+            j = openingOf(text, j) - 1;
+            if (j < -1) {
+                return null;
+            }
+        }
+        if (j >= 0 && text.substring(j, 1) == "\"") {
+            ChainStep literal = ChainStep("\"");
+            literal.literalType = "String";
+            reversed.add(literal);
+            break;
+        }
+        var start = j;
+        while (start >= 0 && isWordChar(text.substring(start, 1))) {
+            start -= 1;
+        }
+        String name = text.substring(start + 1, j - start);
+        if (name.length == 0) {
+            return null;
+        }
+        ChainStep step = ChainStep(name);
+        step.called = called;
+        step.indexed = indexed;
+        if ("0123456789".contains(name.substring(0, 1))) {
+            step.literalType = "Int";
+        }
+        reversed.add(step);
+        var k = start;
+        while (k >= 0 && isBlank(text.substring(k, 1))) {
+            k -= 1;
+        }
+        if (k >= 0 && text.substring(k, 1) == "." && step.literalType == null) {
+            if (k > 0 && text.substring(k - 1, 1) == ".") {
+                break;
+            }
+            at = k;
+            continue;
+        }
+        break;
+    }
+    List<ChainStep> steps = [];
+    var i = reversed.length - 1;
+    while (i >= 0) {
+        steps.add(reversed[i]);
+        i -= 1;
+    }
+    return steps;
+}
+
+/// The element type of an indexed value: `List<T>`'s T, `Map<K, V>`'s V, a String's String.
+export fun elementTypeOf(typeText: String): String? {
+    String t = typeText.trim();
+    if (t.endsWith("?")) {
+        t = t.substring(0, t.length - 1);
+    }
+    if (t == "String") {
+        return "String";
+    }
+    Int open = t.indexOf("<");
+    if (open < 0 || !t.endsWith(">")) {
+        return null;
+    }
+    String inner = t.substring(open + 1, t.length - open - 2);
+    // The last top-level argument: a Map's value, a List's element.
+    var depth = 0;
+    var lastComma = -1;
+    for (i in 0..inner.length) {
+        String c = inner.substring(i, 1);
+        if (c == "<") {
+            depth += 1;
+        } else if (c == ">") {
+            depth -= 1;
+        } else if (c == "," && depth == 0) {
+            lastComma = i;
+        }
+    }
+    return inner.substring(lastComma + 1).trim();
+}
+
+/// The module that `alias` stands for in `file`, or null.
+export fun moduleBehind(file: ParsedFile, alias: String, workspace: LspWorkspace): NamedModule? {
+    for (one in modulesNamedBy(file, workspace)) {
+        if (one.named.alias == alias && one.named.single == "") {
+            return one;
+        }
+    }
+    return null;
+}
+
+/// The class that `import java "java.util.UUID"` names `alias`; null when `alias` is a module's name.
+export fun classBehind(file: ParsedFile, alias: String, workspace: LspWorkspace): MemberItem? {
+    for (one in modulesNamedBy(file, workspace)) {
+        ParsedFile? module = one.module;
+        if (one.named.alias == alias && one.named.single != "" && module != null) {
+            return offeredBy(module, one.named.single);
+        }
+    }
+    return null;
+}
+
+/// The type an expression has, as far as the declarations say it: what a call gives back, the type of a name or of a field.
+export fun typeOfExpression(expression: ExpressionSyntax?, file: ParsedFile, offset: Int, workspace: LspWorkspace): String? {
+    return receiverOfExpression(expression, file, offset, workspace)?.typeName;
+}
+
+fun receiverOfExpression(expression: ExpressionSyntax?, file: ParsedFile, offset: Int, workspace: LspWorkspace): Receiver? {
+    if (expression == null) {
+        return null;
+    }
+    if (expression is CallExpressionSyntax || expression is MemberAccessExpressionSyntax || expression is NameExpressionSyntax || expression is IndexExpressionSyntax) {
+        Receiver? r = receiverBeforeDot(file, expression.span().end(), workspace);
+        if (r != null && r.typeName != null && !r.isTypeName) {
+            return r;
+        }
+    }
+    String? type = inferType(expression, file, offset);
+    if (type == null) {
+        return null;
+    }
+    Receiver r = Receiver();
+    r.typeName = type;
+    return r;
+}
+
+/// The type of a declaration's value, in the words of the file it is written in: the one written, what it starts as, what
+/// a loop goes through; what a function gives back.
+fun valueOf(d: Declaration, file: ParsedFile, workspace: LspWorkspace): Receiver? {
+    Receiver r = Receiver();
+    r.holder = file;
+    r.typeName = if (isValueKind(d.kind)) d.detail else d.valueType;
+    if (r.typeName != null) {
+        return r;
+    }
+    if (!isValueKind(d.kind) || d.value == null || workspace.typeDepth > 8) {
+        return null;
+    }
+    workspace.typeDepth += 1;
+    Receiver? found = receiverOfExpression(d.value, file, d.nameSpan.start, workspace);
+    workspace.typeDepth -= 1;
+    if (found == null || !d.isElement) {
+        return found;
+    }
+    ChainStep first = ChainStep(d.name);
+    first.indexed = true;
+    return indexedReceiver(found, first);
+}
+
+/// What a declaration shows after its name: what is written, else the type found for its value.
+export fun detailOf(d: Declaration, file: ParsedFile, workspace: LspWorkspace): String? {
+    return d.detail ?? (if (isValueKind(d.kind)) valueOf(d, file, workspace)?.typeName else null);
+}
+
+/// What a declaration found for a chain's name is, called or not.
+fun receiverOfDeclaration(d: Declaration, file: ParsedFile, step: ChainStep, workspace: LspWorkspace): Receiver? {
+    Receiver r = Receiver();
+    if (d.kind == DeclarationKind.Import) {
+        MemberItem? named = classBehind(file, d.name, workspace);
+        if (named != null) {
+            return receiverOfItem(named, step, workspace);
+        }
+        NamedModule? behind = moduleBehind(file, d.name, workspace);
+        if (behind == null || (behind.module == null && behind.library == null)) {
+            return null;
+        }
+        r.module = behind.module;
+        r.libraryModule = behind.library;
+        return r;
+    }
+    if (isTypeKind(d.kind)) {
+        r.typeName = d.name;
+        r.isTypeName = !step.called;
+        r.holder = file;
+        return r;
+    }
+    // A function of no parameter reads as its call when written without parentheses (a page's `page.more`).
+    return valueOf(d, file, workspace);
+}
+
+/// Applies a step's index to a receiver: the element type.
+fun indexedReceiver(r: Receiver?, step: ChainStep): Receiver? {
+    if (r == null || !step.indexed) {
+        return r;
+    }
+    if (r.typeName == null) {
+        return null;
+    }
+    String? element = elementTypeOf(r.typeName as String);
+    if (element == null) {
+        return null;
+    }
+    Receiver next = Receiver();
+    next.typeName = element;
+    next.holder = r.holder;
+    return next;
+}
+
+/// The class around `offset`, for `this`.
+fun enclosingClass(file: ParsedFile, offset: Int): String? {
+    for (d in file.declarations) {
+        if ((d.kind == DeclarationKind.Class || d.kind == DeclarationKind.Struct) && containsOffset(d.fullSpan, offset)) {
+            return d.name;
+        }
+    }
+    return null;
+}
+
+/// The name `name` of a module: a declaration it offers, or one that Froglet cannot use.
+export fun offeredBy(module: ParsedFile, name: String): MemberItem? {
+    for (d in module.offered()) {
+        if (d.name == name) {
+            return declarationItem(d, module);
+        }
+    }
+    for (item in refusedBy(module)) {
+        if (item.name == name) {
+            return item;
+        }
+    }
+    return null;
+}
+
+/// The names of a file of another language that Froglet cannot use.
+fun refusedBy(module: ParsedFile): List<MemberItem> {
+    List<MemberItem> items = [];
+    ForeignUnit? unit = module.foreign;
+    if (unit == null) {
+        return items;
+    }
+    for (skipped in unit.module.skipped) {
+        MemberItem item = MemberItem(skipped.name, 3, "cannot be used from Froglet", "Cannot be used from Froglet: ${skipped.reason}.");
+        item.refused = skipped;
+        item.file = module;
+        items.add(item);
+    }
+    return items;
+}
+
+/// What `name`, written alone in `file` and not declared there, is: a name that an import or an include without alias
+/// brings, a function of the library that the file sees.
+export fun broughtName(file: ParsedFile, name: String, workspace: LspWorkspace): MemberItem? {
+    for (one in modulesNamedBy(file, workspace)) {
+        if (!one.named.brings(name)) {
+            continue;
+        }
+        ParsedFile? module = one.module;
+        MemberItem? found = if (module == null) null else offeredBy(module, one.named.calledThere(name));
+        String? library = one.library;
+        if (found == null && library != null) {
+            LibraryEntry? entry = workspace.qualifiedFunctions.get(library + "." + name);
+            found = if (entry == null) null else libraryItem(entry, 3);
+        }
+        if (found != null) {
+            return found;
+        }
+    }
+    LibraryEntry? entry = workspace.qualifiedFunctions.get("std." + name);
+    return if (entry == null) null else libraryItem(entry, 3);
+}
+
+export fun libraryItem(entry: LibraryEntry, kind: Int): MemberItem {
+    MemberItem item = MemberItem(entry.name, kind, entry.signature, "*" + entry.owner + "*");
+    item.library = entry;
+    return item;
+}
+
+/// What the first name of a chain is, at `offset` in `file`.
+export fun resolveFirst(file: ParsedFile, offset: Int, step: ChainStep, workspace: LspWorkspace): Receiver? {
+    if (step.literalType != null) {
+        Receiver literal = Receiver();
+        literal.typeName = step.literalType;
+        return literal;
+    }
+    if (step.name == "this") {
+        String? owner = enclosingClass(file, offset);
+        if (owner == null) {
+            return null;
+        }
+        Receiver r = Receiver();
+        r.typeName = owner;
+        return indexedReceiver(r, step);
+    }
+    Declaration? declared = declarationFor(file.declarations, step.name, offset);
+    if (declared != null) {
+        return indexedReceiver(receiverOfDeclaration(declared, file, step, workspace), step);
+    }
+    MemberItem? brought = broughtName(file, step.name, workspace);
+    if (brought != null) {
+        return receiverOfItem(brought, step, workspace);
+    }
+    for (one in modulesNamedBy(file, workspace)) {
+        // A module is known by its own name too, when that is one word: `include cli;` then `cli.print`.
+        if (one.library != null && one.named.written == step.name) {
+            Receiver r = Receiver();
+            r.libraryModule = one.library;
+            return r;
+        }
+    }
+    if (step.name == "std" || builtInTypes().contains(step.name) || workspace.typeNames.contains(step.name)) {
+        Receiver r = Receiver();
+        if (step.name == "std") {
+            r.libraryModule = "std";
+            return r;
+        }
+        r.typeName = step.name;
+        r.isTypeName = !step.called;
+        return r;
+    }
+    return null;
+}
+
+/// Where the type `typeName` is declared among the files a file sees: itself and the modules it names.
+export fun typeDeclaration(file: ParsedFile, typeName: String, workspace: LspWorkspace): MemberItem? {
+    String name = baseTypeName(typeName);
+    List<ParsedFile> files = [file];
+    Int dot = lastIndexOf(name, ".");
+    if (dot > 0) {
+        // `physics.Vec2`: the type of that name behind the alias.
+        ParsedFile? behind = moduleBehind(file, name.substring(0, dot), workspace)?.module;
+        files = if (behind == null) List<ParsedFile>() else [behind];
+        name = name.substring(dot + 1);
+    } else {
+        MemberItem? named = classBehind(file, name, workspace);
+        if (named != null) {
+            return named;
+        }
+        for (module in modulesSeenBy(file, workspace)) {
+            files.add(module);
+        }
+    }
+    for (f in files) {
+        for (d in f.declarations) {
+            if (d.name == name && isTypeKind(d.kind)) {
+                return declarationItem(d, f);
+            }
+        }
+    }
+    return null;
+}
+
+/// The protocol's CompletionItemKind of a declaration.
+export fun completionKindOf(kind: DeclarationKind): Int {
+    return match (kind) {
+        DeclarationKind.Constant => 21,
+        DeclarationKind.Function => 3,
+        DeclarationKind.Method => 2,
+        DeclarationKind.Constructor => 2,
+        DeclarationKind.Class => 7,
+        DeclarationKind.Struct => 22,
+        DeclarationKind.Record => 22,
+        DeclarationKind.Enum => 13,
+        DeclarationKind.EnumMember => 20,
+        DeclarationKind.Interface => 8,
+        DeclarationKind.Field => 5,
+        DeclarationKind.Event => 23,
+        DeclarationKind.Import => 9,
+        _ => 6
+    };
+}
+
+export fun declarationItem(d: Declaration, f: ParsedFile): MemberItem {
+    MemberItem item = MemberItem(d.name, completionKindOf(d.kind), d.detail, null);
+    item.declaration = d;
+    item.file = f;
+    return item;
+}
+
+/// The comment written above what an item is, or what is known of it.
+export fun documentationOf(item: MemberItem): String? {
+    Declaration? d = item.declaration;
+    ParsedFile? file = item.file;
+    if (d == null || file == null) {
+        return item.documentation;
+    }
+    String written = documentationAt(file.source, d.fullSpan.start);
+    return if (written == "") item.documentation else written;
+}
+
+/// The members of the type `typeName`: those its declaration in the project lists (with its base class's), then the
+/// library's. `staticOnly` (a type named, not a value): an enum's variants, a class's static members and named constructors. `asker`: the file that asks,
+/// which sees the private members of its own types only. `only`: the one name wanted, "" for all.
+export fun membersOfType(file: ParsedFile, typeName: String, workspace: LspWorkspace, staticOnly: Bool, asker: ParsedFile, only: String = ""): List<MemberItem> {
+    List<MemberItem> items = [];
+    List<String> seen = [];
+    var current: String? = typeName;
+    ParsedFile scope = file;
+    var depth = 0;
+    while (current != null && depth < 6) {
+        String name = baseTypeName(current as String);
+        current = null;
+        depth += 1;
+        if (seen.contains(name)) {
+            break;
+        }
+        seen.add(name);
+        MemberItem? found = typeDeclaration(scope, name, workspace);
+        if (found != null) {
+            Declaration d = found.declaration as Declaration;
+            ParsedFile holder = found.file as ParsedFile;
+            for (child in d.children) {
+                Bool isWanted = if (only == "") isOffered(child, staticOnly, holder) else child.name == only && child.kind != DeclarationKind.Constructor;
+                if (isWanted && !(child.isPrivate && holder != asker)) {
+                    items.add(declarationItem(child, holder));
+                }
+            }
+            if (d.library != null && d.kind == DeclarationKind.Class && (only == "" || only == "dispose")) {
+                // A handle's one method, which the compiler writes (Compilation/FletExternGlueSynthesis.flet).
+                items.add(MemberItem("dispose", 2, "dispose()", "Releases it now. Using it afterwards throws an error."));
+            }
+            String? detail = d.detail;
+            if (detail != null && detail.startsWith("extends ")) {
+                current = detail.substring(8).trim();
+                scope = holder;
+            }
+        }
+        List<LibraryEntry>? library = workspace.membersByType.get(name);
+        if (library != null) {
+            for (entry in library as List<LibraryEntry>) {
+                if (only == "" || entry.name == only) {
+                    items.add(libraryItem(entry, if (entry.isProperty) 10 else 2));
+                }
+            }
+        }
+    }
+    return items;
+}
+
+/// Whether a member is offered after a type's name, `ofType`, or after one of its objects.
+fun isOffered(member: Declaration, ofType: Bool, holder: ParsedFile): Bool {
+    if (member.kind == DeclarationKind.Constructor) {
+        return ofType && member.name != "init" && !(member.name == foreignMaker && holder.foreign != null);
+    }
+    return ofType == (member.isStatic || member.kind == DeclarationKind.EnumMember);
+}
+
+/// What a module offers: an included page's ids first, as the elements they are; then its names, those that Froglet cannot
+/// use last.
+export fun membersOfModule(module: ParsedFile, workspace: LspWorkspace): List<MemberItem> {
+    List<MemberItem> items = [];
+    String? origin = module.generatedFrom;
+    HtmlModuleResult? page = if (origin == null) null else workspace.includedPage(origin);
+    if (page != null && page.isPage) {
+        for (m in page.members) {
+            MemberItem item = MemberItem(m.member, 10, m.handle, "The element `<" + m.tag + " id=\"" + m.id + "\">` of " + getFileName(origin ?? "") + ".");
+            item.page = m;
+            item.pagePath = origin;
+            items.add(item);
+        }
+        return items;
+    }
+    for (d in module.offered()) {
+        items.add(declarationItem(d, module));
+    }
+    for (item in refusedBy(module)) {
+        items.add(item);
+    }
+    return items;
+}
+
+/// The members a receiver offers after a dot: a module's names, a library module's functions, a type's members.
+export fun membersOfReceiver(file: ParsedFile, r: Receiver, workspace: LspWorkspace, only: String = ""): List<MemberItem> {
+    List<MemberItem> items = [];
+    ParsedFile? module = r.module;
+    if (module != null) {
+        return membersOfModule(module, workspace);
+    }
+    String? library = r.libraryModule;
+    if (library != null) {
+        for (entry in workspace.moduleFunctions(library)) {
+            items.add(libraryItem(entry, 3));
+        }
+        return items;
+    }
+    String? type = r.typeName;
+    return if (type == null) items else membersOfType(r.holder ?? file, type, workspace, r.isTypeName, file, only);
+}
+
+/// The member named `name` of a receiver, for the next step of a chain and for hover and definition.
+export fun memberNamed(file: ParsedFile, r: Receiver, name: String, workspace: LspWorkspace): MemberItem? {
+    for (item in membersOfReceiver(file, r, workspace, name)) {
+        if (item.name == name) {
+            return item;
+        }
+    }
+    return null;
+}
+
+/// What an item is as the receiver of what follows it.
+fun receiverOfItem(item: MemberItem, step: ChainStep, workspace: LspWorkspace): Receiver? {
+    Declaration? d = item.declaration;
+    ParsedFile? holder = item.file;
+    if (d != null && holder != null) {
+        return indexedReceiver(receiverOfDeclaration(d, holder, step, workspace), step);
+    }
+    Receiver next = Receiver();
+    LibraryEntry? entry = item.library;
+    if (item.page != null) {
+        next.typeName = item.detail;
+    } else if (entry != null && entry.returnType != "" && (entry.isProperty || item.kind != 3 || step.called || entry.parameters.length == 0)) {
+        // A library function of no parameter is read as its value too (std.dom's `document`).
+        next.typeName = entry.returnType;
+    }
+    return if (next.typeName == null) null else indexedReceiver(next, step);
+}
+
+/// What the chain before the dot at `dot` is, or null when it cannot be followed.
+export fun receiverBeforeDot(file: ParsedFile, dot: Int, workspace: LspWorkspace): Receiver? {
+    List<ChainStep>? found = receiverChain(file.text, dot);
+    if (found == null) {
+        return null;
+    }
+    List<ChainStep> steps = found as List<ChainStep>;
+    if (steps.length == 0) {
+        return null;
+    }
+    Receiver? r = resolveFirst(file, dot, steps[0], workspace);
+    for (i in 1..steps.length) {
+        MemberItem? next = if (r == null) null else memberNamed(file, r, steps[i].name, workspace);
+        if (next == null) {
+            return null;
+        }
+        r = receiverOfItem(next, steps[i], workspace);
+    }
+    return r;
+}
+
+/// Where the dot before the name at `nameStart` is, or -1: the name is not a member's.
+export fun dotBefore(text: String, nameStart: Int): Int {
+    var dot = nameStart - 1;
+    while (dot >= 0 && isBlank(text.substring(dot, 1))) {
+        dot -= 1;
+    }
+    Bool isDot = dot >= 0 && text.substring(dot, 1) == "." && !(dot > 0 && text.substring(dot - 1, 1) == ".");
+    return if (isDot) dot else -1;
+}
+
+/// The member a name after a dot is (`page.more` at `more`): what hover and definition say of it. Null when what is before
+/// the dot cannot be followed.
+export fun memberAt(file: ParsedFile, nameStart: Int, name: String, workspace: LspWorkspace): MemberItem? {
+    Int dot = dotBefore(file.text, nameStart);
+    if (dot < 0) {
+        return null;
+    }
+    Receiver? r = receiverBeforeDot(file, dot, workspace);
+    return if (r == null) null else memberNamed(file, r, name, workspace);
+}

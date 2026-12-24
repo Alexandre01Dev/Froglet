@@ -1,0 +1,6 @@
+using interop.java;
+import Zoo.{Big, Shape}
+print(Big().over(1));
+print(Big().near(1));
+Shape shape = Big();
+print(shape.over(1));

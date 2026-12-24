@@ -1,0 +1,7 @@
+build --lib --for all scoring.flet --quiet
+$ PYTHONPATH=build/python python3 python/main.py
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; dotnet_run --project csharp
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; javac -cp build/java/scoring.jar -d classes java/Main.java && java_run build/java/scoring.jar Main
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cxx -Ibuild/cpp/include cpp/main.cpp build/cpp/lib/libscoring.a -lpthread -o main && ./main
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cargo_run --manifest-path rust/Cargo.toml
+$ node javascript/main.mjs

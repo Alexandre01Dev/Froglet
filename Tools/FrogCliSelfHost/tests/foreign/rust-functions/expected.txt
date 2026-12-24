@@ -1,0 +1,27 @@
+37
+0 files open
+a door, 1 held
+0 held
+6
+cleaning
+the cleanup gave 14
+work 0
+cleaning
+the cleanup gave 14
+caught BUSY: not now
+work 0
+the cleanup gave 0
+caught LATER: in the cleanup
+cleaning
+the cleanup gave 14
+caught Panic: on purpose
+the cleanup gave 0
+caught LATER: in the cleanup
+first
+BUSY: first, not now
+  'new' called a function of the program that failed, and nothing is there to catch it: the program goes on.
+caught BUSY: second, not now
+reading
+a. b. done
+before, during, 
+after. the end

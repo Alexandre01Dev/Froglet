@@ -1,0 +1,11 @@
+build --lib --for ruby "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+build --lib --for ruby "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-javascript/more.flet" -o out --quiet
+build --lib --for ruby "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-names/names.flet" -o out --quiet
+build --lib --for ruby "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-workers/pixels.flet" -o out --quiet
+build --lib --for ruby "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-javascript/unlucky.flet" -o out --quiet
+build --lib --for ruby "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-lua/io.flet" -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; every_ruby main.rb
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; every_ruby numbers.rb
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; every_ruby installed.rb "$dir/out/ruby/club"
+build --lib --for ruby "$FROG_REPO_ROOT/Examples/Interop/library/scoring.flet" -o build --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cp -R "$FROG_REPO_ROOT/Examples/Interop/library/ruby" ruby && every_ruby ruby/main.rb

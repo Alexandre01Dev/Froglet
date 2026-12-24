@@ -715,6 +715,8 @@ enum {
     FROGLET_NUMBER_JSON,
     FROGLET_NUMBER_ERROR,
     FROGLET_NUMBER_CONSTANT_ERROR,
+    FROGLET_NUMBER_FOREIGN,
+    FROGLET_NUMBER_FOREIGN_OPEN,
     FROGLET_NUMBER_FIRST = 32
 };
 #define FROGLET_NUMBERED(name) .number = FROGLET_NUMBER_##name
@@ -939,6 +941,10 @@ struct FrogletClassDef {
     uint16_t number;
 };
 
+/* The `order` of the class whose instances hold what lives on the side of another language (fletllvm-foreign-rt.h): its
+ * first method, a void (*)(FrogletObject *), lets that go when the last use of the instance is gone. They never cross to
+ * another worker. */
+#define FROGLET_CLASS_OF_FOREIGN 0xFFFEu
 /* The `order` of a class whose instances are the virtual machine's native objects (a Json): they never cross to another
  * worker. */
 #define FROGLET_CLASS_OF_HOST 0xFFFFu
@@ -1703,9 +1709,10 @@ FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list) {
  * and every store of a dynamic value became a call that took a local's address — the optional kernel went
  * from 0.47 ms to 0.96 ms. */
 static inline FROGLET_ALWAYS_INLINE void froglet_assign(FrogletValue *slot, FrogletValue value) {
-    FrogletValue retained = froglet_retain(value);
-    froglet_release(slot);
-    *slot = retained;
+    FrogletValue old = *slot;
+    /* What was there is let go last: an object of another language can call the program then, which may read the slot. */
+    *slot = froglet_retain(value);
+    froglet_release(&old);
 }
 
 /*

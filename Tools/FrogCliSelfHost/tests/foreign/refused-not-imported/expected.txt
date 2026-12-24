@@ -1,0 +1,85 @@
+error FLET1213: `greet` is asked of a `Frog` of zoo.rs, a type that this file does not import.
+  --> <dir>/object.flet:5:14
+  |
+5 | print(make().greet());
+  |              ^^^^^
+  = help: A file that uses what an object has imports its type, as it does a function: add 'Frog' to what it takes of 'zoo.rs'.
+  = write line 3: import zoo.{make, Frog}
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+fixed <dir>/object.flet:3 FLET1213 syntax hint.FLET1213.a-file-that-uses-what-an
+  - import zoo.{make}
+  + import zoo.{make, Frog}
+fixed 1 in 1 file
+OK object.flet
+fixed <dir>/type.flet:3 FLET1214 types hint.FLET1214.rs-has-add-it-to-its
+  - import zoo.make
+  + import zoo.{make, Frog}
+fixed 1 in 1 file
+OK type.flet
+fixed <dir>/enum.flet:5 FLET1253 syntax hint.FLET1253.a-file-that-uses-what-an
+  - size,
+  + size, Size,
+fixed 1 in 1 file
+OK enum.flet
+error FLET1216: Argument for parameter 'user' expects 'User of app.py', but received 'Map<String, Any>'.
+  --> <dir>/record.flet:5:13
+  |
+5 | print(greet({"name": "ada", "age": 36}));
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: This map literal is not a 'User'; 'user' needs a 'User': build the record, User(name: String, age: Int). Import 'User' of 'app.py' first.
+  = write line 3: import app.{greet, User}
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+fixed <dir>/record.flet:3 FLET1216 types hint.FLET1216.this-map-literal-is-not-a
+  - import app.{greet}
+  + import app.{greet, User}
+fixed <dir>/record.flet:5 FLET1216 types hint.FLET1216.this-map-literal-is-not-a
+  - print(greet({"name": "ada", "age": 36}));
+  + print(greet(User(name: "ada", age: 36)));
+fixed 2 in 1 file
+OK record.flet
+using interop.python;
+
+import app.{greet, User}
+
+print(greet(User(name: "ada", age: 36)));
+fixed <dir>/elsewhere.flet:3 FLET1213 syntax hint.FLET1213.a-file-that-uses-what-an
+  - import shop.{owner}
+  + import shop.{owner}
+  + import people.{Owner}
+fixed 1 in 1 file
+OK elsewhere.flet
+using interop.python;
+
+import shop.{owner}
+import people.{Owner}
+
+print(owner().greet());
+error FLET1216: Argument for parameter 'v' expects 'Vec', but received 'Vec of world.h'.
+  --> <dir>/two.flet:6:11
+  |
+6 | print(len(wind()));
+  |           ^^^^^^
+  = help: Each file's 'Vec' is a type of its own for Froglet. Import all that uses it from one of them: a header offers what it includes.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+<dir>/froglet.flet:3:13 FLET1213 Undefined native method 'meow'. A file that uses what an object has imports its type, as it does a function: add 'Cat' to what it takes of 'pets.flet'.
+  write line 1: import pets.{cat, weigh, Cat}
+<dir>/froglet.flet:4:13 FLET1216 Argument for parameter 'toy' expects 'Toy of pets.flet', but received 'Int'.
+error: Compilation failed: 2 error(s)
+fixed <dir>/froglet.flet:1 FLET1213 syntax hint.FLET1213.a-file-that-uses-what-an
+  - import pets.{cat, weigh}
+  + import pets.{cat, weigh, Cat}
+fixed 1 in 1 file
+error FLET1216: Argument for parameter 'toy' expects 'Toy of pets.flet', but received 'Int'.
+  --> <dir>/froglet.flet:4:13
+  |
+4 | print(weigh(3));
+  |             ^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,46 @@
+// What a Java program would print of the same objects: each line is Java's answer.
+using interop.java;
+import Zoo.*
+import java "java.io.StringWriter"
+import java "java.io.PrintWriter"
+
+fun attempt(name: String, what: fun(): Any?): Void {
+    try { print("${name}: ${what()}"); } catch (e: Error) { print("${name}: ${e.code}: ${e.message}"); }
+}
+
+// A record whose constructor changes what it is given is a class: it is made once.
+Price ten = price(10.0);
+print("made ${ten.amount()}, shown ${show(ten)}, made here ${show(Price(10.0))}");
+print("${said(pair("a", "b"))} ${Mark(points: 3, by: "ana").points}");
+attempt("a record that checks its parts", fun(): Any? => total([Point(x: 1, y: 2)]));
+
+// Of a char and a String, the text keeps the name.
+print("${quote("a")} ${quote("a frog")} ${quoteChar("a")}");
+StringWriter to = StringWriter();
+PrintWriter out = PrintWriter(to);
+out.print("a frog");
+out.flush();
+print(to);
+
+// Which method an object calls.
+Shape shape = give();
+print("${shape.over(1)} ${shape.near(1)} ${Big().overInt(1)} ${Big().overString("a")} ${Big().only()}");
+
+// A number goes in the box that the types of the object say, else in the one Java writes it with.
+Cache frogs = frogs();
+print("${frogs.has(1)} ${frogs.put(1, "ana again").size()} ${ponds().has(1)} ${ponds().put(1, 2).size()}");
+Box box = three();
+box.set(21);
+Box long = large();
+long.set(20);
+print("${doubled(box)} ${half(long)} ${doubled(Box(4))} ${type(1)} ${type(3000000000)} ${frogs.type(1)}");
+attempt("a text in a box of numbers", fun(): Any? { box.set("a"); return box.get(); });
+
+// The bytes of an array go from 0 to 255; Java's own are taken too.
+print("${last()} ${frame()} ${sum(frame())} ${sum([1, 200])} ${sum([1, -1])} ${several()}");
+attempt("no byte", fun(): Any? => sum([1, 256]));
+
+// A list that a constructor changes while it is given.
+List<Point> points = [Point(x: 1, y: 1), Point(x: 2, y: 2)];
+onPoint(fun(x: Int) { points.clear(); });
+attempt("a list cleared while it is given", fun(): Any? => total(points));

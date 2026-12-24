@@ -1,0 +1,9 @@
+error: New capabilities need your approval
+  A package would reach more than frog.lock grants it:
+    • phys 0.1.0 (not granted anything in frog.lock yet) wants ffi (native code through extern, which can do anything the program can)
+  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package
+Installed
+  + phys 0.1.0
+  1 package
+  granted: phys 0.1.0 may use ffi (native code through extern, which can do anything the program can)
+42

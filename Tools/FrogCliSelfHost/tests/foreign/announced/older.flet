@@ -1,0 +1,4 @@
+interop c
+
+import calc.{twice}
+print(twice(5));

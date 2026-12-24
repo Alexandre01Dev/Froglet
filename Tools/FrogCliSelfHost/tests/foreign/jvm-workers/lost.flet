@@ -1,0 +1,4 @@
+// Nothing joins the worker: its failure is the program's.
+fun broken(n: Int): Int { throw Error("LOST", "nobody listens to ${n}"); }
+print("started");
+Worker.spawn(broken, 1);

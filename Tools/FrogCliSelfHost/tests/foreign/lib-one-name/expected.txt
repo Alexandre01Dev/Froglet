@@ -1,0 +1,52 @@
+warning FLETC1516: in Python, the types `HttpServer` and `HTTPServer` would have one name: the first is there what `HttpServer2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Python, the types `RGBColor` and `RgbColor` would have one name: the first is there what `RGBColor2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Python, the types `IOBox` and `IoBox` would have one name: the first is there what `IOBox2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Python, the functions `maxHeight` and `max_height` would have one name: the first is there what `maxHeight2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Python, in `usage`, the parameters `first_one` and `firstOne` would have one name: the first is there what `first_one2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Python, the fields of `HTTPServer`, `port_number` and `portNumber` would have one name: the first is there what `port_number2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Python, the cases of `Level`, `Top_Level` and `TopLevel` would have one name: the first is there what `Top_Level2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Python, in `Tall`, the methods `maxHeight` and `max_height` would have one name: the first is there what `maxHeight2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in JavaScript and TypeScript, the types `HttpServer` and `HTTPServer` would have one name: the first is there what `HttpServer2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in JavaScript and TypeScript, the types `RGBColor` and `RgbColor` would have one name: the first is there what `RGBColor2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in JavaScript and TypeScript, the types `IOBox` and `IoBox` would have one name: the first is there what `IOBox2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in JavaScript and TypeScript, the functions `maxHeight` and `max_height` would have one name: the first is there what `maxHeight2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in JavaScript and TypeScript, in `usage`, the parameters `first_one` and `firstOne` would have one name: the first is there what `first_one2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in JavaScript and TypeScript, the fields of `HTTPServer`, `port_number` and `portNumber` would have one name: the first is there what `port_number2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in JavaScript and TypeScript, the cases of `Level`, `Top_Level` and `TopLevel` would have one name: the first is there what `Top_Level2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in JavaScript and TypeScript, in `Tall`, the methods `maxHeight` and `max_height` would have one name: the first is there what `maxHeight2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in C++, the types `HttpServer` and `HTTPServer` would have one name: the first is there what `HttpServer2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in C++, the types `RGBColor` and `RgbColor` would have one name: the first is there what `RGBColor2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in C++, the types `IOBox` and `IoBox` would have one name: the first is there what `IOBox2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in C++, the functions `maxHeight` and `max_height` would have one name: the first is there what `maxHeight2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in C++, in `usage`, the parameters `first_one` and `firstOne` would have one name: the first is there what `first_one2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in C++, the fields of `HTTPServer`, `port_number` and `portNumber` would have one name: the first is there what `port_number2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in C++, the cases of `Level`, `Top_Level` and `TopLevel` would have one name: the first is there what `Top_Level2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in C++, in `Box`, the methods `setValue` and what changes `value` would have one name: the first is there what `setValue2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in C++, in `Tall`, the methods `maxHeight` and `max_height` would have one name: the first is there what `maxHeight2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in C++, in `Tall`, the methods `asWide` and what gives the object as its `Wide` would have one name: the first is there what `asWide2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Rust, the types `HttpServer` and `HTTPServer` would have one name: the first is there what `HttpServer2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Rust, the types `RGBColor` and `RgbColor` would have one name: the first is there what `RGBColor2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Rust, the types `IOBox` and `IoBox` would have one name: the first is there what `IOBox2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Rust, the functions `maxHeight` and `max_height` would have one name: the first is there what `maxHeight2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Rust, in `usage`, the parameters `first_one` and `firstOne` would have one name: the first is there what `first_one2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Rust, the fields of `HTTPServer`, `port_number` and `portNumber` would have one name: the first is there what `port_number2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Rust, the cases of `Level`, `Top_Level` and `TopLevel` would have one name: the first is there what `Top_Level2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Rust, in `Box`, the methods `setValue` and what changes `value` would have one name: the first is there what `setValue2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Rust, in `Tall`, the methods `maxHeight` and `max_height` would have one name: the first is there what `maxHeight2` would be. Another name in twice.flet gives you the choice.
+warning FLETC1516: in Rust, in `Tall`, the methods `asWide` and what gives the object as its `Wide` would have one name: the first is there what `asWide2` would be. Another name in twice.flet gives you the choice.
+1 2 12 12
+HTTPServer(port_number=1, port_number2=2) HttpServer2(name='a!') ['TOP_LEVEL', 'TOP_LEVEL2', 'KLASS'] True
+5 True 8 108 3 30 4 5
+RgbColor(red=2, blue=1) 1 6
+1234 1 3
+OverflowError: x is 1e+300, too large for a Float32
+OverflowError: a number is 1e+300, too large for a Float32
+inf
+True
+1 2 12 { portNumber: 1, portNumber2: 2 } { name: 'a!' } [ 'TopLevel', 'TopLevel2', 'Klass' ] [ 'TopLevel', 'TopLevel2', 'Klass' ]
+5 true 8 108 3 30 4
+{ red: 2, blue: 1 } 1 6
+1 2 12 12 5 1 8 108 30 4 5 216
+1 2 12 12
+5 true 8 108 30 4 5
+216

@@ -1,0 +1,5 @@
+21
+a list cleared while it is given: FLET2005: 'total' was given a List that the program changed while it was read: give it a copy.
+a map cleared while it is given: FLET2005: 'by_name' was given a Map that the program changed while it was read: give it a copy.
+skipped: none
+[text 1]

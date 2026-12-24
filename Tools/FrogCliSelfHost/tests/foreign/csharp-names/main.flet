@@ -1,0 +1,18 @@
+using interop.csharp;
+
+import Todo.{Task, Timer, Value, Kind, Exception, ResultValue, ListValue, Call, First, Find, All, Finish, Each, Later, Wait, Other, Mine, Phone, Plain, Lines, class_, fun_, Carré, Élève, Nouveau}
+
+Task task = First();
+print(task.Title(), task.Done(), Finish(task), task.Done());
+print(Find("none") == null, Find("frog")?.Title() ?? "", All().length, All()[1].Title());
+print(Each(fun(one: Task): Task => Task("${one.Title()}yz")), Later().Title());
+Wait();
+print(Other(Kind.One), Mine().Why(), Plain().Code(), Lines().Size());
+Timer timer = Timer();
+timer.set_Ticks(4);
+Value value = Value();
+value.set_V(2);
+print(Phone(timer, value).Number());
+print(class_(1), class_(in_: 1, out: 2), fun_(on_: 3, use_: 4));
+Élève élève = Nouveau("Zoé");
+print(Carré(3), élève.Prénom());

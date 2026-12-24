@@ -1,0 +1,11 @@
+name: tests
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  club: { path: out/dart/club }
+  words: { path: out/dart/words }
+  names: { path: out/dart/names }
+  more: { path: out/dart/more }
+  pixels: { path: out/dart/pixels }
+  unlucky: { path: out/dart/unlucky }

@@ -1,0 +1,15 @@
+using interop.csharp;
+
+import Where.{Folder, Twice, Fails}
+include std.cli as cli
+
+if (cli.args().length > 0) {
+    try { Fails(0); } catch (error: Error) { print("caught ${error.code}"); }
+} else {
+    try {
+        print("in ${Folder()}: ${Twice(21)}");
+    } catch (error: Error) {
+        print("${error.code}: ${error.message}");
+        try { Twice(1); } catch (again: Error) { print("and again ${again.code}"); }
+    }
+}

@@ -23,7 +23,7 @@
 //
 // Where the code keeps a value follows from the facts (Facts, typed): what a list holds, a record or an enum value by its
 // parts, a function value whose functions are all known, a reference that is an address.
-import Bytecode.Module.{Module, isFloatName, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, Parameter};
+import Bytecode.Module.{ShimDef, Module, isFloatName, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, Parameter};
 import Ir.Constructors.{Constructors};
 import Ir.StackEffects.{enumVariantArity, opPops, opPushes};
 
@@ -296,6 +296,10 @@ export class Kinds {
     var nativeFacts: List<Int> = [];
     // Whether an enum's or a record's part `i` was read, or a record's written, through a value of an unknown type.
     var looseEnums: List<Bool> = [];
+    /// Whether files of other languages are in the program: what a record or an enum value holds goes with it to their side,
+    /// which can write in the collections it finds there. The records, then the enums, whose contents went (spill).
+    var foreign: Bool = false;
+    var spilled: Map<Int, Bool> = {};
     var looseReads: List<Bool> = [];
     var looseWrites: List<Int> = [];
 
@@ -395,10 +399,24 @@ export class Kinds {
             this.newCell(if (given[g]) 0 else NULL());
         }
         this.makeFields();
+        this.foreign = module.shims.length > 0;
+        // The shims of other languages make records, enums and instances that no instruction of the program shows.
+        List<Bool> recordsMade = madeByShims(module, module.records.length, fun(shim: ShimDef): List<Int> => shim.records);
+        List<Bool> enumsMade = madeByShims(module, module.enums.length, fun(shim: ShimDef): List<Int> => shim.enums);
+        List<Bool> classesMade = madeByShims(module, module.classes.length, fun(shim: ShimDef): List<Int> => shim.classes);
+        for (k in 0..classesMade.length) {
+            for (index in 0..module.classes[k].fields.length) {
+                Int cell = this.fieldCell(k, index);
+                if (classesMade[k] && cell >= 0) {
+                    this.pollute(cell);
+                }
+            }
+        }
         for (record in module.records) {
+            Int fact = if (recordsMade[this.recordCells.length]) ANY() else 0;
             this.recordCells.add(this.cellFact.length);
             for (field in record.fields) {
-                this.newCell(0);
+                this.newCell(fact);
             }
         }
         for (definition in module.enums) {
@@ -411,7 +429,7 @@ export class Kinds {
             this.enumCells.add(this.cellFact.length);
             this.enumWidth.add(width);
             // The runtime makes Results of its own (futures).
-            Bool runtimeMade = afterDot(definition.name) == "Result";
+            Bool runtimeMade = afterDot(definition.name) == "Result" || enumsMade[this.enumCells.length - 1];
             for (k in 0..width) {
                 this.newCell(if (runtimeMade) ANY() else 0);
             }
@@ -1389,7 +1407,46 @@ export class Kinds {
             Int place = this.find(fact / 64 - 1);
             this.cellReferred[place] = true;
             this.joinCell(place, ANY());
+        } else if (this.foreign && (base == 4 || base == 8 || fact % 64 == 15 || fact == 47)) {
+            this.spill(base, fact / 64 - 1);
         }
+    }
+
+    /// The collections that a record (4) or an enum value (8) of type `index` holds go where their uses are not followed; those
+    /// of every record and enum when it is not known which (escape).
+    fun spill(base: Int, index: Int) {
+        Int records = this.module.records.length;
+        Int count = records + this.enumWidth.length;
+        Bool known = index >= 0 && base != 15;
+        Int first = if (!known) 0 else if (base == 4) index else records + index;
+        for (t in first..if (known) first + 1 else count) {
+            if (this.spilled.containsKey(t)) {
+                continue;
+            }
+            this.spilled[t] = true;
+            if (t < records) {
+                List<RecordFieldDef> fields = this.module.records[t].fields;
+                for (k in 0..fields.length) {
+                    if (!this.holdsNothing(fields[k].runtimeTypeName ?? fields[k].typeName)) {
+                        this.pollute(this.recordCells[t] + k);
+                    }
+                }
+                continue;
+            }
+            for (variant in this.module.enums[t - records].variants) {
+                for (k in 0..variant.payloadTypes.length) {
+                    if (!this.holdsNothing(variant.payloadTypes[k])) {
+                        this.pollute(this.enumCells[t - records] + k);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether a value of the type `name` is a number, a Bool, a String or null.
+    fun holdsNothing(name: String): Bool {
+        String bare = if (name.endsWith("?")) name.substring(0, name.length - 1) else name;
+        return bare != "Any" && plain(this.namedFact(bare));
     }
 
     /// The reference made by instruction `ip` goes where its uses are not followed: anything may be stored through it.
@@ -2974,6 +3031,9 @@ export class Kinds {
     /// What a native function gives, as the runtime makes it from its C type (fletllvm_call_extern). A record's fields
     /// are written then: no instruction shows what they hold.
     fun externResult(definition: ExternDef): Int {
+        if (definition.returns == "*") {
+            return ANY();
+        }
         Int r = definition.record;
         if (r >= 0 && r < this.module.records.length) {
             Int fields = this.module.records[r].fields.length;
@@ -3872,15 +3932,17 @@ export class Kinds {
 
     fun nativeProperty(ip: Int, name: Int): Bool {
         Int receiver = this.drop();
-        String text = this.module.constants[name].text;
+        // A member marked for another language's objects (BytecodeCompiler.foreignMark) gives anything, whatever its name.
+        Bool marked = this.module.constants[name].text.startsWith("\t");
+        String text = if (marked) this.module.constants[name].text.substring(1) else this.module.constants[name].text;
         Int base = receiver % 32;
         this.noteList(ip, receiver);
         var fact = ANY();
-        if (text == "length" || text == "utf8Length" || (text == "count" && base >= 16 && base <= 23)) {
+        if (!marked && (text == "length" || text == "utf8Length" || (text == "count" && base >= 16 && base <= 23))) {
             fact = this.natural;
-        } else if (text == "isEmpty") {
+        } else if (!marked && text == "isEmpty") {
             fact = 1;
-        } else if ((text == "first" || text == "last") && base == 5) {
+        } else if (!marked && (text == "first" || text == "last") && base == 5) {
             fact = this.elementOf(receiver);
         } else if (receiver >= 64 && ((base == 17 && (text == "front" || text == "back")) || (base == 19 && text == "last") ||
                 ((base == 21 || base == 22) && (text == "first" || text == "last")))) {
@@ -4382,6 +4444,22 @@ export fun factsFrom(kinds: Kinds): Facts {
         facts.shapes.add(shape);
     }
     return facts;
+}
+
+/// Which of `count` definitions a shim makes: those whose places `placesOf` lists.
+fun madeByShims(module: Module, count: Int, placesOf: fun(ShimDef): List<Int>): List<Bool> {
+    List<Bool> made = [];
+    for (k in 0..count) {
+        made.add(false);
+    }
+    for (shim in module.shims) {
+        for (place in placesOf(shim)) {
+            if (place >= 0 && place < count) {
+                made[place] = true;
+            }
+        }
+    }
+    return made;
 }
 
 /// Whether function `f`, whose code ends at `end`, never gives anything but the value of its first parameter, which stays

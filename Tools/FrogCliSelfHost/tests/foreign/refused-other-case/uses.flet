@@ -1,0 +1,11 @@
+using interop.c;
+
+import c "physics.h" as raw
+import physics.{Vec2}
+
+raw.VEC2 at = raw.Vec2(x: 0.0, y: 1.0);
+print(raw.Gravity);
+raw.world_New();
+raw.log_all("a");
+print(GRAVITY);
+log_all("b");

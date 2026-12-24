@@ -1,0 +1,4 @@
+using interop.rust;
+
+import wide.{huge, generic, later, danger, borrow, say, only_windows}
+print("never");

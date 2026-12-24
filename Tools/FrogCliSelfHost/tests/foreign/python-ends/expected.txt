@@ -1,0 +1,18 @@
+finally
+caught NO, not 1
+BrokenPipeError
+the program ends
+a thread ends its work
+python says goodbye
+written, never closed
+1
+the program ends
+a thread ends its work
+python says goodbye
+written, never closed
+python 0
+python 1
+ends with 141
+froglet 0
+froglet 1
+ends with 141

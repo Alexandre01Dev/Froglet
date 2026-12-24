@@ -1,0 +1,51 @@
+// Reads each file named in a list as frog reads a file of another language (ForeignBroken.sh), whatever is in it: no Error may come
+// out, and the module written for it must be Froglet.
+import Foreign.CPreprocessor.{CPlatform};
+import Foreign.ForeignFiles.{loadForeignUnit};
+import Foreign.ForeignModel.{ForeignLanguage, foreignLanguageOf, foreignJava};
+import Foreign.JavaPath.{JavaPath, JavaArchives};
+import Foreign.JavaPlan.{loadJavaUnit};
+import Foreign.ForeignModuleText.{ForeignText};
+import Foreign.ForeignUnit.{ForeignUnit};
+import Cli.ForeignTools.{foreignMachine, javaHome};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{readAllText, FileText};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Host.Chars.{codeUnitsOf};
+include std.cli as cli;
+
+String jdk = javaHome();
+
+fun readOne(path: String): String {
+    ForeignLanguage? language = foreignLanguageOf(path);
+    if (language == null) {
+        return "ok ${path}: of no language that is read";
+    }
+    CPlatform machine = foreignMachine();
+    List<String> jars = [];
+    List<ForeignUnit> earlier = [];
+    ForeignUnit? unit = if (language.name == foreignJava) loadJavaUnit(JavaPath(JavaArchives(jdk, 0, jars)), path, "x", earlier) else loadForeignUnit(language.name, path, "x", machine, null);
+    if (unit == null) {
+        return "ok ${path}: not called yet";
+    }
+    ForeignText made = unit.text;
+    SyntaxTree tree = SyntaxTree.parse(SourceText.fromCodes(made.text, codeUnitsOf(made.text), "<x>"));
+    if (tree.diagnostics.length > 0) {
+        Diagnostic first = tree.diagnostics[0];
+        TextPosition place = first.position;
+        return "TEXT ${path}: ${first.code} ${first.message} ${splitOn(made.text, "\n")[place.line - 1]}";
+    }
+    return "ok ${path}";
+}
+
+FileText names = readAllText(cli.args()[0]) as FileText;
+for (path in splitOn(names.text.trim(), "\n")) {
+    try {
+        print(readOne(path));
+    } catch (e: Error) {
+        print("ERROR ${path}: ${e.code} ${e.message}");
+    }
+}

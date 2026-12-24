@@ -1,0 +1,4 @@
+build --lib --target jvm --quiet left.flet
+build --lib --target jvm --quiet right.flet
+build --java --quiet broken.flet
+$ javac -Xlint:all -cp build/left.jar:build/right.jar:build/broken.jar Main.java && java -Xverify:all -cp build/left.jar:build/right.jar:build/broken.jar:. Main

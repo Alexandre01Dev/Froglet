@@ -1,0 +1,50 @@
+using interop.python;
+
+import shapes.*
+
+print("${SIDES} ${RATIO} ${UNIT} ${made()}");
+print("${centroid([Point(x: 0.0, y: 0.0), Point(x: 2.0, y: 4.0)])}");
+List<Point> none = [];
+print("${centroid(none)}");
+print(min_max([3.0, -1.0, 8.5]));
+print(words("la grenouille voit la grenouille 🐸"));
+print("${letters("aba").length} ${letters("aba").contains("b")}");
+print(upto(4));
+print(flip(Color.RED));
+print(older(Movie(name: "Ran", year: 1985)));
+print(older(Movie(name: "Ran", year: null), by: 2));
+print("${area_of(Size(width: 3, height: 4))} ${larger(Size(width: 3, height: 4))}");
+print(reverse([1, 2, 255]));
+print("${mode()} ${mode("w")}");
+print("${anything(1)} ${anything("a")} ${anything(2.5)} ${anything(true)} ${anything([1, "b", [2]])} ${anything({"k": [1, 2]})}");
+print("${kind(null)} ${kind(1)} ${kind(1.0)} ${kind("a")} ${kind([1])} ${kind({"a": 1})} ${kind(true)} ${kind(Color.RED)} ${kind(Point(x: 1.0, y: 1.0))}");
+nothing(3);
+print(total([1, 2, 3], scale: 2.0, named: {"a": 4}));
+print(total());
+print(configure(8080));
+print(configure(8080, host: "::1", verbose: true, timeout: 2.5));
+print(later());
+print(later([1, 2], size: 5));
+
+Shape shape = Shape("round", tags: ["a", "b", "c"]);
+print(shape);
+print(shape.name());
+shape.set_name("ROUND");
+print("${shape.label()} ${shape.color()} ${shape.tags()}");
+shape.set_label("Soft");
+print(shape.name());
+print(shape.tell(fun(tag: String, at: Int): Bool { print("  ${at}: ${tag}"); return at < 1; }));
+try { shape.area(); } catch (e: Error) { print("${e.code}: ${e.message}"); }
+Square square = Square(2.0);
+print(describe(square));
+print(describe(square, digits: 0));
+print("${square.name()} ${square.side()} ${square.color()} ${Shape.count()} ${Shape.unit()} ${Shape.LIMIT()}");
+print(square == square);
+print(shape == Shape("round"));
+Any made_square = maker("square");
+if (made_square is Square s) { print("a Square of side ${s.side()}"); }
+print("${maker("point")} ${maker("color")} ${maker("big")} ${maker("size")}");
+print(made_square);
+try { shape.tell(fun(tag: String, at: Int): Bool { throw Error("STOP", "at ${tag}"); }); } catch (e: Error) { print("${e.code}: ${e.message}"); }
+shape.dispose();
+try { shape.name(); } catch (e: Error) { print("${e.code} ${e.message}"); }

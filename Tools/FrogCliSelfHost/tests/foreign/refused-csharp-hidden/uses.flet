@@ -1,0 +1,10 @@
+using interop.csharp;
+
+import Person.{Person}
+
+Person someone = Person();
+print(someone.Name);
+someone.Name = "Ada";
+someone.Age += 1;
+print(someone.Half());
+print(someone.hello());

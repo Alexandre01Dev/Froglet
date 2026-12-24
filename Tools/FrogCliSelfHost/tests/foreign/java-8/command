@@ -1,0 +1,3 @@
+run main.flet --java-release 8
+build main.flet --java-release 8 -o app
+$ JAVA_HOME="$JAVA8_HOME" ./app

@@ -1,0 +1,13 @@
+using interop.rust;
+
+include "words.rs" as w;
+
+for (count in w.most_used("the frog saw the fly", 1)) {
+    print("${count.word}: ${count.times}");
+}
+w.Count made = w.Count(word: "frog", times: 3);
+print(made.times);
+match (w.first_number("7 flies")) {
+    Ok(number) => print(number),
+    Err(error) => print(error.message)
+}

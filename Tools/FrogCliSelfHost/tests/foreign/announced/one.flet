@@ -1,0 +1,6 @@
+// One import says its language: the other one of that language says it too.
+import calc2.{thrice} using interop.rust;
+import both.{made_in} using interop.rust;
+import calc.{twice} using interop.c;
+include calc as again;
+print("${thrice(1)} ${made_in()} ${twice(1)} ${again.twice(1)}");

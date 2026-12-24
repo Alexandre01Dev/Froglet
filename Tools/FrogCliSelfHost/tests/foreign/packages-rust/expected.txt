@@ -1,0 +1,152 @@
+$ frog search rust tiny
+Rust, from crates.io
+  tiny-words  1.2.0  1.2 million downloads  Words, and what is in them.
+
+To add one to a project: frog add rust tiny-words
+$ frog check main.flet
+error FLET1302: uses.rs uses the crate `tiny_words`, which this project does not ask for: `frog add rust tiny_words` adds it.
+  --> <dir>/app/uses.rs:2:1
+  |
+$ frog add rust tiny_words
+Added rust:tiny-words 1.2.0
+  project.pad  "rust:tiny-words" = "1.2" (this file is new)
+  frog.lock    its version and its hash; the same for 1 that it needs: small-numbers 0.3.1
+  A crate is compiled into your program and runs with your rights.
+  To use it: import rust "tiny-words" as tiny_words, or `use tiny_words::...;` in a .rs file of the project.
+  What it offers: frog doc rust:tiny-words
+project app {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    dependencies {
+        "rust:tiny-words" = "1.2"
+    }
+}
+{
+  "formatVersion": 1,
+  "requires": {},
+  "packages": {},
+  "foreign": {
+    "requires": {
+      "rust:tiny-words": "1.2"
+    },
+    "packages": {
+      "rust:small-numbers 0.3.1": {
+        "hash": "sha256:<hash>"
+      },
+      "rust:tiny-words 1.2.0": {
+        "hash": "sha256:<hash>",
+        "needs": [
+          "small-numbers 0.3.1"
+        ]
+      }
+    }
+  }
+}
+$ frog list
+app 0.1.0
+└── rust:tiny-words 1.2.0
+    └── small-numbers 0.3.1
+1 direct dependency, 1 indirect
+$ frog doc rust:tiny-words bag
+// tiny-words, a Rust crate: 6 names for Froglet.
+// In a program: import rust "tiny-words" as tiny_words;
+//
+// Words, and what is in them.
+
+/// What a bag refuses.
+enum BagError {
+    Empty
+    TooLong(UInt64)
+}
+
+/// A bag of words.
+class Bag {
+    init()
+    init all(words: List<String>)
+    /// Puts a word in.
+    fun add(word: String): Result<Int, BagError>
+    fun joined(between: String): String
+    /// Lets it go now. Without this call it goes when its last use does.
+    fun dispose()
+}
+$ frog doc rust:tiny-words joined
+// tiny-words, a Rust crate: 6 names for Froglet.
+// In a program: import rust "tiny-words" as tiny_words;
+//
+// Words, and what is in them.
+
+/// A bag of words.
+class Bag {
+    fun joined(between: String): String
+}
+$ frog run main.flet
+HELLO!
+42
+a at 0
+frog at 2
+sings at 7
+1 in the bag
+an empty word
+a word of 19 letters
+fly
+one+two
+gorf
+4
+== a feature is asked for: the crate is compiled again
+        "rust:tiny-words" { version = "1.2", features = ["loud"] }
+$ frog run louder.flet
+HELLO!!!
+== another machine has the sources, project.pad and frog.lock
+$ frog check main.flet
+error FLET1733: rust:tiny-words 1.2.0 is in frog.lock and not on this machine: `frog install` puts it there.
+  --> <dir>/clone/main.flet:6:1
+  |
+$ frog run louder.flet
+error FLET1733: rust:tiny-words 1.2.0 is in frog.lock and not on this machine: `frog install` puts it there.
+  --> <dir>/clone/louder.flet:1:13
+  |
+$ frog install
+Installed
+  rust:small-numbers 0.3.1, as frog.lock pins it
+  rust:tiny-words 1.2.0, as frog.lock pins it
+  2 packages
+$ frog run louder.flet
+HELLO!!!
+$ frog install --frozen --offline
+Already up to date
+  2 packages, all up to date
+== taken out
+$ frog remove rust tiny-words
+Removed rust:tiny-words
+  - rust:small-numbers 0.3.1
+project app {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+}
+== an older version, then the newest
+$ frog add rust tiny-words@=1.0.0
+Added rust:tiny-words 1.0.0
+$ frog update rust
+Everything is the newest that project.pad allows.
+$ frog add rust tiny-words@1.0
+Added rust:tiny-words 1.0.0
+$ frog update rust
+Updated
+  ~ rust:tiny-words 1.0.0 → 1.2.0
+$ frog update rust
+Everything is the newest that project.pad allows.
+$ frog add rust tiny-words
+Already there: rust:tiny-words 1.2.0
+        "rust:tiny-words" = "1.0"
+== a crate whose module is the file it is in
+$ frog doc rust:looped
+// looped, a Rust crate: 1 name for Froglet.
+// In a program: import rust "looped" as looped;
+
+fun one(): Int
+
+// 2 names that Froglet cannot use:
+//   again (lib.rs:1): it is a module of the crate: import rust "looped::again" as again.
+//   more (lib.rs:2): it is a module of the crate: import rust "looped::more" as more.

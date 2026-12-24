@@ -1,0 +1,969 @@
+<?php
+
+// The native library of this package, and how PHP's values reach it. Nothing here is for others to use.
+// Written by `frog build --lib --for php`.
+
+declare(strict_types=1);
+
+namespace @NAMESPACE@\Native_;
+
+use @NAMESPACE@\@ERROR@ as Failure;
+
+/** What PHP asks of the library, one request at a time. */
+final class Native
+{
+    /** Calls inside a call, through functions of PHP: nothing can be caught once the stack has ended. */
+    private const NESTED = 200;
+
+    private const HEADER = <<<'C'
+        typedef struct { int64_t whole; double real; char *utf8; size_t length; char room[@ROOM@]; } Made;
+        typedef int32_t (*Caller)(int64_t number, const void *arguments, size_t length, void *result);
+        typedef void (*Releaser)(int64_t number);
+        int32_t @NAME@_php_version(void);
+        int32_t @NAME@_php_begin(Caller call, Releaser release);
+        int32_t @NAME@_php_call(int32_t at, const char *arguments, size_t length, Made *made);
+        void @NAME@_php_free(Made *made);
+        int32_t @NAME@_php_answer(void *result, const char *bytes, size_t length);
+        int32_t @NAME@_php_type(int64_t object);
+        int64_t @NAME@_php_identity(int64_t object);
+        void @NAME@_php_release(int64_t object);
+        C;
+
+    private static ?\FFI $library = null;
+    /** @var array<string, Call> */
+    private static array $calls = [];
+    /** @var array<string, Type> */
+    private static array $types = [];
+    /** Room for what a call gives: a call inside a call has its own. @var list<\FFI\CData> */
+    private static array $idle = [];
+    /** The objects of the library that PHP holds, by which one each is. @var array<int, \WeakReference<Handle>> */
+    private static array $known = [];
+    /** The functions that the library holds, by a number. @var array<int, array{\Closure, Action}> */
+    private static array $given = [];
+    private static int $count = 0;
+    /** The fiber of each function of PHP that is running for the library. @var list<\Fiber|null> */
+    private static array $inside = [];
+    private static ?\Throwable $raised = null;
+
+    /** Calls a function of the library, by its name in Tables::CALLS. */
+    public static function call(string $name, mixed ...$given): mixed
+    {
+        $library = self::$library ??= self::start();
+        $call = self::$calls[$name] ??= new Call($name);
+        if (self::$inside !== []) {
+            if (self::$inside[\count(self::$inside) - 1] !== \Fiber::getCurrent()) {
+                throw new Failure('FLET3108', 'A fiber was left in the middle of a function given to the library: no other may call it before that one ends.');
+            }
+            if (\count(self::$inside) >= self::NESTED) {
+                throw new Failure('FLET3108', 'Too many calls of the library, one inside the other.');
+            }
+        }
+        $parts = [];
+        foreach ($call->takes as $k => $type) {
+            $parts[$k] = $type->give($given[$k], $call->names[$k]);
+        }
+        // Once everything is right: from there on the library says when it is done with a function.
+        foreach ($call->functions as $k) {
+            self::$given[++self::$count] = [$given[$k](...), $call->takes[$k]];
+            $parts[$k] = \pack('P', self::$count);
+        }
+        $made = \array_pop(self::$idle) ?? $library->new('Made');
+        $bytes = \implode('', $parts);
+        if ($library->@NAME@_php_call($call->at, $bytes, \strlen($bytes), \FFI::addr($made)) !== 0) {
+            throw self::failure($made);
+        }
+        $answer = $call->gives?->result($made);
+        self::$idle[] = $made;
+
+        return $answer;
+    }
+
+    private static function start(): \FFI
+    {
+        if (!\extension_loaded('ffi')) {
+            throw new \RuntimeException('@NAME@ needs the extension FFI of PHP: it comes with PHP, and php.ini may leave it out.');
+        }
+        $file = __DIR__ . '/' . match (\PHP_OS_FAMILY) { 'Darwin' => 'lib@NAME@.dylib', 'Windows' => '@NAME@.dll', default => 'lib@NAME@.so' };
+        try {
+            $library = \FFI::cdef(self::HEADER, $file);
+        } catch (\FFI\Exception $wrong) {
+            throw new \RuntimeException(\str_contains($wrong->getMessage(), 'ffi.enable')
+                ? 'php.ini keeps FFI from the pages of a web server: preload @NAME@ (opcache.preload = ' . \dirname(__DIR__, 2) . '/preload.php), or set ffi.enable = true.'
+                : '@NAME@ has no native library for this machine: build it here with `frog build --lib --for php` (' . $wrong->getMessage() . ')', 0, $wrong);
+        }
+        if ($library->@NAME@_php_version() !== @ABI@) {
+            throw new \RuntimeException('The PHP files of @NAME@ and its native library were not built together.');
+        }
+        $unfinished = $library->@NAME@_php_begin(self::answer(...), static function (int $number): void {
+            unset(self::$given[$number]);
+        });
+        if ($unfinished !== 0) {
+            throw new Failure('FLET3108', 'An earlier request ended inside a function given to the library, by exit or a fatal error: this process cannot use the library any more. Start it again.');
+        }
+
+        return $library;
+    }
+
+    private static function failure(\FFI\CData $made): \Throwable
+    {
+        $from = new From(self::bytes($made));
+        $said = [$from->bytes(), $from->bytes()];
+        [$raised, self::$raised] = [self::$raised, null];
+
+        // A failure of a function of PHP comes out as itself.
+        return $raised !== null && self::said($raised) === $said ? $raised : new Failure(...$said);
+    }
+
+    /** @return array{string, string} */
+    private static function said(\Throwable $raised): array
+    {
+        return [$raised instanceof Failure ? (string) $raised->getCode() : $raised::class, \mb_scrub($raised->getMessage(), 'UTF-8')];
+    }
+
+    /** The bytes that a call gave. */
+    public static function bytes(\FFI\CData $made): string
+    {
+        $bytes = $made->length === 0 ? '' : \FFI::string($made->utf8, $made->length);
+        self::$library->@NAME@_php_free(\FFI::addr($made));
+
+        return $bytes;
+    }
+
+    /** Called by the library. Nothing may leave it but its status. */
+    private static function answer(int $number, ?\FFI\CData $arguments, int $length, \FFI\CData $result): int
+    {
+        self::$inside[] = \Fiber::getCurrent();
+        $status = 0;
+        try {
+            [$function, $action] = self::$given[$number];
+            $bytes = $action->answer($function, new From($length === 0 ? '' : \FFI::string($arguments, $length)));
+        } catch (\Throwable $raised) {
+            self::$raised = $raised;
+            $status = 1;
+            $bytes = '';
+            foreach (self::said($raised) as $text) {
+                $bytes .= \pack('P', \strlen($text)) . $text;
+            }
+        }
+        \array_pop(self::$inside);
+
+        return self::$library->@NAME@_php_answer($result, $bytes, \strlen($bytes)) === 0 ? $status : 1;
+    }
+
+    // ── Objects ──
+
+    /** The object of PHP for one that the library gave: the same for the same. */
+    public static function adopt(string $kind, int $number): ?Handle
+    {
+        if ($number === 0) {
+            return null;
+        }
+        $identity = self::$library->@NAME@_php_identity($number);
+        $known = (self::$known[$identity] ?? null)?->get();
+        if ($known !== null) {
+            self::$library->@NAME@_php_release($number);
+
+            return $known;
+        }
+        // What is given as a Game may be of a class of the library that extends it.
+        $class = Tables::KINDS[self::$library->@NAME@_php_type($number)] ?? $kind;
+        $made = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+        self::hold($made, $number, $identity);
+
+        return $made;
+    }
+
+    /** Has `$object`, whose class may be one of the program's, be what a constructor of the library makes. */
+    public static function fill(Handle $object, string $constructor, mixed ...$given): void
+    {
+        $number = self::call($constructor, ...$given);
+        self::hold($object, $number, self::$library->@NAME@_php_identity($number));
+    }
+
+    private static function hold(Handle $object, int $number, int $identity): void
+    {
+        $object->hold_ = new Hold($number, $identity);
+        self::$known[$identity] = \WeakReference::create($object);
+    }
+
+    public static function release(Hold $hold): void
+    {
+        // Its object is gone, or was constructed again.
+        if ((self::$known[$hold->identity] ?? null)?->get()?->hold_ !== $hold) {
+            unset(self::$known[$hold->identity]);
+        }
+        self::$library->@NAME@_php_release($hold->number);
+    }
+
+    // ── Types, by the words of Froglet ──
+
+    /** The type that `$text` writes: `Map<String, List<Int?>>`. */
+    public static function type(string $text): Type
+    {
+        return self::$types[$text] ??= self::read($text);
+    }
+
+    private static function read(string $text): Type
+    {
+        if (\str_starts_with($text, 'fun(')) {
+            $close = \strrpos($text, '):');
+            $gives = \trim(\substr($text, $close + 2));
+
+            return new Action(self::parts(\substr($text, 4, $close - 4)), $gives === 'Void' ? null : self::type($gives));
+        }
+        if (\str_ends_with($text, '?')) {
+            $present = \substr($text, 0, -1);
+
+            return isset(Tables::THINGS[$present]) ? new Thing(Tables::THINGS[$present], true) : new Maybe(self::type($present));
+        }
+        if (\str_ends_with($text, '>') && $text !== 'List<UInt8>') {
+            $open = \strpos($text, '<');
+            $parts = self::parts(\substr($text, $open + 1, -1));
+
+            return match (\substr($text, 0, $open)) {
+                'Map' => new Pairs(...$parts),
+                default => new Many(...$parts),
+            };
+        }
+
+        return match (true) {
+            isset(Tables::RECORDS[$text]) => new Fields(...Tables::RECORDS[$text]),
+            isset(Tables::CHOICES[$text]) => new Choice(Tables::CHOICES[$text]),
+            isset(Tables::CASES[$text]) => new Cases(...Tables::CASES[$text]),
+            isset(Tables::THINGS[$text]) => new Thing(Tables::THINGS[$text], false),
+            default => match ($text) {
+                'Int', 'Int64' => new Whole(\PHP_INT_MIN, \PHP_INT_MAX),
+                'Int8' => new Whole(-128, 127),
+                'Int16' => new Whole(-32768, 32767),
+                'Int32' => new Whole(-2147483648, 2147483647),
+                'UInt8' => new Whole(0, 255),
+                'UInt16' => new Whole(0, 65535),
+                'UInt32' => new Whole(0, 4294967295),
+                // Froglet holds none above the greatest Int.
+                'UInt64' => new Whole(0, \PHP_INT_MAX),
+                'Float', 'Float64' => new Real(false),
+                'Float32' => new Real(true),
+                'Bool' => new Truth(),
+                'List<UInt8>' => new Data(),
+                '#' => new Number(),
+                default => new Text(),
+            },
+        };
+    }
+
+    /** `String, List<Map<Int, Int>>` is two. @return list<Type> */
+    private static function parts(string $text): array
+    {
+        $found = [];
+        $depth = $from = 0;
+        for ($at = 0, $end = \strlen($text); $at < $end; ++$at) {
+            $depth += match ($text[$at]) { '<', '(' => 1, '>', ')' => -1, default => 0 };
+            if ($depth === 0 && $text[$at] === ',') {
+                $found[] = self::type(\trim(\substr($text, $from, $at - $from)));
+                $from = $at + 1;
+            }
+        }
+        if (\trim(\substr($text, $from)) !== '') {
+            $found[] = self::type(\trim(\substr($text, $from)));
+        }
+
+        return $found;
+    }
+}
+
+/** A function of the library. */
+final class Call
+{
+    public readonly int $at;
+    public readonly ?Type $gives;
+    /** @var list<string> */
+    public readonly array $names;
+    /** @var list<Type> */
+    public readonly array $takes;
+    /** Which of what it takes are functions. @var list<int> */
+    public readonly array $functions;
+
+    public function __construct(string $name)
+    {
+        [$this->at, $gives, $takes] = Tables::CALLS[$name];
+        $this->gives = $gives === null ? null : Native::type($gives);
+        $this->names = \array_keys($takes);
+        $this->takes = \array_map(Native::type(...), \array_values($takes));
+        $this->functions = \array_keys(\array_filter($this->takes, static fn (Type $type): bool => $type instanceof Action));
+    }
+}
+
+/** Something the library holds for PHP. It lets go of it when the last use of this object is gone. */
+abstract class Handle
+{
+    /** @internal */
+    public ?Hold $hold_ = null;
+
+    public function __get(string $name): mixed
+    {
+        throw new \Error('Undefined property: ' . static::class . '::$' . $name);
+    }
+
+    public function __set(string $name, mixed $value): void
+    {
+        throw new \Error('Cannot set property ' . static::class . '::$' . $name);
+    }
+
+    public function __isset(string $name): bool
+    {
+        try {
+            return $this->__get($name) !== null;
+        } catch (\Error) {
+            return false;
+        }
+    }
+
+    public function __clone()
+    {
+        throw new \Error('A ' . static::class . " cannot be cloned: it is not PHP's");
+    }
+
+    public function __serialize(): array
+    {
+        throw new \Error('A ' . static::class . " cannot be serialized: it is not PHP's");
+    }
+
+    public function __debugInfo(): array
+    {
+        return \array_diff_key(\get_object_vars($this), ['hold_' => null]);
+    }
+}
+
+/** What the library knows an object by. A class of its own: a program's class may have a destructor that forgets this one's. */
+final class Hold
+{
+    public function __construct(public readonly int $number, public readonly int $identity)
+    {
+    }
+
+    public function __destruct()
+    {
+        Native::release($this);
+    }
+}
+
+/** Values that came from the library, as bytes (Docs/froglet/c-abi.md). */
+final class From
+{
+    private int $at = 0;
+
+    public function __construct(private readonly string $data)
+    {
+    }
+
+    public function whole(): int
+    {
+        $this->at += 8;
+
+        return \unpack('P', $this->data, $this->at - 8)[1];
+    }
+
+    public function real(): float
+    {
+        $this->at += 8;
+
+        return \unpack('e', $this->data, $this->at - 8)[1];
+    }
+
+    public function truth(): bool
+    {
+        return $this->data[$this->at++] === "\1";
+    }
+
+    public function bytes(): string
+    {
+        $length = $this->whole();
+        $this->at += $length;
+
+        return \substr($this->data, $this->at - $length, $length);
+    }
+
+    /** @return list<int|float> */
+    public function many(int $count, string $form): array
+    {
+        $this->at += $count * 8;
+
+        return $count === 0 ? [] : \array_values(\unpack($form . $count, $this->data, $this->at - $count * 8));
+    }
+}
+
+/** How the values of a type go to the library and come from it. */
+abstract class Type
+{
+    /** The bytes of `$value`, among others. */
+    abstract public function write(mixed $value, string $name): string;
+
+    abstract public function read(From $from): mixed;
+
+    /** The bytes of an argument of its own. */
+    public function give(mixed $value, string $name): string
+    {
+        $bytes = $this->write($value, $name);
+
+        return \pack('P', \strlen($bytes)) . $bytes;
+    }
+
+    /** What a call gave. */
+    public function result(\FFI\CData $made): mixed
+    {
+        return $this->read(new From(Native::bytes($made)));
+    }
+
+    protected static function wrong(string $name, string $wanted, mixed $value): \TypeError
+    {
+        return new \TypeError($name . ' must be ' . $wanted . ', not ' . \get_debug_type($value));
+    }
+}
+
+final class Whole extends Type
+{
+    public function __construct(private readonly int $least, private readonly int $most)
+    {
+    }
+
+    public function write(mixed $value, string $name): string
+    {
+        if (!\is_int($value)) {
+            throw self::wrong($name, 'an int', $value);
+        }
+        if ($value < $this->least || $value > $this->most) {
+            throw new \ValueError("$name is $value, outside {$this->least}..{$this->most}");
+        }
+
+        return \pack('P', $value);
+    }
+
+    public function give(mixed $value, string $name): string
+    {
+        return $this->write($value, $name);
+    }
+
+    public function read(From $from): int
+    {
+        return $from->whole();
+    }
+
+    public function result(\FFI\CData $made): int
+    {
+        return $made->whole;
+    }
+
+    /** @param list<mixed> $values */
+    public function writeAll(array $values, string $name): string
+    {
+        foreach ($values as $value) {
+            if (!\is_int($value) || $value < $this->least || $value > $this->most) {
+                $this->write($value, $name);
+            }
+        }
+
+        return \pack('P*', ...$values);
+    }
+
+    /** @return list<int> */
+    public function readAll(From $from, int $count): array
+    {
+        return $from->many($count, 'P');
+    }
+}
+
+final class Real extends Type
+{
+    /** @param bool $isSingle whether it is a Float32 */
+    public function __construct(private readonly bool $isSingle)
+    {
+    }
+
+    public function write(mixed $value, string $name): string
+    {
+        if (!\is_float($value) && !\is_int($value)) {
+            throw self::wrong($name, 'a float', $value);
+        }
+        if ($this->isSingle && \is_finite($value) && \is_infinite(\unpack('g', \pack('g', $value))[1])) {
+            throw new \ValueError("$name is $value, too large for a Float32");
+        }
+
+        return \pack('e', $value);
+    }
+
+    public function give(mixed $value, string $name): string
+    {
+        return $this->write($value, $name);
+    }
+
+    public function read(From $from): float
+    {
+        return $from->real();
+    }
+
+    public function result(\FFI\CData $made): float
+    {
+        return $made->real;
+    }
+
+    /** @param list<mixed> $values */
+    public function writeAll(array $values, string $name): string
+    {
+        foreach ($values as $value) {
+            if ($this->isSingle || (!\is_float($value) && !\is_int($value))) {
+                $this->write($value, $name);
+            }
+        }
+
+        return \pack('e*', ...$values);
+    }
+
+    /** @return list<float> */
+    public function readAll(From $from, int $count): array
+    {
+        return $from->many($count, 'e');
+    }
+}
+
+final class Truth extends Type
+{
+    public function write(mixed $value, string $name): string
+    {
+        return $value === true ? "\1" : ($value === false ? "\0" : throw self::wrong($name, 'a bool', $value));
+    }
+
+    public function give(mixed $value, string $name): string
+    {
+        return $this->write($value, $name);
+    }
+
+    public function read(From $from): bool
+    {
+        return $from->truth();
+    }
+
+    public function result(\FFI\CData $made): bool
+    {
+        return $made->whole !== 0;
+    }
+}
+
+final class Text extends Type
+{
+    public function write(mixed $value, string $name): string
+    {
+        return $this->give($value, $name);
+    }
+
+    public function give(mixed $value, string $name): string
+    {
+        if (!\is_string($value)) {
+            throw self::wrong($name, 'a string', $value);
+        }
+        if (\preg_match('//u', $value) !== 1) {
+            throw new \ValueError("$name is not valid UTF-8");
+        }
+
+        return \pack('P', \strlen($value)) . $value;
+    }
+
+    public function read(From $from): string
+    {
+        return $from->bytes();
+    }
+
+    public function result(\FFI\CData $made): string
+    {
+        return Native::bytes($made);
+    }
+}
+
+/** A List<UInt8>: a string of bytes. */
+final class Data extends Type
+{
+    public function write(mixed $value, string $name): string
+    {
+        return \is_string($value) ? \pack('P', \strlen($value)) . $value : throw self::wrong($name, 'a string of bytes', $value);
+    }
+
+    public function read(From $from): string
+    {
+        return $from->bytes();
+    }
+}
+
+final class Maybe extends Type
+{
+    public function __construct(private readonly Type $part)
+    {
+    }
+
+    public function write(mixed $value, string $name): string
+    {
+        return $value === null ? "\0" : "\1" . $this->part->write($value, $name);
+    }
+
+    public function read(From $from): mixed
+    {
+        return $from->truth() ? $this->part->read($from) : null;
+    }
+}
+
+/** A List or a Set. */
+final class Many extends Type
+{
+    private readonly bool $atOnce;
+
+    public function __construct(private readonly Type $part)
+    {
+        $this->atOnce = $part instanceof Whole || $part instanceof Real;
+    }
+
+    public function write(mixed $value, string $name): string
+    {
+        if (!\is_iterable($value)) {
+            throw self::wrong($name, 'an array', $value);
+        }
+        $values = \is_array($value) ? \array_values($value) : \iterator_to_array($value, false);
+        $name = "an element of $name";
+        if ($this->atOnce) {
+            return \pack('P', \count($values)) . ($values === [] ? '' : $this->part->writeAll($values, $name));
+        }
+        $bytes = \pack('P', \count($values));
+        foreach ($values as $one) {
+            $bytes .= $this->part->write($one, $name);
+        }
+
+        return $bytes;
+    }
+
+    /** @return list<mixed> */
+    public function read(From $from): array
+    {
+        $count = $from->whole();
+        if ($this->atOnce) {
+            return $this->part->readAll($from, $count);
+        }
+        $values = [];
+        for (; $count > 0; --$count) {
+            $values[] = $this->part->read($from);
+        }
+
+        return $values;
+    }
+}
+
+final class Pairs extends Type
+{
+    /** Whether an array of PHP can have such keys. */
+    private readonly bool $isArray;
+
+    public function __construct(private readonly Type $key, private readonly Type $value)
+    {
+        $this->isArray = $key instanceof Text || $key instanceof Whole;
+    }
+
+    public function write(mixed $value, string $name): string
+    {
+        if (!\is_iterable($value)) {
+            throw self::wrong($name, 'an array', $value);
+        }
+        $count = 0;
+        $bytes = '';
+        foreach ($value as $key => $one) {
+            ++$count;
+            // A key such as "12" is an int in an array of PHP.
+            $key = \is_int($key) && $this->key instanceof Text ? (string) $key : $key;
+            $bytes .= $this->key->write($key, "a key of $name") . $this->value->write($one, "a value of $name");
+        }
+
+        return \pack('P', $count) . $bytes;
+    }
+
+    /** @return array<int|string, mixed>|Map */
+    public function read(From $from): array|Map
+    {
+        $keys = $values = [];
+        for ($count = $from->whole(); $count > 0; --$count) {
+            $keys[] = $this->key->read($from);
+            $values[] = $this->value->read($from);
+        }
+
+        return $this->isArray ? \array_combine($keys, $values) : new Map($keys, $values);
+    }
+}
+
+/** A map whose keys PHP's arrays cannot have, enums or records: for `foreach`, `count()` and `$map[$key]`. It does not change. */
+final class Map implements \ArrayAccess, \Countable, \IteratorAggregate
+{
+    /**
+     * @param list<mixed> $keys
+     * @param list<mixed> $values
+     */
+    public function __construct(private readonly array $keys, private readonly array $values)
+    {
+    }
+
+    public function getIterator(): \Generator
+    {
+        foreach ($this->keys as $at => $key) {
+            yield $key => $this->values[$at];
+        }
+    }
+
+    public function count(): int
+    {
+        return \count($this->keys);
+    }
+
+    private function place(mixed $key): int|false
+    {
+        return \array_search($key, $this->keys, !\is_object($key) || $key instanceof \UnitEnum);
+    }
+
+    public function offsetExists(mixed $offset): bool
+    {
+        return $this->place($offset) !== false;
+    }
+
+    public function offsetGet(mixed $offset): mixed
+    {
+        $place = $this->place($offset);
+
+        return $place === false ? null : $this->values[$place];
+    }
+
+    public function offsetSet(mixed $offset, mixed $value): never
+    {
+        throw new \Error('This map does not change.');
+    }
+
+    public function offsetUnset(mixed $offset): never
+    {
+        throw new \Error('This map does not change.');
+    }
+}
+
+/** An enum whose cases hold nothing. */
+final class Choice extends Type
+{
+    /** @var list<\UnitEnum> */
+    private readonly array $cases;
+    /** @var array<string, int> */
+    private readonly array $places;
+
+    /** @param class-string<\UnitEnum> $kind */
+    public function __construct(private readonly string $kind)
+    {
+        $this->cases = $kind::cases();
+        $places = [];
+        foreach ($this->cases as $place => $case) {
+            $places[$case->name] = $place;
+        }
+        $this->places = $places;
+    }
+
+    public function write(mixed $value, string $name): string
+    {
+        return $value instanceof $this->kind ? \pack('P', $this->places[$value->name]) : throw self::wrong($name, 'a ' . $this->kind, $value);
+    }
+
+    public function give(mixed $value, string $name): string
+    {
+        return $this->write($value, $name);
+    }
+
+    public function read(From $from): \UnitEnum
+    {
+        return $this->cases[$from->whole()];
+    }
+
+    public function result(\FFI\CData $made): \UnitEnum
+    {
+        return $this->cases[$made->whole];
+    }
+}
+
+/** An enum whose cases hold something: a class for each. */
+final class Cases extends Type
+{
+    /** @var array<class-string, int> */
+    private readonly array $places;
+
+    /** @param list<array{class-string, list<string>}> $cases */
+    public function __construct(private readonly string $kind, private readonly array $cases)
+    {
+        $this->places = \array_flip(\array_column($cases, 0));
+    }
+
+    public function write(mixed $value, string $name): string
+    {
+        $place = \is_object($value) ? $this->places[$value::class] ?? null : null;
+        if ($place === null) {
+            throw self::wrong($name, 'a ' . $this->kind, $value);
+        }
+        $bytes = \pack('P', $place);
+        $held = \array_values(\get_object_vars($value));
+        foreach ($this->cases[$place][1] as $k => $type) {
+            $bytes .= Native::type($type)->write($held[$k], $name);
+        }
+
+        return $bytes;
+    }
+
+    public function read(From $from): object
+    {
+        [$class, $types] = $this->cases[$from->whole()];
+        $held = [];
+        foreach ($types as $type) {
+            $held[] = Native::type($type)->read($from);
+        }
+
+        return new $class(...$held);
+    }
+}
+
+final class Fields extends Type
+{
+    /** @var list<Type>|null */
+    private ?array $ready = null;
+
+    /**
+     * @param class-string $kind
+     * @param array<string, string> $types
+     * @param bool $isStruct Whether it crosses as a C struct when it is what is asked for.
+     */
+    public function __construct(private readonly string $kind, private readonly array $types, private readonly bool $isStruct)
+    {
+    }
+
+    public function write(mixed $value, string $name): string
+    {
+        if (!$value instanceof $this->kind) {
+            throw self::wrong($name, 'a ' . $this->kind, $value);
+        }
+        // Asked for when they are needed: a record may hold itself.
+        $this->ready ??= \array_map(Native::type(...), $this->types);
+        $bytes = $this->types === [] ? "\0" : '';
+        foreach ($this->ready as $field => $type) {
+            $bytes .= $type->write($value->$field, "$name->$field");
+        }
+
+        return $bytes;
+    }
+
+    public function read(From $from): object
+    {
+        $this->ready ??= \array_map(Native::type(...), $this->types);
+        if ($this->types === []) {
+            $from->truth();
+        }
+        $held = [];
+        foreach ($this->ready as $type) {
+            $held[] = $type->read($from);
+        }
+
+        return new $this->kind(...$held);
+    }
+
+    public function result(\FFI\CData $made): object
+    {
+        return $this->read(new From($this->isStruct ? \FFI::string($made->room, $made->length) : Native::bytes($made)));
+    }
+}
+
+/** An instance of a class of the library, or what implements one of its interfaces. */
+final class Thing extends Type
+{
+    /** @param class-string $kind */
+    public function __construct(private readonly string $kind, private readonly bool $isNullable)
+    {
+    }
+
+    public function write(mixed $value, string $name): string
+    {
+        if ($value === null && $this->isNullable) {
+            return \pack('P', 0);
+        }
+        if (!$value instanceof $this->kind) {
+            throw self::wrong($name, 'a ' . $this->kind, $value);
+        }
+        if (!$value instanceof Handle) {
+            throw self::wrong($name, 'a ' . $this->kind . ' of the library', $value);
+        }
+
+        return \pack('P', ($value->hold_ ?? throw new \Error("$name was not made: its constructor did not call parent::__construct()"))->number);
+    }
+
+    public function give(mixed $value, string $name): string
+    {
+        return $this->write($value, $name);
+    }
+
+    public function read(From $from): ?Handle
+    {
+        return Native::adopt($this->kind, $from->whole());
+    }
+
+    public function result(\FFI\CData $made): ?Handle
+    {
+        return Native::adopt($this->kind, $made->whole);
+    }
+}
+
+/** What a constructor gives, before PHP's object has it. */
+final class Number extends Type
+{
+    public function write(mixed $value, string $name): string
+    {
+        return '';
+    }
+
+    public function read(From $from): int
+    {
+        return $from->whole();
+    }
+
+    public function result(\FFI\CData $made): int
+    {
+        return $made->whole;
+    }
+}
+
+/** A function given to the library. */
+final class Action extends Type
+{
+    /** What its last call gave: the library reads the objects in it once the function has ended. */
+    private mixed $answer = null;
+
+    /** @param list<Type> $takes */
+    public function __construct(private readonly array $takes, private readonly ?Type $gives)
+    {
+    }
+
+    public function write(mixed $value, string $name): string
+    {
+        return \is_callable($value) ? '' : throw self::wrong($name, 'callable', $value);
+    }
+
+    public function give(mixed $value, string $name): string
+    {
+        return $this->write($value, $name);
+    }
+
+    public function read(From $from): mixed
+    {
+        return null;
+    }
+
+    public function answer(\Closure $function, From $from): string
+    {
+        $given = [];
+        foreach ($this->takes as $type) {
+            $given[] = $type->read($from);
+        }
+        $this->answer = $answer = $function(...$given);
+
+        return $this->gives === null ? '' : $this->gives->write($answer, 'what the function gives');
+    }
+}

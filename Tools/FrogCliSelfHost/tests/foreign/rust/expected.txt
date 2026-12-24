@@ -1,0 +1,21 @@
+a square has 4 sides
+area 13.5
+negative: -1
+Point(1, 2)
+null
+la 2, 🐸 1
+43
+ParseIntError: invalid digit found in string
+[2, 4, 6, 0]
+[1, 4, 9]
+MinMaxResult(-1, 8.5)
+Panic: index out of bounds: the len is 2 but the index is 7
+STOP: from the function
+mine is at 7
+  (counter is let go at 100)
+mine is at 107
+FLET3107 this object was given to a Rust function that keeps it: nothing is left here.
+FLET3109 this object is used by the call that runs now: it cannot be changed inside it.
+  (mine is let go at 107)
+  (counter is let go at 2)
+end

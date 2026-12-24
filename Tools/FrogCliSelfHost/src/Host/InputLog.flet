@@ -12,6 +12,44 @@ List<String> recordParts = [];
 List<String> indexLines = [];
 Set<String> seen = Set<String>();
 
+/// One thing that reading a file observed, kept to tell later whether reading it again would observe the same
+/// (Host/Files.observesTheSame).
+export class Observation {
+    var kind: String;
+    var path: String;
+    var value: String;
+
+    init(kind: String, path: String, value: String) {
+        this.kind = kind;
+        this.path = path;
+        this.value = value;
+    }
+}
+
+// For `frog lsp`, beside the record: where what is observed is being kept.
+List<Observation>? observations = null;
+
+/// Runs `reading` and adds to `list` everything it observes; a reading around it observes it too.
+export fun observeInto(list: List<Observation>, reading: fun(): Void): Void {
+    List<Observation>? around = observations;
+    observations = list;
+    try {
+        reading();
+    } finally {
+        observations = around;
+        if (around != null) {
+            for (one in list) {
+                around.add(one);
+            }
+        }
+    }
+}
+
+/// Whether what a file holds is wanted, and not only that it was read: a copy of its text is made only then.
+export fun inputTextWanted(): Bool {
+    return recording || observations != null;
+}
+
 /// Starts a new record (the previous one is dropped).
 export fun startInputLog(): Void {
     recording = true;
@@ -19,11 +57,6 @@ export fun startInputLog(): Void {
     recordParts = List<String>();
     indexLines = List<String>();
     seen = Set<String>();
-}
-
-/// Whether a record is being made: a caller whose value costs a copy (a file's text) builds it only then.
-export fun inputLogRecording(): Bool {
-    return recording;
 }
 
 /// Stops recording; the record stays readable.
@@ -47,8 +80,12 @@ export fun inputLogIndex(): String {
     return indexLines.join("\n");
 }
 
-/// Notes one observation: what `kind` (read, exists, dir, list, env) gave for `path`.
+/// Notes one observation: what `kind` (read, exists, dir, list, names, env) gave for `path`.
 export fun noteInput(kind: String, path: String, value: String): Void {
+    List<Observation>? list = observations;
+    if (list != null) {
+        list.add(Observation(kind, path, value));
+    }
     if (!recording) {
         return;
     }
@@ -72,17 +109,47 @@ export fun noteUnsafeInput(): Void {
     }
 }
 
+/// Adds to a finished record a file that a tool reads after the compiler (a C compiler, rustc), as it is now: before the
+/// tool starts, so that one changed meanwhile is seen as changed.
+export fun noteToolInput(path: String): Void {
+    Bool was = recording;
+    recording = true;
+    noteInput("read", path, observedText(path));
+    recording = was;
+}
+
+/// A tool runs that has not said yet what it reads: this build is not reused.
+export fun noteUnknownInputs(): Void {
+    unsafe = true;
+}
+
 fun observationText(kind: String, path: String, value: String): String {
     return "${kind}\t${path}\t${value.length}\n${value}\n";
 }
 
-/// What reading `path` as Host/Files.readAllText does gives: its text, or a marker when it is missing or unreadable.
+/// What reading `path` as Host/Files.readAllText does gives: its text, a tag of its bytes when they are not a text (a compiled
+/// library), or a marker when it is missing or cannot be read.
 export fun observedText(path: String): String {
     if (!fs.exists(path)) {
         return "A";
     }
     try {
         return "T" + fs.readText(path);
+    } catch (error: Error) {
+        return bytesTag(path);
+    }
+}
+
+fun bytesTag(path: String): String {
+    try {
+        List<UInt8> bytes = fs.readBytes(path);
+        var a = 7;
+        var b = 11;
+        for (byte in bytes) {
+            a = (a * 31 + byte) % 2147483647;
+            b = (b * 131 + byte) % 2147483629;
+        }
+        return "B${bytes.length} ${a} ${b}";
     } catch (error: Error) {
         return "U";
     }
@@ -116,6 +183,41 @@ export fun observedListing(path: String): String {
     }
 }
 
+/// The names of the files of a folder that end in one of a few ways, sorted. `asked` is those ways then the folder, with a `|`
+/// after each way: `.c|.cpp|/home/ada/physics`.
+export fun observedNames(asked: String): String {
+    List<String> endings = [];
+    var folder = asked;
+    while (folder.startsWith(".") && folder.contains("|")) {
+        Int end = folder.indexOf("|");
+        endings.add(folder.substring(0, end));
+        folder = folder.substring(end + 1);
+    }
+    try {
+        List<String> names = [];
+        for (entry in fs.list(folder)) {
+            for (ending in endings) {
+                if (entry.toLower().endsWith(ending)) {
+                    names.add(lastPart(entry));
+                    break;
+                }
+            }
+        }
+        names.sort();
+        return "T" + names.join("\n");
+    } catch (error: Error) {
+        return "U";
+    }
+}
+
+fun lastPart(path: String): String {
+    var start = path.length;
+    while (start > 0 && path.substring(start - 1, 1) != "/" && path.substring(start - 1, 1) != "\\") {
+        start -= 1;
+    }
+    return path.substring(start);
+}
+
 export fun observedEnvironment(name: String): String {
     String? value = env.get(name);
     return if (value == null) "U" else "T" + (value as String);
@@ -147,6 +249,8 @@ export fun replayInputs(index: String): String? {
             value = observedIsDirectory(path);
         } else if (kind == "list") {
             value = observedListing(path);
+        } else if (kind == "names") {
+            value = observedNames(path);
         } else if (kind == "env") {
             value = observedEnvironment(path);
         } else {

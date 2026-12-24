@@ -1,0 +1,16 @@
+error FLET1393: This file says that it is in `shift_jis`, which frog does not read: save it in UTF-8.
+  --> <dir>/hello.py:1:1
+  |
+1 | # -*- coding: shift_jis -*-
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+error FLET1393: This file is not in UTF-8, which Python takes it for: save it in UTF-8, or name what it is in on its first line, `# -*- coding: latin-1 -*-`.
+  --> <dir>/lost.py:1:1
+  |
+1 | HELLO = "caf�"
+  | ^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

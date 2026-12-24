@@ -1,0 +1,109 @@
+// What `frog add`, `install`, `update` and `remove` ask of the tool of one language, and what it gives back. Each language has its own
+// file, PackagesRust.flet and its like; Packages.flet has what is common to them.
+import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign, foreignKey};
+import Cli.BuildCache.{textTag};
+import Host.Files.{environmentVariable};
+import Host.FileSystem.{combine, getFullPath, separator};
+import Cli.Tools.{runTool};
+
+export class PackageJob {
+    var language: String;
+    /// The project's folder, and the one where frog works for it.
+    var project: String;
+    var folder: String;
+    /// What project.pad and the folder packages ask for, and what frog.lock pins now.
+    var asked: List<FletForeignDependency>;
+    var pinned: List<FletLockedForeign>;
+    /// The packages to move to the newest version that what is asked allows; `*`: all of them.
+    var fresh: List<String> = [];
+    /// Whether what is pinned may change: else exactly that is installed.
+    var mayChoose: Bool = false;
+    /// Nothing is downloaded: what is missing is an error.
+    var isOffline: Bool = false;
+    /// The packages whose code may run while they are installed (`--allow-build`).
+    var allowed: List<String> = [];
+
+    /// What is installed, to be pinned.
+    var found: List<FletLockedForeign> = [];
+    /// Why it is not. What a tool said is printed already.
+    var error: String? = null;
+    var hint: String? = null;
+    /// What to know once about a package that is added.
+    var notes: List<String> = [];
+    /// The packages that were not here before: `rust:regex 1.13.2`.
+    var placed: List<String> = [];
+
+    init(language: String, project: String, asked: List<FletForeignDependency>, pinned: List<FletLockedForeign>) {
+        this.language = language;
+        this.project = project;
+        this.folder = packageFolder(project, language);
+        this.asked = asked;
+        this.pinned = pinned;
+    }
+
+    fun refuse(error: String, hint: String? = null) {
+        if (this.error == null) {
+            this.error = error;
+            this.hint = hint;
+        }
+    }
+
+    /// The packages that the tool is started for, in a message: those that nothing pins yet, or that are to be newer; else the first of the project's.
+    fun shown(): String {
+        List<String> names = [];
+        for (dependency in this.asked) {
+            if (PackageJob.versionIn(this.pinned, this.language, dependency.name) == null || (this.isFresh(dependency.name) && !this.fresh.contains("*"))) {
+                names.add(dependency.key());
+            }
+        }
+        return if (names.length > 0) names.join(", ") else if (this.asked.length > 0) this.asked[0].key() else this.language;
+    }
+
+    fun isFresh(name: String): Bool {
+        for (fresh in this.fresh) {
+            if (fresh == "*" || isSameForeign(this.language, fresh, name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The version of `name` among `packages`, or null.
+    static fun versionIn(packages: List<FletLockedForeign>, language: String, name: String): FletLockedForeign? {
+        for (package in packages) {
+            if (package.language == language && isSameForeign(language, package.name, name)) {
+                return package;
+            }
+        }
+        return null;
+    }
+}
+
+/// Where frog works for the packages of `language` in a project: in its own folder of this machine, and not in the project's, since a folder
+/// just cloned may hold files that the tools read there. All of it can be made again.
+export fun packageFolder(project: String, language: String): String {
+    return combine(combine(packageStore("cache"), "packages-${textTag(getFullPath(project))}"), language);
+}
+
+/// Runs a tool in `folder`, one of packageFolder's: its exit code. Started in the project, cargo would read its .cargo/config.toml, dotnet its
+/// global.json and rustup its rust-toolchain.toml, which name programs to run.
+export fun runApart(folder: String, program: String, arguments: List<String>): Int {
+    if (separator() == "\\") {
+        return runTool(program, arguments);
+    }
+    List<String> words = ["-c", "cd \"\$1\" && shift && exec \"\$@\"", "frog", folder, program];
+    for (word in arguments) {
+        words.add(word);
+    }
+    return runTool("sh", words);
+}
+
+/// Where this machine keeps what it downloaded for every project, when the language's tool has no such folder of its own: ~/.frog/<name>.
+export fun packageStore(name: String): String {
+    return combine(combine(environmentVariable("USERPROFILE") ?? environmentVariable("HOME") ?? ".", ".frog"), name);
+}
+
+/// What a tool that failed is said to have done, in one sentence.
+export fun toolFailed(tool: String, name: String): String {
+    return "${tool} did not install ${name}: what it says is above.";
+}

@@ -1,0 +1,85 @@
+using interop.csharp;
+
+import Calls.*
+
+print("map ${Map([1, 2, 3], fun(x: Int): Int => x * 10)}");
+print("lazy ${Lazy(3, fun(k: Int): String => "n${k}")}");
+print("sorted ${SortedBy(["bb", "a", "ccc"], fun(a: String, b: String): Int => b.length - a.length)}");
+print("count ${Count([1, 2, 3, 4], fun(x: Int): Bool => x % 2 == 0)}");
+print("say ${Say(fun(name: String, count: Int): String => "${count} ${name}s 🐸")}");
+print("perhaps ${Perhaps(fun(text: String?): String? => text, null)} ${Perhaps(fun(text: String?): String? => (text ?? "") + "!", "x")}");
+print("both ${Both(fun(numbers: List<Int>, map: Map<String, Int>): List<Int> => [numbers.length, map["a"]])}");
+print("default ${Default(4)} ${Default(4, fun(x: Int): Int => x + 1)}");
+var called = 0;
+Nothing(fun() { called += 1; });
+print("captured ${called}");
+
+class Refusal extends Error {
+    var number: Int;
+    init(number: Int) {
+        this.number = number;
+    }
+}
+fun refuse(x: Int): Int { throw Error("MINE", "not ${x} 🐸"); }
+print("C# catches it: ${Caught(refuse)}");
+try { Map([1], refuse); } catch (error: Error) { print("it comes back as it was: ${error.code} ${error.message}"); }
+try { Map([7], fun(x: Int): Int { throw Refusal(x); }); } catch (error: Refusal) { print("with its own class: ${error.number}"); }
+try { Cleaned(refuse); } catch (error: Error) { print("after finally: ${error.code} ${Finished()}"); }
+try { Wrapped(refuse); } catch (error: Error) { print("wrapped by C#: ${error.code} ${error.message}"); }
+try { Lazy(2, fun(k: Int): String { throw Error("LAZY", "at ${k}"); }); } catch (error: Error) { print("while a list is made: ${error.code} ${error.message}"); }
+print("inside one another ${Map([1, 2], fun(x: Int): Int => Map([x], fun(y: Int): Int => y + 1)[0] * 2)}");
+print("and an error of C# inside ${Caught(fun(x: Int): Int { Default(1); Fails(); return 1; })}");
+
+fun keeps(): Void {
+    List<Int> held = [1, 2, 3];
+    Keep(fun(x: Int): Int => x + held.length);
+}
+keeps();
+Collect();
+print("kept as long as C# keeps it ${CallKept(1)} ${CallKept(2)}");
+Keep(fun(x: Int): Int => x * 100);
+Collect();
+print("another ${CallKept(1)}");
+LetGo();
+Collect();
+print("let go ${CallKept(1)}");
+
+fun ticks(): Void {
+    Clock clock = Clock();
+    var total = 0;
+    clock.OnTick(fun(now: Int) { total += now; });
+    clock.OnTick(fun(now: Int) { if (now == 2) { clock.Forget(); } });
+    clock.Tick();
+    clock.Tick();
+    clock.Tick();
+    print("ticks ${total}");
+    clock.OnTick(fun(now: Int) { total += 100; });
+    clock.Run(3);
+    print("ticks of a task ${total}");
+}
+ticks();
+
+print("task ${Later("now")} ${Soon(1)} ${Stream(4)}");
+Wait();
+try { Fails(); } catch (error: Error) { print("a task that fails: ${error.code} ${error.message}"); }
+List<Int> reported = [];
+print("progress ${Progress(3, fun(step: Int) { reported.add(step); })} ${reported}");
+print("from other threads ${Parallel(20, fun(x: Int): Int => x * 2)}");
+var atOnce = 0;
+for (k in 0..500) { AtOnce(fun() { atOnce += 1; }); }
+print("at once ${atOnce}");
+print("asked back ${Asks(fun(question: String): String => question + " answered")}");
+try { Progress(2, fun(step: Int) { throw Error("STOP", "at ${step}"); }); } catch (error: Error) { print("stopped: ${error.code} ${error.message}"); }
+try { FromAnotherThread(fun() { print("never"); }); } catch (error: Error) { print("${error.code}: ${error.message}"); }
+
+// Nothing is left behind by many calls.
+var sum = 0;
+for (k in 0..100000) {
+    sum += Map([k], fun(x: Int): Int => x % 3)[0];
+}
+print("100,000 functions given ${sum}");
+var errors = 0;
+for (k in 0..2000) {
+    try { Map([k], refuse); } catch (error: Error) { errors += 1; }
+}
+print("${errors} errors");

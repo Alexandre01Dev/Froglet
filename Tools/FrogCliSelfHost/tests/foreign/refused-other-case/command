@@ -1,0 +1,2 @@
+check --no-fix imports.flet
+check --no-fix uses.flet

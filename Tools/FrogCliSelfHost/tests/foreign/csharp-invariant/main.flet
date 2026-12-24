@@ -1,0 +1,6 @@
+// Nothing but what the program prints is said when .NET knows no language (DOTNET_SYSTEM_GLOBALIZATION_INVARIANT).
+using interop.csharp;
+
+import Prices.{Shown}
+
+print(Shown(24.5));

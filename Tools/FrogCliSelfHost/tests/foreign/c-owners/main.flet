@@ -1,0 +1,26 @@
+using interop.c;
+
+import box.*
+
+fun openBox(): Int {
+    Box box = box_new(3) ?? throw Error("none");
+    print("${box_label(box)} of ${box_size(box)}, ${boxes_alive()} alive");
+    return box_size(box);
+}
+openBox();
+print("${boxes_alive()} alive after");
+fun copies(): Void {
+    Box box = box_new(4) ?? throw Error("none");
+    Box copy = box_copy(box) ?? throw Error("none");
+    print("${box_size(copy)}, ${boxes_alive()} alive");
+    box_free(copy);
+    print("${boxes_alive()} alive");
+    box_copy(box);
+}
+copies();
+print("${boxes_alive()} alive: the copy that nobody let go");
+var length = 0;
+for (k in 0..100000) {
+    length += (made_text(k) ?? "").length + (static_text(k) ?? "").length;
+}
+print(length);

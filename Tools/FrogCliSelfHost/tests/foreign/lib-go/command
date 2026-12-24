@@ -1,0 +1,9 @@
+build --lib --for go "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+build --lib --for go words.flet -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cd app && go_here run .
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; for name in club words; do cd "$dir/out/go/$name" && gofmt -l . && go_here vet . && echo "$name: formatted, and nothing for go vet to say"; done
+build --lib --for go "$FROG_REPO_ROOT/Examples/Interop/library/scoring.flet" -o build --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; cp -R "$FROG_REPO_ROOT/Examples/Interop/library/go" go && cd go && go_here run .
+$ sed 's|^module .*|module github.com/you/scoring|' build/go/scoring/go.mod > named && mv named build/go/scoring/go.mod
+build --lib --for go "$FROG_REPO_ROOT/Examples/Interop/library/scoring.flet" -o build --quiet
+$ echo "built again, it is still: $(grep '^module' build/go/scoring/go.mod)"

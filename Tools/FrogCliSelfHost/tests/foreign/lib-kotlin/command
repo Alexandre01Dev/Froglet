@@ -1,0 +1,3 @@
+build --lib --for kotlin "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; kotlin_jar out/java/club.jar Main.kt main.jar && java_run out/java/club.jar:main.jar MainKt
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; kotlin_jar out/java/club.jar Refused.kt refused.jar 2>&1 | grep 'error:'

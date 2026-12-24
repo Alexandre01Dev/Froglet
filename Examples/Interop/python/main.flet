@@ -1,0 +1,16 @@
+// tools.py is a module; the next line says its language. Run it with `frog run main.flet`.
+using interop.python;
+
+import tools.{greet, mean}
+
+print(greet("Ada"));
+print(greet("Ada", times: 3));
+print(mean([1.0, 2.0, 6.0]));
+
+// An exception of Python is an Error: its code is the exception's class.
+try {
+    List<Float> none = [];
+    print(mean(none));
+} catch (error: Error) {
+    print("${error.code}: ${error.message}");
+}

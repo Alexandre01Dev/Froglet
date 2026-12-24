@@ -1,0 +1,3 @@
+frog: 2, heron: 0
+fly, frog, pond
+length_error: a word longer than 12 bytes: hippopotamuses

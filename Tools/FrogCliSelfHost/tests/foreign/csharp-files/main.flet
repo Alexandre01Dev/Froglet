@@ -1,0 +1,16 @@
+using interop.csharp;
+
+import Render.{Put, Draw, Middle, Largest, Circle, Other}
+import Shapes.{Canvas, Point, Square, Shape, Ink}
+import csharp "Shapes.cs" as drawing
+
+Canvas canvas = Canvas();
+Square square = Square(2.0);
+square.set_Ink(Ink.Green);
+Put(canvas, square, Point(X: 1.0, Y: 2.0));
+Put(canvas, Circle(5.0), Middle([Point(X: 0.0, Y: 0.0), Point(X: 10.0, Y: 4.0)]));
+print("${canvas.Count()} shapes: ${Draw(canvas)}");
+print("the same from the other file: ${canvas.Drawn() == Draw(canvas)}");
+Shape largest = Largest(canvas);
+print("largest ${largest.Area()} ${largest is Square} ${largest.Ink()} ${Other(largest.Ink())}");
+print("by its path ${drawing.Square(3.0).Area()}");

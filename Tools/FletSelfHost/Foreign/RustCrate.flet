@@ -1,0 +1,513 @@
+// What a crate offers to others, `import rust "regex"`: the `pub` items at the root of its library and those that `pub use` brings there,
+// from the sources that cargo unpacked, without rustc. Its modules are followed file by file, each name to the item it is, so that a
+// type of a signature is the crate's own type of that place and no other of the same name; one that is not offered at the root, or
+// that is another crate's, is unknown to RustPlan, which leaves out what takes it. rustc then holds the shim to the crate itself.
+import Foreign.RustReader.{RustFile, RustModule, RustUse, RustImpl, RustIterator, RustFunction, RustParameter, RustStruct, RustField, RustEnum, RustVariant, RustConstant, RustType, RustKind, RustUnread, readRust};
+import Foreign.RustPackage.{RustPackage};
+import Foreign.ForeignModel.{ForeignPlace};
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath, fileExists};
+
+/// The most text of a crate that is read, and the most modules one in the other: those past it are not followed. An editor asks at every key,
+/// and a module may name a file that it is in.
+const mostOfCrate = 3000000;
+const mostNested = 40;
+
+class CrateModule {
+    /// `regex::string`; "" for the root.
+    var path: String;
+    var file: RustFile;
+    var parent: CrateModule?;
+    var depth: Int;
+    var children: Map<String, CrateModule> = {};
+
+    init(path: String, file: RustFile, parent: CrateModule?) {
+        this.path = path;
+        this.file = file;
+        this.parent = parent;
+        this.depth = (parent?.depth ?? 0) + 1;
+    }
+}
+
+/// An item of the crate, found by a name: one of these is set.
+class CrateItem {
+    var home: CrateModule;
+    var name: String;
+    var struct_: RustStruct? = null;
+    var enumeration: RustEnum? = null;
+    var function: RustFunction? = null;
+    var constant: RustConstant? = null;
+    var alias: RustType? = null;
+    var unread: RustUnread? = null;
+
+    init(home: CrateModule, name: String) {
+        this.home = home;
+        this.name = name;
+    }
+
+    fun key(): String {
+        return "${this.home.path}::${this.name}";
+    }
+
+    fun isType(): Bool {
+        return this.struct_ != null || this.enumeration != null || this.alias != null;
+    }
+}
+
+/// What a name of a type may be without being the crate's: the types that RustPlan knows, by the name std gives them.
+fun isStandardName(name: String): Bool {
+    return ["i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize", "f32", "f64", "bool", "char", "str", "String", "Vec", "VecDeque", "HashSet", "BTreeSet",
+        "HashMap", "BTreeMap", "Option", "Result", "Box", "Cow", "Path", "PathBuf", "Iterator", "Self", "Fn", "FnMut", "FnOnce"].contains(name);
+}
+
+export class RustCrate {
+    var package: RustPackage;
+    var root: CrateModule;
+    /// The files read, and how much text they are.
+    var files: List<String> = [];
+    var size: Int = 0;
+    var system: String;
+    var processor: String;
+    var features: List<String>;
+    /// The package is a folder of the project, which an import names as the folder is.
+    var isOwn: Bool = false;
+    var all: List<CrateModule> = [];
+    /// The names offered, and the item of each; then the name of each item offered, by its key.
+    var offered: Map<String, CrateItem> = {};
+    var names: Map<String, String> = {};
+
+    init(package: RustPackage, system: String, processor: String, features: List<String>) {
+        this.package = package;
+        this.system = system;
+        this.processor = processor;
+        this.features = features;
+        this.root = CrateModule("", RustFile(package.root), null);
+        this.root = this.moduleAt(package.root, "", null) ?? this.root;
+    }
+
+    // ── Modules ──
+
+    fun moduleAt(path: String, name: String, parent: CrateModule?): CrateModule? {
+        Bool isNear = this.size < mostOfCrate && (parent?.depth ?? 0) < mostNested;
+        FileText? text = if (isNear && fileExists(path)) readAllText(path) else null;
+        if (text == null) {
+            return null;
+        }
+        this.files.add(path);
+        this.size += text.text.length;
+        CrateModule module = CrateModule(name, readRust(text.text, path, this.system, this.processor, this.features), parent);
+        this.all.add(module);
+        // `mod string;` of lib.rs and of mod.rs is beside it, of regex.rs in regex/.
+        String own = getFileName(path);
+        String beside = getDirectoryName(path) ?? "";
+        this.follow(module, if (own == "lib.rs" || own == "mod.rs" || own == "main.rs" || path == this.package.root) beside else combine(beside, own.replace(".rs", "")));
+        return module;
+    }
+
+    /// Reads the modules that `module` declares; `folder`: where their files are.
+    fun follow(module: CrateModule, folder: String) {
+        for (declared in module.file.modules) {
+            String path = if (module.path == "") declared.name else "${module.path}::${declared.name}";
+            RustFile? inside = declared.inside;
+            if (inside != null) {
+                CrateModule child = CrateModule(path, inside, module);
+                this.all.add(child);
+                module.children[declared.name] = child;
+                this.follow(child, combine(folder, declared.name));
+                continue;
+            }
+            List<String> places = if (declared.file != "") [getFullPath(combine(getDirectoryName(module.file.path) ?? "", declared.file))]
+                else [combine(folder, declared.name + ".rs"), combine(combine(folder, declared.name), "mod.rs")];
+            for (place in places) {
+                CrateModule? child = if (module.children.containsKey(declared.name)) null else this.moduleAt(place, path, module);
+                if (child != null) {
+                    module.children[declared.name] = child;
+                }
+            }
+        }
+    }
+
+    // ── Names ──
+
+    /// What `module` itself declares as `name`, public or not.
+    fun declaredIn(module: CrateModule, name: String): CrateItem? {
+        CrateItem item = CrateItem(module, name);
+        for (one in module.file.structs) {
+            item.struct_ = if (one.name == name) one else item.struct_;
+        }
+        for (one in module.file.enums) {
+            item.enumeration = if (one.name == name) one else item.enumeration;
+        }
+        item.alias = module.file.aliases.get(name);
+        if (item.isType()) {
+            return item;
+        }
+        for (one in module.file.functions) {
+            item.function = if (one.name == name) one else item.function;
+        }
+        for (one in module.file.constants) {
+            item.constant = if (one.name == name) one else item.constant;
+        }
+        for (one in module.file.unread) {
+            item.unread = if (one.name == name) one else item.unread;
+        }
+        return if (item.function == null && item.constant == null && item.unread == null) null else item;
+    }
+
+    /// The module that `path` names from `module`, or null: `crate::regex::string`, `super`, `self`, a module it declares or uses.
+    fun moduleNamed(module: CrateModule, path: List<String>, depth: Int): CrateModule? {
+        var at = module;
+        for (k in 0..path.length) {
+            String word = path[k];
+            CrateModule? next = null;
+            if (word == "crate" && k == 0) {
+                next = this.root;
+            } else if (word == "self" && k == 0) {
+                next = module;
+            } else if (word == "super") {
+                next = at.parent;
+            } else {
+                next = at.children.get(word);
+                for (use_ in at.file.uses) {
+                    if (next == null && use_.name == word && depth < 8 && !(use_.path.length == 1 && use_.path[0] == word)) {
+                        next = this.moduleNamed(at, use_.path, depth + 1);
+                    }
+                }
+            }
+            if (next == null) {
+                return null;
+            }
+            at = next;
+        }
+        return at;
+    }
+
+    /// The item that `path` names from `module`, or null: one of another crate, or none.
+    fun itemNamed(module: CrateModule, path: List<String>, depth: Int): CrateItem? {
+        String name = path[path.length - 1];
+        CrateModule? home = if (path.length == 1) module else this.moduleNamed(module, path[:path.length - 1], depth);
+        if (home == null || depth > 8) {
+            return null;
+        }
+        CrateItem? own = this.declaredIn(home, name);
+        if (own != null) {
+            return own;
+        }
+        for (use_ in home.file.uses) {
+            if (use_.name == name && !(use_.path.length == 1 && use_.path[0] == name)) {
+                return this.itemNamed(home, use_.path, depth + 1);
+            }
+        }
+        for (use_ in home.file.uses) {
+            CrateModule? source = if (use_.name == "*") this.moduleNamed(home, use_.path, depth + 1) else null;
+            CrateItem? found = if (source == null || source == home) null else this.itemNamed(source, [name], depth + 1);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /// Whether `name` is written in `module` for something of another crate than std's.
+    fun isOfAnother(module: CrateModule, name: String): Bool {
+        for (use_ in module.file.uses) {
+            if (use_.name == name && use_.path.length > 0 && !["std", "core", "alloc", "crate", "self", "super"].contains(use_.path[0])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ── What is offered ──
+
+    fun offer(name: String, item: CrateItem) {
+        if (!this.offered.containsKey(name)) {
+            this.offered[name] = item;
+            if (!this.names.containsKey(item.key())) {
+                this.names[item.key()] = name;
+            }
+        }
+    }
+
+    /// Offers the public items of `module`, and those it offers again.
+    fun offerAll(module: CrateModule, seen: List<String>) {
+        if (seen.contains(module.path)) {
+            return;
+        }
+        seen.add(module.path);
+        for (one in module.file.structs) {
+            if (one.isPublic) { this.offerOwn(module, one.name); }
+        }
+        for (one in module.file.enums) {
+            if (one.isPublic) { this.offerOwn(module, one.name); }
+        }
+        for (one in module.file.functions) {
+            this.offerOwn(module, one.name);
+        }
+        for (one in module.file.constants) {
+            this.offerOwn(module, one.name);
+        }
+        for (one in module.file.unread) {
+            this.offerOwn(module, one.name);
+        }
+        for (use_ in module.file.uses) {
+            if (use_.isPublic && use_.name != "*") {
+                CrateItem? item = this.itemNamed(module, use_.path, 0);
+                if (item != null) {
+                    this.offer(use_.name, item);
+                } else if (this.moduleNamed(module, use_.path, 0) == null) {
+                    CrateItem other = CrateItem(module, use_.name);
+                    other.unread = RustUnread(use_.name, "it is of another crate, `${use_.path[0]}`: a .rs file that says `use ${this.package.crate}::${use_.name};` can use it", ForeignPlace(module.file.path, 0, 0, 0));
+                    this.offer(use_.name, other);
+                }
+            }
+        }
+        for (use_ in module.file.uses) {
+            CrateModule? source = if (use_.isPublic && use_.name == "*") this.moduleNamed(module, use_.path, 0) else null;
+            if (source != null) {
+                this.offerAll(source, seen);
+            }
+        }
+    }
+
+    fun offerOwn(module: CrateModule, name: String) {
+        CrateItem? item = this.declaredIn(module, name);
+        if (item != null) {
+            this.offer(name, item);
+        }
+    }
+
+    // ── Types ──
+
+    /// Gives each type of the crate in `type`, as `module` writes it, the name it is offered by; one that is not has none.
+    fun settle(type: RustType, module: CrateModule, depth: Int = 0) {
+        for (part in type.parts) {
+            this.settle(part, module, depth);
+        }
+        RustType? result = type.result;
+        if (result != null) {
+            this.settle(result, module, depth);
+        }
+        if (type.kind != RustKind.Path || type.name == "Self" || type.path == "") {
+            return;
+        }
+        List<String> words = splitPath(type.path);
+        CrateItem? item = this.itemNamed(module, words, 0);
+        String? name = if (item == null) null else this.names.get(item.key());
+        RustType? alias = if (item == null) null else item.alias;
+        if (item != null && alias != null && depth < 6) {
+            // `type Size = u32;`: what it stands for, as its own module writes it. One with parameters keeps those written here.
+            if (type.parts.length == 0) {
+                this.settle(alias, item.home, depth + 1);
+                type.kind = alias.kind;
+                type.name = alias.name;
+                type.parts = alias.parts;
+                type.result = alias.result;
+                type.isMutable = alias.isMutable;
+                type.form = alias.form;
+            } else if (type.name != "Result" || alias.name != "Result") {
+                type.name = "?${type.name}";
+            }
+        } else if (item != null) {
+            type.name = name ?? "?${type.name}";
+        } else if (!isStandardName(type.name) || this.isOfAnother(module, words[0])) {
+            type.name = "?${type.name}";
+        }
+    }
+
+    fun settleFunction(function: RustFunction, module: CrateModule) {
+        for (parameter in function.parameters) {
+            this.settle(parameter.type, module);
+        }
+        this.settle(function.result, module);
+    }
+
+    /// Settles every type of the crate once, and gives each `impl` to the type it is for.
+    fun settleAll() {
+        for (module in this.all) {
+            for (one in module.file.structs) {
+                for (field in one.fields) {
+                    this.settle(field.type, module);
+                }
+                for (function in one.functions) {
+                    this.settleFunction(function, module);
+                }
+            }
+            for (one in module.file.enums) {
+                for (variant in one.variants) {
+                    for (field in variant.fields) {
+                        this.settle(field.type, module);
+                    }
+                }
+                for (function in one.functions) {
+                    this.settleFunction(function, module);
+                }
+            }
+            for (function in module.file.functions) {
+                this.settleFunction(function, module);
+            }
+            for (constant in module.file.constants) {
+                this.settle(constant.type, module);
+            }
+        }
+        for (module in this.all) {
+            for (iterator in module.file.iterators) {
+                CrateItem? item = this.itemNamed(module, splitPath(iterator.type.path), 0);
+                RustStruct? struct_ = item?.struct_;
+                if (struct_ != null) {
+                    this.settle(iterator.item, module);
+                    struct_.item = iterator.item;
+                }
+            }
+            for (impl in module.file.impls) {
+                List<String> words = splitPath(impl.type.path);
+                CrateItem? item = if (words.length == 0) null else this.itemNamed(module, words, 0);
+                for (function in impl.functions) {
+                    this.settleFunction(function, module);
+                    item?.struct_?.functions?.add(function);
+                    item?.enumeration?.functions?.add(function);
+                }
+            }
+        }
+    }
+
+    /// The path of the module whose file is `path`, when a program outside of the crate can name it: `solid`; "" for the root, null for no other.
+    fun publicModuleAt(path: String): String? {
+        for (module in this.all) {
+            if (module.file.path != path) {
+                continue;
+            }
+            var at = module;
+            var above = module.parent;
+            while (above != null) {
+                CrateModule holder = above;
+                if (!holder.file.modules.any(fun(declared: RustModule): Bool => declared.isPublic && holder.children.get(declared.name) == at)) {
+                    return null;
+                }
+                at = holder;
+                above = holder.parent;
+            }
+            return module.path;
+        }
+        return null;
+    }
+
+    /// The crate, or its module `path` (`bytes`), as one file whose items are those it offers, each by the name it is offered by; null
+    /// when it has no such module.
+    fun asFile(path: String): RustFile? {
+        CrateModule? asked = if (path == "") this.root else this.moduleNamed(this.root, splitPath(path), 0);
+        if (asked == null) {
+            return null;
+        }
+        List<String> seen = [];
+        this.offerAll(asked, seen);
+        this.settleAll();
+        RustFile file = RustFile(this.package.root);
+        file.doc = asked.file.doc;
+        for (name in this.offered) {
+            CrateItem item = this.offered[name];
+            RustStruct? struct_ = item.struct_;
+            RustEnum? enumeration = item.enumeration;
+            RustFunction? function = item.function;
+            RustConstant? constant = item.constant;
+            RustUnread? unread = item.unread;
+            if (this.names.get(item.key()) != name && item.isType()) {
+                // Offered twice: by its first name.
+                continue;
+            }
+            if (struct_ != null) {
+                struct_.name = name;
+                file.structs.add(struct_);
+            } else if (enumeration != null) {
+                enumeration.name = name;
+                file.enums.add(enumeration);
+            } else if (function != null) {
+                function.name = name;
+                file.functions.add(function);
+            } else if (constant != null) {
+                constant.name = name;
+                file.constants.add(constant);
+            } else if (unread != null) {
+                file.unread.add(RustUnread(name, unread.reason, unread.place));
+            }
+        }
+        for (declared in asked.file.modules) {
+            if (declared.isPublic && !declared.isHidden) {
+                String inner = if (path == "") declared.name else "${path}::${declared.name}";
+                String written = if (this.isOwn && declared.inside == null) "import ${getFileName(this.package.folder).replace("-", "_")}.${inner.replace("::", ".")}.{...}"
+                    else "import rust \"${if (this.isOwn) getFileName(this.package.folder) else this.package.name}::${inner}\" as ${declared.name}";
+                file.unread.add(RustUnread(declared.name, "it is a module of the crate: ${written}", declared.place));
+            }
+        }
+        for (module in this.all) {
+            file.prints = file.prints || module.file.prints;
+            for (written in module.file.traits) {
+                // "Display Regex", the names that this module gives them.
+                List<String> words = splitOn(written, " ");
+                CrateItem? item = if (words.length < 2) null else this.itemNamed(module, [words[1]], 0);
+                String? name = if (item == null) null else this.names.get(item.key());
+                if (name != null) {
+                    file.traits.add("${words[0]} ${name}");
+                }
+            }
+        }
+        return file;
+    }
+}
+
+export fun splitPath(path: String): List<String> {
+    List<String> words = [];
+    for (word in splitOn(path, ":")) {
+        if (word != "") {
+            words.add(word);
+        }
+    }
+    return words;
+}
+
+/// The features of the package in `folder` that a program has: its default ones and those asked for, with what each brings.
+export fun cargoFeatures(folder: String, asked: List<String>): List<String> {
+    FileText? manifest = readAllText(combine(folder, "Cargo.toml"));
+    Map<String, List<String>> brings = {};
+    var table = "";
+    var open = "";
+    for (written in splitOn(if (manifest == null) "" else manifest.text, "\n")) {
+        String line = written.trim();
+        if (open == "" && line.startsWith("[")) {
+            table = line;
+            continue;
+        }
+        if (table != "[features]") {
+            continue;
+        }
+        Int equals = line.indexOf("=");
+        if (open == "" && equals > 0) {
+            open = line.substring(0, equals).trim().replace("\"", "");
+            brings[open] = List<String>();
+        }
+        if (open != "") {
+            List<String> parts = splitOn(if (equals > 0) line.substring(equals + 1) else line, "\"");
+            for (k in 0..parts.length) {
+                if (k % 2 == 1) {
+                    brings[open].add(parts[k]);
+                }
+            }
+            open = if (line.endsWith("]")) "" else open;
+        }
+    }
+    List<String> enabled = ["default"];
+    for (feature in asked) {
+        enabled.add(feature);
+    }
+    var next = 0;
+    while (next < enabled.length && enabled.length < 1000) {
+        for (brought in brings.get(enabled[next]) ?? List<String>()) {
+            if (!enabled.contains(brought)) {
+                enabled.add(brought);
+            }
+        }
+        next += 1;
+    }
+    return enabled;
+}

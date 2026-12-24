@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Checks that `frog build --lib` of the Froglet-written frog keeps the public C contract, Docs/froglet/c-abi.md, the one
 # the C# frog's C backend keeps: the C# frog's library is the reference. The example Examples/Froglet/c_library is
-# built by both frogs; its UNCHANGED callers (main.c, scoring.py, rust/) run against each and must print the same;
-# the two headers are compared. Then one check per promise of the contract, each a small library of tests/clib/ and
-# a small C caller, built by both frogs and run against both: the outputs must be the same, and the Froglet-written
-# frog's must be the expected one where the check says what that is.
+# built by both frogs; its UNCHANGED callers (main.c, scoring.py, rust/) run against each and must print the same; the
+# Froglet-written frog's header must declare all that the reference's does, in the same words, and may add to it. Then one
+# check per promise of the contract, each a small library of tests/clib/ and a small C caller, built by both frogs and run
+# against both: the outputs must be the same, and the Froglet-written frog's must be the expected one where the check says
+# what that is.
 #
 #   Tools/FrogCliSelfHost/tests/CLibrary.sh <native frog> <C# frog> <work folder>
 #
@@ -73,6 +74,36 @@ caller() {
     clang -std=c11 -Wall -Wextra -Werror $includes "$source" $archives -lm -o "$exe" > "$exe.log" 2>&1
 }
 
+# keeps <reference header> <new header>: every line of the reference's code (its comments aside) is in the new one, in the
+# same order; what is missing is left in <new header>.missing.
+keeps() {
+    local kept
+    for kept in "$1" "$2"; do
+        # Block comments out, then the empty lines.
+        awk '{ line = $0; out = ""; while (line != "") {
+                if (inside) { at = index(line, "*/"); if (at == 0) { line = ""; } else { line = substr(line, at + 2); inside = 0; } }
+                else { at = index(line, "/*"); if (at == 0) { out = out line; line = ""; } else { out = out substr(line, 1, at - 1); line = substr(line, at + 2); inside = 1; } }
+            } sub(/[ \t]+$/, "", out); if (out != "") print out }' "$kept" > "$kept.code"
+    done
+    diff "$1.code" "$2.code" | grep '^<' > "$2.missing"
+    [ ! -s "$2.missing" ]
+}
+
+# exported <library>: the names a library shows, static or shared, as C writes them. declared <header> <NAME>: those of the
+# functions a header declares.
+exported() {
+    if [ "$so" = dylib ]; then
+        nm -gU "$1" 2>/dev/null | awk 'NF == 3 { print $3 }' | grep -v '^__' | sed 's/^_//' | sort
+    elif [ "${1##*.}" = a ]; then
+        nm -g --defined-only "$1" 2>/dev/null | awk 'NF == 3 { print $3 }' | sort
+    else
+        nm -D --defined-only "$1" 2>/dev/null | awk 'NF == 3 { print $3 }' | sort
+    fi
+}
+declared() {
+    sed '/#ifdef FROGLET_TRACK_ALLOCATIONS/,/#endif/d' "$1" | sed -n "s/^$2_API [^(]*[ *]\\([A-Za-z0-9_]*\\)(.*/\\1/p" | sort
+}
+
 # ── the example: built by both, called by its unchanged callers ──
 cp "$example/scoring.flet" "$work/scoring.flet"
 build ref "$work/scoring.flet" "$work/ref/scoring"
@@ -82,12 +113,8 @@ newbuilt=$?
 check "reference: the C# frog builds the example" "$([ $refbuilt = 0 ] && echo 1)" "$work/ref/scoring.log"
 check "the Froglet-written frog builds the example (static and shared)" \
     "$([ $newbuilt = 0 ] && [ -f "$work/new/scoring/libscoring.a" ] && [ -f "$work/new/scoring/libscoring.$so" ] && [ -f "$work/new/scoring/scoring.h" ] && echo 1)" "$work/new/scoring.log"
-if cmp -s "$work/ref/scoring/scoring.h" "$work/new/scoring/scoring.h"; then
-    check "the header is the reference's, byte for byte" 1
-else
-    diff "$work/ref/scoring/scoring.h" "$work/new/scoring/scoring.h" > "$work/header.diff"
-    check "the header is the reference's, byte for byte" 0 "$(grep -c '^[<>]' "$work/header.diff") lines differ: $work/header.diff"
-fi
+check "the header declares all that the reference's does, in the same words" \
+    "$(keeps "$work/ref/scoring/scoring.h" "$work/new/scoring/scoring.h" && echo 1)" "missing: $work/new/scoring/scoring.h.missing"
 for which in ref new; do
     caller "$which" "$work/$which/scoring" "$example/main.c" "$work/$which/scores"
     (cd "$work/$which" && timeout 60 ./scores > main.out 2>&1)
@@ -116,15 +143,13 @@ else
     echo "skip  rust/: no cargo"
 fi
 # Only the header's functions are visible: the runtime, CCMEL and the compiled module are local to the library.
-nm -g --defined-only "$work/ref/scoring/libscoring.a" 2>/dev/null | awk 'NF == 3 { print $3 }' | sort > "$work/ref/symbols"
-nm -g --defined-only "$work/new/scoring/libscoring.a" 2>/dev/null | awk 'NF == 3 { print $3 }' | sort > "$work/new/symbols"
-check "the static library's global symbols are the reference's ($(wc -l < "$work/ref/symbols") of them)" \
-    "$(cmp -s "$work/ref/symbols" "$work/new/symbols" && echo 1)" "diff $work/ref/symbols $work/new/symbols"
-exported="-D --defined-only"
-[ "$(uname)" = Darwin ] && exported="-gU"   # A Mac's nm has no -D: what a .dylib keeps global is what it exports.
-nm $exported "$work/new/scoring/libscoring.$so" 2>/dev/null | awk 'NF == 3 { print $3 }' | sort > "$work/new/dynamic"
-check "the shared library exports the header's functions and nothing else" \
-    "$(cmp -s "$work/new/symbols" "$work/new/dynamic" && echo 1)" "diff $work/new/symbols $work/new/dynamic"
+declared "$work/new/scoring/scoring.h" SCORING > "$work/new/declared"
+exported "$work/new/scoring/libscoring.a" > "$work/new/symbols"
+exported "$work/new/scoring/libscoring.$so" > "$work/new/dynamic"
+check "the static library shows the header's functions and nothing else ($(wc -l < "$work/new/declared" | tr -d ' ') of them)" \
+    "$([ -s "$work/new/declared" ] && cmp -s "$work/new/declared" "$work/new/symbols" && echo 1)" "diff $work/new/declared $work/new/symbols"
+check "the shared library shows the header's functions and nothing else" \
+    "$([ -s "$work/new/declared" ] && cmp -s "$work/new/declared" "$work/new/dynamic" && echo 1)" "diff $work/new/declared $work/new/dynamic"
 
 if [ "$so" = so ]; then
     soname() { readelf -d "$1" 2>/dev/null | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p'; }
@@ -202,31 +227,45 @@ refusal() {
     cp "$here/clib/$lib.flet" "$work/$lib.flet"
     for which in ref new; do
         build "$which" "$work/$lib.flet" "$work/$which/$lib"
-        # The words compared, not the line breaks: the C# frog wraps its messages at the terminal's width.
-        tr '\n' ' ' < "$work/$which/$lib.log" | tr -s ' ' | grep -o "\[$code\].*" > "$work/$which/$lib.refusal"
+        # The words compared, not the line breaks: the C# frog wraps its messages at the terminal's width. What does cross is
+        # left out: the Froglet-written frog's list is longer.
+        tr '\n' ' ' < "$work/$which/$lib.log" | tr -s ' ' | grep -o "\[$code\].*" |
+            sed 's/which has no C mapping: [^;]*; [^.]*\./which has no C mapping./' > "$work/$which/$lib.refusal"
     done
     check "$name" \
         "$([ -s "$work/new/$lib.refusal" ] && cmp -s "$work/ref/$lib.refusal" "$work/new/$lib.refusal" && [ ! -e "$work/new/$lib/lib$lib.a" ] && echo 1)" \
         "diff $work/ref/$lib.refusal $work/new/$lib.refusal"
 }
-refusal "an export taking a nullable is refused with FLETC1515, in the reference's words" refused FLETC1515
+refusal "an export taking an Any is refused with FLETC1515, in the reference's words" refused FLETC1515
 refusal "a wrong @symbol is refused with FLETC1516, in the reference's words" badsymbol FLETC1516
 
-# When no glue can call an export (a parameter named like it) and an imported module declares a function of its name,
-# the bytecode cannot tell the two apart: the build is refused, naming the export, rather than one of them picked.
+# An export whose parameter has its name, beside an imported module's own function of that name: the module made in memory says which
+# one is exported, where its bytecode could not.
 cp "$here/clib/clash3.flet" "$here/clib/clashhelp.flet" "$work/"
 build new "$work/clash3.flet" "$work/new/clash3" --static
-check "an export the bytecode cannot tell from an imported function of its name is refused, not guessed" \
-    "$(grep -q "FLETC1516.*'score'.*cannot tell which one it exports" "$work/new/clash3.log" && [ ! -e "$work/new/clash3/libclash3.a" ] && echo 1)" \
-    "$work/new/clash3.log"
+cat > "$work/clash3-main.c" <<'END'
+#include "clash3.h"
+#include <stdio.h>
+int main(void) {
+    clash3_runtime *runtime;
+    int64_t own = 0, helper = 0;
+    if (clash3_runtime_create(&runtime) != CLASH3_OK || clash3_score(runtime, 3, &own) != CLASH3_OK) return 1;
+    if (clash3_viaHelper(runtime, 3, &helper) != CLASH3_OK) return 1;
+    printf("%d %d\n", (int)own, (int)helper);
+    return 0;
+}
+END
+clang -std=c11 -I"$work/new/clash3" "$work/clash3-main.c" "$work/new/clash3/libclash3.a" -lm -lpthread -o "$work/clash3-main" >> "$work/new/clash3.log" 2>&1
+check "an export with a parameter of its name, beside an imported function of that name: its own is exported" \
+    "$([ "$("$work/clash3-main" 2>&1)" = "12 1003" ] && echo 1)" "$work/new/clash3.log"
 
 # A class member that cannot cross is left out with FLETC1518 and listed in the header; the rest is built.
 cp "$here/clib/leftout.flet" "$work/leftout.flet"
 build ref "$work/leftout.flet" "$work/ref/leftout" --static
 build new "$work/leftout.flet" "$work/new/leftout" --static
 check "a member that cannot cross is left out with FLETC1518 and listed in the header, as the reference does" \
-    "$([ -f "$work/new/leftout/libleftout.a" ] && grep -q FLETC1518 "$work/new/leftout/leftout.h" && grep -q FLETC1518 "$work/new/leftout.log" && cmp -s "$work/ref/leftout/leftout.h" "$work/new/leftout/leftout.h" && echo 1)" \
-    "diff $work/ref/leftout/leftout.h $work/new/leftout/leftout.h"
+    "$([ -f "$work/new/leftout/libleftout.a" ] && grep -q FLETC1518 "$work/new/leftout/leftout.h" && grep -q FLETC1518 "$work/new/leftout.log" && keeps "$work/ref/leftout/leftout.h" "$work/new/leftout/leftout.h" && echo 1)" \
+    "missing: $work/new/leftout/leftout.h.missing"
 
 # Two libraries in one process: both static archives linked into one program.
 cp "$here/clib/one.flet" "$here/clib/two.flet" "$work/"

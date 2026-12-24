@@ -1,0 +1,10 @@
+3 words
+frog, 3
+  frog
+  moon
+  sun
+length_error: a word longer than 12 bytes: extraordinarily
+4 words
+STOP: from Froglet
+int: it is not a std::exception: C++ says no more.
+Closed: come back tomorrow

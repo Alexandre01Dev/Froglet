@@ -6,3 +6,8 @@
 export fun runsOnWindows(): Bool {
     return true;
 }
+
+/// The system: macos, windows, linux.
+export fun hostSystem(): String {
+    return "windows";
+}

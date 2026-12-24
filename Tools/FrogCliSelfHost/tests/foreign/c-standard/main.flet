@@ -1,0 +1,13 @@
+// The headers of the C library: `m` holds the functions of <math.h>, `c` those of the others, and neither is named as its header.
+import c "math.h" as math
+import c "string.h" as string
+import c "ctype.h" as ctype
+import c "stdlib.h" as stdlib
+
+print(math.round(33.4) / 10.0);
+print(math.hypot(3.0, 4.0));
+print(math.M_PI);
+print(string.strlen("tongue"));
+print(string.strcmp("fly", "fly"));
+print(ctype.toupper(102));
+print(stdlib.atoi("12"));

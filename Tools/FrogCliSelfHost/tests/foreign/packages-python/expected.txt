@@ -1,0 +1,129 @@
+$ frog check main.flet
+error FLET1302: tools.py imports `tiny_words`, which the Python of this program does not have: `frog add python <package>` installs the package that brings it, `tiny_words` or another name.
+  --> <dir>/app/tools.py:2:1
+  |
+$ frog add python tiny-words
+Added python:tiny-words 1.2.0
+  project.pad  "python:tiny-words" = "1.2" (this file is new)
+  frog.lock    its version and the hash of each of its files, one for each system; the same for 1 that it needs: small-numbers 0.3.1
+  A Python package runs inside your program, with your rights.
+  .venv, made with Python 3.x, holds it. git ignores this folder: `frog install` makes it again on another machine.
+  To use it: import python "tiny_words" as tiny_words, or `import tiny_words` in a .py file of the project.
+  What it offers: frog doc python:tiny_words
+project app {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    dependencies {
+        "python:tiny-words" = "1.2"
+    }
+}
+{
+  "formatVersion": 1,
+  "requires": {},
+  "packages": {},
+  "foreign": {
+    "requires": {
+      "python:tiny-words": "1.2"
+    },
+    "packages": {
+      "python:small-numbers 0.3.1": {
+        "files": {
+          "small_numbers-0.3.1-py3-none-any.whl": "sha256:<hash>"
+        }
+      },
+      "python:tiny-words 1.2.0": {
+        "files": {
+          "tiny_words-1.2.0-py3-none-any.whl": "sha256:<hash>"
+        },
+        "needs": [
+          "small-numbers 0.3.1"
+        ]
+      }
+    }
+  }
+}
+$ frog list
+app 0.1.0
+└── python:tiny-words 1.2.0
+    └── small-numbers 0.3.1
+1 direct dependency, 1 indirect
+$ frog doc python:tiny_words shout
+// tiny_words, a Python module: 5 names for Froglet.
+// In a program: import python "tiny_words" as tiny_words;
+//
+// Words.
+
+/// `text`, louder.
+fun shout(text: String): String
+$ frog run main.flet
+HELLO!
+HELLO FROG HELLO FROG HELLO FROG HELLO FROG!
+== another machine has the sources, project.pad and frog.lock
+$ frog check main.flet
+error FLET1733: python:tiny-words 1.2.0 is in frog.lock and not in the Python that this program uses: `frog install` puts it there.
+  --> <dir>/clone/main.flet:5:1
+  |
+$ frog install
+Installed
+  python:small-numbers 0.3.1, as frog.lock pins it
+  python:tiny-words 1.2.0, as frog.lock pins it
+  2 packages
+  .venv, made with Python 3.x, holds it. git ignores this folder: `frog install` makes it again on another machine.
+$ frog run main.flet
+HELLO!
+HELLO FROG HELLO FROG HELLO FROG HELLO FROG!
+$ frog install --frozen --offline
+Already up to date
+  2 packages, all up to date
+== taken out: what only it needed goes too
+$ frog remove python tiny-words
+Removed python:tiny-words
+  - python:small-numbers 0.3.1
+project app {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+}
+== an older version, then the newest
+$ frog add python tiny-words@==1.0.0
+Added python:tiny-words 1.0.0
+$ frog update python
+Everything is the newest that project.pad allows.
+$ frog add python tiny-words@1.0
+Added python:tiny-words 1.0.0
+$ frog update python
+Updated
+  ~ python:tiny-words 1.0.0 → 1.2.0
+$ frog update python
+Everything is the newest that project.pad allows.
+$ frog add python tiny-words
+Already there: python:tiny-words 1.2.0
+        "python:tiny-words" = "1.0"
+== a package without a wheel is built, which runs its author's code: only when that is accepted
+$ frog add python source-only
+error: Not installed
+  pip did not choose the packages that source-only takes: what it says is above.
+  → When it finds no version at all, look at the name first: https://pypi.org. A package may also have no wheel for this machine: --allow-build <name> builds it from its source, which runs its author's code.
+  project.pad and frog.lock are as they were.
+exit 1
+$ frog add python source-only --allow-build source-only
+Added python:source-only 1.0.0
+  project.pad  "python:source-only" = "1.0" (this file is new)
+  frog.lock    its version and the hash of each of its files, one for each system
+  A Python package runs inside your program, with your rights.
+  .venv, made with Python 3.x, holds it. git ignores this folder: `frog install` makes it again on another machine.
+  To use it: import python "source_only" as source_only, or `import source_only` in a .py file of the project.
+  What it offers: frog doc python:source_only
+$ frog run main.flet
+built here
+$ frog install
+error: Not installed
+  python:source-only is pinned by its source: installing it runs its author's code.
+  → If you accept that, run the same command with --allow-build source-only.
+exit 1
+$ frog install --allow-build source-only
+Installed
+  python:source-only 1.0.0, as frog.lock pins it
+  1 package
+  .venv, made with Python 3.x, holds it. git ignores this folder: `frog install` makes it again on another machine.

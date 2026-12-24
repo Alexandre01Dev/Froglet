@@ -132,11 +132,16 @@ export fun runExplain(args: CliArguments): Int {
         }
         if (differ == 1) { near.add(entry.code); }
     }
-    if (found == null) {
-        String? own = explainDiagnostic(code);
+    // This compiler's own words before a text about a whole family of codes; one written by hand comes first.
+    String? own = explainDiagnostic(code);
+    if (found == null || (own != null && !found.byHand)) {
         if (own != null) {
             Int at = (own as String).indexOf("\n");
-            if (json) {
+            if (json && found != null) {
+                found.reason = (own as String).substring(code.length + 2, at - code.length - 2);
+                found.help = (own as String).substring(at + 1);
+                printJson(explanationJson(found));
+            } else if (json) {
                 JsonValue object = jsonObject();
                 putJson(object, "code", jsonText(code));
                 putJson(object, "reason", jsonText((own as String).substring(code.length + 2, at - code.length - 2)));
@@ -175,6 +180,11 @@ export fun runExplain(args: CliArguments): Int {
     } else {
         print("");
         print("  No worked example for this code yet: the compiler's message describes the case.");
+    }
+    if (own != null && code == "FLET1302") {
+        print("");
+        print("  With files and packages of other languages");
+        printIndented((own as String).substring((own as String).indexOf("\n") + 1), "    ");
     }
     print("");
     return 0;

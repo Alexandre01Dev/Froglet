@@ -1,0 +1,2 @@
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; go_library greet greet.go
+run main.flet

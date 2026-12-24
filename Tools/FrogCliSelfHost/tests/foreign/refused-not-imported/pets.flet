@@ -1,0 +1,4 @@
+export class Cat { fun meow(): String { return "meow"; } }
+export record Toy { size: Int }
+export fun cat(): Cat { return Cat(); }
+export fun weigh(toy: Toy): Int { return toy.size; }

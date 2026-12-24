@@ -1,0 +1,65 @@
+using interop.rust;
+
+import wide.*
+
+print("${LIMIT} ${NAME} ${RATIO} ${ON} ${TINY}");
+print(widths(1, 2, 3, 4, 5, 6, 7, 8, 9, 10));
+print("${half(3.0)} ${letter("é")} ${letter("q")} ${fits()}");
+print("${shout("grenouille 🐸")} ${own("a")} [${part("  b ")}] ${cow("c")} ${name()}");
+print("${maybe(null)} ${maybe("x")}");
+var text = "it";
+change(ref text);
+print(text);
+List<Int> nothing = [];
+print(nested([[1, 2], nothing, [3]]));
+print("${lengths(["a", "🐸", ""])} ${joined(["x", "y"])} ${many(["a", "b"])}");
+Map<String, List<Int>> where = index(["a", "b", "a"]);
+print("${where["a"]} ${where["b"]}");
+Set<Int> three = Set<Int>();
+three.add(3);
+three.add(1);
+print(unique(three));
+print("${queue([1, 2])} ${fixed([1.0, 2.0, 3.0])}");
+List<Int> twice = [1, 2];
+double_in_place(twice);
+var n = 1;
+bump(ref n);
+print("${twice} ${n} ${gaps([1, null, 3, null])} ${bytes([1, 2, 255])} ${evens(7)} ${total([1, 2, 3])}");
+for (kind in 0..4) {
+    match (fails(kind)) {
+        Ok(value) => print("ok ${value}"),
+        Err(problem) => match (problem) {
+            .Missing => print("missing"),
+            .Code(code) => print("code ${code}"),
+            .Named(who, at) => print("named ${who} ${at}")
+        }
+    }
+}
+match (boxed(false)) { Ok(value) => print(value), Err(error) => print("${error.code}: ${error.message}") }
+match (texty(false)) { Ok(value) => print("ok"), Err(message) => print(message) }
+match (read("/no/such/file")) { Ok(value) => print(value), Err(error) => print("${error.code}: ${error.message}") }
+Item pen = Item(name: "pen", tags: ["blue"], price: 1.5, size: Size.Small);
+Item book = Item(name: "book", tags: List<String>(), price: null, size: Size.Large(3));
+print(raise(pen, 1.0));
+print(raise(book, 1.0));
+print("${cheapest([pen, raise(pen, 5.0)])?.price} ${dearest([pen, book])}");
+print(map_all([1, 2, 3], fun(x: Int): Int => x * 10));
+var sum = 0;
+each(4, fun(k: Int) { sum += k; });
+print("${sum} ${once(fun(word: String): Int => word.length)} ${find(["a", "bb"], fun(word: String): Bool => word.length == 2)}");
+print("${greet("Ada")} ${size_of("🐸")} ${parent("/a/b/c")} ${show("text")} ${somewhere()}");
+Shelf shelf = Shelf("top").with(pen);
+match (shelf.add(book)) { Ok(count) => print("${count} on ${shelf.label()}"), Err(problem) => print(problem) }
+print("${shelf.first()?.name} ${shelf.len()} ${shelf.names()}");
+shelf.add(book);
+match (shelf.add(book)) { Ok(count) => print(count), Err(problem) => print("full: ${problem}") }
+match (Shelf.open("")) { Ok(opened) => print(opened.label()), Err(problem) => print("not opened: ${problem}") }
+Shelf other = Shelf("low");
+other.merge(shelf);
+print("${other.len()} ${other}");
+Shared shared = Shared();
+shared.add(2);
+print(shared.add(3));
+try { print(big()); } catch (e: Error) { print("${e.code}: ${e.message}"); }
+try { fixed([1.0]); } catch (e: Error) { print("${e.code}: ${e.message}"); }
+print(flip(Switch.off) == Switch.on_);

@@ -1,0 +1,145 @@
+// Whether a package that was unpacked on this machine is still what frog.lock pins. The hash of the lock is that of an archive; what a program is
+// built from are the files that cargo, NuGet or pip took out of it, in folders that other programs write in too. frog notes the SHA-256 of
+// each of those files in ~/.frog/held, once they are known to be the archive's, and a build compares. Reading them all again is for the
+// packages where a file, or a folder, was written after the note: `find -cnewer` tells, by the time of its last change, which no program sets.
+//
+// A check and the editor start no program, and cannot tell the time of a file: they only look whether a package is there.
+import Cli.BuildCache.{textTag};
+import Cli.PackageJob.{packageStore};
+import Cli.Tools.{runTool, toolOutput};
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{createFolder, writeAllText};
+import Host.FileSystem.{combine, fileExists, separator};
+
+/// A package on this machine.
+export class HeldPackage {
+    /// `rust:regex 1.13.2`, and what frog.lock pins of it.
+    var key: String;
+    var pin: String;
+    var folder: String;
+    /// Its files in that folder; none: all of them.
+    var files: List<String> = [];
+    /// A crate whose archive is not on this machine, or is not the one that is pinned (unlikeArchive).
+    var lacksArchive: Bool = false;
+
+    init(key: String, pin: String, folder: String) {
+        this.key = key;
+        this.pin = pin;
+        this.folder = folder;
+    }
+
+    /// Where its files are noted: another pin, or another folder, is another note.
+    fun note(): String {
+        return combine(packageStore("held"), textTag("${this.key}\n${this.pin}\n${this.folder}"));
+    }
+
+    fun isNoted(): Bool {
+        return fileExists(this.note());
+    }
+}
+
+/// What the scripts below share: `list <note>` gives the files of a package that is in the current folder, and `sums <note>` their hashes. Left
+/// out: what cargo, NuGet and the Finder add there of their own.
+fun heldScript(rest: List<String>): String {
+    List<String> lines = ["if command -v sha256sum > /dev/null 2>&1; then tool=sha256sum; else tool='shasum -a 256'; fi",
+        "list() { if [ -f \"\$1.list\" ]; then tr '\\n' '\\0' < \"\$1.list\"; else find . -type f ! -name .cargo-ok ! -name .nupkg.metadata ! -name .DS_Store -print0; fi; }",
+        "sums() { list \"\$1\" | xargs -0 \$tool 2> /dev/null | LC_ALL=C sort; }"];
+    for (line in rest) {
+        lines.add(line);
+    }
+    return lines.join("\n");
+}
+
+fun placesOf(packages: List<HeldPackage>): List<String> {
+    List<String> words = [];
+    for (package in packages) {
+        words.add(package.note());
+        words.add(package.folder);
+    }
+    return words;
+}
+
+fun started(script: String, words: List<String>): List<String> {
+    List<String> line = ["-c", script, "frog"];
+    for (word in words) {
+        line.add(word);
+    }
+    return line;
+}
+
+/// Notes the files of `packages` as they are now: what is pinned was just put there, or compared with its archive.
+export fun noteHeld(packages: List<HeldPackage>) {
+    if (packages.length == 0 || separator() == "\\") {
+        return;
+    }
+    createFolder(packageStore("held"));
+    for (package in packages) {
+        if (package.files.length > 0) {
+            writeAllText(package.note() + ".list", package.files.join("\n") + "\n");
+        }
+    }
+    runTool("sh", started(heldScript(["while [ \$# -gt 0 ]; do",
+        "    (cd \"\$2\" && sums \"\$1\" > \"\$1.new\" && mv -f \"\$1.new\" \"\$1\")",
+        "    shift 2",
+        "done"]), placesOf(packages)));
+}
+
+/// The first file of each of `packages` that is no longer as it was noted, by the package's key; those that are not noted are left out.
+export fun changedSince(packages: List<HeldPackage>): Map<String, String> {
+    Map<String, String> changed = {};
+    List<HeldPackage> noted = packages.filter(fun(each: HeldPackage): Bool => each.isNoted());
+    if (noted.length == 0 || separator() == "\\") {
+        return changed;
+    }
+    String said = toolOutput("sh", started(heldScript(["while [ \$# -gt 0 ]; do",
+        "    note=\$1; folder=\$2; shift 2",
+        "    cd \"\$folder\" 2> /dev/null || { echo \"\$note .\"; continue; }",
+        "    if [ -f \"\$note.list\" ]; then written=\$(list \"\$note\" | xargs -0 sh -c 'find \"\$@\" -maxdepth 0 -cnewer \"\$0\" 2>&1' \"\$note\" | head -n 1)",
+        "    else written=\$(find . -cnewer \"\$note\" | head -n 1); fi",
+        "    [ -n \"\$written\" ] || continue",
+        "    sums \"\$note\" > \"\$note.now\"",
+        "    if cmp -s \"\$note\" \"\$note.now\"; then touch \"\$note\"; else echo \"\$note \$(diff \"\$note\" \"\$note.now\" | sed -n 's/^[<>] [0-9a-f]* [ *]//p' | head -n 1)\"; fi",
+        "    rm -f \"\$note.now\"",
+        "done"]), placesOf(noted)));
+    for (line in splitOn(said, "\n")) {
+        for (package in noted) {
+            String start = package.note() + " ";
+            if (line.startsWith(start)) {
+                String file = line.substring(start.length).trim();
+                changed[package.key] = combine(package.folder, if (file.startsWith("./")) file.substring(2) else file);
+            }
+        }
+    }
+    return changed;
+}
+
+/// The archive that cargo unpacked in `folder`: `<cargo>/registry/src/<registry>/<name>` comes from `<cargo>/registry/cache/<registry>/<name>.crate`.
+export fun crateArchive(folder: String): String {
+    return folder.replace("/registry/src/", "/registry/cache/") + ".crate";
+}
+
+/// Those of `crates`, each a folder that cargo unpacked, that are not what is in the archive beside them, or whose archive is not the one that
+/// is pinned.
+export fun unlikeArchive(crates: List<HeldPackage>): List<HeldPackage> {
+    if (crates.length == 0 || separator() == "\\") {
+        return List<HeldPackage>();
+    }
+    List<String> words = [];
+    for (crate in crates) {
+        words.add(crate.folder);
+        words.add(crateArchive(crate.folder));
+        words.add(crate.pin.replace("sha256:", ""));
+    }
+    String said = toolOutput("sh", started(heldScript(["made=\$(mktemp -d) || exit 1",
+        "while [ \$# -gt 0 ]; do",
+        "    if [ \"\$(\$tool \"\$2\" 2> /dev/null | cut -d ' ' -f 1)\" != \"\$3\" ]; then echo \"no archive: \$1\"",
+        "    elif ! tar -xzf \"\$2\" -C \"\$made\" 2> /dev/null || ! diff -r -q -x .cargo-ok -x .DS_Store \"\$made/\${1##*/}\" \"\$1\" > /dev/null 2>&1; then echo \"\$1\"; fi",
+        "    rm -rf \"\$made/\${1##*/}\"; shift 3",
+        "done",
+        "rm -rf \"\$made\""]), words));
+    List<String> unlike = splitOn(said, "\n");
+    for (crate in crates) {
+        crate.lacksArchive = unlike.contains("no archive: ${crate.folder}");
+    }
+    return crates.filter(fun(each: HeldPackage): Bool => each.lacksArchive || unlike.contains(each.folder));
+}

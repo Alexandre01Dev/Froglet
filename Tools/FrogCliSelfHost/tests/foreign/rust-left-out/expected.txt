@@ -1,0 +1,24 @@
+// shelf.rs, a Rust file: 2 names for Froglet.
+// In a program beside it: import shelf.{Book, count_if} using interop.rust
+//
+// Books: what an ordinary Rust file offers.
+
+/// A book.
+class Book {
+    init(title: String, price: Float)
+    fun price(): Float
+    fun toString(): String
+    /// Lets it go now. Without this call it goes when its last use does.
+    fun dispose()
+}
+
+fun count_if(values: List<Int>, keep: fun(Int): Bool): Int
+
+// 7 names that Froglet cannot use:
+//   total (shelf.rs:13): its parameter `books` is a `&[Book]`: an object crosses alone, `&Book`, or in a Vec that is given back; write a function that takes one `Book` a call.
+//   merge (shelf.rs:14): its parameter `a` is a `Vec<Book>`: an object crosses alone, `&Book`, or in a Vec that is given back; write a function that takes one `Book` a call.
+//   cheapest (shelf.rs:15): its parameter `books` is a `&[Book]`: an object crosses alone, `&Book`, or in a Vec that is given back; write a function that takes one `Book` a call.
+//   same (shelf.rs:16): its parameter `b` is a `Option<&Book>`: an object crosses alone, `&Book`, or in a Vec that is given back; write a function that takes one `Book` a call.
+//   each (shelf.rs:17): its parameter `say` is a `impl Fn(&Book)`: an object crosses alone, `&Book`, or in a Vec that is given back; write a function that takes one `Book` a call.
+//   reading_time (shelf.rs:18): it gives a `Duration`: give a number, of seconds or milliseconds.
+//   pairs (shelf.rs:19): it gives a `Vec<(String, i32)>`: a struct whose fields are `pub` crosses, a tuple does not.

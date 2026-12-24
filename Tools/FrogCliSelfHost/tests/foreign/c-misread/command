@@ -1,0 +1,2 @@
+$ "$frog" run main.flet 2>&1 | grep -o "frog reads '[A-Za-z_]*' .*" | LC_ALL=C sort -u
+run quiet.flet

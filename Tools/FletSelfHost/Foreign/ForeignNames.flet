@@ -1,0 +1,124 @@
+// The names of a file of another language as a program may write them: as the module offers them, as the file spells them
+// (`sqlite3_stmt`, which the module calls `Sqlite3Stmt`), in another case, or a name that was left out. For the compiler's
+// errors and for the editor.
+import Foreign.ForeignModel.{foreignLanguageOf, ForeignModule, ForeignPlace, ForeignSkipped, ForeignClass, ForeignRecord, ForeignEnum, ForeignFunction, ForeignConstant};
+import Diagnostics.FixTable.{isWordChar};
+import Diagnostics.Hints.{Hint, rewriteLine, nearestNames};
+import Host.FileSystem.{getDirectoryName, getFileName, getFullPath, lastIndexOf};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// `name` without what changes from one language to another: `sqlite3_stmt` and `Sqlite3Stmt` give the same, and so do CSS's
+/// `card-title` and `cardTitle`.
+export fun bareName(name: String): String {
+    return name.replace("_", "").replace("-", "").toLower();
+}
+
+/// The names a module offers, each with the word its file writes for it.
+export fun offeredNames(module: ForeignModule): Map<String, String> {
+    Map<String, String> names = {};
+    for (function in module.functions) {
+        names[function.name] = lastWord(function.symbol);
+    }
+    for (constant in module.constants) {
+        names[constant.name] = constant.name;
+    }
+    for (record in module.records) {
+        names[record.name] = lastWord(record.written);
+    }
+    for (enumeration in module.enums) {
+        names[enumeration.name] = lastWord(enumeration.written);
+    }
+    for (held in module.classes) {
+        names[held.name] = lastWord(held.written);
+    }
+    return names;
+}
+
+/// The name that ends what a file writes: `World` of `struct World`, `MostUsed` of `Words.MostUsed`.
+fun lastWord(written: String): String {
+    var start = written.length;
+    while (start > 0 && isWordChar(written.substring(start - 1, 1))) {
+        start -= 1;
+    }
+    return written.substring(start);
+}
+
+/// The variant of the enum `enumeration` that `name` stands for: another one, whose value it has, or itself.
+export fun variantOf(module: ForeignModule, enumeration: String, name: String): String {
+    for (one in module.enums) {
+        if (one.name == enumeration) {
+            return one.aliases.get(name) ?? name;
+        }
+    }
+    return name;
+}
+
+/// Why `name`, which the file declares, is not in its module, or null when it does not declare it. `isAsked`: a name that the program
+/// asks of this module, for which a language that has more than its text says tells how it is reached.
+export fun leftOutReason(module: ForeignModule, name: String, isAsked: Bool = true): String? {
+    for (names in [module.hidden, module.skipped]) {
+        for (skipped in names) {
+            if (skipped.name == name) {
+                ForeignPlace? at = skipped.place;
+                String line = if (at == null || at.line == 0) getFileName(module.path) else "${getFileName(at.file)}:${at.line}";
+                return "`${name}` (${line}) cannot be used from Froglet: ${skipped.reason}.";
+            }
+        }
+    }
+    if (module.beyond == "" || !isAsked) {
+        return null;
+    }
+    for (one in offeredNames(module)) {
+        if (bareName(one) == bareName(name)) {
+            // Written in another way: foreignNameHint says which.
+            return null;
+        }
+    }
+    return "`${name}` is not a name that ${getFileName(module.path)} says it has. ${module.beyond.replace("%", name)}";
+}
+
+/// The command that shows what `module` offers, for the program at `file`: `frog doc shapes/src/lib.rs`, `frog doc python:math`.
+fun docCommand(module: ForeignModule, file: String): String {
+    if (foreignLanguageOf(module.path) == null) {
+        return "frog doc ${module.language}:${module.path}";
+    }
+    String folder = "${getDirectoryName(getFullPath(file)) ?? ""}/";
+    return "frog doc ${if (module.path.startsWith(folder)) module.path.substring(folder.length) else getFileName(module.path)}";
+}
+
+/// The hint of an error about the name that ends `written` (`sqlite.sqlite3_stmt`), written at `start`: the module offers it
+/// in another case, or with other underscores, or offers it and it is not in the import; or, `isAsked` of this file alone, has one that is
+/// nearly that. Null when it has no such name.
+export fun foreignNameHint(module: ForeignModule, written: String, source: SourceText, start: Int, isAsked: Bool = false): Hint? {
+    Int dot = lastIndexOf(written, ".");
+    String name = written.substring(dot + 1);
+    String? offered = null;
+    for (one in offeredNames(module)) {
+        if (one == name) {
+            return if (dot < 0) Hint("${getFileName(module.path)} has `${name}`: add it to its import.", null) else null;
+        }
+        if (bareName(one) == bareName(name)) {
+            if (offered != null) {
+                return Hint("${getFileName(module.path)} gives it as `${offered}` or `${one}`.", null);
+            }
+            offered = one;
+        }
+    }
+    Int at = start + dot + 1;
+    Bool isThere = at + name.length <= source.length() && source.getText(TextSpan(at, name.length)) == name;
+    if (offered == null) {
+        String page = "All that it offers: ${docCommand(module, source.filePath)}.";
+        List<String> names = [];
+        for (one in offeredNames(module)) {
+            names.add(one);
+        }
+        List<String> near = if (isAsked || dot >= 0) nearestNames(name, names) else List<String>();
+        // To check: a name used elsewhere in the file is mistyped there too.
+        return if (near.length > 0) Hint("${getFileName(module.path)} has ${near.join(", ")}. ${page}", if (near.length == 1 && isThere) rewriteLine(source, at, at + name.length, near[0]) else null)
+            else if (isAsked || dot >= 0) Hint(page, null) else null;
+    }
+    Hint hint = Hint("${getFileName(module.path)} gives it as `${offered}`.", if (isThere) rewriteLine(source, at, at + name.length, offered) else null);
+    hint.certain = isThere;
+    return hint;
+}

@@ -1,0 +1,2 @@
+ann@example.org from 9 to 24
+bob@example.org from 28 to 43

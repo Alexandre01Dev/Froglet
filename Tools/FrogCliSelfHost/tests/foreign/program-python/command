@@ -1,0 +1,6 @@
+$ "$frog" build --for python jump-count.flet
+$ PYTHONPATH=build/python python3 use.py
+$ PYTHONPATH=build/python python3 -m jump_count one two
+$ cd build/python && python3 -c "import make_wheel; print(make_wheel.build_wheel('.'))" | sed -E 's/py3-none-.*/py3-none-<this machine>.whl/'
+$ python3 -c "import glob, zipfile; [print(oct(entry.external_attr >> 16), entry.filename) for entry in zipfile.ZipFile(glob.glob('build/python/*.whl')[0]).infolist()]"
+build --for ruby jump-count.flet

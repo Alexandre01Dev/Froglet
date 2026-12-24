@@ -1,0 +1,54 @@
+using interop.csharp;
+
+import Hostile.*
+
+fun attempt(name: String, call: fun(): Any) {
+    try {
+        print("${name}: ${call()}");
+    } catch (error: Error) {
+        print("${name}: ${error.code} ${error.message}");
+    }
+}
+
+// A constructor that runs while the list is read, and empties it.
+List<Nosy> all = [Nosy(Name: "a", Order: 1), Nosy(Name: "b", Order: 2), Nosy(Name: "c", Order: 3)];
+Keep(fun() { all.clear(); });
+attempt("a constructor that calls back", fun(): Any => Count(all));
+print("the list is whole ${all.length}");
+Keep(null);
+attempt("and without", fun(): Any => Count(all));
+Keep(fun() { throw Error("NO", "never"); });
+attempt("a constructor that is refused", fun(): Any => Same(all));
+Keep(null);
+
+fun down(depth: Int): Int { return Down(depth, down); }
+attempt("in and out 500 times", fun(): Any => down(500));
+String long_ = "frog 🐸 ".repeat(500000);
+attempt("a text of 8 MB", fun(): Any => Long(long_).length == long_.length * 2);
+List<Int> numbers = [];
+for (k in 0..1000000) { numbers.add(k); }
+attempt("a million numbers", fun(): Any => Many(numbers)[0]);
+
+Shy shy = Shy();
+var heard = 0;
+shy.set_Told(fun() { heard += 1; shy.dispose(); });
+attempt("let go inside its own call", fun(): Any => shy.Tell(3));
+print("heard ${heard}");
+attempt("afterwards", fun(): Any => shy.Tell(1));
+attempt("a text that throws", fun(): Any => "${Shy()}");
+attempt("an equality that throws", fun(): Any => Shy() == Shy());
+attempt("an exception that cannot speak", fun(): Any { Silent(); return 0; });
+attempt("a task that never starts", fun(): Any { Early(null); return 0; });
+attempt("a sequence that breaks", fun(): Any => Breaks());
+attempt("a map with a stranger", fun(): Any => Mixed());
+attempt("a task given back", fun(): Any => Gives(fun(): Int => 41));
+attempt("a task that fails", fun(): Any => Gives(fun(): Int { throw Error("DOWN", "below"); }));
+attempt("a class that does not start", fun(): Any => Broken.Value());
+attempt("nor the second time", fun(): Any => Broken.Value());
+
+// A failure in every step of many calls leaves nothing behind.
+var failures = 0;
+for (k in 0..20000) {
+    try { Breaks(); } catch (error: Error) { failures += 1; }
+}
+print("${failures} failures");

@@ -1,0 +1,30 @@
+// A crate by its name, one of its modules, and a .rs file of the project that uses it.
+using interop.rust;
+
+import rust "tiny-words" as tiny
+import rust "tiny-words::inner" as inner
+import uses.{longest}
+
+print(tiny.shout("hello"));
+print(tiny.twice(21));
+
+// What a function gives may borrow from its text: it is read at once.
+for (word in tiny.words("a frog sings")) {
+    print("${word.text} at ${word.at}");
+}
+
+using tiny.Bag bag = tiny.Bag() {
+    for (word in ["fly", "", "a word that is long"]) {
+        match (bag.add(word)) {
+            Ok(count) => print("${count} in the bag"),
+            Err(error) => match (error) {
+                Empty => print("an empty word"),
+                TooLong(length) => print("a word of ${length} letters")
+            }
+        }
+    }
+    print(bag.joined("-"));
+}
+print(tiny.Bag.all(["one", "two"]).joined("+"));
+print(inner.backwards("frog"));
+print(longest("the frog sees the fly"));

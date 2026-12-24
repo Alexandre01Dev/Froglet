@@ -1,0 +1,138 @@
+// The steps of a program's C files: the shim of each, which includes it, then the project's .c and C++ files that go with them.
+import Llvm.Bytecode.Module.{ShimDef};
+import Cli.ForeignStep.{ForeignStep, quotedPath, refuseQuotedPath};
+import Cli.BuildCache.{textTag};
+import Cli.ForeignTools.{foreignMachine};
+import Foreign.CPreprocessor.{CPlatform};
+import Foreign.ForeignFiles.{CInputs, cInputsOf, CDefinitions, cDefinitionsOf, sourcePlaces, isCppFile, isSharedLibrary};
+import Foreign.ForeignModel.{foreignC, ForeignPlace};
+import Diagnostics.FixTable.{isWordChar};
+import Diagnostics.Hints.{nearestNames};
+import Host.FileSystem.{combine, getFileName};
+
+/// The library of C++, which its files are also compiled with: some compilers find its headers by it.
+fun cppLibrary(machine: CPlatform): String {
+    return if (machine.system == "macos") "-lc++" else "-lstdc++";
+}
+
+/// The step that compiles `text`, which includes `source`. `extra`: more options. `headerFolders`: where the headers whose source it is are.
+fun cStep(source: String, text: String, name: String, extra: String, natives: List<String>, linked: Bool, isCpp: Bool, clang: String, folder: String, machine: CPlatform, headerFolders: List<String>? = null): ForeignStep {
+    String path = combine(folder, name + (if (isCpp) ".cpp" else ".c"));
+    String object = combine(folder, name + ".o");
+    CInputs inputs = cInputsOf(source, machine, natives, headerFolders);
+    String options = if (isCpp) "${extra} -std=c++17 ${cppLibrary(machine)} -Wno-unused-command-line-argument" else extra;
+    for (own in inputs.ownFolders) {
+        // For `#include "..."` alone: a header of the project named as one of the C library does not hide it.
+        options += " -iquote ${quotedPath(own)}";
+    }
+    for (headers in inputs.folders) {
+        // Last, so that no header of the C library is taken from there.
+        options += " -idirafter ${quotedPath(headers)}";
+    }
+    // A header that says `_Nullable` where Froglet needs it need not say it everywhere.
+    ForeignStep step = ForeignStep(path, object, text, "${quotedPath(clang)} -O2 -UNDEBUG -Wno-ignored-attributes -Wno-nullability-completeness${options} -c ${quotedPath(path)} -o ${quotedPath(object)}");
+    step.inputs = inputs.files;
+    if (linked) {
+        step.links = inputs.libraries;
+    }
+    if (isCpp) {
+        step.links.add(cppLibrary(machine));
+    }
+    return step;
+}
+
+/// After a link that failed, what a developer has to know: the functions of the project's C headers that the program calls and that no source of
+/// it defines, a sentence each. They may be C's own, so this is said of a program that has already failed.
+export fun undefinedFunctions(shims: List<ShimDef>): List<String> {
+    List<String> said = [];
+    for (shim in shims) {
+        CDefinitions definitions = if (shim.language == foreignC) cDefinitionsOf(shim.path, foreignMachine()) else CDefinitions();
+        for (name in definitions.undefined) {
+            if (!callsFunction(shim.text, name)) {
+                continue;
+            }
+            ForeignPlace at = definitions.undefined[name];
+            String? several = definitions.several.get(name);
+            if (several != null) {
+                said.add("${getFileName(at.file)}:${at.line} declares `${name}`, and ${several} define it: frog cannot tell which one the program needs, and takes none. Keep one of them beside the header, or include the one you want in the header's own .c file.");
+                continue;
+            }
+            List<String> defined = [];
+            for (other in definitions.defined) {
+                defined.add(other);
+            }
+            List<String> near = nearestNames(name, defined);
+            said.add("${getFileName(at.file)}:${at.line} declares `${name}`, and nothing defines it.${if (near.length == 0) "" else " A C file of it defines `${near[0]}`."} Looked for: ${sourcePlaces(at.file)}. An installed library with another name is a line of project.pad: native <its name>.");
+        }
+    }
+    return said;
+}
+
+/// Whether `text` has a call of the function `name`, and not of one whose name ends with it.
+fun callsFunction(text: String, name: String): Bool {
+    var rest = text;
+    while (true) {
+        Int at = rest.indexOf(name + "(");
+        if (at < 0) {
+            return false;
+        }
+        if (at == 0 || !isWordChar(rest.substring(at - 1, 1))) {
+            return true;
+        }
+        rest = rest.substring(at + name.length);
+    }
+    return false;
+}
+
+export fun cSteps(shims: List<ShimDef>, clang: String, runtime: String, folder: String): List<ForeignStep> {
+    List<ForeignStep> steps = [];
+    List<String> compiled = [];
+    CPlatform? known = null;
+    for (shim in shims) {
+        if (shim.language != foreignC) {
+            continue;
+        }
+        refuseQuotedPath(shim.path, "C");
+        CPlatform machine = known ?? foreignMachine();
+        known = machine;
+        // The functions of an installed library are looked up when the program runs: nothing to link, nothing to compile.
+        Bool installed = false;
+        for (headers in machine.includes) {
+            installed = installed || shim.path.startsWith(headers + "/");
+        }
+        for (packages in machine.packages) {
+            installed = installed || shim.path.startsWith(packages + "/");
+        }
+        // What a header says of its old functions, and how one that is not the user's is written, is not about the program.
+        ForeignStep calls = cStep(shim.path, shim.text, shim.name, " -I${quotedPath(runtime)} ${if (installed) "-w" else "-Wno-deprecated-declarations -Wno-nullability-completeness"}", shim.needs, !installed, false, clang, folder, machine);
+        steps.add(calls);
+        if (shim.beside != "") {
+            steps.add(cStep(shim.path, shim.beside, shim.name + "_guard", " -I${quotedPath(runtime)}", shim.needs, true, true, clang, folder, machine));
+        }
+        if (installed) {
+            continue;
+        }
+        CDefinitions definitions = cDefinitionsOf(shim.path, machine);
+        for (library in definitions.libraries) {
+            calls.built.add(library);
+            // A shared one is looked for when the first of its functions is called.
+            if (!isSharedLibrary(library)) {
+                calls.links.add(library);
+            }
+        }
+        for (source in definitions.sources) {
+            if (!compiled.contains(source)) {
+                refuseQuotedPath(source, "C");
+                compiled.add(source);
+                // Compiled through a file of one line, so that a change of what it includes is seen as one of a shim is.
+                String includes = "#include \"${source.replace("\\", "/")}\"\n";
+                if (isCppFile(source)) {
+                    // The header first, as C: its functions are C's even when it forgets to say it.
+                    includes = "extern \"C\" {\n#include \"${shim.path.replace("\\", "/")}\"\n}\n${includes}";
+                }
+                steps.add(cStep(source, includes, "c_${textTag(source)}", "", shim.needs, true, isCppFile(source), clang, folder, machine, definitions.headerFolders));
+            }
+        }
+    }
+    return steps;
+}

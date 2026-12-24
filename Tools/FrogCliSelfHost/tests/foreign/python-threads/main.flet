@@ -1,0 +1,32 @@
+using interop.python;
+
+import shared.{add, total, nap, later, is_open}
+
+fun many(from: Int, count: Int): Int {
+    var sum = 0;
+    for (k in 0..count) { sum = add(sum, from); }
+    return sum;
+}
+fun sleepy(seconds: Float): Int { return if (nap(seconds) > 0) 1 else 0; }
+
+async fun work(): Void {
+    // Four workers call the same Python, one at a time each.
+    List<Worker<Int>> workers = [];
+    for (k in 1..5) { workers.add(Worker.spawn(many, k, 5000)); }
+    var sum = many(1, 5000);
+    for (worker in workers) { sum += await worker.join(); }
+    print("${sum} ${total()}");
+    // One that sleeps in Python lets the others call it.
+    Worker<Int> asleep = Worker.spawn(sleepy, 0.5);
+    print(many(2, 1000));
+    print(await asleep.join());
+    // A program that waits in Froglet does not hold Python.
+    later(0.05);
+    var turns = 0;
+    while (!is_open() && turns < 200) { await sleep(20ms); turns += 1; }
+    print("${is_open()} ${turns < 200}");
+    // Workers that come and go leave nothing behind.
+    for (k in 0..200) { Worker<Int> one = Worker.spawn(many, 1, 1); await one.join(); }
+    print(total());
+}
+work().detach();

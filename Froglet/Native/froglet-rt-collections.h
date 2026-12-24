@@ -69,6 +69,14 @@ static inline void froglet_element_release(const FrogletListDef *definition, cha
     }
 }
 
+/* Puts the element at `from`, whose count goes with it, where another lies; what was there is let go last, as nothing of
+ * the collection is read after that. */
+static inline void froglet_element_replace(const FrogletListDef *definition, char *at, const char *from) {
+    FrogletValue old = definition->holds_references ? froglet_element_lent(definition, at) : froglet_null();
+    memcpy(at, from, definition->element_size);
+    froglet_release_child(old);
+}
+
 /* ------------------------------------------------------------------------------------------------------
  * Deque<T>: FletDeque.
  *

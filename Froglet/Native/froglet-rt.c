@@ -2079,6 +2079,8 @@ static void froglet_finish_dead(void *cell, uint8_t type) {
                 froglet_reference_clear(object, index);
                 froglet_release_child(field);
             }
+            if (klass->order == FROGLET_CLASS_OF_FOREIGN)
+                ((void (*)(FrogletObject *))klass->methods[0])(object);
 #ifdef FROGLET_RT_WORKERS
             froglet_workers_object_dead(object);
 #endif
@@ -3780,6 +3782,8 @@ static void froglet_describe_crossing(FrogletValue value, char *out, size_t size
                 snprintf(out, size, "a Future");
             else if (klass->value_layout != NULL)
                 snprintf(out, size, "a struct '%s'", klass->name);
+            else if (klass->order == FROGLET_CLASS_OF_FOREIGN)
+                snprintf(out, size, "an object of another language");
             else if (klass->order == FROGLET_CLASS_OF_HOST)
                 snprintf(out, size, "the native object '%s'", klass->name);
             else
@@ -3857,7 +3861,7 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
     if (value.kind == FROGLET_OBJECT) {
         const FrogletClassDef *klass = froglet_class_of(froglet_as_object(value));
         if (klass == &froglet_future_class || klass == &froglet_future_link_class ||
-                klass == &froglet_worker_step_class || klass->order == FROGLET_CLASS_OF_HOST)
+                klass == &froglet_worker_step_class || klass->order == FROGLET_CLASS_OF_FOREIGN || klass->order == FROGLET_CLASS_OF_HOST)
             return froglet_writer_refuse(writer, value);
     }
     if (mode == FROGLET_CROSS_SHARE &&

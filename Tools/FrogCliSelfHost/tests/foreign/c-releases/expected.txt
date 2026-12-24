@@ -1,0 +1,6 @@
+free true
+free false, may be freed 1, row 4, 1 alive
+0 alive
+open false
+0 logs
+FLET3107 'log_close' was given a 'Log' that holds nothing: it was disposed, or never filled.

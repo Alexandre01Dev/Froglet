@@ -749,9 +749,8 @@ static bool fletllvm_slots_write(FrogletSlotMap *slots, FrogletValue handle, Fro
     char held[sizeof(FrogletValue)];
     if (!fletllvm_element_write(slots->definition, held, value, status))
         return true;
-    froglet_element_release(slots->definition, at);
-    memcpy(at, held, slots->definition->element_size);
     froglet_version_touch(&slots->version);
+    froglet_element_replace(slots->definition, at, held);
     return true;
 }
 

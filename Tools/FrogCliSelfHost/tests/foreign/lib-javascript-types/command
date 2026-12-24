@@ -1,0 +1,3 @@
+build --for typescript "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-python/club.flet" -o out --quiet
+build --lib --for javascript "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/lib-javascript/more.flet" -o out --quiet
+$ . "$FROG_REPO_ROOT/Tools/FrogCliSelfHost/tests/foreign/tools.sh"; deno_here check types.ts && deno_here run --allow-ffi --allow-read types.ts

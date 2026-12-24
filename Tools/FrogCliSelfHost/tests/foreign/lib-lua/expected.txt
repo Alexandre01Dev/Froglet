@@ -1,0 +1,107 @@
+5 | 9 | 10 | 9.5
+hello you | hello hello Zoé 🐸! (ça va) | hello you (x)
+club.Table{from = club.Spot{row = 2, seat = 2}, open = true, size = 3}
+Beginner | Master | nil | 4 | nil
+KIM | Master | 1000 | nil | [Zoé, Lou, the club] | {a=2, b=3, promoted=1}
+{KIM=1000, Kim=null} | {Club=true} | 2
+[a draw, Zoé won, 3 points, 0.5, 2 games: a draw; Kim won, a draw, then Club]
+2 games: a draw; x won, then nothing | Lou won
+a draw
+score | 3 | 0.5
+[club.Ending.Draw, club.Ending.Win{value = "Zoé"}, club.Ending.Score{value1 = 3, value2 = 0.5}, club.Ending.Match{value = {club.Ending.Draw, club.Ending.Win{value = "Kim"}}}, club.Ending.After{value1 = club.Ending.Draw, value2 = "Club"}] | true | true | true
+true | club.Folder{name = "a/", inside = {club.Folder{name = "a", inside = {}}, club.Folder{name = "a", inside = {}}}, next = club.Folder{name = "a", inside = {}}}
+true | false | true | true | false | 1.5 | timed t1
+[timed t1: -, game blitz 5: fast]
+nil | g0
+4 | 50 | 2
+found again | true | yes | false
+clock | 2 | timed clock | nil | 5
+clock by hand | g0 by hand
+a | 0
+Zoé 🐸 | 1
+10
+[t1]
+2
+5 | -1
+7
+[1, 2, 3] | 4
+it went well | LuaError | EMPTY: There is no number.
+kept while the bell is | true
+gone with it | true
+100000
+0cba | 0 | 12 | 4
+nil | EMPTY | There is no number. | main.lua:81: EMPTY: There is no number.
+a move back: NO_WAY_BACK: A move is not taken back.
+an Int8 of 200: bad argument #1 (200 is outside -128..127)
+a UInt64 of -1: bad argument #4 (-1 is outside 0..9223372036854775807)
+a text for a number: bad argument #1 (integer expected, got string)
+half a number: bad argument #1 (integer expected, got 9.5)
+a number for a text: bad argument #1 (string expected, got number)
+a number for a truth: bad argument #3 (boolean expected, got number)
+half a letter: FLETC1517: Parameter 'name' of 'greeting' is not UTF-8 (or is NULL with a length).
+a level that is none: bad argument #1 (one of "Beginner", "Club", "Master" expected, got "Queen")
+a level that is a number: bad argument #1 (one of "Beginner", "Club", "Master" expected, got number)
+a member for what has a label: bad argument #1 (club.Named expected, got table)
+a file for a game: bad argument #1 (club.Game expected, got userdata)
+one member for several: bad argument #1 (a list expected, got a table with other keys than 1, 2, 3...)
+a number among texts: bad argument #1 (names[2]: string expected, got number)
+a text for a list: bad argument #1 (table expected, got string)
+a seat of 300: bad argument #1 (table.from.seat: 300 is outside 0..255)
+a member without friends: bad argument #1 (member.friends: table expected, got nil)
+a member with a hat: bad argument #1 (a club.Member has no 'hat')
+an ending that is none: bad argument #1 (ending.kind: one of "Draw", "Win", "Score", "Match", "After" expected, got "Loss")
+a list for a map: bad argument #1 (names[1]: one of "Beginner", "Club", "Master" expected, got number)
+a number for a function: bad argument #2 (function expected, got number)
+no function: bad argument #2 (function expected, got nil)
+a function that gives a text: what the function gives: integer expected, got string
+a function that gives a number in a member: what the function gives.friends[1]: string expected, got number
+a function that fails: no, é
+a function that fails with a table: the very table
+an error of the program's: NO: why not
+a function that waits: attempt to yield across C-call boundary
+a name that a game has not: bad argument #2 (a club.Timed has no 'hat' to set)
+a title of its own: bad argument #2 (a club.Timed has no 'title' to set)
+moves that are a text: bad argument #2 (integer expected, got string)
+no game at all: bad argument #1 (club.Game expected, got string)
+a folder in itself: bad argument #1 (it holds itself, or too many values one in the other)
+a game that was closed: bad argument #1 (this club.Game was closed)
+club.Game (closed)
+game in a block
+true | 1000000
+100,000 games | true
+40
+without end | false | overflow
+1
+true | true | 3
+a number out of reach: bad argument #1 (1.0000000000000001e+300 is no integer that Lua holds exactly)
+a number that is none: bad argument #1 (nan is no integer that Lua holds exactly)
+more.Interval{from = -5, to = 5}
+a0b | 🐸 |  | 0.100
+3 | 4 | 6
+5 | 5 | crate: 3
+3 | 7
+a number | a text 3 | a shape | a map of 1 | a set of 2 | a set of 2
+3 | a side | its own | static | 3 | 3
+7 | 11 | [a text, deep, deeper]
+0
+[0, 1, 2] | 2 | true
+names.Path{type = "a", self = 1, class = 2} | 123 | Zoé Some | read true 0.5
+6
+a box of 0 | a box of 0 | 3 | 0
+names.Action.Then{value = names.Action.Go{value = "Default"}} | 2
+true | false
+333833500 | [1, 2] | 2
+a half on another core: ODD: 1 has no half.
+5
+a library that cannot start: FLET2002: Division by zero.
+a library that cannot start: FLET2002: Division by zero.
+Lua's own name | 8 | true
+FLET3108 3 2
+false | FLET3108 | [0, 1, 2]
+false | FLET3108
+0
+function	function	Master
+club	0.1.0-1	club.so	true
+360 points for Kim Gold
+the best first: Kim, Lou
+FOUL: A frog does not jump backwards.

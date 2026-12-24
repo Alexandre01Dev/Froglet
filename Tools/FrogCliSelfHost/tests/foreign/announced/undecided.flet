@@ -1,0 +1,5 @@
+using interop.c;
+using interop.rust;
+
+import both.{made_in}
+print(1);

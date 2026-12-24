@@ -1,0 +1,22 @@
+// A library installed on the machine, by its header: SQLite, its own functions, nothing declared here.
+import c "sqlite3.h" as sqlite
+
+fun check(code: Int, db: sqlite.Sqlite3): Void {
+    if (code != sqlite.SQLITE_OK) {
+        throw Error("SQLITE", sqlite.sqlite3_errmsg(db) ?? "unknown");
+    }
+}
+
+sqlite.Sqlite3 db = sqlite.Sqlite3();
+check(sqlite.sqlite3_open(":memory:", db), db);
+sqlite.Sqlite3Stmt found = sqlite.Sqlite3Stmt();
+String? rest = null;
+check(sqlite.sqlite3_prepare_v2(db, "select 6 * 7, 'é' || ?", found, ref rest), db);
+print("${sqlite.sqlite3_bind_parameter_count(found)} parameter, row ${sqlite.sqlite3_step(found) == sqlite.SQLITE_ROW}: ${sqlite.sqlite3_column_int(found, 0)}");
+print("${sqlite.sqlite3_finalize(found)}");
+try {
+    check(sqlite.sqlite3_prepare_v2(db, "select nothing from nowhere", found, ref rest), db);
+} catch (e: Error) {
+    print("${e.code}: ${e.message}");
+}
+print("${sqlite.sqlite3_close(db)}");

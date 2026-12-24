@@ -1,0 +1,20 @@
+run file.flet
+run line.flet
+run forms.flet
+run bare.flet
+check --no-fix one.flet
+check --no-fix none.flet
+check --no-fix wrong.flet
+check --no-fix late.flet
+run chosen.flet
+check --no-fix undecided.flet
+run decided.flet
+run older.flet
+run project/main.flet
+check --no-fix other/main.flet
+$ "$frog" check repaired.flet; cat repaired.flet; "$frog" run repaired.flet
+$ cp repaired.flet again.flet; "$frog" check again.flet; cmp repaired.flet again.flet && echo "a second check changes nothing"
+$ cp none.flet kept.flet; "$frog" check --no-fix kept.flet > said.txt 2>&1; "$frog" run kept.flet > said.txt 2>&1; cmp none.flet kept.flet && echo "neither --no-fix nor frog run changes a file"
+$ mkdir off; cp calc.c off/; printf 'project off {\n    include std\n    fix {\n        auto = off\n    }\n}\n' > off/project.pad; printf 'import calc.{twice}\n\nprint(twice("two"));\n' > off/main.flet; cp off/main.flet kept.flet; "$frog" check off/main.flet > said.txt 2>&1; cmp off/main.flet kept.flet && echo "nor does a check with fix { auto = off }"
+$ "$frog" fix off/main.flet > said.txt 2>&1; cat off/main.flet
+$ mkdir flint; cp "$FROG_REPO_ROOT/Packages/flint/interop.json" calc.c flint/; printf 'project strict {\n    include std\n    using interop.c\n    extensions = ["interop.json"]\n    features { flint.interop = [declarative] }\n}\n' > flint/project.pad; printf 'import calc.{twice}\nprint(twice(1));\n' > flint/main.flet; printf 'import calc.{twice} using interop.c;\nprint(twice(1));\n' > flint/said.flet; "$frog" check --no-fix flint/main.flet; "$frog" run flint/said.flet

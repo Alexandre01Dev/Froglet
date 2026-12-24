@@ -14,13 +14,16 @@ import Bytecode.OpCode.{OpCode};
 import Bytecode.Instruction.{Instruction};
 import Text.SourceText.{SourceText};
 import Bytecode.FletClass.{FletClass, FletField, FletStaticField, FletConstructor, FletMethod};
-import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
+import Hosting.FletHost.{FletHost, FletBuildTarget, NativeFunctionDescriptor};
+import Compilation.BytecodeCompiler.{FletForeignLanguages};
 import Runtime.FletValue.{FletValue, FletValueKind};
 import Ccmel.ByteSink.{doubleBytes};
 import Ccmel.BytecodeWriter.{opCodeNames, valueKindNames, lengthUnitNames, captureSourceNames, fieldDefaultNames, tagOf, memberName};
 import Cli.RuntimeGrants.{programGrants};
 import Llvm.Bytecode.ByteSource.{hexDigit};
-import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef, ExternDef, ExternPlace, ExternParameter};
+import Llvm.Bytecode.Module.{Module, Constant, Parameter, Capture, Function, ExportedGlobal, ClassField, ClassStaticField, ClassMethod, ClassConstructor, ClassDef, EnumVariantDef, EnumDef, RecordFieldDef, RecordDef, EventHandlerDef, ExternDef, ExternParameter, ShimDef, ExternPlace};
+import Foreign.ForeignUnit.{ForeignUnit, ForeignPart};
+import Foreign.ForeignModel.{ForeignModule};
 import Llvm.Ir.FullEmitter.{stableHash, hexDigits};
 import Host.FileSystem.{combine, getDirectoryName, getFullPath, isPathRooted};
 
@@ -68,6 +71,31 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
     for (handler in module.eventHandlers) {
         out.events.add(EventHandlerDef(handler.eventName, handler.functionId, handler.parameterCount));
     }
+    for (unit in module.foreignUnits) {
+        var text = unit.shim;
+        for (ask in unit.wanted) {
+            text += ask.text + "\n";
+        }
+        ShimDef shim = ShimDef(unit.prefix, text, unit.module.language, unit.module.path);
+        shim.files = copyStrings(unit.module.files);
+        shim.needs = copyStrings(unit.needs);
+        shim.beside = unit.beside;
+        for (part in unit.parts) {
+            shim.partNames.add(part.name);
+            shim.partTexts.add(part.text);
+            shim.partsBeside.add(part.beside);
+        }
+        for (id in unit.recordIds) {
+            shim.records.add(placeOf(id, module.records.length, fun(k: Int): Int => module.records[k].id));
+        }
+        for (id in unit.classIds) {
+            shim.classes.add(placeOf(id, module.classes.length, fun(k: Int): Int => module.classes[k].id));
+        }
+        for (id in unit.enumIds) {
+            shim.enums.add(placeOf(id, module.enums.length, fun(k: Int): Int => module.enums[k].id));
+        }
+        out.shims.add(shim);
+    }
     if (module.sources.length > 0) {
         // The entry file is the first source.
         out.grants = programGrants(module.sources[0].filePath);
@@ -85,10 +113,20 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
         // What each descriptor's name stands for, so that two externs share one only when they are the same.
         Map<String, String> handles = {};
         for (id in 0..module.externs.length) {
-            out.externs.add(externOf(module.externs[id], declared[id], module.sources, handles));
+            out.externs.add(externOf(module.externs[id], declared[id], module.sources, handles, host.buildTarget == FletBuildTarget.Jvm));
         }
     }
     return out;
+}
+
+/// The place of the one of `count` definitions whose id is `id`, or -1.
+fun placeOf(id: Int, count: Int, idAt: fun(Int): Int): Int {
+    for (k in 0..count) {
+        if (idAt(k) == id) {
+            return k;
+        }
+    }
+    return -1;
 }
 
 /// Why a program cannot start from the function `name` after its top-level code, as `FLETnnnn: message` with the virtual
@@ -129,8 +167,19 @@ fun isLibraryPath(library: String): Bool {
 }
 
 /// An extern as the emitter reads it: how its values cross in letters (ExternDef.returns), its parameters as `declared`,
-/// and where its library is looked for first, the folder of its source.
-fun externOf(function: FletExternFunction, declared: List<Parameter>, sources: List<SourceText>, handles: Map<String, String>): ExternDef {
+/// and where its library is looked for first, the folder of its source. A function of Java is a method that the classes of the
+/// jvm target call themselves.
+fun externOf(function: FletExternFunction, declared: List<Parameter>, sources: List<SourceText>, handles: Map<String, String>, isForJvm: Bool): ExternDef {
+    if (function.isShim) {
+        // The code calls the shim's function itself. What it gives is known by its letter when it is a scalar or a text.
+        return ExternDef(function.symbol, function.name, function.library, function.symbol, if (function.givesAny) "*" else crossingOf(function.returnType), "");
+    }
+    if (isForJvm && function.foreignLanguage == FletForeignLanguages.java) {
+        ExternDef method = ExternDef("", function.name, function.library, function.symbol, crossingOf(function.returnType), "");
+        String descriptor = function.foreignDescriptor ?? FletForeignLanguages.javaDescriptor(function.parameters, function.returnType);
+        method.jvm = "static ${(function.foreignOwner ?? "").replace(".", "/")} ${function.foreignMethod ?? function.name} ${descriptor}";
+        return method;
+    }
     if (function.foreignLanguage != null) {
         throw Error("CCMEL04", "extern function '${function.name}' calls ${function.foreignOwner ?? ""}.${function.foreignMethod ?? ""} of ${function.foreignLanguage ?? ""}: a native program calls the functions of C libraries only.");
     }
@@ -275,7 +324,7 @@ fun convertCode(module: BytecodeModule, host: FletHost, out: Module) {
 }
 
 /// "0x" and the double's eight bytes from the most significant, as ByteSource.readDoubleHex reads them.
-fun doubleHex(value: Float): String {
+export fun doubleHex(value: Float): String {
     List<Int> bytes = doubleBytes(value);
     List<String> parts = ["0x"];
     var index = 7;

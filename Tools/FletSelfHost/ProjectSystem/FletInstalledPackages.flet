@@ -13,6 +13,7 @@ import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletP
 import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, FletPathDependencies};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
+import ProjectSystem.FletForeignPackages.{FletForeignAsked, FletForeignDependency, FletLockedForeign};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{combine, combineAll, fileExists, getFullPath, getDirectoryName};
@@ -61,10 +62,14 @@ export class FletInstalledPackageSet {
     /// The packages the project itself may import: its manifest's dependencies, by their canonical names.
     var directDependencies: List<String> = [];
     var byName: Map<String, FletInstalledPackage> = {};
+    /// The packages of other languages that the project and its packages ask for, and all those frog.lock pins for them.
+    var foreignAsked: FletForeignAsked;
+    var foreign: List<FletLockedForeign> = [];
 
     init(packages: List<FletInstalledPackage>, directDependencies: List<String>) {
         this.packages = packages;
         this.directDependencies = directDependencies;
+        this.foreignAsked = FletForeignAsked();
         for (installed in packages) {
             // ToDictionary: a duplicated name throws.
             if (this.byName.containsKey(installed.name)) {
@@ -148,9 +153,11 @@ export class FletInstalledPackageSet {
         SourceText manifestSource = manifest.source ?? SourceText.from("", manifest.filePath);
         TextSpan anchor = TextSpan(0, 0);
         FletPackageMetadata own = manifest.package;
-        Int count = own.dependencies.length;
-        TextSpan firstDependency = if (count == 0) anchor else FletProjectManifestLoader.spanOfLine(manifestSource, own.dependencies[0].line);
-        if (!fileExists(lockPath)) {
+        Int count = own.dependencies.length + own.foreign.length;
+        TextSpan firstDependency = if (count == 0) anchor else FletProjectManifestLoader.spanOfLine(manifestSource, if (own.dependencies.length > 0) own.dependencies[0].line else own.foreign[0].line);
+        // `frog check` has one in memory when the folder has none, or an old one (Cli/Install.flet).
+        FileText? file = readAllText(lockPath);
+        if (file == null && !fileExists(lockPath)) {
             if (count == 0) {
                 return FletInstalledPackageSet.empty();
             }
@@ -159,7 +166,6 @@ export class FletInstalledPackageSet {
             return null;
         }
 
-        FileText? file = readAllText(lockPath);
         SourceText lockSource = if (file == null) SourceText.from("", lockPath) else SourceText.fromCodes(file.text, file.codes, lockPath);
         if (file == null) {
             diagnostics.report("FLET1731", "Unable to read ${lockName}: it cannot be read as text.", lockSource, anchor);
@@ -195,11 +201,26 @@ export class FletInstalledPackageSet {
         if (diagnostics.count() != errors) {
             return null;
         }
+        FletForeignAsked asked = FletForeignAsked();
+        for (dependency in own.foreign) {
+            asked.add(dependency, "the project");
+        }
+        for (package in packages) {
+            for (dependency in package.manifest.package.foreign) {
+                asked.add(dependency, package.name);
+            }
+        }
+        if (asked.conflict != null || !asked.isIn(lock.foreignRequires)) {
+            diagnostics.report("FLET1732", asked.conflict ?? "${lockName} does not match the packages of other languages that ${manifestName} asks for; run 'frog install'.", manifestSource, firstDependency);
+            return null;
+        }
         List<String> direct = [];
         for (dependency in own.dependencies) {
             direct.add(lock.canonical(dependency.name));
         }
         FletInstalledPackageSet set = FletInstalledPackageSet(packages, direct);
+        set.foreignAsked = asked;
+        set.foreign = lock.foreign;
         // An old name finds the package it moved to, for imports written before 'frog migrate'.
         for (alias in lock.aliases) {
             FletInstalledPackage? target = set.tryGet(lock.aliases[alias]);

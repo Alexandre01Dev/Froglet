@@ -1,0 +1,4 @@
+using interop.python;
+
+import tools.{say}
+print(say());

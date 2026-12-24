@@ -1,0 +1,32 @@
+lies: FLET2005: 'lies' says it gives 'int', and gave 'str'.
+lies_inside: FLET2005: 'lies_inside' says it gives 'int', and gave 'str'.
+lies_in_dict: FLET2005: 'lies_in_dict' says it gives 'str', and gave 'int'.
+one_text: FLET2005: 'one_text' says it gives 'list[str]', and gave 'str'.
+nothing_there: FLET2005: 'nothing_there' says it gives 'str', and gave 'NoneType'.
+big: FLET2003: 'big' gave an int of more than 64 bits, which an Int cannot hold.
+small: -9223372036854775808
+pair: FLET2005: 'pair' says it gives 'tuple[int, str]', and gave 'tuple' of 3.
+fails_while_listing: LookupError: no more
+endless: RecursionError: 'endless' has a value that holds itself, or that is nested too deep.
+a List in itself: RecursionError: 'deep' has a value that holds itself, or that is nested too deep.
+200000 true  0
+3 3
+surrogate: FLET2005: 'surrogate' gave a text that is not valid Unicode, as Python reads a file name of other bytes: give the bytes, with os.fsencode().
+null 3 null
+0
+42
+FrogletError, OWN: message 🐸
+FrogletError, FLET2005: 'lies' says it gives 'int', and gave 'str'.
+wrong_count: TypeError: a function of the Froglet program was called with another number of arguments than it takes
+wrong_type: FLET2005: a function of the Froglet program takes 'int', and Python gave it 'str'.
+by_name: TypeError: a function of the Froglet program takes its arguments by their places, not by their names
+RuntimeError: FLET3108: a function of the Froglet program was called from another thread than the one that gave it
+5 5
+leave: SystemExit: 3
+TypeError
+a Mistake, at 42, its place is 42
+[1, 2, 3]
+[7, 8, 9, 10, 11]
+[2, 3, 4]
+[2, 3, 0]
+a gap: FLET2005: 'computed' takes `b` by its place, after `a`: give `a` too.

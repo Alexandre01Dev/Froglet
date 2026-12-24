@@ -1,0 +1,5 @@
+using interop.c;
+
+import audio.*
+
+print("${audio_rate()} ${audio_open()}");

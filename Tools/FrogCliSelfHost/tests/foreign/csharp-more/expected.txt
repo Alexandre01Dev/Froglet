@@ -1,0 +1,5 @@
+{a: 0, b: 2, c: 3} {1: one} {old: [0], new: [1]} {none: null, one: 1}
+[1, 2] [first, second] [1.5, 0.5] [false, true]
+[1, 4, 9] 42 7 same [1, two] 2.5
+Spot(2, 2) 4 42
+closed 1

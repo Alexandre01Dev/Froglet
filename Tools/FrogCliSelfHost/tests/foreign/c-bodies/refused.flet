@@ -1,0 +1,6 @@
+using interop.c;
+
+import bodies.{eat_boxed, length_before}
+
+eat_boxed("a text");
+print(length_before("a text"));

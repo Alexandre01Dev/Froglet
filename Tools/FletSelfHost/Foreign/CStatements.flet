@@ -1,0 +1,213 @@
+// The statements of the body of a C function, as its tokens show them: what is around a place, where an operand ends, which loops go round it.
+import Foreign.CTokens.{CToken, CTokenKind};
+import Foreign.COwnership.{closeOf, openOf};
+import Foreign.CReader.{isTypeWord};
+
+export fun isKeyword(word: String): Bool {
+    return ["if", "while", "for", "switch", "return", "sizeof", "else", "do", "case", "typeof", "__typeof__", "_Alignof", "defined", "goto"].contains(word);
+}
+
+/// Where the arguments of the call whose brackets open at `open` start, and the place after its last one. `end`: where the body does.
+export fun argumentsOf(tokens: List<CToken>, open: Int, end: Int): List<Int> {
+    Int close = closeOf(tokens, open, end);
+    List<Int> starts = [open + 1];
+    var at = open + 1;
+    while (at < close) {
+        if (tokens[at].text == ",") {
+            starts.add(at + 1);
+        }
+        at = if (["(", "[", "{"].contains(tokens[at].text)) closeOf(tokens, at, end) + 1 else at + 1;
+    }
+    starts.add(close + 1);
+    return starts;
+}
+
+/// A body, from `start` to `end` in `tokens`.
+export class CStatements {
+    var tokens: List<CToken>;
+    var start: Int;
+    var end: Int;
+    /// The names that are types there.
+    var typeNames: Set<String>;
+
+    init(tokens: List<CToken>, start: Int, end: Int, typeNames: Set<String>) {
+        this.tokens = tokens;
+        this.start = start;
+        this.end = end;
+        this.typeNames = typeNames;
+    }
+
+    fun text(at: Int): String {
+        return if (at < this.start || at >= this.end) "" else this.tokens[at].text;
+    }
+
+    fun startsType(at: Int): Bool {
+        if (at >= this.end || this.tokens[at].kind != CTokenKind.Name) {
+            return false;
+        }
+        String word = this.tokens[at].text;
+        if (isTypeWord(word) || ["const", "struct", "union", "enum", "static", "register", "volatile", "extern", "_Thread_local"].contains(word)) {
+            return true;
+        }
+        return this.typeNames.contains(word) && (this.text(at + 1) == "*" || this.text(at + 1) == ")" || this.text(at + 1) == "const" ||
+            (at + 1 < this.end && this.tokens[at + 1].kind == CTokenKind.Name));
+    }
+
+    /// Whether the `*`, `&` or `-` at `at` has nothing on its left.
+    fun isUnary(at: Int): Bool {
+        if (at - 1 < this.start) {
+            return true;
+        }
+        CToken before = this.tokens[at - 1];
+        if (before.kind == CTokenKind.Name) {
+            return isKeyword(before.text);
+        }
+        if (before.text == ")") {
+            // A cast, `(char *)*text`; `if (slot) *slot = text`; or a product.
+            Int open = openOf(this.tokens, at - 1, this.start);
+            return this.startsType(open + 1) || ["if", "while", "for", "switch"].contains(this.text(open - 1));
+        }
+        return before.kind == CTokenKind.Symbol && before.text != "]";
+    }
+
+    /// The bracket that is open at `at`, or -1.
+    fun openAround(at: Int): Int {
+        var k = at;
+        while (k >= this.start) {
+            String text = this.tokens[k].text;
+            if (this.tokens[k].kind == CTokenKind.Symbol && (text == ")" || text == "]" || text == "}")) {
+                k = openOf(this.tokens, k, this.start);
+            } else if (this.tokens[k].kind == CTokenKind.Symbol && (text == "(" || text == "[" || text == "{")) {
+                return k;
+            }
+            k -= 1;
+        }
+        return -1;
+    }
+
+    /// The first token of the operand that ends before `at`, or the last of the one that starts after it. Brackets met from their far
+    /// side are a part of it: `(void *)0 ? text`, as NULL is written.
+    fun edgeFrom(at: Int, step: Int, stops: List<String>): Int {
+        var k = at;
+        while (k + step >= this.start && k + step < this.end) {
+            String next = this.text(k + step);
+            Bool isGroup = if (step < 0) next == ")" || next == "]" else next == "(" || next == "[";
+            if (stops.contains(next) && !isGroup) {
+                return k;
+            }
+            k += step;
+            if (step < 0 && [")", "]", "}"].contains(next)) {
+                k = openOf(this.tokens, k, this.start);
+            } else if (step > 0 && ["(", "[", "{"].contains(next)) {
+                k = closeOf(this.tokens, k, this.end);
+            }
+        }
+        return k;
+    }
+
+    fun isCall(open: Int): Bool {
+        if (open - 1 < this.start) {
+            return false;
+        }
+        CToken before = this.tokens[open - 1];
+        if (before.kind == CTokenKind.Name) {
+            return !isKeyword(before.text);
+        }
+        return before.text == "]" || (before.text == ")" && !this.startsType(openOf(this.tokens, open - 1, this.start) + 1) &&
+            !isKeyword(this.text(openOf(this.tokens, open - 1, this.start) - 1)));
+    }
+
+    /// The `{` of the block that `at` is in, or less than the start of the body.
+    fun blockAround(at: Int): Int {
+        var k = this.openAround(at);
+        while (k >= this.start && this.text(k) != "{") {
+            k = this.openAround(k - 1);
+        }
+        return k;
+    }
+
+    /// The `for`, `while` and `do` that `at` is in, from the inner one out.
+    fun loopsAround(at: Int): List<Int> {
+        List<Int> found = [];
+        var place = at;
+        var open = this.blockAround(at);
+        while (true) {
+            // for (...) for (...) if (...) *to++ = 0;
+            List<Int> here = [];
+            var first = this.statementAt(place);
+            while (first < place && ["if", "else", "for", "while", "switch", "do"].contains(this.text(first))) {
+                if (["for", "while", "do"].contains(this.text(first))) {
+                    here.add(first);
+                }
+                if (["else", "do"].contains(this.text(first))) {
+                    first += 1;
+                    continue;
+                }
+                Int close = closeOf(this.tokens, first + 1, this.end);
+                if (place <= close) {
+                    break;
+                }
+                first = close + 1;
+            }
+            while (here.length > 0) {
+                found.add(here.pop());
+            }
+            if (open < this.start) {
+                return found;
+            }
+            place = open;
+            open = this.blockAround(open - 1);
+        }
+        return found;
+    }
+
+    /// Where the statement that starts at `first` ends: its `;` or its `}`.
+    fun endOfStatement(first: Int): Int {
+        String word = this.text(first);
+        if (word == "{") {
+            return closeOf(this.tokens, first, this.end);
+        }
+        if (["if", "for", "while", "switch"].contains(word)) {
+            Int stop = this.endOfStatement(closeOf(this.tokens, first + 1, this.end) + 1);
+            return if (word == "if" && this.text(stop + 1) == "else") this.endOfStatement(stop + 2) else stop;
+        }
+        if (word == "do") {
+            return closeOf(this.tokens, this.endOfStatement(first + 1) + 2, this.end) + 1;
+        }
+        return this.edgeFrom(first - 1, 1, [";"]) + 1;
+    }
+
+    /// Where the statement that `at` is in starts.
+    fun statementAt(at: Int): Int {
+        var k = at;
+        while (k > this.start) {
+            Int around = this.openAround(k - 1);
+            if (around >= this.start && this.text(around) != "{" && around > this.blockAround(k - 1)) {
+                k = around;
+                continue;
+            }
+            Int first = this.edgeFrom(k, -1, [";", "{", "}"]);
+            return first;
+        }
+        return k;
+    }
+
+    /// Where the argument from `from` to `to` starts and ends without the brackets and the casts around it, which macros add: `(&stream)`, `(void *)box`.
+    fun bare(from: Int, to: Int): List<Int> {
+        var first = from;
+        var last = to;
+        while (this.text(first) == "(") {
+            Int close = closeOf(this.tokens, first, this.end);
+            if (close == last - 1) {
+                first += 1;
+                last -= 1;
+            } else if (this.startsType(first + 1)) {
+                first = close + 1;
+            } else {
+                break;
+            }
+        }
+        List<Int> found = [first, last];
+        return found;
+    }
+}

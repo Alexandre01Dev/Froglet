@@ -1,0 +1,150 @@
+// A file of another language in a program: what it offers (ForeignModel), the Froglet module that stands for it
+// (ForeignModuleText) and what the build makes its calls with, the shim. ForeignFiles.flet makes one from a file.
+import Foreign.ForeignModel.{ForeignModule, foreignPython};
+import Foreign.ForeignModuleText.{ForeignText};
+import Foreign.CPreprocessor.{CPlatform};
+import Foreign.JavaPath.{JavaArchives};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.TextSpan.{TextSpan};
+
+/// A library of the machine: the name the system finds it by, and its file when it is known.
+export class ForeignLibrary {
+    var name: String;
+    var file: String?;
+    /// What a program that is linked with a library of macOS names: the list of what it holds, in Apple's SDK.
+    var stub: String? = null;
+
+    init(name: String, file: String? = null) {
+        this.name = name;
+        this.file = file;
+    }
+
+    /// Both, as arguments of flet_library_function.
+    fun words(): String {
+        String? file = this.file;
+        return "\"${this.name}\", ${if (file == null) "NULL" else "\"${file}\""}";
+    }
+}
+
+/// The part of a shim that makes the calls of one function, whose name is the symbol the program calls.
+export class ForeignPart {
+    var name: String;
+    var text: String;
+    /// What goes in a second file, after ForeignUnit.beside.
+    var beside: String = "";
+
+    init(name: String, text: String) {
+        this.name = name;
+        this.text = text;
+    }
+}
+
+/// A statement of a generated module, or a member of a class of it: the name it declares, "" for what is always there, and the
+/// words it writes. A class's are those before its members.
+export class ForeignPiece {
+    var name: String;
+    var span: TextSpan;
+    var words: Set<String>? = null;
+    var members: List<ForeignPiece> = [];
+    var holder: ForeignPiece? = null;
+
+    init(name: String, span: TextSpan) {
+        this.name = name;
+        this.span = span;
+    }
+}
+
+export class ForeignUnit {
+    var module: ForeignModule;
+    var text: ForeignText;
+    /// The first characters of every name of the shim.
+    var prefix: String;
+    /// The shim: a C file, or a part of a crate. What makes the calls of one function may be apart, in `parts`: only those the
+    /// program calls are compiled, after it.
+    var shim: String = "";
+    var parts: List<ForeignPart> = [];
+    /// What the C compiler is asked about the value of each constant that frog read, and those of them that the program names: a header
+    /// has thousands, and one that is read otherwise is no error of a program that does not use it.
+    var asks: List<ForeignPart> = [];
+    var wanted: List<ForeignPart> = [];
+    /// The start of a second file of the shim, in C++: the calls of C++ functions, whose exceptions stop there. "" for none.
+    var beside: String = "";
+    /// The records and the classes the shim makes, in the order of its tables, and their numbers in the compiled module.
+    var recordNames: List<String> = [];
+    var classNames: List<String> = [];
+    var enumNames: List<String> = [];
+    var recordIds: List<Int> = [];
+    var classIds: List<Int> = [];
+    var enumIds: List<Int> = [];
+    /// What its build takes besides: the names of the `native` lines of the project.pad it is in, for a C file; the JDK, the
+    /// version asked for and the jars, for Java.
+    var needs: List<String> = [];
+    /// What an import of the language names it by again, for the generated modules that use its types: a full class name, or the
+    /// file's path.
+    var asked: String = "";
+    /// The types it declares: the name of each on the other side, then in the module.
+    var declares: Map<String, String> = {};
+    /// For each interface it declares, the class of the module whose instances hold an object that is of no class it declares.
+    var objects: Map<String, String> = {};
+    /// What each class it declares is made from there, and the names its methods have there, by what tells them apart in Java.
+    var madeFrom: Map<String, List<String>> = {};
+    var methodNames: Map<String, Map<String, String>> = {};
+    /// The types of its tables that an earlier unit declares, by the name its text gives them (`java0.Shape`).
+    var borrows: Map<String, ForeignUnit> = {};
+    /// The functions of the module that are members of a type it declares, which has no place for them.
+    var members: Map<String, List<String>> = {};
+    /// What an earlier unit declares and this module offers too, because it is what was asked for: an import of the module
+    /// brings it.
+    var offersAgain: Map<String, ForeignUnit> = {};
+    /// The types of its language that the program named beside it, when it was read (C#): a module it imports has the same.
+    var namedBeside: List<String> = [];
+    /// The generated module's number in the program (SourceModule.sourceIndex).
+    var sourceIndex: Int;
+    /// Which one it is of those that a ForeignUnitSource keeps, from 1 on.
+    var number: Int = 0;
+    /// The text parsed, once: a program checked again with the same unit does not parse it again.
+    var tree: SyntaxTree? = null;
+    /// Its statements and the members of its classes, by the names they declare, for a check that compiles only those a program
+    /// uses (Compilation/ForeignUse.flet).
+    var pieces: List<ForeignPiece> = [];
+    var pieceNamed: Map<String, List<ForeignPiece>> = {};
+
+    init(module: ForeignModule, prefix: String) {
+        this.module = module;
+        this.prefix = prefix;
+        this.text = ForeignText();
+        this.sourceIndex = -1;
+    }
+
+    fun language(): String {
+        return this.module.language;
+    }
+
+    /// Whether the type its tables call `name` is the one declared as `declared` by the module numbered `source`.
+    fun namesType(name: String, declared: String, source: Int): Bool {
+        ForeignUnit? other = this.borrows.get(name);
+        return if (other == null) name == declared && source == this.sourceIndex else name.endsWith("." + declared) && source == other.sourceIndex;
+    }
+
+    /// Whether an Any of it may be an object that answers by name (FletOpen, Tools/FletLlvm/runtime/fletllvm-foreign.h).
+    fun givesObjects(): Bool {
+        return this.module.language == foreignPython;
+    }
+}
+
+/// Where a compile gets the units of the foreign files it reads. A host that names none reads them (ForeignFiles.flet);
+/// `frog lsp`, which checks a program at every edit, keeps them (Cli/LspForeign.flet).
+export abstract class ForeignUnitSource {
+    /// The JDK and the jars that the last program with Java asked for.
+    var javaArchives: JavaArchives? = null;
+
+    /// As ForeignFiles.loadForeignUnit.
+    abstract fun foreignUnitAt(language: String, path: String, name: String, platform: CPlatform, library: ForeignLibrary?): ForeignUnit?
+
+    /// As ForeignFiles.loadForeignNamed.
+    abstract fun foreignUnitNamed(language: String, name: String, folder: String): ForeignUnit?
+
+    /// What `read` gives for `name`, a file's path or what an import asks for, in a language that reads it with more than that: the
+    /// names and the libraries of `beside`, and the units that the program has so far.
+    abstract fun foreignUnitBeside(language: String, name: String, beside: List<String>, earlier: List<ForeignUnit>, read: fun(): ForeignUnit?): ForeignUnit?
+}

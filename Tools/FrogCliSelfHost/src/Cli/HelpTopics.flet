@@ -792,7 +792,33 @@ fun helpBesides(name: String): List<String> {
     if (name == "build") {
         return ["--native [file]       a standalone executable (--dev: built faster; --chunks <n>; --keep-ir; --clang)",
             "--bytecode [file]     a .fletbc file; --target web --keep-all: a page with nothing cut",
+            "--lib --for <language>  the C library and a package of that language (python, java, csharp, javascript, go, swift…; several",
+            "                      with commas, or all); --python: the same for Python. Docs/froglet/libraries.md",
+            "--for python|javascript  a program, a file that exports nothing, as a package whose command pip or npm installs",
+            "--target jvm          a jar of Java's own classes, no JDK needed; with --lib (or --java) the exports as Java classes:",
+            "                      --java-package <pkg>, --class <Name>, --java-release <n> from 8. Docs/froglet/java.md",
             "--no-contracts        leave the contracts out; --verbose: where the time went; --no-cache: build all again"];
+    }
+    if (name == "search") {
+        return ["search <language> <words>   packages of rust, python, java, csharp or c: crates.io, PyPI, Maven Central, NuGet and the",
+            "libraries of this system. Docs/froglet/foreign-packages.md"];
+    }
+    if (name == "add") {
+        return ["add <language> <name>[@<version>]   a package of rust, python, java, csharp or c (frog add rust regex), written in",
+            "project.pad as \"rust:regex\" = \"1.13\" and pinned in frog.lock with its hash, then imported by its name.",
+            "--features a,b   those of a crate; --offline: from what this machine has",
+            "--allow-build <name>   lets the code of that package run while it is installed, which it does not otherwise",
+            "Docs/froglet/foreign-packages.md"];
+    }
+    if (name == "remove") {
+        return ["remove <language> <name>    a package of another language, with what only it needed"];
+    }
+    if (name == "update") {
+        return ["update <language> [<name>]  the packages of another language, to the newest versions project.pad allows"];
+    }
+    if (name == "install") {
+        return ["Packages of other languages are brought too, each checked against its hash in frog.lock. --offline: from what this",
+            "machine has; --allow-build <name>: the code of that package may run while it is installed."];
     }
     if (name == "test") {
         return ["Each test runs in a native process of its own.",
@@ -816,6 +842,8 @@ fun helpBesides(name: String): List<String> {
     if (name == "doc") {
         return ["doc <Type | package | Type.member | FLETnnnn>   its page of the documentation in the AI folder (--all: all of it);",
             "without that folder, a package that ships with Froglet still has its card and its README",
+            "doc <physics.h> [word]      what a file of another language offers as a module, and what it cannot, with the reason;",
+            "                            rust:regex, python:numpy, java:java.util.UUID, csharp:System.Math: the same by a name",
             "The documentation package itself (.frog/doc) is not written by this frog yet: --json prints its api.json."];
     }
     if (name == "api") {

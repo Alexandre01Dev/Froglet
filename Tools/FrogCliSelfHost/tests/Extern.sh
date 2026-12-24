@@ -29,6 +29,8 @@ total=0
 passed=0
 check() { # <label> <expected text> <actual text>
     total=$((total + 1))
+    # A program that `frog run` starts also looks for a library in its own folder, in frog's cache.
+    set -- "$1" "$2" "$(printf '%s\n' "$3" | sed -E "s#'[^']*/\.frog/[^']*', ##g")"
     if [ "$2" = "$3" ]; then
         passed=$((passed + 1))
         echo "ok   $1"
@@ -52,7 +54,7 @@ cp "$root"/Tools/FrogCliSelfHost/tests/extern/*.flet "$work/"
 cd "$work" || exit 1
 
 if [ "$library" = .dylib ]; then
-    tried="'$work/libnolibrary.dylib', '$work/nolibrary.dylib', '$work/libnolibrary.so', 'libnolibrary.dylib', 'nolibrary.dylib', 'libnolibrary.so'"
+    tried="'$work/libnolibrary.dylib', '$work/nolibrary.dylib', '$work/libnolibrary.so', '/usr/lib/libnolibrary.dylib', '/opt/homebrew/lib/libnolibrary.dylib', '/usr/local/lib/libnolibrary.dylib'"
 else
     tried="'$work/libnolibrary.so', '$work/nolibrary.so', 'libnolibrary.so', 'nolibrary.so'"
 fi
@@ -260,7 +262,22 @@ print(s.names);
 END
 check "a field that starts as an empty PersistentMap" "PersistentMap{}" "$("$frog" run session.flet 2>&1)"
 
+# Where a program looks for its libraries: beside it once it has moved, never in the folder it is started from.
+mkdir -p "$work/made" "$work/moved" "$work/elsewhere"
+printf 'int answer(void) { return 42; }\n' > made/deep.c
+"$cc" -shared -fPIC -o "$work/made/libdeep$library" made/deep.c
+printf 'extern "deep" fun answer(): Int32;\ntry {\n    print(answer());\n} catch (e: Error) {\n    print(e.code);\n}\n' > made/main.flet
+"$frog" build --native -o "$work/made/program" made/main.flet > made.log 2>&1 || cat made.log
+mv "$work/made/program" "$work/made/libdeep$library" "$work/moved/"
+check "a program and its library moved together" "42" "$(cd "$work/elsewhere" && "$work/moved/program" 2>&1)"
+mv "$work/moved/libdeep$library" "$work/elsewhere/"
+check "a library in the current folder is not loaded" "FLET3102" "$(cd "$work/elsewhere" && "$work/moved/program" 2>&1)"
+
 says "a bytecode file refuses externs" "CCMEL04" "$("$frog" build --bytecode -o "$work/lazy.fletbc" lazy.flet 2>&1)"
+mkdir -p given/native; cp "$work/made/libdeep$library" given/native/ 2>/dev/null || cp "$work/moved/libdeep$library" given/native/ 2>/dev/null || cp "$work/elsewhere/libdeep$library" given/native/
+printf 'project given {\n    include std\n    native deep { osx-arm64 = "native/libdeep%s", linux-x64 = "native/libdeep%s", linux-arm64 = "native/libdeep%s" }\n}\n' "$library" "$library" "$library" > given/project.pad
+printf 'extern "deep" fun answer(): Int32;\nexport fun depth(): Int {\n    return Int(answer());\n}\n' > given/given.flet
+says "a C library refuses a file of the project" "CCMEL04" "$("$frog" build --lib --shared -o "$work/given-lib" given/given.flet 2>&1)"
 says "a web page refuses externs" "CCMEL04" "$("$frog" build --target web -o "$work/web" lazy.flet 2>&1)"
 
 # frog build --lib leaves the library's sources, to build it on another system (Docs/froglet/c-abi.md).

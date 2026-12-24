@@ -1,0 +1,23 @@
+using interop.python;
+
+import many.*
+
+/// Runs `action` often, and says whether Python holds more than before.
+fun often(name: String, action: fun(Int): Void): Void {
+    for (k in 0..1000) { action(k); }
+    Int before = blocks();
+    for (k in 0..100000) { action(k); }
+    Int more = blocks() - before;
+    print("${name}: ${if (more < 200) "nothing more is held" else "${more} blocks more"}, ${boxes()} boxes");
+}
+often("calls", fun(k: Int) { nothing(); });
+often("texts and dicts", fun(k: Int) { words("a b c", {"a": k}); });
+often("records", fun(k: Int) { turn([Point(x: 1.0, y: 2.0)]); });
+often("exceptions", fun(k: Int) { try { fails([k]); } catch (e: Error) { } });
+often("objects", fun(k: Int) { Box box = Box(Box()); same(box); });
+often("functions", fun(k: Int) { apply(fun(x: Int): Int => x + k, 1); });
+often("functions that fail", fun(k: Int) { try { apply(fun(x: Int): Int { throw Error("NO", "no"); }, 1); } catch (e: Error) { } });
+Box kept = Box();
+print(boxes());
+kept.dispose();
+print(boxes());

@@ -1,0 +1,6 @@
+using interop.c;
+
+import points.{Point, length, every}
+
+List<Point> places = [Point(x: 1.0, y: 2.0)];
+print(length(places, 1));

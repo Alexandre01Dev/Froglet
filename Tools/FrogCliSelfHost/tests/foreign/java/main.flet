@@ -1,0 +1,123 @@
+using interop.java;
+
+import Shapes.*
+import Tasks.*
+
+print("${SIDES} ${FAR} ${HALF} ${TITLE} ${READY} ${ORIGIN()}");
+print("${add(1, 2)} ${small(100, 27)} ${third(1.0)} ${not(true)} ${next("a")}");
+print(greet("grenouille 🐸 é"));
+print("${lengthOf("")} ${lengthOf("🐸")} ${builder("abc")} ${boxed(1, null)} ${boxed(1, 2)}");
+print("${abs(-3)} ${absFloat(-3.5)}");
+print("${kind("a")}, ${kind(["a", "b"])}, ${kind(true)}, ${kind(1, 2)}, ${kindAny(4)}, ${kindAny(2.5)}, ${kindAny([1])}");
+
+print("${mean([1.0, 2.0, 6.0])} ${mean()}");
+List<Int> numbers = [3, 1, 2];
+sort(numbers);
+print(numbers);
+List<String> names = ["pond", "frog", "fly"];
+sortNames(names);
+print(names);
+addLast(names, "newt");
+print("${names} ${squares(6)} ${total([1, 2, 3, 4, 5, 6])}");
+print(byName({"a": Point(x: 1.0, y: 2.0)}));
+print("${letters("banana")} ${bytes([0, 1, 255])} ${shout("abc é")} ${table(3, 3)} ${flip([true, false])}");
+print(format("%s has %d legs and %.2f", ["frog", 4, 1.5]));
+print("${first([1, 2])} ${first(["a"])} ${largest([1, 5, 3])} ${largest(["a", "c", "b"])}");
+print("${find("")} ${find("ABC")} ${near(null)} ${near(Point(x: 1.0, y: 1.0))} ${indexOf("frog", "g")} ${indexOf("frog", "z")}");
+
+print("${length(Point(x: 3.0, y: 4.0))} ${plus(Point(x: 1.0, y: 1.0), ORIGIN())} ${pointPolar(2.0, 0.0)}");
+print("${opposite(Color.RED)} ${code(Color.BLUE)} ${shown(Color.GREEN)} ${shown(Color.RED)}");
+print(labels());
+
+Circle disc = Circle(2.0);
+print("${disc} ${disc.radius()} ${disc.center()} ${describe(disc)}");
+disc.setRadius(3.0);
+print("${disc.scaled(2.0)} ${disc == Circle(3.0)} ${disc == Circle(4.0)} ${disc.hashCode() == Circle(3.0).hashCode()}");
+Ring ring = Ring(3.0, 1.0);
+Shape big = biggest([disc, ring]);
+print("${big} ${big is Circle} ${big is Ring}");
+if (biggest([ring]) is Ring r) { print("the hole is ${r.hole()}"); }
+for (shape in all()) { print("${shape.area() > 6.9} ${shape is Ring}"); }
+for (k in 0..11) { Any what = something(k); print("${k}: ${what} ${typeOf(what)}"); }
+print("made ${made() > 0}");
+setMade(0);
+print("made ${made()}");
+print("${include_(4)} ${match("x")}");
+
+// Functions of the program that Java calls.
+print(map(["a", "b"], fun(name: String): String => name + "!"));
+print(sorted([3, 1, 2], fun(a: Int, b: Int): Int => a - b));
+print("${count(10, fun(n: Int): Bool => n % 3 == 0)} ${apply(3.0, fun(x: Float): Float => x * x)}");
+var ran = 0;
+run(fun() { ran += 1; });
+run(fun() { run(fun() { ran += 10; }); });
+print("ran ${ran}");
+print(visit(Circle(1.0), fun(shape: Shape): Shape => Ring(9.0, 1.0)));
+listen(fun(what: String, times: Int) { print("heard ${what} ${times}"); });
+listen(fun(what: String, times: Int) { ran += times; });
+say("one");
+say("two");
+print("ran ${ran}");
+forget();
+say("nobody");
+print("${maybe(null)} ${maybe(fun(): String => "given")}");
+
+// Errors, both ways.
+fun shows(what: fun(): Void) {
+    try {
+        what();
+        print("no error");
+    } catch (e: Error) {
+        print("${e.code}: ${e.message}");
+    }
+}
+class Oops extends Error {
+    var number: Int;
+    init(number: Int) { this.code = "OOPS"; this.message = "number ${number}"; this.number = number; }
+}
+shows(fun() { check(5); });
+shows(fun() { check(50); });
+shows(fun() { divide(1, 0); });
+shows(fun() { read("nowhere"); });
+shows(fun() { Circle(-1.0); });
+shows(fun() { deep(0); });
+shows(fun() { none(); });
+shows(fun() { holes(); });
+shows(fun() { first([]); });
+shows(fun() { run(fun() { throw Error("STOP", "from the function"); }); });
+shows(fun() { map(["a"], fun(name: String): String { throw Error("INNER", name); }); });
+print(attempt(fun() { throw Error("STOP", "in Java"); }));
+print(attempt(fun() { }));
+try {
+    run(fun() { throw Oops(7); });
+} catch (e: Oops) {
+    print("the same error: ${e.number}");
+}
+shows(fun() { onThread(fun() { print("never"); }); });
+shows(fun() { run(fun() { shows(fun() { check(99); }); throw Error("AFTER", "the first"); }); });
+
+// Values that do not fit.
+Any large = 5000000000;
+shows(fun() { divide(large, 1); });
+shows(fun() { next("ab"); });
+shows(fun() { next("🐸"); });
+shows(fun() { next(""); });
+Any text = "text";
+shows(fun() { divide(text, 1); });
+shows(fun() { total([1, 5000000000]); });
+shows(fun() { largest([1, "a"]); });
+shows(fun() { typeOf(fun() { }); });
+
+// Resources and objects let go.
+fun doors() {
+    Door door = Door();
+    print("open ${door.isOpen()} closed ${doorsClosed()}");
+    door.dispose();
+    door.dispose();
+    print("closed ${doorsClosed()} ${Door.closed()}");
+    shows(fun() { door.isOpen(); });
+    Circle gone = Circle(1.0);
+    gone.dispose();
+    shows(fun() { print(gone); });
+}
+doors();

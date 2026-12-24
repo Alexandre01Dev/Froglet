@@ -7,6 +7,9 @@ import Text.SourceText.{SourceText};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
 import Diagnostics.MossHints.{withMossHints, oneLinePerMossMistake};
 import Diagnostics.ScreenChecks.{withoutScreenRepeats};
+import Diagnostics.FixTable.{isParseCode};
+import Host.FileSystem.{getFullPath};
+import Syntax.SyntaxTree.{SyntaxTree};
 include std.cli as cli;
 
 fun splitSourceLines(text: String): List<String> {
@@ -102,7 +105,7 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
         }
         String? write = d.write;
         if (write != null) {
-            cli.eprint("  = write: ${write}");
+            cli.eprint(d.shownWrite("  = write"));
         }
         cli.eprint("");
     }
@@ -124,9 +127,37 @@ export fun withoutRepeats(diagnostics: List<Diagnostic>): List<Diagnostic> {
     return kept;
 }
 
+/// The repairs that `frog check` tried and undid, "<file>\n<line>": their lines are not proposed again.
+var undoneWrites: List<String> = [];
+
+export fun noteUndone(undone: List<String>) {
+    undoneWrites = undone;
+}
+
 /// The diagnostics with their hints (Diagnostics/Hints.flet), the files read from disk.
 export fun hintedDiagnostics(diagnostics: List<Diagnostic>): List<Diagnostic> {
-    return withMossHints(withHints(diagnostics, fun(path: String): SourceText? => readSource(path)), fun(path: String): SourceText? => readSource(path));
+    List<Diagnostic> hinted = withMossHints(withHints(diagnostics, fun(path: String): SourceText? => readSource(path)), fun(path: String): SourceText? => readSource(path));
+    for (d in hinted) {
+        String? write = d.write;
+        if (write != null && (undoneWrites.contains("${getFullPath(d.filePath)}\n${write}") || breaksFile(d, write))) {
+            d.write = null;
+        }
+    }
+    return hinted;
+}
+
+/// Whether the file of `d`, once it has the line that its hint writes, holds more that cannot be read than now: such a line is not proposed.
+fun breaksFile(d: Diagnostic, write: String): Bool {
+    SourceText? source = if (isParseCode(d.code) || d.writeJoinsNext || !d.filePath.endsWith(".flet")) null else readSource(d.filePath);
+    Int line = if (d.writeLine > 0) d.writeLine else d.position.line;
+    if (source == null || line < 1 || line > source.lineCount()) {
+        return false;
+    }
+    String text = source.toString();
+    Int start = source.getLineStart(line - 1);
+    Int end = source.getLineEnd(line - 1);
+    SourceText changed = SourceText.from("${text.substring(0, start)}${write}${text.substring(end)}", d.filePath);
+    return SyntaxTree.parse(changed).diagnostics.length > SyntaxTree.parse(source).diagnostics.length;
 }
 
 /// The diagnostics as the agent formats print them: hinted, and one line per MOSS mistake (oneLinePerMossMistake).
@@ -166,7 +197,7 @@ export fun printAgentReport(shown: List<Diagnostic>, later: List<Diagnostic>, la
         cli.eprint("${d.filePath}:${d.position.line}:${d.position.column} ${d.code} ${text}");
         String? write = d.write;
         if (write != null) {
-            cli.eprint("  write: ${write}");
+            cli.eprint(d.shownWrite("  write"));
         }
         if (withLines && help == null) {
             var source = "";
@@ -264,8 +295,65 @@ fun explainContractDiagnostic(c: String): String? {
     return null;
 }
 
+/// The codes of files of other languages used as modules (Docs/froglet/interop.md): `import physics.{step}` beside physics.h.
+fun explainForeignDiagnostic(c: String): String? {
+    if (c == "FLET1730" || c == "FLET1732" || c == "FLET1733") {
+        String what = if (c == "FLET1730") "The project asks for packages, and has no frog.lock." else if (c == "FLET1732") "frog.lock was written for another project.pad: a line was added, taken out or changed since."
+            else "A package that frog.lock pins is not on this machine, as in a project just cloned.";
+        return "${c}: ${what}\nfrog.lock says the exact version of every package and the hash of what it holds, so that every machine builds the same program. `frog install` " +
+            "${if (c == "FLET1733") "downloads what is pinned, and refuses a file whose hash is another" else "writes it, and downloads what it pins"}. `frog check`, `build`, `run`, `test` and the editor never download. Keep frog.lock in version control.";
+    }
+    if (c == "FLET1397") {
+        return "FLET1397: A C file includes a header that is not found.\n`#include \"vec.h\"` is looked for beside the file, `#include <zlib.h>` among the libraries installed on this machine. What the missing header declares is unknown here, so a function that uses it is left out of the module. Put the header beside the file, or install the library it comes with (`brew install zlib`, `apt install zlib1g-dev`).";
+    }
+    if (c == "FLET1399" || c == "FLINT1007") {
+        return "${c}: A file of another language is used without saying so.\nWho reads a program sees at once that it is not all Froglet. Say it once, where it suits you:\n\n    using interop.c;                          // above the imports of a file, for this file alone\n    using interop.c                           // in project.pad, for the whole project\n    import physics.{step} using interop.c;    // on the line\n\nThe languages are c (C++ behind a header too), rust, python, java and csharp. `frog check` and `frog fix` write the first form. `import python \"math\"` names its language already. In a project whose Flint profile has the rule `explicit-interop`, every import says it on its own line.";
+    }
+    if (c == "FLET1398") {
+        return "FLET1398: A Java file cannot be used as it is.\nEither it declares no class, and what others call must be in one: `public class Tools { ... }` in Tools.java; or javac refuses it, and its own messages are printed above; or a library of Java cannot be read, and `frog install` brings it again.";
+    }
+    if (c == "FLET1302") {
+        return "FLET1302: Nothing has the name that an import or an include asks for.\n`import physics.{step}` finds physics.flet beside the file, else a file of another language of that name: physics.h, .c, .rs, .py, .java or .cs. A folder is written with dots, `import csrc.physics.{step}`, or as a path, `include \"csrc/physics.h\" as p;`. What another language has itself is asked for by the name it has there, whole:\n\n    import python \"math\"\n    import java \"java.util.UUID\"\n    import csharp \"System.Text.StringBuilder\"\n    import rust \"regex\" as regex\n    import c \"sqlite3.h\" as sqlite\n\nA package that the project does not have yet: `frog add rust regex` (Docs/froglet/foreign-packages.md).";
+    }
+    if (c == "FLET3103") {
+        return "FLET3103: A library was found, and has no function of the name that the program calls.\nThe header is of another version than the library, or the name is another one there: C++ changes the names of its functions unless they are `extern \"C\"`, Go and Swift export only what `//export` or `@c` marks. `nm -gU libgreet.dylib` (macOS) or `nm -D libgreet.so` (Linux) lists what a library has.";
+    }
+    if (c == "FLET1391") {
+        return "FLET1391: A name of a file of another language that Froglet cannot use.\nThe message says where it is declared and why. Most often it takes something that no Froglet value is: a variable number of arguments (`...`), a union, a pointer to a pointer. Write a small function in that language that takes what you have and calls it, and call that one.\n\n    /* logging.h: log_all(const char *format, ...) cannot be called; this can */\n    void log_line(const char *line);\n\nOr a C header declares it and nothing defines it. For `physics.h`, frog compiles `physics.c` beside it, in `src/` or in the folder above, else the C files of its folder that define what it declares, else it takes a library of that name. The message says where it looked: write the function, put its file there, or correct the name on one side. A library that is installed under another name is one line of project.pad: `native pcre2-8`.\n\nThe editor lists these names last, struck out, with the reason.";
+    }
+    if (c == "FLET1392") {
+        return "FLET1392: A program needed to build a file of another language is missing.\n`frog check` and the editor only read the file; `frog build`, `frog run` and `frog test` compile it with its own language's compiler, rustc for a Rust file. The message names what is missing and how to install it.";
+    }
+    if (c == "FLET1393") {
+        return "FLET1393: A header that the C compiler refuses, or that is C++, or a Cargo.toml that cargo refuses, for the reason it gives; or a Python file in an encoding that frog does not read.\nThe header stops with `#error`, most often because a macro has to be defined before it is included: write a header of your own that defines it and includes the other one, and import yours.\n\n    /* regex.h */\n    #define PCRE2_CODE_UNIT_WIDTH 8\n    #include <pcre2.h>\n\nFor C++, write a header in C that declares the functions you need, and define them in a .cpp file beside it with `extern \"C\"`: frog compiles that file with the header.";
+    }
+    if (c == "FLET1394") {
+        return "FLET1394: Two files could be this module.\n`import physics.{step}` finds physics.flet, else the file of another language with that name; here there are two, in two languages. Name the one you mean by its file:\n\n    import c \"physics.h\" as physics\n    import rust \"physics.rs\" as physics\n\nphysics.h and physics.c are one module, not two.";
+    }
+    if (c == "FLET1395") {
+        return "FLET1395: A file of another language that cannot be called here.\nA web page runs no C, Rust, Python, Java nor C#: leave the module out of the web program, with a file for each platform (physics.native.flet, physics.web.flet) or a `when platform` arm. The message says so too when this frog does not read that language yet.";
+    }
+    if (c == "FLET3105") {
+        return "FLET3105: A C function did what its declaration does not say.\nIt gave NULL where an `extern` promises a value: declare `Pointer?` or `String?`. Or it wrote past the end of the parameter that the message names: frog puts a guard after what C writes in, and stops the program when it is written over, since the memory after it may be too. The header does not say how many values the function writes. Write it there, `void position(double at[3]);` or `void fill(int n, double x[n]);`, or give the function a count right after the pointer.";
+    }
+    if (c == "FLET3107") {
+        return "FLET3107: An object of another language, or a handle of an extern block, that is no longer there.\nIt was let go with dispose(), it was moved into a Rust function that keeps it, or it was made with an empty constructor (`World()`) instead of by the function that gives one. Use the object before it is let go, and make a new one after.\n\n    World world = world_new() ?? throw Error(\"no world\");\n    world.dispose();\n    world_add(world, body);   // FLET3107";
+    }
+    if (c == "FLET3108") {
+        return "FLET3108: A Froglet function called by another language when it cannot be.\nA function given to C or Rust is kept while the call it was given to runs. It is kept for ever when the name of what takes it says that it will be called later: `on_`, `set_`, `add_`, `register_`. Here it was called after it was let go, or from another thread than the one that gave it, or it failed with nothing there to catch its error. The program stops, since going on would run memory that is gone. Have the other side call it before it returns and on the same thread, and catch errors inside it.\nIn a library made by `frog build --lib`, it is the function of another language that cannot be called there: one of JavaScript is only called on the thread that gave it, not in the Async form of a function, nor for another worker; one of PHP only during the request that gave it; one of Lua only by the state that gave it; while a fiber of Ruby or PHP waits inside one, no other fiber may call the library; and none is called by a worker of the library's own (std.parallel). That is an error like the others, which a catch may stop.";
+    }
+    if (c == "FLET3109") {
+        return "FLET3109: An object of another language let go or changed while a call uses it.\ndispose() was called on an object from inside a function given to a call on that object, or a Rust method that changes the object (`&mut self`) was called while another of its methods ran. The first would free memory in use. Rust lets one call change an object (`&mut self`) while nothing else reads it. Froglet cannot check it when compiling, so it is checked when the call is made: a method called from inside a function given to another method of the same object breaks the rule. Take what you need out of the object first, and call it after the first call ends.";
+    }
+    return null;
+}
+
 export fun explainDiagnostic(code: String): String? {
     String c = code.trim().toUpper();
+    String? foreign = explainForeignDiagnostic(c);
+    if (foreign != null) {
+        return foreign;
+    }
     String? contract = explainContractDiagnostic(c);
     if (contract != null) {
         return contract;
@@ -322,6 +410,18 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET3002") {
         return "FLET3002: Invalid argument passed to a standard library function.\nWhen running: a library function refused an argument, a path (empty, or with NUL), a bound (substring past the end of its String, removeAt outside the List) or a type; check the value before the call. When compiling: `w.substring(k, w.length)` with k an Int literal of 1 or more is refused, because substring takes a start and a length, not an end, so it reaches past the end of w whatever w is and fails whenever it runs; from k to the end is `w.substring(k)`, which `frog fix` and `frog check` write.";
     }
+    if (c == "FLET1396") {
+        return "FLET1396: A package of another language is not what frog.lock pins.\\nfrog.lock holds the hash of each package that `frog add` added, and what this machine has now is something else: a jar of ~/.frog/maven with another content, or a file that was changed since cargo, NuGet or pip unpacked it. It is not put in the program. Run `frog install`, which puts a crate and a Python package back, and says which folder to delete for the others. A published version never changes: if the hash still differs, do not use the package before you know why. Docs/froglet/foreign-packages.md.";
+    }
+    if (c == "FLET1875") {
+        return "FLET1875: A line of python/<module>.fleti that frog does not understand.\nThis file gives types to a Python module that says none: `module math;`, then `native fun sqrt(x: Float): Float;` for a function and `native let pi: Float;` for a variable. Its types are Int, Float, Bool, String, Any, PyObject, and a List, a Set or a Map of them, each possibly `?`; Void and Result<T, Error> as a result. Docs/froglet/python.md.";
+    }
+    if (c == "FLET3110") {
+        return "FLET3110: The runtime of another language was not found, or does not start.\nWhen running: a program that calls Python, Java or C# looks for its runtime at the first call. The message says where it looked. Python: the libpython its build found, else the one that FROG_PYTHON names, a .venv beside the program, VIRTUAL_ENV, or the newest that Homebrew, python.org, uv or pyenv installed; 3.9 or later, with its library (libpython3.13 on Debian); when FROG_PYTHON is set, no other is taken. .NET: the folder DOTNET_ROOT names, else where its installers put it. Install what is missing, or set the variable. Docs/froglet/python.md, java.md, csharp.md.";
+    }
+    if (c == "FLET3111") {
+        return "FLET3111: A function of another language gave null, and its type says it never does.\nWhen running: Froglet has a `String` from a C# `string` or a Java `String`, and a `String?` from a `string?` or a `@Nullable String`. Write the `?` in the file of the other language, or give a value.";
+    }
     if (c == "FLET4202") {
         return "FLET4202: Missing capability in project.pad.\nAdd e.g. `capability process \"<reason>\"` or `capability fs \"<reason>\"` to project.pad.";
     }
@@ -331,6 +431,18 @@ export fun explainDiagnostic(code: String): String? {
     String? html = explainHtmlInclude(c);
     if (html != null) {
         return html;
+    }
+    if (c == "FLETC1515") {
+        return "FLETC1515: An exported function takes or gives what no other language can be given.\n`frog build --lib` makes a function of the library of each `export fun`. Any, a function that is given back, a generic or async function, a `ref` parameter, a parameter without a type, a struct and a Result as a parameter have no counterpart outside Froglet. Give it a type of Docs/froglet/libraries.md, or leave out `export`: a function that an exported one calls is in the library all the same.";
+    }
+    if (c == "FLETC1516") {
+        return "FLETC1516: The library has nothing to export, or two things of one name.\n`frog build --lib` needs one `export fun` or exported class at least, a name that C can write (`--name`), and a symbol for each export. Rename one of the two the message gives, or choose its symbol with @symbol(\"...\"). As a warning, two names that one language writes alike, max_height and maxHeight in Python: the second is max_height2 there.";
+    }
+    if (c == "FLETC1517") {
+        return "FLETC1517: A program called a Froglet library wrongly; the library did nothing.\nThe message says what: an object that was let go, a runtime that is gone, text that is not UTF-8, bytes that are not the value they should be. A package written by `frog build --lib --for` does none of it; in C, see Docs/froglet/c-abi.md.";
+    }
+    if (c == "FLETC1518") {
+        return "FLETC1518: Something exported is not in the library.\nA method or a field that no other language can be given is left out of its class, and an exported variable or struct is left out; the rest of the library is built. The message names it and says why; `frog explain FLETC1515` lists what cannot cross.";
     }
     if (c == "FLETC1502") {
         return "FLETC1502: A native program may come to something its runtime does not have.\nIt runs until it comes to it, and stops there (a call fails with FLET3001, which a catch may take). `frog run`, `frog build` and `frog build --lib` compile to native code, whose runtime has std, std.math, std.json, std.fs, std.process, std.env, std.cli, std.memory, std.platform, std.trace and workers. A page's modules (std.dom, std.webgl) are for `frog build --target web`. The warning names the function and its first call; what nothing calls is not reported.";
@@ -356,14 +468,41 @@ export fun explainDiagnostic(code: String): String? {
     if (c == "FLET1345") {
         return "FLET1345: A choice of an included CSS file has no option of this name.\nThe options of `BadgeTone` are the values the CSS file gives `[data-tone=\"...\"]` on `.badge`, in camelCase. The help lists the nearest options.";
     }
-    if (c == "FLETJVM1001") {
-        return "FLETJVM1001: The JVM backend (FletJvm) cannot compile this construct yet.\nFletJvm compiles Int, Float, Bool, String, Lists of those, records and classes; a Map, a closure, an enum value or the text of an object is refused at compile time, naming the function and the instruction. Run the program with --vm or build it with --native instead.";
+    String? java = explainJavaDiagnostic(c);
+    if (java != null) {
+        return java;
     }
     if (c.startsWith("FLETVM0")) {
         return "${c}: The virtual machine written in Froglet (FletVm) refused the module.\nThe module uses an opcode, a native function or a member FletVm does not have; it stops before running that part. Run the program with --vm or build it with --native instead.";
     }
     if (c == "FLETLLVM1001") {
         return "FLETLLVM1001: FletLlvm scalar fast-path refusal.\nThe function uses non-scalar features; FletLlvm automatically uses full-language IR in auto/full mode.";
+    }
+    return null;
+}
+
+/// The codes of `--target jvm` (Cli/Jvm.flet, Tools/FletJvm/Jvm).
+fun explainJavaDiagnostic(c: String): String? {
+    if (c == "FLETJVM1001") {
+        return "FLETJVM1001: A program for Java's machine uses something its classes cannot hold.\nA function of a native library (`extern \"m\"`, or one of a C or Rust file imported as a module) has no form there; the message names the function that calls it and the line. Build the program natively, or call a method of Java instead: `extern \"java:java.lang.Math\" fun cbrt(x: Float): Float`. `std.json`, `std.http` and `std.trace` are not in the Java runtime yet. What no code of the program reaches is not refused.";
+    }
+    if (c == "FLETJVM1003") {
+        return "FLETJVM1003: A function is too large for Java's machine.\nA method of a class file holds 65535 bytes: some thousands of lines, or of items of a list written in the code. The message names the function, or the top-level code. Split it, or read a large table from a file.";
+    }
+    if (c.startsWith("FLETJVM9")) {
+        return "${c}: frog's back end for Java's machine found a mistake of its own, and wrote nothing.\nThe program is not at fault: please report it with the message, which says where it was. `frog run` without `--target jvm` runs the program natively.";
+    }
+    if (c == "FLETJ1001") {
+        return "FLETJ1001: An export is not in the Java classes of a library.\n`frog build --lib --target jvm` and `--for java` offer functions, classes, interfaces, records and enums whose types Java has: numbers, Bool, String, lists, sets and maps of those, functions of at most four parameters, `T?`, a Result as what a function gives. A struct, a generic function or `Any` has no Java type here. The rest of the library is built; the message says which export is left out and why.";
+    }
+    if (c == "FLETJ1002") {
+        return "FLETJ1002: Two exports would be the same Java method.\nJava tells two methods of one name apart by the types of their parameters, and `Int` and `Int64` are both `long` there. The second is left out: give it another name.";
+    }
+    if (c == "FLET3112") {
+        return "FLET3112: An async function called from Java waits for a Future that nothing will complete.\nThe Java call of an async function runs what it waits for until its result is there. Nothing is left to run, no timer and no worker, and the Future is still pending: complete it, or do not await it.";
+    }
+    if (c == "FLET4110") {
+        return "FLET4110: The file is for another target than this command's.\nA file headed `target jvm` is a program for Java's machine: `frog run` and `frog build` see the header and build a jar, and a command that names another target (`--native`, `--lib`, `--target web`) refuses it instead of compiling nothing. Name the target the file is for, or remove the header.";
     }
     return null;
 }

@@ -1,0 +1,95 @@
+$ frog check main.flet
+error FLET1302: Loud.java imports org.example.tiny.Words, which is in no file and no library of this project: `frog add java <group>:<artifact>` adds a library of Maven Central, `frog search java <words>` finds its name.
+  --> <dir>/app/Loud.java:1:1
+  |
+$ frog add java org.example:tiny-words
+Added java:org.example:tiny-words 1.2.0
+  project.pad  "java:org.example:tiny-words" = "1.2.0" (this file is new)
+  frog.lock    its version and its hash; the same for 1 that it needs: org.example:small-numbers 0.3.1
+  A Java package runs inside your program, with your rights.
+  To use it: import java "<one of its classes>", or `import` it in a .java file of the project.
+  What it offers: frog doc java:org.example:tiny-words
+project app {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+    dependencies {
+        "java:org.example:tiny-words" = "1.2.0"
+    }
+}
+{
+  "formatVersion": 1,
+  "requires": {},
+  "packages": {},
+  "foreign": {
+    "requires": {
+      "java:org.example:tiny-words": "1.2.0"
+    },
+    "packages": {
+      "java:org.example:small-numbers 0.3.1": {
+        "hash": "sha256:<hash>"
+      },
+      "java:org.example:tiny-words 1.2.0": {
+        "hash": "sha256:<hash>",
+        "needs": [
+          "org.example:small-numbers 0.3.1"
+        ]
+      }
+    }
+  }
+}
+$ frog list
+app 0.1.0
+└── java:org.example:tiny-words 1.2.0
+    └── org.example:small-numbers 0.3.1
+1 direct dependency, 1 indirect
+$ frog doc java:org.example:tiny-words
+// org.example:tiny-words 1.2.0, a package of Java: 1 public class.
+// In a program: import java "org.example.tiny.Words";
+// What one of them offers: frog doc java:org.example.tiny.Words
+
+org.example.tiny
+    Words
+$ frog run main.flet
+HELLO!
+42
+HELLO FROG!
+== another machine has the sources, project.pad and frog.lock
+$ frog check main.flet
+error FLET1733: java:org.example:tiny-words 1.2.0 is in frog.lock and not on this machine: `frog install` puts it there.
+  --> <dir>/clone/main.flet:5:1
+  |
+$ frog install
+  downloaded <registry>/good/maven/org/example/small-numbers/0.3.1/small-numbers-0.3.1.jar
+  downloaded <registry>/good/maven/org/example/tiny-words/1.2.0/tiny-words-1.2.0.jar
+Installed
+  java:org.example:small-numbers 0.3.1, as frog.lock pins it
+  java:org.example:tiny-words 1.2.0, as frog.lock pins it
+  2 packages
+$ frog run main.flet
+HELLO!
+42
+HELLO FROG!
+$ frog install --frozen --offline
+Already up to date
+  2 packages, all up to date
+== taken out: what only it needed goes too
+$ frog remove java org.example:tiny-words
+Removed java:org.example:tiny-words
+  - java:org.example:small-numbers 0.3.1
+project app {
+    version = "0.1.0"
+    froglet = "0.1"
+    include std
+}
+== an older version, then the newest
+$ frog add java org.example:tiny-words@1.0.0
+Added java:org.example:tiny-words 1.0.0
+$ frog update java
+Updated
+  ~ java:org.example:tiny-words 1.0.0 → 1.2.0
+$ frog update java
+Everything is the newest that project.pad allows.
+$ frog add java org.example:tiny-words
+Already there: java:org.example:tiny-words 1.2.0
+        "java:org.example:tiny-words" = "1.2.0"

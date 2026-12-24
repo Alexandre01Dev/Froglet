@@ -1,0 +1,51 @@
+/// Functions that a C program gives to a library.
+
+export class Token {
+    readonly number: Int = 0;
+
+    init(number: Int) {
+        this.number = number;
+    }
+}
+
+export fun each(names: List<String>, say: fun(String, Int): Int): Int {
+    var total = 0;
+    for (k in 0..names.length) { total += say(names[k], k); }
+    return total;
+}
+
+/// Two functions, and something between them that may be refused.
+export fun chain(first: fun(Int): Int, text: String, second: fun(Int): Int): Int {
+    return second(first(text.length));
+}
+
+export fun tried(risky: fun(): String): String {
+    try {
+        return "it gave '${risky()}'";
+    } catch (wrong: Error) {
+        return "it failed: '${wrong.code}' '${wrong.message}'";
+    }
+}
+
+export fun swapped(token: Token, change: fun(Token, List<Int?>): Token?): Int {
+    List<Int?> numbers = [1, null, 3];
+    Token? other = change(token, numbers);
+    return if (other == null) -1 else other.number;
+}
+
+/// Holds what it is given.
+export class Keeper {
+    private var kept: List<fun(Int): Int> = [];
+
+    fun keep(ask: fun(Int): Int) {
+        this.kept.add(ask);
+    }
+    fun ask(number: Int): Int {
+        var sum = 0;
+        for (one in this.kept[:]) { sum += one(number); }
+        return sum;
+    }
+    fun forget() {
+        this.kept.clear();
+    }
+}

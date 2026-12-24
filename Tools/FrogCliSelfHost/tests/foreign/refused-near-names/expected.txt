@@ -1,0 +1,97 @@
+fixed <dir>/file.flet:1 FLET1302 names hint.FLET1302.no-file-is-named-there-nearest
+  - import physcs.{mean}
+  + import physics.{mean}
+fixed <dir>/file.flet:1 FLET1399 syntax hint.FLET1399
+  - import physics.{mean}
+  + using interop.c;
+  + import physics.{mean}
+fixed 2 in 1 file
+OK file.flet
+error FLET1302: Unable to read imported module '<dir>/physcs.flet'.
+  --> <dir>/unsure.flet:3:1
+  |
+3 | import physcs.{mean, spread}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: No file is named physcs there. Nearest: physics.h.
+  = write: import physics.{mean, spread}
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+error FLET1306: Module 'physics' does not export 'maen'.
+  --> <dir>/name.flet:3:17
+  |
+3 | import physics.{maen}
+  |                 ^^^^
+  = help: physics.h has mean. All that it offers: frog doc physics.h.
+  = write: import physics.{mean}
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+error FLET1204: Undefined function 'p.maen'.
+  --> <dir>/alias.flet:5:7
+  |
+5 | print(p.maen([1.0, 2.0]), p.GRAVTY, p.nothing(2));
+  |       ^^^^^^
+  = help: physics.h has mean. All that it offers: frog doc physics.h.
+  = write: print(p.mean([1.0, 2.0]), p.GRAVTY, p.nothing(2));
+
+error FLET1306: physics.h has no 'GRAVTY'.
+  --> <dir>/alias.flet:5:29
+  |
+5 | print(p.maen([1.0, 2.0]), p.GRAVTY, p.nothing(2));
+  |                             ^^^^^^
+  = help: physics.h has GRAVITY. All that it offers: frog doc physics.h.
+  = write: print(p.maen([1.0, 2.0]), p.GRAVITY, p.nothing(2));
+
+error FLET1204: Undefined function 'p.nothing'.
+  --> <dir>/alias.flet:5:37
+  |
+5 | print(p.maen([1.0, 2.0]), p.GRAVTY, p.nothing(2));
+  |                                     ^^^^^^^^^
+  = help: All that it offers: frog doc physics.h.
+
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief
+fixed <dir>/folder.flet:3 FLET1302 names hint.FLET1302.it-is-in-the-folder-csrc
+  - import stats.{largest}
+  + import csrc.stats.{largest}
+fixed 1 in 1 file
+OK folder.flet
+error FLET1302: 'physcs.h' is not beside this file.
+  --> <dir>/path.flet:3:9
+  |
+3 | include "physcs.h" as p;
+  |         ^^^^^^^^^^
+  = help: Nearest: physics.h.
+  = write: include "physics.h" as p;
+
+error FLET1302: 'csrc/stat.h' is not beside this file.
+  --> <dir>/path.flet:4:9
+  |
+4 | include "csrc/stat.h" as s;
+  |         ^^^^^^^^^^^^^
+  = help: Nearest: stats.h.
+  = write: include "csrc/stats.h" as s;
+
+error FLET1302: 'tools.py' is not beside this file.
+  --> <dir>/path.flet:5:15
+  |
+5 | import python "tools.py" as t
+  |               ^^^^^^^^^^
+
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief
+error FLET1306: Module 'maths' does not export 'duoble'.
+  --> <dir>/froglet.flet:1:1
+  |
+1 | import maths.{duoble}
+  | ^^^^^^^^^^^^^^^^^^^^^
+  = help: Nearest names it exports: double.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief
+fixed <dir>/constant.flet:3 FLET1202 names hint.FLET1202.h-has-add-it-to-its
+  - import physics.{mean}
+  + import physics.{mean, GRAVITY}
+fixed 1 in 1 file
+OK constant.flet

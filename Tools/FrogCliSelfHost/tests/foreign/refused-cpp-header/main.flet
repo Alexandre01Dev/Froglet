@@ -1,0 +1,4 @@
+using interop.c;
+
+import frog.*
+print("never");

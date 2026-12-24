@@ -194,7 +194,8 @@ fun isLetterChar(c: String): Bool {
     return c.length == 1 && (c.toLower() != c.toUpper() || c == "_");
 }
 
-fun isWordChar(c: String): Bool {
+/// Whether `c` can be part of a name: a letter of any alphabet, a digit, `_`.
+export fun isWordChar(c: String): Bool {
     return isLetterChar(c) || isDigitChar(c);
 }
 

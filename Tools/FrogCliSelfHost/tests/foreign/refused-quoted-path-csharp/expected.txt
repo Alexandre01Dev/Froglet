@@ -1,0 +1,1 @@
+error FLET1393: `Tools.cs` cannot be compiled where it is: a folder or a file of its path has a `"` in its name, which C# has no way to write (<dir>/a "b" c/Tools.cs). Rename it.

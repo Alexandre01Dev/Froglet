@@ -1,0 +1,104 @@
+// Which of the functions that share a name a call gives its arguments to, for `frog lsp`: hover, definition and signature help
+// speak of that one. It goes by what is written, so it answers while the call is being typed: how many arguments, the names they
+// are given, their types when they show.
+import Syntax.SyntaxNodes.{CallExpressionSyntax, ExpressionSyntax, NamedArgumentSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.TextSpan.{TextSpan};
+import Cli.LspNavigation.{LspWorkspace, ParsedFile};
+import Cli.LspSymbols.{Declaration};
+import Cli.LspTypes.{typeOfExpression};
+
+/// `ref speed: Vec2` is `speed`.
+export fun parameterName(shown: String): String {
+    String name = if (shown.startsWith("ref ")) shown.substring(4) else shown;
+    Int end = name.indexOf(":");
+    return (if (end < 0) name else name.substring(0, end)).replace("?", "").trim();
+}
+
+/// `ref speed: Vec2 = zero` is `Vec2`.
+fun parameterType(shown: String): String {
+    Int start = shown.indexOf(":");
+    if (start < 0) {
+        return "";
+    }
+    String type = shown.substring(start + 1);
+    Int end = type.indexOf(" = ");
+    return (if (end < 0) type else type.substring(0, end)).replace("?", "").trim();
+}
+
+/// The types that an argument written as one of them can be given to: every integer is one kind, as every float.
+fun familyOf(type: String): String {
+    if (type.startsWith("Int") || type.startsWith("UInt")) {
+        return "integer";
+    }
+    return if (type.startsWith("Float")) "float" else type;
+}
+
+/// How well a parameter's type takes an argument's: 2 the same, 1 the same kind, -4 when both are plain types that never meet.
+fun meets(parameter: String, argument: String): Int {
+    if (parameter == argument) {
+        return 2;
+    }
+    String wanted = familyOf(parameter);
+    String given = familyOf(argument);
+    if (wanted == given || (wanted == "float" && given == "integer")) {
+        return 1;
+    }
+    List<String> plain = ["integer", "float", "String", "Bool"];
+    return if (plain.contains(wanted) || plain.contains(given)) -4 else 0;
+}
+
+fun scoreOf(parameters: List<String>, call: CallExpressionSyntax, count: Int, types: List<String>): Int {
+    var needed = 0;
+    for (parameter in parameters) {
+        if (!parameter.contains(" = ")) {
+            needed += 1;
+        }
+    }
+    // Too few arguments may be a call that is not finished; too many is another function.
+    Int score = if (count > parameters.length) -1000 + parameters.length else if (count < needed) 0 else 100;
+    for (i in 0..call.arguments.length) {
+        ExpressionSyntax argument = call.arguments[i];
+        if (argument is NamedArgumentSyntax named) {
+            var known = false;
+            for (parameter in parameters) {
+                known = known || parameterName(parameter) == named.nameToken.text;
+            }
+            score += if (known) 10 else -50;
+        } else if (i < parameters.length && types[i] != "") {
+            score += meets(parameterType(parameters[i]), types[i]);
+        }
+    }
+    return score;
+}
+
+/// The place in `candidates`, each the parameters of a function as they are shown, of the one that `call` gives its arguments to;
+/// `count`: how many arguments it has, or will have once the one being typed is there.
+export fun overloadFor(candidates: List<List<String>>, call: CallExpressionSyntax, count: Int, file: ParsedFile, workspace: LspWorkspace): Int {
+    if (candidates.length < 2) {
+        return 0;
+    }
+    List<String> types = [];
+    for (argument in call.arguments) {
+        types.add((typeOfExpression(argument, file, argument.span().start, workspace) ?? "").replace("?", ""));
+    }
+    var best = 0;
+    var most = scoreOf(candidates[0], call, count, types);
+    for (i in 1..candidates.length) {
+        Int score = scoreOf(candidates[i], call, count, types);
+        if (score > most) {
+            best = i;
+            most = score;
+        }
+    }
+    return best;
+}
+
+/// That function among those that share its name.
+export fun overloadCalled(candidates: List<Declaration>, call: CallExpressionSyntax, file: ParsedFile, workspace: LspWorkspace): Declaration {
+    List<List<String>> parameters = [];
+    for (candidate in candidates) {
+        parameters.add(candidate.parameters);
+    }
+    return candidates[overloadFor(parameters, call, call.arguments.length, file, workspace)];
+}

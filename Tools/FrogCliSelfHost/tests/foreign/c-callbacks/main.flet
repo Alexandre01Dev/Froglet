@@ -1,0 +1,40 @@
+using interop.c;
+
+import ui.{Event, Node, on_key, press, each, sort_numbers, each_event, each_node, each_sure, node_value, work_until}
+
+// A second function does not take the place of the first.
+on_key(fun(key: Int) { print("save on ${key}"); });
+on_key(fun(key: Int) { print("quit on ${key}"); });
+press(83);
+
+// A sort inside a sort, and a loop inside a loop: each has its own function.
+List<Int> values = [3, 1, 2];
+sort_numbers(values, fun(left: Int, right: Int): Int {
+    List<Int> inside = [2, 1];
+    sort_numbers(inside, fun(a: Int, b: Int): Int => a - b);
+    return right - left + inside[0] - 1;
+});
+print(values);
+each(2, fun(k: Int) {
+    each(2, fun(j: Int) { print("${k}.${j}"); });
+    print("after ${k}");
+});
+
+// NULL is null.
+each_event(2, fun(now: Event?) {
+    if (now == null) {
+        print("no more events");
+    } else {
+        print("event ${now.kind} at ${now.x}");
+    }
+});
+each_node(2, fun(node: Node?) {
+    if (node == null) {
+        print("no more nodes");
+    } else {
+        print("node ${node_value(node)}");
+    }
+});
+each_sure(1, fun(now: Event) { print("sure ${now.kind}"); });
+
+print(work_until(fun(turn: Int): Int => if (turn == 5) 1 else 0));

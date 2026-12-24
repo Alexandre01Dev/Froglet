@@ -1,0 +1,91 @@
+made 12, shown 12.00, made here 12
+tags true true, port 81, plain 1
+shape x 2, BIG x 10, BIG x 10, BIG x 2, BIG t 3 0.25
+10 x 1 10.0 x 1 5
+CANCELED true true cancelled
+3 0 true false true 7 8 True
+GREEN true
+  [97, 98] | bytes b'ab'
+  [1, 2] | tuple (1, 2)
+  Set{1} | frozenset frozenset({1})
+  [120] | bytes b'x'
+  3.0 degrees | Celsius 3.0 degrees
+  ada | Name ada
+  {[1, 2]: 3} | dict {(1, 2): 3}
+  {k: [1, [122]]} | dict {'k': (1, b'z')}
+  [null, [1]] | list [None, (1,)]
+  [] | tuple ()
+187ef4436122d1cc2f40dc2b92f0eba0 [a, A] [a, A]
+a file name of other bytes: FLET2005: 'file_name' gave a text that is not valid Unicode, as Python reads a file name of other bytes: give the bytes, with os.fsencode().
+hello hello [] [1, 2]
+café café crème 4
+// zoo.py, a Python file: 4 names for Froglet.
+// In a program beside it: import zoo.{Shape, Big} using interop.python
+
+class Shape {
+    init()
+    /// Makes it larger.
+    /// Left out, `by` is 2.
+    fun scale(by: Int? = null): String
+    /// Left out, `by` is 1, `low` is 0.5.
+    fun both(title: String, by: Int? = null, low: Float? = null): String
+    fun toString(): String
+    fun equals(other: Shape): Bool
+    fun hashCode(): Int
+    /// Lets it go now. Without this call it goes when its last use does.
+    fun dispose()
+}
+
+class Big extends Shape {
+    init()
+}
+
+fun make(big: Bool): Shape
+
+/// Left out, `amount` is 10, `rate` is 1.
+fun fee(amount: Float? = null, rate: Float? = null): String
+// states.py, a Python file: 11 names for Froglet.
+// In a program beside it: import states.{Status, Color} using interop.python
+
+enum Status {
+    ACTIVE
+    /// Also `Status.CANCELLED`.
+    CANCELED
+}
+
+enum Color {
+    RED
+    GREEN
+}
+
+class Perm {
+    const READ: Int = 1
+    const WRITE: Int = 2
+    const RUN: Int = 4
+    const ALL: Int = 7
+    static fun LATE(): Int
+}
+
+class Base {
+    init(args: List<Any>? = null, kwargs: Map<String, Any>? = null)
+    fun label(): String
+    fun toString(): String
+    fun equals(other: Base): Bool
+    fun hashCode(): Int
+    /// Lets it go now. Without this call it goes when its last use does.
+    fun dispose()
+}
+
+fun last(): Status
+
+fun is_cancelled(status: Status): Bool
+
+fun both(): Int
+
+fun nothing(): Int
+
+fun can_write(perm: Int): Bool
+
+fun named(perm: Int): String
+
+fun favourite(): Color

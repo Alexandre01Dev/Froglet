@@ -1,0 +1,2096 @@
+// How what a Python file offers crosses into Froglet, and the C that makes it cross: the shim. It holds tables only, of what
+// each function takes and gives, which Tools/FletLlvm/runtime/fletllvm-python.h reads to call Python.
+//
+//   int, float, str, bool, bytes, None   the same in Froglet, copied; bytes is a List<UInt8>
+//   list, set, dict, tuple, an iterable  List, Set, Map, copied; a tuple a function gives is a record
+//   T | None                             T?
+//   a dataclass, NamedTuple, TypedDict   a record; a dataclass with methods, or that does more with its fields than hold them, is a class
+//   an Enum                              an enum; a Flag, whose members are added to one another, an Int and constants
+//   a class                              a class, which holds the object
+//   Callable[[A], B]                     a function of the program
+//   anything else, no annotation         Any: a value when it is one of the above, else the object
+import Foreign.PythonReader.{readPythonType, insideQuotes, isName, PythonFile, PythonFunction, PythonParameter, PythonType, PythonClass, PythonField, PythonImport};
+import Foreign.PythonFiles.{pythonSources, installedSources, sourcesOfText, PythonSources, PythonSource};
+import Foreign.PythonHome.{findPython, PythonHome, pythonSystem};
+import Foreign.PythonModules.{findPythonModule, PythonFound};
+import Foreign.PythonPackages.{modulesOfPackage};
+import Foreign.ForeignNeeds.{missingModules};
+import Foreign.PythonContract.{readContract, PythonContract};
+import Foreign.PythonBridge.{pythonBridgeName, pythonBridgeText};
+import Foreign.ForeignModel.{nullableAny, ForeignImport, ForeignModule, ForeignFunction, ForeignParameter, ForeignType, ForeignKind, ForeignPlace, ForeignProblem, ForeignRecord, ForeignField, ForeignEnum, ForeignVariant, ForeignClass, ForeignConstant, ForeignSkipped, foreignOption, foreignList, foreignPair, frogletName, symbolText, foreignPython};
+import Foreign.ForeignModuleText.{ForeignText, foreignModuleText};
+import Foreign.ForeignUnit.{ForeignUnit};
+import Foreign.RustPlan.{rustInteger};
+import Foreign.CTokens.{wholeNumber};
+import Runtime.FletTypeFacts.{FletTypeFacts};
+import Diagnostics.FixTable.{splitOn};
+import Host.Chars.{codeUnitsOf};
+import Host.Files.{environmentVariable};
+import Host.FileSystem.{combine, getDirectoryName, getFileName};
+
+/// How a type of Python crosses: the type in Froglet, and its row in the shim's tables.
+class PythonCrossing {
+    var type: ForeignType;
+    var row: String;
+
+    init(type: ForeignType, row: String) {
+        this.type = type;
+        this.row = row;
+    }
+}
+
+/// What a class of a file becomes. Open: its objects are used as Python uses them, through an Any.
+export enum PythonShape { Record, Keys, Enum, Flags, Class, Open, Exception, Protocol }
+
+/// A class of the project, as the types name it.
+class PythonMade {
+    var shape: PythonShape;
+    var declared: PythonClass;
+    var source: PythonSource;
+    /// Its name in the module that offers it, in Froglet, and its table in C.
+    var symbol: String;
+    var name: String;
+    var table: String;
+
+    init(shape: PythonShape, declared: PythonClass, source: PythonSource, symbol: String, table: String) {
+        this.shape = shape;
+        this.declared = declared;
+        this.source = source;
+        this.symbol = symbol;
+        this.name = typeName(symbol);
+        this.table = table;
+    }
+}
+
+/// Something a module offers: a declaration of its file, or of another it takes it from.
+class PythonOffer {
+    var name: String;
+    var source: PythonSource;
+    var function: PythonFunction? = null;
+    var class_: PythonClass? = null;
+    var field: PythonField? = null;
+
+    init(name: String, source: PythonSource) {
+        this.name = name;
+        this.source = source;
+    }
+}
+
+export class PythonLiteral {
+    /// Int, Float, String, Bool or Null, and the text in Froglet.
+    var type: String;
+    var text: String;
+
+    init(type: String, text: String) {
+        this.type = type;
+        this.text = text;
+    }
+}
+
+/// A parameter with how it crosses, before those that must be given are put first.
+class PythonGiven {
+    var name: String;
+    var written: String;
+    var crossing: PythonCrossing;
+    var given: String?;
+    /// FLET_PY_PLACED and the like.
+    var how: String = "FLET_PY_PLACED";
+    var mayLack: Bool = false;
+    var isPlaceOnly: Bool = false;
+    /// `x: float = 1`: Python has an int until a float is given.
+    var isWidened: Bool = false;
+
+    init(name: String, written: String, crossing: PythonCrossing, given: String?) {
+        this.name = name;
+        this.written = written;
+        this.crossing = crossing;
+        this.given = given;
+    }
+}
+
+/// Whether the types of `module` are those that the names below stand for: another module may have a Text or a Set of its own.
+fun isForTypes(module: String): Bool {
+    return ["typing", "typing_extensions", "collections", "collections.abc", "_collections_abc", "builtins", "types", "dataclasses"].contains(module);
+}
+
+/// The names typing gave to types that have one of their own.
+fun plainName(name: String): String {
+    return match (name) {
+        "List" => "list",
+        "Sequence" => "list",
+        "MutableSequence" => "list",
+        "Collection" => "list",
+        "Iterable" => "list",
+        "deque" => "list",
+        "KeysView" => "list",
+        "ValuesView" => "list",
+        "Iterator" => "iterator",
+        "Generator" => "iterator",
+        "Dict" => "dict",
+        "Mapping" => "dict",
+        "MutableMapping" => "dict",
+        "OrderedDict" => "dict",
+        "defaultdict" => "dict",
+        "Set" => "set",
+        "AbstractSet" => "set",
+        "MutableSet" => "set",
+        "FrozenSet" => "frozenset",
+        "Tuple" => "tuple",
+        "Text" => "str",
+        "LiteralString" => "str",
+        "bytearray" => "bytes",
+        "NoReturn" => "None",
+        "Never" => "None",
+        "TypeGuard" => "bool",
+        "TypeIs" => "bool",
+        _ => name
+    };
+}
+
+fun quoted(text: String): String {
+    return "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"";
+}
+
+/// The text a Python literal writes, or null for one with an escape that is not a plain one, or that is not one literal.
+fun textOf(literal: String): String? {
+    var prefix = "";
+    var rest = literal;
+    while (rest != "" && !rest.startsWith("\"") && !rest.startsWith("'")) {
+        prefix = prefix + rest.substring(0, 1).toLower();
+        rest = rest.substring(1);
+    }
+    if (prefix != "" && prefix != "r" && prefix != "u") {
+        return null;
+    }
+    String quote = rest.substring(0, 1);
+    String inside = insideQuotes(rest);
+    List<String> parts = [];
+    var at = 0;
+    while (at < inside.length) {
+        String c = inside.substring(at, 1);
+        if (c == quote && !rest.startsWith(quote + quote + quote)) {
+            return null;
+        }
+        if (c != "\\" || prefix == "r") {
+            parts.add(c);
+            at += 1;
+            continue;
+        }
+        String next = if (at + 1 < inside.length) inside.substring(at + 1, 1) else "";
+        String made = match (next) {
+            "n" => "\n",
+            "t" => "\t",
+            "r" => "\r",
+            "\\" => "\\",
+            "'" => "'",
+            "\"" => "\"",
+            _ => ""
+        };
+        if (made == "") {
+            return null;
+        }
+        parts.add(made);
+        at += 2;
+    }
+    return parts.join("");
+}
+
+/// A float without its exponent, which Froglet does not write: `1.5e-3` is 0.0015. Null for one of a great many digits.
+fun decimalOf(text: String): String? {
+    Int e = text.indexOf("e");
+    String mantissa = if (e < 0) text else text.substring(0, e);
+    Bool isSmall = e >= 0 && text.substring(e + 1).startsWith("-");
+    Int? written = if (e < 0) 0 else wholeNumber(text.substring(e + 1).replace("-", "").replace("+", ""));
+    if (written == null || written > 60) {
+        return null;
+    }
+    Int point = mantissa.indexOf(".");
+    String digits = mantissa.replace(".", "");
+    Int at = (if (point < 0) digits.length else point) + (if (isSmall) 0 - written else written);
+    if (at <= 0) {
+        return "0.${"0".repeat(0 - at)}${digits}";
+    }
+    return if (at >= digits.length) "${digits}${"0".repeat(at - digits.length)}.0" else "${digits.substring(0, at)}.${digits.substring(at)}";
+}
+
+/// What the literal `text` is in Froglet, or null when it is another expression.
+export fun pythonLiteral(text: String): PythonLiteral? {
+    if (text == "None") {
+        return PythonLiteral("Null", "null");
+    }
+    if (text == "True" || text == "False") {
+        return PythonLiteral("Bool", text.toLower());
+    }
+    String sign = if (text.startsWith("- ")) "-" else "";
+    String number = if (sign == "") text else text.substring(2);
+    Int first = if (number == "") 0 else codeUnitsOf(number.replace(".", "") + "x")[0];
+    if (first >= 48 && first <= 57 && !number.startsWith("..")) {
+        Int? whole = rustInteger(number);
+        if (whole != null) {
+            return PythonLiteral("Int", sign + str(whole));
+        }
+        var plain = number.replace("_", "").toLower();
+        if (plain.contains(" ") || plain.endsWith("j") || plain.startsWith("0x") || !(plain.contains(".") || plain.contains("e"))) {
+            return null;
+        }
+        String? decimal = decimalOf(plain);
+        return if (decimal == null) null else PythonLiteral("Float", sign + decimal);
+    }
+    if (sign == "" && (text.endsWith("\"") || text.endsWith("'"))) {
+        String? said = textOf(text);
+        return if (said == null) null else PythonLiteral("String", quoted(said));
+    }
+    return null;
+}
+
+fun copyOf(parameter: PythonParameter): PythonParameter {
+    PythonParameter made = PythonParameter(parameter.name, parameter.type);
+    made.given = parameter.given;
+    made.isKeywordOnly = parameter.isKeywordOnly;
+    made.isPlaceOnly = parameter.isPlaceOnly;
+    made.star = parameter.star;
+    return made;
+}
+
+/// Whether what a file imports from `module` is for writing it, and not for the programs that use the file.
+fun isForWriting(module: String): Bool {
+    return ["__future__", "typing", "typing_extensions", "collections.abc", "abc", "dataclasses", "enum", "functools", "types"].contains(module);
+}
+
+/// Whether the objects of a class are for `x[k]`, a `for`, an operator or a call, or are numbers: what an instance of a class of
+/// Froglet is not.
+fun isUsedOpenly(source: PythonSource, declared: PythonClass): Bool {
+    for (name in ["__getitem__", "__iter__", "__call__", "__add__", "__sub__", "__mul__", "__truediv__", "__lt__"]) {
+        if (declared.functionNamed(name) != null) {
+            return true;
+        }
+    }
+    if (source.name == "numpy" && declared.name == "generic") {
+        return true;
+    }
+    return declared.hasBase(["dict", "list", "tuple", "set", "frozenset", "str", "int", "float", "bytes", "Mapping", "MutableMapping", "Sequence", "MutableSequence",
+        "Iterable", "Iterator", "Generator", "Collection", "UserDict", "UserList", "UserString", "OrderedDict", "defaultdict"]);
+}
+
+/// A member's name in Froglet, where every class of a file has these already.
+fun memberName(name: String): String {
+    return if (["dispose", "held", "toString", "equals", "hashCode"].contains(name)) name + "_" else name;
+}
+
+/// `_name`: by custom, the file's own.
+fun isOwn(name: String): Bool {
+    return name.startsWith("_");
+}
+
+fun typeName(name: String): String {
+    return if (FletTypeFacts.isBuiltIn(name) || ["Disposable", "Error", "Result", "Option", "Optional", "Object", "Any"].contains(name)) name + "Value" else frogletName(name);
+}
+
+fun prefixOf(module: String): String {
+    return "fletp_${symbolText(module.replace(".", "__"))}";
+}
+
+class PythonPlanner {
+    var sources: PythonSources;
+    /// The module, and the file that the types being planned are written in: another one for what the module takes from it.
+    var home: PythonSource;
+    var source: PythonSource;
+    var file: PythonFile;
+    var contract: PythonContract?;
+    /// The classes that this module gives to Froglet as its own, and their names here.
+    var offeredClasses: Map<String, String> = {};
+    var module: ForeignModule;
+    /// The first characters of every name of the shim.
+    var prefix: String;
+    var recordNames: List<String> = [];
+    var classNames: List<String> = [];
+    var enumNames: List<String> = [];
+    /// The class whose members are being planned, which `Self` names.
+    var within: PythonMade? = null;
+    /// The parts of the shim, in its order.
+    var declared: List<String> = [];
+    var rows: List<String> = [];
+    var rowNames: Map<String, String> = {};
+    var tables: List<String> = [];
+    var functions: List<String> = [];
+    /// The names each other file of the project gives to this one's types.
+    var imported: Map<String, List<String>> = {};
+    var shapes: Map<String, PythonMade> = {};
+    var following: Int = 0;
+
+    init(sources: PythonSources, prefix: String, contract: PythonContract?) {
+        this.sources = sources;
+        this.home = sources.all[0];
+        this.source = this.home;
+        this.file = this.home.file;
+        this.contract = contract;
+        this.module = ForeignModule(foreignPython, this.home.path);
+        this.prefix = prefix;
+    }
+
+    /// Types are read as `source` writes them from now on.
+    fun readAs(source: PythonSource) {
+        this.source = source;
+        this.file = source.file;
+    }
+
+    fun isBridge(): Bool {
+        return this.home.name == pythonBridgeName;
+    }
+
+    fun leaveOut(name: String, reason: String, place: ForeignPlace?) {
+        this.module.skipped.add(ForeignSkipped(name, reason, place));
+    }
+
+    // ── What a class becomes ──
+
+    /// The class `made` of `source`, when it is one this program knows.
+    fun madeOf(source: PythonSource, declared: PythonClass): PythonMade {
+        String key = "${source.name}:${declared.name}";
+        PythonMade? known = this.shapes.get(key);
+        if (known != null) {
+            return known;
+        }
+        PythonShape shape = this.shapeOf(source, declared);
+        String symbol = this.offeredClasses.get(key) ?? declared.name;
+        String prefix = if (this.offeredClasses.containsKey(key) || this.sources.isInstalled) this.prefix else prefixOf(source.module);
+        String kind = match (shape) {
+            PythonShape.Record => "record",
+            PythonShape.Keys => "record",
+            PythonShape.Enum => "enum",
+            _ => "class"
+        };
+        PythonMade made = PythonMade(shape, declared, source, symbol, "${prefix}_${kind}_${symbolText(symbol)}");
+        this.shapes[key] = made;
+        return made;
+    }
+
+    fun offersClass(made: PythonMade): Bool {
+        return this.offeredClasses.containsKey("${made.source.name}:${made.declared.name}");
+    }
+
+    /// Whether Froglet has the class: this module's own, or that of another module, which this one imports.
+    fun hasClass(made: PythonMade): Bool {
+        return this.offersClass(made) || (this.mayImport(made.source) && namesOf(made.source.file).contains(made.declared.name));
+    }
+
+    fun classIn(file: PythonFile, name: String): PythonClass? {
+        for (declared in file.classes) {
+            if (declared.name == name) {
+                return declared;
+            }
+        }
+        return null;
+    }
+
+    /// The class a name of `source` stands for: one of its own, or one it imports from another file of the project.
+    fun findClass(source: PythonSource, type: PythonType): PythonMade? {
+        PythonClass? own = if (type.owner == "") this.classIn(source.file, type.name) else null;
+        if (own != null) {
+            return this.madeOf(source, own);
+        }
+        for (written in source.file.imports) {
+            Bool whole = written.name == "" && type.owner != "" && written.alias == type.owner;
+            Bool one = written.name != "" && type.owner == "" && written.alias == type.name;
+            Bool module = written.name != "" && type.owner != "" && written.alias == type.owner;
+            if (!whole && !one && !module) {
+                continue;
+            }
+            String from = this.sources.moduleOf(source, written);
+            PythonSource? other = this.sources.known(if (module) "${from}.${written.name}" else from);
+            if (other == null || other == source || this.following > 20) {
+                continue;
+            }
+            this.following += 1;
+            PythonMade? found = this.findClass(other, PythonType(if (one) written.name else type.name));
+            this.following -= 1;
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /// Whether `declared` is a dataclass of Python itself, whose fields only hold what they are given.
+    fun isPlainDataclass(source: PythonSource, declared: PythonClass): Bool {
+        for (decorator in declared.decorators) {
+            if (decorator == "dataclass" || decorator.endsWith(".dataclass")) {
+                PythonType named = PythonType("dataclass");
+                named.owner = decorator.substring(0, max(decorator.length - 10, 0));
+                return this.knownName(source, named) != "";
+            }
+        }
+        return false;
+    }
+
+    /// The name by which Python, or its typing, knows what `type` names in `source`: the name itself when nothing there says another
+    /// thing of it; "" for something else that has the name, as minidom's Text or ast's Set.
+    fun knownName(source: PythonSource, type: PythonType): String {
+        var isElsewhere = type.owner != "" && !isForTypes(type.owner);
+        for (written in source.file.imports) {
+            String module = if (written.alias != (if (type.owner == "") type.name else type.owner) || (type.owner == "" && written.name == "")) "" else this.sources.moduleOf(source, written);
+            if (module == "") {
+                continue;
+            }
+            // `typing.List`, `t.List`; `abc.Iterable` after `from collections import abc`.
+            String from = if (type.owner == "" || written.name == "") module else "${module}.${written.name}";
+            String name = if (type.owner == "") written.name else type.name;
+            if (isForTypes(from)) {
+                return name;
+            }
+            PythonSource? other = this.sources.known(from);
+            if (other != null && other != source && this.following < 20) {
+                this.following += 1;
+                String inner = this.knownName(other, PythonType(name));
+                this.following -= 1;
+                if (inner != "") {
+                    return inner;
+                }
+            }
+            isElsewhere = true;
+        }
+        for (field in source.file.constants) {
+            if (type.owner == "" && field.name == type.name && !isElsewhere) {
+                // `Text = str`: what that name is.
+                String given = field.given ?? "";
+                return if (isName(given) && given != type.name) this.knownName(source, PythonType(given)) else "";
+            }
+        }
+        return if (isElsewhere) "" else type.name;
+    }
+
+    /// "Enum" or "Flag" for a class that is one, by a base without members too; "" for another.
+    fun enumKind(source: PythonSource, declared: PythonClass, depth: Int): String {
+        if (declared.hasBase(["Flag", "IntFlag"])) {
+            return "Flag";
+        }
+        if (declared.hasBase(["Enum", "IntEnum", "StrEnum"])) {
+            return "Enum";
+        }
+        for (base in declared.bases) {
+            PythonMade? known = if (base.name == declared.name || depth > 8) null else this.findClass(source, base);
+            String kind = if (known == null) "" else this.enumKind(known.source, known.declared, depth + 1);
+            if (kind != "") {
+                return kind;
+            }
+        }
+        return "";
+    }
+
+    fun shapeOf(source: PythonSource, declared: PythonClass): PythonShape {
+        String kind = this.enumKind(source, declared, 0);
+        if (kind != "") {
+            return if (membersOf(declared).length == 0) PythonShape.Class else if (kind == "Flag") PythonShape.Flags else PythonShape.Enum;
+        }
+        if (declared.hasBase(["Protocol"])) {
+            return PythonShape.Protocol;
+        }
+        if (declared.hasBase(["TypedDict"])) {
+            return if (declared.fields.length > 0) PythonShape.Keys else PythonShape.Class;
+        }
+        var isClass = false;
+        var isOpen = this.sources.isInstalled && isUsedOpenly(source, declared);
+        for (base in declared.bases) {
+            if (["Exception", "BaseException", "Warning"].contains(base.name) || (base.name.endsWith("Error") && this.classIn(source.file, base.name) == null)) {
+                return PythonShape.Exception;
+            }
+            PythonMade? known = if (base.name == declared.name) null else this.findClass(source, base);
+            PythonShape shape = if (known == null) PythonShape.Record else known.shape;
+            if (shape == PythonShape.Exception || shape == PythonShape.Keys) {
+                return shape;
+            }
+            isClass = isClass || shape == PythonShape.Class;
+            isOpen = isOpen || shape == PythonShape.Open;
+        }
+        if (isOpen || isClass) {
+            return if (isOpen) PythonShape.Open else PythonShape.Class;
+        }
+        // A record is no other record: where one class goes for another, both are classes.
+        for (other in source.file.classes) {
+            if (other.name != declared.name && other.hasBase([declared.name])) {
+                return PythonShape.Class;
+            }
+        }
+        // Another dataclass than Python's, pydantic's for one, may change what it is given. So may __init__ and __post_init__, which would
+        // run again each time a record is given back; and == compares what the class says.
+        Bool plain = (this.isPlainDataclass(source, declared) && !declared.options.contains("eq = False")) || declared.hasBase(["NamedTuple"]);
+        for (function in declared.functions) {
+            plain = plain && isOwn(function.name) && !function.name.startsWith("__");
+        }
+        for (field in declared.fields) {
+            // A field that is not given to the constructor, or that holds the class itself, needs an object.
+            String given = field.given ?? "";
+            plain = plain && !given.contains("init = False") && !given.contains("compare = False") && !this.mentions(source.file, field.type, declared.name, 0);
+        }
+        return if (plain && this.fieldsOf(source, declared).length > 0) PythonShape.Record else PythonShape.Class;
+    }
+
+    /// Whether a value of `type` may hold one of the class `name`.
+    fun mentions(file: PythonFile, type: PythonType?, name: String, depth: Int): Bool {
+        if (type == null || depth > 12) {
+            return depth > 12;
+        }
+        if (type.name == name) {
+            return true;
+        }
+        for (part in type.parts) {
+            if (this.mentions(file, part, name, depth + 1)) {
+                return true;
+            }
+        }
+        PythonClass? other = this.classIn(file, type.name);
+        if (other != null && other.isDataclass()) {
+            for (field in other.fields) {
+                if (this.mentions(file, field.type, name, depth + 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// The fields of a dataclass, a NamedTuple or a TypedDict, those of its bases first.
+    fun fieldsOf(source: PythonSource, declared: PythonClass): List<PythonField> {
+        List<PythonField> fields = [];
+        for (base in declared.bases) {
+            PythonMade? known = if (base.name == declared.name) null else this.findClass(source, base);
+            if (known != null) {
+                for (field in this.fieldsOf(known.source, known.declared)) {
+                    fields.add(field);
+                }
+            }
+        }
+        for (field in declared.fields) {
+            PythonType? type = field.type;
+            if (type == null || type.name == "ClassVar" || isOwn(field.name)) {
+                continue;
+            }
+            // One that a base has already keeps its place.
+            var place = fields.length;
+            for (k in 0..fields.length) {
+                place = if (fields[k].name == field.name) k else place;
+            }
+            if (place < fields.length) {
+                fields[place] = field;
+            } else {
+                fields.add(field);
+            }
+        }
+        return fields;
+    }
+
+    // ── Types ──
+
+    /// The name of the row `kind` of the types' table; written once for each different one.
+    fun rowOf(kind: String, written: String, first: String = "NULL", second: String = "NULL", made: String = "NULL", count: Int = 0): String {
+        String text = "{ ${kind}, ${cLiteral(written)}, ${count}, ${first}, ${second}, ${made} }";
+        String? known = this.rowNames.get(text);
+        if (known != null) {
+            return known;
+        }
+        String name = "&t${this.rows.length}";
+        this.rows.add("static const FletPythonType t${this.rows.length} = ${text};");
+        this.rowNames[text] = name;
+        return name;
+    }
+
+    fun anyCrossing(written: String): PythonCrossing {
+        return PythonCrossing(ForeignType(ForeignKind.Any, "", written), this.rowOf("FLET_PY_ANY", if (written == "") "Any" else written));
+    }
+
+    fun optionOf(inner: PythonCrossing, written: String): PythonCrossing {
+        return if (inner.type.kind == ForeignKind.Option || inner.type.kind == ForeignKind.Void) inner
+            else PythonCrossing(if (inner.type.kind == ForeignKind.Any) nullableAny(inner.type.written) else foreignOption(inner.type), this.rowOf("FLET_PY_OPTION", written, inner.row));
+    }
+
+    fun scalarOf(kind: ForeignKind, name: String, row: String, written: String): PythonCrossing {
+        return PythonCrossing(ForeignType(kind, name, written), this.rowOf(row, written));
+    }
+
+    /// `first`, or Any when the type has no argument there.
+    fun partOf(type: PythonType, at: Int): PythonCrossing {
+        return if (at < type.parts.length) this.valueOf(type.parts[at]) else this.anyCrossing("Any");
+    }
+
+    /// A type inside another one, or that Python gives: a function there is an object like any other.
+    fun valueOf(type: PythonType): PythonCrossing {
+        PythonCrossing crossing = this.crossingOf(type);
+        if (crossing.type.kind == ForeignKind.Function || (crossing.type.kind == ForeignKind.Option && crossing.type.parts[0].kind == ForeignKind.Function)) {
+            return this.anyCrossing(type.written);
+        }
+        // None alone in a list or a dict.
+        return if (crossing.type.kind == ForeignKind.Void) this.optionOf(this.anyCrossing(type.written), type.written) else crossing;
+    }
+
+    /// How the annotation `type` crosses, as the type of a parameter.
+    fun crossingOf(type: PythonType): PythonCrossing {
+        String written = type.written;
+        if (type.owner == "" && this.file.aliases.containsKey(type.name) && this.following < 20) {
+            this.following += 1;
+            PythonCrossing crossing = this.crossingOf(this.file.aliases[type.name]);
+            this.following -= 1;
+            return crossing;
+        }
+        if (type.name == "Self" && this.within != null) {
+            return this.crossingOfMade(this.within as PythonMade, written);
+        }
+        PythonMade? made = this.findClass(this.source, type);
+        if (made != null) {
+            return this.crossingOfMade(made, written);
+        }
+        if (type.name == "PyObject" && this.contract != null) {
+            return this.objectCrossing();
+        }
+        PythonCrossing? alias = this.importedAlias(type);
+        if (alias != null) {
+            return alias;
+        }
+        String name = plainName(this.knownName(this.source, type));
+        if (name == "int") {
+            return this.scalarOf(ForeignKind.Int, "Int", "FLET_PY_INT", written);
+        }
+        if (name == "float") {
+            return this.scalarOf(ForeignKind.Float, "Float", "FLET_PY_FLOAT", written);
+        }
+        if (name == "bool") {
+            return this.scalarOf(ForeignKind.Bool, "", "FLET_PY_BOOL", written);
+        }
+        if (name == "str") {
+            return this.scalarOf(ForeignKind.Text, "", "FLET_PY_TEXT", written);
+        }
+        if (name == "bytes") {
+            return this.scalarOf(ForeignKind.Bytes, "", "FLET_PY_BYTES", written);
+        }
+        if (name == "None") {
+            return this.scalarOf(ForeignKind.Void, "", "FLET_PY_NONE", written);
+        }
+        if (name == "|" || name == "Union") {
+            return this.unionOf(type);
+        }
+        if (name == "Optional") {
+            PythonCrossing inner = if (type.parts.length == 1) this.crossingOf(type.parts[0]) else this.anyCrossing(written);
+            return this.optionOf(inner, written);
+        }
+        if (["Annotated", "Final", "ClassVar", "Required", "NotRequired", "ReadOnly", "InitVar"].contains(name) && type.parts.length > 0) {
+            return this.crossingOf(type.parts[0]);
+        }
+        if (name == "list" || name == "iterator") {
+            PythonCrossing element = this.partOf(type, 0);
+            return PythonCrossing(foreignList(element.type, written), this.rowOf(if (name == "list") "FLET_PY_LIST" else "FLET_PY_ITERATOR", written, element.row));
+        }
+        if (name == "tuple") {
+            return this.tupleOf(type);
+        }
+        if (name == "set" || name == "frozenset") {
+            PythonCrossing element = this.partOf(type, 0);
+            ForeignType set = foreignList(element.type, written);
+            set.kind = ForeignKind.Set;
+            return PythonCrossing(set, this.rowOf("FLET_PY_SET", written, element.row, "NULL", "NULL", if (name == "set") 0 else 1));
+        }
+        if (name == "dict" || name == "Counter") {
+            PythonCrossing key = this.partOf(type, 0);
+            PythonCrossing value = if (name == "Counter") this.crossingOf(readPythonType("int")) else this.partOf(type, 1);
+            return PythonCrossing(foreignPair(ForeignKind.Map, key.type, value.type, written), this.rowOf("FLET_PY_DICT", written, key.row, value.row));
+        }
+        if (name == "Literal") {
+            return this.literalOf(type);
+        }
+        if (name == "Callable" && type.parts.length == 2 && type.parts[0].name == "[]") {
+            return this.functionOf(type);
+        }
+        return this.anyCrossing(written);
+    }
+
+    /// A name that another file of the project gives to a type.
+    fun importedAlias(type: PythonType): PythonCrossing? {
+        PythonSource source = this.source;
+        for (written in source.file.imports) {
+            PythonSource? other = if (written.name == "" || written.alias != type.name || type.owner != "") null else this.sources.known(this.sources.moduleOf(source, written));
+            if (other != null && other != source && other.file.aliases.containsKey(written.name) && this.following < 20) {
+                this.following += 1;
+                this.readAs(other);
+                PythonCrossing crossing = this.crossingOf(other.file.aliases[written.name]);
+                this.readAs(source);
+                this.following -= 1;
+                return crossing;
+            }
+        }
+        return null;
+    }
+
+    fun crossingOfMade(made: PythonMade, written: String): PythonCrossing {
+        if (made.shape == PythonShape.Exception || made.shape == PythonShape.Protocol || made.shape == PythonShape.Open || !this.hasClass(made)) {
+            return this.anyCrossing(written);
+        }
+        if (!this.offersClass(made)) {
+            this.importType(made.source.module, made.name, made.table, made.shape);
+        }
+        String place = "&${made.table}";
+        return match (made.shape) {
+            PythonShape.Enum => PythonCrossing(ForeignType(ForeignKind.Enum, made.name, written), this.rowOf("FLET_PY_ENUM", written, "NULL", "NULL", place)),
+            PythonShape.Flags => PythonCrossing(ForeignType(ForeignKind.Int, "Int", written), this.rowOf("FLET_PY_FLAG", written, "NULL", "NULL", place)),
+            PythonShape.Class => PythonCrossing(ForeignType(ForeignKind.Object, made.name, written), this.rowOf("FLET_PY_OBJECT", written, "NULL", "NULL", place)),
+            _ => PythonCrossing(ForeignType(ForeignKind.Record, made.name, written), this.rowOf("FLET_PY_RECORD", written, "NULL", "NULL", place))
+        };
+    }
+
+    /// Whether this module may import one of the project's: modules of Froglet do not import each other, as files of Python do.
+    fun mayImport(other: PythonSource): Bool {
+        if (this.sources.isInstalled || other == this.home || other.module == "") {
+            return false;
+        }
+        // Two files that import each other: the import that runs first is followed, not one inside a function or under TYPE_CHECKING.
+        return !this.sources.reaches(other, this.home, false) || (this.sources.importsFirst(this.home, other) && !this.sources.reaches(other, this.home, true));
+    }
+
+    /// A type of another module of the program: this one imports it, and its shim uses that module's table.
+    fun importType(module: String, name: String, table: String, shape: PythonShape) {
+        List<String> none = [];
+        List<String> names = this.imported.get(module) ?? none;
+        if (names.contains(name)) {
+            return;
+        }
+        names.add(name);
+        this.imported[module] = names;
+        String type = match (shape) {
+            PythonShape.Enum => "FletPythonEnum",
+            PythonShape.Class => "FletPythonClass",
+            PythonShape.Flags => "FletPythonClass",
+            _ => "FletPythonRecord"
+        };
+        this.declared.add("extern ${type} ${table};");
+    }
+
+    /// PyObject, froglet.python's: any object, whatever its class.
+    fun objectCrossing(): PythonCrossing {
+        String table = "${prefixOf("froglet.python")}_class_PyObject";
+        this.importType("froglet.python", "PyObject", table, PythonShape.Class);
+        return PythonCrossing(ForeignType(ForeignKind.Object, "PyObject", "PyObject"), this.rowOf("FLET_PY_OBJECT", "PyObject", "NULL", "NULL", "&${table}"));
+    }
+
+    fun unionOf(type: PythonType): PythonCrossing {
+        List<PythonType> others = [];
+        var isOptional = false;
+        var isNumber = true;
+        for (part in type.parts) {
+            if (part.name == "None") {
+                isOptional = true;
+            } else {
+                others.add(part);
+                isNumber = isNumber && (part.name == "int" || part.name == "float");
+            }
+        }
+        // int | float: an int is given where a float is asked for.
+        PythonCrossing inner = if (others.length == 1) this.crossingOf(others[0]) else if (isNumber && others.length == 2)
+            this.scalarOf(ForeignKind.Float, "Float", "FLET_PY_FLOAT", type.written) else this.anyCrossing(type.written);
+        return if (isOptional) this.optionOf(inner, type.written) else inner;
+    }
+
+    /// tuple[int, ...], and tuple[int, int] outside a result: a List; of different types, one of Any.
+    fun tupleOf(type: PythonType): PythonCrossing {
+        Bool isOpen = type.parts.length == 2 && type.parts[1].name == "...";
+        Int count = if (isOpen) 0 else type.parts.length;
+        var same = type.parts.length > 0;
+        for (part in type.parts) {
+            same = same && (part.written == type.parts[0].written || (isOpen && part.name == "..."));
+        }
+        PythonCrossing element = if (same) this.valueOf(type.parts[0]) else this.anyCrossing("Any");
+        return PythonCrossing(foreignList(element.type, type.written), this.rowOf("FLET_PY_TUPLE", type.written, element.row, "NULL", "NULL", count));
+    }
+
+    /// Literal["r", "w"]: the type its values have.
+    fun literalOf(type: PythonType): PythonCrossing {
+        var shared = "";
+        var isOptional = false;
+        for (part in type.parts) {
+            PythonLiteral? value = pythonLiteral(part.name);
+            String one = if (value == null) "Any" else value.type;
+            if (one == "Null") {
+                isOptional = true;
+            } else {
+                shared = if (shared == "" || shared == one) one else "Any";
+            }
+        }
+        PythonCrossing inner = match (shared) {
+            "String" => this.scalarOf(ForeignKind.Text, "", "FLET_PY_TEXT", type.written),
+            "Int" => this.scalarOf(ForeignKind.Int, "Int", "FLET_PY_INT", type.written),
+            "Bool" => this.scalarOf(ForeignKind.Bool, "", "FLET_PY_BOOL", type.written),
+            _ => this.anyCrossing(type.written)
+        };
+        return if (isOptional) this.optionOf(inner, type.written) else inner;
+    }
+
+    /// Callable[[A, B], R]: a function of the program.
+    fun functionOf(type: PythonType): PythonCrossing {
+        ForeignType shown = ForeignType(ForeignKind.Function, "", type.written);
+        List<String> takes = [];
+        for (part in type.parts[0].parts) {
+            PythonCrossing crossing = this.valueOf(part);
+            shown.parts.add(crossing.type);
+            takes.add(crossing.row);
+        }
+        PythonCrossing result = this.crossingOf(type.parts[1]);
+        if (result.type.kind == ForeignKind.Function) {
+            result = this.anyCrossing(type.parts[1].written);
+        }
+        shown.parts.add(result.type);
+        takes.add("NULL");
+        Int number = this.tables.length;
+        this.tables.add("static const FletPythonType *const c${number}_takes[] = { ${takes.join(", ")} };\n" +
+            "static const FletPythonTakes c${number} = { ${takes.length - 1}, c${number}_takes, ${result.row} };");
+        this.declared.add("static const FletPythonTakes c${number};");
+        return PythonCrossing(shown, this.rowOf("FLET_PY_FUNCTION", type.written, "NULL", "NULL", "(void *)&c${number}"));
+    }
+
+    // ── Functions ──
+
+    /// The literal a parameter's default writes, when Froglet can write it as one of its type.
+    fun defaultOf(given: String, type: ForeignType): String? {
+        PythonLiteral? value = pythonLiteral(given);
+        if (value == null) {
+            return null;
+        }
+        ForeignType inner = if (type.kind == ForeignKind.Option) type.parts[0] else type;
+        Bool fits = match (value.type) {
+            "Null" => type.kind == ForeignKind.Option,
+            "Int" => inner.kind == ForeignKind.Int || inner.kind == ForeignKind.Float || inner.kind == ForeignKind.Any,
+            "Float" => inner.kind == ForeignKind.Float || inner.kind == ForeignKind.Any,
+            "Bool" => inner.kind == ForeignKind.Bool || inner.kind == ForeignKind.Any,
+            _ => inner.kind == ForeignKind.Text || inner.kind == ForeignKind.Any
+        };
+        return if (fits) value.text else null;
+    }
+
+    fun givenOf(parameter: PythonParameter): PythonGiven {
+        PythonType? type = parameter.type;
+        String written = if (type == null) "" else type.written;
+        // Without an annotation, anything is accepted, None too.
+        PythonCrossing crossing = if (type == null) this.optionOf(this.anyCrossing(""), "Any") else this.crossingOf(type);
+        PythonGiven made = PythonGiven(parameter.name, written, crossing, null);
+        made.isPlaceOnly = parameter.isPlaceOnly;
+        if (crossing.type.kind == ForeignKind.Void || crossing.type.kind == ForeignKind.Any) {
+            made.crossing = this.optionOf(this.anyCrossing(written), written);
+        }
+        if (parameter.star == "*") {
+            made.how = "FLET_PY_REST";
+            PythonCrossing element = if (type == null) this.anyCrossing("") else this.valueOf(type);
+            made.crossing = PythonCrossing(foreignOption(foreignList(element.type, written)), element.row);
+            made.given = "null";
+            made.mayLack = true;
+            return made;
+        }
+        if (parameter.star == "**") {
+            made.how = "FLET_PY_OTHERS";
+            PythonCrossing value = if (type == null) this.anyCrossing("") else this.valueOf(type);
+            made.crossing = PythonCrossing(foreignOption(foreignPair(ForeignKind.Map, ForeignType(ForeignKind.Text), value.type, written)), value.row);
+            made.given = "null";
+            made.mayLack = true;
+            return made;
+        }
+        if (parameter.isKeywordOnly) {
+            made.how = "FLET_PY_NAMED";
+        }
+        String? given = parameter.given;
+        if (given != null) {
+            made.given = this.defaultOf(given, made.crossing.type);
+            made.isWidened = made.given != null && crossing.type.kind == ForeignKind.Float && pythonLiteral(given)?.type == "Int";
+            if (made.given == null) {
+                // Python computes it: null stands for it.
+                made.given = "null";
+                made.mayLack = true;
+                made.crossing = this.optionOf(made.crossing, written);
+            }
+        }
+        return made;
+    }
+
+    /// Leaves to Python the defaults that may not be those read here, whose value the comment then says: null stands for one that is not
+    /// given. `isLoose`: a class that extends this one may have others for its method, or the file behind a stub. A type that takes null keeps the
+    /// value that is written, and so does a parameter before one that only its place gives.
+    fun leaveDefaults(made: ForeignFunction, given: List<PythonGiven>, isLoose: Bool) {
+        var isPlaced = false;
+        List<String> said = [];
+        for (back in 0..given.length) {
+            PythonGiven one = given[given.length - 1 - back];
+            String value = one.given ?? "";
+            Bool takesNull = one.crossing.type.kind == ForeignKind.Option || one.crossing.type.kind == ForeignKind.Any;
+            if (value != "" && !one.mayLack && !isPlaced && (isLoose || one.isWidened) && (value == "null" || !takesNull)) {
+                if (value != "null") {
+                    said.add("`${one.name}` is ${value}");
+                    one.crossing = this.optionOf(one.crossing, one.written);
+                    one.given = "null";
+                }
+                one.mayLack = true;
+            }
+            isPlaced = isPlaced || one.isPlaceOnly || one.how == "FLET_PY_REST";
+        }
+        if (said.length > 0) {
+            said = said[::-1];
+            made.doc = "${made.doc}${if (made.doc == "") "" else "\n"}Left out, ${said.join(", ")}.";
+        }
+    }
+
+    /// The parameters of overloads that say different types: each once, with its type when they agree. When they give one place to
+    /// different names, as `arange(stop)` and `arange(start, stop)`, what is given by its place has no name: `arg1`, `arg2`... come
+    /// first, then each name, for what is given by its name. `isBound`: the first is `self`.
+    fun mergedParameters(function: PythonFunction, isBound: Bool): List<PythonParameter> {
+        List<PythonParameter> merged = [];
+        var linesUp = true;
+        // Those that a place gives come first, whichever overload has the most.
+        for (one in function.overloads) {
+            var at = 0;
+            for (parameter in one.parameters) {
+                if (!parameter.isKeywordOnly && parameter.star == "") {
+                    if (at < merged.length) {
+                        linesUp = linesUp && merged[at].name == parameter.name;
+                    } else {
+                        merged.add(copyOf(parameter));
+                    }
+                    at += 1;
+                }
+            }
+        }
+        if (!linesUp) {
+            for (k in (if (isBound) 1 else 0)..merged.length) {
+                PythonParameter place = PythonParameter("arg${if (isBound) k else k + 1}", null);
+                place.given = "...";
+                place.isPlaceOnly = true;
+                merged[k] = place;
+            }
+        }
+        for (one in function.overloads) {
+            for (parameter in one.parameters) {
+                if (!linesUp && parameter.star == "" && (parameter.isPlaceOnly || (isBound && parameter == one.parameters[0]))) {
+                    continue;
+                }
+                var known = false;
+                for (other in merged) {
+                    if (other.name == parameter.name) {
+                        known = true;
+                        PythonType? type = parameter.type;
+                        PythonType? before = other.type;
+                        if (type == null || before == null || type.written != before.written) {
+                            other.type = null;
+                        }
+                        other.given = other.given ?? parameter.given;
+                    }
+                }
+                if (!known) {
+                    PythonParameter kept = copyOf(parameter);
+                    kept.isKeywordOnly = parameter.star == "";
+                    kept.given = if (linesUp || parameter.star != "") parameter.given else parameter.given ?? "...";
+                    merged.add(kept);
+                }
+            }
+        }
+        // One that an overload does not have may be left out.
+        for (parameter in merged) {
+            for (one in function.overloads) {
+                var has = false;
+                for (other in one.parameters) {
+                    has = has || other.name == parameter.name;
+                }
+                if (!has && parameter.star == "") {
+                    parameter.given = parameter.given ?? "...";
+                }
+            }
+        }
+        return merged;
+    }
+
+    /// The result its annotations say, that of each overload when they agree; null when nothing says it.
+    fun writtenResult(function: PythonFunction): PythonType? {
+        // In a stub, no function follows the overloads: `function` is the first of them.
+        if (function.overloads.length == 0 || (function.result != null && !function.overloads.contains(function))) {
+            return function.result;
+        }
+        PythonType? first = function.overloads[0].result;
+        for (one in function.overloads) {
+            PythonType? other = one.result;
+            if (first == null || other == null || other.written != first.written) {
+                return PythonType("Any");
+            }
+        }
+        return first;
+    }
+
+    /// What a function gives: its annotation, or what its body shows.
+    fun resultOf(function: PythonFunction, name: String, owner: String): PythonCrossing {
+        PythonType? type = this.writtenResult(function);
+        if (function.isDecorated("contextmanager")) {
+            return this.anyCrossing("Any");
+        }
+        if (type == null) {
+            if (function.isGenerator) {
+                return this.crossingOf(readPythonType("list"));
+            }
+            return if (function.givesValue || function.isStub) this.anyCrossing("Any") else this.crossingOf(readPythonType("None"));
+        }
+        if (type.name == "tuple" && this.file.aliases.get("tuple") == null && type.parts.length >= 2 && type.parts.length <= 8 && type.parts[1].name != "...") {
+            return this.tupleRecord(type, "${owner}${capitalized(name)}Result", name, function);
+        }
+        return if (type.name == "None") this.crossingOf(type) else this.valueOf(type);
+    }
+
+    /// tuple[A, B], which Froglet has not: a record named after the function holds `first`, `second`...
+    fun tupleRecord(type: PythonType, name: String, function: String, from: PythonFunction): PythonCrossing {
+        ForeignRecord record = ForeignRecord(name, type.written, from.place);
+        record.doc = "What `${function}` gives.";
+        List<String> names = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"];
+        List<String> fields = [];
+        for (k in 0..type.parts.length) {
+            PythonCrossing crossing = this.valueOf(type.parts[k]);
+            record.fields.add(ForeignField(names[k], crossing.type, null));
+            fields.add("{ \"${names[k]}\", ${crossing.row} }");
+        }
+        String table = "${this.prefix}_record_${symbolText(name)}";
+        this.addRecord(record, table, name, "FLET_PY_PLACES", fields);
+        return PythonCrossing(ForeignType(ForeignKind.Record, name, type.written), this.rowOf("FLET_PY_RECORD", type.written, "NULL", "NULL", "&${table}"));
+    }
+
+    fun addRecord(record: ForeignRecord, table: String, name: String, shape: String, fields: List<String>) {
+        Int number = this.recordNames.length;
+        this.recordNames.add(record.name);
+        this.module.records.add(record);
+        this.declared.add("FletPythonRecord ${table};");
+        this.tables.add("static const FletPythonField r${number}_fields[] = { ${fields.join(", ")} };\n" +
+            "FletPythonRecord ${table} = { &${this.prefix}_module, ${cLiteral(name)}, &${this.prefix}_records[${number}], ${shape}, ${fields.length}, r${number}_fields, NULL, NULL };");
+    }
+
+    /// The C of one function, and its glue. `rows`: its parameters, in Python's order.
+    fun addFunction(made: ForeignFunction, owner: PythonMade?, act: String, rows: List<String>, result: String, outcome: String = "NULL") {
+        Int number = this.functions.length;
+        made.glue = "${this.prefix}_${number}_${symbolText(made.name)}";
+        String table = if (owner == null) "NULL" else "&${owner.table}";
+        String parameters = if (rows.length == 0) "NULL" else "p${number}";
+        this.functions.add((if (rows.length == 0) "" else "static const FletPythonParameter p${number}[] = { ${rows.join(", ")} };\n") +
+            "static FletPythonFunction f${number} = { &${this.prefix}_module, ${table}, ${cLiteral(made.symbol)}, ${act}, ${rows.length}, ${parameters}, ${result}, ${outcome}, NULL, NULL };\n" +
+            "void ${made.glue}(void *module, const FletValue *args, FletValue *result, void *status) { flet_python_run(&f${number}, module, args, result, status); }");
+    }
+
+    /// The parameters of `made`, those that must be given first; and their rows, whose places start at `shift`.
+    fun placeParameters(made: ForeignFunction, given: List<PythonGiven>, shift: Int): List<String> {
+        List<Int> places = [];
+        for (one in given) {
+            places.add(0);
+        }
+        List<String> taken = [];
+        for (round in 0..2) {
+            for (k in 0..given.length) {
+                PythonGiven one = given[k];
+                if ((round == 0) != (one.given == null)) {
+                    continue;
+                }
+                places[k] = made.parameters.length + shift;
+                // `__x`, as stubs once wrote what is given by its place only.
+                var name = frogletName(if (one.isPlaceOnly && one.name.startsWith("__")) one.name.substring(2) else one.name, k);
+                while (taken.contains(name)) {
+                    name = name + "_";
+                }
+                taken.add(name);
+                ForeignParameter kept = ForeignParameter(name, one.crossing.type);
+                kept.given = one.given;
+                made.parameters.add(kept);
+            }
+        }
+        List<String> rows = [];
+        for (k in 0..given.length) {
+            PythonGiven one = given[k];
+            rows.add("{ ${cLiteral(one.name)}, ${one.crossing.row}, ${places[k]}, ${one.how}, ${if (one.mayLack) "true" else "false"}, ${if (one.isPlaceOnly) "true" else "false"} }");
+        }
+        return rows;
+    }
+
+    /// `name`: its name here. `owner`: the class it is written in. `act`: what the call does (FLET_PY_CALL...). `isBound`: its
+    /// first parameter is `self`, or `cls`, which Python gives.
+    fun planFunction(function: PythonFunction, name: String, owner: PythonMade?, act: String, isBound: Bool): ForeignFunction? {
+        String shown = if (owner == null) name else "${owner.symbol}.${name}";
+        if (function.isBroken) {
+            this.leaveOut(shown, "its first line is not Python: run the file with python, which says the mistake", function.place);
+            return null;
+        }
+        if (function.isAsync) {
+            this.leaveOut(shown, "it is async: write a function that runs it, with asyncio.run", function.place);
+            return null;
+        }
+        Bool makes = act == "FLET_PY_MAKE";
+        List<PythonParameter> parameters = if (function.overloads.length > 0) this.mergedParameters(function, isBound) else function.parameters;
+        List<PythonGiven> given = [];
+        for (k in (if (isBound) 1 else 0)..parameters.length) {
+            given.add(this.givenOf(parameters[k]));
+        }
+        Bool derived = makes && this.baseOf(owner as PythonMade) != null;
+        PythonType? said = function.result;
+        Bool mayFail = said != null && said.name == "Result" && this.contract != null;
+        PythonCrossing result = if (makes) this.anyCrossing("") else if (mayFail) this.crossingOf((said as PythonType).parts[0]) else
+            this.resultOf(function, name, if (owner == null) "" else owner.name);
+        ForeignType type = if (derived) ForeignType(ForeignKind.Void) else if (mayFail)
+            foreignPair(ForeignKind.Result, result.type, ForeignType(ForeignKind.Object, "Error"), "Result") else result.type;
+        PythonContract? contract = this.contract;
+        String symbol = if (contract == null) name else contract.symbols.get(name) ?? name;
+        ForeignFunction made = ForeignFunction(if (makes) (owner as PythonMade).name else frogletName(name), symbol, type, function.place);
+        made.doc = function.doc;
+        // A method of PyObject is a function of the bridge, which takes the object as any other argument.
+        Bool taken = this.isBridge() && act == "FLET_PY_METHOD";
+        this.leaveDefaults(made, given, !this.isBridge() && (act == "FLET_PY_METHOD" || this.file.path.endsWith(".pyi")));
+        List<String> rows = this.placeParameters(made, given, if (act == "FLET_PY_METHOD" || derived) 1 else 0);
+        if (taken) {
+            List<String> all = ["{ \"self\", ${this.crossingOfMade(owner as PythonMade, "PyObject").row}, 0, FLET_PY_PLACED, false, false }"];
+            for (row in rows) {
+                all.add(row);
+            }
+            rows = all;
+        }
+        this.addFunction(made, owner, if (taken) "FLET_PY_CALL" else if (derived) "FLET_PY_FILL" else act, rows, result.row, if (mayFail) this.outcomePlace() else "NULL");
+        return made;
+    }
+
+    /// Where the shim finds the number of the program's Result.
+    fun outcomePlace(): String {
+        if (!this.enumNames.contains("Result")) {
+            this.enumNames.add("Result");
+        }
+        return "&${this.prefix}_enums[${this.enumNames.indexOf("Result")}]";
+    }
+
+    /// A function that reads an attribute, or that writes one: `act` says of what.
+    fun planAttribute(field: PythonField, name: String, owner: PythonMade?, act: String, result: PythonCrossing): ForeignFunction {
+        PythonContract? contract = this.contract;
+        ForeignFunction reader = ForeignFunction(frogletName(name), if (contract == null) name else contract.symbols.get(name) ?? name, result.type, field.place);
+        reader.doc = field.doc;
+        List<String> none = [];
+        this.addFunction(reader, owner, act, none, result.row);
+        return reader;
+    }
+
+    fun planWriter(field: PythonField, owner: PythonMade, type: PythonType?): ForeignFunction {
+        ForeignFunction writer = ForeignFunction("set_${field.name}", field.name, ForeignType(ForeignKind.Void), field.place);
+        writer.doc = if (field.doc == "") "" else "Changes `${field.name}`: ${field.doc}";
+        PythonGiven value = this.givenOf(PythonParameter("value", type));
+        List<String> rows = this.placeParameters(writer, [value], 1);
+        this.addFunction(writer, owner, "FLET_PY_WRITE_OF", rows, this.crossingOf(readPythonType("None")).row);
+        return writer;
+    }
+
+    fun attributeType(type: PythonType?): PythonCrossing {
+        return if (type == null) this.anyCrossing("Any") else this.valueOf(type);
+    }
+
+    // ── Declarations ──
+
+    /// `name`: its name here.
+    fun planConstant(field: PythonField, name: String) {
+        String given = field.given ?? "";
+        PythonLiteral? value = pythonLiteral(given);
+        PythonType? type = field.type;
+        Bool isFixed = name == name.toUpper() || (type != null && type.name == "Final");
+        if (value != null && value.type != "Null" && isFixed && frogletName(name) == name) {
+            Bool widened = type != null && type.name == "float" && value.type == "Int";
+            ForeignConstant made = ForeignConstant(name, if (widened) "Float" else value.type, value.text, field.place);
+            made.doc = field.doc;
+            this.module.constants.add(made);
+            return;
+        }
+        PythonFunction? method = this.boundMethod(given);
+        if (method != null) {
+            ForeignFunction? made = this.planFunction(method, name, null, "FLET_PY_CALL", true);
+            if (made != null) {
+                this.module.functions.add(made);
+            }
+            return;
+        }
+        // What the module computes, or may change, is read when it is asked for; one that may be a function is called too.
+        PythonCrossing crossing = this.attributeType(type);
+        // `zeros: Final[_ConstructorEmpty]` takes what the `__call__` of that class takes.
+        PythonType? called = if (type != null && type.name == "Final" && type.parts.length > 0) type.parts[0] else type;
+        PythonMade? class_ = if (called == null || crossing.type.kind != ForeignKind.Any) null else this.findClass(this.source, called);
+        PythonFunction? call = if (class_ == null) null else class_.declared.functionNamed("__call__");
+        if (call != null) {
+            PythonSource source = this.source;
+            this.readAs((class_ as PythonMade).source);
+            ForeignFunction? kept = this.planFunction(call, name, null, "FLET_PY_CALL", true);
+            this.readAs(source);
+            if (kept != null) {
+                this.module.functions.add(kept);
+            }
+            return;
+        }
+        Bool isPlain = value != null || crossing.type.kind != ForeignKind.Any || given.startsWith("[") || given.startsWith("{") || given.startsWith("(");
+        this.module.readers.add(frogletName(name));
+        this.module.functions.add(if (isPlain) this.planAttribute(field, name, null, "FLET_PY_READ", crossing) else this.planOpen(name, field.doc, field.place));
+    }
+
+    /// `uniform = _inst.uniform`, where `_inst = Random()`: the method, whose object is known.
+    fun boundMethod(given: String): PythonFunction? {
+        Int dot = given.indexOf(" . ");
+        if (dot < 0) {
+            return null;
+        }
+        for (field in this.file.constants) {
+            String maker = field.given ?? "";
+            Int open = maker.indexOf(" (");
+            PythonClass? made = if (field.name == given.substring(0, dot) && open > 0) this.classIn(this.file, maker.substring(0, open)) else null;
+            PythonFunction? found = if (made == null) null else made.functionNamed(given.substring(dot + 3));
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /// A name that nothing says more of: a value, or a function that takes what it takes.
+    fun planOpen(name: String, doc: String, place: ForeignPlace?): ForeignFunction {
+        ForeignFunction made = ForeignFunction(frogletName(name), name, ForeignType(ForeignKind.Any), place);
+        made.doc = doc;
+        ForeignType any = nullableAny();
+        for (k in 1..7) {
+            made.parameters.add(ForeignParameter("arg${k}", any));
+        }
+        made.parameters.add(ForeignParameter("named", foreignOption(foreignPair(ForeignKind.Map, ForeignType(ForeignKind.Text), ForeignType(ForeignKind.Any)))));
+        for (parameter in made.parameters) {
+            parameter.given = "null";
+        }
+        List<String> none = [];
+        this.addFunction(made, null, "FLET_PY_OPEN", none, this.anyCrossing("Any").row);
+        return made;
+    }
+
+    /// The functions every installed module has: what its text does not say is reached by its name.
+    fun planAccessors() {
+        ForeignPlace? nowhere = null;
+        String object = this.objectCrossing().row;
+        List<String> none = [];
+        ForeignType type = ForeignType(ForeignKind.Object, "PyObject", "PyObject");
+        ForeignFunction module = ForeignFunction("pyModule", "pyModule", type, nowhere);
+        module.doc = "The module itself, as an object.";
+        this.addFunction(module, null, "FLET_PY_ITSELF", none, object);
+        ForeignFunction attribute = ForeignFunction("pyAttr", "pyAttr", type, nowhere);
+        attribute.doc = "The attribute `name` of the module, whatever it is.";
+        attribute.parameters.add(ForeignParameter("name", ForeignType(ForeignKind.Text)));
+        this.addFunction(attribute, null, "FLET_PY_ATTRIBUTE", none, object);
+        ForeignFunction called = ForeignFunction("pyCall", "pyCall", type, nowhere);
+        called.doc = "Calls the function `name` of the module: `arguments` by their places, a List, then `named` by their names.";
+        called.parameters.add(ForeignParameter("name", ForeignType(ForeignKind.Text)));
+        called.parameters.add(ForeignParameter("arguments", nullableAny()));
+        called.parameters.add(ForeignParameter("named", foreignOption(foreignPair(ForeignKind.Map, ForeignType(ForeignKind.Text), ForeignType(ForeignKind.Any)))));
+        called.parameters[1].given = "null";
+        called.parameters[2].given = "null";
+        this.addFunction(called, null, "FLET_PY_CALL_NAMED", none, object);
+        for (function in [module, attribute, called]) {
+            this.module.functions.add(function);
+        }
+    }
+
+    fun planEnum(made: PythonMade) {
+        ForeignEnum kept = ForeignEnum(made.name, made.symbol, made.declared.place);
+        kept.doc = made.declared.doc;
+        List<String> names = [];
+        Map<String, String> firsts = {};
+        for (member in membersOf(made.declared)) {
+            // `CANCELLED = 2` after `CANCELED = 2`, or `= CANCELED`: another name of the first.
+            String value = member.given ?? "";
+            PythonLiteral? literal = pythonLiteral(value);
+            String key = if (literal == null) value else "${literal.type} ${literal.text}";
+            String? first = firsts.get(key);
+            firsts[member.name] = first ?? member.name;
+            if (first != null) {
+                kept.aliases[frogletName(member.name)] = frogletName(first);
+                continue;
+            }
+            if (literal != null) {
+                firsts[key] = member.name;
+            }
+            ForeignVariant variant = ForeignVariant(frogletName(member.name), member.name, member.place);
+            variant.doc = member.doc;
+            kept.variants.add(variant);
+            names.add(cLiteral(member.name));
+        }
+        for (other, name in kept.aliases) {
+            for (variant in kept.variants) {
+                if (variant.name == name) {
+                    variant.doc = "${variant.doc}${if (variant.doc == "") "" else "\n"}Also `${made.name}.${other}`.";
+                }
+            }
+        }
+        Int number = this.enumNames.length;
+        this.enumNames.add(made.name);
+        this.module.enums.add(kept);
+        this.declared.add("FletPythonEnum ${made.table};");
+        this.tables.add("static const char *const m${number}[] = { ${names.join(", ")} };\n" +
+            "FletPythonEnum ${made.table} = { &${this.prefix}_module, ${cLiteral(made.symbol)}, &${this.prefix}_enums[${number}], ${names.length}, m${number}, NULL, NULL };");
+        for (function in made.declared.functions) {
+            if (!isOwn(function.name)) {
+                this.leaveOut("${made.declared.name}.${function.name}", "it is a function of an Enum: write a function of the file that takes one", function.place);
+            }
+        }
+    }
+
+    /// A Flag: its members may be added to one another, `Perm.READ | Perm.WRITE`, which no enum of Froglet holds. An Int, and the members' values.
+    fun planFlags(made: PythonMade) {
+        ForeignClass held = ForeignClass(made.name, made.symbol, made.declared.place);
+        held.doc = made.declared.doc;
+        held.isStatic = true;
+        this.declared.add("FletPythonClass ${made.table};");
+        this.tables.add("FletPythonClass ${made.table} = { &${this.prefix}_module, ${cLiteral(made.symbol)}, NULL, false, NULL };");
+        Map<String, Int> known = {};
+        var highest = 0;
+        for (member in membersOf(made.declared)) {
+            Int? value = flagValue(member.given ?? "", known, highest);
+            if (value == null) {
+                held.statics.add(this.planAttribute(member, member.name, made, "FLET_PY_READ", this.crossingOfMade(made, made.symbol)));
+                // What auto() gives after it is not known either.
+                highest = -1;
+                continue;
+            }
+            known[member.name] = value;
+            highest = if (highest < 0) highest else max(highest, value);
+            ForeignConstant constant = ForeignConstant(frogletName(member.name), "Int", str(value), member.place);
+            constant.doc = member.doc;
+            held.constants.add(constant);
+        }
+        for (function in made.declared.functions) {
+            if (!isOwn(function.name)) {
+                this.leaveOut("${made.name}.${function.name}", "it is a function of a Flag: write a function of the file that takes one", function.place);
+            }
+        }
+        this.module.classes.add(held);
+    }
+
+    fun planRecord(made: PythonMade) {
+        ForeignRecord record = ForeignRecord(made.name, made.symbol, made.declared.place);
+        record.doc = made.declared.doc;
+        List<String> rows = [];
+        List<PythonField> fields = this.fieldsOf(this.source, made.declared);
+        for (k in 0..fields.length) {
+            PythonField field = fields[k];
+            PythonCrossing crossing = this.attributeType(field.type);
+            PythonType? type = field.type;
+            if (type != null && type.name == "NotRequired") {
+                crossing = this.optionOf(crossing, type.written);
+            }
+            ForeignField kept = ForeignField(frogletName(field.name, k), crossing.type, field.place);
+            kept.doc = field.doc;
+            record.fields.add(kept);
+            rows.add("{ ${cLiteral(field.name)}, ${crossing.row} }");
+        }
+        this.addRecord(record, made.table, made.symbol, if (made.shape == PythonShape.Keys) "FLET_PY_KEYS" else "FLET_PY_FIELDS", rows);
+    }
+
+    /// The first base of a class that is a class of the project too.
+    fun baseOf(made: PythonMade): PythonMade? {
+        for (base in made.declared.bases) {
+            PythonMade? found = if (base.name == made.declared.name) null else this.findClass(made.source, base);
+            if (found != null && found.shape == PythonShape.Class && this.hasClass(found)) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /// `made`, then every class of the project that it extends, whether Froglet has it or not, the nearest first.
+    fun lineOf(made: PythonMade): List<PythonMade> {
+        List<PythonMade> all = [made];
+        var at = 0;
+        while (at < all.length && all.length < 100) {
+            for (base in all[at].declared.bases) {
+                PythonMade? found = this.findClass(all[at].source, base);
+                if (found != null && !all.contains(found)) {
+                    all.add(found);
+                }
+            }
+            at += 1;
+        }
+        return all;
+    }
+
+    /// The classes whose members `made` has to say itself: a base that Froglet has not, or its second one.
+    fun mixedInto(made: PythonMade): List<PythonMade> {
+        PythonMade? base = this.baseOf(made);
+        List<PythonMade> said = [made];
+        if (base != null) {
+            for (one in this.lineOf(base)) {
+                said.add(one);
+            }
+        }
+        List<PythonMade> mixed = [];
+        for (one in this.lineOf(made)) {
+            if (!said.contains(one)) {
+                mixed.add(one);
+            }
+        }
+        return mixed;
+    }
+
+    /// Whether a class has a base of which nothing is known: what it takes to make one is not known either.
+    fun hasUnknownBase(made: PythonMade): Bool {
+        for (one in this.lineOf(made)) {
+            for (base in one.declared.bases) {
+                if (this.findClass(one.source, base) == null && !["object", "ABC", "Generic", "Protocol"].contains(base.name)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    fun memberNames(made: PythonMade, names: List<String>) {
+        for (function in made.declared.functions) {
+            names.add(function.name);
+        }
+        for (field in made.declared.fields) {
+            names.add(field.name);
+        }
+        for (field in made.declared.attributes) {
+            names.add(field.name);
+        }
+    }
+
+    fun planClass(made: PythonMade) {
+        PythonClass declared = made.declared;
+        PythonMade? base = this.baseOf(made);
+        ForeignClass held = ForeignClass(made.name, made.symbol, declared.place);
+        held.doc = declared.doc;
+        if (base != null) {
+            held.base = this.crossingOfMade(base, "").type.name;
+            held.fills = true;
+        }
+        Int number = this.classNames.length;
+        this.classNames.add(made.name);
+        this.declared.add("FletPythonClass ${made.table};");
+        this.tables.add("FletPythonClass ${made.table} = { &${this.prefix}_module, ${cLiteral(made.symbol)}, &${this.prefix}_classes[${number}], ${if (this.isBridge()) "true" else "false"}, NULL };");
+        this.within = made;
+        this.planMakers(made, held);
+        List<String> taken = [];
+        if (base != null) {
+            for (one in this.lineOf(base)) {
+                this.memberNames(one, taken);
+            }
+        }
+        this.planMembers(made, made, held, taken);
+        for (one in this.mixedInto(made)) {
+            this.readAs(one.source);
+            this.planMembers(made, one, held, taken);
+        }
+        this.readAs(made.source);
+        if (base == null) {
+            this.planHooks(made, held);
+        }
+        this.within = null;
+        this.module.classes.add(held);
+    }
+
+    /// The members that the class `from` writes, those of `made`, or of one that it extends; `taken`: the names it has already.
+    fun planMembers(made: PythonMade, from: PythonMade, held: ForeignClass, taken: List<String>) {
+        PythonClass declared = from.declared;
+        for (function in declared.functions) {
+            if (isOwn(function.name) || function.name.endsWith(".setter") || taken.contains(function.name)) {
+                continue;
+            }
+            taken.add(function.name);
+            if (function.isProperty()) {
+                this.planProperty(function, made, from, held);
+                continue;
+            }
+            Bool alone = function.isDecorated("staticmethod") || function.isDecorated("classmethod");
+            ForeignFunction? kept = this.planFunction(function, function.name, made, if (alone) "FLET_PY_CALL" else "FLET_PY_METHOD", !function.isDecorated("staticmethod"));
+            if (kept != null) {
+                kept.name = memberName(kept.name);
+                (if (alone) held.statics else held.methods).add(kept);
+            }
+        }
+        for (field in this.attributesOf(from)) {
+            if (isOwn(field.name) || taken.contains(field.name)) {
+                continue;
+            }
+            taken.add(field.name);
+            ForeignFunction reader = this.planAttribute(field, field.name, made, "FLET_PY_READ_OF", this.attributeType(field.type));
+            reader.name = memberName(reader.name);
+            held.readers.add(reader);
+            if (!declared.options.contains("frozen = True") && !taken.contains("set_${field.name}")) {
+                held.writers.add(this.planWriter(field, made, field.type));
+            }
+        }
+        for (field in declared.fields) {
+            PythonType? type = field.type;
+            if (!isOwn(field.name) && !taken.contains(field.name) && (type == null || type.name == "ClassVar")) {
+                taken.add(field.name);
+                PythonLiteral? value = pythonLiteral(field.given ?? "");
+                // A name in capitals is a constant by custom: it keeps the type of its value.
+                Bool isFixed = type == null && value != null && value.type != "Null" && field.name == field.name.toUpper();
+                PythonType? shown = if (isFixed) readPythonType(match ((value as PythonLiteral).type) { "Int" => "int", "Float" => "float", "Bool" => "bool", _ => "str" }) else type;
+                ForeignFunction reader = this.planAttribute(field, field.name, made, "FLET_PY_READ", this.attributeType(shown));
+                reader.name = memberName(reader.name);
+                held.statics.add(reader);
+            }
+        }
+    }
+
+    /// The attributes its objects have: those of its body that have a type, those its `__init__` makes.
+    fun attributesOf(made: PythonMade): List<PythonField> {
+        List<PythonField> all = [];
+        for (field in made.declared.fields) {
+            PythonType? type = field.type;
+            if (type != null && type.name != "ClassVar" && type.name != "InitVar") {
+                all.add(field);
+            }
+        }
+        for (field in made.declared.attributes) {
+            all.add(field);
+        }
+        return all;
+    }
+
+    fun planProperty(function: PythonFunction, made: PythonMade, from: PythonMade, held: ForeignClass) {
+        PythonField field = PythonField(function.name, function.result, function.place);
+        field.doc = function.doc;
+        PythonCrossing result = this.resultOf(function, function.name, made.name);
+        ForeignFunction reader = this.planAttribute(field, field.name, made, "FLET_PY_READ_OF", if (result.type.kind == ForeignKind.Void) this.anyCrossing("Any") else result);
+        reader.name = memberName(reader.name);
+        held.readers.add(reader);
+        PythonFunction? setter = from.declared.functionNamed(function.name + ".setter");
+        if (setter != null) {
+            PythonType? type = if (setter.parameters.length > 1) setter.parameters[1].type ?? function.result else function.result;
+            held.writers.add(this.planWriter(field, made, type));
+        }
+    }
+
+    /// `__init__`, or `__new__`, as the class writes it, or the nearest one it extends that does, whose types are read as its file
+    /// writes them; else what a dataclass makes of its fields.
+    fun makerOf(made: PythonMade): PythonFunction {
+        for (one in this.lineOf(made)) {
+            PythonFunction? own = one.declared.functionNamed("__init__") ?? one.declared.functionNamed("__new__");
+            if (own != null) {
+                this.readAs(one.source);
+                return own;
+            }
+            if (one.declared.isDataclass() || this.isModel(one)) {
+                this.readAs(one.source);
+                return this.fieldsMaker(one);
+            }
+            // `__new__ = _make`: a function of the file.
+            for (field in one.declared.fields) {
+                for (function in one.source.file.functions) {
+                    if ((field.name == "__init__" || field.name == "__new__") && field.given == function.name) {
+                        this.readAs(one.source);
+                        return function;
+                    }
+                }
+            }
+        }
+        PythonFunction maker = PythonFunction("__init__", made.declared.place);
+        maker.parameters.add(PythonParameter("self", null));
+        if (this.hasUnknownBase(made)) {
+            for (star in ["*", "**"]) {
+                PythonParameter parameter = PythonParameter(if (star == "*") "args" else "kwargs", null);
+                parameter.star = star;
+                maker.parameters.add(parameter);
+            }
+        }
+        return maker;
+    }
+
+    /// Whether a class extends one of the packages that make `__init__` of the fields: pydantic, SQLModel, msgspec.
+    fun isModel(made: PythonMade): Bool {
+        for (one in this.lineOf(made)) {
+            if (one.declared.hasBase(["BaseModel", "BaseSettings", "SQLModel", "Struct"])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    fun fieldsMaker(made: PythonMade): PythonFunction {
+        PythonFunction maker = PythonFunction("__init__", made.declared.place);
+        maker.parameters.add(PythonParameter("self", null));
+        for (field in this.fieldsOf(made.source, made.declared)) {
+            if ((field.given ?? "").contains("init = False")) {
+                continue;
+            }
+            PythonParameter parameter = PythonParameter(field.name, field.type);
+            parameter.given = field.given;
+            // By its name: dataclass(kw_only=True) and the models ask for it, and the others accept it.
+            parameter.isKeywordOnly = true;
+            maker.parameters.add(parameter);
+        }
+        return maker;
+    }
+
+    /// A class whose objects are used as Python uses them: a function that makes one.
+    fun planOpenClass(made: PythonMade) {
+        PythonFunction maker = this.makerOf(made);
+        PythonFunction open = PythonFunction(made.symbol, made.declared.place);
+        open.doc = if (maker.doc == "") made.declared.doc else maker.doc;
+        open.parameters = maker.parameters;
+        open.overloads = maker.overloads;
+        open.result = PythonType("Any");
+        ForeignFunction? kept = this.planFunction(open, made.symbol, null, "FLET_PY_CALL", true);
+        this.readAs(made.source);
+        if (kept != null) {
+            this.module.functions.add(kept);
+        }
+    }
+
+    fun planMakers(made: PythonMade, held: ForeignClass) {
+        if (this.isBridge()) {
+            return;
+        }
+        PythonFunction maker = this.makerOf(made);
+        ForeignFunction? kept = this.planFunction(maker, made.symbol, made, "FLET_PY_MAKE", true);
+        this.readAs(made.source);
+        if (kept != null) {
+            // Without a text of its own, it has at most what is said of its defaults.
+            kept.doc = if (maker.doc != "" || made.declared.doc == "") kept.doc else "${made.declared.doc}${if (kept.doc == "") "" else "\n"}${kept.doc}";
+            kept.place = made.declared.place;
+            held.makers.add(kept);
+        }
+    }
+
+    /// What an instance shows, whether two hold the same thing, its hash: Python's.
+    fun planHooks(made: PythonMade, held: ForeignClass) {
+        List<String> none = [];
+        ForeignFunction text = ForeignFunction("toString", "__str__", ForeignType(ForeignKind.Text), null);
+        this.addFunction(text, made, "FLET_PY_SHOW", none, this.crossingOf(readPythonType("str")).row);
+        held.methods.add(text);
+        ForeignFunction same = ForeignFunction("equals", "__eq__", ForeignType(ForeignKind.Bool), null);
+        same.parameters.add(ForeignParameter("other", ForeignType(ForeignKind.Object, made.name)));
+        this.addFunction(same, made, "FLET_PY_SAME", none, this.crossingOf(readPythonType("bool")).row);
+        held.methods.add(same);
+        ForeignFunction hash = ForeignFunction("hashCode", "__hash__", ForeignType(ForeignKind.Int, "Int"), null);
+        this.addFunction(hash, made, "FLET_PY_HASH", none, this.crossingOf(readPythonType("int")).row);
+        held.methods.add(hash);
+    }
+
+    // ── What the module offers ──
+
+    /// The declaration `name` of `source`, or of the file it takes it from; one without a declaration when no text says it.
+    fun offerOf(source: PythonSource, name: String, shown: String, depth: Int): PythonOffer {
+        PythonOffer offer = PythonOffer(shown, source);
+        offer.class_ = this.classIn(source.file, name);
+        for (function in source.file.functions) {
+            offer.function = if (function.name == name) function else offer.function;
+        }
+        for (field in source.file.constants) {
+            offer.field = if (field.name == name) field else offer.field;
+        }
+        if (offer.class_ != null || offer.function != null || offer.field != null || depth > 8) {
+            return offer;
+        }
+        for (written in source.file.imports) {
+            if (written.name != "*" && (written.name == "" || written.alias != name)) {
+                continue;
+            }
+            PythonSource? other = this.sources.known(this.sources.moduleOf(source, written));
+            PythonOffer found = if (other == null || other == source) offer else this.offerOf(other, if (written.name == "*") name else written.name, shown, depth + 1);
+            if (found.class_ != null || found.function != null || found.field != null) {
+                return found;
+            }
+        }
+        return offer;
+    }
+
+    /// Everything the module offers, in the order of its text: what it declares, then what it says it takes from others.
+    fun offers(): List<PythonOffer> {
+        List<PythonOffer> all = [];
+        List<String> names = [];
+        List<String> none = [];
+        PythonFile file = this.home.file;
+        List<String> said = file.offered ?? none;
+        for (declared in file.classes) {
+            names.add(declared.name);
+        }
+        for (field in file.constants) {
+            names.add(field.name);
+        }
+        for (function in file.functions) {
+            names.add(function.name);
+        }
+        for (written in file.imports) {
+            // A package's names are often those of its files; a stub repeats a name it gives: `import a as a`.
+            Bool gives = written.isNamed && (if (file.path.endsWith(".pyi")) written.isRepeated else this.home.isPackage && !isForWriting(written.module));
+            if (written.name == "*") {
+                // Everything another file has: a module takes all of the one written in C behind it.
+                this.starNames(this.home, written, names, 0);
+            } else if (gives && written.name != "" && !written.alias.startsWith("_")) {
+                names.add(written.alias);
+            }
+        }
+        for (name in said) {
+            names.add(name);
+        }
+        List<String> seen = [];
+        for (name in names) {
+            if (seen.contains(name) || !isName(name)) {
+                continue;
+            }
+            seen.add(name);
+            PythonOffer offer = this.offerOf(this.home, name, name, 0);
+            if (isOwn(name) && !said.contains(name)) {
+                PythonFunction? function = offer.function;
+                if (function != null) {
+                    this.leaveOut(name, "its name starts with `_`: it is the file's own", function.place);
+                }
+                continue;
+            }
+            Bool isKnown = offer.class_ != null || offer.function != null || offer.field != null;
+            if (isKnown || !this.sources.isSubmodule(name)) {
+                all.add(offer);
+            }
+        }
+        return all;
+    }
+
+    /// The names `from other import *` gives.
+    fun starNames(source: PythonSource, written: PythonImport, names: List<String>, depth: Int) {
+        PythonSource? other = this.sources.known(this.sources.moduleOf(source, written));
+        if (other == null || other == source || depth > 8) {
+            return;
+        }
+        for (name in namesOf(other.file)) {
+            names.add(name);
+        }
+        for (inner in other.file.imports) {
+            if (inner.name == "*" && other.file.offered == null) {
+                this.starNames(other, inner, names, depth + 1);
+            }
+        }
+    }
+
+    fun planOffer(offer: PythonOffer) {
+        this.readAs(offer.source);
+        PythonFunction? function = offer.function;
+        PythonField? field = offer.field;
+        if (offer.class_ != null) {
+            PythonMade made = this.madeOf(offer.source, offer.class_ as PythonClass);
+            if (this.offersClass(made)) {
+                this.planOffered(made);
+            } else {
+                this.crossingOfMade(made, "");
+                this.module.passedOn[offer.name] = made.name;
+            }
+        } else if (function != null) {
+            ForeignFunction? made = this.planFunction(function, offer.name, null, "FLET_PY_CALL", false);
+            if (made != null) {
+                this.module.functions.add(made);
+            }
+        } else if (field != null) {
+            this.planConstant(field, offer.name);
+        } else if (!this.file.aliases.containsKey(offer.name)) {
+            // `re.IGNORECASE`, which only `__all__` says: its value, when it is no function.
+            this.module.readers.add(frogletName(offer.name));
+            this.module.functions.add(this.planOpen(offer.name, "", null));
+        }
+        this.readAs(this.home);
+    }
+
+    fun planOffered(made: PythonMade) {
+        match (made.shape) {
+            PythonShape.Enum => this.planEnum(made),
+            PythonShape.Flags => this.planFlags(made),
+            PythonShape.Class => this.planClass(made),
+            PythonShape.Open => this.planOpenClass(made),
+            PythonShape.Exception => this.leaveOut(made.symbol, "it is an exception: an Error whose code is \"${made.declared.name}\" when it is raised", made.declared.place),
+            PythonShape.Protocol => this.leaveOut(made.symbol, "it is a Protocol: a function that takes one takes an Any", made.declared.place),
+            _ => this.planRecord(made)
+        }
+    }
+
+    fun makePlan() {
+        this.module.doc = this.home.file.doc;
+        List<PythonOffer> offers = this.offers();
+        PythonContract? contract = this.contract;
+        for (offer in offers) {
+            PythonClass? class_ = offer.class_;
+            // One of another file of the project is that file's, and a program finds it in both modules.
+            if (class_ != null && !(this.mayImport(offer.source) && namesOf(offer.source.file).contains(class_.name))) {
+                this.offeredClasses["${offer.source.name}:${class_.name}"] = offer.name;
+            }
+        }
+        // A type is written before the functions that take it, as a reader looks for it.
+        for (round in 0..2) {
+            for (offer in offers) {
+                if ((round == 0) == (offer.class_ != null) && (contract == null || !contract.declares(offer.name))) {
+                    this.planOffer(offer);
+                }
+            }
+        }
+        if (contract != null) {
+            this.planContract(contract);
+        }
+        if (this.sources.isInstalled && !this.isBridge()) {
+            this.planAccessors();
+            this.module.beyond = "When Python has it all the same, the module's `pyCall(\"%\", [...])` calls it, and `pyAttr(\"%\")` reads it.";
+        }
+        for (module, names in this.imported) {
+            ForeignImport used = ForeignImport("", module, "");
+            used.names = names;
+            this.module.imports.add(used);
+        }
+        for (source in this.sources.all) {
+            if (source.problem != "") {
+                this.module.problems.add(ForeignProblem("FLET1393", source.problem, ForeignPlace(source.path, 1, 0, 1)));
+            }
+        }
+        List<String> files = [];
+        for (source in this.sources.all) {
+            // One inside Python has no file.
+            if (source.path.contains("/")) {
+                files.add(source.path);
+            }
+            if (source.file.path != source.path && source.file.path.contains("/")) {
+                files.add(source.file.path);
+            }
+        }
+        if (contract != null) {
+            files.add(contract.path);
+        }
+        this.module.files = files;
+    }
+
+    fun planContract(contract: PythonContract) {
+        for (field in contract.attributes) {
+            PythonType? type = field.type;
+            Bool mayFail = type != null && type.name == "Result";
+            PythonCrossing crossing = this.attributeType(if (mayFail) (type as PythonType).parts[0] else type);
+            ForeignFunction reader = this.planAttribute(field, field.name, null, "FLET_PY_READ", crossing);
+            this.module.readers.add(reader.name);
+            this.module.functions.add(reader);
+        }
+        for (function in contract.functions) {
+            ForeignFunction? made = this.planFunction(function, function.name, null, "FLET_PY_CALL", false);
+            if (made != null) {
+                this.module.functions.add(made);
+            }
+        }
+        for (problem in contract.problems) {
+            this.module.problems.add(problem);
+        }
+    }
+
+    fun shimText(): String {
+        String prefix = this.prefix;
+        List<String> out = ["/* Written by frog: what ${this.home.name} takes from Froglet and gives it. */",
+            "extern const int32_t ${prefix}_records[], ${prefix}_classes[], ${prefix}_enums[];", "FletPythonModule ${prefix}_module;"];
+        for (part in [this.declared, this.rows, this.tables]) {
+            for (line in part) {
+                out.add(line);
+            }
+        }
+        List<String> files = [];
+        for (k in 0..(if (this.sources.isInstalled && !this.isBridge()) 0 else this.sources.all.length)) {
+            PythonSource source = this.sources.all[k];
+            out.add("static const char s${k}[] = ${if (source.bytes.length > 0) cBytes(source.bytes) else cLines(source.text)};");
+            files.add("{ ${cLiteral(source.name)}, ${cLiteral(source.path)}, s${k}, sizeof s${k} - 1, ${if (source.isPackage) "true" else "false"} }");
+        }
+        List<String> none = [];
+        out.add(if (files.length == 0) "#define files NULL" else "static const FletPythonFile files[] = { ${files.join(", ")} };");
+        out.add(cTexts("folders", if (this.sources.isInstalled) none else this.sources.folders));
+        for (kind in ["Record", "Enum", "Class"]) {
+            List<String> all = [];
+            for (table in this.tablesOf(kind)) {
+                all.add("&" + table);
+            }
+            all.add("NULL");
+            out.add("static FletPython${kind} *const ${kind.toLower()}s[] = { ${all.join(", ")} };");
+        }
+        out.add("FletPythonModule ${prefix}_module = { ${cLiteral(this.home.name)}, files, ${files.length}, folders, records, enums, classs, NULL };");
+        for (function in this.functions) {
+            out.add(function);
+        }
+        return out.join("\n") + "\n";
+    }
+
+    /// The tables of this file's own records, enums or classes.
+    fun tablesOf(kind: String): List<String> {
+        String start = "FletPython${kind} ";
+        List<String> found = [];
+        for (line in this.declared) {
+            if (line.startsWith(start)) {
+                found.add(line.substring(start.length, line.length - start.length - 1));
+            }
+        }
+        return found;
+    }
+}
+
+/// The number that a member of a Flag is given: a whole number, `1 << 3`, `READ | WRITE` or auto(), the power of two above `highest`, what
+/// the members before it, `known`, go up to; null for another expression.
+fun flagValue(given: String, known: Map<String, Int>, highest: Int): Int? {
+    if (given == "auto ( )" || given == "enum . auto ( )") {
+        var next = 1;
+        while (next <= highest) {
+            next *= 2;
+        }
+        return if (highest < 0) null else next;
+    }
+    var total = 0;
+    // The words of the value are one space apart, and each `<` is one.
+    for (part in splitOn(given.replace(" < < ", "<").replace(" | ", "|"), "|")) {
+        List<String> shifted = splitOn(part, "<");
+        Int? first = known.get(shifted[0]) ?? rustInteger(shifted[0]);
+        Int? by = if (shifted.length == 1) 0 else rustInteger(shifted[1]);
+        if (first == null || by == null || shifted.length > 2 || first < 0 || first > 2305843009213693951) {
+            return null;
+        }
+        var value = first;
+        for (k in 0..by) {
+            if (value > 2305843009213693951) {
+                return null;
+            }
+            value *= 2;
+        }
+        // The bits that the parts before it have not.
+        var bit = 1;
+        while (bit <= value) {
+            total += if (value / bit % 2 == 1 && total / bit % 2 == 0) bit else 0;
+            bit *= 2;
+        }
+    }
+    return total;
+}
+
+/// The members of an Enum: what its body gives a value to.
+fun membersOf(declared: PythonClass): List<PythonField> {
+    List<PythonField> members = [];
+    for (field in declared.fields) {
+        if (field.given != null && field.type == null && !isOwn(field.name)) {
+            members.add(field);
+        }
+    }
+    return members;
+}
+
+/// `min_max` as a type's name writes it: `MinMax`.
+fun capitalized(name: String): String {
+    List<String> parts = [];
+    var upper = true;
+    for (k in 0..name.length) {
+        String c = name.substring(k, 1);
+        if (c == "_") {
+            upper = true;
+        } else {
+            parts.add(if (upper) c.toUpper() else c);
+            upper = false;
+        }
+    }
+    return parts.join("");
+}
+
+/// `text` as a C string.
+export fun cLiteral(text: String): String {
+    return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", "\\r").replace("\n", "\\n") + "\"";
+}
+
+/// The same for a whole file, a line of it on each line.
+fun cLines(text: String): String {
+    return cLiteral(text).replace("\\n", "\\n\"\n\"");
+}
+
+/// The bytes of a file that is not in UTF-8, as they are: Python reads them as its first lines say.
+fun cBytes(bytes: List<UInt8>): String {
+    String digits = "01234567";
+    List<String> parts = [];
+    for (c in bytes) {
+        parts.add(if (c == 10) "\\n\"\n\"" else if (c >= 32 && c < 127 && c != 34 && c != 92 && c != 63) fromUtf8([c]) else
+            "\\${digits.substring(c / 64, 1)}${digits.substring(c / 8 % 8, 1)}${digits.substring(c % 8, 1)}");
+    }
+    return "\"${parts.join("")}\"";
+}
+
+/// A C array of texts, with NULL last.
+export fun cTexts(name: String, texts: List<String>): String {
+    List<String> all = [];
+    for (text in texts) {
+        all.add(cLiteral(text));
+    }
+    all.add("NULL");
+    return "static const char *const ${name}[] = { ${all.join(", ")} };";
+}
+
+/// The names a file has for others that take all of them.
+fun namesOf(file: PythonFile): List<String> {
+    List<String>? said = file.offered;
+    if (said != null) {
+        return said;
+    }
+    List<String> names = [];
+    for (declared in file.classes) {
+        names.add(declared.name);
+    }
+    for (field in file.constants) {
+        names.add(field.name);
+    }
+    for (function in file.functions) {
+        names.add(function.name);
+    }
+    List<String> public = [];
+    for (name in names) {
+        if (!isOwn(name)) {
+            public.add(name);
+        }
+    }
+    return public;
+}
+
+fun unitOf(planner: PythonPlanner, home: PythonHome?): ForeignUnit {
+    planner.makePlan();
+    ForeignUnit unit = ForeignUnit(planner.module, planner.prefix);
+    unit.text = foreignModuleText(planner.module);
+    unit.recordNames = planner.recordNames;
+    unit.classNames = planner.classNames;
+    unit.enumNames = planner.enumNames;
+    unit.shim = planner.shimText();
+    if (home != null) {
+        unit.needs = [home.library, home.executable, str(home.minor)];
+    }
+    // fletllvm-python.h is written for the systems that have dlopen.
+    if (pythonSystem() == "win32") {
+        unit.module.problems.add(ForeignProblem("FLET1395", "'${planner.home.name}' is Python, which a program does not call on Windows yet."));
+    }
+    return unit;
+}
+
+/// The unit of the Python file at `path`, the module `name`.
+export fun loadPythonUnit(path: String, name: String): ForeignUnit? {
+    PythonHome? home = findPython(getDirectoryName(path) ?? "");
+    PythonSources sources = pythonSources(path, name, if (home == null) 14 else home.minor, pythonSystem());
+    PythonContract? contract = readContract(combine(sources.folders[0], "python/${name}.fleti"), name);
+    ForeignUnit unit = unitOf(PythonPlanner(sources, prefixOf(name), contract), home);
+    for (problem in if (home == null) List<ForeignProblem>() else missingModules(sources, home)) {
+        unit.module.problems.add(problem);
+    }
+    return unit;
+}
+
+/// The unit of what `import python "name"` names, a module of the Python of a program whose sources are in `folder`. Its text says
+/// what is wrong when there is none.
+export fun loadPythonModule(name: String, folder: String): ForeignUnit? {
+    PythonHome? home = findPython(folder);
+    PythonFound? found = if (home == null) null else findPythonModule(home, name);
+    PythonContract? contract = readContract(combine(folder, "python/${name}.fleti"), name);
+    PythonSources sources = installedSources(name, found, home, pythonSystem());
+    ForeignUnit unit = unitOf(PythonPlanner(sources, "fletn_${symbolText(name.replace(".", "__"))}", contract), home);
+    if (contract == null && home == null && unit.module.problems.length == 0) {
+        String asked = environmentVariable("FROG_PYTHON") ?? "";
+        String reason = if (asked != "") "FROG_PYTHON names ${asked}, where there is no Python 3.9 or later with its library." else
+            "no Python 3.9 or later was found: not in the project's .venv or VIRTUAL_ENV, nor in the folders of Homebrew, python.org, uv, pyenv, /usr and /usr/local. " +
+            "Install one, or set FROG_PYTHON to its python.";
+        unit.module.problems.add(ForeignProblem("FLET1392", "'${name}' is a module of Python, and ${reason}"));
+    } else if (contract == null && found == null && home != null) {
+        List<String> packages = [];
+        for (place in home.folders) {
+            if (place.endsWith("-packages")) {
+                packages.add(place);
+            }
+        }
+        List<String> modules = modulesOfPackage(home, name);
+        unit.module.problems.add(ForeignProblem("FLET1302", if (modules.length > 0) "'${name}' is a package, which is installed; its module is ${modules[0]}: import python \"${modules[0]}\"." else "Python has no module '${name}' for this program: it is not in the standard library of ${home.executable}, nor in " +
+            "${if (packages.length == 0) "its packages" else packages.join(" or ")}. `frog add python <package>` installs a package for this project, and FROG_PYTHON names another Python."));
+    }
+    return unit;
+}
+
+/// `froglet.python`.
+export fun loadPythonBridge(): ForeignUnit? {
+    PythonSources sources = sourcesOfText(pythonBridgeName, pythonBridgeText(), pythonSystem());
+    return unitOf(PythonPlanner(sources, prefixOf("froglet.python"), null), findPython(""));
+}
