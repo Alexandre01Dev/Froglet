@@ -3,8 +3,11 @@
 // the same questions to the SQL of pond itself, and compares the answers letter for letter.
 const { log, max, round } = Math;
 
-/** The order in which frog reads the files, and pond numbers what it finds: the project's own folder, then the others, the last first. */
-const read = (a, b) => { const [x, y] = [a, b].map(({ path }) => path.slice(0, max(0, path.lastIndexOf("/")))); return x === y ? (a.path < b.path ? -1 : 1) : !x ? -1 : !y ? 1 : x > y ? -1 : 1; };
+/** The order in which frog reads the files, and pond numbers what it finds: the files of a folder, then its folders, the last first. */
+const read = (a, b) => {
+    const x = a.path.split("/"), y = b.path.split("/"), i = x.findIndex((part, n) => part !== y[n]), file = i === x.length - 1;
+    return i < 0 ? 0 : file !== (i === y.length - 1) ? (file ? -1 : 1) : (x[i] < y[i]) === file ? -1 : 1;
+};
 const isTest = (path) => path.endsWith("_test.flet");
 
 /** pond gives fifty results at once, and says how many there are. */

@@ -97,8 +97,8 @@ export fun App(): Node {
         <Code text={"$ frog build line.flet\n$ FROGLET_MEMORY_QUOTA=2M ./build/line\nFLET9030 A Froglet list could not grow.\nthe pond is full"}/>
         <p>
             Ne comptez pas sur ce <code>catch</code>. Il marche quand une seule grosse demande échoue, comme ici, où la liste
-            veut s’agrandir. Quand des milliers de petits objets ont rempli la mémoire, il ne reste plus de place pour faire
-            l’erreur, et le programme s’arrête aussitôt avec <Diag code="FLET9030"/>. Les autres réglages sont
+            veut s’agrandir. Quand des milliers de petits objets ont rempli la mémoire, il peut ne plus rester de place pour
+            faire l’erreur, et le programme s’arrête alors aussitôt avec <Diag code="FLET9030"/>. Les autres réglages sont
             dans <Xref page="tools/frog/env#read-by-the-programs-frog-builds">Variables d’environnement</Xref>.
         </p>
 

@@ -29,7 +29,7 @@ export class Lake extends Pool {
         this.begin();
     }
     draw() {
-        const again = this.fit((wide) => (wide < 560 ? this.data.tall : this.data.wide)), { place, sheet, names, data, folders } = this;
+        const again = this.fit((wide) => (wide < 520 ? this.data.tall : wide < 800 ? this.data.middle : this.data.wide)), { place, sheet, names, data, folders } = this;
         if (again === null) return;
         sheet.width = round(this.wide * this.sharp);
         sheet.height = round(this.wide * place.h / place.w * this.sharp);
@@ -40,7 +40,9 @@ export class Lake extends Pool {
                 const x = place.spots[i * 2], y = place.spots[i * 2 + 1], half = max(3.4 * place.size / .6, place.size * sqrt(lines)), folder = path.includes("/") ? path.split("/")[0] : "", [fill, rim] = GREENS[folders.indexOf(folder) % GREENS.length].map(rgb), { shape, veins } = leaf([x, y, half, (i * 2.4) % 6.28]);
                 return [path, { id: path, x, y, half, fill, rim, shape: new Path2D(shape), veins: half > (small ? 13 : 20) ? new Path2D(veins) : null }];
             }));
-            names.replaceChildren(...Object.entries(place.names).map(([folder, [x, y]]) => { const one = document.createElementNS("http://www.w3.org/2000/svg", "text"); one.setAttribute("x", x); one.setAttribute("y", y); one.setAttribute("class", "folder"); one.style.setProperty("--deep", GREENS[folders.indexOf(folder) % GREENS.length][2]); one.style.setProperty("--folders", small ? "13px" : "17px"); one.textContent = folder; return one; }));
+            const size = small ? 13 : place.w < 700 ? 15 : 17;
+            this.labels = Object.entries(place.names).map(([folder, [x, y]]) => ({ left: x - folder.length * size * .29, right: x + folder.length * size * .29, top: y - size * .8, low: y + size * .25 }));
+            names.replaceChildren(...Object.entries(place.names).map(([folder, [x, y]]) => { const one = document.createElementNS("http://www.w3.org/2000/svg", "text"); one.setAttribute("x", x); one.setAttribute("y", y); one.setAttribute("class", "folder"); one.style.setProperty("--deep", GREENS[folders.indexOf(folder) % GREENS.length][2]); one.style.setProperty("--folders", `${size}px`); one.textContent = folder; return one; }));
         }
         if (this.answer) this.show({ ...this.answer.asked, falls: false, moves: false }); else { this.paint(0); this.leaves(0); }
     }
@@ -56,13 +58,16 @@ export class Lake extends Pool {
         this.element.style.cursor = one ? "pointer" : "";
         this.put(this.flag, one && one.id !== this.answer?.asked.id ? one : null);
     }
+    /** Puts a name beside its leaf: over it, or under it, or at its side, where it hides no name of a folder. */
     put(flag, one) {
         flag.classList.toggle("here", Boolean(one));
         if (!one) return;
         flag.textContent = one.id.split("/").at(-1);
-        const { place } = this, wide = flag.offsetWidth / this.k / 2, up = one.y - one.half * FLAT - 5;
-        flag.style.left = `${min(place.w - wide - 2, max(wide + 2, one.x)) / place.w * 100}%`;
-        flag.style.top = `${(up < 26 ? one.y + one.half * FLAT + 30 : up) / place.h * 100}%`;
+        const { place, k, labels } = this, w = flag.offsetWidth / k, tall = flag.offsetHeight / k, { x, y, half } = one, up = half * FLAT + 5;
+        const inside = ([left, top]) => [min(place.w - w - 2, max(2, left)), min(place.h - tall - 2, max(2, top))], hides = ([left, top]) => labels.reduce((sum, label) => sum + max(0, min(left + w, label.right) - max(left, label.left)) * max(0, min(top + tall, label.low) - max(top, label.top)), 0);
+        const [left, top] = [[x - w / 2, y - up - tall], [x - w / 2, y + up], [x + half + 6, y - tall / 2], [x - half - 6 - w, y - tall / 2]].map(inside).sort((a, b) => hides(a) - hides(b))[0];
+        flag.style.left = `${left / place.w * 100}%`;
+        flag.style.top = `${top / place.h * 100}%`;
     }
 
     /** Shows the answer of a question, as the inn does (scene.js). */
@@ -90,7 +95,7 @@ export class Lake extends Pool {
         this.rippling({ stone, reached, leaves: reached.filter((one) => one.depth === 1).slice(0, 60), times, wide: impact, rest, small: .8 });
         this.end = max(this.end, this.answer.settles);
         if (falls) this.fall(stone, begin, size);
-        this.falling = setTimeout(() => this.put(this.name, stone), begin);
+        this.lands(begin, () => this.put(this.name, stone));
         this.run();
         return { at, last };
     }

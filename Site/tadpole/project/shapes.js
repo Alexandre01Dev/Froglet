@@ -32,11 +32,3 @@ function edge({ x, y, w, h }, to, off) {
     if (abs(ux * far) > flat) { const side = Math.sign(ux) * flat, along = side * ux, away = side * side - h * h; far = along + Math.sqrt(max(0, along * along - away)); }
     return { x: x + ux * (far + off), y: y + uy * (far + off) };
 }
-export const onLine = ({ start, a, b, end }, t) => { const u = 1 - t, mix = (key) => u * u * u * start[key] + 3 * u * u * t * a[key] + 3 * u * t * t * b[key] + t * t * t * end[key]; return { x: mix("x"), y: mix("y") }; };
-
-/** A closed line around points, with no corner. */
-export function shore(points) {
-    const count = points.length, at = (i) => points[(i + count) % count];
-    return points.map((_, i) => { const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)], c = (k) => `${n(p1[k] + (p2[k] - p0[k]) / 6)}`, e = (k) => `${n(p2[k] - (p3[k] - p1[k]) / 6)}`; return `${i === 0 ? `M${n(p1[0])},${n(p1[1])}` : ""}C${c(0)},${c(1)} ${e(0)},${e(1)} ${n(p2[0])},${n(p2[1])}`; }).join("") + "Z";
-}
-export const between = (value, low, high) => min(high, max(low, value));
