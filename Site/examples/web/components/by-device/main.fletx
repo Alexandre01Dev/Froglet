@@ -1,0 +1,6 @@
+include std.dom;
+import Menu.{Menu};
+
+export fun App(): Node {
+    return <main><Menu/></main>;
+}

@@ -1,0 +1,8 @@
+print(range(1, 5).map(n -> n * n));
+
+const flies = {"Kero": 3, "Lily": 5};
+print(flies.filter((name, count) -> count > 3));
+print(flies.map((name, count) -> "${name}: ${count}").toList());
+
+const guests = ["Moss", "Lily", "Moss"].toSet();
+print(guests.count(), guests.any(name -> name == "Moss"));

@@ -1,4 +1,0 @@
-Float ratio = 3
-print(ratio / 2, typeOf(ratio))
-Float exact = 3.0
-print(exact / 2, typeOf(exact))

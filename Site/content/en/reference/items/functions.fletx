@@ -18,7 +18,7 @@ export fun App(): Node {
         <ul>
             <li>A function declared at the top level of a file may be called anywhere in that file, before or after
                 its declaration. It may call itself, and two functions may call each other.</li>
-            <li>The body is a block. A named function has no <code>=&gt;</code> body; that form belongs to lambdas
+            <li>The body is a block. A named function has no body after an arrow; that form belongs to lambdas
                 (<Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>).</li>
             <li>A function is private to its file unless it is declared <code>export fun</code> (see <Xref page="reference/items/visibility">Visibility and export</Xref>).</li>
             <li>Two declarations with one name and the same parameter types are <Diag code="FLET1207"/>; with different
@@ -29,10 +29,9 @@ export fun App(): Node {
 
         <h2>Parameters</h2>
         <ul>
-            <li>A parameter with a type is checked at each call when the program compiles, and again when a dynamic
-                value reaches it. A parameter without a type accepts any value; what the body does with it is checked
-                when the line runs.</li>
-            <li>Two parameters with one name are <Diag code="FLET1209"/>.</li>
+            <li>A parameter with a type is checked at each call when the program compiles. A parameter without a type
+                accepts any value; what the body does with it is checked when the line runs.</li>
+            <li>Two parameters with one name are <Diag code="FLET1209"/>. The list of parameters stays on one line.</li>
             <li>A default value makes a parameter optional. It must be a constant: a literal, <code>null</code>, or a
                 list or map of literals (<Diag code="FLET1295"/>). Every parameter after one with a default must have one
                 too (<Diag code="FLET1296"/>).</li>
@@ -70,16 +69,14 @@ export fun App(): Node {
             <li><code>return value</code> ends the function with that value; <code>return</code> alone, or reaching
                 the end of the body, ends it with <code>null</code>.</li>
             <li>Without a result type, the result type is taken from the returned values, <code>null</code> left
-                out: when they all have one type, a path that returns <code>null</code> or reaches the end stops the
-                program with <Diag code="FLET2006"/>; when they have several types, the result is not checked. With a
-                result type, each returned expression is checked against it (<Diag code="FLET1217"/>);
-                <code>Void</code> accepts no value.</li>
+                out. With a result type, each returned expression is checked against it (<Diag code="FLET1217"/>).
+                A <code>Void</code> function returns no value.</li>
         </ul>
         <Example id="reference/items/functions/return-void"/>
         <Warning>
             The compiler does not check that every path of a function with a result type returns. A path that
-            reaches the end returns <code>null</code>, and the program stops there with <Diag code="FLET2006"/> when the
-            type is not nullable.
+            reaches the end gives <code>null</code>, even when the type is not nullable: a native program goes on with
+            it, and a page stops there (<Diag code="FLET2006"/>).
         </Warning>
         <Example id="reference/items/functions/missing-return"/>
 
@@ -121,7 +118,7 @@ export fun App(): Node {
         <ul>
             <li>A call drops the overloads it cannot bind to. None left is <Diag code="FLET1441"/>, listing the
                 signatures. When several are left only because an argument is dynamic, the choice is made when the
-                line runs, by the value's type, the same way on every tier.</li>
+                line runs, by the value's type.</li>
             <li>A generic function cannot be overloaded (<Diag code="FLET1445"/>), nor can the value hooks <code>toString</code>, <code>equals</code>, <code>hashCode</code> and <code>dispose</code> (<Diag code="FLET1444"/>).</li>
             <li>A reference to an overloaded name without a call needs an expected function type to pick one, such as a
                 typed variable or parameter (<Diag code="FLET1443"/>).</li>
@@ -134,11 +131,8 @@ export fun App(): Node {
         <Example id="reference/items/functions/overload-overlap"/>
         <Example id="reference/items/functions/overload-value"/>
         <p>
-            Overloads are named by their parameter types in stack traces and the bytecode (<code>describe(String)</code>).
-            The C backend names each <code>flet_describe_&lt;id&gt;</code>; the web build and <code>frog build --lib</code> give
-            readable names built from the types (<code>geo_area_circle</code>). An overload has no way yet to choose
-            its exported name, and a native C# module cannot declare overload sets.
-            See <Xref page="book/20-generics-and-interfaces">Overloads and named constructors</Xref> for a tour.
+            In a C library, <code>frog build --lib</code> names each overload from its parameter types
+            (<code>geo_area_circle</code>). See <Xref page="book/20-generics-and-interfaces">Overloads and named constructors</Xref> for a tour.
         </p>
 
         <h2>Local functions</h2>
@@ -148,8 +142,9 @@ export fun App(): Node {
             <li>It is visible after its declaration and in its own body, so it may call itself.</li>
             <li>It cannot be called before its declaration, so two local functions cannot call each other
                 (<Diag code="FLET1204"/>).</li>
-            <li>Its name is a local variable holding a function value: unless it is given a function type, its
-                arity and parameter types are checked when it is called.</li>
+            <li>Its name is a local variable holding a function value: unless it is given a function type, the
+                compiler does not check the arguments of a call to it, and the call is checked as any call through a
+                value is (<Xref page="reference/expressions/calls">Calls</Xref>).</li>
         </ul>
         <Example id="reference/items/functions/local"/>
         <Example id="reference/items/functions/local-forward"/>
@@ -163,15 +158,5 @@ export fun App(): Node {
         </p>
         <Example id="reference/items/functions/values"/>
         <Example id="reference/items/functions/named-on-value"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM and IL run every form on this page. Typed IL runs an async function through the VM
-                (<Diag code="FLETIL1407"/>), and a function whose parameter or result type has no IL mapping as well.</li>
-            <li>native C: generic functions and async functions are refused with a <code>FLETC15xx</code> reason
-                (<Xref page="reference/diagnostics/native">FLETC</Xref>); every function is a C function named <code>flet_&lt;name&gt;_&lt;id&gt;</code>.</li>
-            <li>web: top-level functions, overloads and function values compile; <code>async</code> is refused
-                (<Xref page="reference/diagnostics/web">FLETJS002</Xref>).</li>
-        </ul>
     </Page>;
 }

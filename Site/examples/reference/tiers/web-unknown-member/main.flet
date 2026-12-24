@@ -1,2 +1,0 @@
-Any v = "text"
-print(v.length)

@@ -1,0 +1,139 @@
+// covers: workbench.checks-block workbench.fgram workbench.fgram-language-block workbench.fgram-rules-peg workbench.fgram-tokens-modes workbench.name-binding
+include std.dom;
+import site.{Page, Example, Code, Note, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["workbench/tutorial"]}>
+        <p>
+            A <code>.fgram</code> file describes how a text is written: its words, the order of its words, and which
+            names in it must exist. This one describes the map of a swamp:
+        </p>
+        <Example id="workbench/grammars/pads"/>
+        <p>
+            Add a line <code>pad mud leads to home</code> to <code>swamp.pads</code>, and start
+            from <code>mud</code> in <code>main.flet</code>.
+        </p>
+        <p>
+            The file has four blocks. <code>language</code> gives its name and the rule to start
+            from. <code>tokens</code> cuts the text into words, <code>rules</code> puts them in order,
+            and <code>lower</code> writes the Froglet, which has <Xref page="workbench/lowering">its own page</Xref>. A
+            comment starts with <code>//</code>.
+        </p>
+
+        <h2>The first block</h2>
+        <Code text={"language pads {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    forms = module\n    start = Swamp\n    runtime = \"runtime/pads.flet\"\n}"}/>
+        <table>
+            <thead><tr><th>Line</th><th>What it says</th></tr></thead>
+            <tbody>
+                <tr><td><code>start</code></td><td>the rule that describes a whole file. Required</td></tr>
+                <tr><td><code>forms</code></td><td><code>module</code>: a file of this language is used like a module. <code>embedded</code>: a piece of it stands inside a <code>.flet</code> file, through <Xref page="workbench/extension-packages">a package</Xref>. Or <code>module, embedded</code></td></tr>
+                <tr><td><code>runtime</code></td><td>a <code>.flet</code> file with functions for the Froglet produced, in the folder of the language</td></tr>
+                <tr><td><code>version</code>, <code>froglet</code></td><td>the version of the language, and of Froglet. For the reader</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Words</h2>
+        <table>
+            <thead><tr><th>In <code>tokens</code></th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"token NAME = /[a-z]+/"}</code></td><td>a kind of word, given by a pattern</td></tr>
+                <tr><td><code>{"token COMMA = \",\""}</code></td><td>one exact text</td></tr>
+                <tr><td><code>{"keywords \"pad\" \"leads to\""}</code></td><td>the fixed words of the language. They may have spaces</td></tr>
+                <tr><td><code>{"skip space = /[ \\t]+/"}</code></td><td>what the rules never see: spaces, comments</td></tr>
+                <tr><td><code>as keyword</code></td><td>its color in the editor</td></tr>
+            </tbody>
+        </table>
+        <p>
+            At each place, the longest one wins. If two are as long, a fixed text wins over a pattern. That is
+            why <code>pad</code> is never read as a <code>NAME</code>, and why no pad can be called <code>pad</code>.
+        </p>
+        <p>
+            Some texts have parts with their own rules, such as what is between quotes. <code>push</code> enters another
+            list of words, a <code>mode</code>, and <code>pop</code> comes back:
+        </p>
+        <Code text={"tokens {\n    token QUOTE = \"\\\"\" push string\n}\n\nmode string {\n    token TEXT  = /[^\"]+/\n    token QUOTE = \"\\\"\" pop\n}"}/>
+        <p>
+            <code>push</code> can also hand a part to Froglet. After <code>{"{"}</code>, this one reads an expression up
+            to the brace that closes it:
+        </p>
+        <Code text={"token OPEN = \"{\" push froglet.expression until \"}\""}/>
+        <p>
+            In place of <code>expression</code>, you can
+            write <code>type</code>, <code>parameters</code>, <code>statements</code> or <code>block</code>.
+        </p>
+
+        <h2>Rules</h2>
+        <table>
+            <thead><tr><th>In a rule</th><th>What fits</th></tr></thead>
+            <tbody>
+                <tr><td><code>A B</code></td><td><code>A</code>, then <code>B</code></td></tr>
+                <tr><td><code>A / B</code></td><td><code>A</code>, or <code>B</code> where <code>A</code> does not fit</td></tr>
+                <tr><td><code>A*</code></td><td>none, one or many</td></tr>
+                <tr><td><code>A+</code></td><td>one or many</td></tr>
+                <tr><td><code>A?</code></td><td>one or none</td></tr>
+                <tr><td><code>(A B)*</code></td><td>a group</td></tr>
+                <tr><td><code>{"&A"}</code>, <code>!A</code></td><td>nothing is read: <code>A</code> must come next, or must not</td></tr>
+                <tr><td><code>{"\"leads to\""}</code></td><td>this fixed word</td></tr>
+                <tr><td><code>name:NAME</code></td><td>a <code>NAME</code>, kept under the label <code>name</code> for the rest of the file</td></tr>
+                <tr><td><code>froglet.expression</code></td><td>the part that was handed to Froglet</td></tr>
+                <tr><td><code>EOF</code></td><td>the end of the file</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>/</code> stops at the first that fits. Write the longer one first:
+            with <code>{"\"jump\" / \"jump\" NUMBER"}</code>, the second is never tried.
+        </p>
+        <p>
+            A rule may not start with itself, nor repeat something that can be empty. frog refuses the grammar and says
+            where (<code>FLW1000</code>).
+        </p>
+
+        <h2>Names that must exist</h2>
+        <p>
+            Here is the same grammar, with two mistakes in the map:
+        </p>
+        <Example id="workbench/grammars/lost"/>
+        <p>
+            Repair both: <code>leads to</code> on the last line, and <code>home</code> on the line before. The second
+            message exists because of two lines in the grammar:
+        </p>
+        <Code text={"Pad   = \"pad\" name:NAME \"leads to\" next:Next (COMMA next:Next)* NEWLINE?\n        @define(pad, name, unique)\nNext  = target:NAME\n        @ref(pad, target)"}/>
+        <table>
+            <thead><tr><th>After a rule</th><th>What it says</th></tr></thead>
+            <tbody>
+                <tr><td><code>@define(pad, name)</code></td><td>the text under <code>name</code> is the name of a <code>pad</code></td></tr>
+                <tr><td><code>unique</code></td><td>two with the same name are an error, <code>FLW1102</code></td></tr>
+                <tr><td><code>@ref(pad, target)</code></td><td>the text under <code>target</code> must be the name of a <code>pad</code>, defined before or after. Otherwise <code>FLW1101</code></td></tr>
+                <tr><td><code>@scope(room)</code></td><td>the names defined inside this rule are seen only inside it</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The same lines give <Xref page="workbench/editor">your editor</Xref> "go to definition" and "rename".
+        </p>
+        <p>
+            <code>NEWLINE?</code> has a question mark because the last line of a file may end without one.
+        </p>
+
+        <h2>Several mistakes at once</h2>
+        <p>
+            frog stops at the first line it cannot read, unless a line at the end of <code>rules</code> tells it where to
+            start again:
+        </p>
+        <Code text={"recover Pad until NEWLINE"}/>
+        <p>
+            When a <code>Pad</code> goes wrong, skip to the end of its line and go on with the next. The example above
+            has it, so both mistakes are shown. The pad on the bad line is not known, and a line that leads to it gets
+            an error too.
+        </p>
+
+        <Planned>
+            <p>
+                A block <code>checks</code> will say more about a text: a name that nobody uses, too many lines, a scene that
+                must end with a choice. For now it is refused. Write such a check in Froglet, in the <code>runtime</code> file.
+            </p>
+        </Planned>
+        <p>
+            All the messages are in <Xref page="reference/diagnostics/workbench">errors of the workbench</Xref>.
+        </p>
+    </Page>;
+}

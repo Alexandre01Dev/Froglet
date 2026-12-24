@@ -3,5 +3,5 @@ error FLET1470: This cast can never succeed: a 'Player' is never an 'Enemy'.
   |
 4 | var e = p as Enemy;
   |         ^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1470 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

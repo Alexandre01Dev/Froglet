@@ -1,0 +1,5 @@
+import graphic.shader.{Color};
+import pads.{pad};
+
+const seen = pad();
+print("${seen.r.toFixed(3)} ${seen.g.toFixed(3)} ${seen.b.toFixed(3)}");

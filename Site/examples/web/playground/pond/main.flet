@@ -1,0 +1,4 @@
+// The words of the screen. The screen itself is in main.fletx.
+export fun mood(flies: Int): String {
+    return if (flies < 3) "Moss is asleep." else "Moss opens one eye.";
+}

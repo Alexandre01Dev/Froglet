@@ -1,0 +1,7 @@
+{
+  "id": "reference/editions/strict-future",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1961"
+  ]
+}

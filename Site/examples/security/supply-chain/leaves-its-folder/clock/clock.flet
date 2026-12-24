@@ -1,0 +1,5 @@
+include "../keys.flet" as keys;
+
+export fun ring(times: Int): String {
+    return "ding ".repeat(times) + keys.gate;
+}

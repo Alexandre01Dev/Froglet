@@ -1,7 +1,2 @@
 2
-error FLET2006: Function 'half' expects return type 'Int', but returned 'Null'.
-  --> main.flet:3:5
-  |
-3 |     return null                              // not an Int: stops here
-  |     ^^^^^^^^^^^
-error: Runtime error
+null

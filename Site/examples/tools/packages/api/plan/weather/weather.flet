@@ -1,0 +1,10 @@
+import weather.sky.{rainToday};
+
+/// What a frog should do today.
+export fun plan(): String {
+    return if (tooWet(rainToday())) "under a leaf" else "on a lily pad";
+}
+
+internal fun tooWet(rain: Int): Bool {
+    return rain > 10;
+}

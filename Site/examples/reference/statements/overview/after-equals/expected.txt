@@ -10,5 +10,6 @@ error FLET1101: Expected ';' or a line break between statements.
   |
 2 |     1 + 2                             // the line ended after =
   |     ^
-error: Compilation failed: 2 errors
-  → frog explain FLET1102 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

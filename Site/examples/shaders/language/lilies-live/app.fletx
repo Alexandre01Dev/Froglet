@@ -1,0 +1,9 @@
+include std.dom;
+import main.{draw};
+import lilies.{Lilies};
+
+const lilies = Lilies(time: 0.0);
+
+export fun App(): Node {
+    return draw(lilies, fun(seconds: Float) { lilies.time = seconds; });
+}

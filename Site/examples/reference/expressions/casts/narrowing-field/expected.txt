@@ -3,5 +3,6 @@ error FLET1403: Class 'Entity' has no field 'damage' (`this.target` is not narro
   |
 8 |             return this.target.damage            // a var field can change: it is not narrowed
   |                                ^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

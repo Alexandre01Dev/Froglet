@@ -1,1 +1,1 @@
-{"id":"notes/modules/startup","run":false,"reason":"The startup line of project.pad applies when the project is run with frog run in its folder; the site runs frog run main.flet, which runs the file alone."}
+{"id":"notes/modules/startup","run":false,"reason":"a page runs main.flet alone, without the startup line of project.pad"}

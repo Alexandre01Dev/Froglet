@@ -1,0 +1,11 @@
+{
+    "id": "web/moss/wrong-sheet",
+    "expectCodes": [
+        "LF1102",
+        "LF1101",
+        "LF1112"
+    ],
+    "expectExit": 1,
+    "run": false,
+    "reason": "the mistakes are in pond.moss, and frog run takes main.flet"
+}

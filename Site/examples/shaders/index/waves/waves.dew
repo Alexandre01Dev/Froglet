@@ -1,0 +1,9 @@
+/// Water that goes up and down, whiter on its crests.
+export shader Waves(time: Float, strength: Float = 0.12) {
+    vary height: Float
+    vertex {
+        height = sin(position.x * 6.0 + time) * cos(position.z * 5.0 - time)
+        position.y += height * strength
+    }
+    pixel { color = mix(#0f5c63, #d8f3e6, smoothstep(-0.6, 1.0, height)) }
+}

@@ -4,7 +4,7 @@ import { geometrie, polygone } from './forme.js'
 const NS = 'http://www.w3.org/2000/svg', { sin: S, cos: C, PI, abs, max, min, exp, hypot, random: alea } = Math
 const G = '#86C440', G2 = '#6FAE33', JAUNE = '#FFD25A', PUP = '#173D2B', EAU = '#138A7A'
 const TETE = 'M84,300 C90,262 100,225 112,186 C123,142 140,123 176,121 L540,112 C574,111 583,132 560,152 C492,210 332,274 210,316 C188,324 150,330 118,322 C92,314 86,290 84,300 Z'
-const ROND = 30, TROP = 60                    // a partir de 30 cotes elle roule ; au-dela de 60, il la perd
+const ROND = 29.5, TROP = 60.5                // a partir de 30 cotes elle roule, et il joue avec ; au-dela de 60, il la perd (le nombre de cotes est mesure sur la forme : 29,99 pour 30)
 const mel = (a, b, t) => a + (b - a) * t, doux = t => t * t * (3 - 2 * t), borne = (x, a, b) => max(a, min(b, x)), vers = (a, b, dt, k) => mel(a, b, 1 - exp(-dt * k))
 const p1 = p => p[0].toFixed(1) + ',' + p[1].toFixed(1)
 export function contour(P, w) {                      // le bord d'un trait dont la largeur change, bouts ronds
@@ -128,12 +128,13 @@ export function scene(svg, { largeur = 5400, sol = 800, x = 3300, fondDecor = sv
   function suit(dt) {                                                            // elle change doucement : il garde les mains dessus et recule avec elle
     const m = mode, la = place(forme()); m.t += dt; veut.mains = M.roue; veut.k = 20; veut.ir = 1.1; veut.lean = 5; veut.o = .8; e.f = min(la + 14, vers(e.f, la, dt, 12)); if (!mue && m.t > .5) { mode = null; e.deb = e.t; e.essai = 0; e.fin = e.t + m.suite }
   }
-  function ejecte(dt) {                                                          // elle grossit d'un coup : elle l'envoie hors de la page, et il revient en courant
-    const m = mode, bord_ = e.cam - gauche - 760; m.t += dt; veut.ir = 1.24; veut.pu = .7; veut.k = 24
-    if (m.no === 0) { const la = place(forme()); veut.mains = M.haut; if (e.f > la) e.f = la; if (m.t > .1) { m.no = 1; m.vx = -(1500 + 3.2 * m.force); m.vy = -1750; e.ecrase = .8; for (let i = 0; i < 6; i++) grain(e.f + 60 + 120 * alea(), sol - 6, 1.4) } }
+  function ejecte(dt) {                                                          // elle grossit d'un coup : elle l'envoie hors de la page, et il revient d'un saut
+    const m = mode, bord_ = e.cam - gauche - 760, envol = () => { if (e.f + m.vx * -2 * m.vy / 5200 < e.cam + 40) m.vy = min(m.vy, -2600 * (bord_ - e.f) / m.vx) };   // le sol s'arrete a gauche : le dernier rebond l'emporte jusqu'au bord de l'ecran
+    m.t += dt; veut.ir = 1.24; veut.pu = .7; veut.k = 24
+    if (m.no === 0) { const la = place(forme()); veut.mains = M.haut; if (e.f > la) e.f = la; if (m.t > .1) { m.no = 1; m.vx = -(1500 + 3.2 * m.force); m.vy = -1750; envol(); e.ecrase = .8; for (let i = 0; i < 6; i++) grain(e.f + 60 + 120 * alea(), sol - 6, 1.4) } }
     else if (m.no === 1) {
       m.vy += 5200 * dt; e.f += m.vx * dt; e.fy = min(0, e.fy + m.vy * dt); e.pivot = 420; e.fa -= 620 * dt; veut.mains = M.haut; veut.o = .5; e.ph += dt * 1.4
-      if (e.fy === 0 && m.vy > 0) { m.vy *= -.42; e.ecrase = .8; for (let i = 0; i < 4; i++) grain(e.f + 40 + 130 * alea(), sol - 6, (alea() - .5) * 2) } if (e.f < bord_) { m.no = 2; m.t = 0 }
+      if (e.fy === 0 && m.vy > 0) { m.vy *= -.42; envol(); e.ecrase = .8; for (let i = 0; i < 4; i++) grain(e.f + 40 + 130 * alea(), sol - 6, (alea() - .5) * 2) } if (e.f < bord_) { m.no = 2; m.t = 0 }
     } else { e.f = bord_; e.fy = e.fa = e.pivot = 0; e.m1 = e.m2 = null; veut.mains = M.ballant; if (m.t > .75) { mode = { quoi: 'revient', t: .45, suite: m.suite }; e.tour = 1 } }
   }
   const basse = () => sol - 15 - g.haut(g.pose(e.th)) - .55 * g.R > 618         // plus bas que ses mains
@@ -146,7 +147,17 @@ export function scene(svg, { largeur = 5400, sol = 800, x = 3300, fondDecor = sv
     else if (m.no === 3) { e.tour = C(PI * min(1, t / .4)); veut.mains = M.ballant; veut.tete = 24; veut.py = 18; if (t > .4) { e.tour = -1; m.x0 = e.f; passe() } }
     else { const loin = m.x0 - e.f, marche = loin < 520; if (marche) e.f -= 170 * dt; e.tour = -1; veut.o = marche ? .75 : 0; veut.mains = M.ballant; veut.lean = 9; veut.tete = 25; veut.py = 18; veut.px = 2; e.ecrase = max(e.ecrase, .16 + (marche ? 0 : .12 * max(0, S(t * 1.6)))); m.p = (m.p || 0) + dt; if (m.p > 2.6 && alea() < dt) { m.p = 0; larme() } }
   }
-  function revient(dt) { const m = mode, la = place(forme()); m.t += dt; if (m.t < .45) { e.tour = -C(PI * min(1, m.t / .3)); veut.mains = M.haut; veut.ir = 1.2; veut.tete = -6 } else { e.tour = 1; m.c = vers(m.c || 0, 1150, dt, 5); e.f = min(la, e.f + m.c * dt); veut.o = 1; veut.lean = 15; veut.mains = M.court; veut.ir = 1.08; if (e.f >= la - 1) { mode = null; e.deb = e.t; e.essai = 0; e.fin = e.t + m.suite } } }
+  function revient(dt) {
+    const m = mode, la = place(forme())
+    if (m.s === undefined) { const x0 = e.f - e.cam, d = 150 - x0; m.s = x0 < 0 ? { x0, d: borne(d / 2300, .62, 1.15), t: 0 } : 0 }   // hors de la page il n'y a pas de sol : il bondit jusqu'a sa plateforme
+    if (m.s) {
+      const s = m.s, avant_ = s.t; s.t += dt; const q = min(1, s.t / s.d); e.pivot = 420; e.tour = 1; veut.k = 20; veut.ir = 1.1
+      if (q < 1) { e.f = e.cam + mel(s.x0, 150, q); e.fy = arc(260, 0, 650 * s.d * s.d + 120, q); e.fa = mel(-12, 8, q); veut.o = 0; e.bond = q < .14 ? q / .14 : q > .8 ? (1 - q) / .2 : 1; veut.mains = q < .62 ? M.haut : M.ecarte; veut.lean = mel(14, 2, q); veut.py = q > .5 ? 12 : 0; return }
+      if (avant_ < s.d) { e.f = e.cam + 150; e.fy = e.bond = 0; e.ecrase = 1; for (let i = 0; i < 6; i++) grain(e.f + 30 + 150 * alea(), sol - 6, (alea() - .5) * 2.4) }
+      e.fa = vers(e.fa, 0, dt, 16); veut.o = 0; veut.mains = M.ecarte; veut.lean = 9; if (s.t < s.d + .2) return; m.s = 0; e.fa = e.pivot = 0; m.t = .45; m.c = 250
+    }
+    m.t += dt; if (m.t < .45) { e.tour = -C(PI * min(1, m.t / .3)); veut.mains = M.haut; veut.ir = 1.2; veut.tete = -6 } else { e.tour = 1; m.c = vers(m.c || 0, 1150, dt, 5); e.f = min(la, e.f + m.c * dt); veut.o = 1; veut.lean = 15; veut.mains = M.court; veut.ir = 1.08; if (e.f >= la - 1) { mode = null; e.deb = e.t; e.essai = 0; e.fin = e.t + m.suite } }
+  }
   const arc = (a, b, H, t) => mel(a, b, t) - 4 * H * t * (1 - t)
   function flotte(p, dt) {                                                       // la roue tombe, touche l'eau, puis flotte
     p.y = p.y || 0
@@ -209,8 +220,8 @@ export function scene(svg, { largeur = 5400, sol = 800, x = 3300, fondDecor = sv
       if (e.vy || e.hy) { e.air += dt; e.vy += 6200 * dt; e.hy = (e.hy || 0) + e.vy * dt; if (e.hy >= 0) { if (e.vy > 520) { e.ecrase = min(1, e.vy / 1800); for (let i = 0; i < 1 + e.vy / 500; i++) grain(e.f + 40 + 130 * alea(), sol - 6, (alea() - .5) * 2) } e.hy = e.vy = e.vol = 0 } }
       if (e.rv || e.rh) { e.rv += 6200 * dt; e.rh = (e.rh || 0) + e.rv * dt; if (e.rh >= 0 || etape > 1) { if (e.rv > 400) { e.secousse = max(e.secousse, .5); for (let i = 0; i < 3; i++) grain(e.X - 90 + 180 * alea(), sol - 6, (alea() - .5) * 2) } e.rh = e.rv = 0 } }
       e.bv = (e.bv || 0) + (-85 * (e.bal || 0) - 6.5 * (e.bv || 0) + (etape > 1 ? 0 : f) * (e.n < 12 ? .0062 : .0105)) * dt; e.bal = borne((e.bal || 0) + e.bv * dt, -.2, .2); if (abs(e.bal) < 1e-4 && abs(e.bv) < 1e-3) e.bal = e.bv = 0
-      if (e.hy < -70 && !e.vol) {                                                // en l'air, il ne la touche plus : trop rapide, il la perd ; sinon il court la reprendre
-        e.vol = 1; if (etape === 0 || etape === 1 || quoi === 'rond' && mode.v > 600) mode = { quoi: 'perdue', no: 2, t: 0, v: max(1050, (mode.v || 0) * 1.15), c: 0, vol: 1 }; else if (quoi === 'rond') Object.assign(mode, { no: 3, t: 0, c: 0 }); else if (!quoi && marche && e.n < 5) e.essai = Math.floor(e.essai / 2.8) * 2.8 + 1.56
+      if (e.hy < -70 && !e.vol) {                                                // en l'air, il ne la touche plus : trop ronde, il la perd ; sinon il court la reprendre
+        e.vol = 1; if (etape === 0 || etape === 1) mode = { quoi: 'perdue', no: 2, t: 0, v: max(1050, (mode.v || 0) * 1.15), c: 0, vol: 1 }; else if (quoi === 'rond') Object.assign(mode, { no: 3, t: 0, c: 0 }); else if (!quoi && marche && e.n < 5) e.essai = Math.floor(e.essai / 2.8) * 2.8 + 1.56
       }
     } else e.hy = e.vy = e.rh = e.rv = e.bal = e.bv = e.vol = 0
     if (mode?.quoi === 'action') action(dt)
@@ -239,9 +250,9 @@ export function scene(svg, { largeur = 5400, sol = 800, x = 3300, fondDecor = sv
     met(poly, 'd', 'M' + F.P.map(p1).join('L') + 'Z'); met(moyeu, 'cx', e.X); met(moyeu, 'cy', F.y); const th = e.th + (e.bal || 0), ray = g.cotes <= 12 ? g.som : Array.from({ length: 8 }, (_, i) => [g.R, i * PI / 4]); const ech_ = mue ? mue.R / g.R : 1; let r = ''; for (const [l_, f] of ray) { const b = f + th, i = min(78, l_ * .3), l = l_ * ech_; r += `M${p1([e.X + i * C(b), F.y + i * S(b)])}L${p1([e.X + (l - 62) * C(b), F.y + (l - 62) * S(b)])}` } if (porte) met(porteur, 'transform', `translate(${e.X.toFixed(1)} ${F.y.toFixed(1)}) rotate(${(th * 180 / PI).toFixed(2)}) scale(${(porte.k * porte.serre * ech_).toFixed(4)})`); met(moyeu, 'r', min(34, g.R * .13)); met(rayons, 'd', r)
     // la jambe d'appui reste presque droite et porte la hanche ; l'autre plie parce qu'elle se leve
     const LJ = 246, A = e.amp, pied = ph => { ph = ((ph % 1) + 1) % 1; if (ph < .6) return [A - 2 * A * ph / .6, 0]; const t = (ph - .6) / .4; return [-A + 2 * A * doux(t), (34 + .4 * A) * S(PI * Math.pow(t, .8))] }
-    const q1 = pied(e.ph), q2 = pied(e.ph + .5), dx = p => (p[0] - (e.recul || 0)) * o; let h = LJ - 4; for (const p of [q1, q2]) if (!p[1]) h = min(h, Math.sqrt(max(22500, (LJ - 4) ** 2 - dx(p) ** 2))); const Ti = borne(e.tire || 0, -1, 1), bas = max(0, Ti), haut = max(0, -Ti); h -= 84 * bas
+    const saute = e.bond || 0, q1 = pied(e.ph), q2 = pied(e.ph + .5), dx = p => p.b ?? (p[0] - (e.recul || 0)) * o; if (saute) { q1.b = mel(dx(q1), 168, saute); q1.h = mel(q1[1] * o, 128, saute); q2.b = mel(dx(q2), -176, saute); q2.h = mel(q2[1] * o, 96, saute) } let h = LJ - 4; for (const p of [q1, q2]) if (!p[1] && !saute) h = min(h, Math.sqrt(max(22500, (LJ - 4) ** 2 - dx(p) ** 2))); const Ti = borne(e.tire || 0, -1, 1), bas = max(0, Ti), haut = max(0, -Ti); h -= 84 * bas
     const H = [e.f + 104 - 40 * e.ef, sol - 17 - h], T = 270 - 14 * e.ef, N = [H[0] + T * S(L), H[1] - T * C(L)], dos = [(H[0] + N[0]) / 2 - 10 - 20 * e.ef, (H[1] + N[1]) / 2]
-    const patte = p => { const [k, b] = genou(H, [H[0] - 8 * (1 - o) + dx(p), sol - 17 - p[1] * o], LJ / 2); return [[(H[0] + b[0]) / 4 + k[0] / 2, (H[1] + b[1]) / 4 + k[1] / 2], b] }
+    const patte = p => { const [k, b] = genou(H, [H[0] - 8 * (1 - o) + dx(p), sol - 17 - (p.h ?? p[1] * o)], LJ / 2); return [[(H[0] + b[0]) / 4 + k[0] / 2, (H[1] + b[1]) / 4 + k[1] / 2], b] }
     met(jambeF, 'd', lisse([[dos[0] + 6, dos[1] + 46], [H[0] + 4, H[1] - 8], ...patte(q2)], [54, 60, 46, 34])); met(corps, 'd', lisse([[N[0] + 46, N[1] - 104], [N[0] + 14, N[1] - 48], [N[0] - 2, N[1] + 12], dos, H, ...patte(q1)], [112, 108, 98, 86, 72, 52, 36]))
     met(tete, 'transform', `translate(${(N[0] - 128).toFixed(1)} ${(N[1] - 298).toFixed(1)}) rotate(${(e.tete + 5 * e.ef + e.lean * .3 + o * 1.4 * S(4 * PI * e.ph) + 27 * bas - 13 * haut).toFixed(2)} 135 285)`)
     met(oeil, 'opacity', e.ferme ? 0 : 1); met(ferme, 'opacity', e.ferme ? 1 : 0); met(iris, 'r', (62 * e.ir).toFixed(1)); met(pup, 'transform', `translate(${(274 + e.px).toFixed(1)} ${(143 + borne(e.py + 17 * Ti, -18, 18)).toFixed(1)}) scale(${e.pu.toFixed(3)})`); met(cil, 'd', 'M224,140C238,166 278,166 292,140')

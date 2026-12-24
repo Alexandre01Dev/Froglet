@@ -1,0 +1,12 @@
+import std.contracts.* with syntax;
+
+fun largest(jumps: List<Int>): Int
+    requires jumps.length > 0
+    ensures jumps.contains(result)
+{
+    var best = 0;
+    for (cm in jumps) { if (cm > best) { best = cm; } }
+    return best;
+}
+
+print(largest([42, 60, 18]));

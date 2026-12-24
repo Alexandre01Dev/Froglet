@@ -1,7 +1,1 @@
-error FLET5001: Instruction budget of 100000 was exceeded.
-  --> main.flet:4:5
-  |
-4 |     counter = counter + 1
-  |     ^^^^^^^^^^^^^^^^^^^^^
-error: The instruction budget ran out
-  → Raise --max-instructions, or drop it: frog run has no cap by default.
+FLET5001: The program kept the page busy for more than 6000 ms, so it was stopped. Is there a loop that never ends?

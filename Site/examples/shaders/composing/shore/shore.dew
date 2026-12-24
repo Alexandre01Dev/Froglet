@@ -1,0 +1,25 @@
+import noise.{Noise}
+
+/// Two looks side by side: `left` up to `edge`, then `right`.
+shader Shore(edge: Float, left: shader, right: shader) {
+    pixel {
+        const beyond = smoothstep(edge, edge + 0.02, uv.x)
+        color = mix(left.color, right.color, beyond)
+    }
+}
+
+shader Water() {
+    pixel { color = mix(#0b3c49, #3fa796, uv.y) }
+}
+
+shader Sand() {
+    pixel { color = #d9c48f * (0.85 + Noise(uv, scale: 90.0) * 0.15) }
+}
+
+export shader Beach(time: Float) {
+    const tide = sin(time) * 0.05 + sin(uv.y * 14.0 + time) * 0.02
+    Shore(edge: 0.5 + tide) {
+        left { Water() }
+        right { Sand() }
+    }
+}

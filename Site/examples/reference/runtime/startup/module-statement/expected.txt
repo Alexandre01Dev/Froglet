@@ -1,7 +1,8 @@
 error FLET1307: Imported modules cannot execute top-level statements yet (their own variables excepted).
-  --> settings\defaults.flet:2:1
+  --> settings/defaults.flet:2:1
   |
 2 | print("an imported module cannot run statements")
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1307 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

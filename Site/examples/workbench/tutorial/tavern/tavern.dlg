@@ -1,0 +1,18 @@
+# The tavern: the example of the dialogue language.
+dialogue tavern(name: String, gold: Int)
+
+# The barkeep greets whoever comes in.
+scene intro
+    Barkeep: "Welcome, {name}. You have {gold} gold."
+    choice "Order a drink" -> bar if {gold >= 5}
+    choice "Step outside" -> outside
+end
+
+scene bar
+    Barkeep: "That will be 5 gold. \"Cheers!\""
+    choice "Back to the door" -> outside
+end
+
+scene outside
+    Narrator: "The night is cold; {name} walks home."
+end

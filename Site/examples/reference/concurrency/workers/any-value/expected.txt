@@ -1,6 +1,1 @@
-error FLET2032: A Future failed and nothing awaited it: FLET2040: Argument 1 of Worker.spawn is a mutable List, which cannot cross to a worker: give it up with 'move', or pass an immutable value (a record, a PersistentList).
-  --> main.flet:6:18
-  |
-6 |     var worker = Worker.spawn(describe, payload)
-  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Runtime error
+FLET2032: A Future failed and nothing awaited it: FLET2040: Argument 1 of Worker.spawn is a mutable List, which cannot cross to a worker: give it up with 'move', or pass an immutable value (a record, a PersistentList).

@@ -3,5 +3,5 @@ error FLET1962: await is only valid inside a function, which then becomes async;
   |
 4 | for await (value in pipe) {
   |     ^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)

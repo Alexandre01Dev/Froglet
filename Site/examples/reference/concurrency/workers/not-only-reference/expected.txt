@@ -9,5 +9,6 @@ error FLET1987: 'numbers' cannot move: 'numbers' was stored, passed or returned 
   |
 9 |     var worker = Worker.spawn(total, move numbers)   // alias still refers to it
   |                                      ^^^^^^^^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1987 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,11 @@
+{
+    "id": "web/include-css/wrong-names",
+    "expectCodes": [
+        "FLET1343",
+        "FLET1344",
+        "FLET1345"
+    ],
+    "expectExit": 1,
+    "run": false,
+    "reason": "the mistake is in main.fletx, and frog run takes main.flet"
+}

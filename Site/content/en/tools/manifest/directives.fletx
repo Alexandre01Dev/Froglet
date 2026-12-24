@@ -3,15 +3,14 @@
 // covers: manifest.include~c manifest.metadata manifest.package-metadata manifest.registry manifest.targets
 // covers: manifest.version tracing.blackbox.froglet-project
 include std.dom;
-import site.{Page, Example, Code, Warning, Term, Xref, Diag};
+import site.{Page, Example, Code, Term, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/manifest/project-pad"]}>
         <p>
             Each setting of <code>project.pad</code>, in the order a manifest usually lists them: its forms, its
             checks and what it changes. <Xref page="tools/manifest/project-pad">project.pad</Xref> gives the syntax
-            the settings share. Each form is shown in the project block; the line each one replaces in the old
-            format is in <Xref page="tools/manifest/legacy">the old format</Xref>.
+            the settings share.
         </p>
 
         <h2>Package metadata</h2>
@@ -32,11 +31,9 @@ export fun App(): Node {
             <li>A project with a name and a <code>version</code> can be published. Published versions never change:
                 a fix is a new version.</li>
             <li><code>froglet</code> is a string because <code>0.10</code> and <code>0.1</code> are the same number. A
-                version newer than the compiler is an error, and the resolver skips package versions that need a
-                newer Froglet than the one installing them.</li>
-            <li>Registries require <code>license</code>. <code>frog publish</code> warns
-                when <code>froglet</code>, <code>description</code> or <code>license</code> is missing, and <code>keywords</code> are
-                what <code>frog search</code> matches with the name and the description.</li>
+                version newer than the compiler is an error.</li>
+            <li>Registries require <code>license</code>. <code>keywords</code> are what a search matches, with the name and
+                the description.</li>
         </ul>
         <Code text={"project.pad:2 This project requires Froglet 9.0, but this compiler implements Froglet 0.1."}/>
         <Code text={"project.pad:2 Write froglet as a string: \"0.1\"."}/>
@@ -54,7 +51,7 @@ export fun App(): Node {
         </p>
 
         <h2>include</h2>
-        <Code text={"include std\ninclude std, http"}/>
+        <Code text={"include std\ninclude std, std.json"}/>
         <p>
             The modules every source file of the project includes, as if each file began
             with <code>include std;</code>. The statement may be repeated; the lines together give the complete list,
@@ -64,51 +61,60 @@ export fun App(): Node {
         <ul>
             <li>A module listed twice is <Diag code="FLET1502"/>; a name that is not a module path
                 is <Diag code="FLET1501"/>.</li>
-            <li>A module the host does not provide is <Diag code="FLET1504"/>. The modules frog provides are those
-                of <Xref page="std/index">the standard library</Xref>; an engine host adds its own.</li>
+            <li>A module that cannot be listed here is <Diag code="FLET1504"/>. The ones that
+                can: <code>std</code>, <code>std.cli</code>, <code>std.dom</code>, <code>std.env</code>, <code>std.fs</code>, <code>std.http</code>, <code>std.json</code>, <code>std.process</code>, <code>std.trace</code> and <code>std.webgl</code>. The
+                other modules of <Xref page="std/index">the standard library</Xref> are included in the file that uses
+                them.</li>
             <li>A package's modules compile with the package's own <code>include</code> list, not the project's; a
-                package that includes a module the host does not provide is <Diag code="FLET1735"/>.</li>
-            <li>In a project, host functions that are neither included nor imported are refused, so the list is also
+                package that includes a module <code>frog</code> does not have is <Diag code="FLET1735"/>.</li>
+            <li>In a project, the functions of a module that is neither included nor imported are refused, so the list is also
                 what the capability checks see.</li>
         </ul>
         <Example id="tools/manifest/directives/include-unregistered"/>
 
         <h2>startup</h2>
-        <Code text={"startup = \"main.flet\"\nstartup { file = \"Scripts/Game.flet\", function = main }\nstartup { file = \"app.flet\", event = app.ready }"}/>
+        <Code text={"startup = \"main.flet\"\nstartup { file = \"Scripts/Game.flet\", function = main }"}/>
         <p>
-            What <code>frog run</code> starts when it is given no file: a file whose top-level code runs, then a
-            function whose result is printed, or an event. Without the setting, <code>frog run</code>
+            What <code>frog run</code> starts when it is given no file: a file whose top-level code runs, then the
+            function, if you name one. Without the setting, <code>frog run</code>
             starts <code>main.flet</code>. The file is a relative <code>.flet</code> path inside the project;
-            anything else is <Diag code="FLET1505"/>, and a second <code>startup</code> is <Diag code="FLET1506"/>. <Xref page="reference/runtime/startup">Startup</Xref> describes
-            the three kinds.
+            anything else is <Diag code="FLET1505"/>, and a second <code>startup</code> is <Diag code="FLET1506"/>. <Xref page="reference/runtime/startup">Startup</Xref> gives the order in which
+            things run.
         </p>
 
         <h2>edition</h2>
-        <Code text={"edition = strict          // or gradual, the default"}/>
+        <Code text={"edition = 2026\nedition = [2026, strict]     // or gradual, the default"}/>
         <p>
-            The language <Term id="edition">edition</Term> of every file of the project. A file may also start
-            with <code>strict;</code> to be strict on its own. Today, strict code requires a <code>Bool</code> condition
-            in an <code>if</code> expression; the gradual edition reads other values by
+            The <Term id="edition">edition</Term> of the language that every file of the project is written in, and how
+            strict its checks are. Without the setting, a project is in edition
+            2026. <Xref page="reference/editions">Editions</Xref> says what a year means.
+        </p>
+        <p>
+            A file may also start with <code>strict;</code> to be strict on its own. Strict code requires
+            a <code>Bool</code> condition in an <code>if</code> that gives a value. Gradual code reads other values by
             their <Term id="truthiness">truthiness</Term>:
         </p>
         <Example id="tools/manifest/directives/edition-gradual"/>
         <Example id="tools/manifest/directives/edition-strict"/>
         <p>
-            A value other than <code>gradual</code> or <code>strict</code> is <Diag code="FLET1509"/>; a second
-            edition is <Diag code="FLET1510"/>. The rules of each edition are
-            in <Xref page="reference/types/overview">the type system</Xref>, and the strict codes
-            are <code>FLET18xx</code>.
+            An edition that does not exist is <Diag code="FLET1509"/>; a second one is <Diag code="FLET1510"/>. The codes
+            of strict code are <code>FLET18xx</code>.
         </p>
 
-        <h2>capabilities</h2>
-        <Code text={"capabilities net, fs"}/>
+        <h2>capabilities and capability</h2>
+        <Code text={"capabilities net, fs                      // what the code may reach\n\ncapability fs \"scores\"                    // what the program asks for when it runs\ncapability process \"To start git.\""}/>
         <p>
-            What the code of a package reaches outside the
+            <code>capabilities</code> says what the code of a package reaches outside the
             program: <code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code> and <code>ffi</code>, and the device capabilities. A package
-            without the line may reach none; the project's own code has no limit unless its manifest has the line,
-            and then it is held to it too. A module or an <code>extern</code> beyond the list is <Diag code="FLET1736"/>:
+            without the line may reach none. A project that has the line is held to it too. A module or
+            an <code>extern</code> beyond the list is <Diag code="FLET1736"/>:
         </p>
         <Example id="tools/manifest/directives/capabilities"/>
+        <p>
+            <code>capability</code> is for the program itself. It asks for one thing, with the folder, the variable or the
+            reason that goes with it. A project that includes <code>std.fs</code>, <code>std.env</code>, <code>std.process</code> or <code>std.system</code> without
+            asking gets <Diag code="FLET4202"/>, whose message gives the line to write.
+        </p>
         <p>
             An unknown name or a name listed twice
             is <Diag code="FLET1519"/>. <Xref page="security/capabilities">Capabilities</Xref> explains each one and how <code>frog.lock</code> grants
@@ -117,40 +123,35 @@ export fun App(): Node {
 
         <h2>forbid</h2>
         <Code text={"forbid net, process\nforbid module std.process\nforbid package left_pad"}/>
-        <Warning>
-            Only the frog written in C# holds to <code>forbid</code>. The one written in Froglet accepts the line and
-            does nothing with it: a program that uses what the line forbids compiles and runs there.
-        </Warning>
         <p>
             Capabilities, modules and packages that neither the project nor any of its dependencies may use.
             The statement may be repeated. Only the root project's lines
-            count. <code>frog add</code>, <code>install</code> and <code>update</code> refuse what it forbids before downloading it, and the compiler
+            count. <code>frog install</code> refuses what it forbids before writing anything, and the compiler
             refuses code that reaches it, with <Diag code="FLET1739"/>; an installed package it forbids
             is <Diag code="FLET1747"/>. A wrong word, a name twice, or a manifest that forbids what it also asks for
-            is <Diag code="FLET1526"/>. With the frog written in C#:
+            is <Diag code="FLET1526"/>:
         </p>
         <Code text={"project app {\n    include std\n    forbid net, process\n}\n\n// main.flet\ninclude http;\nprint(escapeHtml(\"<b>\"));"}/>
-        <Code text={"frog run main.flet\nerror FLET1739: This project reaches module 'http', which needs the 'net' capability (network access: servers, sockets, HTTP), but the project forbids it (line 3 of project.pad ('forbid net, process')): remove that code, or lift the ban by editing that line. No command-line option overrides a 'forbid'.\n  --> main.flet:1:1\n  |\n1 | include http;\n  | ^^^^^^^^^^^^"}/>
-        <Code text={"project.pad:3 Unknown capability 'gpu' in 'forbid'; expected one of net, fs, process, env, ffi, camera, microphone, location, location-background, photos, photos-add, notifications, push, bluetooth, contacts, background-audio, background-tasks, local-network, or 'forbid module gpu' for a module, 'forbid package gpu' for a package."}/>
+        <Code text={"frog run main.flet\nerror FLET1739: This project reaches module 'std.http', which needs the 'net' capability (network access: servers, sockets, HTTP), but the project forbids it (line 3 of project.pad ('forbid net, process')): remove that code, or lift the ban by editing that line. No command-line option overrides a 'forbid'.\n  --> main.flet:1:1\n  |\n1 | include http;\n  | ^^^^^^^^^^^^"}/>
+        <Code text={"project.pad:3 Unknown capability 'gpu' in 'forbid'; expected one of net, fs, process, env, ffi, system, camera, microphone, location, location-background, photos, photos-add, notifications, push, bluetooth, contacts, background-audio, background-tasks, local-network, or 'forbid module gpu' for a module, 'forbid package gpu' for a package."}/>
         <p>
             <Xref page="security/forbid">Forbidding</Xref> describes every place where the line counts.
         </p>
 
         <h2>dependencies</h2>
-        <Code text={"dependencies {\n    json   = \"^1.2.0\"\n    colors = \"git+https://example.org/frogs/colors@v1.2.0\"\n}"}/>
+        <Code text={"dependencies {\n    text { path = \"../text\" }\n    json   = \"^1.2.0\"\n    colors = \"git+https://example.org/frogs/colors@v1.2.0\"\n}"}/>
         <p>
-            One entry per package: a version range, or a Git source at a tag or a commit. <code>frog add</code> and <code>frog remove</code> edit
-            this block and keep its comments. Every rule is
-            in <Xref page="tools/manifest/dependencies">dependencies and version ranges</Xref>; errors
-            are <Diag code="FLET1516"/>.
+            One entry per package: a folder, a version range, or a Git source at a tag or a
+            commit. <Xref page="tools/manifest/dependencies">Dependencies and version ranges</Xref> gives every rule, and
+            says which of them <code>frog install</code> takes. Errors are <Diag code="FLET1516"/>.
         </p>
 
         <h2>native and upstream</h2>
         <Code text={"native m, kernel32\nnative fnv { source = \"csrc\", files = [\"fnv1a.c\"], defines = [\"FNV_UNROLL=4\"] }\nupstream { url = \"https://example.org/fnv\", version = \"1.0.0\" }"}/>
         <p>
-            <code>native</code> names the libraries an <code>extern</code> declaration may load, and, in its block
-            form, the files a package ships, downloads or builds for each platform
-            (<Diag code="FLET1512"/>). <code>upstream</code> says where repackaged code comes from (<Diag code="FLET1520"/>). Both are
+            <code>native</code> names the libraries an <code>extern</code> declaration may load. Its block
+            form gives the files a package ships, downloads or builds for each platform
+            (<Diag code="FLET1512"/>). <code>upstream</code> says where repackaged code comes from. Both are
             in <Xref page="tools/packages/native">packages with native libraries</Xref>.
         </p>
 
@@ -159,11 +160,10 @@ export fun App(): Node {
         <p>
             <code>features</code> authorizes language features by name, each with the permissions it is given
             (<code>declarative</code>, <code>runtime</code>, <code>compiler</code>, <code>native</code>; an empty
-            list is declarative only); a source file then turns one on with <code>use</code>. A malformed entry
-            is <Diag code="FLET1507"/>, a feature twice <Diag code="FLET1508"/>. <code>extensions</code> lists JSON
-            language-extension packages by path: declarative syntax extensions, bounded to 256 KB and checked with
-            their own codes (<Diag code="FLET1740"/> to <Diag code="FLET1746"/>), a mechanism apart from library
-            packages; a path twice, or a file that cannot be read, is <Diag code="FLET1706"/>. Both are described
+            list is declarative only); a source file then turns one on with <code>use</code>. A feature that is not installed
+            is <Diag code="FLET1601"/>. <code>extensions</code> lists, by path, JSON files that add syntax to the language. They
+            are apart from the packages of a library. One that is not written as it should be
+            is <Diag code="FLET1701"/>, and one that cannot be read <Diag code="FLET1706"/>. Both are described
             in <Xref page="workbench/extension-packages">extension packages</Xref>.
         </p>
 
@@ -178,7 +178,7 @@ export fun App(): Node {
             applies the setting when it starts. <code>frog trace</code> prints the newest report.
         </p>
         <p>
-            An invalid entry does not stop the build: it is ignored with the warning <Diag code="FLET1521"/>.
+            An invalid entry stops nothing: it is ignored.
         </p>
         <Example id="tools/manifest/directives/blackbox-ignored"/>
         <p>
@@ -188,35 +188,14 @@ export fun App(): Node {
         <h2>Platforms and the application</h2>
         <Code text={"platforms desktop, mobile\ncapability camera \"To scan the codes of the parcels.\"\napp { id = \"dev.example.weather\", title = \"Weather\", orientation = [portrait] }\nios { min-os = \"26.0\", devices = [phone, tablet] }"}/>
         <p>
-            <code>platforms</code> says where the program runs; <code>capability</code> asks for a device
-            capability with the reason shown to the user; <code>app</code> gives the application's identity,
+            <code>platforms</code> says where the program runs; <code>capability</code>, for something of the device, takes
+            the reason shown to the user; <code>app</code> gives the application's identity,
             and <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code> and <code>ios</code> each
             platform's settings. A setting that takes several values (<code>scheme</code>, <code>link</code>) takes a
             list. All of them are in <Xref page="platforms/manifest">the platform manifest</Xref>.
         </p>
 
-        <h2>Host directives</h2>
-        <p>
-            A program that embeds Froglet may claim other first words for its own settings, such as
-            the <code>web</code> settings of a web host. It registers an <code>IFletManifestDirectiveProvider</code>,
-            which receives the claimed entries in order, as words: the statement <code>web route "/" index</code> gives
-            the words <code>web route / index</code>, and the block <code>{"web { target = static }"}</code> gives one
-            entry per property, <code>web target static</code>. The provider returns its diagnostics and a typed value
-            the host reads from the compilation result; a provider that throws is <Diag code="FLET1511"/>. A word no
-            provider claims is <Diag code="FLET1501"/>.
-        </p>
-        <p>
-            The built-in words cannot be claimed:
-        </p>
-        <Code text={"project name version froglet description license author authors repository keywords registry\ninclude feature features package extensions startup edition blackbox dependency dependencies\nnative capabilities upstream forbid platforms capability app windows macos linux android ios"}/>
-        <p>
-            When a package's manifest is read as a dependency, or by frog, entries for a host that is not there are
-            skipped instead of reported, so a package written for one host still installs elsewhere. A
-            package's <code>forbid</code> line is never skipped. <Xref page="ffi/embedding">Embedding Froglet</Xref> shows
-            a provider.
-        </p>
-
-        <h2>sources, site and public</h2>
+        <h2>sources and site</h2>
         <Code text={"sources = \"src\"     // the paths of modules start in src/\nsite    = \"ui\"      // the folder of the screens"}/>
         <p>
             The folders of the project, written from the manifest's own folder. With <code>sources</code>, the
@@ -225,18 +204,13 @@ export fun App(): Node {
         <Example id="tools/manifest/directives/sources"/>
         <p>
             With <code>site</code>, <code>frog build</code> alone builds the screens of that folder,
-            into <code>build/web</code>. The frog written in C# reads the word in another
-            way: <code>frog build --lib</code> writes the site into that folder, and copies the files
-            of <code>public = "static"</code> beside it. The one written in Froglet does nothing
-            with <code>public</code>.
+            into <code>build/web</code>.
         </p>
 
         <h2>targets</h2>
         <p>
-            <code>targets vm, native, web</code> says what the project is built for,
-            among <code>vm</code>, <code>il</code>, <code>native</code>, <code>web</code> and <code>jvm</code>. Only the frog
-            written in C# checks the names, and its project window shows them. The target of a build still comes from
-            the command line: <code>frog build --target web</code>.
+            <code>targets native, web</code> writes down what the project is built for. It changes no build: the target
+            comes from the command line, as in <code>frog build --target web</code>.
         </p>
     </Page>;
 }

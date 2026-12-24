@@ -1,0 +1,7 @@
+{
+  "id": "reference/spec-differences/short-case",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1253"
+  ]
+}

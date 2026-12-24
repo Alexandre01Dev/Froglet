@@ -1,0 +1,18 @@
+using interop.rust;
+
+import files.{Problem, fails, read}
+
+for (kind in 0..4) {
+    match (fails(kind)) {
+        Ok(value) => print("ok ${value}"),
+        Err(problem) => match (problem) {
+            .Missing => print("missing"),
+            .Code(code) => print("code ${code}"),
+            .Named(who, at) => print("named ${who} ${at}")
+        }
+    }
+}
+match (read("/no/such/file")) {
+    Ok(text) => print(text),
+    Err(error) => print("${error.code}: ${error.message}")
+}

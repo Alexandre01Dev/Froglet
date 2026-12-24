@@ -3,5 +3,6 @@ error FLET1917: The attribute 'class' is written twice.
   |
 3 |     return <p class="a" class="b">text</p>;
   |                         ^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

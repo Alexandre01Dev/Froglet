@@ -1,0 +1,1 @@
+{"id": "ffi/dotnet/clock", "run": false, "reason": "it compiles C#, which a page cannot do; what it prints comes from a run with frog"}

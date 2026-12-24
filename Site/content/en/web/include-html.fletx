@@ -1,0 +1,118 @@
+// covers: web.include-html.page web.include-html.fragment web.include-html.codes
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/index"]}>
+        <p>
+            Somebody drew a page in HTML, with an <code>id</code> on each button and on each text that will change. Include
+            the page, and those names are there in your program. frog reads the page while it compiles, so a name that is not in
+            it is an error before anybody opens the page.
+        </p>
+        <Code text={"frog build --target web main.flet -o out"}/>
+        <Example id="web/include-html/catch"/>
+        <p>
+            Each click on "Catch a fly" adds one, and "Let them go" empties the jar. In the
+            HTML, <code>id="count"</code> gives <code>page.count</code>, and <code>id="catch-one"</code> gives <code>page.catchOne</code>,
+            without the hyphen. Reading and writing are calls: <code>page.count.text()</code> gives the
+            text, <code>{"page.count.setText(…)"}</code> changes it.
+        </p>
+        <p>
+            The folder <code>out</code> holds <code>pond.html</code> with a tag for the program added at its
+            end, <code>main.js</code>, <code>froglet-vm.js</code>, and <code>pond.css</code>, because the page links it.
+        </p>
+
+        <h2>A name that is not there</h2>
+        <p>
+            Both lines of this program are wrong. frog knows the page, and says which name was meant.
+        </p>
+        <Example id="web/include-html/wrong-name"/>
+        <p>
+            <code>frog fix</code> writes the second repair by itself. For the misspelled name it shows the line, and you
+            decide.
+        </p>
+
+        <h2>What an element can do</h2>
+        <table>
+            <thead><tr><th>Element</th><th>Members</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td>every one</td>
+                    <td><code>text()</code>, <code>{"setText(…)"}</code>, <code>hidden()</code>, <code>{"setHidden(…)"}</code>, <code>{"attribute(name)"}</code>, <code>{"setAttribute(name, value)"}</code>, <code>{"removeAttribute(name)"}</code>, <code>{"hasClass(name)"}</code>, <code>{"addClass(name)"}</code>, <code>{"removeClass(name)"}</code>, <code>{"onClick(listener)"}</code></td>
+                </tr>
+                <tr>
+                    <td><code>button</code></td>
+                    <td><code>disabled()</code>, <code>{"setDisabled(…)"}</code></td>
+                </tr>
+                <tr>
+                    <td><code>input</code>, <code>textarea</code>, <code>select</code></td>
+                    <td><code>value()</code>, <code>{"setValue(…)"}</code>, <code>checked()</code>, <code>{"setChecked(…)"}</code>, <code>disabled()</code>, <code>{"setDisabled(…)"}</code>, <code>{"onInput(listener)"}</code>, <code>{"onChange(listener)"}</code></td>
+                </tr>
+                <tr><td><code>form</code></td><td><code>{"onSubmit(listener)"}</code></td></tr>
+                <tr><td><code>img</code></td><td><code>src()</code>, <code>{"setSrc(…)"}</code>, <code>alt()</code>, <code>{"setAlt(…)"}</code></td></tr>
+                <tr><td><code>a</code></td><td><code>href()</code>, <code>{"setHref(…)"}</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>attribute</code> gives <code>null</code> when the element does not have it. For anything
+            else, <code>page.count.element()</code> gives the element of <Xref page="std/dom">std.dom</Xref>. When the program
+            includes the style sheet of the page too, each element also
+            has <code>addStyle</code> and <code>removeStyle</code>:
+            see <Xref page="web/include-css">Including a style sheet</Xref>.
+        </p>
+        <p>
+            The element is looked for at each call. If your program has removed it from the page, that call
+            is <Diag code="FLET2010"/>.
+        </p>
+
+        <h2>A piece of HTML as a component</h2>
+        <p>
+            A file that holds one element, without <code>{"<html>"}</code> or <code>{"<body>"}</code>, becomes a tag that you
+            use in a <Xref page="web/components">screen</Xref>.
+        </p>
+        <Example id="web/include-html/badge"/>
+        <table>
+            <thead><tr><th>In badge.html</th><th>In the tag</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"<slot name=\"name\">Somebody</slot>"}</code></td><td><code>{"name=\"Kero\""}</code>, or Somebody if you leave it out</td></tr>
+                <tr><td><code>{"data-tone=\"plain\""}</code> on the outer element</td><td><code>{"tone=\"green\""}</code>, or plain</td></tr>
+                <tr><td><code>{"<slot></slot>"}</code>, without a name</td><td>what stands between the two tags</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The slots with a name and the <code>data-</code> attributes take texts: for a number, write <code>{"name={str(3)}"}</code>.
+            An <code>id</code> inside the piece gives no name to your program, since the piece can be on the page many times.
+        </p>
+        <p>
+            Add <code>{"<slot name=\"place\">here</slot>"}</code> to the badge, and <code>{"place=\"near the bank\""}</code> to
+            the tag of Kero.
+        </p>
+
+        <h2>Limits</h2>
+        <ul>
+            <li>A program has one whole page. Pieces, as many as you like. For several pages, make <Xref page="web/page-logic">a site</Xref>.</li>
+            <li>Include the page in the file that you build. In another file its names are checked, but the page is not written.</li>
+            <li>The build copies the page and the style sheets that it links by a plain relative path. Pictures, icons and other scripts are yours to copy.</li>
+            <li><code>frog run</code> has no page to show, and says so (<Diag code="FLET1776"/>).</li>
+        </ul>
+
+        <h2>The errors</h2>
+        <table>
+            <thead><tr><th>Code</th><th>What happened</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET1770"/></td><td>the HTML is broken: an element is not closed, for example</td></tr>
+                <tr><td><Diag code="FLET1771"/></td><td>the page has no element with this <code>id</code></td></tr>
+                <tr><td><Diag code="FLET1772"/></td><td>two elements give the same name, or one gives a word that Froglet keeps for itself, such as <code>id="in"</code></td></tr>
+                <tr><td><Diag code="FLET1773"/></td><td>the tag has an attribute that matches no slot and no <code>data-</code> attribute of the piece</td></tr>
+                <tr><td><Diag code="FLET1774"/></td><td>the file is neither a page nor one single element</td></tr>
+                <tr><td><Diag code="FLET1775"/></td><td>a member is read or written without its call</td></tr>
+                <tr><td><Diag code="FLET1776"/></td><td><code>frog run</code> on a program with a page</td></tr>
+                <tr><td><Diag code="FLET1777"/></td><td>the tag of a piece gives a <code>data-</code> attribute a value that the included style sheet does not know, such as <code>{"tone=\"gren\""}</code></td></tr>
+                <tr><td><Diag code="FLET1778"/></td><td>a class of the page is one letter away from a class of its style sheets. It is a warning, shown with <code>--warnings</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Read next: <Xref page="web/include-css">Including a style sheet</Xref>.
+        </p>
+    </Page>;
+}

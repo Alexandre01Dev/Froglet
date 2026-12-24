@@ -1,0 +1,11 @@
+// How spread out the lily pads are: the squares of their distances to the middle, added up.
+compute fun spread(places: List<Float>, middle: Float): Float {
+    Float total = 0.0;
+    for (i in 0..places.length) {
+        const away = places[i] - middle;
+        total += away * away;
+    }
+    return total;
+}
+
+print(spread([1.0, 4.0, 7.0], 4.0));

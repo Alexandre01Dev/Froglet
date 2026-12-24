@@ -1,0 +1,16 @@
+shader Water() {
+    pixel { color = mix(#0b3c49, #3fa796, uv.y) }
+}
+
+shader Drop(place: Vec2) {
+    pixel {
+        const far = distance(uv, place)
+        color = mix(white, color, smoothstep(0.02, 0.03, far))
+    }
+}
+
+export shader Drops() {
+    Water()
+    Drop(place: vec2(0.3, 0.4))
+    Drop(place: vec2(0.7, 0.6))
+}

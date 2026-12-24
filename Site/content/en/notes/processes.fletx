@@ -7,16 +7,14 @@ export fun App(): Node {
         <p>
             Recipes that start other programs with <Xref page="std/process">std.process</Xref>: read a tool's
             output, find out whether a tool is installed, run steps in order. The module has two
-            functions: <code>run</code> waits for the program and returns its exit code, and does not pass on what
-            the program prints; <code>output</code> returns what it printed, and throws <Diag code="FLET3005"/> when
+            functions: <code>run</code> waits for the program, whose output goes to the terminal, and returns its
+            exit code; <code>output</code> returns what it printed, and throws <Diag code="FLET3005"/> when
             its exit code is not 0. Each program below is a project whose <code>project.pad</code> requests the
             capability <code>process</code>:
         </p>
         <Code text={"project tools {\n    include std\n    capability process \"Runs git and the build tools.\"\n}"}/>
         <p>
-            The programs start no shell: each String of the argument list reaches the program as one argument. They
-            ran on Windows; the module exists on Windows, macOS, Linux and Android, on the virtual machine and typed
-            IL.
+            They start no shell: each String of the argument list reaches the program as one argument.
         </p>
 
         <h2>Read a repository's history into records</h2>
@@ -32,19 +30,18 @@ export fun App(): Node {
         <Example id="notes/processes/which"/>
         <p>
             A program that cannot be started, because it is not installed or not on the <code>PATH</code>,
-            makes <code>run</code> throw <Diag code="FLET3005"/>; a program that starts and fails only returns its
-            exit code. Asking for <code>--version</code> starts the tool and does nothing else, which is enough to
+            makes <code>output</code> throw <Diag code="FLET3005"/>. Asking for <code>--version</code> starts the
+            tool and does nothing else, which is enough to
             know it is there. <code>firstAvailable</code> takes the first of several tools that do the same job.
         </p>
 
         <h2>Run steps and stop at the first failure</h2>
         <Example id="notes/processes/steps"/>
         <p>
-            Each step is a record, so the list reads as the build's plan. A step fails when its program cannot be
-            started or when it exits with a code other than 0, and nothing after it runs. The error's message
-            holds the system's own text, in its language, so the program prints only the code. A program may run
-            30 seconds and write 1 MiB of output; past either bound it is stopped with what it started, and the
-            call throws the same code.
+            Each step is a record, so the list reads as the build's plan. A step fails when it exits with a code
+            other than 0, and nothing after it runs. What it prints goes to the terminal: the
+            line <code>OK main.flet</code> comes from <code>frog check</code>. For a program that is not installed, <code>run</code> returns 127 on macOS and
+            Linux, and throws <Diag code="FLET3005"/> on Windows: the function handles both.
         </p>
 
         <h2>Check a tool's version</h2>
@@ -58,8 +55,7 @@ export fun App(): Node {
 
         <Note>
             What the module does not do yet: give a program text on its standard input, set its environment or its
-            folder per call (a host sets the folder for all calls), or let a program run in the background while
-            Froglet goes on. To run a shell command on purpose, start the shell: <code>{"process.run(\"sh\", [\"-c\", line])"}</code>, or <code>cmd</code> with <code>/c</code> on Windows,
+            folder, or let a program run in the background while Froglet goes on. To run a shell command on purpose, start the shell: <code>{"process.run(\"sh\", [\"-c\", line])"}</code>, or <code>cmd</code> with <code>/c</code> on Windows,
             chosen with <code>when platform</code> as <Xref page="notes/process">Running processes</Xref> shows. Calling a web
             API through curl is in <Xref page="notes/http-client">Call an HTTP API</Xref>.
         </Note>

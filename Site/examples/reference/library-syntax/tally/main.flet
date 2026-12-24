@@ -1,0 +1,3 @@
+tally Int apples = 3;
+tally Int pears = apples + 2;
+print("apples ${apples}, pears ${pears}");

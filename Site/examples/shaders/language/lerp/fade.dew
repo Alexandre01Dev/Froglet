@@ -1,0 +1,3 @@
+export shader Fade(amount: Float) {
+    pixel { color = lerp(#0f5c63, white, amount) }
+}

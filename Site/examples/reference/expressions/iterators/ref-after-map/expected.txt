@@ -1,0 +1,7 @@
+error FLET1352: A 'ref' parameter aliases the source List's element, which 'map' no longer gives.
+  --> main.flet:2:25
+  |
+2 | jumps.map(cm -> cm + 1).forEach(ref cm -> { cm += 1; });
+  |                         ^^^^^^^
+
+error: Compilation failed: 1 error(s)

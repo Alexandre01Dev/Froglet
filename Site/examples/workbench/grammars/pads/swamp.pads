@@ -1,0 +1,4 @@
+# Where a frog can jump from each pad.
+pad home leads to reed, stone
+pad reed leads to home
+pad stone leads to home

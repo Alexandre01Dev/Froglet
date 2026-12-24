@@ -1,0 +1,3 @@
+const jumps = [42, 18, 35, 60];
+print(jumps.filter(cm -> cm > 30));
+print(jumps.filter(cm -> cm > 30).map(cm -> cm * 10).sum());

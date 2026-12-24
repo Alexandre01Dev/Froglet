@@ -3,5 +3,6 @@ error FLET1915: A '<' in text is written {"<"}.
   |
 3 |     return <p>a < b</p>;
   |                 ^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

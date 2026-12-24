@@ -5,9 +5,9 @@ import site.{Page, Note, Planned, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["reference/items/extern", "book/25-calling-c"]}>
         <p>
-            Froglet crosses the boundary to other languages in two directions. A Froglet program calls C, C++, Rust,
-            Swift or Kotlin libraries through <code>extern</code> declarations, and another language calls Froglet by
-            building a C library with <code>frog build --lib</code> or by embedding the runtime in a C or .NET host.
+            Froglet crosses the boundary to other languages in two directions. A Froglet program calls C, C++ or Rust
+            libraries through <code>extern</code> declarations, and a program in another language calls Froglet
+            through a library made by <code>frog build --lib</code>.
             Every rule of the declaration syntax lives in <Xref page="reference/items/extern">extern blocks</Xref>; this
             part explains how data, memory, errors and build steps work on both sides of the boundary.
         </p>
@@ -24,39 +24,40 @@ export fun App(): Node {
             <li><Xref page="ffi/handles">Handles</Xref> — turning an opaque C pointer and its release function into a
                 typed <code>Disposable</code> class.</li>
             <li><Xref page="ffi/callbacks">Callbacks</Xref> — what is planned for passing Froglet functions to C, and
-                what exists today.</li>
-            <li><Xref page="ffi/native-libraries">Linking native libraries</Xref> — host and manifest opt-in, library
-                search order, C++ shims and Windows MinGW runtimes.</li>
+                what to do meanwhile.</li>
+            <li><Xref page="ffi/native-libraries">Linking native libraries</Xref> — the line of the manifest, library
+                search order and C++ shims.</li>
             <li><Xref page="ffi/bind">Generating bindings with frog bind</Xref> — declarations written from the headers
-                of a C or C++ library, with the frog written in C#.</li>
+                of a C or C++ library.</li>
+            <li><Xref page="ffi/swift-kotlin">Swift and Kotlin glue</Xref> — declaring static Kotlin, Java and Swift
+                functions, for phones.</li>
+            <li><Xref page="ffi/foreign-files">Files in other languages beside your program</Xref> — a C, C++, Rust, C#, Java or Python file used without a declaration, then a page for each: <Xref page="ffi/rust">Rust</Xref>, <Xref page="ffi/python">Python</Xref>, <Xref page="ffi/java">Java</Xref>, <Xref page="ffi/dotnet">C#</Xref>.</li>
         </ul>
 
         <h2>Calling Froglet from another language</h2>
         <ul>
             <li><Xref page="ffi/c-library">Building a C library from Froglet</Xref> — compiling a module with <code>frog build --lib</code> and calling it from C, C++, Python, Rust, Go and Swift.</li>
             <li><Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref> — the ABI version 2 contract: statuses,
-                strings, handles, classes, <code>@symbol</code>, runtime lifecycle, memory controls and the DOM page
-                ABI.</li>
-            <li><Xref page="ffi/embedding">Embedding Froglet in a host</Xref> — choosing between the C ABI, low-level C
-                entry points and the .NET <code>FletHostBuilder</code>, plus module and directive providers.</li>
-            <li><Xref page="ffi/dotnet">Froglet and .NET</Xref> — registering C# modules, <code>NativeObject</code>, <code>.fleti</code> interface files, source generators and local preview packages.</li>
-            <li><Xref page="ffi/swift-kotlin">Swift and Kotlin glue</Xref> — calling static Kotlin/Java and Swift code
-                from shared Froglet libraries on Android and iOS.</li>
+                strings, handles, classes, <code>@symbol</code>, runtime lifecycle and memory controls.</li>
+            <li><Xref page="ffi/dotnet">Froglet and C#</Xref> — a C# program that uses a Froglet library, and the other way round.</li>
             <li><Xref page="ffi/what-can-go-wrong">What can go wrong</Xref> — crashes, leaks, exceptions across the
                 boundary, thread rules and how to catch mistakes early.</li>
         </ul>
 
         <h2>What extern cannot express yet</h2>
+        <p>
+            Some of these work when frog reads the C header itself, with <code>import c</code>: a function given to C, a
+            struct behind a pointer (<Xref page="ffi/foreign-files#c">C, in Files in other languages</Xref>).
+        </p>
         <Planned>
             <p>
-                Several C patterns are not supported by <code>extern</code> yet and are tracked as explicit follow-ups
-                rather than workarounds:
+                What <code>extern</code> does not have yet:
             </p>
             <ul>
                 <li><strong>Callbacks</strong> — passing a Froglet function value as a C function pointer (such as <code>qsort</code> or <code>sqlite3_exec</code>); see <Xref page="ffi/callbacks">Callbacks</Xref>.</li>
                 <li><strong>Structs by pointer and non-scalar record fields</strong> — records cross by value only, and
                     every field must be a scalar number or <code>Bool</code>; nested records, <code>Pointer</code> or <code>String</code> fields, and <code>ref</code> records are refused with <Diag code="FLET1852"/> or <Diag code="FLET1855"/>.</li>
-                <li><strong>Variadic C functions</strong> (<code>printf</code>, <code>curl_easy_setopt</code>) — the VM's <code>calli</code> cannot express variadics and the calling convention differs on arm64 macOS.</li>
+                <li><strong>Variadic C functions</strong> (<code>printf</code>, <code>curl_easy_setopt</code>) — their calling convention differs on arm64 macOS.</li>
                 <li><strong>Out-string parameters (<code>char **</code>)</strong> — receive them as <code>Pointer?</code> and free them with the library's release function; reading text back from an arbitrary pointer is not
                     yet built in.</li>
                 <li><strong>Exported extern constants</strong> — a <code>const</code> inside an extern block is private
@@ -67,10 +68,8 @@ export fun App(): Node {
             </ul>
         </Planned>
         <Note>
-            <code>extern</code> calls are not checked by the real-time validator: they are trusted to be real-time safe
-            when called from a real-time path. The virtual machine, typed IL and native C tiers all invoke the same C
-            symbol with the same ABI; the web tier refuses <code>extern</code> (<Xref page="reference/tiers">Behaviour
-            per tier</Xref>).
+            <code>extern</code> calls work in native programs on macOS and Linux. A page, a bytecode file and a library made
+            by <code>frog build --lib</code> do not have them (<Xref page="backends/matrix">What runs where</Xref>).
         </Note>
     </Page>;
 }

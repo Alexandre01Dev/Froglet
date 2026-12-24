@@ -5,7 +5,7 @@ import site.{Example, Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p><code>{"project.pad"}</code>{" says what a project is: its name, its edition, what it includes. Today's frog reads only a part of it. The codes marked \"not yet\" are written and wait for the next frog: until then, a mistake in the lines that they are about passes without a word."}</p>
+        <p><code>{"project.pad"}</code>{" says what a project is: its name, its edition, what it includes. These codes are about a line of it that cannot be used."}</p>
         <h2>{"The edition"}</h2>
         <section id="FLET1509">
             <h3><code>{"FLET1509"}</code> <small>{"error or warning"}</small></h3>
@@ -13,7 +13,7 @@ export fun App(): Node {
             <p><code>{"project.pad"}</code>{" names an edition that does not exist, or that is too old. The code is a warning while the edition is still accepted: the message gives the date."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the edition that the message gives, "}<code>{"edition = 2026"}</code>{". For an older project, "}<code>{"frog migrate"}</code>{" moves the code to the present edition."}</p>
             <Example id="reference/diagnostics/flet1509/wrong"/>
-            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/editions">{"Editions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1510">
             <h3><code>{"FLET1510"}</code></h3>
@@ -21,7 +21,7 @@ export fun App(): Node {
             <p><code>{"project.pad"}</code>{" states its edition twice."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep one line."}</p>
             <Example id="reference/diagnostics/flet1510/wrong"/>
-            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/editions">{"Editions"}</Xref>{", "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{"."}</p>
         </section>
         <h2>{"Reading project.pad"}</h2>
         <section id="FLET1501">
@@ -30,7 +30,7 @@ export fun App(): Node {
             <p><code>{"project.pad"}</code>{" has a line that is none of its settings, or a module name that cannot be one."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the word. "}<Xref page="tools/manifest/directives">{"The manifest"}</Xref>{" lists every setting."}</p>
             <Example id="book/01-hello/unknown-setting"/>
-            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{", "}<Xref page="security/untrusted-folders">{"Opening code you did not write"}</Xref>{"."}</p>
         </section>
         <section id="FLET1503">
             <h3><code>{"FLET1503"}</code> <small>{"not reported yet"}</small></h3>
@@ -66,7 +66,7 @@ export fun App(): Node {
             <ul><li><code>{"Write versions and paths as strings: \"…\"."}</code></li><li><code>{"Expected …."}</code></li></ul>
             <p>{"A setting has a value of the wrong kind: a text where a list is expected, for example."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write versions, paths and addresses between quotes, "}<code>{"true"}</code>{" and "}<code>{"false"}</code>{" without."}</p>
-            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/frogpkg/private">{"Private registries and read tokens"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1525">
             <h3><code>{"FLET1525"}</code> <small>{"not reported yet"}</small></h3>
@@ -82,21 +82,21 @@ export fun App(): Node {
             <ul><li><code>{"Expected 'startup <file.flet> root', 'startup <file.flet> function <name>', or 'startup <file.flet> event <qualified-name>'."}</code></li><li><code>{"Startup file '…' must be a relative .flet path inside the project."}</code></li></ul>
             <p>{"The line "}<code>{"startup"}</code>{" does not have one of its three forms, or names a file outside the project."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"startup main.flet root"}</code>{", or "}<code>{"startup main.flet function start"}</code>{"."}</p>
-            <p>{"See "}<Xref page="tools/editors/jetbrains">{"JetBrains IDEs"}</Xref>{", "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/runtime/startup">{"Program startup and the entry point"}</Xref>{"."}</p>
         </section>
         <section id="FLET1506">
             <h3><code>{"FLET1506"}</code> <small>{"not reported yet"}</small></h3>
             <p><code>{"The project already declares a startup entry."}</code></p>
             <p><code>{"project.pad"}</code>{" says twice where the program starts."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep one line "}<code>{"startup"}</code>{"."}</p>
-            <p>{"See "}<Xref page="tools/editors/vscode">{"VS Code"}</Xref>{", "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/runtime/startup">{"Program startup and the entry point"}</Xref>{", "}<Xref page="tools/editors/vscode">{"VS Code"}</Xref>{"."}</p>
         </section>
         <section id="FLET1513">
             <h3><code>{"FLET1513"}</code> <small>{"not reported yet"}</small></h3>
             <p><code>{"Invalid package name '…': …"}</code></p>
             <p>{"The name of a package has a character that it cannot have."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Use small letters, digits and "}<code>{"_"}</code>{", starting with a letter, with the owner in front when it is published: "}<code>{"alice.json"}</code>{"."}</p>
-            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/legacy">{"The old froglet.fletproj format"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/packages/names">{"Package names: owner.name"}</Xref>{"."}</p>
         </section>
         <section id="FLET1514">
             <h3><code>{"FLET1514"}</code> <small>{"not reported yet"}</small></h3>
@@ -108,9 +108,9 @@ export fun App(): Node {
         <section id="FLET1515">
             <h3><code>{"FLET1515"}</code> <small>{"not reported yet"}</small></h3>
             <ul><li><code>{"Invalid Froglet version '…': expected major.minor, such as 0.1."}</code></li><li><code>{"This project requires Froglet …, but this compiler implements Froglet 0.1."}</code></li></ul>
-            <p><code>{"froglet"}</code>{" asks for a version of the language that this frog does not have, or does not write it with two numbers."}</p>
+            <p><code>{"froglet"}</code>{" asks for a version of the language that your "}<code>{"frog"}</code>{" does not have, or does not write it with two numbers."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the first version that the project works with: "}<code>{"froglet = \"0.1\""}</code>{"."}</p>
-            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="book/appendix-e-versions">{"Appendix E: versions and editions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1531">
             <h3><code>{"FLET1531"}</code> <small>{"not reported yet"}</small></h3>
@@ -144,33 +144,32 @@ export fun App(): Node {
             <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/legacy">{"The old froglet.fletproj format"}</Xref>{"."}</p>
         </section>
         <section id="FLET1516">
-            <h3><code>{"FLET1516"}</code> <small>{"not reported yet"}</small></h3>
+            <h3><code>{"FLET1516"}</code></h3>
             <p><code>{"'…' comes from the registry '…', which registries { } does not declare."}</code></p>
             <p>{"A line of "}<code>{"dependencies"}</code>{" cannot be used: its version, its folder or its address is wrong, or it comes from a registry that the project does not name."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Follow the message. "}<Xref page="tools/manifest/dependencies">{"Dependencies"}</Xref>{" shows the form for each kind."}</p>
-            <p>{"See "}<Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>{", "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/frogpkg/private">{"Private registries and read tokens"}</Xref>{", "}<Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>{"."}</p>
         </section>
         <section id="FLET1518">
             <h3><code>{"FLET1518"}</code> <small>{"not reported yet"}</small></h3>
             <ul><li><code>{"Expected registry = \"<url-or-folder>\", or a named registry: registries { work = \"https://…\" }."}</code></li><li><code>{"'…' cannot name a registry: use lowercase letters, digits, '_' and '-', starting with a letter (path, git and default are reserved)."}</code></li><li><code>{"The registry '…' is declared twice."}</code></li></ul>
             <p>{"The address of a registry is missing, or its name is not one that a registry can have."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"registries { work = \"https://…\" }"}</code>{", with a name in small letters."}</p>
-            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/frogpkg/private">{"Private registries and read tokens"}</Xref>{", "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{"."}</p>
         </section>
         <section id="FLET1519">
             <h3><code>{"FLET1519"}</code> <small>{"not reported yet"}</small></h3>
             <ul><li><code>{"Unknown capability '…'; expected one of …."}</code></li><li><code>{"Capability '…' is listed twice."}</code></li></ul>
             <p><code>{"capabilities"}</code>{" lists a word that is not a capability, or lists one twice."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take the words that the message gives, each one once."}</p>
-            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/legacy">{"The old froglet.fletproj format"}</Xref>{"."}</p>
         </section>
         <section id="FLET1526">
-            <h3><code>{"FLET1526"}</code> <small>{"not reported yet"}</small></h3>
-            <ul><li><code>{"Expected '… = \"<folder>\"' in the project block."}</code></li><li><code>{"Expected '… <folder>' in the Froglet project manifest."}</code></li><li><code>{"The … folder '…' must be a relative folder inside the project, without '.' or '..'."}</code></li><li><code>{"The … folder is already set."}</code></li></ul>
-            <details><summary>{"10 more messages with this code"}</summary><ul><li><code>{"'forbid' needs what it forbids: capabilities (…), 'module <name>…' or 'package <name>…'."}</code></li><li><code>{"'forbid …' needs at least one … name."}</code></li><li><code>{"Unknown capability '…' in 'forbid'; expected one of …, or 'forbid module …' for a module, 'forbid package …' for a package."}</code></li><li><code>{"'…' is not a module name (such as std.process or http)."}</code></li><li><code>{"'…' is not a package name: lowercase letters, digits and '_', starting with a letter."}</code></li><li><code>{"'…' is already forbidden."}</code></li><li><code>{"The manifest forbids '…' and line … grants it ('capability …'): remove one of the two."}</code></li><li><code>{"The manifest forbids '…' and its 'capabilities' line declares it: remove one of the two."}</code></li><li><code>{"The manifest forbids package '…' and line … depends on it: remove one of the two."}</code></li><li><code>{"The manifest forbids module '…' and includes '…': remove one of the two."}</code></li></ul></details>
+            <h3><code>{"FLET1526"}</code></h3>
+            <p><code>{"`…` in … names a folder inside the project, such as `… = \"…\"`, not '…'."}</code></p>
             <p>{"A folder of the project is not a plain one inside it, or a line "}<code>{"forbid"}</code>{" contradicts another line or names nothing that exists."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write folders from "}<code>{"project.pad"}</code>{", without "}<code>{".."}</code>{". When something is both allowed and forbidden, remove one of the two lines."}</p>
-            <p>{"See "}<Xref page="std/fs">{"std.fs and std.env"}</Xref>{", "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="security/forbid">{"forbid: refusing rights to a project and its dependencies"}</Xref>{"."}</p>
         </section>
         <section id="FLET1529">
             <h3><code>{"FLET1529"}</code> <small>{"not reported yet"}</small></h3>

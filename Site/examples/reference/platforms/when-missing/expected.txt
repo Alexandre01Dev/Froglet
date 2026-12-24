@@ -3,5 +3,6 @@ error FLET4140: 'when platform' has no arm for android: add one, or '_' (on andr
   |
 1 | var corner = when platform {
   |              ^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

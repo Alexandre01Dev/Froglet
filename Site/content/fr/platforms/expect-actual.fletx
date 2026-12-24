@@ -1,0 +1,72 @@
+// from: 4fd32b15
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/when-platform"]}>
+        <p>
+            Devant une fonction, <code>@platform</code> dit où cette version sert. Une <code>abstract fun</code>, sans
+            corps, dit ce qu’elles ont toutes en commun, pour que le reste du programme puisse l’appeler.
+        </p>
+        <Example id="platforms/expect-actual/bell"/>
+        <p>
+            En Kotlin, ce sont <code>expect</code> et <code>actual</code>. Toutes les versions ont les mêmes paramètres
+            et le même résultat (<Diag code="FLET4125"/>). Une plateforme sans version arrête la compilation :
+        </p>
+        <Example id="platforms/expect-actual/no-phone"/>
+        <p>
+            Une fonction qui a un corps et pas de <code>@platform</code> sert à toutes les plateformes qui n’ont pas de
+            version à elles. Si deux versions couvrent une plateforme, le nom le plus étroit gagne
+            (<Xref page="platforms/support">les noms</Xref>).
+        </p>
+
+        <h2>Un fichier par plateforme</h2>
+        <p>
+            Quand tout un module diffère, mettez un second fichier à côté, avec le nom de la plateforme
+            avant <code>.flet</code>. Le programme importe <code>nest</code>, et ne sait pas lequel il reçoit.
+        </p>
+        <Example id="platforms/expect-actual/nest"/>
+        <p>
+            Ici, la page prend <code>nest.web.flet</code>. Sur macOS ou Linux, ce serait <code>nest.unix.flet</code>, et
+            sous Windows <code>nest.flet</code>. Le nom le plus étroit passe devant : pour un
+            iPhone <code>nest.ios.flet</code>,
+            puis <code>nest.apple.flet</code> ou <code>nest.mobile.flet</code>, <code>nest.unix.flet</code>, <code>nest.native.flet</code>,
+            et enfin <code>nest.flet</code>.
+        </p>
+        <p>
+            Le modèle est <code>nest.flet</code>. Les autres exportent les mêmes noms avec les mêmes types, et peuvent
+            en ajouter :
+        </p>
+        <Example id="platforms/expect-actual/other-nest"/>
+        <p>
+            Si une plateforme ne trouve aucun fichier, l’import donne <Diag code="FLET4121"/>. Tout cela vaut pour un
+            module importé par son nom. Le fichier que vous lancez, et celui qu’on inclut par son chemin,
+            comme <code>include "nest.flet"</code>, restent toujours eux-mêmes.
+        </p>
+
+        <h2>Les types</h2>
+        <p>
+            Devant une classe, <code>@platform</code> la fait exister sur ces plateformes seulement. Deux classes du
+            même nom peuvent se partager les plateformes. Si l’une des deux n’a pas de <code>@platform</code>, le même
+            nom est pris deux fois, <Diag code="FLET1402"/>.
+        </p>
+
+        <h2>Appeler le système</h2>
+        <p>
+            Chaque système compte le temps avec sa propre fonction C. Les
+            lignes <code>extern</code> prennent <code>@platform</code> elles aussi, et le programme voit une seule
+            fonction, <code>ticks</code> :
+        </p>
+        <Code text={"abstract fun ticks(): Int;\n\n@platform(windows)\nextern \"kernel32\" fun GetTickCount64(): UInt64;\n@platform(windows)\nfun ticks(): Int { return Int(GetTickCount64()); }\n\n@platform(apple)\nextern \"c\" fun mach_absolute_time(): UInt64;\n@platform(apple)\nfun ticks(): Int { return Int(mach_absolute_time()); }\n\n@platform(unix)\nextern \"c\" fun clock(): Int64;\n@platform(unix)\nfun ticks(): Int { return Int(clock()); }"}/>
+        <p>
+            Le <code>project.pad</code> nomme les deux
+            bibliothèques, <code>native kernel32</code> et <code>native c</code>. Un Mac ne cherche
+            jamais <code>kernel32</code>, car les lignes de Windows ne sont pas dans son programme. Une page n’a pas de
+            C : laissez <code>web</code> en dehors du projet, ou donnez-lui un <code>ticks</code> à elle.
+        </p>
+        <p>
+            Les détails d’<code>extern</code> sont dans <Xref page="ffi/extern-blocks">Blocs extern</Xref>, et toutes
+            les règles de cette page dans <Xref page="reference/platforms">Conditions de plateforme</Xref>.
+        </p>
+    </Page>;
+}

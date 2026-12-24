@@ -1,6 +1,6 @@
 fun half(n: Int) {
     if (n > 0) { return n / 2 }              // the result type becomes Int
-    return null                              // not an Int: stops here
+    return null                              // not an Int, and not refused
 }
 print(half(4))
 print(half(0))

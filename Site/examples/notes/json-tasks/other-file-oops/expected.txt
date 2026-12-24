@@ -3,5 +3,6 @@ error FLET3306: json.decode cannot read a 'Item': it reads Int, Float, Bool, Str
   |
 4 | var item = json.decode<Item>("{\"name\": \"fly\", \"price\": 2}")
   |                        ^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

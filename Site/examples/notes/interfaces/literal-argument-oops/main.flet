@@ -17,4 +17,5 @@ fun total(things: List<Measured>): Int {
 
 var big = Pebble()
 big.grams = 20
-print(total([Pebble(), big]))
+var pebbles = [Pebble(), big]
+print(total(pebbles))

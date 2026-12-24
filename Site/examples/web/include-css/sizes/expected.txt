@@ -1,0 +1,2 @@
+Built web bundle: …/out/main.js (runtime: froglet-vm.js)
+Built page: …/out/pond.html

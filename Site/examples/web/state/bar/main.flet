@@ -1,0 +1,4 @@
+// Forty pixels a meter. The screen itself is in main.fletx.
+export fun width(meters: Int): String {
+    return "${meters * 40}px";
+}

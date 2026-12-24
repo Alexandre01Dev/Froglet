@@ -1,0 +1,199 @@
+// from: 5156db21
+include std.dom;
+import site.{Page, Example, Live, Code, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index"]}>
+        <p>
+            Vous avez ici le langage en entier : ce que contient un fichier <code>.dew</code>, ses types, ses instructions, ses
+            opérateurs. Ce fichier-ci en utilise une bonne partie :
+        </p>
+        <Live example="shaders/language/lilies-live"/>
+        <Example id="shaders/language/lilies"/>
+        <p>
+            Dans <code>lilies.dew</code>, écrivez <code>PADS = 4</code> et ajoutez une quatrième feuille à la liste.
+        </p>
+
+        <h2>Ce que contient un fichier</h2>
+        <table>
+            <thead><tr><th>Écrivez</th><th>Pour</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"import noise.{Noise, hash as roll}"}</code></td><td>prendre des noms dans un autre fichier <code>.dew</code></td></tr>
+                <tr><td><code>{"shader Foam(time: Float) { … }"}</code></td><td>un morceau, ou un shader entier : il change la surface</td></tr>
+                <tr><td><code>{"shader Noise(p: Vec2): Float { … }"}</code></td><td>un shader qui donne une valeur. Il peut lire <code>uv</code> et les autres</td></tr>
+                <tr><td><code>{"effect Blur(radius: Float = 2.0) { … }"}</code></td><td>un <Xref page="shaders/effects">effet</Xref></td></tr>
+                <tr><td><code>{"fun hash(p: Vec2): Float { … }"}</code></td><td>une fonction. Elle voit ses paramètres, et ce que le fichier déclare</td></tr>
+                <tr><td><code>{"struct Pad { at: Vec2, wide: Float }"}</code></td><td>des valeurs qui vont ensemble, séparées par une virgule ou un retour à la ligne</td></tr>
+                <tr><td><code>const LEAF = #6fae3f</code></td><td>une valeur connue dès la compilation</td></tr>
+                <tr><td><code>{"glsl { … }"}</code></td><td>des fonctions écrites en GLSL (<Xref page="shaders/targets">Cibles</Xref>)</td></tr>
+                <tr><td><code>{"engine frog { … }"}</code></td><td>les places que veut un moteur (<Xref page="shaders/engine-rules">Shaders et projet</Xref>)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Avec <code>export</code> devant, un <code>shader</code>, un <code>effect</code>, une <code>fun</code>,
+            un <code>struct</code> ou une <code>const</code> peut servir à d’autres fichiers. Les lignes qui commencent
+            par <code>///</code> au-dessus d’un shader, d’un effet ou d’une fonction deviennent sa documentation en Froglet.
+        </p>
+        <Example id="shaders/language/imports"/>
+        <p>
+            <code>{"import a.b.{Name}"}</code> lit le fichier <code>a/b.dew</code>. frog le cherche là où le projet range ses modules,
+            puis à côté du fichier, puis dans les paquets installés. Un nom qui n’y est pas, ou qui n’est pas exporté,
+            donne <Diag code="FLET1381"/>.
+        </p>
+        <p>
+            Le corps d’un shader contient, dans l’ordre que vous voulez : <code>const</code>, <code>vary</code>, <code>attribute</code>, <code>texture</code>, <code>{"vertex { }"}</code>, <code>{"pixel { }"}</code>,
+            des morceaux, et <code>if</code> et <code>for</code> autour des morceaux.
+        </p>
+
+        <h2>Paramètres</h2>
+        <ul>
+            <li>Chacun a un nom et un type, et peut avoir une valeur par défaut : <code>scale: Float = 8.0</code>. Cette valeur se
+                compose de nombres, de couleurs, de constantes et des fonctions de DEW (<Diag code="FLET1383"/>).</li>
+            <li>On les donne dans l’ordre, par leur nom, ou les deux : <code>warmer(water, by: 0.2)</code>. Les fonctions de DEW ne
+                les prennent que dans l’ordre.</li>
+            <li>À l’intérieur, un paramètre ne peut pas changer. Copiez-le dans une <code>var</code>.</li>
+            <li>Il ne peut pas s’appeler <code>uv</code> ou <code>color</code>, ni porter un autre <Xref page="shaders/stages">nom de
+                la surface</Xref>, sauf dans une <code>fun</code>. Un morceau ou un effet ne peut pas avoir de paramètre
+                nommé <code>opacity</code>, <code>blend</code> ou <code>mask</code>.</li>
+        </ul>
+
+        <h2>Types</h2>
+        <table>
+            <thead><tr><th>Type</th><th>S’écrit</th><th>Ce que c’est</th></tr></thead>
+            <tbody>
+                <tr><td><code>Float</code></td><td><code>8.0</code>, <code>.5</code>, <code>2.5e-3</code></td><td>un nombre, sur 32 bits</td></tr>
+                <tr><td><code>Int</code></td><td><code>8</code></td><td>un nombre entier</td></tr>
+                <tr><td><code>Bool</code></td><td><code>true</code>, <code>false</code></td><td>vrai ou faux</td></tr>
+                <tr><td><code>Vec2</code>, <code>Vec3</code>, <code>Vec4</code></td><td><code>vec2(0.5, 1.0)</code></td><td>deux, trois ou quatre Floats</td></tr>
+                <tr><td><code>Color</code></td><td><code>#3af</code>, <code>#3af8</code>, <code>#33aaff</code>, <code>#33aaff80</code></td><td>rouge, vert, bleu et alpha, de 0 à 1. Ce sont quatre nombres, comme un <code>Vec4</code> : on peut donner l’un là où il faut l’autre</td></tr>
+                <tr><td><code>Mat3</code>, <code>Mat4</code></td><td><code>mat3(x, y, z)</code></td><td>une matrice, donnée par ses colonnes</td></tr>
+                <tr><td><code>Float[5]</code>, <code>Pad[PADS]</code></td><td><code>[0.25, 0.5, 0.25]</code></td><td>une liste dont on connaît la longueur, de 1 à 4 096. <code>weights.length</code> la donne</td></tr>
+                <tr><td><code>Pad</code></td><td><code>Pad(at: uv, wide: 0.3)</code></td><td>un struct, avec tous ses champs</td></tr>
+                <tr><td><code>Texture</code></td><td></td><td>une image. Seulement comme paramètre, ou avec <code>texture name = "file.png"</code></td></tr>
+                <tr><td><code>shader</code></td><td></td><td>un <Term id="slot">emplacement</Term></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Le type a une majuscule, la fonction qui le fabrique n’en a pas : <code>Vec3</code> et <code>vec3(…)</code>. Un Int passe
+            là où il faut un Float. Aucun autre type ne change tout seul, et le message dit quoi écrire, par
+            exemple <code>Int(1.5)</code> (<Diag code="FLET1382"/>).
+        </p>
+
+        <h2>Instructions</h2>
+        <table>
+            <thead><tr><th>Écrivez</th><th>Ce que cela fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>const x = 1.0</code>, <code>const x: Float = 1</code></td><td>nomme une valeur qui ne change pas</td></tr>
+                <tr><td><code>var x = 1.0</code>, <code>Float x = 1.0</code></td><td>nomme une valeur qui peut changer</td></tr>
+                <tr><td><code>=</code> <code>+=</code> <code>-=</code> <code>*=</code> <code>/=</code></td><td>change une <code>var</code>, un nom de la surface, ou une de leurs parties : <code>color.rgb *= 0.5</code></td></tr>
+                <tr><td><code>{"if far < 0.1 { … } else { … }"}</code></td><td>choisit. On peut se passer de parenthèses. Un nombre n’est pas une condition</td></tr>
+                <tr><td><code>{"for i in 0..8 { … }"}</code></td><td>compte de 0 à 7</td></tr>
+                <tr><td><code>break</code>, <code>continue</code></td><td>quitte la boucle, ou passe au tour suivant</td></tr>
+                <tr><td><code>return value</code></td><td>répond, dans une <code>fun</code> ou un shader qui donne une valeur. Tout seul, quitte un <code>{"pixel { }"}</code> ou un <code>{"vertex { }"}</code></td></tr>
+                <tr><td><code>discard</code></td><td>ne dessine rien à ce pixel</td></tr>
+                <tr><td><code>{"on metal { … }"}</code>, <code>{"glsl(color) { … }"}</code></td><td>voir <Xref page="shaders/targets">Cibles</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une instruction s’arrête à la fin de sa ligne. Pour en mettre deux sur la même, écrivez <code>;</code> entre elles.
+            Une ligne qui commence par un opérateur ou un point continue celle du dessus.
+        </p>
+        <p>
+            Froglet peut appeler une <code>fun</code> exportée, et c’est une bonne façon de l’essayer :
+        </p>
+        <Example id="shaders/language/steps"/>
+
+        <h2>Une boucle a toujours une fin</h2>
+        <p>
+            Un shader tourne pour chaque pixel. frog veut donc savoir combien de temps une boucle peut durer :
+        </p>
+        <Example id="shaders/language/no-end"/>
+        <p>
+            La fin est une constante, le compteur d’une boucle qui l’entoure, ou <code>min(count, 8)</code>. Il n’y a pas
+            de <code>while</code>. En tout, un shader écrit en DEW fait au plus 65 536 tours. Ceux d’une boucle placée dans une
+            autre comptent chaque fois qu’elle tourne.
+        </p>
+
+        <h2>Opérateurs</h2>
+        <p>
+            Ceux du bas du tableau sont calculés en premier :
+        </p>
+        <table>
+            <thead><tr><th>Opérateur</th><th>Prend</th></tr></thead>
+            <tbody>
+                <tr><td><code>||</code></td><td>deux Bools</td></tr>
+                <tr><td><code>&amp;&amp;</code></td><td>deux Bools</td></tr>
+                <tr><td><code>==</code> <code>!=</code></td><td>deux nombres, deux Bools, ou deux vecteurs de même taille</td></tr>
+                <tr><td><code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code></td><td>deux nombres</td></tr>
+                <tr><td><code>+</code> <code>-</code></td><td>des nombres, des vecteurs, un vecteur et un nombre, deux matrices</td></tr>
+                <tr><td><code>*</code> <code>/</code> <code>%</code></td><td>des nombres, des vecteurs, un vecteur et un nombre. <code>*</code> prend aussi une matrice avec un vecteur, une matrice ou un nombre. <code>%</code> ne prend que deux Ints : pour des Floats, écrivez <code>mod(a, b)</code></td></tr>
+                <tr><td><code>-x</code> <code>!x</code></td><td>un nombre, un vecteur ou une matrice ; un Bool</td></tr>
+                <tr><td><code>.xy</code> <code>[i]</code> <code>( )</code></td><td>une partie, un élément, un appel</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li><code>uv * 2.0</code> double les deux parties. <code>uv * vec2(8.0, 4.0)</code> multiplie chacune par la sienne.</li>
+            <li>La matrice vient en premier : <code>m * v</code>. Pour une <code>Mat4</code>, un endroit s’écrit <code>vec4(p, 1.0)</code> et une direction <code>vec4(d, 0.0)</code>.</li>
+            <li>Un Int divisé par un Int donne un Int : <code>7 / 2</code> vaut 3.</li>
+            <li>Les parties d’un vecteur sont <code>x y z w</code>, ou <code>r g b a</code>, dans l’ordre que vous voulez : <code>color.bgr</code>, <code>p.xx</code>.</li>
+            <li>Quand frog voit qu’un indice sort d’une liste, c’est une erreur. Les autres indices sont ramenés au bout le plus proche
+                pendant que le shader tourne.</li>
+            <li><code>if (far &lt; 0.1) white else black</code> est une valeur. Dans ce cas, il faut les parenthèses et le <code>else</code>.</li>
+        </ul>
+
+        <h2>Si vous connaissez GLSL ou HLSL</h2>
+        <p>
+            Quand vous écrivez une fonction de ces deux langages, frog vous donne le nom qu’elle porte ici :
+        </p>
+        <Example id="shaders/language/lerp"/>
+        <table>
+            <thead><tr><th>Là-bas</th><th>En DEW</th></tr></thead>
+            <tbody>
+                <tr><td><code>lerp</code>, <code>frac</code>, <code>fmod</code></td><td><code>mix</code>, <code>fract</code>, <code>mod</code></td></tr>
+                <tr><td><code>saturate(x)</code></td><td><code>clamp(x, 0.0, 1.0)</code></td></tr>
+                <tr><td><code>atan2</code>, <code>ddx</code>, <code>ddy</code></td><td><code>atan</code>, <code>dFdx</code>, <code>dFdy</code></td></tr>
+                <tr><td><code>mul(m, v)</code></td><td><code>m * v</code></td></tr>
+                <tr><td><code>texture2D</code>, <code>tex2D</code></td><td><code>texture</code></td></tr>
+                <tr><td><code>float3(…)</code>, <code>float(x)</code>, <code>int(x)</code></td><td><code>vec3(…)</code>, <code>Float(x)</code>, <code>Int(x)</code></td></tr>
+                <tr><td>types <code>float</code>, <code>vec3</code>, <code>float3</code>, <code>mat4</code>, <code>sampler2D</code></td><td><code>Float</code>, <code>Vec3</code>, <code>Vec3</code>, <code>Mat4</code>, <code>Texture</code></td></tr>
+                <tr><td><code>gl_Position</code>, <code>gl_FragColor</code></td><td><code>position</code>, <code>color</code></td></tr>
+                <tr><td><code>uniform</code></td><td>un paramètre</td></tr>
+                <tr><td><code>varying</code>, <code>in</code>, <code>out</code></td><td><code>vary</code>, ou <code>attribute</code> pour ce qui arrive avec chaque point</td></tr>
+                <tr><td><code>1.0f</code>, <code>i++</code></td><td><code>1.0</code>, <code>i += 1</code></td></tr>
+                <tr><td><code>c ? a : b</code></td><td><code>if (c) a else b</code></td></tr>
+                <tr><td><code>for (int i = 0; i &lt; 4; i++)</code></td><td><code>for i in 0..4</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            DEW n’a pas <code>inversesqrt</code> (écrivez <code>1.0 / sqrt(x)</code>), <code>refract</code>, <code>radians</code>, <code>degrees</code>, <code>exp2</code>, <code>log2</code>, <code>trunc</code>, <code>any</code> ni <code>all</code>.
+            Il n’a pas non plus de nombres sans signe, ni de textures cubiques ou en 3D.
+        </p>
+
+        <h2>Noms et limites</h2>
+        <ul>
+            <li>Un nom est fait de lettres sans accent, de chiffres et de <code>_</code>. Il ne contient pas <code>__</code>, ne finit
+                pas par <code>_</code>, et ne commence pas par <code>gl_</code>, ni par <code>dew</code> suivi d’une majuscule (<Diag code="FLET1381"/>).</li>
+            <li>Dans un fichier, chaque shader, fonction, struct ou constante a son propre nom, qui n’est pas celui d’une fonction,
+                d’un type ou d’une valeur toute prête de DEW.</li>
+            <li>Dans un shader ou une fonction, un nom est déclaré une seule fois, blocs intérieurs compris. Il peut cacher une
+                constante du fichier.</li>
+            <li>Ne donnez pas à une fonction, à un struct ou à l’un de ses champs le nom <code>sample</code>, <code>input</code>, <code>output</code>, <code>filter</code>, <code>active</code>, <code>common</code> ou <code>half</code>.
+                GLSL se réserve ces mots. frog ne dit rien, et la carte refuse le shader.</li>
+            <li>Ces mots sont pris : <code>import export shader effect fun struct const var vary attribute vertex pixel if else for in return discard break continue on glsl true false as</code>.</li>
+            <li>Ceux-ci sont gardés pour plus tard : <code>compute storage workgroup geometry tessellation switch while</code>.</li>
+            <li>Un commentaire va de <code>//</code> jusqu’à la fin de la ligne, ou de <code>/*</code> à <code>*/</code>.</li>
+        </ul>
+        <p>
+            <Xref page="shaders/composing">Assembler des shaders</Xref> dit combien de morceaux un shader peut contenir,
+            et <Xref page="shaders/targets">Cibles</Xref> combien de place il y a sur une carte graphique.
+        </p>
+
+        <h2>Grammaire</h2>
+        <p>
+            Les signes sont ceux de <Xref page="reference/notation">la notation</Xref> de la Référence. <code>COLOR</code> est une
+            couleur comme <code>#3af</code>, et <code>GLSL</code> un texte quelconque qui a autant d’accolades fermantes que
+            d’ouvrantes. Une <code>(</code> ou un <code>[</code> qui suit une valeur doit être sur la même ligne.
+        </p>
+        <Code text={"file        = { declaration [ \";\" ] } ;\ndeclaration = import | \"glsl\" \"{\" GLSL \"}\" | engine\n            | [ \"export\" ] ( shader | effect | function | struct | constant ) ;\nimport      = \"import\" IDENT { \".\" IDENT } \".\"\n              \"{\" taken { \",\" taken } [ \",\" ] \"}\" ;\ntaken       = IDENT [ \"as\" IDENT ] ;\nshader      = \"shader\" IDENT [ parameters ] ( \"{\" body \"}\" | \":\" type block ) ;\neffect      = \"effect\" IDENT [ parameters ] \"{\" body \"}\" ;\nfunction    = \"fun\" IDENT parameters \":\" type block ;\nstruct      = \"struct\" IDENT \"{\" [ field { FIELDSEP field } [ FIELDSEP ] ] \"}\" ;\nfield       = IDENT \":\" type ;\nconstant    = \"const\" IDENT [ \":\" type ] \"=\" expression ;\nengine      = 'engine' IDENT \"{\" { rule } \"}\" ;\nrule        = \"attribute\" IDENT 'at' INT\n            | 'parameters' 'at' INT | 'textures' 'from' INT\n            | 'alpha' \"=\" ( 'straight' | 'multiplied' ) ;\nparameters  = \"(\" [ parameter { \",\" parameter } [ \",\" ] ] \")\" ;\nparameter   = IDENT \":\" type [ \"=\" expression ] ;\ntype        = ( IDENT | \"shader\" ) [ \"[\" expression \"]\" ] ;\n\nbody        = { item [ \";\" ] } ;\nitem        = constant | \"vary\" IDENT \":\" type | \"attribute\" IDENT \":\" type\n            | 'texture' IDENT \"=\" STRING\n            | ( \"vertex\" | \"pixel\" ) ( block | glslBlock )\n            | IDENT arguments [ \"{\" ( body | { slot } ) \"}\" ]\n            | \"if\" expression \"{\" body \"}\"\n              [ \"else\" ( item (* an if *) | \"{\" body \"}\" ) ]\n            | \"for\" IDENT \"in\" expression \"..\" expression \"{\" body \"}\" ;\nslot        = IDENT \"{\" body \"}\" ;\n\nblock       = \"{\" [ statement { SEP statement } [ SEP ] ] \"}\" ;\nstatement   = ( \"const\" | \"var\" ) IDENT [ \":\" type ] \"=\" expression\n            | type IDENT \"=\" expression\n            | postfix ( \"=\" | \"+=\" | \"-=\" | \"*=\" | \"/=\" ) expression\n            | \"if\" expression block [ otherwise ]\n            | \"on\" IDENT block [ otherwise ]\n            | \"for\" IDENT \"in\" expression \"..\" expression block\n            | \"return\" [ expression ] | \"discard\" | \"break\" | \"continue\"\n            | glslBlock ;\notherwise   = \"else\" ( statement (* an if or an on *) | block ) ;\nglslBlock   = \"glsl\" \"(\" [ IDENT { \",\" IDENT } [ \",\" ] ] \")\" \"{\" GLSL \"}\" ;\n\nexpression  = unary { operator unary } ;\noperator    = \"||\" | \"&&\" | \"==\" | \"!=\" | \"<\" | \"<=\" | \">\" | \">=\"\n            | \"+\" | \"-\" | \"*\" | \"/\" | \"%\" ;\nunary       = ( \"-\" | \"!\" ) unary | postfix ;\npostfix     = primary { \".\" IDENT | \"[\" expression \"]\" } ;\nprimary     = INT | FLOAT | COLOR | \"true\" | \"false\" | IDENT [ arguments ]\n            | \"(\" expression \")\" | \"[\" expression { \",\" expression } [ \",\" ] \"]\"\n            | \"if\" \"(\" expression \")\" expression \"else\" expression ;\narguments   = \"(\" [ argument { \",\" argument } [ \",\" ] ] \")\" ;\nargument    = [ IDENT \":\" ] expression ;"}/>
+    </Page>;
+}

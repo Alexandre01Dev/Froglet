@@ -1,1 +1,1 @@
-{"id":"notes/http/client-with-curl","run":false,"reason":"starts curl, a program of the machine, against the server vote-api running on the same machine; the output shown is a run of frog run"}
+{ "id": "notes/http/client-with-curl", "run": false, "reason": "it asks the server vote-api, and that module is not in frog yet" }

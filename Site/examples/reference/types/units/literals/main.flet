@@ -1,7 +1,7 @@
 Duration wait = 250ms
 Duration long = 2min
-Angle quarter = 90deg
-Angle turn = 0.5turn
+var quarter = 90deg
+var turn = 0.5turn
 Length width = 32px
 Length half = 50%
 print(wait, long, quarter, turn, width, half)

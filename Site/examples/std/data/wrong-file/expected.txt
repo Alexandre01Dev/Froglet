@@ -1,0 +1,7 @@
+error FLW1002: Invalid toml data. (1,13) : error : Unexpected token `Moss`: a text, a number, true, false, a list or a table is expected.
+  --> pond.toml:1:1
+  |
+1 | owner = Moss
+  | ^
+
+error: Compilation failed: 1 error(s)

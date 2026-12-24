@@ -1,0 +1,123 @@
+// covers: ui.moss.include ui.moss.page-base moss.width-blocks moss.platform-blocks
+include std.dom;
+import site.{Page, Example, Code, Diag, Term, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/components"]}>
+        <p>
+            Colors, sizes and spaces go in a <Term id="moss">MOSS</Term> file, which looks much like CSS. Include it in a
+            screen, and its styles are values that frog checks. The build writes the CSS and loads it in the page.
+        </p>
+        <Example id="web/moss/lily-pad"/>
+        <p>
+            A <code>style</code> has a name, and <code>s.pad</code> gives it to an element. <code>variant wet</code> is a yes
+            or a no: what is inside applies when the screen says <code>wet: true</code>. In <code>pond.moss</code>, make the
+            wet leaf rounder: <code>{"variant wet { background: #4682b4; radius: 40px }"}</code>.
+        </p>
+
+        <h2>Start the file with page</h2>
+        <p>
+            Without <code>{"page { }"}</code>, a MOSS file also resets the whole page: no margins, titles as small as the text,
+            lists without bullets. The same three elements, in a page that frog builds:
+        </p>
+        <table>
+            <thead><tr><th>With <code>{"page { }"}</code></th><th>Without it</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><strong style={{"font-size": "1.9em"}}>The pond</strong><br/><br/>Two frogs live here:<br/><br/>• Kero<br/>• Lily</td>
+                    <td>The pond<br/>Two frogs live here:<br/>KeroLily</td>
+                </tr>
+            </tbody>
+        </table>
+        <Warning>
+            Without that line, the attribute <code>hidden</code> does not hide paragraphs and lists any more.
+        </Warning>
+        <p>
+            An empty <code>{"page { }"}</code> is enough to avoid the reset. It is also the place for rules about whole
+            elements: <code>{"page { body { margin: 0px } }"}</code>. Even then, a style that
+            sets <code>display</code> wins over <code>hidden</code>. In the blocks of this site, the line changes nothing.
+        </p>
+
+        <h2>One choice among several</h2>
+        <Example id="web/moss/sizes"/>
+        <p>
+            The variant <code>size</code> of the style <code>fly</code> makes an enum, <code>FlySize</code>. The
+            word <code>default</code> marks the value taken when the screen says nothing, as in <code>s.fly</code>. Add
+            a <code>huge</code> size, and give it to Zoom alone.
+        </p>
+        <p>
+            For two styles on one element, include <Xref page="std/ui">std.ui</Xref> and join
+            them: <code>{"class={className(s.fly) + \" \" + className(s.pad)}"}</code>. To choose between
+            two: <code>{"class={if (night) s.dark else s.light}"}</code>.
+        </p>
+
+        <h2>Small windows, large windows, night</h2>
+        <Example id="web/moss/window"/>
+        <p>
+            Make this window narrow, then wide: the sky takes more room when it has some. The night colors show in a page that
+            frog builds. In the blocks of this site, <code>@dark</code> does nothing.
+        </p>
+        <p>
+            Three ranges are there from the start: <code>compact</code> from 0 pixels, <code>medium</code> from 768
+            and <code>wide</code> from 1200. Each stops where the next one starts. A wide window takes nothing
+            from <code>@medium</code>, where CSS would usually say "from 768 up". To choose your own ranges:
+        </p>
+        <Code text={"breakpoints { small: 0px; large: 900px }"}/>
+        <p>
+            A token is a value with a name, such as <code>color.sky</code>. <code>tokens @dark</code> gives it another value
+            at night, and every style that uses it follows.
+        </p>
+        <table>
+            <thead><tr><th>Block</th><th>Applies when</th></tr></thead>
+            <tbody>
+                <tr><td><code>@compact</code>, <code>@medium</code>, <code>@wide</code></td><td>the window has this width</td></tr>
+                <tr><td><code>@light</code>, <code>@dark</code></td><td>the root of the page says so with <code>data-theme</code>, or else the visitor's system does</td></tr>
+                <tr><td><code>@mobile</code>, <code>@tablet</code>, <code>@desktop</code></td><td>the page is on such a device, whatever the width of the window. In the blocks of this site they do nothing</td></tr>
+                <tr><td><code>@reduced-motion</code></td><td>the visitor asked for less motion</td></tr>
+                <tr><td><code>@print</code></td><td>the page is printed</td></tr>
+                <tr><td><code>@web</code>, <code>@native</code></td><td>in a browser, in a native window</td></tr>
+                <tr><td><code>@windows</code>, <code>@macos</code>, <code>@linux</code>, <code>@android</code>, <code>@ios</code></td><td>in a native window on this system, never in a browser</td></tr>
+            </tbody>
+        </table>
+        <p>
+            When two blocks set the same property, the device wins over the width, whatever the order in the file. A variant
+            wins over the style at every width, so a variant that must adapt has its own <code>@medium</code>.
+        </p>
+
+        <h2>Mistakes</h2>
+        <Example id="web/moss/wrong-sheet"/>
+        <p>
+            A color is written <code>#2e8b57</code>. Some twenty names, such as <code>green</code> or <code>white</code>, are
+            known too, but not all those of CSS. The codes that start with LF are about the
+            sheet: <Xref page="reference/diagnostics/moss">here they all are</Xref>. A wrong name in the screen has another
+            code, <Diag code="FLET1202"/> for a style and <Diag code="FLET1290"/> for a variant.
+        </p>
+        <p>
+            MOSS belongs to LilyFrame, and all that a style can say is described
+            on <a href="https://lilyframe.dev/">lilyframe.dev</a>.
+        </p>
+
+        <h2>Where the CSS goes</h2>
+        <table>
+            <thead><tr><th>You build</th><th>The file</th><th>Loaded</th></tr></thead>
+            <tbody>
+                <tr><td>a screen, <code>main.fletx</code></td><td><code>main.css</code>, with all the sheets that the screen includes</td><td>yes</td></tr>
+                <tr><td><Xref page="web/page-logic">a site</Xref>, or a program with <Xref page="web/include-html">an included page</Xref></td><td><code>pond.css</code> for <code>pond.moss</code></td><td>add the line to your page: <code>{"<link rel=\"stylesheet\" href=\"pond.css\">"}</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Nothing in that CSS is called <code>pad</code>. Each line of a style becomes a class with a name such
+            as <code>lf-19d733a4080d</code>, and another name when you change the line. Never write one yourself. When a test
+            or a script has to find an element, give the element a name of its own:
+        </p>
+        <Code text={"<p class={s.pad} data-part=\"leaf\">Kero sits on the leaf.</p>"}/>
+        <p>
+            <code>document.querySelector("[data-part=leaf]")</code> then finds it.
+        </p>
+
+        <p>
+            Read next: <Xref page="web/build">Building for the web</Xref>, or <Xref page="web/include-css">Including a style
+            sheet</Xref> if you have CSS already.
+        </p>
+    </Page>;
+}

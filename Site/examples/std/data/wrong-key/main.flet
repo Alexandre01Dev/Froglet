@@ -1,0 +1,3 @@
+include "pond.toml" using interop.toml as pond;
+
+print(pond.water.lilys);

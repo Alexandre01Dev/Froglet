@@ -1,0 +1,2 @@
+6
+FLET2017: grow(cm = 0) breaks its ensures: result > cm (result = 0)

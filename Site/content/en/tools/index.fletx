@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Note, Xref};
+import site.{Page, Xref};
 
 export fun App(): Node {
     return <Page>
@@ -12,31 +12,36 @@ export fun App(): Node {
 
         <h2>frog, the command</h2>
         <p>
-            <code>frog</code> creates, runs, checks, tests and publishes Froglet programs. Start
+            <code>frog</code> creates, runs, checks, tests and builds Froglet programs. Start
             with <Xref page="tools/frog/overview">the overview</Xref>: its arguments, output and help.
         </p>
         <table>
             <thead><tr><th>Page</th><th>Commands</th></tr></thead>
             <tbody>
                 <tr><td><Xref page="tools/frog/new">frog new and init</Xref></td><td>create a project, from a template, or a workbench language</td></tr>
-                <tr><td><Xref page="tools/frog/run">frog run</Xref></td><td>compile and run a program on the VM, the IL tier or natively</td></tr>
-                <tr><td><Xref page="tools/frog/build">frog build</Xref></td><td>the three kinds of build, the targets, the files an operating system wants</td></tr>
+                <tr><td><Xref page="tools/frog/run">frog run</Xref></td><td>compile and run a program</td></tr>
+                <tr><td><Xref page="tools/frog/build">frog build</Xref></td><td>a program, a library, a web page or a bytecode file</td></tr>
                 <tr><td><Xref page="tools/frog/build-lib">frog build --lib</Xref></td><td>a C library and its header</td></tr>
-                <tr><td><Xref page="tools/frog/build-web">frog build --target web</Xref></td><td>a site or a module in plain HTML, CSS and JavaScript</td></tr>
+                <tr><td><Xref page="tools/frog/build-web">frog build --target web</Xref></td><td>a page or a module in plain HTML, CSS and JavaScript</td></tr>
                 <tr><td><Xref page="tools/frog/check">frog check</Xref></td><td>compile without running, and show every problem</td></tr>
+                <tr><td><Xref page="tools/frog/fix">frog fix</Xref></td><td>make the repairs that are certain</td></tr>
                 <tr><td><Xref page="tools/frog/test">frog test</Xref></td><td>run the <code>*_test.flet</code> files</td></tr>
                 <tr><td><Xref page="tools/frog/fmt">frog fmt</Xref></td><td>reserved for the formatter to come</td></tr>
                 <tr><td><Xref page="tools/frog/explain">frog explain</Xref></td><td>what a diagnostic code means, with an example and its fix</td></tr>
+                <tr><td><Xref page="tools/frog/lookup">frog brief, example, doc</Xref></td><td>the rules in one page, an example, the members of a type</td></tr>
+                <tr><td><Xref page="tools/frog/config">frog config</Xref></td><td>read and change the settings of <code>project.pad</code></td></tr>
+                <tr><td><Xref page="tools/frog/audit">frog audit</Xref></td><td>what a project trusts without checking</td></tr>
                 <tr><td><Xref page="tools/frog/debug">frog debug</Xref></td><td>the debug adapter an editor starts</td></tr>
-                <tr><td><Xref page="tools/frog/trace">frog trace and diagnose</Xref></td><td>the black box reports, and a run measured with Tracy</td></tr>
+                <tr><td><Xref page="tools/frog/trace">frog trace</Xref></td><td>the black box reports</td></tr>
+                <tr><td><Xref page="tools/frog/dew">frog dew</Xref></td><td>the GLSL that a DEW shader becomes</td></tr>
                 <tr><td><Xref page="tools/frog/lower">frog lower</Xref></td><td>the Froglet a file of a workbench language becomes</td></tr>
-                <tr><td><Xref page="tools/frog/migrate">frog migrate</Xref></td><td>the old manifest to the project block</td></tr>
+                <tr><td><Xref page="tools/frog/migrate">frog migrate</Xref></td><td>move a project to another edition of the language</td></tr>
                 <tr><td><Xref page="tools/frog/packages">frog add, remove, install, update, list, search</Xref></td><td>a project's dependencies</td></tr>
                 <tr><td><Xref page="tools/frog/publish">frog publish, doc, key, yank</Xref></td><td>publishing a library</td></tr>
                 <tr><td><Xref page="tools/frog/registry">frog registry</Xref></td><td>which registry is used; serving one, and its tokens</td></tr>
-                <tr><td><Xref page="tools/frog/tool">frog tool and frog x</Xref></td><td>commands that packages ship (only in the frog written in C#)</td></tr>
-                <tr><td><Xref page="tools/frog/bind">frog bind</Xref></td><td>a package from a C or C++ library's headers (only in the frog written in C#)</td></tr>
-                <tr><td><Xref page="tools/frog/setup">frog setup, doctor, update --self</Xref></td><td>what goes around frog</td></tr>
+                <tr><td><Xref page="tools/frog/tool">frog tool and frog x</Xref></td><td>commands that packages ship</td></tr>
+                <tr><td><Xref page="tools/frog/bind">frog bind</Xref></td><td>a package from a C or C++ library's headers</td></tr>
+                <tr><td><Xref page="tools/frog/setup">frog doctor and setup</Xref></td><td>whether your machine can build a program, and what goes around frog</td></tr>
                 <tr><td><Xref page="tools/frog/mcp">frog mcp and ai skills</Xref></td><td>tools and a skill for AI agents</td></tr>
                 <tr><td><Xref page="tools/frog/env">Environment variables</Xref></td><td>every variable frog and its programs read</td></tr>
                 <tr><td><Xref page="tools/frog/files">Files and folders</Xref></td><td>every file frog reads and writes</td></tr>
@@ -44,13 +49,16 @@ export fun App(): Node {
             </tbody>
         </table>
 
+        <p>
+            Some of these commands are not in <code>frog</code> yet. The page of each one says so.
+        </p>
+
         <h2>The manifest</h2>
         <ul>
             <li><Xref page="tools/manifest/project-pad">project.pad</Xref>: the file that makes a folder a
                 project.</li>
             <li><Xref page="tools/manifest/directives">Every directive</Xref> it may hold.</li>
             <li><Xref page="tools/manifest/dependencies">Dependencies and version ranges</Xref>.</li>
-            <li><Xref page="tools/manifest/legacy">The old froglet.fletproj format</Xref>, read until 2027-03-31.</li>
         </ul>
 
         <h2>Packages</h2>
@@ -89,17 +97,13 @@ export fun App(): Node {
 
         <h2>Installing</h2>
         <p>
-            Froglet cannot be installed yet. The release will come on GitHub. <Xref page="tools/installers">Installing
-            and updating</Xref> describes the installers for Windows, macOS and Linux, and how frog updates itself.
+            Froglet cannot be installed yet. The release will come on GitHub. <Xref page="tools/installers">Installing</Xref> says
+            what <code>frog</code> will need on your machine.
         </p>
 
         <h2>Other tools</h2>
         <ul>
             <li><Xref page="tools/frog-docs">frog-docs</Xref>: the documentation of packages, and doc packages.</li>
         </ul>
-        <Note>
-            Two programs are called <code>frog</code>: today's, written in Froglet, and the first one, written in C# and
-            frozen. When only the second has a command, the first line of its page says so.
-        </Note>
     </Page>;
 }

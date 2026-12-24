@@ -111,7 +111,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Convert the value before the call. When it may be null, give a replacement: "}<code>{"greet(name ?? \"you\")"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1216/wrong"/>
             <Example id="reference/diagnostics/flet1216/fixed"/>
-            <p>{"See "}<Xref page="reference/expressions/collections">{"Collection literals and indexing"}</Xref>{", "}<Xref page="reference/expressions/lambdas">{"Lambdas and closures"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/lambdas">{"Lambdas and closures"}</Xref>{", "}<Xref page="reference/items/type-aliases">{"Type aliases and newtypes"}</Xref>{"."}</p>
         </section>
         <section id="FLET1217">
             <h3><code>{"FLET1217"}</code></h3>
@@ -290,7 +290,7 @@ export fun App(): Node {
         </section>
         <section id="FLET1245">
             <h3><code>{"FLET1245"}</code></h3>
-            <ul><li><code>{"Optional receiver '…' requires '?.' or a non-null check."}</code></li><li><code>{"Optional receiver '…' requires '?[' or a non-null check."}</code></li></ul>
+            <p><code>{"Optional receiver '…' requires '…' or a non-null check."}</code></p>
             <p>{"The value may be null (its type ends with "}<code>{"?"}</code>{"), and a member of it is read as if it could not."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"user?.name ?? \"nobody\""}</code>{", or test it before: "}<code>{"if (user != null) { … }"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1245/wrong"/>
@@ -479,7 +479,7 @@ export fun App(): Node {
             <p>{"An arm can never be reached: an earlier one already takes everything that it takes."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove it, or put the more precise arm first: "}<code>{"Boss b"}</code>{" before "}<code>{"Enemy e"}</code>{", and "}<code>{"_"}</code>{" last."}</p>
             <Example id="reference/statements/match/unreachable"/>
-            <p>{"See "}<Xref page="reference/patterns">{"Patterns"}</Xref>{", "}<Xref page="reference/statements/match">{"match"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/patterns">{"Patterns"}</Xref>{", "}<Xref page="reference/spec-differences">{"Differences between the specification and the compiler"}</Xref>{"."}</p>
         </section>
         <section id="FLET1256">
             <h3><code>{"FLET1256"}</code></h3>
@@ -561,7 +561,7 @@ export fun App(): Node {
             <p>{"The function received a "}<code>{"ReadList"}</code>{" or a "}<code>{"ReadMap"}</code>{", a view that lets it read a collection and not change it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Copy it first: "}<code>{"const mine = view[:];"}</code>{". Or take a "}<code>{"List"}</code>{" as the parameter, so that whoever calls knows that it changes."}</p>
             <Example id="reference/types/collections/read-view-write"/>
-            <p>{"See "}<Xref page="reference/types/collections">{"List, Map, Set and the other collections"}</Xref>{", "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone and readonly"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/memory/copies">{"Copies and read-only views"}</Xref>{", "}<Xref page="reference/types/collections">{"List, Map, Set and the other collections"}</Xref>{"."}</p>
         </section>
         <h2>{"Generic types, and types of your own"}</h2>
         <section id="FLET1225">
@@ -802,18 +802,11 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Rename one of them in the style sheet."}</p>
             <Example id="reference/diagnostics/flet1283/wrong"/>
         </section>
-        <section id="FLET1284">
-            <h3><code>{"FLET1284"}</code></h3>
-            <ul><li><code>{"'…' has no member '…'. Did you mean '…'?"}</code></li><li><code>{"'…' has no member '…'. Available members: …."}</code></li><li><code>{"'…' has no member '…'. It has no members."}</code></li></ul>
-            <p>{"Data that was included has no member of this name. No file that frog reads today gives this message: it is for a program that runs Froglet and provides data of its own."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Correct the name: the message proposes one, or lists those that exist."}</p>
-        </section>
         <section id="FLET1286">
             <h3><code>{"FLET1286"}</code></h3>
             <p><code>{"The MOSS file could not be compiled."}</code></p>
             <p>{"The style sheet could not be read, and nothing more precise was found."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Look for a brace that is not closed. If the file looks right, it is a fault of frog: report it with the file."}</p>
-            <p>{"See "}<Xref page="ffi/embedding">{"Embedding Froglet in a host"}</Xref>{"."}</p>
         </section>
     </Page>;
 }

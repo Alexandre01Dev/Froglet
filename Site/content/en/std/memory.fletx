@@ -7,40 +7,38 @@ export fun App(): Node {
         <p>
             <code>std.memory</code> is what a program may ask of the memory it runs in: collect now the cycles it
             left, collect for a bounded time (at a frame's end, in an idle moment), how many bytes it holds, and
-            whether its world has passed its pressure mark. It needs no capability. How Froglet manages memory, and
+            whether it has passed its pressure mark. It needs no capability. How Froglet manages memory, and
             what to do with these answers, is in <Xref page="perf/memory">memory in practice</Xref>.
         </p>
         <Code text={"include std.memory as memory;"}/>
 
         <h2>Functions</h2>
         <table>
-            <thead><tr><th>Signature</th><th>Natively (C)</th><th>VM and typed IL</th><th>Web</th></tr></thead>
+            <thead><tr><th>Signature</th><th>In a native program</th><th>In a page</th></tr></thead>
             <tbody>
-                <tr><td><code>collect(): Int</code></td><td>runs the cycle collector; the cells it freed</td><td>asks .NET to collect; 0</td><td>0</td></tr>
-                <tr><td><code>collectFor(microseconds: Int): Int</code></td><td>collects in slices for about that long; the candidates still waiting</td><td>0</td><td>0</td></tr>
-                <tr><td><code>bytes(): Int</code></td><td>the world's byte counter</td><td>.NET's managed heap</td><td>-1</td></tr>
-                <tr><td><code>underPressure(): Bool</code></td><td>true once after each crossing of a quota's pressure mark</td><td>false</td><td>false</td></tr>
+                <tr><td><code>collect(): Int</code></td><td>runs the cycle collector; the cells it freed</td><td>0</td></tr>
+                <tr><td><code>collectFor(microseconds: Int): Int</code></td><td>collects in slices for about that long; the candidates still waiting</td><td>0</td></tr>
+                <tr><td><code>bytes(): Int</code></td><td>the bytes it holds now</td><td>-1</td></tr>
+                <tr><td><code>underPressure(): Bool</code></td><td>true once after each crossing of a quota's pressure mark</td><td>false</td></tr>
             </tbody>
         </table>
         <p>
-            A backend that cannot measure a number answers -1, never a plausible zero. A 0 from <code>collect</code> does not mean that nothing was garbage: on the virtual machine, .NET reclaims memory on its own and the
-            function only asks it to. Natively the functions are the runtime's own
-            (<code>froglet_memory_*</code> in <code>froglet-rt-mem.h</code>).
+            In a page, the browser looks after the memory and says nothing of it: hence the zeros, and the -1, which
+            means "not measured".
         </p>
         <Example id="std/memory/cycles"/>
         <p>
-            Built natively, the same program prints <code>collected now 200</code>: the hall and the cellar of each
-            room hold each other, their counts never reach zero, and only the cycle collector frees them.
+            The program collected 200 cells: each hall and its cellar hold each other, so their counts never reach zero,
+            and only the cycle collector frees them. In a page, <code>collect()</code> answers 0.
         </p>
         <Example id="std/memory/frame"/>
 
         <h2>What comes next</h2>
         <Planned>
             The specification plans a larger <code>Memory</code> namespace: <code>Memory.stats()</code> with at least
-            the managed bytes, the bytes allocated this frame, the collection counts and the last pause, each null
-            where a backend does not measure it; <code>Memory.snapshot(name)</code>; and <code>Memory.collect()</code> returning a Result, an error inside a real-time callback. The .NET side exists
-            (<code>FletMemoryDiagnostics</code>, <code>FletMemoryStats</code>), but no binding gives it to programs,
-            and the final shape is an open question. <code>std.memory</code> is its first part.
+            the bytes held, the bytes allocated this frame, the collection counts and the last pause, each null
+            where it is not measured; <code>Memory.snapshot(name)</code>; and <code>Memory.collect()</code> returning a Result, an error inside a real-time callback. The final shape
+            is an open question. <code>std.memory</code> is its first part.
         </Planned>
         <Code text={"var stats = Memory.stats()            // planned\nprint(stats.allocatedThisFrame)\nMemory.snapshot(\"before-level\")\nvar result = Memory.collect()"}/>
         <p>

@@ -1,78 +1,79 @@
 // covers: toolchain-cli.build-web toolchain-cli.frog-build-target-web toolchain-cli.fletx.frog-build
 include std.dom;
-import site.{Page, Example, Code, Note, Xref};
+import site.{Page, Example, Code, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/build"]}>
         <p>
-            <code>frog build --target web</code> turns Froglet into plain files a browser runs: HTML, CSS and
-            JavaScript modules, with no plug-in and no server code. It builds either a site whose pages carry Froglet
-            logic, or one module. <Xref page="web/build">The web build</Xref> describes what the JavaScript can do;
+            <code>frog build --target web</code> turns a program into files that a browser opens: HTML, JavaScript, and
+            CSS when there is a <code>.moss</code> file. The page needs no plug-in, and no program on the
+            server. <Xref page="web/build">Building for the web</Xref> says what each file is and what a page can do;
             this page is the command.
         </p>
 
         <h2>Synopsis</h2>
-        <Code text={"frog build --target web [site-folder | file.flet] [-o | --output <folder>]"}/>
+        <Code text={"frog build --target web [file | folder] [-o <folder>] [--keep-all]"}/>
         <p>
-            <code>--lib</code> is refused with <code>--target web</code> (a C library is native) with exit code 64.
+            Give a screen (<code>.fletx</code>), a program (<code>.flet</code>), or the folder of a site. The web section
+            has <Xref page="web/index#what-to-give-to-the-command">what each one makes</Xref>.
         </p>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>-o folder</code>, <code>--output folder</code></td><td>where the files go</td><td><code>build/web</code>, in the folder of what you build</td></tr>
+                <tr><td><code>--keep-all</code></td><td>keeps every exported function, for the JavaScript of the page to call</td><td>frog keeps what the program itself calls</td></tr>
+            </tbody>
+        </table>
 
-        <h2>One module</h2>
+        <h2>A function for JavaScript</h2>
         <p>
-            A <code>.flet</code> file becomes <code>name.js</code>, an ES module whose exports are the
-            file's <code>export fun</code>s. The default folder is <code>build/web</code>.
+            In this program, <code>main.flet</code> calls a function of <code>scoring.flet</code>. A page can call the
+            same function from its own JavaScript.
         </p>
         <Example id="tools/frog/build-web/scoring"/>
-        <Code text={"frog build --target web scoring.flet\nBuilt the module for the web\n  …/build/web/scoring.js  1.3 KiB (655 B gzipped)\n  1 function exported: score\n  from …/scoring.flet"}/>
+        <Code text={"$ frog build --target web --keep-all scoring.flet\nBuilt web bundle: …/build/web/scoring.js (runtime: froglet-vm.js)"}/>
         <p>
-            A page then imports it: <code>{"import { score } from \"./scoring.js\";"}</code>.
+            <code>scoring.js</code> exports one function, <code>call</code>. It takes the name of a Froglet function, then
+            its arguments:
+        </p>
+        <Code text={"import { call } from \"./scoring.js\";\n\nconsole.log(call(\"score\", 7, 2));   // 64"}/>
+        <p>
+            <Xref page="web/page-logic#talk-with-the-javascript-of-the-page">Page logic</Xref> has the types that can go
+            through.
         </p>
 
         <h2>A site</h2>
         <p>
-            A site folder holds HTML pages that name their logic with a script tag:
+            In the folder of a site, an HTML page names its program with a tag:
         </p>
         <Code text={"<!-- site/index.html -->\n<p id=\"count\">0</p>\n<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>
         <p>
-            The build writes the site again into another folder, <code>site-web</code> beside it by default: each
-            page's logic becomes an ES module beside the page, the tag is rewritten to load it through one
-            shared <code>froglet-page.js</code> at the root, and every other file is copied,
-            except <code>.flet</code> files and the <code>.lily/</code> folder. The summary lists each script with its
-            size raw and compressed, and the parts of the page runtime the logic uses (or <code>none (text, attributes
-            and logs only)</code>):
+            The build makes the site again in another folder. The tag names the JavaScript of the program, and every file
+            but the sources is copied:
         </p>
-        <Code text={"frog build --target web site\nBuilt the site for the web\n  …/site-web/logic.js  1.1 KiB (662 B gzipped)\n  …/site-web/froglet-page.js  4.1 KiB (2.1 KiB gzipped)\n  3 files written to …/site-web\n  page runtime parts: effects"}/>
-        <Code text={"<!-- site-web/index.html -->\n<p id=\"count\">0</p>\n<link rel=\"modulepreload\" href=\"logic.js\"><script type=\"module\" src=\"froglet-page.js\" data-froglet=\"logic.js\"></script>"}/>
+        <Code text={"$ frog build --target web site\nBuilt the screens for the web: …/site/build/web\n  index.html, with the modules of its Froglet scripts and their style sheets\n  1 other file(s) copied as they are"}/>
+        <Code text={"<!-- site/build/web/index.html -->\n<p id=\"count\">0</p>\n<script type=\"module\" src=\"logic.js\"></script>"}/>
         <ul>
-            <li>A page has at most one Froglet script (<code>FLETJS011</code>).</li>
-            <li>The output folder must be outside the site: <code>-o site/out</code> is a usage error.</li>
-            <li>A module <code>name.web.flet</code> replaces <code>name.flet</code> in a web build,
-                and <code>std.platform</code> tells the code which target it runs on.</li>
-            <li>Errors of the web backend are the <code>FLETJS</code> codes, listed
-                in <Xref page="reference/diagnostics/web">web diagnostics</Xref>. <code>frog explain</code> does not
-                know them yet: it answers that <code>FLETJS011</code> is not a code Froglet emits.</li>
+            <li>The tag names a <code>.flet</code> or <code>.fletx</code> file beside the page or below
+                it, or the build stops with <Diag code="FLETJS011"/>.</li>
+            <li>With <code>-o</code>, choose a folder outside the site. The next build copies whatever it finds in the
+                site, and that includes what an earlier one wrote there.</li>
+            <li>A module <code>name.web.flet</code> replaces <code>name.flet</code> in a web build
+                (<Xref page="platforms/expect-actual">one file per platform</Xref>).</li>
         </ul>
         <p>
-            <Xref page="web/page-logic">Page logic</Xref> explains the script tag and what a page's logic may
-            touch.
+            <Xref page="web/page-logic">Page logic</Xref> explains the tag, and what a program can do with the page
+            around it.
         </p>
 
         <h2>Exit codes</h2>
-        <p>
-            0 when the files are written; 1 when a module does not compile or a page breaks a rule of the web build;
-            64 for a wrong command line (a file that is neither <code>.flet</code> nor a
-            folder, <code>--lib</code>, an output inside the site).
-        </p>
-
-        <h2>Screens</h2>
-        <p>
-            A folder of <code>.fletx</code> screens needs no HTML or CSS of its own: the build writes the page, the
-            script, and a style sheet when a screen includes a <code>.moss</code> file. A single <code>.fletx</code> file
-            is accepted too. <Xref page="notes/fletx">fletx components</Xref> shows how to write one.
-        </p>
-        <Code text={"frog build --target web counter -o counter-web\nBuilt the screens for the web: …/counter-web\n  app.html, app.js, froglet-vm.js, and app.css when it includes a .moss file"}/>
-        <Note>
-            This documentation site is built with this command, page by page.
-        </Note>
+        <table>
+            <thead><tr><th>Code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>the files are written</td></tr>
+                <tr><td>1</td><td>a file does not exist, a program does not compile, or a tag names a file that it cannot</td></tr>
+                <tr><td>64</td><td>an unknown option</td></tr>
+            </tbody>
+        </table>
     </Page>;
 }

@@ -104,6 +104,18 @@
     "home.findNode": [
         "55636dd9"
     ],
+    "home.zoomIn": [
+        "70a1af6e"
+    ],
+    "home.zoomOut": [
+        "0ab10fe7"
+    ],
+    "home.seeAll": [
+        "3fe82be5"
+    ],
+    "home.nodes": [
+        "221575f9"
+    ],
     "home.theirFile": [
         "1b163e62"
     ],
@@ -119,8 +131,35 @@
     "home.wrong": [
         "dae3296f"
     ],
+    "home.noteUses": [
+        "eb6fce98"
+    ],
+    "home.noteThroughC": [
+        "76ea338b"
+    ],
+    "home.noteFile": [
+        "c2867507"
+    ],
+    "home.noteMade": [
+        "14d7211e"
+    ],
+    "home.noteLibrary": [
+        "50900d9c"
+    ],
+    "home.noteSystem": [
+        "62ebaab6"
+    ],
+    "home.noteOurs": [
+        "411ee176"
+    ],
     "home.putBack": [
         "6de9bb9d"
+    ],
+    "home.soon": [
+        "bd8cf4da"
+    ],
+    "home.soonIn": [
+        "024983f6"
     ],
     "home.habit": [
         "71b80cdb"
@@ -142,6 +181,9 @@
     ],
     "home.terminalHello": [
         "98c527f9"
+    ],
+    "home.askCheck": [
+        "4b7c8fbb"
     ],
     "home.terminalHelp": [
         "1e4e1e25"
@@ -256,6 +298,12 @@
     ],
     "menu.skip": [
         "69b1115f"
+    ],
+    "site.stage": [
+        "b47fff70"
+    ],
+    "site.stageNote": [
+        "68c09723"
     ],
     "menu.learn": [
         "f197807d"
@@ -398,8 +446,15 @@
     "footer.examples": [
         "f4bf770d"
     ],
+    "footer.author": [
+        "93bfef94"
+    ],
     "footer.written": [
-        "6fd58aca"
+        "6fd58aca",
+        "1e4af959"
+    ],
+    "footer.also": [
+        "f772cb61"
     ],
     "footer.glossary": [
         "2367879e"

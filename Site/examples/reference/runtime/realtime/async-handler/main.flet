@@ -1,3 +1,0 @@
-on game.update(dt) async {
-    print(dt)
-}

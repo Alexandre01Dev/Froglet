@@ -1,0 +1,159 @@
+// from: c44d9b29
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/index"]}>
+        <p>
+            Un navigateur ne sait pas ouvrir un fichier <code>.fletx</code>. Une commande tire d’un écran des fichiers qu’il
+            sait ouvrir.
+        </p>
+        <Example id="web/build/forecast"/>
+        <Code text={"frog build --target web main.fletx\nBuilt the screens for the web: …/build/web\n  main.html, main.js, froglet-vm.js, and main.css when it includes a .moss file"}/>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce que c’est</th></tr></thead>
+            <tbody>
+                <tr><td><code>main.html</code></td><td>la page. Elle contient le HTML de vos balises et charge les autres fichiers</td></tr>
+                <tr><td><code>main.js</code></td><td>votre programme, en bytecode : une liste de petites instructions, avec vos textes au milieu</td></tr>
+                <tr><td><code>froglet-vm.js</code></td><td>la petite machine qui exécute ces instructions</td></tr>
+                <tr><td><code>main.css</code></td><td>les styles, quand l’écran inclut un fichier <Xref page="web/moss">MOSS</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les noms suivent le vôtre : un écran appelé <code>index.fletx</code> donne <code>index.html</code>, la page
+            qu’un serveur montre en premier. Ne modifiez pas ces fichiers, la prochaine construction les écrira de nouveau.
+        </p>
+        <p>
+            Tous ceux qui visitent la page peuvent lire ces fichiers, <code>main.js</code> compris. Gardez les mots de passe
+            et les clés sur un serveur.
+        </p>
+
+        <h2>Regarder la page, puis la publier</h2>
+        <p>
+            Sur votre propre machine, un petit serveur web suffit. Python en a un :
+        </p>
+        <Code text={"$ python3 -m http.server -d build/web 8000"}/>
+        <p>
+            Ouvrez ensuite <code>http://localhost:8000/main.html</code>. Si vous ouvrez le fichier d’un double-clic, la page
+            reste vide, car un navigateur ne charge pas ce genre de script depuis votre disque.
+        </p>
+        <p>
+            Pour publier, copiez tout le dossier chez un hébergeur web. Il n’y a rien de Froglet à y installer.
+        </p>
+
+        <h2>Plusieurs écrans</h2>
+        <p>
+            Donnez un dossier, et chacun de ses fichiers qui exporte <code>App</code> devient une page. Toutes se partagent
+            un seul <code>froglet-vm.js</code>, que le navigateur ne charge qu’une fois.
+        </p>
+        <Code text={"frog build --target web pond\nBuilt the screens for the web: …/pond/build/web\n  bank.html, bank.js, froglet-vm.js, and bank.css when it includes a .moss file\n  leaf.html, leaf.js, froglet-vm.js, and leaf.css when it includes a .moss file"}/>
+        <p>
+            La page <Xref page="web/index#what-to-give-to-the-command">Le web</Xref> montre ce qu’on peut donner d’autre à
+            la commande, et ce qu’on obtient.
+        </p>
+
+        <h2>Votre propre page autour d’un écran</h2>
+        <p>
+            La page que frog écrit a pour titre le nom du fichier. Elle ne dit pas dans quelle langue elle est, et ne charge
+            que la feuille de style de MOSS. Pour une page à publier, écrivez vous-même <code>index.html</code>, et donnez-y
+            le nom de l’écran.
+        </p>
+        <Example id="web/build/own-page"/>
+        <Code text={"frog build --target web . -o out"}/>
+        <p>
+            <code>out/index.html</code> est votre page, avec votre titre et vos couleurs. Le bloc ci-dessus ne fait tourner
+            que l’écran : son bouton n’a donc pas de couleur. Il y a aussi un <code>main.html</code> dans <code>out</code>,
+            que vous pouvez laisser de côté.
+        </p>
+        <p>
+            Le reste du dossier est <Xref page="web/page-logic">copié tel quel</Xref>, fichiers cachés compris. Pour une
+            page qu’on peut installer comme une application, mettez-y son <code>manifest.json</code>, et faites-le charger
+            par votre page.
+        </p>
+
+        <h2>Ce qui n’est pas dans la page</h2>
+        <p>
+            frog garde les fonctions que l’écran peut atteindre, et les parties de la machine dont elles se servent. Le
+            reste n’est pas dans la page : d’une longue bibliothèque, vous ne payez que ce que vous appelez.
+        </p>
+        <p>
+            Il ne voit pas ce que JavaScript appellera. Si le script de la page appelle vos fonctions,
+            ajoutez <code>--keep-all</code> : voyez <Xref page="web/page-logic#talk-with-the-javascript-of-the-page">Parler
+            avec le JavaScript de la page</Xref>.
+        </p>
+
+        <h2>Téléphone, tablette ou ordinateur</h2>
+        <p>
+            Quand la page s’ouvre, son élément racine reçoit deux attributs dont une feuille de style peut se servir :
+        </p>
+        <Code text={"[data-form-factor=mobile] button { min-height: 44px; }"}/>
+        <table>
+            <thead><tr><th>Attribut</th><th>Valeur</th></tr></thead>
+            <tbody>
+                <tr><td><code>data-platform</code></td><td><code>web</code></td></tr>
+                <tr><td><code>data-form-factor</code></td><td><code>desktop</code> quand il y a une souris. S’il n’y a que le doigt, <code>tablet</code> quand le petit côté de l’écran fait 600 pixels ou plus, et <code>mobile</code> quand il en fait moins</td></tr>
+            </tbody>
+        </table>
+        <p>
+            En MOSS, <Xref page="web/moss#small-windows-large-windows-night"><code>@mobile</code></Xref> le fait pour vous.
+        </p>
+
+        <h2>Ce qu’une page ne peut pas faire</h2>
+        <p>
+            Un navigateur tient la page à l’écart de la machine sur laquelle il tourne. Cet écran voudrait lire un fichier.
+        </p>
+        <Example id="web/build/no-files"/>
+        <table>
+            <thead><tr><th>Votre programme se sert de</th><th>Ce qui se passe</th><th>Que faire</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><code>std.fs</code>, <code>std.env</code>, <code>std.process</code>, <code>std.cli</code></td>
+                    <td>la construction est refusée, <Diag code="FLET1725"/></td>
+                    <td>faites cette partie sur un serveur</td>
+                </tr>
+                <tr>
+                    <td>un worker, <code>std.parallel</code>, le serveur de <code>std.http</code></td>
+                    <td>la construction vous avertit, et la page s’arrête quand elle y arrive, <Diag code="FLET3301"/></td>
+                    <td>prenez des fonctions <code>async</code>, qui dans une page avancent chacune à leur tour</td>
+                </tr>
+                <tr>
+                    <td>une bibliothèque C, avec <code>extern</code></td>
+                    <td>un fichier <code>.flet</code> est refusé à la construction, <Diag code="CCMEL04"/>. Pour un écran, la construction ne dit rien, et la page s’arrête à l’appel, <Diag code="FLET3301"/></td>
+                    <td>appelez-la sur un serveur, ou voyez si <Xref page="std/math">std.math</Xref> a ce qu’il vous faut</td>
+                </tr>
+                <tr>
+                    <td><code>std.system</code></td>
+                    <td><code>available()</code> est faux, et tout autre appel donne <Diag code="FLET3006"/></td>
+                    <td>demandez d’abord <code>available()</code></td>
+                </tr>
+                <tr>
+                    <td>une boucle qui ne finit jamais</td>
+                    <td>la page se fige, sans erreur</td>
+                    <td>avancez un peu à la fois, avec <code>setTimeout</code></td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            Les nombres, le texte, les collections, les classes, <code>async</code>, JSON, les mathématiques et l’UTF-8
+            marchent comme dans un programme natif. Quand un même fichier doit être différent pour une page et pour un
+            programme natif, écrivez <code>name.web.flet</code> à côté de <code>name.flet</code> :
+            voyez <Xref page="platforms/expect-actual">Plateformes</Xref>.
+        </p>
+
+        <h2>Quand la page échoue</h2>
+        <p>
+            Une erreur que personne n’attrape va dans la console du navigateur, par
+            exemple <code>froglet: RAIN: it rains</code>. Mais pour une erreur que vous lancez au moment d’un clic ou dans
+            un <Xref page="web/state#when-an-effect-fails">effet</Xref>, on n’y lit que <code>[object Object]</code>.
+            Attrapez-la, et écrivez son message vous-même :
+        </p>
+        <Code text={"try {\n    save(name);\n} catch (error: Error) {\n    console.log(error.message);\n}"}/>
+        <p>
+            Froglet ne s’installe pas encore. Il sera publié sur GitHub.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="web/webgl">WebGL2 et shaders dans une page</Xref>,
+            ou <Xref page="backends/js">comment un navigateur exécute Froglet</Xref>.
+        </p>
+    </Page>;
+}

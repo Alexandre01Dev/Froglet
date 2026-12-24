@@ -1,4 +1,4 @@
-// The specification reserves these words; the compiler still reads them as names.
+// The specification reserves these words; the compiler reads them as names.
 var yield = 1
 var goto = 2
 var public = 3

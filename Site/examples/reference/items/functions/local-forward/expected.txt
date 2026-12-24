@@ -3,5 +3,6 @@ error FLET1204: Undefined function 'b'.
   |
 2 |     fun a(): Int { return b() }     // b is declared after a
   |                           ^
-error: Compilation failed: 1 error
-  → frog explain FLET1204 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

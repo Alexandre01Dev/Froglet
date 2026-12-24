@@ -1,0 +1,7 @@
+include std.dom;
+include "pond.moss" as s;
+import main.{words};
+
+export fun App(): Node {
+    return <main><p class={s.pad}>{words()}</p></main>;
+}

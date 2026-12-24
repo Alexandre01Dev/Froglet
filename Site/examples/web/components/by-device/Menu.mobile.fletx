@@ -1,0 +1,6 @@
+include std.dom;
+import main.{places};
+
+export fun Menu(): Node {
+    return <select>{for (place in places()) <option>{place}</option>}</select>;
+}

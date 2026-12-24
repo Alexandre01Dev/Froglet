@@ -1,4 +1,4 @@
-// from: 8d8eb6dd
+// from: b5890ccd
 include std.dom;
 import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
@@ -41,7 +41,7 @@ export fun App(): Node {
             avant que le programme démarre, ce que la lambda fait de <code>jump</code>.
         </p>
         <Note>
-            <strong>À vérifier vous-même.</strong> Aujourd’hui, frog ne compare pas une lambda écrite avec une flèche au type que
+            <strong>À vérifier vous-même.</strong> frog ne compare pas une lambda écrite avec une flèche au type que
             la fonction demande. <code>{"(jump: Int) -> \"far\""}</code> passe, et <code>train</code> rend un texte alors
             qu’elle promettait un nombre. La forme longue, <code>{"fun(jump: Int): Int { return jump + 5; }"}</code>, est
             comparée (<Diag code="FLET1216"/>).
@@ -84,7 +84,7 @@ export fun App(): Node {
         </p>
         <Margin kind="careful">
             Vous vérifiez que <code>name</code> n’est pas <Xref page="book/10-null-and-optional">null</Xref>, une lambda s’en
-            sert, puis <code>name</code> devient null. Aujourd’hui, frog laisse passer cela, et le programme s’arrête quand la
+            sert, puis <code>name</code> devient null. frog laisse passer cela, et le programme s’arrête quand la
             lambda s’exécute (<Diag code="FLET3004"/>). Après la vérification, copiez le nom dans un <code>const</code>, et
             servez-vous de celui-là.
         </Margin>

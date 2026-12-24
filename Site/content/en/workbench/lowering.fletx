@@ -1,0 +1,110 @@
+// covers: workbench.embedded-form-use-syntax workbench.frog-lower workbench.lowered-document-source-map workbench.lowering-templates workbench.other-outputs-std-lsp workbench.std-lang-and-quotes workbench.wasm-translators workbench.whole-file-form
+include std.dom;
+import site.{Page, Example, Code, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["workbench/grammars"]}>
+        <p>
+            Lowering is the step that turns a text of your language into Froglet. For each rule of the
+            grammar, <code>lower</code> has a piece of Froglet with holes in it. This language makes one function out of
+            each sign:
+        </p>
+        <Example id="workbench/lowering/signs"/>
+        <p>On the left what somebody writes, on the right what frog compiles:</p>
+        <table>
+            <thead><tr><th><code>pond.signs</code></th><th>Froglet</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><code>{"sign welcome: Please do not feed the \"frogs\"."}</code></td>
+                    <td><code>{"export fun welcome(): String { return \"Please do not feed the \\\"frogs\\\".\"; }"}</code></td>
+                </tr>
+                <tr>
+                    <td><code>sign closed: Back when the rain stops.</code></td>
+                    <td><code>{"export fun closed(): String { return \"Back when the rain stops.\"; }"}</code></td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            Add a sign to <code>pond.signs</code>, then print it from <code>main.flet</code>.
+        </p>
+
+        <h2>Holes</h2>
+        <table>
+            <thead><tr><th>In a piece</th><th>What is written there</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"{name}"}</code></td><td>what the label <code>name</code> has become</td></tr>
+                <tr><td><code>{"{each signs sep \", \"}"}</code></td><td>all of them, with this text between two</td></tr>
+                <tr><td><code>{"{each signs sep \", \" or \"none\"}"}</code></td><td>the same, and <code>none</code> when there are none</td></tr>
+                <tr><td><code>{"{test: Bool}"}</code></td><td>the same as <code>{"{test}"}</code>, and it must be a <code>Bool</code></td></tr>
+                <tr><td><code>{"{name:pascal}"}</code>, <code>{"{name:camel}"}</code></td><td>with a capital first letter, or a small one</td></tr>
+                <tr><td><code>{"{text}"}</code></td><td>the word itself, in the piece of a kind of word</td></tr>
+                <tr><td><code>{"{escape(text)}"}</code></td><td>the word, made safe between quotes</td></tr>
+                <tr><td><code>{"{unescape(text)}"}</code></td><td>the word, with its <code>\n</code> and <code>\"</code> turned into what they stand for</td></tr>
+                <tr><td><code>{"{Sign.name}"}</code></td><td>the <code>name</code> of the <code>Sign</code> that we are in</td></tr>
+                <tr><td><code>{"{file.name}"}</code></td><td>the name of the file, without its ending: <code>pond</code></td></tr>
+                <tr><td><code>{"{local.name}"}</code></td><td>a name of its own at each place, so that two pieces never use the same one</td></tr>
+                <tr><td><code>{"{runtime}"}</code></td><td>the path of the <code>runtime</code> file, for an <code>include</code>, when the language has <Xref page="workbench/editor">a folder of its own</Xref></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>A piece is written between quotes, or between <code>{"\"\"\""}</code> when it has several lines.</li>
+            <li>The piece of the <code>start</code> rule is the whole module.</li>
+            <li>A rule without a piece is written as its parts, one after the other. A word without a piece is written as it is.</li>
+            <li>For a grammar named in <code>project.pad</code>, <code>{"{runtime}"}</code> gives a wrong path (<Diag code="FLET1302"/>). Write it yourself, as seen from the text that is read: <code>{"include \"runtime/pads.flet\""}</code>.</li>
+        </ul>
+        <Warning>
+            Use <code>escape</code> for every text that ends up between quotes. Take it out of the example, and the
+            quotes around <code>frogs</code> close the text too early: the program is refused. A text could even bring
+            code in that way.
+        </Warning>
+
+        <h2>Say the type of a hole</h2>
+        <p>
+            When people may write Froglet in your language, tell each hole what it expects. The tutorial's prizes can
+            have a condition, <code>{"6 wins a crown if {gold >= 10}"}</code>, and its hole
+            is <code>{"{test: Bool}"}</code>. For somebody who writes <code>{"{gold + 10}"}</code>, the error is then at
+            the right place, in their own file:
+        </p>
+        <Code text={"frog run main.flet\nerror FLET1216: Argument for parameter 'value' expects 'Bool', but received 'Int'.\n  --> chest.prizes:1:20\n  |\n1 | 6 wins a crown if {gold + 10}\n  |                    ^^^^^^^^^"}/>
+        <p>
+            Without a type in the hole, the error covers the whole line and speaks of code that they did not write. A name
+            that Froglet keeps for itself, such as a sign called <code>class</code>, is <code>FLW1103</code>.
+        </p>
+
+        <h2>Look at the result</h2>
+        <p>
+            <Xref page="tools/frog/lower">frog lower</Xref> prints the Froglet of one file. It is the first thing to do
+            when something is wrong:
+        </p>
+        <Code text={"frog lower pond.signs\nexport fun welcome(): String { return \"Please do not feed the \\\"frogs\\\".\"; }\nexport fun closed(): String { return \"Back when the rain stops.\"; }"}/>
+        <p>
+            frog remembers which character comes from where. That is how an error in the Froglet is shown in the text,
+            and how the editor finds its way. <code>frog lower --map</code> prints this list.
+        </p>
+
+        <h2>Use a file of the language</h2>
+        <Code text={"include \"pond.signs\" as signs;"}/>
+        <p>
+            The path starts from the file that has the <code>include</code>. The functions and types of the module are
+            found under the short name, <code>signs.welcome()</code>, and are checked like any others. Such a file is a
+            module and cannot be the program itself.
+        </p>
+        <p>frog finds the language of a file by the end of its name. It looks in this order:</p>
+        <ol>
+            <li>the <code>languages</code> block of <code>project.pad</code>, as in the examples of this guide;</li>
+            <li>the folder <code>.froglet/languages/</code> of the project, which
+                the <Xref page="workbench/editor">editor</Xref> reads too;</li>
+            <li>the installed packages that have a folder <code>languages/</code>;</li>
+            <li>the folders of the variable <code>FROGLET_LANGUAGES</code>;</li>
+            <li>the languages that come with frog.</li>
+        </ol>
+
+        <Planned>
+            <ul>
+                <li>A translator written in Froglet, with <code>std.lang</code>, for what pieces with holes cannot do. It
+                    would run closed in, without files or network, and only in projects that allow it.</li>
+                <li>Something other than Froglet as the result: a shader, a style sheet.</li>
+            </ul>
+        </Planned>
+    </Page>;
+}

@@ -1,0 +1,15 @@
+include std.dom;
+import graphic.shader.{Program};
+import main.{draw};
+import lilies.{Lilies};
+import night.{Night};
+
+const lilies = Lilies(time: 0.0);
+const night = Night();
+for (one in night.passes()) { print(one.name); }
+
+export fun App(): Node {
+    return draw(lilies, effects: [night], tick: fun(seconds: Float) {
+        lilies.time = seconds;
+    });
+}

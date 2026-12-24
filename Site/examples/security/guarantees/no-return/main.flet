@@ -1,0 +1,13 @@
+fun weight(frog: String): Int {
+    if (frog == "Moss") {
+        return 90;
+    }
+}
+
+fun refill(flies: UInt8): UInt8 {
+    return flies + 200;
+}
+
+print("Moss weighs", weight("Moss"));
+print("Kero weighs", weight("Kero"));
+print("flies in the bowl:", refill(100));

@@ -1,0 +1,8 @@
+error FLET3306: json.encode without its type writes Int, Float, Bool, String, Json and the non-generic records declared in the same file, not a 'List<Int>': write the type, json.encode<List<Int>>(value).
+  --> main.flet:3:19
+  |
+3 | print(json.encode([1, 2]));
+  |                   ^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

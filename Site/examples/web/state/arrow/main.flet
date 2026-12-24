@@ -1,0 +1,4 @@
+// The words of the button. The screen itself is in main.fletx.
+export fun label(jumps: Int): String {
+    return "${jumps} jumps";
+}

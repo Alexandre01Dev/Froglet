@@ -13,6 +13,8 @@ export fun App(): Node {
             someone else's is refused.
         </p>
 
+        <Note>frogpkg is not published yet, and <code>frog</code> does not speak to a registry yet.</Note>
+
         <h2>Published versions never change</h2>
         <p>
             A name and a version are published once. Publishing them again is refused with 409, whoever wins a race,
@@ -40,10 +42,9 @@ export fun App(): Node {
                 for. When only yanked versions would fit, the conflict says so.</li>
         </ul>
         <p>
-            Here <code>words 1.5.0</code> is yanked after a first project locked it. That project still installs
-            it; a new project's range takes 1.4.2; the exact version is still taken when named:
+            Say <code>words 1.5.0</code> is yanked after a first project locked it. That project still installs it. In a new
+            project, the range <code>^1.2</code> takes 1.4.2. The exact version is still taken when it is named.
         </p>
-        <Code text={"# the first project, whose lock pins 1.5.0\nfrog install --frozen\nAlready up to date\n  1 package, all up to date\n\n# a new project\nfrog add words@^1.2\nAdded words ^1.2\n  + words 1.4.2\n  1 package in 116 ms\n\nfrog add words@1.5.0\nAdded words 1.5.0\n  ~ words 1.4.2 → 1.5.0\n  1 package in 167 ms"}/>
 
         <h2>The cooldown</h2>
         <p>
@@ -52,7 +53,6 @@ export fun App(): Node {
             with <code>--allow-new</code>. <Xref page="security/supply-chain">The supply chain</Xref> explains why,
             and how a lock holds versions back.
         </p>
-        <Code text={"error: Cannot resolve the dependencies\n  Every version of 'words' was published less than 24 hours ago (the newest, 0.1.0, 16 seconds ago)…\n  → Name it to take it now: frog add words@0.1.0 (or pass --allow-new)."}/>
 
         <h2>Names</h2>
         <p>
@@ -95,7 +95,6 @@ export fun App(): Node {
                 Shorter names that differ by one letter, such as <code>path</code> and <code>math</code>, are
                 distinct words and allowed.</li>
         </ul>
-        <Code text={"error: Publishing refused\n  http://localhost:48791: 'wrods' is too close to the existing package 'words', which belongs to someone else: a reader could take one for the other. Choose a name that differs by more than one letter."}/>
         <Warning>
             Reservations are compared letter for letter, and the look-alike test only compares a new name with
             packages that already exist. So <code>fr0g_gpu</code> is refused once <code>frog_gpu</code> is published,

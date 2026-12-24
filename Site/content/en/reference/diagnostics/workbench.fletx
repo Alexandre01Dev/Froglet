@@ -1,11 +1,11 @@
 // Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.jsonl or diagnostics-pages.jsonl, never this page.
 // covers:
 include std.dom;
-import site.{Diag, Page};
+import site.{Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"A project can have a language of its own: a grammar, in a "}<code>{".fgram"}</code>{" file, says how it is written and what each form becomes in Froglet. Today's frog translates simple grammars only, and gives one message for everything else, "}<Diag code="FLETSH04"/>{", without the place in your file. The codes below are more precise, and wait for the next frog."}</p>
+        <p>{"A project can have a language of its own: a grammar, in a "}<code>{".fgram"}</code>{" file, says how it is written and what each form becomes in Froglet. These codes are about the grammar, or about a file written in that language."}</p>
         <h2>{"A file written in your own language"}</h2>
         <section id="FLW1000">
             <h3><code>{"FLW1000"}</code> <small>{"not reported yet"}</small></h3>
@@ -24,12 +24,14 @@ export fun App(): Node {
             <p><code>{"unexpected …; expected …"}</code></p>
             <p>{"The file does not follow the grammar of its language."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"The message says what the grammar expects at this place."}</p>
+            <p>{"See "}<Xref page="std/data">{"Data formats: CSV, INI, TOML, YAML, XML, KDL"}</Xref>{", "}<Xref page="workbench/grammars">{"Grammars in .fgram"}</Xref>{"."}</p>
         </section>
         <section id="FLW1101">
             <h3><code>{"FLW1101"}</code> <small>{"not reported yet"}</small></h3>
             <p><code>{"no … is named '…'; did you mean '…'?"}</code></p>
             <p>{"The file names something that nothing declares. The message proposes the nearest name."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the name, or declare it."}</p>
+            <p>{"See "}<Xref page="workbench/grammars">{"Grammars in .fgram"}</Xref>{"."}</p>
         </section>
         <section id="FLW1102">
             <h3><code>{"FLW1102"}</code> <small>{"not reported yet"}</small></h3>

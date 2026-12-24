@@ -1,0 +1,7 @@
+error FLET1284: 'pond.water' has no member 'lilys'. Did you mean 'lilies'?
+  --> main.flet:3:18
+  |
+3 | print(pond.water.lilys);
+  |                  ^^^^^
+
+error: Compilation failed: 1 error(s)

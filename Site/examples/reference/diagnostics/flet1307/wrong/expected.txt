@@ -1,7 +1,7 @@
-error FLET1307: Imported modules cannot execute top-level statements yet.
+error FLET1307: Imported modules cannot execute top-level statements yet (their own variables excepted).
   --> tools.flet:1:1
   |
 1 | print("loading tools");
   | ^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1307 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)

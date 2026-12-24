@@ -1,0 +1,17 @@
+shader Night() {
+    pixel { color = mix(#0a1024, #1d5a63, uv.y) }
+}
+
+/// The grain of an old film.
+shader Grain(time: Float, strength: Float) {
+    pixel glsl(color) {
+        vec2 at = uv + fract(time);
+        float n = fract(sin(dot(at, vec2(12.9898, 78.233))) * 43758.5453);
+        color.rgb += (n - 0.5) * strength;
+    }
+}
+
+export shader Film(time: Float) {
+    Night()
+    Grain(time: time, strength: 0.25)
+}

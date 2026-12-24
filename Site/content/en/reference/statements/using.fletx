@@ -10,12 +10,12 @@ export fun App(): Node {
             scope, where <code>finally</code> is tied to a statement (<Xref page="reference/statements/try">try and throw</Xref>). A tour is
             in <Xref page="notes/resources">Resource cleanup with using</Xref>.
         </p>
-        <Code text={"usingStatement = 'using' ( typeRef | \"var\" ) IDENT \"=\" expression block ;\ndeferStatement = \"defer\" expression ;"}/>
+        <Code text={"usingStatement = \"using\" ( resource | \"(\" resource \")\" ) block ;\nresource       = [ \"var\" | \"const\" ] ( typeRef IDENT | IDENT [ \":\" typeRef ] ) \"=\" expression ;\ndeferStatement = \"defer\" expression ;"}/>
 
         <h2>using</h2>
         <ul>
-            <li>The resource is declared with its type, or with <code>var</code> to take the type of its value. It is
-                initialized (<Diag code="FLET1107"/>), and its type implements the built-in
+            <li>The resource is declared as a variable is, with its type or without: <code>using Session a = …</code> or <code>using a = …</code>. It
+                has a value (<Diag code="FLET1107"/>), and its type implements the built-in
                 interface <code>Disposable</code>, whose one method is <code>dispose()</code>, without parameters
                 (<Diag code="FLET1243"/>). A <code>dispose</code> method on a class that does not
                 declare <code>: Disposable</code> is not enough.</li>
@@ -62,13 +62,5 @@ export fun App(): Node {
             The specification gives <code>defer</code> a block form, <code>{"defer { ... }"}</code>, which the
             compiler does not have (<Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>).
         </Note>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM, typed IL and native C: everything on this page; both forms compile to the same cleanup
-                as <code>finally</code>.</li>
-            <li>web: refused, as <code>try</code> is (<Diag code="FLETJS002"/>); classes, and so
-                Disposable resources, are not in the web build either.</li>
-        </ul>
     </Page>;
 }

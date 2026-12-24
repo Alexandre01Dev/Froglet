@@ -9,5 +9,6 @@ error FLET1308: Import name 'isEven' is already declared.
   |
 7 | import game.math.isEven
   | ^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

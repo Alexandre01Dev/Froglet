@@ -1,0 +1,7 @@
+{
+    "id": "security/untrusted-folders/on-opening",
+    "expectCodes": [
+        "FLET1501"
+    ],
+    "expectExit": 1
+}

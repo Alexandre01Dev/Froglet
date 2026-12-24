@@ -3,5 +3,6 @@ error FLET1234: variable 'current' of type 'Account' requires an initializer or 
   |
 5 | Account current                 // no init() without arguments
   |         ^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

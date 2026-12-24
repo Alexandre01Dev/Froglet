@@ -1,0 +1,111 @@
+// from: f64fe392
+include std.dom;
+import site.{Page, Example, Live, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["shaders/language"]}>
+        <p>
+            Écrire un shader, c’est surtout transformer un nombre en un autre : une distance en anneau, une hauteur en couleur. Il
+            est plus facile de choisir la bonne fonction quand on la voit. Cette image dessine la fonction <code>f</code>,
+            avec <code>x</code> vers la droite. Les deux lignes sont 0 et 1.
+        </p>
+        <Live example="shaders/functions/curve-live"/>
+        <Example id="shaders/functions/curve"/>
+        <p>
+            Dans <code>curve.dew</code>, mettez l’une de ces lignes après <code>return</code> :
+        </p>
+        <table>
+            <thead><tr><th>Ligne</th><th>Ce que vous voyez</th><th>Bon pour</th></tr></thead>
+            <tbody>
+                <tr><td><code>sin(x * 2.0 * PI) * 0.5 + 0.5</code></td><td>une vague, entre 0 et 1</td><td>l’eau, une respiration</td></tr>
+                <tr><td><code>fract(x)</code></td><td>une rampe qui recommence</td><td>répéter un motif</td></tr>
+                <tr><td><code>abs(fract(x) - 0.5) * 2.0</code></td><td>un zigzag</td><td>un aller et retour</td></tr>
+                <tr><td><code>step(0.5, fract(x))</code></td><td>un bord net</td><td>des rayures</td></tr>
+                <tr><td><code>smoothstep(0.4, 0.6, fract(x))</code></td><td>un bord doux</td><td>le contour d’un nénuphar</td></tr>
+                <tr><td><code>pow(fract(x), 4.0)</code></td><td>d’abord plat, puis raide</td><td>une petite tache brillante</td></tr>
+                <tr><td><code>floor(fract(x) * 4.0) / 4.0</code></td><td>un escalier</td><td>peu de couleurs, comme dans un dessin</td></tr>
+                <tr><td><code>exp(-fract(x) * 5.0)</code></td><td>rapide, puis lent</td><td>une lumière qui s’éteint</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Toutes les fonctions</h2>
+        <p>
+            <code>T</code> est un Float, un vecteur ou une Color. Avec un vecteur, la fonction travaille sur chaque partie, et un
+            Float placé à côté compte pour toutes : <code>max(color, 0.2)</code>. Dans un même appel, deux vecteurs ont la même
+            taille (<Diag code="FLET1382"/>). <code>T, Int</code> veut dire que les nombres entiers restent entiers.
+        </p>
+        <table>
+            <thead><tr><th>Écrivez</th><th>Donne</th><th>Ce que cela fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>mix(a, b, t)</code></td><td>T</td><td><code>a</code> quand <code>t</code> vaut 0, <code>b</code> quand il vaut 1</td></tr>
+                <tr><td><code>step(edge, x)</code></td><td>T</td><td>0 en dessous du bord, sinon 1</td></tr>
+                <tr><td><code>smoothstep(low, high, x)</code></td><td>T</td><td>0 jusqu’à <code>low</code>, 1 à partir de <code>high</code>, une pente douce entre les deux</td></tr>
+                <tr><td><code>min(a, b)</code>, <code>max(a, b)</code></td><td>T, Int</td><td>le plus petit, le plus grand</td></tr>
+                <tr><td><code>clamp(x, low, high)</code></td><td>T, Int</td><td><code>x</code>, gardé entre les deux</td></tr>
+                <tr><td><code>abs(x)</code>, <code>sign(x)</code></td><td>T, Int</td><td>sans son signe ; -1, 0 ou 1</td></tr>
+                <tr><td><code>floor(x)</code>, <code>ceil(x)</code></td><td>T</td><td>le nombre entier du dessous, du dessus</td></tr>
+                <tr><td><code>round(x)</code></td><td>T</td><td>le plus proche. 2.5 donne 3, et -2.5 donne -2</td></tr>
+                <tr><td><code>fract(x)</code></td><td>T</td><td><code>x - floor(x)</code></td></tr>
+                <tr><td><code>mod(x, y)</code></td><td>T</td><td>le reste de la division, avec le signe de <code>y</code></td></tr>
+                <tr><td><code>sin(x)</code>, <code>cos(x)</code>, <code>tan(x)</code></td><td>T</td><td>d’un angle en radians : un tour complet fait <code>2.0 * PI</code></td></tr>
+                <tr><td><code>asin(x)</code>, <code>acos(x)</code></td><td>T</td><td>l’angle. <code>x</code> est gardé entre -1 et 1</td></tr>
+                <tr><td><code>atan(y)</code>, <code>atan(y, x)</code></td><td>T</td><td>l’angle ; avec deux valeurs, la direction d’un endroit autour de (0, 0)</td></tr>
+                <tr><td><code>pow(x, y)</code>, <code>sqrt(x)</code></td><td>T</td><td>puissance, racine carrée. Un <code>x</code> négatif compte pour 0</td></tr>
+                <tr><td><code>exp(x)</code>, <code>log(x)</code></td><td>T</td><td>e à la puissance <code>x</code>, et le chemin inverse</td></tr>
+                <tr><td><code>length(v)</code>, <code>distance(a, b)</code></td><td>Float</td><td>la longueur, l’écart</td></tr>
+                <tr><td><code>dot(a, b)</code></td><td>Float</td><td>pour deux directions de longueur 1 : 1 quand elles sont pareilles, 0 à angle droit</td></tr>
+                <tr><td><code>cross(a, b)</code></td><td>Vec3</td><td>une direction à angle droit des deux</td></tr>
+                <tr><td><code>normalize(v)</code></td><td>T</td><td>la même direction, de longueur 1</td></tr>
+                <tr><td><code>reflect(v, n)</code></td><td>T</td><td><code>v</code> après un rebond sur une surface tournée vers <code>n</code></td></tr>
+                <tr><td><code>transpose(m)</code>, <code>inverse(m)</code></td><td>une matrice</td><td>les lignes à la place des colonnes ; la matrice qui défait <code>m</code></td></tr>
+                <tr><td><code>determinant(m)</code></td><td>Float</td><td>par combien <code>m</code> multiplie un volume</td></tr>
+                <tr><td><code>texture(t, at)</code></td><td>Color</td><td>une <Term id="texture">texture</Term>, à un endroit entre 0 et 1</td></tr>
+                <tr><td><code>textureLod(t, at, level)</code></td><td>Color</td><td>la même chose, à la taille que l’on choisit : 0 est la taille réelle</td></tr>
+                <tr><td><code>texelFetch(t, at, level)</code></td><td>Color</td><td>un seul de ses pixels, <code>at</code> compté en pixels</td></tr>
+                <tr><td><code>textureSize(t)</code></td><td>Vec2</td><td>sa taille réelle en pixels</td></tr>
+                <tr><td><code>dFdx(x)</code>, <code>dFdy(x)</code></td><td>T</td><td>de combien <code>x</code> change entre ce pixel et le suivant. <Xref page="shaders/stages">Étape des pixels seulement</Xref></td></tr>
+                <tr><td><code>fwidth(x)</code></td><td>T</td><td>la somme des deux, sans leur signe. Divisez une distance par elle pour l’avoir en pixels, comme dans <code>curve.dew</code></td></tr>
+                <tr><td><code>picture(at)</code></td><td>Color</td><td>l’image finie, dans un <Xref page="shaders/effects">effet</Xref> seulement</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Faire un vecteur, une couleur, une matrice</h2>
+        <table>
+            <thead><tr><th>Écrivez</th><th>Prend</th></tr></thead>
+            <tbody>
+                <tr><td><code>vec2</code>, <code>vec3</code>, <code>vec4</code></td><td>autant de nombres que leur taille, ou un seul pour tous. Un vecteur compte pour ses parties : <code>vec4(p, 1.0)</code></td></tr>
+                <tr><td><code>rgb</code></td><td>trois nombres, ou un Vec3. L’alpha vaut 1</td></tr>
+                <tr><td><code>rgba</code></td><td>quatre nombres, ou un Vec3 et l’alpha</td></tr>
+                <tr><td><code>mat3</code></td><td>trois Vec3, ses colonnes, ou une Mat4, dont elle garde les trois premières lignes et colonnes</td></tr>
+                <tr><td><code>mat4</code></td><td>quatre Vec4, ses colonnes</td></tr>
+                <tr><td><code>Float</code>, <code>Int</code></td><td>un nombre ou un Bool. <code>Int</code> enlève ce qui suit la virgule</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Quatre valeurs sont toutes prêtes : <code>PI</code>, <code>white</code>, <code>black</code> et <code>transparent</code>, fait de quatre zéros.
+        </p>
+        <Example id="shaders/functions/one-number"/>
+        <p>
+            Pour ce gris, écrivez <code>vec4(vec3(0.5), 1.0)</code> ou <code>#808080</code>.
+        </p>
+
+        <h2>La même réponse sur toutes les cartes</h2>
+        <p>
+            Demandez la racine de -4 à deux cartes graphiques, et elles ne seront peut-être pas d’accord. DEW tranche, et écrit ce
+            qu’il faut dans le texte du shader. Froglet donne les mêmes réponses quand il appelle les fonctions :
+        </p>
+        <Example id="shaders/functions/answers"/>
+        <ul>
+            <li>Un indice en dehors d’une liste prend le premier ou le dernier élément, comme aux deux dernières lignes.</li>
+            <li><code>log(0.0)</code> est le logarithme d’un très petit nombre, pas l’infini.</li>
+            <li><code>normalize</code> d’un vecteur sans longueur donne des zéros.</li>
+            <li>En DEW, <code>round</code> fait monter les moitiés. Le <code>round</code> de <code>std.math</code> les éloigne de
+                zéro.</li>
+        </ul>
+        <p>
+            Le Float de Froglet a 64 bits et celui de la carte en a 32 : les derniers chiffres peuvent être différents. Pour
+            l’instant, Froglet se trompe aussi dans quelques cas, comme le <code>log</code> d’un nombre inférieur à 1. Ils sont à
+            la fin de la page <Xref page="shaders/froglet">Des shaders depuis Froglet</Xref>.
+        </p>
+    </Page>;
+}

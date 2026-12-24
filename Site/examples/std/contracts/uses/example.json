@@ -1,0 +1,7 @@
+{
+  "id": "std/contracts/uses",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET2016"
+  ]
+}

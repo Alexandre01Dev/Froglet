@@ -1,0 +1,9 @@
+{
+    "id": "platforms/manifest/mistakes",
+    "expectCodes": [
+        "FLET4101",
+        "FLET4211",
+        "FLET4210"
+    ],
+    "expectExit": 1
+}

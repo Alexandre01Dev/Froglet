@@ -76,11 +76,11 @@ export fun App(): Node {
         <Example id="notes/async/unobserved-failure"/>
         <p>
             A detached Future that fails has nobody to tell. Its error is not lost: the run stops
-            with <Diag code="FLET2032"/> and the place it was thrown.
+            with <Diag code="FLET2032"/> and the message of the error.
         </p>
 
         <p>
-            Async code runs on the virtual machine only; typed IL, native C and the web build refuse it. The full
+            The full
             rules of <code>await</code>, of the scheduler and of each code are
             in <Xref page="reference/concurrency/async">async functions and futures</Xref>.
         </p>

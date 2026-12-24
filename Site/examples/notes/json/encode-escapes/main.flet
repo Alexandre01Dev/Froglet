@@ -1,10 +1,9 @@
 include std.json as json;
 
-// Maps keep their order; strings are escaped; a Float with no fraction stays a number.
-Map<String, Float> m = {}
-m["half"] = 0.5
-m["whole"] = 2.0
-print(json.encode<Map<String, Float>>(m))
-List<String> lines = ["line 1\nline 2", "say \"hi\"", "tab\there"]
-print(json.encode<List<String>>(lines))
-print(json.encode<Int?>(null), json.encode<Bool>(true))
+Map<String, Float> m = {};
+m["half"] = 0.5;
+m["whole"] = 2.0;
+print(json.encode<Map<String, Float>>(m));
+List<String> lines = ["line 1\nline 2", "say \"hi\"", "tab\there"];
+print(json.encode<List<String>>(lines));
+print(json.encode<Int?>(null), json.encode<Bool>(true));

@@ -41,8 +41,7 @@ export fun App(): Node {
         <Example id="reference/memory/value-semantics/struct-copies"/>
         <Warning>
             A struct converted to an interface type is not copied: a parameter or a variable of an interface type
-            holds the struct itself, and a method called through it changes the original, on the VM and in typed IL
-            alike. The specification says a non-<code>ref</code> argument is a copy. Do not rely on either: copy the struct
+            holds the struct itself, and a method called through it changes the original. The specification says a non-<code>ref</code> argument is a copy. Do not rely on either: copy the struct
             into a local first when the difference matters.
         </Warning>
         <Example id="reference/memory/value-semantics/struct-interface"/>
@@ -67,8 +66,7 @@ export fun App(): Node {
             A lambda or local function captures the outer variables themselves, not their values: it sees later
             writes to them, its own writes are seen outside, and two closures over one variable share it, even after
             the function that declared it returned. Each turn of a <code>for</code> loop has a variable of its own,
-            and so has a local declaration reached again. A closure belongs to the runtime that made it: it cannot
-            be called in another runtime, nor sent to a worker
+            and so has a local declaration reached again
             (<Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>).
         </p>
         <Example id="reference/memory/value-semantics/captures"/>
@@ -79,18 +77,5 @@ export fun App(): Node {
             moved with <code>move</code> when it is a mutable collection its sender gives up, and refused otherwise
             (<Xref page="reference/concurrency/workers">Workers</Xref>).
         </p>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: a value is a 24-byte slot; objects and collections are .NET objects, and structs are copied at
-                the places above.</li>
-            <li>typed IL: numbers and Bools unboxed, records as .NET structs, structs as value types where they are
-                safe; the same copies.</li>
-            <li>native C: a value is a 16-byte tagged union; a struct is a C value. Objects, records and closures
-                live in counted cells (<Xref page="reference/memory/reference-counting">Reference counting and cycles</Xref>).
-                Some uses of structs are refused (<Diag code="FLETC1502"/>, see <Xref page="reference/items/structs">Structs</Xref>).</li>
-            <li>web: Ints are JavaScript numbers or BigInts, Strings JavaScript strings;
-                classes and structs are refused (<Diag code="FLETJS002"/>).</li>
-        </ul>
     </Page>;
 }

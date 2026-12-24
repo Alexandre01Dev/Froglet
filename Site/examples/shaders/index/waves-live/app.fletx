@@ -1,0 +1,11 @@
+include std.dom;
+import main.{draw};
+import waves.{Waves};
+
+const waves = Waves(time: 0.0);
+
+export fun App(): Node {
+    return draw(waves, ground: true, tick: fun(seconds: Float) {
+        waves.time = seconds;
+    });
+}

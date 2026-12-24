@@ -1,0 +1,7 @@
+{
+    "id": "security/index/unasked",
+    "expectCodes": [
+        "FLET4202"
+    ],
+    "expectExit": 1
+}

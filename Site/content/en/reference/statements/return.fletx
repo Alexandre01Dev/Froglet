@@ -32,16 +32,18 @@ export fun App(): Node {
         <ul>
             <li>With a declared result type, each returned expression whose type is known is checked when the
                 program compiles (<Diag code="FLET1217"/>); <code>return</code> alone counts as <code>null</code>.
-                A value whose type is known only when it runs, an <code>Any</code> for instance, is checked when it is
-                returned (<Diag code="FLET2006"/>).</li>
+                A value whose type is known only when the program runs, an <code>Any</code> for instance, is returned as
+                it is by a native program, and stops a page when it does not fit (<Diag code="FLET2006"/>).
+                Write <code>return value as Int</code> to check it everywhere (<Diag code="FLET2012"/>).</li>
             <li><code>Void</code> accepts <code>return</code> alone, and no value (<Diag code="FLET1217"/>).</li>
             <li>The compiler does not check that every path returns. A path that reaches the end of the body
-                returns <code>null</code>, which stops the program with <Diag code="FLET2006"/> when the result type
-                is not nullable.</li>
+                returns <code>null</code>, even when the result type is not nullable; a page then stops
+                with <Diag code="FLET2006"/>.</li>
             <li>Without a declared result type, the type comes from the <code>return</code> statements with a
                 value: the join of their types, without <code>null</code>. A function that never returns a value
-                returns <code>null</code>. A function that returns an <code>Int</code> on one path
-                and <code>null</code>, written or by reaching the end, on another stops with <Diag code="FLET2006"/> on the null. Declare the result type <code>Int?</code>.</li>
+                returns <code>null</code>. When a function returns an <code>Int</code> on one path
+                and <code>null</code> on another, declare the result type <code>Int?</code>: the caller then has to test
+                it.</li>
         </ul>
         <Example id="reference/statements/return/static-check"/>
         <Example id="reference/statements/return/runtime-check"/>
@@ -61,11 +63,5 @@ export fun App(): Node {
             A function-level <code>defer</code> runs before the <code>finally</code> of a <code>try</code> that
             returns, the reverse of the scopes' order. Do not make a <code>defer</code> depend on a <code>finally</code> of the same function (<Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>).
         </Warning>
-
-        <h2>Tiers</h2>
-        <p>
-            Every tier compiles <code>return</code>, with the cleanup above. The run-time check of the result
-            (<Diag code="FLET2006"/>) has the same code on the VM, typed IL and native C.
-        </p>
     </Page>;
 }

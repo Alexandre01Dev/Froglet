@@ -15,7 +15,7 @@ export fun App(): Node {
 
         <h2>Qualified functions</h2>
         <ul>
-            <li><code>alias.f(...)</code> calls an exported function of the module, source or native: <code>include std as standard</code> makes <code>standard.print</code>.</li>
+            <li><code>alias.f(...)</code> calls an exported function of the module, yours or one that comes with frog: <code>include std as standard</code> makes <code>standard.print</code>.</li>
             <li><code>alias.f</code> without a call is a function value, as the name of a function is
                 (<Xref page="reference/types/functions">Function types</Xref>).</li>
             <li>A name the module does not export is <Diag code="FLET1204"/> for a call.</li>
@@ -29,7 +29,7 @@ export fun App(): Node {
                 test (<code>is models.Player</code>), and after <code>extends</code>.</li>
             <li><code>alias.Type(...)</code> constructs one, and <code>alias.Type.member</code> reaches its static
                 members.</li>
-            <li>The type keeps the identity of its declaration, on every tier. <code>typeOf</code> gives the
+            <li>The type keeps the identity of its declaration. <code>typeOf</code> gives the
                 declared name without the alias: <code>Player</code>.</li>
             <li>An unknown <code>alias.Type</code> is <Diag code="FLET1214"/>. A type included under an alias is not
                 reachable by its bare name (<Diag code="FLET1214"/>, <Diag code="FLET1204"/>).</li>
@@ -50,8 +50,8 @@ export fun App(): Node {
         <ul>
             <li>A variant value is written <code>alias.Enum.Variant</code>, and a record's <code>with</code> works on a
                 qualified record as on any other.</li>
-            <li>In a <code>match</code> on a value of a qualified enum, the patterns name the variants bare
-                (<code>North</code>). A qualified pattern, <code>math.Dir.North</code>, is a syntax error, and the
+            <li>In a <code>match</code> on a value of a qualified enum, the patterns name the variants
+                alone, <code>.North</code> or <code>North</code>. A qualified pattern, <code>math.Dir.North</code>, is a syntax error, and the
                 enum's own name, <code>Dir.North</code>, is <Diag code="FLET1253"/>. Patterns are
                 in <Xref page="reference/patterns">Patterns</Xref>.</li>
         </ul>
@@ -78,11 +78,5 @@ export fun App(): Node {
             in <Xref page="workbench/extension-packages">Extension packages</Xref>.
         </p>
         <Example id="reference/names/qualified/use-unknown"/>
-
-        <h2>Tiers</h2>
-        <p>
-            Qualified names are resolved before any tier sees the program. The examples above give the same output
-            on the VM and on typed IL.
-        </p>
     </Page>;
 }

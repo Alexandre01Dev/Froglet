@@ -1,6 +1,1 @@
-error FLET2028: The called value is not a function belonging to this runtime.
-  --> main.flet:2:1
-  |
-2 | n(1)
-  | ^^^^
-error: Runtime error
+FLET2005: Value is not callable.

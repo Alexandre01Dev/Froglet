@@ -1,0 +1,3 @@
+Moss weighs 90
+Kero weighs null
+flies in the bowl: 300

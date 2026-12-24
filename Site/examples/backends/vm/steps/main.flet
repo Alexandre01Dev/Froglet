@@ -1,0 +1,13 @@
+// The steps of jump(5), read one after the other.
+const steps = ["LoadLocal", "LoadConstant", "Multiply", "Return"];
+List<Int> stack = [];
+
+for (step in steps) {
+    match (step) {
+        "LoadLocal" => { stack.add(5); }       // height
+        "LoadConstant" => { stack.add(3); }
+        "Multiply" => { stack.add(stack.pop() * stack.pop()); }
+        _ => {}
+    }
+    print("${step.padEnd(12)} ${stack}");
+}

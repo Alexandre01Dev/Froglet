@@ -1,0 +1,64 @@
+// covers: manifest.forbid security.forbid security.forbid~f
+include std.dom;
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["security/capabilities"]}>
+        <p>
+            <code>forbid</code> says what a project never wants, in its own code and in every package it uses. The line
+            goes in <code>project.pad</code>.
+        </p>
+        <Example id="security/forbid/quiet"/>
+        <p>
+            This project had asked for <code>process</code>, and the ban on the module still wins. Take out the
+            two <code>forbid</code> lines, and frog compiles the program. This page still cannot run it, because it calls C.
+        </p>
+
+        <h2>What can be forbidden</h2>
+        <table>
+            <thead><tr><th>Line</th><th>What it refuses</th></tr></thead>
+            <tbody>
+                <tr><td><code>forbid net, ffi</code></td><td>capabilities, by the names of <Xref page="security/capabilities">their list</Xref></td></tr>
+                <tr><td><code>forbid module std.process</code></td><td>a module that comes with Froglet</td></tr>
+                <tr><td><code>forbid package left_pad</code></td><td>a package, wherever it comes from</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>forbid ffi</code> refuses every C function. <code>forbid process</code> is worth writing in most
+            projects: a program that can start others can do whatever you can do yourself.
+        </p>
+        <p>
+            The line can be repeated. A word that is none of these is <Diag code="FLET1526"/>. So is a manifest that
+            asks for a thing and forbids it:
+        </p>
+        <Example id="security/forbid/contradiction"/>
+
+        <h2>Packages</h2>
+        <p>
+            Moss's clock writes the time of its last ring in a file, and says so. This project wants no file touched.
+        </p>
+        <Example id="security/forbid/package"/>
+        <p>
+            A package that another package brings is refused in the same way. Here <code>moss.clock</code> asks
+            for <code>left_pad</code>, and the project has the line <code>forbid package left_pad</code>:
+        </p>
+        <Code text={"frog install\nerror: Failed\n  Package 'left_pad' is forbidden by this project (line 3 of project.pad ('forbid package left_pad')).\n    How it comes in: your project → moss.clock 0.2.0 → left_pad 0.1.0\n  → Only editing line 3 of project.pad lifts the ban; no option does."}/>
+        <p>
+            If you forbid a package that is already installed, your editor shows <Diag code="FLET1747"/> on
+            the <code>forbid</code> line. Only the lines of your own project count. Those of a package hold when that
+            package is built by itself.
+        </p>
+        <Note>Not in <code>frog</code> yet: <code>frog add</code>, <code>frog update</code> and <code>frog search</code>.</Note>
+        <p>
+            They read the line too. <code>frog add</code> refuses a forbidden name before it downloads anything. For a
+            forbidden capability it takes the newest version that does not ask for it, and says so. <code>frog
+            search</code> hides what you could not add.
+        </p>
+
+        <h2>Lifting a ban</h2>
+        <p>
+            There is no option for it, and <code>--allow-capability</code> does not reach a <code>forbid</code> line.
+            Somebody has to edit it, and the change is seen by whoever reads the project's history.
+        </p>
+    </Page>;
+}

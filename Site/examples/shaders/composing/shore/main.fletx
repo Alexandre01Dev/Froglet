@@ -1,0 +1,9 @@
+include std.dom;
+import main.{draw};
+import shore.{Beach};
+
+const beach = Beach(time: 0.0);
+
+export fun App(): Node {
+    return draw(beach, fun(seconds: Float) { beach.time = seconds; });
+}

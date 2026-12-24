@@ -1,0 +1,85 @@
+// covers: std.cli
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["std/prelude"]}>
+        <p>
+            A program in a terminal can ask a question and wait for the answer. <code>std.cli</code> reads what is
+            typed, and the words written after the name of the program.
+        </p>
+        <Example id="std/cli/hello"/>
+        <p>
+            <code>readLine()</code> gives the line without its end. When there is nothing left to read, it
+            gives <code>null</code>, so say with <code>??</code> what you want then.
+        </p>
+
+        <h2>Read everything</h2>
+        <p>
+            To take every line, read until <code>null</code>.
+        </p>
+        <Example id="std/cli/sum"/>
+        <p>
+            It works the same when the lines come from a file, or from another program:
+        </p>
+        <Code text={"frog run main.flet < guests.txt"}/>
+        <p>
+            <code>readAll()</code> gives all that is left as one text.
+        </p>
+
+        <h2>The words after the command</h2>
+        <p>
+            Write two dashes, then your words.
+        </p>
+        <Code text={"frog run main.flet -- Lily 3"}/>
+        <Example id="std/cli/args"/>
+        <p>
+            With <code>Lily</code> it would say hello. Here there were no words, so <code>args()</code> is
+            empty. <code>eprint</code> writes its message on the standard error, apart from the results: when someone
+            sends what you print into a file, the message still shows on the screen.
+        </p>
+        <Warning>
+            Your program does not see a word written before the two dashes. And a <code>main</code> that asks for the
+            words as a parameter is never called, and nothing tells you. This program prints nothing:
+        </Warning>
+        <Example id="std/cli/main-args"/>
+
+        <h2>A number in a text</h2>
+        <p>
+            Everything that is typed arrives as a text, a number too. <code>std.json</code> can
+            turn <code>"42"</code> into 42:
+        </p>
+        <Example id="std/cli/number"/>
+        <p>
+            Only a whole number passes: <code>1.5</code>, <code>007</code> and <code>+3</code> give <code>null</code>.
+        </p>
+
+        <h2>All of it</h2>
+        <table>
+            <thead><tr><th>Function</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>args(): List&lt;String&gt;</code></td><td>the words after <code>--</code></td></tr>
+                <tr><td><code>readLine(): String?</code></td><td>the next line, or <code>null</code> at the end</td></tr>
+                <tr><td><code>readAll(): String</code></td><td>all that is left</td></tr>
+                <tr><td><code>readText(n: Int): String?</code></td><td>the next <code>n</code> bytes, for a program that talks to another by messages</td></tr>
+                <tr><td><code>writeText(text: String)</code></td><td>writes a text without ending the line</td></tr>
+                <tr><td><code>eprint(value)</code></td><td>writes a line on the standard error</td></tr>
+                <tr><td><code>isTerminal(): Bool</code></td><td>true when a person is there, false when a file or another program is at one end</td></tr>
+                <tr><td><code>frogPath(): String?</code></td><td>where the command <code>frog</code> is, for a tool that starts it, or <code>null</code>. Under <code>frog run</code> it is <code>null</code>.</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A line, or a whole input, of more than 16 MiB stops the program with <Diag code="FLET3007"/>.
+        </p>
+        <Note>
+            <code>std.cli</code> needs no permission: it only sees what you typed or sent to the program. To read a
+            file or a variable of the system, see <Xref page="std/fs">std.fs and std.env</Xref>.
+        </Note>
+        <p>
+            For a tool with many options and its own <code>--help</code>, there is the
+            package <Xref page="canon/cli">canon.cli</Xref>. Next: <Xref page="notes/cli-args">options such
+            as <code>--loud</code></Xref>, and <Xref page="tools/frog/exit-codes">the number a program ends
+            with</Xref>.
+        </p>
+    </Page>;
+}

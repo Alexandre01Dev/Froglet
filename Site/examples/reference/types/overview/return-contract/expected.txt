@@ -1,6 +1,1 @@
-error FLET2006: Function 'first' expects return type 'Int', but returned 'String'.
-  --> main.flet:2:5
-  |
-2 |     return items[0]
-  |     ^^^^^^^^^^^^^^^
-error: Runtime error
+one

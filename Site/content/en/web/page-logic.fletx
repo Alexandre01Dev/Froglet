@@ -1,0 +1,124 @@
+// covers: ui.fletx.templates-in-pages web.froglet-page.script web.calls-both-ways
+include std.dom;
+import site.{Page, Example, Code, Warning, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/index"]}>
+        <p>
+            You have an HTML page, and one of its buttons must do something. Write that part in Froglet, in a file beside the
+            page, and name the file in a tag:
+        </p>
+        <Code text={"<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>
+        <p>
+            In this small site, one script opens the menu and the other answers the form. A visitor who writes Kero in the form
+            reads "Kero, your lily pad is waiting." The command below, given in the folder of the site, makes the page.
+        </p>
+        <Code text={"frog build --target web . -o out"}/>
+        <Example id="web/page-logic/menu-and-form"/>
+        <p>
+            In <code>out</code>, the page names <code>menu.js</code> and <code>main.js</code> in the place of the two
+            sources, and <code>froglet-vm.js</code> is beside them. <Xref page="web/build">Building for the web</Xref> says how
+            to look at the result.
+        </p>
+        <Warning>
+            Everything in the folder but the sources is copied as it is: style sheets, pictures, other pages, and also hidden
+            files, such as <code>.env</code> or the whole <code>.git</code> folder. Keep the site in a folder that holds
+            nothing else, and look at what is in <code>out</code> before you publish it.
+        </Warning>
+
+        <h2>The tag</h2>
+        <ul>
+            <li><code>src</code> names a <code>.flet</code> or <code>.fletx</code> file, beside the page or in a folder below it. A path that goes up is refused (<Diag code="FLETJS011"/>). The program cannot be written inside the tag.</li>
+            <li>A page can have several of these tags. They run from top to bottom.</li>
+            <li>At least one page at the top of the folder must have the tag, or frog asks for a <code>main.flet</code>. The pages in the folders below are built too.</li>
+            <li>The built page has a new tag in its place, without the <code>id</code> or the <code>data-</code> attributes that you had put on yours.</li>
+            <li>The page is read before the scripts run, so the elements are there, wherever you put the tag.</li>
+        </ul>
+
+        <h2>What runs, and when</h2>
+        <p>
+            First the lines at the top of the file, then the function <code>start</code>, if it is exported. Find the elements
+            in <code>start</code>, and say there what each one does.
+        </p>
+        <p>
+            Without <code>start</code>, a <code>.fletx</code> file that exports <code>App</code> shows its screen at the end
+            of the page. With both, only <code>start</code> runs. An error at the top of the file stops that script, and the
+            next one still runs.
+        </p>
+        <p>
+            <code>start</code> is for these tags and for screens. In a program built from <code>main.flet</code>, such as one
+            with <Xref page="web/include-html">an included page</Xref>, nobody calls it.
+        </p>
+
+        <h2>Put a piece of screen in the page</h2>
+        <p>
+            In a <code>.fletx</code> script, tags are values, and <code>append</code> puts them where you like. The two
+            buttons keep their own <Xref page="web/state">state</Xref>.
+        </p>
+        <Example id="web/page-logic/who-jumps"/>
+        <p>
+            The block has no page around it, so the frogs go in <code>document.body</code>. In your page, choose the
+            place: <code>{"document.getElementById(\"pond\").append(<Frog name=\"Kero\"/>);"}</code>.
+        </p>
+        <p>
+            The HTML of your tags is kept in the page itself, in <code>{"<template>"}</code> elements between two
+            comments, <code>{"<!--fletx-templates-->"}</code> and <code>{"<!--/fletx-templates-->"}</code>. The web build
+            writes them. If you load the bytecode in a page of your own, copy them there: <code>frog build --bytecode</code> leaves
+            them in a file beside the program, <code>main.templates.html</code> for <code>main.fletbc</code>. A screen shown
+            without them stops with <Diag code="FLET3307"/>.
+        </p>
+
+        <h2>Talk with the JavaScript of the page</h2>
+        <p>
+            Froglet has no <code>fetch</code> in a page. The page's own JavaScript has it, and the two can talk. In the
+            example, a button asks for the weather, the JavaScript asks a server, and the answer comes back to Froglet. This
+            site is built with one more option:
+        </p>
+        <Code text={"frog build --target web --keep-all . -o out"}/>
+        <Example id="web/page-logic/ask-the-weather"/>
+        <table>
+            <thead><tr><th>Direction</th><th>In Froglet</th><th>In JavaScript</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td>Froglet to the page</td>
+                    <td><code>{"send(\"weather\", \"the big leaf\");"}</code></td>
+                    <td><code>{"globalThis.froglet = { send(channel, payload) { … } };"}</code></td>
+                </tr>
+                <tr>
+                    <td>the page to Froglet</td>
+                    <td><code>{"export fun weather(news: String) { … }"}</code></td>
+                    <td><code>{"import { call } from \"./main.js\";"}</code> then <code>{"call(\"weather\", \"Rain by noon.\");"}</code></td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            Three things go wrong here without an error:
+        </p>
+        <ul>
+            <li>Without <code>--keep-all</code>, frog leaves out the functions that only JavaScript calls, and <code>call</code> gives <code>undefined</code>.</li>
+            <li>A <code>send</code> made directly in <code>start</code> is lost, because the page's own script runs after it. Send from a listener, or a moment later: <code>{"setTimeout(fun() { send(\"weather\", \"the bank\"); }, 0);"}</code></li>
+            <li><code>onMessage</code> hears nothing in a browser. Use an exported function and <code>call</code>.</li>
+        </ul>
+        <p>
+            Both arguments of <code>send</code> are texts. <code>call</code> takes and gives more:
+        </p>
+        <table>
+            <thead><tr><th>Froglet type</th><th>What JavaScript has</th></tr></thead>
+            <tbody>
+                <tr><td><code>String</code>, <code>Bool</code></td><td>a string, a boolean</td></tr>
+                <tr><td><code>Int</code></td><td>a number, and a BigInt beyond 2<sup>53</sup></td></tr>
+                <tr><td><code>{"List<String>"}</code></td><td>an array, in both directions</td></tr>
+                <tr><td><code>null</code></td><td><code>null</code></td></tr>
+                <tr><td><code>Float</code></td><td>an object, <code>{"{ f: 1.5 }"}</code></td></tr>
+                <tr><td>a record, a map</td><td>an object of the runtime, of no use in JavaScript. Return a text, for example <Xref page="std/json">JSON</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Give <code>call</code> a text where a number is expected, and it throws. But a number such as 1.5 goes through for
+            an <code>Int</code>, so check it yourself.
+        </p>
+        <p>
+            Read next: <Xref page="std/dom">std.dom</Xref>, for all that a script can do with the page.
+        </p>
+    </Page>;
+}

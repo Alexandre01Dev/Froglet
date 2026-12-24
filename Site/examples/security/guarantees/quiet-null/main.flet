@@ -1,0 +1,10 @@
+fun find(frog: String): String? {
+    return if (frog == "Moss") "the pond" else null;
+}
+
+fun sign(place: String): String {
+    return "Gone to ${place}.";
+}
+
+const kero = find("Kero");
+print(sign(kero));

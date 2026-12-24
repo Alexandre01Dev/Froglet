@@ -1,0 +1,10 @@
+/// Moves what is already drawn, as water does over the bottom of a pond.
+export effect Ripple(time: Float, strength: Float = 0.012) {
+    pixel {
+        const push = vec2(
+            sin(uv.y * 30.0 + time * 3.0),
+            cos(uv.x * 24.0 + time * 2.0)
+        )
+        color = picture(uv + push * strength)
+    }
+}

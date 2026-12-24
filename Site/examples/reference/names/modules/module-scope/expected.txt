@@ -9,5 +9,6 @@ error FLET1204: Undefined function 'isOdd'.
   |
 3 |     return isOdd(1)
   |            ^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1204 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

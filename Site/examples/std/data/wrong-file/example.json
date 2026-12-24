@@ -1,0 +1,7 @@
+{
+  "id": "std/data/wrong-file",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLW1002"
+  ]
+}

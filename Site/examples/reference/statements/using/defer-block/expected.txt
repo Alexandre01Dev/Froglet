@@ -10,5 +10,6 @@ error FLET1102: Expected an expression, found '
   |
 3 |         print("closing")
   |                         ^
-error: Compilation failed: 2 errors
-  → frog explain FLET1103 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

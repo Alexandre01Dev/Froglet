@@ -1,11 +1,6 @@
 // std.memory: what a program may ask of the memory it runs in.
 //
-// Built natively (frog build), the program runs on Froglet's own runtime: objects are counted, and a cycle
-// collector frees the objects that only hold each other. On the virtual machine (frog run) .NET reclaims memory on
-// its own, so collect() answers 0 there and the program goes on exactly the same way.
-//
-//   frog run main.flet                        ->  collected now 0
-//   natively                                  ->  collected now 200
+// Froglet counts the references to each object, and a cycle collector frees the objects that only hold each other.
 include std.memory as memory;
 
 class Room {
@@ -32,9 +27,9 @@ fun buildLevel(count: Int): Int {
 Int rooms = buildLevel(100);
 print("rooms built", rooms);                  // rooms built 200
 
-// A loading screen: collect everything now. Natively, the 200 rooms of the 100 cycles.
+// A loading screen: collect everything now, the 200 rooms of the 100 cycles.
 Int freed = memory.collect();
-print("collected now", freed);                // natively 200, on the virtual machine 0
+print("collected now", freed);                // collected now 200
 
 // The end of a frame: collect for 2 ms at most; what is left waits for the next frame.
 Int waiting = memory.collectFor(2000);
@@ -47,5 +42,5 @@ if (memory.underPressure()) {
     print("no pressure");
 }
 
-// The bytes the program holds: its world's natively, .NET's managed heap on the virtual machine.
+// The bytes the program holds.
 print("holds memory", memory.bytes() > 0);    // holds memory true

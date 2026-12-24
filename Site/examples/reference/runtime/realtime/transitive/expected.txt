@@ -1,5 +1,0 @@
-error FLET5004: Creating 'Particle' allocates and is not allowed in a real-time callback.
-  --> main.flet:7:12
-  |
-7 |     last = Particle()                // reached from the handler
-  |            ^^^^^^^^^^

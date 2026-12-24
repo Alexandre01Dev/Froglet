@@ -1,0 +1,87 @@
+// covers: web.include-css.classes web.include-css.codes
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/components"]}>
+        <p>
+            You have a style sheet in CSS and want to use its classes without misspelling them. Include it, and each
+            class is a name that frog checks. The sheet itself stays as it is.
+        </p>
+        <Example id="web/include-css/leaf"/>
+        <p>
+            <code>.leaf</code> has become <code>css.leaf</code>, and <code>.lily-pad</code> would
+            be <code>css.lilyPad</code>. The sheet also says <code>.leaf.wet</code>, so <code>wet</code> is a yes or a no that
+            you give to the leaf. Here it depends on a <Xref page="web/state">state</Xref>, and the class of the line follows.
+            The leaf has no color in the block, which does not load your style sheet.
+        </p>
+
+        <h2>Load the sheet in your page</h2>
+        <p>
+            The include gives the names. The colors come when the page loads the sheet, with a line in its HTML:
+        </p>
+        <Code text={"<link rel=\"stylesheet\" href=\"pond.css\">"}/>
+        <p>
+            The page that frog writes for a screen does not have this line. Either write <Xref page="web/build#your-own-page-around-a-screen">the
+            page around your screen</Xref> yourself, or start from <Xref page="web/include-html">a page that you include</Xref>,
+            as below.
+        </p>
+
+        <h2>One choice among several</h2>
+        <p>
+            When the sheet tells values apart with an attribute, <code>[data-size="big"]</code>, the leaf takes
+            a <code>size</code>. Its values make an enum, <code>LeafSize</code>. Here two buttons make the leaf narrow or wide.
+        </p>
+        <Code text={"frog build --target web main.flet -o out"}/>
+        <Example id="web/include-css/sizes"/>
+        <p>
+            <code>addStyle</code> puts the class and the attribute on the element. It takes nothing away, which is why the
+            old size is removed first.
+        </p>
+        <p>
+            In the tags of a screen, a choice does not work: <code>{"class={css.leaf(size: LeafSize.big)}"}</code> writes
+            the words <code>data-size=big</code> in the class, and the sheet does not see them. Write the attribute beside
+            the class:
+        </p>
+        <Code text={"<p class={css.leaf} data-size=\"big\">Kero sits here.</p>"}/>
+
+        <h2>Wrong names</h2>
+        <p>
+            Each line of this page has one mistake.
+        </p>
+        <Example id="web/include-css/wrong-names"/>
+
+        <h2>Which names you get</h2>
+        <table>
+            <thead><tr><th>In the sheet</th><th>In Froglet</th></tr></thead>
+            <tbody>
+                <tr><td><code>{".lily-pad { … }"}</code></td><td><code>css.lilyPad</code></td></tr>
+                <tr><td><code>{".leaf.wet { … }"}</code>, when <code>.wet</code> is never used alone</td><td><code>{"css.leaf(wet: true)"}</code></td></tr>
+                <tr><td><code>{".leaf[data-size=\"big\"] { … }"}</code></td><td><code>{"css.leaf(size: LeafSize.big)"}</code></td></tr>
+                <tr><td>a class inside <code>:not()</code>, <code>:is()</code>, <code>:where()</code> or <code>:has()</code> only</td><td>nothing</td></tr>
+                <tr><td>a class that Froglet cannot spell, <code>.md\:flex</code></td><td>nothing, and no error</td></tr>
+            </tbody>
+        </table>
+        <p>
+            For two styles on one element, include <Xref page="std/ui">std.ui</Xref> and
+            write <code>{"class={className(css.leaf) + \" \" + className(css.lilyPad)}"}</code>.
+        </p>
+
+        <h2>The errors</h2>
+        <table>
+            <thead><tr><th>Code</th><th>What happened</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET1340"/></td><td>the sheet is broken: a brace or a comment is not closed</td></tr>
+                <tr><td><Diag code="FLET1341"/></td><td>two classes give the same name in Froglet, or one gives a word that Froglet keeps for itself</td></tr>
+                <tr><td><Diag code="FLET1342"/></td><td>two included sheets have the same class</td></tr>
+                <tr><td><Diag code="FLET1343"/></td><td>the sheet has no such class</td></tr>
+                <tr><td><Diag code="FLET1344"/></td><td>the class has no such yes or no, and no such choice</td></tr>
+                <tr><td><Diag code="FLET1345"/></td><td>the choice has no such value</td></tr>
+            </tbody>
+        </table>
+        <p>
+            If you have no style sheet yet, look at <Xref page="web/moss">MOSS</Xref>: frog checks the whole sheet, not only
+            its names, and loads it in the page for you.
+        </p>
+    </Page>;
+}

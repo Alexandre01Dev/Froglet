@@ -1,7 +1,2 @@
 200
-error FLET2005: Parameter 'level' expects 'UInt8', but received 'Int'.
-  --> main.flet:8:7
-  |
-8 | print(shade(light))
-  |       ^^^^^^^^^^^^
-error: Runtime error
+FLET2005: Expected a value of type 'UInt8', found 'Int'.

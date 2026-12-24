@@ -1,0 +1,12 @@
+include std.dom;
+include "flies.moss" as s;
+import main.{names};
+
+export fun App(): Node {
+    state fed = false;
+    return <main>
+        <p>{for (name in names())
+            <span class={s.fly(size: if (fed) FlySize.big else FlySize.small)}>{name}</span>}</p>
+        <button onClick={fun() { fed = !fed; }}>Feed them</button>
+    </main>;
+}

@@ -1,0 +1,7 @@
+{
+  "id": "reference/library-syntax/own-rules",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLINT1005"
+  ]
+}

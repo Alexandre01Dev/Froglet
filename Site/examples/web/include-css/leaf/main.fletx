@@ -1,0 +1,14 @@
+include std.dom;
+include std.ui;
+include "pond.css" as css;
+import main.{sky};
+
+export fun App(): Node {
+    state drops = 0;
+    derived look = css.leaf(wet: drops > 0);
+    return <main>
+        <p class={look}>{sky(drops)}</p>
+        <p>The class of this line: {className(look)}</p>
+        <button onClick={fun() { drops += 1; }}>One more drop</button>
+    </main>;
+}

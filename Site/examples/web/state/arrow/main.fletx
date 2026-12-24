@@ -1,0 +1,7 @@
+include std.dom;
+import main.{label};
+
+export fun App(): Node {
+    state jumps = 0;
+    return <button onClick={() -> jumps += 1}>{label(jumps)}</button>;
+}

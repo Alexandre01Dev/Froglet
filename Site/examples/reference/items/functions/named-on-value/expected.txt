@@ -3,5 +3,6 @@ error FLET1294: Named argument 'n' is not supported: function values require pos
   |
 3 | print(op(n: 4))                 // a function value takes positional arguments only
   |          ^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

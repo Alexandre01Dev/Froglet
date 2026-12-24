@@ -1,0 +1,3 @@
+import clock.{now};
+
+print("Open for ${now()} seconds");

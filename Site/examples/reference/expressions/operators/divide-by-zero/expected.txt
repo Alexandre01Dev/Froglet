@@ -1,6 +1,1 @@
-error FLET2002: Division by zero.
-  --> main.flet:2:7
-  |
-2 | print(1.0 / zero)
-  |       ^^^^^^^^^^
-error: Runtime error
+FLET2002: Division by zero.

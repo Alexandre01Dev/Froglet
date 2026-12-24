@@ -1,0 +1,7 @@
+{
+    "id": "shaders/language/lerp",
+    "expectCodes": [
+        "FLET1381"
+    ],
+    "expectExit": 1
+}

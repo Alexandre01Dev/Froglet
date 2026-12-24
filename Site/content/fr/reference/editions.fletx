@@ -1,0 +1,84 @@
+// from: 9413e7a0
+// covers: language.editions
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Froglet va changer, et vos anciens programmes doivent continuer de marcher. Un projet dit donc pour quelle
+            année du langage il a été écrit. Cette année, c’est son édition, et frog lit le projet selon les règles de
+            cette année-là.
+        </p>
+        <Example id="reference/editions/project"/>
+        <p>
+            La ligne <code>edition = 2026</code> est dans <code>project.pad</code>. Il n’y a qu’une édition jusqu’ici,
+            et aucune forme du langage n’a encore changé. Demandez une autre année : frog donne la liste de celles
+            qu’il connaît.
+        </p>
+        <Example id="reference/editions/unknown"/>
+
+        <h2>L’édition d’un fichier</h2>
+        <table>
+            <thead><tr><th>Le fichier est</th><th>Son édition</th></tr></thead>
+            <tbody>
+                <tr><td>dans un projet qui dit <code>edition = 2026</code></td><td>2026</td></tr>
+                <tr><td>dans un projet qui ne dit rien</td><td>2026. Elle le reste quand une nouvelle édition arrive.</td></tr>
+                <tr><td>hors de tout projet</td><td>l’édition courante</td></tr>
+                <tr><td>dans un paquet que vous utilisez</td><td>celle que ce paquet indique</td></tr>
+                <tr><td>dans la bibliothèque standard</td><td>l’édition courante</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un projet a une seule année. En donner deux est une erreur (<Diag code="FLET1510"/>).
+        </p>
+
+        <h2>Quand une nouvelle édition arrive</h2>
+        <p>
+            Une nouvelle édition peut abandonner une forme du langage. frog l’y refuse alors (<Diag code="FLET1759"/>)
+            et dit quoi écrire à la place. Les projets de l’édition d’avant peuvent s’en servir douze mois de plus, et
+            pendant ce temps <code>frog check --warnings</code> vous donne le dernier jour (<Diag code="FLET1509"/>).
+            Passé ce jour, une nouvelle version de frog refuse le projet tant que vous ne l’avez pas fait passer à la
+            nouvelle édition.
+        </p>
+        <p>
+            <code>frog migrate</code> fait passer un projet à l’édition courante, même un projet refusé. Il ne récrit
+            une ligne que si le nouveau texte fait exactement la même chose. S’il y a un seul endroit dont il n’est
+            pas sûr, il ne change rien du tout et vous montre cet endroit.
+        </p>
+        <Code text={"frog migrate\nnothing to migrate: the project is in edition 2026.\n\nfrog migrate --list\nEditions, oldest first:\n  2026  current\nA project that states no edition is in edition 2026; a file outside any project in the current one.\nChanges: none yet; no form of the language has changed."}/>
+        <p>
+            <code>--check</code> montre ce qui changerait et n’écrit rien. <code>--to</code> choisit une autre édition
+            que la courante. Le reste est dans <Xref page="tools/frog/migrate">frog migrate</Xref>.
+        </p>
+
+        <h2>Le code strict</h2>
+        <p>
+            Un fichier qui commence par <code>strict;</code> demande à frog deux vérifications de plus. La première
+            porte sur le <code>if</code> qui rend une valeur : sa condition doit être un Bool.
+        </p>
+        <Example id="reference/editions/strict"/>
+        <p>
+            Sans <code>strict;</code>, 3 compte pour vrai. Ou gardez-le, et écrivez ce que vous voulez dire :
+        </p>
+        <Example id="reference/editions/strict-fixed"/>
+        <p>
+            Un <code>if</code> qui ne fait qu’agir, comme <code>{"if (flies) { … }"}</code>, accepte toujours un
+            nombre.
+        </p>
+        <p>
+            La seconde porte sur une fonction async que personne n’attend : ses erreurs seraient perdues. Dans du code
+            strict, en oublier une est une erreur, et ailleurs un avertissement.
+        </p>
+        <Example id="reference/editions/strict-future"/>
+        <p>
+            Pour tous les fichiers d’un projet à la fois,
+            écrivez <code>edition = [2026, strict]</code> dans <code>project.pad</code>. L’autre
+            mot, <code>gradual</code>, est ce que vous avez sans rien écrire.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="reference/library-syntax">Activer et désactiver une syntaxe</Xref>, pour un
+            projet qui veut refuser une forme dès aujourd’hui, sans attendre une édition.
+        </p>
+    </Page>;
+}

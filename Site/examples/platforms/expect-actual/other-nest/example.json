@@ -1,0 +1,7 @@
+{
+    "id": "platforms/expect-actual/other-nest",
+    "expectCodes": [
+        "FLET4120"
+    ],
+    "expectExit": 1
+}

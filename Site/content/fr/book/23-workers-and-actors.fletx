@@ -1,4 +1,4 @@
-// from: f70e3e78
+// from: 4fb5b8cd
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
@@ -101,7 +101,7 @@ export fun App(): Node {
         </p>
         <Margin kind="careful">
             Dans une telle boucle, et dans une lambda que vous donnez à <code>Worker.spawn</code>, servez-vous des constantes du
-            fichier. Un <code>const</code> de la fonction qui l’entoure est accepté aujourd’hui, puis le programme s’arrête
+            fichier. Un <code>const</code> de la fonction qui l’entoure est accepté, puis le programme s’arrête
             (<Diag code="FLET2046"/> et <Diag code="FLET2040"/>).
         </Margin>
 

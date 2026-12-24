@@ -1,0 +1,9 @@
+include std.dom;
+import main.{draw};
+import morning.{Morning};
+
+const morning = Morning(time: 0.0);
+
+export fun App(): Node {
+    return draw(morning, fun(seconds: Float) { morning.time = seconds; });
+}

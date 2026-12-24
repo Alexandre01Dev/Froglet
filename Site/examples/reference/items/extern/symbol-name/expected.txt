@@ -3,5 +3,6 @@ error FLET1853: 'square root' is not a C symbol name; an extern binds to an iden
   |
 1 | extern "m" fun root(x: Float): Float as "square root"
   |                                         ^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

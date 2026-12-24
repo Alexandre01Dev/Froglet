@@ -1,0 +1,4 @@
+// What one hears at the pond. The screen itself is in main.fletx.
+export fun noise(croaks: Int): String {
+    return if (croaks == 0) "silence" else "croak ".repeat(croaks).trim();
+}

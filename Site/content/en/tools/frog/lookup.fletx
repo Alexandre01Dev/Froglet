@@ -1,0 +1,68 @@
+// covers: toolchain-cli.brief-example-doc
+include std.dom;
+import site.{Page, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            You remember the word of another language, and look for Froglet's. Or you know the type and forgot the
+            method. Ask in the terminal. The answer comes from files on your disk, so no network is needed:
+        </p>
+        <Code text={"frog example foreach\nExamples for 'foreach': 4\n- loop-for-each: Loop over the elements of a list\n- map-iterate: Iterate over a map's keys and values\n- print-map-entries: Print each key and value of a map\n- std-streams-foreach: Run an action for each item of a stream\nPrint one: frog example <id>\n…"}/>
+        <Code text={"frog doc list.pop\nList: `fun pop(): Any`: Removes and returns the last value, so a List works as a stack. Fails on an empty List. …"}/>
+
+        <h2>Find a program: frog example</h2>
+        <p>
+            Give a word of any language: <code>foreach</code>, <code>append</code>, <code>exception</code>. When one
+            program matches, frog prints it with its output. When several do, it lists them, and you ask for one by its
+            name:
+        </p>
+        <Code text={"frog example error-throw-catch\nerror-throw-catch: Throw an error and catch it\n\n`throw Error(code, message)` raises an error and `catch (e: Error)` handles it, …\n\n```froglet\nfun withdraw(balance: Int, amount: Int): Int {\n    if (amount > balance) {\n        throw Error(\"FUNDS\", \"cannot take \${amount} from \${balance}\")\n    }\n    return balance - amount\n}\n…"}/>
+        <p>A word that nobody foresaw gives the nearest ones, and exit code 1.</p>
+
+        <h2>Find a member: frog doc</h2>
+        <table>
+            <thead><tr><th>You type</th><th>You get</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog doc List</code></td><td>the members of a type, with their signatures</td></tr>
+                <tr><td><code>frog doc List.add</code></td><td>one member. Capitals do not matter</td></tr>
+                <tr><td><code>frog doc std.math</code></td><td>what a package exports. <code>math</code> is enough here, but <code>json</code> gives the type <code>Json</code></td></tr>
+                <tr><td><code>frog doc FLET1216</code></td><td>an error code: its cause, how to repair it, a program that has it and the same one corrected</td></tr>
+                <tr><td><code>frog doc List --all</code></td><td>the whole page, when the short answer leaves something out</td></tr>
+            </tbody>
+        </table>
+        <p>
+            For some codes there is only the name of an example. <Xref page="tools/frog/explain">frog explain</Xref> and
+            the <Xref page="reference/diagnostics/index">list of error codes</Xref> say more.
+        </p>
+
+        <h2>The rules in one page: frog brief</h2>
+        <p>
+            <code>frog brief</code> prints the forms that Froglet accepts, one line each, in about 150 lines. An AI
+            agent reads it before it writes its first program, and so can somebody who already knows another language.
+            With <code>--lines</code>, it prints a dozen lines to paste into the <code>AGENTS.md</code> of a project,
+            which tell an agent where to look things up. <code>frog new</code> writes such a file for you.
+            See <Xref page="tools/for-ai-agents">frog for AI agents</Xref>.
+        </p>
+
+        <h2>Where the answers come from</h2>
+        <p>
+            The three commands read a folder that comes with frog, <code>~/.frog/ai</code>, or the one named by the
+            variable <code>FROG_AI_HOME</code>. A new version of frog replaces it, so keep nothing of yours there. When
+            it is missing, they say so and stop:
+        </p>
+        <Code text={"frog brief\nfrog: ~/.frog/ai is missing: run the Froglet installer again (it writes the AI folder there), or set FROG_AI_HOME to an AI folder."}/>
+        <Note>
+            <code>frog doc --json</code>, in the folder of a library, prints what that library shows to others.
+            See <Xref page="tools/packages/docs">documenting a package</Xref>.
+        </Note>
+        <table>
+            <thead><tr><th>Exit code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>an answer was printed</td></tr>
+                <tr><td>1</td><td>no such word, type or member, or the folder is missing</td></tr>
+                <tr><td>2</td><td><code>frog example</code> without a word</td></tr>
+            </tbody>
+        </table>
+    </Page>;
+}

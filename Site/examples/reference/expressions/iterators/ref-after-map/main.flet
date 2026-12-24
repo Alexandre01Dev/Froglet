@@ -1,0 +1,2 @@
+const jumps = [50, 30];
+jumps.map(cm -> cm + 1).forEach(ref cm -> { cm += 1; });

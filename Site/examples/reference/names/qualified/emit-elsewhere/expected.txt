@@ -3,5 +3,6 @@ error FLET1267: Event 'combat.damaged' can only be emitted by its declaring modu
   |
 3 | emit combat.damaged(3)
   | ^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,5 +1,5 @@
 {
   "id": "reference/diagnostics/flet1471/wrong",
   "run": false,
-  "reason": "frog run does not report FLET1471 for this program alone: it is reported in a project or by another tool"
+  "reason": "a warning: frog check --warnings prints it, and frog run does not"
 }

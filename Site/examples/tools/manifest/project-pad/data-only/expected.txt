@@ -1,3 +1,7 @@
-error: Failed
-  The project.pad manifest is invalid:
-    project.pad:2 A manifest string cannot interpolate: the manifest holds data only. Write \$ for a literal '$'.
+error FLET1522: A manifest string cannot interpolate: the manifest holds data only. Write \$ for a literal '$'.
+  --> project.pad:2:19
+  |
+2 |     description = "Built on ${today}"
+  |                   ^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -3,11 +3,15 @@ error FLET1224: Operator '+' requires two numbers or two Strings, but found 'Str
   |
 2 | print("n = " + n)                     // + takes two numbers or two Strings
   |       ^^^^^^^^^^
+  = help: Froglet's '+' joins two Strings only: write the text as one string, with each value in "${...}".
+  = write: print("n = ${n}")                     // + takes two numbers or two Strings
 
 error FLET1224: Operator '<' requires numeric operands, but found 'String' and 'String'.
   --> main.flet:3:7
   |
 3 | print("a" < "b")                      // < takes numbers only
   |       ^^^^^^^^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+fix: `frog fix main.flet` applies the certain `write:` lines above to main.flet (or `frog check`, which applies them, then checks); frog run never changes a file.
+help: Froglet's rules in one page: frog brief

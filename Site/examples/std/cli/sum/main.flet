@@ -1,0 +1,10 @@
+include std.cli as cli;
+
+var guests = 0;
+var line = cli.readLine();
+while (line != null) {
+    guests += 1;
+    print("${guests}. ${line}");
+    line = cli.readLine();
+}
+print("${guests} guests");

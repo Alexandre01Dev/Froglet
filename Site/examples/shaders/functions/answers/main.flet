@@ -1,0 +1,10 @@
+import edges.{angle, left, near, power, rest, root, third};
+
+print("sqrt(-4.0)     ${root(-4.0)}");
+print("pow(-4.0, 2.0) ${power(-4.0, 2.0)}");
+print("round(-2.5)    ${near(-2.5)}");
+print("acos(1.1)      ${angle(1.1)}");
+print("-7 % 3         ${left(-7, 3)}");
+print("mod(-7.0, 3.0) ${rest(-7.0, 3.0)}");
+print("all[-1]        ${third(-1)}");
+print("all[9]         ${third(9)}");

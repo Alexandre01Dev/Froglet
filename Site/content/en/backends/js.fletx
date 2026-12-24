@@ -1,0 +1,81 @@
+// covers: backends.js-int-float-semantics backends.js-spike-fletjscompiler backends.js-supported-subset backends.web-js examples.froglet-js-demo backends.js.page-vm
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["backends/index"]}>
+        <p>
+            A browser only knows JavaScript. So <code>frog build --target web</code> puts two scripts in your page: your program,
+            written as a list of small steps, and a machine that reads the steps one after the other. The machine follows the
+            rules of Froglet. In a page, numbers count as they do in a native program:
+        </p>
+        <Example id="backends/js/numbers"/>
+        <table>
+            <thead><tr><th></th><th>Froglet, in a page</th><th>JavaScript</th></tr></thead>
+            <tbody>
+                <tr><td><code>9007199254740992 + 1</code></td><td>9007199254740993</td><td>9007199254740992</td></tr>
+                <tr><td><code>3</code> and <code>3.0</code></td><td>an Int and a Float</td><td>the same number</td></tr>
+                <tr><td><code>7 / 2</code></td><td>3, because both are Ints</td><td>3.5</td></tr>
+                <tr><td>-2.5, rounded</td><td>-3</td><td>-2</td></tr>
+                <tr><td>An Int too large</td><td>stops, with <Diag code="FLET2003"/></td><td>loses digits</td></tr>
+            </tbody>
+        </table>
+
+        <h2>What is in the scripts</h2>
+        <p>
+            Take the program of <Xref page="backends/index">the page on backends</Xref>, where Kero jumps 15 meters. This is the
+            script that frog writes for it, below a first line of comment.
+        </p>
+        <Code text={"import {run} from \"./froglet-vm.js\";\nexport const {call} = run({\"ops\":[\"LoadConstant\",\"CallFlet\",\"CallNative\",\"Add\",\"Pop\",\"Halt\",\"LoadLocal\",\"Multiply\",\"Return\"],\n\"globals\":0,\"top\":0,\"topLocals\":1,\"app\":-1,\"start\":-1,\n\"natives\":{\"1\":\"std.str\",\"0\":\"std.print\"},\n\"records\":[],\n\"enums\":[[\"Result\",[\"Ok\",\"Err\"],[1,1]]],\n\"classes\":[],\n\"consts\":[\"Kero jumps \",5,\" meters.\",3,null],\n\"types\":[\"Int\"],\n\"funcs\":[\n[\"jump\",10,1,1,[],[],[0],0]],\n\"code\":[0,0,0,0,1,0,1,0,1,2,1,1,3,0,0,0,2,0,3,0,0,2,0,1,4,0,0,5,0,0,6,0,0,0,3,0,7,0,0,8,0,0,0,4,0,8,0,0]});"}/>
+        <p>
+            <code>ops</code> names the steps that this program uses, and <code>consts</code> holds its texts and
+            numbers. <code>code</code> is the program: three numbers for each step, the first being its place
+            in <code>ops</code>. So <code>0,0,0</code> takes the first constant, the words <code>Kero jumps</code>,
+            and <code>7,0,0</code> multiplies.
+        </p>
+        <p>
+            The machine is <code>froglet-vm.js</code>. frog keeps only the parts that your pages use, so the file differs from
+            one project to another. For the sizes, see <Xref page="web/webgl#what-the-page-weighs">what a page weighs</Xref>.
+        </p>
+
+        <h2>Where it starts</h2>
+        <p>
+            The machine first runs the statements that are outside every function. For a screen, it then
+            calls <code>App</code>, and puts in the page what this function returns. When the file has a function
+            named <code>start</code>, the machine calls that one, and leaves <code>App</code> alone.
+        </p>
+
+        <h2>Calling Froglet from JavaScript</h2>
+        <p>
+            You may have a page in JavaScript already, and want one part of it in Froglet. Say that this part
+            is <code>main.flet</code>, with two functions:
+        </p>
+        <Example id="backends/js/calls"/>
+        <p>
+            Build it with <code>--keep-all</code>. Without that option, frog leaves out the functions that the program
+            itself never calls, and here it calls none. Your script then finds them by their names:
+        </p>
+        <Code text={"$ frog build --target web --keep-all main.flet"}/>
+        <Code text={"import { call } from \"./main.js\";\n\ncall(\"jump\", 5);           // 15\ncall(\"best\", [4, 9, 2]);  // 9\ncall(\"nobody\");            // undefined: there is no such function"}/>
+        <p>
+            Whole numbers, text, booleans and lists go through as they are. A Float comes back inside an object, such
+            as <code>{"{ f: 1.5 }"}</code>. When the function fails, your script gets an exception, and its <code>code</code> is
+            the one that Froglet gives, such as <Diag code="FLET2002"/>.
+        </p>
+
+        <h2>What it costs</h2>
+        <p>
+            Reading steps takes longer than running machine code. You will not notice it on a screen that answers clicks. You
+            will in a long computation: keep it in a <Xref page="backends/native">native program</Xref>, or give it to the
+            graphics card with <Xref page="web/webgl">a shader</Xref>.
+        </p>
+        <p>
+            A page has no files, no other programs and no workers. The <Xref page="backends/matrix">support matrix</Xref> has the
+            list, with the error that each one gives. A loop that never ends freezes the page, and only the browser can stop it.
+        </p>
+        <p>
+            Next: <Xref page="web/build">Building for the web</Xref>, or <Xref page="internals/09-web-wasm">how the web
+            build is made</Xref>.
+        </p>
+    </Page>;
+}

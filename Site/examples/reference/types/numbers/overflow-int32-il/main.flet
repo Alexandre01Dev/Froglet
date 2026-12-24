@@ -1,5 +1,0 @@
-Int32 a = 2147483647
-Int32 b = 1
-var c = a + b
-print(c)
-Int32 d = a + b

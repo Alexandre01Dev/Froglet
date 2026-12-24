@@ -15,5 +15,6 @@ error FLET1275: Record field 'age' expects 'Int', but received 'String'.
   |
 5 | print(ada with { age: "old" })
   |                       ^^^^^
-error: Compilation failed: 3 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief

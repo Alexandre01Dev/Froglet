@@ -1,0 +1,88 @@
+// covers: platforms.families platforms.family-vs-form-factor platforms.native-module-and-package-availability platforms.three-axes-and-names platforms.where-frog-runs
+include std.dom;
+import site.{Page, Example, Code, Warning, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["platforms/index"]}>
+        <p>
+            This page says what frog can build for each system, how the platforms are called, and which modules some of them
+            do not have.
+        </p>
+
+        <h2>What frog builds</h2>
+        <table>
+            <thead><tr><th>System</th><th>What you can do</th></tr></thead>
+            <tbody>
+                <tr><td>Windows, macOS, Linux</td><td><code>frog build</code>, started on that system, makes a program for it</td></tr>
+                <tr><td>web</td><td><code>frog build --target web</code> makes a page</td></tr>
+                <tr><td>Android, iOS</td><td><code>frog check --target ios</code> checks the program. Nothing builds it yet</td></tr>
+            </tbody>
+        </table>
+        <Warning>
+            <code>frog build --target linux</code> on a Mac makes a program for the Mac, and does not tell you. Only the
+            target <code>web</code> changes what is built.
+        </Warning>
+
+        <h2>The names</h2>
+        <table>
+            <thead><tr><th>Name</th><th>Stands for</th></tr></thead>
+            <tbody>
+                <tr><td><code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code>, <code>web</code></td><td>one platform</td></tr>
+                <tr><td><code>desktop</code></td><td>windows, macos, linux</td></tr>
+                <tr><td><code>mobile</code></td><td>android, ios</td></tr>
+                <tr><td><code>apple</code></td><td>macos, ios</td></tr>
+                <tr><td><code>unix</code></td><td>linux, macos, android, ios</td></tr>
+                <tr><td><code>native</code></td><td>all but web</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Android is not <code>linux</code>. When two names cover a platform, the narrower one wins: <code>ios</code> before <code>apple</code>, <code>apple</code> before <code>unix</code>.
+            If neither is inside the other, as <code>apple</code> and <code>mobile</code> on an iPhone, the compiler asks you
+            to name the platform itself (<Diag code="FLET4128"/>).
+        </p>
+
+        <h2>A tablet is a shape</h2>
+        <p>An iPad runs iOS, and one program serves the phone and the tablet. So there is no platform called tablet:</p>
+        <Example id="platforms/support/tablet"/>
+        <p>Ask for the shape when the program runs. Open this page on a phone, and the answer changes:</p>
+        <Example id="platforms/support/shape"/>
+        <p>
+            The word <code>mobile</code> has two meanings here. As a platform it is Android and iOS, tablets included. As a
+            shape it is a phone, and a page opened on a phone has this shape although its platform is <code>web</code>.
+        </p>
+
+        <h2>Modules that are not everywhere</h2>
+        <table>
+            <thead><tr><th>Module</th><th>Platforms</th></tr></thead>
+            <tbody>
+                <tr><td><code>std.fs</code>, <code>std.process</code>, <code>std.cli</code></td><td>windows, macos, linux, android</td></tr>
+                <tr><td><code>std.env</code></td><td>windows, macos, linux, android, ios</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Using one where it does not exist is <Diag code="FLET4123"/>, and a page does not even accept
+            its <code>include</code> (<Diag code="FLET1725"/>). Put this part in a file of its own, and write another file for
+            the page:
+        </p>
+        <Example id="platforms/support/two-disks"/>
+        <p>
+            You are in a browser, so you get <code>disk.web.flet</code>. With <code>frog run</code>, the program reads the song.
+        </p>
+        <p>
+            A package has a <code>platforms</code> line of its own. Without it, the package is taken to work everywhere.
+        </p>
+
+        <h2>What was run where</h2>
+        <table>
+            <thead><tr><th>System</th><th>What was run</th></tr></thead>
+            <tbody>
+                <tr><td>macOS</td><td>everything that these pages show, 23 December 2026</td></tr>
+                <tr><td>Linux</td><td>the errors of <Xref page="security/guarantees">the guarantees</Xref>, 19 December 2026</td></tr>
+                <tr><td>Windows</td><td>native programs, by the tests of Froglet, 22 December 2026</td></tr>
+                <tr><td>web</td><td>the examples of this site</td></tr>
+                <tr><td>Android, iOS</td><td>nothing</td></tr>
+            </tbody>
+        </table>
+        <p>The options of the command are in <Xref page="tools/frog/build">frog build</Xref>.</p>
+    </Page>;
+}

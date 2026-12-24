@@ -1,0 +1,6 @@
+const jumps = [42, 18, 35, 60];
+print("-" * 12);
+print(jumps[1:3]);
+if jumps.length > 3 {
+    print("a long day");
+}

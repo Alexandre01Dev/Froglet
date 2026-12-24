@@ -1,0 +1,11 @@
+class Frog {
+    var name: String;
+    var jumps: List<Int> = [];
+    init(name: String) { this.name = name; }
+}
+
+fun show(readonly frog: Frog) {
+    print("${frog.name}: ${frog.jumps.length} jumps");
+    frog.jumps.add(1);
+}
+show(Frog("Lily"));

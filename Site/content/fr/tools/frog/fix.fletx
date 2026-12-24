@@ -1,0 +1,139 @@
+// from: 7720daac
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/check"]}>
+        <p>
+            Vous venez d’un autre langage et vos doigts tapent encore <code>let</code>, <code>push</code> ou
+            un <code>const</code> dans une boucle. <code>frog fix</code> réécrit ces lignes en Froglet. Ce programme a trois
+            de ces habitudes, et ne compile pas :
+        </p>
+        <Example id="tools/frog/fix/habits"/>
+        <Code text={"frog fix --dry-run main.flet\nfixed main.flet:3 FLET1103 syntax hint.FLET1103.a-header-names-its-variable-with\n  - for (const frog of frogs) {\n  + for (frog in frogs) {\nfixed main.flet:1 FLET1214 types hint.FLET1214.froglet-declares-a-variable-with-not\n  - let frogs = [\"Kero\", \"Lily\"];\n  + var frogs = [\"Kero\", \"Lily\"];\nfixed main.flet:2 FLET1218 lists hint.FLET1218.list-has-no-method-froglets-is\n  - frogs.push(\"Moss\");\n  + frogs.add(\"Moss\");\nmain.flet compiles after 3 repairs (dry run: nothing written)."}/>
+        <p>
+            Chaque réparation montre la ligne avant et après, avec son code d’erreur, sa catégorie et la règle appliquée.
+            Sans <code>--dry-run</code>, le fichier est modifié. Un fichier qui compile n’est jamais touché.
+        </p>
+
+        <h2>Ce dont frog est sûr, et ce qu’il vous laisse</h2>
+        <p>
+            Après chaque réparation, frog recompile le fichier. Il la garde si l’erreur a disparu et qu’aucune autre n’est
+            apparue. Sinon la ligne redevient ce qu’elle était, et frog affiche <code>undone</code> avec la raison.
+        </p>
+        <p>
+            Une réparation qui pourrait changer ce que fait le programme est annoncée par <code>to check</code>, et jamais
+            écrite. Sur une liste vide, <code>shift</code> donne <code>undefined</code> en JavaScript,
+            et <code>removeAt(0)</code> est une erreur en Froglet. À vous de choisir :
+        </p>
+        <Code text={"to check pop.flet:2 FLET1213, not applied:\n  rule: lists list.shift(), a form that checks\n  - var first = frogs.shift();\n  + var first = frogs.removeAt(0);"}/>
+        <p>
+            Les erreurs qui restent viennent à la fin, avec une ligne <code>write:</code> quand frog sait quoi mettre à la
+            place.
+        </p>
+        <Warning>
+            <code>frog fix</code> ne sait pas traduire un programme entier. Un fichier est refusé et laissé tel quel, avec
+            les mots <code>it is not Froglet yet</code>, quand il lui faut plus de 5 sortes de réparations, plus de 60
+            réparations de la syntaxe d’un autre langage, ou plus de 20 autres.
+        </Warning>
+
+        <h2>Les options</h2>
+        <Code text={"frog fix <file.flet | file.fletx | file.moss | folder> [options]\nfrog fix --list [folder] [--rules]"}/>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>--dry-run</code></td><td>affiche les réparations sans rien écrire</td></tr>
+                <tr><td><code>--skip lists</code></td><td>laisse une catégorie de côté ; peut se répéter</td></tr>
+                <tr><td><code>--only lists</code></td><td>n’utilise que cette catégorie ; peut se répéter. Ce que <code>project.pad</code> écarte reste écarté</td></tr>
+                <tr><td><code>--list</code></td><td>les catégories, combien de règles a chacune, et si elle est active</td></tr>
+                <tr><td><code>--list --rules</code></td><td>le nom de chaque règle en plus</td></tr>
+                <tr><td><code>--report file.json</code></td><td>écrit aussi ce qui a été fait, en JSON</td></tr>
+                <tr><td><code>--bytecode</code></td><td>répare pour la machine à bytecode, qui refuse <code>s[i]</code> sur un <code>String</code> et les lambdas sans types</td></tr>
+                <tr><td><code>--hook</code></td><td>répond à un agent IA après une modification (voir plus bas)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Si vous donnez un dossier, frog répare ses fichiers <code>.flet</code> et <code>.fletx</code>, et nomme ceux qui
+            en avaient besoin. Il saute les dossiers <code>build</code>, <code>bin</code>, <code>obj</code>, <code>node_modules</code>,
+            et ceux dont le nom commence par un point. Une catégorie qui n’existe pas est acceptée sans un mot, et
+            alors <code>--only</code> ne répare rien : copiez le nom depuis <code>--list</code>.
+        </p>
+        <table>
+            <thead><tr><th>Code de sortie</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>tous les fichiers compilent à la fin</td></tr>
+                <tr><td>1</td><td>il reste des erreurs, un fichier a été refusé, ou n’a pas pu être lu ou écrit</td></tr>
+                <tr><td>2</td><td>aucun fichier n’est donné</td></tr>
+                <tr><td>64</td><td>une option inconnue</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Les catégories</h2>
+        <table>
+            <thead><tr><th>Catégorie</th><th>Règles</th><th>Par exemple</th></tr></thead>
+            <tbody>
+                <tr><td><code>strings</code></td><td>102</td><td><code>{"println!(\"{}\", x)"}</code> devient <code>print(x)</code></td></tr>
+                <tr><td><code>lists</code></td><td>120</td><td><code>push</code> devient <code>add</code></td></tr>
+                <tr><td><code>maps</code>, <code>sets</code></td><td>52, 23</td><td>leurs méthodes sous d’autres noms</td></tr>
+                <tr><td><code>numbers</code>, <code>optionals</code></td><td>40, 4</td><td>la même chose, pour les nombres et pour les valeurs qui peuvent être null</td></tr>
+                <tr><td><code>syntax</code></td><td>60</td><td><code>fn</code> devient <code>fun</code>, <code>===</code> devient <code>==</code></td></tr>
+                <tr><td><code>types</code></td><td>24</td><td><code>i32</code> devient <code>Int</code></td></tr>
+                <tr><td><code>markup</code>, <code>moss</code></td><td>27, 17</td><td><code>className</code> devient <code>class</code></td></tr>
+                <tr><td><code>std.http.responses</code>, <code>std.http.requests</code>, <code>std.http.servers</code></td><td>5, 3, 1</td><td>les noms d’autres serveurs web</td></tr>
+                <tr><td><code>names</code>, <code>shortcuts</code></td><td>0</td><td>aucune règle dans la table : seulement les conseils que le compilateur écrit lui-même</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Cela fait 478 règles, comptées le 23 décembre 2026. Une règle regarde le type que le compilateur a trouvé : une
+            méthode <code>push</code> de votre propre classe reste comme elle est.
+        </p>
+
+        <h2>Dans project.pad</h2>
+        <Code text={"project pond {\n    include std\n    fix { auto = off, skip = [lists] }\n}"}/>
+        <p>
+            <code>skip</code> éteint des catégories pour tout le projet. <code>auto = off</code> concerne
+            la commande <Xref page="tools/frog/check">frog check</Xref>, qui fait les mêmes réparations dans vos fichiers avant
+            de les vérifier : avec <code>off</code>, il se contente de les signaler. <code>frog fix</code> marche toujours,
+            et <code>frog run</code> ne change jamais un fichier.
+        </p>
+
+        <h2>Le rapport</h2>
+        <p>
+            <code>--report</code> écrit une liste, avec une entrée par réparation. Son <code>status</code> est l’un de ces
+            mots : <code>applied</code>, <code>undone</code>, <code>to-check</code>, <code>proposed</code>, <code>refused</code>.
+        </p>
+        <Code text={"[\n  {\"status\": \"applied\", \"file\": \"main.flet\", \"line\": 6, \"code\": \"FLET1403\",\n   \"rule\": \"vec2.magnitude()\", \"category\": \"geometry.vectors\", \"library\": \"geometry\",\n   \"source\": \"table\", \"before\": \"print(a.magnitude())\", \"after\": \"print(a.length())\"}\n]"}/>
+
+        <h2>Après chaque modification d’un agent IA</h2>
+        <p>
+            Un projet créé par <Xref page="tools/frog/new">frog new</Xref> demande à Claude Code de
+            lancer <code>frog fix --hook</code> chaque fois qu’il écrit un fichier. frog lit de quel fichier il s’agit sur son
+            entrée standard, le répare, et répond en JSON avec les lignes changées et les erreurs qui restent. Si le fichier
+            compile tel quel, frog ne dit rien. Pour un fichier <code>.moss</code>, il vérifie aussi les écrans voisins qui
+            l’utilisent. Voir <Xref page="tools/for-ai-agents">frog et les agents IA</Xref>.
+        </p>
+
+        <h2>Des réparations pour votre bibliothèque</h2>
+        <p>
+            Ceux qui arrivent sur votre bibliothèque en connaissent une autre. Notez ce qu’ils vont taper dans un
+            fichier <code>foreign-forms.tsv</code>, à côté de votre <code>project.pad</code>. C’est un tableau dont les
+            colonnes sont séparées par des tabulations. Voici trois lignes d’une bibliothèque de vecteurs :
+        </p>
+        <Code text={"kind      on    foreign                 froglet         same    level    category\nmember    Vec2  v.magnitude()           v.length()      always  certain  vectors\nmember    Vec2  v.distanceTo(w)         distance(v, w)  always  certain  points\nfunction        Vector2.Distance(v, w)  distance(v, w)  always  certain  points"}/>
+        <p>Dans un projet qui en dépend, <code>frog fix</code> connaît alors ces noms :</p>
+        <Code text={"frog fix --dry-run main.flet\nfixed main.flet:6 FLET1403 geometry.vectors vec2.magnitude()\n  - print(a.magnitude())\n  + print(a.length())\nfixed main.flet:9 FLET1403 geometry.points vec2.distanceTo()\n  - print(a.distanceTo(b))\n  + print(distance(a, b))\n…"}/>
+        <p>
+            Le niveau <code>certain</code> est écrit, <code>to check</code> est seulement proposé, et <code>never</code> affiche
+            la note de la ligne sous l’erreur. Une ligne ne peut toucher que les types et les fonctions de votre bibliothèque.
+            Les autres sont refusées, et <code>frog fix --list</code> dit lesquelles. L’exemple complet
+            est <code>Examples/Froglet/fix_table_library</code>, dans le dépôt de Froglet.
+        </p>
+        <Note>
+            Lancez d’abord <code>frog install</code>. Tant qu’il n’y a pas de <code>frog.lock</code>, <code>frog fix</code> ne
+            répare rien et répond <code>still fails after 0 repairs: 0 errors left</code>.
+        </Note>
+        <p>
+            Pour comprendre une erreur que frog ne sait pas réparer, il y a <Xref page="tools/frog/explain">frog explain</Xref>.
+        </p>
+    </Page>;
+}

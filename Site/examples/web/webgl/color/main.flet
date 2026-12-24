@@ -1,0 +1,8 @@
+include std.webgl;
+include std.webgl.names as GL;
+
+/// The whole canvas in one color: red, green, blue, opacity, each from 0 to 1.
+export fun paint(gl: WebGL2RenderingContext) {
+    gl.clearColor(0.2, 0.6, 0.4, 1.0);
+    gl.clear(GL.COLOR_BUFFER_BIT);
+}

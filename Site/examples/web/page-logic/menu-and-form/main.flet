@@ -1,0 +1,11 @@
+// The form. menu.flet does the menu, and index.html names both.
+include std.dom;
+
+export fun start() {
+    const name = document.getElementById("name");
+    const answer = document.getElementById("answer");
+    document.getElementById("book").addEventListener("submit", fun(e: Event) {
+        e.preventDefault();
+        answer.textContent = "${name.value}, your lily pad is waiting.";
+    });
+}

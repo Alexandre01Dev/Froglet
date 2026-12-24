@@ -1,4 +1,4 @@
-error FLET4127: 'abstract fun size' at module scope declares the contract its '@platform' variants implement: it has no body. Remove 'abstract' to give a default.
+error FLET4127: 'abstract fun size' at module scope declares the contract its '@platform' and '@target' variants implement: it has no body. Remove 'abstract' to give a default.
   --> main.flet:1:8
   |
 1 | export abstract fun size(): Int { return 1 }
@@ -9,5 +9,6 @@ error FLET4126: '@platform' goes before a declaration at module scope, not insid
   |
 4 |     @platform(desktop)
   |     ^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,7 +1,7 @@
 // covers: packages.frog-lock-and-install packages.installer packages.integrity-cache packages.lockfile
 // covers: packages.per-project-install
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+import site.{Page, Example, Code, Note, Term, Xref, Diag};
 
 export fun App(): Node {
     return <Page needs={["tools/packages/overview"]}>
@@ -10,25 +10,23 @@ export fun App(): Node {
             project uses, with the SHA-256 of its archive. frog writes it next to <code>project.pad</code>, and it is
             committed with the project, so every machine installs the same bytes. This page gives its format, what
             an install does, where packages are unpacked and cached, and what the compiler checks before it
-            compiles. Only the frog written in C# reads and writes it.
+            compiles.
         </p>
-        <Warning>
-            <code>frog install</code> of the frog written in Froglet replaces this file with an empty one, without
-            asking: every version, every checksum and every granted capability is lost, with exit code 0. Do not run it
-            on a project that has a lock. The file is committed, so <code>git checkout frog.lock</code> brings it back.
-        </Warning>
+        <Note>
+            <code>frog install</code> takes packages from folders on your machine. What this page says of archives,
+            registries, Git and native libraries is not in <code>frog</code> yet.
+        </Note>
         <Example id="tools/packages/lock/installed"/>
 
         <h2>The format</h2>
         <p>
-            JSON, format 1. This one was written by <code>frog add words@^0.2.0</code> from a registry where the
-            version is signed:
+            It is a JSON file. Here <code>words</code> comes from a registry where the version is signed:
         </p>
         <Code text={"{\n  \"formatVersion\": 1,\n  \"requires\": {\n    \"words\": \"^0.2.0\"\n  },\n  \"packages\": {\n    \"words\": {\n      \"version\": \"0.2.0\",\n      \"integrity\": \"sha256:e4982405eca46f771a95238efb14d263dbfa403f728fd61a74c68d83bcc11589\",\n      \"froglet\": \"0.1\",\n      \"dependencies\": {},\n      \"signer\": \"ed25519:cb3774797fb68962ac24fdf4862b0356507183c3\"\n    }\n  }\n}"}/>
         <table>
             <thead><tr><th>Field</th><th>What it holds</th></tr></thead>
             <tbody>
-                <tr><td><code>formatVersion</code></td><td>1</td></tr>
+                <tr><td><code>formatVersion</code></td><td>1, or 2 when a package comes from a folder</td></tr>
                 <tr><td><code>requires</code></td><td>the manifest's dependencies as they were written when the lock was computed; when the manifest says otherwise, the lock is out of date</td></tr>
                 <tr><td><code>packages</code></td><td>every package of the graph, direct or not, by name</td></tr>
                 <tr><td><code>version</code></td><td>the exact version installed</td></tr>
@@ -39,12 +37,17 @@ export fun App(): Node {
                 <tr><td><code>natives</code></td><td>only for a package that downloads native files: every file, for every platform, as <code>library</code>, <code>platform</code>, <code>sha256</code>, <code>url</code>, so the lock is the same on every machine</td></tr>
                 <tr><td><code>cargoAllowed</code></td><td><code>true</code> when the project allowed the package's Rust crate to be built</td></tr>
                 <tr><td><code>source</code>, <code>commit</code></td><td>for a package taken from Git: its <code>git+…@tag</code> and the full commit the tag pointed to</td></tr>
+                <tr><td><code>path</code></td><td>for a package taken from a folder: the path as the manifest writes it; there is no <code>integrity</code> then</td></tr>
                 <tr><td><code>signer</code></td><td>the key id that signed this version: <code>ed25519:</code> and 40 hexadecimal digits</td></tr>
             </tbody>
         </table>
+        <p>
+            For a package in the folder <code>../text</code>, which was granted <code>net</code>:
+        </p>
+        <Code text={"{\n  \"formatVersion\": 2,\n  \"requires\": {\n    \"text\": \"path:../text\"\n  },\n  \"packages\": {\n    \"text\": {\n      \"version\": \"0.1.0\",\n      \"capabilities\": [\n        \"net\"\n      ],\n      \"dependencies\": {},\n      \"path\": \"../text\"\n    }\n  }\n}"}/>
         <ul>
             <li>The bytes depend only on the content: keys in ordinal order, two blanks of indentation, LF line ends,
-                a final new line. An optional field is written only when present, so an older lock keeps its bytes.
+                a final new line. An optional field is written only when present.
                 The same resolution writes the same file on every machine, whatever the order of the manifest or of
                 the registry's answers.</li>
             <li>The lock records no registry address. Packages are identified by their integrity, so any registry
@@ -93,11 +96,10 @@ export fun App(): Node {
         </p>
 
         <h2>The folders</h2>
-        <Code text={"my-project/\n  project.pad\n  frog.lock              committed\n  .frog/                 not committed (frog new writes it into .gitignore)\n    state.json           what is unpacked, by integrity\n    packages/\n      words/             the words archive, unpacked\n        project.pad\n        words.flet       import words.{…}\n    native/              native libraries built or downloaded, and index.json\n    doc/                 what frog doc writes\n~/.frog/                 FROG_HOME\n  cache/\n    <sha256>.zip         archives, shared by every project\n    native-files/<sha256>\n    native-builds/<stamp>/\n  registry/              the default folder registry"}/>
+        <Code text={"my-project/\n  project.pad\n  frog.lock              committed\n  .frog/                 not committed\n    state.json           what is unpacked, by integrity\n    packages/\n      words/             the words archive, unpacked\n        project.pad\n        words.flet       import words.{…}\n    native/              native libraries built or downloaded, and index.json\n~/.frog/                 FROG_HOME\n  cache/\n    <sha256>.zip         archives, shared by every project\n    native-files/<sha256>\n    native-builds/<stamp>/\n  registry/              the default folder registry"}/>
         <p>
             Packages are installed per project, never for the whole machine: two projects may use two versions of
-            one package. Only the archive cache is shared. The commands of tools installed with <code>frog tool
-            install</code> are the one global install, in <code>~/.frog/tools</code> and <code>~/.frog/bin</code>.
+            one package. Only the archive cache is shared.
         </p>
 
         <h2>The cache</h2>
@@ -105,10 +107,8 @@ export fun App(): Node {
             Archives are cached by their <Term id="integrity">integrity</Term>, in <code>~/.frog/cache/</code> (<code>FROG_HOME</code> moves <code>~/.frog</code>).
             An archive is written through a temporary file and a
             rename, and every read hashes it again: a damaged entry is deleted and fetched anew. Because a lock
-            holds no address, an archive already in the cache is used whichever registry it came from: below, the
-            same bytes were published to a folder and to an HTTP registry, and the second install downloads nothing.
+            holds no address, an archive already in the cache is used whichever registry it came from.
         </p>
-        <Code text={"frog add words --registry http://localhost:48791 --allow-new\nAdded words ^0.1.0\n  + words 0.1.0\n  1 package in 350 ms"}/>
         <p>
             An archive whose bytes do not give the lock's integrity is refused: <code>The integrity of words 0.1.0
             does not match: the registry served sha256:…, the lock expects sha256:…</code>
@@ -118,7 +118,7 @@ export fun App(): Node {
         <p>
             The compiler checks the install against the lock and never downloads anything. <code>frog run</code>, <code>check</code>, <code>test</code> and <code>build</code> install
             first when needed, so these codes
-            show mostly in other hosts, such as the language server. Each message ends with the command to run.
+            show mostly in an editor. Each message ends with the command to run.
         </p>
         <table>
             <thead><tr><th>Code</th><th>When</th></tr></thead>
@@ -128,15 +128,14 @@ export fun App(): Node {
                 <tr><td><Diag code="FLET1732"/></td><td><code>frog.lock</code> does not match the manifest's dependencies</td></tr>
                 <tr><td><Diag code="FLET1733"/></td><td>a locked package is missing from <code>.frog/packages</code>, or its manifest gives another name or version</td></tr>
                 <tr><td><Diag code="FLET1734"/></td><td>a module imports a package its manifest does not declare</td></tr>
-                <tr><td><Diag code="FLET1735"/></td><td>a package includes a native module the host does not provide</td></tr>
+                <tr><td><Diag code="FLET1735"/></td><td>a package includes a module that <code>frog</code> does not have</td></tr>
                 <tr><td><Diag code="FLET1737"/></td><td>an installed package declares a capability the lock does not grant it</td></tr>
                 <tr><td><Diag code="FLET1747"/></td><td>an installed package is forbidden by the project's <code>forbid</code> lines</td></tr>
             </tbody>
         </table>
-        <Code text={"frog publish --dry-run\nerror: Failed\n  words.flet does not compile; nothing was published:\n    …/project.pad:12:1 FLET1730: The project declares 1 dependency but has no frog.lock; run 'frog install'.\n  → Fix these errors, then run frog publish again."}/>
         <p>
-            A project without dependencies and without a lock compiles as if packages did not exist. <Xref page="book/21-frog-and-frogpkg">The book's chapter on frog</Xref> walks
-            through a lock, <code>--frozen</code> and <code>frog update</code>.
+            A project without dependencies needs no lock. <Xref page="book/21-frog-and-frogpkg">The book's chapter on
+            frog</Xref> walks through one.
         </p>
     </Page>;
 }

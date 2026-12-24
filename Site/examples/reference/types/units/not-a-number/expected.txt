@@ -9,5 +9,6 @@ error FLET1246: Operator '>' cannot mix dimensional types 'Duration' and 'Int'.
   |
 3 | print(t > 0)
   |       ^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1215 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,8 @@
+include std.process as process;
+
+// output keeps the standard output only. Here the shell sends the standard error there too.
+var text = when platform {
+    windows => process.output("cmd", ["/c", "git no-such-command 2>&1 & exit 0"])
+    macos, linux => process.output("sh", ["-c", "git no-such-command 2>&1; exit 0"])
+}
+print(text.trim())

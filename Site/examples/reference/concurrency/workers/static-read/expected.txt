@@ -3,5 +3,6 @@ error FLET1983: The worker's function 'count' reads 'counter', a variable of the
   |
 7 |     var worker = Worker.spawn(count)
   |                               ^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1983 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

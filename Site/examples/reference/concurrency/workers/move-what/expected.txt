@@ -9,5 +9,6 @@ error FLET1985: 'shared' is not a local variable of this function: it is a stati
   |
 5 |     var w1 = Worker.spawn(total, move shared)        // a top-level variable
   |                                  ^^^^^^^^^^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

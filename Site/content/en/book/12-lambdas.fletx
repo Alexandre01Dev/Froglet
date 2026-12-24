@@ -41,7 +41,7 @@ export fun App(): Node {
             with <code>jump</code> before the program starts.
         </p>
         <Note>
-            <strong>Look twice.</strong> Today frog does not compare a lambda written with an arrow to the type that the
+            <strong>Look twice.</strong> frog does not compare a lambda written with an arrow to the type that the
             function asks for. <code>{"(jump: Int) -> \"far\""}</code> gets through, and <code>train</code> gives back a text
             where it promised a number. The longer form, <code>{"fun(jump: Int): Int { return jump + 5; }"}</code>, is compared (<Diag code="FLET1216"/>).
         </Note>
@@ -83,7 +83,7 @@ export fun App(): Node {
         </p>
         <Margin kind="careful">
             You check that <code>name</code> is not <Xref page="book/10-null-and-optional">null</Xref>, a lambda uses it, and
-            then <code>name</code> becomes null. Today frog lets this through, and the program stops when the lambda
+            then <code>name</code> becomes null. frog lets this through, and the program stops when the lambda
             runs (<Diag code="FLET3004"/>). After the check, copy the name into a <code>const</code> and use that one.
         </Margin>
 

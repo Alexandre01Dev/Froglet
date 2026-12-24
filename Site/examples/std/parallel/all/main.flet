@@ -1,0 +1,9 @@
+include std.parallel as parallel;
+
+fun every(days: Int): Int {
+    var count = 0;
+    for (day in 0..3000) { if (day % days == 0) { count += 1; } }
+    return count;
+}
+
+print(parallel.allBlocking([() -> every(3), () -> every(5)]));

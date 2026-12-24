@@ -1,7 +1,2 @@
 sent
-error FLET2032: A Future failed and nothing awaited it: DivideByZero: cannot share among nobody
-  --> main.flet:5:15
-  |
-5 |         throw Error("DivideByZero", "cannot share among nobody")
-  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Runtime error
+FLET2032: A Future failed and nothing awaited it: DivideByZero: cannot share among nobody

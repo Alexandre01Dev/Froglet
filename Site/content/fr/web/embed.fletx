@@ -1,0 +1,141 @@
+// from: 0f3a5476
+include std.dom;
+import site.{Page, Example, Code, Warning, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["web/playground"]}>
+        <p>
+            Sur la page d’un paquet, un exemple a un bouton Lancer. La page elle-même n’exécute rien : elle envoie le code à
+            un cadre caché, qui le lance et renvoie ce qui s’est affiché. Ce que les deux se disent suit un
+            protocole, <code>froglet-embed/2</code>, écrit ici pour ceux qui travaillent sur une telle page.
+        </p>
+        <Warning>
+            Vous ne pouvez pas vous servir de ce cadre sur votre propre site : un registre de paquets ne le donne qu’à ses
+            pages. Pour mettre un programme Froglet dans une page à vous, <Xref page="web/build">construisez-le pour le
+            web</Xref>. Vous obtenez un script et sa page, et il n’y a pas besoin de cadre.
+        </Warning>
+
+        <h2>Un lancement, du début à la fin</h2>
+        <p>La page ouvre le cadre et attend. Le cadre dit qu’il est là, et la page nomme le paquet à charger.</p>
+        <Code text={"cadre  { protocol: \"froglet-embed/2\", type: \"ready\", surfaces: [\"console\"] }\npage   { protocol: \"froglet-embed/2\", type: \"init\", package: { name: \"words\", version: \"0.1.0\" } }\ncadre  { protocol: \"froglet-embed/2\", type: \"status\", state: \"loaded\", ms: … }"}/>
+        <p>La page envoie ensuite un programme, et le cadre répond par des événements, dans l’ordre.</p>
+        <Code text={"page   { …, type: \"run\", runId: \"r1\", files: { \"main.flet\": \"print(6 * 7);\" } }\ncadre  { …, type: \"event\", runId: \"r1\", kind: \"started\" }\ncadre  { …, type: \"event\", runId: \"r1\", kind: \"stdout\", text: \"42\\n\", truncated: false }\ncadre  { …, type: \"event\", runId: \"r1\", kind: \"exit\", code: 0, wallMs: … }"}/>
+        <p>
+            Chaque message est un objet ordinaire, envoyé avec le <code>postMessage</code> du navigateur. Pour montrer un
+            lancement, la page lit les événements un par un. Voici ce travail, en Froglet.
+        </p>
+        <Example id="web/embed/events"/>
+        <p>
+            Ce lancement a duré trop longtemps. Pour qu’il se termine bien, mettez 0 comme code et enlevez la raison du dernier
+            événement.
+        </p>
+
+        <h2>Ce que la page envoie</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Champs</th><th>Ce qu’il demande</th></tr></thead>
+            <tbody>
+                <tr><td><code>init</code></td><td><code>package?</code>, <code>surfaces?</code></td><td>Charger Froglet et le paquet, avec ceux dont il dépend. Envoyé une seule fois : un cadre sert une version d’un paquet.</td></tr>
+                <tr><td><code>run</code></td><td><code>runId</code>, <code>files</code>, <code>stdin?</code>, <code>caps?</code>, <code>budget?</code>, <code>trace?</code></td><td>Lancer <code>main.flet</code>. Les autres fichiers sont des modules qu’il peut importer. Un nouveau lancement annule celui qui est en cours.</td></tr>
+                <tr><td><code>stop</code></td><td><code>runId?</code></td><td>Arrêter ce lancement, ou tous.</td></tr>
+                <tr><td><code>lsp</code></td><td><code>requestId</code>, <code>message</code></td><td>Interroger le serveur de langage, pour des propositions ou des erreurs.</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>stdin</code>, c’est ce que lit <code>readLine()</code>. <code>caps</code>, ce sont
+            les <Term id="capability">capacités</Term> que l’exemple déclare. Le cadre n’en accorde aucune : un exemple qui en
+            demande une n’est pas lancé. Il se termine avec le code 69, et la page montre le résultat que son auteur a écrit.
+        </p>
+        <table>
+            <thead><tr><th>Limite d’un lancement</th><th>Valeur</th></tr></thead>
+            <tbody>
+                <tr><td>Fichiers</td><td>16, dont <code>main.flet</code>, nommés avec des minuscules, des chiffres et <code>_</code></td></tr>
+                <tr><td>Taille</td><td>64 Kio pour un fichier, 256 Kio en tout</td></tr>
+                <tr><td>Entrée, et sortie</td><td>64 Kio chacune</td></tr>
+                <tr><td>Instructions</td><td>10 millions, ou jusqu’à 100 millions avec <code>budget</code></td></tr>
+                <tr><td>Temps</td><td>5 secondes</td></tr>
+                <tr><td>Capacités</td><td>16 noms</td></tr>
+                <tr><td>Un message pour le serveur de langage</td><td>256 Kio</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Ce que le cadre répond</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Champs</th><th>Ce qu’il dit</th></tr></thead>
+            <tbody>
+                <tr><td><code>ready</code></td><td><code>surfaces</code></td><td>Le script du cadre est là. Rien d’autre n’est chargé.</td></tr>
+                <tr><td><code>status</code></td><td><code>state</code>, <code>message?</code>, <code>packages?</code>, <code>ms?</code></td><td><code>loading</code>, <code>loaded</code> ou <code>failed</code>.</td></tr>
+                <tr><td><code>event</code></td><td><code>runId</code>, <code>kind</code> et ce qui va avec</td><td>Une étape d’un lancement, décrite plus bas.</td></tr>
+                <tr><td><code>lsp</code></td><td><code>requestId</code>, <code>messages</code> ou <code>error</code></td><td>La réponse du serveur de langage.</td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>Genre d’événement</th><th>Ce qu’il porte</th></tr></thead>
+            <tbody>
+                <tr><td><code>started</code></td><td>Rien</td></tr>
+                <tr><td><code>stdout</code></td><td><code>text</code>, <code>truncated</code></td></tr>
+                <tr><td><code>stderr</code></td><td><code>text</code></td></tr>
+                <tr><td><code>values</code></td><td>Quand le lancement a demandé <code>trace</code> : pour chaque ligne, le nom de la variable, combien de fois elle a reçu une valeur, la dernière, et jusqu’à 50 des premières</td></tr>
+                <tr><td><code>diagnostics</code></td><td>Pour chaque erreur : <code>code</code>, <code>message</code>, <code>severity</code>, <code>file</code>, <code>phase</code> (<code>compile</code>, <code>runtime</code> ou <code>host</code>) et sa place, comptée à partir de 1</td></tr>
+                <tr><td><code>exit</code></td><td><code>code</code>, <code>wallMs</code>, <code>reason?</code></td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>Code de sortie</th><th>Raison</th><th>Ce qui s’est passé</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td></td><td>Il est allé jusqu’au bout</td></tr>
+                <tr><td>1</td><td></td><td>Il ne compile pas</td></tr>
+                <tr><td>2</td><td></td><td>Il a échoué en route. S’il a épuisé ses instructions, le code est <Diag code="FLET5001"/></td></tr>
+                <tr><td>65</td><td><code>invalid</code></td><td>L’exemple n’est pas valable : un nom de fichier, une taille, une capacité inconnue</td></tr>
+                <tr><td>69</td><td><code>not-runnable</code></td><td>Pas lancé : il lui faut une chose que le cadre ne donne pas</td></tr>
+                <tr><td>70</td><td><code>failed</code></td><td>Le cadre lui-même a échoué</td></tr>
+                <tr><td>124</td><td><code>timeout</code></td><td>Le temps est écoulé</td></tr>
+                <tr><td>130</td><td><code>stopped</code>, <code>cancelled</code></td><td>Arrêté, ou remplacé par un lancement plus récent</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un message qui n’a pas cette forme est laissé de côté, sans réponse. Les deux côtés lisent
+            aussi <code>froglet-embed/1</code>, une forme plus simple, avec un seul fichier et sans entrée.
+        </p>
+
+        <h2>Le bloc qui devient un éditeur</h2>
+        <p>
+            Le code de la page est un <code>pre</code> ordinaire. Quand le lecteur clique dedans, le
+            script <code>froglet-code.js</code> pose par-dessus des numéros de ligne et un champ de texte, avec les mêmes
+            lettres et les mêmes couleurs. Il ne sait rien des paquets ni du protocole. Il n’écrit que du texte dans la page :
+            ce qu’un programme affiche n’est donc jamais lu comme du HTML.
+        </p>
+        <Code text={"import { CodeBlock, loadStyles } from \"./froglet-code.js\";\n\nawait loadStyles();\nconst block = new CodeBlock(pre, { onChange, onRun, language: { complete: (source, offset) => items } });\nblock.edit({ point });\nblock.showDiagnostics(diagnostics);\nblock.showValues(values);"}/>
+        <p>
+            Ctrl+Entrée lance le programme, Ctrl+Espace montre ce qu’on peut écrire à cet endroit, et Tab décale les lignes
+            choisies. Après un lancement, chaque ligne peut montrer en gris la valeur qu’elle a donnée. L’auteur d’un exemple
+            s’en passe avec <code>values=off</code>.
+        </p>
+
+        <h2>Où va ce qui s’affiche</h2>
+        <p>
+            L’endroit où les événements sont montrés s’appelle une surface. Il n’y en a qu’une, <code>console</code>, le texte
+            placé sous le bloc. Une page ajoute la sienne avec <code>registerSurface(name, factory)</code>. La
+            fonction <code>factory</code> reçoit le bloc et rend un objet qui a un <code>element</code> et quatre
+            fonctions : <code>start(runId)</code>, <code>status(text)</code>, <code>event(event)</code> et <code>dispose()</code>. Un exemple choisit sa surface sur la ligne qui ouvre son bloc de code, par
+            exemple <code>froglet run surface=console</code>.
+        </p>
+
+        <h2>Pourquoi le cadre est sur un autre hôte</h2>
+        <p>
+            Le code qu’il lance a été écrit par des inconnus. Un navigateur sépare ce qui vient de deux hôtes : le cadre ne
+            peut donc atteindre ni les cookies ni les pages du registre. Il n’a pas le droit d’ouvrir une fenêtre, d’envoyer un
+            formulaire ou d’emmener la page ailleurs. Il ne demande au réseau que des paquets, sans cookies, et il compare
+            chaque archive au SHA-256 que le registre a publié. Un registre choisit cet autre hôte
+            avec <code>--run-origin</code>. Pour un registre sur votre machine, c’est <code>run.localhost</code>.
+        </p>
+        <p>
+            Rien de tout cela n’est chargé tant qu’on ne fait que lire la page. Le premier Lancer, ou la première modification,
+            charge les scripts, le cadre, Froglet et le paquet, et les lancements suivants s’en resservent. Le navigateur peut
+            garder ces fichiers un an, car leur adresse change à chaque construction.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="tools/frogpkg/runnable">écrire un exemple qui se lance</Xref>,
+            ou <Xref page="web/build">construire une page à vous</Xref>.
+        </p>
+    </Page>;
+}

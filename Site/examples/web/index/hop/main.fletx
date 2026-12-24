@@ -1,0 +1,10 @@
+include std.dom;
+import main.{far};
+
+export fun App(): Node {
+    state jumps = 0;
+    return <main>
+        <p>Kero is {far(jumps)} from the bank.</p>
+        <button onClick={fun() { jumps += 1; }}>Jump</button>
+    </main>;
+}
