@@ -1,18 +1,17 @@
-// What a native program may reach of the files and the environment when it runs: the `capability net|fs|fs-read|env`
-// lines of its project.pad (Docs/PACKAGES.md, "What a running program may reach"), its packages' code included. Port of
-// Froglet/Hosting/FletRuntimeGrants.cs (FromManifest and FletNetGrant.TryParse) and of the C# frog's GrantsOf
-// (Tools/FrogCli/Cli.Run.cs). The lines are read and checked here; the native runtime makes the folders full, follows
-// their links when the program starts, and refuses what they do not cover (fletllvm_program_grants in
-// Tools/FletLlvm/runtime/fletllvm-full-rt.c, froglet_grants_file_refusal and froglet_grants_env_refusal in
-// Froglet/Native/froglet-rt.c).
+// What a native program may reach of the network, the files and the environment when it runs: the
+// `capability net|fs|fs-read|env` lines of its project.pad (Docs/PACKAGES.md, "What a running program may reach"), its
+// packages' code included. Port of Froglet/Hosting/FletRuntimeGrants.cs (FromManifest and FletNetGrant.TryParse) and of
+// the C# frog's GrantsOf (Tools/FrogCli/Cli.Run.cs). The lines are read and checked here; the native runtime makes the
+// folders full, follows their links when the program starts, and refuses what they do not cover (fletllvm_program_grants
+// in Tools/FletLlvm/runtime/fletllvm-full-rt.c, froglet_grants_file_refusal and froglet_grants_env_refusal in
+// Froglet/Native/froglet-rt.c; CheckNet is fletllvm_http_is_granted in Tools/FletLlvm/runtime/fletllvm-http.h).
 //
 // Two programs are not held to such lines: one of no project, a script that whoever starts it wrote, and that this frog
 // has always run so (the C# frog grants it nothing); and one whose project.pad asks for `capability froglet-native`,
 // LilyFrame's word for trusted native code, which runs with the rights of whoever starts it and takes relative paths from
 // its working folder: frog itself, or a command-line tool.
 //
-// Not ported: Unrestricted, None and Create, which a host's embedder uses, and CheckNet: no native program listens yet, so
-// the endpoints of a `capability net` line are only checked.
+// Not ported: Unrestricted, None and Create, which a host's embedder uses.
 import Diagnostics.Diagnostic.{Diagnostic};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletCapabilityRequest};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
@@ -53,6 +52,8 @@ class FletRuntimeGrants {
     /// The folders granted to read and write, and to read only, as the lines write them.
     var writeFolders: List<String> = [];
     var readFolders: List<String> = [];
+    /// The endpoints a server may listen on, as FletNetGrant.ToString writes them, empty for every one; null when none is.
+    var net: List<String>? = null;
     /// The variables granted (a last `*` is a prefix), empty for every one; null when none is.
     var env: List<String>? = null;
     /// What cannot be granted, one text per word, with its line.
@@ -68,9 +69,11 @@ class FletRuntimeGrants {
             FletCapabilityRequest one = request;
             String place = "line ${one.line} of ${grants.manifestName}";
             if (one.name == "net") {
+                List<String> endpoints = [];
                 for (word in one.words) {
-                    grants.note(place, FletRuntimeGrants.endpointError(word));
+                    grants.note(place, FletRuntimeGrants.readEndpoint(word, endpoints));
                 }
+                grants.net = endpoints;
             } else if (one.name == "fs" || one.name == "fs-read") {
                 // Without words, the manifest's folder.
                 List<String> named = if (one.words.length == 0) ["."] else one.words;
@@ -109,6 +112,13 @@ class FletRuntimeGrants {
         }
         for (folder in this.readFolders) {
             fields.add("R" + folder);
+        }
+        List<String>? endpoints = this.net;
+        if (endpoints != null) {
+            fields.add("N");
+            for (endpoint in endpoints) {
+                fields.add("H" + endpoint);
+            }
         }
         List<String>? variables = this.env;
         if (variables != null) {
@@ -166,15 +176,19 @@ class FletRuntimeGrants {
         return name.length > 0 && madeOf(name, asciiLetters() + asciiDigits() + "_");
     }
 
-    /// Why `word` is not an endpoint of a `capability net` line, or null: `host:port`, `host`, `*:port`, `*.domain[:port]`,
-    /// `[::1]:port` or an origin (`https://api.example.com`).
-    static fun endpointError(word: String): String? {
+    /// Adds to `endpoints` that of a word of a `capability net` line, or says why it is none: `host:port`, `host`,
+    /// `*:port`, `*.domain[:port]`, `[::1]:port` or an origin (`https://api.example.com`), whose port is its scheme's when
+    /// it gives none.
+    static fun readEndpoint(word: String, endpoints: List<String>): String? {
         var text = word.trim();
+        var schemePort = "";
         Int scheme = text.indexOf("://");
         if (scheme >= 0) {
-            if (!["http", "https", "ws", "wss"].contains(text.substring(0, scheme).toLower())) {
+            String name = text.substring(0, scheme).toLower();
+            if (!["http", "https", "ws", "wss"].contains(name)) {
                 return "'${word}': only http, https, ws and wss origins are endpoints.";
             }
+            schemePort = if (name == "http" || name == "ws") ":80" else ":443";
             text = text.substring(scheme + 3);
             Int slash = text.indexOf("/");
             if (slash >= 0) {
@@ -209,12 +223,16 @@ class FletRuntimeGrants {
         if (!FletRuntimeGrants.isHostPattern(host)) {
             return "'${word}' is not an endpoint: write host:port, host, *:port or *.domain.";
         }
+        var ending = if (port == null) schemePort else "";
         if (port != null && port != "*") {
             Int? number = if (madeOf(port, asciiDigits()) && port.length <= 9) tryParseInt(port) else null;
             if (number == null || number < 1 || number > 65535) {
                 return "'${word}': the port must be a number from 1 to 65535, or *.";
             }
+            ending = ":${number}";
         }
+        String shown = host.toLower();
+        endpoints.add((if (shown.contains(":")) "[${shown}]" else shown) + ending);
         return null;
     }
 

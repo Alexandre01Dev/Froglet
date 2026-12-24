@@ -34,7 +34,7 @@ export fun App(): Node {
         <p>
             The last column says whether the frog written in Froglet compiles a file that includes the package. It
             refuses the others with <code>FLET1725</code>. Compiling is not running: a native program that
-            calls <code>std.json</code> or <code>std.http</code> stops at its first call.
+            calls <code>std.dom</code> stops at its first call.
         </p>
         <table>
             <thead><tr><th>Package</th><th>What it gives</th><th>Compiles</th></tr></thead>

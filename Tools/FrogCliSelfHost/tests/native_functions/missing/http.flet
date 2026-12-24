@@ -1,4 +1,4 @@
-// expects: http.flet:5:7 std.http.escapeHtml
+// no warning: &lt;a&gt;
 include std.http as http;
 
 print("starts");

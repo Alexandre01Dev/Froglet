@@ -1,0 +1,16 @@
+127.0.0.1 listens at http://127.0.0.1:PORT
+::1 listens at http://[::1]:PORT
+[::1] listens at http://[::1]:PORT
+0.0.0.0 failed FLET3006 listen refused: 0.0.0.0:0 is not among the endpoints granted (localhost:1, [::1], *.example.com, 10.1.2.3:80): add it to the 'capability net' line of project.pad.
+localhost listens at http://127.0.0.1:PORT
+10.1.2.3 failed FLET3006 listen refused: 10.1.2.3:81 is not among the endpoints granted (localhost:1, [::1], *.example.com, 10.1.2.3:80): add it to the 'capability net' line of project.pad.
+nowhere failed FLET3002 listen address 'nowhere' is not an IP address such as 127.0.0.1 or 0.0.0.0.
+0.0.0.0 failed FLET3002 listen port must be an Int between 0 and 65535.
+127.0.0.1 listens at http://127.0.0.1:PORT
+::1 listens at http://[::1]:PORT
+[::1] listens at http://[::1]:PORT
+0.0.0.0 failed FLET3006 listen refused: 0.0.0.0 is not among the endpoints granted (localhost:1, [::1], *.example.com, 10.1.2.3:80): add it to the 'capability net' line of project.pad.
+localhost listens at http://127.0.0.1:PORT
+10.1.2.3 failed FLET3201 cannot listen
+nowhere failed FLET3002 listen address 'nowhere' is not an IP address such as 127.0.0.1 or 0.0.0.0.
+0.0.0.0 failed FLET3002 listen port must be an Int between 0 and 65535.

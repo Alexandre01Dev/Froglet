@@ -1,0 +1,44 @@
+// What std.http says of a program's mistakes, and what a server is before and after it listens.
+include http;
+fun show(what: String, action: fun(): Any) {
+    try { print(what, action()); } catch (e: Error) { print(what, "failed", e.code, e.message); }
+}
+HttpServer server = HttpServer();
+HttpServer other = HttpServer();
+Any any = server;
+show("str", fun(): Any { return str(server) + " " + str(other); });
+show("typeOf", fun(): Any { return typeOf(server); });
+show("is", fun(): Any { return "${any is HttpServer} ${any is HttpRequest} ${any is String}"; });
+show("eq", fun(): Any { return "${server == server} ${any == server} ${server == other}"; });
+show("props", fun(): Any { return "${server.port} [${server.url}] ${server.listening}"; });
+show("anyport", fun(): Any { return any.port; });
+show("badprop", fun(): Any { return any.length; });
+show("badprop2", fun(): Any { return any.method; });
+show("badmethod", fun(): Any { return any.trim(); });
+show("anyget1", fun(): Any { return any.get("/"); });
+show("anyget3", fun(): Any { return any.substring(1); });
+show("handler not fn", fun(): Any { Any h = 42; return any.get("/", h); });
+show("handler arity", fun(): Any { return any.get("/", fun(a) { }); });
+show("path not string", fun(): Any { return any.get(1, fun(a, b) { }); });
+for (p in ["", "x", "/a//b", "/a/{}", "/a/{x", "/a/{1x}", "/{x}/{x}", "/a{b}", "/a}b", "/a?b", "/a#b", "/a/", "/a//", "//", "/{x y}", "/{é}", "/{_a1}/é", "/"]) {
+    show("route '${p}'", fun(): Any { server.get(p, fun(a, b) { }); return "ok"; });
+}
+for (m in ["", "GET ", "put", "BAD METHOD", "é", "M-SEARCH", "a\nb"]) {
+    show("method '${m}'", fun(): Any { server.route(m, "/m", fun(a, b) { }); return "ok"; });
+}
+show("route any", fun(): Any { Any m = 3; return any.route(m, "/m", fun(a, b) { }); });
+show("notFound", fun(): Any { Any m = 3; return any.notFound(m); });
+for (p in [-1, 65536, 70000]) { show("listen ${p}", fun(): Any { server.listen(p); return "ok"; }); }
+show("listen str", fun(): Any { Any p = "80"; return any.listen(p); });
+show("listen addr int", fun(): Any { return any.listen(0, any); });
+for (a in ["nowhere", "", "127.1", "0x7f.1", "::1", "[::1]", "localhost", "LOCALHOST", "256.1.1.1", " 127.0.0.1", "127.0.0.1 ", "::", "0.0.0.0", "127.0.0.1:80", "127.0.0.1\n"]) {
+    show("listen '${a}'", fun(): Any { HttpServer s = HttpServer(); s.listen(0, a); var u = s.url; var p = str(s.port); s.stop(); return u.replace(p, "PORT"); });
+}
+show("escape", fun(): Any { return escapeHtml("a&b<c>d\"e'f é 🐸"); });
+show("escape any", fun(): Any { Any e = 5; return escapeHtml(e); });
+show("escape none", fun(): Any { return escapeHtml(""); });
+show("twice", fun(): Any { HttpServer s = HttpServer(); s.listen(0); try { s.listen(0); } catch (e: Error) { throw Error(e.code, e.message.replace(str(s.port), "PORT")); } finally { print(s.url.replace(str(s.port), "PORT")); s.stop(); }; return "ok"; });
+show("busy", fun(): Any { HttpServer s = HttpServer(); s.listen(0); HttpServer t = HttpServer(); try { t.listen(s.port); } catch (e: Error) { throw Error(e.code, e.message.replace(str(s.port), "PORT")); } finally { s.stop(); }; return "ok"; });
+show("low", fun(): Any { HttpServer s = HttpServer(); s.listen(0, "0.0.0.0"); print(s.url.replace(str(s.port), "PORT")); s.stop(); print("[${s.url}]", s.port, s.listening); return "ok"; });
+show("nowhere", fun(): Any { HttpServer s = HttpServer(); try { s.listen(0, "192.0.2.1"); } catch (e: Error) { return e.message.substring(0, 29); }; return "listens"; });
+show("again", fun(): Any { HttpServer s = HttpServer(); s.listen(0); s.stop(); s.listen(0); var l = s.listening; s.stop(); s.stop(); return l; });

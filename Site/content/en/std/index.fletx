@@ -40,7 +40,7 @@ export fun App(): Node {
                 <tr><td><Xref page="std/json">std.json</Xref>: parse, decode, encode</td><td><code>include</code></td><td>a page, and the frog written in C#; not a native program yet</td><td>none</td></tr>
                 <tr><td><Xref page="std/fs">std.fs, std.env</Xref>: files and the environment</td><td><code>include</code></td><td>native programs</td><td><code>fs</code>, <code>fs-read</code>, <code>env</code></td></tr>
                 <tr><td><Xref page="std/process">std.process</Xref>: run another program</td><td><code>include</code></td><td>VM, IL</td><td><code>process</code></td></tr>
-                <tr><td><Xref page="std/http">std.http</Xref>: an HTTP/1.1 server</td><td><code>include</code></td><td>the frog written in C# only</td><td><code>net</code></td></tr>
+                <tr><td><Xref page="std/http">std.http</Xref>: an HTTP/1.1 server</td><td><code>include</code></td><td>native programs</td><td><code>net</code></td></tr>
                 <tr><td><Xref page="std/sync">std.sync</Xref>: Semaphore, Channel</td><td><code>import</code></td><td>VM</td><td>none</td></tr>
                 <tr><td><Xref page="std/streams">std.streams</Xref>: asynchronous streams</td><td><code>import</code></td><td>VM</td><td>none</td></tr>
                 <tr><td><Xref page="std/workers">std.workers</Xref>: functions on other threads</td><td>built in (<code>Worker</code>); <code>import</code></td><td>VM, IL</td><td>none</td></tr>

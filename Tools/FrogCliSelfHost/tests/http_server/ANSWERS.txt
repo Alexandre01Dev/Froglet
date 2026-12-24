@@ -1,0 +1,1112 @@
+>>> b'GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 16
+Connection: close
+
+<h1>é 🐸</h1><closed>
+>>> b'GET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: close
+
+1<closed>
+>>> b'GET /nothing HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 0
+Connection: close
+
+<closed>
+>>> b'GET /hello/Ann HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 9
+Connection: close
+
+hello Ann<closed>
+>>> b'GET /hello/%C3%A9%2Fb+c HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 12
+Connection: close
+
+hello é/b+c<closed>
+>>> b'GET /hello/ HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 16
+Connection: close
+
+no GET /hello/ 0<closed>
+>>> b'GET /hello HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 15
+Connection: close
+
+no GET /hello 0<closed>
+>>> b'GET /hello/a/b HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 19
+Connection: close
+
+no GET /hello/a/b 0<closed>
+>>> b'GET //hello//a HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 19
+Connection: close
+
+no GET //hello//a 0<closed>
+>>> b'GET /a/b/c/d HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 16
+Connection: close
+
+[x]=[b] [y]=[d] <closed>
+>>> b'GET /a/b/c/d/ HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 16
+Connection: close
+
+[x]=[b] [y]=[d] <closed>
+>>> b'GET /%C3%A9t%C3%A9/%F0%9F%90%B8 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 11
+Connection: close
+
+/été/🐸<closed>
+>>> b'GET /%68ello/x HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 7
+Connection: close
+
+hello x<closed>
+>>> b'GET /Hello/x HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 17
+Connection: close
+
+no GET /Hello/x 0<closed>
+>>> b'GET /request?a=1&b=2&a=3&c&=d&&e=%C3%A9+%2B%26&f=g=h&%61=9 HTTP/1.1\r\nHost: a\r\nX-One: 1\r\nx-one:  2\t\r\nX-Two: \xe9\r\nEmpty:\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 163
+Connection: close
+
+GET /request query [a]=[1] [b]=[2] [c]=[] []=[d] [e]=[é +&] [f]=[g=h]  headers [host]=[a] [x-one]=[1, 2] [x-two]=[é] [empty]=[] [connection]=[close]  x 1, 2 null<closed>
+>>> b'GET /request? HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 72
+Connection: close
+
+GET /request query  headers [host]=[a] [connection]=[close]  x null null<closed>
+>>> b'GET /request??a=? HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 81
+Connection: close
+
+GET /request query [?a]=[?]  headers [host]=[a] [connection]=[close]  x null null<closed>
+>>> b'GET /any HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 405 Method Not Allowed
+Content-Type: text/plain; charset=utf-8
+Allow: *
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 37
+Connection: close
+
+Method not allowed for this address.
+<closed>
+>>> b'* /any HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 4
+Connection: close
+
+star<closed>
+>>> b'get /any HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 405 Method Not Allowed
+Content-Type: text/plain; charset=utf-8
+Allow: *
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 37
+Connection: close
+
+Method not allowed for this address.
+<closed>
+>>> b'POST /request HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded\r\nConnection: close\r\nContent-Length: 33\r\n\r\na=1&b=2+3&a=4&%C3%A9=%F0%9F%90%B8'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 101
+Connection: close
+
+POST /request form [a]=[1] [b]=[2 3] [é]=[🐸]  params  body [a=1&b=2+3&a=4&%C3%A9=%F0%9F%90%B8] 33<closed>
+>>> b'POST /request?q=1 HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded; charset=utf-8\r\nConnection: close\r\nContent-Length: 3\r\n\r\na=1'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 48
+Connection: close
+
+POST /request form [a]=[1]  params  body [a=1] 3<closed>
+>>> b'POST /request HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 3\r\n\r\na=1'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 40
+Connection: close
+
+POST /request form  params  body [a=1] 3<closed>
+>>> b'POST /request HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded\r\nConnection: close\r\nContent-Length: 5\r\n\r\na=%ZZ'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 42
+Connection: close
+
+POST /request form  params  body [a=%ZZ] 5<closed>
+>>> b'POST /request HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded\r\nConnection: close\r\nContent-Length: 5\r\n\r\na=\xff&b'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 61
+Connection: close
+
+POST /request form [a]=[�] [b]=[]  params  body [a=�&b] 5<closed>
+>>> b'POST /request HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 37
+Connection: close
+
+POST /request form  params  body [] 0<closed>
+>>> b'POST /request HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Type: application/x-www-form-urlencoded\r\nConnection: close\r\nContent-Length: 3\r\n\r\na=1'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 40
+Connection: close
+
+POST /request form  params  body [a=1] 3<closed>
+>>> b'POST /request HTTP/1.1\r\nHost: a\r\nContent-Type: APPLICATION/X-WWW-FORM-URLENCODED ;x\r\nConnection: close\r\nContent-Length: 3\r\n\r\na=1'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 48
+Connection: close
+
+POST /request form [a]=[1]  params  body [a=1] 3<closed>
+>>> b'PUT /request HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 9\r\n\r\n\xc3\xa9\xf0\x9f\x90\xb8\x00\xc3\xa9'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 45
+Connection: close
+
+PUT /request form  params  body [é🐸 é] 5<closed>
+>>> b'PATCH /request HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 3\r\n\r\n\xff\xfe\xc3'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 47
+Connection: close
+
+PATCH /request form  params  body [���] 3<closed>
+>>> b'DELETE /request HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 39
+Connection: close
+
+DELETE /request form  params  body [] 0<closed>
+>>> b'POST /size HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 1048576\r\n\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... 1048652
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 7
+Connection: close
+
+1048576<closed>
+>>> b'GET /json HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 201 Created
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 43
+Connection: close
+
+{"a":[1,2.5,true,null,"é\u0022\n"],"b":{}}<closed>
+>>> b'GET /headers HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Set-Cookie: a=1
+x-a: 2
+set-cookie: b=2
+Server: Mine
+Empty: 
+date: never
+X-Content-Type-Options: sniff
+Content-Type: text/html; charset=utf-8
+Content-Length: 4
+Connection: close
+
+then<closed>
+>>> b'GET /type HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+content-type: text/csv
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 3
+Connection: close
+
+a,b<closed>
+>>> b'GET /status/204 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 204 No Content
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Connection: close
+
+<closed>
+>>> b'GET /status/304 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 304 Not Modified
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Connection: close
+
+<closed>
+>>> b'GET /status/299 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 299 Success
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 4
+Connection: close
+
+body<closed>
+>>> b'GET /status/307 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 307 Temporary Redirect
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 4
+Connection: close
+
+body<closed>
+>>> b'GET /status/418 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 418 Client Error
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 4
+Connection: close
+
+body<closed>
+>>> b'GET /status/422 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 422 Unprocessable Content
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 4
+Connection: close
+
+body<closed>
+>>> b'GET /status/599 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 599 Server Error
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 4
+Connection: close
+
+body<closed>
+>>> b'GET /status/600 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 500 Internal Server Error
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 23
+Connection: close
+
+Internal server error.
+<closed>
+>>> b'GET /index HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 500 Internal Server Error
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 23
+Connection: close
+
+Internal server error.
+<closed>
+>>> b'GET /throw HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 500 Internal Server Error
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 23
+Connection: close
+
+Internal server error.
+<closed>
+>>> b'GET /throw/%0A%1b%5B1m%C3%A9 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 500 Internal Server Error
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 23
+Connection: close
+
+Internal server error.
+<closed>
+>>> b'GET /async HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 4
+Connection: close
+
+late<closed>
+>>> b'GET /later HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 4
+Connection: close
+
+then<closed>
+>>> b'GET /laterfail HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 500 Internal Server Error
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 23
+Connection: close
+
+Internal server error.
+<closed>
+>>> b'GET /shown HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 64
+Connection: close
+
+<HttpRequest  #N> <HttpResponse  #N> true HttpRequest true false<closed>
+>>> b'GET /keep HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: close
+
+k<closed>
+>>> b'GET /kept HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1863
+Connection: close
+
+path: FLET3202 This HttpRequest belongs to a request that has already been answered; use it only inside its handler.
+status: FLET3202 This HttpResponse belongs to a request that has already been answered; use it only inside its handler.
+header: FLET3202 This HttpRequest belongs to a request that has already been answered; use it only inside its handler.
+99: FLET3002 status expects an Int between 200 and 599.
+600: FLET3002 status expects an Int between 200 and 599.
+name: FLET3002 header name must be an HTTP token such as Cache-Control.
+no name: FLET3002 header name must be an HTTP token such as Cache-Control.
+break: FLET3002 header value must be a String of visible ASCII characters, without line breaks.
+lf: FLET3002 header value must be a String of visible ASCII characters, without line breaks.
+é: FLET3002 header value must be a String of visible ASCII characters, without line breaks.
+connection: FLET3002 The server sets 'Connection' itself; a handler cannot override message framing.
+length: FLET3002 The server sets 'content-LENGTH' itself; a handler cannot override message framing.
+chunked: FLET3002 The server sets 'Transfer-Encoding' itself; a handler cannot override message framing.
+json server: FLET3002 A HttpServer value has no JSON form; use a Map, a List, a record or a scalar.
+json NaN: FLET2002 Division by zero.
+json function: FLET3002 A Function value has no JSON form; use a Map, a List, a record or a scalar.
+length of a request: FLET3004 Type 'HttpRequest' has no property 'length'.
+trim: FLET3004 Type 'HttpRequest' has no method 'trim'.
+two arguments: FLET9015 Native member 'std.http.HttpRequest.header' received an invalid argument count.
+header 5: FLET3002 header expects a String name.
+text of a request: FLET3002 The response body must be a String.
+status of a request: FLET3002 status expects an Int between 200 and 599.
+<closed>
+>>> b'GET /print HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+ok<closed>
+>>> b'GET /nowhere HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 17
+Connection: close
+
+no GET /nowhere 0<closed>
+>>> b'POST /nowhere HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 1\r\n\r\nx'
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 18
+Connection: close
+
+no POST /nowhere 0<closed>
+>>> b'POST /hello/a HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 1\r\n\r\nx'
+HTTP/1.1 405 Method Not Allowed
+Content-Type: text/plain; charset=utf-8
+Allow: GET, HEAD
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 37
+Connection: close
+
+Method not allowed for this address.
+<closed>
+>>> b'PUT /any HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 405 Method Not Allowed
+Content-Type: text/plain; charset=utf-8
+Allow: *
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 37
+Connection: close
+
+Method not allowed for this address.
+<closed>
+>>> b'OPTIONS /request HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 405 Method Not Allowed
+Content-Type: text/plain; charset=utf-8
+Allow: GET, POST, PUT, DELETE, PATCH, HEAD
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 37
+Connection: close
+
+Method not allowed for this address.
+<closed>
+>>> b'HEAD / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 16
+Connection: close
+
+<closed>
+>>> b'HEAD /request HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 73
+Connection: close
+
+<closed>
+>>> b'HEAD /nowhere HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 18
+Connection: close
+
+<closed>
+>>> b'HEAD /size HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 405 Method Not Allowed
+Content-Type: text/plain; charset=utf-8
+Allow: POST
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 37
+Connection: close
+
+<closed>
+>>> b'HEAD /index HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 500 Internal Server Error
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 23
+Connection: close
+
+<closed>
+>>> b'GET /count HTTP/1.1\r\nHost: a\r\n\r\n', 'read', b'GET /count HTTP/1.1\r\nHost: a\r\n\r\n', 'read', b'GET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: keep-alive
+
+2HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: keep-alive
+
+3HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: close
+
+4<closed>
+>>> b'GET /count HTTP/1.1\r\nHost: a\r\n\r\nGET /count HTTP/1.1\r\nHost: a\r\n\r\nGET /count HTTP/1.1\r\nHost: a\r\n\r\nGET /count HTTP/1.1\r\nHost: a\r\n... 211
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: keep-alive
+
+5HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: keep-alive
+
+6HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: keep-alive
+
+7HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: keep-alive
+
+8HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: keep-alive
+
+9HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+10<closed>
+>>> b'POST /size HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhelloGET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: keep-alive
+
+5HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+11<closed>
+>>> b'POST /size HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhelloXGET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: keep-alive
+
+5HTTP/1.1 405 Method Not Allowed
+Content-Type: text/plain; charset=utf-8
+Allow: GET, HEAD
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 37
+Connection: close
+
+Method not allowed for this address.
+<closed>
+>>> b'HEAD /count HTTP/1.1\r\nHost: a\r\n\r\nGET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: keep-alive
+
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+13<closed>
+>>> b'GET /status/204 HTTP/1.1\r\nHost: a\r\n\r\nGET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 204 No Content
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Connection: keep-alive
+
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+14<closed>
+>>> b'GET /count HTTP/1.0\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+15<closed>
+>>> b'GET /count HTTP/1.0\r\nConnection: keep-alive\r\n\r\nGET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: keep-alive
+
+16HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+17<closed>
+>>> b'GET /count HTTP/1.1\r\nHost: a\r\nConnection: Keep-Alive, CLOSE\r\n\r\nGET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+18<closed>
+>>> b'\r\n\r\nGET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+19<closed>
+>>> b'\nGET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 400 Bad Request
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 13
+Connection: close
+
+Bad request.
+<closed>
+>>> b'GET /index HTTP/1.1\r\nHost: a\r\n\r\nGET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 500 Internal Server Error
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 23
+Connection: keep-alive
+
+Internal server error.
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+20<closed>
+>>> b'GET /nowhere HTTP/1.1\r\nHost: a\r\n\r\nGET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 17
+Connection: keep-alive
+
+no GET /nowhere 0HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+21<closed>
+>>> b'GET /cou', 0.1, b'nt HT', 0.1, b'TP/1.1\r', 0.1, b'\nHost: a\r\nConnection: close\r\n\r', 0.1, b'\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+22<closed>
+>>> b'POST /size HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 10\r\n\r\nhel', 0.1, b'lo', 0.1, b'world'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+10<closed>
+>>> b'POST /size HTTP/1.1\r\nHost: a\r\nConnection: close\r\nExpect: 100-continue\r\nContent-Length: 5\r\n\r\n', 0.2, b'hello'
+HTTP/1.1 100 Continue
+
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: close
+
+5<closed>
+>>> b'POST /size HTTP/1.1\r\nHost: a\r\nConnection: close\r\nExpect: 100-Continue\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: close
+
+0<closed>
+>>> b'POST /size HTTP/1.0\r\nExpect: 100-continue\r\nContent-Length: 5\r\n\r\n', 0.2, b'hello'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1
+Connection: close
+
+5<closed>
+>>> 'shut'
+<closed>
+>>> b'GET /cou', 'shut'
+HTTP/1.1 400 Bad Request
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 13
+Connection: close
+
+Bad request.
+<closed>
+>>> b'POST /size HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhel', 'shut'
+HTTP/1.1 400 Bad Request
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 13
+Connection: close
+
+Bad request.
+<closed>
+>>> b'GET /count HTTP/1.1\r\nHost: a\r\n\r\n', 'shut'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: keep-alive
+
+23<closed>
+--- printed
+http://127.0.0.1:PORT
+waited
+GET / -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /nothing -> 200 (N ms)
+GET /hello/Ann -> 200 (N ms)
+GET /hello/%C3%A9%2Fb+c -> 200 (N ms)
+GET /hello/ -> 404 (N ms)
+GET /hello -> 404 (N ms)
+GET /hello/a/b -> 404 (N ms)
+GET //hello//a -> 404 (N ms)
+GET /a/b/c/d -> 200 (N ms)
+GET /a/b/c/d/ -> 200 (N ms)
+GET /%C3%A9t%C3%A9/%F0%9F%90%B8 -> 200 (N ms)
+GET /%68ello/x -> 200 (N ms)
+GET /Hello/x -> 404 (N ms)
+GET /request?a=1&b=2&a=3&c&=d&&e=%C3%A9+%2B%26&f=g=h&%61=9 -> 200 (N ms)
+GET /request? -> 200 (N ms)
+GET /request??a=? -> 200 (N ms)
+GET /any -> 405 (N ms)
+* /any -> 200 (N ms)
+get /any -> 405 (N ms)
+POST /request -> 200 (N ms)
+POST /request?q=1 -> 200 (N ms)
+POST /request -> 200 (N ms)
+POST /request -> 200 (N ms)
+POST /request -> 200 (N ms)
+POST /request -> 200 (N ms)
+POST /request -> 200 (N ms)
+POST /request -> 200 (N ms)
+PUT /request -> 200 (N ms)
+PATCH /request -> 200 (N ms)
+DELETE /request -> 200 (N ms)
+POST /size -> 200 (N ms)
+GET /json -> 201 (N ms)
+GET /headers -> 200 (N ms)
+GET /type -> 200 (N ms)
+GET /status/204 -> 204 (N ms)
+GET /status/304 -> 304 (N ms)
+GET /status/299 -> 299 (N ms)
+GET /status/307 -> 307 (N ms)
+GET /status/418 -> 418 (N ms)
+GET /status/422 -> 422 (N ms)
+GET /status/599 -> 599 (N ms)
+Handler for GET /status/600 failed: FLET3002: status expects an Int between 200 and 599.
+GET /status/600 -> 500 (N ms)
+Handler for GET /index failed: FLET2501: List index must be an Int within bounds.
+GET /index -> 500 (N ms)
+Handler for GET /throw failed: E3: bad
+GET /throw -> 500 (N ms)
+Handler for GET /throw/%0A%1B[1mé failed: E5: bad
+GET /throw/%0A%1b%5B1m%C3%A9 -> 500 (N ms)
+GET /async -> 200 (N ms)
+GET /later -> 200 (N ms)
+Handler for GET /laterfail failed: E4: bad
+GET /laterfail -> 500 (N ms)
+GET /shown -> 200 (N ms)
+GET /keep -> 200 (N ms)
+GET /kept -> 200 (N ms)
+printed
+GET /print -> 200 (N ms)
+GET /nowhere -> 404 (N ms)
+POST /nowhere -> 404 (N ms)
+POST /hello/a -> 405 (N ms)
+PUT /any -> 405 (N ms)
+OPTIONS /request -> 405 (N ms)
+HEAD / -> 200 (N ms)
+HEAD /request -> 200 (N ms)
+HEAD /nowhere -> 404 (N ms)
+HEAD /size -> 405 (N ms)
+Handler for HEAD /index failed: FLET2501: List index must be an Int within bounds.
+HEAD /index -> 500 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+POST /size -> 200 (N ms)
+GET /count -> 200 (N ms)
+POST /size -> 200 (N ms)
+XGET /count -> 405 (N ms)
+HEAD /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /status/204 -> 204 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+Handler for GET /index failed: FLET2501: List index must be an Int within bounds.
+GET /index -> 500 (N ms)
+GET /count -> 200 (N ms)
+GET /nowhere -> 404 (N ms)
+GET /count -> 200 (N ms)
+GET /count -> 200 (N ms)
+POST /size -> 200 (N ms)
+POST /size -> 200 (N ms)
+POST /size -> 200 (N ms)
+POST /size -> 200 (N ms)
+GET /count -> 200 (N ms)
+
+--- errors
+  Stopping the server…
+  Server stopped.
+
+--- ended 0

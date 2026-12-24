@@ -1,0 +1,93 @@
+// The server requests.py talks to: one route for each thing a handler can do.
+include http;
+
+HttpServer server = HttpServer();
+var count = 0;
+var zero = 0.0;
+List<HttpRequest> requests = [];
+List<HttpResponse> responses = [];
+
+fun shown(map: Any): String {
+    Map<String, String> pairs = map as Map<String, String>;
+    var text = "";
+    for (name in pairs) { text += "[${name}]=[${pairs[name]}] "; }
+    return text;
+}
+fun fails(n: Int) { throw Error("E${n}", "bad"); }
+fun tried(what: String, action: fun(): Any): String {
+    try { return "${what}: ${action()}\n"; } catch (e: Error) { return "${what}: ${e.code} ${e.message}\n"; }
+}
+
+server.get("/", fun(request: HttpRequest, response: HttpResponse) { response.html("<h1>é 🐸</h1>"); });
+server.get("/count", fun(request: HttpRequest, response: HttpResponse) { count += 1; response.text("${count}"); });
+server.get("/nothing", fun(request: HttpRequest, response: HttpResponse) { });
+server.route("*", "/any", fun(request: HttpRequest, response: HttpResponse) { response.text("star"); });
+server.get("/hello/{name}", fun(request: HttpRequest, response: HttpResponse) { response.text("hello ${request.params["name"]}"); });
+server.get("/a/{x}/c/{y}", fun(request: HttpRequest, response: HttpResponse) { response.text(shown(request.params)); });
+server.get("/a/b/c/d", fun(request: HttpRequest, response: HttpResponse) { response.text("never: the first one wins"); });
+server.get("/été/🐸", fun(request: HttpRequest, response: HttpResponse) { response.text(request.path); });
+server.route("GET", "/request", fun(request: HttpRequest, response: HttpResponse) {
+    response.text("${request.method} ${request.path} query ${shown(request.query)} headers ${shown(request.headers)} x ${request.header("X-One")} ${request.header("nope")}");
+});
+for (method in ["POST", "put", "DELETE", "PATCH"]) {
+    server.route(method, "/request", fun(request: HttpRequest, response: HttpResponse) {
+        response.text("${request.method} ${request.path} form ${shown(request.form)} params ${shown(request.params)} body [${request.body}] ${request.body.length}");
+    });
+}
+server.post("/size", fun(request: HttpRequest, response: HttpResponse) { response.text("${request.body.length}"); });
+server.get("/json", fun(request: HttpRequest, response: HttpResponse) { response.status(201).json({ "a": [1, 2.5, true, null, "é\"\n"], "b": {} }); });
+server.get("/headers", fun(request: HttpRequest, response: HttpResponse) {
+    response.header("X-A", "1").header("Set-Cookie", "a=1").header("x-a", "2").header("set-cookie", "b=2").header("Server", "Mine").header("Empty", "");
+    response.header("date", "never").header("X-Content-Type-Options", "sniff");
+    response.text("first");
+    response.html("then");
+});
+server.get("/type", fun(request: HttpRequest, response: HttpResponse) { response.text("a,b"); response.header("content-type", "text/csv"); });
+for (code in [204, 304, 299, 307, 418, 422, 599, 600]) {
+    server.get("/status/${code}", fun(request: HttpRequest, response: HttpResponse) { response.status(code).text("body"); });
+}
+server.get("/index", fun(request: HttpRequest, response: HttpResponse) { List<Int> one = [1]; response.text(str(one[4])); });
+server.get("/throw", fun(request: HttpRequest, response: HttpResponse) { response.status(204); fails(3); });
+server.get("/throw/{x}", fun(request: HttpRequest, response: HttpResponse) { fails(5); });
+server.get("/async", async fun(request: HttpRequest, response: HttpResponse) { await sleep(50ms); response.text("late"); });
+server.get("/later", fun(request: HttpRequest, response: HttpResponse) { sleep(50ms).then(fun(r) { response.text("then"); }); });
+server.get("/laterfail", fun(request: HttpRequest, response: HttpResponse) { sleep(50ms).then(fun(r) { fails(4); }); response.text("x"); });
+server.get("/shown", fun(request: HttpRequest, response: HttpResponse) {
+    Any any = request;
+    response.text("${request} ${response} ${request == request} ${typeOf(request)} ${any is HttpRequest} ${any is HttpResponse}".replace(str(request).substring(13), " #N>"));
+});
+server.get("/keep", fun(request: HttpRequest, response: HttpResponse) { requests.add(request); responses.add(response); response.text("k"); });
+server.get("/kept", fun(request: HttpRequest, response: HttpResponse) {
+    Any any = request;
+    Any answer = response;
+    Any five = 5;
+    var said = tried("path", fun(): Any { return requests[0].path; });
+    said += tried("status", fun(): Any { return responses[0].status(200); });
+    said += tried("header", fun(): Any { return requests[0].header("a") ?? "none"; });
+    said += tried("99", fun(): Any { return response.status(99); });
+    said += tried("600", fun(): Any { return response.status(600); });
+    said += tried("name", fun(): Any { return response.header("a b", "x"); });
+    said += tried("no name", fun(): Any { return response.header("", "x"); });
+    said += tried("break", fun(): Any { return response.header("a", "x\r\ny: z"); });
+    said += tried("lf", fun(): Any { return response.header("a", "x\ny"); });
+    said += tried("é", fun(): Any { return response.header("a", "é"); });
+    said += tried("connection", fun(): Any { return response.header("Connection", "x"); });
+    said += tried("length", fun(): Any { return response.header("content-LENGTH", "5"); });
+    said += tried("chunked", fun(): Any { return response.header("Transfer-Encoding", "chunked"); });
+    said += tried("json server", fun(): Any { response.json(server); return "sent"; });
+    said += tried("json NaN", fun(): Any { response.json(zero / zero); return "sent"; });
+    said += tried("json function", fun(): Any { response.json(fun(a) {}); return "sent"; });
+    said += tried("length of a request", fun(): Any { return any.length; });
+    said += tried("trim", fun(): Any { return any.trim(); });
+    said += tried("two arguments", fun(): Any { return any.header("a", "b"); });
+    said += tried("header 5", fun(): Any { return any.header(five); });
+    said += tried("text of a request", fun(): Any { answer.text(any); return "sent"; });
+    said += tried("status of a request", fun(): Any { return answer.status(any); });
+    response.text(said);
+});
+server.get("/print", fun(request: HttpRequest, response: HttpResponse) { print("printed"); response.text("ok"); });
+server.get("/stop", fun(request: HttpRequest, response: HttpResponse) { response.text("bye"); server.stop(); print(server.listening, "[${server.url}]", server.port); });
+server.notFound(fun(request: HttpRequest, response: HttpResponse) { response.text("no ${request.method} ${request.path} ${request.params.length}"); });
+sleep(200ms).then(fun(r) { print("waited"); });
+server.listen(0);
+print(server.url);

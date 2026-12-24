@@ -3,6 +3,10 @@
  * Links alongside Froglet/Native/froglet-rt.c (compiled with -DFROGLET_STANDALONE=1 -IFroglet/Native).
  * Every Froglet value uses Froglet/Native/froglet-rt.h's 16-byte FrogletValue layout and reference counting.
  */
+#if defined(_WIN32)
+#include <winsock2.h> /* before <windows.h>, which brings the sockets of another age */
+#include <ws2tcpip.h>
+#endif
 #include "fletllvm-full-rt.h"
 
 #include <ctype.h>
@@ -77,6 +81,7 @@ enum {
     X(std_fory_registerId, "std.fory.registerId") X(std_fory_schemaHash, "std.fory.schemaHash") \
     X(std_codec_contentType, "std.codec.contentType") X(std_codec_fromBytes, "std.codec.fromBytes") \
     X(std_codec_toBytes, "std.codec.toBytes") \
+    X(std_http_HttpServer, "std.http.HttpServer") X(std_http_escapeHtml, "std.http.escapeHtml") \
     X(std_json_decode, "std.json.decode") X(std_json_encode, "std.json.encode") \
     X(std_json_parse, "std.json.parse") X(std_json_tryParse, "std.json.tryParse") X(std_json_quote, "std.json.quote") \
     X(std_json_Json_get, "std.json.$Json.get") X(std_json_Json_at, "std.json.$Json.at") \
@@ -340,16 +345,26 @@ static int64_t fletllvm_utf8_length(const FrogletString *text, int64_t from, int
     return bytes;
 }
 
-/* What this program may reach of the files and the environment (froglet_grants_init), as whoever built it wrote it
+/* The network a program may listen on (fletllvm-http.h): any address when nothing holds it, or when it is granted without
+ * an endpoint. An endpoint is written as FletNetGrant.ToString does: host, host:port or [host]:port, in lower case. */
+static struct {
+    bool held;
+    bool granted;
+    const char **endpoints;
+    size_t count;
+    const char *manifest;
+} fletllvm_net_grants;
+
+/* What this program may reach of the files, the environment and the network, as whoever built it wrote it
  * (Tools/FrogCliSelfHost/src/Cli/RuntimeGrants.flet): fields that end with a zero, each a letter and a text. B: the
  * folder relative paths start from; M: the manifest's name, which a refusal gives; W, R: a folder to read and write, or
- * to read; E: the environment, every variable of it unless V names some. The program does not start when a folder is a
- * device's. */
+ * to read; E: the environment, every variable of it unless V names some; N: the network, every endpoint of it unless H
+ * names some. The program does not start when a folder is a device's. */
 void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *status) {
     size_t fields = 0;
     for (int64_t i = 0; i < length; i++)
         fields += text[i] == 0;
-    const char **lists = (const char **)calloc(3 * fields + 1, sizeof *lists);
+    const char **lists = (const char **)calloc(4 * fields + 1, sizeof *lists);
     if (lists == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory reading what the program may reach.");
         return;
@@ -358,9 +373,15 @@ void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *st
     FrogletRuntimeGrants grants = {
         false, NULL, folders, 0, read_only, 0, false, variables, 0, "project.pad", NULL
     };
+    fletllvm_net_grants.held = true;
+    fletllvm_net_grants.endpoints = lists + 3 * fields;
     for (const char *field = text; field < text + length; field += strlen(field) + 1) {
         const char *value = field + 1;
-        if (field[0] == 'B')
+        if (field[0] == 'N')
+            fletllvm_net_grants.granted = true;
+        else if (field[0] == 'H')
+            fletllvm_net_grants.endpoints[fletllvm_net_grants.count++] = value;
+        else if (field[0] == 'B')
             grants.base_directory = value;
         else if (field[0] == 'M')
             grants.manifest_name = value;
@@ -383,6 +404,7 @@ void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *st
                 read_only[grants.read_folder_count++] = folder;
         }
     }
+    fletllvm_net_grants.manifest = grants.manifest_name;
     froglet_grants_init(&grants);
 }
 
@@ -577,7 +599,7 @@ static FrogletValue fletllvm_closure_trampoline(FrogletClosure *closure, const F
 
 /* Helper to find FletLlvmClassDesc from FrogletClassDef. */
 static FletLlvmClassDesc *fletllvm_class_of(const FrogletClassDef *def) {
-    if (def == NULL || def == &fletllvm_ref_class_def || def == &fletllvm_cell_box_class_def || def == &fletllvm_json_class ||
+    if (def == NULL || def == &fletllvm_ref_class_def || def == &fletllvm_cell_box_class_def || def->order == FROGLET_CLASS_OF_HOST ||
             def == &froglet_future_class || def == &froglet_future_link_class)
         return NULL;
 #ifdef FROGLET_RT_WORKERS
@@ -2233,8 +2255,8 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
         return val->kind == FROGLET_FUNCTION;
     if (strcmp(bare, "Function") == 0 && val->kind == FROGLET_FUNCTION)
         return true;
-    if (fletllvm_is_json(val))
-        return strcmp(bare, "Json") == 0;
+    if (val->kind == FROGLET_OBJECT && froglet_as_object(*val)->klass->order == FROGLET_CLASS_OF_HOST)
+        return strcmp(bare, froglet_as_object(*val)->klass->name) == 0;
     /* A record's type name starts with its definition's key and no other type's does: a record and another type that the
      * program, or the runtime, calls the same are never taken for each other. */
     if (val->kind == FROGLET_RECORD || bare[0] == '\x1F')
@@ -4117,6 +4139,7 @@ int64_t fletllvm_int_of_real(double d, FrogletStatus *status) {
 #include "fletllvm-dom.h"
 #endif
 #include "fletllvm-fory.h"
+#include "fletllvm-http.h"
 
 void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
@@ -4136,6 +4159,12 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
         fletllvm_fory_call(mod, id, args, argc, out, status);
         return;
     }
+#if !defined(__wasm__)
+    if (id == FLETLLVM_N_std_http_HttpServer || id == FLETLLVM_N_std_http_escapeHtml) {
+        fletllvm_http_call(id, args, argc, out, status);
+        return;
+    }
+#endif
     if (id == FLETLLVM_N_std_print) {
         for (int32_t i = 0; i < argc; i++) {
             if (i > 0) froglet_print_space();
@@ -4633,6 +4662,12 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
         fletllvm_json_member(*receiver, prop, NULL, -1, out, status);
         return;
     }
+#if !defined(__wasm__)
+    if (fletllvm_is_http(receiver)) {
+        fletllvm_http_member(*receiver, prop, NULL, -1, out, status);
+        return;
+    }
+#endif
     if (fletllvm_is_sorted(receiver)) {
         if (!fletllvm_sorted_property(receiver, prop, out, status))
             fletllvm_fail_member(status, receiver, "property", prop);
@@ -4753,6 +4788,12 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
         fletllvm_json_member(*receiver, m, args, argc, out, status);
         return;
     }
+#if !defined(__wasm__)
+    if (fletllvm_is_http(receiver)) {
+        fletllvm_http_member(*receiver, m, args, argc, out, status);
+        return;
+    }
+#endif
     if (fletllvm_is_sorted(receiver)) {
         if (!fletllvm_sorted_method(receiver, m, args, argc, out, status)) {
             fletllvm_fail_member(status, receiver, "method", m);
@@ -6121,6 +6162,9 @@ int main(int argc, char **argv) {
 #endif
     froglet_cli_set_args(argc, argv);
     froglet_cli_sync_pwd();
+#if !defined(__wasm__)
+    fletllvm_http_take_port();
+#endif
     FletLlvmModule mod;
     FrogletStatus status = FROGLET_OK;
     fletllvm_init_module(&mod, &status);
@@ -6133,8 +6177,19 @@ int main(int argc, char **argv) {
     int exit_code = 0;
     if (status.code == NULL)
         exit_code = (int)fletllvm_program_main(&mod, &status);
+    bool served = false;
+#if !defined(__wasm__)
+    /* A program that made a server answers its requests once all it began with is over; one test of it does not. What a
+     * handler left behind when it failed is not waited for: the servers were told to stop. */
+    if (status.code == NULL && fletllvm_http_made > 0 && fletllvm_failure_mark[0] == 0) {
+        froglet_futures_drain(&status);
+        served = status.code == NULL && fletllvm_http_listening != NULL;
+        if (served)
+            fletllvm_http_serve(&mod, &status);
+    }
+#endif
     /* As the virtual machine's drain: run what the timers and completed futures still hold. */
-    if (status.code == NULL)
+    if (status.code == NULL && !served)
         froglet_futures_settle(&status);
     if (status.code != NULL && fletllvm_uncaught_handlers != NULL)
         fletllvm_uncaught_handlers(&mod, &status);

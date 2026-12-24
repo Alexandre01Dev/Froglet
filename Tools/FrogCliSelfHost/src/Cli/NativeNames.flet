@@ -33,6 +33,7 @@ fun runtimeFunctions(): Map<String, List<String>> {
         "std.fs": ["readText", "writeText", "exists", "list", "readBytes", "writeBytes", "createFolder"],
         "std.process": ["run", "output"],
         "std.platform": ["name"],
+        "std.http": ["HttpServer", "escapeHtml"],
         "nativemath": ["sqrt", "sin", "cos", "tan", "atan2", "exp", "log", "log10", "pow", "hypot", "abs", "floor", "ceil",
             "round", "isNaN", "isFinite"],
         "nativememory": ["collect", "collectFor", "bytes", "underPressure"],

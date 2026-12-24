@@ -216,13 +216,16 @@ static char **froglet_os_collect_argv(FrogletValue program_val, FrogletValue arg
 
 /* A program told to stop (SIGTERM, SIGHUP, SIGINT) while it waits for one it started passes the word on, lets it end, then
  * ends of the same signal: `frog run` and the program it runs stop as one. What a terminal's Ctrl+C says, both hear it, so
- * it is not said twice. A signal the program itself handles or ignores is left alone. */
+ * it is not said twice. When the one it started stopped in its own way, as a server does, and says all is well, so it is
+ * here too: the wait ends as any other, and the signal has been answered (a shell does the same with Ctrl+C). A signal the
+ * program itself handles or ignores is left alone. */
 #define FROGLET_OS_WAITS 64
 static const int froglet_os_told_by[] = { SIGTERM, SIGHUP, SIGINT };
 static pthread_mutex_t froglet_os_waits_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct sigaction froglet_os_before[3];
 static bool froglet_os_taken[3];
 static int froglet_os_waits;
+static bool froglet_os_obeys;
 static _Atomic pid_t froglet_os_waited[FROGLET_OS_WAITS];
 static _Atomic int froglet_os_told;
 
@@ -280,13 +283,16 @@ static int froglet_os_wait_ends(pid_t pid) {
         }
     }
     pthread_mutex_lock(&froglet_os_waits_lock);
+    froglet_os_obeys |= pid <= 0 || !WIFEXITED(wstatus) || WEXITSTATUS(wstatus) != 0;
     if (--froglet_os_waits == 0) {
         for (int i = 0; i < 3; i++) {
             if (froglet_os_taken[i])
                 sigaction(froglet_os_told_by[i], &froglet_os_before[i], NULL);
         }
         int told = atomic_exchange(&froglet_os_told, 0);
-        if (told != 0) {
+        bool obeys = froglet_os_obeys;
+        froglet_os_obeys = false;
+        if (told != 0 && obeys) {
             fflush(NULL);
             raise(told);
         }

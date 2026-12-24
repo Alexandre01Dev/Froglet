@@ -462,15 +462,16 @@ the backend's own FLETC15xx, the same `frog run --native` reports. `frog explain
 **The frog written in Froglet** warns with FLETC1502 of what its runtime does not have, in a library as in a program:
 
 ```text
-warning FLETC1502: A native program has no std.http.escapeHtml: it stops when it comes to this.
+warning FLETC1502: A native program has no std.webgl.webgl2: it stops when it comes to this.
   --> library.flet:12:12
 ```
 
 A warning, because the program runs as long as it does not come to it. The build looks at what can run: the top-level code and what that reaches, and for a library what its exported functions
 reach. A function nobody calls may name a page's functions. Its runtime has `std`, `std.math`, `std.json`, `std.fs`,
 `std.process`, `std.env`, `std.cli`, `std.memory`, `std.platform`, workers, and `std.trace`, which does nothing;
-`std.system`, `std.project` and `std.unbound` answer that no host is there. It has no `std.dom`, `std.webgl` or
-`std.http`. A library whose code asks a page has `std.dom` too, and the four above
+`std.system`, `std.project` and `std.unbound` answer that no host is there. A program has `std.http` too; in a library
+`listen` fails (FLET3201), since nothing there would answer a request. It has no `std.dom` and no `std.webgl`. A library
+whose code asks a page has `std.dom` too, and the four above
 ask its host: see the next section.
 
 ## A page as a library, with the frog written in Froglet

@@ -99,8 +99,9 @@ export fun App(): Node {
 
         <h2>Threads</h2>
         <p>
-            Sockets are served on .NET's thread pool; every handler runs on the one thread that drains the host's
-            scheduler, the same as the rest of the program, so handlers need no locks.
+            Every handler runs on the one thread of the program, one at a time, so handlers need no locks: a handler that
+            computes for a second makes the others wait. The frog written in C# reads and writes the sockets on .NET's
+            thread pool meanwhile; a native program does so on that same thread, between two handlers.
         </p>
 
         <h2>Capability</h2>

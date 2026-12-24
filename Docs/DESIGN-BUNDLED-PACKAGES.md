@@ -45,7 +45,7 @@ playground), and `FletHostBuilder.Build` adds seven generated modules whenever `
 | `std.json` | `std.json` | include | VM/IL natives; C `FletCDom`; web | none | `Docs/froglet/json.md` |
 | `std.trace` | `std.trace` | include | VM/IL; C; web | none | spec §13.6 |
 | `std.process` | `std.process` | include | VM/IL; refused in C; not on web | `process` | spec §15.4.8; `Docs/froglet/platforms.md` |
-| `http` | `std.http` (Q2) | `include http` | VM/IL (`HttpFletModule`); not C, not web | `net` | `Froglet/Interfaces/http.fleti` (+2 copies); `Examples/Froglet/web_server` |
+| `http` | `std.http` (Q2) | `include http` | VM/IL (`HttpFletModule`), native programs (`fletllvm-http.h`); not C, not web | `net` | `Froglet/Interfaces/http.fleti` (+2 copies); `Examples/Froglet/web_server` |
 | `fory` | `std.fory` (Q2) | `include fory` | VM/IL (`Froglet.Fory`); refused in C | none | `fory.fleti`; `Froglet.Fory/README.md`; spec §14.7 |
 | `codec` | `std.codec` (Q2) | `include codec` | VM/IL (`Froglet.Fory/Codecs`) | none | `codec.fleti` |
 | lowering handlers `froglet.lowering.lazyInstance`, `froglet.lowering.generateEquality` | `froglet.lowering` | used by language-feature packages (`features { … }`), never imported | C# `FletLoweringHandlers` | none | spec §15.1 |

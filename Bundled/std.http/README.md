@@ -82,8 +82,9 @@ Both are valid only inside their handler.
 
 ## How it serves
 
-Sockets are served on thread-pool threads, but Froglet code runs on one thread: each request is posted to the host's
-scheduler and its handler runs where the host drains it (under `frog run`, its main thread). The server refuses
+Froglet code runs on one thread, one handler at a time: the next one starts once all the first left running is over,
+its futures and timers included. Under the frog written in C#, sockets are served on thread-pool threads meanwhile. In a
+native program the same thread does both, so while a handler computes, nothing is read or refused. The server refuses
 malformed or oversized requests itself (400, 413, 431, 501, 505), and refuses response headers that would split the
 response.
 
@@ -104,4 +105,12 @@ Listening on an endpoint not granted is refused at run time with FLET3006.
 
 ## Where it runs
 
-`tiers vm, il`: the bytecode VM and typed IL. Not native C, not the web build.
+`tiers vm, il`, the bytecode VM and typed IL, with the frog written in C#; native programs, with the one written in
+Froglet (`Tools/FletLlvm/runtime/fletllvm-http.h`). Not the C backend, not a C library (`listen` fails there with
+FLET3201), not the web build.
+
+A native program answers as the C# frog does, byte for byte (`Tools/FrogCliSelfHost/tests/HttpServer.sh`), but for this:
+
+- a form of more than 10000 fields reads as one that cannot be decoded, without any field;
+- the line printed when a handler fails has no file and line, and shows the control characters of a path as `%0A`;
+- a script outside of a project may listen: the C# frog grants it nothing.
