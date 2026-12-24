@@ -327,13 +327,14 @@ FLETLLVM_FLAT uint64_t fletllvm_vector_add(uint64_t cell, int32_t form, uint64_t
                      : froglet_vector_add(list, list->definition, &item, status)).payload.bits;
     }
     if (last && list->references == 1 && list->tail != NULL && list->tail->references == 1 &&
-            list->count - froglet_vector_tail_offset(list->count) < FROGLET_VECTOR_WIDTH) {
+            list->tail->count < list->tail->room) {
         ((uint64_t *)(void *)froglet_vector_elements(list->tail))[list->tail->count++] = bits;
         list->count++;
         list->references++;
         return cell;
     }
-    return froglet_vector_add(list, list->definition, &item, status).payload.bits;
+    return (last ? froglet_vector_add_reuse(whole, &fletllvm_words, &item, status)
+                 : froglet_vector_add(list, list->definition, &item, status)).payload.bits;
 }
 
 FLETLLVM_FLAT uint64_t fletllvm_vector_set(uint64_t cell, int32_t form, int64_t index, uint64_t bits, uint64_t tag, bool last, FrogletStatus *status) {

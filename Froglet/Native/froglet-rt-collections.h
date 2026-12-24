@@ -1339,7 +1339,9 @@ typedef struct FrogletVectorNode FrogletVectorNode;
 struct FrogletVectorNode {
     int32_t references;
     /* A leaf's elements in use; a branch keeps NULL in the children it does not have. */
-    int16_t count;
+    uint8_t count;
+    /* The elements a leaf has room for: 32, or fewer where it is a tail. */
+    uint8_t room;
     /* 0 a branch, 1 a leaf, 2 one whose elements are values of any kind. */
     uint8_t leaf;
     /* The cycle collector's state. */
@@ -1352,12 +1354,11 @@ typedef struct FrogletPersistentList {
     const FrogletListDef *definition;
     int64_t count;
     int32_t shift;
-    int32_t reserved2;
+    uint8_t collector;
     /* NULL while every element is in the tail. */
     FrogletVectorNode *root;
     /* NULL for the empty list. */
     FrogletVectorNode *tail;
-    uint8_t collector;
 } FrogletPersistentList;
 
 static inline FrogletPersistentList *froglet_as_vector(FrogletValue value) {
@@ -1370,18 +1371,29 @@ static inline FrogletVectorNode **froglet_vector_children(FrogletVectorNode *nod
     return (FrogletVectorNode **)(void *)(node + 1);
 }
 
-static inline FrogletVectorNode *froglet_vector_node_new(const FrogletListDef *definition, bool leaf,
+/* The room a tail of so many elements is given: 3, 7 or 15, which with the header fill a block of a power of two, or 32. */
+static inline int froglet_vector_room(int count) {
+    return count <= 3 ? 3 : count <= 7 ? 7 : count <= 15 ? 15 : FROGLET_VECTOR_WIDTH;
+}
+
+/* A leaf with room for so many elements, none in it yet, or, for 0, a branch without a child. */
+static inline FrogletVectorNode *froglet_vector_node_new(const FrogletListDef *definition, int room,
         FrogletStatus *status) {
     size_t size = sizeof(FrogletVectorNode) +
-        (leaf ? (size_t)FROGLET_VECTOR_WIDTH * definition->element_size : FROGLET_VECTOR_WIDTH * sizeof(FrogletVectorNode *));
-    FrogletVectorNode *node = (FrogletVectorNode *)froglet_mem_calloc(1, size);
+        (room > 0 ? (size_t)room * definition->element_size : FROGLET_VECTOR_WIDTH * sizeof(FrogletVectorNode *));
+    FrogletVectorNode *node = (FrogletVectorNode *)froglet_mem_alloc(size);
     if (node == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet persistent list could not be allocated.");
         return NULL;
     }
     FROGLET_ON_ALLOCATE(size);
     node->references = 1;
-    node->leaf = !leaf ? 0 : definition->holds_references ? 2 : 1;
+    node->count = 0;
+    node->room = (uint8_t)room;
+    node->leaf = room == 0 ? 0 : definition->holds_references ? 2 : 1;
+    node->collector = 0;
+    if (room == 0)
+        memset(node + 1, 0, FROGLET_VECTOR_WIDTH * sizeof(FrogletVectorNode *));
     return node;
 }
 
@@ -1402,7 +1414,7 @@ FROGLET_MAYBE_UNUSED static void froglet_vector_node_release(FrogletVectorNode *
     }
     if (node->leaf) {
         if (definition->holds_references) {
-            for (int16_t index = 0; index < node->count; index++)
+            for (int index = 0; index < node->count; index++)
                 froglet_element_release(definition, froglet_vector_elements(node) + (size_t)index * definition->element_size);
         }
     } else {
@@ -1417,18 +1429,19 @@ FROGLET_MAYBE_UNUSED static void froglet_vector_node_release(FrogletVectorNode *
     froglet_mem_free(node);
 }
 
-/* A copy of a node for a new list to change: the copy takes its own count of everything it holds. */
+/* A copy of a node for a new list to change, with room for `more` elements after a leaf's own: the copy takes its own
+ * count of everything it holds. */
 FROGLET_MAYBE_UNUSED static FrogletVectorNode *froglet_vector_node_copy(FrogletVectorNode *node, const FrogletListDef *definition,
-        FrogletStatus *status) {
-    bool leaf = node == NULL || node->leaf;
-    FrogletVectorNode *copy = froglet_vector_node_new(definition, node == NULL ? false : leaf, status);
+        int more, FrogletStatus *status) {
+    int room = node != NULL && node->leaf ? froglet_vector_room(node->count + more) : 0;
+    FrogletVectorNode *copy = froglet_vector_node_new(definition, room, status);
     if (copy == NULL || node == NULL)
         return copy;
     copy->count = node->count;
     if (node->leaf) {
         memcpy(froglet_vector_elements(copy), froglet_vector_elements(node), (size_t)node->count * definition->element_size);
         if (definition->holds_references) {
-            for (int16_t index = 0; index < node->count; index++) {
+            for (int index = 0; index < node->count; index++) {
                 FrogletValue element;
                 memcpy(&element, froglet_vector_elements(node) + (size_t)index * sizeof(FrogletValue), sizeof element);
                 (void)froglet_retain(element);
@@ -1454,7 +1467,6 @@ static inline FrogletValue froglet_vector_cell(const FrogletListDef *definition,
     list->definition = definition;
     list->count = count;
     list->shift = shift;
-    list->reserved2 = 0;
     list->root = root;
     list->tail = tail;
     list->collector = 0;
@@ -1485,7 +1497,7 @@ FROGLET_MAYBE_UNUSED static FrogletVectorNode *froglet_vector_new_path(const Fro
         FrogletVectorNode *node, FrogletStatus *status) {
     if (level == 0)
         return node;
-    FrogletVectorNode *branch = froglet_vector_node_new(definition, false, status);
+    FrogletVectorNode *branch = froglet_vector_node_new(definition, 0, status);
     if (branch == NULL) {
         froglet_vector_node_release(node, definition);
         return NULL;
@@ -1497,7 +1509,7 @@ FROGLET_MAYBE_UNUSED static FrogletVectorNode *froglet_vector_new_path(const Fro
 /* The path to the new last leaf, copied, with the full tail hung at its end. Takes the tail's count. */
 FROGLET_MAYBE_UNUSED static FrogletVectorNode *froglet_vector_push_tail(const FrogletListDef *definition, int64_t count, int32_t level,
         FrogletVectorNode *parent, FrogletVectorNode *tail, FrogletStatus *status) {
-    FrogletVectorNode *copy = froglet_vector_node_copy(parent, definition, status);
+    FrogletVectorNode *copy = froglet_vector_node_copy(parent, definition, 0, status);
     if (copy == NULL) {
         froglet_vector_node_release(tail, definition);
         return NULL;
@@ -1527,8 +1539,8 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_vector_add(const FrogletPersist
     int64_t count = list->count;
     if (count - froglet_vector_tail_offset(count) < FROGLET_VECTOR_WIDTH) {
         FrogletVectorNode *tail = list->tail == NULL
-            ? froglet_vector_node_new(definition, true, status)
-            : froglet_vector_node_copy(list->tail, definition, status);
+            ? froglet_vector_node_new(definition, froglet_vector_room(1), status)
+            : froglet_vector_node_copy(list->tail, definition, 1, status);
         if (tail == NULL) {
             froglet_element_release(definition, (char *)(uintptr_t)element);
             return froglet_null();
@@ -1544,7 +1556,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_vector_add(const FrogletPersist
     FrogletVectorNode *root;
     int32_t shift = list->shift;
     if ((count >> FROGLET_VECTOR_BITS) > ((int64_t)1 << shift)) {
-        root = froglet_vector_node_new(definition, false, status);
+        root = froglet_vector_node_new(definition, 0, status);
         if (root == NULL) {
             froglet_vector_node_release(full, definition);
             froglet_element_release(definition, (char *)(uintptr_t)element);
@@ -1556,7 +1568,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_vector_add(const FrogletPersist
     } else {
         root = froglet_vector_push_tail(definition, count, shift, list->root, full, status);
     }
-    FrogletVectorNode *tail = froglet_vector_node_new(definition, true, status);
+    FrogletVectorNode *tail = froglet_vector_node_new(definition, froglet_vector_room(1), status);
     if (root == NULL || tail == NULL || froglet_failed(status)) {
         froglet_vector_node_release(root, definition);
         froglet_vector_node_release(tail, definition);
@@ -1571,7 +1583,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_vector_add(const FrogletPersist
 /* The path to an element copied, the element replaced. */
 FROGLET_MAYBE_UNUSED static FrogletVectorNode *froglet_vector_assoc(const FrogletListDef *definition, int32_t level, FrogletVectorNode *node,
         int64_t index, const void *element, FrogletStatus *status) {
-    FrogletVectorNode *copy = froglet_vector_node_copy(node, definition, status);
+    FrogletVectorNode *copy = froglet_vector_node_copy(node, definition, 0, status);
     if (copy == NULL)
         return NULL;
     if (level == 0) {
@@ -1596,7 +1608,7 @@ FROGLET_MAYBE_UNUSED static FrogletVectorNode *froglet_vector_assoc(const Frogle
 FROGLET_MAYBE_UNUSED static FrogletValue froglet_vector_set(const FrogletPersistentList *list, const FrogletListDef *definition,
         int64_t index, const void *element, FrogletStatus *status) {
     if (index >= froglet_vector_tail_offset(list->count)) {
-        FrogletVectorNode *tail = froglet_vector_node_copy(list->tail, definition, status);
+        FrogletVectorNode *tail = froglet_vector_node_copy(list->tail, definition, 0, status);
         if (tail == NULL) {
             froglet_element_release(definition, (char *)(uintptr_t)element);
             return froglet_null();
@@ -1633,7 +1645,7 @@ static inline FrogletVectorNode *froglet_vector_node_own(FrogletVectorNode **slo
     FrogletVectorNode *node = *slot;
     if (node->references == 1)
         return node;
-    FrogletVectorNode *copy = froglet_vector_node_copy(node, definition, status);
+    FrogletVectorNode *copy = froglet_vector_node_copy(node, definition, 0, status);
     if (copy == NULL)
         return NULL;
     /* First, so that the collector, which the release may start, finds the list whole. */
@@ -1675,6 +1687,32 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_vector_set_reuse(FrogletValue v
     return value;
 }
 
+/* Room for one more element in a tail that is this list's own and has fewer than 32: where there is none, its elements move
+ * to a larger one. */
+static inline bool froglet_vector_tail_reserve(FrogletPersistentList *list, const FrogletListDef *definition,
+        FrogletStatus *status) {
+    FrogletVectorNode *tail = list->tail;
+    if (tail->count < tail->room)
+        return true;
+    /* A list with a tree is a long one, whose next tails will be filled too. */
+    FrogletVectorNode *larger = froglet_vector_node_new(definition,
+        list->root != NULL ? FROGLET_VECTOR_WIDTH : froglet_vector_room(tail->count + 1), status);
+    if (larger == NULL)
+        return false;
+    larger->count = tail->count;
+    memcpy(froglet_vector_elements(larger), froglet_vector_elements(tail), (size_t)tail->count * definition->element_size);
+    list->tail = larger;
+    /* One the collector still lists is freed by it: it holds nothing any more. */
+    if (tail->collector & FROGLET_BUFFERED) {
+        tail->references = 0;
+        tail->count = 0;
+        tail->collector = FROGLET_BUFFERED | FROGLET_BLACK;
+    } else {
+        froglet_mem_free(tail);
+    }
+    return true;
+}
+
 /* `add` on a list the caller is about to drop. In place while the tail has room; a full tail takes the copying
  * path, once in 32 adds. `element`'s count is handed over. */
 FROGLET_MAYBE_UNUSED static FrogletValue froglet_vector_add_reuse(FrogletValue value, const FrogletListDef *definition,
@@ -1683,11 +1721,11 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_vector_add_reuse(FrogletValue v
     int64_t count = list->count;
     if (list->references != 1 || list->tail == NULL || count - froglet_vector_tail_offset(count) >= FROGLET_VECTOR_WIDTH)
         return froglet_vector_add(list, definition, element, status);
-    FrogletVectorNode *tail = froglet_vector_node_own(&list->tail, definition, status);
-    if (tail == NULL) {
+    if (froglet_vector_node_own(&list->tail, definition, status) == NULL || !froglet_vector_tail_reserve(list, definition, status)) {
         froglet_element_release(definition, (char *)(uintptr_t)element);
         return froglet_null();
     }
+    FrogletVectorNode *tail = list->tail;
     memcpy(froglet_vector_elements(tail) + (size_t)tail->count * definition->element_size, element,
         definition->element_size);
     tail->count++;
@@ -1715,7 +1753,7 @@ FROGLET_MAYBE_UNUSED static FrogletVectorNode *froglet_vector_pop_tail(const Fro
             return NULL;
         if (popped == NULL && child == 0)
             return NULL;
-        FrogletVectorNode *copy = froglet_vector_node_copy(node, definition, status);
+        FrogletVectorNode *copy = froglet_vector_node_copy(node, definition, 0, status);
         if (copy == NULL) {
             froglet_vector_node_release(popped, definition);
             *failed = true;
@@ -1727,7 +1765,7 @@ FROGLET_MAYBE_UNUSED static FrogletVectorNode *froglet_vector_pop_tail(const Fro
     }
     if (child == 0)
         return NULL;
-    FrogletVectorNode *copy = froglet_vector_node_copy(node, definition, status);
+    FrogletVectorNode *copy = froglet_vector_node_copy(node, definition, 0, status);
     if (copy == NULL) {
         *failed = true;
         return NULL;
@@ -1744,7 +1782,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_vector_remove_last(const Frogle
     if (count == 1)
         return froglet_vector_new(definition, status);
     if (count - froglet_vector_tail_offset(count) > 1) {
-        FrogletVectorNode *tail = froglet_vector_node_copy(list->tail, definition, status);
+        FrogletVectorNode *tail = froglet_vector_node_copy(list->tail, definition, 0, status);
         if (tail == NULL)
             return froglet_null();
         tail->count--;
@@ -1776,13 +1814,13 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_vector_remove_last(const Frogle
  */
 FROGLET_MAYBE_UNUSED static bool froglet_vector_append_owned(FrogletPersistentList *list, const FrogletListDef *definition,
         const void *element, FrogletStatus *status) {
-    if (list->tail == NULL && (list->tail = froglet_vector_node_new(definition, true, status)) == NULL)
+    if (list->tail == NULL && (list->tail = froglet_vector_node_new(definition, froglet_vector_room(1), status)) == NULL)
         return false;
     if (list->tail->count == FROGLET_VECTOR_WIDTH) {
         FrogletVectorNode *full = list->tail;
         int64_t count = list->count;
         if (list->root != NULL && (count >> FROGLET_VECTOR_BITS) > ((int64_t)1 << list->shift)) {
-            FrogletVectorNode *root = froglet_vector_node_new(definition, false, status);
+            FrogletVectorNode *root = froglet_vector_node_new(definition, 0, status);
             if (root == NULL)
                 return false;
             froglet_vector_children(root)[0] = list->root;
@@ -1791,20 +1829,22 @@ FROGLET_MAYBE_UNUSED static bool froglet_vector_append_owned(FrogletPersistentLi
             list->shift += FROGLET_VECTOR_BITS;
         } else {
             /* Down the path to the new leaf, making the branches it lacks. */
-            if (list->root == NULL && (list->root = froglet_vector_node_new(definition, false, status)) == NULL)
+            if (list->root == NULL && (list->root = froglet_vector_node_new(definition, 0, status)) == NULL)
                 return false;
             FrogletVectorNode *node = list->root;
             for (int32_t level = list->shift; level > FROGLET_VECTOR_BITS; level -= FROGLET_VECTOR_BITS) {
                 FrogletVectorNode **slot = &froglet_vector_children(node)[((count - 1) >> level) & FROGLET_VECTOR_MASK];
-                if (*slot == NULL && (*slot = froglet_vector_node_new(definition, false, status)) == NULL)
+                if (*slot == NULL && (*slot = froglet_vector_node_new(definition, 0, status)) == NULL)
                     return false;
                 node = *slot;
             }
             froglet_vector_children(node)[((count - 1) >> FROGLET_VECTOR_BITS) & FROGLET_VECTOR_MASK] = full;
         }
-        if ((list->tail = froglet_vector_node_new(definition, true, status)) == NULL)
+        if ((list->tail = froglet_vector_node_new(definition, FROGLET_VECTOR_WIDTH, status)) == NULL)
             return false;
     }
+    if (!froglet_vector_tail_reserve(list, definition, status))
+        return false;
     memcpy(froglet_vector_elements(list->tail) + (size_t)list->tail->count * definition->element_size, element,
         definition->element_size);
     list->tail->count++;

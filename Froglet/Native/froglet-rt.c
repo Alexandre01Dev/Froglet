@@ -107,7 +107,7 @@ FROGLET_RT_API FROGLET_RT_TLS int32_t froglet_pool_depth[FROGLET_POOL_CLASSES] =
     (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)) || defined(__APPLE__))
 #define FROGLET_SMALL_BLOCKS 1
 #define FROGLET_SMALL_LARGEST 16384u
-#define FROGLET_SMALL_SIZES 40
+#define FROGLET_SMALL_SIZES 42
 /* Large blocks a world keeps when they are freed (froglet_large_give): how many, from which size on, and how many bytes. */
 #define FROGLET_LARGE_KEPT 8
 #define FROGLET_LARGE_SMALLEST 65536u
@@ -836,13 +836,16 @@ FROGLET_RT_API void froglet_world_set_pressure_handler(FrogletWorld *world, Frog
 #if defined(FROGLET_SMALL_BLOCKS)
 /* The sizes: every sixteen bytes up to 256, then a quarter of the power of two below at a time; from 1,024 on, a line of
  * the processor's cache more: blocks at a multiple of 4,096 bytes from one another share the same few places of the
- * cache (the rows of a table read by column: a third more time). */
+ * cache (the rows of a table read by column: a third more time). Then, out of order, those of 32 words and of 32 values
+ * behind a header of 8 bytes: the nodes of a PersistentList. */
 static const uint16_t froglet_small_bytes[FROGLET_SMALL_SIZES] = { 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192,
     208, 224, 240, 256, 320, 384, 448, 512, 640, 768, 896, 1024 + 64, 1280 + 64, 1536 + 64, 1792 + 64, 2048 + 64,
     2560 + 64, 3072 + 64, 3584 + 64, 4096 + 64, 5120 + 64, 6144 + 64, 7168 + 64, 8192 + 64, 10240 + 64, 12288 + 64,
-    14336 + 64, 16384 + 64 };
-/* Of a block of more than 256 bytes, by (size - 1) / 64. */
-static const uint8_t froglet_small_above[16] = { 0, 0, 0, 0, 16, 17, 18, 19, 20, 20, 21, 21, 22, 22, 23, 23 };
+    14336 + 64, 16384 + 64, 256 + 16, 512 + 16 };
+/* Of a block of 257 to 1,024 bytes, by (size - 257) / 16. */
+static const uint8_t froglet_small_above[48] = { 40, 16, 16, 16, 17, 17, 17, 17, 18, 18, 18, 18, 19, 19, 19, 19,
+    41, 20, 20, 20, 20, 20, 20, 20, 21, 21, 21, 21, 21, 21, 21, 21, 22, 22, 22, 22, 22, 22, 22, 22,
+    23, 23, 23, 23, 23, 23, 23, 23 };
 
 static _Atomic uintptr_t froglet_small_start = UINTPTR_MAX; /* UINTPTR_MAX: not reserved, no block is in it */
 #define froglet_small_base atomic_load_explicit(&froglet_small_start, memory_order_relaxed)
@@ -855,7 +858,7 @@ static inline unsigned froglet_small_size_of(size_t size) {
     if (FROGLET_LIKELY(size <= 256))
         return (unsigned)((size - 1) >> 4);
     if (size <= 1024)
-        return froglet_small_above[(size - 1) >> 6];
+        return froglet_small_above[(size - 257) >> 4];
     unsigned power = 10;
     while ((size - 1) >> power > 1)
         power++;
@@ -1748,7 +1751,7 @@ static void froglet_visit_children(
         case FROGLET_VECTOR_NODE: {
             FrogletVectorNode *node = (FrogletVectorNode *)cell;
             if (node->leaf == 2) {
-                for (int16_t index = 0; index < node->count; index++)
+                for (int index = 0; index < node->count; index++)
                     froglet_visit_value(((FrogletValue *)(void *)froglet_vector_elements(node))[index], cyclic_only, visit, context);
             } else if (node->leaf == 0 && cyclic_only) {
                 for (int index = 0; index < FROGLET_VECTOR_WIDTH; index++) {
@@ -2126,7 +2129,7 @@ static bool froglet_holds_cyclic(const void *cell, uint8_t type) {
         FrogletVectorNode *node = (FrogletVectorNode *)(uintptr_t)cell;
         if (node->leaf == 0)
             return true;
-        for (int16_t index = 0; index < node->count; index++) {
+        for (int index = 0; index < node->count; index++) {
             FrogletValue item = ((const FrogletValue *)(const void *)froglet_vector_elements(node))[index];
             if ((item.auxiliary & FROGLET_AUX_CYCLIC) && froglet_is_reference(item))
                 return true;
