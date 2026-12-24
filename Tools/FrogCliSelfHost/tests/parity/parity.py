@@ -14,7 +14,8 @@
 
 `run` keeps each answer under $PARITY/answers/<frog>/, keyed by the frog and the case's files, and stops starting cases
 after --seconds: run it again until it says 0 left. A case past its time limit is kept as `timeout` and tried again,
-alone, by the next run with --again: a slow machine is not a difference.
+alone, by the next run with --again: a slow machine is not a difference. `run --frog new --stops` runs the programs that
+stop with an error, whose place in the source `table` compares.
 
 `run --frog node` needs no native build, of frog nor of the programs: one process checks hundreds of programs, builds each
 for the web, and Node runs it. The table takes a case's native answer when there is one, else Node's; a program that a page
@@ -338,6 +339,8 @@ def run(args):
         a = saved(args.frog, c, frog)
         if args.checks and not (c.exit == 1 and c.codes):
             continue
+        if args.stops and (latest("cs", c) or {"exit": 0})["exit"] != 2:
+            continue
         if a is None or (args.again and a["exit"] == "timeout") or args.force:
             todo.append(c)
     stop = time.time() + args.seconds
@@ -465,6 +468,15 @@ def refusals_alike(cs, new):
     return "same" if a == b else "fewer" if set(b) <= set(a) else "other"
 
 
+def failure_places(cs, new):
+    """For a program that stops with the same error in both: whether they say the same place of it, or the new one says none
+    (a page never does)."""
+    a, b = errors_of(cs), errors_of(new)
+    if not a or cs["codes"] != new["codes"]:
+        return None
+    return "none" if not b else "same" if a[-1][:2] == b[-1][:2] else "other"
+
+
 def cause_of(case, new, detail):
     for line in read(HERE + "/causes.tsv").splitlines():
         if line and not line.startswith("#"):
@@ -479,18 +491,21 @@ STATES = ("same", "beyond", "differs", "waiting", "not run")
 
 
 def table(args):
-    native, refused = 0, collections.Counter()
+    native, refused, failed = 0, collections.Counter(), collections.Counter()
     wrong_pages = []
     rows, by_group, by_cause = [], collections.defaultdict(collections.Counter), collections.defaultdict(list)
     for c in cases(list(GROUPS)):
         if c.skip:
             by_group[c.group]["not run"] += 1
             continue
-        cs, new = latest("cs", c), latest("new", c) or latest("node", c)
+        cs, native_answer = latest("cs", c), latest("new", c)
+        new = native_answer or latest("node", c)
         state, detail = verdict(c, cs, new)
-        native += latest("new", c) is not None
+        native += native_answer is not None
         if cs and new and cs["exit"] == 1 and new["exit"] == 1:
             refused[refusals_alike(cs, new)] += 1
+        if cs and native_answer and cs["exit"] == 2 and native_answer["exit"] == 2:
+            failed[failure_places(cs, native_answer)] += 1
         if page_is_wrong(c, cs, new):
             wrong_pages.append(c.id)
         by_group[c.group][state] += 1
@@ -508,6 +523,8 @@ def table(args):
     lines += ["", f"{native} answers of the frog written in Froglet are those of native programs; the others are those of pages that Node ran (`run --frog node`)."]
     lines += ["", f"Of the programs both frogs refuse for the same first error, {refused['same']} get the same whole list, codes and places; for {refused['fewer']} "
               f"the frog written in Froglet leaves out errors that follow from one it lists; {refused['other']} lists differ otherwise."]
+    lines += ["", f"Of the programs that stop with the same error when they run natively, {failed['same']} show the same place in their source, "
+              f"{failed['other']} another one, {failed['none']} none."]
     if wrong_pages:
         lines += ["", f"{len(wrong_pages)} examples of the site expect what neither frog gives, both answering alike (counted as the same): `{'`, `'.join(wrong_pages[:3])}`."]
     lines += ["", "| Cause | Programs | For example |", "|---|---:|---|"]
@@ -576,6 +593,7 @@ def main():
     r.add_argument("--again", action="store_true")
     r.add_argument("--force", action="store_true")
     r.add_argument("--checks", action="store_true", help="only the site's programs that must not compile")
+    r.add_argument("--stops", action="store_true", help="only the programs that stop with an error in the C# frog")
     t = s.add_parser("table")
     t.add_argument("--write", action="store_true")
     t.add_argument("--before", default="", metavar="NAME")

@@ -1,0 +1,10 @@
+# main 15fe99ec0 (2026-12-22), pages run by Node
+programs	1	0	4	2	0
+site	1612	0	176	255	115
+examples	80	7	30	17	0
+conformance	3	2	19	1	0
+platforms	73	0	82	0	14
+evals	408	0	15	81	0
+probes	194	0	35	68	0
+tests	1696	32	82	257	0
+all	4067	41	443	681	129
