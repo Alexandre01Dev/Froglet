@@ -59,8 +59,8 @@ def files_of(folder):
 
 
 class Case:
-    def __init__(self, group, id, folder, entry, expected=None, exit=None, codes=None, tier="vm", skip="", platform="", known=None):
-        self.platform, self.known = platform, known
+    def __init__(self, group, id, folder, entry, expected=None, exit=None, codes=None, tier="vm", skip="", platform="", known=None, machine=False):
+        self.platform, self.known, self.machine = platform, known, machine
         self.group, self.id, self.folder, self.entry = group, id, folder, entry
         self.expected, self.exit, self.codes, self.tier, self.skip = expected, exit, codes, tier, skip
 
@@ -82,8 +82,11 @@ def site():
         said = re.search(r"/diagnostics/([a-z]+[0-9]+)/(wrong|fixed)$", j["id"])
         if said and not codes and not expected and exit == 0:  # the page of an error code: its folder names the code
             codes, exit, expected = ([said.group(1).upper()], 1, None) if said.group(2) == "wrong" else ([], 0, None)
-        yield Case("site", "site/" + j["id"], folder, "main.flet", expected, exit, codes,
-                   (j.get("tiers") or ["vm"])[0], j.get("reason", "") if j.get("run") is False else "")
+        # What the site does not run, as it starts programs or writes files, shows the output of one machine: the two frogs
+        # are compared with each other. A server runs until it is stopped: tests/HttpServer.sh.
+        machine, reason = j.get("run") is False, j.get("reason", "")
+        yield Case("site", "site/" + j["id"], folder, "main.flet", expected, exit, codes, (j.get("tiers") or ["vm"])[0],
+                   reason if machine and re.match("listens on a TCP port|a server runs until", reason) else "", machine=machine)
 
 
 def examples():
@@ -233,12 +236,17 @@ def answer(case, which, path, limit):
     if which == "new":
         env["USERPROFILE"] = WORK + "/home"
         # A program that must not compile needs no machine code: the check says the same.
-        checked = case.group == "platforms" or (case.exit == 1 and case.codes)
+        checked = case.group == "platforms" or (case.exit == 1 and case.codes and not case.machine)
         words = ["check", "--no-fix", "--warnings", case.entry] if checked else ["run", case.entry]
     else:
         words = ["run", "--" + case.tier, case.entry]
+    folder = case.folder
+    if case.machine:  # it may write files
+        folder = f"{WORK}/machine/{which}/{case.id}"
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.copytree(case.folder, folder)
     start = time.time()
-    process = subprocess.Popen([path] + words, cwd=case.folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    process = subprocess.Popen([path] + words, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, start_new_session=True)
     try:
         out, err = process.communicate(timeout=limit)
@@ -247,7 +255,10 @@ def answer(case, which, path, limit):
         os.killpg(process.pid, 9)
         out, err = process.communicate()
         code = "timeout"
-    out, err = (clean(x.decode("utf-8", "replace"), case.folder) for x in (out, err))
+    out, err = (clean(x.decode("utf-8", "replace"), folder) for x in (out, err))
+    if case.machine:
+        shutil.rmtree(folder)
+        out, err = (re.sub(re.escape(os.path.realpath(folder)) + r"\b", "<here>", x) for x in (out, err))
     return {"id": case.id, "exit": code, "codes": codes_in(out, err, code), "stdout": out[:20000], "stderr": err[:6000], "seconds": round(time.time() - start, 1)}
 
 
@@ -334,7 +345,7 @@ def run(args):
     path, frog = frog_of(args.frog)
     todo = []
     for c in cases(args.set.split(","), args.match):
-        if c.skip or (c.known and args.frog == "cs") or (c.group == "platforms" and (args.frog == "cs" or (args.frog == "new" and c.platform != this_platform()))):
+        if c.skip or (c.machine and args.frog == "node") or (c.known and args.frog == "cs") or (c.group == "platforms" and (args.frog == "cs" or (args.frog == "new" and c.platform != this_platform()))):
             continue
         a = saved(args.frog, c, frog)
         if args.checks and not (c.exit == 1 and c.codes):
@@ -384,13 +395,13 @@ def verdict(case, cs, new):
     if new["exit"] == "page":
         return "waiting", "needs a machine"
     want_exit, want_codes, want_out = cs["exit"], cs["codes"][:1], cs["stdout"]
-    if case.group == "site":
+    if case.group == "site" and not case.machine:
         good = cs["exit"] == case.exit and set(case.codes) <= set(cs["codes"]) and (case.exit != 0 or as_expected(case, cs))
         if not good and answers_alike(cs, new):
             return "same", ""
         if not good:
             want_exit, want_codes, want_out = case.exit, case.codes[:1], case.expected
-    if case.group == "site" and (new["exit"] == 0) == (case.exit == 0) and (
+    if case.group == "site" and not case.machine and (new["exit"] == 0) == (case.exit == 0) and (
             set(case.codes) & set(new["codes"]) if case.codes else case.exit != 0 or case.expected is not None and as_expected(case, new)):
         return "same", ""  # what the page says: its runner allows no native code, which the C# frog itself runs
     if case.group in ("examples", "conformance", "tests") and want_exit != 0 and new["exit"] == 0:
@@ -418,7 +429,7 @@ def answers_alike(cs, new):
 
 def page_is_wrong(case, cs, new):
     """A site example that neither frog answers as its expected.txt and example.json say."""
-    if case.group != "site" or cs is None or new is None or not answers_alike(cs, new):
+    if case.group != "site" or case.machine or cs is None or new is None or not answers_alike(cs, new):
         return False
     return (cs["exit"] == 0) != (case.exit == 0) or not set(case.codes) <= set(cs["codes"]) or (
         case.exit == 0 and not as_expected(case, cs))
