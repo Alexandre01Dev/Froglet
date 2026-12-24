@@ -19,23 +19,22 @@ static const FrogletQueueDef fletllvm_queues[3] = {
     FLETLLVM_QUEUE("PriorityQueue<Float>", &fletllvm_f64_list_def, 8)
 };
 
-/* A PersistentMap whose keys are all Ints or all Strings; fletllvm_any_persistent_map_def for every other. */
-#define FLETLLVM_CHAMP(NAME, KEY, KEY_SIZE, VALUE, VALUE_SIZE) \
-    { NAME, KEY, VALUE, (uint16_t)((KEY_SIZE) + (VALUE_SIZE)), 0, (uint16_t)(KEY_SIZE) }
+/* A PersistentMap whose keys are all Ints or all Strings, either in 8 bytes; fletllvm_any_persistent_map_def for every other. */
+#define FLETLLVM_CHAMP(NAME, KEY, VALUE, VALUE_SIZE) { NAME, KEY, VALUE, 8 + (VALUE_SIZE), 0, 8 }
 static const FrogletChampDef fletllvm_champs[2][3] = {
-    { FLETLLVM_CHAMP("PersistentMap<Int, Any>", FROGLET_INTEGER, 8, FROGLET_MAP_ANY, 16),
-      FLETLLVM_CHAMP("PersistentMap<Int, Int>", FROGLET_INTEGER, 8, FROGLET_INTEGER, 8),
-      FLETLLVM_CHAMP("PersistentMap<Int, Float>", FROGLET_INTEGER, 8, FROGLET_FLOAT, 8) },
-    { FLETLLVM_CHAMP("PersistentMap<String, Any>", FROGLET_STRING, 16, FROGLET_MAP_ANY, 16),
-      FLETLLVM_CHAMP("PersistentMap<String, Int>", FROGLET_STRING, 16, FROGLET_INTEGER, 8),
-      FLETLLVM_CHAMP("PersistentMap<String, Float>", FROGLET_STRING, 16, FROGLET_FLOAT, 8) }
+    { FLETLLVM_CHAMP("PersistentMap<Int, Any>", FROGLET_INTEGER, FROGLET_MAP_ANY, 16),
+      FLETLLVM_CHAMP("PersistentMap<Int, Int>", FROGLET_INTEGER, FROGLET_INTEGER, 8),
+      FLETLLVM_CHAMP("PersistentMap<Int, Float>", FROGLET_INTEGER, FROGLET_FLOAT, 8) },
+    { FLETLLVM_CHAMP("PersistentMap<String, Any>", FROGLET_MAP_TEXT, FROGLET_MAP_ANY, 16),
+      FLETLLVM_CHAMP("PersistentMap<String, Int>", FROGLET_MAP_TEXT, FROGLET_INTEGER, 8),
+      FLETLLVM_CHAMP("PersistentMap<String, Float>", FROGLET_MAP_TEXT, FROGLET_FLOAT, 8) }
 };
 
 /* SortedSet and SortedMap: by what a map holds (0 to 2, 3 a set), then by key (Int, Float, String). One for which nothing
  * is known is made with the Int layout and takes that of its first key's kind while it has no node yet. */
 #define FLETLLVM_SORTED(NAME, VALUE, VALUE_SIZE, CYCLIC) \
     { { NAME, FROGLET_INTEGER, VALUE, 8, VALUE_SIZE, CYCLIC }, { NAME, FROGLET_FLOAT, VALUE, 8, VALUE_SIZE, CYCLIC }, \
-      { NAME, FROGLET_STRING, VALUE, 16, VALUE_SIZE, CYCLIC } }
+      { NAME, FROGLET_MAP_TEXT, VALUE, 8, VALUE_SIZE, CYCLIC } }
 static const FrogletSortedDef fletllvm_sorteds[4][3] = {
     FLETLLVM_SORTED("SortedMap<Any>", FROGLET_MAP_ANY, 16, true), FLETLLVM_SORTED("SortedMap<Int>", FROGLET_INTEGER, 8, false),
     FLETLLVM_SORTED("SortedMap<Float>", FROGLET_FLOAT, 8, false), FLETLLVM_SORTED("SortedSet", FROGLET_NULL, 0, false)
@@ -85,6 +84,7 @@ FLETLLVM_FLAT int64_t fletllvm_table_insert(uint64_t cell, int32_t form, uint64_
 }
 
 void fletllvm_table_compact(uint64_t cell) { froglet_map_compact(fletllvm_table_of(cell)); }
+void fletllvm_table_thin(uint64_t cell) { froglet_map_thin(fletllvm_table_of(cell)); }
 
 /* `remove`: whether the key was there. */
 FLETLLVM_FLAT bool fletllvm_table_remove_any(uint64_t cell, int32_t form, uint64_t key) {
@@ -164,7 +164,7 @@ static int64_t fletllvm_map_find(const FrogletMap *map, FrogletValue key, Frogle
     int64_t number;
     if (definition->key_kind == FROGLET_INTEGER)
         return fletllvm_int_key(key, &number) ? froglet_map_find_i64(map, definition, number) : -1;
-    if (definition->key_kind == FROGLET_STRING)
+    if (froglet_map_text_keys(definition))
         return key.kind == FROGLET_STRING ? froglet_map_find_text(map, definition, key) : -1;
     if (key.kind == FROGLET_STRING || key.kind == FROGLET_INTEGER)
         return fletllvm_map_find_simple(map, definition, key);
@@ -184,7 +184,7 @@ static int64_t fletllvm_map_store(FrogletMap *map, FrogletValue key, FrogletStat
     fletllvm_map_note(map, key);
     if (definition->key_kind == FROGLET_INTEGER && fletllvm_int_key(key, &number))
         return froglet_map_store_slot_i64(map, definition, number, status);
-    if (definition->key_kind == FROGLET_STRING && key.kind == FROGLET_STRING)
+    if (froglet_map_text_keys(definition) && key.kind == FROGLET_STRING)
         return froglet_map_store_slot_text(map, definition, key, status);
     if (definition->key_kind != FROGLET_MAP_ANY) {
         froglet_fail(status, FROGLET_FIELD_CONTRACT, fletllvm_misfit);
@@ -327,13 +327,14 @@ FLETLLVM_FLAT uint64_t fletllvm_vector_add(uint64_t cell, int32_t form, uint64_t
                      : froglet_vector_add(list, list->definition, &item, status)).payload.bits;
     }
     if (last && list->references == 1 && list->tail != NULL && list->tail->references == 1 &&
-            list->count - froglet_vector_tail_offset(list->count) < FROGLET_VECTOR_WIDTH) {
+            list->tail->count < list->tail->room) {
         ((uint64_t *)(void *)froglet_vector_elements(list->tail))[list->tail->count++] = bits;
         list->count++;
         list->references++;
         return cell;
     }
-    return froglet_vector_add(list, list->definition, &item, status).payload.bits;
+    return (last ? froglet_vector_add_reuse(whole, &fletllvm_words, &item, status)
+                 : froglet_vector_add(list, list->definition, &item, status)).payload.bits;
 }
 
 FLETLLVM_FLAT uint64_t fletllvm_vector_set(uint64_t cell, int32_t form, int64_t index, uint64_t bits, uint64_t tag, bool last, FrogletStatus *status) {
@@ -415,9 +416,8 @@ FLETLLVM_FLAT void *fletllvm_champ_find(uint64_t cell, int32_t form, uint64_t wo
     const FrogletPersistentMap *map = (const FrogletPersistentMap *)(uintptr_t)cell;
     FrogletValue key = fletllvm_key_of(form, word);
     char *entry = NULL;
-    size_t offset = FLETLLVM_KEY(form) == 1 ? 8 : 16;
     FLETLLVM_BY_CHAMP(form, entry = froglet_champ_find(map, LAYOUT, &key));
-    return entry == NULL ? NULL : entry + offset;
+    return entry == NULL ? NULL : entry + 8;
 }
 
 /* What a PersistentMap answers by name, `m`; false when it has no such method. */
@@ -558,8 +558,8 @@ static bool fletllvm_sorted_key(const FrogletValue *container, const FrogletValu
     if (storing && tree->root == NULL)
         tree->definition = &fletllvm_sorteds[(tree->definition - &fletllvm_sorteds[0][0]) / 3][family];
     uint8_t held = tree->definition->key_kind;
-    if (held == FROGLET_STRING || key->kind == FROGLET_STRING) {
-        if (held != key->kind)
+    if (held == FROGLET_MAP_TEXT || key->kind == FROGLET_STRING) {
+        if (held != FROGLET_MAP_TEXT || key->kind != FROGLET_STRING)
             return storing && fletllvm_fail_unordered(status, container, key);
         memcpy(buffer, key, sizeof *key);
         return true;
@@ -595,7 +595,7 @@ static bool fletllvm_sorted_bound(const FrogletValue *container, const FrogletVa
 static void fletllvm_sorted_range(const FrogletValue *container, const FrogletValue *from, const FrogletValue *to, FrogletValue *out, FrogletStatus *status) {
     FrogletSortedTree *tree = froglet_as_sorted(*container);
     int first = froglet_sort_family(*from);
-    int held = tree->root == NULL ? first : tree->definition->key_kind == FROGLET_STRING ? 2 : 1;
+    int held = tree->root == NULL ? first : tree->definition->key_kind == FROGLET_MAP_TEXT ? 2 : 1;
     if (first == 0 || first != froglet_sort_family(*to) || first != held) {
         fletllvm_fail_saying(status, "FLET2508", "A %s range needs two bounds of its own key kind, all numbers or all Strings.",
             fletllvm_collection_name(container->kind));

@@ -1552,6 +1552,11 @@ static inline FrogletValue froglet_text_change_case(FrogletValue value, bool own
  * and the same for values, with Float and Bool values as their scalars. Each entry starts with its key's hash,
  * zero for a tombstone. The compiler emits one entry struct per map type and a definition giving the offsets,
  * so generated code reads a value by name and the runtime finds it by offset.
+ *
+ * A table whose key lies at the start of its entries (key_offset 0; fletllvm-collections.h) is a bare one, and keeps
+ * no hash: an Int key's is a multiplication, and a String key, its cell alone, has its own there. A tombstone is then
+ * an entry without a cell, or one of the key FROGLET_MAP_NO_KEY. Where the keys are Strings, an index slot has in the
+ * bits its entry's position does not need those of the key's hash, so that another key is told by the index alone.
  * ------------------------------------------------------------------------------------------------------ */
 
 /*
@@ -1560,10 +1565,12 @@ static inline FrogletValue froglet_text_change_case(FrogletValue value, bool own
  * with FletValue.Equals and GetHashCode: an Int and a Float of the same magnitude are one key.
  */
 #define FROGLET_MAP_ANY 255
+/* A String key held as its cell alone, in 8 bytes: a bare table's. */
+#define FROGLET_MAP_TEXT 254
 
 typedef struct FrogletMapDef {
     const char *name;
-    /* FROGLET_INTEGER, FROGLET_STRING or FROGLET_MAP_ANY. */
+    /* FROGLET_INTEGER, FROGLET_STRING, FROGLET_MAP_TEXT or FROGLET_MAP_ANY. */
     uint8_t key_kind;
     /* FROGLET_INTEGER, FROGLET_FLOAT, FROGLET_BOOL, FROGLET_STRING or FROGLET_MAP_ANY. */
     uint8_t value_kind;
@@ -1581,26 +1588,27 @@ typedef struct FrogletMap {
     int32_t version;
     /* Live entries: the map's length. */
     int64_t count;
-    /* Entry slots handed out, live and dead: the prefix of `entries` iteration and compaction scan. */
-    int64_t used;
-    int64_t capacity;
-    /* One block: `capacity` entries, then the index. */
-    char *entries;
+    /* The index's size minus one; the size is a power of two, twice the entries there is room for
+     * (froglet_map_capacity). Zero before the first insertion. */
+    int64_t index_mask;
     /* Never null: before the first insertion, when there is no block at all, froglet_map_no_index — one
      * empty slot that every probe stops at, so a lookup needs no test for an empty map. */
     int32_t *index;
-    /* The index's size minus one; the size is a power of two, twice the capacity. Zero before the first
-     * insertion. */
-    int64_t index_mask;
-    /* Index slots that are not empty — live entries and removal markers — so markers can never fill it. */
-    int64_t index_filled;
+    /* One block: the entries, then the index. */
+    char *entries;
+    /* Entry slots handed out, live and dead: the prefix of `entries` iteration and compaction scan. The last is live. */
+    int64_t used;
     const FrogletMapDef *definition;
+    /* Index slots that are not empty — live entries and removal markers — so markers can never fill it. */
+    int32_t index_filled;
     /* native-objects: the cycle collector's colour and buffered flag, as every cell that can be on a cycle
      * keeps; a map of values of any kind can hold an object that holds the map. */
     uint8_t collector;
     /* 1 while nothing that can be on a cycle was ever stored in it, for who keeps that up to date (fletllvm): the
      * collector then need not go through it. 0: not known. */
     uint8_t quiet;
+    /* 1 while FROGLET_MAP_NO_KEY is itself a key of a bare table. */
+    uint8_t odd;
 } FrogletMap;
 
 #define FROGLET_MAP_EMPTY (-1)
@@ -1631,12 +1639,6 @@ static inline char *froglet_map_entry_of(const FrogletMap *map, const FrogletMap
     return map->entries + (size_t)slot * definition->entry_size;
 }
 
-static inline uint32_t froglet_map_entry_hash(const FrogletMap *map, int64_t slot) {
-    uint32_t hash;
-    memcpy(&hash, froglet_map_entry(map, slot), sizeof hash);
-    return hash;
-}
-
 /*
  * The hash of an Int key: Fibonacci hashing, the high half of the key times 2^64 over the golden ratio. Keys
  * a program uses are often small and dense; the multiplication spreads them over the low bits the index
@@ -1653,6 +1655,62 @@ static inline uint32_t froglet_hash_i64(int64_t key) {
 static inline size_t froglet_map_position_i64(int64_t key) {
     return (size_t)(((uint64_t)key * 0x9E3779B97F4A7C15ull) >> 32);
 }
+
+/* The Int key of a bare table's tombstones. A program may use it too: `odd` says so, and the index which entry has it. */
+#define FROGLET_MAP_NO_KEY INT64_MIN
+
+/* Whether a table's keys are Strings, held whole or as their cells. */
+static inline bool froglet_map_text_keys(const FrogletMapDef *definition) {
+    return definition->key_kind == FROGLET_STRING || definition->key_kind == FROGLET_MAP_TEXT;
+}
+
+static inline int64_t froglet_map_find_i64(const FrogletMap *map, const FrogletMapDef *definition, int64_t key);
+
+/* Whether the entry at a slot below `used` is a live one, not a tombstone. */
+static inline FROGLET_ALWAYS_INLINE bool froglet_map_alive(const FrogletMap *map, const FrogletMapDef *definition,
+        int64_t slot) {
+    const char *entry = froglet_map_entry_of(map, definition, slot);
+    if (definition->key_offset != 0) {
+        uint32_t hash;
+        memcpy(&hash, entry, sizeof hash);
+        return hash != 0;
+    }
+    int64_t word;
+    memcpy(&word, entry, sizeof word);
+    if (definition->key_kind == FROGLET_MAP_TEXT)
+        return word != 0;
+    return FROGLET_LIKELY(word != FROGLET_MAP_NO_KEY) || (map->odd && froglet_map_find_i64(map, definition, word) == slot);
+}
+
+/* The hash of a live entry's key. */
+static inline FROGLET_ALWAYS_INLINE uint32_t froglet_map_hash_at(const FrogletMap *map, const FrogletMapDef *definition,
+        int64_t slot) {
+    const char *entry = froglet_map_entry_of(map, definition, slot);
+    if (definition->key_offset != 0) {
+        uint32_t hash;
+        memcpy(&hash, entry, sizeof hash);
+        return hash;
+    }
+    if (definition->key_kind == FROGLET_MAP_TEXT) {
+        FrogletString *text;
+        memcpy(&text, entry, sizeof text);
+        return froglet_text_hash(text);
+    }
+    int64_t key;
+    memcpy(&key, entry, sizeof key);
+    return froglet_hash_i64(key);
+}
+
+/* What the index holds for an entry: its slot, and in a bare table of Strings the bits of its key's hash above those a
+ * slot can have (`slots`, the largest). Both are read back without the other: `held & slots` is a slot in every table. */
+static inline uint32_t froglet_map_mark(const FrogletMapDef *definition, uint32_t hash, uint32_t slots) {
+    return definition->key_kind == FROGLET_MAP_TEXT ? hash & 0x7FFFFFFFu & ~slots : 0u;
+}
+
+static inline uint32_t froglet_map_slots(const FrogletMap *map) { return (uint32_t)map->index_mask >> 1; }
+
+/* The entries a map has room for: none, or a power of two. */
+static inline int64_t froglet_map_capacity(const FrogletMap *map) { return (map->index_mask + 1) >> 1; }
 
 /* A new, empty map with a count of one; its storage is allocated on the first insertion. */
 static inline FrogletValue froglet_map_new(const FrogletMapDef *definition, FrogletStatus *status) {
@@ -1679,7 +1737,6 @@ static inline FrogletValue froglet_map_new(const FrogletMapDef *definition, Frog
     map->version = 0;
     map->count = 0;
     map->used = 0;
-    map->capacity = 0;
     map->entries = NULL;
     map->index = (int32_t *)(uintptr_t)froglet_map_no_index;
     map->index_mask = 0;
@@ -1687,6 +1744,7 @@ static inline FrogletValue froglet_map_new(const FrogletMapDef *definition, Frog
     map->definition = definition;
     map->collector = 0;
     map->quiet = 0;
+    map->odd = 0;
     FrogletValue value = froglet_null();
     value.payload.reference = map;
     value.kind = FROGLET_MAP;
@@ -1742,108 +1800,163 @@ static inline void froglet_map_touch(FrogletMap *map) {
     map->version = (int32_t)((uint32_t)map->version + 1u);
 }
 
-static inline FrogletValue *froglet_map_key_value(const FrogletMap *map, int64_t slot) {
-    return (FrogletValue *)(void *)(froglet_map_entry(map, slot) + map->definition->key_offset);
+/* Whether a key or value kind is held as a counted value. */
+static inline bool froglet_map_counted(uint8_t kind) {
+    return kind == FROGLET_STRING || kind == FROGLET_MAP_ANY || kind == FROGLET_MAP_TEXT;
+}
+
+/* A counted key or value where it lies, borrowed. */
+static inline FrogletValue froglet_part_read(uint8_t kind, const char *at) {
+    if (kind == FROGLET_MAP_TEXT) {
+        FrogletString *text;
+        memcpy(&text, at, sizeof text);
+        return froglet_from_text(text);
+    }
+    FrogletValue part;
+    memcpy(&part, at, sizeof part);
+    return part;
+}
+
+/* A counted key or value put in its place, its count with it. */
+static inline void froglet_part_put(uint8_t kind, char *at, FrogletValue part) {
+    memcpy(at, &part, kind == FROGLET_MAP_TEXT ? sizeof part.payload : sizeof part);
+}
+
+/* A counted key or value taken out of its place, which is left empty before its count goes. */
+static inline FROGLET_ALWAYS_INLINE void froglet_part_drop(uint8_t kind, char *at) {
+    if (kind == FROGLET_MAP_TEXT) {
+        FrogletValue part = froglet_part_read(kind, at);
+        memset(at, 0, sizeof part.payload);
+        froglet_release(&part);
+    } else {
+        froglet_release((FrogletValue *)(void *)at);
+    }
+}
+_Static_assert(offsetof(FrogletValue, payload) == 0, "a String's cell is the first word of its value: a probe is either");
+
+/* The counted key of the entry at a slot, borrowed: a String or a value of any kind. */
+static inline FrogletValue froglet_map_key_value(const FrogletMap *map, int64_t slot) {
+    return froglet_part_read(map->definition->key_kind, froglet_map_entry(map, slot) + map->definition->key_offset);
 }
 
 static inline FrogletValue *froglet_map_value_value(const FrogletMap *map, int64_t slot) {
     return (FrogletValue *)(void *)(froglet_map_entry(map, slot) + map->definition->value_offset);
 }
 
-/* Whether a key or value kind is held as a counted FrogletValue. */
-static inline bool froglet_map_counted(uint8_t kind) { return kind == FROGLET_STRING || kind == FROGLET_MAP_ANY; }
+/* Lets go of what the entry at a slot holds. */
+static inline FROGLET_ALWAYS_INLINE void froglet_map_drop_entry(FrogletMap *map, const FrogletMapDef *definition, int64_t slot) {
+    char *entry = froglet_map_entry_of(map, definition, slot);
+    if (froglet_map_counted(definition->key_kind))
+        froglet_part_drop(definition->key_kind, entry + definition->key_offset);
+    if (froglet_map_counted(definition->value_kind))
+        froglet_part_drop(definition->value_kind, entry + definition->value_offset);
+}
 
 /* Drops what an entry holds and makes it a tombstone. Always inlined: for a map of scalars the releases fold
  * away and what is left is a store, which as a call took a twelfth off removal-heavy sets. */
-static inline FROGLET_ALWAYS_INLINE void froglet_map_clear_entry(FrogletMap *map, int64_t slot) {
-    if (froglet_map_counted(map->definition->key_kind))
-        froglet_release(froglet_map_key_value(map, slot));
-    if (froglet_map_counted(map->definition->value_kind))
-        froglet_release(froglet_map_value_value(map, slot));
-    memset(froglet_map_entry(map, slot), 0, map->definition->entry_size);
-}
-
-/* Rebuilds the index from the live entries, which clears every removal marker. */
-static inline void froglet_map_reindex(FrogletMap *map) {
-    memset(map->index, 0xFF, (size_t)(map->index_mask + 1) * sizeof(int32_t));
-    for (int64_t slot = 0; slot < map->used; slot++) {
-        uint32_t hash = froglet_map_entry_hash(map, slot);
-        if (hash == 0)
-            continue;
-        size_t position = hash & (size_t)map->index_mask;
-        while (map->index[position] != FROGLET_MAP_EMPTY)
-            position = (position + 1) & (size_t)map->index_mask;
-        map->index[position] = (int32_t)slot;
+static inline FROGLET_ALWAYS_INLINE void froglet_map_clear_entry(FrogletMap *map, const FrogletMapDef *definition,
+        int64_t slot) {
+    char *entry = froglet_map_entry_of(map, definition, slot);
+    froglet_map_drop_entry(map, definition, slot);
+    if (definition->key_offset != 0) {
+        memset(entry, 0, definition->entry_size);
+    } else if (definition->key_kind == FROGLET_INTEGER) {
+        int64_t key, none = FROGLET_MAP_NO_KEY;
+        memcpy(&key, entry, sizeof key);
+        if (FROGLET_UNLIKELY(key == none))
+            map->odd = 0;
+        memcpy(entry, &none, sizeof none);
     }
-    map->index_filled = map->count;
 }
 
-/* Closes the gaps tombstones leave, keeping the order; never a change a program can see, so no version. */
-static inline void froglet_map_compact(FrogletMap *map) {
-    size_t size = map->definition->entry_size;
+/* Rebuilds the index of a map without a tombstone from its entries, which clears every removal marker. */
+static inline void froglet_map_reindex(FrogletMap *map) {
+    const FrogletMapDef *definition = map->definition;
+    size_t mask = (size_t)map->index_mask;
+    int32_t *index = map->index;
+    memset(index, 0xFF, (mask + 1) * sizeof(int32_t));
+    for (int64_t slot = 0; slot < map->used; slot++) {
+#if defined(__GNUC__) || defined(__clang__)
+        /* The hash is in the String, which can lie anywhere: asked for some entries ahead. */
+        if (definition->key_kind == FROGLET_MAP_TEXT && slot + 12 < map->used)
+            __builtin_prefetch(froglet_map_key_value(map, slot + 12).payload.reference);
+#endif
+        uint32_t hash = froglet_map_hash_at(map, definition, slot);
+        size_t position = hash & mask;
+        while (index[position] != FROGLET_MAP_EMPTY)
+            position = (position + 1) & mask;
+        index[position] = (int32_t)((uint32_t)slot | froglet_map_mark(definition, hash, (uint32_t)mask >> 1));
+    }
+    map->index_filled = (int32_t)map->count;
+}
+
+/* Closes the gaps tombstones leave, keeping the order. The index is to be built again. */
+static inline void froglet_map_close(FrogletMap *map) {
+    const FrogletMapDef *definition = map->definition;
+    size_t size = definition->entry_size;
     int64_t write = 0;
     for (int64_t read = 0; read < map->used; read++) {
-        if (froglet_map_entry_hash(map, read) == 0)
+        if (!froglet_map_alive(map, definition, read))
             continue;
         if (read != write)
-            memcpy(froglet_map_entry(map, write), froglet_map_entry(map, read), size);
+            memcpy(froglet_map_entry_of(map, definition, write), froglet_map_entry_of(map, definition, read), size);
         write++;
     }
-    if (write < map->used)
-        memset(froglet_map_entry(map, write), 0, (size_t)(map->used - write) * size);
     map->used = write;
+}
+
+/* The same, the index with it; never a change a program can see, so no version. */
+static inline void froglet_map_compact(FrogletMap *map) {
+    froglet_map_close(map);
     froglet_map_reindex(map);
 }
 
-/* Moves the entries into a block for `capacity` of them, compacted, with an index twice that size. */
+/* Gives the map a block for `capacity` entries, no fewer than it has, with an index twice that size. The entries lie
+ * first, so that a block the system makes longer where it is keeps them there: a large map has no second one while it
+ * grows. */
 static inline bool froglet_map_resize(FrogletMap *map, int64_t capacity, FrogletStatus *status) {
-    size_t size = map->definition->entry_size;
     if (capacity > (int64_t)(INT32_MAX / 2)) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet map could not grow.");
         return false;
     }
-    size_t entry_bytes = (size_t)capacity * size;
+    bool holes = map->used != map->count;
+    if (holes)
+        froglet_map_close(map);
+    size_t entry_bytes = (size_t)capacity * map->definition->entry_size;
     size_t index_bytes = (size_t)capacity * 2 * sizeof(int32_t);
-    char *block = (char *)froglet_mem_calloc(1, entry_bytes + index_bytes);
+    char *block = (char *)froglet_mem_realloc(map->entries, entry_bytes + index_bytes);
     if (block == NULL) {
+        if (holes)
+            froglet_map_reindex(map);
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet map could not grow.");
         return false;
     }
     FROGLET_ON_ALLOCATE(entry_bytes + index_bytes);
-    int64_t write = 0;
-    for (int64_t read = 0; read < map->used; read++) {
-        if (froglet_map_entry_hash(map, read) == 0)
-            continue;
-        memcpy(block + (size_t)write * size, froglet_map_entry(map, read), size);
-        write++;
-    }
-    froglet_mem_free(map->entries);
     map->entries = block;
     map->index = (int32_t *)(void *)(block + entry_bytes);
-    map->capacity = capacity;
-    map->used = write;
     map->index_mask = capacity * 2 - 1;
     froglet_map_reindex(map);
     return true;
 }
 
-/* Makes room for one more entry: compacting when a quarter of the entries are dead, growing otherwise. */
+/* Whether one more entry fits: a slot for it, and the index not three quarters full. */
+static inline bool froglet_map_roomy(const FrogletMap *map) {
+    return map->used < froglet_map_capacity(map) && ((int64_t)map->index_filled + 1) * 4 < (map->index_mask + 1) * 3;
+}
+
+/* Makes room for one more entry: compacting when a quarter of the entries are dead, or when the entries have room but
+ * the index is crowded with removal markers; growing otherwise. */
 static inline bool froglet_map_reserve_one(FrogletMap *map, FrogletStatus *status) {
-    if (map->used < map->capacity && (map->index_filled + 1) * 4 < (map->index_mask + 1) * 3)
+    if (froglet_map_roomy(map))
         return true;
-    if (map->capacity == 0)
-        return froglet_map_resize(map, 8, status);
+    if (map->entries == NULL)
+        return froglet_map_resize(map, 4, status);
     int64_t dead = map->used - map->count;
-    if (dead > 0 && dead * 4 >= map->used) {
+    if ((dead > 0 && dead * 4 >= map->used) || map->used < froglet_map_capacity(map)) {
         froglet_map_compact(map);
         return true;
     }
-    if (map->used < map->capacity) {
-        /* Room in the entries but the index is crowded with removal markers: sweep them. */
-        froglet_map_reindex(map);
-        return true;
-    }
-    return froglet_map_resize(map, map->capacity * 2, status);
+    return froglet_map_resize(map, froglet_map_capacity(map) * 2, status);
 }
 
 /*
@@ -1889,6 +2002,14 @@ static inline int64_t froglet_map_find_i64(const FrogletMap *map, const FrogletM
     }
 }
 
+/* The entry of a bare table at a slot has this String, whose hash the index has shown to be much like its own. */
+static inline bool froglet_map_cell_key_matches(const FrogletMap *map, const FrogletMapDef *definition, int64_t slot,
+        const FrogletString *key) {
+    const FrogletString *candidate;
+    memcpy(&candidate, froglet_map_entry_of(map, definition, slot), sizeof candidate);
+    return froglet_text_cells_equal(candidate, key);
+}
+
 /* The entry slot holding a String key, or -1. */
 static inline int64_t froglet_map_find_text(const FrogletMap *map, const FrogletMapDef *definition,
         FrogletValue key) {
@@ -1899,6 +2020,19 @@ static inline int64_t froglet_map_find_text(const FrogletMap *map, const Froglet
     uint32_t hash = froglet_text_hash(text);
     size_t mask = (size_t)map->index_mask;
     const int32_t *index = map->index;
+    if (definition->key_kind == FROGLET_MAP_TEXT) {
+        uint32_t slots = (uint32_t)mask >> 1, mark = froglet_map_mark(definition, hash, slots);
+        for (size_t position = hash & mask;; position = (position + 1) & mask) {
+            uint32_t held = (uint32_t)index[position];
+            /* A marker, of a removal or an empty slot, has the top bit, which no mark has. */
+            if (FROGLET_LIKELY((held & ~slots) == mark)) {
+                if (FROGLET_LIKELY(froglet_map_cell_key_matches(map, definition, held & slots, text)))
+                    return held & slots;
+            } else if (held == (uint32_t)FROGLET_MAP_EMPTY) {
+                return -1;
+            }
+        }
+    }
     for (size_t position = hash & mask;; position = (position + 1) & mask) {
         int32_t slot = index[position];
         if (slot == FROGLET_MAP_EMPTY)
@@ -2029,12 +2163,14 @@ static inline int64_t froglet_map_insert_slot(FrogletMap *map, const FrogletMapD
 static inline int64_t froglet_map_store_slot(FrogletMap *map, const FrogletMapDef *definition, uint32_t hash,
         int64_t integer_key, FrogletValue text_key, FrogletStatus *status) {
     bool text = definition->key_kind == FROGLET_STRING;
+    bool cell = definition->key_kind == FROGLET_MAP_TEXT;
     bool any = definition->key_kind == FROGLET_MAP_ANY;
     /* A new key's index slot is the first marker or empty slot on its probe sequence: the probe that looks for
      * the key passes it, and remembers it, so an insertion that needs no room made probes once. */
     size_t free_position = SIZE_MAX;
     if (map->count > 0) {
         size_t mask = (size_t)map->index_mask;
+        uint32_t slots = (uint32_t)mask >> 1, mark = froglet_map_mark(definition, hash, slots);
         for (size_t position = hash & mask;; position = (position + 1) & mask) {
             int32_t slot = map->index[position];
             if (slot == FROGLET_MAP_EMPTY) {
@@ -2047,7 +2183,14 @@ static inline int64_t froglet_map_store_slot(FrogletMap *map, const FrogletMapDe
                     free_position = position;
                 continue;
             }
-            if (any
+            if (cell) {
+                if (((uint32_t)slot & ~slots) != mark)
+                    continue;
+                slot = (int32_t)((uint32_t)slot & slots);
+            }
+            if (cell
+                    ? froglet_map_cell_key_matches(map, definition, slot, froglet_as_text(text_key))
+                    : any
                     ? froglet_map_any_key_matches(map, definition, slot, hash, text_key)
                     : text
                     ? froglet_map_text_key_matches(map, definition, slot, hash, froglet_as_text(text_key))
@@ -2077,16 +2220,15 @@ static inline FrogletValue froglet_map_keep_key(FrogletValue key, FrogletStatus 
  */
 static inline int64_t froglet_map_insert_at(FrogletMap *map, const FrogletMapDef *definition, uint32_t hash,
         int64_t integer_key, FrogletValue text_key, size_t free_position, FrogletStatus *status) {
-    bool text = definition->key_kind == FROGLET_STRING;
-    bool any = definition->key_kind == FROGLET_MAP_ANY;
+    bool cell = definition->key_kind == FROGLET_MAP_TEXT;
+    bool whole = definition->key_kind == FROGLET_STRING || definition->key_kind == FROGLET_MAP_ANY;
     FrogletValue kept = froglet_null();
-    if (text || any) {
+    if (cell || whole) {
         kept = froglet_map_keep_key(text_key, status);
         if (froglet_failed(status))
             return -1;
     }
-    bool roomy = map->used < map->capacity && (map->index_filled + 1) * 4 < (map->index_mask + 1) * 3;
-    if (!roomy || free_position == SIZE_MAX) {
+    if (!froglet_map_roomy(map) || free_position == SIZE_MAX) {
         if (!froglet_map_reserve_one(map, status)) {
             froglet_release(&kept);
             return -1;
@@ -2099,15 +2241,19 @@ static inline int64_t froglet_map_insert_at(FrogletMap *map, const FrogletMapDef
     if (map->index[position] == FROGLET_MAP_EMPTY)
         map->index_filled++;
     int64_t slot = map->used++;
-    map->index[position] = (int32_t)slot;
+    map->index[position] = (int32_t)((uint32_t)slot | froglet_map_mark(definition, hash, froglet_map_slots(map)));
     char *entry = froglet_map_entry_of(map, definition, slot);
     memset(entry, 0, definition->entry_size);
-    memcpy(entry, &hash, sizeof hash);
-    if (text || any) {
+    if (definition->key_offset != 0)
+        memcpy(entry, &hash, sizeof hash);
+    else if (!cell && FROGLET_UNLIKELY(integer_key == FROGLET_MAP_NO_KEY))
+        map->odd = 1;
+    if (whole)
         memcpy(entry + definition->key_offset, &kept, sizeof kept);
-    } else {
+    else if (cell)
+        memcpy(entry, &kept.payload.reference, sizeof kept.payload.reference);
+    else
         memcpy(entry + definition->key_offset, &integer_key, sizeof integer_key);
-    }
     map->count++;
     return slot;
 }
@@ -2260,20 +2406,47 @@ static inline void froglet_map_unindex(FrogletMap *map, size_t position) {
     }
 }
 
+/* A block of so many entries is given back, or made smaller, when few of them are used. A smaller one is kept: it is
+ * likely to be filled again. */
+#define FROGLET_MAP_LARGE 16384
+
+/* A table made whole after removals, in a smaller block when it is a large one that has become an eighth full. */
+FROGLET_MAYBE_UNUSED static void froglet_map_thin(FrogletMap *map) {
+    int64_t capacity = froglet_map_capacity(map);
+    if (capacity < FROGLET_MAP_LARGE || map->count * 8 > capacity) {
+        froglet_map_compact(map);
+        return;
+    }
+    while (capacity > 8 && map->count * 4 <= capacity)
+        capacity /= 2;
+    /* Without the memory for it the table stays in the block it has, whole. */
+    (void)froglet_map_resize(map, capacity, NULL);
+}
+
+/* What follows an entry's becoming a tombstone: none is left at the end, the table is made whole when they are more
+ * than the live ones, and the version moves. */
+static inline FROGLET_ALWAYS_INLINE void froglet_map_removed(FrogletMap *map, const FrogletMapDef *definition, int64_t slot) {
+    map->count--;
+    if (slot == map->used - 1) {
+        map->used--;
+        while (map->used > map->count && !froglet_map_alive(map, definition, map->used - 1))
+            map->used--;
+    }
+    if ((map->used - map->count) * 2 > map->used)
+        froglet_map_thin(map);
+    froglet_map_touch(map);
+}
+
 /* Removes the entry at a slot `find` returned: a tombstone, its index slot let go, and the version moved. */
 static inline void froglet_map_remove_slot(FrogletMap *map, int64_t slot) {
-    uint32_t hash = froglet_map_entry_hash(map, slot);
-    size_t position = hash & (size_t)map->index_mask;
-    while (map->index[position] != (int32_t)slot)
-        position = (position + 1) & (size_t)map->index_mask;
+    const FrogletMapDef *definition = map->definition;
+    size_t mask = (size_t)map->index_mask, position = froglet_map_hash_at(map, definition, slot) & mask;
+    uint32_t slots = (uint32_t)mask >> 1;
+    while (map->index[position] < 0 || ((uint32_t)map->index[position] & slots) != (uint32_t)slot)
+        position = (position + 1) & mask;
     froglet_map_unindex(map, position);
-    froglet_map_clear_entry(map, slot);
-    map->count--;
-    while (map->used > 0 && froglet_map_entry_hash(map, map->used - 1) == 0)
-        map->used--;
-    if ((map->used - map->count) * 2 > map->used)
-        froglet_map_compact(map);
-    froglet_map_touch(map);
+    froglet_map_clear_entry(map, definition, slot);
+    froglet_map_removed(map, definition, slot);
 }
 
 /*
@@ -2289,13 +2462,8 @@ static inline bool froglet_map_remove_i64(FrogletMap *map, const FrogletMapDef *
         if (slot < 0 || !froglet_map_key_matches(map, definition, slot, key))
             continue;
         froglet_map_unindex(map, position);
-        froglet_map_clear_entry(map, slot);
-        map->count--;
-        while (map->used > 0 && froglet_map_entry_hash(map, map->used - 1) == 0)
-            map->used--;
-        if ((map->used - map->count) * 2 > map->used)
-            froglet_map_compact(map);
-        froglet_map_touch(map);
+        froglet_map_clear_entry(map, definition, slot);
+        froglet_map_removed(map, definition, slot);
         return true;
     }
 }
@@ -2308,17 +2476,34 @@ static inline bool froglet_map_remove(FrogletMap *map, int64_t slot) {
     return true;
 }
 
+/* Lets go of what every entry holds, where it is counted. An Int key stays: a tombstone the index still leads to would be
+ * found in place of the key FROGLET_MAP_NO_KEY. */
+static inline void froglet_map_drop_entries(FrogletMap *map) {
+    const FrogletMapDef *definition = map->definition;
+    if (!froglet_map_counted(definition->key_kind) && !froglet_map_counted(definition->value_kind))
+        return;
+    for (int64_t slot = 0; slot < map->used; slot++) {
+        if (froglet_map_alive(map, definition, slot))
+            froglet_map_drop_entry(map, definition, slot);
+    }
+}
+
 /* `clear()`: everything dropped, and the version moved only when there was something to drop. */
 static inline void froglet_map_clear(FrogletMap *map) {
     if (map->count == 0)
         return;
-    for (int64_t slot = 0; slot < map->used; slot++) {
-        if (froglet_map_entry_hash(map, slot) != 0)
-            froglet_map_clear_entry(map, slot);
+    froglet_map_drop_entries(map);
+    if (froglet_map_capacity(map) >= FROGLET_MAP_LARGE && map->count * 4 < froglet_map_capacity(map)) {
+        froglet_mem_free(map->entries);
+        map->entries = NULL;
+        map->index = (int32_t *)(uintptr_t)froglet_map_no_index;
+        map->index_mask = 0;
+    } else {
+        memset(map->index, 0xFF, ((size_t)map->index_mask + 1) * sizeof(int32_t));
     }
     map->used = 0;
     map->count = 0;
-    memset(map->index, 0xFF, (size_t)(map->index_mask + 1) * sizeof(int32_t));
+    map->odd = 0;
     map->index_filled = 0;
     froglet_map_touch(map);
 }
@@ -2335,12 +2520,7 @@ static inline int64_t froglet_map_iteration_slot(FrogletMap *map, int64_t positi
 
 /* Frees a map whose count reached zero: what its entries hold, its block, then the cell itself. */
 FROGLET_MAYBE_UNUSED static void froglet_release_map(FrogletMap *map) {
-    if (froglet_map_counted(map->definition->key_kind) || froglet_map_counted(map->definition->value_kind)) {
-        for (int64_t slot = 0; slot < map->used; slot++) {
-            if (froglet_map_entry_hash(map, slot) != 0)
-                froglet_map_clear_entry(map, slot);
-        }
-    }
+    froglet_map_drop_entries(map);
     froglet_mem_free(map->entries);
     /* native-objects: a map the cycle collector still lists is left for it to free, coloured black — its
      * buffer would otherwise point at a cell already reused. */
@@ -2690,6 +2870,10 @@ static inline void froglet_display_element(FrogletDisplay *display, const Frogle
 
 /* A map's key or value, by the kind its definition stores it as. */
 static inline void froglet_display_entry_part(FrogletDisplay *display, uint8_t kind, const char *at, int depth) {
+    if (kind == FROGLET_MAP_TEXT) {
+        froglet_display_value(display, froglet_part_read(kind, at), depth);
+        return;
+    }
     if (froglet_map_counted(kind)) {
         FrogletValue text;
         memcpy(&text, at, sizeof text);
@@ -2791,7 +2975,7 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             froglet_display_append(display, "{", 1);
             bool first = true;
             for (int64_t slot = 0; slot < map->used; slot++) {
-                if (froglet_map_entry_hash(map, slot) == 0)
+                if (!froglet_map_alive(map, definition, slot))
                     continue;
                 if (display->limited)
                     break;

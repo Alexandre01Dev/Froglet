@@ -13,14 +13,16 @@
 #define FLETLLVM_VALUE(FORM) ((FORM) >> 3)
 #define FLETLLVM_SET_FORM 24
 
-/* An entry of a table: its hash in 8 bytes, its key, its value. */
-#define FLETLLVM_TABLE(NAME, KEY, KEY_SIZE, VALUE, VALUE_SIZE, CYCLIC) \
-    { NAME, KEY, VALUE, (uint16_t)(8 + (KEY_SIZE) + (VALUE_SIZE)), 8, (uint16_t)((VALUE_SIZE) > 0 ? 8 + (KEY_SIZE) : 0), CYCLIC }
+/* An entry of a table: its hash in 8 bytes, its key, its value; or, where the keys are all Ints or all Strings, the key in
+ * 8 bytes and the value alone (a bare table: froglet-rt-text.h). */
+#define FLETLLVM_TABLE(NAME, KEY, HASH_SIZE, KEY_SIZE, VALUE, VALUE_SIZE, CYCLIC) \
+    { NAME, KEY, VALUE, (uint16_t)((HASH_SIZE) + (KEY_SIZE) + (VALUE_SIZE)), HASH_SIZE, \
+      (uint16_t)((VALUE_SIZE) > 0 ? (HASH_SIZE) + (KEY_SIZE) : 0), CYCLIC }
 #define FLETLLVM_TABLES(KEYS, VALUE, VALUE_SIZE, CYCLIC) \
-    FLETLLVM_TABLE(KEYS "Any" FLETLLVM_CLOSE, FROGLET_MAP_ANY, 16, VALUE, VALUE_SIZE, true), \
-    FLETLLVM_TABLE(KEYS "Int" FLETLLVM_CLOSE, FROGLET_INTEGER, 8, VALUE, VALUE_SIZE, CYCLIC), \
-    FLETLLVM_TABLE(KEYS "Float" FLETLLVM_CLOSE, FROGLET_MAP_ANY, 16, VALUE, VALUE_SIZE, CYCLIC), \
-    FLETLLVM_TABLE(KEYS "String" FLETLLVM_CLOSE, FROGLET_STRING, 16, VALUE, VALUE_SIZE, CYCLIC), \
+    FLETLLVM_TABLE(KEYS "Any" FLETLLVM_CLOSE, FROGLET_MAP_ANY, 8, 16, VALUE, VALUE_SIZE, true), \
+    FLETLLVM_TABLE(KEYS "Int" FLETLLVM_CLOSE, FROGLET_INTEGER, 0, 8, VALUE, VALUE_SIZE, CYCLIC), \
+    FLETLLVM_TABLE(KEYS "Float" FLETLLVM_CLOSE, FROGLET_MAP_ANY, 8, 16, VALUE, VALUE_SIZE, CYCLIC), \
+    FLETLLVM_TABLE(KEYS "String" FLETLLVM_CLOSE, FROGLET_MAP_TEXT, 0, 8, VALUE, VALUE_SIZE, CYCLIC), \
     { NULL, 0, 0, 0, 0, 0, false }, { NULL, 0, 0, 0, 0, 0, false }, { NULL, 0, 0, 0, 0, 0, false }, { NULL, 0, 0, 0, 0, 0, false }
 
 static const FrogletMapDef fletllvm_tables[32] = {
@@ -59,6 +61,7 @@ static inline FrogletValue fletllvm_key_of(int32_t form, uint64_t word) {
 /* In the runtime alone: a key that is not there added, a table made whole again, a buffer made longer. */
 int64_t fletllvm_table_insert(uint64_t cell, int32_t form, uint64_t key, FrogletStatus *status);
 void fletllvm_table_compact(uint64_t cell);
+void fletllvm_table_thin(uint64_t cell);
 void fletllvm_deque_room(uint64_t cell, FrogletStatus *status);
 void fletllvm_fail_empty(FrogletStatus *status, int32_t what);
 
@@ -86,7 +89,7 @@ static inline FROGLET_ALWAYS_INLINE int64_t fletllvm_table_reach(FrogletMap *map
         }
         position = (position + 1) & mask;
     }
-    if (map->used >= map->capacity || (map->index_filled + 1) * 4 >= (map->index_mask + 1) * 3)
+    if (!froglet_map_roomy(map))
         return -1;
     if (marker == SIZE_MAX)
         map->index_filled++;
@@ -96,10 +99,10 @@ static inline FROGLET_ALWAYS_INLINE int64_t fletllvm_table_reach(FrogletMap *map
     map->index[position] = slot;
     map->count++;
     char *entry = froglet_map_entry_of(map, layout, slot);
-    uint64_t hash = froglet_hash_i64(key);
-    memcpy(entry, &hash, 8);
-    memcpy(entry + layout->key_offset, &key, 8);
-    memset(entry + layout->key_offset + 8, 0, (size_t)layout->entry_size - layout->key_offset - 8);
+    memcpy(entry, &key, 8);
+    memset(entry + 8, 0, (size_t)layout->entry_size - 8);
+    if (FROGLET_UNLIKELY(key == FROGLET_MAP_NO_KEY))
+        map->odd = 1;
     *added = true;
     return slot;
 }
@@ -147,17 +150,15 @@ bool fletllvm_table_remove(uint64_t cell, int32_t form, uint64_t key) {
         position = (position + 1) & mask;
     }
     froglet_map_unindex(map, position);
-    memset(froglet_map_entry_of(map, layout, slot), 0, layout->entry_size);
+    froglet_map_clear_entry(map, layout, slot);
     map->count--;
-    while (map->used > 0) {
-        uint32_t hash;
-        memcpy(&hash, froglet_map_entry_of(map, layout, map->used - 1), sizeof hash);
-        if (hash != 0)
-            break;
+    if (slot == map->used - 1) {
         map->used--;
+        while (map->used > map->count && !froglet_map_alive(map, layout, map->used - 1))
+            map->used--;
     }
     if ((map->used - map->count) * 2 > map->used)
-        fletllvm_table_compact(cell);
+        fletllvm_table_thin(cell);
     froglet_map_touch(map);
     return true;
 }
@@ -217,14 +218,10 @@ _Static_assert(offsetof(FrogletDeque, version) == 4 && offsetof(FrogletDeque, co
 
 static inline FrogletDeque *fletllvm_deque_of(uint64_t cell) { return (FrogletDeque *)(uintptr_t)cell; }
 
-/* A capacity read by an instruction of its own. It lies between two numbers that change with each push and each pop, and one
- * load of it and its neighbour waits for the store that has just written the neighbour (twice the time, on Apple's cores). */
-static inline int64_t fletllvm_alone(const int64_t *capacity) { return *(const volatile int64_t *)capacity; }
-
 /* Room for one more at an end, whose place the caller writes. */
 void *fletllvm_deque_push(uint64_t cell, int32_t form, int32_t back, FrogletStatus *status) {
     FrogletDeque *deque = fletllvm_deque_of(cell);
-    int64_t capacity = fletllvm_alone(&deque->capacity);
+    int64_t capacity = deque->capacity;
     if (!FROGLET_LIKELY(deque->count < capacity)) {
         fletllvm_deque_room(cell, status);
         if (froglet_failed(status))
@@ -248,7 +245,7 @@ void *fletllvm_deque_pop(uint64_t cell, int32_t form, int32_t back, FrogletStatu
         return NULL;
     }
     size_t size = form == 0 ? sizeof(FrogletValue) : 8;
-    int64_t capacity = fletllvm_alone(&deque->capacity);
+    int64_t capacity = deque->capacity;
     deque->count--;
     int64_t at = back ? (deque->head + deque->count) & (capacity - 1) : deque->head;
     if (!back)
@@ -260,7 +257,7 @@ void *fletllvm_deque_pop(uint64_t cell, int32_t form, int32_t back, FrogletStatu
 /* The place of the element at a position from the front, within bounds. */
 void *fletllvm_deque_at(uint64_t cell, int32_t form, int64_t position) {
     const FrogletDeque *deque = fletllvm_deque_of(cell);
-    return deque->items + (size_t)((deque->head + position) & (fletllvm_alone(&deque->capacity) - 1)) * (form == 0 ? sizeof(FrogletValue) : 8);
+    return deque->items + (size_t)((deque->head + position) & (deque->capacity - 1)) * (form == 0 ? sizeof(FrogletValue) : 8);
 }
 
 /* ── PersistentList and SlotMap ── where an element lies ──────────────────────────────────────────────────────────── */
@@ -297,15 +294,15 @@ void *fletllvm_sorted_near_any(uint64_t cell, int32_t form, uint64_t word, bool 
 int64_t fletllvm_slots_insert(uint64_t cell, int32_t form, uint64_t bits, uint64_t tag, FrogletStatus *status) {
     FrogletSlotMap *slots = (FrogletSlotMap *)(uintptr_t)cell;
     int64_t slot = slots->free_head, count = slots->count;
-    if (form == 0 || slot < 0 || count == fletllvm_alone(&slots->value_capacity))
+    if (form == 0 || slot < 0 || count == slots->value_capacity)
         return fletllvm_slots_insert_any(cell, form, bits, tag, status);
-    slots->free_head = slots->next_free[slot];
+    slots->free_head = froglet_slots_unmarked(slots->slots[slot].position);
     slots->slot_of_value[count] = (int32_t)slot;
-    slots->dense_positions[slot] = (int32_t)count;
+    slots->slots[slot].position = (int32_t)count;
     slots->count = count + 1;
     froglet_version_touch(&slots->version);
     ((uint64_t *)(void *)slots->values)[count] = bits;
-    return froglet_slots_handle(slots->generations[slot], slot);
+    return froglet_slots_handle(slots->slots[slot].generation, slot);
 }
 
 bool fletllvm_slots_remove(uint64_t cell, int32_t form, int64_t handle) {
@@ -329,7 +326,7 @@ _Static_assert(sizeof(FrogletQueueHead) == 16 && offsetof(FletLlvmQueued, sequen
 void fletllvm_queue_push(uint64_t cell, int32_t form, uint64_t bits, uint64_t tag, double priority, FrogletStatus *status) {
     FrogletPriorityQueue *queue = (FrogletPriorityQueue *)(uintptr_t)cell;
     int64_t index = queue->count;
-    if (form == 0 || isnan(priority) || index == fletllvm_alone(&queue->capacity)) {
+    if (form == 0 || isnan(priority) || index == queue->capacity) {
         fletllvm_queue_push_any(cell, form, bits, tag, priority, status);
         return;
     }
@@ -402,11 +399,11 @@ static inline FROGLET_ALWAYS_INLINE int64_t fletllvm_sorted_below(const char *ke
 
 #define FLETLLVM_WORD_KEYS(FORM) (FLETLLVM_KEY(FORM) == 1 || FLETLLVM_KEY(FORM) == 2)
 #define FLETLLVM_REAL_KEYS(FORM) (FLETLLVM_KEY(FORM) == 2)
-/* A definition of keys of one word, for the places in a node; those of a leaf's values need its value's size too. */
+/* A definition of keys of one word, for the places in a node. */
 static const FrogletSortedDef fletllvm_word_keys = { "SortedSet", FROGLET_INTEGER, FROGLET_NULL, 8, 0, false };
 
 static inline char *fletllvm_leaf_value(FrogletSortedNode *leaf, int32_t form, int64_t index) {
-    return froglet_sorted_key(leaf, &fletllvm_word_keys, FROGLET_SORTED_ORDER + 1) + (size_t)index * (FLETLLVM_VALUE(form) == 0 ? 16 : 8);
+    return (char *)(leaf + 1) + leaf->values + (size_t)index * (FLETLLVM_VALUE(form) == 0 ? 16 : 8);
 }
 
 /* The leaf a key is in, or would be. */
@@ -475,7 +472,7 @@ bool fletllvm_sorted_put(uint64_t cell, int32_t form, uint64_t word, uint64_t bi
         }
         return map;
     }
-    if (count >= FROGLET_SORTED_ORDER)
+    if (count >= FROGLET_SORTED_ORDER || count == node->room)
         return fletllvm_sorted_put_any(cell, form, word, bits, tag, status);
     char *key = froglet_sorted_key(node, &fletllvm_word_keys, index);
     memmove(key + 8, key, (size_t)(count - index) * 8);

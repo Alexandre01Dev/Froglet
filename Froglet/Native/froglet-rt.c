@@ -107,7 +107,7 @@ FROGLET_RT_API FROGLET_RT_TLS int32_t froglet_pool_depth[FROGLET_POOL_CLASSES] =
     (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)) || defined(__APPLE__))
 #define FROGLET_SMALL_BLOCKS 1
 #define FROGLET_SMALL_LARGEST 16384u
-#define FROGLET_SMALL_SIZES 47
+#define FROGLET_SMALL_SIZES 49
 /* Large blocks a world keeps when they are freed (froglet_large_give): how many, from which size on, and how many bytes. */
 #define FROGLET_LARGE_KEPT 8
 #define FROGLET_LARGE_SMALLEST 65536u
@@ -847,13 +847,16 @@ FROGLET_RT_API void froglet_world_set_pressure_handler(FrogletWorld *world, Frog
  * (what needs an alignment of 16 has a size that is a multiple of it, and so gets it), every sixteen up to 256, then a
  * quarter of the power of two below at a time; from 1,024 on, a line of the processor's cache more: blocks at a multiple
  * of 4,096 bytes from one another share the same few places of the cache (the rows of a table read by column: a third
- * more time). */
+ * more time). Then, out of order, those of 32 words and of 32 values behind a header of 8 bytes: the nodes of a
+ * PersistentList. */
 static const uint16_t froglet_small_bytes[FROGLET_SMALL_SIZES] = { 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112,
-    120, 128, 144, 160, 176, 192, 208, 224, 240, 256, 320, 384, 448, 512, 640, 768, 896, 1024 + 64, 1280 + 64, 1536 + 64, 1792 + 64, 2048 + 64,
-    2560 + 64, 3072 + 64, 3584 + 64, 4096 + 64, 5120 + 64, 6144 + 64, 7168 + 64, 8192 + 64, 10240 + 64, 12288 + 64,
-    14336 + 64, 16384 + 64 };
-/* Of a block of more than 256 bytes, by (size - 1) / 64. */
-static const uint8_t froglet_small_above[16] = { 0, 0, 0, 0, 23, 24, 25, 26, 27, 27, 28, 28, 29, 29, 30, 30 };
+    120, 128, 144, 160, 176, 192, 208, 224, 240, 256, 320, 384, 448, 512, 640, 768, 896, 1024 + 64, 1280 + 64, 1536 + 64,
+    1792 + 64, 2048 + 64, 2560 + 64, 3072 + 64, 3584 + 64, 4096 + 64, 5120 + 64, 6144 + 64, 7168 + 64, 8192 + 64,
+    10240 + 64, 12288 + 64, 14336 + 64, 16384 + 64, 256 + 16, 512 + 16 };
+/* Of a block of 257 to 1,024 bytes, by (size - 257) / 16. */
+static const uint8_t froglet_small_above[48] = { 47, 23, 23, 23, 24, 24, 24, 24, 25, 25, 25, 25, 26, 26, 26, 26,
+    48, 27, 27, 27, 27, 27, 27, 27, 28, 28, 28, 28, 28, 28, 28, 28,
+    29, 29, 29, 29, 29, 29, 29, 29, 30, 30, 30, 30, 30, 30, 30, 30 };
 
 static _Atomic uintptr_t froglet_small_start = UINTPTR_MAX; /* UINTPTR_MAX: not reserved, no block is in it */
 #define froglet_small_base atomic_load_explicit(&froglet_small_start, memory_order_relaxed)
@@ -868,7 +871,7 @@ static inline unsigned froglet_small_size_of(size_t size) {
     if (size <= 256)
         return (unsigned)((size - 1) >> 4) + 7u;
     if (size <= 1024)
-        return froglet_small_above[(size - 1) >> 6];
+        return froglet_small_above[(size - 257) >> 4];
     unsigned power = 10;
     while ((size - 1) >> power > 1)
         power++;
@@ -1638,10 +1641,9 @@ static void froglet_visit_sorted(FrogletSortedNode *node, const FrogletSortedDef
         bool values = froglet_sorted_counted_values(definition);
         for (int32_t index = 0; index < node->count; index++) {
             FrogletValue part;
-            if (keys) {
-                memcpy(&part, froglet_sorted_key(node, definition, index), sizeof part);
-                froglet_visit_value(part, cyclic_only, visit, context);
-            }
+            if (keys)
+                froglet_visit_value(froglet_part_read(definition->key_kind, froglet_sorted_key(node, definition, index)),
+                    cyclic_only, visit, context);
             if (values) {
                 memcpy(&part, froglet_sorted_value(node, definition, index), sizeof part);
                 froglet_visit_value(part, cyclic_only, visit, context);
@@ -1650,11 +1652,9 @@ static void froglet_visit_sorted(FrogletSortedNode *node, const FrogletSortedDef
         return;
     }
     for (int32_t index = 0; index < node->count; index++) {
-        if (keys && index + 1 < node->count) {
-            FrogletValue separator;
-            memcpy(&separator, froglet_sorted_key(node, definition, index), sizeof separator);
-            froglet_visit_value(separator, cyclic_only, visit, context);
-        }
+        if (keys && index + 1 < node->count)
+            froglet_visit_value(froglet_part_read(definition->key_kind, froglet_sorted_key(node, definition, index)),
+                cyclic_only, visit, context);
         froglet_visit_sorted(froglet_sorted_children(node, definition)[index], definition, cyclic_only, visit, context);
     }
 }
@@ -1761,7 +1761,7 @@ static void froglet_visit_children(
         case FROGLET_VECTOR_NODE: {
             FrogletVectorNode *node = (FrogletVectorNode *)cell;
             if (node->leaf == 2) {
-                for (int16_t index = 0; index < node->count; index++)
+                for (int index = 0; index < node->count; index++)
                     froglet_visit_value(((FrogletValue *)(void *)froglet_vector_elements(node))[index], cyclic_only, visit, context);
             } else if (node->leaf == 0 && cyclic_only) {
                 for (int index = 0; index < FROGLET_VECTOR_WIDTH; index++) {
@@ -1783,10 +1783,10 @@ static void froglet_visit_children(
             const char *entry = (const char *)(froglet_champ_nodes(node) + node->node_count);
             for (int16_t index = 0; index < node->data_count; index++, entry += size) {
                 FrogletValue part;
-                if (node->shape & 64u) {
-                    memcpy(&part, entry, sizeof part);
-                    froglet_visit_value(part, cyclic_only, visit, context);
-                }
+                /* A counted key of 8 bytes is a String's cell. */
+                if (node->shape & 64u)
+                    froglet_visit_value(froglet_part_read(value == 8 ? FROGLET_MAP_TEXT : FROGLET_MAP_ANY, entry), cyclic_only,
+                        visit, context);
                 if (node->shape & 128u) {
                     memcpy(&part, entry + value, sizeof part);
                     froglet_visit_value(part, cyclic_only, visit, context);
@@ -1806,10 +1806,10 @@ static void froglet_visit_children(
             if ((!keys && !values) || (cyclic_only && map->quiet != 0))
                 return;
             for (int64_t slot = 0; slot < map->used; slot++) {
-                if (froglet_map_entry_hash(map, slot) == 0)
+                if (!froglet_map_alive(map, definition, slot))
                     continue;
                 if (keys)
-                    froglet_visit_value(*froglet_map_key_value(map, slot), cyclic_only, visit, context);
+                    froglet_visit_value(froglet_map_key_value(map, slot), cyclic_only, visit, context);
                 if (values)
                     froglet_visit_value(*froglet_map_value_value(map, slot), cyclic_only, visit, context);
             }
@@ -2139,7 +2139,7 @@ static bool froglet_holds_cyclic(const void *cell, uint8_t type) {
         FrogletVectorNode *node = (FrogletVectorNode *)(uintptr_t)cell;
         if (node->leaf == 0)
             return true;
-        for (int16_t index = 0; index < node->count; index++) {
+        for (int index = 0; index < node->count; index++) {
             FrogletValue item = ((const FrogletValue *)(const void *)froglet_vector_elements(node))[index];
             if ((item.auxiliary & FROGLET_AUX_CYCLIC) && froglet_is_reference(item))
                 return true;
@@ -3715,11 +3715,11 @@ static bool froglet_write_map(FrogletWriter *writer, FrogletValue value, int mod
     bool keys = froglet_map_counted(definition->key_kind);
     bool values = froglet_map_counted(definition->value_kind);
     for (int64_t slot = 0; slot < map->used; slot++) {
-        if (froglet_map_entry_hash(map, slot) == 0)
+        if (!froglet_map_alive(map, definition, slot))
             continue;
         if (!froglet_write(writer, froglet_map_entry(map, slot), definition->entry_size))
             return false;
-        if (keys && !froglet_write_value(writer, *froglet_map_key_value(map, slot), mode))
+        if (keys && !froglet_write_value(writer, froglet_map_key_value(map, slot), mode))
             return false;
         if (values && !froglet_write_value(writer, *froglet_map_value_value(map, slot), mode))
             return false;
@@ -3875,11 +3875,8 @@ static bool froglet_write_value(FrogletWriter *writer, FrogletValue value, int m
                 if (!froglet_write(writer, entry, definition->entry_size))
                     return false;
                 FrogletValue part;
-                if (keys) {
-                    memcpy(&part, entry + definition->key_offset, sizeof part);
-                    if (!froglet_write_value(writer, part, mode))
-                        return false;
-                }
+                if (keys && !froglet_write_value(writer, froglet_part_read(definition->key_kind, entry + definition->key_offset), mode))
+                    return false;
                 if (values) {
                     memcpy(&part, entry + definition->value_offset, sizeof part);
                     if (!froglet_write_value(writer, part, mode))
@@ -4049,8 +4046,6 @@ static bool froglet_read_map(FrogletReader *reader, FrogletValue map_value, Frog
             ok = false;
             break;
         }
-        uint32_t hash;
-        memcpy(&hash, entry, sizeof hash);
         int64_t integer_key = 0;
         FrogletValue key = froglet_null();
         if (keys) {
@@ -4062,6 +4057,11 @@ static bool froglet_read_map(FrogletReader *reader, FrogletValue map_value, Frog
         } else {
             memcpy(&integer_key, entry + definition->key_offset, sizeof integer_key);
         }
+        uint32_t hash;
+        if (definition->key_offset != 0)
+            memcpy(&hash, entry, sizeof hash);
+        else
+            hash = keys ? froglet_text_hash(froglet_as_text(key)) : froglet_hash_i64(integer_key);
         FrogletValue item = froglet_null();
         if (values) {
             item = froglet_read_value(reader, status);
@@ -4366,7 +4366,7 @@ static FrogletValue froglet_read_value(FrogletReader *reader, FrogletStatus *sta
                     key = froglet_read_value(reader, status);
                     if (froglet_failed(status))
                         break;
-                    memcpy(entry + definition->key_offset, &key, sizeof key);
+                    froglet_part_put(definition->key_kind, entry + definition->key_offset, key);
                 }
                 if (values) {
                     item = froglet_read_value(reader, status);
@@ -4804,10 +4804,10 @@ static bool froglet_parcel_write_moved(FrogletParcel *parcel, FrogletValue value
             const FrogletMap *map = froglet_as_map(value);
             const FrogletMapDef *definition = map->definition;
             for (int64_t slot = 0; slot < map->used && shareable; slot++) {
-                if (froglet_map_entry_hash(map, slot) == 0)
+                if (!froglet_map_alive(map, definition, slot))
                     continue;
                 if ((froglet_map_counted(definition->key_kind) &&
-                        !froglet_parcel_write(&check, *froglet_map_key_value(map, slot), FROGLET_CROSS_SHARE, &inner)) ||
+                        !froglet_parcel_write(&check, froglet_map_key_value(map, slot), FROGLET_CROSS_SHARE, &inner)) ||
                     (froglet_map_counted(definition->value_kind) &&
                         !froglet_parcel_write(&check, *froglet_map_value_value(map, slot), FROGLET_CROSS_SHARE, &inner))) {
                     shareable = false;
