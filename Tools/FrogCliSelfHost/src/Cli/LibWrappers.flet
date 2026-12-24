@@ -355,6 +355,10 @@ export fun renderSource(lib: LibWriter): String {
     c.add("#include <string.h>");
     c.add("#define ${lib.macro}_BUILD 1");
     if (lib.page) { c.add("#define FLETLLVM_PAGE 1"); }
+    // The header of the values, as fletllvm-lib.c has it.
+    c.add("#ifndef FROGLET_SHORT_CELLS");
+    c.add("#define FROGLET_SHORT_CELLS 1");
+    c.add("#endif");
     c.add("#include \"${lib.name}.h\"");
     c.add("#include \"fletllvm-lib.h\"");
     c.add("");

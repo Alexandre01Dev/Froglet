@@ -31,7 +31,7 @@ export fun shareOf(units: FullUnits, which: List<Int>): UnitShare {
     List<Int> operands = module.operands;
     List<Int> operands2 = module.operands2;
     Facts facts = units.facts;
-    out.add((if (facts.check) 1 else 0) + (if (facts.ownEquals) 2 else 0) + (if (facts.ordered) 4 else 0) + (if (module.places != null) 8 else 0));
+    out.add((if (facts.check) 1 else 0) + (if (facts.ownEquals) 2 else 0) + (if (facts.ordered) 4 else 0) + (if (facts.unwinds) 8 else 0) + (if (module.places != null) 16 else 0));
     out.add(module.functions.length);
     for (fi in 0..module.functions.length) {
         out.add(module.functions[fi].parameters.length);
@@ -244,7 +244,8 @@ export class ShareReader {
         facts.check = program % 2 == 1;
         facts.ownEquals = program / 2 % 2 == 1;
         facts.ordered = program / 4 % 2 == 1;
-        if (program >= 8) {
+        facts.unwinds = program / 8 % 2 == 1;
+        if (program >= 16) {
             List<String> none = [];
             module.places = ModulePlaces("", none);
         }

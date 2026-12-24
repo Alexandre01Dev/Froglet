@@ -79,10 +79,6 @@ void fletllvm_mod_set_class_assignable(FletLlvmModule *mod, int32_t class_index,
 
 void fletllvm_mod_set_enum(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t variant_count);
 void fletllvm_mod_set_enum_variant(FletLlvmModule *mod, int32_t enum_index, int32_t variant_index, const char *name);
-/* The type of a part of a variant, and of a field of a record, as the runtime names it: given to a program that calls
- * std.fory or std.codec only (fletllvm-fory.h). */
-void fletllvm_mod_set_enum_type(FletLlvmModule *mod, int32_t enum_index, int32_t variant_index, int32_t part, const char *type_name);
-void fletllvm_mod_set_record_type(FletLlvmModule *mod, int32_t record_index, int32_t field_index, const char *type_name);
 
 void fletllvm_mod_set_record(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t field_count);
 void fletllvm_mod_set_record_key(FletLlvmModule *mod, int32_t index, const char *key);
@@ -217,6 +213,11 @@ void fletllvm_iter_version(const FrogletValue *container, FrogletValue *out, Fro
 void fletllvm_iter_count(const FrogletValue *container, const FrogletValue *version, FrogletValue *out, FrogletStatus *status);
 void fletllvm_iter_item(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status);
 void fletllvm_iter_value(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status);
+void fletllvm_fail_element(uint64_t list, uint64_t tag, int64_t index, int32_t writes, FrogletStatus *status);
+void fletllvm_fail_item(uint64_t list, uint64_t tag, int64_t index, int64_t version, FrogletStatus *status);
+void fletllvm_fail_place(uint64_t collection, uint64_t tag, uint64_t key, uint64_t key_tag, FrogletStatus *status);
+void fletllvm_fail_key(uint64_t key, uint64_t tag, FrogletStatus *status);
+void fletllvm_fail_key_plain(uint64_t key, uint64_t tag, FrogletStatus *status);
 void fletllvm_check_range_step(const FrogletValue *step, FrogletStatus *status);
 
 /* ── Natives, properties, native methods, futures ────────────────────────────────────────────────────────── */
@@ -246,6 +247,8 @@ int64_t fletllvm_text_padded(uint64_t text, int64_t width, uint64_t fill, int32_
 int64_t fletllvm_text_repeated(uint64_t text, int64_t count, FrogletStatus *status);
 int64_t fletllvm_text_fixed(double value, int64_t digits, FrogletStatus *status);
 int64_t fletllvm_text_of_int(int64_t value, FrogletTextBuffer *into, FrogletStatus *status);
+int64_t fletllvm_text_of_real(double value, FrogletStatus *status);
+int64_t fletllvm_text_of_bool(int64_t value, FrogletStatus *status);
 int64_t fletllvm_int_of_real(double value, FrogletStatus *status);
 /* Where the map keeps the key's value, of a key that runs none of the program's code; for get, a null when it has no
  * such key. */

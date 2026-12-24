@@ -79,10 +79,11 @@ static inline bool fletllvm_is_json(const FrogletValue *value) {
     return value->kind == FROGLET_OBJECT && froglet_class_of(froglet_as_object(*value)) == &fletllvm_json_class;
 }
 
-/* What answers a member of a Json by its name, once there is one: a program that reads no JSON does not hold it. */
+/* What answers a member of a Json by its name, once there is one: a program that reads no JSON does not hold it. (Not static:
+ * clang would call the one function a static pointer is ever given, and hold it.) */
 typedef void (*FletLlvmJsonMembers)(FrogletValue receiver, const char *name, const FrogletValue *args, int32_t count, FrogletValue *out,
     FrogletStatus *status);
-static FletLlvmJsonMembers fletllvm_json_members = NULL;
+FletLlvmJsonMembers fletllvm_json_members = NULL;
 static void fletllvm_json_member(FrogletValue receiver, const char *name, const FrogletValue *args, int32_t count,
     FrogletValue *out, FrogletStatus *status);
 

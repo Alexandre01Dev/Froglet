@@ -17,6 +17,7 @@ import Cli.ForeignC.{undefinedFunctions};
 import Cli.Tools.{runTool, toolOutput};
 include std.cli as cli;
 include std.fs as fs;
+include std.platform as hostPlatform;
 
 export class ToolchainPaths {
     var clang: String = "";
@@ -1070,7 +1071,8 @@ export class IrObjectCache {
     /// written in the code that calls them.
     fun unitCommand(tc: ToolchainPaths, optFlag: String, llPath: String, objPath: String): String {
         String short = if (this.inlined == "" || optFlag != "-O2") "" else " -Xclang -mlink-builtin-bitcode -Xclang ${shellWord(this.inlined)}";
-        return "${shellWord(tc.clang)} ${optFlag} -Wno-override-module${short} -c ${shellWord(llPath)} -o ${shellWord(objPath)}";
+        String sections = if (hostPlatform.name() == "linux") " -ffunction-sections" else "";
+        return "${shellWord(tc.clang)} ${optFlag}${sections} -Wno-override-module${short} -c ${shellWord(llPath)} -o ${shellWord(objPath)}";
     }
 
     /// The stamp of a unit's object: what compiled it. With the code writer, its tag and clang's command for a unit it
@@ -1936,16 +1938,30 @@ export fun buildNativeFromModule(tc: ToolchainPaths, mod: Module, bytecode: List
 /// The flags of the two runtime objects: -O2 for every build, compiled once per machine and per runtime source.
 /// `workers`: for a program that runs workers (usesWorkers); one that does not pays nothing for them.
 /// `own`: for a program that fletobj links, which reads no library: the C library is Windows' own ucrtbase.dll (-D_DLL),
-/// the start-up code is the runtime's (FROGLET_START) and each function has a section, so that what a program does not
-/// call is left out of it.
+/// the start-up code is the runtime's (FROGLET_START). Each function and each table has a section of its own (a Mac's objects
+/// need no flag for that), so that what a program does not reach is left out of it (linkFlags). Elsewhere than on Windows,
+/// which reads them to walk a thread's stack, no table says how to unwind the runtime: nothing unwinds through it.
 fun runtimeFlags(own: Bool, workers: Bool): String {
     // glibc declares strdup, realpath and PATH_MAX under -std=c11 only with _GNU_SOURCE, set before any header.
     // FROGLET_SHORT_CELLS is the header of 8 bytes that the code of FullEmitter reads and writes.
     // FROGLET_RT_WORKERS gives each worker thread its own runtime state, so that std.workers and std.parallel run: every
     // allocation then asks which thread it is on.
     String defines = if (isWindowsHost()) "" else " -D_GNU_SOURCE";
-    String linkedAlone = if (own) " -D_DLL -D_MT -DFROGLET_START=1 -ffunction-sections -fdata-sections" else "";
-    return "-std=c11 -O2 -DFROGLET_STANDALONE=1 -DFROGLET_SHORT_CELLS=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${defines}${linkedAlone}";
+    String linkedAlone = if (own) " -D_DLL -D_MT -DFROGLET_START=1" else "";
+    String tables = if (isWindowsHost()) "" else " -fno-unwind-tables -fno-asynchronous-unwind-tables";
+    return "-std=c11 -O2 -DFROGLET_STANDALONE=1 -DFROGLET_SHORT_CELLS=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${defines}${linkedAlone} -ffunction-sections -fdata-sections${tables}";
+}
+
+/// What is said to the linker besides the objects. It leaves out what the program does not reach, which only Windows' does unasked,
+/// and, but for a --dev build, the names of what is local to an object: a debugger or a profiler wants them, no program reads
+/// them. Windows: /Brepro, a program whose header carries no link time: the same objects
+/// give the same bytes; an 8 MB stack, as Linux gives (1 MB by default: a frog whose units are -O0 overflowed it
+/// compiling its own tree).
+fun linkFlags(dev: Bool): String {
+    if (isWindowsHost()) {
+        return "-Wl,/Brepro -Wl,/STACK:8388608";
+    }
+    return "-lm -lpthread -ldl ${if (hostPlatform.name() == "macos") "-Wl,-dead_strip" else "-Wl,--gc-sections"}${if (dev) "" else " -Wl,-x"}";
 }
 
 /// Whether the program can run workers: it names one of their functions. On Windows, whose runtime comes compiled
@@ -1996,9 +2012,11 @@ fun inlineUnit(tc: ToolchainPaths, cache: IrObjectCache, flags: String, sources:
 /// cache's, named after a hash of their sources and flags, so that a frog of another version with the same runtime, a
 /// --dev build and a release build all link the same ones, and a changed runtime is compiled again by itself (`cmds`;
 /// scheduleRuntime checks the whole key, not the hash). Null when one cannot be prepared.
-fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, flags: String, sources: String?, tag: String?, cmds: List<String>): List<String>? {
+fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, sources: String?, tag: String?, cmds: List<String>): List<String>? {
     List<String> objects = [];
     for (name in ["fletllvm-full-rt", "froglet-rt"]) {
+        // On a Mac the jump tables of a file are one block, which a program that reaches one of them holds whole: 27 KB.
+        String flags = if (name == "fletllvm-full-rt" && hostPlatform.name() == "macos") common + " -fno-jump-tables" else common;
         String? given = runtimeGiven(tc, name, tag, flags);
         if (given != null) {
             cache.runtimeReused += 1;
@@ -2246,7 +2264,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     if (mod.functions.length <= chunksPerUnit) {
         String llPath = combine(workDir, "module.ll");
         String objPath = combine(workDir, "module.o");
-        String ir = emitFullModule(mod, entryFuncName, false, factsChecked(), collector);
+        String ir = emitFullModule(mod, entryFuncName, false, factsChecked(), collector, isWindowsHost());
         if (mod.shims.length > 0) {
             calledShims = shimsOfText(ir);
         }
@@ -2260,6 +2278,9 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
             calledShims = shimsOfUnits(units);
         }
         units.collectorThreshold(collector);
+        if (isWindowsHost()) {
+            units.keepUnwinding();
+        }
         if (factsChecked()) {
             units.checkFacts();
         }
@@ -2378,9 +2399,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
         cache.linkList = linkList;
     }
-    // Windows: /Brepro, a program whose header carries no link time: the same objects give the same bytes; an 8 MB
-    // stack, as Linux gives (1 MB by default: a frog whose units are -O0 overflowed it compiling its own tree).
-    String linkExtra = if (isWindowsHost()) "-Wl,/Brepro -Wl,/STACK:8388608" else "-lm -lpthread -ldl";
+    String linkExtra = linkFlags(devMode);
     // lld when it is installed beside clang (faster on a large program), else clang's default linker.
     String linker = if (lldBesideClang(tc)) "-fuse-ld=lld " else "";
 

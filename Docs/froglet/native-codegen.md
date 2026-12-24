@@ -202,8 +202,20 @@ parameters have changed since.
 A program holds what it names of the runtime, and no more: each native function, each method and property of the runtime's
 values, and what makes each kind of collection is a function of its own (`FLETLLVM_NATIVE`, `FLETLLVM_METHOD_NAMES`), which
 the code calls by its name; the linker drops the others. What the runtime does with a Deque, a PriorityQueue, a sorted, a
-persistent or a slot collection is in a table that the function which makes an empty one fills in (`fletllvm_family_of`). The
-functions that find a native or a method by its number are for older frogs and for what is only known when the program runs.
+persistent or a slot collection is in a table that the function which makes an empty one fills in (`fletllvm_family_of`), and
+futures and JSON have a hook of the same kind. Such a hook must not be `static`: clang would call the one function it is ever
+given, and every program would hold it. The functions that find a native or a method by its number are for older frogs; for
+today's code they serve the names that have no number.
+
+What a program knows of itself is data: `emitModuleInit` writes its constants, functions, classes, enums and records as one
+block of bytes (`TableWriter`), with the addresses of its functions beside it, and `fletllvm_mod_load` reads it when the
+program starts. Where the code fails, it calls a function that takes the values as words and always fails
+(`fletllvm_fail_element` and the others): what displays any value is only in a program that displays one.
+
+The linker leaves out what the program does not reach: `-dead_strip` on macOS, `--gc-sections` on Linux, where each function
+and each table has a section of its own; on Windows it does so unasked. The names local to an object go too, but in a `--dev`
+build. Only Windows keeps the tables that say how to unwind a function: nothing unwinds through one, a failure being a status
+that is returned (`linkFlags`, `runtimeFlags`, `Facts.unwinds`).
 
 In a program of one unit, and for a function that only its unit calls, the direct entry is `internal`: clang writes it in
 its callers and drops it.
