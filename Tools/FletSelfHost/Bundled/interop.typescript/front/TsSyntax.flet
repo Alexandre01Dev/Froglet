@@ -44,6 +44,19 @@ export class TsNode {
     var type: TsType? = null;
     /// What a name stands for; for a member, the field, the method or what the library calls it.
     var symbol: TsSymbol? = null;
+    /// What it may hold in spite of `type`: a name or a member without what a test said of it, `xs[9]` past the end.
+    var declared: TsType? = null;
+    /// Where a function is given: the function type asked there, which may take or give something else.
+    var wanted: TsType? = null;
+    /// It goes where nothing may be: `xs[9]` past the end gives nothing there, where it stops the program elsewhere.
+    var bare: Bool = false;
+    /// Of a chain that may stop at a `?.`: what this gives when it does not.
+    var inner: TsType? = null;
+    /// What is asked of the value: 0 all of it, 1 whether it is true, 2 nothing, 3 to be called, 4 its text, 5 the text that
+    /// console.log shows.
+    var asked: Int = 0;
+    /// Its two sides are of two types, and only their text is asked.
+    var mixed: Bool = false;
 
     init(kind: Int, start: Int) {
         this.kind = kind;
@@ -77,6 +90,8 @@ export class TsType {
     var isWhole: Bool = false;
     /// Text: the only values it can be, when the type lists them.
     var values: List<String> = [];
+    /// Option: what stands for nothing, 1 for undefined, 2 for null, 3 for both.
+    var empty: Int = 1;
 
     init(kind: TsTypeKind) {
         this.kind = kind;
@@ -127,6 +142,14 @@ export class TsSymbol {
     var place: Int = 0;
     /// A variable that something may read before it has its value: each read asks first, and stops as JavaScript does.
     var isLate: Bool = false;
+    /// `let line: Line;`: null in the text written until something gives it a value.
+    var isUnset: Bool = false;
+    /// A function that is not the one it is declared in gives it another value: what a test said of it may be over.
+    var isShared: Bool = false;
+    /// Declared with `var`.
+    var isVar: Bool = false;
+    /// A constant whose value has no literal in Froglet, as 1e999.
+    var isMade: Bool = false;
 
     init(kind: TsSymbolKind, name: String, written: String, node: TsNode, file: TsFile?) {
         this.kind = kind;
@@ -139,7 +162,7 @@ export class TsSymbol {
     /// `const NAME = 1`: a constant of Froglet.
     fun isLiteral(): Bool {
         TsNode? value = this.node.c;
-        return this.isConst && value != null && ["Number", "String", "True", "False"].contains(tsNodeNames()[value.kind]);
+        return this.isConst && !this.isMade && value != null && ["Number", "String", "True", "False"].contains(tsNodeNames()[value.kind]);
     }
 }
 
