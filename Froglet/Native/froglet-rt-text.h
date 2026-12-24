@@ -243,24 +243,61 @@ static inline void froglet_text_canonicalise(FrogletString *text) {
 
 /*
  * memcpy for the short copies strings are mostly made of. A variable-length memcpy is a library call, and on
- * the text kernel those calls were a sixth of the time; eight bytes at a time, with the last word allowed to
- * overlap the one before, is a few loads and stores.
+ * the text kernel those calls were a sixth of the time; sixteen, eight or four bytes at a time, the last ones
+ * overlapping those before, are a few loads and stores and no loop for most.
  */
 static inline void froglet_copy_bytes(void *target, const void *source, size_t count) {
     unsigned char *to = (unsigned char *)target;
     const unsigned char *from = (const unsigned char *)source;
-    if (count >= 8 && count <= 64) {
-        for (size_t offset = 0; offset + 8 <= count; offset += 8)
-            memcpy(to + offset, from + offset, 8);
+    if (count >= 16) {
+        if (count > 64) {
+            memcpy(to, from, count);
+            return;
+        }
+        for (size_t offset = 0; offset + 16 < count; offset += 16)
+            memcpy(to + offset, from + offset, 16);
+        memcpy(to + count - 16, from + count - 16, 16);
+    } else if (count >= 8) {
+        memcpy(to, from, 8);
         memcpy(to + count - 8, from + count - 8, 8);
-        return;
+    } else if (count >= 4) {
+        memcpy(to, from, 4);
+        memcpy(to + count - 4, from + count - 4, 4);
+    } else if (count > 0) {
+        /* One, two or three: the first, the middle and the last. */
+        to[0] = from[0];
+        to[count >> 1] = from[count >> 1];
+        to[count - 1] = from[count - 1];
     }
-    if (count < 8) {
-        for (size_t offset = 0; offset < count; offset++)
-            to[offset] = from[offset];
-        return;
+}
+
+/* Whether `count` bytes are the same, as froglet_copy_bytes copies them: what is compared is mostly short too. */
+static inline bool froglet_same_bytes(const void *left, const void *right, size_t count) {
+    const unsigned char *a = (const unsigned char *)left;
+    const unsigned char *b = (const unsigned char *)right;
+    if (count >= 8) {
+        uint64_t x, y;
+        if (count > 32)
+            return memcmp(a, b, count) == 0;
+        for (size_t offset = 0; offset + 8 < count; offset += 8) {
+            memcpy(&x, a + offset, 8);
+            memcpy(&y, b + offset, 8);
+            if (x != y)
+                return false;
+        }
+        memcpy(&x, a + count - 8, 8);
+        memcpy(&y, b + count - 8, 8);
+        return x == y;
     }
-    memcpy(to, from, count);
+    if (count >= 4) {
+        uint32_t x, y, z, t;
+        memcpy(&x, a, 4);
+        memcpy(&y, b, 4);
+        memcpy(&z, a + count - 4, 4);
+        memcpy(&t, b + count - 4, 4);
+        return ((x ^ y) | (z ^ t)) == 0;
+    }
+    return count == 0 || ((a[0] ^ b[0]) | (a[count >> 1] ^ b[count >> 1]) | (a[count - 1] ^ b[count - 1])) == 0;
 }
 
 /* Copies `count` units of `source` from `from` into `target` at `at`, widening when the target is wide. */
@@ -917,26 +954,7 @@ static inline bool froglet_text_cells_equal(const FrogletString *a, const Frogle
         return false;
     if (a->hash != 0 && b->hash != 0 && a->hash != b->hash)
         return false;
-    size_t size = (size_t)a->length << a->wide;
-    const uint8_t *left = froglet_text_bytes(a);
-    const uint8_t *right = froglet_text_bytes(b);
-    /* Short strings, which keys mostly are, compared word by word inline rather than through memcmp. */
-    if (size <= 32) {
-        size_t offset = 0;
-        for (; offset + 8 <= size; offset += 8) {
-            uint64_t x, y;
-            memcpy(&x, left + offset, 8);
-            memcpy(&y, right + offset, 8);
-            if (x != y)
-                return false;
-        }
-        for (; offset < size; offset++) {
-            if (left[offset] != right[offset])
-                return false;
-        }
-        return true;
-    }
-    return memcmp(left, right, size) == 0;
+    return froglet_same_bytes(froglet_text_bytes(a), froglet_text_bytes(b), (size_t)a->length << a->wide);
 }
 
 static inline bool froglet_text_equal(FrogletValue left, FrogletValue right) {
@@ -991,20 +1009,10 @@ static inline uint32_t froglet_text_hash(FrogletString *text) {
 /* Whether `count` units of `a` from `at` equal `count` units of `b` from `from`, across forms. */
 static inline bool froglet_text_region_equal(const FrogletString *a, int64_t at, const FrogletString *b,
         int64_t from, int64_t count) {
-    if (!a->wide && !b->wide) {
-        const uint8_t *left = froglet_text_bytes(a) + at;
-        const uint8_t *right = froglet_text_bytes(b) + from;
-        if (count > 16)
-            return memcmp(left, right, (size_t)count) == 0;
-        for (int64_t index = 0; index < count; index++) {
-            if (left[index] != right[index])
-                return false;
-        }
-        return true;
-    }
-    if (a->wide && b->wide) {
-        return memcmp(froglet_text_wide_units(a) + at, froglet_text_wide_units(b) + from,
-            (size_t)count * sizeof(uint16_t)) == 0;
+    if (a->wide == b->wide) {
+        size_t shift = a->wide;
+        return froglet_same_bytes(froglet_text_bytes(a) + ((size_t)at << shift),
+            froglet_text_bytes(b) + ((size_t)from << shift), (size_t)count << shift);
     }
     for (int64_t index = 0; index < count; index++) {
         if (froglet_text_unit(a, at + index) != froglet_text_unit(b, from + index))
@@ -1306,15 +1314,30 @@ static inline bool froglet_is_white_space(uint16_t unit) {
         unit == 0x202Fu || unit == 0x205Fu || unit == 0x3000u;
 }
 
+/* The same of a unit of one byte: the space, the five control characters from the tab on, U+0085 and U+00A0. */
+static inline bool froglet_is_white_byte(uint8_t unit) {
+    if (unit <= 0x20u)
+        return ((UINT64_C(0x100003E00) >> unit) & 1) != 0;
+    return unit == 0x85u || unit == 0xA0u;
+}
+
 /* string.Trim(): the string itself when there is nothing to trim. */
 static inline FrogletValue froglet_text_trim(FrogletValue value, FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = froglet_as_text(value);
     int64_t start = 0;
     int64_t end = text->length;
-    while (start < end && froglet_is_white_space(froglet_text_unit(text, start)))
-        start++;
-    while (end > start && froglet_is_white_space(froglet_text_unit(text, end - 1)))
-        end--;
+    if (!text->wide) {
+        const uint8_t *bytes = froglet_text_bytes(text);
+        while (start < end && froglet_is_white_byte(bytes[start]))
+            start++;
+        while (end > start && froglet_is_white_byte(bytes[end - 1]))
+            end--;
+    } else {
+        while (start < end && froglet_is_white_space(froglet_text_wide_units(text)[start]))
+            start++;
+        while (end > start && froglet_is_white_space(froglet_text_wide_units(text)[end - 1]))
+            end--;
+    }
     if (start == 0 && end == text->length)
         return froglet_text_share(value, into, status);
     return froglet_text_range(text, start, end - start, into, status);
