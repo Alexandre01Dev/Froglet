@@ -403,11 +403,11 @@ static inline FROGLET_ALWAYS_INLINE int64_t fletllvm_sorted_below(const char *ke
 
 #define FLETLLVM_WORD_KEYS(FORM) (FLETLLVM_KEY(FORM) == 1 || FLETLLVM_KEY(FORM) == 2)
 #define FLETLLVM_REAL_KEYS(FORM) (FLETLLVM_KEY(FORM) == 2)
-/* A definition of keys of one word, for the places in a node; those of a leaf's values need its value's size too. */
+/* A definition of keys of one word, for the places in a node. */
 static const FrogletSortedDef fletllvm_word_keys = { "SortedSet", FROGLET_INTEGER, FROGLET_NULL, 8, 0, false };
 
 static inline char *fletllvm_leaf_value(FrogletSortedNode *leaf, int32_t form, int64_t index) {
-    return froglet_sorted_key(leaf, &fletllvm_word_keys, FROGLET_SORTED_ORDER + 1) + (size_t)index * (FLETLLVM_VALUE(form) == 0 ? 16 : 8);
+    return (char *)(leaf + 1) + leaf->values + (size_t)index * (FLETLLVM_VALUE(form) == 0 ? 16 : 8);
 }
 
 /* The leaf a key is in, or would be. */
@@ -476,7 +476,7 @@ bool fletllvm_sorted_put(uint64_t cell, int32_t form, uint64_t word, uint64_t bi
         }
         return map;
     }
-    if (count >= FROGLET_SORTED_ORDER)
+    if (count >= FROGLET_SORTED_ORDER || count == node->room)
         return fletllvm_sorted_put_any(cell, form, word, bits, tag, status);
     char *key = froglet_sorted_key(node, &fletllvm_word_keys, index);
     memmove(key + 8, key, (size_t)(count - index) * 8);

@@ -472,6 +472,8 @@ static inline int froglet_set_add_any(FrogletMap *set, const FrogletMapDef *defi
  * ------------------------------------------------------------------------------------------------------ */
 
 #define FROGLET_SORTED_ORDER 64
+/* The keys the only leaf of a small tree first has room for: about twice as many each time it is full, then as any leaf. */
+#define FROGLET_SORTED_FIRST_ROOM 6
 #define FROGLET_SORTED_MINIMUM (FROGLET_SORTED_ORDER / 2)
 
 /* Ordinal order of two strings, by UTF-16 code unit and then by length: string.CompareOrdinal's sign. */
@@ -515,6 +517,9 @@ typedef struct FrogletSortedNode FrogletSortedNode;
 struct FrogletSortedNode {
     int32_t count;
     bool leaf;
+    /* The keys a leaf has room for, and how far after its first key its values start. */
+    uint8_t room;
+    uint16_t values;
     int64_t total;
     FrogletSortedNode *next;
     FrogletSortedNode *previous;
@@ -531,8 +536,8 @@ typedef struct FrogletSortedTree {
     /* The sequential cursor: the position, leaf and slot of the last key read by position, at this version. */
     int64_t cursor_index;
     FrogletSortedNode *cursor_leaf;
-    int32_t cursor_slot;
     int32_t cursor_version;
+    int16_t cursor_slot;
     uint8_t collector;
 } FrogletSortedTree;
 
@@ -545,8 +550,7 @@ static inline char *froglet_sorted_key(FrogletSortedNode *node, const FrogletSor
 }
 
 static inline char *froglet_sorted_value(FrogletSortedNode *node, const FrogletSortedDef *definition, int64_t index) {
-    return (char *)(node + 1) + (size_t)(FROGLET_SORTED_ORDER + 1) * definition->key_size +
-        (size_t)index * definition->value_size;
+    return (char *)(node + 1) + node->values + (size_t)index * definition->value_size;
 }
 
 static inline FrogletSortedNode **froglet_sorted_children(FrogletSortedNode *node, const FrogletSortedDef *definition) {
@@ -557,9 +561,10 @@ static inline int64_t *froglet_sorted_sizes(FrogletSortedNode *node, const Frogl
     return (int64_t *)(void *)(froglet_sorted_children(node, definition) + FROGLET_SORTED_ORDER + 1);
 }
 
-static inline size_t froglet_sorted_node_size(const FrogletSortedDef *definition, bool leaf) {
-    return leaf
-        ? sizeof(FrogletSortedNode) + (size_t)(FROGLET_SORTED_ORDER + 1) * (definition->key_size + definition->value_size)
+/* Of a leaf with room for so many keys, or, for 0, of a branch. */
+static inline size_t froglet_sorted_node_size(const FrogletSortedDef *definition, int room) {
+    return room > 0
+        ? sizeof(FrogletSortedNode) + (size_t)room * (definition->key_size + definition->value_size)
         : sizeof(FrogletSortedNode) + (size_t)FROGLET_SORTED_ORDER * definition->key_size +
             (size_t)(FROGLET_SORTED_ORDER + 1) * (sizeof(FrogletSortedNode *) + sizeof(int64_t));
 }
@@ -660,16 +665,19 @@ static inline FrogletValue froglet_sorted_new(const FrogletSortedDef *definition
     return froglet_collection_marked(tree, kind, definition->cyclic);
 }
 
-static inline FrogletSortedNode *froglet_sorted_node_new(const FrogletSortedDef *definition, bool leaf,
+/* A leaf with room for so many keys, or, for 0, a branch. */
+static inline FrogletSortedNode *froglet_sorted_node_new(const FrogletSortedDef *definition, int room,
         FrogletStatus *status) {
-    size_t size = froglet_sorted_node_size(definition, leaf);
+    size_t size = froglet_sorted_node_size(definition, room);
     FrogletSortedNode *node = (FrogletSortedNode *)froglet_mem_calloc(1, size);
     if (node == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet sorted collection could not grow.");
         return NULL;
     }
     FROGLET_ON_ALLOCATE(size);
-    node->leaf = leaf;
+    node->leaf = room > 0;
+    node->room = (uint8_t)room;
+    node->values = (uint16_t)((size_t)room * definition->key_size);
     return node;
 }
 
@@ -761,7 +769,7 @@ FROGLET_MAYBE_UNUSED static int64_t froglet_sorted_sum_sizes(FrogletSortedNode *
  */
 FROGLET_MAYBE_UNUSED static bool froglet_sorted_split_leaf(FrogletSortedTree *tree, FrogletSortedNode *leaf,
         const FrogletSortedDef *definition, bool appending, FrogletSortedSplit *split, FrogletStatus *status) {
-    FrogletSortedNode *right = froglet_sorted_node_new(definition, true, status);
+    FrogletSortedNode *right = froglet_sorted_node_new(definition, FROGLET_SORTED_ORDER + 1, status);
     if (right == NULL)
         return false;
     int32_t keep = appending ? leaf->count - 1 : leaf->count / 2;
@@ -790,7 +798,7 @@ FROGLET_MAYBE_UNUSED static bool froglet_sorted_split_leaf(FrogletSortedTree *tr
 /* Splits a branch that overflowed: the separator between the halves moves up, its count with it. */
 FROGLET_MAYBE_UNUSED static bool froglet_sorted_split_branch(FrogletSortedNode *branch, const FrogletSortedDef *definition,
         FrogletSortedSplit *split, FrogletStatus *status) {
-    FrogletSortedNode *right = froglet_sorted_node_new(definition, false, status);
+    FrogletSortedNode *right = froglet_sorted_node_new(definition, 0, status);
     if (right == NULL)
         return false;
     int32_t keep = branch->count / 2;
@@ -874,15 +882,36 @@ FROGLET_MAYBE_UNUSED static int froglet_sorted_insert(FrogletSortedTree *tree, F
     return added;
 }
 
+/* Makes the only leaf of a tree, there or not yet, one with room for another key. */
+FROGLET_MAYBE_UNUSED static bool froglet_sorted_grow_leaf(FrogletSortedTree *tree, const FrogletSortedDef *definition,
+        FrogletStatus *status) {
+    FrogletSortedNode *leaf = tree->root;
+    int room = leaf == NULL ? FROGLET_SORTED_FIRST_ROOM : leaf->room * 2 + 2;
+    FrogletSortedNode *larger = froglet_sorted_node_new(definition,
+        room > FROGLET_SORTED_MINIMUM ? FROGLET_SORTED_ORDER + 1 : room, status);
+    if (larger == NULL)
+        return false;
+    if (leaf != NULL) {
+        larger->count = leaf->count;
+        larger->total = leaf->total;
+        memcpy(froglet_sorted_key(larger, definition, 0), froglet_sorted_key(leaf, definition, 0),
+            (size_t)leaf->count * definition->key_size);
+        if (definition->value_size > 0)
+            memcpy(froglet_sorted_value(larger, definition, 0), froglet_sorted_value(leaf, definition, 0),
+                (size_t)leaf->count * definition->value_size);
+        froglet_mem_free(leaf);
+    }
+    tree->root = tree->first = tree->last = larger;
+    tree->cursor_leaf = NULL;
+    return true;
+}
+
 /* Stores a key into the tree, as froglet_sorted_insert does below a node, growing a root when it splits. */
 FROGLET_MAYBE_UNUSED static int froglet_sorted_store(FrogletSortedTree *tree, const FrogletSortedDef *definition, const void *key,
         const void *value, bool replace, FrogletStatus *status) {
-    if (tree->root == NULL) {
-        FrogletSortedNode *leaf = froglet_sorted_node_new(definition, true, status);
-        if (leaf == NULL)
-            return -1;
-        tree->root = tree->first = tree->last = leaf;
-    }
+    if ((tree->root == NULL || (tree->root->leaf && tree->root->count == tree->root->room)) &&
+            !froglet_sorted_grow_leaf(tree, definition, status))
+        return -1;
     FrogletSortedSplit split;
     int added = froglet_sorted_insert(tree, tree->root, definition, key, value, replace, &split, status);
     if (added < 0)
@@ -890,7 +919,7 @@ FROGLET_MAYBE_UNUSED static int froglet_sorted_store(FrogletSortedTree *tree, co
     if (added > 0)
         tree->cursor_leaf = NULL;
     if (split.right != NULL) {
-        FrogletSortedNode *root = froglet_sorted_node_new(definition, false, status);
+        FrogletSortedNode *root = froglet_sorted_node_new(definition, 0, status);
         if (root == NULL)
             return -1;
         froglet_sorted_children(root, definition)[0] = tree->root;
@@ -1212,7 +1241,7 @@ static inline char *froglet_sorted_key_at(FrogletSortedTree *tree, const Froglet
             node = froglet_sorted_children(node, definition)[child];
         }
         tree->cursor_leaf = node;
-        tree->cursor_slot = (int32_t)remaining;
+        tree->cursor_slot = (int16_t)remaining;
     }
     tree->cursor_index = index;
     tree->cursor_version = tree->version;
