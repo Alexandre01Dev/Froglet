@@ -1611,11 +1611,6 @@ class FullWriter {
         this.line("store i64 ${bits}, ptr ${p}${note}");
     }
 
-    fun checks(): Bool {
-        Facts? facts = this.facts;
-        return facts != null && (facts as Facts).check;
-    }
-
     /// With FL_CHECK, the program tests that a value of tag `tag` is of fact `kind`.
     fun checkFact(tag: String, kind: Int) {
         if (this.checks() && kind != 47) {
