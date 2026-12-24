@@ -1,0 +1,1515 @@
+// What the front end knows of every expression of a program of TypeScript: its type, and what each name stands for. A
+// subset, enough to try the hook on real code: numbers, strings, booleans, arrays, functions, interfaces, classes, what may be
+// undefined, imports. What it does not know is refused at its place, with what to write.
+include TypeScript.TsKinds;
+import TypeScript.TsText.{TsText, TsProblem};
+import TypeScript.TsSyntax.{TsNode, TsType, TsTypeKind, TsObject, TsSymbol, TsSymbolKind, TsFile, TsImport};
+import TypeScript.TsModules.{TsModules, TsFinding};
+
+export fun tsType(kind: TsTypeKind): TsType {
+    return TsType(kind);
+}
+
+export fun tsArray(element: TsType): TsType {
+    TsType type = TsType(TsTypeKind.Array);
+    type.element = element;
+    return type;
+}
+
+export fun tsOption(element: TsType): TsType {
+    if (element.kind == TsTypeKind.Option) { return element; }
+    TsType type = TsType(TsTypeKind.Option);
+    type.element = element;
+    return type;
+}
+
+export fun tsFunction(parameters: List<TsType>, least: Int, result: TsType): TsType {
+    TsType type = TsType(TsTypeKind.Function);
+    type.parameters = parameters;
+    type.least = least;
+    type.element = result;
+    return type;
+}
+
+/// The type as TypeScript writes it, for a message.
+export fun tsShown(type: TsType): String {
+    TsType? element = type.element;
+    return match (type.kind) {
+        TsTypeKind.Number => "number",
+        TsTypeKind.Text => if (type.values.length > 0) type.values.map(fun(value: String): String => "\"${value}\"").join(" | ") else "string",
+        TsTypeKind.Bool => "boolean",
+        TsTypeKind.Void => "void",
+        TsTypeKind.Undefined => "undefined",
+        TsTypeKind.Null => "null",
+        TsTypeKind.Never => "never",
+        TsTypeKind.Array => if (element == null) "[]" else "${tsShown(element)}[]",
+        TsTypeKind.Option => if (element == null) "undefined" else "${tsShown(element)} | undefined",
+        TsTypeKind.Function => "(${type.parameters.map(fun(one: TsType): String => tsShown(one)).join(", ")}) => ${if (element == null) "void" else tsShown(element)}",
+        TsTypeKind.Object => type.object?.name ?? "object",
+        _ => "module"
+    };
+}
+
+/// Whether a value of `from` can go where `to` is wanted.
+export fun tsFits(from: TsType, to: TsType): Bool {
+    if (from.kind == TsTypeKind.Never) { return true; }
+    TsType? toElement = to.element;
+    if (to.kind == TsTypeKind.Option && toElement != null) {
+        if (from.kind == TsTypeKind.Undefined || from.kind == TsTypeKind.Null) { return true; }
+        TsType? fromElement = from.element;
+        return if (from.kind == TsTypeKind.Option && fromElement != null) tsFits(fromElement, toElement) else tsFits(from, toElement);
+    }
+    if (to.kind == TsTypeKind.Void) { return from.kind == TsTypeKind.Void || from.kind == TsTypeKind.Undefined; }
+    if (from.kind != to.kind) { return false; }
+    TsType? fromElement = from.element;
+    if (from.kind == TsTypeKind.Text && to.values.length > 0) {
+        return from.values.length > 0 && from.values.all(fun(value: String): Bool => to.values.contains(value));
+    }
+    if (from.kind == TsTypeKind.Array) {
+        return fromElement == null || toElement == null || fromElement.kind == TsTypeKind.Never || tsFits(fromElement, toElement);
+    }
+    if (from.kind == TsTypeKind.Object) {
+        var object = from.object;
+        while (object != null) {
+            if (object == to.object) { return true; }
+            object = (object as TsObject).base;
+        }
+        return false;
+    }
+    if (from.kind == TsTypeKind.Function) {
+        if (from.least > to.parameters.length) { return false; }
+        return toElement == null || toElement.kind == TsTypeKind.Void || fromElement == null || tsFits(fromElement, toElement);
+    }
+    return true;
+}
+
+/// The words of Froglet that no name can be (40-names/words.out), and what a member may not be called: Froglet gives
+/// `equals`, `hashCode` and `toString` a meaning of its own.
+export fun tsFrogletWords(): List<String> {
+    return ["ref", "in", "is", "defer", "using", "fun", "on", "event", "emit", "include", "use", "as", "exclude", "override", "struct", "init", "private", "readonly",
+        "var", "const", "if", "else", "while", "for", "break", "continue", "try", "catch", "finally", "throw", "return", "import", "export", "abstract", "static", "class",
+        "interface", "enum", "extends", "this", "super", "true", "false", "null", "await", "print", "Error", "type", "contract", "str", "List", "Map", "Set", "String", "Float", "Int", "Bool", "Any",
+        "equals", "hashCode", "toString", "js", "math"];
+}
+
+export class TsChecker {
+    var modules: TsModules;
+    var findings: List<TsFinding>;
+    /// The names already given at the top of the module written.
+    var taken: Set<String>;
+    var words: Set<String>;
+    var objects: List<TsObject> = [];
+    var shapes: Map<String, TsObject> = {};
+    var file: TsFile;
+    var scopes: List<Map<String, TsSymbol>> = [];
+    /// What the tests met so far say of names, by how they are written: `x`, `this.next`, `user.email`.
+    var facts: Map<String, TsType> = {};
+    var gives: TsType? = null;
+    var found: List<TsType> = [];
+    var owner: TsObject? = null;
+    var number: TsType;
+    var text: TsType;
+    var bool: TsType;
+    var nothing: TsType;
+    var undefined: TsType;
+
+    init(modules: TsModules, first: TsFile, taken: Set<String>) {
+        this.modules = modules;
+        this.findings = modules.findings;
+        this.taken = taken;
+        this.words = Set<String>();
+        for (word in tsFrogletWords()) { this.words.add(word); }
+        this.file = first;
+        this.number = tsType(TsTypeKind.Number);
+        this.text = tsType(TsTypeKind.Text);
+        this.bool = tsType(TsTypeKind.Bool);
+        this.nothing = tsType(TsTypeKind.Void);
+        this.undefined = tsType(TsTypeKind.Undefined);
+    }
+
+    // ==== names ====
+
+    fun refuse(node: TsNode, message: String): Void {
+        throw TsProblem("FLET1362", message, node.start, node.end);
+    }
+
+    fun tsNote(problem: TsProblem) {
+        this.findings.add(TsFinding(this.file.source, problem.code, problem.message, problem.start, problem.end));
+    }
+
+    /// The name itself, when Froglet can write it.
+    fun plain(name: String): String {
+        String safe = name.replace("\$", "_S");
+        return if (this.words.contains(safe)) safe + "_" else safe;
+    }
+
+    /// A name for the top of the module: the one of the file when nobody has it.
+    fun unique(name: String): String {
+        String base = this.plain(name);
+        var tried = base;
+        var number = 2;
+        while (!this.taken.add(tried)) {
+            tried = "${base}_${number}";
+            number += 1;
+        }
+        return tried;
+    }
+
+    fun tsFind(name: String): TsSymbol? {
+        var i = this.scopes.length - 1;
+        while (i >= 0) {
+            TsSymbol? symbol = this.scopes[i].get(name);
+            if (symbol != null) { return symbol; }
+            i -= 1;
+        }
+        return this.file.names.get(name);
+    }
+
+    fun open() {
+        Map<String, TsSymbol> names = {};
+        this.scopes.add(names);
+    }
+
+    fun tsClose() {
+        this.scopes.pop();
+    }
+
+    fun declare(name: TsNode, type: TsType, isConst: Bool): TsSymbol {
+        TsSymbol symbol = TsSymbol(TsSymbolKind.Variable, name.text, this.plain(name.text), name, this.file);
+        symbol.type = type;
+        symbol.isConst = isConst;
+        name.symbol = symbol;
+        name.type = type;
+        this.scopes[this.scopes.length - 1][name.text] = symbol;
+        return symbol;
+    }
+
+    // ==== declarations ====
+
+    fun tsTop(node: TsNode, kind: TsSymbolKind, name: TsNode?) {
+        if (name == null) { return; }
+        TsSymbol symbol = TsSymbol(kind, name.text, if (kind == TsSymbolKind.Type) name.text else this.unique(name.text), node, this.file);
+        symbol.isExported = node.has(kExport);
+        name.symbol = symbol;
+        this.file.names[name.text] = symbol;
+        symbol.place = 1;
+        if (symbol.isExported) { this.file.exports[name.text] = symbol; }
+    }
+
+    fun collect(file: TsFile) {
+        this.file = file;
+        for (node in file.tree.tsList()) {
+            var one = node;
+            Bool isDefault = node.kind == nExportDefault;
+            TsNode? given = node.a;
+            if (isDefault && given != null) { one = given; }
+            if (one.kind == nFunctionDecl && one.c != null) {
+                TsNode? name = one.a;
+                if (name == null) {
+                    TsNode made = TsNode(nName, one.start);
+                    made.text = "defaultExport";
+                    one.a = made;
+                    name = made;
+                }
+                this.tsTop(one, TsSymbolKind.Function, name);
+                if (isDefault) { this.exportDefault(file, name); }
+            } else if (one.kind == nClassDecl || one.kind == nInterface) {
+                this.tsTop(one, TsSymbolKind.Class, one.a);
+                if (isDefault) { this.exportDefault(file, one.a); }
+                this.object(one);
+            } else if (one.kind == nTypeAlias) {
+                this.tsTop(one, TsSymbolKind.Type, one.a);
+            } else if (one.kind == nVar) {
+                for (each in one.tsList()) {
+                    TsNode? target = each.a;
+                    if (target == null || target.kind != nName) { continue; }
+                    this.tsTop(each, TsSymbolKind.Variable, target);
+                    TsSymbol? symbol = target.symbol;
+                    if (symbol != null) {
+                        symbol.isConst = one.op == kConst;
+                        symbol.isExported = one.has(kExport);
+                        if (symbol.isExported) { file.exports[target.text] = symbol; }
+                    }
+                }
+            } else if (isDefault && given != null) {
+                TsNode name = TsNode(nName, given.start);
+                name.text = "defaultExport";
+                this.tsTop(node, TsSymbolKind.Variable, name);
+                this.exportDefault(file, name);
+            }
+        }
+    }
+
+    fun exportDefault(file: TsFile, name: TsNode?) {
+        TsSymbol? symbol = name?.symbol;
+        if (symbol != null) {
+            symbol.isExported = true;
+            file.exports["default"] = symbol;
+        }
+    }
+
+    fun object(node: TsNode) {
+        TsNode? name = node.a;
+        TsSymbol? symbol = name?.symbol;
+        if (symbol == null) { return; }
+        TsObject object = TsObject(symbol.name, symbol.written);
+        object.isClass = node.kind == nClassDecl;
+        this.objects.add(object);
+        TsType type = tsType(TsTypeKind.Object);
+        type.object = object;
+        symbol.type = type;
+    }
+
+    /// The names that `file` takes from others, once every file has its own.
+    fun tsLink(file: TsFile) {
+        this.file = file;
+        for (one in file.imports) {
+            TsFile? other = one.file;
+            TsNode node = one.node;
+            if (other == null) { continue; }
+            if (node.kind == nExportAll) {
+                TsNode? alias = node.a;
+                if (alias != null) {
+                    file.exports[alias.text] = this.moduleSymbol(other, node);
+                } else {
+                    for (name in other.exports) {
+                        if (name != "default" && !file.exports.containsKey(name)) { file.exports[name] = other.exports[name]; }
+                    }
+                }
+                continue;
+            }
+            for (each in node.tsList()) {
+                TsSymbol? symbol = other.exports.get(each.text);
+                TsNode? local = each.a;
+                if (symbol == null) {
+                    this.tsNote(TsProblem("FLET1361", "${tail(other.source.path)} exports no '${each.text}'.", each.start, each.end));
+                } else if (local != null) {
+                    if (node.kind == nImport) { file.names[local.text] = symbol; } else { file.exports[local.text] = symbol; }
+                }
+            }
+            TsNode? main = node.a;
+            if (node.kind == nImport && main != null) {
+                TsSymbol? symbol = other.exports.get("default");
+                if (symbol == null) {
+                    this.tsNote(TsProblem("FLET1361", "${tail(other.source.path)} has no default export: write import { name } from.", main.start, main.end));
+                } else {
+                    file.names[main.text] = symbol;
+                }
+            }
+            TsNode? whole = node.b;
+            if (node.kind == nImport && whole != null) { file.names[whole.text] = this.moduleSymbol(other, whole); }
+        }
+        for (node in file.tree.tsList()) {
+            if (node.kind != nExportNames || node.star) { continue; }
+            for (each in node.tsList()) {
+                TsSymbol? symbol = file.names.get(each.text);
+                TsNode? other = each.a;
+                if (symbol == null) {
+                    this.tsNote(TsProblem("FLET1361", "'${each.text}' is not declared in this file.", each.start, each.end));
+                } else if (other != null) {
+                    symbol.isExported = true;
+                    file.exports[other.text] = symbol;
+                }
+            }
+        }
+    }
+
+    /// `import { Quiet } from "./loud.ts"` where every name is a type: TypeScript leaves the import out of the program, and
+    /// Node refuses it. One that says `type` before a name stays, as in Node.
+    fun isElided(one: TsImport): Bool {
+        TsNode node = one.node;
+        TsFile? other = one.file;
+        if (node.kind != nImport || node.a != null || node.b != null || node.star || other == null || node.tsList().length == 0) { return false; }
+        for (each in node.tsList()) {
+            TsSymbol? symbol = other.exports.get(each.text);
+            if (each.has(kType) || symbol == null) { return false; }
+            Bool isType = symbol.kind == TsSymbolKind.Type || (symbol.kind == TsSymbolKind.Class && symbol.node.kind == nInterface);
+            if (!isType) { return false; }
+        }
+        return true;
+    }
+
+    fun moduleSymbol(other: TsFile, node: TsNode): TsSymbol {
+        TsSymbol symbol = TsSymbol(TsSymbolKind.Module, node.text, "", node, other);
+        symbol.type = tsType(TsTypeKind.Module);
+        return symbol;
+    }
+
+    // ==== types ====
+
+    fun typeOf(node: TsNode): TsType {
+        Int kind = node.kind;
+        TsNode? inner = node.a;
+        if (kind == nTName) { return this.namedType(node); }
+        if (kind == nTParen && inner != null) { return this.typeOf(inner); }
+        if (kind == nTArray && inner != null) { return tsArray(this.typeOf(inner)); }
+        if (kind == nTOperator && node.op == kReadonly && inner != null) { return this.typeOf(inner); }
+        if (kind == nTLiteral && inner != null) {
+            if (inner.kind == nString) {
+                TsType type = tsType(TsTypeKind.Text);
+                type.values = [inner.text];
+                return type;
+            }
+            if (inner.kind == nTrue || inner.kind == nFalse) { return this.bool; }
+            if (inner.kind == nNull) { return tsType(TsTypeKind.Null); }
+            return this.number;
+        }
+        if (kind == nTUnion) { return this.unionType(node); }
+        if (kind == nTFunction) {
+            List<TsType> parameters = [];
+            var least = 0;
+            for (one in node.tsList()) {
+                TsNode? written = one.b;
+                TsType type = if (written == null) this.unknown(one) else this.typeOf(written);
+                if (one.rest) { this.refuse(one, "A function type with '...' is not compiled yet: give it an array."); }
+                if (!one.optional) { least += 1; }
+                parameters.add(if (one.optional) tsOption(type) else type);
+            }
+            TsNode? result = node.b;
+            return tsFunction(parameters, least, if (result == null) this.nothing else this.typeOf(result));
+        }
+        if (kind == nTObject) {
+            String key = this.file.source.tsSlice(node.start, node.end);
+            TsObject? known = this.shapes.get(key);
+            TsObject object = known ?? TsObject(key, this.unique("Shape"));
+            TsType type = tsType(TsTypeKind.Object);
+            type.object = object;
+            if (known == null) {
+                this.shapes[key] = object;
+                this.objects.add(object);
+                this.members(object, node);
+            }
+            return type;
+        }
+        this.refuse(node, "This type is not compiled yet: name the type it comes to.");
+        return this.nothing;
+    }
+
+    fun unknown(node: TsNode): TsType {
+        this.refuse(node, "'${this.file.source.tsSlice(node.start, node.end)}' has no type: write ${this.file.source.tsSlice(node.start, node.end)}: number, or what it is.");
+        return this.nothing;
+    }
+
+    fun namedType(node: TsNode): TsType {
+        String name = node.text;
+        List<TsNode> given = node.tsList();
+        if (name == "number") { return this.number; }
+        if (name == "string") { return this.text; }
+        if (name == "boolean") { return this.bool; }
+        if (name == "void") { return this.nothing; }
+        if (name == "undefined") { return this.undefined; }
+        if (name == "never") { return tsType(TsTypeKind.Never); }
+        if ((name == "Array" || name == "ReadonlyArray") && given.length == 1) { return tsArray(this.typeOf(given[0])); }
+        if (name == "Readonly" && given.length == 1) { return this.typeOf(given[0]); }
+        if (name == "any" || name == "unknown") {
+            this.refuse(node, "'${name}' says nothing of the value: write its type.");
+        }
+        TsSymbol? symbol = this.tsFind(name);
+        if (symbol == null) {
+            this.refuse(node, "There is no type '${name}' here.");
+            return this.nothing;
+        }
+        if (given.length > 0) { this.refuse(node, "A type with type parameters is not compiled yet."); }
+        return this.typeOfSymbol(symbol, node);
+    }
+
+    fun typeOfSymbol(symbol: TsSymbol, at: TsNode): TsType {
+        TsType? known = symbol.type;
+        if (known != null) { return known; }
+        if (symbol.isBusy) {
+            this.refuse(at, "What '${symbol.name}' is depends on itself: write its type.");
+        }
+        symbol.isBusy = true;
+        TsFile here = this.file;
+        List<Map<String, TsSymbol>> scopes = this.scopes;
+        Map<String, TsType> facts = this.facts;
+        TsFile? home = symbol.file;
+        if (home != null && home != here) {
+            this.file = home;
+            this.scopes = List<Map<String, TsSymbol>>();
+            this.facts = noFacts();
+        }
+        TsType type = this.nothing;
+        TsNode node = symbol.node;
+        try {
+            TsNode? written = node.b;
+            TsNode? value = node.c;
+            if (symbol.kind == TsSymbolKind.Type && written != null) {
+                type = this.typeOf(written);
+                TsObject? shape = type.object;
+                if (written.kind == nTObject && shape != null && shape.name.startsWith("{")) { shape.name = symbol.name; }
+            } else if (symbol.kind == TsSymbolKind.Function) {
+                type = this.signature(node);
+            } else if (node.kind == nExportDefault) {
+                TsNode? given = node.a;
+                if (given != null) { type = this.value(given, null); }
+            } else if (written != null) {
+                type = this.typeOf(written);
+            } else if (value != null && this.saysItsType(value)) {
+                type = this.signature(value);
+                symbol.type = type;                                 // it can call itself
+                this.value(value, type);
+            } else if (value != null) {
+                type = this.wide(this.value(value, null), symbol.isConst);
+            }
+        } finally {
+            this.file = here;
+            this.scopes = scopes;
+            this.facts = facts;
+            symbol.isBusy = false;
+        }
+        symbol.type = type;
+        return type;
+    }
+
+    /// The type of a variable whose first value has the type `type`: a `let` that starts as "a" is any string.
+    fun wide(type: TsType, isConst: Bool): TsType {
+        if (type.kind == TsTypeKind.Text && type.values.length > 0 && !isConst) { return this.text; }
+        return type;
+    }
+
+    /// `(n: number): number => ...`
+    fun saysItsType(node: TsNode): Bool {
+        return (node.kind == nArrow || node.kind == nFunction) && node.b != null && node.tsList().all(fun(one: TsNode): Bool => one.b != null);
+    }
+
+    fun unionType(node: TsNode): TsType {
+        var empty = false;
+        TsType? kept = null;
+        for (one in node.tsList()) {
+            TsType type = this.typeOf(one);
+            TsType? before = kept;
+            if (type.kind == TsTypeKind.Undefined || type.kind == TsTypeKind.Null) {
+                empty = true;
+            } else if (before == null) {
+                kept = type;
+            } else if (before.kind == TsTypeKind.Text && type.kind == TsTypeKind.Text) {
+                TsType both = tsType(TsTypeKind.Text);
+                if (before.values.length > 0 && type.values.length > 0) {
+                    for (value in before.values) { both.values.add(value); }
+                    for (value in type.values) { both.values.add(value); }
+                }
+                kept = both;
+            } else if (before.kind != type.kind || type.kind == TsTypeKind.Object || type.kind == TsTypeKind.Array || type.kind == TsTypeKind.Function) {
+                this.refuse(node, "A value that is ${tsShown(before)} or ${tsShown(type)} is not compiled yet.");
+            }
+        }
+        TsType? only = kept;
+        if (only == null) { return this.undefined; }
+        return if (empty) tsOption(only) else only;
+    }
+
+    // ==== functions and classes ====
+
+    /// The type of a function: what it takes, and what it gives, worked out from its body when it does not say.
+    fun signature(node: TsNode): TsType {
+        List<TsType> parameters = [];
+        var least = 0;
+        List<TsNode>? generic = node.more;
+        if (generic != null) { this.refuse(generic[0], "A function with type parameters is not compiled yet."); }
+        for (one in node.tsList()) {
+            TsNode? written = one.b;
+            TsNode? given = one.c;
+            if (one.rest) { this.refuse(one, "'...' in the parameters is not compiled yet: take an array."); }
+            TsType type = if (written != null) this.typeOf(written) else if (given != null) this.wide(this.value(given, null), false) else this.unknown(one);
+            if (given == null && !one.optional) { least = parameters.length + 1; }
+            parameters.add(if (one.optional || given != null) tsOption(type) else type);
+        }
+        TsNode? result = node.b;
+        if (result != null) { return tsFunction(parameters, least, this.typeOf(result)); }
+        TsNode? body = node.c;
+        if (body == null || node.kind == nConstructor) { return tsFunction(parameters, least, this.nothing); }
+        List<TsType> found = this.bodyOf(node, parameters, null);
+        return tsFunction(parameters, least, this.common(node, found));
+    }
+
+    /// The type of everything the function just checked returns.
+    fun common(node: TsNode, found: List<TsType>): TsType {
+        TsType? kept = null;
+        for (one in found) {
+            TsType? before = kept;
+            if (before == null || tsFits(before, one)) {
+                kept = one;
+            } else if (!tsFits(one, before)) {
+                if (one.kind == TsTypeKind.Undefined || one.kind == TsTypeKind.Null) { kept = tsOption(before); }
+                else if (before.kind == TsTypeKind.Undefined || before.kind == TsTypeKind.Null) { kept = tsOption(one); }
+                else { this.refuse(node, "This function gives ${tsShown(before)} or ${tsShown(one)}: write what it gives after its parameters."); }
+            }
+        }
+        TsType? all = kept;
+        return if (all == null) this.nothing else this.wide(all, false);
+    }
+
+    /// Goes through the body of a function; gives the type of each thing it returns.
+    fun bodyOf(node: TsNode, parameters: List<TsType>, gives: TsType?): List<TsType> {
+        TsType? before = this.gives;
+        List<TsType> found = this.found;
+        Map<String, TsType> facts = this.facts;
+        this.gives = gives;
+        this.found = List<TsType>();
+        List<TsType> mine = this.found;
+        // What was tested outside may have changed when the function runs, but for what never changes.
+        Map<String, TsType> kept = {};
+        for (path in facts) {
+            TsSymbol? symbol = this.tsFind(path);
+            if (symbol != null && symbol.isConst) { kept[path] = facts[path]; }
+        }
+        this.facts = kept;
+        this.open();
+        List<TsNode> all = node.tsList();
+        for (i in 0..all.length) {
+            TsNode? name = all[i].a;
+            TsType type = if (i < parameters.length) parameters[i] else this.nothing;
+            TsNode? given = all[i].c;
+            TsType? element = type.element;
+            if (name == null) { continue; }
+            if (name.kind != nName) { this.refuse(name, "A pattern in the parameters is not compiled yet: name the parameter, then take it apart."); }
+            if (given != null) { this.value(given, element); }
+            this.declare(name, if (given != null && element != null) element else type, false);
+        }
+        TsNode? body = node.c;
+        if (body != null) {
+            if (body.kind == nBlock) {
+                this.block(body);
+            } else {
+                TsType type = this.value(body, gives);
+                if (gives != null && gives.kind != TsTypeKind.Void && !tsFits(type, gives)) { this.mismatch(body, type, gives); }
+                mine.add(type);
+            }
+        }
+        this.tsClose();
+        this.gives = before;
+        this.facts = facts;
+        this.found = found;
+        return mine;
+    }
+
+    fun members(object: TsObject, node: TsNode) {
+        TsNode? base = node.b;
+        if (base != null) {
+            TsNode? named = base.a;
+            TsSymbol? symbol = if (named == null) null else this.tsFind(named.text);
+            object.base = symbol?.type?.object;
+            if (object.base == null) { this.refuse(base, "Only a class of the program can be extended."); }
+        }
+        for (one in node.extra ?? List<TsNode>()) {
+            if (node.kind == nClassDecl) { this.refuse(one, "'implements' is not compiled yet: the class is what a function asks for."); }
+            TsObject? other = this.typeOf(one).object;
+            if (other != null) {
+                for (name in other.fields) {
+                    object.members[name] = other.members[name];
+                    object.fields.add(name);
+                }
+            }
+        }
+        for (one in node.tsList()) {
+            TsNode? key = one.a;
+            if (one.kind == nConstructor) {
+                object.maker = this.signature(one);
+                for (each in one.tsList()) {
+                    TsNode? name = each.a;
+                    if (each.modifiers != null && name != null) {
+                        TsNode? written = each.b;
+                        this.field(object, name, if (written == null) this.unknown(each) else this.typeOf(written), each);
+                    }
+                }
+                continue;
+            }
+            if (key == null || (key.kind != nName && key.kind != nPrivateName)) {
+                this.refuse(one, "This member is not compiled yet.");
+                continue;
+            }
+            if (one.kind == nField) {
+                TsNode? written = one.b;
+                TsNode? given = one.c;
+                TsType type = if (written != null) this.typeOf(written) else if (given != null) this.wide(this.value(given, null), false) else this.unknown(key);
+                this.field(object, key, if (one.optional) tsOption(type) else type, one);
+            } else {
+                TsSymbol symbol = TsSymbol(if (one.kind == nGetter) TsSymbolKind.Getter else TsSymbolKind.Method, key.text, this.member(key.text), one, this.file);
+                key.symbol = symbol;
+                object.members[key.text] = symbol;
+                TsNode? result = one.b;
+                // A method that does not say what it gives is worked out when it is asked for.
+                if (result != null || one.c == null) { symbol.type = this.signature(one); }
+            }
+        }
+    }
+
+    fun member(name: String): String {
+        return this.plain(if (name.startsWith("#")) name.substring(1) + "_" else name);
+    }
+
+    fun field(object: TsObject, name: TsNode, type: TsType, node: TsNode) {
+        TsSymbol symbol = TsSymbol(TsSymbolKind.Field, name.text, this.member(name.text), node, this.file);
+        symbol.type = type;
+        symbol.isConst = node.has(kReadonly);
+        name.symbol = symbol;
+        object.members[name.text] = symbol;
+        object.fields.add(name.text);
+    }
+
+    // ==== the program ====
+
+    /// Works out every file of `files`; what is wrong goes to the findings, one statement after the other.
+    fun tsRun(files: List<TsFile>) {
+        for (file in files) { this.collect(file); }
+        for (file in files) { this.tsLink(file); }
+        for (file in files) {
+            for (one in file.imports) { one.isType = one.isType || this.isElided(one); }
+        }
+        for (file in files) {
+            this.file = file;
+            for (node in file.tree.tsList()) {
+                TsNode? given = node.a;
+                TsNode one = if (node.kind == nExportDefault && given != null) given else node;
+                if (one.kind == nClassDecl || one.kind == nInterface) {
+                    TsObject? object = one.a?.symbol?.type?.object;
+                    if (object != null) { this.tsKept(fun() { this.members(object, one); }); }
+                }
+            }
+        }
+        for (file in files) {
+            this.file = file;
+            this.scopes = List<Map<String, TsSymbol>>();
+            this.facts = noFacts();
+            for (node in file.tree.tsList()) { this.tsKept(fun() { this.topStatement(node); }); }
+        }
+    }
+
+    /// Finds the variables that may be read before they have a value, in `files` as they run. What a statement reaches is what
+    /// it names, and all that the functions, the classes and the values it names do: more than it runs, and never less.
+    fun findLate(files: List<TsFile>) {
+        var place = 0;
+        for (file in files) {
+            for (node in file.tree.tsList()) {
+                for (one in if (node.kind == nVar) node.tsList() else [node]) {
+                    place += 1;
+                    TsSymbol? symbol = if (node.kind == nExportDefault) file.exports.get("default") else one.a?.symbol;
+                    if (symbol != null && symbol.kind == TsSymbolKind.Variable) { symbol.place = place; }
+                }
+            }
+        }
+        place = 0;
+        Set<TsNode> seen = Set<TsNode>();
+        for (file in files) {
+            this.file = file;
+            for (node in file.tree.tsList()) {
+                for (one in if (node.kind == nVar) node.tsList() else [node]) {
+                    place += 1;
+                    if (node.kind == nFunctionDecl || node.kind == nInterface || node.kind == nImport || node.kind == nExportNames || node.kind == nExportAll) { continue; }
+                    this.reaches(one, place, seen);
+                }
+            }
+        }
+    }
+
+    /// `seen` holds what an earlier statement reached: it was looked at with an earlier place, which finds more.
+    fun reaches(node: TsNode?, place: Int, seen: Set<TsNode>) {
+        if (node == null || !seen.add(node)) { return; }
+        TsSymbol? symbol = node.symbol;
+        if (symbol != null && symbol.place > 0) {
+            if (symbol.kind == TsSymbolKind.Variable && symbol.place > place && !symbol.isLate) {
+                symbol.isLate = true;
+                if (symbol.type?.kind == TsTypeKind.Option) {
+                    this.tsNote(TsProblem("FLET1362", "'${symbol.name}' may be read here before it has its value, and it may also be undefined: declare it before what reads it.", node.start, node.end));
+                }
+            }
+            this.reaches(symbol.node, place, seen);
+        }
+        this.reaches(node.a, place, seen);
+        this.reaches(node.b, place, seen);
+        this.reaches(node.c, place, seen);
+        this.reaches(node.d, place, seen);
+        for (one in node.tsList()) { this.reaches(one, place, seen); }
+    }
+
+    fun tsKept(work: fun(): Void) {
+        List<Map<String, TsSymbol>> scopes = this.scopes[:];
+        try {
+            work();
+        } catch (problem: TsProblem) {
+            this.tsNote(problem);
+            this.scopes = scopes;
+        }
+    }
+
+    fun topStatement(node: TsNode) {
+        TsNode? given = node.a;
+        if (node.kind == nExportDefault && given != null) {
+            if (given.kind == nFunctionDecl || given.kind == nClassDecl || given.kind == nInterface) { this.topStatement(given); return; }
+            TsSymbol? symbol = this.file.exports.get("default");
+            if (symbol != null) { this.typeOfSymbol(symbol, given); }
+            return;
+        }
+        if (node.kind == nVar) {
+            for (one in node.tsList()) {
+                TsNode? name = one.a;
+                TsSymbol? symbol = name?.symbol;
+                TsNode? value = one.c;
+                if (name == null || symbol == null) { this.refuse(one, "A pattern at the top of a file is not compiled yet: name the value, then take it apart."); continue; }
+                TsType type = this.typeOfSymbol(symbol, one);
+                if (value != null && one.b != null) { this.tsGiven(value, type); }
+                name.type = type;
+            }
+            return;
+        }
+        if (node.kind == nImport || node.kind == nExportNames || node.kind == nExportAll || node.kind == nInterface || node.kind == nTypeAlias) {
+            TsSymbol? symbol = node.a?.symbol;
+            if (node.kind == nTypeAlias && symbol != null) { this.typeOfSymbol(symbol, node); }
+            return;
+        }
+        this.statement(node);
+    }
+
+    // ==== statements ====
+
+    fun tsGiven(node: TsNode, wanted: TsType) {
+        TsType type = this.value(node, wanted);
+        if (!tsFits(type, wanted)) { this.mismatch(node, type, wanted); }
+    }
+
+    fun mismatch(node: TsNode, from: TsType, to: TsType) {
+        this.refuse(node, "This is ${tsShown(from)}, where ${tsShown(to)} is wanted.");
+    }
+
+    fun block(node: TsNode) {
+        this.open();
+        this.statements(node.tsList());
+        this.tsClose();
+    }
+
+    fun statements(all: List<TsNode>) {
+        for (one in all) {
+            if (one.kind == nFunctionDecl) {
+                TsNode? name = one.a;
+                if (name != null) {
+                    TsSymbol symbol = TsSymbol(TsSymbolKind.Function, name.text, this.plain(name.text), one, this.file);
+                    symbol.isConst = true;
+                    name.symbol = symbol;
+                    this.scopes[this.scopes.length - 1][name.text] = symbol;
+                }
+            }
+        }
+        for (one in all) { this.statement(one); }
+    }
+
+    /// Whether what comes after the statement is never reached.
+    fun leaves(node: TsNode?): Bool {
+        if (node == null) { return false; }
+        if (node.kind == nReturn || node.kind == nThrow || node.kind == nBreak || node.kind == nContinue) { return true; }
+        if (node.kind == nBlock) {
+            List<TsNode> all = node.tsList();
+            return all.length > 0 && this.leaves(all[all.length - 1]);
+        }
+        return node.kind == nIf && this.leaves(node.b) && this.leaves(node.c);
+    }
+
+    fun statement(node: TsNode) {
+        Int kind = node.kind;
+        TsNode? first = node.a;
+        if (kind == nExpressionStatement && first != null) {
+            this.value(first, null);
+        } else if (kind == nVar) {
+            for (one in node.tsList()) {
+                TsNode? name = one.a;
+                TsNode? written = one.b;
+                TsNode? value = one.c;
+                if (name == null) { continue; }
+                if (name.kind != nName) { this.refuse(name, "A pattern is not compiled yet: name the value, then take it apart."); }
+                if (written != null) {
+                    TsType type = this.typeOf(written);
+                    this.declare(name, type, node.op == kConst);
+                    if (value != null) {
+                        TsType got = this.value(value, type);
+                        if (!tsFits(got, type)) { this.mismatch(value, got, type); }
+                        this.learn(name.text, type, got);
+                    }
+                } else if (value != null && this.saysItsType(value)) {
+                    TsType type = this.signature(value);
+                    this.declare(name, type, node.op == kConst);
+                    this.value(value, type);
+                } else if (value != null) {
+                    this.declare(name, this.wide(this.value(value, null), node.op == kConst), node.op == kConst);
+                } else {
+                    this.unknown(name);
+                }
+            }
+        } else if (kind == nReturn) {
+            TsType? gives = this.gives;
+            TsType type = if (first == null) this.undefined else this.value(first, gives);
+            if (gives != null && !tsFits(type, gives)) { this.mismatch(first ?? node, type, gives); }
+            this.found.add(if (first == null) this.nothing else type);
+        } else if (kind == nIf && first != null) {
+            this.tsCondition(first);
+            Map<String, TsType> before = this.facts;
+            this.facts = this.with(before, first, true);
+            TsNode? then = node.b;
+            TsNode? other = node.c;
+            if (then != null) { this.inner(then); }
+            this.facts = this.with(before, first, false);
+            if (other != null) { this.inner(other); }
+            Map<String, TsType> after = if (this.leaves(then)) this.with(before, first, false) else if (other != null && this.leaves(other)) this.with(before, first, true) else before;
+            this.facts = this.without(after, node);
+        } else if (kind == nBlock) {
+            this.block(node);
+        } else if (kind == nFor || kind == nWhile || kind == nDoWhile) {
+            this.open();
+            this.facts = this.without(this.facts, node);
+            Map<String, TsType> before = this.facts;
+            if (kind == nFor && first != null) {
+                if (first.kind == nVar) { this.statement(first); } else { this.value(first, null); }
+            }
+            TsNode? test = if (kind == nFor) node.b else first;
+            if (test != null) {
+                this.tsCondition(test);
+                if (kind != nDoWhile) { this.facts = this.with(before, test, true); }
+            }
+            TsNode? step = node.c;
+            if (step != null) { this.value(step, null); }
+            TsNode? body = node.d;
+            if (body != null) { this.inner(body); }
+            this.tsClose();
+            this.facts = before;
+        } else if (kind == nForOf && first != null) {
+            TsNode? values = node.b;
+            TsNode? body = node.d;
+            TsNode? name = if (first.kind == nVar) first.tsList()[0].a else null;
+            if (values == null || name == null || name.kind != nName) {
+                this.refuse(first, "Write for (const name of values).");
+                return;
+            }
+            TsType type = this.value(values, null);
+            TsType? element = type.element;
+            if (type.kind != TsTypeKind.Array || element == null) {
+                this.refuse(values, "Only an array can be walked yet, and this is ${tsShown(type)}.");
+                return;
+            }
+            this.open();
+            Map<String, TsType> before = this.without(this.facts, node);
+            this.facts = before;
+            this.declare(name, element, first.op == kConst);
+            if (body != null) { this.inner(body); }
+            this.tsClose();
+            this.facts = before;
+        } else if (kind == nThrow && first != null) {
+            if (!(first.kind == nNew && first.a?.text == "Error")) { this.refuse(first, "Only an Error can be thrown yet: throw new Error(\"...\")."); }
+            this.value(first, null);
+        } else if (kind == nFunctionDecl) {
+            TsSymbol? symbol = first?.symbol;
+            if (symbol == null || node.c == null) { return; }
+            TsType type = this.typeOfSymbol(symbol, node);
+            if (node.b != null) {
+                TsType result = type.element ?? this.nothing;
+                this.bodyOf(node, type.parameters, result);
+                this.mustGive(node, result);
+            }
+        } else if (kind == nClassDecl) {
+            this.classBody(node);
+        } else if (kind == nBreak || kind == nContinue || kind == nEmpty || kind == nInterface || kind == nTypeAlias) {
+            if (node.text != "") { this.refuse(node, "A label is not compiled yet."); }
+        } else {
+            this.refuse(node, "This statement is not compiled yet.");
+        }
+    }
+
+    fun inner(node: TsNode) {
+        this.open();
+        this.statement(node);
+        this.tsClose();
+    }
+
+    fun mustGive(node: TsNode, result: TsType) {
+        TsNode? body = node.c;
+        if (body == null || result.kind == TsTypeKind.Void || result.kind == TsTypeKind.Option || this.leaves(body)) { return; }
+        this.refuse(node.b ?? node, "This function gives ${tsShown(result)}, and its end can be reached without a return.");
+    }
+
+    fun classBody(node: TsNode) {
+        TsObject? object = node.a?.symbol?.type?.object;
+        if (object == null) { return; }
+        TsObject? before = this.owner;
+        this.owner = object;
+        for (one in node.tsList()) {
+            if (one.kind == nField) {
+                TsNode? given = one.c;
+                TsType? type = one.a?.symbol?.type;
+                if (given != null && type != null) { this.tsGiven(given, type); }
+                continue;
+            }
+            if (one.kind == nConstructor) {
+                TsType? maker = object.maker;
+                if (maker != null) { this.bodyOf(one, maker.parameters, this.nothing); }
+                continue;
+            }
+            TsSymbol? symbol = one.a?.symbol;
+            if (symbol == null) { continue; }
+            TsType type = this.typeOfMember(symbol, one);
+            TsType result = type.element ?? this.nothing;
+            if (one.b != null) {
+                this.bodyOf(one, type.parameters, result);
+                this.mustGive(one, result);
+            }
+        }
+        this.owner = before;
+    }
+
+    fun typeOfMember(symbol: TsSymbol, at: TsNode): TsType {
+        TsType? known = symbol.type;
+        if (known != null) { return known; }
+        if (symbol.isBusy) { this.refuse(at, "What '${symbol.name}' gives depends on itself: write its type after its parameters."); }
+        symbol.isBusy = true;
+        TsObject? owner = this.owner;
+        for (object in this.objects) {
+            if (object.members.get(symbol.name) == symbol) { this.owner = object; }
+        }
+        TsType type = this.signature(symbol.node);
+        this.owner = owner;
+        symbol.isBusy = false;
+        symbol.type = type;
+        return type;
+    }
+
+    // ==== what a test says ====
+
+    /// How a value that a test can speak of is written, or "".
+    fun path(node: TsNode?): String {
+        if (node == null) { return ""; }
+        if (node.kind == nName) { return node.text; }
+        if (node.kind == nThis) { return "this"; }
+        if (node.kind == nParen || node.kind == nNonNull) { return this.path(node.a); }
+        if (node.kind == nMember) {
+            String left = this.path(node.a);
+            return if (left == "") "" else "${left}.${node.text}";
+        }
+        return "";
+    }
+
+    fun learn(path: String, declared: TsType, got: TsType) {
+        if (path == "" || declared.kind != TsTypeKind.Option) { return; }
+        if (got.kind == TsTypeKind.Option || got.kind == TsTypeKind.Undefined || got.kind == TsTypeKind.Null) {
+            this.facts.remove(path);
+        } else {
+            TsType? element = declared.element;
+            if (element != null) { this.facts[path] = element; }
+        }
+    }
+
+    /// `facts`, and what `test` says when it is `sense`.
+    fun with(facts: Map<String, TsType>, test: TsNode, sense: Bool): Map<String, TsType> {
+        Map<String, TsType> all = facts.clone();
+        this.say(all, test, sense);
+        return all;
+    }
+
+    fun say(all: Map<String, TsType>, test: TsNode, sense: Bool) {
+        TsNode? left = test.a;
+        TsNode? right = test.b;
+        if (test.kind == nParen && left != null) {
+            this.say(all, left, sense);
+        } else if (test.kind == nUnary && test.op == tBang && left != null) {
+            this.say(all, left, !sense);
+        } else if (test.kind == nBinary && left != null && right != null) {
+            if ((test.op == tAndAnd && sense) || (test.op == tOrOr && !sense)) {
+                this.say(all, left, sense);
+                this.say(all, right, sense);
+            }
+            Bool same = test.op == tStrictEq || test.op == tEq;
+            Bool other = test.op == tStrictNotEq || test.op == tNotEq;
+            Bool empty = right.kind == nNull || (right.kind == nName && right.text == "undefined");
+            if ((same || other) && empty && other == sense) { this.solid(all, left); }
+        } else if (sense) {
+            this.solid(all, test);
+        }
+    }
+
+    /// The value at `node` is there.
+    fun solid(all: Map<String, TsType>, node: TsNode) {
+        String path = this.path(node);
+        TsType? type = node.type;
+        TsType? element = type?.element;
+        if (path != "" && type != null && type.kind == TsTypeKind.Option && element != null) { all[path] = element; }
+    }
+
+    /// `facts` without what the code in `node` gives another value.
+    fun without(facts: Map<String, TsType>, node: TsNode): Map<String, TsType> {
+        Map<String, TsType> all = facts.clone();
+        this.tsForget(all, node);
+        return all;
+    }
+
+    fun tsForget(all: Map<String, TsType>, node: TsNode?) {
+        if (node == null) { return; }
+        if (node.kind == nAssign || node.kind == nUpdate) { all.remove(this.path(node.a)); }
+        this.tsForget(all, node.a);
+        this.tsForget(all, node.b);
+        this.tsForget(all, node.c);
+        this.tsForget(all, node.d);
+        for (one in node.tsList()) { this.tsForget(all, one); }
+    }
+
+    // ==== values ====
+
+    fun tsCondition(node: TsNode) {
+        this.value(node, null);
+    }
+
+    fun value(node: TsNode, wanted: TsType?): TsType {
+        TsType type = this.valueOf(node, wanted);
+        node.type = type;
+        return type;
+    }
+
+    fun valueOf(node: TsNode, wanted: TsType?): TsType {
+        Int kind = node.kind;
+        TsNode? left = node.a;
+        TsNode? right = node.b;
+        if (kind == nNumber) { return this.number; }
+        if (kind == nString) {
+            TsType type = tsType(TsTypeKind.Text);
+            type.values = [node.text];
+            return type;
+        }
+        if (kind == nTrue || kind == nFalse) { return this.bool; }
+        if (kind == nNull) { return tsType(TsTypeKind.Null); }
+        if (kind == nTemplate) {
+            List<TsNode> items = node.tsList();
+            for (i in 0..items.length) {
+                if (i % 2 == 1) { this.printable(items[i], this.value(items[i], null)); }
+            }
+            return this.text;
+        }
+        if (kind == nName) {
+            if (node.text == "undefined") { return this.undefined; }
+            TsSymbol? symbol = this.tsFind(node.text);
+            if (symbol == null) {
+                this.refuse(node, "There is no '${node.text}' here.");
+                return this.nothing;
+            }
+            node.symbol = symbol;
+            TsType? known = this.facts.get(node.text);
+            TsType type = this.typeOfSymbol(symbol, node);
+            if (known != null) {
+                node.op = 1;                                        // a test said more than its type
+                return known;
+            }
+            return type;
+        }
+        if (kind == nSuper) {
+            TsType type = tsType(TsTypeKind.Object);
+            type.object = this.owner?.base;
+            return type;
+        }
+        if (kind == nThis) {
+            TsObject? owner = this.owner;
+            if (owner == null) { this.refuse(node, "There is no 'this' here."); }
+            TsType type = tsType(TsTypeKind.Object);
+            type.object = owner;
+            return type;
+        }
+        if (left != null) {
+            if (kind == nParen) { return this.value(left, wanted); }
+            if (kind == nMember) { return this.memberOf(node, left); }
+            if (kind == nNonNull) {
+                TsType type = this.value(left, wanted);
+                return if (type.kind == TsTypeKind.Option) (type.element ?? type) else type;
+            }
+            if (kind == nCall) { return this.callOf(node, left, wanted); }
+            if (kind == nNew) { return this.newOf(node, left); }
+            if (kind == nUnary) {
+                TsType type = this.value(left, null);
+                if (node.op == tBang) { return this.bool; }
+                if ((node.op == tMinus || node.op == tPlus) && type.kind == TsTypeKind.Number) { return this.number; }
+                this.refuse(node, "This operator on ${tsShown(type)} is not compiled yet.");
+            }
+            if (kind == nUpdate) {
+                TsType type = this.value(left, null);
+                if (type.kind != TsTypeKind.Number) { this.refuse(left, "Only a number can be counted, and this is ${tsShown(type)}."); }
+                this.changes(left);
+                return this.number;
+            }
+            if (right != null) {
+                if (kind == nBinary) { return this.binaryOf(node, left, right, wanted); }
+                if (kind == nAssign) { return this.assignOf(node, left, right); }
+                if (kind == nIndex) {
+                    TsType type = this.value(left, null);
+                    TsType at = this.value(right, null);
+                    TsType? element = type.element;
+                    if (type.kind == TsTypeKind.Array && at.kind == TsTypeKind.Number && element != null) { return element; }
+                    this.refuse(node, "Only an array can be read by its place yet, and this is ${tsShown(type)}.");
+                }
+                TsNode? third = node.c;
+                if (kind == nConditional && third != null) {
+                    this.tsCondition(left);
+                    Map<String, TsType> before = this.facts;
+                    this.facts = this.with(before, left, true);
+                    TsType one = this.value(right, wanted);
+                    this.facts = this.with(before, left, false);
+                    TsType two = this.value(third, wanted);
+                    this.facts = before;
+                    if (tsFits(two, one)) { return this.wide(one, false); }
+                    if (tsFits(one, two)) { return this.wide(two, false); }
+                    if (one.kind == TsTypeKind.Text && two.kind == TsTypeKind.Text) {
+                        TsType both = tsType(TsTypeKind.Text);
+                        if (one.values.length > 0 && two.values.length > 0) {
+                            for (value in one.values) { both.values.add(value); }
+                            for (value in two.values) { both.values.add(value); }
+                        }
+                        return both;
+                    }
+                    if (two.kind == TsTypeKind.Undefined || two.kind == TsTypeKind.Null) { return tsOption(one); }
+                    if (one.kind == TsTypeKind.Undefined || one.kind == TsTypeKind.Null) { return tsOption(two); }
+                    this.refuse(node, "This is ${tsShown(one)} or ${tsShown(two)}: a value of two types is not compiled yet.");
+                }
+            }
+        }
+        if (kind == nArray) {
+            TsType? kept = if (wanted != null && wanted.kind == TsTypeKind.Array) wanted.element else null;
+            for (one in node.tsList()) {
+                TsType type = this.value(one, kept);
+                TsType? before = kept;
+                if (one.kind == nSpread || one.kind == nHole) { this.refuse(one, "This element is not compiled yet."); }
+                if (before == null) { kept = this.wide(type, false); }
+                else if (!tsFits(type, before)) { this.mismatch(one, type, before); }
+            }
+            TsType? element = kept;
+            if (element == null) {
+                this.refuse(node, "Nothing says what this array holds: write its type, const names: string[] = [].");
+                return this.nothing;
+            }
+            return tsArray(element);
+        }
+        if (kind == nObject) { return this.objectOf(node, wanted); }
+        if (kind == nArrow || kind == nFunction) { return this.functionOf(node, wanted); }
+        this.refuse(node, "This is not compiled yet.");
+        return this.nothing;
+    }
+
+    fun printable(node: TsNode, type: TsType) {
+        TsType one = if (type.kind == TsTypeKind.Option) (type.element ?? type) else type;
+        if (one.kind == TsTypeKind.Number || one.kind == TsTypeKind.Text || one.kind == TsTypeKind.Bool || one.kind == TsTypeKind.Undefined || one.kind == TsTypeKind.Null) { return; }
+        this.refuse(node, "The text of ${tsShown(type)} is not compiled yet: write the parts you want.");
+    }
+
+    fun changes(node: TsNode) {
+        TsSymbol? symbol = node.symbol;
+        if (symbol != null && symbol.isConst && symbol.kind != TsSymbolKind.Function) {
+            if (symbol.kind == TsSymbolKind.Field) {
+                if (this.owner == null) { this.refuse(node, "'${symbol.name}' is readonly."); }
+            } else {
+                this.refuse(node, "'${symbol.name}' is a const: write let to give it another value.");
+            }
+        }
+        this.facts.remove(this.path(node));
+    }
+
+    fun binaryOf(node: TsNode, left: TsNode, right: TsNode, wanted: TsType?): TsType {
+        Int op = node.op;
+        TsType one = this.value(left, null);
+        if (op == tAndAnd || op == tOrOr) {
+            Map<String, TsType> before = this.facts;
+            this.facts = this.with(before, left, op == tAndAnd);
+            TsType two = this.value(right, wanted);
+            this.facts = before;
+            if (one.kind == TsTypeKind.Bool && two.kind == TsTypeKind.Bool) { return this.bool; }
+            if (op == tOrOr && one.kind == TsTypeKind.Text && two.kind == TsTypeKind.Text) { return this.text; }
+            TsType? element = one.element;
+            if (op == tOrOr && one.kind == TsTypeKind.Option && element != null && tsFits(two, element)) { return element; }
+            node.op = op;
+            node.optional = true;                                   // only its truth is known: a condition may use it
+            return this.bool;
+        }
+        TsType two = this.value(right, null);
+        if (op == tNullish) {
+            TsType? element = one.element;
+            if (one.kind != TsTypeKind.Option || element == null) { return one; }   // a test said that it is there
+            TsType again = this.value(right, element);
+            if (tsFits(again, element)) { return element; }
+            if (tsFits(again, one)) { return one; }
+            this.mismatch(right, again, element);
+        }
+        Bool numbers = one.kind == TsTypeKind.Number && two.kind == TsTypeKind.Number;
+        if (op == tPlus) {
+            if (numbers) { return this.number; }
+            if (one.kind == TsTypeKind.Text || two.kind == TsTypeKind.Text) {
+                this.printable(left, one);
+                this.printable(right, two);
+                return this.text;
+            }
+        } else if (op == tMinus || op == tStar || op == tSlash || op == tPercent || op == tPower) {
+            if (numbers) { return this.number; }
+        } else if (op == tLess || op == tGreater || op == tLessEq || op == tGreaterEq) {
+            if (numbers || (one.kind == TsTypeKind.Text && two.kind == TsTypeKind.Text)) { return this.bool; }
+        } else if (op == tStrictEq || op == tStrictNotEq || op == tEq || op == tNotEq) {
+            if (tsFits(one, two) || tsFits(two, one) || one.kind == two.kind) { return this.bool; }
+            Bool empty = two.kind == TsTypeKind.Undefined || two.kind == TsTypeKind.Null;
+            if (empty) { return this.bool; }
+            this.refuse(node, "A ${tsShown(one)} is never a ${tsShown(two)}.");
+        }
+        this.refuse(node, "This operator between ${tsShown(one)} and ${tsShown(two)} is not compiled yet.");
+        return this.nothing;
+    }
+
+    fun assignOf(node: TsNode, left: TsNode, right: TsNode): TsType {
+        String path = this.path(left);
+        TsType? known = this.facts.get(path);
+        this.facts.remove(path);
+        TsType to = this.value(left, null);
+        if (known != null) { this.facts[path] = known; }            // the right side is read first
+        TsType from = this.value(right, to);
+        this.changes(left);
+        if (node.op == tAssign) {
+            if (!tsFits(from, to)) { this.mismatch(right, from, to); }
+            this.learn(path, to, from);
+            return from;
+        }
+        if (node.op == tPlusAssign && to.kind == TsTypeKind.Text) {
+            this.printable(right, from);
+            return to;
+        }
+        if (to.kind == TsTypeKind.Number && from.kind == TsTypeKind.Number && (node.op == tPlusAssign || node.op == tMinusAssign || node.op == tStarAssign || node.op == tSlashAssign)) { return to; }
+        this.refuse(node, "This assignment to ${tsShown(to)} is not compiled yet.");
+        return to;
+    }
+
+    fun memberOf(node: TsNode, left: TsNode): TsType {
+        TsType of = this.value(left, null);
+        TsSymbol? module = left.symbol;
+        if (of.kind == TsTypeKind.Module && module != null) {
+            TsFile? file = module.file;
+            TsSymbol? symbol = if (file == null) null else file.exports.get(node.text);
+            if (symbol == null) { this.refuse(node, "This module exports no '${node.text}'."); return this.nothing; }
+            node.symbol = symbol;
+            return this.typeOfSymbol(symbol, node);
+        }
+        TsType? known = this.facts.get(this.path(node));
+        var type = of;
+        if (of.kind == TsTypeKind.Option) {
+            if (!node.optional) { this.refuse(left, "This may be undefined: test it first, or write ${this.path(left)}?.${node.text}."); }
+            type = of.element ?? of;
+        }
+        TsType got = this.plainMember(node, type);
+        if (known != null) {
+            node.op = 1;
+            return known;
+        }
+        return if (node.optional && of.kind == TsTypeKind.Option) tsOption(got) else got;
+    }
+
+    fun plainMember(node: TsNode, type: TsType): TsType {
+        TsObject? object = type.object;
+        if (type.kind == TsTypeKind.Object && object != null) {
+            TsSymbol? symbol = object.member(node.text);
+            if (symbol == null) { this.refuse(node, "${object.name} has no '${node.text}'."); return this.nothing; }
+            node.symbol = symbol;
+            TsType found = this.typeOfMember(symbol, node);
+            return if (symbol.kind == TsSymbolKind.Getter) (found.element ?? found) else found;
+        }
+        TsType? element = type.element;
+        TsType one = element ?? this.nothing;
+        if (node.text == "length" && (type.kind == TsTypeKind.Array || type.kind == TsTypeKind.Text)) { return this.number; }
+        if (type.kind == TsTypeKind.Text) {
+            if (["toUpperCase", "toLowerCase", "trim"].contains(node.text)) { return tsFunction([], 0, this.text); }
+            if (["includes", "startsWith", "endsWith"].contains(node.text)) { return tsFunction([this.text], 1, this.bool); }
+            if (node.text == "indexOf") { return tsFunction([this.text], 1, this.number); }
+            if (node.text == "repeat") { return tsFunction([this.number], 1, this.text); }
+            if (node.text == "padStart" || node.text == "padEnd") { return tsFunction([this.number, this.text], 2, this.text); }
+        }
+        if (type.kind == TsTypeKind.Array) {
+            if (node.text == "push") { return tsFunction([one], 1, this.number); }
+            if (node.text == "join") { return tsFunction([this.text], 0, this.text); }
+            if (node.text == "includes") { return tsFunction([one], 1, this.bool); }
+            if (node.text == "filter") { return tsFunction([tsFunction([one], 1, this.bool)], 1, type); }
+            if (node.text == "forEach") { return tsFunction([tsFunction([one], 1, this.nothing)], 1, this.nothing); }
+            if (node.text == "map" || node.text == "reduce") {
+                // What it gives is what the function given to it gives: callOf works it out.
+                return tsFunction([one], 1, this.nothing);
+            }
+        }
+        this.refuse(node, "'${node.text}' of ${tsShown(type)} is not compiled yet.");
+        return this.nothing;
+    }
+
+    fun callOf(node: TsNode, left: TsNode, wanted: TsType?): TsType {
+        List<TsNode> given = node.tsList();
+        TsNode? holder = left.a;
+        if (left.kind == nMember && holder != null && holder.kind == nName && this.tsFind(holder.text) == null) {
+            if (holder.text == "console" && left.text == "log") {
+                for (one in given) { this.printable(one, this.value(one, null)); }
+                node.text = "log";
+                return this.nothing;
+            }
+            if (holder.text == "Math" && ["floor", "ceil", "round", "sqrt", "abs", "min", "max", "trunc"].contains(left.text)) {
+                for (one in given) { this.tsGiven(one, this.number); }
+                node.text = "Math." + left.text;
+                return this.number;
+            }
+            this.refuse(left, "There is no '${holder.text}.${left.text}' here yet.");
+        }
+        TsObject? base = this.owner?.base;
+        if (left.kind == nSuper && base != null) {
+            this.arguments(node, given, base.maker ?? tsFunction([], 0, this.nothing));
+            return this.nothing;
+        }
+        TsType type = this.value(left, null);
+        TsType? of = holder?.type;
+        TsType? element = of?.element;
+        if (of != null && of.kind == TsTypeKind.Array && element != null && left.kind == nMember && (left.text == "map" || left.text == "reduce")) {
+            if (left.text == "map" && given.length == 1) {
+                TsType one = this.value(given[0], tsFunction([element], 1, tsType(TsTypeKind.Never)));
+                return tsArray(this.wide(one.element ?? this.nothing, false));
+            }
+            if (left.text == "reduce" && given.length == 2) {
+                TsType start = this.wide(this.value(given[1], null), false);
+                this.tsGiven(given[0], tsFunction([start, element], 1, start));
+                return start;
+            }
+        }
+        var called = type;
+        Bool maybe = type.kind == TsTypeKind.Option;
+        if (maybe) {
+            if (!node.optional && !left.optional) { this.refuse(left, "This function may be undefined: test it first."); }
+            called = type.element ?? type;
+        }
+        if (called.kind != TsTypeKind.Function) { this.refuse(left, "This is ${tsShown(type)}, and not a function."); }
+        this.arguments(node, given, called);
+        TsType result = called.element ?? this.nothing;
+        return if (maybe && result.kind != TsTypeKind.Void) tsOption(result) else result;
+    }
+
+    fun arguments(node: TsNode, given: List<TsNode>, called: TsType) {
+        if (given.length < called.least || given.length > called.parameters.length) {
+            this.refuse(node, "This function takes ${called.parameters.length} value(s), and ${given.length} are given.");
+        }
+        for (i in 0..given.length) { this.tsGiven(given[i], called.parameters[i]); }
+    }
+
+    fun newOf(node: TsNode, left: TsNode): TsType {
+        List<TsNode> given = node.tsList();
+        if (left.text == "Error") {
+            for (one in given) { this.tsGiven(one, this.text); }
+            node.text = "Error";
+            return tsType(TsTypeKind.Never);
+        }
+        TsSymbol? symbol = this.tsFind(left.text);
+        TsType? type = symbol?.type;
+        TsObject? object = type?.object;
+        if (left.kind != nName || symbol == null || type == null || object == null || !object.isClass) {
+            this.refuse(left, "There is no class '${left.text}' here yet.");
+            return this.nothing;
+        }
+        left.symbol = symbol;
+        var maker = object.maker;
+        var base = object.base;
+        while (maker == null && base != null) {
+            maker = (base as TsObject).maker;
+            base = (base as TsObject).base;
+        }
+        this.arguments(node, given, maker ?? tsFunction([], 0, this.nothing));
+        return type;
+    }
+
+    fun objectOf(node: TsNode, wanted: TsType?): TsType {
+        TsType? asked = if (wanted != null && wanted.kind == TsTypeKind.Option) wanted.element else wanted;
+        TsObject? object = asked?.object;
+        if (asked == null || object == null) { return this.tsShapeOf(node); }
+        if (object.isClass) { this.refuse(node, "A ${object.name} is made with new ${object.name}(...)."); }
+        Set<String> seen = Set<String>();
+        for (one in node.tsList()) {
+            TsNode? key = one.a;
+            if (one.kind != nProperty || key == null || (key.kind != nName && key.kind != nString)) { this.refuse(one, "This property is not compiled yet."); continue; }
+            TsSymbol? field = object.members.get(key.text);
+            TsType? type = field?.type;
+            if (field == null || type == null) { this.refuse(key, "${object.name} has no '${key.text}'."); continue; }
+            key.symbol = field;
+            seen.add(key.text);
+            TsNode? value = one.b;
+            if (value != null) {
+                this.tsGiven(value, type);
+            } else {
+                TsNode name = TsNode(nName, key.start);
+                name.end = key.end;
+                name.text = key.text;
+                one.b = name;
+                this.tsGiven(name, type);
+            }
+        }
+        for (name in object.fields) {
+            TsType? type = object.members[name].type;
+            if (!seen.contains(name) && type != null && type.kind != TsTypeKind.Option) { this.refuse(node, "'${name}' of ${object.name} is missing."); }
+        }
+        node.symbol = null;
+        return asked;
+    }
+
+    /// The type of a literal that nothing asks a type of: what it holds, field by field. Two of the same fields and types are of
+    /// one class.
+    fun tsShapeOf(node: TsNode): TsType {
+        List<TsType> types = [];
+        List<String> shown = [];
+        for (one in node.tsList()) {
+            TsNode? key = one.a;
+            if (one.kind != nProperty || key == null || (key.kind != nName && key.kind != nString)) { this.refuse(one, "This property is not compiled yet."); continue; }
+            if (one.b == null) {
+                TsNode name = TsNode(nName, key.start);
+                name.end = key.end;
+                name.text = key.text;
+                one.b = name;
+            }
+            TsNode? value = one.b;
+            if (value == null) { continue; }
+            TsType type = this.wide(this.value(value, null), false);
+            if (type.kind == TsTypeKind.Undefined || type.kind == TsTypeKind.Null || type.kind == TsTypeKind.Void) { this.refuse(value, "Nothing says what '${key.text}' can be besides ${tsShown(type)}: write the type of the object."); }
+            types.add(type);
+            shown.add("${key.text}: ${tsShown(type)}");
+        }
+        String name = "{ ${shown.join("; ")} }";
+        TsObject? known = this.shapes.get(name);
+        TsObject object = known ?? TsObject(name, this.unique("Shape"));
+        List<TsNode> all = node.tsList();
+        if (known == null) {
+            this.shapes[name] = object;
+            this.objects.add(object);
+        }
+        for (i in 0..all.length) {
+            TsNode? key = all[i].a;
+            if (key == null) { continue; }
+            if (known == null) { this.field(object, key, types[i], all[i]); } else { key.symbol = object.members[key.text]; }
+        }
+        TsType type = tsType(TsTypeKind.Object);
+        type.object = object;
+        return type;
+    }
+
+    fun functionOf(node: TsNode, wanted: TsType?): TsType {
+        TsType? asked = if (wanted != null && wanted.kind == TsTypeKind.Option) wanted.element else wanted;
+        List<TsType> parameters = [];
+        var least = 0;
+        List<TsNode> all = node.tsList();
+        for (i in 0..all.length) {
+            TsNode? written = all[i].b;
+            var type = this.nothing;
+            if (written != null) { type = this.typeOf(written); }
+            else if (asked != null && asked.kind == TsTypeKind.Function && i < asked.parameters.length) { type = asked.parameters[i]; }
+            else { this.unknown(all[i]); }
+            if (!all[i].optional && all[i].c == null) { least = i + 1; }
+            parameters.add(if (all[i].optional) tsOption(type) else type);
+        }
+        TsNode? result = node.b;
+        TsType? element = asked?.element;
+        TsType? gives = if (result != null) this.typeOf(result) else if (element != null && element.kind != TsTypeKind.Never) element else null;
+        List<TsType> found = this.bodyOf(node, parameters, gives);
+        TsType got = if (gives != null) gives else this.common(node, found);
+        return tsFunction(parameters, least, got);
+    }
+}
+
+fun noFacts(): Map<String, TsType> {
+    Map<String, TsType> none = {};
+    return none;
+}
+
+export fun tail(path: String): String {
+    var at = path.length;
+    while (at > 0 && path.substring(at - 1, 1) != "/") { at -= 1; }
+    return path.substring(at);
+}

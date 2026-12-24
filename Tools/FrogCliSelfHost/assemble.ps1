@@ -26,6 +26,15 @@ foreach ($topFile in @('CompileDriver.flet', 'Driver.flet')) {
     }
 }
 
+# 1b. TypeScript is a library (Bundled/interop.typescript): its front end under TypeScript/, and what its programs run, as a text
+$typescript = Join-Path $selfHost 'Bundled\interop.typescript'
+Copy-Item -Recurse -Force (Join-Path $typescript 'front') (Join-Path $buildSrc 'TypeScript')
+$runtime = [System.IO.File]::ReadAllText((Join-Path $typescript 'runtime\typescript.flet'), [System.Text.UTF8Encoding]::new($false)).Replace("`r`n", "`n")
+$quoted = $runtime.Replace('\', '\\').Replace('"', '\"').Replace('$', '\$').Replace("`n", '\n')
+[System.IO.File]::WriteAllText((Join-Path $buildSrc 'TypeScript\TsRuntimeText.flet'),
+    "// Written by Tools/FrogCliSelfHost/assemble.ps1 from Bundled/interop.typescript/runtime/typescript.flet.`n" +
+    "export fun typescriptRuntime(): String {`n    return `"$quoted`";`n}`n", [System.Text.UTF8Encoding]::new($false))
+
 # 2. Copy Ccmel bytecode writer & pure-Froglet Host/Numbers.flet
 $ccmelSrc = Join-Path $RepoRoot 'Tools\Ccmel\src'
 New-Item -ItemType Directory -Force -Path (Join-Path $buildSrc 'Ccmel') | Out-Null

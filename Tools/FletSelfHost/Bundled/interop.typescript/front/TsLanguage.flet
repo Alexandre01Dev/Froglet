@@ -1,0 +1,161 @@
+// TypeScript as the compiler sees a language (Hosting/SourceLanguage.flet): the only file of this library that knows the
+// compiler. Files are read through the compiler's own Host, so that its caches, `--watch` and the editor's server know them.
+// A thread of frog finds a method by its name and its number of parameters: one of this library named as a method that frog's workers
+// call (`fail`, `close`) gives FLET1983 far from here, so those begin with `ts`.
+import Hosting.SourceLanguage.{SourceLanguage, LanguageModule, LanguagePlace};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{fileExists};
+import TypeScript.TsText.{TsText, TsPosition};
+import TypeScript.TsSyntax.{TsFile, TsSymbol, TsSymbolKind};
+import TypeScript.TsModules.{TsModules, TsDisk, TsFinding};
+import TypeScript.TsChecker.{TsChecker, tail};
+import TypeScript.TsWriter.{TsWriter, TsWritten};
+import TypeScript.TsFroglet.{tsReadFroglet};
+
+class CompilerDisk extends TsDisk {
+    init() {
+        super();
+    }
+
+    override fun read(path: String): String? {
+        FileText? text = readAllText(path);
+        return if (text == null) null else text.text;
+    }
+
+    override fun tsExists(path: String): Bool {
+        return fileExists(path);
+    }
+
+    override fun froglet(path: String, alias: String, index: Int): TsFile? {
+        FileText? text = readAllText(path);
+        return if (text == null) null else tsReadFroglet(path, text.text, alias, index);
+    }
+}
+
+export class TypeScriptLanguage extends SourceLanguage {
+    var modules: TsModules;
+    var taken: Set<String>;
+    /// The texts written so far, by their path.
+    var written: Map<String, TsWritten> = {};
+    /// The path of the text that each file is in, by the number of the file.
+    var home: Map<Int, String> = {};
+
+    init() {
+        super();
+        this.modules = TsModules(CompilerDisk());
+        this.taken = Set<String>();
+    }
+
+    override fun extensions(): List<String> {
+        return [".ts", ".mts", ".cts"];
+    }
+
+    override fun another(): SourceLanguage {
+        return TypeScriptLanguage();
+    }
+
+    override fun placeOf(path: String, at: Int): LanguagePlace? {
+        TsWritten? written = this.written.get(path);
+        Int run = if (written == null) -1 else written.tsRun(at);
+        if (written == null || run < 0) {
+            return null;
+        }
+        for (one in written.files) {
+            if (one.index == written.places[run + 1]) {
+                return LanguagePlace(one.source.path, written.places[run + 2], written.places[run + 3]);
+            }
+        }
+        return null;
+    }
+
+    override fun begin(): Void {
+        this.modules = TsModules(CompilerDisk());
+        this.taken = Set<String>();
+        Map<String, TsWritten> none = {};
+        Map<Int, String> nowhere = {};
+        this.written = none;
+        this.home = nowhere;
+    }
+
+    override fun load(path: String, text: String?, isEntry: Bool): LanguageModule? {
+        Int before = this.modules.order.length;
+        TsFile? file = this.modules.load(path, text);
+        if (file == null || this.modules.findings.length > 0) {
+            return null;
+        }
+        List<TsFile> fresh = this.modules.order[before:];
+        if (fresh.length > 0) {
+            TsChecker checker = TsChecker(this.modules, fresh[0], this.taken);
+            checker.tsRun(fresh);
+            if (this.modules.findings.length > 0) {
+                return null;
+            }
+            String name = path + ".flet";
+            this.modules.arrange(file);
+            checker.findLate(this.modules.order.filter(fun(one: TsFile): Bool => fresh.contains(one) && one.runs));
+            this.written[name] = TsWriter(checker, this.modules.order.filter(fun(one: TsFile): Bool => fresh.contains(one)), isEntry).write();
+            for (one in fresh) {
+                this.home[one.index] = name;
+            }
+        }
+        String name = this.home[file.index];
+        LanguageModule module = LanguageModule(this.written[name].text, name);
+        for (exported in file.exports) {
+            TsSymbol symbol = file.exports[exported];
+            if (symbol.kind == TsSymbolKind.Variable && !symbol.isLiteral()) {
+                module.leftOut[exported] = "'${exported}' of ${tail(path)} is a value made when the program starts, and a module of Froglet gives functions, classes and literal constants: export a function that gives it.";
+            } else if (symbol.kind == TsSymbolKind.Type || symbol.kind == TsSymbolKind.Module) {
+                module.leftOut[exported] = "'${exported}' of ${tail(path)} is a name for a type or for a module, which Froglet cannot import: use what it stands for.";
+            } else {
+                module.names[exported] = symbol.written;
+            }
+        }
+        return module;
+    }
+
+    fun diagnostic(code: String, message: String, file: TsText, start: Int, end: Int): Diagnostic {
+        TsPosition at = file.position(start);
+        return Diagnostic(code, message, file.path, TextSpan.fromBounds(start, if (end < start) start else end), TextPosition(at.line, at.column));
+    }
+
+    override fun problems(): List<Diagnostic> {
+        List<Diagnostic> all = [];
+        Set<String> seen = Set<String>();
+        for (one in this.modules.findings) {
+            if (seen.add("${one.file.path} ${one.start} ${one.message}")) {
+                all.add(this.diagnostic(one.code, one.message, one.file, one.start, one.end));
+            }
+        }
+        this.modules.findings.clear();
+        return all;
+    }
+
+    override fun placed(diagnostic: Diagnostic): Diagnostic? {
+        TsWritten? written = this.written.get(diagnostic.filePath);
+        if (written == null) {
+            return diagnostic;
+        }
+        if (diagnostic.severity != FletDiagnosticSeverity.Error) {
+            return null;
+        }
+        Int run = written.tsRun(diagnostic.span.start);
+        if (run < 0) {
+            return diagnostic;
+        }
+        TsText source = this.modules.order[0].source;
+        for (one in written.files) {
+            if (one.index == written.places[run + 1]) {
+                source = one.source;
+            }
+        }
+        return this.diagnostic("FLET1369", "frog wrote this as Froglet that its compiler refuses: the mistake is frog's, and not in this file. Please report it with this line: ${diagnostic.code}, ${diagnostic.message}",
+            source, written.places[run + 2], written.places[run + 3]);
+    }
+}
+
+export fun typescriptLanguage(): SourceLanguage {
+    return TypeScriptLanguage();
+}

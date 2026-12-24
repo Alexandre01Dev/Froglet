@@ -35,6 +35,7 @@ import Diagnostics.FixTable.{splitOn};
 import Hosting.FletHost.{FletHost};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes};
 import Cli.CliArgs.{CliArguments};
+import Cli.AnalysisSession.{defaultHost};
 import Cli.Diagnostics.{agentDiagnostics};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary};
@@ -95,7 +96,7 @@ fun isSource(path: String): Bool {
 
 fun isWatched(name: String): Bool {
     return isSource(name) || name.endsWith(".fleti") || name.endsWith(".moss") || name.endsWith(".css") ||
-        name.endsWith(".html") || name.endsWith(".dew") || name == FletProjectManifest.defaultFileName || name == FletProjectManifest.legacyFileName || name == FletDependencyLock.fileName;
+        name.endsWith(".html") || name.endsWith(".dew") || defaultHost().languageOf(name) != null || name == FletProjectManifest.defaultFileName || name == FletProjectManifest.legacyFileName || name == FletDependencyLock.fileName;
 }
 
 /// The files under `dir` the watch reads: sources, interface files, styles, pages, manifests; no hidden folder or

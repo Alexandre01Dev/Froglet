@@ -1,0 +1,177 @@
+// The tree of a .ts file, and what the checker finds of it: types, names, files. One class of node, whose kind is a number of TsKinds.flet. What each kind keeps:
+//
+//   Number BigInt String Name PrivateName Regex    text
+//   Template TTemplate      items: a String, a value, a String, ... a String        TaggedTemplate  a the tag, b, more the types
+//   Array Object            items          Property  a the key, b the value (null for `{ x }`), c the default of `{ x = 1 }`
+//   Function Arrow FunctionDecl Method Getter Setter Constructor TFunction TConstructor CallSignature ConstructSignature
+//                           a the name or the key, more the type parameters, items the parameters, b the result, c the body
+//   Param BindElement Declarator Field             a the name, the pattern or the key, b the type, c the value given
+//                           (for a BindElement b is the target when a is a key: `{ a: b = 1 }`)
+//   Class ClassDecl Interface   a the name, more the type parameters, b what it extends, extra its interfaces, items
+//   Member a text   Index a b   Call New  a items more   Unary Update op a   Binary Assign op a b   Conditional a b c
+//   If a b c   For a b c d   ForIn ForOf a b d   While DoWhile a d   Return Throw a   Try a b c   Switch a items   Case a items
+//   Import                  text the module, a its default, b `* as`, items the names      ExportNames  text, items
+//   TName text items   TLiteral a   TUnion TIntersection TTuple TObject items   TConditional a b c d   TIndexed a b
+//   TMapped                 text the key, a its type, b `as`, c the type, op the `?`       TPredicate  text the name, a
+
+import TypeScript.TsText.{TsText};
+import TypeScript.TsKinds.{tsNodeNames};
+
+export class TsNode {
+    var kind: Int;
+    var start: Int;
+    var end: Int;
+    var text: String = "";
+    var op: Int = 0;
+    /// `x?`, `?.`
+    var optional: Bool = false;
+    /// `...`
+    var rest: Bool = false;
+    /// `*`; `for await`
+    var star: Bool = false;
+    var a: TsNode? = null;
+    var b: TsNode? = null;
+    var c: TsNode? = null;
+    var d: TsNode? = null;
+    var items: List<TsNode>? = null;
+    var more: List<TsNode>? = null;
+    var extra: List<TsNode>? = null;
+    var decorators: List<TsNode>? = null;
+    /// The words before it, by their kinds: export, async, static...
+    var modifiers: List<Int>? = null;
+
+    // Written by the checker.
+    var type: TsType? = null;
+    /// What a name stands for; for a member, the field, the method or what the library calls it.
+    var symbol: TsSymbol? = null;
+
+    init(kind: Int, start: Int) {
+        this.kind = kind;
+        this.start = start;
+        this.end = start;
+    }
+
+    fun has(modifier: Int): Bool {
+        List<Int>? all = this.modifiers;
+        return all != null && all.contains(modifier);
+    }
+
+    fun tsList(): List<TsNode> {
+        return this.items ?? List<TsNode>();
+    }
+}
+
+export enum TsTypeKind { Number, Text, Bool, Void, Undefined, Null, Never, Array, Function, Object, Option, Module }
+
+/// A type, as the checker compares them and as the writer names them in Froglet.
+export class TsType {
+    var kind: TsTypeKind;
+    /// Array and Option: the element. Function: what it gives.
+    var element: TsType? = null;
+    /// Function: its parameters.
+    var parameters: List<TsType> = [];
+    /// Function: how many of them must be given.
+    var least: Int = 0;
+    var object: TsObject? = null;
+    /// Number: an Int, where Froglet takes or gives one.
+    var isWhole: Bool = false;
+    /// Text: the only values it can be, when the type lists them.
+    var values: List<String> = [];
+
+    init(kind: TsTypeKind) {
+        this.kind = kind;
+    }
+}
+
+/// An interface, a class or the type of a literal: a class of Froglet.
+export class TsObject {
+    var name: String;
+    /// Its name in Froglet.
+    var written: String;
+    var isClass: Bool = false;
+    var base: TsObject? = null;
+    var members: Map<String, TsSymbol> = {};
+    /// The names of its fields, in order.
+    var fields: List<String> = [];
+    /// What its constructor takes, for a class.
+    var maker: TsType? = null;
+
+    init(name: String, written: String) {
+        this.name = name;
+        this.written = written;
+    }
+
+    fun member(name: String): TsSymbol? {
+        TsSymbol? own = this.members.get(name);
+        TsObject? base = this.base;
+        return if (own != null || base == null) own else base.member(name);
+    }
+}
+
+export enum TsSymbolKind { Variable, Function, Class, Type, Field, Method, Getter, Module }
+
+/// What a name stands for.
+export class TsSymbol {
+    var kind: TsSymbolKind;
+    var name: String;
+    /// Its name in Froglet.
+    var written: String;
+    var type: TsType? = null;
+    var node: TsNode;
+    var file: TsFile?;
+    var isConst: Bool = false;
+    var isExported: Bool = false;
+    /// Being worked out: a type that needs itself.
+    var isBusy: Bool = false;
+    /// Declared at the top of a file: its place among those of the program, in the order they run, from 1; 0 for any other.
+    var place: Int = 0;
+    /// A variable that something may read before it has its value: each read asks first, and stops as JavaScript does.
+    var isLate: Bool = false;
+
+    init(kind: TsSymbolKind, name: String, written: String, node: TsNode, file: TsFile?) {
+        this.kind = kind;
+        this.name = name;
+        this.written = written;
+        this.node = node;
+        this.file = file;
+    }
+
+    /// `const NAME = 1`: a constant of Froglet.
+    fun isLiteral(): Bool {
+        TsNode? value = this.node.c;
+        return this.isConst && value != null && ["Number", "String", "True", "False"].contains(tsNodeNames()[value.kind]);
+    }
+}
+
+/// One `import` or `export ... from`: the file it names.
+export class TsImport {
+    var node: TsNode;
+    var file: TsFile?;
+    /// Only for its types: it does not run the file.
+    var isType: Bool = false;
+
+    init(node: TsNode, file: TsFile?) {
+        this.node = node;
+        this.file = file;
+    }
+}
+
+export class TsFile {
+    var index: Int;
+    var source: TsText;
+    var tree: TsNode;
+    var imports: List<TsImport> = [];
+    var names: Map<String, TsSymbol> = {};
+    /// What it exports, under the name other files ask.
+    var exports: Map<String, TsSymbol> = {};
+    /// For a file of Froglet: what the text written calls it.
+    var alias: String = "";
+    /// Whether the program runs it: a file that is only imported for its types is read, and never run.
+    var runs: Bool = false;
+
+    init(index: Int, source: TsText, tree: TsNode) {
+        this.index = index;
+        this.source = source;
+        this.tree = tree;
+    }
+}

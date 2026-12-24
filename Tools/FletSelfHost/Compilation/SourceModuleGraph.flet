@@ -35,8 +35,9 @@ import Css.CssModule.{CssEnumInfo};
 import Dew.DewLanguage.{DewTarget, DewProblem, dewExtension, dewTargetNamed};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Compilation.DewFiles.{DewFiles};
+import Hosting.SourceLanguage.{SourceLanguage, LanguageModule};
 import Compilation.InteropLines.{InteropLine, interopLine, announcedAlone};
-import Foreign.ForeignModel.{foreignReader, isPlainName, ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
+import Foreign.ForeignModel.{foreignReader, isPlainName, ForeignLanguage, ForeignModule, ForeignProblem, ForeignPlace, foreignLanguages, foreignLanguageOf, announcedLanguageOf, foreignLanguageNamed, foreignC, foreignRust, foreignPython, foreignJava, foreignCSharp, symbolText};
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
 import Foreign.ForeignNames.{leftOutReason, foreignNameHint, offeredNames};
@@ -1238,6 +1239,10 @@ export class SourceModuleGraphBuilder {
     /// Whether a package of each language is missing, once it was looked for and reported.
     var lacking: Map<String, Bool> = {};
     var foreignSymbols: Set<String>;
+    /// The files of the host's languages, by canonical path; null for one with an error, which is shown once.
+    var languageFiles: Map<String, LanguageModule?> = {};
+    /// The one that the include under way names.
+    var languageAsked: LanguageModule? = null;
     /// The units of the other languages' files, in the order they were read, and where the program's Java classes are.
     var foreignUnits: List<ForeignUnit> = [];
     var javaPath: JavaPath? = null;
@@ -1982,6 +1987,11 @@ export class SourceModuleGraphBuilder {
                 return;
             }
             target = this.loadImportedModule(located.path, module, importValue, located.owner);
+            LanguageModule? file = this.languageFiles.get(SourceModuleGraphBuilder.canonicalKey(located.path));
+            if (file != null && target != null) {
+                this.bindLanguageNames(module, importValue.span(), null, importValue, file, target, importedNames);
+                return;
+            }
         }
         if (target == null) {
             return;
@@ -2264,6 +2274,12 @@ export class SourceModuleGraphBuilder {
     }
 
     fun addModuleExports(module: SourceModule, span: TextSpan, alias: String?, target: SourceModule, importedNames: Set<String>) {
+        LanguageModule? file = this.languageAsked;
+        this.languageAsked = null;
+        if (file != null) {
+            this.bindLanguageNames(module, span, alias, null, file, target, importedNames);
+            return;
+        }
         ForeignUnit? foreign = target.foreign;
         if (foreign != null) {
             module.foreignNamed[alias ?? "/" + foreign.module.path] = foreign;
@@ -2479,7 +2495,7 @@ export class SourceModuleGraphBuilder {
             this.hintNearPath(module, relativePath, fullPath, pathSpan);
             return;
         }
-        if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx" || extension.toLower() == dewExtension || this.isForeignFile(fullPath)) {
+        if (grammar != null || extension.toLower() == ".flet" || extension.toLower() == ".fletx" || extension.toLower() == dewExtension || this.isForeignFile(fullPath) || this.host.languageOf(fullPath) != null) {
             SourceModule? target = this.loadIncludedModule(fullPath, module, includeValue, module.package, grammar, settings, external);
             if (target != null) {
                 this.addSourceModuleExports(module, includeValue, alias, target, importedNames);
@@ -3990,6 +4006,9 @@ export class SourceModuleGraphBuilder {
         if (modulePath.toLower().endsWith(dewExtension)) {
             return this.loadDewModule(modulePath, key, importingModule, importValue.span(), importValue.moduleQualifiedName(), package);
         }
+        if (this.host.languageOf(modulePath) != null) {
+            return this.loadLanguageModule(modulePath, importingModule, importValue.span(), importValue.moduleQualifiedName(), package);
+        }
         if (this.isForeignFile(modulePath)) {
             return if (this.ambiguousFiles.contains(modulePath)) null else this.loadForeignModule(modulePath, key, importingModule, importValue.span(), importValue.moduleQualifiedName(), package);
         }
@@ -4197,6 +4216,11 @@ export class SourceModuleGraphBuilder {
         }
         if (grammar == null && modulePath.toLower().endsWith(dewExtension)) {
             return this.loadDewModule(modulePath, key, includingModule, includeValue.span(), includeValue.moduleQualifiedName(), package);
+        }
+        if (grammar == null && this.host.languageOf(modulePath) != null) {
+            SourceModule? target = this.loadLanguageModule(modulePath, includingModule, includeValue.span(), getFileNameWithoutExtension(modulePath), package);
+            this.languageAsked = this.languageFiles.get(SourceModuleGraphBuilder.canonicalKey(modulePath));
+            return target;
         }
         if (grammar == null && this.isForeignFile(modulePath)) {
             return if (this.ambiguousFiles.contains(modulePath)) null else this.loadForeignModule(modulePath, key, includingModule, includeValue.span(), includeValue.moduleQualifiedName(), package);
@@ -4624,6 +4648,77 @@ export class SourceModuleGraphBuilder {
         this.hintLast(hint);
     }
 
+    /// The file of one of the host's languages that stands for the module `stem`: tools.ts. One of Python beside it is said.
+    fun languageFileFor(stem: String, module: SourceModule, pathSpan: TextSpan): String? {
+        for (language in this.host.languages) {
+            for (extension in language.extensions()) {
+                String path = stem + extension;
+                if (!fileExists(path)) { continue; }
+                for (other in if (this.host.foreignProvider) foreignFilesFor(stem) else List<String>()) {
+                    this.report("FLET1394", "Two files stand for this module: ${getFileName(path)} and ${getFileName(other)}. Say which one: include \"${getFileName(path)}\" as ${getFileNameWithoutExtension(path)}.", module, pathSpan);
+                }
+                return path;
+            }
+        }
+        return null;
+    }
+
+    /// The module of the text that the file at `path` is written in, once per text.
+    fun loadLanguageModule(path: String, importer: SourceModule, place: TextSpan, moduleName: String, package: FletInstalledPackage?): SourceModule? {
+        String asked = SourceModuleGraphBuilder.canonicalKey(path);
+        if (!this.languageFiles.containsKey(asked)) {
+            SourceLanguage language = this.host.languageOf(path) as SourceLanguage;
+            Int before = this.diagnostics.count();
+            this.languageFiles[asked] = language.load(path, null, false);
+            this.diagnostics.addRange(language.problems());
+            if (this.languageFiles[asked] == null && this.diagnostics.count() == before) {
+                this.report("FLET1302", "Unable to read imported module '${path}'.", importer, place);
+            }
+        }
+        LanguageModule? file = this.languageFiles[asked];
+        if (file == null) { return null; }
+        String key = SourceModuleGraphBuilder.canonicalKey(file.path);
+        SourceModule? existing = this.modulesByPath.get(key);
+        if (existing != null) { return existing; }
+        SyntaxTree tree = this.parseModuleTree(FileText(file.text, codeUnitsOf(file.text)), file.path);
+        if (tree.diagnostics.length > 0) {
+            this.diagnostics.addRange(tree.diagnostics);
+            return null;
+        }
+        SourceModule module = this.createModule(tree, false, package);
+        this.generatedModules.add(module.sourceIndex);
+        this.generatedModuleNames[module.sourceIndex] = moduleName;
+        this.modulesByPath[key] = module;
+        this.visitModule(module, key);
+        return module;
+    }
+
+    /// Binds what `file` offers: the names an import asks for, or all of them, behind `alias` when an include gives one.
+    fun bindLanguageNames(module: SourceModule, span: TextSpan, alias: String?, importValue: ImportDeclarationSyntax?, file: LanguageModule, target: SourceModule, importedNames: Set<String>) {
+        List<String> asked = if (importValue != null && !importValue.isWildcard()) SourceModuleGraphBuilder.getRequestedSymbols(importValue)
+            else orderByOrdinal(file.names.map((name, written) -> name), fun(name: String): String => name);
+        List<FletConstantExport> constants = [];
+        for (name in asked) {
+            String? written = file.names.get(name);
+            if (written == null) {
+                this.report("FLET1306", file.leftOut.get(name) ?? "Module '${importValue?.moduleQualifiedName() ?? ""}' does not export '${name}'.", module, span);
+                continue;
+            }
+            String local = importValue?.renames?.get(name) ?? name;
+            FletConstantExport? constant = target.constantExports.get(written);
+            if (constant == null) {
+                this.addIncludedImport(module, span, alias, local, target, written, null, null, importedNames);
+            } else if (alias == null) {
+                this.addConstantImport(module, span, FletConstantExport(local, constant.value, constant.typeName, constant.span), target, importedNames);
+            } else {
+                constants.add(FletConstantExport(local, constant.value, constant.typeName, constant.span));
+            }
+        }
+        if (alias != null && constants.length > 0) {
+            module.constantModules[alias] = ConstantModuleBinding.forSourceModule(alias, constants, target.syntaxTree.text.filePath, span);
+        }
+    }
+
     /// The file of another language that stands for the module `stem` when no Froglet file does: `physics.h`, else
     /// `physics.c`, `geometry.rs`, `tools.py`. Files of two languages are reported, and none is chosen.
     fun foreignFileFor(stem: String, module: SourceModule, pathSpan: TextSpan): String? {
@@ -4688,7 +4783,7 @@ export class SourceModuleGraphBuilder {
         if (!this.host.foreignProvider) {
             return true;
         }
-        ForeignLanguage? language = foreignLanguageOf(path);
+        ForeignLanguage? language = announcedLanguageOf(path);
         if (reader != null) {
             ForeignLanguage? asked = foreignReader(reader);
             if (asked == null) {
@@ -5034,7 +5129,7 @@ export class SourceModuleGraphBuilder {
                 }
                 if (!plain) { return stem + dewExtension; }
             }
-            String? foreign = this.foreignFileFor(stem, module, pathSpan);
+            String? foreign = this.languageFileFor(stem, module, pathSpan) ?? this.foreignFileFor(stem, module, pathSpan);
             if (foreign != null) {
                 Bool plain = false;
                 for (variant in DefaultPlatformSelection.variantNames()) {

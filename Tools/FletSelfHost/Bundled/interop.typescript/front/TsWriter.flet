@@ -1,0 +1,1050 @@
+// Writes the Froglet of a program of TypeScript, from the tree that the checker has gone through, and where each character
+// of it comes from: every piece is written for one node of a .ts file, so no place of the text is without its place there.
+include TypeScript.TsKinds;
+import TypeScript.TsText.{TsText};
+import TypeScript.TsSyntax.{TsNode, TsType, TsTypeKind, TsObject, TsSymbol, TsSymbolKind, TsFile, TsImport};
+import TypeScript.TsChecker.{TsChecker, tail, tsOption};
+import TypeScript.TsModules.{tsFolder};
+
+/// The Froglet written, and for each run of it four numbers: where it starts, the file, and the bounds there.
+export class TsWritten {
+    var text: String = "";
+    var places: List<Int> = [];
+    var files: List<TsFile>;
+
+    init(files: List<TsFile>) {
+        this.files = files;
+    }
+
+    /// Which run holds the character at `at`: the index of its first number, or -1.
+    fun tsRun(at: Int): Int {
+        var low = 0;
+        var high = this.places.length / 4 - 1;
+        if (high < 0 || at < this.places[0]) { return -1; }
+        while (low < high) {
+            Int middle = (low + high + 1) / 2;
+            if (this.places[middle * 4] <= at) { low = middle; } else { high = middle - 1; }
+        }
+        return low * 4;
+    }
+}
+
+export class TsWriter {
+    var checker: TsChecker;
+    var out: TsWritten;
+    var parts: List<String> = [];
+    var length: Int = 0;
+    var indent: String = "";
+    var file: TsFile;
+    var here: TsNode;
+    /// The node that the last run written is for.
+    var marked: TsNode?;
+    var count: Int = 0;
+    var isEntry: Bool;
+    /// What a `continue` does first: the step of the `for` around it.
+    var steps: List<TsNode?> = [];
+    /// The object whose class is being written.
+    var owner: TsObject? = null;
+    /// The file being written is only imported for its types: its classes have fields and no code, and nothing else is written.
+    var isShell: Bool = false;
+
+    init(checker: TsChecker, files: List<TsFile>, isEntry: Bool) {
+        this.checker = checker;
+        this.out = TsWritten(files);
+        this.file = files[0];
+        this.here = files[0].tree;
+        this.marked = null;
+        this.isEntry = isEntry;
+    }
+
+    // ==== text and places ====
+
+    fun tsPut(text: String) {
+        if (this.marked != this.here) {
+            this.marked = this.here;
+            this.out.places.add(this.length);
+            this.out.places.add(this.file.index);
+            this.out.places.add(this.here.start);
+            this.out.places.add(this.here.end);
+        }
+        this.parts.add(text);
+        this.length += text.length;
+    }
+
+    fun tsLine(text: String) {
+        this.tsPut("${this.indent}${text}\n");
+    }
+
+    fun into() {
+        this.indent = this.indent + "    ";
+    }
+
+    fun outside() {
+        this.indent = this.indent.substring(4);
+    }
+
+    /// What is written from here on is for `node`, until `leave` is given what this gives.
+    fun tsEnter(node: TsNode): TsNode {
+        TsNode before = this.here;
+        this.here = node;
+        return before;
+    }
+
+    fun tsLeave(before: TsNode) {
+        this.here = before;
+    }
+
+    /// A name, for the node that declares it.
+    fun named(node: TsNode?, written: String) {
+        TsNode before = this.tsEnter(node ?? this.here);
+        this.tsPut(written);
+        this.tsLeave(before);
+    }
+
+    /// The `/** */` just above a declaration, as the `///` lines that Froglet's editor shows.
+    fun comment(node: TsNode) {
+        String text = this.file.source.text;
+        var end = node.start;
+        while (end > 0 && text.substring(end - 1, 1).trim() == "") { end -= 1; }
+        if (end < 5 || text.substring(end - 2, 2) != "*/") { return; }
+        var start = end - 3;
+        while (start > 0 && text.substring(start, 2) != "/*") { start -= 1; }
+        if (text.substring(start, 3) != "/**") { return; }
+        var rest = text.substring(start + 3, end - start - 5);
+        while (rest != "") {
+            Int cut = rest.indexOf("\n");
+            var row = (if (cut < 0) rest else rest.substring(0, cut)).trim();
+            rest = if (cut < 0) "" else rest.substring(cut + 1);
+            if (row.startsWith("*")) { row = row.substring(1).trim(); }
+            if (row != "") { this.tsLine("/// ${row}"); }
+        }
+    }
+
+    // ==== types ====
+
+    fun type(type: TsType?): String {
+        if (type == null) { return "Void"; }
+        TsType? element = type.element;
+        return match (type.kind) {
+            TsTypeKind.Number => "Float",
+            TsTypeKind.Text => "String",
+            TsTypeKind.Bool => "Bool",
+            TsTypeKind.Array => "List<${this.type(element)}>",
+            TsTypeKind.Object => type.object?.written ?? "Any",
+            TsTypeKind.Option => if (element == null) "Any?" else if (element.kind == TsTypeKind.Function) "Optional<${this.type(element)}>" else "${this.type(element)}?",
+            TsTypeKind.Function => "fun(${type.parameters.map(fun(one: TsType): String => this.type(one)).join(", ")}): ${if (this.isVoid(element)) "Void" else this.type(element)}",
+            TsTypeKind.Undefined => "Any?",
+            TsTypeKind.Null => "Any?",
+            _ => "Void"
+        };
+    }
+
+    /// The type of the variable that holds `symbol`: null until it has its value, when something may read it before.
+    fun tsKept(symbol: TsSymbol): String {
+        TsType? type = symbol.type;
+        return this.type(if (symbol.isLate && type != null) tsOption(type) else type);
+    }
+
+    fun isVoid(type: TsType?): Bool {
+        return type == null || type.kind == TsTypeKind.Void;
+    }
+
+    // ==== the program ====
+
+    fun write(): TsWritten {
+        this.tsLine("// ${this.out.files.map(fun(one: TsFile): String => tail(one.source.path)).join(", ")}: TypeScript, written as Froglet by frog.");
+        this.tsLine("include interop.typescript as js;");
+        this.tsLine("include std.math as math;");
+        List<String> included = [];
+        for (file in this.out.files) {
+            for (one in file.imports) {
+                String alias = one.file?.alias ?? "";
+                if (alias != "" && !included.contains(alias)) {
+                    included.add(alias);
+                    this.tsLine("include \"${relativePath(tsFolder(this.out.files[this.out.files.length - 1].source.path), one.file?.source?.path ?? "")}\" as ${alias};");
+                }
+            }
+        }
+        for (object in this.checker.objects) {
+            if (!object.isClass) { this.shape(object); }
+        }
+        for (file in this.out.files) {
+            this.file = file;
+            this.here = file.tree;
+            this.marked = null;
+            this.isShell = !file.runs;
+            this.tsLine("");
+            this.tsLine("// ${tail(file.source.path)}");
+            List<TsNode> run = [];
+            for (node in file.tree.tsList()) {
+                if (this.isShell && node.kind != nClassDecl && !(node.kind == nExportDefault && node.a?.kind == nClassDecl)) { continue; }
+                if (this.isDeclaration(node)) {
+                    this.started(run);
+                    run = List<TsNode>();
+                    TsNode saved = this.tsEnter(node); this.tsTop(node); this.tsLeave(saved);
+                } else {
+                    run.add(node);
+                }
+            }
+            this.started(run);
+        }
+        this.out.text = this.parts.join("");
+        return this.out;
+    }
+
+    fun isDeclaration(node: TsNode): Bool {
+        Int kind = node.kind;
+        return kind == nFunctionDecl || kind == nClassDecl || kind == nInterface || kind == nTypeAlias || kind == nVar || kind == nImport || kind == nExportNames || kind == nExportAll || kind == nExportDefault || kind == nEmpty;
+    }
+
+    /// The statements that a file runs when it is read. A module of Froglet runs only what gives its variables their first
+    /// value: they are the body of a function that one of them asks for.
+    fun started(run: List<TsNode>) {
+        if (run.length == 0) { return; }
+        if (this.isEntry) {
+            for (node in run) { this.statement(node); }
+            return;
+        }
+        this.count += 1;
+        String name = this.checker.unique("started${this.count}");
+        this.tsLine("fun ${name}Now(): Bool {");
+        this.into();
+        for (node in run) { this.statement(node); }
+        this.tsLine("return true;");
+        this.outside();
+        this.tsLine("}");
+        this.tsLine("var ${name}: Bool = ${name}Now();");
+    }
+
+    fun exported(symbol: TsSymbol?): String {
+        return if (symbol != null && symbol.isExported && !this.isEntry) "export " else "";
+    }
+
+    fun shape(object: TsObject) {
+        // The class of an interface is exported when anything of the program can name it.
+        this.tsLine("");
+        this.tsLine("${if (this.isEntry) "" else "export "}class ${object.written} {");
+        this.into();
+        List<String> given = [];
+        for (name in object.fields) {
+            TsSymbol field = object.members[name];
+            this.file = field.file ?? this.file;
+            TsNode saved = this.tsEnter(field.node); this.tsLine("var ${field.written}: ${this.type(field.type)};"); this.tsLeave(saved);
+            given.add("${field.written}: ${this.type(field.type)}${if (field.type?.kind == TsTypeKind.Option) " = null" else ""}");
+        }
+        this.tsLine("init(${ordered(given).join(", ")}) {");
+        this.into();
+        for (name in object.fields) {
+            String field = object.members[name].written;
+            this.tsLine("this.${field} = ${field};");
+        }
+        this.outside();
+        this.tsLine("}");
+        this.outside();
+        this.tsLine("}");
+    }
+
+    fun tsTop(node: TsNode) {
+        Int kind = node.kind;
+        TsNode? first = node.a;
+        if (kind == nExportDefault && first != null) {
+            if (first.kind == nFunctionDecl || first.kind == nClassDecl) {
+                TsNode saved = this.tsEnter(first); this.tsTop(first); this.tsLeave(saved);
+            } else {
+                TsSymbol? symbol = this.file.exports.get("default");
+                if (symbol != null) {
+                    this.tsPut("${this.indent}var ${symbol.written}: ${this.tsKept(symbol)} = ");
+                    this.value(first);
+                    this.tsPut(";\n");
+                }
+            }
+        } else if (kind == nFunctionDecl) {
+            TsSymbol? symbol = first?.symbol;
+            if (symbol != null && node.c != null) {
+                this.comment(node);
+                this.tsPut("${this.indent}${this.exported(symbol)}fun ");
+                this.named(first, symbol.written);
+                this.functionRest(node, symbol.type);
+                this.tsPut("\n");
+            }
+        } else if (kind == nClassDecl) {
+            this.classText(node);
+        } else if (kind == nVar) {
+            for (one in node.tsList()) {
+                TsSymbol? symbol = one.a?.symbol;
+                TsNode? value = one.c;
+                if (symbol == null) { continue; }
+                Bool literal = value != null && symbol.isConst && !symbol.isLate && (value.kind == nNumber || value.kind == nString || value.kind == nTrue || value.kind == nFalse);
+                TsNode before1 = this.tsEnter(one);
+                this.tsPut("${this.indent}${if (literal) this.exported(symbol) + "const" else "var"} ${symbol.written}: ${this.tsKept(symbol)}");
+                if (value != null) {
+                    this.tsPut(" = ");
+                    this.value(value);
+                }
+                this.tsPut(";\n");
+                this.tsLeave(before1);
+            }
+        }
+    }
+
+    fun classText(node: TsNode) {
+        TsSymbol? symbol = node.a?.symbol;
+        TsObject? object = symbol?.type?.object;
+        if (symbol == null || object == null) { return; }
+        TsObject? before = this.owner;
+        this.owner = object;
+        TsObject? base = object.base;
+        this.tsLine("");
+        this.comment(node);
+        this.tsPut("${this.indent}${this.exported(symbol)}class ");
+        this.named(node.a, symbol.written);
+        this.tsPut("${if (base == null) "" else " extends ${base.written}"} {\n");
+        this.into();
+        for (name in object.fields) {
+            TsSymbol field = object.members[name];
+            TsNode saved = this.tsEnter(field.node); this.tsLine("var ${field.written}: ${this.type(field.type)};"); this.tsLeave(saved);
+        }
+        TsNode? made = null;
+        for (one in node.tsList()) {
+            if (one.kind == nConstructor) { made = one; }
+        }
+        this.constructorText(node, object, made);
+        for (one in node.tsList()) {
+            if (one.kind != nMethod && one.kind != nGetter) { continue; }
+            TsSymbol? method = one.a?.symbol;
+            if (method == null || one.c == null) { continue; }
+            Bool again = base != null && base.member(method.name) != null;
+            TsNode before2 = this.tsEnter(one);
+            this.tsPut("${this.indent}${if (again) "override " else ""}fun ${method.written}");
+            this.functionRest(one, method.type);
+            this.tsPut("\n");
+            this.tsLeave(before2);
+        }
+        this.outside();
+        this.tsLine("}");
+        this.owner = before;
+    }
+
+    fun constructorText(node: TsNode, object: TsObject, made: TsNode?) {
+        TsObject? base = object.base;
+        TsType? maker = object.maker ?? base?.maker;
+        List<String> given = [];
+        TsNode before3 = this.tsEnter(made ?? node);
+        this.tsPut("${this.indent}init");
+        if (made != null) {
+            this.parameters(made, object.maker);
+        } else {
+            List<TsType> types = maker?.parameters ?? List<TsType>();
+            for (i in 0..types.length) { given.add("given${i}: ${this.type(types[i])}"); }
+            this.tsPut("(${given.join(", ")})");
+        }
+        this.tsPut(" {\n");
+        this.into();
+        if (this.isShell) {
+            this.tsLine("throw Error(\"Error\", \"never made\");");
+            this.outside();
+            this.tsLine("}");
+            this.tsLeave(before3);
+            return;
+        }
+        if (made != null) { this.defaults(made); }
+        TsNode? body = made?.c;
+        List<TsNode> statements = body?.tsList() ?? List<TsNode>();
+        var next = 0;
+        if (made == null && base != null) {
+            this.tsLine("super(${given.map(fun(one: String): String => one.substring(0, one.indexOf(":"))).join(", ")});");
+        }
+        if (statements.length > 0 && isSuperCall(statements[0])) {
+            this.statement(statements[0]);
+            next = 1;
+        }
+        for (one in made?.tsList() ?? List<TsNode>()) {
+            TsNode? name = one.a;
+            if (one.modifiers != null && name != null) {
+                this.tsLine("this.${object.members[name.text].written} = ${name.symbol?.written ?? name.text};");
+            }
+        }
+        for (one in node.tsList()) {
+            TsSymbol? field = one.a?.symbol;
+            if (one.kind != nField || field == null) { continue; }
+            TsNode? value = one.c;
+            TsNode before4 = this.tsEnter(one);
+            if (value != null) {
+                this.tsPut("${this.indent}this.${field.written} = ");
+                this.value(value);
+                this.tsPut(";\n");
+            } else if (field.type?.kind == TsTypeKind.Option) {
+                this.tsLine("this.${field.written} = null;");
+            }
+            this.tsLeave(before4);
+        }
+        for (i in next..statements.length) { this.statement(statements[i]); }
+        this.outside();
+        this.tsLine("}");
+        this.tsLeave(before3);
+    }
+
+    fun parameters(node: TsNode, type: TsType?) {
+        this.tsPut("(");
+        List<TsNode> all = node.tsList();
+        List<TsType> types = type?.parameters ?? List<TsType>();
+        for (i in 0..all.length) {
+            TsSymbol? symbol = all[i].a?.symbol;
+            TsNode one = all[i];
+            TsNode before5 = this.tsEnter(one);
+            TsType? of = if (i < types.length) types[i] else null;
+            String name = symbol?.written ?? "";
+            this.tsPut("${if (i > 0) ", " else ""}${name}${if (one.c != null) "Given" else ""}: ${this.type(of)}${if (of?.kind == TsTypeKind.Option && i >= (type?.least ?? 0)) " = null" else ""}");
+            this.tsLeave(before5);
+        }
+        this.tsPut(")");
+    }
+
+    /// The first values of the parameters that have one.
+    fun defaults(node: TsNode) {
+        for (one in node.tsList()) {
+            TsNode? value = one.c;
+            TsSymbol? symbol = one.a?.symbol;
+            if (value == null || symbol == null) { continue; }
+            TsNode before6 = this.tsEnter(one);
+            this.tsPut("${this.indent}var ${symbol.written}: ${this.type(symbol.type)} = ${symbol.written}Given ?? ");
+            this.value(value);
+            this.tsPut(";\n");
+            this.tsLeave(before6);
+        }
+    }
+
+    /// The parameters, the result and the body of a function, after its name.
+    fun functionRest(node: TsNode, type: TsType?) {
+        this.parameters(node, type);
+        TsType? gives = type?.element;
+        if (!this.isVoid(gives)) { this.tsPut(": ${this.type(gives)}"); }
+        this.tsPut(" {\n");
+        this.into();
+        if (!this.isShell) { this.defaults(node); }
+        TsNode? body = node.c;
+        if (this.isShell) {
+            this.tsLine("throw Error(\"Error\", \"never made\");");
+        } else if (body != null) {
+            for (one in body.tsList()) { this.statement(one); }
+            if (gives != null && gives.kind == TsTypeKind.Option && !this.checker.leaves(body)) { this.tsLine("return null;"); }
+        }
+        this.outside();
+        this.tsPut("${this.indent}}");
+    }
+
+    // ==== statements ====
+
+    fun statement(node: TsNode) {
+        TsNode saved = this.tsEnter(node); this.statementText(node); this.tsLeave(saved);
+    }
+
+    fun body(node: TsNode?) {
+        this.tsPut("{\n");
+        this.into();
+        if (node != null) {
+            if (node.kind == nBlock) {
+                for (one in node.tsList()) { this.statement(one); }
+            } else {
+                this.statement(node);
+            }
+        }
+        this.outside();
+        this.tsPut("${this.indent}}");
+    }
+
+    fun statementText(node: TsNode) {
+        Int kind = node.kind;
+        TsNode? first = node.a;
+        if (kind == nExpressionStatement && first != null) {
+            this.tsPut(this.indent);
+            this.effect(first);
+            this.tsPut(";\n");
+        } else if (kind == nVar) {
+            for (one in node.tsList()) {
+                TsNode? name = one.a;
+                TsNode? value = one.c;
+                if (name == null) { continue; }
+                TsNode before7 = this.tsEnter(one);
+                this.tsPut("${this.indent}var ${name.symbol?.written ?? name.text}: ${this.type(name.type)}");
+                this.tsPut(" = ");
+                if (value != null) { this.value(value); } else { this.tsPut(this.tsEmpty(name.type)); }
+                this.tsPut(";\n");
+                this.tsLeave(before7);
+            }
+        } else if (kind == nReturn) {
+            this.tsPut("${this.indent}return");
+            if (first != null) {
+                this.tsPut(" ");
+                this.value(first);
+            }
+            this.tsPut(";\n");
+        } else if (kind == nIf && first != null) {
+            this.tsPut("${this.indent}if (");
+            this.truth(first);
+            this.tsPut(") ");
+            this.body(node.b);
+            TsNode? other = node.c;
+            if (other != null) {
+                this.tsPut(" else ");
+                this.body(other);
+            }
+            this.tsPut("\n");
+        } else if (kind == nBlock) {
+            this.tsPut(this.indent);
+            this.body(node);
+            this.tsPut("\n");
+        } else if (kind == nWhile && first != null) {
+            this.steps.add(null);
+            this.tsPut("${this.indent}while (");
+            this.truth(first);
+            this.tsPut(") ");
+            this.body(node.d);
+            this.tsPut("\n");
+            this.steps.pop();
+        } else if (kind == nFor) {
+            TsNode? test = node.b;
+            TsNode? step = node.c;
+            this.steps.add(step);
+            this.tsLine("{");
+            this.into();
+            if (first != null) {
+                if (first.kind == nVar) { this.statement(first); } else { this.effect(first); }
+            }
+            this.tsPut("${this.indent}while (");
+            if (test != null) { this.truth(test); } else { this.tsPut("true"); }
+            this.tsPut(") {\n");
+            this.into();
+            this.tsPut(this.indent);
+            this.body(node.d);
+            this.tsPut("\n");
+            if (step != null) {
+                this.tsPut(this.indent);
+                this.effect(step);
+                this.tsPut(";\n");
+            }
+            this.outside();
+            this.tsLine("}");
+            this.outside();
+            this.tsLine("}");
+            this.steps.pop();
+        } else if (kind == nForOf && first != null) {
+            // An array can grow while it is walked: it is walked by its places.
+            this.count += 1;
+            String list = "walked${this.count}";
+            String index = "place${this.count}";
+            TsNode? name = first.tsList()[0].a;
+            TsNode? values = node.b;
+            if (name == null || values == null) { return; }
+            this.steps.add(null);
+            this.tsLine("{");
+            this.into();
+            this.tsPut("${this.indent}var ${list}: ${this.type(values.type)} = ");
+            this.value(values);
+            this.tsPut(";\n");
+            this.tsLine("var ${index} = 0;");
+            this.tsLine("while (${index} < ${list}.length) {");
+            this.into();
+            this.tsLine("var ${name.symbol?.written ?? name.text}: ${this.type(name.type)} = ${list}[${index}];");
+            this.tsLine("${index} += 1;");
+            TsNode? body = node.d;
+            if (body != null) {
+                for (one in if (body.kind == nBlock) body.tsList() else [body]) { this.statement(one); }
+            }
+            this.outside();
+            this.tsLine("}");
+            this.outside();
+            this.tsLine("}");
+            this.steps.pop();
+        } else if (kind == nContinue) {
+            TsNode? step = if (this.steps.length == 0) null else this.steps[this.steps.length - 1];
+            if (step != null) {
+                this.tsPut(this.indent);
+                this.effect(step);
+                this.tsPut(";\n");
+            }
+            this.tsLine("continue;");
+        } else if (kind == nBreak) {
+            this.tsLine("break;");
+        } else if (kind == nThrow && first != null) {
+            this.tsPut("${this.indent}throw Error(\"Error\", ");
+            List<TsNode> given = first.tsList();
+            if (given.length == 0) { this.tsPut("\"\""); } else { this.value(given[0]); }
+            this.tsPut(");\n");
+        } else if (kind == nFunctionDecl) {
+            TsSymbol? symbol = first?.symbol;
+            if (symbol != null) {
+                this.tsPut("${this.indent}fun ${symbol.written}");
+                this.functionRest(node, symbol.type);
+                this.tsPut("\n");
+            }
+        } else if (kind == nClassDecl) {
+            this.classText(node);
+        }
+    }
+
+    /// The first value of a variable that has none.
+    fun tsEmpty(type: TsType?): String {
+        if (type == null) { return "null"; }
+        return match (type.kind) {
+            TsTypeKind.Number => "0.0",
+            TsTypeKind.Text => "\"\"",
+            TsTypeKind.Bool => "false",
+            TsTypeKind.Array => "${this.type(type)}()",
+            _ => "null"
+        };
+    }
+
+    // ==== values ====
+
+    /// An expression for what it does alone.
+    fun effect(node: TsNode) {
+        TsNode? left = node.a;
+        TsNode? right = node.b;
+        TsNode before8 = this.tsEnter(node);
+        if (node.kind == nUpdate && left != null && (left.symbol?.isLate ?? false)) {
+            this.target(left);
+            this.tsPut(" = ");
+            this.value(left);
+            this.tsPut(if (node.op == tPlusPlus) " + 1.0" else " - 1.0");
+        } else if (node.kind == nAssign && left != null && right != null && (left.symbol?.isLate ?? false) && (node.op != tPlusAssign || left.type?.kind != TsTypeKind.Text) && node.op != tSlashAssign) {
+            if (node.op == tAssign) {
+                this.value(left);                                   // asks first: JavaScript stops at a write too
+                this.tsPut("; ");
+            }
+            this.target(left);
+            this.tsPut(" = ");
+            if (node.op != tAssign) { this.value(left); }
+            this.tsPut(if (node.op == tAssign) "" else if (node.op == tPlusAssign) " + " else if (node.op == tMinusAssign) " - " else " * ");
+            this.value(right);
+        } else if (node.kind == nUpdate && left != null) {
+            this.target(left);
+            this.tsPut(if (node.op == tPlusPlus) " += 1.0" else " -= 1.0");
+        } else if (node.kind == nAssign && left != null && right != null) {
+            this.target(left);
+            if (node.op == tPlusAssign && left.type?.kind == TsTypeKind.Text) {
+                this.tsPut(" = ");
+                this.value(left);
+                this.tsPut(" + ");
+                this.text(right);
+            } else if (node.op == tSlashAssign) {
+                this.tsPut(" = js.divide(");
+                this.value(left);
+                this.tsPut(", ");
+                this.value(right);
+                this.tsPut(")");
+            } else {
+                this.tsPut(if (node.op == tAssign) " = " else if (node.op == tPlusAssign) " += " else if (node.op == tMinusAssign) " -= " else " *= ");
+                this.value(right);
+            }
+        } else {
+            this.value(node);
+        }
+        this.tsLeave(before8);
+    }
+
+    /// The left of an assignment: the place itself, whatever a test said of its value.
+    fun target(node: TsNode) {
+        TsNode? left = node.a;
+        TsNode? at = node.b;
+        if (node.kind == nName) {
+            this.tsPut(node.symbol?.written ?? node.text);
+        } else if (node.kind == nMember && left != null) {
+            this.value(left);
+            this.tsPut(".${node.symbol?.written ?? node.text}");
+        } else if (node.kind == nIndex && left != null && at != null) {
+            this.value(left);
+            this.tsPut("[Int(");
+            this.value(at);
+            this.tsPut(")]");
+        }
+    }
+
+    /// Whether the value counts as true, as a Bool.
+    fun truth(node: TsNode) {
+        TsNode? left = node.a;
+        TsNode? right = node.b;
+        TsType? type = node.type;
+        TsNode before9 = this.tsEnter(node);
+        if (node.kind == nParen && left != null) {
+            this.tsPut("(");
+            this.truth(left);
+            this.tsPut(")");
+        } else if (node.kind == nUnary && node.op == tBang && left != null) {
+            this.tsPut("!(");
+            this.truth(left);
+            this.tsPut(")");
+        } else if (node.kind == nBinary && (node.op == tAndAnd || node.op == tOrOr) && left != null && right != null) {
+            this.tsPut("(");
+            this.truth(left);
+            this.tsPut(if (node.op == tAndAnd) " && " else " || ");
+            this.truth(right);
+            this.tsPut(")");
+        } else if (type == null || type.kind == TsTypeKind.Bool) {
+            this.value(node);
+        } else if (type.kind == TsTypeKind.Number) {
+            this.tsPut("js.isTrue(");
+            this.value(node);
+            this.tsPut(")");
+        } else if (type.kind == TsTypeKind.Text) {
+            this.tsPut("(");
+            this.value(node);
+            this.tsPut(" != \"\")");
+        } else {
+            TsTypeKind inside = type.element?.kind ?? TsTypeKind.Object;
+            this.tsPut("(");
+            this.value(node);
+            if (type.kind != TsTypeKind.Option) { this.tsPut(" != null)"); }
+            else if (inside == TsTypeKind.Text) { this.tsPut(" ?? \"\") != \"\""); }
+            else if (inside == TsTypeKind.Bool) { this.tsPut(" ?? false)"); }
+            else if (inside == TsTypeKind.Number) { this.tsPut(" ?? 0.0) != 0.0"); }
+            else { this.tsPut(" != null)"); }
+        }
+        this.tsLeave(before9);
+    }
+
+    /// The value as the text that a template or a `+` makes of it.
+    fun text(node: TsNode) {
+        TsType? type = node.type;
+        TsTypeKind kind = type?.kind ?? TsTypeKind.Text;
+        if (kind == TsTypeKind.Text) { this.value(node); return; }
+        TsTypeKind inside = type?.element?.kind ?? TsTypeKind.Text;
+        TsNode before10 = this.tsEnter(node);
+        if (kind == TsTypeKind.Undefined || kind == TsTypeKind.Null) {
+            this.tsPut(if (kind == TsTypeKind.Null) "\"null\"" else "\"undefined\"");
+            this.tsLeave(before10);
+            return;
+        }
+        this.tsPut(if (kind == TsTypeKind.Number) "js.numberText(" else if (kind == TsTypeKind.Bool) "str(" else if (inside == TsTypeKind.Number) "js.numberOr(" else if (inside == TsTypeKind.Bool) "js.boolOr(" else "js.textOr(");
+        this.value(node);
+        this.tsPut(")");
+        this.tsLeave(before10);
+    }
+
+    fun value(node: TsNode) {
+        TsNode saved = this.tsEnter(node); this.valueText(node); this.tsLeave(saved);
+    }
+
+    fun many(all: List<TsNode>) {
+        for (i in 0..all.length) {
+            if (i > 0) { this.tsPut(", "); }
+            this.value(all[i]);
+        }
+    }
+
+    fun valueText(node: TsNode) {
+        Int kind = node.kind;
+        TsNode? left = node.a;
+        TsNode? right = node.b;
+        if (kind == nNumber) { this.tsPut(numberLiteral(node.text)); return; }
+        if (kind == nString) { this.tsPut("\"${escaped(node.text)}\""); return; }
+        if (kind == nTrue) { this.tsPut("true"); return; }
+        if (kind == nFalse) { this.tsPut("false"); return; }
+        if (kind == nNull) { this.tsPut("null"); return; }
+        if (kind == nThis || kind == nSuper) { this.tsPut(if (kind == nThis) "this" else "super"); return; }
+        if (kind == nName) {
+            if (node.text == "undefined") { this.tsPut("null"); return; }
+            String name = this.nameOf(node);
+            this.tsPut(if (node.op == 1) "(${name} as ${this.type(node.type)})" else name);
+            return;
+        }
+        if (kind == nTemplate) {
+            List<TsNode> items = node.tsList();
+            this.tsPut("(");
+            for (i in 0..items.length) {
+                if (i % 2 == 0) {
+                    TsNode saved = this.tsEnter(items[i]); this.tsPut("${if (i > 0) " + " else ""}\"${escaped(items[i].text)}\""); this.tsLeave(saved);
+                } else {
+                    this.tsPut(" + ");
+                    this.text(items[i]);
+                }
+            }
+            this.tsPut(")");
+            return;
+        }
+        if (kind == nArray) {
+            List<TsNode> items = node.tsList();
+            if (items.length == 0) { this.tsPut("${this.type(node.type)}()"); return; }
+            this.tsPut("[");
+            this.many(items);
+            this.tsPut("]");
+            return;
+        }
+        if (kind == nObject) {
+            this.tsPut("${node.type?.object?.written ?? "Any"}(");
+            List<TsNode> items = node.tsList();
+            for (i in 0..items.length) {
+                TsNode? value = items[i].b;
+                this.tsPut("${if (i > 0) ", " else ""}${items[i].a?.symbol?.written ?? ""}: ");
+                if (value != null) { this.value(value); }
+            }
+            this.tsPut(")");
+            return;
+        }
+        if (kind == nArrow || kind == nFunction) { this.functionValue(node); return; }
+        if (left == null) { return; }
+        if (kind == nParen) {
+            this.tsPut("(");
+            this.value(left);
+            this.tsPut(")");
+            return;
+        }
+        if (kind == nNonNull) {
+            this.tsPut("(");
+            this.value(left);
+            this.tsPut(" as ${this.type(node.type)})");
+            return;
+        }
+        if (kind == nMember) { this.memberText(node, left); return; }
+        if (kind == nCall) { this.callText(node, left); return; }
+        if (kind == nNew) {
+            if (node.text == "Error") { return; }
+            this.tsPut("${left.symbol?.written ?? left.text}(");
+            this.many(node.tsList());
+            this.tsPut(")");
+            return;
+        }
+        if (kind == nUnary) {
+            if (node.op == tBang) {
+                this.tsPut("!(");
+                this.truth(left);
+                this.tsPut(")");
+            } else {
+                this.tsPut(if (node.op == tMinus) "(-" else "(");
+                this.value(left);
+                this.tsPut(")");
+            }
+            return;
+        }
+        if (right == null) { return; }
+        if (kind == nIndex) {
+            this.tsPut("js.item(");
+            this.value(left);
+            this.tsPut(", ");
+            this.value(right);
+            this.tsPut(")");
+            return;
+        }
+        if (kind == nConditional) {
+            TsNode? third = node.c;
+            this.tsPut("(if (");
+            this.truth(left);
+            this.tsPut(") ");
+            this.value(right);
+            this.tsPut(" else ");
+            if (third != null) { this.value(third); }
+            this.tsPut(")");
+            return;
+        }
+        if (kind == nBinary) { this.binaryText(node, left, right); }
+    }
+
+    /// A name where its value is read.
+    fun nameOf(node: TsNode): String {
+        TsSymbol? symbol = node.symbol;
+        if (symbol == null) { return node.text; }
+        return if (symbol.isLate) "js.there(${symbol.written}, \"${symbol.name}\")" else symbol.written;
+    }
+
+    fun binaryText(node: TsNode, left: TsNode, right: TsNode) {
+        Int op = node.op;
+        TsTypeKind kind = left.type?.kind ?? TsTypeKind.Number;
+        if (op == tAndAnd || (op == tOrOr && node.type?.kind == TsTypeKind.Bool)) { this.truth(node); return; }
+        if (op == tSlash || op == tPercent || op == tPower) {
+            this.tsPut(if (op == tSlash) "js.divide(" else if (op == tPercent) "js.modulo(" else "js.power(");
+            this.value(left);
+            this.tsPut(", ");
+            this.value(right);
+            this.tsPut(")");
+            return;
+        }
+        if (op == tNullish && kind != TsTypeKind.Option) { this.value(left); return; }
+        this.tsPut("(");
+        if (op == tPlus && node.type?.kind == TsTypeKind.Text) {
+            this.text(left);
+            this.tsPut(" + ");
+            this.text(right);
+        } else {
+            this.value(left);
+            this.tsPut(if (op == tStrictEq || op == tEq) " == " else if (op == tStrictNotEq || op == tNotEq) " != " else if (op == tNullish || op == tOrOr) " ?? " else
+                if (op == tLess) " < " else if (op == tGreater) " > " else if (op == tLessEq) " <= " else if (op == tGreaterEq) " >= " else if (op == tPlus) " + " else if (op == tMinus) " - " else " * ");
+            this.value(right);
+        }
+        this.tsPut(")");
+    }
+
+    fun memberText(node: TsNode, left: TsNode) {
+        TsSymbol? symbol = node.symbol;
+        if (left.type?.kind == TsTypeKind.Module && symbol != null) { this.tsPut(this.nameOf(node)); return; }
+        if (node.op == 1) { this.tsPut("("); }
+        if (node.text == "length" && symbol == null) {
+            this.tsPut(if (node.optional) "js.lengthOr(" else "Float(");
+            this.value(left);
+            this.tsPut(if (node.optional) "?.length)" else ".length)");
+        } else {
+            this.value(left);
+            this.tsPut("${if (node.optional) "?." else "."}${symbol?.written ?? node.text}${if (symbol != null && symbol.kind == TsSymbolKind.Getter) "()" else ""}");
+        }
+        if (node.op == 1) { this.tsPut(" as ${this.type(node.type)})"); }
+    }
+
+    fun callText(node: TsNode, left: TsNode) {
+        List<TsNode> given = node.tsList();
+        TsNode? holder = left.a;
+        if (node.text == "log") {
+            this.tsPut("print(");
+            for (i in 0..given.length) {
+                if (i > 0) { this.tsPut(", "); }
+                this.text(given[i]);
+            }
+            this.tsPut(if (given.length == 0) "\"\")" else ")");
+            return;
+        }
+        if (node.text.startsWith("Math.")) {
+            String name = node.text.substring(5);
+            this.tsPut(if (name == "round") "js.mathRound(" else if (name == "trunc") "js.mathTrunc(" else if (name == "min" || name == "max") "${name}(" else "math.${name}(");
+            this.many(given);
+            this.tsPut(")");
+            return;
+        }
+        TsTypeKind of = holder?.type?.kind ?? TsTypeKind.Object;
+        if (left.kind == nMember && left.symbol == null && holder != null && (of == TsTypeKind.Array || of == TsTypeKind.Text)) {
+            this.libraryCall(node, left, holder, of, given);
+            return;
+        }
+        TsType? called = if (left.type?.kind == TsTypeKind.Option) left.type?.element else left.type;
+        Bool whole = called?.element?.isWhole ?? false;
+        this.tsPut(if (whole) "Float(" else "");
+        this.value(left);
+        this.tsPut("(");
+        List<TsType> takes = called?.parameters ?? List<TsType>();
+        for (i in 0..given.length) {
+            Bool asInt = i < takes.length && takes[i].isWhole;
+            this.tsPut("${if (i > 0) ", " else ""}${if (asInt) "js.whole(" else ""}");
+            this.value(given[i]);
+            this.tsPut(if (asInt) ")" else "");
+        }
+        this.tsPut(if (whole) "))" else ")");
+    }
+
+    /// A method of a string or of an array, as Froglet has it.
+    fun libraryCall(node: TsNode, left: TsNode, holder: TsNode, of: TsTypeKind, given: List<TsNode>) {
+        String name = left.text;
+        if (name == "forEach") {
+            this.tsPut("js.each(");
+            this.value(holder);
+            this.tsPut(", ");
+            this.many(given);
+            this.tsPut(")");
+            return;
+        }
+        if (name == "indexOf") { this.tsPut("Float("); }
+        this.value(holder);
+        if (name == "join" && holder.type?.element?.kind == TsTypeKind.Number) { this.tsPut(".map(fun(x: Float): String => js.numberText(x))"); }
+        String written = if (name == "push") "add" else if (name == "includes") "contains" else if (name == "toUpperCase") "toUpper" else if (name == "toLowerCase") "toLower" else if (name == "reduce") "fold" else name;
+        this.tsPut(".${written}(");
+        if (name == "join" && given.length == 0) {
+            this.tsPut("\",\"");
+        } else if (name == "reduce") {
+            this.value(given[1]);
+            this.tsPut(", ");
+            this.value(given[0]);
+        } else if (name == "repeat" || name == "padStart" || name == "padEnd") {
+            this.tsPut("Int(");
+            this.value(given[0]);
+            this.tsPut(")");
+            if (given.length > 1) {
+                this.tsPut(", ");
+                this.value(given[1]);
+            }
+        } else {
+            this.many(given);
+        }
+        this.tsPut(if (name == "indexOf") "))" else ")");
+    }
+
+    fun functionValue(node: TsNode) {
+        TsType? type = node.type;
+        TsNode? body = node.c;
+        this.tsPut("fun");
+        if (body != null && body.kind == nBlock) {
+            this.functionRest(node, type);
+            return;
+        }
+        this.parameters(node, type);
+        TsType? gives = type?.element;
+        if (this.isVoid(gives)) {
+            this.tsPut(" { ");
+            if (body != null) { this.effect(body); }
+            this.tsPut("; }");
+            return;
+        }
+        this.tsPut(": ${this.type(gives)} => ");
+        if (body != null) { this.value(body); }
+    }
+}
+
+/// `path` as an include of a file of `folder` names it.
+fun relativePath(folder: String, path: String): String {
+    var up = "";
+    var from = folder;
+    while (!path.startsWith(from + "/") && from != "/" && from != ".") {
+        from = tsFolder(from);
+        up += "../";
+    }
+    return up + path.substring(if (from == "/") 1 else from.length + 1);
+}
+
+fun isSuperCall(node: TsNode): Bool {
+    TsNode? call = node.a;
+    return node.kind == nExpressionStatement && call != null && call.kind == nCall && call.a?.kind == nSuper;
+}
+
+/// Parameters, those that must be given first.
+fun ordered(given: List<String>): List<String> {
+    List<String> all = [];
+    for (one in given) { if (!one.endsWith(" = null")) { all.add(one); } }
+    for (one in given) { if (one.endsWith(" = null")) { all.add(one); } }
+    return all;
+}
+
+fun escaped(text: String): String {
+    return text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+}
+
+/// A number of TypeScript as a Float of Froglet, which has no exponent, no base and no `_`.
+fun numberLiteral(text: String): String {
+    var plain = text.replace("_", "").toLower();
+    if (plain.startsWith("0x") || plain.startsWith("0b") || plain.startsWith("0o")) {
+        Float base = if (plain.startsWith("0x")) 16.0 else if (plain.startsWith("0b")) 2.0 else 8.0;
+        var value = 0.0;
+        for (i in 2..plain.length) { value = value * base + Float("0123456789abcdef".indexOf(plain.substring(i, 1))); }
+        return "${value.toFixed(1)}";
+    }
+    Int e = plain.indexOf("e");
+    var shift = 0;
+    if (e >= 0) {
+        String power = plain.substring(e + 1);
+        for (i in 0..power.length) {
+            Int digit = "0123456789".indexOf(power.substring(i, 1));
+            if (digit >= 0) { shift = shift * 10 + digit; }
+        }
+        if (power.startsWith("-")) { shift = -shift; }
+        plain = plain.substring(0, e);
+    }
+    Int dot = plain.indexOf(".");
+    var whole = if (dot < 0) plain else plain.substring(0, dot);
+    var rest = if (dot < 0) "" else plain.substring(dot + 1);
+    while (shift > 0) {
+        whole = whole + (if (rest == "") "0" else rest.substring(0, 1));
+        rest = if (rest == "") "" else rest.substring(1);
+        shift -= 1;
+    }
+    while (shift < 0) {
+        rest = (if (whole == "") "0" else whole.substring(whole.length - 1, 1)) + rest;
+        whole = if (whole == "") "" else whole.substring(0, whole.length - 1);
+        shift += 1;
+    }
+    while (whole.length > 1 && whole.startsWith("0")) { whole = whole.substring(1); }
+    return "${if (whole == "") "0" else whole}.${if (rest == "") "0" else rest}";
+}

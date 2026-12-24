@@ -1,0 +1,127 @@
+// A Froglet file that a .ts file imports by its path, `import { area } from "./geometry.flet"`: its exported functions and
+// classes as the checker sees any other file's. A function of Froglet says what it takes and what it gives, so reading its
+// declarations is enough.
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, ConstructorDeclarationSyntax, VariableDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import TypeScript.TsText.{TsText, TsProblem};
+import TypeScript.TsSyntax.{TsNode, TsType, TsTypeKind, TsObject, TsSymbol, TsSymbolKind, TsFile};
+
+class FrogletReader {
+    var file: TsFile;
+    var alias: String;
+
+    init(file: TsFile, alias: String) {
+        this.file = file;
+        this.alias = alias;
+    }
+
+    /// The type of TypeScript for one of Froglet's; an Int is a number that must be whole. Null for one that has none.
+    fun typeFrom(type: TypeReferenceSyntax?): TsType? {
+        if (type == null) { return TsType(TsTypeKind.Void); }
+        if (type.isNullable() || type.baseName() == "Optional") {
+            TsType option = TsType(TsTypeKind.Option);
+            TypeReferenceSyntax plain = if (type.isNullable()) TypeReferenceSyntax(type.nameToken, type.lessToken, type.typeArguments, null, type.greaterToken) else type.typeArguments[0];
+            option.element = this.typeFrom(plain);
+            return if (option.element == null) null else option;
+        }
+        String name = type.baseName();
+        if (type.isFunction()) {
+            TsType made = TsType(TsTypeKind.Function);
+            for (one in type.typeArguments) {
+                TsType? of = this.typeFrom(one);
+                if (of == null || of.isWhole) { return null; }
+                made.parameters.add(of);
+            }
+            made.least = made.parameters.length;
+            made.element = this.typeFrom(type.functionReturnType);
+            return if (made.element == null || (made.element?.isWhole ?? false)) null else made;
+        }
+        if (name == "Float" || name == "Int") {
+            TsType number = TsType(TsTypeKind.Number);
+            number.isWhole = name == "Int";
+            return number;
+        }
+        if (name == "String") { return TsType(TsTypeKind.Text); }
+        if (name == "Bool") { return TsType(TsTypeKind.Bool); }
+        if (name == "Void") { return TsType(TsTypeKind.Void); }
+        if (name == "List" && type.typeArguments.length == 1) {
+            TsType list = TsType(TsTypeKind.Array);
+            list.element = this.typeFrom(type.typeArguments[0]);
+            return if (list.element == null || (list.element?.isWhole ?? false)) null else list;
+        }
+        return this.file.exports.get(name)?.type;
+    }
+
+    fun symbolOf(kind: TsSymbolKind, name: String, written: String, type: TsType?): TsSymbol {
+        TsSymbol symbol = TsSymbol(kind, name, written, TsNode(0, 0), this.file);
+        symbol.type = type;
+        symbol.isConst = true;
+        symbol.isExported = true;
+        return symbol;
+    }
+
+    fun taking(parameters: List<ParameterSyntax>, gives: TsType?): TsType? {
+        TsType type = TsType(TsTypeKind.Function);
+        type.element = gives;
+        for (one in parameters) {
+            TsType? of = this.typeFrom(one.type);
+            if (of == null || one.refKeyword != null) { return null; }
+            type.parameters.add(of);
+            if (one.equalsToken == null) { type.least = type.parameters.length; }
+        }
+        return if (gives == null) null else type;
+    }
+
+    fun readAll(tree: SyntaxTree) {
+        List<ClassDeclarationSyntax> classes = [];
+        for (statement in tree.root.statements) {
+            if (statement is ExportDeclarationSyntax exported) {
+                if (exported.declaration is ClassDeclarationSyntax held) {
+                    String name = held.identifier.text;
+                    TsType type = TsType(TsTypeKind.Object);
+                    TsObject object = TsObject(name, "${this.alias}.${name}");
+                    object.isClass = true;
+                    type.object = object;
+                    this.file.exports[name] = this.symbolOf(TsSymbolKind.Class, name, object.written, type);
+                    classes.add(held);
+                }
+            }
+        }
+        for (held in classes) { this.readClass(held); }
+        for (statement in tree.root.statements) {
+            if (statement is ExportDeclarationSyntax exported) {
+                if (exported.declaration is FunctionDeclarationSyntax made) {
+                    String name = made.identifier.text;
+                    TsType? type = this.taking(made.parameters, this.typeFrom(made.returnType));
+                    if (type != null && made.typeParameters == null && made.asyncKeyword == null) {
+                        this.file.exports[name] = this.symbolOf(TsSymbolKind.Function, name, "${this.alias}.${name}", type);
+                    }
+                }
+            }
+        }
+    }
+
+    fun readClass(held: ClassDeclarationSyntax) {
+        TsObject? object = this.file.exports[held.identifier.text].type?.object;
+        if (object == null) { return; }
+        for (member in held.members) {
+            if (member is ConstructorDeclarationSyntax maker) {
+                if (maker.nameToken == null) { object.maker = this.taking(maker.parameters, TsType(TsTypeKind.Void)); }
+            }
+            if (member is FunctionDeclarationSyntax method) {
+                String name = method.identifier.text;
+                TsType? type = this.taking(method.parameters, this.typeFrom(method.returnType));
+                if (type != null) { object.members[name] = this.symbolOf(TsSymbolKind.Method, name, name, type); }
+            }
+        }
+    }
+}
+
+/// The file at `path`, whose text is `text`, for the files that import it: in the text written they reach it as `alias`.
+export fun tsReadFroglet(path: String, text: String, alias: String, index: Int): TsFile {
+    TsFile file = TsFile(index, TsText(path, text), TsNode(0, 0));
+    file.alias = alias;
+    FrogletReader(file, alias).readAll(SyntaxTree.parseText(text, path));
+    return file;
+}

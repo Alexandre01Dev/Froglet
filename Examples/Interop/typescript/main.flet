@@ -1,0 +1,11 @@
+// cart.ts is compiled with this program, by Froglet's own compiler: no Node, no other engine.
+using interop.typescript;
+
+import cart.{Cart, Line, total}
+
+List<Line> lines = [Line("tea", 4.5, 2.0), Line("cup", 7.25, 1.0)];
+print(total(lines));
+
+Cart cart = Cart("Ada");
+for (line in lines) { cart.add(line); }
+print(cart.describe());

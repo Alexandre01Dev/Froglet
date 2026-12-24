@@ -18,6 +18,7 @@ import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Dump.ModuleDump.{writeModuleDump};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Hosting.FletHost.{FletHost, NativeMemberDescriptor};
+import Hosting.SourceLanguage.{SourceLanguage, LanguageModule};
 import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectFeatureAuthorization};
@@ -112,6 +113,27 @@ export fun compileDump(source: SourceText, host: FletHost): String {
 /// selection is the host's platform alone. What the port leaves out is a FLETSH diagnostic (SourceModuleGraph.flet's
 /// header).
 export fun compileSource(source: SourceText, host: FletHost): CompiledSource {
+    for (language in host.languages) { language.begin(); }
+    SourceLanguage? own = host.languageOf(source.filePath);
+    var entry = source;
+    if (own != null) {
+        LanguageModule? written = own.load(source.filePath, source.toString(), true);
+        if (written == null) { return CompiledSource(null, own.problems()); }
+        entry = SourceText.from(written.text, written.path);
+    }
+    CompiledSource compiled = compileFroglet(entry, host);
+    for (language in host.languages) {
+        List<Diagnostic> placed = [];
+        for (one in compiled.diagnostics) {
+            Diagnostic? there = language.placed(one);
+            if (there != null) { placed.add(there); }
+        }
+        compiled.diagnostics = placed;
+    }
+    return compiled;
+}
+
+fun compileFroglet(source: SourceText, host: FletHost): CompiledSource {
     CompiledSource compiled = compileSourceOnce(source, host);
     // A record of function bodies that stopped fitting after part of its module was replayed (BodyCache.restart):
     // that compile is thrown away and the program compiled again, the record gone; a third time without any.

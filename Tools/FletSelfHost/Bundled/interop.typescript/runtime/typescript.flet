@@ -1,0 +1,111 @@
+// interop.typescript: what a program written in TypeScript needs at run time to mean what it means in Node. A small part, for
+// the trial of the hook: numbers as text, division, arrays read past their end.
+include std.math as math;
+
+// Froglet has no name for these two.
+var infinity: Float = math.pow(10.0, 400.0);
+var notNumber: Float = infinity - infinity;
+
+/// The text that JavaScript makes of a number: 1e21 and not 1E+21, 0.000001 and not 1E-06, 0 for -0.
+export fun numberText(x: Float): String {
+    if (x != x) { return "NaN"; }
+    if (x == 0.0) { return "0"; }
+    String text = str(x);
+    Int e = text.indexOf("E");
+    if (e < 0) {
+        if (text == "Infinity" || text == "∞") { return "Infinity"; }
+        return if (text == "-Infinity" || text == "-∞") "-Infinity" else text;
+    }
+    String sign = if (text.startsWith("-")) "-" else "";
+    String mantissa = text.substring(sign.length, e - sign.length);
+    Bool below = text.substring(e + 1, 1) == "-";
+    var power = 0;
+    for (i in e + 2..text.length) { power = power * 10 + "0123456789".indexOf(text.substring(i, 1)); }
+    String digits = mantissa.replace(".", "");
+    if (below) {
+        if (power <= 6) { return "${sign}0.${"0".repeat(power - 1)}${digits}"; }
+        return "${sign}${mantissa}e-${power}";
+    }
+    if (power < 21) { return sign + digits.padEnd(power + 1, "0"); }
+    return "${sign}${mantissa}e+${power}";
+}
+
+/// A number where Froglet takes an Int: one that is not whole is said, and not cut.
+export fun whole(x: Float): Int {
+    Int value = Int(x);
+    if (Float(value) != x) {
+        throw Error("RangeError", "${numberText(x)} is not a whole number, and Froglet takes an Int here.");
+    }
+    return value;
+}
+
+export fun numberOr(x: Float?): String {
+    return if (x == null) "undefined" else numberText(x);
+}
+
+/// The value of a variable that is read before its declaration may have run.
+export fun there<T>(value: Optional<T>, name: String): T {
+    if (value == null) {
+        throw Error("ReferenceError", "Cannot access '${name}' before initialization");
+    }
+    return value;
+}
+
+/// `names?.length`
+export fun lengthOr(count: Int?): Float? {
+    return if (count == null) null else Float(count);
+}
+
+export fun textOr(x: String?): String {
+    return x ?? "undefined";
+}
+
+export fun boolOr(x: Bool?): String {
+    return if (x == null) "undefined" else str(x);
+}
+
+/// a / b, which Froglet stops at when b is 0 (FLET2002).
+export fun divide(a: Float, b: Float): Float {
+    if (b != 0.0) { return a / b; }
+    if (a == 0.0 || a != a) { return notNumber; }
+    Bool negative = (a < 0.0) != (str(b) == "-0");
+    return if (negative) -infinity else infinity;
+}
+
+export fun modulo(a: Float, b: Float): Float {
+    return if (b == 0.0) notNumber else a % b;
+}
+
+export fun power(a: Float, b: Float): Float {
+    return math.pow(a, b);
+}
+
+/// Whether a number counts as true: neither 0 nor NaN.
+export fun isTrue(x: Float): Bool {
+    return x != 0.0 && x == x;
+}
+
+/// xs[at]. Past the end JavaScript gives undefined, which the type does not say: here the program stops, and says it.
+export fun item<T>(xs: List<T>, at: Float): T {
+    Int place = Int(at);
+    if (place < 0 || place >= xs.length || Float(place) != at) {
+        throw Error("RangeError", "There is nothing at ${numberText(at)} of an array of ${xs.length}: test its length first.");
+    }
+    return xs[place];
+}
+
+export fun each<T>(xs: List<T>, f: fun(T): Void) {
+    var i = 0;
+    while (i < xs.length) {
+        f(xs[i]);
+        i += 1;
+    }
+}
+
+export fun mathRound(x: Float): Float {
+    return math.floor(x + 0.5);
+}
+
+export fun mathTrunc(x: Float): Float {
+    return if (x < 0.0) math.ceil(x) else math.floor(x);
+}

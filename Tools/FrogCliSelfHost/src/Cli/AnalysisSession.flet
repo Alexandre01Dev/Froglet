@@ -10,6 +10,8 @@ import Compilation.BodyRecords.{BodyCache, ModuleBodyRecord, TextHash, readModul
 import Dump.ModuleDump.{writeModuleDump};
 import Cli.BuildStamp.{frogSourceStamp};
 import Cli.ForeignTools.{claimForeignFiles};
+import TypeScript.TsLanguage.{typescriptLanguage};
+import TypeScript.TsRuntimeText.{typescriptRuntime};
 import Cli.Languages.{InstalledLanguages};
 import Host.FileSystem.{combine, getFullPath};
 include std.fs as fs;
@@ -70,6 +72,10 @@ export fun defaultHost(): FletHost {
     // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
     claimForeignFiles(host);
     host.languageFinder = InstalledLanguages();
+    // And the languages that become Froglet: `import cart.{total}` reads cart.ts.
+    host.languages.add(typescriptLanguage());
+    host.generatedModuleNames["interop.typescript"] = true;
+    host.generatedSources["interop.typescript"] = typescriptRuntime();
     defaultHostOfProcess = host;
     return host;
 }

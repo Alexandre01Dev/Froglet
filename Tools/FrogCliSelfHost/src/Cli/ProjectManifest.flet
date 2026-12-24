@@ -1,5 +1,7 @@
 // project.pad as the pure Froglet CLI's commands read it: the lines they show or start from, never what the compiler or
 // the installer trusts (ProjectSystem/FletProjectManifestLoader.flet, Cli/Install.flet).
+import Cli.AnalysisSession.{defaultHost};
+import Hosting.FletHost.{FletHost};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectStartup};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.FletManifestSyntax.{FletManifestSyntax};
@@ -191,7 +193,7 @@ export fun parseProjectManifest(text: String, filePath: String, rootDir: String)
             else if (key == "site") { m.siteFolder = projectFolder(m, key, val); }
             else if (key == "public") { m.publicFolder = projectFolder(m, key, val); }
             else if (key == "startup") {
-                if (val.endsWith(".flet")) { m.startupFile = val; }
+                if (val.endsWith(".flet") || defaultHost().languageOf(val) != null) { m.startupFile = val; }
                 else { m.startupFunction = val; }
             }
             continue;

@@ -13,6 +13,7 @@ import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
 import Foreign.ForeignFiles.{foreignLibraryFiles};
 import Foreign.CPreprocessor.{CPlatform};
 import Cli.LspForeign.{stillObserved};
+import Hosting.SourceLanguage.{SourceLanguage, LanguageModule};
 import Cli.ForeignTools.{foreignMachine};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
 import Dew.DewLanguage.{dewExtension};
@@ -45,6 +46,9 @@ export class ParsedFile {
     /// path, and what was read of a file of another programming language.
     var generatedFrom: String? = null;
     var foreign: ForeignUnit? = null;
+    /// The language of the host that wrote it, and what it offers of the text.
+    var language: SourceLanguage? = null;
+    var written: LanguageModule? = null;
     /// The modules it names.
     var uses: List<ModuleUse>;
 
@@ -74,6 +78,10 @@ export class ParsedFile {
         }
         if (names.length == 0 && this.generatedFrom != null && this.foreign == null) {
             names = this.declarations;
+        }
+        LanguageModule? file = this.written;
+        if (file != null) {
+            names = names.filter(fun(one: Declaration): Bool => file.names.map((name, written) -> written).contains(one.name));
         }
         this.offeredOnce = names;
         return names;
@@ -263,6 +271,8 @@ export class LspWorkspace {
         } else if (endsWithIgnoreCase(path, dewExtension)) {
             DewModuleResult shaders = dewLoadModule(source, DewFiles(projectRootOf(path)), [], true, "");
             generated = shaders.source;
+        } else if (this.host?.languageOf(path) != null) {
+            return this.languageModule(path);
         }
         if (generated == null) {
             return null;
@@ -271,6 +281,17 @@ export class LspWorkspace {
         // A fragment is .fletx markup, as SourceModuleGraph.loadHtmlModule reads it.
         ParsedFile module = ParsedFile("<" + getFileName(path) + ">" + (if (markup) ".fletx" else ".flet"), text, codeUnitsOf(text));
         module.generatedFrom = path;
+        return module;
+    }
+
+    fun languageModule(path: String): ParsedFile? {
+        SourceLanguage? language = this.host?.languageOf(path)?.another();
+        LanguageModule? written = language?.load(path, null, false);
+        if (written == null) { return null; }
+        ParsedFile module = ParsedFile(written.path, written.text, codeUnitsOf(written.text));
+        module.generatedFrom = path;
+        module.language = language;
+        module.written = written;
         return module;
     }
 

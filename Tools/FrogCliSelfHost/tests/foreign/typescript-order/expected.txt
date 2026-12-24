@@ -1,0 +1,5 @@
+clock runs
+deep runs
+right runs 1
+left runs 2
+app Ltrue Rtrue clock 3

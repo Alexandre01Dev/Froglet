@@ -1,0 +1,5 @@
+check refused.ts
+check modules.ts
+check syntax.ts
+check --no-fix main.flet
+check names.flet

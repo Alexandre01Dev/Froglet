@@ -720,7 +720,7 @@ fun applicationsUnder(folder: String, relative: String, outDir: String, found: L
             continue;
         }
         String lower = entry.toLower();
-        if (lower.endsWith(".flet") || lower.endsWith(".moss") || lower.endsWith(".dew")) {
+        if (lower.endsWith(".flet") || lower.endsWith(".moss") || lower.endsWith(".dew") || defaultHost().languageOf(lower) != null) {
             continue;
         }
         if (lower.endsWith(".html") || lower.endsWith(".htm")) {

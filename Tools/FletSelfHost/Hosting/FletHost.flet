@@ -14,6 +14,7 @@ import Host.Files.{readAllText, FileText};
 import Host.Ordinal.{orderByOrdinal};
 import Host.Chars.{codeUnitsOf};
 import Foreign.ForeignUnit.{ForeignUnitSource};
+import Hosting.SourceLanguage.{SourceLanguage};
 
 export enum FletBuildTarget { Native, Web, Jvm }
 
@@ -321,11 +322,22 @@ export class FletHost {
     /// of each such package; NotProvidedHere (FLET1725, Compilation/SourceModuleGraph.flet) reads them.
     var bundledPackageOfModule: Map<String, String> = {};
     var bundledPackagePlatforms: Map<String, List<String>> = {};
+    /// The languages whose files are modules beside Froglet's own (Hosting/SourceLanguage.flet): TypeScript.
+    var languages: List<SourceLanguage> = [];
 
     init() {
         this.buildTarget = FletBuildTarget.Native;
         this.findJava = fun(): String => "";
         this.dotnetLibraries = fun(asked: List<String>): List<String> => List<String>();
+    }
+
+    fun languageOf(path: String): SourceLanguage? {
+        for (language in this.languages) {
+            for (extension in language.extensions()) {
+                if (path.toLower().endsWith(extension)) { return language; }
+            }
+        }
+        return null;
     }
 
     fun tryResolveFunction(name: String): NativeFunctionDescriptor? {

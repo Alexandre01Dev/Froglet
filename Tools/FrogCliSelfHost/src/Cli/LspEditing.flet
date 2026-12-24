@@ -13,7 +13,7 @@ import Host.Files.{listDir, readTextAlone};
 import Diagnostics.FixTable.{splitOn, isWordChar};
 import Dew.DewLanguage.{dewExtension};
 import Workbench.Catalog.{dataLanguages};
-import Foreign.ForeignModel.{ForeignLanguage, foreignLanguages, foreignLanguageOf, foreignMaker, foreignRust};
+import Foreign.ForeignModel.{ForeignLanguage, announcedLanguages, announcedLanguageOf, foreignLanguages, foreignLanguageOf, foreignMaker, foreignRust};
 import Foreign.ForeignNames.{bareName};
 import Foreign.RustPackage.{RustPackage, rustPackageIn};
 import Compilation.InteropLines.{InteropLine, interopLine};
@@ -309,8 +309,8 @@ fun languagesAnnounced(file: ParsedFile, found: Completions, written: Announceme
         }
     }
     String folder = getDirectoryName(file.path) ?? ".";
-    for (language in foreignLanguages()) {
-        var isIts = foreignLanguageOf(quoted)?.name == language.name;
+    for (language in announcedLanguages()) {
+        var isIts = announcedLanguageOf(quoted)?.name == language.name;
         for (stem in stems) {
             for (extension in language.extensions) {
                 isIts = isIts || fileExists(combine(folder, stem + extension));
@@ -468,7 +468,7 @@ fun namesInBraces(text: String, offset: Int): List<String> {
 fun filesInString(file: ParsedFile, workspace: LspWorkspace, found: Completions, before: String) {
     if (before.startsWith("include \"")) {
         List<String> extensions = [".html", ".css", ".moss", ".fletx", ".flet", dewExtension];
-        for (language in foreignLanguages()) {
+        for (language in announcedLanguages()) {
             for (extension in language.extensions) {
                 extensions.add(extension);
             }
@@ -1153,7 +1153,7 @@ fun importEdit(file: ParsedFile, moduleName: String, name: String, announced: St
 
 /// What `file` has to announce to import `path`, `using interop.c;`, or "" when it needs not (SourceModuleGraph.checkAnnounced).
 fun announcementOf(file: ParsedFile, path: String): String {
-    ForeignLanguage? language = foreignLanguageOf(path);
+    ForeignLanguage? language = announcedLanguageOf(path);
     if (language == null) {
         return "";
     }
@@ -1173,7 +1173,7 @@ fun importEdits(file: ParsedFile, path: String, moduleName: String, name: String
     String announced = announcementOf(file, path);
     for (statement in file.tree.root.statements) {
         if (announced != "" && (statement is ImportDeclarationSyntax || statement is IncludeDeclarationSyntax)) {
-            InteropLine? line = interopLine(file.tree, (foreignLanguageOf(path) as ForeignLanguage).name);
+            InteropLine? line = interopLine(file.tree, (announcedLanguageOf(path) as ForeignLanguage).name);
             if (line != null) {
                 Int start = file.source.getLineStart(line.line - 1);
                 TextSpan span = TextSpan(start, file.source.getLineEnd(line.line - 1) - start);

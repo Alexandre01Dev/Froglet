@@ -1,0 +1,7 @@
+circle of 12.56 true
+square of 4! false
+square of 16! true
+10.5 0
+610 3 1
+neg,zero,pos ABcd true 1 007
+0124 1 -1 1024 2.5 1000 31 1e+24

@@ -1,0 +1,59 @@
+// A language whose files are modules of a program beside Froglet's own. The compiler asks it for the Froglet that a file
+// becomes and for the place, in that file, of what it says of that Froglet. It knows no more of it: a language is a library
+// (Bundled/interop.typescript), which frog gives its host (Cli/AnalysisSession.flet).
+import Diagnostics.Diagnostic.{Diagnostic};
+
+/// What a file of such a language is to the compiler.
+export class LanguageModule {
+    /// The Froglet. Files that import each other may be one text: then they have one LanguageModule each, with the same path.
+    var text: String;
+    /// A name for the text, in the folder of the file: no file has it.
+    var path: String;
+    /// What the file offers to an import, and what each name is called in the text.
+    var names: Map<String, String> = {};
+    /// What cannot be offered, and why.
+    var leftOut: Map<String, String> = {};
+
+    init(text: String, path: String) {
+        this.text = text;
+        this.path = path;
+    }
+}
+
+/// A place in a file of such a language.
+export class LanguagePlace {
+    var file: String;
+    var start: Int;
+    var end: Int;
+
+    init(file: String, start: Int, end: Int) {
+        this.file = file;
+        this.start = start;
+        this.end = end;
+    }
+}
+
+export abstract class SourceLanguage {
+    /// The extensions of its files, the one looked for first at the head.
+    abstract fun extensions(): List<String>
+
+    /// A program starts being compiled: what was read before is forgotten.
+    abstract fun begin(): Void
+
+    /// The module of the file at `path`, whose text is `text` when it is at hand; null when something in it is wrong. An
+    /// `isEntry` module is the program's own: its statements run in its place.
+    abstract fun load(path: String, text: String?, isEntry: Bool): LanguageModule?
+
+    /// What was wrong in the files read since the last time, each at its place.
+    abstract fun problems(): List<Diagnostic>
+
+    /// Where the character at `at` of the text of the module `path` comes from.
+    abstract fun placeOf(path: String, at: Int): LanguagePlace?
+
+    /// The same language with nothing read yet, for who asks beside a compile: the editor.
+    abstract fun another(): SourceLanguage
+
+    /// `diagnostic` as the author of the file must read it when it is about a text this language wrote, itself when it is not;
+    /// null for one that says nothing to that author.
+    abstract fun placed(diagnostic: Diagnostic): Diagnostic?
+}

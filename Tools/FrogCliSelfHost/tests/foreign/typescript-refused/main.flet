@@ -1,0 +1,3 @@
+import cart.{total}
+
+print(total([1.5, 2.0]));

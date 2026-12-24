@@ -1,0 +1,5 @@
+using interop.typescript;
+
+import cart.{total, Prices, none, missing}
+
+print(total(["a"]));

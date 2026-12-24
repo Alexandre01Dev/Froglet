@@ -1,0 +1,260 @@
+// The .ts files of a program: from one, all those its imports reach, in the order Node runs them (what a file imports
+// before the file itself, each once). Reading goes through TsDisk, so that whoever asks can note what was read.
+include TypeScript.TsKinds;
+import TypeScript.TsText.{TsText, TsProblem};
+import TypeScript.TsSyntax.{TsNode, TsFile, TsImport};
+import TypeScript.TsParser.{tsParse, tsParseData};
+
+/// What the front end asks of the machine. The compiler gives its own reads, which its caches and `--watch` note.
+export abstract class TsDisk {
+    abstract fun read(path: String): String?
+    abstract fun tsExists(path: String): Bool
+    /// The file of Froglet at `path`, with what it exports; null when it cannot be read.
+    abstract fun froglet(path: String, alias: String, index: Int): TsFile?
+}
+
+/// A mistake and the file it is in.
+export class TsFinding {
+    var file: TsText;
+    var code: String;
+    var message: String;
+    var start: Int;
+    var end: Int;
+
+    init(file: TsText, code: String, message: String, start: Int, end: Int) {
+        this.file = file;
+        this.code = code;
+        this.message = message;
+        this.start = start;
+        this.end = end;
+    }
+}
+
+export fun tsFolder(path: String): String {
+    var at = path.length;
+    while (at > 0 && path.substring(at - 1, 1) != "/") { at -= 1; }
+    return if (at == 0) "." else if (at == 1) "/" else path.substring(0, at - 1);
+}
+
+/// `folder/name`, its `.` and `..` worked out.
+export fun tsJoin(folder: String, name: String): String {
+    String whole = if (name.startsWith("/")) name else "${folder}/${name}";
+    List<String> kept = [];
+    var rest = whole;
+    while (rest != "") {
+        Int slash = rest.indexOf("/");
+        String part = if (slash < 0) rest else rest.substring(0, slash);
+        rest = if (slash < 0) "" else rest.substring(slash + 1);
+        if (part == "..") {
+            if (kept.length > 0 && kept[kept.length - 1] != "..") { kept.pop(); } else if (!whole.startsWith("/")) { kept.add(".."); }
+        } else if (part != "" && part != ".") {
+            kept.add(part);
+        }
+    }
+    return (if (whole.startsWith("/")) "/" else "") + kept.join("/");
+}
+
+export fun tsIsSource(path: String): Bool {
+    return (path.endsWith(".ts") || path.endsWith(".mts") || path.endsWith(".cts")) && !path.endsWith(".d.ts") && !path.endsWith(".d.mts") && !path.endsWith(".d.cts");
+}
+
+export class TsModules {
+    var disk: TsDisk;
+    var findings: List<TsFinding> = [];
+    var byPath: Map<String, TsFile> = {};
+    /// In the order they run.
+    var order: List<TsFile> = [];
+    var count: Int = 0;
+    /// The files of Froglet that these import.
+    var froglets: List<TsFile> = [];
+    /// `compilerOptions.paths` of the project's tsconfig.json: the pattern asked, and the files it stands for, in full.
+    var paths: Map<String, List<String>> = {};
+    var configured: Bool = false;
+
+    init(disk: TsDisk) {
+        this.disk = disk;
+    }
+
+    /// The file at `path` and all it reaches; null when it cannot be read or does not parse.
+    fun load(path: String, given: String? = null): TsFile? {
+        TsFile? known = this.byPath.get(path);
+        if (known != null) { return known; }
+        String? text = given ?? this.disk.read(path);
+        if (text == null) { return null; }
+        if (!this.configured) {
+            this.configured = true;
+            this.configure(tsFolder(path));
+        }
+        TsText source = TsText(path, text);
+        TsNode? tree = null;
+        try {
+            tree = if (path.endsWith(".json")) tsParseData(source) else tsParse(source);
+        } catch (problem: TsProblem) {
+            this.findings.add(TsFinding(source, "FLET1360", problem.message, problem.start, problem.end));
+        }
+        if (tree == null) { return null; }
+        TsFile file = TsFile(this.count, source, tree);
+        this.count += 1;
+        this.byPath[path] = file;
+        for (node in tree.tsList()) {
+            if (node.kind == nImport || node.kind == nExportAll || (node.kind == nExportNames && node.star)) {
+                TsImport one = TsImport(node, this.tsFollow(node, file));
+                one.isType = node.has(kType);
+                file.imports.add(one);
+            }
+        }
+        this.order.add(file);
+        return file;
+    }
+
+    fun tsFollow(node: TsNode, from: TsFile): TsFile? {
+        String name = node.text;
+        if (!name.startsWith(".") && !name.startsWith("/")) {
+            for (target in this.mapped(name)) {
+                String? found = this.locate(target);
+                if (found != null) { return this.load(found); }
+            }
+            this.findings.add(TsFinding(from.source, "FLET1361", if (name.startsWith("node:")) "'${name}' is a module of Node, and no Node is in the program: what frog has of it is in Froglet's own library." else
+                "'${name}' is a package: its code is JavaScript, which has no types to compile from. What a program needs of it is written in TypeScript, or in Froglet.", node.start, node.end));
+            return null;
+        }
+        String asked = tsJoin(tsFolder(from.source.path), name);
+        if (asked.endsWith(".flet")) {
+            TsFile? known = this.byPath.get(asked);
+            TsFile? file = known ?? this.disk.froglet(asked, "froglet${this.froglets.length + 1}", this.count);
+            if (file == null) {
+                this.findings.add(TsFinding(from.source, "FLET1361", "'${name}' cannot be read.", node.start, node.end));
+            } else if (known == null) {
+                this.count += 1;
+                this.froglets.add(file);
+                this.byPath[asked] = file;
+            }
+            return file;
+        }
+        String? found = this.locate(asked);
+        if (found == null) {
+            this.findings.add(TsFinding(from.source, "FLET1361", this.absent(name, asked), node.start, node.end));
+            return null;
+        }
+        return this.load(found);
+    }
+
+    /// Why no file of TypeScript answers to `asked`.
+    fun absent(name: String, asked: String): String {
+        for (end in [".tsx", "/index.tsx"]) {
+            if (asked.endsWith(".tsx") || this.disk.tsExists(asked + end)) { return "'${name}' is a .tsx file, whose tags are calls of a library such as React: it is not compiled."; }
+        }
+        for (end in ["", ".js", ".mjs", ".cjs", ".jsx"]) {
+            if ((end != "" || asked.endsWith("js") || asked.endsWith(".jsx")) && this.disk.tsExists(asked + end)) {
+                return "'${name}' is JavaScript, which does not say its types: name it ${tsJoin(".", name.replace(".js", ""))}.ts and write them.";
+            }
+        }
+        if (this.disk.tsExists(asked + ".d.ts") || asked.endsWith(".d.ts")) { return "'${name}' has types (.d.ts) and no code to compile: its code is needed too."; }
+        return "'${name}' is no file: ${asked}.ts was looked for.";
+    }
+
+    // ==== tsconfig.json ====
+
+    /// Reads the tsconfig.json of `folder` or of the first folder above it that has one.
+    fun configure(folder: String) {
+        var at = folder;
+        for (i in 0..40) {
+            String path = tsJoin(at, "tsconfig.json");
+            if (this.disk.tsExists(path)) { this.readConfig(path, 0); return; }
+            String above = tsJoin(at, "..");
+            if (above == at || at == "/" || at.startsWith("..")) { return; }
+            at = above;
+        }
+    }
+
+    fun readConfig(path: String, depth: Int) {
+        String? text = this.disk.read(path);
+        if (text == null || depth > 8) { return; }
+        TsText source = TsText(path, text);
+        try {
+            TsNode? all = tsParseData(source).tsList()[0].a;
+            TsNode? above = tsEntry(all, "extends");
+            if (above != null && above.kind == nString && above.text.startsWith(".")) {
+                String asked = tsJoin(tsFolder(path), above.text);
+                this.readConfig(if (asked.endsWith(".json")) asked else asked + ".json", depth + 1);
+            }
+            TsNode? options = tsEntry(all, "compilerOptions");
+            TsNode? base = tsEntry(options, "baseUrl");
+            String root = tsJoin(tsFolder(path), if (base == null) "." else base.text);
+            TsNode? paths = tsEntry(options, "paths");
+            if (paths == null) { return; }
+            Map<String, List<String>> mine = {};
+            for (one in paths.tsList()) {
+                String key = one.a?.text ?? "";
+                mine[key] = (one.b?.tsList() ?? List<TsNode>()).map(fun(each: TsNode): String => tsJoin(root, each.text));
+            }
+            this.paths = mine;
+        } catch (problem: TsProblem) {
+            this.findings.add(TsFinding(source, "FLET1360", problem.message, problem.start, problem.end));
+        }
+    }
+
+    /// The files that `name` may be by `paths`, those of the longest pattern first.
+    fun mapped(name: String): List<String> {
+        var best = -1;
+        List<String> all = [];
+        for (pattern in this.paths) {
+            Int star = pattern.indexOf("*");
+            String head = if (star < 0) pattern else pattern.substring(0, star);
+            String end = if (star < 0) "" else pattern.substring(star + 1);
+            if (star < 0 && pattern == name) { return this.paths[pattern]; }
+            if (star >= 0 && head.length > best && name.length >= head.length + end.length && name.startsWith(head) && name.endsWith(end)) {
+                best = head.length;
+                String held = name.substring(head.length, name.length - head.length - end.length);
+                all = this.paths[pattern].map(fun(target: String): String => target.replace("*", held));
+            }
+        }
+        return all;
+    }
+
+    // ==== what runs ====
+
+    /// Puts the files in the order the program runs them, from `entry`, and after them those it only takes types from.
+    fun arrange(entry: TsFile) {
+        List<TsFile> run = [];
+        this.running(entry, run);
+        for (file in this.order) {
+            if (!run.contains(file)) { run.add(file); }
+        }
+        this.order = run;
+    }
+
+    fun running(file: TsFile, run: List<TsFile>) {
+        if (file.runs || file.alias != "") { return; }
+        file.runs = true;
+        for (one in file.imports) {
+            TsFile? other = one.file;
+            if (!one.isType && other != null) { this.running(other, run); }
+        }
+        run.add(file);
+    }
+
+    /// TypeScript's own order: the file as named, what a `.js` stands for, the name with `.ts`, the folder's index.ts.
+    fun locate(asked: String): String? {
+        if ((tsIsSource(asked) || asked.endsWith(".json")) && this.disk.tsExists(asked)) { return asked; }
+        for (pair in [[".js", ".ts"], [".mjs", ".mts"], [".cjs", ".cts"]]) {
+            if (asked.endsWith(pair[0])) {
+                String real = asked.substring(0, asked.length - pair[0].length) + pair[1];
+                if (this.disk.tsExists(real)) { return real; }
+            }
+        }
+        for (end in [".ts", ".mts", ".cts", "/index.ts"]) {
+            if (this.disk.tsExists(asked + end)) { return asked + end; }
+        }
+        return null;
+    }
+}
+
+/// The value of `key` in the object that `node` writes.
+fun tsEntry(node: TsNode?, key: String): TsNode? {
+    if (node == null) { return null; }
+    for (one in node.tsList()) {
+        if (one.a?.text == key) { return one.b; }
+    }
+    return null;
+}

@@ -1,0 +1,1998 @@
+// The parser of .ts files, written by hand, in the order TypeScript's own takes its decisions: what `(` and `<` start is
+// settled by the tokens that follow when they are enough, and by reading it as an arrow function or as types otherwise.
+include TypeScript.TsKinds;
+import TypeScript.TsText.{TsText, TsProblem};
+import TypeScript.TsLexer.{TsLexer};
+import TypeScript.TsSyntax.{TsNode};
+
+/// The tree of a .json file, as the one of a module whose default it is.
+export fun tsParseData(source: TsText): TsNode {
+    return TsParser(source).dataFile();
+}
+
+export fun tsParse(source: TsText): TsNode {
+    return TsParser(source).file();
+}
+
+/// How tightly each operator between two values binds, by its kind; 0 for what is none.
+fun precedences(): List<Int> {
+    List<Int> all = [];
+    for (i in 0..180) { all.add(0); }
+    all[tNullish] = 1;
+    all[tOrOr] = 2;
+    all[tAndAnd] = 3;
+    all[tOr] = 4;
+    all[tXor] = 5;
+    all[tAnd] = 6;
+    for (kind in [tEq, tNotEq, tStrictEq, tStrictNotEq]) { all[kind] = 7; }
+    for (kind in [tLess, tGreater, tLessEq, tGreaterEq, kIn, kInstanceof, kAs, kSatisfies]) { all[kind] = 8; }
+    for (kind in [tShl, tShr, tUshr]) { all[kind] = 9; }
+    for (kind in [tPlus, tMinus]) { all[kind] = 10; }
+    for (kind in [tStar, tSlash, tPercent]) { all[kind] = 11; }
+    all[tPower] = 12;
+    return all;
+}
+
+fun isModifierWord(kind: Int): Bool {
+    return kind == kAbstract || kind == kAccessor || kind == kAsync || kind == kConst || kind == kDeclare || kind == kDefault ||
+        kind == kExport || kind == kIn || kind == kPublic || kind == kPrivate || kind == kProtected || kind == kReadonly ||
+        kind == kStatic || kind == kOut || kind == kOverride;
+}
+
+export class TsParser {
+    var source: TsText;
+    var lexer: TsLexer;
+    /// The index of the token under the cursor, and its kind.
+    var at: Int = 0;
+    var tok: Int = 0;
+    var levels: List<Int>;
+    var tokenTexts: List<String>;
+    /// In the head of a `for`, where `in` is not an operator.
+    var noIn: Bool = false;
+    var inGenerator: Bool = false;
+    var noConditionalType: Bool = false;
+    /// The places of `(` and `<` found not to start an arrow function: they are not tried again.
+    var notArrows: Set<Int>;
+    /// How many tokens were read a second time as something else.
+    var reread: Int = 0;
+
+    init(source: TsText) {
+        this.source = source;
+        this.lexer = TsLexer(source);
+        this.levels = precedences();
+        this.tokenTexts = tsTokenTexts();
+        this.notArrows = Set<Int>();
+        this.committed = -1;
+        this.lexer.scan();
+        this.tok = this.lexer.kinds[0];
+    }
+
+    // ==== tokens ====
+
+    fun next() {
+        this.at += 1;
+        if (this.at >= this.lexer.kinds.length) { this.lexer.scan(); }
+        this.tok = this.lexer.kinds[this.at];
+    }
+
+    fun tsPeek(offset: Int): Int {
+        while (this.at + offset >= this.lexer.kinds.length) { this.lexer.scan(); }
+        return this.lexer.kinds[this.at + offset];
+    }
+
+    fun go(mark: Int, reread: Int) {
+        if (this.reread != reread && this.lexer.kinds.length > mark + 1) {
+            this.lexer.tsBack(mark + 1);
+        }
+        this.at = mark;
+        this.tok = this.lexer.kinds[mark];
+    }
+
+    fun start(): Int {
+        return this.lexer.starts[this.at];
+    }
+
+    /// Where the last token read ends.
+    fun last(): Int {
+        return if (this.at == 0) 0 else this.lexer.ends[this.at - 1];
+    }
+
+    /// Whether a line break comes before the token.
+    fun broken(): Bool {
+        return this.lexer.breaks[this.at] == 1;
+    }
+
+    fun word(): String {
+        return this.lexer.texts[this.at];
+    }
+
+    fun isName(kind: Int): Bool {
+        return kind == tName || kind >= firstContextual;
+    }
+
+    /// Whether the token can be the name of a member: every word can.
+    fun isWord(kind: Int): Bool {
+        return kind == tName || kind >= 80;
+    }
+
+    fun shown(): String {
+        if (this.tok == tEnd) { return "the end of the file"; }
+        return "'${this.source.tsSlice(this.start(), this.lexer.ends[this.at])}'";
+    }
+
+    fun tsFail(message: String): Void {
+        throw TsProblem("TS2", message, this.start(), this.lexer.ends[this.at]);
+    }
+
+    fun expect(kind: Int, where: String) {
+        if (this.tok != kind) {
+            this.tsFail("Expected '${this.tokenTexts[kind]}' ${where}, found ${this.shown()}.");
+        }
+        this.next();
+    }
+
+    fun expectWord(kind: Int, word: String, where: String) {
+        if (this.tok != kind) {
+            this.tsFail("Expected '${word}' ${where}, found ${this.shown()}.");
+        }
+        this.next();
+    }
+
+    fun take(kind: Int): Bool {
+        if (this.tok == kind) {
+            this.next();
+            return true;
+        }
+        return false;
+    }
+
+    fun canEnd(): Bool {
+        return this.tok == tSemicolon || this.tok == tCloseBrace || this.tok == tEnd || this.broken();
+    }
+
+    /// The end of a statement: a `;`, or what stands for one.
+    fun semicolon() {
+        if (this.tok == tSemicolon) {
+            this.next();
+            return;
+        }
+        if (!(this.tok == tCloseBrace || this.tok == tEnd || this.broken())) {
+            this.tsFail("Expected ';' or a line break before ${this.shown()}.");
+        }
+    }
+
+    fun node(kind: Int): TsNode {
+        return TsNode(kind, this.lexer.starts[this.at]);
+    }
+
+    fun done(node: TsNode): TsNode {
+        node.end = this.lexer.ends[this.at - 1];
+        return node;
+    }
+
+    /// A node of the one token under the cursor, with its text.
+    fun leaf(kind: Int): TsNode {
+        TsNode node = TsNode(kind, this.lexer.starts[this.at]);
+        node.text = this.lexer.texts[this.at];
+        node.end = this.lexer.ends[this.at];
+        this.next();
+        return node;
+    }
+
+    fun name(what: String): TsNode {
+        if (!this.isName(this.tok)) {
+            this.tsFail("Expected ${what}, found ${this.shown()}.");
+        }
+        return this.leaf(nName);
+    }
+
+    fun anyWord(what: String): TsNode {
+        if (!this.isWord(this.tok)) {
+            this.tsFail("Expected ${what}, found ${this.shown()}.");
+        }
+        return this.leaf(nName);
+    }
+
+    // ==== expressions ====
+
+    fun expression(): TsNode {
+        TsNode first = this.assignment(true);
+        if (this.tok != tComma) { return first; }
+        TsNode all = TsNode(nSequence, first.start);
+        List<TsNode> items = [first];
+        while (this.take(tComma)) { items.add(this.assignment(true)); }
+        all.items = items;
+        return this.done(all);
+    }
+
+    fun expressionWithIn(): TsNode {
+        Bool noIn = this.noIn;
+        this.noIn = false;
+        TsNode value = this.expression();
+        this.noIn = noIn;
+        return value;
+    }
+
+    fun assignmentWithIn(): TsNode {
+        Bool noIn = this.noIn;
+        this.noIn = false;
+        TsNode value = this.assignment(true);
+        this.noIn = noIn;
+        return value;
+    }
+
+    /// `returnType`: an arrow function here may say what it gives. In `a ? (b) : c => d` the first `:` is the conditional's.
+    fun assignment(returnType: Bool): TsNode {
+        if (this.tok == kYield && this.inGenerator) { return this.yielded(); }
+        TsNode? arrow = this.arrow(returnType);
+        if (arrow != null) { return arrow; }
+        TsNode left = this.binary(0);
+        if (this.tok == tGreater) { this.joined(); }
+        if (this.tok >= tAssign && this.tok <= tNullishAssign) {
+            TsNode node = TsNode(nAssign, left.start);
+            node.op = this.tok;
+            if (!this.isTarget(left, this.tok == tAssign)) {
+                throw TsProblem("TS2", "This cannot be given a value.", left.start, left.end);
+            }
+            this.next();
+            node.a = left;
+            node.b = this.assignment(returnType);
+            return this.done(node);
+        }
+        if (this.tok == tQuestion) {
+            TsNode node = TsNode(nConditional, left.start);
+            this.next();
+            node.a = left;
+            Bool noIn = this.noIn;
+            this.noIn = false;
+            node.b = this.assignment(false);
+            this.noIn = noIn;
+            this.expect(tColon, "between the two values of '?'");
+            node.c = this.assignment(returnType);
+            return this.done(node);
+        }
+        return left;
+    }
+
+    fun isTarget(node: TsNode, simple: Bool): Bool {
+        Int kind = node.kind;
+        if (kind == nName || kind == nMember || kind == nIndex) { return true; }
+        if (kind == nParen || kind == nNonNull || kind == nAs || kind == nSatisfies || kind == nTypeAssertion) {
+            TsNode? inner = node.a;
+            return inner != null && this.isTarget(inner, false);
+        }
+        return simple && (kind == nObject || kind == nArray);
+    }
+
+    fun yielded(): TsNode {
+        TsNode node = this.node(nYield);
+        this.next();
+        if (!this.broken()) {
+            if (this.take(tStar)) {
+                node.star = true;
+                node.a = this.assignment(true);
+            } else if (this.startsValue()) {
+                node.a = this.assignment(true);
+            }
+        }
+        return this.done(node);
+    }
+
+    fun startsValue(): Bool {
+        Int kind = this.tok;
+        return !(kind == tCloseParen || kind == tCloseBracket || kind == tCloseBrace || kind == tComma || kind == tSemicolon ||
+            kind == tColon || kind == tEnd || kind == kIn || kind == kOf);
+    }
+
+    // The arrow functions. 0: it is none. 1: it is one. 2: the tokens at hand do not say.
+    fun mayBeArrow(): Int {
+        var at = 0;
+        if (this.tok == kAsync) {
+            Int next = this.tsPeek(1);
+            if (this.lexer.breaks[this.at + 1] == 1 || (next != tOpenParen && next != tLess)) { return 0; }
+            at = 1;
+        }
+        Int first = this.tsPeek(at);
+        Int second = this.tsPeek(at + 1);
+        if (first == tOpenParen) {
+            if (second == tCloseParen) {
+                Int third = this.tsPeek(at + 2);
+                return if (third == tArrow || third == tColon || third == tOpenBrace) 1 else 0;
+            }
+            if (second == tOpenBracket || second == tOpenBrace) { return 2; }
+            if (second == tDots) { return 1; }
+            if (isModifierWord(second) && second != kAsync && second != kIn) {
+                Int third = this.tsPeek(at + 2);
+                if (this.isName(third)) { return if (third == kAs) 0 else 1; }
+            }
+            if (!this.isName(second) && second != kThis) { return 0; }
+            Int third = this.tsPeek(at + 2);
+            if (third == tColon) { return 1; }
+            if (third == tQuestion) {
+                Int fourth = this.tsPeek(at + 3);
+                return if (fourth == tColon || fourth == tComma || fourth == tAssign || fourth == tCloseParen) 1 else 0;
+            }
+            return if (third == tComma || third == tAssign || third == tCloseParen) 2 else 0;
+        }
+        if (first == tLess) {
+            return if (this.isName(second) || second == kConst) 2 else 0;
+        }
+        return 0;
+    }
+
+    fun arrow(returnType: Bool): TsNode? {
+        Int kind = this.tok;
+        if (kind == tName || kind >= firstContextual) {
+            if (this.tsPeek(1) == tArrow && this.lexer.breaks[this.at + 1] == 0) {
+                TsNode node = this.node(nArrow);
+                TsNode only = this.node(nParam);
+                only.a = this.leaf(nName);
+                only.end = this.last();
+                node.items = [only];
+                return this.arrowBody(node, returnType);
+            }
+            if (kind != kAsync) { return null; }
+            if (this.lexer.breaks[this.at + 1] == 0 && this.isName(this.tsPeek(1)) && this.tsPeek(2) == tArrow) {
+                TsNode node = this.node(nArrow);
+                node.modifiers = [kAsync];
+                this.next();
+                TsNode only = this.node(nParam);
+                only.a = this.leaf(nName);
+                only.end = this.last();
+                node.items = [only];
+                return this.arrowBody(node, returnType);
+            }
+        } else if (kind != tOpenParen && kind != tLess) {
+            return null;
+        }
+        Int said = this.mayBeArrow();
+        if (said == 0) { return null; }
+        Int mark = this.at;
+        if (said == 1) { return this.arrowFrom(returnType, false); }
+        Int place = this.start();
+        if (this.notArrows.contains(place)) { return null; }
+        Int reread = this.reread;
+        TsNode? found = null;
+        try {
+            found = this.arrowFrom(returnType, true);
+        } catch (problem: TsProblem) {
+            // What is inside is no list of parameters.
+            if (this.committed == place) { throw problem; }
+        }
+        if (found == null) {
+            this.notArrows.add(place);
+            this.go(mark, reread);
+        }
+        return found;
+    }
+
+    /// The place of the last arrow function that was being tried when its `=>` was met: what fails after it is a mistake.
+    var committed: Int;
+
+    fun arrowFrom(returnType: Bool, trying: Bool): TsNode? {
+        TsNode node = this.node(nArrow);
+        Int place = this.start();
+        if (this.take(kAsync)) { node.modifiers = [kAsync]; }
+        if (this.tok == tLess) { node.more = this.typeParameters(); }
+        if (trying && this.tok != tOpenParen) { return null; }
+        node.items = this.parameters();
+        Bool says = this.tok == tColon;
+        if (says) {
+            this.next();
+            node.b = this.resultType();
+        }
+        if (this.tok != tArrow || this.broken()) {
+            if (trying) { return null; }
+            this.tsFail("Expected '=>' after the parameters of this function, found ${this.shown()}.");
+        }
+        if (trying && says && !returnType) {
+            // In `a ? (b) : c => d`, `c` is a type only when another ':' follows the function.
+            TsNode whole = this.arrowBody(node, returnType);
+            return if (this.tok == tColon) whole else null;
+        }
+        if (trying) { this.committed = place; }
+        return this.arrowBody(node, returnType);
+    }
+
+    fun arrowBody(node: TsNode, returnType: Bool): TsNode {
+        this.expect(tArrow, "after the parameters");
+        if (this.tok == tOpenBrace) {
+            node.c = this.functionBody(false);
+        } else {
+            Bool inGenerator = this.inGenerator;
+            this.inGenerator = false;
+            node.c = this.assignment(returnType);
+            this.inGenerator = inGenerator;
+        }
+        return this.done(node);
+    }
+
+    fun functionBody(generator: Bool): TsNode {
+        Bool inGenerator = this.inGenerator;
+        Bool noIn = this.noIn;
+        this.inGenerator = generator;
+        this.noIn = false;
+        TsNode body = this.block();
+        this.inGenerator = inGenerator;
+        this.noIn = noIn;
+        return body;
+    }
+
+    /// The token is `>`: with what touches it, it is the operator it starts.
+    fun joined() {
+        this.lexer.asOperator(this.at);
+        this.reread += 1;
+        this.tok = this.lexer.kinds[this.at];
+    }
+
+    fun binary(least: Int): TsNode {
+        var left = this.unary();
+        while (true) {
+            if (this.tok == tGreater) { this.joined(); }
+            Int op = this.tok;
+            Int level = this.levels[op];
+            if (level <= least || (op == kIn && this.noIn)) { return left; }
+            if (op == kAs || op == kSatisfies) {
+                if (this.broken()) { return left; }
+                TsNode node = TsNode(if (op == kAs) nAs else nSatisfies, left.start);
+                this.next();
+                node.a = left;
+                if (op == kAs && this.tok == kConst) {
+                    // `as const`
+                    TsNode constant = this.leaf(nTName);
+                    constant.text = "const";
+                    node.b = constant;
+                } else {
+                    node.b = this.type();
+                }
+                left = this.done(node);
+                continue;
+            }
+            TsNode node = TsNode(nBinary, left.start);
+            node.op = op;
+            if (op == tPower && (left.kind == nUnary || left.kind == nTypeAssertion || left.kind == nAwait)) {
+                throw TsProblem("TS2", "Write parentheses: (-x) ** 2 or -(x ** 2).", left.start, left.end);
+            }
+            this.next();
+            TsNode right = this.binary(if (op == tPower) level - 1 else level);
+            if ((op == tNullish && (this.isLogical(left) || this.isLogical(right))) || (op != tNullish && level <= 3 && (this.isNullish(left) || this.isNullish(right)))) {
+                throw TsProblem("TS2", "'??' does not mix with '||' and '&&': write parentheses.", left.start, right.end);
+            }
+            node.a = left;
+            node.b = right;
+            left = this.done(node);
+        }
+        return left;
+    }
+
+    fun isLogical(node: TsNode): Bool {
+        return node.kind == nBinary && (node.op == tOrOr || node.op == tAndAnd);
+    }
+
+    fun isNullish(node: TsNode): Bool {
+        return node.kind == nBinary && node.op == tNullish;
+    }
+
+    fun unary(): TsNode {
+        Int kind = this.tok;
+        if (kind == tBang || kind == tMinus || kind == tPlus || kind == tTilde || kind == kTypeof || kind == kVoid || kind == kDelete) {
+            TsNode node = this.node(nUnary);
+            node.op = kind;
+            this.next();
+            node.a = this.unary();
+            return this.done(node);
+        }
+        if (kind == tPlusPlus || kind == tMinusMinus) {
+            TsNode node = this.node(nUpdate);
+            node.op = kind;
+            node.rest = true;                                       // before the name
+            this.next();
+            node.a = this.unary();
+            return this.done(node);
+        }
+        if (kind == kAwait && this.startsAwait()) {
+            TsNode node = this.node(nAwait);
+            this.next();
+            node.a = this.unary();
+            return this.done(node);
+        }
+        if (kind == tLess) {
+            TsNode node = this.node(nTypeAssertion);
+            this.next();
+            node.b = this.type();
+            this.expect(tGreater, "after the type of '<Type>value'");
+            node.a = this.unary();
+            return this.done(node);
+        }
+        TsNode value = this.leftHand();
+        if ((this.tok == tPlusPlus || this.tok == tMinusMinus) && !this.broken()) {
+            TsNode node = TsNode(nUpdate, value.start);
+            node.op = this.tok;
+            node.a = value;
+            this.next();
+            return this.done(node);
+        }
+        return value;
+    }
+
+    /// `await` is a name in old scripts: it waits for something when a value follows it.
+    fun startsAwait(): Bool {
+        Int next = this.tsPeek(1);
+        return !(next == tDot || next == tCloseParen || next == tComma || next == tSemicolon || next == tAssign || next == tColon ||
+            next == tCloseBrace || next == tCloseBracket || next == tEnd || next == tArrow || next == tQuestion || next == tEq || next == tStrictEq);
+    }
+
+    fun leftHand(): TsNode {
+        if (this.tok == kNew) { return this.calls(this.made(), true); }
+        return this.calls(this.primary(), true);
+    }
+
+    /// What follows a value: members, indices, calls, templates, `!`.
+    fun calls(first: TsNode, call: Bool): TsNode {
+        var left = first;
+        while (true) {
+            Int kind = this.tok;
+            if (kind == tDot) {
+                this.next();
+                left = this.member(left, false);
+            } else if (kind == tOpenParen) {
+                if (!call) { return left; }
+                left = this.called(left, null, false);
+            } else if (kind == tOpenBracket) {
+                left = this.indexed(left, false);
+            } else if (kind == tQuestionDot) {
+                if (!call) { this.tsFail("'?.' does not follow 'new'."); }
+                this.next();
+                if (this.tok == tOpenParen) {
+                    left = this.called(left, null, true);
+                } else if (this.tok == tOpenBracket) {
+                    left = this.indexed(left, true);
+                } else if (this.tok == tLess) {
+                    left = this.called(left, this.typeArguments(), true);
+                } else {
+                    left = this.member(left, true);
+                }
+            } else if (kind == tBang && !this.broken()) {
+                TsNode node = TsNode(nNonNull, left.start);
+                node.a = left;
+                this.next();
+                left = this.done(node);
+            } else if (kind == tTemplate || kind == tTemplateHead) {
+                TsNode node = TsNode(nTaggedTemplate, left.start);
+                node.a = left;
+                node.b = this.template(false);
+                left = this.done(node);
+            } else if (kind == tLess) {
+                List<TsNode>? types = this.tryTypeArguments();
+                if (types == null) { return left; }
+                if (this.tok == tOpenParen && call) {
+                    left = this.called(left, types, false);
+                } else {
+                    TsNode node = TsNode(nInstantiation, left.start);
+                    node.a = left;
+                    node.more = types;
+                    left = this.done(node);
+                    if (!call) { return left; }
+                }
+            } else {
+                return left;
+            }
+        }
+        return left;
+    }
+
+    fun member(left: TsNode, optional: Bool): TsNode {
+        TsNode node = TsNode(nMember, left.start);
+        node.a = left;
+        node.optional = optional;
+        if (!this.isWord(this.tok) && this.tok != tPrivate) {
+            this.tsFail("Expected the name of a member after '.', found ${this.shown()}.");
+        }
+        node.text = this.word();
+        this.next();
+        return this.done(node);
+    }
+
+    fun indexed(left: TsNode, optional: Bool): TsNode {
+        TsNode node = TsNode(nIndex, left.start);
+        this.next();
+        node.a = left;
+        node.optional = optional;
+        node.b = this.expressionWithIn();
+        this.expect(tCloseBracket, "after the index");
+        return this.done(node);
+    }
+
+    fun called(left: TsNode, types: List<TsNode>?, optional: Bool): TsNode {
+        TsNode node = TsNode(nCall, left.start);
+        node.a = left;
+        node.more = types;
+        node.optional = optional;
+        node.items = this.arguments();
+        return this.done(node);
+    }
+
+    fun arguments(): List<TsNode> {
+        List<TsNode> all = [];
+        this.expect(tOpenParen, "before the arguments");
+        Bool noIn = this.noIn;
+        this.noIn = false;
+        while (this.tok != tCloseParen) {
+            all.add(this.argument());
+            if (!this.take(tComma)) { break; }
+        }
+        this.noIn = noIn;
+        this.expect(tCloseParen, "after the arguments");
+        return all;
+    }
+
+    fun argument(): TsNode {
+        if (this.tok != tDots) { return this.assignment(true); }
+        TsNode node = this.node(nSpread);
+        this.next();
+        node.a = this.assignment(true);
+        return this.done(node);
+    }
+
+    /// The types of `f<T>(x)`, when it is that: `a < b` is a comparison. What follows the `>` tells.
+    fun tryTypeArguments(): List<TsNode>? {
+        Int mark = this.at;
+        Int reread = this.reread;
+        List<TsNode>? types = null;
+        try {
+            types = this.typeArguments();
+        } catch (problem: TsProblem) {
+            types = null;
+        }
+        if (types != null && !this.canFollowTypes()) { types = null; }
+        if (types == null) { this.go(mark, reread); }
+        return types;
+    }
+
+    fun canFollowTypes(): Bool {
+        Int kind = this.tok;
+        if (kind == tOpenParen || kind == tTemplate || kind == tTemplateHead) { return true; }
+        if (kind == tLess || kind == tGreater || kind == tPlus || kind == tMinus) { return false; }
+        // A line break, an operator or anything that starts no value.
+        return this.broken() || this.levels[kind] > 0 || !this.startsPrimary(kind);
+    }
+
+    fun startsPrimary(kind: Int): Bool {
+        return this.isName(kind) || (kind >= tName && kind <= tTemplateHead) || kind == tRegex || kind == tOpenBrace || kind == tOpenBracket || kind == tOpenParen ||
+            kind == tSlash || kind == tSlashAssign || kind == tBang || kind == tTilde || kind == tPlusPlus || kind == tMinusMinus || kind == tAt || kind == kThis || kind == kNull || kind == kTrue ||
+            kind == kFalse || kind == kFunction || kind == kClass || kind == kNew || kind == kSuper || kind == kTypeof || kind == kVoid || kind == kDelete || kind == kImport;
+    }
+
+    fun made(): TsNode {
+        TsNode node = this.node(nNew);
+        this.next();
+        if (this.tok == tDot) {
+            this.next();
+            node.kind = nNewTarget;
+            this.anyWord("'target'");
+            return this.done(node);
+        }
+        TsNode callee = if (this.tok == kNew) this.made() else this.calls(this.primary(), false);
+        if (callee.kind == nInstantiation) {
+            node.a = callee.a;
+            node.more = callee.more;
+        } else {
+            node.a = callee;
+        }
+        if (this.tok == tOpenParen) { node.items = this.arguments(); }
+        return this.done(node);
+    }
+
+    fun primary(): TsNode {
+        Int kind = this.tok;
+        if (kind == tName || kind >= firstContextual) {
+            if (kind == kAsync && this.tsPeek(1) == kFunction && this.lexer.breaks[this.at + 1] == 0) { return this.functionValue(); }
+            return this.leaf(nName);
+        }
+        if (kind == tString) { return this.leaf(nString); }
+        if (kind == tNumber) { return this.leaf(nNumber); }
+        if (kind == kThis) { return this.leaf(nThis); }
+        if (kind == tOpenParen) {
+            TsNode node = this.node(nParen);
+            this.next();
+            node.a = this.expressionWithIn();
+            this.expect(tCloseParen, "after this value");
+            return this.done(node);
+        }
+        if (kind == tOpenBracket) { return this.arrayValue(); }
+        if (kind == tOpenBrace) { return this.objectValue(); }
+        if (kind == tTemplate || kind == tTemplateHead) { return this.template(false); }
+        if (kind == kTrue) { return this.leaf(nTrue); }
+        if (kind == kFalse) { return this.leaf(nFalse); }
+        if (kind == kNull) { return this.leaf(nNull); }
+        if (kind == kFunction) { return this.functionValue(); }
+        if (kind == kClass || kind == tAt) { return this.classValue(); }
+        if (kind == kSuper) { return this.leaf(nSuper); }
+        if (kind == tBigInt) { return this.leaf(nBigInt); }
+        if (kind == tPrivate) { return this.leaf(nPrivateName); }
+        if (kind == tSlash || kind == tSlashAssign) {
+            this.lexer.asRegex(this.at);
+            this.reread += 1;
+            this.tok = tRegex;
+            return this.leaf(nRegex);
+        }
+        if (kind == tRegex) { return this.leaf(nRegex); }
+        if (kind == kNew) { return this.made(); }
+        if (kind == kImport) {
+            TsNode node = this.node(nImportCall);
+            this.next();
+            if (this.take(tDot)) {
+                node.kind = nImportMeta;
+                this.anyWord("'meta'");
+                return this.done(node);
+            }
+            node.items = this.arguments();
+            return this.done(node);
+        }
+        this.tsFail("Expected a value, found ${this.shown()}.");
+        return this.node(nEmpty);
+    }
+
+    /// A template, of values or of types: its texts and what is between them, in order.
+    fun template(types: Bool): TsNode {
+        TsNode node = this.node(if (types) nTTemplate else nTemplate);
+        List<TsNode> items = [];
+        if (this.tok == tTemplate) {
+            items.add(this.leaf(nString));
+            node.items = items;
+            return this.done(node);
+        }
+        items.add(this.leaf(nString));
+        while (true) {
+            items.add(if (types) this.type() else this.expressionWithIn());
+            if (this.tok != tCloseBrace) {
+                this.tsFail("Expected '}' after this value of the template, found ${this.shown()}.");
+            }
+            this.lexer.asTemplate(this.at);
+            this.reread += 1;
+            this.tok = this.lexer.kinds[this.at];
+            Bool ends = this.tok == tTemplateTail;
+            items.add(this.leaf(nString));
+            if (ends) { break; }
+        }
+        node.items = items;
+        return this.done(node);
+    }
+
+    fun arrayValue(): TsNode {
+        TsNode node = this.node(nArray);
+        this.next();
+        Bool noIn = this.noIn;
+        this.noIn = false;
+        List<TsNode> items = [];
+        while (this.tok != tCloseBracket) {
+            if (this.tok == tComma) {
+                TsNode hole = this.node(nHole);
+                this.next();
+                items.add(hole);
+                continue;
+            }
+            items.add(this.argument());
+            if (this.tok != tCloseBracket) { this.expect(tComma, "between the elements"); }
+        }
+        this.noIn = noIn;
+        this.next();
+        node.items = items;
+        return this.done(node);
+    }
+
+    fun objectValue(): TsNode {
+        TsNode node = this.node(nObject);
+        this.next();
+        Bool noIn = this.noIn;
+        this.noIn = false;
+        List<TsNode> items = [];
+        while (this.tok != tCloseBrace) {
+            items.add(this.tsProperty());
+            if (this.tok != tCloseBrace) { this.expect(tComma, "between the properties"); }
+        }
+        this.noIn = noIn;
+        this.next();
+        node.items = items;
+        return this.done(node);
+    }
+
+    /// The name of a property or of a member: a word, a string, a number, `[value]` or `#name`.
+    fun tsKey(): TsNode {
+        Int kind = this.tok;
+        if (this.isWord(kind)) { return this.leaf(nName); }
+        if (kind == tString) { return this.leaf(nString); }
+        if (kind == tNumber) { return this.leaf(nNumber); }
+        if (kind == tBigInt) { return this.leaf(nBigInt); }
+        if (kind == tPrivate) { return this.leaf(nPrivateName); }
+        if (kind == tOpenBracket) {
+            TsNode node = this.node(nComputed);
+            this.next();
+            node.a = this.assignmentWithIn();
+            this.expect(tCloseBracket, "after the name of a property");
+            return this.done(node);
+        }
+        this.tsFail("Expected the name of a property, found ${this.shown()}.");
+        return this.node(nEmpty);
+    }
+
+    /// Whether `get`, `set`, `async` or `static` under the cursor is a word before a member, and not the member's name.
+    fun isBeforeMember(): Bool {
+        Int next = this.tsPeek(1);
+        return !(next == tOpenParen || next == tComma || next == tColon || next == tCloseBrace || next == tAssign || next == tSemicolon ||
+            next == tQuestion || next == tBang || next == tLess || next == tEnd);
+    }
+
+    fun tsProperty(): TsNode {
+        Int start = this.start();
+        if (this.tok == tDots) {
+            TsNode node = this.node(nSpread);
+            this.next();
+            node.a = this.assignment(true);
+            return this.done(node);
+        }
+        TsNode node = TsNode(nProperty, start);
+        if ((this.tok == kGet || this.tok == kSet) && this.isBeforeMember()) {
+            node.kind = if (this.tok == kGet) nGetter else nSetter;
+            this.next();
+            node.a = this.tsKey();
+            return this.functionRest(node, false);
+        }
+        if (this.tok == kAsync && this.isBeforeMember() && this.lexer.breaks[this.at + 1] == 0) {
+            node.modifiers = [kAsync];
+            this.next();
+        }
+        if (this.take(tStar)) { node.star = true; }
+        Bool plain = this.isName(this.tok);
+        node.a = this.tsKey();
+        if (this.tok == tOpenParen || this.tok == tLess) {
+            node.kind = nMethod;
+            return this.functionRest(node, false);
+        }
+        if (this.take(tColon)) {
+            node.b = this.assignment(true);
+            return this.done(node);
+        }
+        if (!plain) { this.tsFail("Expected ':' and the value of this property, found ${this.shown()}."); }
+        if (this.take(tAssign)) { node.c = this.assignment(true); }
+        return this.done(node);
+    }
+
+    /// Type parameters, parameters, result and body, after the name.
+    fun functionRest(node: TsNode, mayHaveNoBody: Bool): TsNode {
+        if (this.tok == tLess) { node.more = this.typeParameters(); }
+        Bool inGenerator = this.inGenerator;
+        this.inGenerator = node.star;
+        node.items = this.parameters();
+        this.inGenerator = inGenerator;
+        if (this.take(tColon)) { node.b = this.resultType(); }
+        if (this.tok == tOpenBrace) {
+            node.c = this.functionBody(node.star);
+        } else if (mayHaveNoBody) {
+            this.semicolon();
+        } else {
+            this.tsFail("Expected '{' and the body of this function, found ${this.shown()}.");
+        }
+        return this.done(node);
+    }
+
+    fun functionValue(): TsNode {
+        TsNode node = this.node(nFunction);
+        if (this.take(kAsync)) { node.modifiers = [kAsync]; }
+        this.next();
+        if (this.take(tStar)) { node.star = true; }
+        if (this.isName(this.tok)) { node.a = this.leaf(nName); }
+        return this.functionRest(node, false);
+    }
+
+    fun classValue(): TsNode {
+        List<TsNode>? decorators = this.decoratorList();
+        TsNode node = this.node(nClass);
+        node.decorators = decorators;
+        this.expectWord(kClass, "class", "after its decorators");
+        return this.classRest(node);
+    }
+
+    fun parameters(): List<TsNode> {
+        List<TsNode> all = [];
+        this.expect(tOpenParen, "before the parameters");
+        Bool noIn = this.noIn;
+        this.noIn = false;
+        while (this.tok != tCloseParen) {
+            all.add(this.tsParameter());
+            if (!this.take(tComma)) { break; }
+        }
+        this.noIn = noIn;
+        this.expect(tCloseParen, "after the parameters");
+        return all;
+    }
+
+    fun tsParameter(): TsNode {
+        TsNode node = this.node(nParam);
+        node.decorators = this.decoratorList();
+        while (isModifierWord(this.tok) && this.tok != kIn) {
+            Int next = this.tsPeek(1);
+            if (!(this.isName(next) || next == tOpenBrace || next == tOpenBracket)) { break; }
+            this.modify(node);
+        }
+        if (this.take(tDots)) { node.rest = true; }
+        node.a = if (this.tok == kThis) this.leaf(nName) else this.target();
+        if (this.take(tQuestion)) { node.optional = true; }
+        if (this.take(tColon)) { node.b = this.type(); }
+        if (this.take(tAssign)) { node.c = this.assignment(true); }
+        return this.done(node);
+    }
+
+    fun modify(node: TsNode) {
+        List<Int> all = node.modifiers ?? List<Int>();
+        all.add(this.tok);
+        node.modifiers = all;
+        this.next();
+    }
+
+    /// What a declaration names: a name, or a pattern of them.
+    fun target(): TsNode {
+        if (this.tok == tOpenBrace) {
+            TsNode node = this.node(nBindObject);
+            this.next();
+            List<TsNode> items = [];
+            while (this.tok != tCloseBrace) {
+                TsNode one = this.node(nBindElement);
+                if (this.take(tDots)) {
+                    one.rest = true;
+                    one.a = this.target();
+                } else {
+                    Bool plain = this.isName(this.tok);
+                    TsNode key = this.tsKey();
+                    if (this.take(tColon)) {
+                        one.d = key;
+                        one.a = this.target();
+                    } else {
+                        if (!plain) { this.tsFail("Expected ':' and a name for this property, found ${this.shown()}."); }
+                        one.a = key;
+                    }
+                    if (this.take(tAssign)) { one.c = this.assignmentWithIn(); }
+                }
+                items.add(this.done(one));
+                if (this.tok != tCloseBrace) { this.expect(tComma, "between the names"); }
+            }
+            this.next();
+            node.items = items;
+            return this.done(node);
+        }
+        if (this.tok == tOpenBracket) {
+            TsNode node = this.node(nBindArray);
+            this.next();
+            List<TsNode> items = [];
+            while (this.tok != tCloseBracket) {
+                if (this.tok == tComma) {
+                    items.add(this.node(nHole));
+                    this.next();
+                    continue;
+                }
+                TsNode one = this.node(nBindElement);
+                if (this.take(tDots)) { one.rest = true; }
+                one.a = this.target();
+                if (this.take(tAssign)) { one.c = this.assignmentWithIn(); }
+                items.add(this.done(one));
+                if (this.tok != tCloseBracket) { this.expect(tComma, "between the names"); }
+            }
+            this.next();
+            node.items = items;
+            return this.done(node);
+        }
+        return this.name("a name");
+    }
+
+    // ==== types ====
+
+    fun type(): TsNode {
+        Bool noConditional = this.noConditionalType;
+        this.noConditionalType = false;
+        TsNode type = this.typeOrConditional();
+        this.noConditionalType = noConditional;
+        return type;
+    }
+
+    fun typeOrConditional(): TsNode {
+        if (this.startsFunctionType()) { return this.functionType(); }
+        TsNode left = this.union();
+        if (this.noConditionalType || this.tok != kExtends || this.broken()) { return left; }
+        TsNode node = TsNode(nTConditional, left.start);
+        this.next();
+        node.a = left;
+        Bool noConditional = this.noConditionalType;
+        this.noConditionalType = true;
+        node.b = this.typeOrConditional();
+        this.noConditionalType = noConditional;
+        this.expect(tQuestion, "after 'extends' and its type");
+        node.c = this.type();
+        this.expect(tColon, "between the two types");
+        node.d = this.type();
+        return this.done(node);
+    }
+
+    fun resultType(): TsNode {
+        // `x is T`, `asserts x`, `asserts x is T`
+        Int kind = this.tok;
+        if (kind == kAsserts && this.lexer.breaks[this.at + (if (this.tsPeek(1) == tEnd) 0 else 1)] == 0 && (this.isName(this.tsPeek(1)) || this.tsPeek(1) == kThis)) {
+            TsNode node = this.node(nTPredicate);
+            node.op = kAsserts;
+            this.next();
+            node.text = if (this.tok == kThis) "this" else this.word();
+            this.next();
+            if (this.tok == kIs && !this.broken()) {
+                this.next();
+                node.a = this.type();
+            }
+            return this.done(node);
+        }
+        if ((this.isName(kind) || kind == kThis) && this.tsPeek(1) == kIs && this.lexer.breaks[this.at + 1] == 0) {
+            TsNode node = this.node(nTPredicate);
+            node.text = if (kind == kThis) "this" else this.word();
+            this.next();
+            this.next();
+            node.a = this.type();
+            return this.done(node);
+        }
+        return this.type();
+    }
+
+    fun startsFunctionType(): Bool {
+        if (this.tok == tLess || this.tok == kNew) { return true; }
+        if (this.tok == kAbstract) { return this.tsPeek(1) == kNew; }
+        if (this.tok != tOpenParen) { return false; }
+        Int second = this.tsPeek(1);
+        if (second == tCloseParen || second == tDots) { return true; }
+        if (this.isName(second) || second == kThis) {
+            Int third = this.tsPeek(2);
+            if (third == tColon || third == tComma || third == tQuestion || third == tAssign) { return true; }
+            return third == tCloseParen && this.tsPeek(3) == tArrow;
+        }
+        if (second != tOpenBrace && second != tOpenBracket) { return false; }
+        // A pattern or a type: the pattern is followed by what follows a parameter.
+        Int mark = this.at;
+        Int reread = this.reread;
+        var pattern = false;
+        try {
+            this.next();
+            this.target();
+            pattern = this.tok == tColon || this.tok == tComma || this.tok == tQuestion || this.tok == tAssign || (this.tok == tCloseParen && this.tsPeek(1) == tArrow);
+        } catch (problem: TsProblem) {
+            pattern = false;
+        }
+        this.go(mark, reread);
+        return pattern;
+    }
+
+    fun functionType(): TsNode {
+        TsNode node = this.node(nTFunction);
+        if (this.tok == kAbstract) { this.modify(node); }
+        if (this.take(kNew)) { node.kind = nTConstructor; }
+        if (this.tok == tLess) { node.more = this.typeParameters(); }
+        node.items = this.parameters();
+        this.expect(tArrow, "before what this function gives");
+        node.b = this.resultType();
+        return this.done(node);
+    }
+
+    fun union(): TsNode {
+        Int start = this.start();
+        Bool leading = this.take(tOr);
+        TsNode first = this.intersection();
+        if (this.tok != tOr) { return first; }
+        TsNode node = TsNode(nTUnion, start);
+        List<TsNode> items = [first];
+        while (this.take(tOr)) { items.add(this.intersection()); }
+        node.items = items;
+        return this.done(node);
+    }
+
+    fun intersection(): TsNode {
+        Int start = this.start();
+        Bool leading = this.take(tAnd);
+        TsNode first = this.typeOperator();
+        if (this.tok != tAnd) { return first; }
+        TsNode node = TsNode(nTIntersection, start);
+        List<TsNode> items = [first];
+        while (this.take(tAnd)) { items.add(this.typeOperator()); }
+        node.items = items;
+        return this.done(node);
+    }
+
+    fun typeOperator(): TsNode {
+        Int kind = this.tok;
+        // A function type after `|`: TypeScript wants parentheses, and what is written means nothing else.
+        if ((kind == kNew || kind == tLess || kind == tOpenParen) && this.startsFunctionType()) { return this.functionType(); }
+        if ((kind == kKeyof || kind == kUnique || kind == kReadonly) && this.startsType(this.tsPeek(1))) {
+            TsNode node = this.node(nTOperator);
+            node.op = kind;
+            this.next();
+            node.a = this.typeOperator();
+            return this.done(node);
+        }
+        if (kind == kInfer && this.isName(this.tsPeek(1))) {
+            TsNode node = this.node(nTInfer);
+            this.next();
+            node.text = this.word();
+            this.next();
+            if (this.tok == kExtends) {
+                // `infer U extends string`: a bound, unless a `?` makes it the condition around.
+                Int mark = this.at;
+                Int reread = this.reread;
+                this.next();
+                Bool noConditional = this.noConditionalType;
+                this.noConditionalType = true;
+                TsNode bound = this.typeOrConditional();
+                this.noConditionalType = noConditional;
+                if (this.noConditionalType || this.tok != tQuestion) {
+                    node.a = bound;
+                } else {
+                    this.go(mark, reread);
+                }
+            }
+            return this.done(node);
+        }
+        return this.postfixType();
+    }
+
+    fun startsType(kind: Int): Bool {
+        return this.isName(kind) || kind == kThis || kind == kVoid || kind == kNull || kind == kTypeof || kind == kImport || kind == tOpenBrace || kind == tOpenBracket ||
+            kind == tOpenParen || kind == tLess || kind == tOr || kind == tAnd || kind == kNew || kind == tString || kind == tNumber || kind == tBigInt || kind == kTrue ||
+            kind == kFalse || kind == tMinus || kind == tTemplate || kind == tTemplateHead;
+    }
+
+    fun postfixType(): TsNode {
+        var type = this.tsPlainType();
+        while (this.tok == tOpenBracket && !this.broken()) {
+            Int start = type.start;
+            this.next();
+            if (this.take(tCloseBracket)) {
+                TsNode node = TsNode(nTArray, start);
+                node.a = type;
+                type = this.done(node);
+            } else {
+                TsNode node = TsNode(nTIndexed, start);
+                node.a = type;
+                node.b = this.type();
+                this.expect(tCloseBracket, "after the type of the index");
+                type = this.done(node);
+            }
+        }
+        return type;
+    }
+
+    fun tsPlainType(): TsNode {
+        Int kind = this.tok;
+        if (kind == tName || kind >= firstContextual || kind == kVoid) { return this.typeName(); }
+        if (kind == tString || kind == tNumber || kind == tBigInt || kind == kTrue || kind == kFalse || kind == kNull || kind == tMinus) {
+            TsNode node = this.node(nTLiteral);
+            node.a = if (kind == tMinus) this.unary() else this.primary();
+            return this.done(node);
+        }
+        if (kind == tOpenBrace) { return this.objectType(); }
+        if (kind == tOpenBracket) { return this.tupleType(); }
+        if (kind == tOpenParen) {
+            TsNode node = this.node(nTParen);
+            this.next();
+            node.a = this.type();
+            this.expect(tCloseParen, "after this type");
+            return this.done(node);
+        }
+        if (kind == tTemplate || kind == tTemplateHead) { return this.template(true); }
+        if (kind == kThis) {
+            TsNode node = this.node(nTThis);
+            this.next();
+            return this.done(node);
+        }
+        if (kind == kTypeof) {
+            TsNode node = this.node(nTTypeof);
+            this.next();
+            if (this.tok == kImport) {
+                node.a = this.importType();
+                return this.done(node);
+            }
+            node.text = this.tsDotted();
+            if (this.tok == tLess && !this.broken()) { node.items = this.typeArguments(); }
+            return this.done(node);
+        }
+        if (kind == kImport) { return this.importType(); }
+        this.tsFail("Expected a type, found ${this.shown()}.");
+        return this.node(nEmpty);
+    }
+
+    fun tsDotted(): String {
+        if (!this.isWord(this.tok)) { this.tsFail("Expected a name, found ${this.shown()}."); }
+        var text = this.word();
+        this.next();
+        while (this.tok == tDot) {
+            this.next();
+            text = text + "." + this.word();
+            this.next();
+        }
+        return text;
+    }
+
+    fun typeName(): TsNode {
+        TsNode node = this.node(nTName);
+        node.text = this.tsDotted();
+        if (this.tok == tLess && !this.broken()) { node.items = this.typeArguments(); }
+        return this.done(node);
+    }
+
+    fun importType(): TsNode {
+        TsNode node = this.node(nTImport);
+        this.next();
+        this.expect(tOpenParen, "after 'import'");
+        node.a = this.type();
+        if (this.take(tComma)) {
+            if (this.tok != tCloseParen) { this.assignment(true); }
+        }
+        this.expect(tCloseParen, "after the module of this type");
+        if (this.take(tDot)) { node.text = this.tsDotted(); }
+        if (this.tok == tLess && !this.broken()) { node.items = this.typeArguments(); }
+        return this.done(node);
+    }
+
+    fun typeArguments(): List<TsNode> {
+        List<TsNode> all = [];
+        this.expect(tLess, "before the types");
+        while (this.tok != tGreater) {
+            all.add(this.type());
+            if (!this.take(tComma)) { break; }
+        }
+        if (all.length == 0) { this.tsFail("Expected a type between '<' and '>'."); }
+        this.expect(tGreater, "after the types");
+        return all;
+    }
+
+    fun typeParameters(): List<TsNode> {
+        List<TsNode> all = [];
+        this.expect(tLess, "before the type parameters");
+        while (this.tok != tGreater) {
+            TsNode node = this.node(nTypeParam);
+            while (this.tok == kConst || ((this.tok == kIn || this.tok == kOut) && this.isWord(this.tsPeek(1)) && this.tsPeek(1) != kExtends)) { this.modify(node); }
+            TsNode named = this.name("the name of a type parameter");
+            node.text = named.text;
+            if (this.take(kExtends)) { node.a = this.type(); }
+            if (this.take(tAssign)) { node.b = this.type(); }
+            all.add(this.done(node));
+            if (!this.take(tComma)) { break; }
+        }
+        this.expect(tGreater, "after the type parameters");
+        return all;
+    }
+
+    fun tupleType(): TsNode {
+        TsNode node = this.node(nTTuple);
+        this.next();
+        List<TsNode> items = [];
+        while (this.tok != tCloseBracket) {
+            TsNode one = this.node(nTTupleItem);
+            if (this.take(tDots)) { one.rest = true; }
+            if (this.isWord(this.tok) && (this.tsPeek(1) == tColon || (this.tsPeek(1) == tQuestion && this.tsPeek(2) == tColon))) {
+                one.text = this.word();
+                this.next();
+                if (this.take(tQuestion)) { one.optional = true; }
+                this.next();
+                one.a = this.type();
+            } else {
+                one.a = this.type();
+                if (this.take(tQuestion)) { one.optional = true; }
+            }
+            items.add(this.done(one));
+            if (this.tok != tCloseBracket) { this.expect(tComma, "between the types"); }
+        }
+        this.next();
+        node.items = items;
+        return this.done(node);
+    }
+
+    fun isMappedType(): Bool {
+        var at = 1;
+        if (this.tsPeek(at) == tPlus || this.tsPeek(at) == tMinus) { return this.tsPeek(at + 1) == kReadonly; }
+        if (this.tsPeek(at) == kReadonly) { at += 1; }
+        return this.tsPeek(at) == tOpenBracket && this.isName(this.tsPeek(at + 1)) && this.tsPeek(at + 2) == kIn;
+    }
+
+    fun objectType(): TsNode {
+        if (this.isMappedType()) { return this.mappedType(); }
+        TsNode node = this.node(nTObject);
+        node.items = this.typeMembers();
+        return this.done(node);
+    }
+
+    fun mappedType(): TsNode {
+        TsNode node = this.node(nTMapped);
+        this.next();
+        while (this.tok != tOpenBracket) { this.modify(node); }     // readonly, +readonly, -readonly
+        this.next();
+        node.text = this.word();
+        this.next();
+        this.expectWord(kIn, "in", "after the name of the key");
+        node.a = this.type();
+        if (this.take(kAs)) { node.b = this.type(); }
+        this.expect(tCloseBracket, "after the keys of this type");
+        if (this.tok == tPlus || this.tok == tMinus) {
+            node.op = this.tok;
+            this.next();
+            this.expect(tQuestion, "after '+' or '-'");
+        } else if (this.take(tQuestion)) {
+            node.op = tQuestion;
+        }
+        if (this.take(tColon)) { node.c = this.type(); }
+        this.semicolon();
+        this.expect(tCloseBrace, "after this type");
+        return this.done(node);
+    }
+
+    /// The members of an interface or of an object type, with their braces.
+    fun typeMembers(): List<TsNode> {
+        List<TsNode> all = [];
+        this.expect(tOpenBrace, "before the members");
+        while (this.tok != tCloseBrace) {
+            all.add(this.typeMember());
+        }
+        this.next();
+        return all;
+    }
+
+    fun memberEnd() {
+        if (this.take(tComma)) { return; }
+        this.semicolon();
+    }
+
+    fun signature(node: TsNode): TsNode {
+        if (this.tok == tLess) { node.more = this.typeParameters(); }
+        node.items = this.parameters();
+        if (this.take(tColon)) { node.b = this.resultType(); }
+        this.done(node);
+        this.memberEnd();
+        return node;
+    }
+
+    fun isIndexSignature(at: Int): Bool {
+        return this.tsPeek(at) == tOpenBracket && this.isName(this.tsPeek(at + 1)) && this.tsPeek(at + 2) == tColon;
+    }
+
+    fun indexSignature(node: TsNode): TsNode {
+        node.kind = nIndexSignature;
+        this.next();
+        node.items = [this.tsParameter()];
+        this.expect(tCloseBracket, "after the key");
+        if (this.take(tColon)) { node.b = this.type(); }
+        this.done(node);
+        this.memberEnd();
+        return node;
+    }
+
+    fun typeMember(): TsNode {
+        TsNode node = this.node(nField);
+        if (this.tok == tOpenParen || this.tok == tLess) {
+            node.kind = nCallSignature;
+            return this.signature(node);
+        }
+        if (this.tok == kNew && (this.tsPeek(1) == tOpenParen || this.tsPeek(1) == tLess)) {
+            node.kind = nConstructSignature;
+            this.next();
+            return this.signature(node);
+        }
+        if (this.tok == kReadonly && this.isBeforeMember()) { this.modify(node); }
+        if (this.isIndexSignature(0)) { return this.indexSignature(node); }
+        if ((this.tok == kGet || this.tok == kSet) && this.isBeforeMember()) {
+            node.kind = if (this.tok == kGet) nGetter else nSetter;
+            this.next();
+            node.a = this.tsKey();
+            return this.signature(node);
+        }
+        node.a = this.tsKey();
+        if (this.take(tQuestion)) { node.optional = true; }
+        if (this.tok == tOpenParen || this.tok == tLess) {
+            node.kind = nMethod;
+            return this.signature(node);
+        }
+        if (this.take(tColon)) { node.b = this.type(); }
+        this.done(node);
+        this.memberEnd();
+        return node;
+    }
+
+    // ==== classes ====
+
+    fun decoratorList(): List<TsNode>? {
+        if (this.tok != tAt) { return null; }
+        List<TsNode> all = [];
+        while (this.tok == tAt) {
+            TsNode node = this.node(nDecorator);
+            this.next();
+            node.a = this.leftHand();
+            all.add(this.done(node));
+        }
+        return all;
+    }
+
+    fun classRest(node: TsNode): TsNode {
+        if (this.isName(this.tok) && this.tok != kImplements) { node.a = this.leaf(nName); }
+        if (this.tok == tLess) { node.more = this.typeParameters(); }
+        if (this.take(kExtends)) {
+            TsNode base = this.node(nHeritage);
+            TsNode value = this.leftHand();
+            if (value.kind == nInstantiation) {
+                base.a = value.a;
+                base.items = value.more;
+            } else {
+                base.a = value;
+                if (this.tok == tLess) { base.items = this.typeArguments(); }
+            }
+            node.b = this.done(base);
+        }
+        if (this.take(kImplements)) { node.extra = this.typeList(); }
+        this.expect(tOpenBrace, "before the members of this class");
+        List<TsNode> members = [];
+        while (this.tok != tCloseBrace) {
+            if (this.take(tSemicolon)) { continue; }
+            members.add(this.classMember());
+        }
+        this.next();
+        node.items = members;
+        return this.done(node);
+    }
+
+    fun typeList(): List<TsNode> {
+        List<TsNode> all = [this.typeName()];
+        while (this.take(tComma)) { all.add(this.typeName()); }
+        return all;
+    }
+
+    fun classMember(): TsNode {
+        TsNode node = this.node(nField);
+        node.decorators = this.decoratorList();
+        if (this.tok == kStatic && this.tsPeek(1) == tOpenBrace) {
+            node.kind = nStaticBlock;
+            this.next();
+            node.c = this.functionBody(false);
+            return this.done(node);
+        }
+        while (isModifierWord(this.tok) && this.isBeforeMember()) {
+            Int word = this.tok;
+            // A field named `static` or `async` alone on its line.
+            if (this.lexer.breaks[this.at + 1] == 1 && word != kStatic && word != kPublic && word != kPrivate && word != kProtected && word != kReadonly && word != kAbstract && word != kOverride && word != kDeclare) { break; }
+            this.modify(node);
+        }
+        if (this.isIndexSignature(0)) { return this.indexSignature(node); }
+        if ((this.tok == kGet || this.tok == kSet) && this.isBeforeMember() && this.tsPeek(1) != tStar) {
+            node.kind = if (this.tok == kGet) nGetter else nSetter;
+            this.next();
+            node.a = this.tsKey();
+            return this.functionRest(node, true);
+        }
+        if (this.take(tStar)) { node.star = true; }
+        Bool isConstructor = this.tok == kConstructor && (this.tsPeek(1) == tOpenParen || this.tsPeek(1) == tLess);
+        node.a = this.tsKey();
+        if (this.take(tQuestion)) { node.optional = true; }
+        if (this.tok == tOpenParen || this.tok == tLess) {
+            node.kind = if (isConstructor && !node.has(kStatic)) nConstructor else nMethod;
+            return this.functionRest(node, true);
+        }
+        if (this.tok == tBang && !this.broken()) {
+            this.next();
+            node.rest = true;                                       // name!: Type
+        }
+        if (this.take(tColon)) { node.b = this.type(); }
+        if (this.take(tAssign)) { node.c = this.assignmentWithIn(); }
+        this.done(node);
+        this.semicolon();
+        return node;
+    }
+
+    // ==== statements ====
+
+    /// A .json file, or a tsconfig.json with its comments: a module whose default is the one value it holds.
+    fun dataFile(): TsNode {
+        TsNode node = TsNode(nFile, 0);
+        TsNode given = TsNode(nExportDefault, 0);
+        given.a = this.assignment(true);
+        if (this.tok != tEnd) { this.tsFail("Expected the end of the file, found ${this.shown()}."); }
+        given.end = this.last();
+        node.items = [given];
+        node.end = this.source.codes.length;
+        return node;
+    }
+
+    fun file(): TsNode {
+        TsNode node = TsNode(nFile, 0);
+        List<TsNode> items = [];
+        while (this.tok != tEnd) { items.add(this.statement()); }
+        node.items = items;
+        node.end = this.source.codes.length;
+        return node;
+    }
+
+    fun block(): TsNode {
+        TsNode node = this.node(nBlock);
+        this.expect(tOpenBrace, "");
+        List<TsNode> items = [];
+        while (this.tok != tCloseBrace) {
+            if (this.tok == tEnd) {
+                throw TsProblem("TS2", "This '{' is never closed.", node.start, node.start + 1);
+            }
+            items.add(this.statement());
+        }
+        this.next();
+        node.items = items;
+        return this.done(node);
+    }
+
+    /// Whether the word under the cursor starts a declaration, and is not a name: `type X =`, and not `type = 1`.
+    fun startsDeclaration(): Bool {
+        var at = 0;
+        while (true) {
+            Int kind = this.tsPeek(at);
+            Int next = this.tsPeek(at + 1);
+            Bool broken = this.lexer.breaks[this.at + at + 1] == 1;
+            if (kind == kVar || kind == kConst || kind == kFunction || kind == kClass || kind == kEnum) { return true; }
+            if (kind == kLet) { return this.isName(next) || next == tOpenBrace || next == tOpenBracket; }
+            if (kind == kUsing) { return this.isName(next) && next != kOf && !broken; }
+            if (kind == kInterface || kind == kType) { return this.isName(next) && !broken; }
+            if (kind == kModule || kind == kNamespace) { return (this.isName(next) || next == tString) && !broken; }
+            if (kind == kGlobal) { return next == tOpenBrace; }
+            if (kind == kAbstract || kind == kAsync || kind == kDeclare) {
+                if (broken) { return false; }
+                at += 1;
+                continue;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    fun statement(): TsNode {
+        Int kind = this.tok;
+        if (kind == tOpenBrace) { return this.block(); }
+        if (kind == tSemicolon) {
+            TsNode node = this.node(nEmpty);
+            this.next();
+            return this.done(node);
+        }
+        if (kind == kIf) {
+            TsNode node = this.node(nIf);
+            this.next();
+            node.a = this.tsCondition();
+            node.b = this.statement();
+            if (this.take(kElse)) { node.c = this.statement(); }
+            return this.done(node);
+        }
+        if (kind == kReturn || kind == kThrow) {
+            TsNode node = this.node(if (kind == kReturn) nReturn else nThrow);
+            this.next();
+            if (!this.canEnd()) { node.a = this.expression(); }
+            else if (kind == kThrow) { this.tsFail("What is thrown starts on the line of 'throw'."); }
+            this.done(node);
+            this.semicolon();
+            return node;
+        }
+        if (kind == kConst && this.tsPeek(1) == kEnum) { return this.declaration(); }
+        if (kind == kConst || kind == kVar) { return this.variables(null); }
+        if (kind == kFor) { return this.loop(); }
+        if (kind == kWhile) {
+            TsNode node = this.node(nWhile);
+            this.next();
+            node.a = this.tsCondition();
+            node.d = this.statement();
+            return this.done(node);
+        }
+        if (kind == kDo) {
+            TsNode node = this.node(nDoWhile);
+            this.next();
+            node.d = this.statement();
+            this.expectWord(kWhile, "while", "after the body of 'do'");
+            node.a = this.tsCondition();
+            this.take(tSemicolon);
+            return this.done(node);
+        }
+        if (kind == kBreak || kind == kContinue) {
+            TsNode node = this.node(if (kind == kBreak) nBreak else nContinue);
+            this.next();
+            if (!this.canEnd()) { node.text = this.name("a label").text; }
+            this.done(node);
+            this.semicolon();
+            return node;
+        }
+        if (kind == kTry) { return this.tried(); }
+        if (kind == kSwitch) { return this.switched(); }
+        if (kind == kDebugger) {
+            TsNode node = this.node(nDebugger);
+            this.next();
+            this.semicolon();
+            return this.done(node);
+        }
+        if (kind == kWith) { this.tsFail("'with' does not exist in a module."); }
+        if (kind == kImport && this.tsPeek(1) != tOpenParen && this.tsPeek(1) != tDot) { return this.imported(null); }
+        if (kind == kExport) { return this.exported(); }
+        if (kind == tAt) {
+            List<TsNode>? decorators = this.decoratorList();
+            TsNode node = this.statement();
+            TsNode inner = if (node.kind == nExportDefault) (node.a ?? node) else node;
+            inner.decorators = decorators;
+            return node;
+        }
+        if (kind == kFunction || kind == kClass || kind == kEnum || (kind >= firstContextual && this.startsDeclaration())) { return this.declaration(); }
+        if (this.isName(kind) && this.tsPeek(1) == tColon) {
+            TsNode node = this.node(nLabeled);
+            node.text = this.word();
+            this.next();
+            this.next();
+            node.a = this.statement();
+            return this.done(node);
+        }
+        TsNode node = this.node(nExpressionStatement);
+        node.a = this.expression();
+        this.done(node);
+        this.semicolon();
+        return node;
+    }
+
+    fun tsCondition(): TsNode {
+        this.expect(tOpenParen, "before the condition");
+        TsNode value = this.expression();
+        this.expect(tCloseParen, "after the condition");
+        return value;
+    }
+
+    /// The names of a `let`, `const`, `var` or `using`, without the end of the statement.
+    fun declarators(node: TsNode, loop: Bool) {
+        List<TsNode> items = [];
+        while (true) {
+            TsNode one = this.node(nDeclarator);
+            one.a = this.target();
+            if (this.tok == tBang && !this.broken()) {
+                this.next();
+                one.rest = true;
+            }
+            if (this.take(tColon)) { one.b = this.type(); }
+            if (this.take(tAssign)) { one.c = this.assignment(true); }
+            items.add(this.done(one));
+            if (!this.take(tComma)) { break; }
+        }
+        node.items = items;
+        this.done(node);
+    }
+
+    fun variables(modifiers: List<Int>?): TsNode {
+        TsNode node = this.node(nVar);
+        node.modifiers = modifiers;
+        if (this.tok == kAwait) {
+            node.star = true;
+            this.next();
+        }
+        node.op = this.tok;
+        this.next();
+        this.declarators(node, false);
+        this.semicolon();
+        return node;
+    }
+
+    fun loop(): TsNode {
+        TsNode node = this.node(nFor);
+        this.next();
+        if (this.take(kAwait)) { node.star = true; }
+        this.expect(tOpenParen, "after 'for'");
+        if (this.tok != tSemicolon) {
+            this.noIn = true;
+            if (this.tok == kVar || this.tok == kConst || (this.tok == kLet && this.startsDeclaration()) || (this.tok == kUsing && this.startsDeclaration())) {
+                TsNode names = this.node(nVar);
+                names.op = this.tok;
+                this.next();
+                this.declarators(names, true);
+                node.a = names;
+            } else {
+                node.a = this.expression();
+            }
+            this.noIn = false;
+        }
+        if (this.tok == kOf || this.tok == kIn) {
+            node.kind = if (this.tok == kOf) nForOf else nForIn;
+            this.next();
+            node.b = if (node.kind == nForOf) this.assignment(true) else this.expression();
+        } else {
+            this.expect(tSemicolon, "after the start of this loop");
+            if (this.tok != tSemicolon) { node.b = this.expression(); }
+            this.expect(tSemicolon, "after the condition of this loop");
+            if (this.tok != tCloseParen) { node.c = this.expression(); }
+        }
+        this.expect(tCloseParen, "after the head of this loop");
+        node.d = this.statement();
+        return this.done(node);
+    }
+
+    fun tried(): TsNode {
+        TsNode node = this.node(nTry);
+        this.next();
+        node.a = this.block();
+        if (this.tok == kCatch) {
+            TsNode caught = this.node(nCatch);
+            this.next();
+            if (this.take(tOpenParen)) {
+                TsNode named = this.node(nDeclarator);
+                named.a = this.target();
+                if (this.take(tColon)) { named.b = this.type(); }
+                caught.a = this.done(named);
+                this.expect(tCloseParen, "after the name of the error");
+            }
+            caught.b = this.block();
+            node.b = this.done(caught);
+        }
+        if (this.take(kFinally)) { node.c = this.block(); }
+        if (node.b == null && node.c == null) { this.tsFail("A 'try' has a 'catch' or a 'finally'."); }
+        return this.done(node);
+    }
+
+    fun switched(): TsNode {
+        TsNode node = this.node(nSwitch);
+        this.next();
+        node.a = this.tsCondition();
+        this.expect(tOpenBrace, "before the cases");
+        List<TsNode> cases = [];
+        while (this.tok != tCloseBrace) {
+            TsNode one = this.node(nCase);
+            if (this.take(kCase)) {
+                one.a = this.expression();
+            } else {
+                this.expectWord(kDefault, "case' or 'default", "in a 'switch'");
+            }
+            this.expect(tColon, "after the case");
+            List<TsNode> body = [];
+            while (this.tok != kCase && this.tok != kDefault && this.tok != tCloseBrace) { body.add(this.statement()); }
+            one.items = body;
+            cases.add(this.done(one));
+        }
+        this.next();
+        node.items = cases;
+        return this.done(node);
+    }
+
+    /// A declaration with the words before it, but `export`, which `exported` has read.
+    fun declaration(): TsNode {
+        TsNode node = this.node(nEmpty);
+        while (this.tok == kAbstract || this.tok == kDeclare || (this.tok == kAsync && this.tsPeek(1) == kFunction)) { this.modify(node); }
+        Int kind = this.tok;
+        if (kind == kVar || kind == kLet || kind == kUsing || (kind == kConst && this.tsPeek(1) != kEnum)) {
+            TsNode names = this.variables(node.modifiers);
+            names.start = node.start;
+            return names;
+        }
+        if (kind == kFunction) {
+            node.kind = nFunctionDecl;
+            this.next();
+            if (this.take(tStar)) { node.star = true; }
+            if (this.isName(this.tok)) { node.a = this.leaf(nName); }
+            return this.functionRest(node, true);
+        }
+        if (kind == kClass) {
+            node.kind = nClassDecl;
+            this.next();
+            return this.classRest(node);
+        }
+        if (kind == kInterface) {
+            node.kind = nInterface;
+            this.next();
+            node.a = this.name("the name of this interface");
+            if (this.tok == tLess) { node.more = this.typeParameters(); }
+            if (this.take(kExtends)) { node.extra = this.typeList(); }
+            node.items = this.typeMembers();
+            return this.done(node);
+        }
+        if (kind == kType) {
+            node.kind = nTypeAlias;
+            this.next();
+            node.a = this.name("the name of this type");
+            if (this.tok == tLess) { node.more = this.typeParameters(); }
+            this.expect(tAssign, "after the name of this type");
+            node.b = this.type();
+            this.done(node);
+            this.semicolon();
+            return node;
+        }
+        if (kind == kEnum || kind == kConst) {
+            node.kind = nEnum;
+            if (kind == kConst) { this.modify(node); }
+            this.next();
+            node.a = this.name("the name of this enum");
+            this.expect(tOpenBrace, "before the members of this enum");
+            List<TsNode> items = [];
+            while (this.tok != tCloseBrace) {
+                TsNode one = this.node(nEnumMember);
+                one.a = this.tsKey();
+                if (this.take(tAssign)) { one.b = this.assignment(true); }
+                items.add(this.done(one));
+                if (this.tok != tCloseBrace) { this.expect(tComma, "between the members"); }
+            }
+            this.next();
+            node.items = items;
+            return this.done(node);
+        }
+        if (kind == kNamespace || kind == kModule || kind == kGlobal) {
+            node.kind = nNamespace;
+            node.op = kind;
+            if (kind == kGlobal) {
+                node.text = "global";
+                this.next();
+            } else {
+                this.next();
+                if (this.tok == tString) {
+                    node.a = this.leaf(nString);
+                } else {
+                    node.text = this.tsDotted();
+                }
+            }
+            if (this.tok == tOpenBrace) {
+                node.c = this.block();
+            } else {
+                this.semicolon();
+            }
+            return this.done(node);
+        }
+        this.tsFail("Expected a declaration, found ${this.shown()}.");
+        return node;
+    }
+
+    fun attributes() {
+        // with { type: "json" }
+        if ((this.tok == kWith || (this.tok == kAssert && !this.broken())) && this.tsPeek(1) == tOpenBrace) {
+            this.next();
+            this.objectValue();
+        }
+    }
+
+    fun moduleName(): String {
+        if (this.tok != tString) { this.tsFail("Expected the name of a module between quotes, found ${this.shown()}."); }
+        String name = this.word();
+        this.next();
+        return name;
+    }
+
+    fun imported(modifiers: List<Int>?): TsNode {
+        TsNode node = this.node(nImport);
+        node.modifiers = modifiers;
+        this.next();
+        if (this.tok == tString) {
+            node.text = this.moduleName();
+            node.star = true;                                       // for what it does alone
+            this.attributes();
+            this.done(node);
+            this.semicolon();
+            return node;
+        }
+        if (this.tok == kType) {
+            // `import type X from`, `import type { X }`, `import type * as X`; and `import type from`, a name.
+            Int next = this.tsPeek(1);
+            if (next == tOpenBrace || next == tStar || (this.isName(next) && (next != kFrom || this.tsPeek(2) == kFrom || this.tsPeek(2) == tAssign))) { this.modify(node); }
+        }
+        if (this.isName(this.tok)) {
+            node.a = this.leaf(nName);
+            if (this.take(tAssign)) {
+                node.kind = nImportEquals;
+                if (this.tok == kRequire && this.tsPeek(1) == tOpenParen) {
+                    this.next();
+                    this.next();
+                    node.text = this.moduleName();
+                    this.expect(tCloseParen, "after the module");
+                    node.star = true;
+                } else {
+                    node.text = this.tsDotted();
+                }
+                this.done(node);
+                this.semicolon();
+                return node;
+            }
+            this.take(tComma);
+        }
+        if (this.take(tStar)) {
+            this.expectWord(kAs, "as", "after '*'");
+            node.b = this.name("a name for the module");
+        } else if (this.tok == tOpenBrace) {
+            this.next();
+            List<TsNode> items = [];
+            while (this.tok != tCloseBrace) {
+                items.add(this.specifier(nImportName));
+                if (this.tok != tCloseBrace) { this.expect(tComma, "between the names"); }
+            }
+            this.next();
+            node.items = items;
+        }
+        this.expectWord(kFrom, "from", "after what is imported");
+        node.text = this.moduleName();
+        this.attributes();
+        this.done(node);
+        this.semicolon();
+        return node;
+    }
+
+    /// `a`, `a as b`, `type a`, `type a as b`, `"a b" as c`: text is the name on the other side, a the one here.
+    fun specifier(kind: Int): TsNode {
+        TsNode node = this.node(kind);
+        if (this.tok == kType) {
+            Int next = this.tsPeek(1);
+            if (next == tString || (this.isWord(next) && (next != kAs || (this.tsPeek(2) == kAs && this.isWord(this.tsPeek(3))) || (this.tsPeek(2) != kAs && !this.isWord(this.tsPeek(2)))))) { this.modify(node); }
+        }
+        if (!this.isWord(this.tok) && this.tok != tString) { this.tsFail("Expected a name, found ${this.shown()}."); }
+        node.text = this.word();
+        TsNode first = this.leaf(nName);
+        if (this.take(kAs)) {
+            node.a = if (this.tok == tString) this.leaf(nString) else this.anyWord("the other name");
+        } else {
+            node.a = first;
+        }
+        return this.done(node);
+    }
+
+    fun exported(): TsNode {
+        TsNode node = this.node(nExportNames);
+        this.next();
+        if (this.take(tAssign)) {
+            node.kind = nExportAssign;
+            node.a = this.expression();
+            this.done(node);
+            this.semicolon();
+            return node;
+        }
+        if (this.tok == kAs && this.tsPeek(1) == kNamespace) {
+            this.next();
+            this.next();
+            node.kind = nExportAsNamespace;
+            node.text = this.name("a name").text;
+            this.done(node);
+            this.semicolon();
+            return node;
+        }
+        if (this.tok == kDefault) {
+            this.next();
+            node.kind = nExportDefault;
+            if (this.tok == kFunction || this.tok == kClass || this.tok == tAt || (this.tok == kAsync && this.tsPeek(1) == kFunction && this.lexer.breaks[this.at + 1] == 0) ||
+                (this.tok == kAbstract && this.tsPeek(1) == kClass) || (this.tok == kInterface && this.isName(this.tsPeek(1)) && this.lexer.breaks[this.at + 1] == 0)) {
+                node.a = if (this.tok == tAt) this.statement() else this.declaration();
+                return this.done(node);
+            }
+            node.a = this.assignment(true);
+            this.done(node);
+            this.semicolon();
+            return node;
+        }
+        if (this.tok == kType && (this.tsPeek(1) == tOpenBrace || this.tsPeek(1) == tStar)) { this.modify(node); }
+        if (this.take(tStar)) {
+            node.kind = nExportAll;
+            if (this.take(kAs)) { node.a = if (this.tok == tString) this.leaf(nString) else this.anyWord("a name for the module"); }
+            this.expectWord(kFrom, "from", "after 'export *'");
+            node.text = this.moduleName();
+            this.attributes();
+            this.done(node);
+            this.semicolon();
+            return node;
+        }
+        if (this.take(tOpenBrace)) {
+            List<TsNode> items = [];
+            while (this.tok != tCloseBrace) {
+                items.add(this.specifier(nExportName));
+                if (this.tok != tCloseBrace) { this.expect(tComma, "between the names"); }
+            }
+            this.next();
+            node.items = items;
+            if (this.tok == kFrom && this.tsPeek(1) == tString) {
+                this.next();
+                node.star = true;                                   // from another module
+                node.text = this.moduleName();
+                this.attributes();
+            }
+            this.done(node);
+            this.semicolon();
+            return node;
+        }
+        if (this.tok == kImport) { return this.imported([kExport]); }
+        TsNode inner = if (this.tok == tAt) this.statement() else this.declaration();
+        List<Int> modifiers = [kExport];
+        for (one in inner.modifiers ?? List<Int>()) { modifiers.add(one); }
+        inner.modifiers = modifiers;
+        inner.start = node.start;
+        return inner;
+    }
+}
