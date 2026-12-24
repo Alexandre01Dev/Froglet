@@ -1,0 +1,685 @@
+// The files of a built site, and which one leads to which. Each reference is read where it stands (Weight/Page.flet,
+// Weight/Sheet.flet, Weight/Script.flet) and led to a file; what a script may build is kept beside, as a pattern. A pass
+// (Weight/Copies.flet and the others) then asks two things here before it changes anything: may this file's text be
+// changed (`textDoubt`), may this reference lead elsewhere (`SiteRef.doubt`). The answer is "" or the reason why not, which
+// the build's report repeats.
+import Host.Chars.{codeUnitsOf};
+import Host.Files.{readAllBytes};
+import Host.FileSystem.{combine};
+import Host.IntroSort.{introSort};
+import Cli.Weight.Addresses.{placeFrom, folderOf, endingOf, cutAddress, isElsewhere, addressFrom, namingsIn, Naming, CutAddress, sameBytes};
+import Cli.Weight.Page.{PageText, PageTag, PageAttribute, readPage, sourceSet, attributeWritten};
+import Cli.Weight.Sheet.{SheetText, SheetAddress, SheetFace, readSheet, sheetWritten};
+import Cli.Weight.Script.{ScriptFacts, ScriptImport, readScript, selects};
+
+/// A place where a file of the site names another so that the browser reads it there.
+export class SiteRef {
+    var from: SiteFile;
+    /// The address as it is written, and what of it follows the path: `?v=2`, `#frog`.
+    var url: String;
+    var rest: String;
+    /// The path of the site it says; null when it leaves the site.
+    var place: String?;
+    /// The file there, null when there is none.
+    var to: SiteFile? = null;
+    /// The file it is to lead to in the end.
+    var goes: SiteFile? = null;
+    var start: Int;
+    var end: Int;
+    /// "attribute", "set" (one address of a srcset), "sheet".
+    var form: String;
+    var quote: Int;
+    /// "sheet", "import", "script", "module", "picture", "font", "media", "frame", "icon", "preload", "link".
+    var role: String;
+    var line: Int;
+    /// Why it stays as it is; "" when it may lead elsewhere.
+    var doubt: String = "";
+    var tag: PageTag? = null;
+    /// Its tag was taken out by a pass.
+    var isOut: Bool = false;
+
+    init(from: SiteFile, url: String, start: Int, end: Int, form: String, quote: Int, role: String, line: Int) {
+        this.from = from;
+        this.url = url;
+        this.start = start;
+        this.end = end;
+        this.form = form;
+        this.quote = quote;
+        this.role = role;
+        this.line = line;
+        this.rest = cutAddress(url).rest;
+        this.place = placeFrom(folderOf(from.path), url);
+    }
+
+    fun target(): SiteFile? {
+        return this.goes ?? this.to;
+    }
+
+    fun shown(): String {
+        return "${this.from.path}:${this.line}";
+    }
+}
+
+export class SiteFile {
+    var path: String;
+    var ending: String;
+    /// "page", "sheet", "script", "picture", "font", "media", "data", "other".
+    var kind: String;
+    var bytes: List<UInt8>;
+    /// What was read, before any pass.
+    var weightBefore: Int;
+    var text: String? = null;
+    var codes: List<Int>;
+    var page: PageText? = null;
+    var sheet: SheetText? = null;
+    /// Of a script; of each script written in a page.
+    var scripts: List<ScriptFacts> = [];
+    var refs: List<SiteRef> = [];
+    /// What names it in a way nobody can follow, the first one found; null when nothing does.
+    var naming: Naming? = null;
+    /// One for each file that does.
+    var namings: List<Naming> = [];
+    /// The files that lead to it, and those it leads to, in one page: its scripts, its sheets, what they import.
+    var above: List<SiteFile> = [];
+    var below: List<SiteFile> = [];
+    /// The pages it shows in a frame, and what shows it in one.
+    var shows: List<SiteFile> = [];
+    var shownBy: List<SiteFile> = [];
+    /// Written by frog: its runtime, whose code is known.
+    var isRuntime: Bool = false;
+    /// Made by a pass.
+    var isNew: Bool = false;
+    var hasChanged: Bool = false;
+    /// Nothing leads to it any more, and it is not to be written.
+    var isGone: Bool = false;
+    /// Text put in place of another by a pass: where, up to where, what.
+    var edits: List<TextEdit> = [];
+    var mark: Int = 0;
+    /// The answer of Site.textDoubt about the scripts, once it was looked for.
+    var textAsked: String? = null;
+
+    init(path: String, bytes: List<UInt8>) {
+        this.path = path;
+        this.bytes = bytes;
+        this.weightBefore = bytes.length;
+        this.ending = endingOf(path);
+        this.kind = kindOf(this.ending);
+        this.codes = codeUnitsOf(path);
+    }
+}
+
+export class TextEdit {
+    var start: Int;
+    var end: Int;
+    var text: String;
+
+    init(start: Int, end: Int, text: String) {
+        this.start = start;
+        this.end = end;
+        this.text = text;
+    }
+}
+
+export fun kindOf(ending: String): String {
+    if (ending == "html" || ending == "htm") { return "page"; }
+    if (ending == "css") { return "sheet"; }
+    if (ending == "js" || ending == "mjs") { return "script"; }
+    if (["png", "jpg", "jpeg", "webp", "avif", "gif", "svg", "ico", "bmp"].contains(ending)) { return "picture"; }
+    if (["woff2", "woff", "ttf", "otf"].contains(ending)) { return "font"; }
+    if (["mp4", "webm", "mp3", "ogg", "wav", "m4a", "mov", "glb", "wasm"].contains(ending)) { return "media"; }
+    if (["json", "txt", "xml", "csv", "webmanifest", "tsv", "yaml", "yml", "toml"].contains(ending)) { return "data"; }
+    return "other";
+}
+
+/// The address that a <link> or a <script> of a page says, by the place of its tag; null for a tag that has none.
+export fun refOf(page: SiteFile, tag: PageTag): SiteRef? {
+    for (link in page.refs) {
+        if (link.tag != null && (link.tag as PageTag).start == tag.start && link.form == "attribute") { return link; }
+    }
+    return null;
+}
+
+/// What the report says of a pass.
+export class WeightNote {
+    /// "done", "kept" or "advice".
+    var kind: String;
+    /// The pass: "copies", "pictures", "sheets", "modules", "fonts", "motion"…
+    var pass: String;
+    var where: String;
+    var text: String;
+    /// Bytes that are no longer sent, or that would not be.
+    var saved: Int;
+
+    init(kind: String, pass: String, where: String, text: String, saved: Int) {
+        this.kind = kind;
+        this.pass = pass;
+        this.where = where;
+        this.text = text;
+        this.saved = saved;
+    }
+}
+
+export class Site {
+    var folder: String;
+    var files: List<SiteFile> = [];
+    var byPath: Map<String, SiteFile> = {};
+    var endings: Map<String, Bool> = {};
+    var words: Map<String, Bool> = {};
+    var namings: List<Naming> = [];
+    var notes: List<WeightNote> = [];
+    /// The pages and sheets that no script of another page reads nor reaches into, on the owner's word (`--trust`).
+    var trusted: Map<String, Bool> = {};
+    /// A sheet that several pages use is joined to others all the same (`--join-sheets`).
+    var joinsShared: Bool = false;
+    var marks: Int = 0;
+    /// What `reads` answered, by the kind and the file.
+    var answers: Map<String, String> = {};
+
+    /// The files `paths` of `folder`, read.
+    init(folder: String, paths: List<String>) {
+        this.folder = folder;
+        List<String> sorted = [];
+        for (path in paths) { sorted.add(path.replace("\\", "/")); }
+        sorted.sort();
+        for (path in sorted) {
+            if (this.byPath.containsKey(path)) { continue; }
+            const bytes = readAllBytes(combine(folder, path));
+            if (bytes != null) { this.add(SiteFile(path, bytes)); }
+        }
+        this.follow();
+    }
+
+    fun add(file: SiteFile) {
+        this.files.add(file);
+        this.byPath[file.path] = file;
+        if (file.ending != "") { this.endings[file.ending] = true; }
+    }
+
+    fun note(kind: String, pass: String, where: String, text: String, saved: Int = 0) {
+        this.notes.add(WeightNote(kind, pass, where, text, saved));
+    }
+
+    // ==== reading ====
+
+    fun follow() {
+        for (file in this.files) {
+            if (file.kind == "page" || file.kind == "sheet" || file.kind == "script" || file.kind == "data" || file.ending == "svg") {
+                const text = fromUtf8(file.bytes);
+                // A text that is not UTF-8 would be written back otherwise than it was.
+                if (sameBytes(toUtf8(text), file.bytes)) { file.text = text; }
+            }
+        }
+        for (file in this.files) {
+            if (file.kind == "page") { this.readPageOf(file); }
+            if (file.kind == "sheet") { this.readSheetOf(file); }
+            if (file.kind == "script") { this.readScriptOf(file); }
+        }
+        this.followData();
+        for (file in this.files) {
+            for (link in file.refs) {
+                const place = link.place;
+                if (place == null) { continue; }
+                link.to = this.byPath.get(place) ?? (if (link.role == "frame") this.byPath.get((if (place == "" || place.endsWith("/")) place else place + "/") + "index.html") else null);
+                if (link.to != null && link.role != "link") { this.lead(file, link.to as SiteFile); }
+            }
+            for (facts in file.scripts) {
+                for (one in facts.imports) {
+                    if (!one.isKnown) { continue; }
+                    const place = placeFrom(folderOf(file.path), one.url);
+                    const to = if (place == null) null else this.byPath.get(place);
+                    if (to != null) { this.lead(file, to as SiteFile); }
+                }
+            }
+        }
+        this.followNames(false);
+        this.followNames(true);
+    }
+
+    /// A file that a pass made, read as the others were.
+    fun make(path: String, bytes: List<UInt8>): SiteFile {
+        const file = SiteFile(path, bytes);
+        file.isNew = true;
+        file.weightBefore = 0;
+        this.add(file);
+        if (file.kind == "sheet") {
+            file.text = fromUtf8(bytes);
+            this.readSheetOf(file);
+            for (link in file.refs) { link.to = if (link.place == null) null else this.byPath.get(link.place as String); }
+        }
+        return file;
+    }
+
+    fun lead(from: SiteFile, to: SiteFile) {
+        if (from.path == to.path) { return; }
+        if (to.kind == "page") {
+            from.shows.add(to);
+            to.shownBy.add(from);
+        } else {
+            from.below.add(to);
+            to.above.add(from);
+        }
+    }
+
+    /// The files that hold texts a script may read: what they say names files too, once a script may ask for them.
+    fun followData() {
+        List<SiteFile> waiting = [];
+        for (file in this.files) {
+            if ((file.kind == "data" || file.kind == "other" || file.ending == "svg") && file.weightBefore < 4000000) { waiting.add(file); }
+        }
+        var moved = true;
+        var from = 0;
+        while (moved) {
+            moved = false;
+            const until = this.namings.length;
+            List<SiteFile> left = [];
+            for (file in waiting) {
+                var named = false;
+                for (k in from..until) {
+                    if (this.namings[k].names(file.path, file.codes, file.ending, this.words)) { named = true; break; }
+                }
+                if (!named && file.ending == "svg") {
+                    left.add(file);
+                    continue;
+                }
+                if (!named) { left.add(file); continue; }
+                const text = file.text ?? fromUtf8(file.bytes);
+                // What a note says (`.md`, a program's source) is shown to a person at most.
+                this.nameInText(file.path, text, file.kind == "data");
+                moved = true;
+            }
+            waiting = left;
+            from = until;
+        }
+        for (file in waiting) {
+            // A drawing is read by the browser: what it shows is asked from where it is.
+            if (file.ending == "svg") { this.nameInText(file.path, file.text ?? "", false); }
+        }
+    }
+
+    fun nameInText(path: String, text: String, isRead: Bool = true) {
+        const first = this.namings.length;
+        const c = codeUnitsOf(text);
+        var start = 0;
+        var line = 1;
+        for (i in 0..c.length + 1) {
+            if (i < c.length && c[i] != 10) { continue; }
+            if (i > start) { namingsIn(text.substring(start, i - start), this.endings, path, line, this.namings); }
+            start = i + 1;
+            line += 1;
+        }
+        for (i in first..this.namings.length) { this.namings[i].isRead = isRead; }
+    }
+
+    /// What each naming may lead to; those whose ending comes from the code last (`isOpen`): the word it may be is one of a
+    /// script that runs with theirs.
+    fun followNames(isOpen: Bool) {
+        Map<String, Map<String, Bool>> known = {};
+        for (naming in this.namings) {
+            if (naming.isOpen != isOpen) { continue; }
+            const from = this.byPath.get(naming.file);
+            var words = this.words;
+            if (isOpen && from != null) {
+                const seen = known.get(naming.file);
+                if (seen == null) {
+                    words = {};
+                    for (one in this.near(from as SiteFile, false)) {
+                        for (facts in one.scripts) {
+                            for (word in facts.endings) { words[word] = true; }
+                        }
+                    }
+                    known[naming.file] = words;
+                } else {
+                    words = seen as Map<String, Bool>;
+                }
+            }
+            for (file in this.files) {
+                if (!naming.names(file.path, file.codes, file.ending, words)) { continue; }
+                if (file.naming == null) { file.naming = naming; }
+                if (file.namings.length == 0 || file.namings[file.namings.length - 1].file != naming.file || (naming.isRead && !file.namings[file.namings.length - 1].isRead)) { file.namings.add(naming); }
+                if (from != null && from.path != file.path && !from.below.contains(file) && !from.shows.contains(file)) { this.lead(from as SiteFile, file); }
+            }
+        }
+    }
+
+    fun readScriptOf(file: SiteFile) {
+        const text = file.text;
+        if (text == null) { return; }
+        if (text.startsWith("/*fvm ")) { file.isRuntime = true; return; }
+        this.take(file, readScript(file.path, text, this.endings));
+    }
+
+    fun take(file: SiteFile, facts: ScriptFacts) {
+        file.scripts.add(facts);
+        for (naming in facts.names) { this.namings.add(naming); }
+        for (word in facts.endings) { this.words[word] = true; }
+        if (facts.problem != null) {
+            // Any file may be asked by a script nobody can read.
+            this.nameInText(file.path, file.text ?? "");
+        }
+    }
+
+    fun readSheetOf(file: SiteFile) {
+        const text = file.text;
+        if (text == null) { return; }
+        const sheet = readSheet(text);
+        file.sheet = sheet;
+        for (one in sheet.addresses) {
+            if (one.url == "" || one.url.startsWith("#")) { continue; }
+            const link = SiteRef(file, one.url, one.start, one.end, "sheet", one.quote, if (one.role == "import") "import" else if (one.role == "font") "font" else "picture", one.line);
+            link.doubt = one.doubt;
+            file.refs.add(link);
+            if (one.doubt != "" && !isElsewhere(one.url)) { namingsIn(one.url, this.endings, file.path, one.line, this.namings); }
+        }
+    }
+
+    fun readPageOf(file: SiteFile) {
+        const text = file.text;
+        if (text == null) { return; }
+        const page = readPage(text);
+        file.page = page;
+        for (tag in page.tags) {
+            if (tag.isClosing) { continue; }
+            if (tag.name == "base" && tag.has("href")) { page.problem = "line ${tag.line}: <base> says where its addresses are read from"; }
+            for (attribute in tag.attributes) { this.readAttribute(file, tag, attribute); }
+            if (tag.name == "style" && tag.textEnd >= 0) { this.readInner(file, page.inner(tag), tag.end, tag.line); }
+            if (tag.name == "script" && tag.textEnd >= 0 && !tag.has("src")) {
+                const type = (tag.value("type") ?? "").trim().toLower();
+                if (type == "" || type == "module" || type == "text/javascript" || type == "application/javascript") {
+                    const facts = readScript(file.path, page.inner(tag), this.endings);
+                    for (naming in facts.names) { naming.line += tag.line - 1; }
+                    for (one in facts.imports) { one.start = -1; }
+                    this.take(file, facts);
+                } else {
+                    this.nameInText(file.path, page.inner(tag));
+                }
+            }
+        }
+    }
+
+    /// The addresses of a <style> or of a style="…".
+    fun readInner(file: SiteFile, text: String, at: Int, line: Int) {
+        const sheet = readSheet(text);
+        for (one in sheet.addresses) {
+            if (one.url == "" || one.url.startsWith("#")) { continue; }
+            const link = SiteRef(file, one.url, at + one.start, at + one.end, "sheet", one.quote, if (one.role == "import") "import" else if (one.role == "font") "font" else "picture", line + one.line - 1);
+            link.doubt = if (sheet.problem != null) sheet.problem as String else one.doubt;
+            file.refs.add(link);
+            if (link.doubt != "") { this.nameInText(file.path, one.url); }
+        }
+        if (sheet.problem != null) { this.nameInText(file.path, text); }
+    }
+
+    fun useOf(tag: PageTag, name: String): String {
+        const element = tag.name;
+        if (name == "src") {
+            if (element == "img" || element == "input") { return "picture"; }
+            if (element == "source" || element == "video" || element == "audio" || element == "track") { return "media"; }
+            if (element == "script") {
+                const type = (tag.value("type") ?? "").trim().toLower();
+                return if (type == "module") "module" else if (type == "" || type == "text/javascript" || type == "application/javascript") "script" else "";
+            }
+            if (element == "iframe") { return "frame"; }
+        }
+        if (name == "poster" && element == "video") { return "picture"; }
+        if (name == "href" || name == "xlink:href") {
+            if (element == "image" || element == "feimage") { return "picture"; }
+            if (element == "a" || element == "area") { return "link"; }
+            if (element == "link") {
+                if (tag.says("rel", "stylesheet")) { return "sheet"; }
+                if (tag.says("rel", "icon") || tag.says("rel", "apple-touch-icon")) { return "icon"; }
+                if (tag.says("rel", "preload") || tag.says("rel", "modulepreload") || tag.says("rel", "prefetch")) { return "preload"; }
+            }
+        }
+        return "";
+    }
+
+    fun readAttribute(file: SiteFile, tag: PageTag, attribute: PageAttribute) {
+        const raw = (file.page as PageText).text.substring(attribute.valueStart, attribute.valueEnd - attribute.valueStart);
+        if (raw == "") { return; }
+        if (attribute.name == "style") {
+            if (raw.toLower().contains("url(") || raw.toLower().contains("image-set")) {
+                if (raw.contains("&")) { this.nameInText(file.path, attribute.value ?? raw); } else { this.readInner(file, raw, attribute.valueStart, tag.line); }
+            }
+            return;
+        }
+        const value = attribute.value;
+        const isSet = attribute.name == "srcset" || attribute.name == "imagesrcset";
+        const role = if (isSet) "picture" else this.useOf(tag, attribute.name);
+        if (role == "" || value == null) {
+            if (attribute.name != "class" && attribute.name != "id") { namingsIn(value ?? raw, this.endings, file.path, tag.line, this.namings); }
+            return;
+        }
+        if (isSet) {
+            for (one in sourceSet(value)) {
+                const link = SiteRef(file, one.url, attribute.valueStart + one.start, attribute.valueStart + one.end, "set", attribute.quote, "picture", tag.line);
+                link.tag = tag;
+                if (value != raw) { link.doubt = "its srcset holds character references"; }
+                file.refs.add(link);
+            }
+            return;
+        }
+        const url = value.trim();
+        if (url == "" || url.startsWith("#")) { return; }
+        const link = SiteRef(file, url, attribute.start, attribute.end, "attribute", attribute.quote, role, tag.line);
+        link.tag = tag;
+        if (tag.has("integrity")) { link.doubt = "its integrity is that of these bytes"; }
+        file.refs.add(link);
+    }
+
+    // ==== asking ====
+
+    /// The files that run with `file`: those of the pages it is in. With `framed`, those too of the pages that show these in
+    /// a frame, or that these show, and that reach across: a page's elements are in the hands of such a script.
+    fun near(file: SiteFile, framed: Bool): List<SiteFile> {
+        List<SiteFile> all = this.beside(file);
+        if (!framed || this.trusted.containsKey(file.path)) { return all; }
+        Map<String, Bool> known = {};
+        for (one in all) { known[one.path] = true; }
+        var i = 0;
+        while (i < all.length) {
+            const one = all[i];
+            for (next in one.shownBy) { this.across(next, "down", known, all); }
+            for (next in one.shows) { this.across(next, "up", known, all); }
+            i += 1;
+        }
+        return all;
+    }
+
+    fun across(next: SiteFile, way: String, known: Map<String, Bool>, all: List<SiteFile>) {
+        if (known.containsKey(next.path)) { return; }
+        const there = this.beside(next);
+        for (one in there) {
+            for (facts in one.scripts) {
+                if (facts.problem == null && !facts.reads.containsKey(way)) { continue; }
+                for (more in there) {
+                    if (!known.containsKey(more.path)) {
+                        known[more.path] = true;
+                        all.add(more);
+                    }
+                }
+                return;
+            }
+        }
+    }
+
+    fun beside(file: SiteFile): List<SiteFile> {
+        this.marks += 1;
+        const up = this.marks;
+        List<SiteFile> all = [file];
+        file.mark = up;
+        var i = 0;
+        while (i < all.length) {
+            for (next in all[i].above) {
+                if (next.mark < up) { next.mark = up; all.add(next); }
+            }
+            i += 1;
+        }
+        this.marks += 1;
+        const down = this.marks;
+        for (one in all) { one.mark = down; }
+        i = 0;
+        while (i < all.length) {
+            for (next in all[i].below) {
+                if (next.mark < down) { next.mark = down; all.add(next); }
+            }
+            i += 1;
+        }
+        return all;
+    }
+
+    /// The first place, among the code that runs with `file`, that reads `kind` (ScriptFacts.reads); "" when none does. A
+    /// file's text is read by the scripts of a page itself ("text"); a page's elements, by the page that shows it too.
+    fun reads(file: SiteFile, kind: String): String {
+        const key = kind + " " + file.path;
+        const known = this.answers.get(key);
+        if (known != null) { return known; }
+        const answer = this.looksFor(file, kind);
+        this.answers[key] = answer;
+        return answer;
+    }
+
+    fun looksFor(file: SiteFile, kind: String): String {
+        const own = this.beside(file).length;
+        const all = this.near(file, kind != "text");
+        var every = "";
+        var whole = "";
+        for (i in 0..all.length) {
+            const one = all[i];
+            for (facts in one.scripts) {
+                if (facts.problem != null) { return "${one.path}, which is not understood (${facts.problem as String}),"; }
+                const line = facts.reads.get(kind) ?? (if (i < own) facts.reads.get("my " + kind) else null);
+                if (line != null) { return "${one.path}:${line}"; }
+                // Every element of something: the links too, if that is the document.
+                const any = facts.reads.get("all");
+                if (any != null && every == "") { every = "${one.path}:${any}"; }
+                const handed = if (i < own) facts.reads.get("my document") else any;
+                if (handed != null && whole == "") { whole = "${one.path}:${handed}"; }
+            }
+        }
+        return if (kind == "links" && every != "" && whole != "") every else "";
+    }
+
+    /// The place, among the code that runs with `page`, that looks for the <link> whose address is `url`; "" when none does.
+    fun asksLink(page: SiteFile, url: String): String {
+        for (one in this.near(page, true)) {
+            for (facts in one.scripts) {
+                const line = facts.asked.get(url);
+                if (line != null) { return "${one.path}:${line}"; }
+            }
+        }
+        return "";
+    }
+
+    /// Whether the text of `file` may be changed: "", or why not.
+    fun textDoubt(file: SiteFile): String {
+        if (file.text == null) { return "its text is not UTF-8"; }
+        if (file.isRuntime) { return "frog's own runtime"; }
+        const page = file.page;
+        if (page != null && page.problem != null) { return page.problem as String; }
+        const sheet = file.sheet;
+        if (sheet != null && sheet.problem != null) { return sheet.problem as String; }
+        if (this.trusted.containsKey(file.path)) { return ""; }
+        if (file.textAsked == null) {
+            file.textAsked = "";
+            for (naming in file.namings) {
+                if (!naming.isRead) { continue; }
+                const from = this.byPath[naming.file];
+                var reading = this.reads(from, "text");
+                for (facts in from.scripts) {
+                    if (reading == "" && facts.reads.containsKey("wraps")) { reading = "it"; }
+                }
+                if (reading != "") {
+                    file.textAsked = "a script may read its text: ${naming.file}:${naming.line} names \"${naming.shown()}\", ${reading} reads files";
+                    break;
+                }
+            }
+        }
+        return file.textAsked ?? "";
+    }
+
+    /// Whether `link` may lead to another file that shows the same: "", or why not.
+    fun refDoubt(link: SiteRef): String {
+        if (link.doubt != "") { return link.doubt; }
+        const text = this.textDoubt(link.from);
+        if (text != "") { return text; }
+        if (link.role == "link" || link.role == "icon" || link.role == "frame") { return "an address a person or another site may keep"; }
+        if (link.form == "sheet") {
+            // No script is told where a font comes from, but by the sheet itself.
+            const styles = if (link.role == "font") "" else this.reads(link.from, "styles");
+            if (styles != "") { return "${styles} reads the addresses that styles give"; }
+            const inner = if (link.from.kind == "page") this.reads(link.from, "inner") else "";
+            if (inner != "") { return "${inner} looks at the page's <style>"; }
+            const sheets = this.reads(link.from, "sheets");
+            return if (sheets != "") "${sheets} reads the page's sheets" else "";
+        }
+        const asked = if (link.role == "sheet" || link.role == "preload") this.asksLink(link.from, link.url) else "";
+        if (asked != "") { return "${asked} looks for this link"; }
+        const address = this.reads(link.from, if (link.role == "sheet") "links" else "address");
+        if (address != "") { return "${address} reads the page's addresses"; }
+        for (one in this.near(link.from, true)) {
+            const sheet = one.sheet;
+            if (sheet != null && sheet.asksAddress > 0) { return "${one.path}:${sheet.asksAddress} chooses elements by their address"; }
+        }
+        const to = link.to;
+        if (to != null && (to as SiteFile).naming != null) {
+            const naming = (to as SiteFile).naming as Naming;
+            if (this.near(link.from, true).contains(this.byPath[naming.file])) { return "${naming.file}:${naming.line} says this address too"; }
+        }
+        return "";
+    }
+
+    // ==== writing ====
+
+    /// The text of `file` with its references led where they go, as a file of `folder` says them.
+    fun written(file: SiteFile, folder: String): String {
+        const text = file.text as String;
+        const own = folderOf(file.path);
+        List<TextEdit> edits = [];
+        for (edit in file.edits) { edits.add(edit); }
+        for (link in file.refs) {
+            const goes = link.goes;
+            if (link.isOut || (goes == null && folder == own)) { continue; }
+            if (link.place == null) { continue; }
+            const place = if (goes != null) (goes as SiteFile).path else link.place as String;
+            const url = addressFrom(folder, place) + link.rest;
+            var said = url;
+            if (link.form == "sheet") { said = sheetWritten(url, link.quote); }
+            if (link.form == "attribute") {
+                // The attribute is written again whole: one without quotes gets them.
+                const name = attributeName(text.substring(link.start, link.end - link.start));
+                const quote = if (link.quote == 39) 39 else 34;
+                const mark = if (quote == 39) "'" else "\"";
+                said = name + "=" + mark + attributeWritten(url, quote) + mark;
+            }
+            edits.add(TextEdit(link.start, link.end, said));
+        }
+        return edited(text, edits);
+    }
+}
+
+fun attributeName(text: String): String {
+    const at = text.indexOf("=");
+    return if (at < 0) text else text.substring(0, at).trim();
+}
+
+/// `text` with each edit made; those of one place in the order they were given.
+export fun edited(text: String, edits: List<TextEdit>): String {
+    if (edits.length == 0) { return text; }
+    // By place, and the first given first.
+    List<Int> order = [];
+    for (i in 0..edits.length) { order.add(i); }
+    introSort(order, fun(a: Int, b: Int): Int {
+        return if (edits[a].start != edits[b].start) edits[a].start - edits[b].start else a - b;
+    });
+    List<String> out = [];
+    var from = 0;
+    for (at in order) {
+        const edit = edits[at];
+        if (edit.start < from) { panic("two edits of one place"); }
+        out.add(text.substring(from, edit.start - from));
+        out.add(edit.text);
+        from = edit.end;
+    }
+    out.add(text.substring(from));
+    return out.join("");
+}

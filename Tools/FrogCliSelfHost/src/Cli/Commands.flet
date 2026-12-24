@@ -40,7 +40,11 @@ import Cli.SentEvents.{SentEvents};
 import Cli.Ides.{printEditors};
 import Cli.BuildCache.{BuildCache, copyFile, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled, placeLibraries};
 import Host.InputLog.{inputLogIndex};
+import Cli.Weight.Lighten.{lighten, WeightOptions};
+import Cli.Weight.Page.{linkedSheets};
+import Cli.Weight.Report.{WeightReport, sizeFrom};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
+import Diagnostics.FixTable.{splitOn};
 import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax, FileSelectionHeader};
@@ -107,7 +111,7 @@ fun printHelp() {
     print("  build --native [file]        Compile to a standalone native executable");
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
-    print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");
+    print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut; --no-optimize: every file as it is)");
     print("  build --target jvm [file]    Build a jar that java -jar runs; no JDK is needed to build it (--java-release 8: for Java 8)");
     print("  build --lib [file]           Build a C ABI library (.h, .dll/.so, .lib/.a)");
     print("  build --lib --for <language> The same, as that language expects a library: ${bindingNames()}, all (or several: python,rust)");
@@ -346,6 +350,42 @@ fun fixLineAfter(diagnostics: List<Diagnostic>, command: String): String? {
     return "fix: `frog fix ${target}` applies the certain `write:` lines above to ${shown.join(", ")} (or `frog check`, which applies them, then checks); frog ${command} never changes a file.";
 }
 
+/// Makes the web build in `outDir` lighter, the same for who looks at it (Weight/Lighten.flet), and prints what was done and
+/// what was kept; `--no-optimize` leaves the files as they are. `paths` are the files of the build, from `outDir`; `manifest`
+/// is the project's, whose settings the options win over. The exit code: 1 over the budget.
+fun lightenBuild(args: CliArguments, outDir: String, paths: List<String>, manifest: ProjectManifest?): Int {
+    const settings = if (manifest == null) Map<String, String>() else manifest.weight;
+    if (args.hasFlag("no-optimize") || (settings.get("optimize") ?? "on") == "off") {
+        return 0;
+    }
+    const options = WeightOptions();
+    for (one in splitOn(args.getValue("trust") ?? settings.get("trust") ?? "", ",")) { options.trusted.add(one); }
+    options.joinsShared = args.hasFlag("join-sheets") || (settings.get("join-sheets") ?? "off") == "on";
+    const budget = args.getValue("budget") ?? settings.get("budget");
+    if (budget != null) {
+        options.budget = sizeFrom(budget);
+        if (options.budget <= 0) {
+            cli.eprint("error: a budget is a size, as 900 KB or 1.5 MB, not '${budget}'.");
+            return 1;
+        }
+    }
+    const report = lighten(outDir, paths, options);
+    if (report.failure != null) {
+        cli.eprint("error: ${report.failure ?? ""}.");
+        return 1;
+    }
+    const file = args.getValue("report");
+    if (file != null && !writeAllText(getFullPath(file), report.lines(true).join("\n") + "\n")) {
+        cli.eprint("error: cannot write the report ${file}.");
+        return 1;
+    }
+    if (!args.hasFlag("quiet")) {
+        for (line in report.lines(args.hasFlag("verbose"))) { print(line); }
+    }
+    for (line in report.over()) { cli.eprint("error: ${line}."); }
+    return if (report.over().length > 0) 1 else 0;
+}
+
 /// A LilyFrame site project: project.pad says `site = "ui"`. Its root, its folder of screens and where it is built.
 class SiteProject {
     var root: String = "";
@@ -381,7 +421,7 @@ fun buildSite(args: CliArguments, site: SiteProject): Int {
         return 1;
     }
     args.values["output"] = site.output;
-    return buildScreens(args, site.folder);
+    return buildScreens(args, site.folder, loadProjectManifest(site.root));
 }
 
 fun collectScreens(dir: String, out: List<String>) {
@@ -429,24 +469,44 @@ fun checkSite(args: CliArguments, site: SiteProject): Int {
     return 0;
 }
 
-/// A folder of screens, or a site: no project.pad, at least one .fletx file, or a page naming a Froglet script.
+/// A folder of screens, or a site: no project.pad, at least one .fletx file, or a page naming a Froglet script; without any
+/// Froglet source of its own, any page that frog did not write, there or in a folder below.
 fun isScreenFolder(dir: String): Bool {
     if (!isDirectory(dir) || FletProjectManifest.findIn(dir) != null) {
         return false;
     }
+    var isPlain = true;
+    for (entry in listDir(dir) ?? List<String>()) {
+        if (entry.endsWith(".fletx")) {
+            return true;
+        }
+        if (entry.endsWith(".flet")) { isPlain = false; }
+        if (entry.toLower().endsWith(".html")) {
+            const page = readAllText(combine(dir, entry));
+            if (page != null && frogletScripts(page.text).length > 0) {
+                return true;
+            }
+        }
+    }
+    return isPlain && holdsPage(dir);
+}
+
+fun holdsPage(dir: String): Bool {
     List<String>? entries = listDir(dir);
     if (entries == null) {
         return false;
     }
     for (entry in entries) {
-        if (entry.endsWith(".fletx")) {
-            return true;
-        }
         if (entry.toLower().endsWith(".html")) {
             FileText? page = readAllText(combine(dir, entry));
-            if (page != null && frogletScripts((page as FileText).text).length > 0) {
+            if (page != null && !isGeneratedPage((page as FileText).text)) {
                 return true;
             }
+        }
+    }
+    for (entry in entries) {
+        if (!entry.startsWith(".") && entry != "build" && entry != "node_modules" && isDirectory(combine(dir, entry)) && holdsPage(combine(dir, entry))) {
+            return true;
         }
     }
     return false;
@@ -841,7 +901,7 @@ fun relativeFrom(place: String, path: String): String {
 /// (applicationsUnder), each into its page at the same place under the output; a file builds into its page when it
 /// has an App (or a start), else into its module alone, as the C# frog builds a component. Each file is compiled, a
 /// compile error stops the build (Cli/PageWriter.flet).
-fun buildScreens(args: CliArguments, input: String): Int {
+fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? = null): Int {
     // A site's build names no target: its screens are for the web all the same.
     args.values["target"] = "web";
     List<String> files = [];
@@ -1025,7 +1085,7 @@ fun buildScreens(args: CliArguments, input: String): Int {
     if (site.copies.length > 0) {
         written.add("${site.copies.length} other file(s) copied as they are");
     }
-    if (files.length == 0) {
+    if (files.length == 0 && site.pages.length == 0) {
         if (!args.hasFlag("quiet")) {
             print("No screen of ${input} exports App (a .fletx file that does is an application) and no page names a Froglet script: no page written.");
             for (line in written) { print("  ${line}"); }
@@ -1040,10 +1100,22 @@ fun buildScreens(args: CliArguments, input: String): Int {
         }
     }
     if (!args.hasFlag("quiet")) {
-        print("Built the screens for the web: ${outDir}");
+        print("${if (files.length > 0) "Built the screens" else "Copied the site"} for the web: ${outDir}");
         for (line in written) { print("  ${line}"); }
     }
-    return 0;
+    // The files of this build, and no other that the folder may hold.
+    List<String> all = [];
+    for (path in site.pages) { all.add(path); }
+    for (path in site.copies) { all.add(path); }
+    for (index in 0..files.length) {
+        const stem = combine(places[index], getFileNameWithoutExtension(files[index]));
+        for (ending in [".html", ".js", ".css"]) {
+            if (fileExists(combine(outDir, stem + ending))) { all.add(stem + ending); }
+        }
+        for (sheet in mossSheetsOf(results[index].module as BytecodeModule)) { all.add(combine(places[index], sheet)); }
+    }
+    if (files.length > 0) { all.add("froglet-vm.js"); }
+    return lightenBuild(args, outDir, all, manifest);
 }
 
 fun cmdBuild(args: CliArguments): Int {
@@ -1209,7 +1281,12 @@ fun cmdBuild(args: CliArguments): Int {
                 print("Built page: ${combine(outDir, getFileName(page as String))}");
             }
         }
-        return 0;
+        const pageName = if (page == null) "index.html" else getFileName(page);
+        List<String> built = ["${baseName}.js", "froglet-vm.js", pageName];
+        for (sheet in mossSheetsOf(mod)) { built.add(sheet); }
+        // What the page links from its own folder was copied beside it (Cli/WebEmitter.flet).
+        for (sheet in linkedSheets(combine(outDir, pageName))) { built.add(sheet); }
+        return lightenBuild(args, outDir, built, proj);
     }
 
     ToolchainPaths tc = toolchainFor(args, proj);

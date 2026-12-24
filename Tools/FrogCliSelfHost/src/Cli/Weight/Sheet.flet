@@ -1,0 +1,271 @@
+// A style sheet's text, read for its addresses, its fonts and its end: as CSS Syntax cuts a sheet into tokens, no further.
+// An address is changed where it stands; what is not surely an address of the sheet's own (one kept in a custom property,
+// one written with escapes) is said, and stays.
+import Host.Chars.{codeUnitsOf};
+
+export class SheetAddress {
+    var url: String;
+    /// What stands for it in the text: `"a.png"`, or `a.png` inside url( ).
+    var start: Int;
+    var end: Int;
+    /// 34, 39, or 0 without quotes.
+    var quote: Int;
+    /// "url", "import" or "font" (the src of an @font-face).
+    var role: String;
+    var line: Int;
+    /// Why it stays as it is; "" when it may be changed.
+    var doubt: String = "";
+    /// The property it is the value of, and the function around it.
+    var property: String = "";
+
+    init(url: String, start: Int, end: Int, quote: Int, role: String, line: Int) {
+        this.url = url;
+        this.start = start;
+        this.end = end;
+        this.quote = quote;
+        this.role = role;
+        this.line = line;
+    }
+}
+
+/// One `@font-face { … }`.
+export class SheetFace {
+    var start: Int;
+    var end: Int;
+    var line: Int;
+    /// Its descriptors in lower case, as they are written.
+    var says: Map<String, String> = {};
+    var addresses: List<SheetAddress> = [];
+    /// Inside an @media, an @supports…
+    var isInside: Bool = false;
+
+    init(start: Int, line: Int) {
+        this.start = start;
+        this.end = start;
+        this.line = line;
+    }
+}
+
+export class SheetText {
+    var text: String;
+    var addresses: List<SheetAddress> = [];
+    var faces: List<SheetFace> = [];
+    /// The at-rules of its top, in order: `import`, `charset`, `layer`, `namespace`, `media`…
+    var rules: List<String> = [];
+    /// Whether another sheet's text can follow it and mean what it means alone; else why not.
+    var openEnd: String = "";
+    /// What the selectors look at that a change of the page's addresses would change: `[src$=".png"]`.
+    var asksAddress: Int = 0;
+    var asksLinks: Int = 0;
+    var asksInline: Int = 0;
+    var usesRatio: Int = 0;
+    /// The properties that say an address or a font inside a custom property.
+    var keepsAddress: Int = 0;
+    var problem: String? = null;
+
+    init(text: String) {
+        this.text = text;
+    }
+}
+
+fun isIdent(c: Int): Bool {
+    return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 45 || c == 95 || c >= 128;
+}
+
+fun isBlank(c: Int): Bool {
+    return c == 32 || c == 9 || c == 10 || c == 12 || c == 13;
+}
+
+export fun readSheet(text: String): SheetText {
+    const sheet = SheetText(text);
+    const c = codeUnitsOf(text);
+    const n = c.length;
+    var i = 0;
+    var line = 1;
+    // The brackets open, and what each `{` belongs to.
+    List<Int> open = [];
+    List<String> blocks = [];
+    List<String> functions = [];
+    var property = "";
+    var word = "";
+    var rule = "";
+    // Since the last `;`, `{` or `}`: whether something was written, and where.
+    var written = false;
+    var since = 0;
+    // The @font-face being read, alone in the list.
+    List<SheetFace> face = [];
+    var bracket = -1;
+    while (i < n) {
+        const ch = c[i];
+        if (ch == 10) { line += 1; i += 1; continue; }
+        if (isBlank(ch)) { i += 1; continue; }
+        if (ch == 47 && i + 1 < n && c[i + 1] == 42) {
+            i += 2;
+            while (i + 1 < n && !(c[i] == 42 && c[i + 1] == 47)) {
+                if (c[i] == 10) { line += 1; }
+                i += 1;
+            }
+            if (i + 1 >= n) { sheet.openEnd = "a comment is not closed"; return sheet; }
+            i += 2;
+            continue;
+        }
+        if (!written) { since = i; }
+        if (ch == 34 || ch == 39) {
+            const start = i;
+            const at = line;
+            var escaped = false;
+            i += 1;
+            while (i < n && c[i] != ch) {
+                if (c[i] == 92) {
+                    escaped = true;
+                    i += 1;
+                    if (i < n && c[i] == 10) { line += 1; }
+                } else if (c[i] == 10) {
+                    sheet.problem = "line ${at}: a text is not closed on its line";
+                    return sheet;
+                }
+                i += 1;
+            }
+            if (i >= n) { sheet.openEnd = "a text is not closed"; return sheet; }
+            i += 1;
+            written = true;
+            const inside = if (functions.length == 0) "" else functions[functions.length - 1];
+            const isImport = rule == "import" && blocks.length == 0 && functions.length == 0;
+            if (inside == "url" || inside == "src" || inside.endsWith("image-set") || isImport) {
+                const one = SheetAddress(text.substring(start + 1, i - start - 2), start, i, ch, if (isImport || (rule == "import" && blocks.length == 0)) "import" else if (face.length > 0) "font" else "url", at);
+                one.property = property;
+                if (escaped) { one.doubt = "written with escapes"; }
+                sheet.addresses.add(one);
+                if (face.length > 0) { face[0].addresses.add(one); }
+            }
+            continue;
+        }
+        if (isIdent(ch) || ch == 92 || (ch == 64 && i + 1 < n && isIdent(c[i + 1]))) {
+            const start = i;
+            i += 1;
+            while (i < n && (isIdent(c[i]) || c[i] == 92)) { i += if (c[i] == 92) 2 else 1; }
+            if (i > n) { sheet.openEnd = "it ends inside an escape"; return sheet; }
+            word = text.substring(start, i - start).toLower();
+            if (ch == 64) {
+                rule = word.substring(1);
+                if (blocks.length == 0) { sheet.rules.add(rule); }
+                written = true;
+                continue;
+            }
+            if (i < n && c[i] == 40 && word == "url") {
+                // url( ): without quotes, it is one token.
+                var k = i + 1;
+                while (k < n && isBlank(c[k])) { k += 1; }
+                if (k < n && c[k] != 34 && c[k] != 39) {
+                    const from = k;
+                    var strange = false;
+                    while (k < n && c[k] != 41 && !isBlank(c[k])) {
+                        if (c[k] == 92 || c[k] == 34 || c[k] == 39 || c[k] == 40) { strange = true; }
+                        k += 1;
+                    }
+                    const to = k;
+                    while (k < n && isBlank(c[k])) { k += 1; }
+                    if (k >= n || c[k] != 41) { sheet.problem = "line ${line}: url( is not closed"; return sheet; }
+                    const isImport = rule == "import" && blocks.length == 0;
+                    const one = SheetAddress(text.substring(from, to - from), from, to, 0, if (isImport) "import" else if (face.length > 0) "font" else "url", line);
+                    one.property = property;
+                    if (strange) { one.doubt = "written with escapes"; }
+                    if (rule == "namespace" && blocks.length == 0) { one.doubt = "a name, not a file"; }
+                    sheet.addresses.add(one);
+                    if (face.length > 0) { face[0].addresses.add(one); }
+                    for (j in i..k) {
+                        if (c[j] == 10) { line += 1; }
+                    }
+                    i = k + 1;
+                    written = true;
+                    continue;
+                }
+            }
+            if (i < n && c[i] == 40) {
+                functions.add(word);
+                open.add(40);
+                i += 1;
+            }
+            if (bracket >= 0) {
+                if (word == "src" || word == "srcset" || word == "poster" || word == "data") { sheet.asksAddress = line; }
+                if (word == "href") { sheet.asksLinks = line; }
+                if (word == "style") { sheet.asksInline = line; }
+            }
+            written = true;
+            continue;
+        }
+        if (ch == 58 && blocks.length > 0 && functions.length == 0 && property == "" && bracket < 0) {
+            // `name:` in a block; a nested rule's `a:hover {` is told by its `{`, below.
+            property = word;
+            if (property == "aspect-ratio") { sheet.usesRatio = line; }
+        }
+        if (ch == 91) { bracket = open.length; }
+        if (ch == 40) { functions.add(""); }
+        if (ch == 40 || ch == 91) { open.add(ch); }
+        if (ch == 41 || ch == 93) {
+            const wanted = if (ch == 41) 40 else 91;
+            if (open.length == 0 || open[open.length - 1] != wanted) { sheet.problem = "line ${line}: a bracket closes nothing"; return sheet; }
+            open.removeAt(open.length - 1);
+            if (ch == 41) { functions.removeAt(functions.length - 1); } else { bracket = -1; }
+        }
+        if (ch == 123) {
+            if (open.length > 0 && open[open.length - 1] != 123) { sheet.problem = "line ${line}: a block opens inside brackets"; return sheet; }
+            open.add(123);
+            blocks.add(if (rule != "") rule else "");
+            if (rule == "font-face") {
+                const made = SheetFace(since, line);
+                made.isInside = blocks.length > 1;
+                face.add(made);
+            }
+            rule = "";
+            property = "";
+            written = false;
+            i += 1;
+            since = i;
+            continue;
+        }
+        if (ch == 59 || ch == 125) {
+            if (open.length > 0 && open[open.length - 1] != 123) { sheet.problem = "line ${line}: a bracket is not closed"; return sheet; }
+            if (face.length > 0 && written) {
+                const whole = text.substring(since, i - since);
+                const colon = whole.indexOf(":");
+                if (colon > 0) { face[0].says[whole.substring(0, colon).trim().toLower()] = whole.substring(colon + 1).trim(); }
+            }
+            if (property.startsWith("--")) {
+                for (one in sheet.addresses) {
+                    if (one.start >= since) {
+                        one.doubt = "kept in ${property}: the sheet that uses it says where it is read from";
+                        sheet.keepsAddress = one.line;
+                    }
+                }
+            }
+            if (ch == 125) {
+                if (open.length == 0) { sheet.problem = "line ${line}: a } closes nothing"; return sheet; }
+                open.removeAt(open.length - 1);
+                blocks.removeAt(blocks.length - 1);
+                if (face.length > 0) {
+                    face[0].end = i + 1;
+                    sheet.faces.add(face[0]);
+                    face.clear();
+                }
+            }
+            rule = "";
+            property = "";
+            word = "";
+            written = false;
+            i += 1;
+            continue;
+        }
+        if (ch == 60 && text.substring(i, if (n - i < 4) n - i else 4) == "<!--") { sheet.problem = "line ${line}: it holds <!--"; return sheet; }
+        written = true;
+        i += 1;
+    }
+    if (open.length > 0) { sheet.openEnd = "a bracket is not closed"; } else if (written) { sheet.openEnd = "its last rule has no end"; }
+    return sheet;
+}
+
+/// `url` as the sheet writes it inside the quotes `quote`, or inside url( ) without any.
+export fun sheetWritten(url: String, quote: Int): String {
+    // An address is percent-written (Weight/Addresses.flet): neither quote, space, bracket nor backslash is left in it.
+    return if (quote == 0) url else (if (quote == 34) "\"" else "'") + url + (if (quote == 34) "\"" else "'");
+}

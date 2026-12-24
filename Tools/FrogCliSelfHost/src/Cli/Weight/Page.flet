@@ -1,0 +1,300 @@
+// A page's text cut into its tags, each attribute with its place, so that an address is changed where it stands and the
+// rest of the page stays byte for byte. As the HTML standard reads a page, for what the build looks at: comments, the raw
+// text of <script>, <style>, <textarea> and <title>, attributes with and without quotes. What it does not read as the
+// standard would is said (`problem`), and the page is then left as it is.
+import Host.Chars.{codeUnitsOf};
+import Host.Files.{readTextAlone};
+import Host.FileSystem.{combine, fileExists, getDirectoryName};
+import Cli.Weight.Addresses.{placeFrom};
+
+export class PageAttribute {
+    var name: String;
+    /// Its value, character references read; null when one is not known here.
+    var value: String?;
+    /// The whole attribute, and its value without quotes.
+    var start: Int;
+    var end: Int;
+    var valueStart: Int;
+    var valueEnd: Int;
+    /// 34, 39, or 0 without quotes; -1 without a value.
+    var quote: Int;
+
+    init(name: String, value: String?, start: Int, end: Int, valueStart: Int, valueEnd: Int, quote: Int) {
+        this.name = name;
+        this.value = value;
+        this.start = start;
+        this.end = end;
+        this.valueStart = valueStart;
+        this.valueEnd = valueEnd;
+        this.quote = quote;
+    }
+}
+
+export class PageTag {
+    var name: String;
+    var isClosing: Bool;
+    /// From `<` to after `>`.
+    var start: Int;
+    var end: Int;
+    var attributes: List<PageAttribute> = [];
+    /// The text of a <script> or a <style>: up to its closing tag.
+    var textEnd: Int;
+    var line: Int = 0;
+    /// Inside a <template>, a <noscript> or an <svg>.
+    var isAside: Bool = false;
+
+    init(name: String, isClosing: Bool, start: Int) {
+        this.name = name;
+        this.isClosing = isClosing;
+        this.start = start;
+        this.end = start;
+        this.textEnd = -1;
+    }
+
+    fun find(name: String): PageAttribute? {
+        for (one in this.attributes) {
+            if (one.name == name) { return one; }
+        }
+        return null;
+    }
+
+    fun has(name: String): Bool {
+        return this.find(name) != null;
+    }
+
+    fun value(name: String): String? {
+        const found = this.find(name);
+        return if (found == null) null else found.value;
+    }
+
+    /// Whether the words of `rel` or `class` hold `word`.
+    fun says(name: String, word: String): Bool {
+        return (" " + (this.value(name) ?? "").toLower().replace("\n", " ").replace("\t", " ") + " ").contains(" " + word + " ");
+    }
+}
+
+export class PageText {
+    var text: String;
+    var tags: List<PageTag> = [];
+    /// Why the page is left as it is.
+    var problem: String? = null;
+
+    init(text: String) {
+        this.text = text;
+    }
+
+    fun inner(tag: PageTag): String {
+        return this.text.substring(tag.end, tag.textEnd - tag.end);
+    }
+
+    fun named(name: String): List<PageTag> {
+        List<PageTag> found = [];
+        for (tag in this.tags) {
+            if (tag.name == name && !tag.isClosing) { found.add(tag); }
+        }
+        return found;
+    }
+}
+
+/// `&amp;` and the others an address may hold, read; null when a reference is not one of these.
+export fun attributeText(raw: String): String? {
+    if (!raw.contains("&")) { return raw; }
+    var rest = raw;
+    List<String> out = [];
+    while (true) {
+        const at = rest.indexOf("&");
+        if (at < 0) { break; }
+        out.add(rest.substring(0, at));
+        rest = rest.substring(at);
+        var known = false;
+        const names = ["&amp;", "&", "&quot;", "\"", "&#39;", "'", "&#34;", "\"", "&lt;", "<", "&gt;", ">", "&#38;", "&", "&#x27;", "'"];
+        for (k in 0..names.length / 2) {
+            if (rest.startsWith(names[k * 2])) {
+                out.add(names[k * 2 + 1]);
+                rest = rest.substring(names[k * 2].length);
+                known = true;
+                break;
+            }
+        }
+        if (known) { continue; }
+        // `?a=1&b=2`: a bare `&` is itself, unless letters after it could make a name of the standard's list.
+        const next = codeUnitsOf(rest.substring(0, if (rest.length < 40) rest.length else 40));
+        var i = 1;
+        while (i < next.length && ((next[i] >= 97 && next[i] <= 122) || (next[i] >= 65 && next[i] <= 90) || (next[i] >= 48 && next[i] <= 57))) { i += 1; }
+        if (next.length > 1 && (next[1] == 35 || (i > 1 && !(i < next.length && next[i] == 61)))) { return null; }
+        out.add("&");
+        rest = rest.substring(1);
+    }
+    out.add(rest);
+    return out.join("");
+}
+
+/// `value` as the attribute whose quote is `quote` writes it.
+export fun attributeWritten(value: String, quote: Int): String {
+    const plain = value.replace("&", "&amp;");
+    return if (quote == 39) plain.replace("'", "&#39;") else plain.replace("\"", "&quot;");
+}
+
+fun isSpace(c: Int): Bool {
+    return c == 32 || c == 9 || c == 10 || c == 12 || c == 13;
+}
+
+fun lowerWord(text: String): String { return text.toLower(); }
+
+fun isRawTag(name: String): Bool {
+    return name == "script" || name == "style" || name == "textarea" || name == "title" || name == "xmp" || name == "iframe" || name == "noembed" || name == "noframes";
+}
+
+export fun readPage(text: String): PageText {
+    const page = PageText(text);
+    const c = codeUnitsOf(text);
+    const lower = text.toLower();
+    const n = c.length;
+    if (lower.length != n) { page.problem = "its letters in lower case have another length"; return page; }
+    var i = 0;
+    var line = 1;
+    var counted = 0;
+    var aside = 0;
+    while (i < n) {
+        if (c[i] != 60 || i + 1 >= n) { i += 1; continue; }
+        const next = c[i + 1];
+        if (next == 33) {
+            // A comment, a doctype, a CDATA section of an <svg>.
+            const isComment = i + 3 < n && c[i + 2] == 45 && c[i + 3] == 45;
+            if (text.substring(i, if (n - i < 9) n - i else 9) == "<![CDATA[") { page.problem = "it holds a CDATA section"; return page; }
+            if (isComment && i + 4 < n && c[i + 4] == 62) { i += 5; continue; }
+            const close = if (isComment) "-->" else ">";
+            const after = i + (if (isComment) 4 else 2);
+            const at = text.substring(after).indexOf(close);
+            if (at < 0) { page.problem = "a comment is not closed"; return page; }
+            i = after + at + close.length;
+            continue;
+        }
+        if (next == 63) {
+            const at = text.substring(i).indexOf(">");
+            if (at < 0) { return page; }
+            i += at + 1;
+            continue;
+        }
+        const closing = next == 47;
+        const first = if (closing && i + 2 < n) c[i + 2] else next;
+        if (!((first >= 97 && first <= 122) || (first >= 65 && first <= 90))) { i += 1; continue; }
+        const start = i;
+        i += if (closing) 2 else 1;
+        const nameStart = i;
+        while (i < n && !isSpace(c[i]) && c[i] != 47 && c[i] != 62) { i += 1; }
+        const tag = PageTag(lowerWord(text.substring(nameStart, i - nameStart)), closing, start);
+        for (k in counted..start) {
+            if (c[k] == 10) { line += 1; }
+        }
+        counted = start;
+        tag.line = line;
+        while (true) {
+            while (i < n && (isSpace(c[i]) || c[i] == 47)) { i += 1; }
+            if (i >= n) { page.problem = "a tag is not closed"; return page; }
+            if (c[i] == 62) { i += 1; break; }
+            const at = i;
+            i += 1;
+            while (i < n && !isSpace(c[i]) && c[i] != 47 && c[i] != 62 && c[i] != 61) { i += 1; }
+            const name = lowerWord(text.substring(at, i - at));
+            const nameEnd = i;
+            while (i < n && isSpace(c[i])) { i += 1; }
+            if (i >= n || c[i] != 61) {
+                if (!tag.has(name)) { tag.attributes.add(PageAttribute(name, "", at, nameEnd, nameEnd, nameEnd, -1)); }
+                continue;
+            }
+            i += 1;
+            while (i < n && isSpace(c[i])) { i += 1; }
+            if (i >= n) { page.problem = "a tag is not closed"; return page; }
+            const quote: Int = if (c[i] == 34 || c[i] == 39) c[i] else 0;
+            if (quote != 0) { i += 1; }
+            const from = i;
+            while (i < n && (if (quote != 0) c[i] != quote else !isSpace(c[i]) && c[i] != 62)) { i += 1; }
+            if (i >= n) { page.problem = "an attribute is not closed"; return page; }
+            const to = i;
+            if (quote != 0) { i += 1; }
+            // The first of two attributes of one name is the one that counts.
+            if (!tag.has(name)) { tag.attributes.add(PageAttribute(name, attributeText(text.substring(from, to - from)), at, i, from, to, quote)); }
+        }
+        tag.end = i;
+        tag.isAside = aside > 0;
+        if (tag.name == "template" || tag.name == "noscript" || tag.name == "svg" || tag.name == "math") {
+            if (closing) { aside = if (aside > 0) aside - 1 else 0; } else if (c[i - 2] != 47) { aside += 1; }
+        }
+        page.tags.add(tag);
+        if (closing || !isRawTag(tag.name) || (aside > 0 && tag.name != "script" && tag.name != "style")) { continue; }
+        if (tag.name == "script" && c[i - 2] == 47 && aside > 0) { continue; }
+        const at = lower.substring(i).indexOf("</" + tag.name);
+        if (at < 0) { page.problem = "<${tag.name}> is not closed"; return page; }
+        tag.textEnd = i + at;
+        if (tag.name == "script" && lower.substring(i, at).contains("<!--") && lower.substring(i, at).contains("<script")) { page.problem = "a <script> holds another in a comment"; return page; }
+        i = tag.textEnd;
+    }
+    return page;
+}
+
+/// One address of a `srcset`.
+export record SourceAddress { url: String, start: Int, end: Int }
+
+/// The addresses of `srcset="a.png 1x, b.png 2x"`, their places counted from its start.
+export fun sourceSet(value: String): List<SourceAddress> {
+    List<SourceAddress> found = [];
+    const c = codeUnitsOf(value);
+    var i = 0;
+    while (true) {
+        while (i < c.length && (isSpace(c[i]) || c[i] == 44)) { i += 1; }
+        if (i >= c.length) { return found; }
+        const start = i;
+        while (i < c.length && !isSpace(c[i])) { i += 1; }
+        var end = i;
+        while (end > start && c[end - 1] == 44) { end -= 1; }
+        found.add(SourceAddress(url: value.substring(start, end - start), start: start, end: end));
+        if (end < i) { continue; }
+        var depth = 0;
+        while (i < c.length && (c[i] != 44 || depth > 0)) {
+            if (c[i] == 40) { depth += 1; }
+            if (c[i] == 41) { depth -= 1; }
+            i += 1;
+        }
+    }
+    return found;
+}
+
+/// Where the head of the page ends, before `</head>` or before what begins its body: what stands before is surely in the
+/// head, whether the page writes its <head> or not. 0 for a page that begins by its body.
+export fun headEnd(page: PageText): Int {
+    var end = 0;
+    var isRaw = false;
+    for (tag in page.tags) {
+        if (!isRaw && page.text.substring(end, tag.start - end).trim() != "" && !onlyComments(page.text.substring(end, tag.start - end))) { return end; }
+        if (!["html", "head", "meta", "title", "link", "style", "script", "base", "noscript", "!doctype"].contains(tag.name) || (tag.isClosing && (tag.name == "head" || tag.name == "html"))) { return end; }
+        isRaw = !tag.isClosing && isRawTag(tag.name);
+        end = tag.end;
+    }
+    return end;
+}
+
+fun onlyComments(text: String): Bool {
+    var rest = text.trim();
+    while (rest.startsWith("<!")) {
+        const isComment = rest.startsWith("<!--");
+        Int close = rest.indexOf(if (isComment) "-->" else ">");
+        if (close < 0) { return false; }
+        rest = rest.substring(close + (if (isComment) 3 else 1)).trim();
+    }
+    return rest == "";
+}
+
+/// The sheets that the page `path` links from its own folder and that are there.
+export fun linkedSheets(path: String): List<String> {
+    List<String> found = [];
+    const text = readTextAlone(path);
+    if (text == null) { return found; }
+    for (tag in readPage(text).tags) {
+        const href = tag.value("href");
+        if (tag.name != "link" || !tag.says("rel", "stylesheet") || href == null) { continue; }
+        const place = placeFrom("", href);
+        if (place != null && !found.contains(place) && fileExists(combine(getDirectoryName(path) ?? "", place))) { found.add(place); }
+    }
+    return found;
+}

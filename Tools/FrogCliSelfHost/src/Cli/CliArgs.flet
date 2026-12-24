@@ -49,7 +49,7 @@ fun isValueOption(name: String): Bool {
            name == "runs" || name == "seed" || name == "fletvm" || name == "to" || name == "engine" ||
            name == "allow-capability" || name == "max-seconds" || name == "for" ||
            name == "java-release" || name == "java-package" || name == "class" ||
-           name == "allow-build" || name == "features" || name == "page";
+           name == "allow-build" || name == "features" || name == "page" || name == "trust" || name == "budget";
 }
 
 fun takesValue(command: String, name: String): Bool {
@@ -67,7 +67,8 @@ fun isKnownFlag(name: String): Bool {
            name == "no-fix" || name == "contracts" || name == "no-contracts" || name == "compare" ||
            name == "check" || name == "hook" || name == "no-agent-files" || name == "strict" || name == "update" ||
            name == "watch" || name == "map" || name == "replay-check" || name == "no-cache" || name == "clang" ||
-           name == "targets" || name == "slang" || name == "allow-new" || name == "frozen" || name == "offline";
+           name == "targets" || name == "slang" || name == "allow-new" || name == "frozen" || name == "offline" ||
+           name == "no-optimize" || name == "join-sheets";
 }
 
 fun remember(parsed: CliArguments, name: String, value: String) {

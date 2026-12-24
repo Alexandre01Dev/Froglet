@@ -1,0 +1,315 @@
+// The addresses that a site's code may build, as patterns: a text where `hole()` stands for anything the code puts there
+// when it runs, and where `rooted()` at the start says that the rest is a path from the site's own folder. A pattern that
+// says less than the truth would let a file be changed while the code still counts on it: where the code cannot be
+// followed, it is a hole.
+import Host.Chars.{codeUnitsOf};
+
+/// What the code puts there when it runs.
+export fun hole(): String { return holeText; }
+/// Before a path from the site's folder: `new URL("art/pond.svg", import.meta.url)`.
+export fun rooted(): String { return rootedText; }
+
+const holeText: String = one(1);
+const rootedText: String = one(2);
+
+fun one(code: Int): String {
+    List<UInt8> bytes = [code];
+    return fromUtf8(bytes);
+}
+
+/// Two lists compare as the same list: these are the bytes.
+export fun sameBytes(a: List<UInt8>, b: List<UInt8>): Bool {
+    if (a.length != b.length) { return false; }
+    for (i in 0..a.length) {
+        if (a[i] != b[i]) { return false; }
+    }
+    return true;
+}
+
+/// The folder of a path of the site, with its last `/`; "" for the site's own.
+export fun folderOf(path: String): String {
+    const c = codeUnitsOf(path);
+    var i = c.length;
+    while (i > 0 && c[i - 1] != 47) { i -= 1; }
+    return path.substring(0, i);
+}
+
+export fun nameOf(path: String): String {
+    return path.substring(folderOf(path).length);
+}
+
+/// `png` for `art/pond.PNG`; "" without one.
+export fun endingOf(path: String): String {
+    const name = nameOf(path);
+    const c = codeUnitsOf(name);
+    var i = c.length;
+    while (i > 0 && c[i - 1] != 46) { i -= 1; }
+    return if (i == 0) "" else name.substring(i).toLower();
+}
+
+/// Whether `url` says its scheme or its server: `https:`, `data:`, `//host`.
+export fun isElsewhere(url: String): Bool {
+    if (url.startsWith("//")) { return true; }
+    const c = codeUnitsOf(url);
+    for (i in 0..c.length) {
+        const letter = (c[i] >= 97 && c[i] <= 122) || (c[i] >= 65 && c[i] <= 90);
+        if (c[i] == 58) { return i > 0; }
+        if (!letter && !(i > 0 && ((c[i] >= 48 && c[i] <= 57) || c[i] == 43 || c[i] == 45 || c[i] == 46))) { return false; }
+    }
+    return false;
+}
+
+/// `url` without its `?…` and `#…`, and those.
+export record CutAddress { path: String, rest: String }
+
+export fun cutAddress(url: String): CutAddress {
+    const c = codeUnitsOf(url);
+    for (i in 0..c.length) {
+        if (c[i] == 35 || c[i] == 63) { return CutAddress(path: url.substring(0, i), rest: url.substring(i)); }
+    }
+    return CutAddress(path: url, rest: "");
+}
+
+fun hexOf(c: Int): Int {
+    if (c >= 48 && c <= 57) { return c - 48; }
+    if (c >= 97 && c <= 102) { return c - 87; }
+    return if (c >= 65 && c <= 70) c - 55 else -1;
+}
+
+/// `path` with its `%20` read; null when they are not UTF-8.
+export fun percentRead(path: String): String? {
+    if (!path.contains("%")) { return path; }
+    const from = toUtf8(path);
+    List<UInt8> out = [];
+    var i = 0;
+    while (i < from.length) {
+        if (from[i] == 37 && i + 2 < from.length && hexOf(from[i + 1]) >= 0 && hexOf(from[i + 2]) >= 0) {
+            out.add(hexOf(from[i + 1]) * 16 + hexOf(from[i + 2]));
+            i += 3;
+        } else {
+            out.add(from[i]);
+            i += 1;
+        }
+    }
+    const text = fromUtf8(out);
+    return if (sameBytes(toUtf8(text), out)) text else null;
+}
+
+/// A path as an address writes it, in a page, a sheet or a `srcset`: letters, digits and `-_.~/!*+=@` as they are, the others
+/// as `%20`.
+export fun percentWritten(path: String): String {
+    List<String> out = [];
+    const digits = "0123456789ABCDEF";
+    for (b in toUtf8(path)) {
+        Int c = b;
+        const plain = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 45 && c <= 57) || c == 95 || c == 126 || c == 33 || c == 42 || c == 43 || c == 61 || c == 64;
+        out.add(if (plain) one(c) else "%" + digits.substring(c / 16, 1) + digits.substring(c % 16, 1));
+    }
+    return out.join("");
+}
+
+/// The path of the site that `url`, written in a file of `folder`, leads to; null when it leaves the site, or when only the
+/// place where the site is put can tell (`/art/pond.svg`).
+export fun placeFrom(folder: String, url: String): String? {
+    if (isElsewhere(url) || url.startsWith("/")) { return null; }
+    const path = percentRead(cutAddress(url).path);
+    if (path == null || path == "") { return null; }
+    return joined(folder, path);
+}
+
+/// `folder` followed by `path`, its `.` and `..` read; null when it climbs out.
+export fun joined(folder: String, path: String): String? {
+    List<String> parts = [];
+    const whole = folder + path;
+    var start = 0;
+    const c = codeUnitsOf(whole);
+    for (i in 0..c.length + 1) {
+        if (i < c.length && c[i] != 47) { continue; }
+        const part = whole.substring(start, i - start);
+        start = i + 1;
+        if (part == "..") {
+            if (parts.length == 0) { return null; }
+            parts.removeAt(parts.length - 1);
+            if (i == c.length) { parts.add(""); }
+        } else if (part != "." && (part != "" || i == c.length)) {
+            parts.add(part);
+        } else if (i == c.length) {
+            parts.add("");
+        }
+    }
+    return parts.join("/");
+}
+
+/// The address of `target`, a path of the site, from a file of `folder`.
+export fun addressFrom(folder: String, target: String): String {
+    var common = 0;
+    const a = codeUnitsOf(folder);
+    const b = codeUnitsOf(target);
+    var i = 0;
+    while (i < a.length && i < b.length && a[i] == b[i]) {
+        i += 1;
+        if (a[i - 1] == 47) { common = i; }
+    }
+    var up = "";
+    for (k in common..a.length) {
+        if (a[k] == 47) { up = up + "../"; }
+    }
+    const rest = percentWritten(target.substring(common));
+    // `a:b.png` would read as a scheme.
+    return if (up == "" && isElsewhere(rest)) "./" + rest else up + rest;
+}
+
+/// `path` against the pattern `base`, as the browser reads `new URL(path, base)`.
+export fun against(base: String, path: String): String {
+    if (isElsewhere(path)) { return path; }
+    if (!base.startsWith(rooted()) || path.startsWith(hole()) || path.startsWith("/")) { return hole() + path; }
+    var folder = folderOf(base.substring(1));
+    var rest = path;
+    while (true) {
+        if (rest.startsWith("./")) {
+            rest = rest.substring(2);
+        } else if (rest == ".") {
+            rest = "";
+        } else if (rest == ".." || rest.startsWith("../")) {
+            rest = if (rest == "..") "" else rest.substring(3);
+            if (folder == "") { return hole() + rest; }
+            const last = nameOf(folder.substring(0, folder.length - 1));
+            if (last.contains(hole())) { return hole() + rest; }
+            folder = folderOf(folder.substring(0, folder.length - 1));
+        } else {
+            return rooted() + folder + rest;
+        }
+    }
+    return rooted() + folder + rest;
+}
+
+/// Whether `text` may be `pattern`, whose holes are anything; `open`: and anything may stand before it.
+export fun mayBe(pattern: List<Int>, text: List<Int>, open: Bool): Bool {
+    var p = 0;
+    var t = 0;
+    var star = if (open) 0 else -1;
+    var from = 0;
+    while (t < text.length) {
+        if (p < pattern.length && pattern[p] == 1) {
+            p += 1;
+            star = p;
+            from = t;
+        } else if (p < pattern.length && pattern[p] == text[t]) {
+            p += 1;
+            t += 1;
+        } else if (star >= 0) {
+            from += 1;
+            t = from;
+            p = star;
+        } else {
+            return false;
+        }
+    }
+    while (p < pattern.length && pattern[p] == 1) { p += 1; }
+    return p == pattern.length;
+}
+
+fun endsToken(c: Int): Bool {
+    return c <= 32 && c != 1 && c != 2 || c == 34 || c == 39 || c == 96 || c == 40 || c == 41 || c == 60 || c == 62 || c == 44 || c == 59 || c == 61 ||
+        c == 123 || c == 125 || c == 124 || c == 92 || c == 63 || c == 35 || c == 38 || c == 91 || c == 93;
+}
+
+/// A place where a text of the site says an address, or a part of one, that no rule reads as a reference: the file may be
+/// asked under the name it has.
+export class Naming {
+    /// Where: a path of the site and a line.
+    var file: String;
+    var line: Int;
+    /// What it says, as a pattern.
+    var said: String;
+    var codes: List<Int>;
+    /// It is a path from the site's folder, whole; otherwise anything may stand before it.
+    var isWhole: Bool;
+    /// `art/${name}.${kind}`: what the file is comes from the code too. `said` stops before the dot.
+    var isOpen: Bool = false;
+    /// A script may read the file's text there; false where the browser alone does.
+    var isRead: Bool = true;
+
+    init(file: String, line: Int, said: String, isWhole: Bool) {
+        this.file = file;
+        this.line = line;
+        this.said = said;
+        this.isWhole = isWhole;
+        this.codes = codeUnitsOf(said);
+    }
+
+    fun names(path: String, codes: List<Int>, ending: String, endings: Map<String, Bool>): Bool {
+        // Most patterns end otherwise than most paths: the last letters settle it.
+        if (!this.isOpen) {
+            var a = this.codes.length - 1;
+            var b = codes.length - 1;
+            while (a >= 0 && b >= 0 && this.codes[a] != 1) {
+                if (this.codes[a] != codes[b]) { return false; }
+                a -= 1;
+                b -= 1;
+            }
+        }
+        if (!this.isOpen) { return mayBe(this.codes, codes, !this.isWhole); }
+        if (!endings.containsKey(ending)) { return false; }
+        return mayBe(this.codes, codeUnitsOf(path.substring(0, path.length - ending.length - 1)), !this.isWhole);
+    }
+
+    /// As a person reads it.
+    fun shown(): String {
+        return this.said.replace(hole(), "…").replace(rooted(), "");
+    }
+}
+
+/// A token as a pattern of a path: without its server, without what climbs out of a folder nobody knows.
+fun cleaned(token: String): String {
+    var text = percentRead(token) ?? token;
+    Int scheme = text.indexOf("://");
+    if (scheme >= 0) {
+        text = text.substring(scheme + 3);
+        Int slash = text.indexOf("/");
+        text = if (slash < 0) "" else text.substring(slash + 1);
+    }
+    while (true) {
+        Int up = text.indexOf("../");
+        if (up < 0) { break; }
+        text = text.substring(up + 3);
+    }
+    while (text.startsWith("./") || text.startsWith("/")) { text = text.substring(if (text.startsWith("/")) 1 else 2); }
+    return text.replace("/./", "/");
+}
+
+/// What the text or pattern `said` names, with the endings the site's files have (`png`, `css`…). A file is asked for by its
+/// ending: some text of the site says it, alone or after a name, and that text is where the address is known from. So a
+/// pattern without an ending (`new URL(folder + name, import.meta.url)`) adds nothing to what those texts say.
+export fun namingsIn(said: String, endings: Map<String, Bool>, file: String, line: Int, found: List<Naming>) {
+    if (!said.contains(".")) { return; }
+    const c = codeUnitsOf(said);
+    var i = 0;
+    while (i < c.length) {
+        if (c[i] != 46) {
+            i += 1;
+            continue;
+        }
+        var end = i + 1;
+        while (end < c.length && ((c[end] >= 97 && c[end] <= 122) || (c[end] >= 65 && c[end] <= 90) || (c[end] >= 48 && c[end] <= 57))) { end += 1; }
+        const open = end == i + 1 && end < c.length && c[end] == 1;
+        const known = end > i + 1 && endings.containsKey(said.substring(i + 1, end - i - 1).toLower());
+        // `.png2`, `a.png.txt`: another name.
+        if (!open && (!known || (end < c.length && (c[end] == 45 || c[end] == 95)))) {
+            i += 1;
+            continue;
+        }
+        var start = i;
+        while (start > 0 && !endsToken(c[start - 1])) {
+            start -= 1;
+            if (c[start] == 2) { break; }
+        }
+        const whole = start < i && c[start] == 2;
+        if (whole) { start += 1; }
+        const naming = Naming(file, line, if (whole) said.substring(start, (if (open) i else end) - start) else cleaned(said.substring(start, (if (open) i else end) - start)), whole);
+        naming.isOpen = open;
+        // `.` alone before a hole says nothing of a file: `.${className}`.
+        if (!open || (naming.said != "" && start < i)) { found.add(naming); }
+        i = if (end > i) end else i + 1;
+    }
+}
