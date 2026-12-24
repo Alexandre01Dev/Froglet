@@ -2397,6 +2397,7 @@ export class Kinds {
             Int x = this.drop();
             this.escape(x);
             this.escape(y);
+            this.naturals[ip] = op >= 20 && this.isNatural(x) && this.isNatural(y);
             Int fact = this.arithmetic(op, x, y);
             this.set(ip, fact);
             this.push(fact);
@@ -2507,10 +2508,9 @@ export class Kinds {
         if (op == 17 || op == 9 || op == 44 || op == 35 || op == 55) {
             this.texts[ip] = this.textUse(op, b);
         }
-        if (op == 9 || op == 43 || op == 44 || op == 20 || op == 21) {
+        if (op == 9 || op == 43 || op == 44) {
             Int last = this.stack.length - 1;
-            Bool divides = op == 20 || op == 21;
-            this.naturals[ip] = this.isNatural(this.stack[if (op == 44) last - 1 else last]) && (!divides || this.isNatural(this.stack[last - 1]));
+            this.naturals[ip] = this.isNatural(this.stack[if (op == 44) last - 1 else last]);
         }
         if (op >= 5 && op <= 12) {
             return this.reference(ip, op, a, b);

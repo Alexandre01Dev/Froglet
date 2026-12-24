@@ -3434,6 +3434,8 @@ class FullWriter {
             this.label(some);
         }
         if (this.natural(this.current)) {
+            this.checkNatural(x);
+            this.checkNatural(y);
             return this.op("${if (op == 20) "udiv" else "urem"} i64 ${x}, ${y}");
         }
         if (!literal || y == "-1") {
