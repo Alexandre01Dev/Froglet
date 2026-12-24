@@ -195,13 +195,24 @@ static inline void froglet_deque_drop_back(FrogletDeque *deque, const FrogletLis
 static inline void froglet_deque_clear(FrogletDeque *deque, const FrogletListDef *definition) {
     if (deque->count == 0)
         return;
-    if (definition->holds_references) {
-        for (int64_t position = 0; position < deque->count; position++)
-            froglet_element_release(definition, froglet_deque_at(deque, definition, position));
-    }
+    FrogletDeque held = *deque;
     deque->count = 0;
     deque->head = 0;
     froglet_version_touch(&deque->version);
+    if (!definition->holds_references)
+        return;
+    /* Empty before anything it held is let go: the end of an object of another language can call the program back, which can
+     * use this deque. Its block is put back when nothing has given it another. */
+    deque->items = NULL;
+    deque->capacity = 0;
+    for (int64_t position = 0; position < held.count; position++)
+        froglet_element_release(definition, froglet_deque_at(&held, definition, position));
+    if (deque->items != NULL) {
+        froglet_mem_free(held.items);
+        return;
+    }
+    deque->items = held.items;
+    deque->capacity = held.capacity;
 }
 
 FROGLET_MAYBE_UNUSED static void froglet_release_deque(FrogletDeque *deque) {
@@ -385,13 +396,23 @@ static inline void froglet_queue_drop_root(FrogletPriorityQueue *queue, const Fr
 static inline void froglet_queue_clear(FrogletPriorityQueue *queue, const FrogletQueueDef *definition) {
     if (queue->count == 0)
         return;
-    if (definition->item->holds_references) {
-        for (int64_t index = 0; index < queue->count; index++)
-            froglet_element_release(definition->item,
-                froglet_queue_entry(queue->entries, definition, index) + definition->item_offset);
-    }
+    FrogletPriorityQueue held = *queue;
     queue->count = 0;
     queue->next_sequence = 0;
+    if (!definition->item->holds_references)
+        return;
+    /* As froglet_deque_clear. */
+    queue->entries = NULL;
+    queue->capacity = 0;
+    for (int64_t index = 0; index < held.count; index++)
+        froglet_element_release(definition->item,
+            froglet_queue_entry(held.entries, definition, index) + definition->item_offset);
+    if (queue->entries != NULL) {
+        froglet_mem_free(held.entries);
+        return;
+    }
+    queue->entries = held.entries;
+    queue->capacity = held.capacity;
 }
 
 FROGLET_MAYBE_UNUSED static void froglet_release_queue(FrogletPriorityQueue *queue) {
@@ -760,6 +781,8 @@ typedef struct FrogletSortedSplit {
     FrogletSortedNode *right;
     /* The separator moving up, with the count it carries. */
     char separator[16];
+    /* The value another was stored over, let go once the tree is whole: that can call the program back, which can use the tree. */
+    FrogletValue old;
 } FrogletSortedSplit;
 
 FROGLET_MAYBE_UNUSED static int64_t froglet_sorted_sum_sizes(FrogletSortedNode *branch, const FrogletSortedDef *definition) {
@@ -827,17 +850,19 @@ FROGLET_MAYBE_UNUSED static bool froglet_sorted_split_branch(FrogletSortedNode *
 /*
  * Stores a key below a node: -1 on failure, 0 when the key was there, 1 when it was added. A new key is
  * written with the value at `value` — whose count, if it has one, the tree takes; a key already there gets
- * the value when `replace`, its old value let go, and otherwise the caller keeps it. `split->right` is set when
+ * the value when `replace`, its old one in `split->old`, and otherwise the caller keeps it. `split->right` is set when
  * the node split.
  */
 FROGLET_MAYBE_UNUSED static int froglet_sorted_insert(FrogletSortedTree *tree, FrogletSortedNode *node, const FrogletSortedDef *definition,
         const void *key, const void *value, bool replace, FrogletSortedSplit *split, FrogletStatus *status) {
     split->right = NULL;
+    split->old = froglet_null();
     if (node->leaf) {
         int64_t index = froglet_sorted_lower_bound(node, definition, node->count, key);
         if (index < node->count && froglet_sorted_compare(definition, froglet_sorted_key(node, definition, index), key) == 0) {
             if (replace && definition->value_size > 0) {
-                froglet_sorted_release_value(definition, froglet_sorted_value(node, definition, index));
+                if (froglet_sorted_counted_values(definition))
+                    memcpy(&split->old, froglet_sorted_value(node, definition, index), sizeof split->old);
                 memcpy(froglet_sorted_value(node, definition, index), value, definition->value_size);
             }
             return 0;
@@ -864,6 +889,7 @@ FROGLET_MAYBE_UNUSED static int froglet_sorted_insert(FrogletSortedTree *tree, F
     FrogletSortedSplit below;
     int added = froglet_sorted_insert(tree, froglet_sorted_children(node, definition)[child], definition, key, value,
         replace, &below, status);
+    split->old = below.old;
     if (added < 0)
         return -1;
     if (added > 0) {
@@ -913,14 +939,16 @@ FROGLET_MAYBE_UNUSED static bool froglet_sorted_grow_leaf(FrogletSortedTree *tre
     return true;
 }
 
-/* Stores a key into the tree, as froglet_sorted_insert does below a node, growing a root when it splits. */
+/* Stores a key into the tree, as froglet_sorted_insert does below a node, growing a root when it splits. `old`: the value it
+ * was stored over, or null, for the caller to let go last. */
 FROGLET_MAYBE_UNUSED static int froglet_sorted_store(FrogletSortedTree *tree, const FrogletSortedDef *definition, const void *key,
-        const void *value, bool replace, FrogletStatus *status) {
+        const void *value, bool replace, FrogletValue *old, FrogletStatus *status) {
     if ((tree->root == NULL || (tree->root->leaf && tree->root->count == tree->root->room)) &&
             !froglet_sorted_grow_leaf(tree, definition, status))
         return -1;
     FrogletSortedSplit split;
     int added = froglet_sorted_insert(tree, tree->root, definition, key, value, replace, &split, status);
+    *old = split.old;
     if (added < 0)
         return -1;
     if (added > 0)
@@ -944,16 +972,19 @@ FROGLET_MAYBE_UNUSED static int froglet_sorted_store(FrogletSortedTree *tree, co
 /* SortedMap's `set` and indexed store: every store moves the version. `value`'s count is handed over. */
 static inline bool froglet_sorted_map_set(FrogletSortedTree *tree, const FrogletSortedDef *definition,
         const void *key, const void *value, FrogletStatus *status) {
-    if (froglet_sorted_store(tree, definition, key, value, true, status) < 0)
+    FrogletValue old;
+    if (froglet_sorted_store(tree, definition, key, value, true, &old, status) < 0)
         return false;
     froglet_version_touch(&tree->version);
+    froglet_release_child(old);
     return true;
 }
 
 /* SortedSet's `add`: 1 when the value was new, which alone moves the version; 0 when it was there; -1. */
 static inline int froglet_sorted_set_add(FrogletSortedTree *tree, const FrogletSortedDef *definition,
         const void *key, FrogletStatus *status) {
-    int added = froglet_sorted_store(tree, definition, key, NULL, false, status);
+    FrogletValue none;
+    int added = froglet_sorted_store(tree, definition, key, NULL, false, &none, status);
     if (added > 0)
         froglet_version_touch(&tree->version);
     return added;
@@ -1109,8 +1140,9 @@ FROGLET_MAYBE_UNUSED static void froglet_sorted_rebalance(FrogletSortedTree *tre
         froglet_sorted_merge(tree, parent, definition, child);
 }
 
+/* `old`: the value it had, which the caller lets go once the tree is whole. A key is a String at most, whose end calls nothing. */
 FROGLET_MAYBE_UNUSED static bool froglet_sorted_remove_below(FrogletSortedTree *tree, FrogletSortedNode *node,
-        const FrogletSortedDef *definition, const void *key) {
+        const FrogletSortedDef *definition, const void *key, FrogletValue *old) {
     if (node->leaf) {
         int64_t index = froglet_sorted_lower_bound(node, definition, node->count, key);
         if (index >= node->count || froglet_sorted_compare(definition, froglet_sorted_key(node, definition, index), key) != 0)
@@ -1119,7 +1151,8 @@ FROGLET_MAYBE_UNUSED static bool froglet_sorted_remove_below(FrogletSortedTree *
         memmove(froglet_sorted_key(node, definition, index), froglet_sorted_key(node, definition, index + 1),
             (size_t)(node->count - index - 1) * definition->key_size);
         if (definition->value_size > 0) {
-            froglet_sorted_release_value(definition, froglet_sorted_value(node, definition, index));
+            if (froglet_sorted_counted_values(definition))
+                memcpy(old, froglet_sorted_value(node, definition, index), sizeof *old);
             memmove(froglet_sorted_value(node, definition, index), froglet_sorted_value(node, definition, index + 1),
                 (size_t)(node->count - index - 1) * definition->value_size);
         }
@@ -1128,7 +1161,7 @@ FROGLET_MAYBE_UNUSED static bool froglet_sorted_remove_below(FrogletSortedTree *
         return true;
     }
     int64_t child = froglet_sorted_upper_bound(node, definition, node->count - 1, key);
-    if (!froglet_sorted_remove_below(tree, froglet_sorted_children(node, definition)[child], definition, key))
+    if (!froglet_sorted_remove_below(tree, froglet_sorted_children(node, definition)[child], definition, key, old))
         return false;
     froglet_sorted_sizes(node, definition)[child]--;
     node->total--;
@@ -1139,7 +1172,8 @@ FROGLET_MAYBE_UNUSED static bool froglet_sorted_remove_below(FrogletSortedTree *
 
 /* `remove`: whether the key was there; the version moves only then. */
 static inline bool froglet_sorted_remove(FrogletSortedTree *tree, const FrogletSortedDef *definition, const void *key) {
-    if (froglet_sorted_count(tree) == 0 || !froglet_sorted_remove_below(tree, tree->root, definition, key))
+    FrogletValue old = froglet_null();
+    if (froglet_sorted_count(tree) == 0 || !froglet_sorted_remove_below(tree, tree->root, definition, key, &old))
         return false;
     if (!tree->root->leaf && tree->root->count == 1) {
         FrogletSortedNode *only = froglet_sorted_children(tree->root, definition)[0];
@@ -1148,6 +1182,7 @@ static inline bool froglet_sorted_remove(FrogletSortedTree *tree, const FrogletS
     }
     tree->cursor_leaf = NULL;
     froglet_version_touch(&tree->version);
+    froglet_release_child(old);
     return true;
 }
 
@@ -1176,8 +1211,8 @@ static inline void froglet_sorted_clear(FrogletSortedTree *tree, const FrogletSo
     FrogletSortedNode *root = tree->root;
     tree->root = tree->first = tree->last = NULL;
     tree->cursor_leaf = NULL;
-    froglet_sorted_free_node(root, definition);
     froglet_version_touch(&tree->version);
+    froglet_sorted_free_node(root, definition);
 }
 
 /* `first` and `last`, the smallest and largest key, where they lie. The caller checked the tree is not empty. */
@@ -2839,7 +2874,9 @@ static inline bool froglet_slots_remove(FrogletSlotMap *slots, const FrogletList
         return false;
     int64_t position = slots->slots[slot].position;
     int64_t last = slots->count - 1;
-    froglet_element_release(definition, froglet_slots_at(slots, definition, position));
+    /* Let go last, for what that calls can use this slot map (froglet_deque_clear). */
+    FrogletValue old = definition->holds_references
+        ? froglet_element_lent(definition, froglet_slots_at(slots, definition, position)) : froglet_null();
     if (position != last) {
         memcpy(froglet_slots_at(slots, definition, position), froglet_slots_at(slots, definition, last),
             definition->element_size);
@@ -2850,6 +2887,7 @@ static inline bool froglet_slots_remove(FrogletSlotMap *slots, const FrogletList
     slots->count--;
     froglet_slots_release_slot(slots, slot);
     froglet_version_touch(&slots->version);
+    froglet_release_child(old);
     return true;
 }
 
@@ -2862,12 +2900,24 @@ static inline int64_t froglet_slots_handle_at(const FrogletSlotMap *slots, int64
 static inline void froglet_slots_clear(FrogletSlotMap *slots, const FrogletListDef *definition) {
     if (slots->count == 0)
         return;
-    for (int64_t position = 0; position < slots->count; position++) {
-        froglet_element_release(definition, froglet_slots_at(slots, definition, position));
+    for (int64_t position = 0; position < slots->count; position++)
         froglet_slots_release_slot(slots, slots->slot_of_value[position]);
-    }
+    FrogletSlotMap held = *slots;
     slots->count = 0;
     froglet_version_touch(&slots->version);
+    if (!definition->holds_references)
+        return;
+    /* As froglet_deque_clear. */
+    slots->values = NULL;
+    slots->value_capacity = 0;
+    for (int64_t position = 0; position < held.count; position++)
+        froglet_element_release(definition, froglet_slots_at(&held, definition, position));
+    if (slots->values != NULL) {
+        froglet_mem_free(held.values);
+        return;
+    }
+    slots->values = held.values;
+    slots->value_capacity = held.value_capacity;
 }
 
 static inline void froglet_slots_free_storage(FrogletSlotMap *slots) {

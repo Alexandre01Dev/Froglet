@@ -225,6 +225,10 @@ grow; if the system itself refuses:
 Outside a collection, what dies with a cell is released by a call of its own 32 levels deep (`-DFROGLET_RELEASE_DEPTH`),
 then through that queue: a chain of a million objects, or maps in maps as deep, take no more of the C stack.
 
+A collection is whole before anything it held is released: `clear`, `remove` and a value stored over another take out what
+goes, close the gap, move the version, and release last. The end of an object of another language can call the program back,
+and that code can read, fill or empty the same collection (`tests/foreign/rust-let-go-changes`).
+
 The tests force each of these with `-DFROGLET_GC_NO_GROWTH -DFROGLET_GC_RESERVE_ENTRIES=4`.
 
 ## Leaks

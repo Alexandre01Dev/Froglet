@@ -1,0 +1,166 @@
+// An object of Rust calls the program when it is let go, and the program reads, fills or empties the very collection that
+// lets it go: whatever let it go is over by then.
+using interop.rust;
+
+import thing.{Thing}
+
+fun quiet(name: String) { }
+
+var seen = "";
+
+Map<String, Thing> open = {};
+fun forgetOpen(name: String) { open.remove(name); }
+fun lookOpen(name: String) { seen += " ${open.length}${if (open.containsKey(name)) "!" else ""}"; }
+fun fillOpen(name: String) { for (k in 0..20) { open["${name} ${k}"] = Thing("new", quiet); } }
+fun emptyOpen(name: String) { open.clear(); }
+fun opened(gone: fun(String): Void) {
+    open.clear();
+    for (k in 0..3) { open["k${k}"] = Thing("k${k}", gone); }
+}
+opened(forgetOpen);
+open.clear();
+print("${open.length} open");
+opened(lookOpen);
+open.clear();
+print("${open.length} open, seen${seen}");
+opened(fillOpen);
+open.clear();
+print("${open.length} open, k2 19 is ${open["k2 19"].name()}");
+opened(emptyOpen);
+open.clear();
+open["after"] = Thing("after", quiet);
+print("${open.length} open, ${open["after"].name()}");
+for (gone in [fillOpen, emptyOpen, forgetOpen]) {
+    opened(quiet);
+    open["k1"] = Thing("k1", gone);
+    print(open.remove("k1"));
+    var names = "";
+    for (k in open) { names += " ${k}"; }
+    print("${open.length} open:${names}");
+}
+opened(quiet);
+open["k1"] = Thing("k1", emptyOpen);
+open["k1"] = Thing("other", quiet);
+print("${open.length} open");
+
+Map<Int, Thing> byNumber = {};
+fun fillNumbers(name: String) { for (k in 0..20) { byNumber[100 + k] = Thing("new", quiet); } }
+fun emptyNumbers(name: String) { byNumber.clear(); }
+for (gone in [fillNumbers, emptyNumbers]) {
+    byNumber.clear();
+    for (k in 0..3) { byNumber[k] = Thing("k${k}", if (k == 1) gone else quiet); }
+    byNumber.remove(1);
+    var names = "";
+    for (k in byNumber) { names += " ${k}"; }
+    print("${byNumber.length} by number:${names}");
+}
+
+SortedMap<String, Thing> sorted = SortedMap<String, Thing>();
+fun forgetSorted(name: String) { sorted.remove(name); }
+fun lookSorted(name: String) { for (k in sorted) { seen += " ${k}"; } }
+fun fillSorted(name: String) { for (k in 0..20) { sorted["${name} ${k}"] = Thing("new", quiet); } }
+fun emptySorted(name: String) { sorted.clear(); }
+fun sort(gone: fun(String): Void, count: Int) {
+    sorted.clear();
+    for (k in 0..count) { sorted["k${k}"] = Thing("k${k}", if (k == 1) gone else quiet); }
+}
+fun sortedNames(): String {
+    var names = "";
+    for (k in sorted) { names += " ${k}=${sorted[k].name()}"; }
+    return "${sorted.length} sorted:${names}";
+}
+for (gone in [forgetSorted, lookSorted, fillSorted, emptySorted]) {
+    seen = "";
+    sort(gone, 3);
+    sorted["k1"] = Thing("other", quiet);
+    print("${sortedNames()}, seen${seen}");
+    seen = "";
+    sort(gone, 3);
+    print(sorted.remove("k1"));
+    print("${sortedNames()}, seen${seen}");
+    seen = "";
+    sort(gone, 3);
+    sorted.clear();
+    print("${sortedNames()}, seen${seen}");
+}
+for (gone in [fillSorted, emptySorted]) {
+    sort(gone, 1000);
+    sorted["k1"] = Thing("other", quiet);
+    print(sorted.length);
+    sort(gone, 1000);
+    sorted.remove("k1");
+    print(sorted.length);
+    var count = 0;
+    for (k in sorted) { count += 1; }
+    print(count);
+}
+
+SlotMap<Thing> slots = SlotMap<Thing>();
+List<Int> handles = [];
+fun fillSlots(name: String) { for (k in 0..3) { handles.add(slots.insert(Thing("new ${k}", quiet))); } }
+fun emptySlots(name: String) { slots.clear(); }
+fun forgetSlot(name: String) { slots.remove(handles[0]); }
+fun slotted(gone: fun(String): Void) {
+    slots.clear();
+    handles.clear();
+    for (k in 0..4) { handles.add(slots.insert(Thing("k${k}", if (k == 1) gone else quiet))); }
+}
+fun slotNames(): String {
+    var names = "";
+    for (handle in handles) { names += if (slots.contains(handle)) " ${slots[handle].name()}" else " -"; }
+    return "${slots.length} in slots:${names}";
+}
+for (gone in [fillSlots, emptySlots, forgetSlot]) {
+    slotted(gone);
+    slots.remove(handles[1]);
+    print(slotNames());
+    slotted(gone);
+    slots[handles[1]] = Thing("other", quiet);
+    print(slotNames());
+    slotted(gone);
+    slots.clear();
+    if (handles.length > 4) { print(slotNames()); }
+    slots.clear();
+    handles.clear();
+    for (k in 0..4) { handles.add(slots.insert(Thing("after ${k}", quiet))); }
+    print(slotNames());
+}
+
+Deque<Thing> waiting = Deque<Thing>();
+fun lookWaiting(name: String) { seen += " ${waiting.length}"; }
+fun fillWaiting(name: String) { for (k in 0..9) { waiting.pushBack(Thing("${name} ${k}", quiet)); } }
+fun emptyWaiting(name: String) { waiting.clear(); }
+PriorityQueue<Thing> queue = PriorityQueue<Thing>();
+fun lookQueue(name: String) { seen += " ${queue.length}"; }
+fun fillQueue(name: String) { for (k in 0..9) { queue.push(Thing("${name} ${k}", quiet), 9 - k); } }
+fun emptyQueue(name: String) { queue.clear(); }
+for (which in 0..3) {
+    seen = "";
+    waiting.clear();
+    queue.clear();
+    for (k in 0..3) {
+        waiting.pushBack(Thing("k${k}", [lookWaiting, fillWaiting, emptyWaiting][which]));
+        queue.push(Thing("k${k}", [lookQueue, fillQueue, emptyQueue][which]), k);
+    }
+    waiting.clear();
+    queue.clear();
+    print("${waiting.length} waiting, ${queue.length} in the queue, seen${seen}");
+    if (which == 1) { print("${waiting[0].name()}, ${waiting[17].name()}, ${queue.peek().name()}"); }
+    waiting.pushBack(Thing("last", quiet));
+    queue.push(Thing("first", quiet), -1);
+    print("${waiting[waiting.length - 1].name()}, ${queue.pop().name()}");
+}
+
+// What it changes is read again, a global as a field.
+class Count { var gone: Int = 0; }
+Count count = Count();
+var total = 0;
+fun counts(name: String) { total += 10; count.gone += 1; }
+fun letGo(): Int {
+    Thing? held = Thing("held", counts);
+    Int before = total;
+    Int gone = count.gone;
+    held = null;
+    return total - before + count.gone - gone;
+}
+print(letGo());

@@ -1,0 +1,53 @@
+0 open
+0 open, seen 0 0 0
+60 open, k2 19 is new
+1 open, after
+true
+22 open: k0 k2 k1 0 k1 1 k1 2 k1 3 k1 4 k1 5 k1 6 k1 7 k1 8 k1 9 k1 10 k1 11 k1 12 k1 13 k1 14 k1 15 k1 16 k1 17 k1 18 k1 19
+true
+0 open:
+true
+2 open: k0 k2
+0 open
+22 by number: 0 2 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119
+0 by number:
+2 sorted: k0=k0 k2=k2, seen
+true
+2 sorted: k0=k0 k2=k2, seen
+0 sorted:, seen
+3 sorted: k0=k0 k1=other k2=k2, seen k0 k1 k2
+true
+2 sorted: k0=k0 k2=k2, seen k0 k2
+0 sorted:, seen
+23 sorted: k0=k0 k1=other k1 0=new k1 1=new k1 10=new k1 11=new k1 12=new k1 13=new k1 14=new k1 15=new k1 16=new k1 17=new k1 18=new k1 19=new k1 2=new k1 3=new k1 4=new k1 5=new k1 6=new k1 7=new k1 8=new k1 9=new k2=k2, seen
+true
+22 sorted: k0=k0 k1 0=new k1 1=new k1 10=new k1 11=new k1 12=new k1 13=new k1 14=new k1 15=new k1 16=new k1 17=new k1 18=new k1 19=new k1 2=new k1 3=new k1 4=new k1 5=new k1 6=new k1 7=new k1 8=new k1 9=new k2=k2, seen
+20 sorted: k1 0=new k1 1=new k1 10=new k1 11=new k1 12=new k1 13=new k1 14=new k1 15=new k1 16=new k1 17=new k1 18=new k1 19=new k1 2=new k1 3=new k1 4=new k1 5=new k1 6=new k1 7=new k1 8=new k1 9=new, seen
+0 sorted:, seen
+true
+0 sorted:, seen
+0 sorted:, seen
+1020
+1019
+1019
+0
+0
+0
+6 in slots: k0 - k2 k3 new 0 new 1 new 2
+7 in slots: k0 other k2 k3 new 0 new 1 new 2
+3 in slots: - - - - new 0 new 1 new 2
+4 in slots: after 0 after 1 after 2 after 3
+0 in slots: - - - -
+0 in slots: - - - -
+4 in slots: after 0 after 1 after 2 after 3
+2 in slots: - - k2 k3
+3 in slots: - other k2 k3
+4 in slots: after 0 after 1 after 2 after 3
+0 waiting, 0 in the queue, seen 0 0 0 0 0 0
+last, first
+27 waiting, 27 in the queue, seen
+k0 0, k1 8, k0 8
+last, first
+0 waiting, 0 in the queue, seen
+last, first
+11
