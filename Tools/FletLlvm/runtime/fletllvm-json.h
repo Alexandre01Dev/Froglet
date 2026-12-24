@@ -79,6 +79,13 @@ static inline bool fletllvm_is_json(const FrogletValue *value) {
     return value->kind == FROGLET_OBJECT && froglet_as_object(*value)->klass == &fletllvm_json_class;
 }
 
+/* What answers a member of a Json by its name, once there is one: a program that reads no JSON does not hold it. */
+typedef void (*FletLlvmJsonMembers)(FrogletValue receiver, const char *name, const FrogletValue *args, int32_t count, FrogletValue *out,
+    FrogletStatus *status);
+static FletLlvmJsonMembers fletllvm_json_members = NULL;
+static void fletllvm_json_member(FrogletValue receiver, const char *name, const FrogletValue *args, int32_t count,
+    FrogletValue *out, FrogletStatus *status);
+
 /* ── Failures ────────────────────────────────────────────────────────────────────────────────────────────── */
 
 /* The call being answered, for its failures: `member` of a Json, or a function of the module when `on_json` is false.
@@ -552,6 +559,8 @@ static FrogletValue fletllvm_json_new(FrogletValue document, uint32_t node, Frog
     if (froglet_failed(status))
         return froglet_null();
     FletLlvmJson *json = fletllvm_as_json(made);
+    if (fletllvm_json_members == NULL)
+        fletllvm_json_members = fletllvm_json_member;
     json->document = froglet_retain(document);
     json->identity = ++fletllvm_json_made;
     json->node = node;

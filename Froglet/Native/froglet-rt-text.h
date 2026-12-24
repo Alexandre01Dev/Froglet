@@ -2074,14 +2074,12 @@ FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_members(const FrogletRecordDef
     return hash;
 }
 
-/* A persistent collection's structural hash: froglet-rt-collections.h. */
-FROGLET_MAYBE_UNUSED static uint64_t froglet_persistent_hash(FrogletValue value);
-
 FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_mix(FrogletValue value) {
     switch (value.kind) {
         case FROGLET_PERSISTENT_LIST:
         case FROGLET_PERSISTENT_MAP:
-            return froglet_persistent_hash(value);
+            /* Its structural hash (froglet_persistent_hash). */
+            return froglet_family_of(value.kind)->hash(value);
         case FROGLET_NULL:
             return 0x51ed270b2a1d4c3bull;
         case FROGLET_BOOL:

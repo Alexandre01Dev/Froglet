@@ -1668,7 +1668,9 @@ static void froglet_free_sorted_nodes(FrogletSortedNode *node, const FrogletSort
     froglet_mem_free(node);
 }
 
-static void froglet_visit_children(
+/* What is done with a cell of the kind `type`: written once in froglet_visit_children, for the kinds every program may have,
+ * and once in each family's own function. The same of froglet_free_known and froglet_free_cell. */
+static inline FROGLET_ALWAYS_INLINE void froglet_visit_known(
         void *cell, uint8_t type, bool cyclic_only, FrogletVisit visit, void *context) {
     switch (type) {
         case FROGLET_RECORD:
@@ -1824,6 +1826,40 @@ static void froglet_visit_children(
     }
 }
 
+FROGLET_RT_API void froglet_family_missing(void) {
+    fputs("Internal error: the runtime has a collection of a kind that the program never made.\n", stderr);
+    fflush(stderr);
+    abort();
+}
+
+/* The family of a cell that is a collection of one or a node of a persistent one; NULL for any other cell. */
+static inline FROGLET_ALWAYS_INLINE const FrogletFamily *froglet_family_of_cell(uint8_t type) {
+    switch (type) {
+        case FROGLET_DEQUE:
+        case FROGLET_PRIORITY_QUEUE:
+        case FROGLET_PERSISTENT_LIST:
+        case FROGLET_PERSISTENT_MAP:
+        case FROGLET_SORTED_SET:
+        case FROGLET_SORTED_MAP:
+        case FROGLET_SLOT_MAP:
+            return froglet_family_of(type);
+        case FROGLET_VECTOR_NODE:
+            return froglet_family_of(FROGLET_PERSISTENT_LIST);
+        case FROGLET_CHAMP_NODE:
+            return froglet_family_of(FROGLET_PERSISTENT_MAP);
+        default:
+            return NULL;
+    }
+}
+
+static void froglet_visit_children(void *cell, uint8_t type, bool cyclic_only, FrogletVisit visit, void *context) {
+    const FrogletFamily *family = froglet_family_of_cell(type);
+    if (family != NULL)
+        family->visit(cell, type, cyclic_only, visit, context);
+    else
+        froglet_visit_known(cell, type, cyclic_only, visit, context);
+}
+
 /*
  * The same, written in each pass of the collector with the visit it does: of a record, a list or an object, which nearly all
  * the cells of a cycle are.
@@ -1853,7 +1889,7 @@ static inline FROGLET_ALWAYS_INLINE void froglet_visit_each(
 }
 
 /* Gives a cell's memory back, nothing more: its counts have been dealt with by whoever calls this. */
-static void froglet_free_cell(void *cell, uint8_t type) {
+static inline FROGLET_ALWAYS_INLINE void froglet_free_known(void *cell, uint8_t type) {
     switch (type) {
         case FROGLET_RECORD:
         case FROGLET_ENUM:
@@ -1918,6 +1954,53 @@ static void froglet_free_cell(void *cell, uint8_t type) {
             return;
     }
 }
+
+static void froglet_free_cell(void *cell, uint8_t type) {
+    const FrogletFamily *family = froglet_family_of_cell(type);
+    if (family != NULL)
+        family->free_cell(cell, type);
+    else
+        froglet_free_known(cell, type);
+}
+
+/* Each family's own functions. NODE: the type of a persistent collection's nodes, KIND again for the others. */
+#define FROGLET_FAMILY_FUNCTIONS(NAME, KIND, NODE) \
+    static void froglet_family_##NAME##_release(FrogletValue value) { \
+        value.kind = KIND; \
+        froglet_release_known(value); \
+    } \
+    static void froglet_family_##NAME##_visit(void *cell, uint8_t type, bool cyclic_only, FrogletVisit visit, void *context) { \
+        froglet_visit_known(cell, type == NODE ? NODE : KIND, cyclic_only, visit, context); \
+    } \
+    static void froglet_family_##NAME##_free(void *cell, uint8_t type) { froglet_free_known(cell, type == NODE ? NODE : KIND); } \
+    static void froglet_family_##NAME##_display(void *display, FrogletValue value, int depth) { \
+        value.kind = KIND; \
+        froglet_display_known((FrogletDisplay *)display, value, depth); \
+    }
+#define FROGLET_FAMILY(NAME, KIND) \
+    FROGLET_FAMILY_FUNCTIONS(NAME, KIND, KIND) \
+    FROGLET_RT_API const FrogletFamily froglet_family_##NAME = { froglet_family_##NAME##_release, froglet_family_##NAME##_visit, froglet_family_##NAME##_free, \
+        froglet_family_##NAME##_display, NULL, NULL };
+#define FROGLET_PERSISTENT_FAMILY(NAME, KIND, NODE) \
+    FROGLET_FAMILY_FUNCTIONS(NAME, KIND, NODE) \
+    static bool froglet_family_##NAME##_equals(FrogletValue left, FrogletValue right) { \
+        left.kind = right.kind = KIND; \
+        return froglet_persistent_equals(left, right); \
+    } \
+    static uint64_t froglet_family_##NAME##_hash(FrogletValue value) { \
+        value.kind = KIND; \
+        return froglet_persistent_hash(value); \
+    } \
+    FROGLET_RT_API const FrogletFamily froglet_family_##NAME = { froglet_family_##NAME##_release, froglet_family_##NAME##_visit, froglet_family_##NAME##_free, \
+        froglet_family_##NAME##_display, froglet_family_##NAME##_equals, froglet_family_##NAME##_hash };
+FROGLET_FAMILY(deque, FROGLET_DEQUE)
+FROGLET_FAMILY(queue, FROGLET_PRIORITY_QUEUE)
+FROGLET_FAMILY(sorted_set, FROGLET_SORTED_SET)
+FROGLET_FAMILY(sorted_map, FROGLET_SORTED_MAP)
+FROGLET_FAMILY(slots, FROGLET_SLOT_MAP)
+FROGLET_PERSISTENT_FAMILY(vector, FROGLET_PERSISTENT_LIST, FROGLET_VECTOR_NODE)
+FROGLET_PERSISTENT_FAMILY(champ, FROGLET_PERSISTENT_MAP, FROGLET_CHAMP_NODE)
+FROGLET_RT_API const FrogletFamily *froglet_families[FROGLET_SLOT_MAP - FROGLET_DEQUE + 1] = { NULL };
 
 /* ---- releasing a dead cell -------------------------------------------------------------------------------
  * A cell whose count reached zero gives back the counts it holds, which may kill more cells. They are queued
@@ -2038,8 +2121,10 @@ FROGLET_RT_API void froglet_release_dead(FrogletValue value) {
             froglet_release_text_or_map(value);
             return;
         default:
-            if (FROGLET_IS_COLLECTION_KIND(value.kind))
-                froglet_release_collection(value);
+            if (value.kind == FROGLET_SET)
+                froglet_release_map(froglet_as_map(value));
+            else if (FROGLET_IS_FAMILY_KIND(value.kind))
+                froglet_family_of(value.kind)->release(value);
             return;
     }
 }

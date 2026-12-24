@@ -1341,6 +1341,49 @@ static inline bool froglet_map_def_matches(FrogletValue value, const void *want)
 /* Structural equality of two persistent collections of the same kind, as FletValue.Equals compares them. */
 FROGLET_MAYBE_UNUSED static bool froglet_persistent_equals(FrogletValue left, FrogletValue right);
 
+/*
+ * What is done with a collection of a kind that few programs have, a Deque and those after it: a program names these
+ * functions only where it makes an empty one (froglet_family_used), and the linker leaves them out of any other.
+ * froglet_families has them by kind, from FROGLET_DEQUE on: there is no value of a kind whose place is still NULL.
+ */
+typedef struct FrogletFamily {
+    void (*release)(FrogletValue value);
+    /* Of the collection's cell, or of one of the nodes a persistent one is made of. */
+    void (*visit)(void *cell, uint8_t type, bool cyclic_only, void (*visit)(void *context, void *cell, uint8_t type), void *context);
+    void (*free_cell)(void *cell, uint8_t type);
+    void (*display)(void *display, FrogletValue value, int depth);
+    /* NULL for a collection that can be changed: it is compared by identity, and is no key. */
+    bool (*equals)(FrogletValue left, FrogletValue right);
+    uint64_t (*hash)(FrogletValue value);
+} FrogletFamily;
+
+FROGLET_RT_DATA const FrogletFamily *froglet_families[FROGLET_SLOT_MAP - FROGLET_DEQUE + 1];
+FROGLET_RT_DATA const FrogletFamily froglet_family_deque;
+FROGLET_RT_DATA const FrogletFamily froglet_family_queue;
+FROGLET_RT_DATA const FrogletFamily froglet_family_vector;
+FROGLET_RT_DATA const FrogletFamily froglet_family_champ;
+FROGLET_RT_DATA const FrogletFamily froglet_family_sorted_set;
+FROGLET_RT_DATA const FrogletFamily froglet_family_sorted_map;
+FROGLET_RT_DATA const FrogletFamily froglet_family_slots;
+
+#define FROGLET_IS_FAMILY_KIND(KIND) ((unsigned)(KIND) - (unsigned)FROGLET_DEQUE <= (unsigned)(FROGLET_SLOT_MAP - FROGLET_DEQUE))
+
+/* Stops the program, saying so: a collection was made without froglet_family_used, which is a mistake of this runtime. */
+FROGLET_RT_API void froglet_family_missing(void);
+
+static inline const FrogletFamily *froglet_family_of(uint8_t kind) {
+    const FrogletFamily *family = froglet_families[kind - FROGLET_DEQUE];
+    if (family == NULL)
+        froglet_family_missing();
+    return family;
+}
+
+/* Every function that makes a collection from nothing says so first. Any thread may: they all write the same. */
+static inline void froglet_family_used(uint8_t kind, const FrogletFamily *family) {
+    if (froglet_families[kind - FROGLET_DEQUE] != family)
+        froglet_families[kind - FROGLET_DEQUE] = family;
+}
+
 static inline FrogletList *froglet_as_list(FrogletValue value) { return (FrogletList *)value.payload.reference; }
 
 /* The count both kinds of cell keep first. A pointer to a struct converts to a pointer to its first member. */
@@ -2283,7 +2326,7 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
             /* A persistent collection is a value: equal elements, in order for a list, by key for a map. */
             case FROGLET_PERSISTENT_LIST:
             case FROGLET_PERSISTENT_MAP:
-                return froglet_persistent_equals(left, right);
+                return froglet_family_of(left.kind)->equals(left, right);
             case FROGLET_STRING:
                 return froglet_text_equal(left, right);
             case FROGLET_ERROR:

@@ -1548,6 +1548,53 @@ static const char *fletllvm_persistent_find(const FrogletPersistentMap *map, con
     return entry == NULL || froglet_failed(status) ? NULL : entry + map->definition->value_offset;
 }
 
+/* What the code asks of a collection of a kind that few programs have (froglet-rt.h, FrogletFamily), whatever its kind: a program
+ * names these functions only where it makes such a collection. */
+typedef struct FletLlvmFamily {
+    void (*index)(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status);
+    void (*set_index)(const FrogletValue *container, const FrogletValue *index, const FrogletValue *val, FrogletStatus *status);
+    void (*property)(const FrogletValue *receiver, const char *prop, FrogletValue *out, FrogletStatus *status);
+    void (*method)(FletLlvmModule *mod, const FrogletValue *receiver, const char *m, uint8_t id, FrogletValue *args, int32_t argc,
+        FrogletValue *out, FrogletStatus *status);
+    bool (*iterable)(const FrogletValue *container, int64_t *count, int64_t *version);
+    void (*item)(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status);
+    void (*value)(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status);
+    /* Of a persistent one, NULL for the others. */
+    bool (*equal)(FrogletValue left, FrogletValue right, FrogletStatus *status);
+    uint64_t (*hash)(FrogletValue value, FrogletStatus *status);
+} FletLlvmFamily;
+
+static const FletLlvmFamily *fletllvm_families[FROGLET_SLOT_MAP - FROGLET_DEQUE + 1];
+static const FletLlvmFamily fletllvm_family_deque, fletllvm_family_queue, fletllvm_family_sorted_set, fletllvm_family_sorted_map,
+    fletllvm_family_vector, fletllvm_family_champ, fletllvm_family_slots;
+
+static inline const FletLlvmFamily *fletllvm_family_of(uint8_t kind) {
+    const FletLlvmFamily *family = fletllvm_families[kind - FROGLET_DEQUE];
+    if (family == NULL)
+        froglet_family_missing();
+    return family;
+}
+
+static inline void fletllvm_family_used(uint8_t kind, const FletLlvmFamily *family) {
+    if (fletllvm_families[kind - FROGLET_DEQUE] != family)
+        fletllvm_families[kind - FROGLET_DEQUE] = family;
+}
+
+/* From here on, whatever makes one of these collections from nothing says so. */
+#define froglet_deque_new(...) (fletllvm_family_used(FROGLET_DEQUE, &fletllvm_family_deque), froglet_deque_new(__VA_ARGS__))
+#define froglet_queue_new(...) (fletllvm_family_used(FROGLET_PRIORITY_QUEUE, &fletllvm_family_queue), froglet_queue_new(__VA_ARGS__))
+#define froglet_sorted_new(DEFINITION, KIND, STATUS) \
+    (fletllvm_family_used(KIND, (KIND) == FROGLET_SORTED_SET ? &fletllvm_family_sorted_set : &fletllvm_family_sorted_map), \
+     froglet_sorted_new(DEFINITION, KIND, STATUS))
+#define froglet_vector_new(...) (fletllvm_family_used(FROGLET_PERSISTENT_LIST, &fletllvm_family_vector), froglet_vector_new(__VA_ARGS__))
+#define froglet_vector_from_list(...) \
+    (fletllvm_family_used(FROGLET_PERSISTENT_LIST, &fletllvm_family_vector), froglet_vector_from_list(__VA_ARGS__))
+#define froglet_sorted_range(...) (fletllvm_family_used(FROGLET_PERSISTENT_LIST, &fletllvm_family_vector), froglet_sorted_range(__VA_ARGS__))
+#define froglet_champ_new(...) (fletllvm_family_used(FROGLET_PERSISTENT_MAP, &fletllvm_family_champ), froglet_champ_new(__VA_ARGS__))
+#define froglet_champ_from_map(...) \
+    (fletllvm_family_used(FROGLET_PERSISTENT_MAP, &fletllvm_family_champ), froglet_champ_from_map(__VA_ARGS__))
+#define froglet_slots_new(...) (fletllvm_family_used(FROGLET_SLOT_MAP, &fletllvm_family_slots), froglet_slots_new(__VA_ARGS__))
+
 /* What == says of two values. What a struct, a record, an enum or a persistent collection holds compares with the same
  * rule: an object in it goes through its class's equals, as on the virtual machine. */
 static bool fletllvm_equal(FrogletValue left, FrogletValue right, FrogletStatus *status) {
@@ -1576,39 +1623,41 @@ static bool fletllvm_equal(FrogletValue left, FrogletValue right, FrogletStatus 
             right = fletllvm_part_of(right, 0);
             continue;
         }
-        if (left.kind == FROGLET_PERSISTENT_MAP) {
-            FrogletPersistentMap *a = froglet_as_champ(left);
-            if (a == froglet_as_champ(right))
-                return true;
-            if (a->count != froglet_as_champ(right)->count)
-                return false;
-            /* Not by position: the keys of one hash may be in two orders. */
-            for (int64_t i = 0; i < a->count; i++) {
-                FletLlvmPersistentEntry entry;
-                const FrogletPersistentMap *b = froglet_as_champ(right);
-                const char *other = fletllvm_persistent_at(&left, i, &entry, status) ? fletllvm_persistent_find(b, &entry.key, status) : NULL;
-                if (other == NULL || !fletllvm_equal(entry.value, froglet_entry_part_boxed(b->definition->value_kind, other), status) ||
-                        froglet_failed(status))
-                    return false;
-            }
-            return true;
-        }
-        if (left.kind != FROGLET_PERSISTENT_LIST)
+        if (left.kind != FROGLET_PERSISTENT_MAP && left.kind != FROGLET_PERSISTENT_LIST)
             break;
-        const FrogletPersistentList *a = froglet_as_vector(left);
-        const FrogletPersistentList *b = froglet_as_vector(right);
-        if (a == b)
-            return true;
-        if (a->count != b->count)
-            return false;
-        for (int64_t i = 0; i < a->count; i++) {
-            if (!fletllvm_equal(froglet_element_boxed(a->definition, froglet_vector_at(a, a->definition, i)),
-                    froglet_element_boxed(b->definition, froglet_vector_at(b, b->definition, i)), status) || froglet_failed(status))
-                return false;
-        }
-        return true;
+        return left.payload.reference == right.payload.reference || fletllvm_family_of(left.kind)->equal(left, right, status);
     }
     return froglet_equals(left, right);
+}
+
+/* The same of two PersistentMaps, then of two PersistentLists. */
+static bool fletllvm_champ_equal(FrogletValue left, FrogletValue right, FrogletStatus *status) {
+    FrogletPersistentMap *a = froglet_as_champ(left);
+    if (a->count != froglet_as_champ(right)->count)
+        return false;
+    /* Not by position: the keys of one hash may be in two orders. */
+    for (int64_t i = 0; i < a->count; i++) {
+        FletLlvmPersistentEntry entry;
+        const FrogletPersistentMap *b = froglet_as_champ(right);
+        const char *other = fletllvm_persistent_at(&left, i, &entry, status) ? fletllvm_persistent_find(b, &entry.key, status) : NULL;
+        if (other == NULL || !fletllvm_equal(entry.value, froglet_entry_part_boxed(b->definition->value_kind, other), status) ||
+                froglet_failed(status))
+            return false;
+    }
+    return true;
+}
+
+static bool fletllvm_vector_equal(FrogletValue left, FrogletValue right, FrogletStatus *status) {
+    const FrogletPersistentList *a = froglet_as_vector(left);
+    const FrogletPersistentList *b = froglet_as_vector(right);
+    if (a->count != b->count)
+        return false;
+    for (int64_t i = 0; i < a->count; i++) {
+        if (!fletllvm_equal(froglet_element_boxed(a->definition, froglet_vector_at(a, a->definition, i)),
+                froglet_element_boxed(b->definition, froglet_vector_at(b, b->definition, i)), status) || froglet_failed(status))
+            return false;
+    }
+    return true;
 }
 
 static bool fletllvm_values_equal(FletLlvmModule *mod, FrogletValue a, FrogletValue b) {
@@ -1628,24 +1677,8 @@ static uint64_t fletllvm_hash_mix(FrogletValue value, FrogletStatus *status) {
         return fletllvm_hash_with(value.auxiliary, froglet_hash_double_bits(froglet_as_f64(value)));
     if (value.kind == FROGLET_OBJECT && froglet_as_object(value)->klass->hash_code != NULL)
         return froglet_hash_key_hooked(value, status);
-    if (value.kind == FROGLET_PERSISTENT_LIST) {
-        const FrogletPersistentList *list = froglet_as_vector(value);
-        uint64_t hash = (uint64_t)list->count;
-        for (int64_t i = 0; i < list->count; i++)
-            hash = fletllvm_hash_with(hash, fletllvm_hash_mix(froglet_element_boxed(list->definition,
-                froglet_vector_at(list, list->definition, i)), status));
-        return hash;
-    }
-    if (value.kind == FROGLET_PERSISTENT_MAP) {
-        /* A sum: two equal maps may hold the keys of one hash in two orders. */
-        uint64_t hash = (uint64_t)froglet_as_champ(value)->count;
-        for (int64_t i = 0; i < froglet_as_champ(value)->count; i++) {
-            FletLlvmPersistentEntry entry;
-            if (fletllvm_persistent_at(&value, i, &entry, status))
-                hash += fletllvm_hash_with(fletllvm_hash_mix(entry.key, status), fletllvm_hash_mix(entry.value, status));
-        }
-        return hash;
-    }
+    if (value.kind == FROGLET_PERSISTENT_LIST || value.kind == FROGLET_PERSISTENT_MAP)
+        return fletllvm_family_of(value.kind)->hash(value, status);
     int32_t count = 0;
     const void *shape = NULL;
     if (!fletllvm_parts(value, &count, &shape))
@@ -1653,6 +1686,26 @@ static uint64_t fletllvm_hash_mix(FrogletValue value, FrogletStatus *status) {
     uint64_t hash = (uint64_t)(uintptr_t)shape;
     for (int32_t i = 0; i < count; i++)
         hash = fletllvm_hash_with(hash, fletllvm_hash_mix(fletllvm_part_of(value, i), status));
+    return hash;
+}
+
+static uint64_t fletllvm_vector_hash(FrogletValue value, FrogletStatus *status) {
+    const FrogletPersistentList *list = froglet_as_vector(value);
+    uint64_t hash = (uint64_t)list->count;
+    for (int64_t i = 0; i < list->count; i++)
+        hash = fletllvm_hash_with(hash, fletllvm_hash_mix(froglet_element_boxed(list->definition,
+            froglet_vector_at(list, list->definition, i)), status));
+    return hash;
+}
+
+static uint64_t fletllvm_champ_hash(FrogletValue value, FrogletStatus *status) {
+    /* A sum: two equal maps may hold the keys of one hash in two orders. */
+    uint64_t hash = (uint64_t)froglet_as_champ(value)->count;
+    for (int64_t i = 0; i < froglet_as_champ(value)->count; i++) {
+        FletLlvmPersistentEntry entry;
+        if (fletllvm_persistent_at(&value, i, &entry, status))
+            hash += fletllvm_hash_with(fletllvm_hash_mix(entry.key, status), fletllvm_hash_mix(entry.value, status));
+    }
     return hash;
 }
 
@@ -3768,7 +3821,11 @@ static FrogletValue fletllvm_text_pad(FrogletValue receiver, int64_t width, cons
     return froglet_from_text(text);
 }
 
-void fletllvm_get_index(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status) {
+/* What an index of a collection gives, `container`'s kind being known where this is written: in fletllvm_get_index the kinds every
+ * program may have, in each family's own function its kind (FLETLLVM_FAMILY). So are fletllvm_set_index_known and the others below
+ * whose names end alike. */
+static inline __attribute__((always_inline)) void fletllvm_index_known(const FrogletValue *container, const FrogletValue *index,
+    FrogletValue *out, FrogletStatus *status) {
     if (container->kind == FROGLET_PERSISTENT_LIST) {
         fletllvm_vector_method(container, "get", index, 1, out, status);
         return;
@@ -3855,7 +3912,15 @@ void fletllvm_get_index(const FrogletValue *container, const FrogletValue *index
     fletllvm_fail_kind(status, container, "does not support indexing.");
 }
 
-void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index, const FrogletValue *val, FrogletStatus *status) {
+void fletllvm_get_index(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status) {
+    if (FROGLET_IS_FAMILY_KIND(container->kind))
+        fletllvm_family_of(container->kind)->index(container, index, out, status);
+    else
+        fletllvm_index_known(container, index, out, status);
+}
+
+static inline __attribute__((always_inline)) void fletllvm_set_index_known(const FrogletValue *container, const FrogletValue *index,
+    const FrogletValue *val, FrogletStatus *status) {
     if (container->kind == FROGLET_LIST) {
         if (index->kind != FROGLET_INTEGER) {
             froglet_fail(status, FROGLET_LIST_INDEX, "List index must be an Int within bounds.");
@@ -3907,6 +3972,13 @@ void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index
         return;
     }
     fletllvm_fail_kind(status, container, "does not support indexed assignment.");
+}
+
+void fletllvm_set_index(const FrogletValue *container, const FrogletValue *index, const FrogletValue *val, FrogletStatus *status) {
+    if (FROGLET_IS_FAMILY_KIND(container->kind))
+        fletllvm_family_of(container->kind)->set_index(container, index, val, status);
+    else
+        fletllvm_set_index_known(container, index, val, status);
 }
 
 /* What the emitted code does itself on a List, for when it cannot: an index from the end, no room, an error. fletobj.c
@@ -4543,13 +4615,8 @@ static void fletllvm_fail_member(FrogletStatus *status, const FrogletValue *rece
     fletllvm_fail_saying(status, "FLET3004", "Type '%s' has no %s '%s'.", fletllvm_runtime_type_name(fletllvm_active_mod, receiver), what, name);
 }
 
-void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
+static inline __attribute__((always_inline)) void fletllvm_property_known(const FrogletValue *receiver, const char *prop,
     FrogletValue *out, FrogletStatus *status) {
-    char *prop = fletllvm_const_cstr(mod, name_const_idx);
-    if (prop == NULL) {
-        froglet_fail(status, "FLET2005", "Invalid property name.");
-        return;
-    }
 #ifdef FROGLET_RT_WORKERS
     if (receiver->kind == FROGLET_OBJECT && fletllvm_class_of(((FrogletObject *)receiver->payload.reference)->klass) == NULL) {
         FrogletValue member;
@@ -4560,7 +4627,7 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
     }
 #endif
     if (fletllvm_is_json(receiver)) {
-        fletllvm_json_member(*receiver, prop, NULL, -1, out, status);
+        fletllvm_json_members(*receiver, prop, NULL, -1, out, status);
         return;
     }
     if (fletllvm_is_sorted(receiver)) {
@@ -4662,14 +4729,21 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
     fletllvm_fail_member(status, receiver, "property", prop);
 }
 
-void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
-    FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
-    char *m = fletllvm_const_cstr(mod, name_const_idx);
-    if (m == NULL) {
-        froglet_fail(status, "FLET2005", "Invalid native method name.");
-        return;
-    }
-    uint8_t id = fletllvm_method_id(mod, name_const_idx, m);
+void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
+    FrogletValue *out, FrogletStatus *status) {
+    const char *prop = fletllvm_const_cstr(mod, name_const_idx);
+    if (prop == NULL)
+        froglet_fail(status, "FLET2005", "Invalid property name.");
+    else if (FROGLET_IS_FAMILY_KIND(receiver->kind))
+        fletllvm_family_of(receiver->kind)->property(receiver, prop, out, status);
+    else
+        fletllvm_property_known(receiver, prop, out, status);
+}
+
+/* A call of the method `m`, whose number is `id`: it is written in each method's own function too (FLETLLVM_METHOD), where both
+ * are known. */
+static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvmModule *mod, const FrogletValue *receiver, const char *m,
+    uint8_t id, FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
 #ifdef FROGLET_RT_WORKERS
     if (receiver->kind == FROGLET_OBJECT && fletllvm_class_of(((FrogletObject *)receiver->payload.reference)->klass) == NULL) {
         FrogletValue member;
@@ -4680,7 +4754,7 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
     }
 #endif
     if (fletllvm_is_json(receiver)) {
-        fletllvm_json_member(*receiver, m, args, argc, out, status);
+        fletllvm_json_members(*receiver, m, args, argc, out, status);
         return;
     }
     if (fletllvm_is_sorted(receiver)) {
@@ -5014,6 +5088,84 @@ void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiv
     }
     fletllvm_fail_member(status, receiver, "method", m);
 }
+
+static inline __attribute__((always_inline)) void fletllvm_method(FletLlvmModule *mod, const FrogletValue *receiver, const char *m,
+    uint8_t id, FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
+    if (FROGLET_IS_FAMILY_KIND(receiver->kind))
+        fletllvm_family_of(receiver->kind)->method(mod, receiver, m, id, args, argc, out, status);
+    else
+        fletllvm_method_known(mod, receiver, m, id, args, argc, out, status);
+}
+
+void fletllvm_call_native_method(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
+    FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
+    const char *m = fletllvm_const_cstr(mod, name_const_idx);
+    if (m == NULL)
+        froglet_fail(status, "FLET2005", "Invalid native method name.");
+    else
+        fletllvm_method(mod, receiver, m, fletllvm_method_id(mod, name_const_idx, m), args, argc, out, status);
+}
+
+/* Each method's own function, which the code calls for a name it knows (FullWriter.methodSymbol). */
+#define X(NAME) \
+    void fletllvm_method_##NAME(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx, FrogletValue *args, int32_t argc, \
+        FrogletValue *out, FrogletStatus *status) { \
+        (void)name_const_idx; \
+        fletllvm_method(mod, receiver, #NAME, FLETLLVM_M_##NAME, args, argc, out, status); \
+    }
+FLETLLVM_METHOD_NAMES(X)
+#undef X
+
+/* Each family's own functions, where the kind is known. */
+#define FLETLLVM_FAMILY(NAME, KIND, EQUAL, HASH) \
+    static void fletllvm_family_##NAME##_index(const FrogletValue *container, const FrogletValue *index, FrogletValue *out, FrogletStatus *status) { \
+        FrogletValue known = *container; \
+        known.kind = KIND; \
+        fletllvm_index_known(&known, index, out, status); \
+    } \
+    static void fletllvm_family_##NAME##_set_index(const FrogletValue *container, const FrogletValue *index, const FrogletValue *val, FrogletStatus *status) { \
+        FrogletValue known = *container; \
+        known.kind = KIND; \
+        fletllvm_set_index_known(&known, index, val, status); \
+    } \
+    static void fletllvm_family_##NAME##_property(const FrogletValue *receiver, const char *prop, FrogletValue *out, FrogletStatus *status) { \
+        FrogletValue known = *receiver; \
+        known.kind = KIND; \
+        fletllvm_property_known(&known, prop, out, status); \
+    } \
+    static void fletllvm_family_##NAME##_method(FletLlvmModule *mod, const FrogletValue *receiver, const char *m, uint8_t id, FrogletValue *args, \
+        int32_t argc, FrogletValue *out, FrogletStatus *status) { \
+        FrogletValue known = *receiver; \
+        known.kind = KIND; \
+        fletllvm_method_known(mod, &known, m, id, args, argc, out, status); \
+    } \
+    static bool fletllvm_family_##NAME##_iterable(const FrogletValue *container, int64_t *count, int64_t *version) { \
+        FrogletValue known = *container; \
+        known.kind = KIND; \
+        return fletllvm_iterable_known(&known, count, version); \
+    } \
+    static void fletllvm_family_##NAME##_item(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, \
+        FrogletStatus *status) { \
+        FrogletValue known = *container; \
+        known.kind = KIND; \
+        fletllvm_item_known(&known, index, version, out, status); \
+    } \
+    static void fletllvm_family_##NAME##_value(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, \
+        FrogletStatus *status) { \
+        FrogletValue known = *container; \
+        known.kind = KIND; \
+        fletllvm_value_known(&known, index, version, out, status); \
+    } \
+    static const FletLlvmFamily fletllvm_family_##NAME = { fletllvm_family_##NAME##_index, fletllvm_family_##NAME##_set_index, \
+        fletllvm_family_##NAME##_property, fletllvm_family_##NAME##_method, fletllvm_family_##NAME##_iterable, fletllvm_family_##NAME##_item, \
+        fletllvm_family_##NAME##_value, EQUAL, HASH };
+FLETLLVM_FAMILY(deque, FROGLET_DEQUE, NULL, NULL)
+FLETLLVM_FAMILY(queue, FROGLET_PRIORITY_QUEUE, NULL, NULL)
+FLETLLVM_FAMILY(sorted_set, FROGLET_SORTED_SET, NULL, NULL)
+FLETLLVM_FAMILY(sorted_map, FROGLET_SORTED_MAP, NULL, NULL)
+FLETLLVM_FAMILY(slots, FROGLET_SLOT_MAP, NULL, NULL)
+FLETLLVM_FAMILY(vector, FROGLET_PERSISTENT_LIST, fletllvm_vector_equal, fletllvm_vector_hash)
+FLETLLVM_FAMILY(champ, FROGLET_PERSISTENT_MAP, fletllvm_champ_equal, fletllvm_champ_hash)
 
 void fletllvm_list_add(FletLlvmModule *mod, const FrogletValue *receiver, int32_t name_const_idx,
     FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
