@@ -1,6 +1,7 @@
 # TypeScript, compiled by Froglet
 
-Design note, 23 December 2026. Nothing of it is in the repository yet. It rests on a trial of 22 and 23 December: a prototype of the front end and
+Design note, 23 December 2026. No code of it is on the main branch yet: `claude/typescript` holds the first slice, `claude/typescript-types` and
+`claude/typescript-meaning` the repairs of its review, still to be joined, and `claude/typescript-trial` the programs of the trial. The note rests on a trial of 22 and 23 December: a prototype of the front end and
 of its hook in frog, JavaScript's library written in Froglet, nine modules and about twenty small programs translated by hand to find the rules,
 and measures. The author's request is settled: Froglet's own compiler turns well-typed TypeScript into machine code, with no engine inside,
 everything lives in one library, `interop.typescript`, and the speed is compared with Node and with Bun. Section 8 lists what is still to decide.
@@ -187,6 +188,39 @@ Counted in npm itself, 174 packages: 39 carry `.d.ts` files, none carries its `.
 - **Read, not run**: `.d.ts`. The prototype's parser reads Deno's 23,337 lines of them and 438 of 439 symbols come back the same. They type what a program names; they hold no code.
 - **Out**: `.js` packages, `.jsx` and `.tsx`, `node:` modules, native add-ons. The prototype says so: `'lodash' is a package: its code is JavaScript, which has no types to compile from.`
 
+### A project that keeps its JavaScript
+
+Asked by the author on 24 December 2026, for Unbound, which runs on LilyFrame applications written for Electron: a project mixes TypeScript, JavaScript and Froglet; its JavaScript stays in the engine
+that the application has already (Node for the main process, V8 for the pages), and as much of its TypeScript as possible becomes machine code. No engine is added, so section 2 stands.
+
+frog sorts the project's `.ts` files. What it compiles becomes one native package, by the way that `frog build --lib --for javascript` has today, and a module of the same name and the same exports
+takes the file's place; all the rest is left as it is. Here a form that frog does not compile is no error: a report names each file, compiled or left, and the line that keeps it out.
+
+A file is compiled when all of this holds:
+
+1. frog compiles it, and every file that it imports: compiled code calls the engine only through a function it was given.
+2. What crosses means the same on both sides. A plain object is copied when it crosses, so a file is left when it changes an object it was given, keeps one, or gives one that it goes on changing. An
+   object of a class crosses as itself.
+3. It is worth it. On an Apple M2 a call costs 0.1 microsecond, one with a short text 0.4, one with a list of 1,000 numbers 20 ([libraries.md](../froglet/libraries.md)): long work gains, a thousand small calls
+   lose. The report gives the time of both, measured on the project's own run, and a file that loses is left. Section 5 says where V8 is still ahead.
+
+**One piece aimed at, and written in Froglet.** Decided by the author the same day. `blur.native.flet` beside `blur.js` (or `blur.ts`) stands for it in the native version, and the web keeps the JavaScript. It is
+the file per target that Froglet modules have (FROGLET_SPEC.md §15.3), with one difference: beside JavaScript it may export a part of the names only, and the others stay in the engine, so that one slow function is
+replaced without the rest of its file. Nobody who imports `blur` changes a line. Where the types of the JavaScript are known, frog holds the two signatures to each other; `frog run --compare`, which runs two
+engines for contracts today, would run both versions on the same values and show the first difference. A Froglet function that still needs the JavaScript is given it as a parameter, by rule 1.
+
+**Froglet is offered, never required.** Decided by the author: an application runs with no Froglet written in it, and Froglet is the easy way to make it faster.
+
+- The report puts first the files that take the most time and that frog does not compile: `blur.js: 40 % of the time, no types; write blur.native.flet`.
+- One command writes that file with the right functions, their types as far as they are known, and bodies that say what is left to do. It writes over no file.
+- What only Froglet has, its own screens, the graphics card, workers, is used from such a file, one at a time, next to the JavaScript that stays.
+
+- **The sources are needed.** An application already published holds JavaScript, most often made small, and no types.
+- **JavaScript alone** goes through the same front end, which lacks only its types. Those that comments (JSDoc) or a `.d.ts` beside the file give may do, checked when a value comes in: to be tried after this, on real files.
+- **Tried on 24 December 2026**: a package of `frog build --lib --for javascript`, unchanged, in the main process of an application that `unbound-electron` opens (Node 22.24, a Mac with an M2): calls, errors, a function given,
+  an `Async` form, the end of the program. A page asks the main process for it with `ipcRenderer.invoke`. No time was measured.
+- **Not known yet**: whether a page can reach the native package without that detour, since it has no Node; what becomes of the state of a module that several workers load; `async` exports; a bundler that already joins the files.
+
 ## 7. Slices, in order
 
 Each ends with its cases in `tests/`, a script `Tools/FrogCliSelfHost/tests/TypeScript.sh`, an example in `Examples/Interop/typescript/` and its lines in `Docs/froglet/`. From slice 3 on,
@@ -197,10 +231,14 @@ a generator also writes random well-typed programs, for which frog must print wh
 2. **JavaScript's library.** The trial's library, tidied, with R11 and R13. Test: the Froglet side of its 30 cases, which needs no front end. Done when none differs from Node, `math-last-digit` apart.
 3. **The types.** Unions, narrowing, literals as classes, dictionaries, tuples, inheritance, generics, computed types, destructuring, every statement, any value thrown. Test: the modules store, machine, format, validator and
    inject, and the small programs, compiled by frog and no longer by hand. Done when each prints Node's output.
-4. **Order.** Generators, iterators, `async`, promises, timers, uncaught errors, import cycles, a constant read too early. Test: the modules lru, parser, entities and graph; the event-loop and promise cases.
-5. **The editor.** Hover, completion, definition and rename through `.ts` files, `tsconfig.json`, `--watch`. Test: `Lsp.sh`.
-6. **Speed.** R1 to R10 (each can start now, apart from this branch), then `Int` proved by the front end. Test: the eleven programs, outputs compared, instructions counted. Done when none is slower than Node.
-7. **Everywhere.** Linux, Windows, jars, web pages. Test: slices 1 to 4 on each target.
+4. **Beside JavaScript.** The sorting, the replaced modules and the report of section 6, for a program that Node runs; then the main process of an application on `unbound-electron`; then its pages. Test: a
+   project of `.ts`, `.js` and `.flet` files gives the same output with and without frog, each rule that leaves a file has a program that would differ without it, and one real application runs. Done when
+   the report's gain is measured, and no file that loses is compiled. Then the replaced piece, `name.native.flet`: one function of a `.js` file, the native version and the web one compared; a signature that
+   does not fit is refused; the command that writes the first file, whose text compiles as it is.
+5. **Order.** Generators, iterators, `async`, promises, timers, uncaught errors, import cycles, a constant read too early. Test: the modules lru, parser, entities and graph; the event-loop and promise cases.
+6. **The editor.** Hover, completion, definition and rename through `.ts` files, `tsconfig.json`, `--watch`. Test: `Lsp.sh`.
+7. **Speed.** R1 to R10 (each can start now, apart from this branch), then `Int` proved by the front end. Test: the eleven programs, outputs compared, instructions counted. Done when none is slower than Node.
+8. **Everywhere.** Linux, Windows, jars, web pages. Test: slices 1 to 3, and 5, on each target.
 
 ## 8. For the author to decide
 
@@ -208,7 +246,8 @@ a generator also writes random well-typed programs, for which frog must print wh
 2. **A cast or a guard that lies** (`JSON.parse(text) as User`, and the text holds something else). Node goes on with the wrong value; frog can stop with `FLET2012`. Recommended: stop.
    In the trial's program of lies, five lines differ from Node, all because of this.
 3. **Does frog replace TypeScript's checker?** Recommended: no. frog finds the types it needs and refuses what it cannot work out; `tsc`, in the developer's editor, stays the judge of the rest.
-4. **JavaScript packages of npm.** Recommended: refuse them with a clear message, as section 6 says, and look again after slice 6. The only other way is an engine, which the request excludes.
+4. **JavaScript packages of npm.** Recommended: refuse them with a clear message, as section 6 says, and look again after slice 7. The only other way is an engine, which the request excludes;
+   a project that has one already keeps them in it (section 6).
 
 ## 9. What is not known yet
 
