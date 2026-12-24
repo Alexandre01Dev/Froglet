@@ -1,0 +1,113 @@
+// What it costs to make, use and drop things: `work <shape>`, about a million things each. The same shapes, by the same names,
+// are in work.c, work.cpp and work.rs; ../memory.py compares the instructions and the peaks.
+include std.cli as cli;
+
+class Tree { var left: Tree?; var right: Tree?; init(left: Tree?, right: Tree?) { this.left = left; this.right = right; } }
+class Link { var value: Int; var next: Link?; init(value: Int, next: Link?) { this.value = value; this.next = next; } }
+class Row { var id: Int; var size: Int; init(id: Int, size: Int) { this.id = id; this.size = size; } }
+class Child {
+    var parent: Child?;
+    var left: Child? = null;
+    var right: Child? = null;
+    init(parent: Child?) { this.parent = parent; }
+}
+class Both { var value: Int; var before: Both? = null; var after: Both? = null; init(value: Int) { this.value = value; } }
+
+fun build(depth: Int): Tree { return if (depth == 0) Tree(null, null) else Tree(build(depth - 1), build(depth - 1)); }
+fun count(tree: Tree?): Int { return if (tree == null) 0 else 1 + count(tree.left) + count(tree.right); }
+fun links(length: Int): Link? { Link? head = null; for (i in 0..length) { head = Link(i, head); }; return head; }
+fun total(head: Link?): Int {
+    var sum = 0;
+    Link? at = head;
+    while (true) {
+        Link? here = at;
+        if (here == null) { return sum; };
+        sum += here.value;
+        at = here.next;
+    };
+    return sum;
+}
+fun grow(parent: Child?, depth: Int): Child {
+    Child made = Child(parent);
+    if (depth > 0) { made.left = grow(made, depth - 1); made.right = grow(made, depth - 1); };
+    return made;
+}
+
+fun tree(): Int { var sum = 0; for (k in 0..32) { sum += count(build(14)); }; return sum; }
+fun chain(): Int { var sum = 0; for (k in 0..100) { sum += total(links(10000)) % 1000; }; return sum; }
+fun walk(): Int { Link? head = links(1000); var sum = 0; for (k in 0..1000) { sum += total(head) % 1000; }; return sum; }
+fun objects(): Int {
+    var sum = 0;
+    for (k in 0..1000) {
+        List<Row> rows = [];
+        for (i in 0..1000) { rows.add(Row(i, k)); };
+        for (row in rows) { sum += row.id + row.size; };
+    };
+    return sum;
+}
+fun shared(): Int {
+    List<Row> rows = [];
+    for (i in 0..1000) { rows.add(Row(i, 1)); };
+    var sum = 0;
+    for (k in 0..1000) {
+        List<Row> picked = [];
+        for (row in rows) { picked.add(row); };
+        sum += picked[k].id;
+    };
+    return sum;
+}
+fun map(): Int {
+    var sum = 0;
+    for (k in 0..100) {
+        Map<Int, Row> rows = {};
+        for (i in 0..10000) { rows[i * 7] = Row(i, k); };
+        for (i in 0..10000) { sum += rows[i * 7].size; };
+    };
+    return sum;
+}
+fun parent(): Int { var sum = 0; for (k in 0..32) { Child top = grow(null, 14); sum += if (top.left == null) 0 else 1; }; return sum; }
+fun ring(): Int {
+    var sum = 0;
+    for (k in 0..10000) {
+        Both first = Both(k);
+        Both last = first;
+        for (i in 1..100) { Both next = Both(i); next.before = last; last.after = next; last = next; };
+        last.after = first;
+        first.before = last;
+        sum += first.before?.value ?? 0;
+    };
+    return sum;
+}
+fun texts(): Int {
+    var sum = 0;
+    for (k in 0..1000) {
+        List<String> all = [];
+        for (i in 0..1000) { all.add("item ${i + k}"); };
+        for (text in all) { sum += text.length; };
+    };
+    return sum;
+}
+fun queue(): Int {
+    Deque<Row> waiting = Deque<Row>();
+    var sum = 0;
+    for (k in 0..1000000) {
+        waiting.pushBack(Row(k, 1));
+        if (waiting.length > 1000) { sum += waiting.popFront().size; };
+    };
+    return sum;
+}
+
+Int sum = match (cli.args()[0]) {
+    "tree" => tree(),
+    "chain" => chain(),
+    "walk" => walk(),
+    "objects" => objects(),
+    "shared" => shared(),
+    "map" => map(),
+    "parent" => parent(),
+    "ring" => ring(),
+    "texts" => texts(),
+    "queue" => queue(),
+    _ => 0
+};
+print(sum);
