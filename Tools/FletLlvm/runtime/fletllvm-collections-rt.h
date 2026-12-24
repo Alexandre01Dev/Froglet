@@ -255,7 +255,7 @@ void fletllvm_deque_room(uint64_t cell, FrogletStatus *status) {
     froglet_deque_grow(deque, deque->definition, status);
 }
 
-void fletllvm_fail_empty(FrogletStatus *status, int32_t what) {
+FROGLET_SMALL void fletllvm_fail_empty(FrogletStatus *status, int32_t what) {
     static const char *const said[] = {
         "popFront() requires a non-empty Deque.", "popBack() requires a non-empty Deque.",
         "pop() requires a non-empty PriorityQueue.", "peek() requires a non-empty PriorityQueue.",
@@ -312,7 +312,7 @@ FLETLLVM_FLAT void fletllvm_queue_first_any(uint64_t cell, int32_t form, bool ta
 
 /* ── PersistentList ──────────────────────────────────────────────────────────────────────────────────────────────── */
 
-void fletllvm_fail_vector_index(FrogletStatus *status) {
+FROGLET_SMALL void fletllvm_fail_vector_index(FrogletStatus *status) {
     froglet_fail(status, FROGLET_LIST_INDEX, "PersistentList index must be an Int within bounds.");
 }
 
@@ -477,7 +477,7 @@ static bool fletllvm_champ_method(const FrogletValue *receiver, const char *m, c
     }
 
 /* FLET2508: a key a sorted collection cannot order with those it holds. */
-static bool fletllvm_fail_unordered(FrogletStatus *status, const FrogletValue *container, const FrogletValue *key) {
+FROGLET_SMALL static bool fletllvm_fail_unordered(FrogletStatus *status, const FrogletValue *container, const FrogletValue *key) {
     char *text = fletllvm_display(*key);
     fletllvm_fail_saying(status, "FLET2508", "A %s orders numbers or Strings, one kind per collection, and cannot hold '%s' %s here.",
         fletllvm_collection_name(container->kind), fletllvm_runtime_type_name(fletllvm_active_mod, key), text != NULL ? text : "?");
@@ -734,7 +734,7 @@ FLETLLVM_FLAT bool fletllvm_slots_remove_any(uint64_t cell, int32_t form, int64_
 }
 
 /* The virtual machine's failure for a handle that names no value. */
-static void fletllvm_fail_stale(FrogletStatus *status, const FrogletValue *handle) {
+FROGLET_SMALL static void fletllvm_fail_stale(FrogletStatus *status, const FrogletValue *handle) {
     char *text = fletllvm_display(*handle);
     fletllvm_fail_saying(status, FROGLET_SLOT_STALE, "SlotMap has no live value for handle '%s': it was removed, or never issued.",
         text != NULL ? text : "?");
@@ -902,7 +902,7 @@ void fletllvm_create_collection(int32_t kind_tag, FrogletValue *out, FrogletStat
     fletllvm_create_typed(kind_tag, 0, out, status);
 }
 
-static void fletllvm_fail_source(FrogletStatus *status, const char *kind, const FrogletValue *source) {
+FROGLET_SMALL static void fletllvm_fail_source(FrogletStatus *status, const char *kind, const FrogletValue *source) {
     fletllvm_fail_saying(status, "FLET2503", "A %s cannot be built from a value of type '%s'.", kind, fletllvm_runtime_type_name(fletllvm_active_mod, source));
 }
 

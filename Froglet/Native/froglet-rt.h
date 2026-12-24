@@ -53,8 +53,15 @@
 #endif
 #define FROGLET_LIKELY(CONDITION) __builtin_expect(!!(CONDITION), 1)
 #define FROGLET_UNLIKELY(CONDITION) __builtin_expect(!!(CONDITION), 0)
+/* Before a function that runs once, or to say what failed: its code is made small, not fast. */
+#if defined(__clang__)
+#define FROGLET_SMALL __attribute__((noinline, cold, minsize))
+#else
+#define FROGLET_SMALL __attribute__((noinline, cold))
+#endif
 #else
 #define FROGLET_MAYBE_UNUSED
+#define FROGLET_SMALL
 #define FROGLET_ALWAYS_INLINE
 #define FROGLET_LIKELY(CONDITION) (CONDITION)
 #define FROGLET_UNLIKELY(CONDITION) (CONDITION)
@@ -1510,10 +1517,24 @@ static inline FROGLET_ALWAYS_INLINE FrogletValue froglet_retain(FrogletValue val
     return value;
 }
 
-FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record);
-FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list);
+/*
+ * What frees a dead cell is a function of each file that includes this header, or with FROGLET_FREES_HERE one of this file that others
+ * call too, which define FROGLET_FREES_ELSEWHERE: fletllvm-inline.c, whose functions go to every unit of a program, else had the
+ * 7 KB of them in each.
+ */
+#if !defined(FROGLET_FREES_HERE) && !defined(FROGLET_FREES_ELSEWHERE)
+#define FROGLET_FREES FROGLET_MAYBE_UNUSED static
+#elif defined(__GNUC__) && !defined(_WIN32)
+#define FROGLET_FREES __attribute__((visibility("hidden")))
+#else
+#define FROGLET_FREES
+#endif
+
+FROGLET_FREES void froglet_release_cell(FrogletRecord *record);
+FROGLET_FREES void froglet_release_list(FrogletList *list);
 /* Frees a string or a map whose count reached zero; froglet-rt-text.h. */
-FROGLET_MAYBE_UNUSED static void froglet_release_text_or_map(FrogletValue value);
+FROGLET_FREES void froglet_release_text_or_map(FrogletValue value);
+FROGLET_FREES void froglet_release_rest(FrogletValue value);
 /* Ordinal string equality, for froglet_equals; froglet-rt-text.h. */
 static inline bool froglet_text_equal(FrogletValue left, FrogletValue right);
 
@@ -1530,6 +1551,9 @@ FROGLET_MAYBE_UNUSED static void froglet_error_cell_end(FrogletRecord *record);
  * it, the address of every released local escaped into a call, and a local that only ever held null could
  * no longer be proven null: the record kernel carried four real calls an iteration for variables nothing
  * ever wrote. Freeing a cell, which walks its fields, is the rare case and lives out of line.
+ *
+ * With FROGLET_RELEASE_APART, a runtime's file, what comes after the count is one call (froglet_release_rest): written at each
+ * of its hundreds of releases, the choice of what frees the cell was a tenth of the runtime.
  */
 static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
     FrogletValue value = *slot;
@@ -1537,6 +1561,11 @@ static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
     if (!froglet_is_reference(value) || (value.auxiliary & FROGLET_AUX_FRAME))
         return;
     FROGLET_ON_RC(froglet_profile_releases);
+#ifdef FROGLET_RELEASE_APART
+    if (--*froglet_references_of(value) <= 0 || (value.auxiliary & FROGLET_AUX_CYCLIC))
+        froglet_release_rest(value);
+    return;
+#endif
     if (--*froglet_references_of(value) > 0) {
         /* native-objects: a count that dropped without reaching zero may have left a cycle behind. Only a
          * cell that can be on one is remembered, and only those carry the mark. */
@@ -1555,11 +1584,29 @@ static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
         froglet_release_dead(value);
 }
 
+FROGLET_FREES void froglet_release_child(FrogletValue child);
+#ifndef FROGLET_FREES_ELSEWHERE
+/* The rest of a release, once the count is one less: a cell that is dead, or that can be on a cycle. */
+FROGLET_FREES void froglet_release_rest(FrogletValue value) {
+    if (*froglet_references_of(value) > 0) {
+        if (value.auxiliary & FROGLET_AUX_CYCLIC)
+            froglet_cycle_note(value.payload.reference, value.kind);
+    } else if (value.kind == FROGLET_LIST) {
+        froglet_release_list(froglet_as_list(value));
+    } else if (value.kind == FROGLET_RECORD || value.kind == FROGLET_ENUM || value.kind == FROGLET_ERROR) {
+        froglet_release_cell(froglet_as_record(value));
+    } else if (value.kind == FROGLET_STRING || value.kind == FROGLET_MAP) {
+        froglet_release_text_or_map(value);
+    } else {
+        froglet_release_dead(value);
+    }
+}
+
 /*
  * native-objects: releases one count a dying cell held, from the slow path. Not froglet_release, for the
  * reason given above it: the fast path must stay out of any cycle of calls so clang keeps inlining it.
  */
-FROGLET_MAYBE_UNUSED static void froglet_release_child(FrogletValue child) {
+FROGLET_FREES void froglet_release_child(FrogletValue child) {
     if (!froglet_is_reference(child) || (child.auxiliary & FROGLET_AUX_FRAME))
         return;
     if (--*froglet_references_of(child) > 0) {
@@ -1581,7 +1628,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_child(FrogletValue child) {
  * after, so no chain, through whichever field, recurses once per link and overflows the stack in the one place a
  * program has already finished with the data.
  */
-FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
+FROGLET_FREES void froglet_release_cell(FrogletRecord *record) {
     while (record != NULL) {
         FrogletRecord *next = NULL;
         const FrogletRecordDef *definition = froglet_definition_of(record);
@@ -1651,16 +1698,18 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
         record = next;
     }
 }
+#endif
 
 static inline size_t froglet_list_block_size(const FrogletListDef *definition, int64_t inline_capacity) {
     return sizeof(FrogletList) + (size_t)inline_capacity * definition->element_size;
 }
 
+#ifndef FROGLET_FREES_ELSEWHERE
 /*
  * Frees a list whose count reached zero. Its elements hold no references, so there is nothing to walk: the
  * separate array goes back to the system if the list grew into one, and the cell to its pool.
  */
-FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list) {
+FROGLET_FREES void froglet_release_list(FrogletList *list) {
     /* native-objects: a list of references gives each element its count back. */
     if (list->definition->holds_references) {
         int64_t count = list->count;
@@ -1703,6 +1752,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list) {
         froglet_mem_free(list);
     }
 }
+#endif
 
 /* Stores a value the caller keeps: the slot takes its own count. */
 /* Always inlined, like release: once strings and maps joined the reference kinds, clang stopped inlining it,

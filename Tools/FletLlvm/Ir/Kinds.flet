@@ -164,6 +164,8 @@ export class CodeRegion {
 }
 
 export class Kinds {
+    // No method here has the name of one that the writer of units calls: units are written by workers, whose code is found by the
+    // names of the methods it calls (FLET1983), and this class calls names that the rest of frog has too.
     var module: Module;
     var constructors: Constructors;
     /// For each instruction: 0 when it never runs; else 64 plus what it pushes, or stores (StoreLocal, StoreGlobal,
@@ -375,9 +377,9 @@ export class Kinds {
         for (function in module.functions) {
             this.parameterCells.add(this.cellFact.length);
             for (p in function.parameters) {
-                this.newCell(0);
+                this.newFactCell(0);
             }
-            this.resultCells.add(this.newCell(0));
+            this.resultCells.add(this.newFactCell(0));
             this.reached.add(false);
             this.open.add(false);
             this.groupUp.add(this.groups.length);
@@ -391,12 +393,12 @@ export class Kinds {
             this.upvalueCells.add(none);
         }
         // The top-level code, as one more function.
-        this.resultCells.add(this.newCell(0));
+        this.resultCells.add(this.newFactCell(0));
         this.pending.add(false);
         this.regions.add(null);
         this.globalCells = this.cellFact.length;
         for (g in 0..module.globalNames.length) {
-            this.newCell(if (given[g]) 0 else NULL());
+            this.newFactCell(if (given[g]) 0 else NULL());
         }
         this.makeFields();
         this.foreign = module.shims.length > 0;
@@ -416,7 +418,7 @@ export class Kinds {
             Int fact = if (recordsMade[this.recordCells.length]) ANY() else 0;
             this.recordCells.add(this.cellFact.length);
             for (field in record.fields) {
-                this.newCell(fact);
+                this.newFactCell(fact);
             }
         }
         for (definition in module.enums) {
@@ -431,7 +433,7 @@ export class Kinds {
             // The runtime makes Results of its own (futures).
             Bool runtimeMade = afterDot(definition.name) == "Result" || enumsMade[this.enumCells.length - 1];
             for (k in 0..width) {
-                this.newCell(if (runtimeMade) ANY() else 0);
+                this.newFactCell(if (runtimeMade) ANY() else 0);
             }
         }
         for (c in module.constants) {
@@ -918,7 +920,7 @@ export class Kinds {
     fun layouts(): List<Layout> {
         List<Layout> all = [];
         for (cells in this.fieldCells) {
-            all.add(this.layoutOf(cells));
+            all.add(this.commonLayout(cells));
         }
         for (t in 0..this.module.records.length) {
             all.add(this.layoutFrom(this.recordCells[t], this.module.records[t].fields.length));
@@ -934,10 +936,10 @@ export class Kinds {
         for (i in 0..count) {
             cells.add(first + i);
         }
-        return this.layoutOf(cells);
+        return this.commonLayout(cells);
     }
 
-    fun layoutOf(cells: List<Int>): Layout {
+    fun commonLayout(cells: List<Int>): Layout {
         List<Int> tags = [];
         for (cell in cells) {
             tags.add(this.placeTag(cell));
@@ -1100,7 +1102,7 @@ export class Kinds {
 
     // ── Places ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-    fun newCell(fact: Int): Int {
+    fun newFactCell(fact: Int): Int {
         Int id = this.cellFact.length;
         this.cellFact.add(fact);
         this.cellBytes.add(false);
@@ -1490,9 +1492,9 @@ export class Kinds {
         if (known != null) {
             return known as Int;
         }
-        Int cell = this.newCell(0);
+        Int cell = this.newFactCell(0);
         for (k in 1..count) {
-            this.newCell(0);
+            this.newFactCell(0);
         }
         this.siteCells[ip] = cell;
         return cell;
@@ -1511,8 +1513,8 @@ export class Kinds {
         if (known != null) {
             return known as Int;
         }
-        Int keys = this.newCell(0);
-        this.cellValues[keys] = this.newCell(0);
+        Int keys = this.newFactCell(0);
+        this.cellValues[keys] = this.newFactCell(0);
         this.siteCells[ip] = keys;
         return keys;
     }
@@ -1650,7 +1652,7 @@ export class Kinds {
                         this.cellFact[cell] = 47;
                     }
                 } else {
-                    cell = this.newCell(0);
+                    cell = this.newFactCell(0);
                     List<Int>? known = this.fieldsByName.get(field.name);
                     if (known == null) {
                         List<Int> only = [cell];
@@ -1664,10 +1666,10 @@ export class Kinds {
                 if (field.defaultKind == 0) {
                     fact = this.constantFact(field.defaultConstant, -1);
                 } else if (field.defaultKind == 1) {
-                    fact = LIST() + 64 * (this.newCell(0) + 1);
+                    fact = LIST() + 64 * (this.newFactCell(0) + 1);
                 } else if (field.defaultKind == 2) {
-                    Int keys = this.newCell(0);
-                    this.cellValues[keys] = this.newCell(0);
+                    Int keys = this.newFactCell(0);
+                    this.cellValues[keys] = this.newFactCell(0);
                     fact = MAP() + 64 * (keys + 1);
                 } else if (field.defaultKind >= 3 && field.defaultKind <= 8) {
                     // EmptySet, EmptyDeque, EmptyPriorityQueue, EmptySortedSet, EmptySortedMap, EmptySlotMap
@@ -1679,9 +1681,9 @@ export class Kinds {
                         7 => 22,
                         _ => 23
                     };
-                    Int elements = this.newCell(0);
+                    Int elements = this.newFactCell(0);
                     if (keyed(base)) {
-                        this.cellValues[elements] = this.newCell(0);
+                        this.cellValues[elements] = this.newFactCell(0);
                     }
                     fact = base + 64 * (elements + 1);
                 }
@@ -1847,7 +1849,7 @@ export class Kinds {
     /// How a value is tested for type constant `index` by the number of its class, of its record or of its enum's variant,
     /// less 31 (FullEmitter.classOrder): the first that passes times 65536, plus how many do, times 16, plus the runtime's
     /// kind of what passes (4, 8 or 9). 0 when its name may accept anything else.
-    fun typeTest(index: Int): Int {
+    fun typeOfTest(index: Int): Int {
         if (index < 0 || index >= this.typeFacts.length || this.orders.length >= 65535) {
             return 0;
         }
@@ -1903,7 +1905,7 @@ export class Kinds {
         Module module = this.module;
         for (f in 0..module.functions.length) {
             for (c in module.functions[f].captures) {
-                this.upvalueCells[f].add(this.newCell(0));
+                this.upvalueCells[f].add(this.newFactCell(0));
             }
         }
         List<Int> starts = [];
@@ -1967,7 +1969,7 @@ export class Kinds {
             return known as Int;
         }
         // Null until it is stored, when something may see that (seenUnset).
-        Int cell = this.newCell(0);
+        Int cell = this.newFactCell(0);
         this.localCells[key] = cell;
         return cell;
     }
@@ -2447,12 +2449,12 @@ export class Kinds {
         }
     }
 
-    fun push(fact: Int) {
+    fun pushFact(fact: Int) {
         this.stack.add(fact);
         this.from.add(-1);
     }
 
-    fun drop(): Int {
+    fun popFact(): Int {
         Int top = this.stack.length - 1;
         Int fact = this.stack[top];
         this.stack.removeAt(top);
@@ -2461,7 +2463,7 @@ export class Kinds {
     }
 
     /// Local `k`, plain, now holds `fact`.
-    fun setLocal(k: Int, value: Int) {
+    fun joinLocal(k: Int, value: Int) {
         Int fact = if (this.region.many[k]) this.unsettled(value) else value;
         this.locals[k] = fact;
         List<Int> from = this.from;
@@ -2524,7 +2526,7 @@ export class Kinds {
             if (cell >= 0) {
                 Int fact = this.readCell(cell);
                 this.set(ip, fact);
-                this.push(fact);
+                this.pushFact(fact);
                 return fact != 0;
             } else {
                 // Nothing yet: a parameter of a function that is a value, which nothing called so far.
@@ -2538,12 +2540,12 @@ export class Kinds {
         if (op == 0) {
             Int fact = this.constantFact(module.constants[a], a);
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         if (op == 4) {
             // StoreLocal
-            var fact = this.drop();
+            var fact = this.popFact();
             if (refers(fact)) {
                 this.escape(fact);
                 fact = ANY();
@@ -2556,12 +2558,12 @@ export class Kinds {
             if (cell >= 0) {
                 this.joinCell(cell, fact);
             } else {
-                this.setLocal(a, fact);
+                this.joinLocal(a, fact);
             }
             return true;
         }
         if (op == 32) {
-            return this.jumpIfFalse(ip, a);
+            return this.followJumpIfFalse(ip, a);
         }
         if (op == 31) {
             this.set(ip, 0);
@@ -2569,14 +2571,14 @@ export class Kinds {
             return false;
         }
         if (op >= 17 && op <= 21) {
-            Int y = this.drop();
-            Int x = this.drop();
+            Int y = this.popFact();
+            Int x = this.popFact();
             this.escape(x);
             this.escape(y);
             this.naturals[ip] = op >= 20 && this.isNatural(x) && this.isNatural(y);
-            Int fact = this.arithmetic(op, x, y);
+            Int fact = this.factOfArithmetic(op, x, y);
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         if (op >= 23 && op <= 30) {
@@ -2591,12 +2593,12 @@ export class Kinds {
             }
             this.flags[ip] = this.isOf(object, b);
             this.usedAs(0, b);
-            this.drop();
+            this.popFact();
             this.escape(object);
             Int cell = this.fieldCell(b, a);
             Int fact = if (cell >= 0) this.readCell(cell) else ANY();
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return fact != 0;
         }
         if (op == 39 || op == 40) {
@@ -2610,25 +2612,25 @@ export class Kinds {
             }
             this.flags[ip] = this.isOf(object, b) + 4 * (this.constructors.first.get(ip) ?? 0);
             this.usedAs(1, b);
-            Int value = this.drop();
-            this.drop();
+            Int value = this.popFact();
+            this.popFact();
             this.storeField(b, a, value);
             this.set(ip, value);
-            this.push(value);
+            this.pushFact(value);
             return true;
         }
         if (op == 33) {
             return this.callFunction(ip, a, b);
         }
         if (op == 34) {
-            return this.callMethod(ip, a, b);
+            return this.followCallMethod(ip, a, b);
         }
         if (op == 56) {
             // Return
             if (this.making >= 0) {
                 this.noteThis(ip, depth - 1);
             }
-            Int given = this.drop();
+            Int given = this.popFact();
             this.set(ip, given);
             Int fact = if (givesFloat(this.module, this.current)) takenAsFloat(given) else given;
             if (refers(fact)) {
@@ -2645,23 +2647,23 @@ export class Kinds {
                 this.noteThis(ip, depth - 1);
             }
             this.set(ip, 0);
-            this.drop();
+            this.popFact();
             return true;
         }
         if (op == 1) {
             Int fact = this.readCell(this.globalCells + a);
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         if (op == 2) {
-            Int fact = this.drop();
+            Int fact = this.popFact();
             this.set(ip, fact);
             this.storeCell(this.globalCells + a, fact);
             return true;
         }
         if (op == 13 || op == 80) {
-            return this.checkType(ip, op, a);
+            return this.followCheckType(ip, op, a);
         }
         if (op == 15) {
             // CopyValue
@@ -2698,7 +2700,7 @@ export class Kinds {
             return this.nativeProperty(ip, a);
         }
         if (op == 55) {
-            return this.nativeMethod(ip, a, b);
+            return this.followNativeMethod(ip, a, b);
         }
         if (op == 35) {
             return this.nativeFunction(ip, a, b);
@@ -2740,25 +2742,25 @@ export class Kinds {
         Int depth = this.stack.length;
         if (op == 22) {
             // Negate
-            Int base = this.drop() % 32;
+            Int base = this.popFact() % 32;
             Int fact = if (base == 2 || base == 3) base else if (base == 10 || base == 11) 10 else 15;
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         if (op == 36) {
             // CreateObject
             Int fact = if (a >= 0 && a < this.first.length) 9 + 64 * (a + 1) else 15;
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         if (op == 49) {
             // CheckRangeStep
-            Int fact = this.drop();
+            Int fact = this.popFact();
             Int kept = if (fact % 64 == 2) fact else 2;
             this.set(ip, kept);
-            this.push(kept);
+            this.pushFact(kept);
             return true;
         }
         if (op == 50) {
@@ -2766,9 +2768,9 @@ export class Kinds {
             this.set(ip, 0);
             Int target = a;
             if (target >= this.region.start && target < this.region.end) {
-                this.push(CAUGHT());
+                this.pushFact(CAUGHT());
                 this.flow(target);
-                this.drop();
+                this.popFact();
                 Int? known = this.tryAt.get(ip);
                 if (known == null) {
                     this.tryHandlers.add(this.blockAt[target]);
@@ -2797,7 +2799,7 @@ export class Kinds {
             // Throw
             this.set(ip, 0);
             if (a == 0) {
-                this.escape(this.drop());
+                this.escape(this.popFact());
             }
             return false;
         }
@@ -2820,7 +2822,7 @@ export class Kinds {
                 fact = 24 + 64 * (group + 1);
             }
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         if (op == 64) {
@@ -2830,12 +2832,12 @@ export class Kinds {
             // LoadUpvalue
             Int fact = this.readUpvalue(a);
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return fact != 0;
         }
         if (op == 62) {
             // StoreUpvalue
-            Int fact = this.drop();
+            Int fact = this.popFact();
             this.set(ip, fact);
             Int cell = this.upvalueCell(a);
             if (cell >= 0) {
@@ -2856,7 +2858,7 @@ export class Kinds {
                 this.escape(fact);
             }
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         if (op == 65) {
@@ -2880,17 +2882,17 @@ export class Kinds {
                 this.storeCell(this.enumCells[a] + k, this.stack[depth - width + k]);
             }
             for (k in 0..width) {
-                this.drop();
+                this.popFact();
             }
             Int fact = 8 + 64 * (a + 1);
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         if (op == 14) {
             // TypeIs: a Bool, with what it says of a local.
             Int local = this.from[depth - 1];
-            Int fact = this.drop();
+            Int fact = this.popFact();
             this.flags[ip] = this.verdict(fact, a);
             if (this.flags[ip] == 0) {
                 this.escape(fact);
@@ -2905,21 +2907,21 @@ export class Kinds {
             // Known to pass, or not to: the code of the other answer never runs.
             Int answer = if (this.flags[ip] == 0 || fact % 64 >= 32) 1 else if (this.flags[ip] == 1) 129 else 65;
             this.set(ip, answer);
-            this.push(answer);
+            this.pushFact(answer);
             return true;
         }
         if (op == 68) {
             // IsEnumVariant
-            Int fact = this.drop();
+            Int fact = this.popFact();
             Bool own = fact % 64 == 8 && fact / 64 == a + 1;
             this.flags[ip] = if (own) 1 else 0;
             this.set(ip, 1);
-            this.push(1);
+            this.pushFact(1);
             return true;
         }
         if (op == 69) {
             // GetEnumPayload
-            Int fact = this.drop();
+            Int fact = this.popFact();
             var part = ANY();
             Int e = fact / 64 - 1;
             if (fact % 32 == 8 && e >= 0 && a >= 0 && a < this.enumWidth[e]) {
@@ -2928,7 +2930,7 @@ export class Kinds {
                 this.loosenEnums(a);
             }
             this.set(ip, part);
-            this.push(part);
+            this.pushFact(part);
             return part != 0;
         }
         if (op == 70) {
@@ -2942,24 +2944,24 @@ export class Kinds {
                 }
             }
             for (k in 0..b) {
-                this.drop();
+                this.popFact();
             }
             Int fact = 4 + 64 * (a + 1);
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         if (op == 71) {
             // CopyRecord
-            Int fact = this.drop();
+            Int fact = this.popFact();
             Int kept = if (fact % 32 == 4) withoutNull(fact) else 15;
             this.set(ip, kept);
-            this.push(kept);
+            this.pushFact(kept);
             return true;
         }
         if (op == 72) {
             // GetRecordField
-            Int fact = this.drop();
+            Int fact = this.popFact();
             var part = ANY();
             Int r = fact / 64 - 1;
             if (fact % 32 == 4 && r >= 0 && a >= 0 && a < module.records[r].fields.length) {
@@ -2970,13 +2972,13 @@ export class Kinds {
                 this.flags[ip] = 0;
             }
             this.set(ip, part);
-            this.push(part);
+            this.pushFact(part);
             return part != 0;
         }
         if (op == 73) {
             // UpdateRecordField
-            Int value = this.drop();
-            Int fact = this.drop();
+            Int value = this.popFact();
+            Int fact = this.popFact();
             Int r = fact / 64 - 1;
             if (fact % 32 == 4 && r >= 0 && a >= 0 && a < module.records[r].fields.length) {
                 this.storeCell(this.recordCells[r] + a, value);
@@ -2989,27 +2991,27 @@ export class Kinds {
             }
             Int kept = if (fact % 32 == 4) withoutNull(fact) else 15;
             this.set(ip, kept);
-            this.push(kept);
+            this.pushFact(kept);
             return true;
         }
         if (op == 75 && a >= 17 && a <= 24) {
             // CreateCollection: a Set (17) to a SlotMap (24), empty or made from what is on the stack.
             var fact = this.newCollection(ip, a - 1);
             if (b == 1) {
-                this.fillCollection(fact, this.drop());
+                this.fillCollection(fact, this.popFact());
             } else {
                 for (k in 0..b) {
-                    this.escape(this.drop());
+                    this.escape(this.popFact());
                 }
             }
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         // Everything else takes its operands where they are not followed.
         Int pops = popsOf(op, a, b);
         for (k in 0..pops) {
-            this.escape(this.drop());
+            this.escape(this.popFact());
         }
         if (op == 59 || op == 77 || op == 79) {
             this.set(ip, 0);
@@ -3019,12 +3021,12 @@ export class Kinds {
             // CallExtern
             Int given = this.externResult(module.externs[a]);
             this.set(ip, given);
-            this.push(given);
+            this.pushFact(given);
             return true;
         }
         Int fact = if (op == 37) CAUGHT() else if (op == 75 || op == 76 || op == 78) SOME() else ANY();
         this.set(ip, fact);
-        this.push(fact);
+        this.pushFact(fact);
         return true;
     }
 
@@ -3109,7 +3111,7 @@ export class Kinds {
         }
     }
 
-    fun arithmetic(op: Int, x: Int, y: Int): Int {
+    fun factOfArithmetic(op: Int, x: Int, y: Int): Int {
         Int bx = x % 32;
         Int by = y % 32;
         if (op == 17 && (x % 64 == 6 || y % 64 == 6)) {
@@ -3140,7 +3142,7 @@ export class Kinds {
     fun condition(ip: Int, op: Int) {
         var fact = 1;
         if (op == 23 || op == 30) {
-            Int x = this.drop();
+            Int x = this.popFact();
             this.escape(x);
             Int known = if (x % 64 == 1) x / 64 else if (x == 32) 1 else 0;
             if (known > 0) {
@@ -3158,8 +3160,8 @@ export class Kinds {
             Int depth = this.stack.length;
             Int fx = this.from[depth - 2];
             Int fy = this.from[depth - 1];
-            Int y = this.drop();
-            Int x = this.drop();
+            Int y = this.popFact();
+            Int x = this.popFact();
             this.escape(x);
             this.escape(y);
             if (op <= 25) {
@@ -3209,7 +3211,7 @@ export class Kinds {
             }
         }
         this.set(ip, fact);
-        this.push(fact);
+        this.pushFact(fact);
     }
 
     /// Whether the value a test at `ip` is of is one that Duplicate made, `back` instructions before it: what that is a copy of
@@ -3230,8 +3232,8 @@ export class Kinds {
         return this.module.constants[fact / 64 - 1].intValue;
     }
 
-    fun jumpIfFalse(ip: Int, target: Int): Bool {
-        Int fact = this.drop();
+    fun followJumpIfFalse(ip: Int, target: Int): Bool {
+        Int fact = this.popFact();
         this.set(ip, 0);
         this.escape(fact);
         // A Bool known, or null alone, which is false.
@@ -3258,7 +3260,7 @@ export class Kinds {
         return known != 1;
     }
 
-    fun checkType(ip: Int, op: Int, type: Int): Bool {
+    fun followCheckType(ip: Int, op: Int, type: Int): Bool {
         Int top = this.stack.length - 1;
         Int fact = this.stack[top];
         if (refers(fact)) {
@@ -3379,7 +3381,7 @@ export class Kinds {
             this.siteCells[ip] = cell;
             Int fact = 25 + 64 * (cell + 1);
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         } else if (op == 7) {
             if (this.making >= 0) {
@@ -3390,10 +3392,10 @@ export class Kinds {
             }
             this.flags[ip] = this.isOf(stack[depth - 1], b) + 4 * (this.constructors.first.get(ip) ?? 0);
             this.usedAs(0, b);
-            this.escape(this.drop());
+            this.escape(this.popFact());
             if (this.fieldCell(b, a) < 0) {
                 this.set(ip, ANY());
-                this.push(ANY());
+                this.pushFact(ANY());
                 return true;
             }
         } else if (op == 8) {
@@ -3408,20 +3410,20 @@ export class Kinds {
                     }
                 }
             }
-            this.escape(this.drop());
+            this.escape(this.popFact());
             this.set(ip, ANY());
-            this.push(ANY());
+            this.pushFact(ANY());
             return true;
         } else if (op == 9) {
             Int cell = this.siteCell(ip, 2);
-            Int key = this.drop();
-            Int container = this.drop();
+            Int key = this.popFact();
+            Int container = this.popFact();
             this.noteList(ip, container);
             this.joinCell(cell, container);
             this.joinCell(cell + 1, key);
         } else if (op == 10) {
             // LoadReference
-            Int reference = this.drop();
+            Int reference = this.popFact();
             var fact = ANY();
             if (reference % 32 == 25) {
                 fact = this.readCell(reference / 64 - 1);
@@ -3436,12 +3438,12 @@ export class Kinds {
                 }
             }
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return fact != 0;
         } else if (op >= 11) {
             // StoreReference, StoreReferenceDiscard
-            Int value = this.drop();
-            Int reference = this.drop();
+            Int value = this.popFact();
+            Int reference = this.popFact();
             if (reference % 32 == 25) {
                 this.storeCell(reference / 64 - 1, value);
             } else if (reference % 32 == 13) {
@@ -3458,13 +3460,13 @@ export class Kinds {
             }
             this.set(ip, value);
             if (op == 11) {
-                this.push(value);
+                this.pushFact(value);
             }
             return true;
         }
         Int fact = 13 + 64 * (ip + 1);
         this.set(ip, 15);
-        this.push(fact);
+        this.pushFact(fact);
         return true;
     }
 
@@ -3526,11 +3528,11 @@ export class Kinds {
                 this.storeCell(cell, stack[depth - a + k]);
             }
             for (k in 0..a) {
-                this.drop();
+                this.popFact();
             }
             Int fact = 5 + 64 * (this.find(cell) + 1);
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         if (op == 42) {
@@ -3542,64 +3544,64 @@ export class Kinds {
                 this.storeCell(values, stack[depth - 2 * a + 2 * k + 1]);
             }
             for (k in 0..2 * a) {
-                this.drop();
+                this.popFact();
             }
             Int fact = 7 + 64 * (this.find(keys) + 1);
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         if (op == 43) {
             // GetIndex
-            this.drop();
-            Int container = this.drop();
+            this.popFact();
+            Int container = this.popFact();
             this.noteList(ip, container);
             Int fact = this.elementOf(container);
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return fact != 0;
         }
         if (op == 44) {
             // SetIndex
-            Int value = this.drop();
-            Int key = this.drop();
-            Int container = this.drop();
+            Int value = this.popFact();
+            Int key = this.popFact();
+            Int container = this.popFact();
             this.noteList(ip, container);
             this.storeElement(container, key, value);
             this.set(ip, value);
-            this.push(value);
+            this.pushFact(value);
             return true;
         }
         if (op == 45) {
             // SliceList: a new list of the same elements.
-            this.drop();
-            this.drop();
-            this.drop();
-            Int list = this.drop();
+            this.popFact();
+            this.popFact();
+            this.popFact();
+            Int list = this.popFact();
             Int fact = if (list % 32 == 5) withoutNull(list) else 5;
             this.set(ip, fact);
-            this.push(fact);
+            this.pushFact(fact);
             return true;
         }
         if (op == 46) {
             // GetIterationVersion: Frames.findStillLoops tells whether the loop looks at it.
-            this.noteList(ip, this.drop());
+            this.noteList(ip, this.popFact());
             this.set(ip, 2);
-            this.push(2);
+            this.pushFact(2);
             return true;
         }
         if (op == 47) {
             // GetIterationCount
-            this.drop();
-            this.drop();
+            this.popFact();
+            this.popFact();
             this.set(ip, this.natural);
-            this.push(this.natural);
+            this.pushFact(this.natural);
             return true;
         }
         // GetIterationItem, GetIterationValue
-        this.drop();
-        this.drop();
-        Int container = this.drop();
+        this.popFact();
+        this.popFact();
+        Int container = this.popFact();
         Int base = container % 32;
         Int extra = container / 64;
         var fact = ANY();
@@ -3612,7 +3614,7 @@ export class Kinds {
         }
         this.noteList(ip, container);
         this.set(ip, fact);
-        this.push(fact);
+        this.pushFact(fact);
         return fact != 0;
     }
 
@@ -3637,10 +3639,10 @@ export class Kinds {
             }
         }
         for (p in 0..count + 1) {
-            this.drop();
+            this.popFact();
         }
         this.set(ip, fact);
-        this.push(fact);
+        this.pushFact(fact);
         return fact != 0;
     }
 
@@ -3668,15 +3670,15 @@ export class Kinds {
     fun callFunction(ip: Int, id: Int, count: Int): Bool {
         this.giveArguments(id, count);
         for (k in 0..count) {
-            this.drop();
+            this.popFact();
         }
         Int fact = this.readCell(this.resultCells[id]);
         this.set(ip, fact);
-        this.push(fact);
+        this.pushFact(fact);
         return fact != 0;
     }
 
-    fun callMethod(ip: Int, name: Int, count: Int): Bool {
+    fun followCallMethod(ip: Int, name: Int, count: Int): Bool {
         Int depth = this.stack.length;
         Int receiver = this.stack[depth - count - 1];
         this.receiverAt[ip] = receiver;
@@ -3732,10 +3734,10 @@ export class Kinds {
             }
         }
         for (p in 0..count + 1) {
-            this.drop();
+            this.popFact();
         }
         this.set(ip, result);
-        this.push(result);
+        this.pushFact(result);
         return result != 0;
     }
 
@@ -3863,11 +3865,6 @@ export class Kinds {
         return if (functions.length > 4) none else found;
     }
 
-    fun numberOf(fact: Int): Int {
-        Int base = fact % 32;
-        return if (base == 2 || base == 3) base else 10;
-    }
-
     /// A function of the runtime: what it gives, by its name (fletllvm_call_native), its arguments kept nowhere; an
     /// unknown one takes them where they are not followed.
     fun nativeFunction(ip: Int, native: Int, count: Int): Bool {
@@ -3917,7 +3914,7 @@ export class Kinds {
             fact = known;
         }
         for (k in 0..count) {
-            Int argument = this.drop();
+            Int argument = this.popFact();
             if (fact < 0) {
                 this.escape(argument);
             }
@@ -3926,12 +3923,12 @@ export class Kinds {
             fact = ANY();
         }
         this.set(ip, fact);
-        this.push(fact);
+        this.pushFact(fact);
         return true;
     }
 
     fun nativeProperty(ip: Int, name: Int): Bool {
-        Int receiver = this.drop();
+        Int receiver = this.popFact();
         // A member marked for another language's objects (BytecodeCompiler.foreignMark) gives anything, whatever its name.
         Bool marked = this.module.constants[name].text.startsWith("\t");
         String text = if (marked) this.module.constants[name].text.substring(1) else this.module.constants[name].text;
@@ -3967,12 +3964,12 @@ export class Kinds {
         }
         this.escape(if (holds(base) && fact != 47) 0 else receiver);
         this.set(ip, fact);
-        this.push(fact);
+        this.pushFact(fact);
         return fact != 0;
     }
 
     /// A method of the runtime's own values (fletllvm_call_native_method).
-    fun nativeMethod(ip: Int, name: Int, count: Int): Bool {
+    fun followNativeMethod(ip: Int, name: Int, count: Int): Bool {
         List<Int> stack = this.stack;
         Int depth = stack.length;
         Int receiver = stack[depth - count - 1];
@@ -3987,7 +3984,7 @@ export class Kinds {
         } else if (base == 7 && extra > 0) {
             fact = this.mapMethod(text, extra - 1, count, argument);
         } else if (base >= 16 && base <= 23 && extra > 0) {
-            fact = this.collectionMethod(text, receiver, count, argument);
+            fact = this.factOfCollectionCall(text, receiver, count, argument);
         } else if (base == 6) {
             fact = stringMethod(text);
             if (fact == 5) {
@@ -4016,10 +4013,10 @@ export class Kinds {
             };
         }
         for (k in 0..count + 1) {
-            this.drop();
+            this.popFact();
         }
         this.set(ip, fact);
-        this.push(fact);
+        this.pushFact(fact);
         return fact != 0;
     }
 
@@ -4066,7 +4063,7 @@ export class Kinds {
     }
 
     /// The same of the collections beside List and Map: what the runtime gives for each method it has.
-    fun collectionMethod(name: String, receiver: Int, count: Int, argument: Int): Int {
+    fun factOfCollectionCall(name: String, receiver: Int, count: Int, argument: Int): Int {
         Int base = receiver % 32;
         Int cell = receiver / 64 - 1;
         Int last = if (count > 0) this.stack[this.stack.length - 1] else 0;
@@ -4289,6 +4286,8 @@ export class Facts {
     var check: Bool = false;
     // The program's own threshold of the cycle collector, in candidates; 0: the runtime's.
     var collectorThreshold: Int = 0;
+    // Whether a table says how to unwind each function, which Windows reads to walk a thread's stack.
+    var unwinds: Bool = false;
 }
 
 /// What a whole program does: `module`, whose functions' codes end at `ends`, entered by its top-level code, then
@@ -4416,7 +4415,7 @@ export fun factsFrom(kinds: Kinds): Facts {
                     facts.targets[ip] = kinds.groups[group][0];
                 }
             } else if (op == 13 || op == 14 || op == 80) {
-                Int test = kinds.typeTest(module.operands[ip]);
+                Int test = kinds.typeOfTest(module.operands[ip]);
                 if (test > 0) {
                     facts.tests[module.operands[ip]] = test;
                 }

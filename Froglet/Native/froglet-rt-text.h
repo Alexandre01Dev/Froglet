@@ -2703,8 +2703,10 @@ static inline int64_t froglet_map_iteration_slot(FrogletMap *map, int64_t positi
     return position;
 }
 
+FROGLET_FREES void froglet_release_map(FrogletMap *map);
+#ifndef FROGLET_FREES_ELSEWHERE
 /* Frees a map whose count reached zero: what its entries hold, its block, then the cell itself. */
-FROGLET_MAYBE_UNUSED static void froglet_release_map(FrogletMap *map) {
+FROGLET_FREES void froglet_release_map(FrogletMap *map) {
     froglet_map_drop_entries(map);
     froglet_mem_free(map->entries);
     /* native-objects: a map the cycle collector still lists is left for it to free, coloured black — its
@@ -2729,6 +2731,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_map(FrogletMap *map) {
         froglet_mem_free(map);
     }
 }
+#endif
 
 /*
  * `length` on a value whose kind is only known at runtime: a string's code units, a list's or a map's
@@ -2755,12 +2758,14 @@ static inline int64_t froglet_text_or_map_count(FrogletValue value) {
     return value.kind == FROGLET_STRING ? froglet_as_text(value)->length : froglet_as_map(value)->count;
 }
 
-FROGLET_MAYBE_UNUSED static void froglet_release_text_or_map(FrogletValue value) {
+#ifndef FROGLET_FREES_ELSEWHERE
+FROGLET_FREES void froglet_release_text_or_map(FrogletValue value) {
     if (value.kind == FROGLET_STRING)
         froglet_release_text(froglet_as_text(value));
     else
         froglet_release_map(froglet_as_map(value));
 }
+#endif
 
 /* ------------------------------------------------------------------------------------------------------
  * Display strings: what `str`, interpolation and `print` write, as FletValue.ToDisplayString renders it.

@@ -1,0 +1,117 @@
+// An object of Rust calls the program when it is let go, and the program changes what the code around has just read: a field, an
+// element, a loop's list, a global. What was read before stays as it was, and what is read after is new.
+using interop.rust;
+
+import thing.{Thing}
+
+fun quiet(name: String) { }
+
+class Holder {
+    var thing: Thing? = null;
+    var count: Int = 0;
+    var real: Float = 0.5;
+    var words: List<String> = [];
+    var numbers: List<Int> = [];
+    var inside: Holder? = null;
+}
+
+record Point { x: Int, y: Float, name: String }
+
+Holder holder = Holder();
+String said = "nothing";
+List<Point> points = [];
+List<Thing?> things = [];
+Map<Int, Thing?> kept = {};
+var open: Any = 1;
+
+fun goneFromField(name: String) {
+    holder.count += 10;
+    holder.real = holder.real * 2.0;
+    holder.words = ["${name} gone"];
+    holder.numbers.clear();
+    holder.inside = null;
+    said = "${said}, ${name}";
+    points = [Point(x: 9, y: 9.5, name: name)];
+    open = name;
+}
+
+fun step(h: Holder, k: Int): String {
+    h.numbers = [1, 2, 3, 4];
+    h.words = ["a${h.count}", "b"];
+    h.inside = Holder();
+    (h.inside as Holder).words = ["kept ${k}"];
+    points = [Point(x: k, y: 1.5, name: "p${k}"), Point(x: k + 1, y: 2.5, name: "q")];
+    open = k + 1;
+    h.thing = Thing("field ${k}", goneFromField);
+    String first = h.words[0];
+    Holder inside = h.inside as Holder;
+    Point point = points[0];
+    String before = said;
+    Int sum = h.count + h.numbers.length + points.length;
+    h.thing = null;
+    return "${first} ${inside.words[0]} ${point.name} ${before.length} ${sum}; ${h.count} ${h.real} ${h.words[0]} ${h.numbers.length} ${h.inside == null} ${points[0].name} ${points.length} ${said.length} ${open}";
+}
+for (k in 0..3) { print(step(holder, k)); }
+
+fun loop(): String {
+    List<Int> mine = [1, 2, 3];
+    fun gone(name: String) { mine.add(4); }
+    Thing? local = Thing("local", gone);
+    var sum = 0;
+    try {
+        for (n in mine) {
+            sum += n;
+            if (n == 2) { local = null; }
+        }
+    } catch (e: Error) {
+        return "${sum} and ${mine.length}: ${e.message}";
+    }
+    return "${sum} of ${mine.length}";
+}
+print(loop());
+
+// The last argument a call gives up, the value a function forgets when it ends, and what an assignment to an element replaces.
+fun last(thing: Thing?, numbers: List<Int>): Int { return numbers.length + (thing?.name() ?? "").length; }
+fun ends(): Int {
+    List<Int> numbers = [7, 8];
+    fun gone(name: String) { numbers.add(numbers.length); }
+    Int found = last(Thing("four", gone), numbers);
+    return 100 * numbers.length + found;
+}
+print(ends());
+
+fun elements(): String {
+    List<Float> reals = [0.5, 1.5];
+    fun gone(name: String) {
+        reals.add(2.5);
+        things.add(Thing("more", quiet));
+        kept[things.length] = null;
+    }
+    things.add(Thing("zero", gone));
+    things.add(Thing("one", gone));
+    kept[1] = Thing("in the map", gone);
+    things[0] = null;
+    Int then = things.length;
+    kept[1] = null;
+    things[1] = Thing("new one", quiet);
+    things.clear();
+    kept.clear();
+    return "${reals.length} ${then} ${things.length} ${kept.length} ${reals[4 - 1]}";
+}
+print(elements());
+
+fun swaps(): String {
+    var text = "start";
+    var number = 1;
+    fun gone(name: String) { text = text + " " + name; number *= 3; }
+    Thing? one = Thing("one", gone);
+    Thing? two = Thing("two", gone);
+    String was = text;
+    Int old = number;
+    one = two;
+    two = null;
+    String middle = "${text} ${number}";
+    one = null;
+    return "${was} ${old}; ${middle}; ${text} ${number}";
+}
+print(swaps());

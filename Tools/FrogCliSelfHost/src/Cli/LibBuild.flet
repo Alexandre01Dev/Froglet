@@ -329,8 +329,9 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
             return false;
         }
     }
-    // Rust's standard library comes whole: what nothing calls is left out.
-    String strip = if (mac) (if (compact || holdsRust(mod)) " -Wl,-dead_strip" else "") else if (holdsRust(mod)) " -Wl,--gc-sections" else "";
+    // What no function of the header reaches is left out, of the runtime and of Rust's standard library, which comes whole. Elsewhere
+    // than on a Mac the runtime's functions have no section of their own, and stay.
+    String strip = if (mac) " -Wl,-dead_strip" else if (holdsRust(mod)) " -Wl,--gc-sections" else "";
     String system = if (windows || mac) "" else if (mod.externs.length > 0) " -lm -lpthread -ldl" else " -lm -lpthread";
     if (wantShared) {
         if (windows) {
