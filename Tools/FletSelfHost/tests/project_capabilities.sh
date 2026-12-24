@@ -80,8 +80,7 @@ printf 'include http;\nvar server = HttpServer()\nserver.get("/", fun(request: H
 verdict escape
 printf 'exit 0\n' > "$work/escape.want"
 check http-without-listen "$work/escape.got" "$work/escape.want"
-# (frog run's native runtime has no std.http; the C# frog runs such a program without a grant:
-# Site/examples/std/http/escape and std/http/routes.)
+# (Such programs run without a grant: Tools/FrogCliSelfHost/tests/HttpServer.sh.)
 
 # Listening needs net: the call to listen is refused, naming the line; with the line it compiles.
 project listen ''

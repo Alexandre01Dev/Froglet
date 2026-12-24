@@ -1,0 +1,722 @@
+=== std/http/server
+>>> b'GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 14
+Connection: close
+
+<h1>Frogs</h1><closed>
+>>> b'GET /api/frogs HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 92
+Connection: close
+
+{"count":2,"frogs":[{"name":"treefrog","color":"green"},{"name":"dartfrog","color":"blue"}]}<closed>
+>>> b'GET /api/frogs?color=blue HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 56
+Connection: close
+
+{"count":1,"frogs":[{"name":"dartfrog","color":"blue"}]}<closed>
+>>> b'GET /frogs/%3Cb%3E HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 16
+Connection: close
+
+Hello, &lt;b&gt;<closed>
+>>> b'POST /echo HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded\r\nConnection: close\r\nContent-Length: 10\r\n\r\nname=Ann+B'
+HTTP/1.1 201 Created
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 45
+Connection: close
+
+got Ann B (application/x-www-form-urlencoded)<closed>
+>>> b'POST /echo HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 1\r\n\r\nx'
+HTTP/1.1 201 Created
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 17
+Connection: close
+
+got nobody (null)<closed>
+>>> b'GET /none HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 16
+Connection: close
+
+No page at /none<closed>
+>>> b'PUT /echo HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 405 Method Not Allowed
+Content-Type: text/plain; charset=utf-8
+Allow: POST
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 37
+Connection: close
+
+Method not allowed for this address.
+<closed>
+--- printed
+listening on http://127.0.0.1:PORT
+GET / -> 200 (N ms)
+GET /api/frogs -> 200 (N ms)
+GET /api/frogs?color=blue -> 200 (N ms)
+GET /frogs/%3Cb%3E -> 200 (N ms)
+POST /echo -> 201 (N ms)
+POST /echo -> 201 (N ms)
+GET /none -> 404 (N ms)
+PUT /echo -> 405 (N ms)
+
+--- errors
+  Stopping the server…
+  Server stopped.
+
+--- ended 0
+=== notes/http/headers
+>>> b'GET /whoami HTTP/1.1\r\nHost: a\r\nUser-Agent: curl/8\r\nAccept-Language: fr\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+X-Pond: north
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 25
+Connection: close
+
+agent curl/8, language fr<closed>
+>>> b'GET /whoami HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+X-Pond: north
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 28
+Connection: close
+
+agent unknown, language none<closed>
+--- printed
+listening on http://127.0.0.1:PORT
+GET /whoami -> 200 (N ms)
+GET /whoami -> 200 (N ms)
+
+--- errors
+  Stopping the server…
+  Server stopped.
+
+--- ended 0
+=== notes/http/stop-on-request
+>>> b'GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 9
+Connection: close
+
+request 1<closed>
+>>> b'GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 9
+Connection: close
+
+request 2<closed>
+--- printed
+listening on http://127.0.0.1:PORT
+GET / -> 200 (N ms)
+stopped after 2 requests
+GET / -> 200 (N ms)
+
+--- errors
+  Server stopped.
+
+--- ended 0
+=== notes/http/vote-api
+>>> b'POST /votes/lily HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'
+HTTP/1.1 201 Created
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 25
+Connection: close
+
+{"name":"lily","votes":1}<closed>
+>>> b'POST /votes/lily HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'
+HTTP/1.1 201 Created
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 25
+Connection: close
+
+{"name":"lily","votes":2}<closed>
+>>> b'POST /votes/dart HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'
+HTTP/1.1 201 Created
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 25
+Connection: close
+
+{"name":"dart","votes":1}<closed>
+>>> b'GET /votes HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 19
+Connection: close
+
+{"lily":2,"dart":1}<closed>
+>>> b'DELETE /votes HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 7
+Connection: close
+
+cleared<closed>
+>>> b'GET /votes HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+{}<closed>
+>>> b'GET /votes/lily HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 405 Method Not Allowed
+Content-Type: text/plain; charset=utf-8
+Allow: POST
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 37
+Connection: close
+
+Method not allowed for this address.
+<closed>
+--- printed
+listening on http://127.0.0.1:PORT
+POST /votes/lily -> 201 (N ms)
+POST /votes/lily -> 201 (N ms)
+POST /votes/dart -> 201 (N ms)
+GET /votes -> 200 (N ms)
+DELETE /votes -> 200 (N ms)
+GET /votes -> 200 (N ms)
+GET /votes/lily -> 405 (N ms)
+
+--- errors
+  Stopping the server…
+  Server stopped.
+
+--- ended 0
+=== notes/http-server/form
+>>> b'GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 193
+Connection: close
+
+<!doctype html><meta charset="utf-8"><title>Guest book</title><h1>Guest book</h1><ul></ul><form method="post" action="/sign"><input name="name"> <input name="text"> <button>Sign</button></form><closed>
+>>> b'POST /sign HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded\r\nConnection: close\r\nContent-Length: 33\r\n\r\nname=Ann&text=%3Cb%3Ehi%3C%2Fb%3E'
+HTTP/1.1 303 See Other
+Location: /
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 6
+Connection: close
+
+signed<closed>
+>>> b'POST /sign HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded\r\nConnection: close\r\nContent-Length: 15\r\n\r\nname=Ann&text=+'
+HTTP/1.1 422 Unprocessable Content
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 119
+Connection: close
+
+<!doctype html><meta charset="utf-8"><title>Guest book</title><p>A name and a message, please. <a href="/">Back</a></p><closed>
+>>> b'GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 228
+Connection: close
+
+<!doctype html><meta charset="utf-8"><title>Guest book</title><h1>Guest book</h1><ul><li>Ann: &lt;b&gt;hi&lt;/b&gt;</li></ul><form method="post" action="/sign"><input name="name"> <input name="text"> <button>Sign</button></form><closed>
+--- printed
+guest book on http://127.0.0.1:PORT
+GET / -> 200 (N ms)
+POST /sign -> 303 (N ms)
+POST /sign -> 422 (N ms)
+GET / -> 200 (N ms)
+
+--- errors
+  Stopping the server…
+  Server stopped.
+
+--- ended 0
+=== notes/http-server/notes
+>>> b'GET /notes HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 2
+Connection: close
+
+[]<closed>
+>>> b'POST /notes HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 20\r\n\r\n{"text":"buy flies"}'
+HTTP/1.1 201 Created
+Location: /notes/1
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 40
+Connection: close
+
+{"id":1,"text":"buy flies","done":false}<closed>
+>>> b'POST /notes HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 29\r\n\r\n{"text":"\\u00e9\\ud83d\\udc38"}'
+HTTP/1.1 201 Created
+Location: /notes/2
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 45
+Connection: close
+
+{"id":2,"text":"é\uD83D\uDC38","done":false}<closed>
+>>> b'POST /notes HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 1\r\n\r\n{'
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 179
+Connection: close
+
+{"error":"Not JSON: Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 1."}<closed>
+>>> b'POST /notes HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 10\r\n\r\n{"nope":1}'
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 63
+Connection: close
+
+{"error":"json.decode: $.text is missing (expected a String)."}<closed>
+>>> b'GET /notes/2 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 45
+Connection: close
+
+{"id":2,"text":"é\uD83D\uDC38","done":false}<closed>
+>>> b'GET /notes/x HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 21
+Connection: close
+
+{"error":"no note x"}<closed>
+>>> b'DELETE /notes/1 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 204 No Content
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Connection: close
+
+<closed>
+>>> b'DELETE /notes/1 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 0
+Connection: close
+
+<closed>
+>>> b'GET /notes HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 47
+Connection: close
+
+[{"id":2,"text":"é\uD83D\uDC38","done":false}]<closed>
+--- printed
+notes API on http://127.0.0.1:PORT
+GET /notes -> 200 (N ms)
+POST /notes -> 201 (N ms)
+POST /notes -> 201 (N ms)
+POST /notes -> 400 (N ms)
+POST /notes -> 400 (N ms)
+GET /notes/2 -> 200 (N ms)
+GET /notes/x -> 404 (N ms)
+DELETE /notes/1 -> 204 (N ms)
+DELETE /notes/1 -> 404 (N ms)
+GET /notes -> 200 (N ms)
+
+--- errors
+  Stopping the server…
+  Server stopped.
+
+--- ended 0
+=== notes/http-server/port
+>>> b'GET /health HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 24
+Connection: close
+
+{"ok":true,"port":PORT}<closed>
+--- printed
+listening: true port given: true
+ask it at http://127.0.0.1:PORT/health
+GET /health -> 200 (N ms)
+
+--- errors
+  Stopping the server…
+  Server stopped.
+
+--- ended 0
+=== notes/http-server/wrap
+>>> b'GET /hello HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+X-Request-Number: 1
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 11
+Connection: close
+
+hello, frog<closed>
+>>> b'GET /hello?name=Ann HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+X-Request-Number: 2
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 10
+Connection: close
+
+hello, Ann<closed>
+>>> b'GET /count HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+X-Request-Number: 3
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 12
+Connection: close
+
+{"served":3}<closed>
+--- printed
+listening on http://127.0.0.1:PORT
+hello GET /hello true
+GET /hello -> 200 (N ms)
+hello GET /hello true
+GET /hello?name=Ann -> 200 (N ms)
+count GET /count true
+GET /count -> 200 (N ms)
+
+--- errors
+  Stopping the server…
+  Server stopped.
+
+--- ended 0
+=== notes/web-server/server
+>>> b'GET /primes?limit=30000 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 46
+Connection: close
+
+3245 primes below 30000, counted by 4 workers
+<closed>
+>>> b'GET /primes?limit=12x HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 400 Bad Request
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 22
+Connection: close
+
+'12x' is not a number
+<closed>
+>>> b'GET /primes HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 400 Bad Request
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 35
+Connection: close
+
+give a limit: /primes?limit=100000
+<closed>
+>>> b'GET /primes?limit=99999999 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 400 Bad Request
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 29
+Connection: close
+
+the limit is at most 5000000
+<closed>
+--- printed
+up: http://127.0.0.1:PORT
+GET /primes?limit=30000 -> 200 (N ms)
+GET /primes?limit=12x -> 400 (N ms)
+GET /primes -> 400 (N ms)
+GET /primes?limit=99999999 -> 400 (N ms)
+
+--- errors
+  Stopping the server…
+  Server stopped.
+
+--- ended 0
+=== web_server
+>>> b'GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1357
+Connection: close
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home · Froglet</title>
+<style>body{font-family:system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem;line-height:1.6;color:#1d2a1f}a{color:#2f7a3b}code{background:#eef5ef;padding:0 .3rem;border-radius:4px}dt{font-weight:600}label{display:block;margin-top:.8rem}input,textarea{width:100%;padding:.4rem;font:inherit}button{margin-top:1rem;padding:.5rem 1.2rem;font:inherit}</style>
+</head>
+<body>
+<h1>Froglet serves the Web</h1><p>This server is written in Froglet: every page comes from a function in <code>server.flet</code>.</p><h2>The frogs</h2><ul><li><a href="/frogs/treefrog">treefrog</a> — Hyla arborea</li><li><a href="/frogs/dartfrog">dartfrog</a> — Dendrobates tinctorius</li><li><a href="/frogs/bullfrog">bullfrog</a> — Lithobates catesbeianus</li></ul><p>The same data as JSON: <a href="/api/frogs">/api/frogs</a>, or filtered: <a href="/api/frogs?color=green">?color=green</a>.</p><h2>Write to the server</h2><form method="post" action="/echo"><label>Your name <input name="name" required></label><label>Message <textarea name="message" rows="3"></textarea></label><button type="submit">Send</button></form><p><a href="/nowhere">An address that does not exist</a></p>
+</body>
+</html>
+<closed>
+>>> b'GET /api/frogs?color=green HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 93
+Connection: close
+
+{"count":1,"frogs":[{"name":"treefrog","species":"Hyla arborea","color":"green","sizeCm":5}]}<closed>
+>>> b'GET /frogs/bullfrog HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 744
+Connection: close
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bullfrog · Froglet</title>
+<style>body{font-family:system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem;line-height:1.6;color:#1d2a1f}a{color:#2f7a3b}code{background:#eef5ef;padding:0 .3rem;border-radius:4px}dt{font-weight:600}label{display:block;margin-top:.8rem}input,textarea{width:100%;padding:.4rem;font:inherit}button{margin-top:1rem;padding:.5rem 1.2rem;font:inherit}</style>
+</head>
+<body>
+<h1>bullfrog</h1><dl><dt>Species</dt><dd>Lithobates catesbeianus</dd><dt>Color</dt><dd>brown</dd><dt>Size</dt><dd>18 cm</dd></dl><p><a href="/">Back to the home page</a></p>
+</body>
+</html>
+<closed>
+>>> b'GET /frogs/%22%3E HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 682
+Connection: close
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unknown frog · Froglet</title>
+<style>body{font-family:system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem;line-height:1.6;color:#1d2a1f}a{color:#2f7a3b}code{background:#eef5ef;padding:0 .3rem;border-radius:4px}dt{font-weight:600}label{display:block;margin-top:.8rem}input,textarea{width:100%;padding:.4rem;font:inherit}button{margin-top:1rem;padding:.5rem 1.2rem;font:inherit}</style>
+</head>
+<body>
+<h1>Unknown frog</h1><p>No frog is called “&quot;&gt;”.</p><p><a href="/">Back to the home page</a></p>
+</body>
+</html>
+<closed>
+>>> b'POST /echo HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded\r\nConnection: close\r\nContent-Length: 35\r\n\r\nname=Ann&message=%3Cscript%3E%0D%0A'
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 821
+Connection: close
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echo · Froglet</title>
+<style>body{font-family:system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem;line-height:1.6;color:#1d2a1f}a{color:#2f7a3b}code{background:#eef5ef;padding:0 .3rem;border-radius:4px}dt{font-weight:600}label{display:block;margin-top:.8rem}input,textarea{width:100%;padding:.4rem;font:inherit}button{margin-top:1rem;padding:.5rem 1.2rem;font:inherit}</style>
+</head>
+<body>
+<h1>The server received</h1><p>Request <code>POST /echo</code>, type <code>application/x-www-form-urlencoded</code>, 35 characters.</p><dl><dt>name</dt><dd>Ann</dd><dt>message</dt><dd>&lt;script&gt;
+</dd></dl><p><a href="/">Back to the home page</a></p>
+</body>
+</html>
+<closed>
+>>> b'POST /echo HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 5\r\n\r\nplain'
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 785
+Connection: close
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echo · Froglet</title>
+<style>body{font-family:system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem;line-height:1.6;color:#1d2a1f}a{color:#2f7a3b}code{background:#eef5ef;padding:0 .3rem;border-radius:4px}dt{font-weight:600}label{display:block;margin-top:.8rem}input,textarea{width:100%;padding:.4rem;font:inherit}button{margin-top:1rem;padding:.5rem 1.2rem;font:inherit}</style>
+</head>
+<body>
+<h1>The server received</h1><p>Request <code>POST /echo</code>, type <code>none</code>, 5 characters.</p><dl><dt>No fields</dt><dd>The body received was not a form.</dd></dl><p><a href="/">Back to the home page</a></p>
+</body>
+</html>
+<closed>
+>>> b'GET /no/%26 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 404 Not Found
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 701
+Connection: close
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found · Froglet</title>
+<style>body{font-family:system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem;line-height:1.6;color:#1d2a1f}a{color:#2f7a3b}code{background:#eef5ef;padding:0 .3rem;border-radius:4px}dt{font-weight:600}label{display:block;margin-top:.8rem}input,textarea{width:100%;padding:.4rem;font:inherit}button{margin-top:1rem;padding:.5rem 1.2rem;font:inherit}</style>
+</head>
+<body>
+<h1>404 — Page not found</h1><p>Nothing answers at <code>/no/&amp;</code>.</p><p><a href="/">Back to the home page</a></p>
+</body>
+</html>
+<closed>
+>>> b'HEAD / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n'
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 1357
+Connection: close
+
+<closed>
+--- printed
+Froglet server ready at http://127.0.0.1:PORT — press Ctrl+C to stop.
+GET / -> 200 (N ms)
+GET /api/frogs?color=green -> 200 (N ms)
+GET /frogs/bullfrog -> 200 (N ms)
+GET /frogs/%22%3E -> 404 (N ms)
+POST /echo -> 200 (N ms)
+POST /echo -> 200 (N ms)
+GET /no/%26 -> 404 (N ms)
+HEAD / -> 200 (N ms)
+
+--- errors
+  Stopping the server…
+  Server stopped.
+
+--- ended 0

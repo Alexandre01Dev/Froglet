@@ -7,8 +7,7 @@ export fun App(): Node {
         <p>
             Recipes for a server written with the module <code>http</code>, brought in with <code>include
             http;</code>. Its members, the requests it refuses on its own and its limits are
-            in <Xref page="std/http">std.http</Xref>. Only the frog written in C# has it: with the one written in Froglet,
-            a server stops at <code>HttpServer()</code> with <Diag code="FLET3001"/>. Each server below
+            in <Xref page="std/http">std.http</Xref>. Each server below
             was started with <code>frog run</code> and asked with curl; the output under each is
             what the program printed, and the session under it what the server answered. While it
             runs, <code>frog run</code> also writes one line per request, such as <code>{"POST /notes -> 201 (0.5 ms)"}</code>, and it stops cleanly on Ctrl+C.

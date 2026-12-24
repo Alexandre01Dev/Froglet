@@ -46,7 +46,7 @@ for file in missing/*.flet; do
         fail "$name.flet: a warning of $what at $place, and it runs"; head -8 "$name.err" "$name.out"
     fi
 done
-if [ "$(sed -n 2p branch.out)" = "FLET3001 A native program has no std.http.escapeHtml." ]; then
+if [ "$(sed -n 2p branch.out)" = "FLET3001 A native program has no std.webgl.lessMotion." ]; then
     pass "a program that comes to it can catch the failure, which names the function"
 else fail "a program that comes to it can catch the failure, which names the function"; head -4 branch.out; fi
 "$frog" run unreached.flet > unreached.out 2>&1

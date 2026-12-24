@@ -120,7 +120,7 @@ static const char *fletllvm_json_kind_of(const FrogletValue *value) {
             if (klass == &froglet_worker_class || klass == &froglet_channel_class || klass == &froglet_worker_step_class)
                 return "Shared";
 #endif
-            return klass == &fletllvm_json_class ? "NativeObject" : klass == &froglet_future_class ? "Future" : "Object";
+            return klass->order == FROGLET_CLASS_OF_HOST ? "NativeObject" : klass == &froglet_future_class ? "Future" : "Object";
         }
         default: {
             const char *collection = fletllvm_collection_name(value->kind);

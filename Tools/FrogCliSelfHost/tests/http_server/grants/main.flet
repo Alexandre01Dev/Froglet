@@ -1,0 +1,23 @@
+// Where a server may listen when the project says so: `capability net` in project.pad.
+include http;
+
+fun tried(port: Int, address: String) {
+    HttpServer server = HttpServer();
+    try {
+        server.listen(port, address);
+        print(address, "listens at", server.url.replace(str(server.port), "PORT"));
+        server.stop();
+    } catch (e: Error) {
+        // Why the system says no is in its own words.
+        print(address, "failed", e.code, if (e.code == "FLET3201") "cannot listen" else e.message);
+    }
+}
+
+tried(0, "127.0.0.1");
+tried(0, "::1");
+tried(0, "[::1]");
+tried(0, "0.0.0.0");
+tried(0, "localhost");
+tried(81, "10.1.2.3");
+tried(0, "nowhere");
+tried(-1, "0.0.0.0");

@@ -1,0 +1,84 @@
+>>> 30
+HTTP/1.1 408 Request Timeout
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 19
+Connection: close
+
+Request timed out.
+<closed> after 10 seconds
+>>> b'\r\n\r\n', 30
+HTTP/1.1 408 Request Timeout
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 19
+Connection: close
+
+Request timed out.
+<closed> after 10 seconds
+>>> b'GET /hel', 30
+HTTP/1.1 408 Request Timeout
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 19
+Connection: close
+
+Request timed out.
+<closed> after 10 seconds
+>>> b'GET /hello/a HTTP/1.1\r\nHost: a\r\n\r\n', 30
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 7
+Connection: keep-alive
+
+hello a<closed> after 5 seconds
+>>> b'GET /hello/a HTTP/1.1\r\nHost: a\r\n\r\nGET /', 30
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 7
+Connection: keep-alive
+
+hello aHTTP/1.1 408 Request Timeout
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 19
+Connection: close
+
+Request timed out.
+<closed> after 10 seconds
+>>> b'POST /size HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhel', 45
+HTTP/1.1 408 Request Timeout
+Content-Type: text/plain; charset=utf-8
+Date: DATE
+Server: Froglet
+X-Content-Type-Options: nosniff
+Content-Length: 24
+Connection: close
+
+Request body timed out.
+<closed> after 30 seconds
+--- printed
+http://127.0.0.1:PORT
+waited
+GET /hello/a -> 200 (N ms)
+GET /hello/a -> 200 (N ms)
+
+--- errors
+  Stopping the server…
+  Server stopped.
+
+--- ended 0

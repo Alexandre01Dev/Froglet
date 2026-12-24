@@ -1,0 +1,2 @@
+'http://127.0.0.1:PORT\r\nwaited\r\n\x1b[2m  Serving until Ctrl+C.\x1b[0m\r\nprinted\r\nGET /print -> 200 (N ms)\r\n^C\r\x1b[2m  Stopping the server…\x1b[0m\r\n\x1b[2m  Server stopped.\x1b[0m\r\n'
+ended 0

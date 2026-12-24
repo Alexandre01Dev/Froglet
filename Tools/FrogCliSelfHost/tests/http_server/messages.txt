@@ -1,0 +1,75 @@
+str <HttpServer #1> <HttpServer #2>
+typeOf HttpServer
+is true false false
+eq true true false
+props 0 [] false
+anyport 0
+badprop failed FLET3004 Type 'HttpServer' has no property 'length'.
+badprop2 failed FLET3004 Type 'HttpServer' has no property 'method'.
+badmethod failed FLET3004 Type 'HttpServer' has no method 'trim'.
+anyget1 failed FLET9015 Native member 'std.http.HttpServer.get' received an invalid argument count.
+anyget3 failed FLET3004 Type 'HttpServer' has no method 'substring'.
+handler not fn failed FLET3002 A route handler must be a function taking (request: HttpRequest, response: HttpResponse).
+handler arity failed FLET3002 A route handler must be a function taking (request: HttpRequest, response: HttpResponse).
+path not string failed FLET3002 A route path must be a String.
+route '' failed FLET3002 A route path starts with '/'.
+route 'x' failed FLET3002 A route path starts with '/'.
+route '/a//b' failed FLET3002 A route path cannot contain an empty segment ('//').
+route '/a/{}' failed FLET3002 Route parameter '{}' must look like '{name}'.
+route '/a/{x' failed FLET3002 Route parameter '{x' must look like '{name}'.
+route '/a/{1x}' failed FLET3002 Route parameter '{1x}' must look like '{name}'.
+route '/{x}/{x}' failed FLET3002 Route parameter 'x' appears twice.
+route '/a{b}' failed FLET3002 Route segment 'a{b}' mixes text and parameter syntax.
+route '/a}b' failed FLET3002 Route segment 'a}b' mixes text and parameter syntax.
+route '/a?b' failed FLET3002 Route segment 'a?b' mixes text and parameter syntax.
+route '/a#b' failed FLET3002 Route segment 'a#b' mixes text and parameter syntax.
+route '/a/' ok
+route '/a//' ok
+route '//' failed FLET3002 A route path cannot contain an empty segment ('//').
+route '/{x y}' failed FLET3002 Route parameter '{x y}' must look like '{name}'.
+route '/{é}' failed FLET3002 Route parameter '{é}' must look like '{name}'.
+route '/{_a1}/é' ok
+route '/' ok
+method '' failed FLET3002 route method must be an HTTP method name such as PUT.
+method 'GET ' failed FLET3002 route method must be an HTTP method name such as PUT.
+method 'put' ok
+method 'BAD METHOD' failed FLET3002 route method must be an HTTP method name such as PUT.
+method 'é' failed FLET3002 route method must be an HTTP method name such as PUT.
+method 'M-SEARCH' ok
+method 'a
+b' failed FLET3002 route method must be an HTTP method name such as PUT.
+route any failed FLET3002 route method must be an HTTP method name such as PUT.
+notFound failed FLET3002 A route handler must be a function taking (request: HttpRequest, response: HttpResponse).
+listen -1 failed FLET3002 listen port must be an Int between 0 and 65535.
+listen 65536 failed FLET3002 listen port must be an Int between 0 and 65535.
+listen 70000 failed FLET3002 listen port must be an Int between 0 and 65535.
+listen str failed FLET3002 listen port must be an Int between 0 and 65535.
+listen addr int failed FLET3002 listen address must be a String.
+listen 'nowhere' failed FLET3002 listen address 'nowhere' is not an IP address such as 127.0.0.1 or 0.0.0.0.
+listen '' failed FLET3002 listen address '' is not an IP address such as 127.0.0.1 or 0.0.0.0.
+listen '127.1' http://127.0.0.1:PORT
+listen '0x7f.1' http://127.0.0.1:PORT
+listen '::1' http://[::1]:PORT
+listen '[::1]' http://[::1]:PORT
+listen 'localhost' http://127.0.0.1:PORT
+listen 'LOCALHOST' http://127.0.0.1:PORT
+listen '256.1.1.1' failed FLET3002 listen address '256.1.1.1' is not an IP address such as 127.0.0.1 or 0.0.0.0.
+listen ' 127.0.0.1' failed FLET3002 listen address ' 127.0.0.1' is not an IP address such as 127.0.0.1 or 0.0.0.0.
+listen '127.0.0.1 ' failed FLET3002 listen address '127.0.0.1 ' is not an IP address such as 127.0.0.1 or 0.0.0.0.
+listen '::' http://[::]:PORT
+listen '0.0.0.0' http://0.0.0.0:PORT
+listen '127.0.0.1:80' failed FLET3002 listen address '127.0.0.1:80' is not an IP address such as 127.0.0.1 or 0.0.0.0.
+listen '127.0.0.1
+' failed FLET3002 listen address '127.0.0.1
+' is not an IP address such as 127.0.0.1 or 0.0.0.0.
+escape a&amp;b&lt;c&gt;d&quot;e&#39;f é 🐸
+escape any failed FLET3002 escapeHtml expects a String.
+escape none 
+http://127.0.0.1:PORT
+twice failed FLET3201 This HttpServer already listens on http://127.0.0.1:PORT.
+busy failed FLET3201 Cannot listen on 127.0.0.1:PORT: Address already in use
+http://0.0.0.0:PORT
+[] 0 false
+low ok
+nowhere Cannot listen on 192.0.2.1:0:
+again true

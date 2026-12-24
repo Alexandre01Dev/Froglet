@@ -1,12 +1,12 @@
-// expects: branch.flet:7:41 std.http.escapeHtml
-include std.http as http;
+// expects: branch.flet:7:41 std.webgl.lessMotion
+include std.webgl as webgl;
 include std.cli as cli;
 
 // It ran before the warning, and runs with it: it never comes to the first call, and catches the second.
 print("starts");
-if (cli.args().length > 5) { print("a", http.escapeHtml("<a>")); }
+if (cli.args().length > 5) { print("a", webgl.lessMotion()); }
 try {
-    print(http.escapeHtml("<a>"));
+    print(webgl.lessMotion());
 } catch (e: Error) {
     print(e.code, e.message);
 }

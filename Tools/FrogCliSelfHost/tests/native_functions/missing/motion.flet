@@ -1,0 +1,5 @@
+// expects: motion.flet:5:7 std.webgl.lessMotion
+include std.webgl as webgl;
+
+print("starts");
+print(webgl.lessMotion());
