@@ -103,8 +103,8 @@ export function tree(f, X) {
         };
         const doit = (e) => { before(e.k === "set" && e.e.c < 3 ? e.v : null); out.push({ s: "do", e }); };
         const steady = (e) => { if (e.c <= 1 && (e.k === "lit" || e.k === "var")) return e; before(null); const t = temp(); out.push({ s: "do", e: set(t, e) }); return read(t); };
-        const refer = (r) => (r.kind === "var" ? read(r.v) : r.kind === "field" ? js(18, 2, [r.o, 18], `.f[${r.i}]`) : r.kind === "index" ? X.index(r.o, r.i, r.t) : js(18, 2, [r.o, 18], `[${JSON.stringify(r.i)}]`));
-        const assign = (r, e) => (r.kind === "var" ? set(r.v, e) : r.kind === "field" ? js(2, 3, [r.o, 18], `.f[${r.i}]=`, [e, 2]) : r.kind === "index" ? X.setIndex(r.o, r.i, e, r.t) : js(2, 3, [r.o, 18], `[${JSON.stringify(r.i)}]=`, [e, 2]));
+        const refer = (r) => (r.kind === "var" ? read(r.v) : r.kind === "field" ? js(18, 2, [r.o, 18], `.f[${r.i}]`) : r.kind === "index" ? X.index(r.o, r.i, r.t, r.ti) : js(18, 2, [r.o, 18], `[${JSON.stringify(r.i)}]`));
+        const assign = (r, e) => (r.kind === "var" ? set(r.v, e) : r.kind === "field" ? js(2, 3, [r.o, 18], `.f[${r.i}]=`, [e, 2]) : r.kind === "index" ? X.setIndex(r.o, r.i, e, r.t, r.ti) : js(2, 3, [r.o, 18], `[${JSON.stringify(r.i)}]=`, [e, 2]));
         for (let i = b.s; i < b.e; i++) {
             const { o, a, b: y } = code[i], T = f.IN[i]?.s ?? [], ty = (d) => T[T.length - 1 - d];
             X.at = [f, i];
@@ -122,7 +122,7 @@ export function tree(f, X) {
                 case "CreateUpvalueReference": stack.push({ k: "ref", kind: "var", v: upvalue(a), c: 0 }); break;
                 case "CreateObjectFieldReference": stack.push({ k: "ref", kind: "field", o: steady(pop()), i: a, c: 0 }); break;
                 case "CreateNativePropertyReference": stack.push({ k: "ref", kind: "prop", o: steady(pop()), i: K[a], c: 0 }); break;
-                case "CreateIndexReference": { const t = ty(1), j = pop(), c = pop(); let c2, j2; if (j.c <= 1 && (j.k === "lit" || j.k === "var")) { c2 = steady(c); j2 = j; } else { stack.push(c); before(null); const t2 = temp(); if (stack[stack.length - 1].k !== "var") { out.push({ s: "do", e: set(t2, pop()) }); c2 = read(t2); } else c2 = pop(); j2 = steady(j); } stack.push({ k: "ref", kind: "index", o: c2, i: j2, t, c: 0 }); break; }
+                case "CreateIndexReference": { const t = ty(1), ti = ty(0), j = pop(), c = pop(); let c2, j2; if (j.c <= 1 && (j.k === "lit" || j.k === "var")) { c2 = steady(c); j2 = j; } else { stack.push(c); before(null); const t2 = temp(); if (stack[stack.length - 1].k !== "var") { out.push({ s: "do", e: set(t2, pop()) }); c2 = read(t2); } else c2 = pop(); j2 = steady(j); } stack.push({ k: "ref", kind: "index", o: c2, i: j2, t, ti, c: 0 }); break; }
                 case "LoadReference": { const r = popRef(); stack.push(r.k === "ref" ? refer(r) : js(18, 3, [r, 18], ".g()")); break; }
                 case "StoreReference": { const e = pop(), r = popRef(); before(null); const v = steady(e); out.push({ s: "do", e: r.k === "ref" ? assign(r, v) : js(18, 3, [r, 18], ".s(", [v, 2], ")") }); stack.push(v); break; }
                 case "StoreReferenceDiscard": { const e = pop(), r = popRef(); doit(r.k === "ref" ? assign(r, e) : js(18, 3, [r, 18], ".s(", [e, 2], ")")); break; }

@@ -18,6 +18,7 @@ const OFF = new Set((process.env.OFF ?? "").split(",")), on = (idea) => !OFF.has
 const quote = (s) => JSON.stringify(s).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 const name = (k) => "$$" + k.replace(/\W/g, "_"); // something of the module: its letters are chosen at the end
 const PREC = { "??": 4, "||": 4, "&&": 5, "==": 9, "!=": 9, "===": 9, "!==": 9, "<": 10, "<=": 10, ">": 10, ">=": 10, "+": 12 };
+const orNull = (e) => bin("??", e, NIL); // a page call or a Map gives undefined where Froglet has null
 const some = (t) => typeof t === "string" && !nullable(t) && t !== "Null"; // known, and never null
 const NUMBER = new Set(["Int", "Float"]);
 
@@ -183,14 +184,14 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
             if (is && below(b).length) {
                 const all = new Set(below(b).map((i) => M.classes[i][3][n]));
                 if (all.size === 1 && !all.has(undefined)) { const [i] = all; return X.callFunction(i, [r, ...args], null, dropped); }
-                dynamic.add(n); const e = fc("_cm", [r, lit(n), ...args]); return [...all].every((i) => i === undefined || !P.funcs[i].void) || dropped ? e : js(4, 3, [e, 5], "??null");
+                dynamic.add(n); const e = fc("_cm", [r, lit(n), ...args]); return [...all].every((i) => i === undefined || !P.funcs[i].void) || dropped ? e : orNull(e);
             }
             const kind = is && (b === "String" ? "String" : /^List(<|$)/.test(b) ? "List" : /^Map(<|$)/.test(b) && (!targs.length || plainKey(targs[0]) || !["containsKey", "get", "set", "remove"].includes(n)) ? "Map" : null);
             if (is && /^Map(<|$)/.test(b) && !kind) { own.set("_mz", { name: "_mz", text: "(o,n,p,q)=>$ko(p)?$mz(o,n,p,q):n==\"containsKey\"?$mh(o,p):n==\"set\"?$ms(o,p,q):n==\"remove\"?$mr(o,p):$mg(o,p,q)", kind: "const" }); return fc("_mz", [r, lit(n), args[0], args[1] ?? NIL]); }
             if (kind === "Map" && plainKey(targs[0]) && args.length) {
                 const texts1 = base(targs[0]) === "String";
                 if (n === "containsKey") return { ...js(18, 2, [r, 18], ".has(", [args[0], 2], ")"), bool: true };
-                if (n === "get" && args.length === 1) return js(4, 2, [r, 18], ".get(", [args[0], 2], ")??null");
+                if (n === "get" && args.length === 1) return orNull(js(18, 2, [r, 18], ".get(", [args[0], 2], ")"));
                 if (n === "remove") { own.set("_mr", { name: "_mr", text: "(c,k)=>{let r=c.delete(k);r&&$V(c);return r}", kind: "const" }); return { ...fc("_mr", [r, args[0]]), bool: true }; }
                 if (n === "set") return dropped ? fc("_mu", [r, ...args]) : js(1, 3, [fc("_mu", [r, ...args]), 2], ",null");
             }
@@ -218,7 +219,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         native(id, args, ts, dropped) {
             if (id === "std.str" && args.length === 1) { const t = ts[0]; if (t === "String") return cutText(args[0]); if (t === "Int" || t === "Bool") return { ...bin("+", lit(""), args[0]), text: true }; if (t === "Float") return fc("$fs", [float(args[0], t)], args[0].c); return fc("$Sh", args, Math.max(2, args[0].c)); }
             if (id === "std.dom.document") return { k: "js", p: 20, c: 0, t: ["document"] };
-            if (id === "std.print") { if (args.length === 1 && ts[0] === "String") { const e = call("console.log", [cutText(args[0])]); return dropped ? e : js(4, 3, [e, 4], "??null"); } return fc("_pr", args); }
+            if (id === "std.print") { if (args.length === 1 && ts[0] === "String") { const e = call("console.log", [cutText(args[0])]); return dropped ? e : orNull(e); } return fc("_pr", args); }
             const el = (e, t) => (some(t) ? e : fc("$nn", [e]));
             if (id === "std.dom.$Element.setAttribute" && base(ts[0]) === "Element") {
                 const ns = textsAt(1), vs = textsAt(0);
@@ -257,7 +258,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
                 }
             }
             if (!e) { const k = name(`n:${id}`); own.set(k, { name: k, text: p.text, kind: "const" }); used.add(k); e = call(k, args); }
-            return gives ? e : js(4, 3, [e, 5], "??null");
+            return gives ? e : orNull(e);
         },
         // A place kept as a value: read by g(), set by s(x).
         reference(r) {
@@ -278,7 +279,7 @@ export function emit(P, R, { exported = [], texts = 12 } = {}) {
         dropped: (e) => e,
         // One that captures nothing is one value, however often it is asked for: a function of the module.
         closure(i) { const F = P.funcs[i]; if (!F.caps.length) { funcUsed.add(i); return { k: "lit", t: name(`f${i}`), v: { function: i }, c: 0 }; } if (!F.done) prepare(F); return { k: "fn", F, c: 1, i }; },
-        callValue(g, args, t, dropped) { const known = t && base(t).startsWith("fun(") && some(t) && arity(t) === args.length, e = known ? call(g, args) : call(fc("$cv", [g, lit(args.length)]), args); const gives = known && /\)\s*:\s*[^()]*[^?()]$/.test(t) && !/: (Any|Void)$/.test(t); return dropped || gives ? e : js(4, 3, [e, 5], "??null"); },
+        callValue(g, args, t, dropped) { const known = t && base(t).startsWith("fun(") && some(t) && arity(t) === args.length, e = known ? call(g, args) : call(fc("$cv", [g, lit(args.length)]), args); const gives = known && /\)\s*:\s*[^()]*[^?()]$/.test(t) && !/: (Any|Void)$/.test(t); return dropped || gives ? e : orNull(e); },
         variant(a, k, args) { enumUsed.add(a); if (!args.length) { variants.add(`${a}_${k}`); used.add("$ne"); return { k: "lit", t: name(`v${a}_${k}`), c: 0, v: { variant: [a, k] } }; } used.add("$N"); return js(19, 1, `new $N(${name(`e${a}`)},${k},`, [{ k: "arr", a: args, c: Math.max(1, ...args.map((x) => x.c)) }, 2], ")"); },
         isVariant(e, a, k, t) { if (base(t) === M.enums[a][0] && some(t)) return bin("==", js(18, 0, [e, 18], ".k"), lit(k)); enumUsed.add(a); return fc("_ev", [e, { k: "lit", t: name(`e${a}`), c: 0 }, lit(k)], e.c); },
         payload: (e, i, t) => (ENUM.has(base(t)) && some(t) ? js(18, 0, [e, 18], `.v[${i}]`) : fc("$np", [e, lit(i)])),
