@@ -22,6 +22,9 @@ rm -rf "$work"; mkdir -p "$work/home" "$work/bin"; work=$(cd "$work" && pwd)
 export HOME=$work/home FROG_HOME=$work/home/.frog FROG_REPO_ROOT=$root
 unset FROG_AI_HOME
 basepath=/usr/bin:/bin
+# Looked for here: `basepath`, all the PATH some checks have, holds none on a Mac.
+limit=$(command -v timeout) || { echo "run.sh: this needs timeout (GNU coreutils)" >&2; exit 2; }
+timeout() { "$limit" "$@"; }
 passed=0; total=0
 ok() { total=$((total + 1)); passed=$((passed + 1)); echo "ok   $1"; }
 fail() { total=$((total + 1)); echo "FAIL $1: $2"; }
