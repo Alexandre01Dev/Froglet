@@ -808,6 +808,8 @@ class FullWriter {
     // The most words a call it makes gives beyond the two it returns (resultWords).
     var moreCount: Int = 0;
     var usesTmp: Bool = false;
+    // Whether the code asks if a call has failed.
+    var asksStatus: Bool = false;
     var usesCatch: Bool = false;
     var usesExit: Bool = false;
     var usesDead: Bool = false;
@@ -1757,6 +1759,7 @@ class FullWriter {
                 this.line("br i1 ${this.op(taken)}, label %${hit}, label %${miss}");
                 this.label(hit);
             }
+            this.cleanStatus();
             this.releaseHeld(depth);
             if (this.runs(this.tryIps[h])) {
                 for (d in 0..depth) {
@@ -1886,11 +1889,23 @@ class FullWriter {
         }
     }
 
+    /// Nothing has failed here, where a function or a try starts or an error was caught: a loop then asks only after what can
+    /// fail.
+    fun cleanStatus() {
+        if (this.checks()) {
+            this.line("call void @fletllvm_check_clean(ptr %status)");
+            return;
+        }
+        String code = this.op("load ptr, ptr %status${memoryNote(10)}");
+        this.line("call void @llvm.assume(i1 ${this.op("icmp eq ptr ${code}, null")})");
+    }
+
     /// The code after a runtime call that may have failed.
     fun checkStatus(tmp: Bool) {
         if (this.unchecked) {
             return;
         }
+        this.asksStatus = true;
         String code = this.op("load ptr, ptr %status${memoryNote(10)}");
         String failed = this.op("icmp ne ptr ${code}, null");
         String fail = this.failure("", tmp);
@@ -2338,6 +2353,9 @@ class FullWriter {
         }
         this.out.add("entry:");
         this.emitEntryBlock(cells, paramCount);
+        if (this.asksStatus && facts != null) {
+            this.cleanStatus();
+        }
         this.line("br label %start");
         this.out.add("start:");
         for (text in code) {
@@ -5994,6 +6012,9 @@ class FullWriter {
     fun runtimeInstruction(ip: Int, op: Int, op1: Int, op2: Int, kind: Int): Bool {
         if (op == 50 || op == 51) {
             // EnterTry, LeaveTry: structured in the flow (analyseFlow).
+            if (op == 50 && this.facts != null) {
+                this.cleanStatus();
+            }
             return false;
         }
         if (op == 52) {
@@ -6737,6 +6758,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_check_type_at(ptr, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_check_fact(i64, i32, i32)");
     out.add("declare void @fletllvm_check_natural(i64, i32)");
+    out.add("declare void @fletllvm_check_clean(ptr)");
     out.add("declare void @fletllvm_fail_overflow(ptr)");
     out.add("declare void @fletllvm_fail_division(ptr)");
     out.add("declare void @fletllvm_fail_object(ptr, i32)");

@@ -1,0 +1,29 @@
+4122
+0 3 6 [SEVEN 3] ; [FLET2501 5] ; [SEVEN 10] ; ; 
+0 f0 3 f1 6 f2 (SEVEN) f3 seven 12 f4 (FLET2501) f5 (FLET2002) FLET2501 f6 FLET2002 21 f7 24 f8 27 f9 (SEVEN) 
+0 1
+10 2
+6 3
+-3 4
+12 5
+-1 6
+-1 7
+21 8
+0
+3
+6
+AGAIN at 3!
+12
+FLET2501 List index must be an Int within bounds.
+FLET2002 Division by zero.
+21
+firsttext 1text 9text 9text 17text 33
+-()w1(w1')[2, 2, 2](3)b3>a33(b3[3])-(b3[3])w5(w5')[6, 6, 6](3)b7>a77(b7[7])-(b7[7])
+109502 -12 -201 201 -102
+0 0 0 0 0 -1 0 1 -1 0 1 0 -1 -1 1 1 -2 0 2 0 -2 -1 2 1  4:2 2:2 1:2 0:-1 
+6
+top SEVEN
+12
+top FLET2501
+top FLET2002
+16 {key15: 15} text 9 Word(k13)
