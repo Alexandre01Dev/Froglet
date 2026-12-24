@@ -3154,6 +3154,33 @@ static inline void fletllvm_keep_thrown(FrogletValue error) {
         froglet_release(&before);
 }
 
+/* What holds the texts of the last failure thrown. */
+typedef struct FletLlvmThrown {
+    FrogletValue value;
+    froglet_error_value error;
+    bool pending;
+} FletLlvmThrown;
+
+static FletLlvmThrown fletllvm_take_thrown(void) {
+    FletLlvmThrown taken = { fletllvm_thrown, froglet_thrown_error, froglet_thrown_pending };
+    fletllvm_thrown = froglet_null();
+    froglet_thrown_error.texts = NULL;
+    froglet_thrown_pending = false;
+    return taken;
+}
+
+static void fletllvm_drop_thrown(FletLlvmThrown taken) {
+    froglet_release(&taken.value);
+    froglet_error_texts_release(taken.error.texts);
+}
+
+static void fletllvm_put_thrown_back(FletLlvmThrown taken) {
+    fletllvm_drop_thrown(fletllvm_take_thrown());
+    fletllvm_thrown = taken.value;
+    froglet_thrown_error = taken.error;
+    froglet_thrown_pending = taken.pending;
+}
+
 void fletllvm_throw(const FrogletValue *val, FrogletStatus *status) {
     if (val->kind == FROGLET_ERROR) {
         if (froglet_failed(status))
@@ -3667,8 +3694,12 @@ void fletllvm_create_object(FletLlvmModule *mod, int32_t class_id, FrogletValue 
         } else {
             bool text = own != NULL && cls->fields[i].default_value.kind == FROGLET_STRING;
             FrogletPlace place = fletllvm_place(&cls->rt_def, i);
-            froglet_place_write((char *)obj + place.offset, place.tag,
-                froglet_retain(text ? own[i].default_value : cls->fields[i].default_value));
+            FrogletValue first = text ? own[i].default_value : cls->fields[i].default_value;
+            /* A place for numbers alone holds no null: its constructor sets it before anything reads it (Constructors.flet). */
+            if (first.kind == FROGLET_NULL)
+                froglet_place_clear((char *)obj + place.offset, place.tag);
+            else
+                froglet_place_write((char *)obj + place.offset, place.tag, froglet_retain(first));
         }
     }
     froglet_move(out, v);
@@ -7236,10 +7267,8 @@ static void fletllvm_worker_release(void) {
         free(mod->own_classes[c].fields);
     }
     fletllvm_free_made_errors(mod);
-    fletllvm_keep_thrown(froglet_null());
+    fletllvm_drop_thrown(fletllvm_take_thrown());
     froglet_error_objects_release();
-    froglet_error_texts_release(froglet_thrown_error.texts);
-    froglet_thrown_error.texts = NULL;
     /* What the worker's module had of its own (fletllvm_mod_init, fletllvm_mod_types, and what is made on first use). */
     for (int32_t i = 0; mod->const_cstrs != NULL && i < mod->const_count; i++)
         free(mod->const_cstrs[i]);
