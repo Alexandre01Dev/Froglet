@@ -510,7 +510,8 @@ FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE struct { FrogletString header; uint8_t u
  * depends on the C library's own conversions, which are not correctly rounded everywhere (msvcrt's strtod,
  * under MinGW, reads some 16-digit decimals back as the wrong double). At a power of two the gap below is half
  * the gap above, which the margins carry. A test compares this with .NET on every power of two and tens of
- * thousands of random doubles.
+ * thousands of random doubles. Values of ordinary sizes need no more than 128 bits
+ * (froglet_shortest_digits_near), which takes a small part of the time.
  *
  * The layout is .NET's FormatGeneral with 17 significant digits, the most a double needs: fixed notation
  * unless the first digit would stand more than 17 places before the point or more than three after it, scientific ("1E+15", "1.5E-05") otherwise, with a signed exponent of at
@@ -612,9 +613,81 @@ static inline void froglet_decimal_subtract(FrogletDecimalNumber *left, const Fr
         left->size--;
 }
 
+/* 10^power, for a power from 0 to 38. */
+static inline unsigned __int128 froglet_power_of_ten(int power) {
+    static const uint64_t powers[20] = { 1u, 10u, 100u, 1000u, 10000u, 100000u, 1000000u, 10000000u, 100000000u,
+        1000000000u, UINT64_C(10000000000), UINT64_C(100000000000), UINT64_C(1000000000000), UINT64_C(10000000000000),
+        UINT64_C(100000000000000), UINT64_C(1000000000000000), UINT64_C(10000000000000000), UINT64_C(100000000000000000),
+        UINT64_C(1000000000000000000), UINT64_C(10000000000000000000) };
+    return power < 20 ? powers[power] : (unsigned __int128)powers[19] * powers[power - 19];
+}
+
 /*
- * The shortest digits of a finite, positive double: writes them into `digits` (at most 17) and returns their
- * count; `*exponent` is the power of ten of the first digit (value = d.ddd × 10^exponent).
+ * The digits of froglet_shortest_digits by the same rule, for mantissa × 2^binary from 10^-5 to below 2^53: times
+ * the power of ten that gives it seventeen digits before the point, four times that value and its half-gaps are
+ * whole numbers of 2^-shift that fit in 128 bits. Of the decimals that read back as the value, one of seventeen
+ * digits always does; then as many digits are dropped as still leave one, the nearest below or above. 0 when the
+ * value is not in that range.
+ */
+static inline int froglet_shortest_digits_near(uint64_t mantissa, int binary, bool narrower_below, char digits[20],
+        int *exponent) {
+    const uint64_t most = UINT64_C(100000000000000000);
+    int bits = 64 - __builtin_clzll(mantissa);
+    if (binary >= 0 || binary + bits < -15)
+        return 0;
+    /* The power of ten of the value's highest bit, which is that of its first digit or one less. */
+    int power = 16 - (((binary + bits - 1) * 1233) >> 12);
+    if (power > 21)
+        return 0;
+    int shift = 2 - binary;
+    unsigned __int128 one = froglet_power_of_ten(power);
+    unsigned __int128 scaled = one * (mantissa * 4);
+    if ((uint64_t)(scaled >> shift) >= most) {
+        power--;
+        one = froglet_power_of_ten(power);
+        scaled = one * (mantissa * 4);
+    }
+    const unsigned __int128 below_point = ((unsigned __int128)1 << shift) - 1;
+    uint64_t whole = (uint64_t)(scaled >> shift);
+    unsigned __int128 rest = scaled & below_point;
+    unsigned __int128 gap_above = one * 2, gap_below = narrower_below ? one : one * 2;
+    uint64_t above = (uint64_t)(gap_above >> shift), below = (uint64_t)(gap_below >> shift);
+    unsigned __int128 above_rest = gap_above & below_point, below_rest = gap_below & below_point;
+    bool even = (mantissa & 1) == 0;
+    uint64_t kept = whole, dropped = 0, unit = 1, best = 0;
+    int zeros = -1;
+    for (int count = 0; count <= 17; count++) {
+        /* The value is `dropped` and `rest` above the decimal kept, `more` and `more_rest` under the next. */
+        uint64_t more = unit - dropped;
+        unsigned __int128 more_rest = 0;
+        if (rest != 0) {
+            more--;
+            more_rest = below_point + 1 - rest;
+        }
+        bool low = dropped < below || (dropped == below && (rest < below_rest || (even && rest == below_rest)));
+        bool high = more < above || (more == above && (more_rest < above_rest || (even && more_rest == above_rest)));
+        if (!low && !high)
+            break;
+        /* Both read back: the closer one; on a tie, the even digit. */
+        bool up = !low || (high && (dropped > more || (dropped == more && (rest > more_rest || (rest == more_rest && (kept & 1) != 0)))));
+        best = kept + up;
+        zeros = count;
+        dropped += kept % 10 * unit;
+        kept /= 10;
+        unit *= 10;
+    }
+    if (zeros < 0)
+        return 0;
+    char decimal[24];
+    int start = froglet_format_i64((int64_t)best, decimal);
+    memcpy(digits, decimal + start, (size_t)(24 - start));
+    *exponent = 23 - start + zeros - power;
+    return 24 - start;
+}
+
+/*
+ * The shortest digits of a finite, positive double: writes them into `digits` (at most 18, the last ones perhaps
+ * zeros) and returns their count; `*exponent` is the power of ten of the first digit (value = d.ddd × 10^exponent).
  */
 static inline int froglet_shortest_digits(double magnitude, char digits[20], int *exponent) {
     uint64_t bits;
@@ -631,6 +704,9 @@ static inline int froglet_shortest_digits(double magnitude, char digits[20], int
     /* value = mantissa × 2^binary = r / s; the gaps to the neighbours are 2·m_plus / s and 2·m_minus / s. */
     bool even = (mantissa & 1) == 0;
     bool narrower_below = mantissa == (UINT64_C(1) << 52) && biased > 1;
+    int near = froglet_shortest_digits_near(mantissa, binary, narrower_below, digits, exponent);
+    if (near > 0)
+        return near;
     FrogletDecimalNumber r, s, m_plus, m_minus;
     froglet_decimal_set(&r, mantissa);
     if (binary >= 0) {
