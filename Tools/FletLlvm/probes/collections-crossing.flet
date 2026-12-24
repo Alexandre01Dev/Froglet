@@ -1,0 +1,67 @@
+// Collections of every layout given to workers and brought back, those that hold tombstones and the least Int with them.
+include std.parallel as parallel
+record Load { seed: Int, ints: Map<Int, Int>, texts: Map<String, Int>, words: Set<String>, numbers: Set<Int>, past: PersistentList<String>, trie: PersistentMap<String, Int>, order: SortedMap<String, Int>, slots: SlotMap<Int>, queue: PriorityQueue<Int>, ends: Deque<String>, any: Map<String, Any> }
+fun least(): Int { return -9223372036854775807 - 1; }
+fun make(seed: Int): Load {
+    Map<Int, Int> ints = {};
+    Map<String, Int> texts = {};
+    Set<String> words = Set<String>();
+    Set<Int> numbers = Set<Int>();
+    PersistentList<String> past = PersistentList<String>();
+    PersistentMap<String, Int> trie = PersistentMap<String, Int>();
+    SortedMap<String, Int> order = SortedMap<String, Int>();
+    SlotMap<Int> slots = SlotMap<Int>();
+    PriorityQueue<Int> queue = PriorityQueue<Int>();
+    Deque<String> ends = Deque<String>();
+    Map<String, Any> any = {};
+    ints[least()] = seed;
+    numbers.add(least());
+    for (i in 0..seed) {
+        ints[i * 7] = i;
+        texts["t${i}"] = i;
+        words.add("w${i % 11}");
+        numbers.add(i * i);
+        past = past.add("p${i}");
+        trie = trie.set("m${i}", i * 2);
+        order.set("o${i * 13 % 17}", i);
+        slots.insert(i);
+        queue.push(i, (seed - i) % 5);
+        if (i % 2 == 0) { ends.pushFront("e${i}"); } else { ends.pushBack("e${i}"); }
+        if (i % 3 == 0) { any["a${i}"] = i; } else if (i % 3 == 1) { any["a${i}"] = "s${i}"; } else { any["a${i}"] = [i]; }
+    }
+    for (i in 0..seed) {
+        if (i % 3 != 0) { ints.remove(i * 7); }
+        if (i % 4 == 1) { texts.remove("t${i}"); }
+        if (i % 5 == 1) { trie = trie.remove("m${i}"); }
+        if (i % 6 == 2) { any.remove("a${i}"); }
+    }
+    if (seed % 2 == 0) { ints.remove(least()); numbers.remove(least()); }
+    return Load(seed: seed, ints: ints, texts: texts, words: words, numbers: numbers, past: past, trie: trie, order: order, slots: slots, queue: queue, ends: ends, any: any);
+}
+fun work(l: Load): Load {
+    l.ints[least()] = l.seed + 1;
+    l.ints[5] = 5;
+    l.texts["t1"] = 100;
+    l.words.remove("w0");
+    l.numbers.add(-1);
+    l.order.set("zz", 1);
+    l.slots.insert(77);
+    l.queue.push(99, 1);
+    l.ends.pushBack("last");
+    l.any["new"] = l.past.length;
+    return Load(seed: l.seed, ints: l.ints, texts: l.texts, words: l.words, numbers: l.numbers, past: l.past.add("more"), trie: l.trie.set("m1", 1), order: l.order, slots: l.slots, queue: l.queue, ends: l.ends, any: l.any);
+}
+fun main() {
+    List<Load> loads = [];
+    for (i in 0..40) { loads.add(make(i)); }
+    List<Load> found = parallel.mapBlocking(loads, work);
+    var same = 0;
+    for (i in 0..found.length) {
+        if (found[i] == work(make(i))) { same += 1; }
+    }
+    print(found.length, same);
+    print(found[7]);
+    print(found[20]);
+    for (one in found) { print(one.ints.length, one.ints[least()], one.numbers.contains(least()), one.texts.length, one.words.length, one.past.length, one.trie.length, one.order.length, one.slots.length, one.queue.length, one.ends.length, one.any.length); }
+}
+main()
