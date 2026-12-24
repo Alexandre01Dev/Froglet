@@ -2681,6 +2681,28 @@ static const char *froglet_keep_text_as(const char *text, bool exact);
 #endif
 /* FLET2032's text, kept where a status can point at it. */
 static FROGLET_RT_TLS char froglet_unobserved_message[512];
+/* The failure froglet_futures_take_failure gave last, and where it was: the site of a failed Future's Error, or what
+ * froglet_failure_site said of a failed continuation. */
+static FROGLET_RT_TLS FrogletStatus froglet_taken_failure;
+static FROGLET_RT_TLS int32_t froglet_taken_site = -1;
+static FROGLET_RT_TLS int32_t froglet_continuation_site = -1;
+static int32_t (*froglet_failure_site)(const FrogletStatus *status) = NULL;
+
+FROGLET_RT_API void froglet_futures_note_sites(int32_t (*site_of)(const FrogletStatus *status)) {
+    froglet_failure_site = site_of;
+}
+
+FROGLET_RT_API int32_t froglet_futures_failed_site(const FrogletStatus *status) {
+    return status->code == froglet_taken_failure.code && status->message == froglet_taken_failure.message ? froglet_taken_site : -1;
+}
+
+static void froglet_keep_continuation_failure(const FrogletStatus *status) {
+    if (!froglet_failed(status) || froglet_has_continuation_failure)
+        return;
+    froglet_has_continuation_failure = true;
+    froglet_continuation_site = froglet_failure_site != NULL ? froglet_failure_site(status) : -1;
+    froglet_continuation_failure = FROGLET_KEPT_FAILURE(*status);
+}
 
 FROGLET_RT_API void froglet_futures_bind(const FrogletRecordDef *result_variants, int32_t ok, int32_t err) {
     froglet_result_variants = result_variants;
@@ -2939,10 +2961,7 @@ static void froglet_run_posted(void) {
             FrogletValue returned = closure->definition->invoke(closure, &posted.result, &status);
             froglet_release(&returned);
         }
-        if (froglet_failed(&status) && !froglet_has_continuation_failure) {
-            froglet_has_continuation_failure = true;
-            froglet_continuation_failure = FROGLET_KEPT_FAILURE(status);
-        }
+        froglet_keep_continuation_failure(&status);
         froglet_release(&posted.callback);
         froglet_release(&posted.result);
     }
@@ -2968,10 +2987,7 @@ FROGLET_RT_API double froglet_futures_run(void) {
             FrogletValue ok = froglet_enum_new(&froglet_result_variants[froglet_result_ok], &status);
             if (!froglet_failed(&status) && froglet_record_init_field(ok, 0, froglet_null(), &status))
                 froglet_future_settle_with(future, ok, &status);
-            if (froglet_failed(&status) && !froglet_has_continuation_failure) {
-                froglet_has_continuation_failure = true;
-                froglet_continuation_failure = FROGLET_KEPT_FAILURE(status);
-            }
+            froglet_keep_continuation_failure(&status);
             froglet_release(&ok);
             froglet_release(&future);
         }
@@ -2988,6 +3004,8 @@ FROGLET_RT_API bool froglet_futures_take_failure(FrogletStatus *status) {
     if (froglet_has_continuation_failure) {
         froglet_has_continuation_failure = false;
         *status = froglet_continuation_failure;
+        froglet_taken_failure = *status;
+        froglet_taken_site = froglet_continuation_site;
         froglet_failed_futures_clear();
         return true;
     }
@@ -3002,6 +3020,8 @@ FROGLET_RT_API bool froglet_futures_take_failure(FrogletStatus *status) {
             "A Future failed and nothing awaited it: %s: %s", cause.code != NULL ? cause.code : "",
             cause.message != NULL ? cause.message : "");
         froglet_fail(status, "FLET2032", froglet_unobserved_message);
+        froglet_taken_failure = *status;
+        froglet_taken_site = cause.site;
         found = true;
     }
     froglet_failed_futures_clear();
@@ -5099,10 +5119,7 @@ static void froglet_receive_complete(FrogletValue future, bool for_await, bool r
 }
 
 static void froglet_workers_note_failure(const FrogletStatus *status) {
-    if (froglet_failed(status) && !froglet_has_continuation_failure) {
-        froglet_has_continuation_failure = true;
-        froglet_continuation_failure = FROGLET_KEPT_FAILURE(*status);
-    }
+    froglet_keep_continuation_failure(status);
 }
 
 /* Runs what other threads completed for this runtime: each completes one of its Futures. */

@@ -1,0 +1,7 @@
+error FLET2501: List index must be an Int within bounds.
+  --> sorts.flet:3:12
+  |
+3 |     return [a][b];
+  |            ^^^^^^
+error: Runtime error
+exit 2

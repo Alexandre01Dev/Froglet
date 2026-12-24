@@ -1,0 +1,7 @@
+error FLET2005: Expected a value of type 'Int', found 'String'.
+  --> cast.flet:2:5
+  |
+2 | Int n = a;
+  |     ^
+error: Runtime error
+exit 2

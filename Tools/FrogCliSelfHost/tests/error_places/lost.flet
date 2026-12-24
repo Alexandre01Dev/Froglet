@@ -1,0 +1,6 @@
+async fun slow(): Int {
+    await sleep(5ms);
+    throw Error("LOST", "nobody waits");
+}
+slow().detach();
+print("end");

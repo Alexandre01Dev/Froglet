@@ -1,0 +1,2 @@
+List<Int> xs = [3, 1, 0];
+print(xs.map(fun(x: Int): Int { return 6 / x; }));

@@ -1,0 +1,2 @@
+print("tab");
+	if (true) { panic("no way"); }

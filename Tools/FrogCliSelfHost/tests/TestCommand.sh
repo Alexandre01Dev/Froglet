@@ -183,7 +183,16 @@ cat > "$work/speaks.want" <<'EOF'
       error not-a-word: expected one
       key: value
 EOF
-printf '      \n      last line\n      printed:\n        note: written by the test\nerror: 1 of 1 test failed\n' >> "$work/speaks.want"
+printf '      \n      last line\n' >> "$work/speaks.want"
+cat >> "$work/speaks.want" <<'EOF'
+        --> sub/speaks_test.flet:5:11
+        |
+      5 |     throw Error("not-a-word", "expected one\nkey: value\n\nlast line");
+        |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      printed:
+        note: written by the test
+error: 1 of 1 test failed
+EOF
 printf '%s\n' "$err" | diff "$work/speaks.want" - > "$work/speaks.diff" 2>&1 && [ "$code" = 1 ]
 check "a message of several lines is whole, and what the test wrote on standard error is its own" $? "exit $code: $(cat "$work/speaks.diff")"
 

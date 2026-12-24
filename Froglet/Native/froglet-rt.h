@@ -4904,6 +4904,10 @@ FROGLET_RT_API double froglet_futures_run(void);
 FROGLET_RT_API bool froglet_futures_take_failure(FrogletStatus *status);
 /* A program's entry point as it returns: everything queued, and every timer waited for, then the first failure. */
 FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status);
+/* The site (froglet_error_value.site) of the failure in `status` when it is the one the scheduler gave last, or -1. */
+FROGLET_RT_API int32_t froglet_futures_failed_site(const FrogletStatus *status);
+/* Has the scheduler ask `site_of` where a continuation failed: only a program whose code notes it can say. */
+FROGLET_RT_API void froglet_futures_note_sites(int32_t (*site_of)(const FrogletStatus *status));
 /* The same for a program that goes on: its top-level code has ended and its entry function comes next. The workers that
  * still run are left to it. */
 FROGLET_RT_API void froglet_futures_drain(FrogletStatus *status);

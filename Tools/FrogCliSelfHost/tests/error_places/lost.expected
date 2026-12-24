@@ -1,0 +1,8 @@
+end
+error FLET2032: A Future failed and nothing awaited it: LOST: nobody waits
+  --> lost.flet:3:11
+  |
+3 |     throw Error("LOST", "nobody waits");
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error
+exit 2

@@ -3,6 +3,7 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{currentDirectory};
 import Text.SourceText.{SourceText};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
 import Diagnostics.MossHints.{withMossHints, oneLinePerMossMistake};
@@ -36,6 +37,26 @@ fun repeatStr(unit: String, count: Int): String {
         parts.add(unit);
     }
     return parts.join("");
+}
+
+/// The path as a person in the current folder writes it when it is below that folder, else as it is.
+export fun pathFromHere(path: String): String {
+    String here = currentDirectory();
+    if (path.length <= here.length + 1 || !path.startsWith(here)) {
+        return path;
+    }
+    String next = path.substring(here.length, 1);
+    return if (next == "/" || next == "\\") path.substring(here.length + 1) else path;
+}
+
+/// The text without the spaces and tabs it ends with, each tab in it one space, so that the caret under it is at its place.
+fun shownSource(line: String): String {
+    String shown = line.replace("\t", " ");
+    var end = shown.length;
+    while (end > 0 && shown.substring(end - 1, 1) == " ") {
+        end -= 1;
+    }
+    return shown.substring(0, end);
 }
 
 fun readSource(path: String): SourceText? {
@@ -75,7 +96,8 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
         cli.eprint("${label} ${d.code}: ${d.message}");
         Int lineNo = d.position.line;
         Int colNo = d.position.column;
-        cli.eprint("  --> ${d.filePath}:${lineNo}:${colNo}");
+        String pad = repeatStr(" ", "${lineNo}".length + 1);
+        cli.eprint("${pad}--> ${pathFromHere(d.filePath)}:${lineNo}:${colNo}");
         if (!fileCache.containsKey(d.filePath)) {
             FileText? ft = readAllText(d.filePath);
             if (ft != null) {
@@ -87,14 +109,12 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
         }
         List<String> srcLines = fileCache[d.filePath];
         if (lineNo >= 1 && lineNo <= srcLines.length) {
-            String srcLine = srcLines[lineNo - 1];
-            String numStr = "${lineNo}";
-            String pad = repeatStr(" ", numStr.length);
-            cli.eprint("${pad} |");
-            cli.eprint("${numStr} | ${srcLine}");
-            Int caretLen = if (d.span.length > 0) d.span.length else 1;
-            Int caretPad = if (colNo > 1) colNo - 1 else 0;
-            cli.eprint("${pad} | ${repeatStr(" ", caretPad)}${repeatStr("^", caretLen)}");
+            String srcLine = shownSource(srcLines[lineNo - 1]);
+            cli.eprint("${pad}|");
+            cli.eprint("${lineNo} | ${srcLine}");
+            Int caretPad = min(max(colNo - 1, 0), srcLine.length);
+            Int caretLen = min(max(d.span.length, 1), max(1, srcLine.length - caretPad));
+            cli.eprint("${pad}| ${repeatStr(" ", caretPad)}${repeatStr("^", caretLen)}");
         }
         String? help = d.help;
         if (help != null) {

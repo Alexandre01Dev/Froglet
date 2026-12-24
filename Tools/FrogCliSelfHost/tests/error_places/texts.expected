@@ -1,0 +1,7 @@
+error FLET4000: just text
+  --> texts.flet:2:5
+  |
+2 |     throw "just text";
+  |     ^^^^^^^^^^^^^^^^^
+error: Runtime error
+exit 2

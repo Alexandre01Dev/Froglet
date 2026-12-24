@@ -1,0 +1,5 @@
+// Not the C# frog's answer: it says of the last line "FLET3001: Native function 'std.print' failed", at the print, though a
+// catch is given the error as it was thrown.
+class Loud { fun toString(): String { throw Error("SAY", "no text"); } }
+try { print("first", Loud(), "last"); } catch (e: Error) { print("caught", e.code); }
+print("a ${Loud()}");

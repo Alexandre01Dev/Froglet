@@ -1,0 +1,7 @@
+fun a() { throw Error("A", "first"); }
+try {
+    a();
+} catch (e: Error) {
+    print("caught ${e.code}");
+    throw;
+}

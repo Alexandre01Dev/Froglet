@@ -25,6 +25,7 @@ import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.TestRunner.{runTests, testFilesUnder};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.NativeNames.{missingFromRuntime};
+import Cli.Places.{placesOf};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
 import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Llvm.Bytecode.Module.{Module, readModule};
@@ -1108,8 +1109,8 @@ fun nativeModuleOrNull(module: BytecodeModule, host: FletHost): Module? {
 }
 
 /// Says, without `--warnings` too, what the program may ask of the runtime of native code and that it does not have.
-fun warnOfRuntime(mod: BytecodeModule, host: FletHost, entryFn: String?) {
-    printDiagnostics(missingFromRuntime(mod, host, entryFn), true);
+fun warnOfRuntime(mod: BytecodeModule, host: FletHost, entryFn: String?, placed: Bool = false) {
+    printDiagnostics(missingFromRuntime(mod, host, entryFn, placed), true);
 }
 
 /// FROG_KEEP_BYTECODE=1: a native build also writes its bytecode, kept beside its LLVM units as module.fletbc
@@ -1152,6 +1153,7 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
     Module read = if (hasBytecode) readModule(writeBytecode(mod, host)) else native;
     // Not in the bytecode.
     read.grants = native.grants;
+    read.places = native.places;
     read.given = native.given;
     if (emitFullModule(native, entryFn) != emitFullModule(read, entryFn)) {
         cli.eprint("native module check: the whole module's IR differs from the bytecode's");
@@ -1263,11 +1265,12 @@ fun cmdRun(args: CliArguments): Int {
         cli.eprint("error ${entry.error}");
         return 1;
     }
-    warnOfRuntime(res.module as BytecodeModule, res.host, entry.name);
+    warnOfRuntime(res.module as BytecodeModule, res.host, entry.name, true);
     Module? native = nativeModuleOrNull(res.module as BytecodeModule, res.host);
     if (native == null) {
         return 1;
     }
+    native.places = placesOf(res.module as BytecodeModule);
     String workDir = workFolder(tc, "run", baseName, target.entryPath);
     String binPath = if (cache.claim()) cache.artifactPath() else combine(workDir, "${baseName}${ext}");
     Int chunks = chunksFor(args, (res.module as BytecodeModule).functions.length);

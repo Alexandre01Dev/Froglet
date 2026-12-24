@@ -1,0 +1,7 @@
+error LIB: from the library
+  --> lib/deep.flet:6:11
+  |
+6 |     throw Error("LIB", "from the library");
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error
+exit 2

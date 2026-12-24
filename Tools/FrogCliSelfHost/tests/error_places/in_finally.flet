@@ -1,0 +1,4 @@
+fun f() {
+    try { print([1][4]); } finally { throw Error("F", "in finally"); }
+}
+f();

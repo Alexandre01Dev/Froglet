@@ -1,0 +1,9 @@
+ | Bad | bad apple
+kept []
+error Bad: bad apple
+  --> classes.flet:8:1
+  |
+8 | throw kept;
+  | ^^^^^^^^^^
+error: Runtime error
+exit 2

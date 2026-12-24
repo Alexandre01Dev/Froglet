@@ -17,7 +17,7 @@
 //   on status->code != null without setjmp/longjmp.
 // - Supports both single-file output (emitFullModule) and multi-unit chunked output (emitFullModuleUnits) for
 //   large self-hosted programs.
-import Bytecode.Module.{Module, isFloatName, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef};
+import Bytecode.Module.{Module, ModulePlaces, isFloatName, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef};
 import Bytecode.ByteSource.{hexDigit};
 import Ir.Kinds.{Facts, afterDot, enumVariantArity, opPops, opPushes, originsOf, resultTested, resultMark, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals};
 import Ir.Frames.{factsOf};
@@ -673,7 +673,8 @@ export class UnitRefs {
 }
 
 /// The table an operand of opcode `op` indexes, as a one-letter kind (c constants, g globals, k classes, n natives,
-/// f functions, e enums, r records; scanRefs adds o, the number of a type, and v, an enum's first value), or "" for an operand that is not an index into a module table (a local, a count,
+/// f functions, e enums, r records; scanRefs adds o, the number of a type, v, an enum's first value, and p, a function's
+/// first instruction), or "" for an operand that is not an index into a module table (a local, a count,
 /// a field of a class, a jump). `second`: operand2. A CallFlet's function is called by its symbol instead.
 fun operandTable(op: Int, second: Bool): String {
     if (!second) {
@@ -1684,8 +1685,42 @@ class FullWriter {
     /// The block a failure leads to from where the code is: `before` (the call that reports it, or "" after a runtime
     /// call that did), then, with `tmp`, what the call left in %tmp released, each handler around the instruction asked
     /// in turn, every count the operand stack holds given back, and the function left. Two failures that leave the
-    /// same behind share it.
+    /// same behind share it. In a program that shows where it fails, each instruction says first that it is the one.
     fun failure(before: String, tmp: Bool): String {
+        if (this.module.places == null) {
+            return this.failed(before, tmp);
+        }
+        String rest = this.failed("", tmp);
+        String key = "${before}|${this.current}|${rest}";
+        String? known = this.failures.get(key);
+        if (known != null) {
+            return known as String;
+        }
+        String name = this.freshLabel("at");
+        this.failures[key] = name;
+        String block = this.block;
+        Map<String, String> found = this.foundEntries;
+        List<String> hot = this.aside(name);
+        if (before != "") {
+            this.line(before);
+        }
+        this.line("call void @fletllvm_failed_at(ptr %status, i32 ${this.siteOf(this.current)})");
+        this.line("br label %${rest}");
+        this.back(hot);
+        this.foundEntries = found;
+        this.block = block;
+        return name;
+    }
+
+    /// The number of instruction `ip` in the module, for the runtime.
+    fun siteOf(ip: Int): String {
+        if (this.function < 0 || this.refs == null) {
+            return "${ip}";
+        }
+        return this.op("add i32 ${this.tableRef("p", this.function)}, ${ip - this.base}");
+    }
+
+    fun failed(before: String, tmp: Bool): String {
         List<String> state = ["x${this.filledNow}"];
         for (e in this.held(0)) {
             state.add("${e.state}${e.bits}${e.tag}");
@@ -6077,7 +6112,7 @@ class FullWriter {
             String named = if (op1 == 0 && !this.leaders[ip - this.base]) this.constantError(ip - 1) else "";
             if (named != "") {
                 this.pin();
-                this.line("call void @fletllvm_throw_constant(ptr %mod${named}, ptr %status)");
+                this.line("call void @fletllvm_throw_constant_at(ptr %mod${named}, i32 ${this.siteOf(ip - 1)}, ptr %status)");
             } else if (op1 == 0) {
                 this.pin();
                 this.lend(this.top(0), 0);
@@ -6182,7 +6217,7 @@ class FullWriter {
                 // The Throw makes it.
                 this.push(this.nullEntry());
             } else {
-                this.push(this.result("call void @fletllvm_constant_error(ptr %mod${constants}, ptr %tmp, ptr %status)", kind));
+                this.push(this.result("call void @fletllvm_constant_error_at(ptr %mod${constants}, i32 ${this.siteOf(ip)}, ptr %tmp, ptr %status)", kind));
             }
             return false;
         }
@@ -6240,7 +6275,7 @@ class FullWriter {
             9 => "@fletllvm_ref_index(ptr %s0, ptr %s1, ptr %tmp, ptr %status)",
             10 => "@fletllvm_ref_load(ptr %mod, ptr %s0, ptr %tmp, ptr %status)",
             36 => "@fletllvm_create_object(ptr %mod, i32 ${a1}, ptr %tmp, ptr %status)",
-            37 => "@fletllvm_create_error(ptr ${first}, i32 ${op1}, ptr %tmp, ptr %status)",
+            37 => "@fletllvm_create_error_at(ptr ${first}, i32 ${op1}, i32 ${this.siteOf(ip)}, ptr %tmp, ptr %status)",
             42 => "@fletllvm_create_${if (this.flagAt(ip) == 1) "plain_map" else "map"}(ptr ${first}, i32 ${op1}, ptr %tmp, ptr %status)",
             45 => "@fletllvm_slice_list(ptr %s0, ptr %s1, ptr %s2, ptr %s3, ptr %tmp, ptr %status)",
             67 => "@fletllvm_make_enum(ptr %mod, i32 ${a1}, i32 ${op2}, ptr ${first}, i32 ${count}, ptr %tmp, ptr %status)",
@@ -6620,6 +6655,10 @@ class FullWriter {
             this.framePlaces.add("${cell} = alloca [${3 + captures.length} x i64]");
             this.line("store i64 ${frameCount()}, ptr ${cell}");
             bits = this.op("ptrtoint ptr ${cell} to i64");
+            // Its number and a bit where a cell of the runtime has its definition (fletllvm_called_function).
+            String number = this.op("zext i32 ${this.tableRef("f", target)} to i64");
+            String marked = this.op("or i64 ${this.op("shl i64 ${number}, 1")}, 1");
+            this.line("store i64 ${marked}, ptr ${this.at(cell, 8)}${memoryNote(11)}");
         } else {
             bits = this.op("call i64 @fletllvm_new_closure(ptr %mod, i32 ${this.tableRef("f", target)}, ptr %status)");
             this.checkStatus(false);
@@ -6817,9 +6856,10 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_unreached(ptr)");
     out.add("declare void @fletllvm_unreached_fn(ptr, ptr, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_cast_type(ptr, ptr, i32, ptr, ptr)");
-    out.add("declare void @fletllvm_create_error(ptr, i32, ptr, ptr)");
-    out.add("declare void @fletllvm_constant_error(ptr, i32, i32, ptr, ptr)");
-    out.add("declare void @fletllvm_throw_constant(ptr, i32, i32, ptr)");
+    out.add("declare void @fletllvm_create_error_at(ptr, i32, i32, ptr, ptr)");
+    out.add("declare void @fletllvm_constant_error_at(ptr, i32, i32, i32, ptr, ptr)");
+    out.add("declare void @fletllvm_throw_constant_at(ptr, i32, i32, i32, ptr)");
+    out.add("declare void @fletllvm_failed_at(ptr, i32)");
     out.add("declare void @fletllvm_error_text(ptr, i64, i64, i32, i32, ptr, ptr)");
     out.add("declare void @fletllvm_throw(ptr, ptr)");
     out.add("declare void @fletllvm_rethrow(ptr)");
@@ -7521,6 +7561,9 @@ fun programMainDeclarations(module: Module, name: String?, out: List<String>) {
     if (module.grants != null) {
         out.add("declare void @fletllvm_program_grants(ptr, i64, ptr)");
     }
+    if (module.places != null) {
+        out.add("declare void @fletllvm_program_places(ptr, ptr)");
+    }
     if (errorHandlers(module).length > 0) {
         out.add("declare void @fletllvm_on_uncaught(ptr)");
         out.add("declare i32 @fletllvm_uncaught(ptr, ptr)");
@@ -7584,9 +7627,19 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
     if (grants != null) {
         out.add("@fl_grants = private unnamed_addr constant [${granted.length + 1} x i8] c\"" + encodeLlvmCString(granted) + "\\00\"");
     }
+    ModulePlaces? places = module.places;
+    if (places != null) {
+        for (text in [places.text, places.files.join("\n")]) {
+            List<UInt8> held = toUtf8(text);
+            out.add("@fl_${if (text == places.text) "places" else "place_files"} = private unnamed_addr constant [${held.length + 1} x i8] c\"" + encodeLlvmCString(held) + "\\00\"");
+        }
+    }
     out.add("define i32 @fletllvm_program_main(ptr %mod, ptr %status) {");
     out.add("entry:");
     out.add("  %ret = alloca %FrogletValue");
+    if (places != null) {
+        out.add("  call void @fletllvm_program_places(ptr @fl_places, ptr @fl_place_files)");
+    }
     List<Int> handlers = errorHandlers(module);
     if (handlers.length > 0) {
         out.add("  call void @fletllvm_on_uncaught(ptr @fletllvm_program_failed)");
@@ -7910,6 +7963,9 @@ fun stableSymbols(module: Module, ends: List<Int>): List<String> {
 /// number a type is tested by, and an enum's first value), in their order of first use.
 fun scanRefs(module: Module, refs: UnitRefs, function: Int, start: Int, end: Int, facts: Facts) {
     if (function >= 0) {
+        if (module.places != null) {
+            refs.add("p", function);
+        }
         for (fact in facts.shapes[function]) {
             addTypeRef(refs, facts, fact);
         }
@@ -7931,6 +7987,9 @@ fun scanRefs(module: Module, refs: UnitRefs, function: Int, start: Int, end: Int
         String second = operandTable(op, true);
         if (second != "" && op2 >= 0) {
             refs.add(second, op2);
+        }
+        if (op == 37 && function >= 0) {
+            refs.add("p", function);
         }
         if (op == 50 && op2 >= 0) {
             refs.add("c", op2);
@@ -8061,12 +8120,13 @@ fun addTypeRef(refs: UnitRefs, facts: Facts, fact: Int) {
 }
 
 /// The definition of every unit table, in the initialization unit.
-fun refTableDefinitions(tables: List<UnitRefs>, out: List<String>) {
+fun refTableDefinitions(module: Module, tables: List<UnitRefs>, out: List<String>) {
     for (t in tables) {
         if (t.values.length > 0) {
             List<String> items = [];
-            for (v in t.values) {
-                items.add("i32 ${v}");
+            for (slot in 0..t.values.length) {
+                Int value = t.values[slot];
+                items.add("i32 ${if (t.kinds[slot] == "p") module.functions[value].entryPoint else value}");
             }
             out.add("${t.table} = constant [${t.values.length} x i32] [${items.join(", ")}]");
         }
@@ -8285,7 +8345,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 7", "${this.unitName(i)} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 8", "${this.unitName(i)} table ${table.values.length}${if (this.module.places == null) "" else " places"}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
@@ -8322,6 +8382,9 @@ export class FullUnits {
             Bool inside = fi < this.facts.inside.length && this.facts.inside[fi];
             parts.add("${if (inside) "i" else "f"} ${this.symbols[fi]} ${end - start} ${f.localCount} ${f.parameters.length} [${locals.join(" ")}] ${this.shapeText(table, fi)} ${floats}${if (givesFloat(this.module, fi)) "f" else "-"} ${captured.join(" ")}");
             List<String> code = [];
+            if (table.slots.containsKey("p${fi}")) {
+                code.add("p${table.slotOf("p", fi)}");
+            }
             for (ip in start..end) {
                 if (this.facts.kinds[ip] > 0) {
                     code.add("${this.factText(table, this.facts.kinds[ip] % 64 + 64 * this.facts.types[ip])} ${this.facts.flags[ip]} ${this.factText(table, this.facts.places[ip])}");
@@ -8525,7 +8588,7 @@ export class FullUnits {
             }
             u.add("");
             pool.emitGlobals(u);
-            refTableDefinitions(this.tables, u);
+            refTableDefinitions(module, this.tables, u);
             u.add("");
             for (line in initOut) {
                 u.add(line);

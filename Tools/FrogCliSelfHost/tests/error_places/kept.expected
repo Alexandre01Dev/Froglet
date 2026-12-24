@@ -1,0 +1,10 @@
+50
+false true
+FLET2501
+error FLET2002: Division by zero.
+  --> kept.flet:1:32
+  |
+1 | fun half(n: Int): Int { return 100 / n; }
+  |                                ^^^^^^^
+error: Runtime error
+exit 2

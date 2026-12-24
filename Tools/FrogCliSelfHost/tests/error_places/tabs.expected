@@ -1,0 +1,8 @@
+tab
+error FLET2010: no way
+  --> tabs.flet:2:14
+  |
+2 |  if (true) { panic("no way"); }
+  |              ^^^^^^^^^^^^^^^
+error: Runtime error
+exit 2

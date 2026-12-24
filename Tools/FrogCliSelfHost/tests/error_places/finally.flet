@@ -1,0 +1,8 @@
+fun a() {
+    try {
+        throw Error("A", "first");
+    } finally {
+        print("cleaned");
+    }
+}
+a();

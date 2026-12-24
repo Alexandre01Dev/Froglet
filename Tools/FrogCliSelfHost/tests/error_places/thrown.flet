@@ -1,0 +1,5 @@
+import lib.deep.{fails};
+fun middle() {
+    fails();
+}
+middle();

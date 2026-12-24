@@ -1,0 +1,7 @@
+error F: in finally
+  --> in_finally.flet:2:44
+  |
+2 |     try { print([1][4]); } finally { throw Error("F", "in finally"); }
+  |                                            ^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error
+exit 2

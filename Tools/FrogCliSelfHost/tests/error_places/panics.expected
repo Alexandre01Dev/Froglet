@@ -1,0 +1,7 @@
+error FLET2011: x is 1
+  --> panics.flet:2:5
+  |
+2 |     assert(x > 3, "x is ${x}");
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error
+exit 2

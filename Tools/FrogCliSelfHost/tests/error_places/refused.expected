@@ -1,0 +1,14 @@
+error FLET1202: Undefined name 'missing'.
+   --> refused.flet:14:14
+   |
+14 | print(ten(), missing);
+   |              ^^^^^^^
+
+error FLET1215: Cannot assign a value of type 'Int' to variable 'text' of type 'String'.
+   --> refused.flet:11:16
+   |
+11 |  String text = one();
+   |                ^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1202 shows why, with an example and its fix.
+exit 1

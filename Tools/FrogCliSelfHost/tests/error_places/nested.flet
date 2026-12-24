@@ -1,0 +1,5 @@
+var zero = 0;
+fun g() {
+    try { print([1][4]); } catch (e: Error) { print(7 / zero); }
+}
+g();

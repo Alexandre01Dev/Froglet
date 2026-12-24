@@ -1,0 +1,7 @@
+error FLET2002: Division by zero.
+  --> nested.flet:3:53
+  |
+3 |     try { print([1][4]); } catch (e: Error) { print(7 / zero); }
+  |                                                     ^^^^^^^^
+error: Runtime error
+exit 2

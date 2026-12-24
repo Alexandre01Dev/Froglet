@@ -1,0 +1,8 @@
+caught A
+error A: first
+  --> throw_again.flet:1:17
+  |
+1 | fun a() { throw Error("A", "first"); }
+  |                 ^^^^^^^^^^^^^^^^^^^
+error: Runtime error
+exit 2

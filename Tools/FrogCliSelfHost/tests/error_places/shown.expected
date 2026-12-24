@@ -1,0 +1,8 @@
+first caught SAY
+error SAY: no text
+  --> shown.flet:3:45
+  |
+3 | class Loud { fun toString(): String { throw Error("SAY", "no text"); } }
+  |                                             ^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error
+exit 2

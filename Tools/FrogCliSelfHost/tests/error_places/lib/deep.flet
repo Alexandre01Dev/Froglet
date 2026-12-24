@@ -1,0 +1,7 @@
+export fun dig(m: Map<String, Int>, key: String): Int {
+    var x = 10;
+    return x / m[key];
+}
+export fun fails() {
+    throw Error("LIB", "from the library");
+}

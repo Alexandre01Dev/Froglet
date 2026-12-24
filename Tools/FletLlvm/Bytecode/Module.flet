@@ -407,6 +407,20 @@ export class Module {
     /// What the program may reach of the files and the environment when it runs, as fletllvm_program_grants reads it; null
     /// for everything. Not in a bytecode file: whoever builds the program says it.
     var grants: String? = null;
+    /// What each instruction is of the program's source, as fletllvm-places.h reads it, for a program that shows where it
+    /// fails; null for one that does not. Not in a bytecode file either.
+    var places: ModulePlaces? = null;
+}
+
+export class ModulePlaces {
+    var text: String;
+    /// The files the text names by number.
+    var files: List<String>;
+
+    init(text: String, files: List<String>) {
+        this.text = text;
+        this.files = files;
+    }
 }
 
 fun hasBit(flags: Int, bit: Int): Bool {

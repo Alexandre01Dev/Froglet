@@ -74,7 +74,8 @@ fun isPageFunction(name: String): Bool {
     return false;
 }
 
-fun missingIn(mod: BytecodeModule, host: FletHost, page: Bool): List<Missing> {
+/// `placed`: the program knows where its Errors are made (Cli/Places.flet).
+fun missingIn(mod: BytecodeModule, host: FletHost, page: Bool, placed: Bool): List<Missing> {
     Map<String, Bool> has = {};
     const modules = runtimeFunctions();
     for (name in modules) {
@@ -93,7 +94,7 @@ fun missingIn(mod: BytecodeModule, host: FletHost, page: Bool): List<Missing> {
                 functions[operand] = if (has.containsKey(name) || (page && isPageFunction(name))) "" else name.replace("\$", "").replace("=", "");
             }
             what = functions[operand];
-        } else if (instruction.opCode == OpCode.GetNativeProperty && operand >= 0 && operand < mod.constants.length) {
+        } else if (!placed && instruction.opCode == OpCode.GetNativeProperty && operand >= 0 && operand < mod.constants.length) {
             if (mod.constants[operand].stringValue == "filePath" && !declaresField(mod, "filePath")) { what = "Error.filePath"; }
         }
         if (what != null && what != "") { missing.add(Missing(what as String, i)); }
@@ -136,9 +137,10 @@ fun reachedCode(mod: BytecodeModule, entry: String?, library: Bool): List<Bool> 
 }
 
 /// A warning for each thing the runtime does not have and the program can ask of it, at the first place that does.
-export fun missingFromRuntime(mod: BytecodeModule, host: FletHost, entry: String?): List<Diagnostic> {
+/// `placed`: as missingIn's.
+export fun missingFromRuntime(mod: BytecodeModule, host: FletHost, entry: String?, placed: Bool = false): List<Diagnostic> {
     List<Diagnostic> none = [];
-    List<Missing> missing = missingIn(mod, host, false);
+    List<Missing> missing = missingIn(mod, host, false, placed);
     return if (missing.length == 0) none else warningsOf(mod, missing, reachedCode(mod, entry, false));
 }
 
@@ -159,7 +161,7 @@ export fun libraryNeeds(mod: BytecodeModule, host: FletHost): LibraryNeeds {
             break;
         }
     }
-    needs.warnings = warningsOf(mod, missingIn(mod, host, needs.page), reached);
+    needs.warnings = warningsOf(mod, missingIn(mod, host, needs.page, false), reached);
     return needs;
 }
 

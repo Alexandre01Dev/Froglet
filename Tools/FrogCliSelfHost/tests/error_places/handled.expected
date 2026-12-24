@@ -1,0 +1,8 @@
+handler FLET2501 true
+error FLET2501: List index must be an Int within bounds.
+  --> handled.flet:4:7
+  |
+4 | print([1][4]);
+  |       ^^^^^^
+error: Runtime error
+exit 2

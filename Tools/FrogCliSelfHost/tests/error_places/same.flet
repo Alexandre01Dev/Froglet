@@ -1,0 +1,12 @@
+fun made(): Error { return Error("A", "x"); }
+print(Error("A", "x") == Error("A", "x"));
+print(made() == made());
+fun fails(at: Int): Error {
+    List<Int> xs = [1];
+    try { print(xs[at]); } catch (e: Error) { return e; }
+    return Error("none", "none");
+}
+print(fails(3) == fails(4));
+Error? other = null;
+try { print([1][7]); } catch (e: Error) { other = e; }
+print(fails(3) == other);

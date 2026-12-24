@@ -1,0 +1,64 @@
+// What each instruction of a program is of its source, for the runtime of a program that `frog run` or `frog test` starts:
+// where it fails, it shows the line as the compiler shows an error (Tools/FletLlvm/runtime/fletllvm-places.h, which reads
+// this once the program has failed). A program that `frog build` makes carries none: it would hold the paths of the
+// machine that built it.
+//
+// The text has, for each instruction that can fail, in order: twice how many instructions after the one before it, plus
+// one when its file is another; then that file's number; how far its text starts from the one before it in the file (twice
+// that, or minus twice that less one when it is before); its length. A number is written in base 32, the lowest digit first,
+// each digit as the character '0' + digit, 32 more when another follows: no character of the text is one an IR constant escapes
+// but `\`.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
+import Host.FileSystem.{getFullPath, isPathRooted};
+import Llvm.Bytecode.Module.{ModulePlaces};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+fun addNumber(out: List<UInt8>, value: Int) {
+    var rest = value;
+    while (rest >= 32) {
+        out.add(80 + rest % 32);
+        rest = rest / 32;
+    }
+    out.add(48 + rest);
+}
+
+/// Whether no instruction of this kind fails.
+fun neverFails(op: OpCode): Bool {
+    return op == OpCode.LoadConstant || op == OpCode.LoadLocal || op == OpCode.StoreLocal || op == OpCode.Duplicate ||
+        op == OpCode.Jump || op == OpCode.EnterTry || op == OpCode.LeaveTry || op == OpCode.LeaveCatch || op == OpCode.Pop ||
+        op == OpCode.Halt;
+}
+
+export fun placesOf(module: BytecodeModule): ModulePlaces {
+    List<UInt8> out = [];
+    var last = 0;
+    var file = 0;
+    var start = 0;
+    for (ip in 0..module.instructions.length) {
+        Instruction instruction = module.instructions[ip];
+        Int source = instruction.sourceIndex;
+        if (neverFails(instruction.opCode) || source < 0 || source >= module.sources.length || instruction.span.start < 0) {
+            continue;
+        }
+        TextSpan span = instruction.span;
+        addNumber(out, 2 * (ip - last) + (if (source == file) 0 else 1));
+        if (source != file) {
+            addNumber(out, source);
+            start = 0;
+        }
+        Int moved = span.start - start;
+        addNumber(out, if (moved >= 0) 2 * moved else -2 * moved - 1);
+        addNumber(out, if (span.length > 0) span.length else 0);
+        last = ip;
+        file = source;
+        start = span.start;
+    }
+    List<String> files = [];
+    for (source in module.sources) {
+        files.add(if (isPathRooted(source.filePath)) source.filePath else getFullPath(source.filePath));
+    }
+    return ModulePlaces(fromUtf8(out), files);
+}

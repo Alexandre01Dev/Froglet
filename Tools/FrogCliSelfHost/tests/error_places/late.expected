@@ -1,0 +1,8 @@
+asked
+error FLET2002: Division by zero.
+  --> late.flet:2:35
+  |
+2 | fun divided(n: Int): Int { return 10 / n; }
+  |                                   ^^^^^^
+error: Runtime error
+exit 2

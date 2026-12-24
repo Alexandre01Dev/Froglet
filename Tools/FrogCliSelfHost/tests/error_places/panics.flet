@@ -1,0 +1,4 @@
+fun check(x: Int) {
+    assert(x > 3, "x is ${x}");
+}
+check(1);

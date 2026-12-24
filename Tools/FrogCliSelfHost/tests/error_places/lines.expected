@@ -1,0 +1,7 @@
+error FLET2502: Map does not contain key 'zz'.
+  --> lines.flet:5:5
+  |
+5 |     m["zz"],
+  |     ^^^^^^^
+error: Runtime error
+exit 2

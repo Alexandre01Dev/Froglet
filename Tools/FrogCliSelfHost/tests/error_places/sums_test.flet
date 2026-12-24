@@ -1,0 +1,20 @@
+fun total(xs: List<Int>): Int {
+    return xs[0] + xs[9];
+}
+
+fun testAdds() {
+    assert(1 + 1 == 2);
+}
+
+fun testFailsFarAway() {
+    print("told");
+    assert(total([1, 2]) == 3, "sum");
+}
+
+fun testWrong() {
+    assert(1 == 2, "one is not two");
+}
+
+fun testThrown() {
+    throw Error("MINE", "my own");
+}

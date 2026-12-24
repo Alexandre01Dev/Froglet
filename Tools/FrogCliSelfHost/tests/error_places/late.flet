@@ -1,0 +1,6 @@
+async fun given(): Int { return 0; }
+fun divided(n: Int): Int { return 10 / n; }
+given().then(fun(answer: Result<Int, Error>) {
+    print(divided(match (answer) { Ok(n) => n, Err(e) => 1 }));
+});
+print("asked");

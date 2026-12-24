@@ -1,0 +1,9 @@
+import lib.deep.{dig};
+async fun slow(): Int {
+    await sleep(5ms);
+    return dig({ "a": 0 }, "a");
+}
+async fun outer() {
+    print(await slow());
+}
+outer().detach();

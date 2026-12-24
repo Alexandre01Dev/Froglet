@@ -131,7 +131,14 @@ void fletllvm_check_type(FletLlvmModule *mod, FrogletValue *val, int32_t type_co
 void fletllvm_type_is(FletLlvmModule *mod, const FrogletValue *val, int32_t type_const_idx, FrogletValue *out);
 bool fletllvm_is_type(FletLlvmModule *mod, uint64_t payload, uint64_t tag, int32_t type_const_idx);
 void fletllvm_cast_type(FletLlvmModule *mod, const FrogletValue *val, int32_t type_const_idx, FrogletValue *out, FrogletStatus *status);
+/* `site`: the instruction that makes the Error, its number in the module (fletllvm-places.h). The three that take none are
+ * those of the code an earlier frog wrote. */
 void fletllvm_create_error(const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status);
+void fletllvm_create_error_at(const FrogletValue *args, int32_t argc, int32_t site, FrogletValue *out, FrogletStatus *status);
+void fletllvm_constant_error_at(FletLlvmModule *mod, int32_t code, int32_t message, int32_t site, FrogletValue *out, FrogletStatus *status);
+void fletllvm_throw_constant_at(FletLlvmModule *mod, int32_t code, int32_t message, int32_t site, FrogletStatus *status);
+void fletllvm_failed_at(const FrogletStatus *status, int32_t site);
+void fletllvm_program_places(const char *places, const char *files);
 void fletllvm_throw(const FrogletValue *val, FrogletStatus *status);
 void fletllvm_rethrow(FrogletStatus *status);
 void fletllvm_leave_catch(void);

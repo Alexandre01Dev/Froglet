@@ -1,0 +1,4 @@
+on runtime.error(e: Error) {
+    print("handler ${e.code} ${e.filePath.endsWith("handled.flet")}");
+}
+print([1][4]);

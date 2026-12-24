@@ -1,0 +1,25 @@
+ok    sums_test.flet › testAdds (11 ms)
+FAIL  sums_test.flet › testFailsFarAway
+      error FLET2501: List index must be an Int within bounds.
+        --> sums_test.flet:2:20
+        |
+      2 |     return xs[0] + xs[9];
+        |                    ^^^^^
+      printed:
+        told
+
+FAIL  sums_test.flet › testWrong
+      error FLET2011: one is not two
+         --> sums_test.flet:15:5
+         |
+      15 |     assert(1 == 2, "one is not two");
+         |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+FAIL  sums_test.flet › testThrown
+      error MINE: my own
+         --> sums_test.flet:19:11
+         |
+      19 |     throw Error("MINE", "my own");
+         |           ^^^^^^^^^^^^^^^^^^^^^^^
+error: 3 of 4 tests failed
+exit 1

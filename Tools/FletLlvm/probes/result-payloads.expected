@@ -1,0 +1,12 @@
+Int, Error: yes no no yes no no no no no no no no
+Int?, String: yes no yes no yes no no no no no no no
+Any, Error: yes yes no yes no yes yes yes yes yes yes no
+Any?, Any: yes yes yes yes yes yes yes yes yes yes yes no
+List<Int>, Error: no no no yes no yes no no no no no no
+Map<String, Int>, Error: no no no yes no no yes no no no no no
+Point, Error: no no no yes no no no yes no no no no
+Mood, Error: no no no yes no no no no yes no no no
+Result<Int, Error>, String: no no no no yes no no no no yes no no
+Float, Error: yes no no yes no no no no no no yes no
+Float32?, Error?: yes no yes yes no no no no no no yes no
+true false true

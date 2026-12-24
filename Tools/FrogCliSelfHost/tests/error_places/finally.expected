@@ -1,0 +1,8 @@
+cleaned
+error A: first
+  --> finally.flet:3:15
+  |
+3 |         throw Error("A", "first");
+  |               ^^^^^^^^^^^^^^^^^^^
+error: Runtime error
+exit 2

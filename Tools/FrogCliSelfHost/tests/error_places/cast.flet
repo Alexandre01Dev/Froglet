@@ -1,0 +1,3 @@
+Any a = "text";
+Int n = a;
+print(n);

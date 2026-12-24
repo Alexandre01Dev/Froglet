@@ -22,10 +22,12 @@ import Bytecode.FletFunction.{FletFunction};
 import Bytecode.Instruction.{Instruction};
 import Cli.CliArgs.{CliArguments};
 import Cli.Contracts.{runCaptured, CapturedRun};
-import Cli.Diagnostics.{printDiagnostics};
+import Cli.Diagnostics.{printDiagnostics, pathFromHere};
 import Cli.Install.{installIfNeeded};
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.NativeNames.{missingFromRuntime};
+import Cli.Places.{placesOf};
+import Llvm.Bytecode.Module.{Module};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, ownProcessId};
 import Cli.ProjectManifest.{findProjectRoot, warnOldManifest};
 import Diagnostics.FixTable.{splitOn};
@@ -198,14 +200,25 @@ class TestRun {
     var failed: Int = 0;
     var brokenFiles: Int = 0;
     var filesRun: Int = 0;
+    var gapPending: Bool = false;
 
     init(maxSeconds: Int, filter: String?) {
         this.maxSeconds = maxSeconds;
         this.filter = filter;
     }
 
+    /// An empty line between a failure and what follows it.
+    fun gap() {
+        if (this.gapPending) {
+            print("");
+        }
+        this.gapPending = false;
+    }
+
     fun fail(shown: String, why: String) {
         this.failed += 1;
+        this.gap();
+        this.gapPending = true;
         print("FAIL  ${shown}");
         cli.eprint("      error ${why}");
     }
@@ -222,6 +235,7 @@ class TestRun {
         Int mark = lastIndexOf(run.errors, fromUtf8(separator));
         if (run.error == null && run.status == 0 && mark >= 0) {
             this.passed += 1;
+            this.gap();
             print("ok    ${shown} (${shownTime(elapsed)})");
             return;
         }
@@ -233,7 +247,15 @@ class TestRun {
         if (run.error != null) {
             why = "the test program could not be started: ${run.error}";
         } else if (mark >= 0 && run.errors.substring(mark + 1).trim().length > 0) {
-            why = shownLines(run.errors.substring(mark + 1)).join("\n      ");
+            List<String> said = shownLines(run.errors.substring(mark + 1));
+            for (i in 1..said.length) {
+                // The place, as the runtime names it (fletllvm_say_place): from the root of the disk.
+                Int arrow = said[i].indexOf("--> ");
+                if (arrow >= 0 && said[i].substring(0, arrow).trim() == "") {
+                    said[i] = said[i].substring(0, arrow + 4) + pathFromHere(said[i].substring(arrow + 4));
+                }
+            }
+            why = said.join("\n      ");
         } else {
             why = if (run.status > 128) "the test crashed (signal ${run.status - 128})"
                 else "the program ended with exit code ${run.status} before the test did";
@@ -328,6 +350,8 @@ export fun runTests(args: CliArguments, host: FletHost, compile: fun(String): By
         if (compiled == null) {
             run.brokenFiles += 1;
             run.failed += 1;
+            run.gap();
+            run.gapPending = true;
             print("FAIL  ${shownFile} does not compile");
             continue;
         }
@@ -335,6 +359,7 @@ export fun runTests(args: CliArguments, host: FletHost, compile: fun(String): By
         List<TestFunction> declared = testFunctions(compiled, skipped);
         List<TestFunction> tests = run.kept(shownFile, declared);
         for (name in skipped) {
+            run.gap();
             print("  warning: ${name} takes parameters: a test takes none, so it was not run.");
         }
         Bool topLevel = declared.length == 0 && (run.filter == null || shownFile.contains(run.filter as String));
@@ -351,10 +376,12 @@ export fun runTests(args: CliArguments, host: FletHost, compile: fun(String): By
         for (test in declared) {
             entries.add("${test.index}");
         }
-        printDiagnostics(missingFromRuntime(compiled, host, null), true);
+        printDiagnostics(missingFromRuntime(compiled, host, null, true), true);
         var built = false;
         try {
-            built = buildNativeFromModule(tc, nativeModuleOf(compiled, host), null, program, "#" + entries.join(","), true, 128, workDir, args.hasFlag("verbose"));
+            Module native = nativeModuleOf(compiled, host);
+            native.places = placesOf(compiled);
+            built = buildNativeFromModule(tc, native, null, program, "#" + entries.join(","), true, 128, workDir, args.hasFlag("verbose"));
         } catch (error: Error) {
             // What no native program can hold yet stops this file, not the others.
             cli.eprint("error: ${error.message}");
@@ -362,6 +389,8 @@ export fun runTests(args: CliArguments, host: FletHost, compile: fun(String): By
         if (!built) {
             run.brokenFiles += 1;
             run.failed += 1;
+            run.gap();
+            run.gapPending = true;
             print("FAIL  ${shownFile} does not build");
             removeOwn(own);
             continue;

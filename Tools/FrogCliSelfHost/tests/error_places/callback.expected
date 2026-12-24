@@ -1,0 +1,7 @@
+error FLET2002: Division by zero.
+  --> callback.flet:2:40
+  |
+2 | print(xs.map(fun(x: Int): Int { return 6 / x; }));
+  |                                        ^^^^^
+error: Runtime error
+exit 2

@@ -1,0 +1,16 @@
+// A function that never leaves the one that makes it, given what only the run can tell the type of.
+fun held(value: Any): String {
+    const twice = fun(n: Int): String => "n ${n * 2}";
+    return twice(value);
+}
+fun kept(value: Any, by: Int): String {
+    const add = fun(n: Int, more: Any): String => "n ${n + by} ${more}";
+    return add(value, value);
+}
+fun tried(name: String, run: fun(): String) {
+    try { print(name, run()); } catch (e: Error) { print(name, e.code, e.message); }
+}
+tried("held", fun(): String => held(4));
+tried("held wrong", fun(): String => held("four"));
+tried("kept", fun(): String => kept(4, 3));
+tried("kept wrong", fun(): String => kept(true, 3));

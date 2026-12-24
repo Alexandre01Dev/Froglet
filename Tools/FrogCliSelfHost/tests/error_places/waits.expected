@@ -1,0 +1,7 @@
+error FLET2032: A Future failed and nothing awaited it: FLET2002: Division by zero.
+  --> lib/deep.flet:3:12
+  |
+3 |     return x / m[key];
+  |            ^^^^^^^^^^
+error: Runtime error
+exit 2

@@ -1,0 +1,8 @@
+class Bad extends Error {
+    init(what: String) { this.message = "bad " + what; }
+}
+fun make(): Error { return Bad("apple"); }
+try { throw make(); } catch (e: Error) { print(e.filePath, "|", e.code, "|", e.message); }
+Error kept = make();
+print("kept [${kept.filePath}]");
+throw kept;

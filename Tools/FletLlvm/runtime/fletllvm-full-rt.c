@@ -241,6 +241,8 @@ struct FletLlvmModule {
 _Static_assert(offsetof(FletLlvmClassDesc, copied) == 22 && offsetof(FletLlvmModule, classes) == 64 && offsetof(FletLlvmModule, enum_cells) == 72 &&
     offsetof(FrogletClassDef, order) == 74 && offsetof(FrogletRecordDef, order) == 40 &&
     sizeof(FrogletRecordHeader) == 16, "the generated code reads these in place");
+#include "fletllvm-places.h"
+
 #ifdef FROGLET_RT_WORKERS
 /* The main thread's module, once it is made. */
 static FletLlvmModule *fletllvm_main_mod;
@@ -2097,6 +2099,7 @@ void fletllvm_op_ge(const FrogletValue *a, const FrogletValue *b, FrogletValue *
    fires, a settled future) carries its variant in its definition, not in the auxiliary byte. */
 static const FrogletRecordDef *fletllvm_result_defs = NULL;
 static int32_t fletllvm_result_def_count = 0;
+static int32_t fletllvm_result_ok = 0;
 
 /* A type's name as its program writes it (FletTypeFacts.DisplayRuntimeTypeName): without the keys (\x1F...\x1E) that tell
  * two types of one name apart, the type's own and those of its type arguments. */
@@ -2122,6 +2125,39 @@ static inline bool fletllvm_fits_single(double value) {
 static const char *fletllvm_page_type_name(const FrogletValue *value);
 static bool fletllvm_page_is(const FrogletValue *value, const char *bare);
 #endif
+
+/* The type an Ok (`ok`), or an Err, of `bare`, a Result<T, E>, holds; false for a Result without arguments. */
+static bool fletllvm_result_argument(const char *bare, bool ok, char *to, size_t size) {
+    const char *from = strchr(bare, '<'), *end = bare + strlen(bare) - 1;
+    if (from == NULL || *end != '>')
+        return false;
+    from++;
+    int depth = 0;
+    for (const char *c = from; c < end; c++) {
+        if (*c == '\x1F') {
+            const char *close = strchr(c, '\x1E');
+            c = close != NULL ? close : c;
+        } else if (*c == '<' || *c == '(') {
+            depth++;
+        } else if (*c == '>' || *c == ')') {
+            depth--;
+        } else if (*c == ',' && depth == 0) {
+            if (ok)
+                end = c;
+            else
+                from = c + 1;
+            break;
+        }
+    }
+    while (from < end && *from == ' ')
+        from++;
+    size_t length = (size_t)(end - from);
+    if (length == 0 || length >= size)
+        return false;
+    memcpy(to, from, length);
+    to[length] = '\0';
+    return true;
+}
 
 static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *val, const char *type_name) {
     if (type_name == NULL || type_name[0] == '\0')
@@ -2160,7 +2196,13 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
     if (strncmp(bare, "Result", 6) == 0 && (bare[6] == '\0' || bare[6] == '<') && val->kind == FROGLET_ENUM &&
         fletllvm_result_defs != NULL) {
         const FrogletRecordDef *definition = froglet_as_record(*val)->header.definition;
-        return definition >= fletllvm_result_defs && definition < fletllvm_result_defs + fletllvm_result_def_count;
+        if (definition < fletllvm_result_defs || definition >= fletllvm_result_defs + fletllvm_result_def_count)
+            return false;
+        char held[256];
+        if (!fletllvm_result_argument(bare, definition == &fletllvm_result_defs[fletllvm_result_ok], held, sizeof held))
+            return true;
+        FrogletValue payload = froglet_enum_payload(*val, 0);
+        return fletllvm_matches_type_name(mod, &payload, held);
     }
     if (strcmp(bare, "Null") == 0)
         return val->kind == FROGLET_NULL;
@@ -2298,7 +2340,9 @@ static bool fletllvm_matches_type_name(FletLlvmModule *mod, const FrogletValue *
 /* What fletllvm_matches_type_name answers for one type constant, worked out once: for the names that only test a
  * value's kind, the kind; for every other name, FLETLLVM_TT_FULL, which asks fletllvm_matches_type_name each time. */
 enum {
-    FLETLLVM_TT_UNSET = 0, FLETLLVM_TT_FULL, FLETLLVM_TT_ANY, FLETLLVM_TT_KIND, FLETLLVM_TT_NUMBER, FLETLLVM_TT_SINGLE
+    FLETLLVM_TT_UNSET = 0, FLETLLVM_TT_FULL, FLETLLVM_TT_ANY, FLETLLVM_TT_KIND, FLETLLVM_TT_NUMBER, FLETLLVM_TT_SINGLE,
+    /* Result<T, E>: the answer depends on what the value holds. */
+    FLETLLVM_TT_RESULT
 };
 
 struct FletLlvmTypeTest {
@@ -2307,6 +2351,8 @@ struct FletLlvmTypeTest {
     bool null_ok;
     /* What the full test answers for null: 0 not asked yet, 1 no, 2 yes. */
     uint8_t null_answer;
+    /* Of a Result: how what an Err (0) and an Ok (1) hold is tested. */
+    uint8_t held_mode[2], held_kind[2];
 };
 
 static void fletllvm_classify_type(struct FletLlvmTypeTest *test, const char *type_name) {
@@ -2344,6 +2390,18 @@ static void fletllvm_classify_type(struct FletLlvmTypeTest *test, const char *ty
         test->mode = FLETLLVM_TT_KIND; test->kind = FROGLET_MAP;
     } else if (strcmp(bare, "Set") == 0 || strncmp(bare, "Set<", 4) == 0) {
         test->mode = FLETLLVM_TT_KIND; test->kind = FROGLET_SET;
+    } else if (strncmp(bare, "Result<", 7) == 0) {
+        test->mode = FLETLLVM_TT_RESULT;
+        for (int ok = 0; ok < 2; ok++) {
+            struct FletLlvmTypeTest held;
+            char name[256];
+            held.mode = FLETLLVM_TT_FULL;
+            held.kind = 0;
+            if (fletllvm_result_argument(bare, ok == 1, name, sizeof name))
+                fletllvm_classify_type(&held, name);
+            test->held_mode[ok] = held.mode;
+            test->held_kind[ok] = held.kind;
+        }
     }
 }
 
@@ -2380,6 +2438,20 @@ static bool fletllvm_matches_type_const(FletLlvmModule *mod, const FrogletValue 
     case FLETLLVM_TT_NUMBER: return val->kind == FROGLET_FLOAT || val->kind == FROGLET_INTEGER;
     case FLETLLVM_TT_SINGLE:
         return val->kind == FROGLET_INTEGER || (val->kind == FROGLET_FLOAT && fletllvm_fits_single(froglet_as_f64(*val)));
+    case FLETLLVM_TT_RESULT: {
+        const FrogletRecordDef *held = val->kind == FROGLET_ENUM ? froglet_as_record(*val)->header.definition : NULL;
+        if (held == NULL || held < fletllvm_result_defs || held >= fletllvm_result_defs + fletllvm_result_def_count)
+            return fletllvm_matches_type_name(mod, val, type_name);
+        int ok = held == &fletllvm_result_defs[fletllvm_result_ok];
+        uint32_t kind = froglet_enum_payload(*val, 0).kind;
+        if (kind != FROGLET_NULL) {
+            if (test->held_mode[ok] == FLETLLVM_TT_ANY || (test->held_mode[ok] == FLETLLVM_TT_KIND && kind == test->held_kind[ok]))
+                return true;
+            if (test->held_mode[ok] == FLETLLVM_TT_NUMBER && (kind == FROGLET_FLOAT || kind == FROGLET_INTEGER))
+                return true;
+        }
+        return fletllvm_matches_type_name(mod, val, type_name);
+    }
     default: break;
     }
     /* For an object, a record or an enum value the answer depends only on its class or definition, which never change
@@ -2540,6 +2612,10 @@ void fletllvm_cast_type(FletLlvmModule *mod, const FrogletValue *val, int32_t ty
 }
 
 void fletllvm_create_error(const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
+    fletllvm_create_error_at(args, argc, -1, out, status);
+}
+
+void fletllvm_create_error_at(const FrogletValue *args, int32_t argc, int32_t site, FrogletValue *out, FrogletStatus *status) {
     const FrogletValue *code = argc >= 2 ? &args[0] : NULL;
     const FrogletValue *msg = argc >= 2 ? &args[1] : (argc >= 1 ? &args[0] : NULL);
     FrogletValue msg_val = (msg != NULL && msg->kind == FROGLET_STRING)
@@ -2550,8 +2626,8 @@ void fletllvm_create_error(const FrogletValue *args, int32_t argc, FrogletValue 
     /* The Error keeps its code: froglet_error_of_texts owns a copy, where froglet_error_of_text keeps the pointer it is
        given (a literal's), which the code's C string freed right after would leave dangling. */
     froglet_error_value err = (code != NULL && code->kind == FROGLET_STRING)
-        ? froglet_error_of_texts(*code, msg_val, NULL, -1, 0, 0, status)
-        : froglet_error_of_text("FLET4000", msg_val, -1, 0, 0, status);
+        ? froglet_error_of_texts(*code, msg_val, NULL, site, 0, 0, status)
+        : froglet_error_of_text("FLET4000", msg_val, site, 0, 0, status);
     froglet_release(&msg_val);
     if (froglet_failed(status))
         return;
@@ -2575,16 +2651,16 @@ struct FletLlvmMadeError {
     FrogletValue error;
 };
 
-/* The Error of constants `code` (-1: none) and `message`, borrowed from the module; or, when another of the same message is
- * there, a new one in `own`, which the caller gives back. NULL when it failed. */
-static const FrogletValue *fletllvm_made_error(FletLlvmModule *mod, int32_t code, int32_t message, FrogletValue *own, FrogletStatus *status) {
+/* The Error of constants `code` (-1: none) and `message` that `site` makes, borrowed from the module; or, when another of the
+ * same message is there, a new one in `own`, which the caller gives back. NULL when it failed. */
+static const FrogletValue *fletllvm_made_error(FletLlvmModule *mod, int32_t code, int32_t message, int32_t site, FrogletValue *own, FrogletStatus *status) {
     if (mod->made_errors == NULL)
         mod->made_errors = (struct FletLlvmMadeError *)calloc((size_t)mod->const_count, sizeof *mod->made_errors);
     struct FletLlvmMadeError *made = mod->made_errors != NULL ? &mod->made_errors[message] : NULL;
-    if (made != NULL && made->code == code + 2)
+    if (made != NULL && made->code == code + 2 && ((const FrogletErrorCell *)made->error.payload.reference)->error.site == site)
         return &made->error;
     FrogletValue args[2] = { code >= 0 ? mod->consts[code] : froglet_null(), mod->consts[message] };
-    fletllvm_create_error(code >= 0 ? args : args + 1, code >= 0 ? 2 : 1, own, status);
+    fletllvm_create_error_at(code >= 0 ? args : args + 1, code >= 0 ? 2 : 1, site, own, status);
     if (froglet_failed(status) || made == NULL || made->code != 0)
         return froglet_failed(status) ? NULL : own;
     FrogletValue value = froglet_record_new_bare(&fletllvm_constant_error_def, status);
@@ -2603,8 +2679,12 @@ static const FrogletValue *fletllvm_made_error(FletLlvmModule *mod, int32_t code
 }
 
 void fletllvm_constant_error(FletLlvmModule *mod, int32_t code, int32_t message, FrogletValue *out, FrogletStatus *status) {
+    fletllvm_constant_error_at(mod, code, message, -1, out, status);
+}
+
+void fletllvm_constant_error_at(FletLlvmModule *mod, int32_t code, int32_t message, int32_t site, FrogletValue *out, FrogletStatus *status) {
     FrogletValue own = froglet_null();
-    const FrogletValue *error = fletllvm_made_error(mod, code, message, &own, status);
+    const FrogletValue *error = fletllvm_made_error(mod, code, message, site, &own, status);
     if (error != NULL)
         *out = froglet_retain(*error);
     froglet_release(&own);
@@ -2662,8 +2742,12 @@ void fletllvm_throw(const FrogletValue *val, FrogletStatus *status) {
 }
 
 void fletllvm_throw_constant(FletLlvmModule *mod, int32_t code, int32_t message, FrogletStatus *status) {
+    fletllvm_throw_constant_at(mod, code, message, -1, status);
+}
+
+void fletllvm_throw_constant_at(FletLlvmModule *mod, int32_t code, int32_t message, int32_t site, FrogletStatus *status) {
     FrogletValue own = froglet_null();
-    const FrogletValue *error = fletllvm_made_error(mod, code, message, &own, status);
+    const FrogletValue *error = fletllvm_made_error(mod, code, message, site, &own, status);
     if (error != NULL)
         fletllvm_throw(error, status);
     froglet_release(&own);
@@ -2717,14 +2801,34 @@ void fletllvm_rethrow(FrogletStatus *status) {
     froglet_release(&error);
 }
 
+/* The Error thrown last when it is the failure in `status`, else NULL. */
+static const froglet_error_value *fletllvm_thrown_in(const FrogletStatus *status) {
+    if (froglet_thrown_pending || fletllvm_thrown.kind != FROGLET_ERROR)
+        return NULL;
+    const froglet_error_value *thrown = &((const FrogletErrorCell *)fletllvm_thrown.payload.reference)->error;
+    return status->code == thrown->code && status->message == thrown->message ? thrown : NULL;
+}
+
+/* The instruction the failure in `status` is shown at, or -1: where its Error was made, else where it was first seen. */
+static int32_t fletllvm_site_of(const FrogletStatus *status) {
+    const froglet_error_value *thrown = fletllvm_thrown_in(status);
+    if (thrown == NULL && froglet_thrown_pending && status->code == froglet_thrown_error.code &&
+            status->message == froglet_thrown_error.message)
+        thrown = &froglet_thrown_error;
+    if (thrown != NULL && thrown->site >= 0)
+        return thrown->site;
+    int32_t taken = froglet_futures_failed_site(status);
+    if (taken >= 0)
+        return taken;
+    return fletllvm_failed_code == status->code && fletllvm_failed_message == status->message ? fletllvm_failed_site : -1;
+}
+
 /* What a handler for the type constant `type` (-1: any Error) receives of the failure in `status`, which is then clean again;
  * false when it is none of its own, and the failure goes on. `kept`: a bare throw can ask for it again. */
 bool fletllvm_catch(FletLlvmModule *mod, int32_t type, int32_t kept, FrogletStatus *status, FrogletValue *out) {
-    bool same = false;
-    if (!froglet_thrown_pending && fletllvm_thrown.kind == FROGLET_ERROR) {
-        const froglet_error_value *thrown = &((const FrogletErrorCell *)fletllvm_thrown.payload.reference)->error;
-        same = status->code == thrown->code && status->message == thrown->message;
-    }
+    bool same = fletllvm_thrown_in(status) != NULL;
+    int32_t site = same ? -1 : fletllvm_site_of(status);
+    fletllvm_failed_site = -1;
     froglet_error_value caught;
     FrogletValue error;
     if (same) {
@@ -2740,6 +2844,7 @@ bool fletllvm_catch(FletLlvmModule *mod, int32_t type, int32_t kept, FrogletStat
     } else {
         FrogletStatus boxing = FROGLET_OK;
         caught = froglet_catch(status);
+        caught.site = site;
         error = froglet_error_box(caught, &boxing);
     }
     char *expected = type >= 0 ? fletllvm_const_cstr(mod, type) : NULL;
@@ -3247,14 +3352,25 @@ void fletllvm_check_method_given(FletLlvmModule *mod, const FrogletValue *receiv
         fletllvm_check_given(mod, fletllvm_method_of(mod, cls, name_const_idx), receiver, argc + 1, which << 1, status);
 }
 
+/* The function of a closure; one that stays in the frame of what makes it has its number and a bit instead of a
+ * definition (FullWriter.makeClosure). */
+static const FletLlvmFuncDesc *fletllvm_called_function(const FletLlvmModule *mod, const FrogletClosure *closure) {
+    uintptr_t held = (uintptr_t)closure->definition;
+    if ((held & 1) != 0)
+        return &mod->funcs[held >> 1];
+    return (const FletLlvmFuncDesc *)(held - offsetof(FletLlvmFuncDesc, rt_def));
+}
+
 /* `callee` is followed by its `argc` arguments, every one of which is tested. */
 void fletllvm_check_value_given(FletLlvmModule *mod, const FrogletValue *callee, int32_t argc, FrogletStatus *status) {
     if (callee->kind != FROGLET_FUNCTION)
         return;
     const FrogletClosure *closure = (const FrogletClosure *)callee->payload.reference;
-    if (closure->typed == NULL || closure->definition->parameter_count != argc)
+    if (closure->typed == NULL)
         return;
-    const FletLlvmFuncDesc *called = (const FletLlvmFuncDesc *)(const void *)((const char *)closure->definition - offsetof(FletLlvmFuncDesc, rt_def));
+    const FletLlvmFuncDesc *called = fletllvm_called_function(mod, closure);
+    if (called->rt_def.parameter_count != argc)
+        return;
     for (int32_t k = 0; k < argc; k++)
         if (!fletllvm_check_argument(mod, &called->params[k], &callee[k + 1], status))
             return;
@@ -3523,6 +3639,7 @@ static void fletllvm_bind_results(FletLlvmModule *mod) {
         }
         froglet_futures_bind(e->variant_defs, ok, err);
         fletllvm_result_defs = e->variant_defs;
+        fletllvm_result_ok = ok;
         fletllvm_result_def_count = e->variant_count;
         return;
     }
@@ -4145,8 +4262,12 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
                 continue;
             }
             FrogletValue disp = froglet_text_display_value(args[i], status);
-            if (!froglet_failed(status))
-                froglet_print_whole_text(disp);
+            if (froglet_failed(status)) {
+                froglet_release(&disp);
+                fflush(stdout);
+                return;
+            }
+            froglet_print_whole_text(disp);
             froglet_release(&disp);
         }
         froglet_print_end();
@@ -4705,6 +4826,8 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
                 froglet_move(out, froglet_text_from_cstr(err.code ? err.code : "", status));
             else if (strcmp(prop, "message") == 0)
                 froglet_move(out, froglet_text_from_cstr(err.message ? err.message : "", status));
+            else if (strcmp(prop, "filePath") == 0 && fletllvm_places != NULL)
+                froglet_move(out, fletllvm_place_file(err.site, status));
             else
                 fletllvm_fail_member(status, receiver, "property", prop);
         }
@@ -4715,6 +4838,11 @@ void fletllvm_get_native_prop(FletLlvmModule *mod, const FrogletValue *receiver,
         FletLlvmClassDesc *cls = fletllvm_class_of(obj->header.klass);
         int32_t idx = cls != NULL ? fletllvm_find_field(cls, prop) : -1;
         if (idx >= 0) { froglet_assign(out, obj->fields[idx]); return; }
+        if (cls != NULL && cls->is_error && fletllvm_places != NULL && strcmp(prop, "filePath") == 0) {
+            /* Only the Errors the language makes keep where. */
+            froglet_move(out, froglet_text_from_cstr("", status));
+            return;
+        }
         froglet_fail(status, "FLET2005", "Unknown object property.");
         return;
     }
@@ -6117,7 +6245,9 @@ int32_t fletllvm_entry_code(void) { return fletllvm_entry_int; }
 int32_t fletllvm_uncaught(FrogletStatus *status, FrogletValue *out) {
     if (strcmp(status->code, "FLET9032") == 0 || strcmp(status->code, "FLET9033") == 0)
         return 0;
+    int32_t site = fletllvm_site_of(status);
     fletllvm_uncaught_error = froglet_catch(status);
+    fletllvm_uncaught_error.site = site;
     froglet_error_value *error = &fletllvm_uncaught_error;
     char *code = strdup(error->code), *message = error->message != NULL ? strdup(error->message) : NULL;
     if (code != NULL)
@@ -6156,11 +6286,18 @@ int main(int argc, char **argv) {
     /* As the virtual machine's drain: run what the timers and completed futures still hold. */
     if (status.code == NULL)
         froglet_futures_settle(&status);
+    int32_t site = status.code != NULL ? fletllvm_site_of(&status) : -1;
     if (status.code != NULL && fletllvm_uncaught_handlers != NULL)
         fletllvm_uncaught_handlers(&mod, &status);
     if (status.code != NULL) {
+        /* frog test writes the word and the summary itself. */
+        bool whole = fletllvm_places != NULL && fletllvm_failure_mark[0] == 0;
         fflush(stdout);
-        fprintf(stderr, "%s%s: %s\n", fletllvm_failure_mark, status.code, status.message != NULL ? status.message : "");
+        fprintf(stderr, "%s%s%s: %s\n", fletllvm_failure_mark, whole ? "error " : "", status.code,
+            status.message != NULL ? status.message : "");
+        fletllvm_say_place(site, !whole);
+        if (whole)
+            fputs("error: Runtime error\n", stderr);
         exit_code = 2;
     } else if (fletllvm_failure_mark[0] != 0) {
         fflush(stdout);

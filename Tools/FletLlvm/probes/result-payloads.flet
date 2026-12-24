@@ -1,0 +1,44 @@
+enum Mood { Good(Int), Bad }
+record Point { x: Int, y: Int }
+
+fun wrap(kind: Int): Any {
+    Any? nothing = null;
+    if (kind == 0) { return Ok(1); }
+    if (kind == 1) { return Ok("text"); }
+    if (kind == 2) { return Ok(nothing); }
+    if (kind == 3) { return Err(Error("CODE", "why")); }
+    if (kind == 4) { return Err("text"); }
+    if (kind == 5) { return Ok([1, 2]); }
+    if (kind == 6) { return Ok({ "a": 1 }); }
+    if (kind == 7) { return Ok(Point(x: 1, y: 2)); }
+    if (kind == 8) { return Ok(Mood.Good(3)); }
+    if (kind == 9) { return Ok(Ok(4)); }
+    if (kind == 10) { return Ok(1.5); }
+    return "no result";
+}
+
+fun tried(name: String, ask: fun(Int): Any?) {
+    List<String> told = [];
+    for (kind in 0..12) {
+        try {
+            ask(kind);
+            told.add("yes");
+        } catch (error: Error) {
+            told.add(if (error.code == "FLET2005") "no" else "${error.code}: ${error.message}");
+        }
+    }
+    print("${name}: ${told.join(" ")}");
+}
+
+tried("Int, Error", fun(k: Int): Any? { Result<Int, Error> r = wrap(k); return r; });
+tried("Int?, String", fun(k: Int): Any? { Result<Int?, String> r = wrap(k); return r; });
+tried("Any, Error", fun(k: Int): Any? { Result<Any, Error> r = wrap(k); return r; });
+tried("Any?, Any", fun(k: Int): Any? { Result<Any?, Any> r = wrap(k); return r; });
+tried("List<Int>, Error", fun(k: Int): Any? { Result<List<Int>, Error> r = wrap(k); return r; });
+tried("Map<String, Int>, Error", fun(k: Int): Any? { Result<Map<String, Int>, Error> r = wrap(k); return r; });
+tried("Point, Error", fun(k: Int): Any? { Result<Point, Error> r = wrap(k); return r; });
+tried("Mood, Error", fun(k: Int): Any? { Result<Mood, Error> r = wrap(k); return r; });
+tried("Result<Int, Error>, String", fun(k: Int): Any? { Result<Result<Int, Error>, String> r = wrap(k); return r; });
+tried("Float, Error", fun(k: Int): Any? { Result<Float, Error> r = wrap(k); return r; });
+tried("Float32?, Error?", fun(k: Int): Any? { Result<Float32?, Error?>? r = wrap(k); return r; });
+print(wrap(0) is Result<Int, Error>, wrap(1) is Result<Int, Error>, wrap(3) is Result<Int, Error>);
