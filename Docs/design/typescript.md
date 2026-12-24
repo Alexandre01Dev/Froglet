@@ -203,6 +203,17 @@ A file is compiled when all of this holds:
 3. It is worth it. On an Apple M2 a call costs 0.1 microsecond, one with a short text 0.4, one with a list of 1,000 numbers 20 ([libraries.md](../froglet/libraries.md)): long work gains, a thousand small calls
    lose. The report gives the time of both, measured on the project's own run, and a file that loses is left. Section 5 says where V8 is still ahead.
 
+**One piece aimed at, and written in Froglet.** Decided by the author the same day. `blur.native.flet` beside `blur.js` (or `blur.ts`) stands for it in the native version, and the web keeps the JavaScript. It is
+the file per target that Froglet modules have (FROGLET_SPEC.md §15.3), with one difference: beside JavaScript it may export a part of the names only, and the others stay in the engine, so that one slow function is
+replaced without the rest of its file. Nobody who imports `blur` changes a line. Where the types of the JavaScript are known, frog holds the two signatures to each other; `frog run --compare`, which runs two
+engines for contracts today, would run both versions on the same values and show the first difference. A Froglet function that still needs the JavaScript is given it as a parameter, by rule 1.
+
+**Froglet is offered, never required.** Decided by the author: an application runs with no Froglet written in it, and Froglet is the easy way to make it faster.
+
+- The report puts first the files that take the most time and that frog does not compile: `blur.js: 40 % of the time, no types; write blur.native.flet`.
+- One command writes that file with the right functions, their types as far as they are known, and bodies that say what is left to do. It writes over no file.
+- What only Froglet has, its own screens, the graphics card, workers, is used from such a file, one at a time, next to the JavaScript that stays.
+
 - **The sources are needed.** An application already published holds JavaScript, most often made small, and no types.
 - **JavaScript alone** goes through the same front end, which lacks only its types. Those that comments (JSDoc) or a `.d.ts` beside the file give may do, checked when a value comes in: to be tried after this, on real files.
 - **Not known yet**: how a page reaches the native package, since it has no Node; what becomes of the state of a module that several workers load; `async` exports; a bundler that already joins the files.
@@ -219,7 +230,8 @@ a generator also writes random well-typed programs, for which frog must print wh
    inject, and the small programs, compiled by frog and no longer by hand. Done when each prints Node's output.
 4. **Beside JavaScript.** The sorting, the replaced modules and the report of section 6, for a program that Node runs; then the main process of an application on `unbound-electron`; then its pages. Test: a
    project of `.ts`, `.js` and `.flet` files gives the same output with and without frog, each rule that leaves a file has a program that would differ without it, and one real application runs. Done when
-   the report's gain is measured, and no file that loses is compiled.
+   the report's gain is measured, and no file that loses is compiled. Then the replaced piece, `name.native.flet`: one function of a `.js` file, the native version and the web one compared; a signature that
+   does not fit is refused; the command that writes the first file, whose text compiles as it is.
 5. **Order.** Generators, iterators, `async`, promises, timers, uncaught errors, import cycles, a constant read too early. Test: the modules lru, parser, entities and graph; the event-loop and promise cases.
 6. **The editor.** Hover, completion, definition and rename through `.ts` files, `tsconfig.json`, `--watch`. Test: `Lsp.sh`.
 7. **Speed.** R1 to R10 (each can start now, apart from this branch), then `Int` proved by the front end. Test: the eleven programs, outputs compared, instructions counted. Done when none is slower than Node.
