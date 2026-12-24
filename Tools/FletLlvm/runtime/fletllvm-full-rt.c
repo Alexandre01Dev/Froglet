@@ -1079,11 +1079,19 @@ void fletllvm_check_fact(uint64_t tag, int32_t fact, int32_t ip) {
     }
 }
 
-/* The same of an Int taken for one never below 0 (FullWriter.checkNatural), and of a status that holds no failure
- * (cleanStatus). */
+/* The same of an Int taken for one never below 0 (FullWriter.checkNatural), of a collection taken for one that does not change
+ * while a loop goes through it (sameVersion), and of a status that holds no failure (cleanStatus). */
 void fletllvm_check_natural(int64_t number, int32_t ip) {
     if (number < 0) {
         fprintf(stderr, "[fletllvm] %lld where instruction %d takes an Int never below 0\n", (long long)number, ip);
+        fflush(stderr);
+        abort();
+    }
+}
+
+void fletllvm_check_still(int64_t version, int64_t started, int32_t ip) {
+    if (version != started) {
+        fprintf(stderr, "[fletllvm] a collection changed in the loop of instruction %d, taken for one that changes none\n", ip);
         fflush(stderr);
         abort();
     }

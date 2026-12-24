@@ -1038,7 +1038,31 @@ class FullWriter {
     /// Whether nothing looks at the version of the list instruction `ip` changes (Kinds.cellWatched).
     fun unwatched(ip: Int): Bool {
         Facts? facts = this.facts;
-        return facts != null && (facts as Facts).flags[ip] / 8 % 2 == 1;
+        return facts != null && (facts as Facts).flags[ip] / 8 % 2 == 1 && !this.checks();
+    }
+
+    /// Whether what a loop goes through cannot have changed where instruction `ip` asks for its version (Frames.still).
+    fun isStill(ip: Int): Bool {
+        Facts? facts = this.facts;
+        return facts != null && (facts as Facts).flags[ip] / 32 % 2 == 1;
+    }
+
+    /// The version of the cell `cell`, an iteration's, is still `version`: goes on, else to `miss`, a label; when the version
+    /// need not be looked at, with Facts.check alone (fletllvm_check_still).
+    fun sameVersion(cell: String, version: String, miss: String) {
+        Bool still = this.isStill(this.current);
+        if (still && !this.checks()) {
+            return;
+        }
+        String now = this.op("load i32, ptr ${this.at(cell, 4)}${memoryNote(4)}");
+        String wide = this.op("sext i32 ${now} to i64");
+        if (still) {
+            this.line("call void @fletllvm_check_still(i64 ${wide}, i64 ${version}, i32 ${this.current})");
+            return;
+        }
+        String same = this.freshLabel("same");
+        this.likely(this.op("icmp eq i64 ${wide}, ${version}"), same, miss);
+        this.label(same);
     }
 
     /// Whether the index instruction `ip` takes, or both numbers it divides, are never below 0 (Kinds.naturals).
@@ -4461,7 +4485,7 @@ class FullWriter {
         } else {
             ok = this.op("icmp ult i64 ${at}, ${count}");
         }
-        if (ver != null) {
+        if (ver != null && !this.isStill(this.current)) {
             String version = this.op("load i32, ptr ${this.at(cell, 4)}${memoryNote(4)}");
             String wide = this.op("sext i32 ${version} to i64");
             String same = this.op("icmp eq i64 ${wide}, ${(ver as VEntry).bits}");
@@ -4488,16 +4512,12 @@ class FullWriter {
             this.label(some);
         }
         // The runtime is not shown the list for an index it has not: one that stays in the frame then keeps to registers.
-        Bool looks = ver != null;
+        Bool looks = ver != null && !this.isStill(this.current);
         String out = if (looks) bad else this.failure("call void @fletllvm_fail_index(ptr %status)", false);
         String cell = this.cell(c);
         String count = this.op("load i64, ptr ${this.at(cell, 8)}${memoryNote(5)}");
         if (ver != null) {
-            String version = this.op("load i32, ptr ${this.at(cell, 4)}${memoryNote(4)}");
-            String wide = this.op("sext i32 ${version} to i64");
-            String same = this.freshLabel("same");
-            this.likely(this.op("icmp eq i64 ${wide}, ${(ver as VEntry).bits}"), same, bad);
-            this.label(same);
+            this.sameVersion(cell, (ver as VEntry).bits, bad);
         }
         String hit = this.freshLabel("item");
         var at = i.bits;
@@ -4716,13 +4736,7 @@ class FullWriter {
             return;
         }
         if (this.goesThrough(c)) {
-            String cell = this.cell(c);
-            String version = this.op("load i32, ptr ${this.at(cell, 4)}${memoryNote(4)}");
-            String wide = this.op("sext i32 ${version} to i64");
-            String same = this.op("icmp eq i64 ${wide}, ${ver.bits}");
-            String ok = this.freshLabel("count");
-            this.likely(same, ok, this.failure("call void @fletllvm_fail_modified(ptr %status)", false));
-            this.label(ok);
+            this.sameVersion(this.cell(c), ver.bits, if (this.isStill(this.current)) "" else this.failure("call void @fletllvm_fail_modified(ptr %status)", false));
             this.finish(2, this.intEntry(this.lengthIn(c)));
             return;
         }
@@ -4959,7 +4973,7 @@ class FullWriter {
         if (base == 21 && c.type == 0 || base == 22 && c.type % 8 == 0) {
             return null;
         }
-        if (base != 19) {
+        if (base != 19 && !this.isStill(this.current)) {
             String version = this.op("load i32, ptr ${this.at(this.cell(c), 4)}${memoryNote(4)}");
             String wide = this.op("sext i32 ${version} to i64");
             this.mustHold(this.op("icmp eq i64 ${wide}, ${ver.bits}"), [c, i, ver], "call void @fletllvm_iter_item(ptr %s0, ptr %s1, ptr %s2, ptr %tmp, ptr %status)");
@@ -6759,6 +6773,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_check_fact(i64, i32, i32)");
     out.add("declare void @fletllvm_check_natural(i64, i32)");
     out.add("declare void @fletllvm_check_clean(ptr)");
+    out.add("declare void @fletllvm_check_still(i64, i64, i32)");
     out.add("declare void @fletllvm_fail_overflow(ptr)");
     out.add("declare void @fletllvm_fail_division(ptr)");
     out.add("declare void @fletllvm_fail_object(ptr, i32)");

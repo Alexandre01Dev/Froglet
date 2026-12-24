@@ -1,0 +1,154 @@
+// Loops over collections that nothing changes meanwhile, and loops whose collection an element, a call, a closure, a method or
+// a reference changes: only the first need not look for a change.
+fun trying(what: fun(): Any) {
+    try { print(what()); } catch (error: Error) { print(error.code, error.message); }
+}
+class Box {
+    var items: List<Int> = [];
+    var seen: Int = 0;
+    init() { this.items = [1, 2, 3]; }
+    fun touch(i: Int) { this.items[0] = i; }
+    fun look(): Int { this.seen += 1; return this.items.length; }
+}
+fun sum(list: List<Int>): Int { var t = 0; for (x in list) { t += x; }
+    return t; }
+fun bump(list: List<Int>, i: Int) { list[i] = list[i] + 1; }
+fun calm(list: List<Int>): Int { var t = 0; for (x in list) { t += x * 2; if (x > 100) { break; } }
+    return t; }
+fun setsItself(list: List<Int>): Int { var t = 0; for (x in list) { list[0] = x; t += x; }
+    return t; }
+fun setsLast(list: List<Int>): Int { var t = 0; for (x in list) { t += x; if (t > 5) { list[1] = 7; } }
+    return t; }
+fun setsAndLeaves(list: List<Int>): Int { for (x in list) { if (x == 2) { list[1] = 7; break; } }
+    return list[1]; }
+fun setsAndReturns(list: List<Int>): Int { for (x in list) { if (x == 2) { list[1] = 9; return x; } }
+    return 0; }
+fun byCall(list: List<Int>): Int { var t = 0; for (x in list) { bump(list, 1); t += x; }
+    return t; }
+fun other(list: List<Int>, into: List<Int>): Int { for (x in list) { into[0] = x; }
+    return into[0]; }
+fun adds(list: List<Int>): Int { var t = 0; for (x in list) { list.add(x); t += 1; }
+    return t; }
+fun nested(list: List<Int>, table: List<List<Int>>): Int {
+    var t = 0;
+    for (row in table) {
+        for (x in row) { for (y in list) { t += x * y; } }
+        for (k in 0..row.length) { row[k] = row[k] + 1; }
+    }
+    return t;
+}
+fun nestedSets(list: List<Int>): Int {
+    var t = 0;
+    for (x in list) { for (y in list) { t += x * y; }
+    if (t > 40) { list[2] = 0; } }
+    return t;
+}
+fun twice(list: List<Int>): Int {
+    var t = 0;
+    for (x in list) { t += x; }
+    list[0] = 50;
+    for (x in list) { t += x; }
+    for (x in list) { t += x; list[0] = 1; }
+    return t;
+}
+fun inHandler(list: List<Int>): Int {
+    var t = 0;
+    for (x in list) {
+        try { if (x == 2) { throw Error("TWO", "two"); }
+    t += x; } catch (error: Error) { list[0] = 9; }
+    }
+    return t;
+}
+fun outerTry(list: List<Int>): Int {
+    var t = 0;
+    try { for (x in list) { if (x == 2) { throw Error("TWO", "two"); }
+    t += x; } } catch (error: Error) { list[0] = 9; }
+    for (x in list) { t += x; }
+    return t;
+}
+fun box(b: Box): Int { var t = 0; for (x in b.items) { t += b.look(); }
+    return t; }
+fun boxTouched(b: Box): Int { var t = 0; for (x in b.items) { b.touch(x); t += x; }
+    return t; }
+fun closures(list: List<Int>, each: fun(Int): Void): Int { var t = 0; for (x in list) { each(x); t += x; }
+    return t; }
+fun refs(list: List<Int>): Int {
+    var t = 0;
+    for (x in list) { increase(ref list[1]); t += x; }
+    return t;
+}
+fun increase(ref n: Int) { n += 1; }
+trying(fun(): Any => sum([1, 2, 3]) + calm([4, 5, 101, 7]));
+trying(fun(): Any => setsItself([1, 2, 3]));
+trying(fun(): Any => setsLast([1, 2, 3, 4]));
+trying(fun(): Any => setsAndLeaves([1, 2, 3, 4]));
+trying(fun(): Any => setsAndReturns([1, 2, 3, 4]));
+trying(fun(): Any => byCall([1, 2, 3, 4]));
+trying(fun(): Any => other([1, 2, 3, 4], [0]));
+List<Int> same = [1, 2, 3];
+trying(fun(): Any => other(same, same));
+trying(fun(): Any => adds([1, 2]));
+trying(fun(): Any => nested([1, 2], [[1, 2], [3]]));
+trying(fun(): Any => nestedSets([1, 2, 3, 4]));
+trying(fun(): Any => twice([1, 2, 3, 4]));
+trying(fun(): Any => inHandler([1, 2, 3, 4]));
+trying(fun(): Any => outerTry([1, 2, 3, 4]));
+trying(fun(): Any => box(Box()));
+trying(fun(): Any => boxTouched(Box()));
+trying(fun(): Any => refs([1, 2, 3]));
+List<Int> shared = [1, 2, 3];
+trying(fun(): Any => closures(shared, fun(x: Int) { print(x); }));
+trying(fun(): Any => closures(shared, fun(x: Int) { shared[2] = x; }));
+// Maps, Sets, Deques, SlotMaps.
+fun maps(map: Map<String, Int>, grows: Bool): Int { var t = 0; for (k in map) { t += map[k]; if (grows) { map["x${t}"] = 1; } }
+    return t; }
+fun mapsSet(map: Map<String, Int>): Int { var t = 0; for (k in map) { t += map[k]; map[k] = 0; }
+    return t; }
+fun mapsRead(map: Map<String, Int>): Int { var t = 0; for (k in map) { t += map.get(k) ?? 0; }
+    return t; }
+fun pairs(map: Map<String, Int>): String { var t = ""; for (k, v in map) { t += "${k}=${v} "; }
+    return t; }
+fun sets(set: Set<Int>, drops: Bool): Int { var t = 0; for (x in set) { t += x; if (drops) { set.remove(2); } }
+    return t; }
+fun deques(deque: Deque<Int>, pops: Bool): Int { var t = 0; for (x in deque) { t += x; if (pops) { deque.popFront(); } }
+    return t; }
+fun slots(map: SlotMap<Int>, more: Bool): Int { var t = 0; for (x in map) { t += x; if (more) { map.insert(x); } }
+    return t; }
+trying(fun(): Any => maps({"a": 1, "b": 2}, false));
+trying(fun(): Any => maps({"a": 1, "b": 2}, true));
+trying(fun(): Any => mapsSet({"a": 1, "b": 2}));
+trying(fun(): Any => mapsRead({"a": 1, "b": 2}));
+trying(fun(): Any => pairs({"a": 1, "b": 2}));
+Set<Int> three = Set<Int>();
+three.add(1);
+three.add(2);
+three.add(3);
+trying(fun(): Any => sets(three, false));
+trying(fun(): Any => sets(three, true));
+Deque<Int> deque = Deque<Int>();
+deque.pushBack(4);
+deque.pushBack(5);
+trying(fun(): Any => deques(deque, false));
+trying(fun(): Any => deques(deque, true));
+SlotMap<Int> slotMap = SlotMap<Int>();
+slotMap.insert(6);
+slotMap.insert(7);
+trying(fun(): Any => slots(slotMap, false));
+trying(fun(): Any => slots(slotMap, true));
+// Sorts whose comparator changes the list by an index.
+List<Int> sorted = [3, 1, 2];
+trying(fun(): Any { sorted.sort(fun(a: Int, b: Int): Int { sorted[0] = 5; return a - b; }); return sorted; });
+List<Int> calmSort = [3, 1, 2];
+trying(fun(): Any { calmSort.sort(fun(a: Int, b: Int): Int => a - b); return calmSort; });
+// A list written while another loop, elsewhere, goes through it.
+record Particle { x: Int, v: Int }
+List<Particle> particles = [];
+for (i in 0..5) { particles.add(Particle(x: i, v: 2 - i)); }
+for (round in 0..3) {
+    for (i in 0..particles.length) { Particle p = particles[i]; particles[i] = p with { x: p.x + p.v }; }
+}
+var total = 0;
+for (p in particles) { total += p.x; }
+print(total, particles);
+for (p in particles) { try { particles[0] = p; } catch (error: Error) { print(error.code); }
+    if (p.x > 3) { break; } }

@@ -3325,6 +3325,13 @@ export class Kinds {
         this.escape(value);
     }
 
+    /// Something looks for a change of the list whose elements are in place `cell`.
+    fun watch(cell: Int) {
+        if (cell >= 0) {
+            this.cellWatched[this.find(cell)] = true;
+        }
+    }
+
     /// Instruction `ip` works on `container`: whether it is a list of whole values is known at the end (factsOf).
     fun noteList(ip: Int, container: Int) {
         this.lists[ip] = if (container % 32 == 5) container / 64 - 1 else -1;
@@ -3396,11 +3403,8 @@ export class Kinds {
             return true;
         }
         if (op == 46) {
-            // GetIterationVersion
-            Int container = this.drop();
-            if (container % 32 == 5 && container >= 64) {
-                this.cellWatched[this.find(container / 64 - 1)] = true;
-            }
+            // GetIterationVersion: Frames.findStillLoops tells whether the loop looks at it.
+            this.noteList(ip, this.drop());
             this.set(ip, 2);
             this.push(2);
             return true;
