@@ -3,7 +3,7 @@
 // nothing takes an error off that stack when a return, a break or a continue leaves the handler. Here the handler keeps its
 // error in a local of its own, which the code gives back like any other: nothing is left behind, and the error thrown
 // again is this handler's, whatever ran since.
-import Bytecode.Module.{Module, Function, Capture};
+import Bytecode.Module.{Module, ModulePlaces, Function, Capture};
 
 /// The code of one handler: from its first instruction to the one after its last.
 class HandlerCode {
@@ -166,10 +166,12 @@ fun giveLocals(module: Module, handlers: List<HandlerCode>) {
 }
 
 /// Writes the code again: a handler that keeps its error in a new local starts with Duplicate and StoreLocal, and every
-/// one throws it again with LoadLocal and Throw 0.
+/// one throws it again with LoadLocal and Throw 0. What the module says of its instructions goes with them.
 fun rewrite(module: Module, handlers: List<HandlerCode>, within: List<Int>) {
     Written code = Written();
     List<Int> places = [];
+    // Where each instruction itself is, or the throw that takes its place.
+    List<Int> moved = [];
     var next = 0;
     for (ip in 0..module.ops.length) {
         places.add(code.ops.length);
@@ -186,6 +188,7 @@ fun rewrite(module: Module, handlers: List<HandlerCode>, within: List<Int>) {
         } else {
             code.put(module.ops[ip], module.operands[ip], module.operands2[ip]);
         }
+        moved.add(code.ops.length - 1);
     }
     places.add(code.ops.length);
     for (at in 0..code.ops.length) {
@@ -199,4 +202,52 @@ fun rewrite(module: Module, handlers: List<HandlerCode>, within: List<Int>) {
     module.ops = code.ops;
     module.operands = code.operands;
     module.operands2 = code.operands2;
+    Map<Int, Int> given = {};
+    for (ip in module.given) {
+        given[moved[ip]] = module.given[ip];
+    }
+    module.given = given;
+    ModulePlaces? shown = module.places;
+    if (shown != null) {
+        (shown as ModulePlaces).text = movedPlaces((shown as ModulePlaces).text, moved);
+    }
+}
+
+/// The text of ModulePlaces (Tools/FrogCliSelfHost/src/Cli/Places.flet says how it is written) once instruction `ip` is
+/// at `moved[ip]`.
+fun movedPlaces(text: String, moved: List<Int>): String {
+    List<UInt8> from = toUtf8(text);
+    List<UInt8> out = [];
+    var at = 0;
+    var was = 0;
+    var last = 0;
+    while (at < from.length) {
+        var step = 0;
+        var scale = 1;
+        while (from[at] >= 80) {
+            step += (from[at] - 80) * scale;
+            scale *= 32;
+            at += 1;
+        }
+        step += (from[at] - 48) * scale;
+        at += 1;
+        was += step / 2;
+        var rest = 2 * (moved[was] - last) + step % 2;
+        last = moved[was];
+        while (rest >= 32) {
+            out.add(80 + rest % 32);
+            rest = rest / 32;
+        }
+        out.add(48 + rest);
+        // The file when it is another, the start and the length stay as they are.
+        var numbers = 2 + step % 2;
+        while (numbers > 0) {
+            out.add(from[at]);
+            if (from[at] < 80) {
+                numbers -= 1;
+            }
+            at += 1;
+        }
+    }
+    return fromUtf8(out);
 }

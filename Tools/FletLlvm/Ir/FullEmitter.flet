@@ -931,6 +931,8 @@ class FullWriter {
     var lacking: Bool = false;
     // The units of each short String constant the function reads (shortUnits), by the value that has its cell.
     var shortTexts: Map<String, String> = {};
+    // The last instruction that asked for the text of an Int the next one adds (joinsNext), or none's number.
+    var textAsked: Int = 999999999;
     // The local whose value the last instruction used up, which the next one stores (joinTexts), or none's number.
     var moved: Int = 999999999;
     // What the body needs in its entry block: the slots lent to calls, the places of crossing values, %tmp, a catch's.
@@ -3274,7 +3276,8 @@ class FullWriter {
             return false;
         }
         if (op >= 17 && op <= 21) {
-            if (op == 17 && this.top(1).kind == 6 && (this.top(0).kind == 6 || this.top(0).kind == 2)) {
+            // A String and an Int the program adds itself are refused, by the runtime.
+            if (op == 17 && this.top(1).kind == 6 && (this.top(0).kind == 6 || (this.top(0).kind == 2 && this.textAsked == ip - 1))) {
                 this.joinTexts(ip);
             } else {
                 this.arithmetic(op, kind);
@@ -7009,6 +7012,7 @@ class FullWriter {
                     return e;
                 }
                 if (this.joinsNext(this.current)) {
+                    this.textAsked = this.current;
                     return e;
                 }
                 return if (e.kind == 2) this.newText("of_int(i64 ${e.bits}, ${this.textRoom(this.current)}, ptr %status)")
